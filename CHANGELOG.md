@@ -2,6 +2,19 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.55.0] - 2026-12-22
+
+### Düzeltilenler
+
+- Ubuntu 26.04'te panelin çalıştırdığı derleme ve depo betiklerindeki `${…}` ifadeleri boşalıyordu. Alt modüllü depolar bu yüzden eksik dağıtılıyordu; `${…}` kullanan derleme komutları da yanlış çalışabiliyordu.
+- Sunucudan gelen bazı hatalar sayfada İngilizce gösteriliyordu ("not found", "timed out", "fetch failed"). Artık sayfanın dilinde bir cümle ve ardından ayrıntı yazıyor.
+- Sınırı aşan bir istek gönderildiğinde tarayıcı, nedeni söyleyen yanıt yerine kopmuş bağlantı görebiliyordu.
+- Sunucu dilini değiştirmek, bir paket kurulumunun hemen ardından "Access denied" hatasıyla başarısız olabiliyordu.
+
+### İyileştirmeler
+
+- Panel güncellemelerinin günlüklerinden son yirmisi saklanıyor, eskileri siliniyor.
+
 ## [1.54.0] - 2026-12-22
 
 ### Güvenlik

@@ -1,6 +1,7 @@
 // The address records of a site's domains at the DNS provider: what each name points at compared
 // with this server's public address, and pointing a name at this server (A for IPv4, AAAA for IPv6,
 // never through Cloudflare's proxy).
+import { errText } from '#lib/server/error-text.js';
 import { isIP } from 'node:net';
 import { serverAddresses, type ServerAddresses } from '#lib/server/server-identity.js';
 import { currentProvider, zoneOf } from './provider.js';
@@ -76,7 +77,7 @@ export async function siteDns(domains: readonly string[]): Promise<SiteDns> {
 		);
 		return { kind: 'ok', address: own.v4 ?? own.v6 ?? '', domains: out };
 	} catch (err) {
-		return { kind: 'error', error: err instanceof Error ? err.message : String(err) };
+		return { kind: 'error', error: errText(err) };
 	}
 }
 

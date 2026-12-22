@@ -33,6 +33,13 @@ export type WorkerOptions = {
 	gid?: number;
 };
 
+/**
+ * Newer versions of systemd-run (259 on Ubuntu 26.04) replace every `${…}` in the arguments with the
+ * variables of the environment: a script handed to bash arrived with holes in it. The option that
+ * stops this is unknown to versions before 254, so prepareWorkers tries it and says here.
+ */
+let expandOption: readonly string[] = [];
+
 /** The command that runs `cmd` as a worker. Every step replaces itself, so one pid is enough. */
 export function workerCommand(
 	cmd: string,
@@ -45,6 +52,7 @@ export function workerCommand(
 			'--scope',
 			'--quiet',
 			'--collect',
+			...expandOption,
 			`--slice=${WORKER_SLICE}`,
 			'--nice=19',
 			...(quiet ? ['-p', `MemoryHigh=${quietMemory()}`] : []),
@@ -68,6 +76,8 @@ export function workerCommand(
 let ready = false;
 /** Workers need systemd and root: a test or a development run starts the command as it is. */
 export const enableWorkers = (): void => void (ready = true);
+/** What this systemd-run needs to leave the arguments as they are. */
+export const keepArguments = (option: readonly string[]): void => void (expandOption = option);
 
 /** `cmd` as a worker where that is possible. */
 export const asWorker = (

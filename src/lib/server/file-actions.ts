@@ -1,5 +1,6 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { claimRealPaths, type RealPaths } from '#lib/server/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { invalidateListings } from '#lib/server/files-view.js';
@@ -24,8 +25,6 @@ import { ARCHIVE_FORMATS, baseName, joinPath, normalizePath, parentPath } from '
 import { absPath } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
-
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const nameField = z
 	.string()
@@ -77,7 +76,7 @@ async function mutate<S extends z.ZodType>(
 		return { kind, ok: true, ...extra };
 	} catch (err) {
 		audit(actor, `files.${kind}.failed`, at, { error: errMessage(err) }, event.getClientAddress());
-		return { kind, ok: false, error: errMessage(err) };
+		return { kind, ok: false, error: errText(err) };
 	}
 }
 
@@ -300,7 +299,7 @@ export async function searchAction(event: RequestEvent) {
 			incomplete: r.incomplete
 		};
 	} catch (err) {
-		return { kind: 'search' as const, ok: false as const, error: errMessage(err) };
+		return { kind: 'search' as const, ok: false as const, error: errText(err) };
 	}
 }
 

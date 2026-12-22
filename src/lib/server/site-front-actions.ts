@@ -1,9 +1,10 @@
 // Form-action bodies of what stands in front of the sites: certificates the owner uploads and the
 // proxies whose word on the visitor's address is believed. Every change is loaded into Caddy at once
 // and taken back when Caddy refuses it.
+import { errMessage } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { errMessage, guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import type { Db } from '#lib/server/db/index.js';

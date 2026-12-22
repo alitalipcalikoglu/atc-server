@@ -1,3 +1,4 @@
+import { errText } from '#lib/server/error-text.js';
 import { redirect } from '@sveltejs/kit';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
@@ -42,8 +43,6 @@ const TABS = ['deploy', 'releases', 'access', 'settings'] as const;
 /** Only a static site has deploys and releases; every site has access rules and settings. */
 const tabsFor = (kind: string): readonly (typeof TABS)[number][] =>
 	kind === 'static' ? TABS : ['access', 'settings'];
-
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.site);
@@ -126,7 +125,7 @@ function startSiteDeploy(
 	} catch (err) {
 		if (err instanceof JobConflictError)
 			return { kind, ok: false, error: m.sites_deploy_running() };
-		return { kind, ok: false, error: errMessage(err) };
+		return { kind, ok: false, error: errText(err) };
 	}
 }
 
@@ -174,7 +173,7 @@ export const actions: Actions = {
 			);
 			return { kind: 'source', ok: true } satisfies Outcome;
 		} catch (err) {
-			return { kind: 'source', ok: false, error: errMessage(err) } satisfies Outcome;
+			return { kind: 'source', ok: false, error: errText(err) } satisfies Outcome;
 		}
 	},
 

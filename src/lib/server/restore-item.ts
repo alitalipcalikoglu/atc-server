@@ -1,9 +1,9 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { errMessage } from '#lib/server/error-text.js';
 import { log } from '#lib/server/log.js';
 import { randomUUID } from 'node:crypto';
-import { errMessage } from '#lib/server/action-kit.js';
 import { withArchive, type Archive } from '#lib/server/archive.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
 import {

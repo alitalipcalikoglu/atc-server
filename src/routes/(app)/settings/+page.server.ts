@@ -1,3 +1,4 @@
+import { errText } from '#lib/server/error-text.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -56,7 +57,6 @@ import {
 	upgradeDependency
 } from '#lib/server/deps.js';
 import { handOver, JobConflictError, runningJob } from '#lib/server/jobs.js';
-import { errMessage } from '#lib/server/action-kit.js';
 import {
 	checkAction,
 	clearAction,
@@ -376,7 +376,7 @@ export const actions: Actions = {
 			);
 			return { kind: 'deps' as const, ok: true as const, ...followed };
 		} catch (err) {
-			return { kind: 'deps' as const, ok: false as const, error: errMessage(err) };
+			return { kind: 'deps' as const, ok: false as const, error: errText(err) };
 		}
 	},
 	depsUpgrade: async (event) => {
@@ -408,7 +408,7 @@ export const actions: Actions = {
 					error: m.updates_error_running(),
 					jobId: err.jobId
 				};
-			return { kind: 'deps' as const, ok: false as const, error: errMessage(err) };
+			return { kind: 'deps' as const, ok: false as const, error: errText(err) };
 		}
 	},
 	pruneAllRecords: async (event) => {

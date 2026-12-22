@@ -228,6 +228,8 @@ done
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 STATE="$RUN_DIR/update-$ID.json"
 LOG="$LOG_DIR/update-$ID.log"
+# the logs of the last twenty updates stay
+find "$LOG_DIR" -maxdepth 1 -name 'update-*.log' -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +20 | cut -d' ' -f2- | xargs -r -d '\n' rm -f -- || true
 exec >>"$LOG" 2>&1
 PREV="$(readlink -f "$APP_DIR/current" || true)"
 PHASE=start

@@ -1,4 +1,5 @@
 // The `action` form action shared by /services and /services/[name].
+import { errText } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
@@ -53,7 +54,7 @@ export async function serviceActionHandler(event: RequestEvent): Promise<Service
 		return {
 			kind: 'service',
 			ok: false,
-			error: err instanceof Error ? err.message : m.services_error_invalid()
+			error: errText(err)
 		};
 	}
 }

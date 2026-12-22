@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -55,7 +56,6 @@ const FIELDS = new Set([
 	'upstreamVerify',
 	'dns'
 ]);
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const fieldMessage: Record<string, () => string> = {
 	name: m.sites_error_name,
@@ -142,7 +142,7 @@ async function guarded(
 			event.getClientAddress()
 		);
 		if (err instanceof SiteError) return fieldFailure(kind, err);
-		return { kind, ok: false, error: m.sites_error_caddy({ error: errMessage(err) }) };
+		return { kind, ok: false, error: m.sites_error_caddy({ error: errText(err) }) };
 	}
 }
 
@@ -386,7 +386,7 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 			const message = m.sites_panel_error_conflict();
 			return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
 		}
-		return { kind: 'panel', ok: false, error: m.sites_error_caddy({ error: errMessage(err) }) };
+		return { kind: 'panel', ok: false, error: m.sites_error_caddy({ error: errText(err) }) };
 	}
 }
 

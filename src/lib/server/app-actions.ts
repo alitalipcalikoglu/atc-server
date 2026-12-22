@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -112,7 +113,6 @@ export type AppOutcome =
 	| { kind: string; ok: true; [key: string]: unknown }
 	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
 
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const invalid = (kind: string, fieldErrors: Record<string, string> = {}): AppOutcome => ({
 	kind,
 	ok: false,
@@ -186,7 +186,7 @@ async function guarded(
 			const message = fieldMessage[err.field]?.() ?? err.message;
 			return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
 		}
-		return { kind, ok: false, error: errMessage(err) };
+		return { kind, ok: false, error: errText(err) };
 	}
 }
 
@@ -504,7 +504,7 @@ function startAppDeploy(
 		return { kind, ok: true, jobId: job.id };
 	} catch (err) {
 		if (err instanceof JobConflictError) return { kind, ok: false, error: m.apps_deploy_running() };
-		return { kind, ok: false, error: errMessage(err) };
+		return { kind, ok: false, error: errText(err) };
 	}
 }
 
@@ -783,7 +783,7 @@ export async function resolveRuntimeAction(event: RequestEvent): Promise<AppOutc
 		const installed = (await listRuntimes()).some((r) => r.version === version);
 		return { kind: 'resolve', ok: true, version, lts, installed };
 	} catch (err) {
-		return { kind: 'resolve', ok: false, error: errMessage(err) };
+		return { kind: 'resolve', ok: false, error: errText(err) };
 	}
 }
 
@@ -805,7 +805,7 @@ export async function installRuntimeAction(event: RequestEvent): Promise<AppOutc
 	} catch (err) {
 		if (err instanceof JobConflictError)
 			return { kind: 'install', ok: false, error: m.apps_runtime_install_running() };
-		return { kind: 'install', ok: false, error: errMessage(err) };
+		return { kind: 'install', ok: false, error: errText(err) };
 	}
 }
 

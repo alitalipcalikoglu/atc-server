@@ -6,7 +6,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
-import { asWorker, enableWorkers, sliceFile, WORKER_SLICE, workerCommand } from './worker.ts';
+import {
+	asWorker,
+	enableWorkers,
+	keepArguments,
+	sliceFile,
+	WORKER_SLICE,
+	workerCommand
+} from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
@@ -17,6 +24,19 @@ export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'sqlite.putBack'
 ]);
 const SLICE_FILE = `/run/systemd/system/${WORKER_SLICE}`;
+
+/** Arguments must reach a worker as they are: `${…}` belongs to the script, not to systemd-run. */
+export async function chooseExpansion(): Promise<void> {
+	const literal = 'a${ATC_PROBE#b}c$ATC_PROBE';
+	const arrives = async (option: readonly string[]): Promise<boolean> => {
+		keepArguments(option);
+		const probe = workerCommand('printf', ['%s', literal]);
+		return (await exec(probe.cmd, probe.args, { timeoutMs: 20_000 })).stdout === literal;
+	};
+	// before 254 the option is unknown and nothing is replaced
+	if (await arrives(['--expand-environment=no']).catch(() => false)) return;
+	if (!(await arrives([]))) throw new Error('systemd-run changes the arguments it is given');
+}
 
 /** Writes the slice; called once before the agent takes requests. */
 export async function prepareWorkers(): Promise<void> {
@@ -33,8 +53,7 @@ export async function prepareWorkers(): Promise<void> {
 		await exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 60_000 }).catch((err: unknown) =>
 			log.warn({ err }, 'could not stop the workers of the previous agent')
 		);
-		const probe = workerCommand('true', []);
-		await exec(probe.cmd, probe.args, { timeoutMs: 20_000 });
+		await chooseExpansion();
 		enableWorkers();
 	} catch (err) {
 		log.error({ err }, 'background workers are not available; heavy work runs without limits');

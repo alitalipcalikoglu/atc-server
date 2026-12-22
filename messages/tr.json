@@ -4796,5 +4796,12 @@
 	"panel_domain_back_caddy": "web sunucusu eski adrese döndürülemedi ({error}).",
 	"restore_error_not_ours": "Bu yolda geri yüklemenin oluşturduğu klasör değil, başka bir şey var; silinmedi: {path}",
 	"skip_to_content": "İçeriğe geç",
-	"form_failed": "İşlem tamamlanamadı. Yeniden deneyin."
+	"form_failed": "İşlem tamamlanamadı. Yeniden deneyin.",
+	"agent_error_timeout": "Sunucudan zamanında yanıt gelmedi. Yeniden deneyin.",
+	"agent_error_cancelled": "İşlem durduruldu.",
+	"agent_error_not_found": "Sunucuda bulunamadı: {detail}",
+	"agent_error_forbidden": "Buna izin verilmiyor: {detail}",
+	"agent_error_unreachable": "Sunucudaki ajan servisine (atc-agent) ulaşılamıyor. Birkaç saniye sonra yeniden deneyin.",
+	"agent_error_internal": "İşlem sunucuda tamamlanamadı: {detail}",
+	"network_error": "Adrese ulaşılamadı: {detail}"
 }

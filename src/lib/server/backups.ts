@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { errMessage } from '#lib/server/error-text.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { PARTIAL_TAG, LISTED_TAG, stackTag, staleHours, STALE_HOURS } from '#lib/backups.js';
@@ -14,7 +15,6 @@ import { copyServerSettings } from '#lib/server/server-copy.js';
 import { dirname } from 'node:path';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { eq, and, inArray, desc } from 'drizzle-orm';
-import { errMessage } from '#lib/server/action-kit.js';
 import { fire } from '#lib/server/notify/events.js';
 import { formatBytes } from '#lib/format.js';
 import {

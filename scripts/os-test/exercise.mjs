@@ -32,6 +32,28 @@ const must = (condition, what) => {
 };
 
 const steps = {
+	// systemd-run of Ubuntu 26.04 replaced every ${…} in a script with nothing
+	'scripts of jobs': async () => {
+		logs = [];
+		await call('job.runSteps', {
+			lockKey: 'os-test',
+			user: 'root',
+			cwd: '/',
+			env: { ATC_X: 'abcde' },
+			path: [],
+			steps: [
+				{
+					name: 'x',
+					cmd: 'bash',
+					args: ['-c', 'y=${ATC_X#ab}; echo "got:${y%e}:${none-default}"'],
+					timeoutMs: 20_000,
+					okCodes: [0]
+				}
+			],
+			stopOnError: true
+		});
+		must(logs.includes('got:cd:default'), `the script was changed: ${logs.join(' | ')}`);
+	},
 	firewall: async () => {
 		await call('firewall.set', { active: true });
 		const rules = (await call('firewall.status')).rules.map((r) => r.to).join(' ');

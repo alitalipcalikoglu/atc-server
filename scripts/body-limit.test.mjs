@@ -44,6 +44,11 @@ test('uploads pass whatever their size, everything else stops at the limit', asy
 	assert.equal((await send('/login', big)).status, 413);
 	assert.equal(await (await send('/login', new Uint8Array(1000))).text(), '1000');
 });
+// regression: the server hung up while the client was still sending, which then saw a broken pipe
+test('a client that is still sending gets to read the refusal', async () => {
+	const big = new Uint8Array(20 * 1024 * 1024);
+	for (let i = 0; i < 10; i++) assert.equal((await send('/login', big)).status, 413);
+});
 test('a body without a length is counted as it comes', async () => {
 	assert.equal(await (await send('/login', chunked(900))).text(), '900');
 	const cut = await send('/login', chunked(5000)).then(

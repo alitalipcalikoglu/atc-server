@@ -1,5 +1,6 @@
 // Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
 // systemd units at once; when the agent refuses it, the previous row is put back.
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -35,8 +36,6 @@ import * as m from '#lib/paraglide/messages.js';
 type Outcome =
 	| { kind: string; ok: true; id?: string; finished?: boolean | null }
 	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
-
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The next times a cron expression fires (server time); none when it is not valid. */
 export function nextRuns(expr: string, count = 5, from = new Date()): string[] {
@@ -140,7 +139,7 @@ async function change(
 			{ error: errMessage(err) },
 			event.getClientAddress()
 		);
-		return fail(kind, m.tasks_error_agent({ error: errMessage(err) }));
+		return fail(kind, m.tasks_error_agent({ error: errText(err) }));
 	}
 	const target = row?.id ?? id;
 	audit(event.locals.user!.username, `tasks.${kind}`, target, detail, event.getClientAddress());
@@ -210,7 +209,7 @@ export const taskActions = {
 		try {
 			await startTask(row);
 		} catch (err) {
-			return fail('run', m.tasks_error_agent({ error: errMessage(err) }));
+			return fail('run', m.tasks_error_agent({ error: errText(err) }));
 		}
 		audit(event.locals.user!.username, 'tasks.run', row.id, undefined, event.getClientAddress());
 		// a short task ends while the dialog waits: its run is in the history the page reloads with
@@ -262,7 +261,7 @@ export const taskActions = {
 		try {
 			home = (await userHomes())[entry.user];
 		} catch (err) {
-			return fail('import', m.tasks_error_agent({ error: errMessage(err) }));
+			return fail('import', m.tasks_error_agent({ error: errText(err) }));
 		}
 		// cron does not run a line of a user the server does not have either
 		if (!home) return fail('import', m.tasks_error_import_user({ user: entry.user }));
@@ -293,7 +292,7 @@ export const taskActions = {
 			const id = done.id ?? '';
 			deleteTask(id);
 			await syncTasks().catch(() => undefined);
-			return fail('import', m.tasks_error_agent({ error: errMessage(err) }));
+			return fail('import', m.tasks_error_agent({ error: errText(err) }));
 		}
 		return done;
 	}

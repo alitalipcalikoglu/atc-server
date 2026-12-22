@@ -19,10 +19,21 @@ export const hasOwnLimit = (url) => {
 	return OWN_LIMIT.some((r) => r.test(path));
 };
 
-function refuse(req, res) {
+/** Up to here the rest of a refused body is read and thrown away; past it the connection ends. */
+const DISCARD_MAX = 64 * 1024 * 1024;
+
+/**
+ * A client still sending sees a broken connection, not the answer, when the server hangs up first:
+ * the rest is taken and dropped, so it gets to read the 413.
+ */
+function refuse(req, res, hangUp) {
 	if (res.headersSent) return void req.destroy();
-	res.writeHead(413, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' });
+	res.writeHead(413, {
+		'content-type': 'text/plain; charset=utf-8',
+		...(hangUp ? { connection: 'close' } : {})
+	});
 	res.end('Payload Too Large');
+	if (!hangUp) req.resume();
 }
 
 /**
@@ -34,7 +45,7 @@ export function tooLarge(req, res, max = BODY_MAX) {
 	const length = req.headers['content-length'];
 	if (length !== undefined) {
 		if (Number(length) <= max) return false;
-		refuse(req, res);
+		refuse(req, res, !(Number(length) <= DISCARD_MAX));
 		return true;
 	}
 	if (req.headers['transfer-encoding'] === undefined) return false;
@@ -45,7 +56,7 @@ export function tooLarge(req, res, max = BODY_MAX) {
 			seen += args[0].length;
 			if (seen > max) {
 				req.emit = emit;
-				refuse(req, res);
+				refuse(req, res, true);
 				return (req.destroy(), false);
 			}
 		}

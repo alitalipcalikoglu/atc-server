@@ -1,5 +1,6 @@
 // The Services and Journal tabs of the Server page: one of the services' three views is loaded at
 // a time (`?view=`); the form actions of both tabs.
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -41,8 +42,6 @@ const filterSchema = z.object({
 	boot: z.enum(['1']).optional().catch(undefined)
 });
 
-const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 export async function loadServices(url: URL) {
 	const requested = url.searchParams.get('view');
 	const view = VIEWS.find((t) => t === requested) ?? 'services';
@@ -80,7 +79,7 @@ export async function loadServices(url: URL) {
 			base.upgradeJobId = runningJob(APT_JOB)?.id ?? null;
 		}
 	} catch (err) {
-		base.loadError = errMessage(err);
+		base.loadError = errText(err);
 	}
 	return base;
 }
@@ -117,7 +116,7 @@ export async function loadJournal(url: URL) {
 			)
 		]);
 	} catch (err) {
-		base.loadError = errMessage(err);
+		base.loadError = errText(err);
 	}
 	return base;
 }
@@ -150,7 +149,7 @@ export const serviceActions = {
 				{ signal, error: errMessage(err) },
 				event.getClientAddress()
 			);
-			return { kind: 'kill' as const, ok: false as const, error: errMessage(err) };
+			return { kind: 'kill' as const, ok: false as const, error: errText(err) };
 		}
 	},
 
@@ -159,7 +158,7 @@ export const serviceActions = {
 			await listUpdates(true);
 			return { kind: 'refresh' as const, ok: true as const };
 		} catch (err) {
-			return { kind: 'refresh' as const, ok: false as const, error: errMessage(err) };
+			return { kind: 'refresh' as const, ok: false as const, error: errText(err) };
 		}
 	},
 
@@ -179,7 +178,7 @@ export const serviceActions = {
 					jobId: err.jobId
 				};
 			}
-			return { kind: 'upgrade' as const, ok: false as const, error: errMessage(err) };
+			return { kind: 'upgrade' as const, ok: false as const, error: errText(err) };
 		}
 	}
 };
