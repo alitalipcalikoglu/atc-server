@@ -1,0 +1,73 @@
+import * as OTPAuth from 'otpauth';
+import { expect, it, vi } from 'vitest';
+import * as m from '#lib/paraglide/messages.js';
+import type { Db } from '../db/index.js';
+
+const state = vi.hoisted((): { db: Db | null } => ({ db: null }));
+vi.mock('#lib/server/db/index.js', async (orig) => ({
+	...(await orig<typeof import('../db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+const { createDb, runMigrations } = await import('../db/index.js');
+const { user } = await import('../db/schema.js');
+const { getUserByUsername, verifySecondFactor } = await import('./users.js');
+const { hashPassword, verifyHash } = await import('../security/password.js');
+const { generateTotpSecret } = await import('../security/totp.js');
+const { actions } = await import('../../../routes/(app)/settings/+page.server.js');
+
+const PASSWORD = 'correct horse battery';
+const send = (name: string, fields: Record<string, string> = {}) =>
+	Promise.resolve(
+		actions[name]({
+			request: new Request('http://panel/settings', {
+				method: 'POST',
+				body: new URLSearchParams(fields)
+			}),
+			locals: { user: { id: 1, username: 'admin' }, session: { id: 's' } },
+			getClientAddress: () => '::1'
+		} as never)
+	) as Promise<{ codes?: string[]; error?: string; saved?: true; fieldErrors?: object }>;
+
+// review: two changes at once both waited for their hashes and wrote; the later one won, and the
+// recovery codes shown for the other were worth nothing
+it('of two security changes at once one is made, the other says so', async () => {
+	const db = (state.db = createDb(':memory:'));
+	runMigrations(db);
+	const at = new Date().toISOString();
+	const passwordHash = await hashPassword(PASSWORD);
+	db.insert(user).values({ username: 'admin', passwordHash, createdAt: at, updatedAt: at }).run();
+	const now = () => getUserByUsername('admin', db)!;
+	const good = async (codes: string[]) => await verifySecondFactor(now(), codes[0], db);
+
+	const enable = () => {
+		const secret = generateTotpSecret();
+		const code = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) }).generate();
+		return send('totpEnable', { secret, code });
+	};
+	for (const pair of [
+		() => [enable(), enable()],
+		() => [send('regenerateCodes'), send('regenerateCodes')]
+	]) {
+		const answers = await Promise.all(pair());
+		const made = answers.filter((a) => a.codes);
+		expect(made).toHaveLength(1);
+		expect(answers.find((a) => !a.codes)?.error).toBe(m.settings_security_changed());
+		expect(await good(made[0].codes!)).toBe('recovery');
+	}
+
+	// switched off while new codes were made: they do not come back to life
+	const [codes] = await Promise.all([send('regenerateCodes'), send('totpDisable')]);
+	expect(codes.error).toBe(m.settings_security_changed());
+	expect(now()).toMatchObject({ totpEnabled: false, recoveryCodes: null });
+
+	const change = (password: string) =>
+		send('changePassword', { current: PASSWORD, password, confirm: password });
+	const both = await Promise.all([
+		change('first new pass phrase'),
+		change('second new pass phrase')
+	]);
+	expect(both.filter((a) => a.saved)).toHaveLength(1);
+	const kept = both[0].saved ? 'first new pass phrase' : 'second new pass phrase';
+	expect(await verifyHash(now().passwordHash, kept)).toBe(true);
+}, 60_000);

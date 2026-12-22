@@ -35,7 +35,8 @@ import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler
 import { decryptSecret, encryptSecret } from './crypto.js';
 import { PG_DUMP } from './databases.js';
 import { getSetting, setSetting } from './settings.js';
-import { forgetSetParts, getSetStatus, recordSet } from './backup-sets.js';
+import { ListTooLong, snapshotBytes } from './snapshot-list.js';
+import { forgetSetParts, getSetStatus, recordSet, setsOfRepo } from './backup-sets.js';
 import {
 	clearRestores,
 	clearRuns,
@@ -47,6 +48,7 @@ import {
 	databaseStdin,
 	forgetSnapshots,
 	findSnapshot,
+	listForPage,
 	listSnapshots,
 	keepWholeBackups,
 	filesSelection,
@@ -468,6 +470,78 @@ describe('backups', () => {
 		expect(getSetStatus(r.id, id(120), db)).toBe('partial');
 		// what the failed group did is read from the repository: this part is gone too
 		expect(getSetStatus(r.id, id(901), db)).toBe('partial');
+	});
+
+	// review: past the limit the page said "could not be read", and nothing else worked either
+	it('a repository too big for the page says so; retention goes on working on it', async () => {
+		const base = fakeAgent([]);
+		const { repo: r } = await connectRepo(repo, '', { db, agent: base });
+		// each names folders of its own: some 80 MB with the figures' share, less without
+		const count = 125_000;
+		const agent = {
+			call: (op: string, params: unknown, o?: { onEvent?: (e: string, d: unknown) => void }) => {
+				if (op !== 'restic.snapshot-list') return base.call(op as never, params as never, o);
+				for (let i = 0; i < count; i += 1000)
+					o?.onEvent?.('progress', {
+						snapshots: Array.from({ length: 1000 }, (_, n) => ({
+							id: `${(i + n).toString(16).padStart(8, '0')}abcdef00`,
+							shortId: 'x',
+							time: '2026-12-01T00:00:00Z',
+							hostname: 'elsewhere',
+							paths: ['/srv'],
+							tags: ['files'],
+							summary: { totalBytesProcessed: 1, totalFilesProcessed: 1, dataAdded: 1 }
+						}))
+					});
+				return Promise.resolve({ count });
+			}
+		} as AgentLike;
+		const start = snapshotBytes();
+		await expect(listForPage(r, { db, agent })).rejects.toBeInstanceOf(ListTooLong);
+		const kept = await keepWholeBackups(r, getPlan(db).policy, false, {
+			db,
+			a: agent,
+			signal: new AbortController().signal,
+			emit: () => undefined
+		});
+		expect(kept.removed).toBe(0);
+		expect(snapshotBytes()).toBe(start);
+	}, 60_000);
+
+	// review: when the repository did not answer after such a failure either, the backup went on
+	// looking whole
+	it('does not call a backup whole while nobody knows what a failed deletion left', async () => {
+		const base = fakeAgent([]);
+		const { repo: r } = await connectRepo(repo, '', { db, agent: base });
+		recordSet(r.id, 'files1', ['part1'], 'ok', db);
+		recordSet(r.id, 'files2', ['part2'], 'ok', db);
+		let answers = false;
+		const row = (id: string) => ({
+			...{ id, shortId: id, time: '2026-12-01T00:00:00Z', hostname: 'h', paths: [], tags: [] },
+			summary: null
+		});
+		const agent = {
+			call: (op: string, params: unknown, o?: { onEvent?: (e: string, d: unknown) => void }) => {
+				if (op === 'restic.forget-snapshots')
+					return Promise.reject(new Error('input/output error'));
+				if (op !== 'restic.snapshot-list') return base.call(op as never, params as never, o);
+				if (!answers) return Promise.reject(new Error('input/output error'));
+				// the first part went before the error, the second did not
+				o?.onEvent?.('progress', { snapshots: ['files1', 'files2', 'part2'].map(row) });
+				return Promise.resolve({ count: 3 });
+			}
+		} as AgentLike;
+		const job = await done(forgetSnapshots(r, ['part1', 'part2'], { db, agent }));
+		expect(job.status).toBe('failed');
+		for (const files of ['files1', 'files2']) {
+			expect(getSetStatus(r.id, files, db)).toBeNull();
+			expect(setsOfRepo(r.id, db).get(files)?.status).toBeNull();
+		}
+		// it answers again: the page's list settles it
+		answers = true;
+		await listForPage(r, { db, agent });
+		expect(getSetStatus(r.id, 'files1', db)).toBe('partial');
+		expect(getSetStatus(r.id, 'files2', db)).toBe('ok');
 	});
 
 	it('deletes the files before the repository goes, and keeps it when that fails', async () => {

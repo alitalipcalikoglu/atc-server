@@ -106,7 +106,8 @@ export const filesOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'fs.sync': {
-		// The file systems these paths lie on write out what waits in memory; a path not there is skipped.
+		// The file systems these paths lie on write out what waits in memory; for a path not there its
+		// folder counts. Fails when a disk refuses.
 		params: z.object({ paths: z.array(absPath).max(1000) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},

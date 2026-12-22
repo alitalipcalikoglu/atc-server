@@ -1,5 +1,5 @@
 import { errText } from '#lib/server/error-text.js';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
@@ -16,7 +16,8 @@ import {
 	USERNAME_RE,
 	getUserById,
 	nextAuthVersion,
-	twoFactorSummary
+	twoFactorSummary,
+	unchanged
 } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
 import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
@@ -504,12 +505,12 @@ export const actions: Actions = {
 		const { changes } = getDb()
 			.update(user)
 			.set({ passwordHash, authVersion: nextAuthVersion, updatedAt: new Date().toISOString() })
-			.where(and(eq(user.id, row.id), eq(user.passwordHash, row.passwordHash)))
+			.where(unchanged(row))
 			.run();
 		if (changes === 0)
 			return {
 				kind: 'password' as const,
-				fieldErrors: { current: m.account_current_password_wrong() }
+				fieldErrors: { _form: m.settings_security_changed() }
 			};
 		// whoever knew the old password may be signed in with it
 		revokeOtherSessions(row.id, locals.session!.id);
@@ -552,18 +553,21 @@ export const actions: Actions = {
 		}
 		secondFactorBySession.reset(limitKey);
 		const codes = generateRecoveryCodes();
-		getDb()
+		const recoveryCodes = JSON.stringify(await hashRecoveryCodes(codes));
+		const { changes } = getDb()
 			.update(user)
 			.set({
 				totpSecretEnc: encryptSecret(secret),
 				totpEnabled: true,
 				authVersion: nextAuthVersion,
 				totpLastCounter: counter,
-				recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes)),
+				recoveryCodes,
 				updatedAt: new Date().toISOString()
 			})
-			.where(eq(user.id, row.id))
+			.where(unchanged(row))
 			.run();
+		// review: of two at once the later one won, and the codes shown for the other were worth nothing
+		if (changes === 0) return { kind: 'totp' as const, error: m.settings_security_changed() };
 		clearSecondFactor(row.id);
 		audit(row.username, 'account.totp.enable', undefined, undefined, getClientAddress());
 		return { kind: 'codes' as const, codes, enabled: true as const, ok: true as const };
@@ -596,15 +600,16 @@ export const actions: Actions = {
 		const { request, locals, getClientAddress } = event;
 		const parsed = await parseForm(request, emptySchema);
 		if (!parsed.data) return { kind: 'codes' as const, error: m.error_form_invalid() };
+		const row = getUserById(locals.user!.id)!;
+		if (!row.totpEnabled) return { kind: 'codes' as const, error: m.settings_security_changed() };
 		const codes = generateRecoveryCodes();
-		getDb()
+		const recoveryCodes = JSON.stringify(await hashRecoveryCodes(codes));
+		const { changes } = getDb()
 			.update(user)
-			.set({
-				recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes)),
-				updatedAt: new Date().toISOString()
-			})
-			.where(eq(user.id, locals.user!.id))
+			.set({ recoveryCodes, authVersion: nextAuthVersion, updatedAt: new Date().toISOString() })
+			.where(unchanged(row))
 			.run();
+		if (changes === 0) return { kind: 'codes' as const, error: m.settings_security_changed() };
 		audit(
 			locals.user!.username,
 			'account.recovery_codes.regenerate',

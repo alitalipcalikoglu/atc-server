@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { heavy, inLine, LEFTOVER_CONFLICTS, Limiter, RESTIC_READS } from './limiter.ts';
+import {
+	conflictsWithLeftovers,
+	heavy,
+	inLine,
+	LEFTOVER_CONFLICTS,
+	Limiter,
+	RESTIC_READS
+} from './limiter.ts';
 import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 // regression (user report): heavy reads ran all at once, and kept running after the panel gave up
@@ -82,5 +89,29 @@ describe('changes while old workers run', () => {
 		const open = files.filter((op) => !LEFTOVER_CONFLICTS.has(op)).map((op) => op.slice(3));
 		// a chunk goes to a file of its own, which uploadBegin made
 		expect(open.sort()).toEqual([...READS, 'uploadChunk'].sort());
+	});
+
+	// review: starting and stopping goes on, but the same operation also removes
+	it('a container or an app may start and stop, not go', () => {
+		const container = (action: string) =>
+			conflictsWithLeftovers('docker.container.action', { id: 'web', action });
+		expect(['start', 'stop', 'restart', 'kill'].some(container)).toBe(false);
+		expect(container('remove')).toBe(true);
+		expect(conflictsWithLeftovers('pm2.action', { name: 'a', action: 'restart' })).toBe(false);
+		expect(conflictsWithLeftovers('pm2.action', { name: 'a', action: 'delete' })).toBe(true);
+		expect(conflictsWithLeftovers('docker.container.rename', {})).toBe(true);
+	});
+
+	it('every Docker operation either only reads, adds, or is held back', () => {
+		const docker = (Object.keys(ops) as OpName[]).filter((op) => op.startsWith('docker.'));
+		const open = docker.filter((op) => !LEFTOVER_CONFLICTS.has(op)).map((op) => op.slice(7));
+		expect(open.sort()).toEqual(
+			[
+				...['status', 'install', 'containers', 'container.inspect', 'container.action', 'stats'],
+				...['logs', 'logs.follow', 'images', 'image.pull', 'image.tags', 'image.config'],
+				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],
+				...['network.create', 'network.ensure', 'registries.set', 'registry.check']
+			].sort()
+		);
 	});
 });

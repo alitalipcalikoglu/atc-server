@@ -52,12 +52,15 @@ export function recoveryHashes(row: UserRow): string[] {
 /** Another password, or another state of two-step sign-in: what goes with `authVersion`. */
 export const nextAuthVersion = sql`${user.authVersion} + 1`;
 
+/** The account with the password and the two-step sign-in `row` was read with. */
+export const unchanged = (row: Pick<UserRow, 'id' | 'authVersion'>) =>
+	and(eq(user.id, row.id), eq(user.authVersion, row.authVersion));
+
 /**
  * The account as `row` read it, two-step sign-in still on. Review: a code checked against a secret
  * that was exchanged or switched off meanwhile was still taken.
  */
-const asRead = (row: UserRow) =>
-	and(eq(user.id, row.id), eq(user.authVersion, row.authVersion), eq(user.totpEnabled, true));
+const asRead = (row: UserRow) => and(unchanged(row), eq(user.totpEnabled, true));
 
 export type SecondFactorResult = 'totp' | 'recovery' | null;
 

@@ -55,8 +55,14 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'runtime.remove',
 	'docker.compose',
 	'docker.container.create',
+	'docker.container.rename',
+	'docker.image.remove',
+	'docker.network.remove',
+	'docker.network.update',
 	'docker.volume.remove',
+	'docker.exec',
 	'docker.prune',
+	'pm2.start',
 	'restic.init',
 	'restic.wipe',
 	'restic.unlock',
@@ -69,6 +75,14 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'remotedisk.remove',
 	'panel.release.remove'
 ]);
+/** Of these only some actions: an app or a container may start and stop, not go. */
+const CONFLICTING_ACTIONS: Partial<Record<OpName, readonly string[]>> = {
+	'docker.container.action': ['remove'],
+	'pm2.action': ['delete']
+};
+export const conflictsWithLeftovers = (op: OpName, params: unknown): boolean =>
+	LEFTOVER_CONFLICTS.has(op) ||
+	(CONFLICTING_ACTIONS[op]?.includes((params as { action: string }).action) ?? false);
 export const HEAVY_PARALLEL = 4;
 /** Heavy ops that may wait for a slot; past it a new one is refused at once instead of piling up. */
 export const HEAVY_QUEUE_MAX = 64;

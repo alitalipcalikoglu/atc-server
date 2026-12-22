@@ -203,6 +203,14 @@ jobs:
             sudo env PATH="$PATH" npm run test:real -- --exclude 'e2e-real/database-version*' --exclude 'e2e-real/backup-restore*'
           fi
 
+  # everything heavy at once on the smallest server the documentation names: 1 GB, no swap
+  memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo bash scripts/os-test/memory.sh
+
   load:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

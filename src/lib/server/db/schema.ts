@@ -620,7 +620,9 @@ export const backupSet = sqliteTable(
 		repoId: text('repo_id').notNull(),
 		filesId: text('files_id').notNull(),
 		partId: text('part_id').notNull(),
-		status: text('status')
+		status: text('status'),
+		/** A deletion of parts ended without anybody knowing what is left: compared with the next list. */
+		unchecked: integer('unchecked', { mode: 'boolean' }).notNull().default(false)
 	},
 	(t) => [
 		primaryKey({ columns: [t.repoId, t.partId] }),

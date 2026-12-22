@@ -181,7 +181,9 @@
 				{#each { length: 8 }, i (i)}<Skeleton class="h-12 w-full" />{/each}
 			</div>
 		{:else if !data.snapshots}
-			<p class="text-sm text-destructive" role="alert">{m.backup_snapshots_error()}</p>
+			<p class="text-sm text-destructive" role="alert">
+				{data.snapshotsError ?? m.backup_snapshots_error()}
+			</p>
 		{:else}
 			<RecordTable
 				label={m.backup_snapshots_table()}

@@ -2,7 +2,16 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 import { Cached } from './cache.js';
-import { listBytes, SNAPSHOT_LIST_MAX_BYTES, SnapshotList } from './snapshot-list.js';
+import {
+	listBytes,
+	ListTooBig,
+	onSnapshotPressure,
+	releaseList,
+	SNAPSHOT_LIST_MAX_BYTES,
+	SNAPSHOT_TOTAL_BYTES,
+	snapshotBytes,
+	SnapshotList
+} from './snapshot-list.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 
 setFlagsFromString('--expose-gc');
@@ -60,3 +69,66 @@ it('a cache with a budget drops the oldest values over it, never the newest', as
 	expect(c.size).toBe(1);
 	expect(c.peek(500)?.value).toBe(500);
 });
+
+// review: finished lists had a budget, those being read did not count
+it('counts every list, read, kept or worked with, against one budget', async () => {
+	const big = (mb: number, lean = false) => {
+		const list = new SnapshotList(lean);
+		list.bytes = mb * 1024 * 1024;
+		return list;
+	};
+	const start = snapshotBytes();
+	const cache = new Cached(
+		'lists',
+		[],
+		60_000,
+		(mb: number) => {
+			const list = big(mb);
+			list.book();
+			return Promise.resolve(list.done());
+		},
+		3,
+		{ bytesOf: () => 40 * 1024 * 1024, max: SNAPSHOT_LIST_MAX_BYTES, dropped: releaseList }
+	);
+	onSnapshotPressure(() => cache.dropOldest());
+	try {
+		await cache.get(40);
+		const job = big(60, true);
+		job.book();
+		// over with this one: the kept list goes first
+		const reading = big(50);
+		reading.book();
+		expect(cache.size).toBe(0);
+		expect(snapshotBytes() - start).toBe(110 * 1024 * 1024);
+		// nothing left to drop: refused, and it takes nothing
+		const late = big(30);
+		expect(() => late.book()).toThrow(expect.objectContaining({ why: 'shared' }));
+		expect(snapshotBytes() - start).toBe(110 * 1024 * 1024);
+		releaseList(job.done());
+		reading.drop();
+		expect(snapshotBytes()).toBe(start);
+		// alone too big for a page; the lean one of a job may take all there is
+		expect(() => big(65).book()).toThrow(ListTooBig);
+		const lean = big(SNAPSHOT_TOTAL_BYTES / 1024 / 1024 - 1, true);
+		lean.book();
+		lean.drop();
+		await cache.get(41);
+		cache.invalidate();
+		expect(snapshotBytes()).toBe(start);
+	} finally {
+		onSnapshotPressure(() => false);
+	}
+});
+
+it('a job reads far more snapshots than a page: without the figures', () => {
+	const paths = ['/srv/a', '/srv/b'];
+	const before = live();
+	const list = new SnapshotList(true);
+	for (let i = 0; i < 50_000; i++) list.add(row(i, paths));
+	const held = live() - before;
+	expect(list.rows[5]).toMatchObject({ id: row(5, paths).id, summary: null });
+	expect(list.bytes).toBeGreaterThan(held);
+	// 300 000 of them stay inside the budget
+	expect(list.bytes * 6).toBeLessThan(SNAPSHOT_TOTAL_BYTES);
+	list.drop();
+}, 60_000);

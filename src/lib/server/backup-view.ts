@@ -1,6 +1,14 @@
 // Read side of the Backups page: one loader per tab that turns the backup service into the plain
 // view models the components render, plus the attention check the panel home shows.
-import { listBytes, SNAPSHOT_LIST_MAX_BYTES } from '#lib/server/snapshot-list.js';
+import { isBusy } from '#lib/server/busy.js';
+import { errText } from '#lib/server/error-text.js';
+import {
+	listBytes,
+	ListTooLong,
+	onSnapshotPressure,
+	releaseList,
+	SNAPSHOT_LIST_MAX_BYTES
+} from '#lib/server/snapshot-list.js';
 import { listDatabaseNames } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisks } from '#lib/server/remote-disks.js';
@@ -31,7 +39,7 @@ import {
 	pulledDumps,
 	restoredSnapshots,
 	listRuns,
-	listSnapshots,
+	listForPage,
 	repoStats,
 	resticStatus,
 	backupHooks,
@@ -146,6 +154,8 @@ export type BackupData = {
 	snapshots: SnapshotView[] | null;
 	/** Snapshots: where the page sits; `total` counts the whole list under the filter. */
 	snapshotPages: { page: number; pages: number; total: number };
+	/** Snapshots: why there is no list. */
+	snapshotsError: string | null;
 	restores: RunView[];
 	/** Overview: how many records "clear history" removes (the table shows a window of 30). */
 	runsClearable: number;
@@ -244,20 +254,53 @@ const statsCache = new Cached(
  * shows, measured by e2e-real/snapshot-list; a server with many repositories keeps the last ones).
  */
 export const SNAPSHOT_LISTS_KEPT = 3;
+/**
+ * Why a repository's list could not be read, for a while. The page asks again every few seconds while
+ * a list is on its way: one that failed later than the page waits began anew each time, and the
+ * reason was never seen. "Yenile" and every change of the repositories forget it.
+ */
+const listFailures = new Cached<{ error: unknown; until: number } | null, [string]>(
+	'restic.failures',
+	['backups'],
+	RESTIC_TTL_MS,
+	() => Promise.resolve(null)
+);
+const FAILURE_KEPT_MS = 60_000;
+const readList = async (repo: BackupRepo) => {
+	try {
+		return await listForPage(repo);
+	} catch (error) {
+		// too long today is too long in a minute; anything else may mend itself
+		const until = Date.now() + (error instanceof ListTooLong ? RESTIC_TTL_MS : FAILURE_KEPT_MS);
+		if (!isBusy(error)) listFailures.set({ error, until }, repo.id);
+		throw error;
+	}
+};
+/** The error of the last read, while it stands. */
+export function listFailure(id: string, now = Date.now()): unknown {
+	const f = listFailures.peek(id)?.value;
+	return f && f.until > now ? f.error : null;
+}
 export const snapshotsCache = new Cached(
 	'restic.snapshots',
 	['backups'],
 	RESTIC_TTL_MS,
-	byId((repo) => listSnapshots(repo)),
+	byId(readList),
 	SNAPSHOT_LISTS_KEPT,
 	// together no more than one may take
-	{ bytesOf: (list) => listBytes(list ?? []), max: SNAPSHOT_LIST_MAX_BYTES }
+	{
+		bytesOf: (list) => listBytes(list ?? []),
+		max: SNAPSHOT_LIST_MAX_BYTES,
+		dropped: releaseList
+	}
 );
+onSnapshotPressure(() => snapshotsCache.dropOldest());
 /** How long a page waits for a repository before it is shown without its numbers. */
 const PAGE_WAIT_MS = 1500;
 export function invalidateBackupCaches(): void {
 	statsCache.invalidate();
 	snapshotsCache.invalidate();
+	listFailures.invalidate();
 }
 backupHooks.finished.push(() => invalidateBackupCaches());
 
@@ -293,8 +336,15 @@ export async function loadBackups(
 	const current = repos.find((r) => r.id === wantedRepo) ?? repos[0];
 	let pending = false;
 	// a repository that cannot be read shows no numbers; one that is slow shows them later
-	const read = async <T>(cache: Cached<T, [string]>, id: string) => {
-		const hit = await cache.within(PAGE_WAIT_MS, id).catch(() => undefined);
+	const read = async <T>(
+		cache: Cached<T, [string]>,
+		id: string,
+		failed: (why: string) => void = () => undefined
+	) => {
+		const hit = await cache.within(PAGE_WAIT_MS, id).catch((e: unknown) => {
+			failed(errText(e));
+			return undefined;
+		});
 		if (hit === null) pending = true;
 		return hit ?? null;
 	};
@@ -322,8 +372,14 @@ export async function loadBackups(
 		})
 	);
 	// one cached list for every filter; the tags are on the rows
+	// review: a list too long to show was called one that could not be read
+	let snapshotsError: string | null = null;
+	const failure = tab === 'snapshots' && current ? listFailure(current.id) : null;
+	if (failure) snapshotsError = errText(failure);
 	const all =
-		tab === 'snapshots' && installed && current ? await read(snapshotsCache, current.id) : null;
+		tab === 'snapshots' && installed && current && !failure
+			? await read(snapshotsCache, current.id, (why) => (snapshotsError = why))
+			: null;
 	const tags = filterTags[filter];
 	// the list of a backup's parts is not a copy of anything
 	const listed =
@@ -403,6 +459,7 @@ export async function loadBackups(
 		allHere: tab === 'overview' && allBackupsHere(),
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total },
+		snapshotsError,
 		repoId: current?.id ?? null,
 		snapshots: snapshots
 			? snapshots

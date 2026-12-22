@@ -2,7 +2,7 @@
 // Copying in this process would share its few file threads: one dead network disk could then stop
 // every other request. The same bundle is started again with `--worker <op>` instead.
 import { spawn } from 'node:child_process';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
@@ -13,6 +13,7 @@ import {
 	holdWorkers,
 	keepArguments,
 	sliceFile,
+	WORKER_MARK,
 	WORKER_SLICE,
 	workerCommand
 } from './worker.ts';
@@ -59,6 +60,26 @@ export async function workersAlive(root = CGROUPS): Promise<boolean> {
 	}
 }
 
+/** Workers that ran without systemd-run: outside the slice, known by the mark in their environment. */
+export async function markedWorkers(proc = '/proc'): Promise<number[]> {
+	const found: number[] = [];
+	for (const name of await readdir(proc)) {
+		if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
+		// gone meanwhile, or the kernel's own: not one of them
+		const env = await readFile(`${proc}/${name}/environ`, 'utf8').catch(() => '');
+		if (env.split('\0').includes(`${WORKER_MARK}=1`)) found.push(Number(name));
+	}
+	return found;
+}
+const signalMarked = async (signal: NodeJS.Signals): Promise<void> => {
+	for (const pid of await markedWorkers())
+		try {
+			process.kill(pid, signal);
+		} catch {
+			/* gone */
+		}
+};
+
 /** How long the start of the agent waits for the old workers before it takes requests without them. */
 export const LEFTOVER_WAIT_MS = 15_000;
 
@@ -70,18 +91,28 @@ export const LEFTOVER_WAIT_MS = 15_000;
  */
 export async function endLeftovers(
 	steps = {
-		stop: () => exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 }),
-		kill: () => exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]),
-		alive: () => workersAlive(),
-		pause: () => delay(3000)
+		stop: async (): Promise<unknown> => {
+			await signalMarked('SIGTERM');
+			return exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 });
+		},
+		kill: async (): Promise<unknown> => {
+			await signalMarked('SIGKILL');
+			return exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]);
+		},
+		alive: async () => (await markedWorkers()).length > 0 || (await workersAlive()),
+		pause: () => delay(1000)
 	}
 ): Promise<void> {
 	for (let round = 0; ; round++) {
 		await steps.stop().catch((err: unknown) => {
 			if (round === 0) log.warn({ err }, 'could not stop the workers of the previous agent');
 		});
-		// no answer is not "none left"
-		if (!(await steps.alive().catch(() => true))) return;
+		// no answer is not "none left"; what was just asked to end gets a moment (restic takes its
+		// lock away)
+		for (let look = 0; look < 5; look++) {
+			if (!(await steps.alive().catch(() => true))) return;
+			if (look < 4) await steps.pause();
+		}
 		if (round === 0) log.warn('workers of the previous agent still run; heavy work waits');
 		await steps.kill().catch(() => undefined);
 		await steps.pause();

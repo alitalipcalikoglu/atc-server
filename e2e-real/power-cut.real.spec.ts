@@ -238,6 +238,19 @@ describe('a restore in place on a failing disk', () => {
 		db.$client.close();
 	}, 120_000);
 
+	// review: a disk that answered with an error was taken for "nothing to write"
+	it('is not called written when the disk refuses, and is taken back afterwards', async () => {
+		await prepare();
+		const { undo } = begin();
+		for (const step of steps(undo)) await step();
+		become('error');
+		await expect(wholeOnDisk({ a: agent, undo })).rejects.toThrow();
+		cut();
+		expect((await endInterruptedRestore({ db, agent }))?.failed).toEqual([]);
+		expect(value()).toBe('old');
+		db.$client.close();
+	}, 120_000);
+
 	it('changes nothing when the step cannot be written: the disk is full, or refuses', async () => {
 		await prepare();
 		const first = begin().undo;

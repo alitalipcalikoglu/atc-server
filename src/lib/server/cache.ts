@@ -53,7 +53,12 @@ export class Cached<T, A extends unknown[] = []> {
 		/** Most argument sets kept; the least recently used goes first (directory listings…). */
 		readonly maxEntries = DEFAULT_MAX_ENTRIES,
 		/** For big values: what one takes and what all kept may take; the newest is kept always. */
-		private readonly budget?: { bytesOf: (value: T) => number; max: number }
+		private readonly budget?: {
+			bytesOf: (value: T) => number;
+			max: number;
+			/** The cache let go of it. */
+			dropped?: (value: T) => void;
+		}
 	) {
 		registry.add(this);
 	}
@@ -68,11 +73,25 @@ export class Cached<T, A extends unknown[] = []> {
 	 * at any more (a stale one is still shown for one more TTL while its reload runs).
 	 */
 	sweep(now = Date.now()): void {
-		for (const [key, e] of this.entries) if (now - e.at > 2 * this.ttlMs) this.entries.delete(key);
+		for (const [key, e] of this.entries) if (now - e.at > 2 * this.ttlMs) this.drop(key);
+	}
+
+	private drop(key: string): void {
+		const e = this.entries.get(key);
+		if (e && this.entries.delete(key)) this.budget?.dropped?.(e.value);
+	}
+
+	/** Drops the entry used longest ago; false when there is none. */
+	dropOldest(): boolean {
+		const oldest = this.entries.keys().next().value;
+		if (oldest === undefined) return false;
+		this.drop(oldest);
+		return true;
 	}
 
 	/** Stores `value` as the newest entry, dropping the least recently used beyond the limit. */
 	private keep(key: string, value: T): void {
+		if (this.entries.get(key)?.value !== value) this.drop(key);
 		this.entries.delete(key);
 		this.entries.set(key, { at: Date.now(), value, bytes: this.budget?.bytesOf(value) });
 		const over = () =>
@@ -83,7 +102,7 @@ export class Cached<T, A extends unknown[] = []> {
 		while (over()) {
 			const oldest = this.entries.keys().next().value;
 			if (oldest === undefined) break;
-			this.entries.delete(oldest);
+			this.drop(oldest);
 		}
 	}
 
@@ -133,7 +152,7 @@ export class Cached<T, A extends unknown[] = []> {
 
 	/** A load under way may have read the old state: it still answers its callers, but is not kept. */
 	invalidate(): void {
-		this.entries.clear();
+		for (const key of [...this.entries.keys()]) this.drop(key);
 		this.pending.clear();
 	}
 
@@ -160,6 +179,7 @@ export class Cached<T, A extends unknown[] = []> {
 		const load: Promise<T> = detached(() => this.loader(...args))
 			.then((value) => {
 				if (this.pending.get(key) === load) this.keep(key, value);
+				else this.budget?.dropped?.(value);
 				return value;
 			})
 			.finally(() => {

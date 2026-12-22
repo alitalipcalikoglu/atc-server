@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The smallest server the documentation names: a whole system (systemd, Docker, the panel, a hosted
+# application, a database) that has 1 GB of memory and no swap, everything counted, with the heavy
+# work of the panel running at once (memory.mjs). The installation from a checkout builds the panel,
+# which a server does not do, so the limit comes after it, with a restart as on a small server.
+# Usage: bash scripts/os-test/memory.sh [ubuntu:24.04]   (needs Docker and root)
+set -uo pipefail
+. "$(dirname "$(readlink -f "$0")")/system.sh"
+name=atc-os-memory; limit=${MEMORY:-1g}; failed=""
+start_system "${1:-ubuntu:24.04}" "$name" "$name" || exit 1
+step() { $docker exec "$name" $node /src/scripts/os-test/memory.mjs "$1" || failed=1; }
+if $docker exec "$name" bash -c 'cd /src && ./install.sh --from /src --yes' >/tmp/atc-os-memory.log 2>&1; then
+	step before
+	$docker stop "$name" >/dev/null
+	$docker update --memory "$limit" --memory-swap "$limit" "$name" >/dev/null || failed=1
+	$docker start "$name" >/dev/null; booted "$name"
+	[ -n "$failed" ] || step load
+else
+	echo "FAIL install"; tail -15 /tmp/atc-os-memory.log; failed=1
+fi
+if [ -n "$failed" ] && [ -n "${KEEP:-}" ]; then echo "kept for a look: $name"; else $docker rm -fv "$name" >/dev/null; fi
+[ -z "$failed" ]

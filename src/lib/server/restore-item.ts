@@ -1,6 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { releaseList } from '#lib/server/snapshot-list.js';
 import { errMessage } from '#lib/server/error-text.js';
 import { log } from '#lib/server/log.js';
 import { randomUUID } from 'node:crypto';
@@ -327,17 +328,24 @@ type Opened = {
 };
 
 /** Reads the snapshot list on first use only: a restore of many items asks the repository once. */
-export function snapshotsOnce(run: BackupRunRow, deps: Deps): () => Promise<ResticSnapshot[]> {
+export function snapshotsOnce(
+	run: BackupRunRow,
+	deps: Deps
+): (() => Promise<ResticSnapshot[]>) & { release: () => void } {
 	let list: Promise<ResticSnapshot[]> | null = null;
-	return () => {
+	const read = () => {
 		const db = deps.db ?? getDb();
 		const repo = run.repoId ? getRepo(run.repoId, db) : null;
 		if (!repo) return Promise.resolve([]);
-		list ??= listSnapshots(repo, [], { db, agent: deps.agent });
+		list ??= listSnapshots(repo, [], { db, agent: deps.agent }, undefined, true);
 		// a failed read is tried again by the next item
 		list.catch(() => (list = null));
 		return list;
 	};
+	return Object.assign(read, {
+		/** The restore is over: the list's memory is free for others. */
+		release: () => void list?.then(releaseList, () => undefined)
+	});
 }
 
 /** One item back in its place, as a run of its own; it is all there afterwards or all as before. */
@@ -459,7 +467,10 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 				run,
 				async (archive) => {
 					const listed = snapshotsOnce(run, deps);
-					const result = await place({ run, archive, actor, deps, emit, signal, listed }, item);
+					const result = await place(
+						{ run, archive, actor, deps, emit, signal, listed },
+						item
+					).finally(listed.release);
 					emit('== done');
 					return result;
 				},
@@ -518,7 +529,10 @@ export function restoreAll(
 					const list = inOrder(items);
 					const listed = snapshotsOnce(run, deps);
 					for (const [n, item] of list.entries()) {
-						if (signal.aborted) throw new Error(JOB_STOPPED);
+						if (signal.aborted) {
+							listed.release();
+							throw new Error(JOB_STOPPED);
+						}
 						emit(`== ${n + 1}/${list.length} ${item.name}`);
 						await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
 							(e: unknown) => {
@@ -526,6 +540,7 @@ export function restoreAll(
 							}
 						);
 					}
+					listed.release();
 					emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
 					if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
 					return { ok: true };

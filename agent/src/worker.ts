@@ -27,6 +27,12 @@ IOWeight=10
 MemoryMax=75%
 `;
 
+/**
+ * In the environment of a worker outside the slice, and of all it starts: the agent's service leaves
+ * its children running when it stops, and the next agent finds them by this.
+ */
+export const WORKER_MARK = 'ATC_BACKGROUND_WORKER';
+
 export type WorkerOptions = {
 	/** Keep the memory, page cache included, small: copies, archives, backups. Builds need more. */
 	quiet?: boolean;
@@ -120,5 +126,8 @@ export const asWorker = (
 	assertNoLeftovers();
 	if (mode === 'plain') return { cmd, args };
 	if (mode === 'scope') return workerCommand(cmd, args, opts);
-	return { cmd: 'nice', args: ['-n', '19', ...lastInLine(cmd, args, opts ?? {})] };
+	return {
+		cmd: 'nice',
+		args: ['-n', '19', 'env', `${WORKER_MARK}=1`, ...lastInLine(cmd, args, opts ?? {})]
+	};
 };

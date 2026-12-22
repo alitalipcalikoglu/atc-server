@@ -1,5 +1,7 @@
 // The contents page of an opened backup: what is in it, whether it is on the server now and what
 // stands in the way of putting it back.
+import { ListTooLong, releaseList } from '#lib/server/snapshot-list.js';
+import { listSnapshots } from '#lib/server/backups.js';
 import { withArchive } from '#lib/server/archive.js';
 import { listApps } from '#lib/server/apps.js';
 import { getRun, type BackupRunRow } from '#lib/server/backups.js';
@@ -71,11 +73,21 @@ export function openedBackup(id: number): BackupRunRow | null {
 
 export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 	const a = defaultAgent;
+	const repo = run.repoId ? getRepo(run.repoId) : null;
 	const [all, containers] = await Promise.all([
-		run.repoId ? snapshotsCache.get(run.repoId).catch(() => null) : null,
+		repo
+			? snapshotsCache.get(repo.id).catch((e: unknown) =>
+					// too long for the page's list: the lean one, only for this look
+					e instanceof ListTooLong
+						? listSnapshots(repo, [], {}, undefined, true).then(
+								(list) => (releaseList(list), list),
+								() => null
+							)
+						: null
+				)
+			: null,
 		listContainers(true).catch(() => [])
 	]);
-	const repo = run.repoId ? getRepo(run.repoId) : null;
 	const snapshots = sameBackup(
 		all ?? [],
 		run.snapshotId ?? '',

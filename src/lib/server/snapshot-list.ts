@@ -3,18 +3,81 @@
 // list takes is counted, so a huge repository ends in a message, not in a panel without memory.
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 
-/** What one list may take; a repository of 100 000 snapshots of the same folders stays below. */
+/** What the list of a page may take; a repository of 100 000 snapshots of the same folders stays below. */
 export const SNAPSHOT_LIST_MAX_BYTES = 64 * 1024 * 1024;
+/**
+ * What all of them may take together: those being read, those the pages keep and those a job works
+ * with (review: only finished ones were counted). Half of the panel's heap (256 MB).
+ */
+export const SNAPSHOT_TOTAL_BYTES = 128 * 1024 * 1024;
 /** A row without its shared texts: ids, time, figures (measured in snapshot-list.spec.ts). */
 const ROW_BYTES = 600;
+/** The same without the figures. */
+const LEAN_ROW_BYTES = 350;
 /** What V8 needs around a text or an entry of a list. */
 const ENTRY_BYTES = 40;
+
+type Token = { bytes: number };
+const held = new Set<Token>();
+const owners = new WeakMap<readonly ResticSnapshot[], Token>();
+/** A list nobody gave back (its job died): it stops counting when it is really gone. */
+const lost = new FinalizationRegistry<Token>((t) => held.delete(t));
+/** What all lists take now (tests). */
+export const snapshotBytes = (): number => [...held].reduce((sum, t) => sum + t.bytes, 0);
+
+/** Drops one list that is only kept for speed; false when there is none. */
+let relieve = (): boolean => false;
+export const onSnapshotPressure = (drop: () => boolean): void => void (relieve = drop);
+
+/** The list is not needed any more: its share is free for others. */
+export function releaseList(rows: readonly ResticSnapshot[] | null | undefined): void {
+	const token = rows && owners.get(rows);
+	if (token) held.delete(token);
+}
+
+/** `size`: the list alone is over its limit; `shared`: other lists leave it no room right now. */
+export class ListTooBig extends Error {
+	constructor(readonly why: 'size' | 'shared') {
+		super(`snapshot list: ${why}`);
+	}
+}
+
+/** What the reader of such a repository hears: the message says what goes on working. */
+export class ListTooLong extends Error {}
 
 export class SnapshotList {
 	readonly rows: ResticSnapshot[] = [];
 	bytes = 0;
+	private readonly token: Token = { bytes: 0 };
 	private readonly texts = new Map<string, string>();
 	private readonly lists = new Map<string, string[]>();
+
+	/** `lean`: without the figures, for a job that needs every snapshot of a huge repository. */
+	constructor(private readonly lean = false) {
+		held.add(this.token);
+	}
+
+	/** Books what was added since; throws when it is too much, and the list is of no use then. */
+	book(): void {
+		this.token.bytes = this.bytes;
+		const max = this.lean ? SNAPSHOT_TOTAL_BYTES : SNAPSHOT_LIST_MAX_BYTES;
+		let why: 'size' | 'shared' | null = this.bytes > max ? 'size' : null;
+		while (!why && snapshotBytes() > SNAPSHOT_TOTAL_BYTES) if (!relieve()) why = 'shared';
+		if (!why) return;
+		this.drop();
+		throw new ListTooBig(why);
+	}
+
+	/** Read to its end: whoever got the rows gives them back with `releaseList`. */
+	done(): ResticSnapshot[] {
+		owners.set(this.rows, this.token);
+		lost.register(this.rows, this.token);
+		return this.rows;
+	}
+
+	drop(): void {
+		held.delete(this.token);
+	}
 
 	private text(value: string): string {
 		const kept = this.texts.get(value);
@@ -36,9 +99,10 @@ export class SnapshotList {
 	}
 
 	add(s: ResticSnapshot): void {
-		this.bytes += ROW_BYTES;
+		this.bytes += this.lean ? LEAN_ROW_BYTES : ROW_BYTES;
 		this.rows.push({
 			...s,
+			...(this.lean ? { summary: null } : {}),
 			hostname: this.text(s.hostname),
 			paths: this.list(s.paths),
 			tags: this.list(s.tags)

@@ -2,6 +2,26 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.58.0] - 2026-12-22
+
+### Güvenlik
+
+- İki adımlı doğrulama, kurtarma kodları ve parola aynı anda iki yerden değiştirilirse yalnızca biri uygulanıyor, diğeri bunu söylüyor. Eskiden gösterilen kurtarma kodları geçersiz kalabiliyordu.
+- Güncelleyin.
+
+### Düzeltilenler
+
+- Geri yükleme sırasında disk hata verirse dosyalar yazılmış sayılabiliyordu. Artık geri yükleme başarısız oluyor ve eski veriler yerine konuyor.
+- Kaynak sınırı kurulamayan sunucularda, sunucu servisi yeniden başlarken önceki ağır işler fark edilmiyordu.
+- Önceki bir iş sürerken kapsayıcı kaldırma, yeniden adlandırma ve uygulama silme de bekletiliyor. Başlatma ve durdurma çalışmaya devam ediyor.
+- Yarıda kalan bir toplu silmeden sonra depoya erişilemezse yedekler tam görünmeye devam edebiliyordu. Durumları artık depo yeniden okunana kadar bilinmiyor sayılıyor.
+- Yedek listesi gösterilemediğinde sayfada gerçek neden yazıyor.
+
+### İyileştirmeler
+
+- Saklama kuralları, geri yükleme ve toplu silme, sayfada listelenemeyecek kadar büyük depolarda da çalışıyor.
+- Aynı anda okunan ve saklanan yedek listeleri ortak bir bellek sınırını paylaşıyor.
+
 ## [1.57.0] - 2026-12-22
 
 ### Güvenlik

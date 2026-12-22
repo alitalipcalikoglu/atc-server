@@ -1,0 +1,1 @@
+ALTER TABLE `backup_set` ADD `unchecked` integer DEFAULT false NOT NULL;

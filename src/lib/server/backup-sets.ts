@@ -28,7 +28,7 @@ export function recordSet(
 /** The outcome of the backup of `filesId`, once it is known. */
 export function setStatus(repoId: string, filesId: string, status: SetStatus, db: Db = getDb()) {
 	db.update(backupSet)
-		.set({ status })
+		.set({ status, unchecked: false })
 		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
 		.run();
 }
@@ -77,7 +77,10 @@ export function setsOfRepo(
 			.from(backupSet)
 			.where(eq(backupSet.repoId, repoId))
 			.all()
-			.map((r) => [r.partId, { filesId: r.filesId, status: r.status as SetStatus }])
+			.map((r) => [
+				r.partId,
+				{ filesId: r.filesId, status: r.unchecked ? null : (r.status as SetStatus) }
+			])
 	);
 }
 
@@ -87,6 +90,27 @@ export function forgetSetParts(repoId: string, ids: readonly string[], db: Db = 
 		db.delete(backupSet)
 			.where(and(eq(backupSet.repoId, repoId), inArray(backupSet.partId, ids.slice(i, i + 500))))
 			.run();
+}
+
+export const hasUnchecked = (repoId: string, db: Db = getDb()): boolean =>
+	db
+		.select({ id: backupSet.partId })
+		.from(backupSet)
+		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.unchecked, true)))
+		.limit(1)
+		.get() !== undefined;
+
+/** The backups `ids` are parts of: their outcome is not known until the repository is read again. */
+export function markUnchecked(repoId: string, ids: readonly string[], db: Db = getDb()): void {
+	db.transaction((tx) => {
+		const own = tx as unknown as Db;
+		for (const filesId of new Set(filesOfSetParts(repoId, ids, own).values()))
+			own
+				.update(backupSet)
+				.set({ unchecked: true })
+				.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
+				.run();
+	});
 }
 
 /**
@@ -125,7 +149,13 @@ export function reconcileSets(
 		.where(eq(backupSet.repoId, repoId))
 		.all()
 		.filter((r) => !present.has(r.partId));
-	if (gone.length === 0) return 0;
+	const compared = () =>
+		db
+			.update(backupSet)
+			.set({ unchecked: false })
+			.where(and(eq(backupSet.repoId, repoId), eq(backupSet.unchecked, true)))
+			.run();
+	if (gone.length === 0) return (compared(), 0);
 	db.transaction((tx) => {
 		forgetSetParts(
 			repoId,
@@ -138,6 +168,7 @@ export function reconcileSets(
 					.set({ status: 'partial' })
 					.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
 					.run();
+		compared();
 	});
 	return gone.length;
 }
@@ -145,9 +176,9 @@ export function reconcileSets(
 /** The outcome written down for the backup of `filesId`; null when none is known. */
 export function getSetStatus(repoId: string, filesId: string, db: Db = getDb()): SetStatus {
 	const row = db
-		.select({ status: backupSet.status })
+		.select({ status: backupSet.status, unchecked: backupSet.unchecked })
 		.from(backupSet)
 		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
 		.get();
-	return (row?.status as SetStatus | undefined) ?? null;
+	return row?.unchecked ? null : ((row?.status as SetStatus | undefined) ?? null);
 }

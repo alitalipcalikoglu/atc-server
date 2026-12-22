@@ -11,14 +11,17 @@ import { and, eq, like, desc } from 'drizzle-orm';
 import { dbDump, backupRun } from '#lib/server/db/schema.js';
 import {
 	forgetSetParts,
+	hasUnchecked,
 	letGoOfParts,
+	markUnchecked,
 	reconcileSets,
 	type SetStatus,
 	setsOfRepo,
 	getSetStatus
 } from '#lib/server/backup-sets.js';
 import { formatBytes } from '#lib/format.js';
-import { SNAPSHOT_LIST_MAX_BYTES, SnapshotList } from '#lib/server/snapshot-list.js';
+import { BusyError } from '#lib/server/busy.js';
+import { ListTooBig, ListTooLong, releaseList, SnapshotList } from '#lib/server/snapshot-list.js';
 import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { hostname } from 'node:os';
@@ -30,6 +33,7 @@ import {
 	listRestores,
 	depsOf,
 	inTurn,
+	repoBusy,
 	recorded,
 	progressLines,
 	message,
@@ -44,16 +48,31 @@ import { z } from 'zod';
 /**
  * Every snapshot of the repository carrying every tag of `tags`, newest first. Review: the page read
  * `--latest 200`, which is 200 of each host and path (unbounded with a list of parts per backup)
- * and came in one answer; now the agent streams them in pages that each fit a frame.
+ * and came in one answer; now the agent streams them in pages that each fit a frame. The rows count
+ * against the memory all lists share until `releaseList`.
  */
 export async function listSnapshots(
 	repo: BackupRepo,
 	tags: string[] = [],
 	deps: Deps = {},
-	signal?: AbortSignal
+	signal?: AbortSignal,
+	/** Without the figures: for a job, which has to work on a huge repository too. */
+	lean = false
 ): Promise<ResticSnapshot[]> {
-	const list = await allSnapshots(repo, agentOf(deps), signal, tags);
+	const list = await allSnapshots(repo, agentOf(deps), signal, tags, lean);
 	return list.sort((a, b) => (a.time === b.time ? 0 : a.time < b.time ? 1 : -1));
+}
+
+/**
+ * The list for a page. A deletion that ended without anybody knowing what is left is compared with
+ * it, unless something works on the repository: a part it just saved would look let go of.
+ */
+export async function listForPage(repo: BackupRepo, deps: Deps = {}): Promise<ResticSnapshot[]> {
+	const db = deps.db ?? getDb();
+	const compare = hasUnchecked(repo.id, db) && !repoBusy(repo.id);
+	const list = await listSnapshots(repo, [], deps);
+	if (compare && !repoBusy(repo.id)) reconcileSets(repo.id, new Set(list.map((s) => s.id)), db);
+	return list;
 }
 
 /** One snapshot by id or prefix, as the repository has it now; null when it has none. */
@@ -228,6 +247,10 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 					for (let i = 0; i < ids.length; i += 100) {
 						const chunk = ids.slice(i, i + 100);
 						emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+						// review: before the group goes, on the disk: when it ends half done and the repository
+						// does not answer either, the record says "not known" until a list is read again
+						markUnchecked(repo.id, chunk, db);
+						await onDisk(db);
 						const r = await a
 							.call(
 								'restic.forget-snapshots',
@@ -236,8 +259,11 @@ export function forgetSnapshots(repo: BackupRepo, ids: string[], deps: Deps = {}
 							)
 							.catch(async (e: unknown) => {
 								// it may have let go of some of them: the repository says which
-								await allSnapshots(repo, a).then(
-									(list) => reconcileSets(repo.id, new Set(list.map((s) => s.id)), db),
+								await listSnapshots(repo, [], { db, agent: a }, undefined, true).then(
+									(list) => {
+										reconcileSets(repo.id, new Set(list.map((x) => x.id)), db);
+										releaseList(list);
+									},
 									(err: unknown) =>
 										log.warn(
 											{ err, repo: repo.name },
@@ -268,14 +294,14 @@ async function allSnapshots(
 	repo: BackupRepo,
 	a: AgentLike,
 	signal?: AbortSignal,
-	tags: string[] = []
+	tags: string[] = [],
+	lean = false
 ): Promise<ResticSnapshot[]> {
-	const list = new SnapshotList();
-	const out = list.rows;
+	const list = new SnapshotList(lean);
 	const page = z.object({ snapshots: z.array(resticSnapshot) });
 	const full = new AbortController();
-	const { count } = await a
-		.call(
+	try {
+		const { count } = await a.call(
 			'restic.snapshot-list',
 			{ repo: repo.spec, tags },
 			{
@@ -285,18 +311,48 @@ async function allSnapshots(
 					const p = page.safeParse(data);
 					if (!p.success || full.signal.aborted) return;
 					for (const s of p.data.snapshots) list.add(s);
-					if (list.bytes > SNAPSHOT_LIST_MAX_BYTES) full.abort();
+					try {
+						list.book();
+					} catch (e) {
+						full.abort(e);
+					}
 				}
 			}
-		)
-		.catch((e: unknown) => {
-			if (full.signal.aborted)
-				throw new Error(m.backup_error_list_too_big({ count: out.length }), { cause: e });
-			throw e;
-		});
-	// a page lost on the way would make what it held look let go of
-	if (out.length !== count) throw new Error(`snapshot list incomplete: ${out.length} of ${count}`);
-	return out;
+		);
+		full.signal.throwIfAborted();
+		// a page lost on the way would make what it held look let go of
+		if (list.rows.length !== count)
+			throw new Error(`snapshot list incomplete: ${list.rows.length} of ${count}`);
+		return list.done();
+	} catch (e) {
+		const count = list.rows.length;
+		list.drop();
+		const why: unknown = full.signal.reason;
+		if (!(why instanceof ListTooBig)) throw e;
+		if (why.why === 'shared') throw new BusyError(m.backup_error_lists_busy(), { cause: e });
+		throw new ListTooLong(
+			lean ? m.backup_error_list_beyond({ count }) : m.backup_error_list_too_big({ count }),
+			{ cause: e }
+		);
+	}
+}
+
+type Keeping = { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void };
+type Kept = { kept: number; removed: number; pruned: boolean };
+/** Applies the policy (see keepWhole) to every snapshot of the repository. */
+export async function keepWholeBackups(
+	repo: BackupRepo,
+	policy: ResticPolicy,
+	prune: boolean,
+	o: Keeping
+): Promise<Kept> {
+	// without the figures: it is what makes a repository too big for the page small again
+	const snapshots = await allSnapshots(repo, o.a, o.signal, [], true);
+	try {
+		return await keepWhole(repo, snapshots, policy, prune, o);
+	} finally {
+		releaseList(snapshots);
+	}
 }
 
 /**
@@ -305,20 +361,15 @@ async function allSnapshots(
  * are the runs this panel recorded under it, and its list of parts; what no record names is grouped
  * by its tags, as restic groups it.
  */
-export async function keepWholeBackups(
+async function keepWhole(
 	repo: BackupRepo,
+	snapshots: ResticSnapshot[],
 	policy: ResticPolicy,
 	prune: boolean,
-	{
-		db,
-		a,
-		signal,
-		emit
-	}: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
-): Promise<{ kept: number; removed: number; pruned: boolean }> {
+	{ db, a, signal, emit }: Keeping
+): Promise<Kept> {
 	// review: every snapshot of the repository, not the last ones of each path (a list cut short
 	// left parts without their backup, and pending ones unseen)
-	const snapshots = await allSnapshots(repo, a, signal);
 	// parts let go elsewhere (by hand, by another panel) are no parts any more
 	reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
 	// a run cut short first finishes what it began; weighed again, the policy could keep the rest

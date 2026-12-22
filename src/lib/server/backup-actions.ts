@@ -1,5 +1,6 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
+import { releaseList } from '#lib/server/snapshot-list.js';
 import { errText } from '#lib/server/error-text.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -470,12 +471,13 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 			// the lists of parts are not on the page: they stay, and retention keeps them in bounds
 			let listed: Awaited<ReturnType<typeof listSnapshots>>;
 			try {
-				listed = await listSnapshots(repo, filter === 'all' ? [] : [filter]);
+				listed = await listSnapshots(repo, filter === 'all' ? [] : [filter], {}, undefined, true);
 			} catch (e) {
 				// review: a repository that did not answer was called an empty one
 				return invalid('deleteAllSnapshots', errText(e));
 			}
 			const all = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));
+			releaseList(listed);
 			if (all.length === 0) return invalid('deleteAllSnapshots', m.backup_error_snapshot_gone());
 			return startAudited(
 				event,

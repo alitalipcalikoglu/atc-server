@@ -4,7 +4,7 @@ import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { getOp } from './ops/registry.ts';
 import { claimResources, resourcesOf } from './resource-lock.ts';
-import { inLine, LEFTOVER_CONFLICTS } from './limiter.ts';
+import { conflictsWithLeftovers, inLine } from './limiter.ts';
 import { assertNoLeftovers } from './worker.ts';
 import { runInWorker, WORKER_OPS } from './worker-process.ts';
 import { isOpName } from '../../src/lib/shared/agent/ops.ts';
@@ -96,7 +96,7 @@ export async function handleLine(
 		});
 		return;
 	}
-	if (LEFTOVER_CONFLICTS.has(op))
+	if (conflictsWithLeftovers(op, p.data))
 		try {
 			assertNoLeftovers();
 		} catch (err) {

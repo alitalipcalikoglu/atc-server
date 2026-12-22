@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,13 +22,14 @@ vi.mock('./exec.ts', async (orig) => ({
 		});
 	}
 }));
-const { chooseExpansion, endLeftovers, startWorkers, workersAlive } =
+const { chooseExpansion, endLeftovers, markedWorkers, startWorkers, workersAlive } =
 	await import('./worker-process.ts');
 const {
 	asWorker,
 	enableWorkers,
 	holdWorkers,
 	keepArguments,
+	WORKER_MARK,
 	WORKER_SLICE,
 	workerCommand,
 	workerState
@@ -54,16 +57,31 @@ describe('chooseExpansion', () => {
 describe('the workers of an agent that is gone', () => {
 	it('are asked, killed and waited for until none is left', async () => {
 		const did: string[] = [];
-		let left = 3;
+		// five looks in each round before it is killed
+		let left = 13;
 		await endLeftovers({
 			stop: () => (did.push('stop'), Promise.reject(new Error('timed out'))),
 			kill: () => (did.push('kill'), Promise.resolve({ code: 0, stdout: '', stderr: '' })),
 			// an answer that does not come is not "none left"
 			alive: () =>
-				--left === 1 ? Promise.reject(new Error('no answer')) : Promise.resolve(left > 0),
+				--left === 7 ? Promise.reject(new Error('no answer')) : Promise.resolve(left > 0),
 			pause: () => Promise.resolve()
 		});
 		expect(did).toEqual(['stop', 'kill', 'stop', 'kill', 'stop']);
+	});
+
+	// review: started without systemd-run they are in no slice, live on after the agent, and nobody
+	// looked for them
+	it('are found by their mark outside the slice, with what they started', async () => {
+		const run = ['env', `${WORKER_MARK}=1`, 'sh', '-c', 'sleep 60 & echo $!; wait'];
+		const child = spawn(run[0]!, run.slice(1), { stdio: ['ignore', 'pipe', 'ignore'] });
+		const [line] = (await once(child.stdout, 'data')) as [Buffer];
+		const inner = Number(line.toString());
+		expect(await markedWorkers()).toEqual(expect.arrayContaining([child.pid, inner]));
+		process.kill(inner);
+		child.kill();
+		await once(child, 'close');
+		expect(await markedWorkers()).not.toContain(child.pid);
 	});
 
 	it('are found by the processes in the slice, not by the state of the unit', async () => {
@@ -91,6 +109,8 @@ describe('the workers of an agent that is gone', () => {
 				args: [
 					'-n',
 					'19',
+					'env',
+					'ATC_BACKGROUND_WORKER=1',
 					'ionice',
 					'-c3',
 					'choom',

@@ -5,8 +5,8 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { exec } from '../agent/src/exec.js';
-import { WORKER_SLICE, workerCommand } from '../agent/src/worker.js';
-import { endLeftovers, workersAlive } from '../agent/src/worker-process.js';
+import { asWorker, enableWorkers, WORKER_SLICE, workerCommand } from '../agent/src/worker.js';
+import { endLeftovers, markedWorkers, workersAlive } from '../agent/src/worker-process.js';
 
 const ready = existsSync('/run/systemd/system') && process.getuid?.() === 0;
 if (!ready) console.warn('worker-leftovers.real: skipped, it needs root and systemd');
@@ -30,6 +30,19 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 		expect(kills).toBeGreaterThan(0);
 		await gone;
 		expect(await workersAlive()).toBe(false);
+
+		// one that ran without systemd-run: in no slice, known by its mark (review)
+		enableWorkers('nice');
+		const outside = asWorker('bash', ['-c', 'trap "" TERM; while :; do sleep 1; done']);
+		enableWorkers('plain');
+		const stray = spawn(outside.cmd, outside.args, { stdio: 'ignore', detached: true });
+		const strayGone = new Promise((done) => stray.once('close', done));
+		await vi.waitFor(async () => expect((await markedWorkers()).length).toBeGreaterThan(0), {
+			timeout: 10_000
+		});
+		await endLeftovers();
+		await strayGone;
+		expect(await markedWorkers()).toEqual([]);
 		// the slice takes new work again
 		const again = workerCommand('true', []);
 		await exec(again.cmd, again.args);

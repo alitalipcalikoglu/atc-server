@@ -353,10 +353,18 @@ defineOp('fs.mkdir', async ({ path, mode }) => {
 defineOp('fs.sync', async ({ paths }) => {
 	// one path of each file system
 	const disks = new Map<number, string>();
-	for (const p of paths) {
-		const st = await stat(p).catch(() => null);
-		if (st) disks.set(st.dev, p);
-	}
+	for (const p of paths)
+		// one that is gone (it moved to its place) stands for the folder it was in; any other answer is
+		// the disk's: nothing may be called written then (review)
+		for (let at = p; ; at = dirname(at)) {
+			const st = await stat(at).catch((e: NodeJS.ErrnoException) => {
+				if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+				throw fsError(e, at);
+			});
+			if (!st) continue;
+			disks.set(st.dev, at);
+			break;
+		}
 	if (disks.size > 0) await exec('sync', ['-f', '--', ...disks.values()], { timeoutMs: 600_000 });
 	return { ok: true as const };
 });
