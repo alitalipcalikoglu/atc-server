@@ -72,6 +72,18 @@ export function partsInManifest(
 	filesId: string,
 	all: readonly { id: string }[]
 ): Set<string> | null {
+	return manifestParts(text, filesId, all)?.found ?? null;
+}
+
+/**
+ * The parts a list names, split into those `all` holds and how many it does not (gone, or past the
+ * end of a list that was cut); null for a list of another backup or not a list.
+ */
+export function manifestParts(
+	text: string,
+	filesId: string,
+	all: readonly { id: string }[]
+): { found: Set<string>; missing: number } | null {
 	let data: z.infer<typeof manifest>;
 	try {
 		data = manifest.parse(JSON.parse(text));
@@ -79,7 +91,11 @@ export function partsInManifest(
 		return null;
 	}
 	if (!filesId.startsWith(data.files)) return null;
-	return new Set(all.filter((s) => data.parts.some((p) => s.id.startsWith(p))).map((s) => s.id));
+	const found = new Set(
+		all.filter((s) => data.parts.some((p) => s.id.startsWith(p))).map((s) => s.id)
+	);
+	const missing = data.parts.filter((p) => !all.some((s) => s.id.startsWith(p))).length;
+	return { found, missing };
 }
 
 /** How the backup went, as its list says; null for a list written before 1.48.0 or unreadable. */

@@ -223,14 +223,29 @@ export function dockerBlocked(
 	return stranger ? m.restore_error_container({ name: source.name }) : null;
 }
 
+/**
+ * The stack's file with the images its old containers ran (review: a create from it, then an `up`
+ * from the stack's own file, saw another config and made the containers again from the tag). Kept
+ * beside the stack's file: that one is never changed, so a cut leaves nothing to put back.
+ */
+export const OLD_IMAGES_FILE = '.atc-old-images.yaml';
+const fileOf = (d: { images?: ImagePins }) =>
+	d.images && Object.keys(d.images).length > 0 ? OLD_IMAGES_FILE : STACK_FILE;
 const compose = (
 	ctx: DockerCtx,
-	d: { name: string; dir: string },
+	d: { name: string; dir: string; images?: ImagePins },
 	verb: 'up' | 'create' | 'down'
 ) =>
 	ctx.a.call(
 		'docker.compose',
-		{ project: d.name, dir: d.dir, file: STACK_FILE, verb, removeVolumes: false },
+		{
+			project: d.name,
+			dir: d.dir,
+			// down finds the containers by their project, whatever file they were made from
+			file: verb === 'down' ? STACK_FILE : fileOf(d),
+			verb,
+			removeVolumes: false
+		},
 		{
 			timeoutMs: 30 * 60_000,
 			onEvent: (_e, data) => ctx.emit(String((data as { line?: string }).line ?? ''))
@@ -273,24 +288,9 @@ function definitionOf(
  */
 async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
 	if (d.kind === 'stack') {
-		if (!d.images || Object.keys(d.images).length === 0) return create(ctx, d);
-		// pinned for the create only: the stack's own file keeps its tags for later deploys
-		const file = `${d.dir}/${STACK_FILE}`;
-		const written = (
-			await ctx.a.call(
-				'fs.read',
-				{ path: file, maxBytes: MAX_COMPOSE_BYTES },
-				{ timeoutMs: 20_000 }
-			)
-		).content;
-		const write = (content: string) =>
-			ctx.a.call(
-				'fs.write',
-				{ path: file, content, encoding: 'utf8', mode: 0o640, createOnly: false },
-				{ timeoutMs: 20_000 }
-			);
+		if (fileOf(d) === STACK_FILE) return create(ctx, d);
 		const here = new Set((await listImages()).flatMap((i) => [i.id, ...(i.digests ?? [])]));
-		for (const [service, image] of Object.entries(d.images))
+		for (const [service, image] of Object.entries(d.images ?? {}))
 			if (!here.has(image)) {
 				if (!image.includes('@sha256:'))
 					throw new Error(m.restore_error_old_image({ name: service, image }));
@@ -298,13 +298,9 @@ async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
 					throw new Error(m.restore_error_old_image({ name: service, image }), { cause: e });
 				});
 			}
-		ctx.emit(`-- images of the old containers: ${Object.values(d.images).join(', ')}`);
-		await write(pinImages(written, d.images));
-		try {
-			return await create(ctx, d);
-		} finally {
-			await write(written);
-		}
+		ctx.emit(`-- images of the old containers: ${Object.values(d.images ?? {}).join(', ')}`);
+		await writeOldImages(ctx, d);
+		return create(ctx, d);
 	}
 	if (!d.imageId && !d.imageRef) return create(ctx, d);
 	for (const name of new Set(['atc', ...d.spec.networks]))
@@ -377,6 +373,27 @@ async function createPinned(ctx: RestoreContext, d: Definition, pins: ImagePins)
 		);
 	}
 	return create(ctx, d);
+}
+/** Writes the stack's file with its old images pinned next to it (again after a cut: the same). */
+async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { kind: 'stack' }>) {
+	const own = (
+		await ctx.a.call(
+			'fs.read',
+			{ path: `${d.dir}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
+			{ timeoutMs: 20_000 }
+		)
+	).content;
+	await ctx.a.call(
+		'fs.write',
+		{
+			path: `${d.dir}/${OLD_IMAGES_FILE}`,
+			content: pinImages(own, d.images ?? {}),
+			encoding: 'utf8',
+			mode: 0o640,
+			createOnly: false
+		},
+		{ timeoutMs: 20_000 }
+	);
 }
 /** The image each service of a stack runs: by digest, or by id for one built here. */
 async function imagesOf(containers: readonly { id: string }[]): Promise<ImagePins> {
@@ -748,7 +765,14 @@ export async function putDockerBack(
 			if (!now.has(v)) await ctx.a.call('docker.volume.create', { name: v }, { timeoutMs: 60_000 });
 			await fillVolume(ctx, before.get(v)!, path);
 		}
-		if (old) await up(ctx, old);
+		if (old?.kind === 'stack' && fileOf(old) === OLD_IMAGES_FILE) {
+			// made before a cut: up from the same pinned file, so nothing is made again from a tag
+			await writeOldImages(ctx, old);
+			await up(ctx, old);
+			await ctx.a
+				.call('fs.delete', { paths: [`${old.dir}/${OLD_IMAGES_FILE}`], recursive: false })
+				.catch(() => undefined);
+		} else if (old) await up(ctx, old);
 	} catch (e) {
 		// the admin hears where the old data waits: it is there and nowhere else
 		const left = [];

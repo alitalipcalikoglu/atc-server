@@ -565,31 +565,43 @@ const warm = samples.filter((r) => r.t > Math.min(WARMUP_S, (MINUTES * 60) / 2))
 const early = warm.slice(0, Math.max(1, Math.floor(warm.length / 4)));
 const late = samples.slice(-fifth);
 const problems = [];
+/**
+ * What went wrong, each with its kind: `budget` (slower or larger than allowed: measured all the
+ * same) or `failure` (the service failed, or a protection did not answer). A comparison of versions
+ * fails on failures only (scripts/perf-verdict.mjs).
+ */
+const findings = [];
+const problem = (kind, code, text) => {
+	findings.push({ kind, code, text });
+	problems.push(text);
+};
 for (const k of ['panel', 'agent']) {
 	const restarted = new Set(samples.map((r) => r[`${k}Pid`])).size > 1;
-	if (restarted) problems.push(`${k} restarted during the run`);
+	if (restarted) problem('failure', 'restart', `${k} restarted during the run`);
 	const grow = med(late, `${k}Rss`) - med(early, `${k}Rss`);
-	if (grow > GROWTH_MB) problems.push(`${k} RSS grew ${grow.toFixed(1)} MB after the warm-up`);
+	if (grow > GROWTH_MB)
+		problem('budget', 'rss-growth', `${k} RSS grew ${grow.toFixed(1)} MB after the warm-up`);
 	const fds = med(late, `${k}Fds`) - med(early, `${k}Fds`);
-	if (fds > GROWTH_FDS) problems.push(`${k} file descriptors grew by ${fds}`);
+	if (fds > GROWTH_FDS) problem('budget', 'fd-growth', `${k} file descriptors grew by ${fds}`);
 }
 // the agent's heap: growth here is a leak whatever the RSS does
 const heapGrow = med(late, 'agentHeap') - med(early, 'agentHeap');
 if (Number.isFinite(heapGrow) && heapGrow > GROWTH_MB / 2)
-	problems.push(`agent heap grew ${heapGrow.toFixed(1)} MB after the warm-up`);
+	problem('budget', 'heap-growth', `agent heap grew ${heapGrow.toFixed(1)} MB after the warm-up`);
 const p95 = pct(
 	samples.map((r) => r.p95),
 	95
 );
-if (p95 > P95_MS) problems.push(`p95 ${p95} ms > ${P95_MS}`);
+if (p95 > P95_MS) problem('budget', 'p95', `p95 ${p95} ms > ${P95_MS}`);
 // the database: a WAL that keeps growing is a reader or a checkpoint that never finishes
 const walMax = Math.max(0, ...samples.map((r) => r.walMb));
-if (walMax > WAL_MB) problems.push(`WAL reached ${walMax} MB > ${WAL_MB}`);
+if (walMax > WAL_MB) problem('budget', 'wal', `WAL reached ${walMax} MB > ${WAL_MB}`);
 const queryP95 = pct(
 	samples.map((r) => r.queryMs),
 	95
 );
-if (queryP95 > QUERY_MS) problems.push(`database reads p95 ${queryP95} ms > ${QUERY_MS}`);
+if (queryP95 > QUERY_MS)
+	problem('budget', 'query-p95', `database reads p95 ${queryP95} ms > ${QUERY_MS}`);
 // a blocked event loop stops every page at once; the median rides over a single slow minute
 const loop = Object.fromEntries(
 	['panelLoopP99', 'agentLoopP99'].map((k) => [
@@ -601,19 +613,21 @@ const loop = Object.fromEntries(
 	])
 );
 for (const [k, v] of Object.entries(loop))
-	if (v > LOOP_MS) problems.push(`${k} median ${v} ms > ${LOOP_MS}`);
-if (totals.status5xx > 0) problems.push(`${totals.status5xx} answers 5xx`);
-if (totals.errors > 0) problems.push(`${totals.errors} requests failed`);
-if (totals.unexpected > 0) problems.push(`${totals.unexpected} unexpected answers`);
+	if (v > LOOP_MS) problem('budget', 'event-loop', `${k} median ${v} ms > ${LOOP_MS}`);
+if (totals.status5xx > 0) problem('failure', '5xx', `${totals.status5xx} answers 5xx`);
+if (totals.errors > 0) problem('failure', 'request-errors', `${totals.errors} requests failed`);
+if (totals.unexpected > 0)
+	problem('failure', 'unexpected-answers', `${totals.unexpected} unexpected answers`);
 // every path of the valid traffic answered often enough to be measured
 for (const path of [...PAGES, ...API.map((p) => `/api/v1/${p}`), ...STREAM_PATHS]) {
 	const want = STREAM_PATHS.includes(path) ? MIN_OK_STREAM : MIN_OK;
 	const got = okByPath.get(path) ?? 0;
-	if (got < want) problems.push(`${path}: ${got} successful answers < ${want}`);
+	if (got < want)
+		problem('failure', 'missing-answers', `${path}: ${got} successful answers < ${want}`);
 }
 // the limits answered the abuse: a wrong key from one address ends in 429
 if ((groups['abuse.wrongKey']?.n ?? 0) > 50 && totals.limited === 0)
-	problems.push('no 429 for the wrong keys');
+	problem('failure', 'no-rate-limit', 'no 429 for the wrong keys');
 const summary = {
 	minutes: MINUTES,
 	workers: WORKERS,
@@ -626,6 +640,7 @@ const summary = {
 	unexpected: Object.fromEntries(unexpected),
 	okByPath: Object.fromEntries(okByPath),
 	problems,
+	findings,
 	samples
 };
 if (OUT) writeFileSync(OUT, JSON.stringify(summary, null, 1));

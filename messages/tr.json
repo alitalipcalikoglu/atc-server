@@ -3191,6 +3191,7 @@
 	"maintenance_restores_clear_title": "Açılmış yedekler silinsin mi?",
 	"maintenance_restores_clear_desc": "{count} açılmış yedeğin dizini ({size}) diskten kalıcı olarak silinir ve kayıtları listeden kalkar. Depodaki anlık görüntülere dokunulmaz; aynı yedek yeniden açılabilir.",
 	"maintenance_restores_cleared": "{count} açılmış yedek silindi",
+	"maintenance_restores_clear_failed": "{deleted} açılmış yedek silindi ({size}); {failed} tanesi silinemedi ve diskte duruyor: {error}",
 	"maintenance_field_app_logs_max": "Uygulama günlüğü boyutu",
 	"maintenance_help_app_logs_max": "Bu boyutu aşan out.log / err.log dosyaları gece döndürülür (kopyalanıp sıfırlanır).",
 	"maintenance_field_app_logs_keep": "Saklanan kopya",

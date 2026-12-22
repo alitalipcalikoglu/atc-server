@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { hostname } from 'node:os';
-import { keptByPolicy, manifestOf, retentionForget, type SetOf } from './backup-retention.js';
+import {
+	keptByPolicy,
+	manifestOf,
+	retentionForget,
+	seriesOf,
+	type SetOf
+} from './backup-retention.js';
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
 
 const none: ResticPolicy = {
@@ -124,6 +130,27 @@ describe('whole backups', () => {
 			new Set(lost.map((s) => s.id))
 		);
 		expect(forget).toEqual([]);
+	});
+	// review: the file snapshots of two stacks' own backups had the same marks: one series, and the
+	// newer backup of one stack let go of the last of the other
+	it('keeps the backups of each stack in a series of their own', () => {
+		expect(seriesOf(['files', 'listed', 'partial', 'only:shop'])).not.toBe(
+			seriesOf(['files', 'listed', 'partial', 'only:blog'])
+		);
+		// from before the mark: the stack's folder names it
+		expect(
+			seriesOf(['files', 'partial'], ['/etc/atc-server', '/var/lib/atc-server/stacks/blog'])
+		).toBe(seriesOf(['files', 'partial', 'only:blog']));
+		expect(seriesOf(['files', 'listed'], ['/srv'])).toBe('files');
+		const shop = snap('a1', '2026-12-20T03:00', ['files', 'partial', 'only:shop']);
+		const blog = snap('b1', '2026-12-21T03:00', ['files', 'partial', 'only:blog']);
+		const of: SetOf = (x) => ({
+			set: x.id,
+			series: seriesOf(x.tags, x.paths),
+			time: x.time,
+			rank: 0
+		});
+		expect(retentionForget([shop, blog], hostname(), of, { ...none, keepLast: 1 })).toEqual([]);
 	});
 	it('reads the backup a list of parts belongs to from its file name', () => {
 		expect(

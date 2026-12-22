@@ -16,8 +16,18 @@ vi.mock('./config.js', async () => {
 	};
 });
 
+// what is put on the disk, in order with the agent's calls
+const order = vi.hoisted(() => [] as string[]);
+vi.mock('./db/durable.js', () => ({
+	onDisk: () => {
+		order.push('disk');
+		return Promise.resolve();
+	}
+}));
+
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { backupRun, database } from './db/schema.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, resetJobs, type Job } from './jobs.js';
@@ -257,6 +267,39 @@ describe('backups', () => {
 		});
 		expect(calls.map((c) => c.op)).toEqual(['fs.du', 'fs.delete']);
 		expect(listRuns(10, db).map((r) => r.kind)).toEqual(['files']);
+	});
+
+	// review: a folder the disk or the agent refused to remove was dropped from the list anyway,
+	// and its space reported freed
+	it('keeps a restore whose folder could not be removed, and frees only what went', async () => {
+		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+		for (const [d, dir] of [
+			[1, 'stuck'],
+			[2, 'gone']
+		] as const)
+			db.insert(backupRun)
+				.values({
+					kind: 'restore',
+					trigger: 'manual',
+					status: 'ok',
+					startedAt: at(d),
+					log: `${RESTORE_DIR()}/${dir}`
+				})
+				.run();
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const agent: AgentLike = {
+			call: async (op, params, o) => {
+				const p = params as { paths?: string[] };
+				if (op === 'fs.delete' && p.paths?.[0].endsWith('/stuck'))
+					throw new AgentError('internal', 'Input/output error');
+				if (op === 'fs.delete' && p.paths?.[0].endsWith('/gone'))
+					throw new AgentError('not_found', 'not found');
+				return base.call(op as never, params as never, o);
+			}
+		};
+		await expect(clearRestores({ db, agent })).rejects.toThrow('Input/output error');
+		expect(listRestores(db).map((r) => r.log)).toEqual([`${RESTORE_DIR()}/stuck`]);
 	});
 
 	it('lists a finished restore no matter how many runs came after it', () => {
@@ -699,6 +742,108 @@ describe('backups', () => {
 		expect(lines.join('\n')).toContain('backup 1111 kept');
 	});
 
+	describe('retention of a repository by itself', () => {
+		const at = (h: number) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
+		const s = (id: string, h: number, tags: string[], host = hostname()): ResticSnapshot => ({
+			id: id.padEnd(64, '0'),
+			shortId: id.slice(0, 8),
+			time: at(h),
+			hostname: host,
+			paths: ['/srv'],
+			tags,
+			summary: null
+		});
+		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		/** A repository holding `list`; `there`: what is found when asked for by id. */
+		const world = (list: ResticSnapshot[], there: ResticSnapshot[] = list) => {
+			const calls: { op: string; params: Record<string, unknown> }[] = [];
+			const agent: AgentLike = {
+				call: async (op, params) => {
+					await Promise.resolve();
+					const p = params as Record<string, unknown>;
+					calls.push({ op, params: p });
+					order.push(op);
+					if (op === 'restic.snapshots')
+						return {
+							snapshots: p.ids
+								? there.filter((x) => (p.ids as string[]).includes(x.id))
+								: list.slice(0, 1000)
+						} as never;
+					return { ok: true, removed: 0 } as never;
+				}
+			};
+			return { calls, agent };
+		};
+		const run = async (agent: AgentLike, prune = false) => {
+			if (listRepos(db).length === 0) await connectRepo(repo, '', { db, agent });
+			const lines: string[] = [];
+			const r = await keepWholeBackups(listRepos(db)[0], { keepLast: 1, ...none }, prune, {
+				db,
+				a: agent,
+				signal: new AbortController().signal,
+				emit: (l) => void lines.push(l)
+			});
+			return { r, lines };
+		};
+		const forgets = (calls: { op: string; params: Record<string, unknown> }[]) =>
+			calls.filter((c) => c.op === 'restic.forget-snapshots').map((c) => c.params);
+
+		// review: what it began to let go of was written, but not waited for on the disk
+		it('puts what it begins to let go of on the disk before the first goes', async () => {
+			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
+			order.length = 0;
+			await run(agent);
+			expect(forgets(calls)).toMatchObject([{ snapshots: ['aaaa'.padEnd(64, '0')] }]);
+			const first = order.indexOf('restic.forget-snapshots');
+			expect(order.slice(0, first)).toContain('disk');
+		});
+
+		// review: a snapshot begun on, past the end of a list cut at its limit, was taken for gone
+		it('asks for what it began on by id when the list is cut at its limit', async () => {
+			const others = Array.from({ length: 1000 }, (_, i) =>
+				s(`f${String(i).padStart(7, '0')}`, 2, ['files'], 'another-server')
+			);
+			const begun = s('cccc', 1, ['db', 'db:x']);
+			const { calls, agent } = world([...others, begun], [begun]);
+			await connectRepo(repo, '', { db, agent });
+			setSetting(
+				'retention_pending',
+				{ [listRepos(db)[0].id]: [begun.id, 'dddd'.padEnd(64, '0')] },
+				db
+			);
+			await run(agent);
+			expect(calls.find((c) => c.op === 'restic.snapshots' && c.params.ids)?.params.ids).toEqual([
+				begun.id,
+				'dddd'.padEnd(64, '0')
+			]);
+			expect(forgets(calls)[0]).toMatchObject({ snapshots: [begun.id] });
+		});
+
+		// review: a cut run's snapshots were let go of, but their data stayed with nothing new to go
+		it('drops the data of what a cut run let go of, with nothing new to let go of', async () => {
+			const { calls, agent } = world([s('aaaa', 1, ['files'])]);
+			await connectRepo(repo, '', { db, agent });
+			setSetting('retention_pending', { [listRepos(db)[0].id]: ['eeee'.padEnd(64, '0')] }, db);
+			const { r } = await run(agent, true);
+			expect(forgets(calls)).toMatchObject([{ snapshots: [], prune: true }]);
+			expect(r.pruned).toBe(true);
+		});
+
+		// review: the parts of a backup whose list is lost were found by time only; one a clock had
+		// moved went with its tag group
+		it('lets go of no snapshot no backup names while a list is lost', async () => {
+			const { calls, agent } = world([
+				s('1111', 1, ['files', 'listed']),
+				s('5555', 10, ['db', 'db:x']),
+				s('6666', 12, ['db', 'db:x']),
+				s('7777', 14, ['files'])
+			]);
+			const { lines } = await run(agent);
+			expect(forgets(calls)).toEqual([]);
+			expect(lines.join('\n')).toContain('no backup names kept');
+		});
+	});
+
 	// review: when the list of parts could not be written the backup still counted as whole, and
 	// retention ran
 	it('tries the list of parts twice; without it the backup is incomplete and retention waits', async () => {
@@ -841,6 +986,30 @@ describe('backups', () => {
 		dumpFails = true;
 		expect((await done(runBackup('manual', { db, agent }))).status).toBe('failed');
 		expect(actions()).toEqual(['files', 'start', 'stop', 'manifest']);
+	});
+
+	// review: a database started for its dump that could not be stopped again was named in the log
+	// only: the backup counted as whole and the admin did not hear the database kept running
+	it('says so in the outcome when a database started for its dump is not stopped again', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				if (op === 'docker.container.action' && (params as { action: string }).action === 'stop')
+					throw new Error('container is restarting');
+				const r = await base.call(op, params, options);
+				return op === 'docker.container.inspect'
+					? ({ state: 'exited', health: 'healthy' } as never)
+					: r;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		addDatabase(db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		await done(runBackup('manual', { db, agent }));
+		const summary = listRuns(10, db).find((r) => r.kind === 'backup');
+		expect(summary?.status).toBe('warning');
+		expect(summary?.log).toContain('left running');
 	});
 
 	it('takes whole copies of SQLite files along, removes them and names the ones it could not copy', async () => {
@@ -1104,7 +1273,7 @@ describe('backups', () => {
 			.map((c) => c.params as { tags: string[]; paths: string[] });
 		expect(backups.map((b) => [b.tags, b.paths])).toEqual([
 			[
-				['files', 'listed', 'partial'],
+				['files', 'listed', 'partial', 'only:shop'],
 				['/etc/atc-server', '/var/lib/atc-test/backup', '/var/lib/atc-test/stacks/shop']
 			],
 			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']],

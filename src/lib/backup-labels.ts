@@ -9,7 +9,7 @@ import type {
 	RunStatus,
 	SnapshotFilter
 } from '#lib/backups.js';
-import { runKind, runTone } from '#lib/backups.js';
+import { runKind, runTone, STACK_TAG_PREFIX } from '#lib/backups.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import { runLength } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -117,6 +117,8 @@ export function tagLabel(tag: string, names: DbNames): string {
 	if (tag === 'inconsistent') return m.backup_tag_inconsistent();
 	if (tag === 'warm') return m.backup_tag_warm();
 	if (tag === 'partial') return m.backup_tag_one_stack();
+	if (tag.startsWith(STACK_TAG_PREFIX))
+		return m.backup_kind_docker({ name: tag.slice(STACK_TAG_PREFIX.length) });
 	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
 	const docker = runKind(tag);
 	if (docker.kind === 'docker') return m.backup_kind_docker({ name: docker.name });

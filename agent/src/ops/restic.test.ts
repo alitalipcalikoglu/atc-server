@@ -14,6 +14,7 @@ import {
 	pruneLine,
 	repoEnv,
 	repoFolder,
+	snapshotsByIds,
 	toSnapshot,
 	wipeRepoFolder
 } from './restic.ts';
@@ -141,6 +142,46 @@ describe('restic helpers', () => {
 				'restic_0.20.0_linux_arm64.bz2'
 			)
 		).toBe('deadbeef'.repeat(8));
+	});
+});
+
+// review: a snapshot past the end of a list cut at its limit was taken for one let go of; and
+// restic 0.20 answers nothing (exit 1) for a list of ids that holds one that is gone
+describe('snapshotsByIds', () => {
+	const raw = (id: string) => ({
+		id,
+		time: '2026-12-14T03:30:00Z',
+		hostname: 'srv',
+		paths: ['/srv'],
+		tags: ['files']
+	});
+	it('finds the ones there and leaves out the ones gone', async () => {
+		const repo = new Set(['aaaaaaaa11111111']);
+		const found = await snapshotsByIds(['aaaaaaaa11111111', 'bbbbbbbb22222222'], (id) =>
+			Promise.resolve(
+				repo.has(id)
+					? { code: 0, stdout: JSON.stringify([raw(id)]), stderr: '', exitError: null }
+					: {
+							code: 1,
+							stdout: '',
+							stderr: `no matching ID found for prefix "${id}"`,
+							exitError: { code: 1, message: `no matching ID found for prefix "${id}"` }
+						}
+			)
+		);
+		expect(found.map((s) => s.id)).toEqual(['aaaaaaaa11111111']);
+	});
+	it('fails when the repository does not answer, never taking that for gone', async () => {
+		await expect(
+			snapshotsByIds(['aaaaaaaa11111111'], () =>
+				Promise.resolve({
+					code: 1,
+					stdout: '',
+					stderr: 'connection refused',
+					exitError: { code: 1, message: 'Fatal: unable to open repository: connection refused' }
+				})
+			)
+		).rejects.toThrow('connection refused');
 	});
 });
 

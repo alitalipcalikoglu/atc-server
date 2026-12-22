@@ -39,7 +39,7 @@ import {
 	MANIFEST_TAG,
 	manifestFile,
 	manifestFor,
-	partsInManifest,
+	manifestParts,
 	manifestStatus
 } from '#lib/backup-manifest.js';
 
@@ -131,7 +131,8 @@ export function partsOfBackup(
 		restic,
 		a,
 		repo,
-		signal
+		signal,
+		complete = false
 	}: {
 		db: Db;
 		restic: AgentLike;
@@ -139,12 +140,14 @@ export function partsOfBackup(
 		repo: Pick<BackupRepo, 'id' | 'spec'> | null;
 		/** Whoever asks gave up: a read still waiting for its turn leaves the queue. */
 		signal?: AbortSignal;
+		/** `all` is every snapshot of the repository: a part it lacks is gone, not past its end. */
+		complete?: boolean;
 	}
 ): Promise<Set<string> | null> {
 	const known = partsOf(filesId, db);
 	const files = all.find((s) => s.id === filesId);
 	if (known || !files || !repo) return Promise.resolve(known);
-	const key = `${repo.id}:${filesId}`;
+	const key = `${repo.id}:${filesId}:${complete ? 'all' : 'some'}`;
 	const now = Date.now();
 	for (const [k, v] of manifests)
 		if (v.settled && now - v.at > MANIFEST_CACHE_MS) manifests.delete(k);
@@ -196,11 +199,21 @@ export function partsOfBackup(
 					{ path: file, maxBytes: MANIFEST_READ_MAX },
 					{ timeoutMs: 20_000 }
 				);
-				const parts = partsInManifest(content, filesId, all);
-				if (parts) {
-					// read once: kept with the backups this panel made
-					recordSet(repo.id, filesId, [...parts], manifestStatus(content), db);
-					return parts;
+				const listed = manifestParts(content, filesId, all);
+				if (listed) {
+					// read once: kept with the backups this panel made. Review: a part the list names
+					// that is gone makes the backup partial, whatever the list says of it; one that may
+					// only be past the end of a cut list leaves it unknown, and it is read again with
+					// the whole list (retention), not written down short of it
+					if (listed.missing === 0 || complete)
+						recordSet(
+							repo.id,
+							filesId,
+							[...listed.found],
+							listed.missing ? 'partial' : manifestStatus(content),
+							db
+						);
+					return listed.found;
 				}
 			} catch {
 				// unreadable (the repository away for a moment): the next one, or the older way, and

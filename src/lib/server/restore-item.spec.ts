@@ -428,6 +428,34 @@ describe('what belongs to one backup', () => {
 		).toEqual([]);
 	});
 
+	// review: a list read for the first time wrote down only the parts still there, with the outcome
+	// the list gave: a backup whose database part had gone counted as whole
+	it('writes a backup whose list names a part that is gone as partial, and one past a cut list not yet', async () => {
+		const files = 'aaaaaaaa00000003';
+		const list = [
+			snap(files, '2026-12-03T03:00:00Z', ['files', LISTED_TAG]),
+			{
+				...snap('cccccccc00000003', '2026-12-03T03:31:00Z', ['manifest']),
+				paths: [`/${manifestFile(files)}`]
+			}
+		];
+		world.dumps = { cccccccc00000003: manifestText(files, ['bbbbbbbb00000009'], 'ok') };
+		const deps = {
+			db,
+			restic: { call } as AgentLike,
+			a: { call } as AgentLike,
+			repo: { id: 'r6', spec: { kind: 'local' as const, path: '/r', password: '' } }
+		};
+		// a list that may be cut: nothing written down, the outcome is not known
+		forgetManifests();
+		expect([...((await partsOfBackup(list, files, deps)) ?? [])]).toEqual([]);
+		expect(partsOfSet(files, db)).toBeNull();
+		// the whole repository: the part is gone
+		forgetManifests();
+		await partsOfBackup(list, files, { ...deps, complete: true });
+		expect(getSetStatus('r6', files, db)).toBe('partial');
+	});
+
 	// review: a backup of a server that names its lists, whose own list is gone, had its parts
 	// guessed from the times: another backup's database could be restored with it
 	it('guesses no parts for a backup whose named list is missing', async () => {
@@ -1518,19 +1546,43 @@ describe('old containers made again', () => {
 		expect(world.calls).not.toContain('docker.image.pull');
 	});
 	// review: the services of an old stack came back with whatever their tags named by then
-	it('makes an old stack again with the images its services ran, its file left as it was', async () => {
+	// review: the stack was made from a pinned file put back right after, then `up` from its own
+	// file saw another config and made the containers again from the tag; a cut in between left the
+	// pinned file in place of the stack's own
+	it('makes and starts an old stack with the images its services ran, its own file never changed', async () => {
 		const dir = '/srv/stacks/shop';
 		const file = `services:\n  web:\n    image: nginx:1\n`;
 		put(`${dir}/compose.yaml`, file);
-		const during: (string | null)[] = [];
+		const ran: string[] = [];
+		const own: (string | null)[] = [];
 		seen((op, p) => {
-			if (op === 'docker.compose' && (p as { verb: string }).verb !== 'down')
-				during.push(read(`${dir}/compose.yaml`));
+			const c = p as { verb: string; file: string };
+			if (op !== 'docker.compose' || c.verb === 'down') return;
+			// compose applies the file it is given: the image the containers run is that one's
+			ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
+			own.push(read(`${dir}/compose.yaml`));
 		});
 		journal({ kind: 'stack', name: 'shop', dir, images: { web: DIGEST } });
 		expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual([]);
-		expect(during[0]).toContain(`image: ${DIGEST}`);
+		expect(ran).toEqual([`create ${DIGEST}`, `up ${DIGEST}`]);
+		expect(new Set(own)).toEqual(new Set([file]));
 		expect(read(`${dir}/compose.yaml`)).toBe(file);
+		expect(read(`${dir}/.atc-old-images.yaml`)).toBeNull();
+	});
+	it('starts an old stack made before a cut from the same pinned images', async () => {
+		const dir = '/srv/stacks/shop';
+		put(`${dir}/compose.yaml`, `services:\n  web:\n    image: nginx:1\n`);
+		// made before the panel ended: up is all that is left
+		world.containers = ['shop-web-1'];
+		const ran: string[] = [];
+		seen((op, p) => {
+			const c = p as { verb: string; file: string };
+			if (op === 'docker.compose' && c.verb !== 'down')
+				ran.push(`${c.verb} ${/image: (\S+)/.exec(read(`${dir}/${c.file}`) ?? '')?.[1]}`);
+		});
+		journal({ kind: 'stack', name: 'shop', dir, images: { web: DIGEST } });
+		expect((await endInterruptedRestore({ db, agent: { call } as AgentLike }))?.failed).toEqual([]);
+		expect(ran).toEqual([`up ${DIGEST}`]);
 	});
 });
 

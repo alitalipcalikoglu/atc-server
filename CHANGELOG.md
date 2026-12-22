@@ -2,6 +2,24 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.49.0] - 2026-12-22
+
+### Önemli
+
+- Bir yedeğin parça listesi kayıpken, hiçbir yedeğin adını vermediği kopyalar artık saklama politikasıyla silinmiyor. Kayıp listeli yedeği Yedekler ekranından elle sildiğinizde saklama politikası eskisi gibi çalışır.
+- Açılmış yedekler temizlenirken silinemeyen bir klasör varsa artık listede kalıyor ve neden silinemediği gösteriliyor.
+
+### Düzeltilenler
+
+- Bir Docker yığınının geri yüklemesi geri alınırken eski kapsayıcılar eski imajlarla oluşturuluyor, ancak hemen ardından etiketin güncel imajıyla yeniden oluşturulabiliyordu; eski veriler başka bir sürümle çalışabiliyordu. Artık eski imajlar oluşturmada da başlatmada da kullanılıyor ve yığının kendi compose dosyası hiç değiştirilmiyor; panel bu sırada kapansa da dosya bozulmuyor. Güncelleyin.
+- Saklama işinin silmeye başlamadan önce yazdığı kayıt, ani bir elektrik kesintisinde kaybolabiliyordu. Artık ilk kopya silinmeden önce diske yazılıyor.
+- Yarıda kalan bir saklama işi, binden fazla kopyası olan bir depoda bekleyen silmeleri listede göremeyince silinmiş sayabiliyordu. Artık her biri depoda kimliğiyle tek tek aranıyor.
+- Yarıda kalan silmeler tamamlandıktan sonra silinecek yeni kopya yoksa, silinen kopyaların verisi depoda kalıyordu. Artık depo bu durumda da temizleniyor.
+- Aynı depoya ayrı ayrı yedeklenen iki Docker yığınının yedekleri saklama politikasında tek seri sayılıyordu; bir yığının yeni yedeği diğerinin son yedeğinin silinmesine yol açabiliyordu. Artık her yığının kendi serisi var; eski yedekler de yığının klasöründen ayrılıyor.
+- Başka bir panelin yedeği ilk kez okunurken, listesinde adı geçen ama depoda artık olmayan parçalar fark edilmiyor ve yedek sağlam sayılabiliyordu. Artık böyle bir yedek eksik sayılıyor.
+- Açılmış yedekler temizlenirken silinemeyen klasörler listeden kalkıyor ve diskte yer kaplamaya devam ediyordu. Bakım ekranı da bunların yerini boşalmış gösteriyordu. Artık yalnızca gerçekten boşalan alan gösteriliyor.
+- Yedek için geçici olarak başlatılan ve normalde kapalı duran bir veritabanı yeniden durdurulamazsa, bu yalnızca yedeğin günlüğüne yazılıyordu. Artık yedek uyarılı sayılıyor ve bildirimde görünüyor.
+
 ## [1.48.0] - 2026-12-22
 
 ### Önemli

@@ -1,43 +1,85 @@
 #!/usr/bin/env node
 // The verdict of a speed comparison (`.github/workflows/perf-compare.yml`): the numbers are compared
-// whether or not they are within the budgets, but a panel that failed under the load, or a
-// measurement that is missing, makes the comparison fail instead of passing as a slow version.
+// whether or not they are within the budgets, but a panel that failed under the load, a protection
+// that did not answer, a measurement that is missing or holds no numbers, or a step that crashed
+// makes the comparison fail instead of passing as a slow version.
 //   node scripts/perf-verdict.mjs <folder> <rounds> <version>...
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Problems of a soak that mean the service failed, not that it was slow. */
-const FAILURE =
-	/answers 5xx|requests failed|unexpected answers|restarted during the run|successful answers </;
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+const UNITS = ['panel', 'agent'];
+
+/** What an idle measurement (scripts/resource-budget.mjs --json) lacks; empty when it is whole. */
+export function idleGaps(m) {
+	if (!m || typeof m !== 'object') return ['not an object'];
+	const gaps = [];
+	for (const u of UNITS)
+		for (const k of ['memoryMb', 'rssMb', 'cpuPercent'])
+			if (!num(m[u]?.[k])) gaps.push(`${u}.${k}`);
+	if (!num(m.databaseMb)) gaps.push('databaseMb');
+	return gaps;
+}
+
+/** What a soak summary (scripts/soak.mjs --json) lacks; empty when it is whole. */
+export function soakGaps(m) {
+	if (!m || typeof m !== 'object') return ['not an object'];
+	const gaps = [];
+	if (!num(m.p95)) gaps.push('p95');
+	if (!m.totals || !num(m.totals.requests) || m.totals.requests <= 0) gaps.push('totals.requests');
+	for (const g of ['valid.api', 'valid.page'])
+		if (!num(m.groups?.[g]?.p95)) gaps.push(`groups.${g}`);
+	if (!Array.isArray(m.findings)) gaps.push('findings');
+	return gaps;
+}
 
 /**
- * Reads what the run left in `folder`: `idle-<v>.json`, `soak-<v>-<r>.json`, and `exit-<name>` files
- * with the exit code of each step. `failures` end the run red; `overages` are only reported.
+ * The exit codes the run wrote down (`<step> <version> [round <r>] exit <code>`): a measuring step
+ * that is over a budget ends with 1 and its file says why; any other code is a crash.
+ */
+export function crashes(text) {
+	return text
+		.split('\n')
+		.map((l) => l.trim())
+		.filter((l) => {
+			const m = / exit (\d+)$/.exec(l);
+			return m && Number(m[1]) !== 1;
+		});
+}
+
+/**
+ * Reads what the run left in `folder`: `idle-<v>.json`, `soak-<v>-<r>.json` and `exit-codes.txt`.
+ * `failures` end the run red; `overages` are only reported.
  */
 export function verdict(folder, rounds, versions) {
 	const failures = [];
 	const overages = [];
-	const read = (name) => {
+	const read = (name, gapsOf) => {
 		const file = join(folder, name);
 		if (!existsSync(file)) return void failures.push(`${name}: missing`);
+		let data;
 		try {
-			return JSON.parse(readFileSync(file, 'utf8'));
+			data = JSON.parse(readFileSync(file, 'utf8'));
 		} catch {
-			failures.push(`${name}: not a measurement`);
+			return void failures.push(`${name}: not a measurement`);
 		}
+		const gaps = gapsOf(data);
+		if (gaps.length) return void failures.push(`${name}: no numbers for ${gaps.join(', ')}`);
+		return data;
 	};
 	for (const v of versions) {
-		const idle = read(`idle-${v}.json`);
-		if (idle && typeof idle !== 'object') failures.push(`idle-${v}.json: not a measurement`);
+		read(`idle-${v}.json`, idleGaps);
 		for (let r = 1; r <= rounds; r++) {
 			const name = `soak-${v}-${r}.json`;
-			const soak = read(name);
-			if (!soak) continue;
-			for (const p of Array.isArray(soak.problems) ? soak.problems : [])
-				(FAILURE.test(p) ? failures : overages).push(`${name}: ${p}`);
+			const soak = read(name, soakGaps);
+			for (const f of soak?.findings ?? [])
+				(f.kind === 'budget' ? overages : failures).push(`${name}: ${f.code}: ${f.text}`);
 		}
 	}
+	const codes = join(folder, 'exit-codes.txt');
+	if (existsSync(codes))
+		for (const c of crashes(readFileSync(codes, 'utf8'))) failures.push(`crashed: ${c}`);
 	return { failures, overages };
 }
 

@@ -3191,6 +3191,7 @@
 	"maintenance_restores_clear_title": "Delete the opened backups?",
 	"maintenance_restores_clear_desc": "The folders of {count} opened backups ({size}) are permanently deleted and leave the list. Snapshots in the repository are not touched; the same backup can be opened again.",
 	"maintenance_restores_cleared": "{count} opened backups deleted",
+	"maintenance_restores_clear_failed": "{deleted} opened backups deleted ({size}); {failed} could not be deleted and remain on the disk: {error}",
 	"maintenance_field_app_logs_max": "App log size",
 	"maintenance_help_app_logs_max": "out.log / err.log files above this size are rotated nightly (copied, then emptied).",
 	"maintenance_field_app_logs_keep": "Copies kept",

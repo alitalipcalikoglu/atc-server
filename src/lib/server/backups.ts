@@ -43,7 +43,9 @@ import {
 } from '#lib/server/databases.js';
 import {
 	LISTED_TAG,
+	PARTIAL_TAG,
 	SNAPSHOT_LIMIT,
+	stackTag,
 	STALE_HOURS,
 	staleHours,
 	type RunError
@@ -60,6 +62,7 @@ import { say } from '#lib/server/notify/text.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { hostname } from 'node:os';
@@ -90,7 +93,7 @@ import {
 	type ResticRepo,
 	type ResticSnapshot
 } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type BackupPlan = SettingValue<'backup_plan'>;
 export type BackupRunRow = typeof backupRun.$inferSelect;
@@ -545,7 +548,7 @@ type Run = {
  * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a
  * newer partial snapshot never takes the place of the night's full one.
  */
-export const PARTIAL_TAG = 'partial';
+export { PARTIAL_TAG };
 /** The copy taken before the chosen apps are stopped, so that little is left to read after it. */
 export const WARM_TAG = 'warm';
 /** Tag of a copy of a database's live files: its dump failed, or the panel has none for it. */
@@ -796,22 +799,35 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					{
 						paths: [...new Set([...selection.paths, ...copies])],
 						exclude,
-						tags: ['files', LISTED_TAG, ...partial]
+						// review: the stack named, or the backups of two stacks made one series in retention
+						tags: ['files', LISTED_TAG, ...partial, ...(run.stack ? [stackTag(run.stack)] : [])]
 					},
 					{ files: true, notes }
 				)
 			);
 		const takeDatabase = (row: DatabaseRow) => {
 			const s = databaseStdin(row);
-			return whileRunning(run, row, () =>
-				attempt(dbTag(row.id), `db ${row.name}`, {
-					paths: [],
-					exclude: [],
-					tags: ['db', dbTag(row.id)],
-					stdinCommand: s.command,
-					stdinEnv: s.env,
-					stdinFilename: s.filename
-				})
+			return whileRunning(
+				run,
+				row,
+				() =>
+					attempt(dbTag(row.id), `db ${row.name}`, {
+						paths: [],
+						exclude: [],
+						tags: ['db', dbTag(row.id)],
+						stdinCommand: s.command,
+						stdinEnv: s.env,
+						stdinFilename: s.filename
+					}),
+				() => {
+					const at = run.now().toISOString();
+					parts.push({
+						label: `db ${row.name}: left running, not stopped again`,
+						status: 'warning',
+						startedAt: at,
+						finishedAt: at
+					});
+				}
 			);
 		};
 		/** `ranAgain`: stopped for the copy, but the time limit started it again before it was read. */
@@ -1001,8 +1017,16 @@ async function withSqlite<T>(
 	}
 }
 
-/** A database the user keeps stopped runs for as long as its dump takes. */
-async function whileRunning<T>({ a, emit }: Run, row: DatabaseRow, work: () => Promise<T>) {
+/**
+ * A database the user keeps stopped runs for as long as its dump takes. `leftRunning`: it could not
+ * be stopped again; the backup says so in its outcome (review: only its log did).
+ */
+async function whileRunning<T>(
+	{ a, emit }: Run,
+	row: DatabaseRow,
+	work: () => Promise<T>,
+	leftRunning: (error: string) => void
+) {
 	const id = row.containerName;
 	const state = await a.call('docker.container.inspect', { id }, { timeoutMs: 20_000 }).then(
 		(c) => c.state,
@@ -1017,9 +1041,10 @@ async function whileRunning<T>({ a, emit }: Run, row: DatabaseRow, work: () => P
 		await answers(row, a);
 		return await work();
 	} finally {
-		await act('stop').catch((e: unknown) =>
-			emit(`db ${row.name}: not stopped again: ${message(e)}`)
-		);
+		await act('stop').catch((e: unknown) => {
+			emit(`db ${row.name}: not stopped again: ${message(e)}`);
+			leftRunning(message(e));
+		});
 	}
 }
 
@@ -1414,9 +1439,13 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 	const dir = run.log?.split('\n')[0] ?? '';
 	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
 		throw new Error('not a restore directory');
+	// review: only a folder already gone counts as removed; one the disk or the agent kept stays
+	// listed, or its space would look freed while it is still taken
 	await agentOf(deps)
 		.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })
-		.catch(() => undefined);
+		.catch((e: unknown) => {
+			if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+		});
 	rmSync(`${config.DATA_DIR}/restore-view/${run.id}.db`, { force: true });
 	db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
 	return dir;
@@ -1441,11 +1470,28 @@ export async function clearRestores(
 	const usage = await restoresUsage(deps).catch(() => ({ count: 0, bytes: 0, files: 0 }));
 	const runs = listRestores(db);
 	let deleted = 0;
+	const kept: string[] = [];
 	for (const run of runs) {
-		await deleteRestore(run, deps);
-		deleted += 1;
+		try {
+			await deleteRestore(run, deps);
+			deleted += 1;
+		} catch (e) {
+			kept.push(message(e));
+		}
 	}
-	return { deleted, freedBytes: usage.bytes };
+	// what is really gone from the disk, not what was there before
+	const after = await restoresUsage(deps).catch(() => null);
+	const freedBytes = after ? Math.max(0, usage.bytes - after.bytes) : 0;
+	if (kept.length)
+		throw new Error(
+			m.maintenance_restores_clear_failed({
+				deleted,
+				failed: kept.length,
+				size: formatBytes(freedBytes),
+				error: kept[0]
+			})
+		);
+	return { deleted, freedBytes };
 }
 
 /** Forgets the given snapshots and prunes the repository, as a job with a `forget` run record. */
@@ -1514,12 +1560,28 @@ export async function keepWholeBackups(
 		reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
 	// review: a run cut short first finishes what it began; weighed again, the policy could keep the
 	// rest of a backup it had let go of in part
-	const left = (getSetting('retention_pending', db)?.[repo.id] ?? []).filter((id) =>
-		snapshots.some((s) => s.id === id)
-	);
+	const owed = getSetting('retention_pending', db)?.[repo.id] ?? [];
+	const listed = new Set(snapshots.map((s) => s.id));
+	// restic forgets none of a list with one that is gone: only those known to be there are asked
+	// for. Review: one missing from a list cut at its limit may be there still; it is asked for
+	// by its id
+	const left = owed.filter((id) => listed.has(id));
+	if (snapshots.length >= SNAPSHOT_LIST_MAX) {
+		const unseen = owed.filter((id) => !listed.has(id));
+		for (let i = 0; i < unseen.length; i += 100) {
+			const { snapshots: there } = await a.call(
+				'restic.snapshots',
+				{ repo: repo.spec, tags: [], limit: 1, ids: unseen.slice(i, i + 100) },
+				{ timeoutMs: 300_000, signal }
+			);
+			left.push(...there.map((s) => s.id));
+		}
+	}
 	const forgetting = async (ids: string[], pruneLast: boolean) => {
 		const pending = getSetting('retention_pending', db) ?? {};
 		setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
+		// review: on the disk before the first is let go, or a power cut could lose what was begun
+		await onDisk(db);
 		for (let i = 0; i < ids.length; i += 100) {
 			signal.throwIfAborted();
 			const chunk = ids.slice(i, i + 100);
@@ -1550,6 +1612,7 @@ export async function keepWholeBackups(
 	const setOfPart = new Map<string, string>();
 	const status = new Map<string, SetStatus>();
 	const keep = new Set<string>();
+	let lost = 0;
 	for (const [part, v] of setsOfRepo(repo.id, db))
 		if (byId.has(v.filesId)) {
 			setOfPart.set(part, v.filesId);
@@ -1558,13 +1621,19 @@ export async function keepWholeBackups(
 	for (const head of mine.filter((s) => s.tags.includes('files') && !setOfPart.has(s.id))) {
 		signal.throwIfAborted();
 		// a list that cannot be read right now: nothing is let go on a guess, retention waits
-		const parts = await partsOfBackup(mine, head.id, { db, restic: a, a, repo, signal }).catch(
-			(e: unknown) => {
-				if (e instanceof PartsLost) return 'lost' as const;
-				throw e;
-			}
-		);
+		const parts = await partsOfBackup(mine, head.id, {
+			db,
+			restic: a,
+			a,
+			repo,
+			signal,
+			complete: snapshots.length < SNAPSHOT_LIST_MAX
+		}).catch((e: unknown) => {
+			if (e instanceof PartsLost) return 'lost' as const;
+			throw e;
+		});
 		if (parts === 'lost') {
+			lost++;
 			// review: guessed by time, a part of another backup could go with it
 			for (const s of [head, ...sameBackup(mine, head.id)]) keep.add(s.id);
 			emit(`retention: backup ${head.shortId} kept, the list of its parts is missing`);
@@ -1586,17 +1655,34 @@ export async function keepWholeBackups(
 		// review: an outcome not known is not taken for a whole one
 		return {
 			set: head.id,
-			series: seriesOf(head.tags),
+			series: seriesOf(head.tags, head.paths),
 			time: head.time,
 			rank: outcome === 'ok' ? 0 : outcome === null ? 1 : 2
 		};
 	};
+	// review: while a backup's list is lost, a snapshot no backup names may be one of its parts
+	// (found by time only, a clock that moved could leave one out): none of them goes on a guess
+	if (lost > 0) {
+		const loose = mine.filter((s) => !s.tags.includes(WARM_TAG) && !setOf(s));
+		for (const s of loose) keep.add(s.id);
+		if (loose.length)
+			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
+	}
 	const forget = retentionForget(mine, hostname(), setOf, policy, keep);
 	if (forget.length) await forgetting(forget, prune);
+	// review: what a cut run let go of is dropped from the repository too, even with nothing new
+	else if (prune && owed.length > 0) {
+		emit('restic prune');
+		await a.call(
+			'restic.forget-snapshots',
+			{ repo: repo.spec, snapshots: [], prune: true },
+			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+		);
+	}
 	return {
 		kept: mine.length - forget.length,
 		removed: left.length + forget.length,
-		pruned: prune && forget.length > 0
+		pruned: prune && (forget.length > 0 || owed.length > 0)
 	};
 }
 

@@ -2222,7 +2222,12 @@ export const ops = {
 			.object({
 				repo: resticRepo,
 				tags: z.array(resticTag).max(10).default([]),
-				limit: z.number().int().min(1).max(1000).default(200)
+				limit: z.number().int().min(1).max(1000).default(200),
+				/** Only these, each looked up by its id (none of them there: an empty list). */
+				ids: z
+					.array(z.string().regex(/^[0-9a-f]{8,64}$/))
+					.max(100)
+					.optional()
 			})
 			.strict(),
 		result: z.object({ snapshots: z.array(resticSnapshot) })
@@ -2245,13 +2250,12 @@ export const ops = {
 		params: z
 			.object({
 				repo: resticRepo,
-				snapshots: z
-					.array(z.string().regex(/^[0-9a-f]{8,64}$/))
-					.min(1)
-					.max(100),
+				/** None, with `prune`: only the data snapshots let go of earlier left behind goes. */
+				snapshots: z.array(z.string().regex(/^[0-9a-f]{8,64}$/)).max(100),
 				prune: z.boolean().default(true)
 			})
-			.strict(),
+			.strict()
+			.refine((p) => p.snapshots.length > 0 || p.prune, 'nothing to do'),
 		result: z.object({ ok: z.literal(true), removed: nonNeg })
 	},
 	'restic.check': {

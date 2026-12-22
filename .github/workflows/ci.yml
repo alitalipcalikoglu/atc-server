@@ -37,6 +37,8 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
       - run: npm run test:unit
       - run: npm audit --omit=dev
+      # a rollback starts an old stack with the images it ran, on the real engine
+      - run: sudo bash scripts/docker-old-images-check.sh
 
   e2e:
     runs-on: ubuntu-24.04

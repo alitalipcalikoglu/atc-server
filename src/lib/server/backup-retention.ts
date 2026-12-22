@@ -6,7 +6,7 @@
 // tags as restic does.
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
-import { LISTED_TAG } from '#lib/backups.js';
+import { LISTED_TAG, PARTIAL_TAG, STACK_TAG_PREFIX, stackTag } from '#lib/backups.js';
 
 /** ISO 8601 week, as restic's `time.ISOWeek`: the year and week of the Thursday of that week. */
 function isoWeek(d: Date): number {
@@ -74,12 +74,19 @@ export type SetOf = (
 	snapshot: ResticSnapshot
 ) => { set: string; series: string; time: string; rank: number } | null;
 
-/** A whole backup's series: one stack, or the whole server, whatever marks the snapshot has. */
-export const seriesOf = (tags: readonly string[]): string =>
-	tags
-		.filter((t) => t !== LISTED_TAG)
-		.sort()
-		.join(',');
+/**
+ * A whole backup's series: one stack, or the whole server, whatever marks the snapshot has. The
+ * file snapshot of one stack's backup made before 1.49.0 has no `stack:` mark: the stack's folder
+ * among its paths names it.
+ */
+export const seriesOf = (tags: readonly string[], paths: readonly string[] = []): string => {
+	const marks = tags.filter((t) => t !== LISTED_TAG);
+	if (marks.includes(PARTIAL_TAG) && !marks.some((t) => t.startsWith(STACK_TAG_PREFIX))) {
+		const folder = paths.map((p) => /\/stacks\/([^/]+)$/.exec(p)?.[1]).find(Boolean);
+		if (folder) marks.push(stackTag(folder));
+	}
+	return marks.sort().join(',');
+};
 
 /**
  * The snapshots of `host` the policy lets go: every part of a backup it does not keep, and of the
@@ -107,7 +114,7 @@ export function retentionForget(
 			entry.ids.push(s);
 			sets.set(of.set, entry);
 		} else {
-			const key = seriesOf(s.tags);
+			const key = seriesOf(s.tags, s.paths);
 			loose.set(key, [...(loose.get(key) ?? []), s]);
 		}
 	}

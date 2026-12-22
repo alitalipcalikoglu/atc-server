@@ -572,7 +572,32 @@ defineOp('restic.backup', async (p, ctx) => {
 	};
 });
 
-defineOp('restic.snapshots', async ({ repo, tags, limit }) => {
+/**
+ * The snapshots of `ids` that are there, each asked for by itself: restic answers nothing at all,
+ * with exit 1, for a list that holds one that is not there ("no matching ID found").
+ */
+export async function snapshotsByIds(
+	ids: readonly string[],
+	run: (id: string) => Promise<RunResult>
+): Promise<ReturnType<typeof toSnapshot>[]> {
+	const found: ReturnType<typeof toSnapshot>[] = [];
+	for (const id of ids) {
+		const r = await run(id);
+		if (r.code === 0)
+			found.push(...(JSON.parse(r.stdout.trim() || '[]') as RawSnapshot[]).map(toSnapshot));
+		else if (!/no matching ID/i.test(`${r.exitError?.message ?? ''} ${r.stderr}`))
+			throw failFrom(r, 'restic snapshots');
+	}
+	return found;
+}
+
+defineOp('restic.snapshots', async ({ repo, tags, limit, ids }) => {
+	if (ids)
+		return {
+			snapshots: await snapshotsByIds(ids, (id) =>
+				runRestic(['snapshots', id], { repo, foreground: true, timeoutMs: 300_000 })
+			)
+		};
 	const args = ['snapshots', '--latest', String(limit)];
 	for (const t of tags) args.push('--tag', t);
 	const r = await runRestic(args, { repo, foreground: true, timeoutMs: 300_000 });
@@ -627,8 +652,8 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 });
 
 defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
-	const args = ['forget', ...snapshots];
-	if (prune) args.push('--prune');
+	const args = snapshots.length ? ['forget', ...snapshots] : ['prune'];
+	if (prune && snapshots.length) args.push('--prune');
 	const r = await runRestic(args, {
 		repo,
 		timeoutMs: UNLIMITED_MS,

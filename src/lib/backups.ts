@@ -138,6 +138,13 @@ const dockerName = (tag: string): string | undefined => /^(?:stack|container):(.
  * matches the parts of such a backup by their time, even when that list is gone. Not shown.
  */
 export const LISTED_TAG = 'listed';
+/**
+ * One stack's own backup; its file snapshot names the stack (since 1.49.0). Not `stack:<name>`:
+ * that mark finds the stack's Docker parts in a restore.
+ */
+export const PARTIAL_TAG = 'partial';
+export const STACK_TAG_PREFIX = 'only:';
+export const stackTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
 
 export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	if (tags.includes('files')) return { kind: 'files' };
