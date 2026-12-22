@@ -18,6 +18,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import type { HeartbeatState } from '#lib/server/notify/heartbeat.js';
 	import HeartbeatCard from './HeartbeatCard.svelte';
@@ -99,13 +100,17 @@
 	}));
 	const send = new FormSubmit({ onok: () => toast.success(m.notif_rules_saved()) });
 
-	// the saved rules refresh the form
-	$effect(() => {
-		for (const k of RULE_NUMBERS) values[k] = String(rules[k]);
-		language = rules.language;
-		quietFrom = rules.quietFrom === null ? '' : String(rules.quietFrom);
-		quietTo = rules.quietTo === null ? '' : String(rules.quietTo);
-	});
+	// the saved rules refresh the form, when they really changed: a reload of the page brings the
+	// same rules as a new object, and would wipe a number half typed
+	syncForm(
+		() => rules,
+		(saved) => {
+			for (const k of RULE_NUMBERS) values[k] = String(saved[k]);
+			language = saved.language;
+			quietFrom = saved.quietFrom === null ? '' : String(saved.quietFrom);
+			quietTo = saved.quietTo === null ? '' : String(saved.quietTo);
+		}
+	);
 </script>
 
 <SectionCard

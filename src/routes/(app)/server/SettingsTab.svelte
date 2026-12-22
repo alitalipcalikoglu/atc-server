@@ -37,8 +37,8 @@
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save
 	const timezone = new Edited(() => settings.timezone);
-	let locale = $derived(settings.locale.current);
-	let swappiness = $derived(String(settings.swappiness));
+	const locale = new Edited(() => settings.locale.current);
+	const swappiness = new Edited(() => String(settings.swappiness));
 	// the clock ticks from the server's time at load, so it stays right whatever the browser's clock says
 	const skew = $derived(Date.parse(settings.localTime) - Date.now());
 	let now = $state(Date.now());
@@ -120,10 +120,11 @@
 		</SwitchRow>
 		<InlineSave
 			action="locale"
-			fields={{ locale }}
-			changed={locale !== settings.locale.current}
+			fields={{ locale: locale.value }}
+			changed={locale.changed}
+			onsaved={(f: Record<string, string>) => locale.settle(f.locale)}
 			submitLabel={m.server_settings_locale_save()}
-			done={() => m.server_settings_locale_saved({ locale })}
+			done={() => m.server_settings_locale_saved({ locale: locale.value })}
 		>
 			<ComboboxField
 				id="server-locale"
@@ -133,7 +134,7 @@
 				options={localeOptions(settings.locale.all)}
 				placeholder={m.server_settings_locale_search()}
 				emptyText={m.server_settings_locale_empty()}
-				bind:value={locale}
+				bind:value={locale.value}
 			/>
 		</InlineSave>
 	</SectionCard>
@@ -188,8 +189,9 @@
 		</SettingRow>
 		<InlineSave
 			action="swappiness"
-			fields={{ value: swappiness }}
-			changed={swappiness !== String(settings.swappiness)}
+			fields={{ value: swappiness.value }}
+			changed={swappiness.changed}
+			onsaved={(f: Record<string, string>) => swappiness.settle(f.value)}
 			submitLabel={m.server_settings_swappiness_save()}
 			done={() => m.server_settings_swappiness_saved()}
 		>
@@ -199,7 +201,7 @@
 				label={m.server_settings_swappiness()}
 				help={m.server_settings_swappiness_help()}
 				options={swappinessOptions(settings.swappiness)}
-				bind:value={swappiness}
+				bind:value={swappiness.value}
 			/>
 		</InlineSave>
 	</SectionCard>

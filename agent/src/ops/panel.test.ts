@@ -22,6 +22,12 @@ APP_KEY=abc==
 `;
 
 describe('panel env file', () => {
+	// review: a host with a line end in it added keys of its own to the panel's settings
+	it('patchEnvText refuses a value that is more than one line', () => {
+		expect(() =>
+			patchEnvText('ORIGIN=http://a\n', { ORIGIN: 'http://x\nDATABASE_URL=/tmp/db' })
+		).toThrow('not a single line');
+	});
 	it('patchEnvText replaces values in place and keeps comments and other keys', () => {
 		const out = patchEnvText(sample, {
 			ORIGIN: 'https://panel.example.com',

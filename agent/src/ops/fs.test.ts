@@ -11,7 +11,8 @@ import {
 	parseTarList,
 	parseUnzipList,
 	strayLinks,
-	topFolder
+	topFolder,
+	onItself
 } from './fs.ts';
 import { absPath } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -62,6 +63,34 @@ describe('fs helpers', () => {
 		expect(topFolder(['site/', 'site/index.html', 'site/css/a.css'])).toBe('site');
 		expect(topFolder(['a/x', 'b/y'])).toBeNull();
 		expect(topFolder(['index.html'])).toBeNull();
+	});
+});
+
+// review (whole-project analysis): root's chmod followed a link an app had put in its own folder
+describe('mode and owner of a link', () => {
+	it('change what the name is, never what a link there points at', async () => {
+		const { mkdtemp, writeFile, symlink, stat, rm, chmod } = await import('node:fs/promises');
+		const { tmpdir, userInfo } = await import('node:os');
+		const { callOp } = await import('./op-call.ts');
+		const dir = await mkdtemp(join(tmpdir(), 'fs-link-'));
+		try {
+			await writeFile(`${dir}/sudo`, 'x', { mode: 0o755 });
+			await symlink(`${dir}/sudo`, `${dir}/link`);
+			for (const recursive of [false, true])
+				await expect(
+					callOp('fs.chmod', { path: `${dir}/link`, mode: 0o700, recursive })
+				).rejects.toMatchObject({ code: 'bad_request' });
+			expect((await stat(`${dir}/sudo`)).mode & 0o777).toBe(0o755);
+			await callOp('fs.chmod', { path: `${dir}/sudo`, mode: 0o640, recursive: false });
+			expect((await stat(`${dir}/sudo`)).mode & 0o777).toBe(0o640);
+			// the link itself gets the owner (here: the one it has), the file is not touched
+			for (const recursive of [false, true])
+				await callOp('fs.chown', { path: `${dir}/link`, user: userInfo().username, recursive });
+			expect(await onItself(`${dir}/link`, (at) => chmod(at, 0o777))).toBe(false);
+			expect((await stat(`${dir}/sudo`)).mode & 0o777).toBe(0o640);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
 

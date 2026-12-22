@@ -228,11 +228,43 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 	const services =
 		(config as { services?: Record<string, Record<string, unknown>> }).services ?? {};
 	const root = projectDir.replace(/\/+$/, '') + '/';
+	// a path of the server (not a named volume, an address or an image) that is not in the project;
+	// `..` is taken out first: Compose leaves it in an absolute path, and the engine follows it
+	const outside = (path: unknown): path is string =>
+		typeof path === 'string' &&
+		(path.startsWith('/') || path.startsWith('.')) &&
+		!(posix.resolve(root, path) + '/').startsWith(root);
+	const paths = (list: unknown): unknown[] =>
+		(Array.isArray(list) ? list : list === undefined ? [] : [list]).map((f: unknown) =>
+			typeof f === 'object' && f !== null ? (f as { path?: unknown }).path : f
+		);
 	for (const [name, svc] of Object.entries(services)) {
 		if (svc.privileged) out.push(`${name}: privileged`);
-		if (svc.pid === 'host') out.push(`${name}: pid: host`);
-		if (svc.network_mode === 'host') out.push(`${name}: network_mode: host`);
-		if (svc.ipc === 'host') out.push(`${name}: ipc: host`);
+		// the server's own, or those of a container that is not part of this file
+		for (const key of ['pid', 'network_mode', 'ipc']) {
+			const v = svc[key];
+			if (v === 'host' || (typeof v === 'string' && v.startsWith('container:')))
+				out.push(`${name}: ${key}: ${v.split(':')[0]}`);
+		}
+		// files Compose reads as root and hands to the container
+		for (const key of ['env_file', 'label_file'])
+			for (const f of paths(svc[key]))
+				if (outside(f)) out.push(`${name}: ${key} outside the project (${f})`);
+		const build = svc.build as
+			{ context?: unknown; dockerfile?: unknown; additional_contexts?: unknown } | undefined;
+		if (build && typeof build === 'object') {
+			const context = typeof build.context === 'string' ? build.context : '.';
+			const more = Object.values((build.additional_contexts ?? {}) as Record<string, unknown>);
+			for (const c of [context, ...more])
+				if (outside(c)) out.push(`${name}: build context outside the project (${c})`);
+			const file = build.dockerfile;
+			if (
+				typeof file === 'string' &&
+				!outside(context) &&
+				outside(posix.resolve(root, context, file))
+			)
+				out.push(`${name}: dockerfile outside the project (${file})`);
+		}
 		if (svc.userns_mode === 'host') out.push(`${name}: userns_mode: host`);
 		if (Array.isArray(svc.cap_add) && (svc.cap_add as string[]).some(isRootCap))
 			out.push(`${name}: cap_add`);
@@ -268,17 +300,13 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 			if (m.type === 'bind' && m.source) {
 				const src = m.source;
 				if (src.includes('docker.sock')) out.push(`${name}: mounts the docker socket`);
-				else if (!(src + '/').startsWith(root))
+				else if (!(posix.resolve(root, src) + '/').startsWith(root))
 					out.push(`${name}: bind mount outside the project (${src})`);
 			}
 		}
 	}
 	// the same folders and files, reached through a definition at the top of the file
 	const top = config as Record<string, Record<string, Record<string, unknown> | null> | undefined>;
-	const outside = (path: unknown): path is string =>
-		typeof path === 'string' &&
-		(path.startsWith('/') || path.startsWith('.')) &&
-		!(posix.resolve(root, path) + '/').startsWith(root);
 	for (const [name, v] of Object.entries(top.volumes ?? {})) {
 		const opts = (v?.driver_opts ?? {}) as Record<string, unknown>;
 		if (outside(opts.device)) out.push(`volume ${name}: outside the project (${opts.device})`);
@@ -1498,16 +1526,27 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		'plain'
 	];
 	const env = await composeEnv();
-	const cfg = await exec(DOCKER_BIN, [...base, 'config', '--format', 'json'], {
-		timeoutMs: 60_000,
-		cwd: dir,
-		env
-	}).catch((e: unknown) => {
-		throw new AgentError(
-			'bad_request',
-			`compose config: ${e instanceof Error ? e.message : String(e)}`
-		);
-	});
+	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
+	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
+	const read = (flags: string[]) =>
+		exec(DOCKER_BIN, [...base, 'config', '--format', 'json', ...flags], {
+			timeoutMs: 60_000,
+			cwd: dir,
+			env
+		});
+	const cfg = await read(['--no-env-resolution'])
+		.catch((e: unknown) => {
+			const said =
+				e instanceof AgentError ? (e.detail as { stderr?: string } | undefined) : undefined;
+			if (/unknown flag/i.test(said?.stderr ?? '')) return read([]);
+			throw e;
+		})
+		.catch((e: unknown) => {
+			throw new AgentError(
+				'bad_request',
+				`compose config: ${e instanceof Error ? e.message : String(e)}`
+			);
+		});
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(cfg.stdout);

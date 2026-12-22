@@ -19,6 +19,7 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 3900);
 const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
+const SESSION_SECURE = process.env.SESSION_SECURE === 'true';
 const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
 /** What Caddy sends to vouch for X-Forwarded-For (see client-address.mjs). */
 const PROXY_TOKEN = proxyToken(process.env.APP_KEY);
@@ -84,7 +85,8 @@ const shellOf = async (req, user) => {
 server.on('upgrade', (req, socket, head) => {
 	const url = new URL(req.url ?? '/', 'http://localhost');
 	if (url.pathname !== '/ws/terminal') return socket.destroy();
-	if (!isOwnOrigin(req.headers.origin, { origin: ORIGIN, host: req.headers.host })) {
+	const own = { origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE };
+	if (!isOwnOrigin(req.headers.origin, own)) {
 		socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
 		return socket.destroy();
 	}

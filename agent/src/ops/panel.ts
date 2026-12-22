@@ -35,6 +35,9 @@ export function parseEnvFile(text: string): Record<string, string> {
 
 /** Replaces the values of `keys` where they occur, appends the ones that are missing. */
 export function patchEnvText(text: string, keys: Record<string, string>): string {
+	// one value, one line: a line end in it would add keys of its own (review: `fallbackHost`)
+	for (const [k, v] of Object.entries(keys))
+		if (/[\r\n\0]/.test(v)) throw new AgentError('bad_request', `${k}: not a single line`);
 	const pending = new Map(Object.entries(keys));
 	const lines = text.replace(/\n$/, '').split('\n');
 	const out = lines.map((line) => {

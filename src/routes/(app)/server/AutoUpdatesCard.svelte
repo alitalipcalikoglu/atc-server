@@ -14,15 +14,24 @@
 	import { formatDateTime } from '#lib/format.js';
 	import { timeOptions } from '#lib/host-settings.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { Edited } from '#lib/edited.svelte.js';
 	import type { SystemSettings } from '#lib/server/system-settings.js';
 
 	let { auto }: { auto: SystemSettings['autoUpdates'] } = $props();
 
-	// the form starts from the saved values and follows them after a save
-	let time = $derived(auto.time ?? '06:00');
-	let reboot = $derived(auto.autoReboot);
-	let rebootTime = $derived(auto.rebootTime ?? '04:00');
-	const send = new FormSubmit({ onok: () => toast.success(m.server_settings_patch_saved()) });
+	// the form starts from the saved values and follows them after a save; a refresh of the page
+	// in between leaves what was picked
+	const time = new Edited(() => auto.time ?? '06:00');
+	const reboot = new Edited(() => auto.autoReboot);
+	const rebootTime = new Edited(() => auto.rebootTime ?? '04:00');
+	const send = new FormSubmit({
+		onok: () => {
+			time.settle(time.value);
+			reboot.settle(reboot.value);
+			rebootTime.settle(rebootTime.value);
+			toast.success(m.server_settings_patch_saved());
+		}
+	});
 </script>
 
 <SectionCard
@@ -92,26 +101,26 @@
 					? m.server_settings_patch_time_custom()
 					: m.server_settings_patch_time_help()}
 				options={timeOptions(auto.time)}
-				bind:value={time}
+				bind:value={time.value}
 			/>
 			<SwitchRow
 				id="patch-reboot"
 				name="reboot"
 				label={m.server_settings_patch_reboot()}
 				description={m.server_settings_patch_reboot_desc()}
-				bind:checked={reboot}
+				bind:checked={reboot.value}
 			/>
-			{#if reboot}
+			{#if reboot.value}
 				<SelectField
 					id="patch-reboot-time"
 					name="rebootTime"
 					label={m.server_settings_patch_reboot_time()}
 					help={m.server_settings_patch_reboot_time_help()}
 					options={timeOptions(auto.rebootTime)}
-					bind:value={rebootTime}
+					bind:value={rebootTime.value}
 				/>
 			{:else}
-				<input type="hidden" name="rebootTime" value={rebootTime} />
+				<input type="hidden" name="rebootTime" value={rebootTime.value} />
 			{/if}
 			<div>
 				<LoadingButton type="submit" class="tap" loading={send.busy}>

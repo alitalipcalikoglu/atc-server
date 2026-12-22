@@ -51,6 +51,11 @@ describe('route protection matrix', () => {
 });
 
 describe('safeNext', () => {
+	// review: the theme switch took `/<tab>/evil.com`, which a browser reads as another site
+	it('refuses a tab or a line end after the slash', () => {
+		for (const bad of ['/\t/evil.com', '/\n/evil.com', '/\r/evil.com'])
+			expect(safeNext(bad)).toBe('/');
+	});
 	it('keeps same-origin relative paths only', () => {
 		expect(safeNext('/settings?tab=account')).toBe('/settings?tab=account');
 		expect(safeNext('/en/settings')).toBe('/en/settings');

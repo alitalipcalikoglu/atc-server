@@ -12,6 +12,7 @@
 	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import { Edited } from '#lib/edited.svelte.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -24,19 +25,21 @@
 
 	const hasUsers = $derived(ENGINES[database.engine].hasUsers);
 	// the form starts from the saved values and follows them after a save
-	let name = $derived(database.name);
-	let dbName = $derived(database.dbName ?? '');
-	let dbUser = $derived(database.dbUser ?? '');
-	let expose = $derived(database.port !== null);
+	const name = new Edited(() => database.name);
+	const dbName = new Edited(() => database.dbName ?? '');
+	const dbUser = new Edited(() => database.dbUser ?? '');
+	const expose = new Edited(() => database.port !== null);
+	const settled = () => {
+		for (const field of [name, dbName, dbUser]) field.settle(field.value);
+		expose.settle(expose.value);
+	};
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state(m.db_job_update());
-	const rebuilds = $derived(
-		(hasUsers && (dbName !== (database.dbName ?? '') || dbUser !== (database.dbUser ?? ''))) ||
-			expose !== (database.port !== null)
-	);
+	const rebuilds = $derived((hasUsers && (dbName.changed || dbUser.changed)) || expose.changed);
 
 	const send = new FormSubmit({
 		onok: (data) => {
+			settled();
 			if (typeof data.jobId === 'string') {
 				jobTitle = m.db_job_update();
 				jobId = data.jobId;
@@ -65,7 +68,7 @@
 			name="name"
 			label={m.db_field_name()}
 			error={send.fieldErrors.name}
-			bind:value={name}
+			bind:value={name.value}
 			required
 		/>
 		{#if hasUsers}
@@ -78,7 +81,7 @@
 					: m.db_settings_ident_help()}
 				error={send.fieldErrors.dbName}
 				readonly={database.engine === 'mariadb'}
-				bind:value={dbName}
+				bind:value={dbName.value}
 			/>
 			<TextField
 				id="db-settings-dbuser"
@@ -86,7 +89,7 @@
 				label={m.db_field_dbuser()}
 				help={m.db_settings_ident_help()}
 				error={send.fieldErrors.dbUser}
-				bind:value={dbUser}
+				bind:value={dbUser.value}
 			/>
 		{/if}
 		<SwitchRow
@@ -94,7 +97,7 @@
 			name="expose"
 			label={m.db_field_expose()}
 			description={m.db_field_expose_help()}
-			bind:checked={expose}
+			bind:checked={expose.value}
 		/>
 		{#if rebuilds}
 			<Notice tone="warn" title={m.db_settings_rebuild_title()}>

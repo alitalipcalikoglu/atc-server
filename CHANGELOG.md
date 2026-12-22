@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.53.0] - 2026-12-22
+
+### Güvenlik
+
+- Sunucudaki daha az yetkili bir hesabın, yöneticinin sıradan bir işlemi (SSH anahtarı ekleme, veritabanı dosyası geri yükleme, dosya izni ya da sahibi değiştirme) sırasında yetkisini yükseltmesine yol açabilen durumlar kapatıldı. Bu işlemler artık bir bağlantının (symlink) gösterdiği yere değil, yalnızca adı verilen dosya ya da klasörün kendisine uygulanıyor.
+- Compose dosyası denetimi sıkılaştırıldı: proje klasörünün dışındaki `env_file`, `label_file` ve derleme klasörleri, `..` ile dışarı çıkan bağlama yolları ve yığının parçası olmayan bir kapsayıcının ağını, süreçlerini ya da belleğini paylaşma (`container:`) artık reddediliyor.
+- İki adımlı girişte bir günde yirmi hatalı koddan sonra hesap on iki saat kod kabul etmiyor.
+- Panel TLS ile çalışırken düz http üzerinden gelen yazma istekleri reddediliyor; tema değiştirme yönlendirmesi yalnızca panelin kendi sayfalarına gidiyor; panelin adres ayarı yalnızca geçerli bir sunucu adı kabul ediyor.
+
+Güncelleyin.
+
+### Düzeltilenler
+
+- Dosya yöneticisinden yaklaşık 768 KB'tan büyük bir dosya yüklemek panel ile agent arasındaki bağlantıyı koparıyordu; o sırada süren yedekleme, dağıtım gibi işler de iptal oluyordu. Yükleme parçaları artık bağlantının mesaj sınırına sığıyor.
+- Sunucu dili, swappiness, otomatik güncelleme saatleri, veritabanı ayarları ve bildirim kuralları formlarında, sayfa verisi yenilenince yazmakta ya da seçmekte olduğunuz değer kayboluyordu. Kaydedilmemiş değerler artık korunuyor.
+
+### Değişen davranış
+
+- Proje klasörünün dışındaki bir dosyayı `env_file` ile okuyan ya da klasörün dışından derlenen mevcut yığınlar, dosya düzeltilene kadar başlatılamaz ve güncellenemez; panel hangi servisin neden reddedildiğini söyler.
+- Bir bağlantının (symlink) izni dosya yöneticisinden değiştirilemez; sahibi değiştirilirse yalnızca bağlantının kendisi değişir.
+
 ## [1.52.0] - 2026-12-22
 
 ### Düzeltilenler

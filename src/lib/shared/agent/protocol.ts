@@ -70,3 +70,12 @@ export class AgentError extends Error {
 }
 
 export const MAX_FRAME_BYTES = 1024 * 1024;
+
+/**
+ * How much of a file one `fs.uploadChunk` carries. It travels as base64 inside one frame, so it is
+ * four thirds of this on the wire and has to stay under the frame limit with room for the rest of
+ * the frame. Review: 1 MiB chunks made 1.4 MB frames; the agent closed the connection on each, and
+ * with it everything else the panel had running.
+ */
+export const UPLOAD_CHUNK_BYTES = 512 * 1024;
+export const UPLOAD_CHUNK_CHARS = Math.ceil(UPLOAD_CHUNK_BYTES / 3) * 4;

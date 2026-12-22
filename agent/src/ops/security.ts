@@ -2,10 +2,11 @@
 // through execFile with argv arrays; the lockout guards (SSH allowed before the firewall starts, no
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
-import { mkdir, readdir, readFile, rm, writeFile, chmod, chown, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';
+import { rewriteOwnFile } from '../os/own-file.ts';
 import { platform } from '../os/index.ts';
 import { restartSsh, sshd } from '../os/sshd.ts';
 import { jobStep } from './stream.ts';
@@ -232,7 +233,10 @@ export async function readKey(line: string): Promise<SshKey | null> {
 
 async function listKeys(user: string): Promise<OpResult<'ssh.keys.list'>['keys']> {
 	const { path } = await authorizedKeysPath(user);
-	const text = await readFile(path, 'utf8').catch(() => '');
+	return keysIn(await readFile(path, 'utf8').catch(() => ''));
+}
+
+async function keysIn(text: string): Promise<OpResult<'ssh.keys.list'>['keys']> {
 	const keys: OpResult<'ssh.keys.list'>['keys'] = [];
 	for (const line of text.split('\n')) {
 		if (!line.trim() || line.startsWith('#')) continue;
@@ -444,43 +448,35 @@ defineOp('ssh.keys.add', async ({ user, key }) => {
 	const line = key.trim().split('\n')[0]!.trim();
 	const parsed = await readKey(line);
 	if (!parsed) throw new AgentError('bad_request', 'not a valid public key');
-	const { path, uid, gid, home } = await authorizedKeysPath(user);
-	const existing = await readFile(path, 'utf8').catch(() => '');
-	if ((await listKeys(user)).some((k) => k.fingerprint === parsed.fingerprint))
-		throw new AgentError('conflict', 'key already present');
-	await mkdir(`${home}/.ssh`, { recursive: true, mode: 0o700 });
-	await chown(`${home}/.ssh`, uid, gid);
-	await chmod(`${home}/.ssh`, 0o700);
-	await writeFile(
-		path,
-		(existing.endsWith('\n') || existing === '' ? existing : existing + '\n') + line + '\n',
-		{ mode: 0o600 }
-	);
-	await chown(path, uid, gid);
-	await chmod(path, 0o600);
+	const { uid, gid, home } = await authorizedKeysPath(user);
+	await rewriteOwnFile(`${home}/.ssh`, 'authorized_keys', { uid, gid }, async (existing) => {
+		if ((await keysIn(existing)).some((k) => k.fingerprint === parsed.fingerprint))
+			throw new AgentError('conflict', 'key already present');
+		return (existing.endsWith('\n') || existing === '' ? existing : existing + '\n') + line + '\n';
+	});
 	return { ok: true as const, key: parsed };
 });
 
 defineOp('ssh.keys.remove', async ({ user, fingerprint }) => {
-	const { path, uid, gid } = await authorizedKeysPath(user);
-	const text = await readFile(path, 'utf8').catch(() => '');
-	const all = await listKeys(user);
-	if (all.length === 1 && all[0]!.fingerprint === fingerprint)
-		await keepSomebodyIn({ loseKey: user });
-	const kept: string[] = [];
-	let removed = false;
-	for (const line of text.split('\n')) {
-		if (!line.trim() || line.startsWith('#')) {
-			kept.push(line);
-			continue;
+	const { uid, gid, home } = await authorizedKeysPath(user);
+	await rewriteOwnFile(`${home}/.ssh`, 'authorized_keys', { uid, gid }, async (text) => {
+		const all = await keysIn(text);
+		if (all.length === 1 && all[0]!.fingerprint === fingerprint)
+			await keepSomebodyIn({ loseKey: user });
+		const kept: string[] = [];
+		let removed = false;
+		for (const line of text.split('\n')) {
+			if (!line.trim() || line.startsWith('#')) {
+				kept.push(line);
+				continue;
+			}
+			const parsed = await readKey(line).catch(() => null);
+			if (parsed?.fingerprint === fingerprint) removed = true;
+			else kept.push(line);
 		}
-		const parsed = await readKey(line).catch(() => null);
-		if (parsed?.fingerprint === fingerprint) removed = true;
-		else kept.push(line);
-	}
-	if (!removed) throw new AgentError('not_found', 'key not found');
-	await writeFile(path, kept.join('\n').replace(/\n*$/, '\n'), { mode: 0o600 });
-	await chown(path, uid, gid);
+		if (!removed) throw new AgentError('not_found', 'key not found');
+		return kept.join('\n').replace(/\n*$/, '\n');
+	});
 	return { ok: true as const };
 });
 

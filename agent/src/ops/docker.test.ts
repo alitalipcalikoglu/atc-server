@@ -204,6 +204,42 @@ describe('docker helpers', () => {
 		expect(of({ volumes_from: ['db'] })).toEqual([]);
 	});
 
+	// review (whole-project analysis): Compose keeps `..` in an absolute path and the engine follows
+	// it; files it reads as root and another container's namespaces were not looked at
+	it('finds a way out through `..`, read files, build folders and another container', () => {
+		const of = (svc: Record<string, unknown>) =>
+			composeDangers({ services: { s: svc } }, '/srv/stacks/shop');
+		const bind = (source: string) => ({ volumes: [{ type: 'bind', source, target: '/x' }] });
+		expect(of(bind('/srv/stacks/shop/../../etc'))).toHaveLength(1);
+		expect(of(bind('/srv/stacks/shop/data/../conf'))).toEqual([]);
+		expect(of({ env_file: [{ path: '/etc/atc-server/panel.env' }] })).toEqual([
+			's: env_file outside the project (/etc/atc-server/panel.env)'
+		]);
+		expect(of({ env_file: [{ path: '/srv/stacks/shop/.env' }], label_file: ['./labels'] })).toEqual(
+			[]
+		);
+		expect(of({ label_file: ['/etc/shadow'] })).toHaveLength(1);
+		expect(of({ build: { context: '/', dockerfile: 'Dockerfile' } })).toHaveLength(1);
+		expect(
+			of({ build: { context: '/srv/stacks/shop', additional_contexts: { x: '/etc' } } })
+		).toHaveLength(1);
+		expect(
+			of({ build: { context: '/srv/stacks/shop/app', dockerfile: '../../../Dockerfile' } })
+		).toEqual(['s: dockerfile outside the project (../../../Dockerfile)']);
+		expect(
+			of({
+				build: {
+					context: 'https://github.com/a/b.git',
+					additional_contexts: { base: 'docker-image://alpine' }
+				}
+			})
+		).toEqual([]);
+		for (const key of ['pid', 'network_mode', 'ipc']) {
+			expect(of({ [key]: 'container:db-of-somebody' })).toEqual([`s: ${key}: container`]);
+			expect(of({ [key]: 'service:db' })).toEqual([]);
+		}
+	});
+
 	it('writes the deb822 source', () => {
 		expect(dockerSources('ubuntu', 'noble', 'arm64')).toContain(
 			'Suites: noble\nComponents: stable\nArchitectures: arm64'

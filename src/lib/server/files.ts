@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { formatBytes } from '#lib/format.js';
 import { absPath } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { UNLIMITED_MS, UPLOAD_CHUNK_BYTES } from '#lib/shared/agent/protocol.js';
 
 export const pathParam = absPath;
 
@@ -99,7 +99,7 @@ export function downloadStream(path: string): ReadableStream<Uint8Array> {
 	});
 }
 
-const CHUNK = 1024 * 1024; // 1 MiB raw -> under the 1,400,000-char base64 cap
+const CHUNK = UPLOAD_CHUNK_BYTES;
 
 /** Streams a request body to the agent as an upload; returns the final size. */
 export async function uploadFromBody(

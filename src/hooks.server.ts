@@ -204,7 +204,7 @@ function redirectTo(location: string): Response {
 const handleAuth: Handle = async ({ event, resolve }) => {
 	if (isApiV1Path(event.url.pathname)) return apiAuth(event) ?? resolve(event);
 	// SvelteKit checks form posts only; a JSON body is refused here too
-	if (isForeignWrite(event.request, event.url.origin))
+	if (isForeignWrite(event.request, event.url.origin, config.SESSION_SECURE))
 		return new Response(JSON.stringify({ message: 'Cross-site request refused' }), {
 			status: 403,
 			headers: { 'content-type': 'application/json' }

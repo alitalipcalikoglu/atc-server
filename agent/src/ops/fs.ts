@@ -2,6 +2,7 @@
 // for listing. Writes are atomic (temp + rename). Archives are extracted with zip-slip checks and an expansion cap.
 import { createHash, randomUUID } from 'node:crypto';
 import {
+	constants as fsConstants,
 	createReadStream,
 	createWriteStream,
 	type BigIntStats,
@@ -11,6 +12,7 @@ import {
 import {
 	chmod,
 	chown,
+	lchown,
 	lstat,
 	mkdir,
 	open,
@@ -421,31 +423,67 @@ defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
 	return { ok: true as const, deleted };
 });
 
+/** Linux `O_PATH`: the entry itself is opened, whatever it is, without reading it. */
+const O_PATH = 0o10000000;
+
+/**
+ * Runs `change` on what `path` names itself, never on what a link there points at: the entry is
+ * opened without following and changed through that handle. Review: root's chmod and chown followed
+ * a link an app had put in its own folder (`shared/.ssh -> /usr/bin/sudo`). Returns false for a link.
+ */
+export async function onItself(
+	path: string,
+	change: (at: string) => Promise<void>
+): Promise<boolean> {
+	const entry = await open(path, O_PATH | fsConstants.O_NOFOLLOW).catch((e) => {
+		throw fsError(e, path);
+	});
+	try {
+		if ((await entry.stat()).isSymbolicLink()) return false;
+		await change(`/proc/self/fd/${entry.fd}`).catch((e) => {
+			throw fsError(e, path);
+		});
+		return true;
+	} finally {
+		await entry.close();
+	}
+}
+const isLink = async (path: string): Promise<boolean> =>
+	(
+		await lstat(path).catch((e) => {
+			throw fsError(e, path);
+		})
+	).isSymbolicLink();
+
 defineOp('fs.chmod', async ({ path, mode, recursive }) => {
-	if (recursive)
+	const refused = new AgentError('bad_request', `${path} is a link: it has no mode of its own`);
+	if (recursive) {
+		// `chmod -R` follows a link named on its command line (never one it meets on the way)
+		if (await isLink(path)) throw refused;
 		await exec('chmod', ['-R', mode.toString(8), '--', path], {
 			timeoutMs: UNLIMITED_MS,
 			worker: true
 		});
-	else
-		await chmod(path, mode).catch((e) => {
-			throw fsError(e, path);
-		});
+	} else if (!(await onItself(path, (at) => chmod(at, mode)))) throw refused;
 	return { ok: true as const };
 });
 
 defineOp('fs.chown', async ({ path, user, group, recursive }) => {
 	const uid = await resolveUser(user);
 	const gid = group ? await resolveGroup(group) : -1;
-	if (recursive)
-		await exec('chown', ['-R', group ? `${uid}:${gid}` : String(uid), '--', path], {
-			timeoutMs: UNLIMITED_MS,
-			worker: true
-		});
-	else
-		await chown(path, uid, gid).catch((e) => {
+	// a link gets the owner itself; what it points at is not this entry
+	const link = () =>
+		lchown(path, uid, gid).catch((e) => {
 			throw fsError(e, path);
 		});
+	if (recursive) {
+		if (await isLink(path)) await link();
+		else
+			await exec('chown', ['-R', '-P', group ? `${uid}:${gid}` : String(uid), '--', path], {
+				timeoutMs: UNLIMITED_MS,
+				worker: true
+			});
+	} else if (!(await onItself(path, (at) => chown(at, uid, gid)))) await link();
 	return { ok: true as const };
 });
 

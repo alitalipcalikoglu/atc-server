@@ -2,7 +2,7 @@
 // The panel client and the agent server both import this file, so the two sides cannot drift.
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../vpn.ts';
 import { SORT_KEYS } from '../fs-sort.ts';
-import { UNLIMITED_MS } from './protocol.ts';
+import { UNLIMITED_MS, UPLOAD_CHUNK_CHARS } from './protocol.ts';
 import { z } from 'zod';
 
 /** The repository every server has: a folder the panel never removes, moves or lets go of. */
@@ -1007,7 +1007,7 @@ export const ops = {
 	},
 	'fs.uploadChunk': {
 		params: z
-			.object({ uploadId: z.string().min(1).max(64), data: z.string().max(1_400_000) })
+			.object({ uploadId: z.string().min(1).max(64), data: z.string().max(UPLOAD_CHUNK_CHARS) })
 			.strict(),
 		result: z.object({ received: nonNeg })
 	},
@@ -1417,7 +1417,13 @@ export const ops = {
 					.nullable(),
 				tls: z.boolean(),
 				/** Host used in ORIGIN when there is no domain (the primary IP). */
-				fallbackHost: z.string().min(1).max(253).optional()
+				// a host name or an address, with a port at most
+				fallbackHost: z
+					.string()
+					.min(1)
+					.max(253)
+					.regex(/^[A-Za-z0-9.:[\]-]+$/)
+					.optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), origin: z.string() })

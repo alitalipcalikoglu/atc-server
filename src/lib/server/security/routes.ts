@@ -58,14 +58,14 @@ function isSimpleBody(request: Request): boolean {
  * enough; another site never sends the panel's host as its origin. A form post without any origin
  * is refused, as SvelteKit did.
  */
-export function isForeignWrite(request: Request, origin: string): boolean {
+export function isForeignWrite(request: Request, origin: string, secure = false): boolean {
 	if (/^(GET|HEAD|OPTIONS)$/.test(request.method)) return false;
 	// a signed webhook and an API call carry no cookie a forged request could ride on
 	if (isApiV1Path(new URL(request.url).pathname)) return false;
 	if (normalizePath(new URL(request.url).pathname).startsWith(HOOKS_PREFIX)) return false;
 	const from = request.headers.get('origin');
 	if (from === null) return isSimpleBody(request);
-	return !isOwnOrigin(from, { origin, host: request.headers.get('host') });
+	return !isOwnOrigin(from, { origin, host: request.headers.get('host'), secure });
 }
 
 /** Pages a signed-in user is sent away from. */

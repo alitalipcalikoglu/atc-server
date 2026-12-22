@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/forms.js';
 import { THEME_COOKIE } from '#lib/server/theme.js';
+import { safeNext } from '#lib/server/security/routes.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => redirect(303, '/');
@@ -10,11 +11,7 @@ export const load: PageServerLoad = () => redirect(303, '/');
 const themeSchema = z
 	.object({
 		theme: z.enum(['light', 'dark']),
-		redirect: z
-			.string()
-			.max(2048)
-			.regex(/^\/(?![/\\])/)
-			.default('/')
+		redirect: z.string().max(2048).default('/')
 	})
 	.strict();
 
@@ -30,6 +27,7 @@ export const actions: Actions = {
 			secure: config.SESSION_SECURE,
 			maxAge: 60 * 60 * 24 * 365
 		});
-		redirect(303, parsed.data.redirect);
+		// a page of the panel, whatever was sent (review: a tab after the slash led to another site)
+		redirect(303, safeNext(parsed.data.redirect));
 	}
 };

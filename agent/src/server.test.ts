@@ -9,6 +9,9 @@ import { responseFrame, type ResponseFrame } from '../../src/lib/shared/agent/pr
 const parse = (line: string | undefined): ResponseFrame =>
 	responseFrame.parse(JSON.parse(line ?? ''));
 import './ops/system.ts';
+import './ops/fs.ts';
+import { readFile, rm } from 'node:fs/promises';
+import { UPLOAD_CHUNK_BYTES } from '../../src/lib/shared/agent/protocol.ts';
 
 const sock = join(tmpdir(), `atc-agent-test-${process.pid}.sock`);
 let server: Server;
@@ -35,7 +38,61 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
+/** One request after the other on one connection; rejects when the agent closes it. */
+function talk(): {
+	call: (op: string, params: unknown) => Promise<ResponseFrame>;
+	end: () => void;
+} {
+	const c = createConnection(sock);
+	c.setEncoding('utf8');
+	let buf = '';
+	let n = 0;
+	const waiting = new Map<string, { ok: (f: ResponseFrame) => void; no: (e: Error) => void }>();
+	c.on('data', (d: string) => {
+		buf += d;
+		for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
+			const frame = JSON.parse(buf.slice(0, nl)) as { id: string; ok?: boolean };
+			buf = buf.slice(nl + 1);
+			if ('ok' in frame) waiting.get(frame.id)?.ok(parse(JSON.stringify(frame)));
+		}
+	});
+	const closed = () => waiting.forEach((w) => w.no(new Error('connection closed by the agent')));
+	c.on('close', closed);
+	c.on('error', closed);
+	return {
+		call: (op, params) =>
+			new Promise((ok, no) => {
+				const id = `t${++n}`;
+				waiting.set(id, { ok, no });
+				c.write(JSON.stringify({ id, op, params }) + '\n');
+			}),
+		end: () => c.end()
+	};
+}
+
 describe('agent server', () => {
+	// review (whole-project analysis): a full upload chunk was a frame over the limit, the agent
+	// closed the connection on it and everything else running on that connection was cancelled
+	it('takes a file in full-size chunks over the real socket', async () => {
+		const path = join(tmpdir(), `atc-agent-upload-${process.pid}.bin`);
+		const size = UPLOAD_CHUNK_BYTES * 2 + 123;
+		const t = talk();
+		try {
+			const begin = await t.call('fs.uploadBegin', { path, size, overwrite: true });
+			if (!begin.ok) throw new Error(begin.error.message);
+			const { uploadId } = begin.result as { uploadId: string };
+			for (let sent = 0; sent < size; sent += UPLOAD_CHUNK_BYTES) {
+				const data = Buffer.alloc(Math.min(UPLOAD_CHUNK_BYTES, size - sent), 97).toString('base64');
+				expect((await t.call('fs.uploadChunk', { uploadId, data })).ok).toBe(true);
+			}
+			expect((await t.call('fs.uploadEnd', { uploadId, abort: false })).ok).toBe(true);
+			expect((await readFile(path)).length).toBe(size);
+		} finally {
+			t.end();
+			await rm(path, { force: true });
+		}
+	});
+
 	it('answers ping and system.info', async () => {
 		const [a, b] = await roundtrip([
 			JSON.stringify({ id: '1', op: 'agent.ping', params: {} }),

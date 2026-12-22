@@ -192,15 +192,16 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 				n = (await source.read(block, 0, block.length)).bytesRead;
 				if (n > 0) await out.write(block, 0, n);
 			}
+			// the owner the rest of the folder was restored with; set on the open file, not by its
+			// name: the folder is the app's, and a link put under that name would be followed
+			const like = live ?? st;
+			await out.chown(like.uid, like.gid).catch(() => undefined);
+			await out.chmod(like.mode & 0o777);
 			await out.sync();
 		} finally {
 			await source.close();
 			await out.close();
 		}
-		// the owner the rest of the folder was restored with
-		const like = live ?? st;
-		await lchown(fresh, like.uid, like.gid).catch(() => undefined);
-		await chmod(fresh, like.mode & 0o777);
 		// the old log belongs to the old file: with the copy it would damage it
 		for (const s of BESIDE) await rm(path + s, { force: true });
 		await rename(fresh, path);
