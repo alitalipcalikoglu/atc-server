@@ -55,7 +55,8 @@ test('the page keeps its vertical scrollbar gutter and tab bars never scroll', a
 test('the terminal page fits the viewport with the full-width content column', async ({ page }) => {
 	// The content column is a flex child without a width cap; xterm's fitted canvas once pushed it 1 px wide.
 	await page.goto('/terminal');
-	await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+	// a session another test opened may still be there (sessions outlive the page): one badge each
+	await expect(page.getByText('Bağlı', { exact: true }).first()).toBeVisible();
 	const o = await noHorizontalOverflow(page);
 	expect(o.scroll).toBeLessThanOrEqual(o.client);
 });
