@@ -103,6 +103,34 @@ const steps = {
 		}
 		must(!listens(2222), 'the old port is still open');
 	},
+	// regression: systemd refuses the sixth start of a unit in ten seconds. Where the socket takes
+	// the service along a port change is two starts, so the third change in a row left SSH down
+	'ssh settings changed over and over': async () => {
+		const answers = (port) =>
+			sh(
+				`bash -c 'exec 3<>/dev/tcp/127.0.0.1/${port} && head -c 4 <&3' 2>/dev/null || echo refused`
+			);
+		for (const port of [2222, 22, 2222, 22, 2222, 22]) {
+			must((await call('ssh.config.set', { port })).port === port, `port ${port} is not set`);
+			must(answers(port) === 'SSH-', `no SSH answer on ${port}`);
+		}
+		must(answers(2222) === 'refused', 'the old port is still open');
+		// a setting other than the port is one start: six more, with a key so that root stays let in
+		const before = (await call('ssh.config')).permitRootLogin;
+		await call('ssh.keys.add', {
+			user: 'root',
+			key: sh('ssh-keygen -qt ed25519 -N "" -f /root/k-row <<<y; cat /root/k-row.pub')
+		});
+		try {
+			for (const permitRootLogin of ['yes', 'prohibit-password', 'yes', 'prohibit-password', 'yes'])
+				await call('ssh.config.set', { permitRootLogin });
+			must((await call('ssh.config.set', { permitRootLogin: before })).permitRootLogin === before);
+			must(answers(22) === 'SSH-', 'no SSH answer after the settings changed in a row');
+		} finally {
+			for (const f of ['/root/.ssh/authorized_keys', '/root/k-row', '/root/k-row.pub'])
+				rmSync(f, { force: true });
+		}
+	},
 	// a second port beside the panel's, and a setting that an earlier file decides
 	'ssh on two ports': async () => {
 		const other = '/etc/ssh/sshd_config.d/05-os-test.conf';

@@ -5,6 +5,7 @@ import { realpath, rm } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { read, write } from '../os/files.ts';
 import { platform } from '../os/index.ts';
+import { forgetStarts } from '../os/units.ts';
 import { defineOp } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
@@ -91,6 +92,7 @@ defineOp('system.setDns', async ({ servers }) => {
 	const apply = async (text: string): Promise<void> => {
 		if (text) await write(DNS_CONF, text);
 		else await rm(DNS_CONF, { force: true });
+		await forgetStarts('systemd-resolved');
 		await exec('systemctl', ['restart', 'systemd-resolved'], { timeoutMs: 30_000 });
 	};
 	try {

@@ -70,6 +70,7 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			reason?: string;
 			by?: string;
 			command?: string;
+			unit?: string;
 		} | null;
 		if (d?.reason === 'ssh_lockout')
 			throw new Error(m.security_error_ssh_lockout(), { cause: err });
@@ -77,6 +78,8 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			throw new Error(m.security_error_sshd_ignores({ by: d.by ?? '' }), { cause: err });
 		if (d?.reason === 'ssh_denied')
 			throw new Error(m.security_error_ssh_denied({ command: d.command ?? '' }), { cause: err });
+		if (d?.reason === 'ssh_down')
+			throw new Error(m.security_error_ssh_down({ unit: d.unit ?? '' }), { cause: err });
 		throw err;
 	}
 }

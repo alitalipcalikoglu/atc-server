@@ -17,6 +17,7 @@ import {
 import { networkInterfaces } from 'node:os';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
+import { forgetStarts } from '../os/units.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
@@ -100,9 +101,9 @@ defineOp('panel.config.set', async ({ domain, tls, fallbackHost }) => {
 
 defineOp('panel.restart', async ({ delayMs }) => {
 	setTimeout(() => {
-		exec('systemctl', ['restart', PANEL_UNIT], { timeoutMs: 60_000 }).catch((e: unknown) =>
-			log.error({ err: e }, 'panel restart failed')
-		);
+		forgetStarts(PANEL_UNIT)
+			.then(() => exec('systemctl', ['restart', PANEL_UNIT], { timeoutMs: 60_000 }))
+			.catch((e: unknown) => log.error({ err: e }, 'panel restart failed'));
 	}, delayMs).unref();
 	return Promise.resolve({ ok: true as const });
 });

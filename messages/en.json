@@ -3082,6 +3082,7 @@
 	"security_error_ssh_lockout": "Not saved: after this change no administrator could sign in to the server over SSH. Give another administrator a key first, or turn password login on.",
 	"security_error_sshd_ignores": "Not saved: another SSH settings file on the server overrides this setting ({by}). Remove that line and try again.",
 	"security_error_ssh_denied": "The firewall was not turned on: a rule added by hand shuts SSH for everyone. Delete it first: {command}",
+	"security_error_ssh_down": "The SSH server did not start: right now nobody can sign in to the server over SSH. The earlier settings were put back, but it did not start with them either. Before you close this session, look for the reason on the Terminal page: systemctl status {unit}",
 	"security_error_key": "Enter a valid public key (ssh-ed25519, ssh-rsa or ecdsa).",
 	"security_error_key_gone": "This key no longer exists.",
 	"security_error_install_running": "A fail2ban install is already running.",

@@ -2,6 +2,19 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.1] - 2026-12-23
+
+Bu sürüm, sunucuya SSH ile girilememesine yol açabilen bir durumu kapatır.
+
+### Düzeltilenler
+
+- SSH ayarları kısa sürede art arda kaydedilince SSH sunucusu kapalı kalabiliyor, sunucuya SSH ile girilemiyordu: Ubuntu 24.04 ve sonrasında on saniye içinde üç port değişikliği, diğer sistemlerde altı kayıt yetiyordu. Artık art arda kayıtlarda SSH açık kalıyor. Bu duruma düşmüş bir sunucuda ayarı bir kez daha kaydetmek SSH'yi geri getirir. SSH ayarlarını panelden yönetiyorsanız güncelleyin.
+- Aynı durum panelden yönetilen diğer servislerde de vardı: bir servisi art arda yeniden başlatmak ya da VPN, fail2ban, DNS sunucuları, günlük saklama ve otomatik yama ayarlarını art arda kaydetmek ilgili servisi durmuş bırakabiliyordu. Otomatik yamalar bu yüzden fark edilmeden durabiliyordu.
+
+### Değişenler
+
+- SSH yeni ayarlarla da önceki ayarlarla da başlamazsa Güvenlik sayfası bunu açıkça söylüyor ve nedenine bakılacak komutu gösteriyor. Önceden yalnızca genel bir hata görünüyordu.
+
 ## [1.62.0] - 2026-12-23
 
 ### Düzeltilenler

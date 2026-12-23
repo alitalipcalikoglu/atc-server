@@ -18,6 +18,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists, write } from '../os/files.ts';
 import { WORKER_SLICE } from '../worker.ts';
 import { platform } from '../os/index.ts';
+import { forgetStarts } from '../os/units.ts';
 
 const UNIT_DIR = '/etc/systemd/system';
 const SCRIPT_DIR = '/etc/atc-server/tasks';
@@ -283,6 +284,7 @@ defineOp('tasks.sync', async (p) => {
 		await rm(`${RUN_DIR}/${id}.jsonl`, { force: true });
 	}
 	await systemctl(['daemon-reload']);
+	await forgetStarts(...on);
 	if (on.length) await systemctl(['enable', '--now', ...on]);
 	if (off.length)
 		await exec('systemctl', ['disable', '--now', ...off], {
@@ -363,6 +365,7 @@ defineOp('tasks.output', async (p) => {
 defineOp('tasks.start', async (p) => {
 	if (!(await exists(unitPath(p.id, 'service'))))
 		throw new AgentError('not_found', `task ${p.id} is not installed`);
+	await forgetStarts(`${PREFIX}${p.id}.service`);
 	await systemctl(['start', '--no-block', `${PREFIX}${p.id}.service`]);
 	return {};
 });

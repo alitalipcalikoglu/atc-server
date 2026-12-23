@@ -2492,6 +2492,7 @@
 	"security_error_ssh_lockout": "Kaydedilmedi: bu değişiklikten sonra SSH ile sunucuya girebilen yönetici kalmazdı. Önce başka bir yöneticiye anahtar ekleyin ya da parola girişini açın.",
 	"security_error_sshd_ignores": "Kaydedilmedi: sunucudaki başka bir SSH ayar dosyası bu ayarın önüne geçiyor ({by}). O satırı kaldırıp yeniden deneyin.",
 	"security_error_ssh_denied": "Güvenlik duvarı açılmadı: elle eklenmiş bir kural SSH'yi herkese kapatıyor. Önce bu kuralı silin: {command}",
+	"security_error_ssh_down": "SSH sunucusu başlatılamadı: şu an sunucuya SSH ile girilemiyor. Önceki ayarlar geri yüklendi, ancak SSH onlarla da açılmadı. Bu oturumu kapatmadan Terminal sayfasında nedenine bakın: systemctl status {unit}",
 	"security_error_key": "Geçerli bir açık anahtar girin (ssh-ed25519, ssh-rsa veya ecdsa).",
 	"security_error_key_gone": "Bu anahtar artık yok.",
 	"security_error_install_running": "fail2ban kurulumu zaten sürüyor.",

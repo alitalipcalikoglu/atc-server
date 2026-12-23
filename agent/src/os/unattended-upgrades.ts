@@ -5,6 +5,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists, read, write } from './files.ts';
 import { readPatchRuns } from './patch-log.ts';
+import { forgetStarts } from './units.ts';
 import type { AutoUpdates } from './types.ts';
 
 const PROGRAM = '/usr/bin/unattended-upgrade';
@@ -115,6 +116,8 @@ export const unattendedUpgrades: AutoUpdates = {
 				const now = new Date();
 				await utimes(TIMER_STAMP, now, now).catch(() => write(TIMER_STAMP, ''));
 			} finally {
+				// saved a few times in a row, the timer would be refused and patches would stop coming
+				await forgetStarts(TIMER);
 				await exec('systemctl', ['start', TIMER], { timeoutMs: 30_000 });
 			}
 		}

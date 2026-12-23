@@ -18,6 +18,7 @@ import { defineOp } from './registry.ts';
 import { logsHeld } from '../app-dir.ts';
 import { diskSize, emptyJsonLog } from '../json-log.ts';
 import { exec } from '../exec.ts';
+import { forgetStarts } from '../os/units.ts';
 import { containerLogFiles, inspectLogPath } from './docker.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -102,6 +103,7 @@ defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
 		`# written by ATC Server (Settings › Maintenance); edits are overwritten\n[Journal]\nSystemMaxUse=${journalMaxMb}M\nMaxRetentionSec=${journalDays}day\n`,
 		{ mode: 0o644 }
 	);
+	await forgetStarts('systemd-journald');
 	await exec('systemctl', ['restart', 'systemd-journald'], {
 		env: SYSTEMCTL_ENV,
 		timeoutMs: 30_000

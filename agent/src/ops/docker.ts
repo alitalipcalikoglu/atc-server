@@ -9,6 +9,7 @@ import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { platform } from '../os/index.ts';
+import { forgetStarts } from '../os/units.ts';
 export * from './docker-engine.ts';
 export * from './docker-compose.ts';
 export * from './docker-containers.ts';
@@ -62,8 +63,10 @@ defineOp('docker.install', async (_p, ctx) => {
 			) + '\n',
 			{ mode: 0o644 }
 		);
+		await forgetStarts('docker');
 		await step('systemctl', ['restart', 'docker'], { timeoutMs: 120_000 });
 	}
+	await forgetStarts('docker');
 	await step('systemctl', ['enable', '--now', 'docker'], { timeoutMs: 120_000 });
 	forgetVersion();
 	let ver: string | null;

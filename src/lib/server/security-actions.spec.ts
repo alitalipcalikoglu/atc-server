@@ -167,6 +167,17 @@ describe('security actions', () => {
 		expect(fakeSecurity().ssh.permitRootLogin).toBe('prohibit-password');
 	});
 
+	// regression: saved three times in a row, SSH was left down and the form only said "systemctl exited with 1"
+	it('says that nobody can sign in when sshd starts with no settings at all', async () => {
+		fakeSecurity().sshDown = true;
+		const down = await sshAction(
+			event({ port: '2222', permitRootLogin: 'prohibit-password', passwordAuthentication: 'true' })
+		);
+		expect(down).toMatchObject({ ok: false });
+		expect(JSON.stringify(down)).toContain('systemctl status ssh.service');
+		expect(fakeSecurity().ssh.port).toBe(22);
+	});
+
 	it('checks the password length and confirmation', async () => {
 		const short = await passwordAction(
 			event({ name: 'deploy', password: 'short', confirm: 'short' })

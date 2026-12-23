@@ -8,7 +8,8 @@ import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';
 import { rewriteOwnFile } from '../os/own-file.ts';
 import { platform } from '../os/index.ts';
-import { restartSsh, sshd } from '../os/sshd.ts';
+import { restartSshOrGoBack, sshd } from '../os/sshd.ts';
+import { forgetStarts } from '../os/units.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { parsePasswd } from './users.ts';
@@ -429,14 +430,8 @@ defineOp('ssh.config.set', async (p) => {
 	// keep the door open on the new port before sshd moves there
 	if (portChanged && (await firewall.status()).active)
 		await firewall.allow(next.port, 'ssh (atc)').catch(() => undefined);
-	try {
-		await restartSsh(portChanged);
-	} catch (e) {
-		// nobody may be locked out: back to the settings that worked
-		await restore();
-		await restartSsh(portChanged).catch(() => undefined);
-		throw e;
-	}
+	// nobody may be locked out: when it does not start, back to the settings that worked
+	await restartSshOrGoBack(portChanged, restore);
 	log.warn(next, 'sshd settings changed');
 	if (portChanged) await syncJailPorts().catch(jailNotSynced);
 	return fullSshConfig();
@@ -513,9 +508,10 @@ export const jailNotSynced = (err: unknown): void =>
 	log.error({ err }, 'fail2ban: the SSH jail still guards the old port');
 
 async function reloadFail2ban(): Promise<void> {
-	await exec('fail2ban-client', ['reload'], { timeoutMs: 60_000 }).catch(() =>
-		exec('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 })
-	);
+	await exec('fail2ban-client', ['reload'], { timeoutMs: 60_000 }).catch(async () => {
+		await forgetStarts('fail2ban');
+		await exec('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
+	});
 	await waitForFail2ban();
 }
 
@@ -560,6 +556,7 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	// the package has just started it; stopped before it answers, it hangs until systemd kills it
 	const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
 	if (up.code === 0) await waitForFail2ban();
+	await forgetStarts('fail2ban');
 	await step('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
 	await waitForFail2ban();
 	ctx.emit('log', { line: 'fail2ban is answering' });
@@ -570,6 +567,7 @@ defineOp('fail2ban.set', async ({ active }) => {
 	if (!(await hasProgram('fail2ban-client')))
 		throw new AgentError('not_found', 'fail2ban is not installed');
 	if (active) {
+		await forgetStarts('fail2ban');
 		await exec('systemctl', ['enable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
 		await waitForFail2ban();
 	} else {

@@ -8,6 +8,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
+import { forgetStarts } from '../os/units.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { DOCKER_SOCKET } from './docker.ts';
@@ -411,6 +412,7 @@ defineOp('vpn.apply', async (p) => {
 			await exec('bash', syncArgs(VPN_INTERFACE), { timeoutMs: 15_000 });
 		else {
 			await systemctl(['enable', WG_UNIT]);
+			await forgetStarts(WG_UNIT);
 			await systemctl(['restart', WG_UNIT]);
 		}
 	} else await systemctl(['disable', '--now', WG_UNIT], [0, 1, 5]);
@@ -430,6 +432,7 @@ defineOp('vpn.apply', async (p) => {
 		await writeSecretFile(DNS_UNIT_FILE, unit, 0o644);
 		await systemctl(['daemon-reload']);
 		await systemctl(['enable', DNS_UNIT]);
+		await forgetStarts(DNS_UNIT);
 		await systemctl([changed ? 'restart' : 'start', DNS_UNIT]);
 	} else await systemctl(['disable', '--now', DNS_UNIT], [0, 1, 5]);
 

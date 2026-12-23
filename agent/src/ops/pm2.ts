@@ -3,6 +3,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
+import { forgetStarts } from '../os/units.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
@@ -391,6 +392,7 @@ defineOp('pm2.renew', async () => {
 	resetConnection();
 	renewing = true;
 	try {
+		await forgetStarts(PM2_UNIT);
 		await exec('systemctl', ['restart', PM2_UNIT], { timeoutMs: 180_000 });
 	} finally {
 		renewing = false;

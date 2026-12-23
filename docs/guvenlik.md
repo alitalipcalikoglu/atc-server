@@ -72,6 +72,8 @@ SSH portu, root girişi (Açık, Yalnızca anahtar, Kapalı) ve parola ile giri�
 
 - Port değişince güvenlik duvarına yeni port için izin kuralı eklenir. sshd başka portları da dinliyorsa (başka ayar dosyalarından) liste gösterilir; buradaki değişiklik onları kapatmaz.
 - Reddedilen kaydetmeler: "Yalnızca anahtar" için root'un anahtarı yoksa; parola girişini kapatmak için anahtarı olan bir sudo kullanıcısı yoksa; değişiklikten sonra SSH ile girebilen yönetici kalmayacaksa; başka bir sshd ayar dosyası bu ayarın önüne geçiyorsa.
+- sshd yeni ayarlarla başlamazsa önceki ayarlar geri yüklenir ve SSH onlarla açılır. Onlarla da açılmazsa sayfa bunu söyler: o anda sunucuya SSH ile girilemez. Oturumu kapatmadan Terminal sayfasında `systemctl status ssh` ile nedenine bakın; düzelttikten sonra `systemctl reset-failed ssh ssh.socket` ve `systemctl restart ssh` SSH'yi geri getirir.
+- Ayarlar art arda kaydedilebilir: systemd'nin "on saniyede beş başlatma" sınırı panelin kendi yeniden başlatmalarında sayılmaz.
 
 ### Kullanıcılar
 

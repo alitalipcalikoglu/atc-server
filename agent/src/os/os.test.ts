@@ -3,19 +3,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PACKAGED_IDS } from '../../../src/lib/deps.ts';
 
 const ran = vi.hoisted((): string[] => []);
+/** commands that fail, by what they begin with; each entry fails once */
+const failing = vi.hoisted((): string[] => []);
 vi.mock('../exec.ts', () => ({
 	exec: (cmd: string, args: string[]) => {
-		ran.push([cmd, ...args].join(' '));
+		const line = [cmd, ...args].join(' ');
+		ran.push(line);
+		const at = failing.findIndex((f) => line.startsWith(f));
+		if (at >= 0) {
+			failing.splice(at, 1);
+			return Promise.reject(new Error(`${cmd} exited with 1`));
+		}
 		return Promise.resolve({ code: 0, stdout: '', stderr: '' });
 	},
 	execLines: () => Promise.resolve(0)
 }));
 const { findPlatform, PLATFORMS } = await import('./index.ts');
-const { restartSsh } = await import('./sshd.ts');
+const { restartSsh, restartSshOrGoBack } = await import('./sshd.ts');
 const { parseOsRelease } = await import('./release.ts');
 
 const installer = readFileSync(new URL('../../../install.sh', import.meta.url), 'utf8');
-beforeEach(() => ran.splice(0));
+beforeEach(() => {
+	ran.splice(0);
+	failing.splice(0);
+});
 
 describe('os-release', () => {
 	it('reads quoted and bare values', () => {
@@ -39,6 +50,58 @@ it('restarts SSH, never reloads it: the unit of Debian fails to', async () => {
 	expect(ran.at(-1)).toMatch(/^systemctl restart \S+\.service$/);
 	expect(ran.some((c) => c.startsWith('systemctl try-restart '))).toBe(true);
 	expect(ran.join()).not.toMatch(/ reload/);
+});
+
+// Three port changes in ten seconds met systemd's limit of five starts on Ubuntu 24.04, where the
+// socket takes the service along: both were left failed and nobody could sign in over SSH.
+it('forgets the starts systemd counted before it starts SSH again', async () => {
+	for (const portChanged of [true, false]) {
+		ran.splice(0);
+		await restartSsh(portChanged);
+		const forgets = ran.findIndex((c) => c.startsWith('systemctl reset-failed -- '));
+		const starts = ran.findIndex((c) => /^systemctl (try-)?restart /.test(c));
+		expect(forgets).toBeGreaterThanOrEqual(0);
+		expect(forgets).toBeLessThan(starts);
+		const units = ran[forgets]!.split(' ').slice(3);
+		expect(units).toContain(ran.at(-1)!.split(' ').at(-1));
+		const socket = ran
+			.find((c) => c.startsWith('systemctl try-restart '))
+			?.split(' ')
+			.at(-1);
+		if (socket) expect(units).toContain(socket);
+	}
+});
+
+describe('SSH that does not start with new settings', () => {
+	it('goes back to the earlier ones and reports the first error', async () => {
+		failing.push('systemctl restart ');
+		let restored = 0;
+		const error = await restartSshOrGoBack(false, () => {
+			restored++;
+			return Promise.resolve();
+		}).catch((e: unknown) => e);
+		expect(String(error)).toContain('systemctl exited with 1');
+		expect(restored).toBe(1);
+		// the second start has a count of its own
+		expect(ran.filter((c) => c.startsWith('systemctl reset-failed '))).toHaveLength(2);
+		expect(ran.filter((c) => c.startsWith('systemctl restart '))).toHaveLength(2);
+	});
+	it('says that SSH is down when the earlier ones do not start it either', async () => {
+		failing.push('systemctl restart ', 'systemctl restart ');
+		const error = await restartSshOrGoBack(true, () => Promise.resolve()).catch((e: unknown) => e);
+		expect(error).toMatchObject({
+			code: 'exec_failed',
+			detail: { reason: 'ssh_down', unit: ran.at(-1)!.split(' ').at(-1) }
+		});
+	});
+	it('touches nothing when it starts', async () => {
+		let restored = 0;
+		await restartSshOrGoBack(true, () => {
+			restored++;
+			return Promise.resolve();
+		});
+		expect(restored).toBe(0);
+	});
 });
 
 // The contract: a new profile passes all of this before it meets a real machine (--check-os).

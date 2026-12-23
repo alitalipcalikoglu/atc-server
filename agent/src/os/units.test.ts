@@ -1,0 +1,67 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+
+const ran = vi.hoisted((): string[][] => []);
+vi.mock('../exec.ts', () => ({
+	exec: (cmd: string, args: string[], options?: { okCodes?: number[] }) => {
+		ran.push([cmd, ...args, `ok:${options?.okCodes?.join('') ?? '0'}`]);
+		return Promise.reject(new Error('systemctl is not here'));
+	}
+}));
+const { forgetStarts } = await import('./units.ts');
+
+it('asks once for all units and goes on when systemd knows none of them', async () => {
+	await forgetStarts();
+	expect(ran).toEqual([]);
+	await expect(forgetStarts('ssh.service', 'ssh.socket')).resolves.toBeUndefined();
+	// 1: a unit that was never loaded, which has no starts to forget
+	expect(ran).toEqual([['systemctl', 'reset-failed', '--', 'ssh.service', 'ssh.socket', 'ok:01']]);
+});
+
+const SOURCES = new URL('..', import.meta.url).pathname;
+function sources(dir: string): string[] {
+	return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+		e.isDirectory()
+			? sources(join(dir, e.name))
+			: e.name.endsWith('.ts') && !e.name.endsWith('.test.ts')
+				? [join(dir, e.name)]
+				: []
+	);
+}
+/** A `systemctl` call that starts a unit: by its verb, by `enable --now`, or with the caller's verb. */
+const STARTS =
+	/systemctl.*(\[\s*'(start|restart|try-restart)'|\? 'restart' : 'start'|'enable', '--now'|\[action,)/;
+const FORGETS = /forgetStarts\(|'reset-failed'/;
+
+// systemd refuses the sixth start of a unit in ten seconds and leaves it down. Every start the agent
+// makes is somebody's order (a setting saved, a button), so each one forgets the count first.
+it('no unit is started without forgetting its earlier starts', () => {
+	const bare: string[] = [];
+	for (const file of sources(SOURCES)) {
+		const lines = readFileSync(file, 'utf8').split('\n');
+		lines.forEach((line, i) => {
+			if (!STARTS.test(line)) return;
+			if (!lines.slice(Math.max(0, i - 12), i + 1).some((l) => FORGETS.test(l)))
+				bare.push(`${file.slice(SOURCES.length)}:${i + 1}`);
+		});
+	}
+	expect(bare).toEqual([]);
+});
+
+it('finds the starts it guards', () => {
+	for (const line of [
+		"await exec('systemctl', ['restart', unit], { timeoutMs: 30_000 });",
+		"await systemctl([changed ? 'restart' : 'start', DNS_UNIT]);",
+		"await step('systemctl', ['enable', '--now', 'docker'], { timeoutMs: 120_000 });",
+		"await systemctl(['start', '--no-block', name]);",
+		"await exec('systemctl', [action, '--', unit], { env });"
+	])
+		expect(STARTS.test(line), line).toBe(true);
+	for (const line of [
+		"await systemctl(['disable', '--now', WG_UNIT], [0, 1, 5]);",
+		"await exec('systemctl', ['stop', TIMER], { timeoutMs: 30_000 });",
+		"await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });"
+	])
+		expect(STARTS.test(line), line).toBe(false);
+});

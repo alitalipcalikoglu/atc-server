@@ -621,6 +621,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 			await chmod(dir, 0o700);
 			await writeFile(unit, oldUnit, { mode: 0o644 });
 			await systemctl(['daemon-reload']);
+			await systemctl(['reset-failed', unitName(name)]);
 			await systemctl(['restart', '--no-block', unitName(name)]);
 			ctx.emit('log', { line: 'the previous settings are back in use' });
 		} else await teardown(name);

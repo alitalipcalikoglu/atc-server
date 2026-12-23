@@ -4,6 +4,7 @@ import { uptime } from 'node:os';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
+import { forgetStarts } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -125,6 +126,8 @@ defineOp('service.action', async ({ name, action }) => {
 	const unit = unitSuffix(name);
 	if (PROTECTED_UNITS.has(unit) && action !== 'restart')
 		throw new AgentError('forbidden', `${unit} cannot be ${action}ed from the panel`);
+	// the administrator's own order is not a service that keeps falling over
+	if (action === 'start' || action === 'restart') await forgetStarts(unit);
 	await exec('systemctl', [action, '--', unit], { env: SYSTEMCTL_ENV, timeoutMs: 120_000 });
 	const s = await getService(unit);
 	return { ok: true as const, active: s.active, enabled: s.enabled };

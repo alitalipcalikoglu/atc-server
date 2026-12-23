@@ -44,6 +44,8 @@ type FakeState = {
 		banned: string[];
 		totalBanned: number;
 	};
+	/** sshd starts with neither the new settings nor the earlier ones */
+	sshDown?: boolean;
 };
 const initialFake = (): FakeState => ({
 	firewall: {
@@ -187,6 +189,11 @@ const fakeAgent: AgentLike = {
 						'root has no authorized key; key-only root login would let nobody in as root'
 					);
 				fakeKeepSomebodyIn(p);
+				if (f.sshDown)
+					throw new AgentError('exec_failed', 'the SSH server does not start', {
+						reason: 'ssh_down',
+						unit: 'ssh.service'
+					});
 				f.ssh = {
 					...f.ssh,
 					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)),
