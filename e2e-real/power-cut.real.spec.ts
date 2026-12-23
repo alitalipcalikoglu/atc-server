@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { onDisk } from '#lib/server/db/durable.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -339,7 +339,8 @@ describe('the panel on a full disk', () => {
 			.run();
 		return db;
 	};
-	afterAll(empty);
+	// each begins with room, and leaves it
+	afterEach(empty);
 
 	it('signs in and writes down what is done, from the room its database keeps', async () => {
 		// without the reserve it does not: the proof that the disk is full
