@@ -6,6 +6,7 @@
 // the panel's event loop is kept for the Server page; the write-ahead log and the integrity check are
 // worked on by a thread of their own with its own connection and hold nothing up.
 import { reservePages } from './reserve.js';
+import { lacking } from '#lib/shared/disk-room.js';
 import { say } from '#lib/server/notify/text.js';
 import { createRequire } from 'node:module';
 import { setImmediate as nextTurn, setTimeout as pause } from 'node:timers/promises';
@@ -107,15 +108,17 @@ type Checkpoint = { busy: number; log: number; checkpointed: number };
 /**
  * Folds the write-ahead log back and empties it beside the panel's work. The long part (PASSIVE)
  * holds nobody up; emptying needs a moment without readers and writers, and the writers wait for it,
- * so it only gets a short time and comes back `busy` when somebody was in the way.
+ * so it only gets a short time and comes back `busy` when somebody was in the way. With `keepLog` the
+ * file keeps its length and is written from its start again: on a disk with little left, what it gives
+ * back would be gone when the panel needs it next (reserve.ts).
  */
-export const checkpointAside = async (file: string): Promise<Checkpoint> =>
+export const checkpointAside = async (file: string, keepLog = false): Promise<Checkpoint> =>
 	(
 		await onOwnThread<Checkpoint[]>(
 			file,
 			`db.pragma('busy_timeout = 250');
 			db.pragma('wal_checkpoint(PASSIVE)');
-			return db.pragma('wal_checkpoint(TRUNCATE)');`,
+			return db.pragma('wal_checkpoint(${keepLog ? 'RESTART' : 'TRUNCATE'})');`,
 			false
 		)
 	)[0];
@@ -128,8 +131,9 @@ export const BUSY_NIGHTS = 3;
 async function emptyLog(db: Db, pauseMs: number): Promise<Checkpoint> {
 	const file = db.$client.name;
 	if (inMemory(file)) return { busy: 0, log: 0, checkpointed: 0 };
+	const keepLog = (await lacking([file])) !== null;
 	for (let left = CHECKPOINT_TRIES; ; left--) {
-		const r = await checkpointAside(file);
+		const r = await checkpointAside(file, keepLog);
 		if (!r.busy || left <= 1) return r;
 		await pause(pauseMs);
 	}

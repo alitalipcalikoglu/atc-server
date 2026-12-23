@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { careForDb } from './care.js';
 import { createDb, runMigrations } from './index.js';
-import { keepReserve, RESERVE_BYTES } from './reserve.js';
+import { growLog, keepReserve, RESERVE_BYTES } from './reserve.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'reserve-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -38,4 +38,30 @@ it('keeps written free pages in the file, through the nightly care, and none on 
 	db.$client.close();
 	const memory = createDb(':memory:');
 	expect(await keepReserve(memory)).toBe(false);
+});
+
+it('gives a start its room back from the file beside the database, little by little', async () => {
+	const file = join(dir, 'start.db');
+	const room = () => statSync(`${file}-room`).size;
+	let db = createDb(file);
+	runMigrations(db);
+	expect(await keepReserve(db)).toBe(true);
+	const whole = room();
+	expect(statSync(`${file}-room`).blocks * 512).toBeGreaterThanOrEqual(whole);
+	// closed: the log is gone, a start takes the room for a new one and makes it
+	db.$client.close();
+	db = createDb(file);
+	expect(whole - room()).toBeGreaterThan(8e6);
+	growLog(db);
+	expect(statSync(`${file}-wal`).size).toBeGreaterThan(6 * 1024 * 1024);
+	const left = room();
+	// the log is there: only the index of it takes a little
+	createDb(file).$client.close();
+	expect(left - room()).toBe(256 * 1024);
+	expect(await keepReserve(db)).toBe(true);
+	expect(room()).toBe(whole);
+	expect(await keepReserve(db)).toBe(false);
+	db.$client.close();
+	// a database without that file opens as ever
+	createDb(join(dir, 'bare.db')).$client.close();
 });

@@ -8,6 +8,7 @@ import { osRelease } from '../os/release.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
 import { exec } from '../exec.ts';
+import { askDisk } from '../../../src/lib/shared/node/disk-ask.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
 import { AGENT_VERSION } from '../version.ts';
@@ -162,21 +163,21 @@ export function parseMounts(
 }
 
 defineOp('system.disks', async () => {
-	// the panel's remote disks have their own list; statfs on a dead one would hang here
+	// the panel's remote disks have their own list; a dead one mounted by hand is left out
 	const remote = new Set((await remoteDiskNames()).map(mountPath));
 	const [table, root] = await Promise.all([readFile('/proc/mounts', 'utf8'), dockerRoot()]);
 	const mounts = parseMounts(table, root).filter((m) => !remote.has(m.mount));
 	const disks = await Promise.all(
 		mounts.map(async (m) => {
-			try {
-				const s = await statfs(m.mount);
-				const total = Number(s.blocks) * s.bsize;
-				const avail = Number(s.bavail) * s.bsize;
-				const free = Number(s.bfree) * s.bsize;
-				return { ...m, totalBytes: total, usedBytes: total - free, availableBytes: avail };
-			} catch {
-				return null;
-			}
+			const s = await askDisk(m.mount).catch(() => null);
+			if (!s) return null;
+			const total = s.blocks * s.bsize;
+			return {
+				...m,
+				totalBytes: total,
+				usedBytes: total - s.bfree * s.bsize,
+				availableBytes: s.bavail * s.bsize
+			};
 		})
 	);
 	return { disks: disks.filter((d): d is NonNullable<typeof d> => d !== null && d.totalBytes > 0) };

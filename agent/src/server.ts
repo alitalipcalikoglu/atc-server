@@ -150,7 +150,10 @@ export async function handleLine(
 		});
 		const ctx = {
 			id,
-			emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
+			emit: (event: 'log' | 'progress', data: unknown) => {
+				if (event === 'progress') guard?.seen(data);
+				send(sock, { id, event, data });
+			},
 			signal: ac.signal,
 			backlog: () => sock.writableLength,
 			onDrain: (fn: () => void) => void sock.once('drain', fn)

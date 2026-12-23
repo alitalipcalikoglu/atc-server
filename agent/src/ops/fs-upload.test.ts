@@ -1,0 +1,111 @@
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+
+const GB = 1024 ** 3;
+const disk = vi.hoisted(() => ({ free: 0 }));
+vi.mock('../../../src/lib/shared/node/disk-ask.ts', async (original) => ({
+	...(await original<object>()),
+	askDisk: () =>
+		Promise.resolve({ blocks: 40 * 1024 ** 3, bavail: disk.free, bfree: 0, bsize: 1, disk: '8:1' })
+}));
+import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs.ts';
+import { holds } from '../disk-guard.ts';
+import { getOp } from './registry.ts';
+
+const base = mkdtempSync(join(tmpdir(), 'atc-upload-'));
+const dir = join(base, 'to');
+process.env.ATC_UPLOAD_NOTES = join(base, 'notes');
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+const ctx = { id: 't', emit: () => {}, signal: new AbortController().signal };
+const call = (name: 'Begin' | 'Chunk' | 'End', params: object) => {
+	const op = getOp(`fs.upload${name}`)!;
+	return op.handler(op.params.parse(params) as never, ctx) as Promise<{ uploadId: string }>;
+};
+const begin = (name: string, size: number) => call('Begin', { path: join(dir, name), size });
+const data = (bytes: number) => Buffer.alloc(bytes, 'x').toString('base64');
+beforeEach(() => {
+	rmSync(dir, { recursive: true, force: true });
+	disk.free = 10 * GB;
+	mkdirSync(dir);
+});
+
+// review: only the begin of an upload was checked, each for itself
+it('gives two uploads that begin together not the same room', async () => {
+	const all = await Promise.allSettled([begin('a', 5 * GB), begin('b', 5 * GB)]);
+	expect(all.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+	const no = all.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+	expect(no.reason).toMatchObject({ code: 'no_space' });
+	expect(readdirSync(dir)).toHaveLength(1);
+	const { uploadId } = (all.find((r) => r.status === 'fulfilled') as never as { value: never })
+		.value as { uploadId: string };
+	await call('Chunk', { uploadId, data: data(1000) });
+	expect(holds.on('8:1')).toBe(5 * GB - 1000);
+	await call('End', { uploadId, abort: true });
+	expect(holds.on('8:1')).toBe(0);
+	expect(readdirSync(dir)).toEqual([]);
+});
+
+it('stops an upload when others fill the disk meanwhile, and leaves nothing of it', async () => {
+	const { uploadId } = await begin('a', 3000);
+	await call('Chunk', { uploadId, data: data(1000) });
+	disk.free = 0.9 * GB;
+	await new Promise((r) => setTimeout(r, 220));
+	await expect(call('Chunk', { uploadId, data: data(1000) })).rejects.toMatchObject({
+		code: 'no_space'
+	});
+	expect(readdirSync(dir)).toEqual([]);
+	expect(readdirSync(join(base, 'notes'))).toEqual([]);
+	expect(holds.on('8:1')).toBe(0);
+	await expect(call('End', { uploadId, abort: true })).rejects.toMatchObject({ code: 'not_found' });
+});
+
+it('drops an upload nobody sends to any more, however long a running one takes', async () => {
+	const { uploadId } = await begin('a', 3000);
+	await dropIdleUploads(Date.now() + UPLOAD_IDLE_MS - 1000);
+	await call('Chunk', { uploadId, data: data(1000) });
+	expect(readdirSync(dir)).toHaveLength(1);
+	await dropIdleUploads(Date.now() + UPLOAD_IDLE_MS + 1000);
+	expect(readdirSync(dir)).toEqual([]);
+	expect(holds.on('8:1')).toBe(0);
+});
+
+it('removes what an agent that ended left, and only that', async () => {
+	const { uploadId } = await begin('kept', 3);
+	expect(await sweepUploads()).toBe(0);
+	const notes = join(base, 'notes');
+	const note = JSON.parse(readFileSync(join(notes, uploadId), 'utf8')) as {
+		tmp: string;
+		ino: number;
+	};
+	// as the next agent finds them: a file of an upload, one put in its place, one of another name
+	const left = join(dir, '.b.atc-upload-0123abcd');
+	const other = join(dir, '.c.atc-upload-0123abcd');
+	for (const f of [left, other, join(dir, 'mine')]) writeFileSync(f, 'x');
+	const say = (id: string, tmp: string, ino: number) =>
+		writeFileSync(join(notes, id), JSON.stringify({ tmp, ino }));
+	say('one', left, lstatSync(left).ino);
+	say('two', other, 1);
+	say('three', join(dir, 'mine'), lstatSync(join(dir, 'mine')).ino);
+	writeFileSync(join(notes, 'four'), '{');
+	expect(await sweepUploads()).toBe(1);
+	expect(existsSync(left)).toBe(false);
+	expect(existsSync(other)).toBe(true);
+	expect(existsSync(join(dir, 'mine'))).toBe(true);
+	expect(readdirSync(notes)).toEqual([uploadId]);
+	expect(existsSync(note.tmp)).toBe(true);
+	await call('Chunk', { uploadId, data: data(3) });
+	await call('End', { uploadId, abort: false });
+	expect(readFileSync(join(dir, 'kept'), 'utf8')).toBe('xxx');
+	expect(readdirSync(notes)).toEqual([]);
+});

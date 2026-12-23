@@ -13,12 +13,12 @@ import {
 	realpath,
 	rename,
 	rm,
-	statfs,
 	utimes
 } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { defineOp } from './registry.ts';
+import { roomAt } from '../../../src/lib/shared/disk-room.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -148,9 +148,9 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 	if (found.size === 0) return { files };
 	await mkdir(target, { recursive: true, mode: 0o700 });
 	for (const { real, ...f } of found.values()) {
-		const space = await statfs(target);
+		const space = await roomAt(target);
 		try {
-			if (space.bavail * space.bsize - f.bytes < RESERVE) throw new Error('not enough free space');
+			if (space && space.free - f.bytes < RESERVE) throw new Error('not enough free space');
 			await copyDatabase(real, join(target, f.path), ctx.signal);
 			files.push(f);
 		} catch (e) {

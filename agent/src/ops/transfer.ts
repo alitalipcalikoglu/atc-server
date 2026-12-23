@@ -11,7 +11,6 @@ import {
 	readlink,
 	rename,
 	rm,
-	statfs,
 	symlink,
 	utimes
 } from 'node:fs/promises';
@@ -21,6 +20,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Stats } from 'node:fs';
 import { defineOp } from './registry.ts';
 import { fsError, isProtected } from './fs.ts';
+import { roomAt } from '../../../src/lib/shared/disk-room.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -97,11 +97,12 @@ export async function transfer(
 		throw e instanceof AgentError ? e : fsError(e, source);
 	});
 	const total = items.reduce((n, i) => n + (i.st.isFile() ? i.st.size : 0), 0);
-	const space = await statfs(dirname(target)).catch((e: unknown) => {
+	await lstat(dirname(target)).catch((e: unknown) => {
 		throw fsError(e, dirname(target));
 	});
-	// some network disks report no size at all
-	if (space.blocks > 0 && space.bavail * space.bsize < total)
+	// some network disks report no size at all, a dead one nothing
+	const space = await roomAt(dirname(target));
+	if (space && space.free < total)
 		throw new AgentError('bad_request', `${dirname(target)}: not enough free space`);
 
 	let bytes = 0;

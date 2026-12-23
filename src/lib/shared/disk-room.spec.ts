@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest';
-import { floorOf, lacking, reserveOf, roomAt } from './disk-room.js';
+import {
+	floorOf,
+	Holds,
+	isShort,
+	lacking,
+	reserveOf,
+	roomAt,
+	roomsAt,
+	type Hold
+} from './disk-room.js';
 
 const GB = 1024 ** 3;
 const gone = Object.assign(new Error('no'), { code: 'ENOENT' });
@@ -7,11 +16,11 @@ const gone = Object.assign(new Error('no'), { code: 'ENOENT' });
 const stat = (total: number, free: number) =>
 	((path: string) =>
 		path === '/srv'
-			? Promise.resolve({ blocks: total, bavail: free, bsize: 1 })
+			? Promise.resolve({ blocks: total, bavail: free, bfree: free, bsize: 1 })
 			: path === '/'
-				? Promise.resolve({ blocks: 10 * GB, bavail: 0, bsize: 1 })
+				? Promise.resolve({ blocks: 10 * GB, bavail: 0, bfree: 0, bsize: 1 })
 				: path === '/dead'
-					? new Promise(() => undefined)
+					? Promise.resolve(null)
 					: Promise.reject(gone)) as never;
 
 it('leaves 5 % alone, within bounds, and a tenth of a small disk at most', () => {
@@ -25,13 +34,30 @@ it('leaves 5 % alone, within bounds, and a tenth of a small disk at most', () =>
 it('asks the disk a path will lie on, and counts what is to be written', async () => {
 	const s = stat(40 * GB, 5 * GB);
 	expect(await roomAt('/srv/a/b/c', s)).toMatchObject({ total: 40 * GB, free: 5 * GB });
-	expect(await lacking(['/srv/a'], 0, s)).toBeNull();
-	expect(await lacking(['/srv/a'], 2 * GB, s)).toBeNull();
-	expect(await lacking(['/srv/a'], 4 * GB, s)).toMatchObject({ path: '/srv/a', free: 5 * GB });
-	expect(await lacking(['/srv/a', '/var/x'], 0, s)).toMatchObject({ path: '/var/x', free: 0 });
+	expect(await lacking(['/srv/a'], s)).toBeNull();
+	expect(await lacking(['/srv/a', '/var/x'], s)).toMatchObject({ path: '/var/x', free: 0 });
+	// a disk that does not answer refuses nothing
+	expect(await roomAt('/dead', s)).toBeNull();
+	expect(await lacking(['/dead'], s)).toBeNull();
 });
 
-it('does not wait for a disk that does not answer', async () => {
-	expect(await roomAt('/dead', stat(1, 1))).toBeNull();
-	expect(await lacking(['/dead'], 0, stat(1, 1))).toBeNull();
-}, 10_000);
+// review: two uploads that began together both counted on the same free space
+it('holds what running work still writes, so that the next one does not count on it', async () => {
+	const holds = new Holds();
+	const rooms = await roomsAt(['/srv/a', '/srv/b'], stat(40 * GB, 10 * GB));
+	expect(rooms).toHaveLength(1);
+	const disk = rooms.map((r) => r.disk).join();
+	const first = holds.take(rooms, 5 * GB) as Hold;
+	expect(isShort(first)).toBe(false);
+	expect(holds.take(rooms, 5 * GB)).toMatchObject({ path: '/srv/a', need: 12 * GB });
+	expect(holds.on(disk)).toBe(5 * GB);
+	// written meanwhile, or over: the room is anybody's again
+	first.left(GB);
+	const second = holds.take(rooms, 5 * GB) as Hold;
+	expect(isShort(second)).toBe(false);
+	second.end();
+	second.end();
+	first.end();
+	expect(holds.on(disk)).toBe(0);
+	expect(isShort(holds.take(rooms, 8 * GB))).toBe(false);
+});

@@ -52,9 +52,13 @@ beforeAll(async () => {
 	run('mount', ['-o', 'loop', `${base}/image`, disk]);
 	mkdirSync(`${base}/data`);
 	for (let i = 0; i < 6; i++) writeFileSync(`${base}/data/${i}`, randomBytes(200 * MB));
+	// what runs in a process of its own starts the agent's bundle again
+	run(process.execPath, ['scripts/build-agent.mjs']);
+	process.argv[1] = join(process.cwd(), 'build-agent/agent.mjs');
 	const { startServer } = await import('../agent/src/server.js');
 	await import('../agent/src/ops/restic.js');
 	await import('../agent/src/ops/fs.js');
+	await import('../agent/src/ops/transfer.js');
 	server = await startServer({ socketPath: `${base}/agent.sock` });
 	sock = createConnection(`${base}/agent.sock`);
 	let text = '';
@@ -108,4 +112,55 @@ it.skipIf(!ready)(
 		expect((await call('restic.backup', { repo, paths: [`${base}/data/0`] })).ok).toBe(true);
 	},
 	300_000
+);
+
+// review: only the begin of an upload was checked, and a move to another disk by nobody
+it.skipIf(!ready)(
+	'keeps two uploads and a move from another disk from filling it together',
+	async () => {
+		await call('fs.delete', { paths: [`${disk}/repo`], recursive: true });
+		run('sync', ['-f', disk]);
+		const { total, free } = room();
+		const size = Math.floor((free - reserveOf(total)) * 0.7);
+		const begun = await Promise.all(
+			['a', 'b'].map((n) => call('fs.uploadBegin', { path: `${disk}/${n}`, size }))
+		);
+		expect(begun.map((r) => r.ok).sort()).toEqual([false, true]);
+		expect(begun.find((r) => !r.ok)?.error?.code).toBe('no_space');
+		const { uploadId } = begun.find((r) => r.ok)!.result as { uploadId: string };
+
+		// 1.2 GB from the other disk: refused by its size, before it is anywhere near full
+		const move = { from: `${base}/data`, to: `${disk}/data`, move: true };
+		expect(await call('fs.transfer', move)).toMatchObject({
+			ok: false,
+			error: { code: expect.stringMatching(/no_space|bad_request/) as string }
+		});
+		// one that would fit, were the upload not promised its room
+		const one = { from: `${base}/data/0`, to: `${disk}/0`, move: true };
+		writeFileSync(`${disk}/ballast`, randomBytes(Math.floor(size * 0.35)));
+		expect(await call('fs.transfer', one)).toMatchObject({ error: { code: 'no_space' } });
+		expect(existsSync(`${base}/data/0`)).toBe(true);
+		expect(existsSync(`${disk}/0`)).toBe(false);
+
+		// somebody else fills the disk: the upload ends and leaves nothing
+		writeFileSync(`${disk}/other`, randomBytes(Math.floor(room().free - floorOf(total) / 2)));
+		await new Promise((r) => setTimeout(r, 300));
+		const data = randomBytes(64 * 1024).toString('base64');
+		expect((await call('fs.uploadChunk', { uploadId, data })).error?.code).toBe('no_space');
+		expect(run('ls', ['-A', disk]).split('\n').sort()).toEqual([
+			'ballast',
+			'lost+found',
+			'note',
+			'other'
+		]);
+
+		// a move on the disk itself takes nothing: also now
+		const within = { from: `${disk}/other`, to: `${disk}/other2`, move: true };
+		expect((await call('fs.transfer', within)).ok).toBe(true);
+		rmSync(`${disk}/other2`);
+		rmSync(`${disk}/ballast`);
+		run('sync', ['-f', disk]);
+		expect((await call('fs.transfer', one)).ok).toBe(true);
+	},
+	120_000
 );

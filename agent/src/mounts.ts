@@ -1,15 +1,9 @@
 // The mount table, read from /proc so that a dead network server cannot block the reader.
 import { readFile } from 'node:fs/promises';
+import { parseMounts } from '../../src/lib/shared/node/disk-ask.ts';
 
-/** Mount points of `/proc/self/mountinfo` (field 5, octal escapes decoded). */
-export function parseMountPoints(text: string): string[] {
-	return text.split('\n').flatMap((line) => {
-		const raw = line.split(' ')[4];
-		return raw
-			? [raw.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)))]
-			: [];
-	});
-}
+/** Mount points of `/proc/self/mountinfo`. */
+export const parseMountPoints = (text: string): string[] => parseMounts(text).map((m) => m.point);
 export const mountPoints = async (): Promise<string[]> =>
 	parseMountPoints(await readFile('/proc/self/mountinfo', 'utf8'));
 

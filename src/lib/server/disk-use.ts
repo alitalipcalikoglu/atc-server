@@ -13,11 +13,9 @@ import { APPS_DIR } from '#lib/shared/paths.js';
 import type { DiskPart, DiskUse } from '#lib/disk-use.js';
 
 const parts = (): Record<DiskPart, string[]> => ({
-	docker: ['/var/lib/docker', '/var/lib/containerd'],
-	// one on a disk of its own takes nothing of this one
-	backups: listRepos().flatMap(({ spec }) =>
-		spec.kind === 'local' && !spec.mount ? [spec.path] : []
-	),
+	// and Docker's own folder, which the agent asks Docker for
+	docker: ['/var/lib/containerd'],
+	backups: listRepos().flatMap(({ spec }) => (spec.kind === 'local' ? [spec.path] : [])),
 	restores: [RESTORE_DIR()],
 	dumps: [DUMPS_DIR()],
 	apps: [APPS_DIR],
@@ -26,24 +24,14 @@ const parts = (): Record<DiskPart, string[]> => ({
 	logs: ['/var/log']
 });
 
-/** Null: could not be measured. A folder that is not there takes nothing. */
-const sizeOf = (path: string): Promise<number | null> =>
-	agent.call('fs.du', { path, files: false, onDisk: true }, { timeoutMs: 600_000 }).then(
-		(r) => r.bytes,
-		(e: { code?: unknown }) => (e.code === 'not_found' ? 0 : null)
+const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () => {
+	const r = await agent.call(
+		'disk.parts',
+		{ parts: parts(), docker: 'docker' satisfies DiskPart },
+		{ timeoutMs: 600_000 }
 	);
-
-const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () =>
-	Promise.all(
-		Object.entries(parts()).map(async ([part, paths]) => {
-			const sizes = await Promise.all(paths.map(sizeOf));
-			return {
-				part: part as DiskPart,
-				bytes: sizes.includes(null) ? null : sizes.reduce<number>((a, b) => a + (b ?? 0), 0)
-			};
-		})
-	)
-);
+	return Object.entries(r.parts).map(([part, bytes]) => ({ part: part as DiskPart, bytes }));
+});
 
 export async function diskUse(): Promise<DiskUse> {
 	const [measured, disk] = await Promise.all([cache.get(), rootDisk()]);

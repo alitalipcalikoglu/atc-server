@@ -459,7 +459,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		}
 		default:
-			if (frame.op.startsWith('fs.')) {
+			if (frame.op.startsWith('fs.') || frame.op === 'disk.parts') {
 				try {
 					return ok(handleFs(frame.op, p, (event, data) => send({ id: frame.id, event, data })));
 				} catch (e) {

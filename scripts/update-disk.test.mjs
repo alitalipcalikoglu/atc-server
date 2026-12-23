@@ -1,0 +1,104 @@
+// The disks of a self-update (install/update.sh): it is started by the agent and runs on alone, so
+// it asks for room and watches the disks itself, until the switch to the new release begins.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const script = readFileSync(join(root, 'install/update.sh'), 'utf8');
+const GB = 1024 ** 3;
+
+/**
+ * Runs `body` with update.sh's functions and a `stat` that answers for the disks: 40 GB each, the
+ * free bytes from the file `$1/free` (a disk named *dead* does not answer).
+ */
+const sh = (dir, free, body) =>
+	execFileSync(
+		'bash',
+		[
+			'-c',
+			`ATC_UPDATE_LIB=1 . "$0"
+			timeout() { shift 3; if [ "$1" = stat ]; then case "$6" in *dead*) return 137 ;; esac
+				echo "$(cat "$D/free") ${40 * GB} 1"; fi; }
+			D="$1"; echo ${free} > "$D/free"
+			${body}`,
+			join(root, 'install/update.sh'),
+			dir
+		],
+		{ encoding: 'utf8' }
+	).trim();
+const inDir = (fn) => () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-upd-disk-'));
+	try {
+		fn(dir);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+
+test(
+	'refuses below the reserve and what is needed above it, with the numbers of disk-room.ts',
+	inDir((dir) => {
+		const short = (free, kind, more, path = '/opt') =>
+			sh(dir, free, `disk_short ${kind} ${more} ${path} || echo room`);
+		assert.equal(short(2 * GB, 'reserve', 0), 'room');
+		assert.equal(short(2 * GB - 1, 'reserve', 0), '/opt 2147 2147');
+		assert.equal(short(2 * GB, 'reserve', GB, '/opt/not/there'), '/opt/not/there 2147 3221');
+		assert.equal(short(GB, 'floor', 0), 'room');
+		assert.equal(short(GB - 1, 'floor', 0), '/opt 1073 1073');
+		mkdirDead(dir);
+		assert.equal(short(0, 'reserve', 0, `${dir}/dead`), 'room');
+	})
+);
+const mkdirDead = (dir) => execFileSync('mkdir', ['-p', join(dir, 'dead')]);
+
+test(
+	'ends the installer and all it started when the disk gets to its floor',
+	inDir((dir) => {
+		const out = sh(
+			dir,
+			5 * GB,
+			`(sleep 1; echo ${GB / 2} > "$D/free") &
+			disk_watched "$D/record" /opt bash -c 'trap "echo ended; exit 1" TERM; (sleep 4; touch '"$D"'/child) & wait'
+			echo "code $? [$DISK_FULL]"; sleep 4`
+		);
+		assert.match(out, /^ended\ncode 1 \[\/opt 536 1073\]$/);
+		assert.ok(!existsSync(join(dir, 'child')));
+	})
+);
+
+test(
+	'leaves it to end once the switch is recorded, whatever the disk says; an old record is none',
+	inDir((dir) => {
+		const run = (record) =>
+			sh(
+				dir,
+				5 * GB,
+				`touch -d '2 hours ago' "$D/record"
+				disk_watched "$D/record" /opt bash -c '${record}; echo 1 > '"$D"'/free; sleep 2; echo switched; exit 3'
+				echo "code $? [$DISK_FULL]"`
+			);
+		assert.equal(run('touch "$0"/record'.replace('"$0"', dir)), 'switched\ncode 3 []');
+		assert.equal(run('true'), 'code 1 [/opt 0 1073]');
+	})
+);
+
+test('going back to a release is not refused, everything else asks before it writes', () => {
+	const at = (text) => {
+		const i = script.indexOf(text);
+		assert.ok(i > 0, `update.sh lacks ${text}`);
+		return i;
+	};
+	assert.ok(at('if [ -n "$SWITCH" ]; then') < at('\nroom_for_release\n'));
+	assert.ok(at('\nroom_for_release\n') < at('PHASE=backup;'));
+	at('disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh"');
+	// one number in two languages
+	const bytes = Number(/^RELEASE_BYTES=(\d+)$/m.exec(script)[1]);
+	const guard = readFileSync(join(root, 'agent/src/disk-guard.ts'), 'utf8');
+	assert.equal(bytes, 900 * 1024 ** 2);
+	assert.match(guard, /RELEASE_BYTES = 900 \* 1024 \*\* 2;/);
+});

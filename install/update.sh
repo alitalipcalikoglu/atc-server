@@ -91,6 +91,66 @@ point_current() { # point_current <release dir> <app dir>
 	ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"
 }
 
+# ---- the disks an update fills --------------------------------------------------------------------
+# The agent checks an operation's disks while it runs, but it only starts this script: from here on
+# the update looks after them itself. The numbers are those of src/lib/shared/disk-room.ts: work does
+# not begin below the reserve (5 % of the disk, 512 MB to 3 GB, a tenth of a small one at most) and is
+# stopped at half of it. Going back to a release that is there builds nothing and is never refused.
+
+# What building a release beside the running one takes at its peak (measured: 714 MB), in bytes.
+RELEASE_BYTES=943718400
+
+# The first of the disks with less than its reserve (or `floor`: half of it) and <bytes> more, as
+# "<path> <free MB> <needed MB>"; fails when all have it. One that does not answer is passed over.
+disk_short() { # disk_short <reserve|floor> <bytes> <path>...
+	local kind="$1" more="$2" path at avail blocks size total keep
+	shift 2
+	for path in "$@"; do
+		at="$path"
+		while [ ! -e "$at" ] && [ "$at" != / ]; do at="$(dirname "$at")"; done
+		read -r avail blocks size < <(timeout -s KILL 5 stat -f -c '%a %b %S' -- "$at" 2>/dev/null) || continue
+		total=$((blocks * size))
+		[ "$total" -gt 0 ] || continue
+		keep=$((total / 20))
+		[ "$keep" -ge 536870912 ] || keep=536870912
+		[ "$keep" -le 3221225472 ] || keep=3221225472
+		[ "$keep" -le $((total / 10)) ] || keep=$((total / 10))
+		[ "$kind" = reserve ] || keep=$((keep / 2))
+		if [ $((avail * size)) -lt $((keep + more)) ]; then
+			echo "$path $((avail * size / 1000000)) $(((keep + more) / 1000000))"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Runs a command and ends it, with everything it started, when one of the disks gets to its floor;
+# what was short is left in DISK_FULL. Once <record> is written the switch to the new release has
+# begun: from then on it is left to end, stopping it would do more harm than the disk.
+disk_watched() { # disk_watched <record> <disks, one per line> <command>...
+	local record="$1" disks pid short since
+	mapfile -t disks <<<"$2"
+	shift 2
+	DISK_FULL=""
+	since="$(date +%s)"
+	setsid "$@" &
+	pid=$!
+	while kill -0 "$pid" 2>/dev/null; do
+		# the record last: the switch may begin while the disks are asked
+		if short="$(disk_short floor 0 "${disks[@]}")" &&
+			[ "$(stat -c %Y "$record" 2>/dev/null || echo 0)" -lt "$since" ]; then
+			DISK_FULL="$short"
+			kill -TERM -- "-$pid" 2>/dev/null
+			for _ in $(seq 1 20); do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.25; done
+			kill -KILL -- "-$pid" 2>/dev/null
+			wait "$pid" 2>/dev/null
+			return 1
+		fi
+		sleep 0.5
+	done
+	wait "$pid"
+}
+
 # ---- signing-key rotations: walking through the releases in between ------------------------------
 # A server trusts the keys its release lists: the active one and the next one. A rotation makes the
 # next key the active one, so a server that missed several rotations trusts no key the newest release
@@ -239,6 +299,8 @@ STEPS=""
 tidy() {
 	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
 	[ -z "$STEPS" ] || rm -rf "$STEPS"
+	# a download that was not installed; another update's is not touched
+	[ -n "${ID_BUSY:-}" ] || rm -rf "$APP_DIR"/releases/.download.*
 	case "$0" in "$RUN_DIR"/update-*.sh) rm -f "$0" ;; esac
 }
 trap tidy EXIT
@@ -331,6 +393,25 @@ if [ -n "$SWITCH" ]; then
 	fail "panel $RELEASE ile sağlıklı açılmadı"
 fi
 
+# ---- room on the disks --------------------------------------------------------------------------
+DISKS="$APP_DIR
+/var/backups/atc-server
+$(dirname "$DB")
+/root"
+no_room() { # no_room <path> <free MB> <needed MB>
+	fail "diskte yer yok ($1): $2 MB boş, $3 MB gerekiyor; etkin sürüm değişmedi"
+}
+# before each release that is built: a walk over several takes the room several times
+room_for_release() {
+	local short disks
+	mapfile -t disks <<<"$DISKS"
+	if short="$(disk_short reserve "$RELEASE_BYTES" "$APP_DIR")" || short="$(disk_short reserve 0 "${disks[@]}")"; then
+		# shellcheck disable=SC2086
+		no_room $short
+	fi
+}
+room_for_release
+
 # ---- backup -------------------------------------------------------------------------------------
 PHASE=backup; state running "$PHASE"
 if [ -n "$PREV" ] && [ -f "$PREV/scripts/backup.mjs" ]; then
@@ -344,6 +425,7 @@ install_from() { # install_from <dir>
 	[ -f "$FROM/package.json" ] || fail "$FROM içinde package.json yok"
 	[ -f "$FROM/install.sh" ] || fail "$FROM içinde install.sh yok"
 	NEW_VERSION="$(version_of "$FROM")"
+	room_for_release
 	SNAPSHOT=""
 	SCHEMA_CHANGED=0
 	if [ -n "$PREV" ] && [ -f "$DB" ]; then
@@ -359,13 +441,18 @@ install_from() { # install_from <dir>
 	log "güncelleniyor: $(version_of "$PREV") -> $NEW_VERSION"
 
 	PHASE=build; state running "$PHASE"
-	if ! bash "$FROM/install.sh" --from "$FROM" --yes; then
+	if ! disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh" --from "$FROM" --yes; then
 		# the installer swaps only after a successful build, so a failure here leaves the old release live
 		CUR="$(readlink -f "$APP_DIR/current" || true)"
 		if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
 			log "kurulum, sürüm değiştikten sonra başarısız oldu; geri dönülüyor"
 			roll_back
 			state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
+		elif [ -n "$DISK_FULL" ]; then
+			# (the lock is this update's: no other installation has a folder of these names)
+			rm -rf "$APP_DIR"/releases/.staging.* "$APP_DIR"/.preflight.*
+			# shellcheck disable=SC2086
+			no_room $DISK_FULL
 		else
 			state failed "$PHASE" "installer failed; previous release still live"
 		fi

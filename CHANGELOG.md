@@ -2,6 +2,19 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.61.0] - 2026-12-23
+
+### Düzeltilenler
+
+- Disk tamamen doluyken yeniden başlayan panel açılmıyordu. Artık açılış için de önceden yer ayrılıyor; elektrik kesintisinden ve gece bakımından sonra da girilebiliyor.
+- Aynı anda başlayan yüklemeler aynı boş yeri kullanabilir sanılıyor, birlikte diski doldurabiliyordu. Artık her yüklemenin yeri baştan ayrılıyor ve yükleme boyunca disk izleniyor.
+- Başka bir diske taşıma, disk korumasının dışında kalıyordu. Aynı disk içindeki taşıma yine her zaman çalışır.
+- Panel güncellemesi yalnızca başlarken denetleniyordu. Artık indirme ve derleme boyunca da izleniyor, yer biterse etkin sürüm değişmeden duruyor.
+- Diskte az yer varken önceki sürüme dönmek de engelleniyordu.
+- Yanıt vermeyen bir ağ diski, disk denetimleri biriktikçe panelin başka işlerini geciktirebiliyordu.
+- Ana sayfadaki disk dökümü, başka diskteki klasörleri ve iç içe klasörleri ana diskin kullanımına ekleyebiliyordu. Taşınmış Docker klasörü de artık doğru ölçülüyor.
+- Yarıda kalan yüklemelerin geçici dosyaları, sunucu servisi o sırada yeniden başlarsa diskte kalıyordu.
+
 ## [1.60.0] - 2026-12-23
 
 ### Yenilikler

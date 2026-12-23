@@ -94,3 +94,5 @@ Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kul
 ## Diskte yer azaldığında
 
 Boş yer, diskin %5'inin (en az 512 MB, en çok 3 GB) altındaysa o diske yedek alınmaz; süren bir yedek bu payın yarısına gelince durdurulur. Eski yedekler, geri yükleme klasörleri ve dökümler bu durumda da silinebilir. Yarıda kalan bir yedeğin yazdıkları, ilk temizlikte silinir.
+
+Aynı kural yüklemeler, dağıtımlar, imaj indirmeleri, başka diske kopyalama ve taşımalar ile panel güncellemesi için de geçerlidir. Boyutu baştan bilinen işlerin (yükleme, kopyalama, güncelleme) yeri başlarken ayrılır; boyutu bilinmeyenler (yedek, derleme, imaj indirme) çalışırken izlenir. Bu bir kota değildir: panelin dışındaki programlar diski yine doldurabilir, çok hızlı yazan bir iş de durana kadar payın bir bölümünü kullanabilir.

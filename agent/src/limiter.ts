@@ -10,6 +10,7 @@ import { opWait } from '../../src/lib/shared/node/self-usage.ts';
 export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'fs.list',
 	'fs.du',
+	'disk.parts',
 	'fs.search',
 	'docker.containers',
 	'docker.images',

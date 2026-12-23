@@ -9,6 +9,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	truncateSync,
 	writeFileSync
 } from 'node:fs';
@@ -34,12 +35,14 @@ import { Undo } from '#lib/server/undo.js';
 import { attemptPassword } from '#lib/server/auth/login.js';
 import { createSession, validateSession } from '#lib/server/auth/sessions.js';
 import { audit } from '#lib/server/audit.js';
-import { keepReserve } from '#lib/server/db/reserve.js';
+import { growLog, keepReserve } from '#lib/server/db/reserve.js';
+import { careForDb } from '#lib/server/db/care.js';
 import { user } from '#lib/server/db/schema.js';
 import { hashPassword } from '#lib/server/security/password.js';
 import { checkoutAgent } from './lib.js';
 
-const SIZE = 128 * 1024 * 1024;
+const MB = 1024 * 1024;
+const SIZE = 256 * MB;
 const SECTORS = SIZE / 512;
 const NAME = `atc-power-cut-${process.pid}`;
 const DEVICE = `/dev/mapper/${NAME}`;
@@ -305,11 +308,13 @@ describe('the panel on a full disk', () => {
 	};
 	const empty = () => {
 		for (const f of ['filler', 'filler2']) rmSync(`${mountPoint}/${f}`, { force: true });
+		// what is removed is free once the file system has written that down
+		run('sync', ['-f', mountPoint]);
 	};
 	/** What a sign-in and an hour of cleaning up write; the number of writes that went through. */
-	const work = async (db: ReturnType<typeof createDb>) => {
+	const work = async (db: ReturnType<typeof createDb>, times = 200) => {
 		let written = 0;
-		for (let i = 0; i < 200; i++) {
+		for (let i = 0; i < times; i++) {
 			expect((await attemptPassword('admin', PASSWORD, `203.0.113.${i}`, db)).ok).toBe(true);
 			const { token } = createSession(1, { userAgent: 'x'.repeat(300) }, db);
 			expect(validateSession(token, db)).not.toBeNull();
@@ -348,7 +353,7 @@ describe('the panel on a full disk', () => {
 		}
 
 		const db = await open('kept.db');
-		// 128 MB of disk here: the rule that spares a nearly full one is not what is tried
+		// 256 MB of disk here: the rule that spares a nearly full one is not what is tried
 		const roomy = (() => Promise.resolve({ bavail: 1e6, bsize: 4096 })) as never;
 		expect(await keepReserve(db, roomy)).toBe(true);
 		try {
@@ -359,4 +364,66 @@ describe('the panel on a full disk', () => {
 			db.$client.close();
 		}
 	}, 120_000);
+
+	// review: only a panel that kept running was tried. One that started again did not even open its
+	// database: the index of the log is made anew, and there was no room for it
+	it('starts again on a full disk: stopped, cut off by the power, and after the nightly care', async () => {
+		const roomy = (() => Promise.resolve({ bavail: 1e6, bsize: 4096 })) as never;
+		const path = join(mountPoint, 'again.db');
+		const size = (s: string) => (existsSync(path + s) ? statSync(path + s).size : 0);
+		let db = await open('again.db');
+		const start = () => {
+			db = createDb(path);
+			growLog(db);
+			// whoever fills the disk is still at it
+			fill();
+		};
+		expect(await keepReserve(db, roomy)).toBe(true);
+		try {
+			fill();
+			expect(await work(db, 10)).toBe(10);
+
+			// stopped and started: the last one to close takes the log away
+			db.$client.close();
+			expect(size('-wal')).toBe(0);
+			fill();
+			start();
+			expect(size('-wal')).toBeGreaterThan(6 * MB);
+			expect(await work(db, 10)).toBe(10);
+
+			// the night on a full disk: the log is folded back, but keeps its place
+			await careForDb(db, new Date('2026-12-20T03:30:00'), { pauseMs: 1 });
+			fill();
+			expect(size('-wal')).toBeGreaterThan(6 * MB);
+			db.$client.pragma('wal_checkpoint(RESTART)');
+			expect(await work(db, 10)).toBe(10);
+
+			// the power goes, more than once
+			for (let i = 0; i < 3; i++) {
+				await onDisk(db);
+				become('error');
+				try {
+					db.$client.close();
+				} catch {
+					/* no disk */
+				}
+				run('umount', [mountPoint]);
+				become('linear');
+				mount();
+				fill();
+				start();
+				expect(db.$client.pragma('integrity_check', { simple: true })).toBe('ok');
+				expect(await work(db, 10)).toBe(10);
+			}
+
+			// room again: what the starts took is put back for the next time
+			empty();
+			const before = size('-room');
+			expect(await keepReserve(db, roomy)).toBe(true);
+			expect(size('-room')).toBeGreaterThan(before);
+		} finally {
+			db.$client.close();
+			empty();
+		}
+	}, 300_000);
 });

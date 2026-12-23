@@ -289,10 +289,24 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			emit('log', { line: `fake: wrote ${archive}` });
 			return { ok: true, size: node.data.length };
 		}
+		case 'disk.parts': {
+			const sizeOf = (path: string) =>
+				[...tree.entries()].reduce(
+					(sum, [k, n]) => sum + (under(path, k) && n.type === 'file' ? n.data.length : 0),
+					0
+				);
+			return {
+				parts: Object.fromEntries(
+					Object.entries(p.parts as Record<string, string[]>).map(([name, paths]) => [
+						name,
+						// the engine's own folder, which the stand-in keeps no files of
+						(name === p.docker ? 6 * 1024 ** 3 : 0) + paths.reduce((n, x) => n + sizeOf(x), 0)
+					])
+				)
+			};
+		}
 		case 'fs.du': {
 			const path = str(p.path);
-			// the engine's own folder, which the stand-in keeps no files of
-			if (path === '/var/lib/docker') return { bytes: 6 * 1024 ** 3, files: 0 };
 			need(path);
 			const files = [...tree.entries()].filter(([k, n]) => under(path, k) && n.type === 'file');
 			return { bytes: files.reduce((a, [, n]) => a + n.data.length, 0), files: files.length };

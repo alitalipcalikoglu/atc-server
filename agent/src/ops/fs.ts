@@ -43,6 +43,9 @@ import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
+import { log } from '../log.ts';
+import { belowFloor, holds, LOOK_MS, noSpace } from '../disk-guard.ts';
+import { isShort, roomsAt, type Hold } from '../../../src/lib/shared/disk-room.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -575,18 +578,60 @@ type Upload = {
 	received: number;
 	stream: WriteStream;
 	mode?: number;
-	startedAt: number;
+	/** The room promised to it: what has not arrived yet. */
+	hold: Hold;
+	/** When its last piece came. */
+	at: number;
+	/** When its disk was looked at last. */
+	looked: number;
 };
 const uploads = new Map<string, Upload>();
-setInterval(() => {
-	const now = Date.now();
-	for (const u of uploads.values())
-		if (now - u.startedAt > 6 * 3600_000) {
-			u.stream.destroy();
-			void rm(u.tmp, { force: true });
-			uploads.delete(u.id);
+/** Nobody sends any more: the browser went away with the panel. A slow one sends every few seconds. */
+export const UPLOAD_IDLE_MS = 30 * 60_000;
+const UPLOAD_NAME = /^\..+\.atc-upload-[0-9a-f]{8}$/;
+/**
+ * One file for each upload that runs: this agent's memory is all that knows of its unfinished file,
+ * and an agent that ends leaves that where it is. Root's own folder.
+ */
+const uploadNotes = () => process.env.ATC_UPLOAD_NOTES ?? '/var/cache/atc-server/uploads';
+
+async function letGo(u: Upload): Promise<void> {
+	uploads.delete(u.id);
+	u.hold.end();
+	await new Promise<void>((done) => {
+		if (u.stream.closed) return done();
+		u.stream.once('close', () => done());
+		u.stream.destroy();
+	});
+	await rm(u.tmp, { force: true }).catch(() => undefined);
+	await rm(join(uploadNotes(), u.id), { force: true }).catch(() => undefined);
+}
+export async function dropIdleUploads(now = Date.now()): Promise<void> {
+	for (const u of [...uploads.values()]) if (now - u.at > UPLOAD_IDLE_MS) await letGo(u);
+}
+setInterval(() => void dropIdleUploads(), 60_000).unref();
+
+/** When the agent starts: unfinished files of uploads the one before was receiving. */
+export async function sweepUploads(): Promise<number> {
+	let swept = 0;
+	for (const id of await readdir(uploadNotes()).catch(() => [] as string[])) {
+		if (uploads.has(id)) continue;
+		const note = join(uploadNotes(), id);
+		try {
+			const { tmp, ino } = JSON.parse(await readFile(note, 'utf8')) as { tmp: string; ino: number };
+			const st = await lstat(tmp).catch(() => null);
+			// only the very file that was made here
+			if (st?.isFile() && st.ino === ino && UPLOAD_NAME.test(basename(tmp))) {
+				await rm(tmp, { force: true });
+				swept++;
+			}
+		} catch {
+			/* cut off while it was written */
 		}
-}, 60_000).unref();
+		await rm(note, { force: true }).catch(() => undefined);
+	}
+	return swept;
+}
 
 defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 	if (!overwrite && (await lstat(path).catch(() => null)))
@@ -596,11 +641,28 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 		throw fsError(e, dir);
 	});
 	if (!dst.isDirectory()) throw new AgentError('bad_request', `${dir}: not a directory`);
+	const hold = holds.take(await roomsAt([dir]), size);
+	if (isShort(hold)) throw noSpace(hold);
 	const id = randomUUID();
 	const tmp = join(dir, `.${basename(path)}.atc-upload-${id.slice(0, 8)}`);
-	const stream = createWriteStream(tmp, { mode: mode ?? 0o644 });
-	await new Promise<void>((res, rej) => stream.once('open', () => res()).once('error', rej));
-	uploads.set(id, { id, path, tmp, size, received: 0, stream, mode, startedAt: Date.now() });
+	const stream = createWriteStream(tmp, { flags: 'wx', mode: mode ?? 0o644 });
+	try {
+		await new Promise<void>((res, rej) => stream.once('open', () => res()).once('error', rej));
+	} catch (e) {
+		hold.end();
+		throw fsError(e, tmp);
+	}
+	// a write that fails is told to the piece that wrote
+	stream.on('error', () => undefined);
+	const u = { id, path, tmp, size, received: 0, stream, mode, hold, at: Date.now(), looked: 0 };
+	uploads.set(id, u);
+	try {
+		await mkdir(uploadNotes(), { recursive: true, mode: 0o700 });
+		const { ino } = await lstat(tmp);
+		await writeFile(join(uploadNotes(), id), JSON.stringify({ tmp, ino }), { mode: 0o600 });
+	} catch (err) {
+		log.warn({ err }, 'upload not noted: its file stays if the agent ends meanwhile');
+	}
 	return { uploadId: id };
 });
 
@@ -610,24 +672,45 @@ defineOp('fs.uploadChunk', async ({ uploadId, data }) => {
 	const buf = Buffer.from(data, 'base64');
 	if (u.received + buf.length > u.size)
 		throw new AgentError('bad_request', 'upload exceeds declared size');
-	await new Promise<void>((res, rej) => u.stream.write(buf, (e) => (e ? rej(e) : res())));
+	u.at = Date.now();
+	// others write too: the room it was given may be gone by now
+	if (u.at - u.looked >= LOOK_MS) {
+		u.looked = u.at;
+		const full = await belowFloor([dirname(u.path)]);
+		if (full) {
+			await letGo(u);
+			throw full;
+		}
+	}
+	try {
+		await new Promise<void>((res, rej) => u.stream.write(buf, (e) => (e ? rej(e) : res())));
+	} catch (e) {
+		await letGo(u);
+		throw (await belowFloor([dirname(u.path)])) ?? fsError(e, u.path);
+	}
 	u.received += buf.length;
+	u.hold.left(u.size - u.received);
 	return { received: u.received };
 });
 
 defineOp('fs.uploadEnd', async ({ uploadId, abort }) => {
 	const u = uploads.get(uploadId);
 	if (!u) throw new AgentError('not_found', 'upload not found');
-	uploads.delete(uploadId);
-	await new Promise<void>((res) => u.stream.end(() => res()));
 	if (abort || u.received !== u.size) {
-		await rm(u.tmp, { force: true });
+		await letGo(u);
 		if (abort) return { ok: true as const, size: 0 };
 		throw new AgentError('bad_request', `upload incomplete: ${u.received} of ${u.size} bytes`);
 	}
-	await rename(u.tmp, u.path).catch((e) => {
+	try {
+		await new Promise<void>((res, rej) => u.stream.end((e?: Error | null) => (e ? rej(e) : res())));
+		await rename(u.tmp, u.path);
+	} catch (e) {
+		await letGo(u);
 		throw fsError(e, u.path);
-	});
+	}
+	uploads.delete(uploadId);
+	u.hold.end();
+	await rm(join(uploadNotes(), uploadId), { force: true }).catch(() => undefined);
 	return { ok: true as const, size: u.received };
 });
 

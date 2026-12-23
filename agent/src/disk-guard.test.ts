@@ -1,12 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import { GROWING, guardDisk } from './disk-guard.ts';
+import { GROWING, guardDisk, HOLD_THEMSELVES, RELEASE_BYTES } from './disk-guard.ts';
+import { Holds } from '../../src/lib/shared/disk-room.ts';
 import { LEFTOVER_CONFLICTS } from './limiter.ts';
 import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 const GB = 1024 ** 3;
 const disk = { free: 10 * GB };
-const stat = (() => Promise.resolve({ blocks: 40 * GB, bavail: disk.free, bsize: 1 })) as never;
-const watch = { stat, lookMs: 5 };
+const ask = () =>
+	Promise.resolve({ blocks: 40 * GB, bavail: disk.free, bfree: disk.free, bsize: 1, disk: '8:1' });
+const watch = { ask, lookMs: 5, held: new Holds() };
 const backup = { repo: { kind: 'local', path: '/srv/b' } } as never;
 
 // a test container filled a server's disk; the same could have come from a backup or a build
@@ -22,17 +24,14 @@ it('refuses work that fills the disk when little is left, and says how much', as
 		['restic.forget-snapshots', {}],
 		['fs.delete', { paths: ['/srv/x'] }],
 		['fs.transfer', { from: '/a', to: '/b', move: true }],
+		// review: going back to a release that is there was refused like an update
+		['panel.update.start', { source: { kind: 'release', path: '/opt/atc-server/releases/1' } }],
 		['docker.compose', { verb: 'up' }],
 		['docker.compose', { verb: 'down' }],
 		['docker.container.action', { action: 'start' }],
 		['job.runSteps', { cwd: '/srv/a' }]
 	] as const)
 		expect((await guardDisk(op, params as never, stop, watch)).end()).toBeNull();
-	disk.free = 10 * GB;
-	const upload = { path: '/srv/f', size: 9 * GB } as never;
-	await expect(guardDisk('fs.uploadBegin', upload, stop, watch)).rejects.toMatchObject({
-		code: 'no_space'
-	});
 	expect(stop).not.toHaveBeenCalled();
 });
 
@@ -56,6 +55,48 @@ it('stops running work once when the disk gets nearly full, and says why', async
 	expect(stop).toHaveBeenCalledTimes(1);
 });
 
+// review: a move to another disk is a copy, and was watched by nobody
+it('holds the room of a copy, and of a move once it turns out to be one', async () => {
+	disk.free = 10 * GB;
+	const params = (move: boolean) => ({ from: '/a', to: '/mnt/b', move }) as never;
+	const held = new Holds();
+	const own = { ...watch, held };
+	const first = vi.fn();
+	const move = await guardDisk('fs.transfer', params(true), first, own);
+	expect(held.on('8:1')).toBe(0);
+	move.seen({ bytes: 0, total: 5 * GB });
+	await vi.waitFor(() => expect(held.on('8:1')).toBe(5 * GB));
+
+	// 10 GB are free, but 5 of them are promised
+	const second = vi.fn();
+	const copy = await guardDisk('fs.transfer', params(false), second, own);
+	copy.seen({ bytes: 0, total: 4 * GB });
+	await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
+	expect(copy.end()).toMatchObject({ code: 'no_space' });
+
+	move.seen({ bytes: 4 * GB, total: 5 * GB });
+	expect(held.on('8:1')).toBe(GB);
+	disk.free = 0.9 * GB;
+	await vi.waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+	expect(move.end()).toMatchObject({ code: 'no_space' });
+	expect(held.on('8:1')).toBe(0);
+
+	// a rename says nothing: it is not stopped on a full disk
+	const rename = await guardDisk('fs.transfer', params(true), first, own);
+	await new Promise((r) => setTimeout(r, 30));
+	expect(rename.end()).toBeNull();
+	expect(first).toHaveBeenCalledTimes(1);
+});
+
+it('asks for the room a whole update takes on the disks it is made on', async () => {
+	disk.free = 2 * GB + RELEASE_BYTES - 1;
+	const update = { source: { kind: 'url' } } as never;
+	await expect(guardDisk('panel.update.start', update, vi.fn(), watch)).rejects.toMatchObject({
+		code: 'no_space',
+		detail: { disk: { path: '/opt/atc-server' } }
+	});
+});
+
 it('every operation that changes files, Docker or backups fills a disk or says why not', () => {
 	// deletes, moves, renames, marks; small texts; or the panel's own answer to a full disk
 	const NOT = [
@@ -66,7 +107,9 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 		...['restic.init', 'restic.wipe', 'restic.unlock', 'restic.forget', 'restic.forget-snapshots'],
 		...['restic.check', 'remotedisk.remove', 'panel.release.remove']
 	];
-	const open = [...LEFTOVER_CONFLICTS].filter((op) => !(op in GROWING));
+	const open = [...LEFTOVER_CONFLICTS].filter(
+		(op) => !(op in GROWING) && !HOLD_THEMSELVES.includes(op)
+	);
 	expect(open.sort()).toEqual(NOT.sort());
 	for (const op of Object.keys(GROWING)) expect(ops).toHaveProperty([op as OpName]);
 });

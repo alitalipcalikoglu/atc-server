@@ -238,6 +238,21 @@ export const filesOps = {
 			.strict(),
 		result: z.object({ ok: z.literal(true), size: nonNeg })
 	},
+	'disk.parts': {
+		/**
+		 * What named groups of folders take of the main disk. Links are followed; a folder on another
+		 * disk takes nothing of this one, and one inside another group's counts for its own group only.
+		 * `docker` names the group Docker's data folder belongs to, wherever that was moved.
+		 */
+		params: z
+			.object({
+				parts: z.record(z.string().max(40), z.array(absPath).max(200)),
+				docker: z.string().max(40).optional()
+			})
+			.strict(),
+		/** Null: could not be measured. */
+		result: z.object({ parts: z.record(z.string(), nonNeg.nullable()) })
+	},
 	'fs.du': {
 		/**
 		 * `files: false` skips the file count (a second walk of the tree); `files` is then 0. `onDisk`:

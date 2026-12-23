@@ -7,12 +7,14 @@ import * as schema from './schema.js';
 import { config } from '../config.js';
 import { log } from '../log.js';
 import { foldText } from '../../fold.js';
+import { growLog, makeRoomToOpen } from './reserve.js';
 
 export type Db = ReturnType<typeof createDb>;
 
 /** Open a database with WAL and foreign keys enabled. `:memory:` is supported for tests. */
 export function createDb(url: string) {
 	if (url !== ':memory:') mkdirSync(dirname(url), { recursive: true });
+	makeRoomToOpen(url);
 	const client = new Database(url);
 	client.pragma('journal_mode = WAL');
 	// safe with WAL: the file stays consistent. FULL waits for the disk on every write, which stops the
@@ -44,6 +46,12 @@ let migrated = false;
 /** Idempotent: migrates once per process and logs once. */
 export function migrateOnBoot(): void {
 	if (migrated) return;
+	// first: a full disk has nothing left for a migration once others wrote
+	try {
+		growLog(getDb());
+	} catch (err) {
+		log.warn({ err }, 'the write-ahead log could not be made ready');
+	}
 	runMigrations(getDb());
 	migrated = true;
 	log.info({ database: config.DATABASE_URL }, 'database migrated');
