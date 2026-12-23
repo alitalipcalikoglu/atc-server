@@ -330,3 +330,35 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 58d kendi sertifikası | `uploaded_cert` (0048), `uploaded-certs.ts`; bitince otomatik sertifikaya dönüş |
 | 58e yol yönlendirme, HTTPS hedef | `rules.paths`, `proxyHandler` taşıma ayarı |
 | 58f gerçek denemeler | `caddy-front.real.spec.ts`, `registry-accounts.real.spec.ts` |
+
+## Tarama 2026-12-23: Faz 81 ve sonrası
+
+1.62.1 üzerinde projenin tamamı tarandı (28 alan; her bulgu kodda ikinci bir okumayla doğrulandı). Tekil bulgu: 444 (P0 3 · P1 60 · P2 167 · P3 214); P0 olanlar ilk fazdadır. Madde listesi ve kanıtlar özel iş planındadır; güvenlikle ilgili ayrıntılar düzeltmeyi taşıyan sürümle birlikte CHANGELOG'a yazılır. Her faz bir sürümdür, her düzeltme regresyon testiyle gelir.
+
+| Faz | Konu | Hedef | Bulgu |
+| --- | --- | --- | --- |
+| 81 | Acil düzeltmeler | Taramanın en yüksek öncelikli bulguları, başka hiçbir şey beklenmeden ayrı bir düzeltme sürümüyle kapanır. | 7 (P0 3 · P1 2 · P2 1 · P3 1) |
+| 82 | Güvenlik sertleştirmesi: sunucu, ajan ve ağ | Ayrıntılar, düzeltmeyi taşıyan sürümün CHANGELOG bölümünde yazılır. | 16 (P1 5 · P2 5 · P3 6) |
+| 83 | Güvenlik sertleştirmesi: web yüzü, vekil ve dış girdiler | Ayrıntılar, düzeltmeyi taşıyan sürümün CHANGELOG bölümünde yazılır. | 24 (P1 5 · P2 8 · P3 11) |
+| 84 | Kesinti ve çökme dayanıklılığı | Tek bir hatanın paneli, ajanı, Caddy'yi ya da bütün uygulamaları durdurduğu ve süren işleri kestiği yollar kapanır; çöken ya da takılan süreç fark edilir ve bildirilir. | 22 (P1 11 · P2 8 · P3 3) |
+| 85 | Yedekleme ve geri yükleme doğruluğu | "Başarılı" görünen her yedek gerçekten geri yüklenebilir olur; saklama, doğrulama ve onarım her durumda çalışır; döküm ancak diske yazıldıktan sonra başarılı sayılır. | 23 (P1 4 · P2 7 · P3 12) |
+| 86 | Veritabanı geri yükleme ve yedek akışlarının kesinti dayanıklılığı | Geri yükleme yarıda kalınca eski veri yerinde durur ve geri alma adımı yinelenebilir olur; kesilen ya da durdurulan yedek geride kayıtsız parça, durmuş uygulama ya da yanlış "iyi yedek" bırakmaz. | 13 (P1 4 · P2 7 · P3 2) |
+| 87 | Disk: sınırsız büyüyenler ve yazma güvenliği | Diskte büyüyen her şeyin sınırı, temizliği ve görünürlüğü olur; elektrik kesintisinde, taşımada ya da dolu diskte veri ve ayar dosyası kaybolmaz. | 24 (P1 8 · P2 8 · P3 8) |
+| 88 | Barındırılan uygulamalar: dağıtım, görevler, günlükler | Dağıtım ve geri dönüş yarıda kalınca sağlam sürüm ve veri korunur; zamanlanmış görevler uygulamanın kendi Node sürümü ve ortam değişkenleriyle çalışır, durdurulabilir; günlükler gün içinde de sınırlanır; çöken uygulama sunucuyu yormaz. | 28 (P1 4 · P2 14 · P3 10) |
+| 89 | Caddy, siteler ve sertifikalar | Üretilen Caddy yapılandırması siteleri birbirinden korur, tek sitenin hatası hepsini kilitlemez; vekil süreleri 502 üretmez; sertifika işleri yarıda kalınca geçerli sertifika kaybolmaz. | 25 (P1 3 · P2 13 · P3 9) |
+| 90 | Güncelleme ve kurulum sağlamlığı | Kurucu ve güncelleyici yarıda kalınca, kilitle karşılaşınca ya da küçük sunucuda kendini ve uygulamaları bozmaz; geri dönüş her adımda güvenlidir. | 20 (P1 4 · P2 8 · P3 8) |
+| 91 | Kurtarma betikleri ve komut satırı | Kurtarma betikleri panel çalışmazken ve temiz sunucuda da işler; anahtar değişimi ve geri yükleme yarıda kalınca veri okunur kalır; yanlış yazılan seçenek geri dönüşsüz iş yapmaz. | 17 (P1 1 · P2 7 · P3 9) |
+| 92 | Docker, yönetilen veritabanları ve ağ | Kapsayıcı, ağ ve yönetilen veritabanı işlemleri yarıda kalınca ya da iptal edilince panel kaydı ile sunucu aynı kalır; aynı hedefte iki iş birbirini bozmaz; kaynak sınırları ayarlanır. | 18 (P1 1 · P2 8 · P3 9) |
+| 93 | Mağaza, yığınlar ve Compose denetimi | Mağaza ve yığın kurulumu, güncellemesi ve kaldırması yarıda kalınca geri dönülebilir kalır; güncelleme sonrası sağlık denetlenir; dışarıdan gelen Compose dosyasının denetimi bütün yazım biçimlerini görür. | 15 (P1 2 · P2 9 · P3 4) |
+| 94 | Sessizce yutulan hatalar: panel | "Soru yanıtsız kaldı" ile "yok" ayrı gösterilir; yutulan her hata ya iş günlüğüne ve yöneticiye ulaşır ya da işlemi başarısız kılar. | 19 (P1 2 · P2 10 · P3 7) |
+| 95 | Sessizce yutulan hatalar: ajan | Ajanın "tamam" dediği her işlem sunucuda gerçekten olmuştur: başarısız kalan adım işlemi başarısız kılar ya da uyarı olarak panele döner; geri alma adımının hatası ilk hatayı örtmez. | 17 (P2 3 · P3 14) |
+| 96 | Boşta kaynak ve bellek verimi | Kimse bakmazken panel ve ajan daha az uyanır, daha az süreç başlatır ve daha az bellek tutar; uzun çalışmada hiçbir şey birikmez. | 27 (P1 1 · P2 5 · P3 21) |
+| 97 | Ajan işlemleri ve API: doğruluk ve sınırlar | Ajan işlemlerinin ve API uçlarının kalan doğruluk hataları, süre ve boyut sınırları, iptal davranışı ve durum kodları düzeltilir. | 20 (P2 3 · P3 17) |
+| 98 | Gözlem ve bildirimler | Sessiz kalan arızalar (başarısız yama, alınamayan sertifika, bozulan saat, sağlıksız kapsayıcı, ulaşmayan bildirim) yöneticiye söylenir; doctor gerçek arızaları denetler. | 12 (P2 8 · P3 4) |
+| 99 | Ön yüz hızı ve tarayıcı tarafı | Sayfalar daha az veri ve istekle açılır; bileşenler arkalarında zamanlayıcı ve bağlantı bırakmaz, geç gelen yanıt yenisinin üstüne yazmaz, canlı akış kopunca satır kaybolmaz. | 22 (P1 2 · P2 8 · P3 12) |
+| 100 | Arayüz kuralları | Bağlayıcı arayüz kurallarından kalan sapmalar giderilir ve her kural için bir lint denetimi olur. | 9 (P2 1 · P3 8) |
+| 101 | Test boşlukları | Gerçek sistemde hiç denenmeyen işlemler, sahteyle yetinen testler ve ölçülmeyen bütçeler kapanır; her kural için bir denetim olur. | 32 (P2 19 · P3 13) |
+| 102 | Kod temizliği ve mimari | Yinelenen mantık tek yere toplanır, kullanılmayan kod kaldırılır, büyük işlevler bölünür. | 10 (P3 10) |
+| 103 | Belgeler | Belgeler kodun bugünkü davranışını anlatır; eksik kurtarma yönergeleri ve özellik belgeleri yazılır; plan ve durum tabloları güncellenir. | 16 (P2 2 · P3 14) |
+
+Faz dışında, sahibinin kararını bekleyen 8 madde vardır (uzun dayanıklılık koşuları, amd64 sunucu, önbellek planı, GitHub'dan bağımsızlık ve büyük yetenek istekleri).

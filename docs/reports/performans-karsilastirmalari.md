@@ -18,5 +18,9 @@ Değerler geçerli isteklerin p95 süresidir (ms), turlar sırayla yazılmışt�
 | 2026-12-23 | 1.60.0 | 81, 81, 81 | 29, 30, 32 | 61 / 35 MB | 51342120100 |
 | 2026-12-23 | 1.60.0 | 37, 34, 35 | 11, 10, 9 | 60 / 35 MB | 51367348071 |
 | 2026-12-23 | 1.61.0 | 35, 35, 37 | 9, 10, 10 | 61 / 35 MB | 51367348071 |
+| 2026-12-23 | 1.61.0 | 55, 47, 47 | 17, 15, 14 | 60 / 35 MB | 51381697014 |
+| 2026-12-23 | 1.62.0 | 52, 50, 52 | 16, 15, 17 | 65 / 35 MB | 51381697014 |
+
+Boştaki bellek, ölçüm süresindeki en yüksek değerdir. 1.62.0'dan beri panel, veritabanının yedek alanını açılıştan sonraki ilk beş dakika içinde ayrı bir iş parçacığında yeniler; biten iş parçacığı sürecin belleğinde yaklaşık 15 saniye 5–8 MB, sonrasında yaklaşık 1,5 MB bırakır (2026-12-23'te ölçüldü). 1.62.0 satırındaki 65 MB bu anlık tepeyi içerir; kalıcı fark 1,5 MB kadardır ve giderilmesi planlıdır.
 
 Yalnızca aynı koşunun satırları birbiriyle karşılaştırılır. Yeni bir karşılaştırma: `gh workflow run perf-compare.yml -f versions="1.58.0 1.59.0" -f rounds=3`; sonucu bu tabloya eklenir.
