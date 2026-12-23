@@ -1,4 +1,6 @@
 // Unix-socket server: NDJSON framing, per-request validation, dispatch to ops.
+import { guardDisk, type Guard } from './disk-guard.ts';
+import { dockerRoot } from './ops/docker-engine.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -141,7 +143,11 @@ export async function handleLine(
 		return;
 	}
 	const started = process.hrtime.bigint();
+	let guard: Guard | null = null;
 	try {
+		guard = await guardDisk(op, p.data as never, () => ac.abort(), {
+			docker: async () => [await dockerRoot(), '/var/lib/containerd']
+		});
 		const ctx = {
 			id,
 			emit: (event: 'log' | 'progress', data: unknown) => send(sock, { id, event, data }),
@@ -156,6 +162,12 @@ export async function handleLine(
 					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx)
 			);
 		const result: unknown = await inLine(op, run, ac.signal);
+		// stopped for the disk: a job that says "not ok" was not at fault itself
+		const full = guard.end();
+		if ((result as { ok?: unknown } | null)?.ok === false) {
+			const why = full ?? (await guard.why());
+			if (why) throw why;
+		}
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {
 			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');
@@ -168,9 +180,11 @@ export async function handleLine(
 		}
 		send(sock, { id, ok: true, result: checked.data });
 	} catch (err) {
-		const e = toAgentError(err);
+		// what was stopped says "cancelled"; the disk is why
+		const e = guard?.end() ?? (await guard?.why()) ?? toAgentError(err);
 		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
 	} finally {
+		guard?.end();
 		claim();
 		inflight.delete(id);
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;

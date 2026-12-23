@@ -291,6 +291,8 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		}
 		case 'fs.du': {
 			const path = str(p.path);
+			// the engine's own folder, which the stand-in keeps no files of
+			if (path === '/var/lib/docker') return { bytes: 6 * 1024 ** 3, files: 0 };
 			need(path);
 			const files = [...tree.entries()].filter(([k, n]) => under(path, k) && n.type === 'file');
 			return { bytes: files.reduce((a, [, n]) => a + n.data.length, 0), files: files.length };

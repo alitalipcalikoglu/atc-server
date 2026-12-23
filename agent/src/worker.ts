@@ -29,12 +29,12 @@ MemoryMax=75%
 
 /**
  * In the environment of a worker outside the slice, and of all it starts: the agent's service leaves
- * its children running when it stops, and the next agent finds them by this. The value is a secret
- * of this server (worker-process.ts): the name alone proves nothing (review).
+ * its children running when it stops, and the next agent finds them by this. The value
+ * is this server's since its last start (worker-process.ts).
  */
 export const WORKER_MARK = 'ATC_BACKGROUND_WORKER';
-let secret = '';
-export const markWorkers = (value: string): void => void (secret = value);
+let mark = '';
+export const markWorkers = (value: string): void => void (mark = value);
 
 export type WorkerOptions = {
 	/** Keep the memory, page cache included, small: copies, archives, backups. Builds need more. */
@@ -131,6 +131,6 @@ export const asWorker = (
 	if (mode === 'scope') return workerCommand(cmd, args, opts);
 	return {
 		cmd: 'nice',
-		args: ['-n', '19', 'env', `${WORKER_MARK}=${secret}`, ...lastInLine(cmd, args, opts ?? {})]
+		args: ['-n', '19', 'env', `${WORKER_MARK}=${mark}`, ...lastInLine(cmd, args, opts ?? {})]
 	};
 };

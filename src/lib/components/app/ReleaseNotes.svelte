@@ -19,9 +19,13 @@
 </script>
 
 {#snippet line(text: string)}
-	{#each notesParts(text) as part, i (i)}{#if part.code}<code class="font-mono text-xs">
+	{#each notesParts(text) as part, i (i)}{#if part.code}<code
+				class={['font-mono text-xs', part.strong && 'font-semibold']}
+			>
 				{part.text}
-			</code>{:else}{part.text}{/if}{/each}
+			</code>{:else if part.strong}<strong class="font-semibold">
+				{part.text}
+			</strong>{:else}{part.text}{/if}{/each}
 {/snippet}
 
 <!-- A scrollable region must be reachable by keyboard. -->

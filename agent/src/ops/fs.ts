@@ -776,8 +776,8 @@ defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 	return { ok: true as const, size: st.size };
 });
 
-defineOp('fs.du', async ({ path, files }) => {
-	const r = await exec('du', ['-sb', '--', path], {
+defineOp('fs.du', async ({ path, files, onDisk }) => {
+	const r = await exec('du', [...(onDisk ? ['-sx', '-B1'] : ['-sb']), '--', path], {
 		timeoutMs: 600_000,
 		worker: true,
 		okCodes: [0, 1]

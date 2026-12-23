@@ -209,7 +209,7 @@ Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 1. `cd /opt/atc-server/current && sudo npm run doctor` çalıştır; hangi parçanın HATA verdiğini söyler.
 2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
 3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
-4. `df -h` ile diske bak: disk doluysa panel veritabanına yazamaz. Yer açıp paneli yeniden başlat.
+4. `df -h` ile diske bak. Panel, disk dolsa da girişe ve temizliğe yetecek yeri önceden ayırır; o da bittiyse yer açıp paneli yeniden başlat. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.
 5. Günlükte `Invalid configuration` yazıyorsa `/etc/atc-server/panel.env` dosyasındaki o satırı düzelt.
 6. Veritabanı satırı HATA veriyorsa: [Panel veritabanı bozulduysa](yedekleme.md#panel-veritabanı-bozulduysa).
 

@@ -12,5 +12,7 @@ Değerler geçerli isteklerin p95 süresidir (ms), turlar sırayla yazılmışt�
 | 2026-12-22 | 1.57.0 | 57, 57, 57 | 20, 19, 21 | 60 / 34 MB | 51066546680 |
 | 2026-12-22 | 1.57.0 | 73, 66, 66 | 25, 23, 21 | 59 / 34 MB | 51089040189 |
 | 2026-12-22 | 1.58.0 | 66, 70, 73 | 22, 23, 24 | 60 / 34 MB | 51089040189 |
+| 2026-12-22 | 1.58.0 | 50, 45, 43 | 15, 14, 13 | 61 / 34 MB | 51111148741 |
+| 2026-12-22 | 1.59.0 | 45, 45, 45 | 13, 13, 13 | 61 / 35 MB | 51111148741 |
 
 Yalnızca aynı koşunun satırları birbiriyle karşılaştırılır. Yeni bir karşılaştırma: `gh workflow run perf-compare.yml -f versions="1.58.0 1.59.0" -f rounds=3`; sonucu bu tabloya eklenir.

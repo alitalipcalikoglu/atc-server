@@ -2,6 +2,8 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { config } from '#lib/server/config.js';
+import { needRoom } from '#lib/server/room.js';
 import { errMessage } from '#lib/server/error-text.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
@@ -83,6 +85,8 @@ export type { AgentLike };
  */
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const { db, a, emit, signal, trigger } = run;
+	// before anything is paused or copied: a backup must not take the server's last space
+	await needRoom(config.DATA_DIR, ...(repo.spec.kind === 'local' ? [repo.spec.path] : []));
 	const plan = getPlan(db);
 	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
 	const parts: BackupPart[] = [];

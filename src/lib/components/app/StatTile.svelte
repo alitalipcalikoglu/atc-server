@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import type { Tone } from './tone.js';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -7,8 +8,16 @@
 		label,
 		value,
 		hint,
-		tone = 'muted'
-	}: { label: string; value: string; hint?: string; tone?: Tone } = $props();
+		tone = 'muted',
+		children
+	}: {
+		label: string;
+		value: string;
+		hint?: string;
+		tone?: Tone;
+		/** Below the hint: what can be done about it. */
+		children?: Snippet;
+	} = $props();
 
 	const toneClass: Record<Tone, string> = {
 		ok: 'text-success',
@@ -26,5 +35,6 @@
 		{#if hint}
 			<div class="text-xs text-muted-foreground">{hint}</div>
 		{/if}
+		{@render children?.()}
 	</Card.Content>
 </Card.Root>

@@ -5,6 +5,7 @@
 // serves a request, so the rewrite holds nobody up. Every step is timed: the longest time a step held
 // the panel's event loop is kept for the Server page; the write-ahead log and the integrity check are
 // worked on by a thread of their own with its own connection and hold nothing up.
+import { reservePages } from './reserve.js';
 import { say } from '#lib/server/notify/text.js';
 import { createRequire } from 'node:module';
 import { setImmediate as nextTurn, setTimeout as pause } from 'node:timers/promises';
@@ -84,6 +85,24 @@ function onOwnThread<T>(file: string, body: string, readonly: boolean): Promise<
 export const quickCheckAside = (file: string): Promise<string[]> =>
 	onOwnThread(file, "return db.pragma('quick_check').map((r) => r.quick_check);", true);
 
+/**
+ * A consistent copy of the file at `target` (which must not exist), without its free pages, made
+ * beside the panel's work. The connection is closed with its page cache: a copy through the panel's
+ * own one read the whole file into it and the panel kept that memory (26 MB for a file of 13 MB).
+ */
+export async function copyAside(db: Db, target: string): Promise<void> {
+	const file = db.$client.name;
+	if (inMemory(file)) db.$client.prepare('vacuum into ?').run(target);
+	else
+		await onOwnThread(
+			file,
+			`db.pragma('cache_size = -512');
+			db.prepare('vacuum into ?').run(${JSON.stringify(target)});
+			return true;`,
+			true
+		);
+}
+
 type Checkpoint = { busy: number; log: number; checkpointed: number };
 /**
  * Folds the write-ahead log back and empties it beside the panel's work. The long part (PASSIVE)
@@ -124,12 +143,15 @@ export async function careForDb(
 	{
 		freeMin = FREE_MIN,
 		busyNights = 0,
-		pauseMs = 2_000
+		pauseMs = 2_000,
+		reserve = inMemory(db.$client.name) ? 0 : reservePages(db)
 	}: {
 		freeMin?: number;
 		/** Nights before this one in which the log could not be emptied. */
 		busyNights?: number;
 		pauseMs?: number;
+		/** Free pages that stay (reserve.ts). */
+		reserve?: number;
 	} = {}
 ): Promise<DbCare> {
 	const started = performance.now();
@@ -157,12 +179,15 @@ export async function careForDb(
 		ms: { checkpoint: checkpointMs, vacuumStepMax: 0, check: null }
 	};
 	if (num(db, 'auto_vacuum') === 2) {
-		const free = num(db, 'freelist_count');
+		// what the panel keeps for a full disk stays (reserve.ts)
+		const free = num(db, 'freelist_count') - reserve;
 		if (free >= Math.max(freeMin, num(db, 'page_count') * FREE_SHARE))
 			for (let left = free; left > 0;) {
-				const [, stepMs] = timed(() => db.$client.pragma(`incremental_vacuum(${VACUUM_STEP})`));
+				const [, stepMs] = timed(() =>
+					db.$client.pragma(`incremental_vacuum(${Math.min(VACUUM_STEP, left)})`)
+				);
 				out.ms.vacuumStepMax = Math.max(out.ms.vacuumStepMax, stepMs);
-				const after = num(db, 'freelist_count');
+				const after = num(db, 'freelist_count') - reserve;
 				out.freed += left - after;
 				if (after >= left) break;
 				left = after;

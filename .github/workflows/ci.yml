@@ -96,10 +96,15 @@ jobs:
             git worktree add "$RUNNER_TEMP/previous" "$tag"
             sudo "$RUNNER_TEMP/previous/install.sh" --from "$RUNNER_TEMP/previous" --yes
           fi
+      # what an agent whose systemd-run does not work leaves behind when the update restarts it
+      - name: Leave workers of the release before
+        run: sudo bash scripts/old-workers-check.sh before
       - name: Update to this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
         run: bash scripts/wait-health.sh
+      - name: The old workers are gone, nothing else is
+        run: sudo bash scripts/old-workers-check.sh after
 
   # a server that missed both signing-key rotations: from a release before them, the panel's own
   # update (install/update.sh of the installed release, as the agent runs it) walks through the

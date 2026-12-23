@@ -90,3 +90,7 @@ Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kul
 
 - Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
 - Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur. Yerindeki veritabanı bozuksa bu denetim atlanır ve dosya olduğu gibi kenara alınır.
+
+## Diskte yer azaldığında
+
+Boş yer, diskin %5'inin (en az 512 MB, en çok 3 GB) altındaysa o diske yedek alınmaz; süren bir yedek bu payın yarısına gelince durdurulur. Eski yedekler, geri yükleme klasörleri ve dökümler bu durumda da silinebilir. Yarıda kalan bir yedeğin yazdıkları, ilk temizlikte silinir.

@@ -14,6 +14,7 @@ import { mkdirSync, rmSync, chmodSync } from 'node:fs';
 import { partsOfSet, filesOfSetParts } from '#lib/server/backup-sets.js';
 import { type BackupRepo, listRepos } from '#lib/server/backup-repos.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
+import { copyAside } from '#lib/server/db/care.js';
 import { type RunError, PARTIAL_TAG } from '#lib/backups.js';
 
 // ---- runs --------------------------------------------------------------------------------------
@@ -162,18 +163,16 @@ export const STOPPED: RunError = 'stopped';
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * The consistent SQLite copy restic reads instead of the live file. It is made in small steps with
- * pauses: copying a large database in one go would stop the panel until it is done.
+ * The consistent SQLite copy restic reads instead of the live file, made on a thread of its own:
+ * copying a large database would stop the panel until it is done.
  */
 export async function snapshotPanelDb(db: Db = getDb(), target = PANEL_COPY()): Promise<string> {
 	mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
 	rmSync(target, { force: true });
-	await db.$client.backup(target, { progress: () => COPY_PAGES });
+	await copyAside(db, target);
 	chmodSync(target, 0o600);
 	return target;
 }
-/** 4 KB pages per step. */
-const COPY_PAGES = 500;
 
 export type Deps = {
 	db?: Db;

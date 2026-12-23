@@ -239,8 +239,14 @@ export const filesOps = {
 		result: z.object({ ok: z.literal(true), size: nonNeg })
 	},
 	'fs.du': {
-		/** `files: false` skips the file count (a second walk of the tree); `files` is then 0. */
-		params: z.object({ path: absPath, files: z.boolean().optional() }).strict(),
+		/**
+		 * `files: false` skips the file count (a second walk of the tree); `files` is then 0. `onDisk`:
+		 * what the folder takes of its own disk (holes and other mounts do not count), not the length of
+		 * its files.
+		 */
+		params: z
+			.object({ path: absPath, files: z.boolean().optional(), onDisk: z.boolean().optional() })
+			.strict(),
 		result: z.object({ bytes: nonNeg, files: nonNeg })
 	},
 	'fs.search': {

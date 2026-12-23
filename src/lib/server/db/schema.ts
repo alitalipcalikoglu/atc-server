@@ -1,4 +1,5 @@
 import {
+	blob,
 	index,
 	integer,
 	primaryKey,
@@ -942,6 +943,11 @@ export const scheduleState = sqliteTable('schedule_state', {
 	/** Failed runs since the last good one; the alert waits for a few, restarts or not. */
 	failedInARow: integer('failed_in_a_row').notNull().default(0),
 	interruptions: integer('interruptions').notNull().default(0)
+});
+
+/** Empty but for a moment: what is written and deleted here leaves free pages (db/reserve.ts). */
+export const diskReserve = sqliteTable('disk_reserve', {
+	filler: blob('filler')
 });
 
 /** What the panel and the agent cost the machine, one row a minute (kept 7 days). */

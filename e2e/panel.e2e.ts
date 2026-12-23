@@ -171,3 +171,23 @@ test('moving on before a page loaded gives up its data request', async ({ page }
 	await expect(page.locator('h1')).toHaveText('Docker');
 	expect(errors).toEqual([]);
 });
+
+// a full disk said only "93 %": nothing led to what filled it
+test('the disk tile opens what takes the disk, each part with its page @phone', async ({
+	page
+}) => {
+	await page.goto('/');
+	await page.getByTestId('disk-use').click();
+	const dialog = page.getByTestId('disk-use-dialog');
+	await expect(dialog.getByText('Sistem ve diğer dosyalar')).toBeVisible();
+	const part = dialog.locator('[data-part="docker"]');
+	await expect(part).toContainText('GB');
+	for (const link of await dialog.getByRole('link').all())
+		expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+	const box = (await dialog.boundingBox())!;
+	expect(box.x).toBeGreaterThanOrEqual(0);
+	expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	await part.getByRole('link').click();
+	await expect(page).toHaveURL(/\/docker\?tab=settings$/);
+	await expect(dialog).toHaveCount(0);
+});

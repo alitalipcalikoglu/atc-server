@@ -1,6 +1,7 @@
 // Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
 // release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
 // for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
+import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
@@ -128,6 +129,7 @@ export async function runSiteDeploy(
 	const db = deps.db ?? getDb();
 	const now = deps.now ?? (() => new Date());
 	const dir = siteDir(row.id);
+	if (opts.kind !== 'rollback') await needRoom(dir);
 	const source = siteSource(row);
 	const log: string[] = [];
 	let logBytes = 0;

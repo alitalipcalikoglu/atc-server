@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,8 @@ const {
 	signalStrays,
 	startWorkers,
 	strayWorkers,
-	workerSecret,
+	workerMark,
+	knownMarks,
 	workersAlive
 } = await import('./worker-process.ts');
 const {
@@ -86,16 +87,15 @@ describe('the workers of an agent that is gone', () => {
 				stdio: ['ignore', 'pipe', 'ignore']
 			});
 		const own = start(mark);
-		const other = start('1');
+		const other = spawn('env', [`${WORKER_MARK}=1`, 'sleep', '60'], { stdio: 'ignore' });
 		const [line] = (await once(own.stdout, 'data')) as [Buffer];
-		await once(other.stdout, 'data');
 		const inner = Number(line.toString());
-		const found = await strayWorkers({ mark });
+		const found = await strayWorkers({ marks: [mark] });
 		expect(found.map((s) => s.pid).sort()).toEqual([own.pid, inner].sort());
 		const ended = Promise.all([once(own, 'close')]);
-		await signalStrays(found, 'SIGKILL', { mark });
+		await signalStrays(found, 'SIGKILL', { marks: [mark] });
 		await ended;
-		expect(await strayWorkers({ mark })).toEqual([]);
+		expect(await strayWorkers({ marks: [mark] })).toEqual([]);
 		expect(other.exitCode).toBeNull();
 		other.kill();
 	});
@@ -116,7 +116,7 @@ describe('the workers of an agent that is gone', () => {
 		await put(3, '/user.slice/session-1.scope', 30);
 		await put(4, service, 40, '1');
 		await put(5, service, 50);
-		const o = { mark, proc, self: 1 };
+		const o = { marks: [mark], proc, self: 1 };
 		const found = await strayWorkers(o);
 		expect(found).toEqual([
 			{ pid: 2, started: '20' },
@@ -130,13 +130,31 @@ describe('the workers of an agent that is gone', () => {
 		await rm(proc, { recursive: true });
 	});
 
-	it('carry a mark made once, kept for the next agent and readable by root only', async () => {
+	// review: the mark changed with 1.59.0, and an update leaves workers of the release before running;
+	// one that could not be written down was unknown to the next agent
+	it("are known by the marks of the releases before too, and today's needs no file", async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'mark-'));
-		const file = join(dir, 'run', 'mark');
-		const first = await workerSecret(file);
-		expect(first).toMatch(/^[0-9a-f]{64}$/);
-		expect(await workerSecret(file)).toBe(first);
-		expect((await stat(file)).mode & 0o777).toBe(0o600);
+		const today = await workerMark();
+		expect(today).toMatch(/^[0-9a-f]{64}$/);
+		expect(await workerMark()).toBe(today);
+		expect(await knownMarks(join(dir, 'none'))).toEqual([today, '1']);
+		const kept = 'c'.repeat(64);
+		await writeFile(join(dir, 'mark'), kept);
+		const marks = await knownMarks(join(dir, 'mark'));
+		expect(marks).toEqual([today, kept, '1']);
+		// another start of the system: no worker of it can be left
+		await mkdir(join(dir, 'sys/kernel/random'), { recursive: true });
+		await writeFile(join(dir, 'sys/kernel/random/boot_id'), 'other');
+		expect(await workerMark(dir)).not.toBe(today);
+		for (const mark of marks) {
+			const old = spawn('env', [`${WORKER_MARK}=${mark}`, 'sleep', '60'], { stdio: 'ignore' });
+			await once(old, 'spawn');
+			const own = async () => (await strayWorkers({ marks })).filter((s) => s.pid === old.pid);
+			await vi.waitFor(async () => expect(await own()).toHaveLength(1));
+			const ended = once(old, 'close');
+			await signalStrays(await own(), 'SIGTERM', { marks });
+			await ended;
+		}
 		await rm(dir, { recursive: true });
 	});
 

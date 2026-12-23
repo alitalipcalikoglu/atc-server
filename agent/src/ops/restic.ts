@@ -2,6 +2,7 @@
 // the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
+import { lacking } from '../../../src/lib/shared/disk-room.ts';
 import { hostname } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -663,7 +664,7 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 	if (!args.some((a) => a.startsWith('--keep')))
 		throw new AgentError('bad_request', 'empty retention policy');
 	for (const t of tags) args.push('--tag', t);
-	if (prune) args.push('--prune');
+	if (prune) args.push('--prune', ...(await tightPrune(repo)));
 	if (dryRun) args.push('--dry-run');
 	let removed = 0;
 	let kept = 0;
@@ -694,9 +695,19 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 	return { ok: true as const, removed, kept };
 });
 
+/**
+ * A prune writes what it keeps of half-used packs again before it deletes them. Without room for that
+ * on the repository's own disk it only deletes packs nothing uses: less comes free, but it ends.
+ */
+async function tightPrune(repo: ResticRepo): Promise<string[]> {
+	if (repo.kind !== 'local' || !(await lacking([repo.path]))) return [];
+	return ['--max-repack-size', '0'];
+}
+
 defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
 	const args = snapshots.length ? ['forget', ...snapshots] : ['prune'];
 	if (prune && snapshots.length) args.push('--prune');
+	if (prune || !snapshots.length) args.push(...(await tightPrune(repo)));
 	const r = await runRestic(args, {
 		repo,
 		timeoutMs: UNLIMITED_MS,

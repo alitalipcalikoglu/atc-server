@@ -5,9 +5,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn(), resolve: vi.fn() }));
 
+import Database from 'better-sqlite3';
 import { createDb, runMigrations } from './index.js';
+import { keepReserve } from './reserve.js';
 import { auditLog } from './schema.js';
-import { BUSY_NIGHTS, careForDb, quickCheckAside, turnOnIncrementalVacuum } from './care.js';
+import {
+	BUSY_NIGHTS,
+	careForDb,
+	copyAside,
+	quickCheckAside,
+	turnOnIncrementalVacuum
+} from './care.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 
 const pragma = (db: ReturnType<typeof createDb>, p: string) =>
@@ -40,7 +48,8 @@ describe('database care', () => {
 		const before = pragma(db, 'page_count');
 		// a small file in the test: the share counts, not the usual minimum
 		const sunday = await careForDb(db, new Date('2026-12-20T03:30:00Z'), {
-			freeMin: 10
+			freeMin: 10,
+			reserve: 0
 		});
 		expect(sunday.freed).toBeGreaterThan(0);
 		// every step is timed; the check ran on its own thread against the file
@@ -63,6 +72,31 @@ describe('database care', () => {
 		clearInterval(timer);
 		expect(rows).toEqual(['ok']);
 		expect(ticks).toBeGreaterThan(0);
+	});
+
+	// the copy for a backup went through the panel's connection: its page cache took the whole file,
+	// 26 MB with the reserve in it, and never gave it back
+	it('copies the file without its free pages and keeps none of it in memory', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-care-'));
+		const db = createDb(join(dir, 'panel.db'));
+		runMigrations(db);
+		turnOnIncrementalVacuum(db);
+		db.insert(auditLog).values({ at: '', actor: 'x', action: 'a' }).run();
+		await keepReserve(db);
+		expect(statSync(join(dir, 'panel.db')).size).toBeGreaterThan(12e6);
+		const target = join(dir, "it's a copy.db");
+		// what the panel's own connection holds: nothing is read through it
+		const through = vi.spyOn(db.$client, 'backup');
+		await copyAside(db, target);
+		expect(through).not.toHaveBeenCalled();
+		expect(statSync(target).size).toBeLessThan(3e6);
+		const copy = new Database(target, { readonly: true });
+		expect(copy.pragma('quick_check', { simple: true })).toBe('ok');
+		expect(copy.pragma('auto_vacuum', { simple: true })).toBe(2);
+		expect(copy.prepare('select count(*) from audit_log').pluck().get()).toBe(1);
+		copy.close();
+		await expect(copyAside(db, target)).rejects.toThrow();
+		db.$client.close();
 	});
 
 	// the log was folded back on the panel's own thread, and a "busy" answer went unread

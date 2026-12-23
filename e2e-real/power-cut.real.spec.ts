@@ -31,6 +31,12 @@ import {
 	takeBack
 } from '#lib/server/restore-journal.js';
 import { Undo } from '#lib/server/undo.js';
+import { attemptPassword } from '#lib/server/auth/login.js';
+import { createSession, validateSession } from '#lib/server/auth/sessions.js';
+import { audit } from '#lib/server/audit.js';
+import { keepReserve } from '#lib/server/db/reserve.js';
+import { user } from '#lib/server/db/schema.js';
+import { hashPassword } from '#lib/server/security/password.js';
 import { checkoutAgent } from './lib.js';
 
 const SIZE = 128 * 1024 * 1024;
@@ -286,5 +292,71 @@ describe('a restore in place on a failing disk', () => {
 		expect((await endInterruptedRestore({ db, agent }))?.failed ?? []).toEqual([]);
 		expect(value()).toBe('old');
 		db.$client.close();
+	}, 120_000);
+});
+
+// a full disk kept the panel from writing anything down for half an hour: the sign-in that would have
+// let somebody free space included
+describe('the panel on a full disk', () => {
+	const fill = () => {
+		quiet('dd', ['if=/dev/zero', `of=${mountPoint}/filler`, 'bs=1M']);
+		quiet('dd', ['if=/dev/zero', `of=${mountPoint}/filler2`, 'bs=4k']);
+		run('sync', ['-f', mountPoint]);
+	};
+	const empty = () => {
+		for (const f of ['filler', 'filler2']) rmSync(`${mountPoint}/${f}`, { force: true });
+	};
+	/** What a sign-in and an hour of cleaning up write; the number of writes that went through. */
+	const work = async (db: ReturnType<typeof createDb>) => {
+		let written = 0;
+		for (let i = 0; i < 200; i++) {
+			expect((await attemptPassword('admin', PASSWORD, `203.0.113.${i}`, db)).ok).toBe(true);
+			const { token } = createSession(1, { userAgent: 'x'.repeat(300) }, db);
+			expect(validateSession(token, db)).not.toBeNull();
+			audit('admin', 'backups.snapshots.delete', 'x'.repeat(200), { i }, undefined, db);
+			setSetting('server_note', `${i % 10}`.repeat(500), db);
+			written++;
+		}
+		return written;
+	};
+	const PASSWORD = 'correct horse battery';
+	const open = async (name: string) => {
+		const db = createDb(join(mountPoint, name));
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const at = new Date().toISOString();
+		db.insert(user)
+			.values({
+				username: 'admin',
+				passwordHash: await hashPassword(PASSWORD),
+				createdAt: at,
+				updatedAt: at
+			})
+			.run();
+		return db;
+	};
+	afterAll(empty);
+
+	it('signs in and writes down what is done, from the room its database keeps', async () => {
+		// without the reserve it does not: the proof that the disk is full
+		const bare = await open('bare.db');
+		try {
+			fill();
+			await expect(work(bare)).rejects.toThrow(/full/);
+		} finally {
+			bare.$client.close();
+			empty();
+		}
+
+		const db = await open('kept.db');
+		// 128 MB of disk here: the rule that spares a nearly full one is not what is tried
+		const roomy = (() => Promise.resolve({ bavail: 1e6, bsize: 4096 })) as never;
+		expect(await keepReserve(db, roomy)).toBe(true);
+		try {
+			fill();
+			expect(await work(db)).toBe(200);
+			expect(db.$client.pragma('integrity_check', { simple: true })).toBe('ok');
+		} finally {
+			db.$client.close();
+		}
 	}, 120_000);
 });

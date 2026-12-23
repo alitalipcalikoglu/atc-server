@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { keepReserve } from '#lib/server/db/reserve.js';
 import { removeLeftovers } from '#lib/server/container-swap.js';
 import { syncRegistriesIfDue } from '#lib/server/registry-accounts.js';
 import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
@@ -282,11 +283,21 @@ export async function runMaintenance(
 	return out;
 }
 
+/** Room in the panel's database for a full disk; looked at every five minutes, rarely written. */
+export async function reserveNow(): Promise<void> {
+	try {
+		if (await keepReserve(getDb())) log.info('room in the panel database made for a full disk');
+	} catch (err) {
+		log.warn({ err: (err as Error).message }, 'room in the panel database not made');
+	}
+}
+
 /**
  * The nightly run: database records, then the log files through the agent. Called again after its
  * time changed.
  */
 export function registerMaintenance(db: Db = getDb()): void {
+	schedule('panel.reserve', '*/5 * * * *', reserveNow, { light: true });
 	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), async () => {
 		const r = await runMaintenance();
 		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
@@ -311,6 +322,8 @@ export function registerMaintenance(db: Db = getDb()): void {
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'maintenance database skipped');
 		}
+		// the care emptied the write-ahead log
+		await reserveNow();
 		// old containers a replacement left behind; the panel's start does the same
 		await removeLeftovers().catch((err: unknown) =>
 			log.warn({ err: (err as Error).message }, 'maintenance old containers skipped')

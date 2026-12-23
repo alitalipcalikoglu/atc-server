@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
+import { nodeHeap } from './node-heap.mjs';
 import { restGrowth } from '../lib/heap-floor.mjs';
 import {
 	action,
@@ -33,10 +34,14 @@ const REPOS = 5;
 const SNAPSHOTS = 150;
 const APP_P95_MS = 1000;
 const MINUTES = Number(process.env.MINUTES ?? 0);
+/** Live objects of the panel or the agent: what grows here is a leak. */
+const LIVE_GROWTH_MB = 10;
 const SIGN_INS = 12;
 /** Rounds that fill what is kept for good, before the first look at what is held. */
 const WARM_UP = 3;
 const REST_S = 240;
+/** A long run looks again this often: a leak goes on climbing, what Node keeps for itself does not. */
+const REST_EVERY_MS = 30 * 60_000;
 /** What may stay more after the last rounds than after the first ones. */
 const GROWTH = { memoryMb: 40, processes: 20, panelFiles: 20, agentFiles: 20, walMb: 32 };
 const UNITS = ['atc-agent', 'atc-panel', 'pm2-root', 'caddy', 'docker'];
@@ -180,17 +185,41 @@ function heldNow() {
 	const of = (k) => Number(new RegExp(`^${k} (\\d+)`, 'm').exec(stat)?.[1] ?? 0);
 	// (older kernels name the parts of their own share only)
 	const own = of('kernel') || of('slab_unreclaimable') + of('kernel_stack') + of('pagetables');
-	return of('anon') + of('shmem') + own;
+	// not the test's own share: no server runs it
+	const mine = /^RssAnon:\s+(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'));
+	return of('anon') + of('shmem') + own - Number(mine[1]) * 1024;
 }
 const files = (unit) => readdirSync(`/proc/${sh(`systemctl show -P MainPID ${unit}`)}/fd`).length;
-const unitMb = (unit) => {
-	try {
-		const stat = readFileSync(`/sys/fs/cgroup/system.slice/${unit}.service/memory.stat`, 'utf8');
-		return Math.round(Number(/^anon (\d+)/m.exec(stat)[1]) / MB);
-	} catch {
-		return 0;
-	}
-};
+/** What each group of the system holds itself, the biggest first, and what no process does. */
+function holders() {
+	const mb = (file, key) => {
+		try {
+			return Number(new RegExp(`^${key} (\\d+)`, 'm').exec(readFileSync(file, 'utf8'))[1]) / MB;
+		} catch {
+			return 0;
+		}
+	};
+	const root = '/sys/fs/cgroup';
+	const groups = sh(`cd ${root} && find . -mindepth 1 -name memory.stat -path '*.s*'`)
+		.split('\n')
+		.map((f) => f.slice(2, -'/memory.stat'.length))
+		// the innermost ones: a slice would count what is in it again
+		.filter((g) => /\.(service|scope)$/.test(g))
+		.map((g) => [
+			g
+				.split('/')
+				.at(-1)
+				.replace(/\.service$/, '')
+				.slice(0, 24),
+			mb(`${root}/${g}/memory.stat`, 'anon')
+		])
+		.filter(([, v]) => v >= 1)
+		.sort((x, y) => y[1] - x[1])
+		.map(([g, v]) => `${g} ${Math.round(v)}`);
+	const all = `${root}/memory.stat`;
+	const rest = ['shmem', 'slab_unreclaimable', 'pagetables', 'kernel', 'percpu', 'sock'];
+	return [...groups, ...rest.map((k) => `${k} ${Math.round(mb(all, k))}`)].join(', ');
+}
 /**
  * Memory after a long rest. Docker and Node give back what they let go of minutes later: right after
  * a round 400 MB were held where five minutes later it was 330, as after the first rounds.
@@ -203,10 +232,44 @@ async function afterRest() {
 		least = Math.min(least, heldNow());
 	}
 	const memoryMb = Math.round(least / MB);
-	const units = UNITS.map((u) => `${u} ${unitMb(u)}`).join(', ');
-	console.log(`     after a rest: ${memoryMb} MB (${units})`);
+	console.log(`     after a rest: ${memoryMb} MB (${holders()})`);
 	return memoryMb;
 }
+/** The programs of this system, by what they are, not by their number. */
+function programs() {
+	const seen = {};
+	for (const line of sh('ps -eo args --no-headers').split('\n')) {
+		if (/memory\.mjs|^ps |^\/bin\/sh -c ps/.test(line)) continue;
+		const name = line
+			.replace(/[0-9a-f]{12,}/g, '#')
+			.replace(/\d+/g, 'N')
+			.trim()
+			.slice(0, 70);
+		seen[name] = (seen[name] ?? 0) + 1;
+	}
+	return seen;
+}
+/** Which programs there are more of than before. */
+const added = (before, now) =>
+	Object.entries(now)
+		.filter(([name, n]) => n > (before[name] ?? 0))
+		.map(([name, n]) => `${name} +${n - (before[name] ?? 0)}`);
+
+/** What our own Node programs really hold: live objects tell a leak from what V8 keeps for itself. */
+async function liveHeaps() {
+	const pids = {
+		panel: sh('systemctl show -P MainPID atc-panel'),
+		agent: sh('systemctl show -P MainPID atc-agent')
+	};
+	const out = {};
+	for (const [name, pid] of Object.entries(pids)) {
+		out[name] = await nodeHeap(Number(pid));
+		const text = Object.entries(out[name]).map(([k, v]) => `${k} ${v}`);
+		console.log(`     ${name} after a collection: ${text.join(', ')} MB`);
+	}
+	return out;
+}
+
 /** What is held once a round is over and its work has settled. */
 async function atRest() {
 	let least = Infinity;
@@ -224,6 +287,7 @@ async function atRest() {
 	};
 }
 
+let rounds = 0;
 async function round(repos) {
 	const listed = repos.map((r) =>
 		until(
@@ -247,8 +311,15 @@ async function round(repos) {
 	writeFileSync(`${HOSTED}/shared/big`, randomBytes(30 * MB));
 	const backup = action('/backups?/run', { repos: repos[0].id }).then((r) => job(r.jobId));
 	await Promise.all([...listed, signIns(), build, backup]);
-	// a server keeps its images; this one would fill the disk of the test
+	// a server keeps its images and the plan its backups; this one would fill the disk under the test
+	// (it did, once, and with it the server the test ran on)
 	sh('docker image prune -f; docker builder prune -af');
+	if (++rounds % 10 === 0)
+		await job(
+			(await action('/backups?/deleteAllSnapshots', { repo: repos[0].id, filter: 'all' })).jobId
+		);
+	const left = Number(sh('df -B1 --output=avail / | tail -1')) / MB;
+	must(left > 4096, `only ${Math.round(left)} MB are left on the disk under this test`);
 }
 
 const load = {
@@ -257,6 +328,7 @@ const load = {
 		await shows('hosted.test', 'hosted', '/', 180_000);
 		const { repos } = await page('/backups?tab=repository');
 		must(repos.length >= REPOS, `only ${repos.length} repositories`);
+		must(!repos[0].name.startsWith('repo'), 'the first repository is one of the big ones');
 		const kills = event('oom_kill');
 		const were = restarts();
 		const calm = visitor();
@@ -266,9 +338,12 @@ const load = {
 		const busy = visitor();
 		let most = 0;
 		const watch = setInterval(() => (most = Math.max(most, heldNow())), 100);
+		let app;
 		const rests = [];
-		let first = NaN;
-		let last = NaN;
+		const calms = [];
+		const heaps = [];
+		let first = {};
+		let nextRest = Infinity;
 		let end = Date.now() + MINUTES * 60_000;
 		try {
 			do {
@@ -277,13 +352,26 @@ const load = {
 				must(event('oom_kill') === kills, `round ${rests.length}: the kernel ended something`);
 				must(restarts() === were, `round ${rests.length}: ${were} → ${restarts()}`);
 				if (MINUTES > 0 && rests.length === WARM_UP) {
-					first = await afterRest();
+					calms.push(await afterRest());
+					heaps.push(await liveHeaps());
+					first = programs();
 					end = Date.now() + MINUTES * 60_000;
+					nextRest = Date.now() + REST_EVERY_MS;
+				} else if (Date.now() > nextRest && Date.now() < end) {
+					calms.push(await afterRest());
+					nextRest = Date.now() + REST_EVERY_MS;
 				}
 			} while (Date.now() < end || (MINUTES > 0 && rests.length < WARM_UP));
-			if (MINUTES > 0) last = await afterRest();
+			if (MINUTES > 0) calms.push(await afterRest());
+			if (MINUTES > 0) {
+				heaps.push(await liveHeaps());
+				const more = added(first, programs());
+				console.log(`     programs added: ${more.join('; ') || 'none'}`);
+			}
 		} finally {
 			clearInterval(watch);
+			// also after a failure: left going, it held this test open and filled the log for hours
+			app = await busy();
 			for (const [i, r] of rests.entries())
 				if (i < WARM_UP || i % 10 === 9 || i === rests.length - 1)
 					console.log(
@@ -292,16 +380,24 @@ const load = {
 							.join(', ')}`
 					);
 		}
-		const app = await busy();
 		const grown = Object.keys(GROWTH).map((k) => [
 			k,
-			k === 'memoryMb' ? last - first : restGrowth(rests.map((r) => r[k]))
+			k === 'memoryMb'
+				? calms.at(-1) - calms[calms.length > 2 ? 1 : 0]
+				: restGrowth(rests.map((r) => r[k]))
 		]);
 		const grew = grown.map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Math.round(v)}`).join(', ');
 		const note = `limit ${Math.round(Number(cgroup('memory.max')) / MB)} MB, at most ${Math.round(most / MB)} MB that cannot be taken back; ${rests.length} rounds, ${visitors} sign-ins checked${MINUTES > 0 ? `; at rest ${grew}` : ''}; application p95 ${quiet.p95.toFixed(0)} → ${app.p95.toFixed(0)} ms (${app.n})`;
 		must(app.failed === 0, `the application did not answer ${app.failed} times; ${note}`);
 		must(app.p95 < APP_P95_MS, `the application was held up; ${note}`);
 		const over = grown.filter(([k, v]) => v > GROWTH[k]).map(([k]) => k);
+		for (const name of Object.keys(heaps[0] ?? {})) {
+			const more = heaps.at(-1)[name].live - heaps[0][name].live;
+			must(
+				more < LIVE_GROWTH_MB,
+				`${name} holds ${Math.round(more)} MB more live objects; ${note}`
+			);
+		}
 		must(over.length === 0, `kept climbing: ${over.join(', ')}; ${note}`);
 		return note;
 	}

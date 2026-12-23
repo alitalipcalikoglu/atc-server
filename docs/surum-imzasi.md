@@ -95,3 +95,10 @@ Arada güvenilen bir anahtarla imzalanmış hiçbir sürüm yoksa (örneğin iki
 Bu özellik, onu getiren sürümden itibaren çalışır. Daha eski bir sunucu bu sürüme kadar her anahtar değişiminden sonraki ilk sürüme tek tek güncellenir.
 
 İlk kurulumda iki anahtarı birden oluşturmak için `--init`, yalnızca etkin anahtar varken yedek eklemek için `--add-next` kullanılır.
+
+## Yayından önce ve sonra çalışan testler
+
+- **Yayından önce, engelleyici:** Tüm CI (birim ve tarayıcı testleri, kurulum, güncelleme, geri dönüş, gerçek yedek ve geri yükleme, yük testi, 1 GB bellekle on dakika yük). Biri kırmızıysa sürüm imzalanmaz.
+- **Yayından sonra, bilgi veren:** Beş işletim sisteminde iki mimaride kurulum ve 1 GB bellekle bir saat yük. Yaklaşık bir buçuk saat sürer; bir güvenlik düzeltmesi bunun için bekletilmez.
+- Sürüm notlarının sonundaki "Uzun testler" satırı sonucu gösterir: önce "sürüyor", sonra "geçti" ya da "başarısız". Yalnızca not değişir, sürümün dosyaları değişmez.
+- Uzun test başarısızsa nedeni bulunur ve sonraki sürümde düzeltilir ya da testin yanıldığı gösterilir. Sunucuyu durduran veya veri kaybettiren bir hata çıkarsa sürüm yukarıdaki yolla geri çekilir.

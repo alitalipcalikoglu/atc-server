@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: '17 2 * * 1'
   push:
+    # a release: the result is written into its notes (docs/surum-imzasi.md)
+    tags: ['v*']
     branches: [main]
     paths:
       - install.sh
@@ -51,3 +53,18 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: sudo MINUTES=60 bash scripts/os-test/memory.sh
+  # the release says how its long tests ended, also when they failed
+  outcome:
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    needs: [system, memory]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SYSTEMS: ${{ needs.system.result }}
+          MEMORY: ${{ needs.memory.result }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/long-tests-outcome.sh "$GITHUB_REF_NAME" "$SYSTEMS" "$MEMORY" "$RUN"

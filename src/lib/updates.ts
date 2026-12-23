@@ -100,10 +100,22 @@ export function pollOutcome(status: number, body: unknown): PollOutcome {
 	};
 }
 
-/** A line of the notes in pieces: what stands between backticks is code, the marks are dropped. */
-export function notesParts(text: string): { text: string; code: boolean }[] {
-	return text
-		.split(/`([^`]+)`/)
-		.map((part, i) => ({ text: part, code: i % 2 === 1 }))
-		.filter((p) => p.text !== '');
+export type NotesPart = { text: string; code: boolean; strong: boolean };
+/**
+ * A line of the notes in pieces: what stands between backticks is code, between two pairs of stars
+ * strong (code in it too); the marks are dropped. A pair of stars without its other end stays.
+ */
+export function notesParts(text: string): NotesPart[] {
+	const pieces = text.split(/`([^`]+)`/).map((part, i) => ({ text: part, code: i % 2 === 1 }));
+	const marks = pieces.reduce((n, p) => n + (p.code ? 0 : p.text.split('**').length - 1), 0);
+	const paired = marks - (marks % 2);
+	let seen = 0;
+	const out: NotesPart[] = [];
+	for (const { text: piece, code } of pieces)
+		for (const [i, part] of (code ? [piece] : piece.split('**')).entries()) {
+			const kept = i > 0 && ++seen > paired ? '**' : '';
+			if (kept + part)
+				out.push({ text: kept + part, code, strong: seen < paired && seen % 2 === 1 });
+		}
+	return out;
 }

@@ -16,6 +16,7 @@
 	import { toast } from '#lib/toast.js';
 	import { routeAction } from '#lib/action-url.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
+	import DiskUseDialog from '#lib/components/app/DiskUseDialog.svelte';
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
@@ -80,6 +81,7 @@
 	);
 	const loadTone = $derived(data.load1 > data.cores ? 'warn' : 'ok');
 	// setup rows fixed here in a dialog, with the same parts as their own pages
+	let diskOpen = $state(false);
 	let backupOpen = $state(false);
 	let twoFactorOpen = $state(false);
 	let channelOpen = $state(false);
@@ -148,7 +150,18 @@
 			total: formatBytes(data.disk.total)
 		})}
 		tone={diskTone}
-	/>
+	>
+		{#if data.install.agentUp}
+			<Button
+				variant="link"
+				class="tap h-9 w-fit px-0 underline"
+				onclick={() => (diskOpen = true)}
+				data-testid="disk-use"
+			>
+				{m.disk_use_open()}
+			</Button>
+		{/if}
+	</StatTile>
 </CardGrid>
 
 <CardGrid>
@@ -249,6 +262,7 @@
 	{/if}
 </CardGrid>
 
+<DiskUseDialog bind:open={diskOpen} />
 <BackupPlanDialog bind:open={backupOpen} plan={data.backupPlan} />
 <ViewDialog bind:open={twoFactorOpen} title={m.setup_2fa_dialog_title()} testid="two-factor-dialog">
 	<TwoFactorCards security={data.security} />

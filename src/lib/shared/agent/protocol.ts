@@ -18,6 +18,7 @@ export const agentErrorCode = z.enum([
 	'conflict',
 	'timeout',
 	'cancelled', // the caller aborted (agent.cancel or connection loss)
+	'no_space', // the disk has no room for work that fills it
 	'busy', // too much heavy work is already waiting
 	'exec_failed', // a child process exited non-zero
 	'internal'

@@ -92,11 +92,27 @@ describe('changelogSection', () => {
 describe('notesParts', () => {
 	it('tells code from text and drops the marks', () => {
 		expect(notesParts('`/services` is gone, see `a b`')).toEqual([
-			{ text: '/services', code: true },
-			{ text: ' is gone, see ', code: false },
-			{ text: 'a b', code: true }
+			{ text: '/services', code: true, strong: false },
+			{ text: ' is gone, see ', code: false, strong: false },
+			{ text: 'a b', code: true, strong: false }
 		]);
-		expect(notesParts('one ` alone')).toEqual([{ text: 'one ` alone', code: false }]);
+		expect(notesParts('one ` alone')).toEqual([
+			{ text: 'one ` alone', code: false, strong: false }
+		]);
+	});
+
+	// the stars were shown as they are written
+	it('tells strong text, with code in it, and leaves stars without their other end', () => {
+		expect(notesParts('**Room, `a**b` too.** Rest')).toEqual([
+			{ text: 'Room, ', code: false, strong: true },
+			{ text: 'a**b', code: true, strong: true },
+			{ text: ' too.', code: false, strong: true },
+			{ text: ' Rest', code: false, strong: false }
+		]);
+		expect(notesParts('2 ** 3')).toEqual([
+			{ text: '2 ', code: false, strong: false },
+			{ text: '** 3', code: false, strong: false }
+		]);
 	});
 });
 

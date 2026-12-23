@@ -1,4 +1,5 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
+import { noSpaceText } from '#lib/server/room.js';
 import { pageReadSignal } from '#lib/server/page-read.js';
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +23,13 @@ const busyText = (detail: unknown): string =>
 	(detail as { leftover?: unknown } | null | undefined)?.leftover === true
 		? m.agent_error_leftover()
 		: m.agent_error_busy();
+
+function spaceText(detail: unknown): string | null {
+	const d = (detail as { disk?: { path?: unknown; free?: unknown; need?: unknown } } | null)?.disk;
+	if (typeof d?.path !== 'string' || typeof d.free !== 'number' || typeof d.need !== 'number')
+		return null;
+	return noSpaceText({ path: d.path, free: d.free, need: d.need });
+}
 
 /** What code that calls the agent needs of it: tests pass a fake with this shape. */
 export type AgentLike = {
@@ -119,7 +127,9 @@ class AgentClient {
 					frame.data.error.code,
 					frame.data.error.code === 'busy'
 						? busyText(frame.data.error.detail)
-						: (resourceBusyText(frame.data.error.detail) ?? frame.data.error.message),
+						: frame.data.error.code === 'no_space'
+							? (spaceText(frame.data.error.detail) ?? frame.data.error.message)
+							: (resourceBusyText(frame.data.error.detail) ?? frame.data.error.message),
 					frame.data.error.detail
 				)
 			);

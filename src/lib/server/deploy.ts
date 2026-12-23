@@ -1,6 +1,7 @@
 // Deploy pipeline for hosted apps: fetch the source into a new release directory (as the app user),
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
+import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { basename, dirname } from 'node:path';
 import { and, eq } from 'drizzle-orm';
@@ -718,6 +719,8 @@ export async function runDeploy(
 		saveDatabases,
 		...deps
 	};
+	// before the record and the pause of the app: a rollback needs no room and is never refused
+	if (opts.kind !== 'rollback') await needRoom(row.dir);
 	const source = appSource(row);
 	const log: string[] = [];
 	let logBytes = 0;

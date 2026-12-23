@@ -2,8 +2,7 @@
 // Copying in this process would share its few file threads: one dead network disk could then stop
 // every other request. The same bundle is started again with `--worker <op>` instead.
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
@@ -63,23 +62,31 @@ export async function workersAlive(root = CGROUPS): Promise<boolean> {
 	}
 }
 
-const SECRET_FILE = '/run/atc-server/worker-mark';
+/** Where 1.59.0 kept a random mark. */
+const MARK_FILE = '/run/atc-server/worker-mark';
 /**
- * The mark of this server's workers: made once after each start of the system, readable by root, so
- * the next agent knows the ones the last one left.
+ * The mark of this server's workers since its last start: worked out, not kept, so there is nothing
+ * to lose. Review: a mark that could not be written down was gone with the agent, and the next one did
+ * not know the workers. It is no secret and needs none: only together with the agent's own control
+ * group does it make a process a worker, and only root puts one there.
  */
-export async function workerSecret(file = SECRET_FILE): Promise<string> {
+export async function workerMark(proc = '/proc', machine = '/etc/machine-id'): Promise<string> {
+	const id = (file: string) => readFile(file, 'utf8').catch(() => '');
+	const [boot, host] = await Promise.all([id(`${proc}/sys/kernel/random/boot_id`), id(machine)]);
+	return createHash('sha256').update(`atc worker\n${host.trim()}\n${boot.trim()}`).digest('hex');
+}
+/**
+ * Every mark a worker of an earlier agent may carry: today's, the kept one of 1.59.0 and the fixed
+ * one of 1.57.0 and 1.58.0. An update restarts the agent, and its workers live on (review).
+ */
+export async function knownMarks(file = MARK_FILE): Promise<string[]> {
 	const kept = (await readFile(file, 'utf8').catch(() => '')).trim();
-	if (/^[0-9a-f]{64}$/.test(kept)) return kept;
-	const made = randomBytes(32).toString('hex');
-	await mkdir(dirname(file), { recursive: true });
-	await writeFile(file, made, { mode: 0o600 });
-	return made;
+	return [await workerMark(), ...(/^[0-9a-f]{64}$/.test(kept) ? [kept] : []), '1'];
 }
 
 /** One process, not only its number: another one may get the number once it is gone. */
 export type Stray = { pid: number; started: string };
-type ProcOptions = { mark: string; proc?: string; self?: number };
+type ProcOptions = { marks: readonly string[]; proc?: string; self?: number };
 
 /** The control group systemd put a process in (its own line: version 2, or version 1's by name). */
 const groupOf = async (proc: string, pid: number | string): Promise<string | null> =>
@@ -94,12 +101,13 @@ const startOf = async (proc: string, pid: number | string): Promise<string | nul
 async function strayAt(
 	pid: number,
 	group: string,
-	{ mark, proc = '/proc' }: ProcOptions
+	{ marks, proc = '/proc' }: ProcOptions
 ): Promise<Stray | null> {
 	const started = await startOf(proc, pid);
 	if (!started || (await groupOf(proc, pid)) !== group) return null;
 	const env = await readFile(`${proc}/${pid}/environ`, 'utf8').catch(() => '');
-	if (!env.split('\0').includes(`${WORKER_MARK}=${mark}`)) return null;
+	const mark = env.split('\0').find((v) => v.startsWith(`${WORKER_MARK}=`));
+	if (!mark || !marks.includes(mark.slice(WORKER_MARK.length + 1))) return null;
 	// the same one from the first look to the last
 	return (await startOf(proc, pid)) === started ? { pid, started } : null;
 }
@@ -107,8 +115,8 @@ async function strayAt(
 /**
  * Workers that ran without systemd-run. Two things make a process one: it is in the control group of
  * the agent's own service, where systemd leaves what the last agent started and nobody else can put
- * anything, and it carries this server's mark, which a shell opened in the panel does not. Review: a
- * fixed mark alone could have been anybody's.
+ * anything, and it carries a worker's mark, which a shell opened in the panel does not. Review: a
+ * mark alone could have been anybody's.
  */
 export async function strayWorkers(o: ProcOptions): Promise<Stray[]> {
 	const { proc = '/proc', self = process.pid } = o;
@@ -149,9 +157,9 @@ type LeftoverSteps = {
 	alive: () => Promise<boolean>;
 	pause: () => Promise<unknown>;
 };
-export function leftoverSteps(mark: string): LeftoverSteps {
-	const strays = () => strayWorkers({ mark });
-	const signal = async (s: NodeJS.Signals) => signalStrays(await strays(), s, { mark });
+export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
+	const strays = () => strayWorkers({ marks });
+	const signal = async (s: NodeJS.Signals) => signalStrays(await strays(), s, { marks });
 	return {
 		stop: async () => {
 			await signal('SIGTERM');
@@ -217,13 +225,8 @@ export async function prepareWorkers(): Promise<void> {
 	} catch (err) {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
-	// without a place to keep it the mark still tells this agent's workers from everything else
-	const mark = await workerSecret().catch((err: unknown) => {
-		log.error({ err }, 'the mark of the background workers could not be kept');
-		return randomBytes(32).toString('hex');
-	});
-	markWorkers(mark);
-	const free = endLeftovers(leftoverSteps(mark))
+	markWorkers(await workerMark());
+	const free = endLeftovers(leftoverSteps(await knownMarks()))
 		.then(() => startWorkers())
 		.then(() => holdWorkers(false));
 	// light requests are not kept waiting for a worker that will not end

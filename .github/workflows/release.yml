@@ -40,6 +40,8 @@ jobs:
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match package.json $v"; exit 1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
           awk -v v="$v" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG.md | tail -n +2 > "$RUNNER_TEMP/notes.md"
+          # os-matrix.yml writes the outcome here when it is over
+          printf '\nUzun testler: sürüyor (beş işletim sisteminde kurulum, 1 GB bellekle bir saat yük)\n' >> "$RUNNER_TEMP/notes.md"
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Archive
         run: |

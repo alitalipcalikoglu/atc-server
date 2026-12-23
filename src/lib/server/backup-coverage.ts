@@ -63,5 +63,6 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	notification_outbox: local,
 	job: local,
 	job_line: local,
-	job_queue: local
+	job_queue: local,
+	disk_reserve: local
 };

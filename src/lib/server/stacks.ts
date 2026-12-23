@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { needRoom } from '#lib/server/room.js';
 import { randomBytes } from 'node:crypto';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
@@ -250,6 +251,8 @@ async function runStack(
 ): Promise<{ ok: true }> {
 	// new images only take effect once the containers are recreated; `up` touches just the changed ones
 	const steps = verb === 'update' ? (['pull', 'up'] as const) : ([verb] as const);
+	// `up` brings and builds images too
+	if (verb === 'update' || verb === 'up') await needRoom('/var/lib/docker', '/var/lib/containerd');
 	for (const step of steps) {
 		emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
 		if (!fake())

@@ -2,6 +2,24 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.60.0] - 2026-12-23
+
+### Yenilikler
+
+- **Disk dolmaya karşı koruma.** Diskte az yer kaldığında yedekleme, dağıtım, yükleme, imaj indirme ve paket yükseltme başlamıyor, sürenler disk dolmadan durduruluyor; sayfada nedeni ve gereken yer yazıyor. Ayrılan pay diskin %5'i kadardır (512 MB ile 3 GB arası). Silme, geri alma, başlatma ve durdurma her zaman çalışır.
+- **Disk tamamen dolsa da panele girilebiliyor.** Panel, giriş ve temizlik için veritabanında önceden yer ayırıyor.
+- **Ana sayfadaki Disk kutusu neyin yer kapladığını gösteriyor.** Her satır, o bölümün temizlendiği sayfaya gidiyor.
+
+### Düzeltilenler
+
+- Neredeyse dolu bir diskte eski yedekleri silmek yer açmadan başarısız olabiliyordu.
+- Kaynak sınırı kurulamayan sunucularda, güncellemeden önceki sürümün başlattığı ağır işler yeni sürümde fark edilmiyordu.
+- Paneldeki sürüm notlarında kalın yazılar yıldız işaretleriyle görünüyordu.
+
+### İyileştirmeler
+
+- Sürüm notlarının sonunda, yayından sonra çalışan uzun testlerin sonucu yazıyor.
+
 ## [1.59.0] - 2026-12-22
 
 ### Düzeltilenler

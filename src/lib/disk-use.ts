@@ -1,0 +1,25 @@
+// The parts of the main disk the home page names, and where each is cleaned up.
+export type DiskPart =
+	'docker' | 'backups' | 'restores' | 'dumps' | 'apps' | 'sites' | 'stacks' | 'logs';
+
+export type DiskUse = {
+	used: number;
+	total: number;
+	/** Free space below which work that fills the disk does not start. */
+	reserve: number;
+	low: boolean;
+	/** Biggest first; null: could not be measured. */
+	parts: { part: DiskPart; bytes: number | null }[];
+	other: number;
+};
+
+export const DISK_PAGES: Record<DiskPart, string> = {
+	docker: '/docker?tab=settings',
+	backups: '/backups?tab=plan',
+	restores: '/settings?tab=maintenance',
+	dumps: '/databases',
+	apps: '/apps',
+	sites: '/sites',
+	stacks: '/docker?tab=stacks',
+	logs: '/settings?tab=maintenance'
+};

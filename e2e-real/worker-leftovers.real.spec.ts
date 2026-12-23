@@ -58,12 +58,12 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 			...['--quiet', '--collect', `--unit=${unit}`, `--setenv=${WORKER_MARK}=${mark}`],
 			...['sleep', '60']
 		]);
-		await vi.waitFor(async () => expect(await strayWorkers({ mark })).not.toEqual([]), {
+		await vi.waitFor(async () => expect(await strayWorkers({ marks: [mark] })).not.toEqual([]), {
 			timeout: 10_000
 		});
-		await endLeftovers(leftoverSteps(mark));
+		await endLeftovers(leftoverSteps([mark]));
 		await strayGone;
-		expect(await strayWorkers({ mark })).toEqual([]);
+		expect(await strayWorkers({ marks: [mark] })).toEqual([]);
 		expect((await exec('systemctl', ['is-active', unit])).stdout.trim()).toBe('active');
 		await exec('systemctl', ['stop', unit]);
 		// the slice takes new work again
