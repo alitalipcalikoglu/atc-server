@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.0] - 2026-12-23
+
+### Düzeltilenler
+
+- Aynı anda birden fazla disk yanıt vermeyi keserse panelin dosya işleri yine durabiliyordu. Artık bu sorguların sayısı baştan sınırlı, sağlam diskler okunmaya devam ediyor.
+- Kopyalama ve başka diske taşıma, yeri ayrılmadan başlayabiliyordu; küçük ve hızlı olanlar denetlenmeden bitebiliyordu. Artık yer kesinleşmeden tek bayt yazılmıyor.
+- Panel güncellemesinde indirme, arşivi açma, yedek alma ve veritabanı kopyası da disk izlemesine girdi. Yer biterse etkin sürüm değişmeden duruyor. (Bu sürümden sonraki güncellemelerde geçerlidir.)
+- Ağ diskinde yeni bir işe yer ayrılırken iki saniye öncesinin boş alanına bakılabiliyordu; artık her seferinde yeniden soruluyor.
+- Yarıda kalan bir yüklemenin diski o sırada bağlı değilse geçici dosyası kalıcı olarak unutuluyordu. Artık disk geri gelene kadar on dakikada bir yeniden deneniyor.
+- Panelin dolu disk için ayırdığı yer yazılırken panel kısa süre (ölçümde 50 ms'ye kadar) bekleyebiliyordu; artık arka planda yazılıyor.
+
+### Değişenler
+
+- Disk dökümünde okunamayan dosyalar varsa o bölüm “en az 12 GB” diye gösteriliyor; önceden eksik ölçüm tam gibi görünüyordu.
+
 ## [1.61.0] - 2026-12-23
 
 ### Düzeltilenler

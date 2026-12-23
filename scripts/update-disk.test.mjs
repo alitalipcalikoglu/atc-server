@@ -87,6 +87,26 @@ test(
 	})
 );
 
+// review: these steps are functions of the script, and nothing watched them
+test(
+	'ends a step before the installer too, with what it started, and says how it ended otherwise',
+	inDir((dir) => {
+		const out = sh(
+			dir,
+			5 * GB,
+			`slow() { sleep 30 | cat; echo not reached; }
+			(sleep 1; echo ${GB / 2} > "$D/free") &
+			disk_watched "" /opt slow; echo "code $? [$DISK_FULL]"
+			quick() { echo "did $1"; return 4; }
+			echo ${5 * GB} > "$D/free"
+			disk_watched "" /opt quick it; echo "code $? [$DISK_FULL]"
+			mkdir "$D/in" "$D/out"; echo hi > "$D/in/f"; tar -czf "$D/a.tgz" -C "$D" in
+			disk_watched "" /opt unpack "$D/a.tgz" "$D/out" && cat "$D/out/f"`
+		);
+		assert.equal(out, 'code 1 [/opt 536 1073]\ndid it\ncode 4 []\nhi');
+	})
+);
+
 test('going back to a release is not refused, everything else asks before it writes', () => {
 	const at = (text) => {
 		const i = script.indexOf(text);
@@ -95,6 +115,14 @@ test('going back to a release is not refused, everything else asks before it wri
 	};
 	assert.ok(at('if [ -n "$SWITCH" ]; then') < at('\nroom_for_release\n'));
 	assert.ok(at('\nroom_for_release\n') < at('PHASE=backup;'));
+	// review: the download, unpacking it and the copies of the database were not watched
+	for (const step of [
+		'back_up "$PREV"',
+		'db_snapshot "$PREV"',
+		'fetch_to "$1" "$tar"',
+		'unpack "$tar"'
+	])
+		assert.match(script, new RegExp(`\\n\\t+watched "[^"]+" ${step.replace(/[$]/g, '\\$')}`));
 	at('disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh"');
 	// one number in two languages
 	const bytes = Number(/^RELEASE_BYTES=(\d+)$/m.exec(script)[1]);

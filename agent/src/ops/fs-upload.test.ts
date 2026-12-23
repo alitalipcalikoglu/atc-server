@@ -13,11 +13,15 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 const GB = 1024 ** 3;
-const disk = vi.hoisted(() => ({ free: 0 }));
+const disk = vi.hoisted(() => ({ free: 0, dead: false }));
 vi.mock('../../../src/lib/shared/node/disk-ask.ts', async (original) => ({
 	...(await original<object>()),
 	askDisk: () =>
-		Promise.resolve({ blocks: 40 * 1024 ** 3, bavail: disk.free, bfree: 0, bsize: 1, disk: '8:1' })
+		Promise.resolve(
+			disk.dead
+				? null
+				: { blocks: 40 * 1024 ** 3, bavail: disk.free, bfree: 0, bsize: 1, disk: '8:1' }
+		)
 }));
 import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs.ts';
 import { holds } from '../disk-guard.ts';
@@ -107,5 +111,40 @@ it('removes what an agent that ended left, and only that', async () => {
 	await call('Chunk', { uploadId, data: data(3) });
 	await call('End', { uploadId, abort: false });
 	expect(readFileSync(join(dir, 'kept'), 'utf8')).toBe('xxx');
+	expect(readdirSync(notes)).toEqual([]);
+});
+
+// review: the note went with the first try, so a file on a disk that was away stayed for good
+it('keeps the note of a file on a disk that is away until the file is known to be gone', async () => {
+	const notes = join(base, 'notes');
+	const { uploadId } = await begin('a', 3);
+	const text = readFileSync(join(notes, uploadId), 'utf8');
+	await call('End', { uploadId, abort: true });
+	const note = JSON.parse(text) as { tmp: string; ino: number; fs: object };
+	expect(note.fs).toMatchObject({
+		point: expect.any(String) as string,
+		id: expect.any(String) as string
+	});
+	const put = (n: object) => writeFileSync(join(notes, 'n'), JSON.stringify(n));
+
+	// not there, but another file system lies in the place of its own: not mounted
+	put({ ...note, fs: { ...note.fs, id: 'another' } });
+	expect(await sweepUploads()).toBe(0);
+	expect(readdirSync(notes)).toEqual(['n']);
+	// a disk that does not answer
+	put(note);
+	disk.dead = true;
+	expect(await sweepUploads()).toBe(0);
+	expect(readdirSync(notes)).toEqual(['n']);
+	disk.dead = false;
+	// back, with the file on it
+	writeFileSync(note.tmp, 'x');
+	put({ ...note, ino: lstatSync(note.tmp).ino });
+	expect(await sweepUploads()).toBe(1);
+	expect(readdirSync(dir)).toEqual([]);
+	expect(readdirSync(notes)).toEqual([]);
+	// its own file system, and it is not there: gone
+	put(note);
+	expect(await sweepUploads()).toBe(0);
 	expect(readdirSync(notes)).toEqual([]);
 });

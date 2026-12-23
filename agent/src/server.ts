@@ -154,6 +154,7 @@ export async function handleLine(
 				if (event === 'progress') guard?.seen(data);
 				send(sock, { id, event, data });
 			},
+			room: (bytes: number) => guard?.room(bytes) ?? Promise.resolve(),
 			signal: ac.signal,
 			backlog: () => sock.writableLength,
 			onDrain: (fn: () => void) => void sock.once('drain', fn)

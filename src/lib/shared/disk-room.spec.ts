@@ -9,6 +9,7 @@ import {
 	roomsAt,
 	type Hold
 } from './disk-room.js';
+import type { DiskAsk } from './node/disk-ask.js';
 
 const GB = 1024 ** 3;
 const gone = Object.assign(new Error('no'), { code: 'ENOENT' });
@@ -60,4 +61,20 @@ it('holds what running work still writes, so that the next one does not count on
 	first.end();
 	expect(holds.on(disk)).toBe(0);
 	expect(isShort(holds.take(rooms, 8 * GB))).toBe(false);
+});
+
+// review: what was written after the disk was asked was in neither number
+it('does not count on what others wrote while the disk was asked', async () => {
+	const holds = new Holds();
+	const s = stat(40 * GB, 10 * GB);
+	const first = (await holds.ask(['/srv/a'], 5 * GB, s)) as Hold;
+	const slow = (async (path: string, fresh?: boolean) => {
+		expect(fresh).toBe(true);
+		const answer: unknown = await (s as DiskAsk)(path);
+		first.left(0);
+		return answer;
+	}) as never;
+	expect(isShort(await holds.ask(['/srv/b'], 5 * GB, slow))).toBe(true);
+	first.end();
+	expect(isShort(await holds.ask(['/srv/b'], 5 * GB, s))).toBe(false);
 });

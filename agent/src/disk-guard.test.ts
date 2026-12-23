@@ -55,8 +55,8 @@ it('stops running work once when the disk gets nearly full, and says why', async
 	expect(stop).toHaveBeenCalledTimes(1);
 });
 
-// review: a move to another disk is a copy, and was watched by nobody
-it('holds the room of a copy, and of a move once it turns out to be one', async () => {
+// review: a copy began before its room was given, so a quick one was over before it was refused
+it('gives a copy its room before it begins, and a move once it turns out to be one', async () => {
 	disk.free = 10 * GB;
 	const params = (move: boolean) => ({ from: '/a', to: '/mnt/b', move }) as never;
 	const held = new Holds();
@@ -64,15 +64,15 @@ it('holds the room of a copy, and of a move once it turns out to be one', async 
 	const first = vi.fn();
 	const move = await guardDisk('fs.transfer', params(true), first, own);
 	expect(held.on('8:1')).toBe(0);
-	move.seen({ bytes: 0, total: 5 * GB });
-	await vi.waitFor(() => expect(held.on('8:1')).toBe(5 * GB));
+	await move.room(5 * GB);
+	expect(held.on('8:1')).toBe(5 * GB);
 
 	// 10 GB are free, but 5 of them are promised
 	const second = vi.fn();
 	const copy = await guardDisk('fs.transfer', params(false), second, own);
-	copy.seen({ bytes: 0, total: 4 * GB });
-	await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
-	expect(copy.end()).toMatchObject({ code: 'no_space' });
+	await expect(copy.room(4 * GB)).rejects.toMatchObject({ code: 'no_space' });
+	expect(held.on('8:1')).toBe(5 * GB);
+	expect(copy.end()).toBeNull();
 
 	move.seen({ bytes: 4 * GB, total: 5 * GB });
 	expect(held.on('8:1')).toBe(GB);
@@ -81,7 +81,7 @@ it('holds the room of a copy, and of a move once it turns out to be one', async 
 	expect(move.end()).toMatchObject({ code: 'no_space' });
 	expect(held.on('8:1')).toBe(0);
 
-	// a rename says nothing: it is not stopped on a full disk
+	// a rename asks for nothing: it is not stopped on a full disk
 	const rename = await guardDisk('fs.transfer', params(true), first, own);
 	await new Promise((r) => setTimeout(r, 30));
 	expect(rename.end()).toBeNull();

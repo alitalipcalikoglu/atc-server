@@ -10,10 +10,11 @@
 // removed has to grow again. Beside the database lies a file only for that (`<db>-room`): a start
 // takes what it needs from it. (Found by trying: a panel restarted on a full disk did not open its
 // database at all, SQLITE_IOERR_SHMSIZE.)
-import { closeSync, fsyncSync, ftruncateSync, openSync, statSync, writeSync } from 'node:fs';
+import { closeSync, fsyncSync, ftruncateSync, openSync, statSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import Database from 'better-sqlite3';
 import type { Db } from './index.js';
+import { onOwnThread } from './thread.js';
 
 const MB = 1024 * 1024;
 export const RESERVE_BYTES = 12 * MB;
@@ -25,6 +26,7 @@ const LOG_BYTES = 6 * MB;
 const START_BYTES = 256 * 1024;
 const STARTS = 16;
 const ROOM_BYTES = LOG_BYTES + 2 * MB + STARTS * START_BYTES;
+const PIECE = 64 * 1024;
 /** No reserve is made with the disk's last space. */
 const DISK_LEFT = 256 * MB;
 
@@ -67,21 +69,6 @@ export function makeRoomToOpen(file: string): void {
 	}
 }
 
-/** Written, not a hole: only then the disk has set it aside. */
-function fillRoom(file: string): boolean {
-	let size = sizeOf(roomFile(file));
-	if (size >= ROOM_BYTES) return false;
-	const fd = openSync(roomFile(file), size ? 'r+' : 'w', 0o600);
-	try {
-		const piece = Buffer.alloc(64 * 1024, 1);
-		for (; size < ROOM_BYTES; size += piece.length) writeSync(fd, piece, 0, piece.length, size);
-		fsyncSync(fd);
-	} finally {
-		closeSync(fd);
-	}
-	return true;
-}
-
 /**
  * Lets the log grow to its size, with free pages of the file only: right after a start that found no
  * log, before anybody else takes the room `makeRoomToOpen` gave back.
@@ -115,32 +102,51 @@ export async function keepReserve(db: Db, stat = statfs): Promise<boolean> {
 	if (whole && sizeOf(roomFile(file)) >= ROOM_BYTES) return false;
 	const disk = await stat(file);
 	if (disk.bavail * disk.bsize < DISK_LEFT) return false;
-	const filled = fillRoom(file);
-	if (whole) return filled;
-	// one text after the other, each its own write: none holds the panel for long. Written and folded
-	// back before they go, or the file would only be longer by a hole
-	// through a connection of its own with a small cache: the panel's would keep 13 MB of it in memory
-	const own = new Database(file, { timeout: 5000 });
-	try {
-		own.pragma('cache_size = -512');
-		own.pragma('synchronous = NORMAL');
-		const add = own.prepare('insert into disk_reserve (filler) values (randomblob(?))');
-		const PIECE = 64 * 1024;
-		const pieces = Math.ceil(Math.max(RESERVE_BYTES - free, LOG_BYTES + 2 * MB) / PIECE);
-		if (logBytes < LOG_BYTES)
-			// in one go, so that the log holds them all at once
-			own.transaction(() => {
-				for (let i = 0; i < pieces; i++) add.run(PIECE);
-			})();
-		else
-			for (let i = 0; i < pieces; i++) {
-				add.run(PIECE);
-				if (i % 16 === 15) await new Promise((next) => setImmediate(next));
-			}
-		own.pragma('wal_checkpoint(PASSIVE)');
-	} finally {
-		own.exec('delete from disk_reserve');
-		own.close();
-	}
-	return true;
+	// on a thread of its own: 12 MB written to the disk and waited for held the panel up for as long
+	return onOwnThread<boolean>(file, MAKE, false, {
+		room: roomFile(file),
+		roomBytes: ROOM_BYTES,
+		whole,
+		inOneGo: logBytes < LOG_BYTES,
+		pieces: Math.ceil(Math.max(RESERVE_BYTES - free, LOG_BYTES + 2 * MB) / PIECE),
+		piece: PIECE
+	});
 }
+/**
+ * The file beside the database is written, not a hole: only then the disk has set it aside. The pages
+ * are written and folded back before they are freed, or the file would only be longer by a hole; a
+ * log that is short gets them in one go, so that it holds them all at once.
+ */
+const MAKE = `
+	const { closeSync, fsyncSync, openSync, statSync, writeSync } = require('node:fs');
+	const size = statSync(input.room, { throwIfNoEntry: false })?.size ?? 0;
+	const fill = size < input.roomBytes;
+	if (fill) {
+		const fd = openSync(input.room, size ? 'r+' : 'w', 0o600);
+		try {
+			const part = Buffer.alloc(input.piece, 1);
+			for (let at = size; at < input.roomBytes; at += part.length)
+				writeSync(fd, part, 0, part.length, at);
+			fsyncSync(fd);
+		} finally {
+			closeSync(fd);
+		}
+	}
+	if (input.whole) return fill;
+	db.pragma('busy_timeout = 5000');
+	db.pragma('cache_size = -512');
+	db.pragma('synchronous = NORMAL');
+	// made before: the panel's own writes wait for as long as this one takes
+	const piece = require('node:crypto').randomBytes(input.piece);
+	const add = db.prepare('insert into disk_reserve (filler) values (?)');
+	const all = () => {
+		for (let i = 0; i < input.pieces; i++) add.run(piece);
+	};
+	try {
+		if (input.inOneGo) db.transaction(all)();
+		else all();
+		db.pragma('wal_checkpoint(PASSIVE)');
+	} finally {
+		db.exec('delete from disk_reserve');
+	}
+	return true;`;

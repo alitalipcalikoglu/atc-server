@@ -30,7 +30,11 @@ const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () => {
 		{ parts: parts(), docker: 'docker' satisfies DiskPart },
 		{ timeoutMs: 600_000 }
 	);
-	return Object.entries(r.parts).map(([part, bytes]) => ({ part: part as DiskPart, bytes }));
+	return Object.entries(r.parts).map(([part, bytes]) => ({
+		part: part as DiskPart,
+		bytes,
+		incomplete: r.incomplete.includes(part)
+	}));
 });
 
 export async function diskUse(): Promise<DiskUse> {
@@ -43,7 +47,7 @@ export async function diskUse(): Promise<DiskUse> {
 		reserve: reserveOf(disk.total),
 		low: disk.free < reserveOf(disk.total),
 		parts: measured
-			.filter((p) => p.bytes !== 0)
+			.filter((p) => p.bytes !== 0 || p.incomplete)
 			.sort((a, b) => (b.bytes ?? Infinity) - (a.bytes ?? Infinity)),
 		other: Math.max(0, used - known)
 	};

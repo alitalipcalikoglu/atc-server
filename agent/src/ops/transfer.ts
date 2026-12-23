@@ -28,6 +28,8 @@ type Item = { rel: string; st: Stats };
 export type TransferProgress = { bytes: number; total: number };
 type Options = {
 	signal?: AbortSignal;
+	/** Asked before anything is written; a move that is a rename does not ask. */
+	room?: (bytes: number) => Promise<void>;
 	onProgress?: (p: TransferProgress) => void;
 	/** Test hook: treat the target as another disk. */
 	forceCopy?: boolean;
@@ -68,7 +70,7 @@ export async function transfer(
 	from: string,
 	to: string,
 	move: boolean,
-	{ signal, onProgress, forceCopy = false }: Options = {}
+	{ signal, room, onProgress, forceCopy = false }: Options = {}
 ): Promise<{ bytes: number; files: number }> {
 	const source = resolve(from);
 	const target = resolve(to);
@@ -104,6 +106,8 @@ export async function transfer(
 	const space = await roomAt(dirname(target));
 	if (space && space.free < total)
 		throw new AgentError('bad_request', `${dirname(target)}: not enough free space`);
+
+	await room?.(total);
 
 	let bytes = 0;
 	let files = 0;
@@ -176,6 +180,7 @@ defineOp('fs.transfer', async ({ from, to, move }, ctx) => {
 	let last = 0;
 	const r = await transfer(from, to, move, {
 		signal: ctx.signal,
+		room: ctx.room,
 		onProgress: (p) => {
 			const now = Date.now();
 			if (now - last < 1000) return;

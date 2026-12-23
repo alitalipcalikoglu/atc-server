@@ -250,8 +250,11 @@ export const filesOps = {
 				docker: z.string().max(40).optional()
 			})
 			.strict(),
-		/** Null: could not be measured. */
-		result: z.object({ parts: z.record(z.string(), nonNeg.nullable()) })
+		/** Null: could not be measured. `incomplete`: these take at least that, not all could be read. */
+		result: z.object({
+			parts: z.record(z.string(), nonNeg.nullable()),
+			incomplete: z.array(z.string())
+		})
 	},
 	'fs.du': {
 		/**

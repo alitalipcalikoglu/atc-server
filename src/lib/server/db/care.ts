@@ -8,10 +8,9 @@
 import { reservePages } from './reserve.js';
 import { lacking } from '#lib/shared/disk-room.js';
 import { say } from '#lib/server/notify/text.js';
-import { createRequire } from 'node:module';
 import { setImmediate as nextTurn, setTimeout as pause } from 'node:timers/promises';
-import { Worker } from 'node:worker_threads';
 import type { Db } from './index.js';
+import { onOwnThread } from './thread.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 
 /** Free pages are given back once they are this share of the file (and at least FREE_MIN). */
@@ -55,31 +54,6 @@ export function turnOnIncrementalVacuum(db: Db): number | null {
 		db.$client.exec('VACUUM');
 	});
 	return ms;
-}
-
-/**
- * Runs `body` with a connection of its own to the file, on a thread of its own: the panel goes on.
- * `body` is the text of a function body with `db` in scope; what it returns is the answer.
- */
-function onOwnThread<T>(file: string, body: string, readonly: boolean): Promise<T> {
-	const sqlite = createRequire(import.meta.url).resolve('better-sqlite3');
-	const code = `
-		const { parentPort, workerData } = require('node:worker_threads');
-		const Database = require(workerData.sqlite);
-		const db = new Database(workerData.file, { readonly: ${readonly}, fileMustExist: true });
-		try {
-			parentPort.postMessage((() => { ${body} })());
-		} finally {
-			db.close();
-		}`;
-	return new Promise((done, fail) => {
-		const w = new Worker(code, { eval: true, workerData: { sqlite, file } });
-		w.once('message', (value: T) => done(value));
-		w.once('error', fail);
-		w.once('exit', (c) => {
-			if (c !== 0) fail(new Error(`database thread ended with ${c}`));
-		});
-	});
 }
 
 /** `PRAGMA quick_check` beside the panel's work. */

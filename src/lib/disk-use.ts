@@ -8,8 +8,8 @@ export type DiskUse = {
 	/** Free space below which work that fills the disk does not start. */
 	reserve: number;
 	low: boolean;
-	/** Biggest first; null: could not be measured. */
-	parts: { part: DiskPart; bytes: number | null }[];
+	/** Biggest first; null: could not be measured. `incomplete`: at least that, not all could be read. */
+	parts: { part: DiskPart; bytes: number | null; incomplete: boolean }[];
 	other: number;
 };
 

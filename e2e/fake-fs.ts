@@ -302,7 +302,8 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 						// the engine's own folder, which the stand-in keeps no files of
 						(name === p.docker ? 6 * 1024 ** 3 : 0) + paths.reduce((n, x) => n + sizeOf(x), 0)
 					])
-				)
+				),
+				incomplete: p.docker ? [p.docker] : []
 			};
 		}
 		case 'fs.du': {

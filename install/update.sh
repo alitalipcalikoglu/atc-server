@@ -126,15 +126,19 @@ disk_short() { # disk_short <reserve|floor> <bytes> <path>...
 
 # Runs a command and ends it, with everything it started, when one of the disks gets to its floor;
 # what was short is left in DISK_FULL. Once <record> is written the switch to the new release has
-# begun: from then on it is left to end, stopping it would do more harm than the disk.
+# begun: from then on it is left to end, stopping it would do more harm than the disk. A command that
+# switches nothing has no record (""). It may be a function of this script.
 disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 	local record="$1" disks pid short since
 	mapfile -t disks <<<"$2"
 	shift 2
 	DISK_FULL=""
 	since="$(date +%s)"
-	setsid "$@" &
+	# a process group of its own (setsid runs no functions)
+	set -m
+	"$@" &
 	pid=$!
+	set +m
 	while kill -0 "$pid" 2>/dev/null; do
 		# the record last: the switch may begin while the disks are asked
 		if short="$(disk_short floor 0 "${disks[@]}")" &&
@@ -146,9 +150,24 @@ disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 			wait "$pid" 2>/dev/null
 			return 1
 		fi
-		sleep 0.5
+		sleep 0.2
 	done
 	wait "$pid"
+}
+
+# How much a copy of the database takes at most, in bytes.
+db_bytes() { # db_bytes <db>
+	echo $(($(stat -c %s "$1" 2>/dev/null || echo 0) + $(stat -c %s "$1-wal" 2>/dev/null || echo 0)))
+}
+
+# The panel's own backup, made by the release that runs. Its work folder and a cut-off archive go.
+back_up() { # back_up <release dir> <work folder>
+	(cd "$1" && TMPDIR="$2" node scripts/backup.mjs)
+}
+
+# Unpacks a checked archive.
+unpack() { # unpack <archive> <dir>
+	tar -xzf "$1" -C "$2" --strip-components=1
 }
 
 # ---- signing-key rotations: walking through the releases in between ------------------------------
@@ -296,7 +315,13 @@ PHASE=start
 # what this run was handed and made is gone with it: the token (review: it stayed until the next
 # restart of the server), the downloaded steps, and the copy of this script the agent made
 STEPS=""
+WORK=""
 tidy() {
+	if [ -n "$WORK" ]; then
+		# the backup did not end: an archive newer than its work folder is half a one
+		find /var/backups/atc-server -maxdepth 1 -name 'atc-*.tar.gz' -newer "$WORK" -delete 2>/dev/null
+		rm -rf "$WORK"
+	fi
 	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
 	[ -z "$STEPS" ] || rm -rf "$STEPS"
 	# a download that was not installed; another update's is not touched
@@ -403,19 +428,38 @@ no_room() { # no_room <path> <free MB> <needed MB>
 }
 # before each release that is built: a walk over several takes the room several times
 room_for_release() {
-	local short disks
+	local short disks copies
 	mapfile -t disks <<<"$DISKS"
-	if short="$(disk_short reserve "$RELEASE_BYTES" "$APP_DIR")" || short="$(disk_short reserve 0 "${disks[@]}")"; then
+	# the copy for the way back, and the backup with the copy it is packed from
+	copies=$(($(db_bytes "$DB") * 3))
+	if short="$(disk_short reserve "$RELEASE_BYTES" "$APP_DIR")" ||
+		short="$(disk_short reserve "$copies" /var/backups/atc-server)" ||
+		short="$(disk_short reserve 0 "${disks[@]}")"; then
 		# shellcheck disable=SC2086
 		no_room $short
 	fi
+}
+# a step before the installer: stopped when a disk gets to its floor, and the update ends there
+watched() { # watched <text when it fails> <command>...
+	local text="$1"
+	shift
+	disk_watched "" "$DISKS" "$@" && return 0
+	[ -z "$SNAPSHOT" ] || [ "$PHASE" != backup ] || rm -f "$SNAPSHOT"
+	# shellcheck disable=SC2086
+	[ -z "$DISK_FULL" ] || no_room $DISK_FULL
+	fail "$text"
 }
 room_for_release
 
 # ---- backup -------------------------------------------------------------------------------------
 PHASE=backup; state running "$PHASE"
 if [ -n "$PREV" ] && [ -f "$PREV/scripts/backup.mjs" ]; then
-	(cd "$PREV" && node scripts/backup.mjs) && log "panel veritabanı yedeklendi" || fail "yedek alınamadı"
+	install -d -m 0750 /var/backups/atc-server
+	WORK="$(mktemp -d /var/backups/atc-server/.update.XXXXXX)" || fail "yedek alınamadı"
+	watched "yedek alınamadı" back_up "$PREV" "$WORK"
+	rm -rf "$WORK"
+	WORK=""
+	log "panel veritabanı yedeklendi"
 fi
 
 # Installs the release in <dir> over the running one ($PREV) through its installer (it stages, builds,
@@ -431,7 +475,9 @@ install_from() { # install_from <dir>
 	if [ -n "$PREV" ] && [ -f "$DB" ]; then
 		SNAPSHOT="/var/backups/atc-server/pre-update-$ID-$NEW_VERSION.db"
 		install -d -m 0750 /var/backups/atc-server
-		db_snapshot "$PREV" "$DB" "$SNAPSHOT" && log "geri dönüş için veritabanı kopyası: $SNAPSHOT" || fail "veritabanının kopyası alınamadı"
+		PHASE=backup; state running "$PHASE"
+		watched "veritabanının kopyası alınamadı" db_snapshot "$PREV" "$DB" "$SNAPSHOT"
+		log "geri dönüş için veritabanı kopyası: $SNAPSHOT"
 		prune_snapshots /var/backups/atc-server 3
 	fi
 	if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
@@ -483,13 +529,13 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file>
 	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
 	tar="$dir/release.tar.gz"
 	log "indiriliyor: $1"
-	fetch_to "$1" "$tar" 600 || fail "indirilemedi"
+	watched "indirilemedi" fetch_to "$1" "$tar" 600
 	[ -n "$2" ] || fail "sürümün SHA-256 dosyası yok; kurulmadı"
 	echo "$2  $tar" | sha256sum -c --quiet || fail "SHA-256 uyuşmuyor; kurulmadı"
 	log "SHA-256 doğrulandı"
 	verify_release "$tar" "$3" "$PREV/install/release-signing.pub" || fail "sürümün imzası doğrulanamadı; kurulmadı"
 	log "imza doğrulandı"
-	tar -xzf "$tar" -C "$dir" --strip-components=1 || fail "arşiv açılamadı"
+	watched "arşiv açılamadı" unpack "$tar" "$dir"
 	rm -f "$tar"
 	install_from "$dir"
 }

@@ -11,7 +11,6 @@ import {
 	Holds,
 	isShort,
 	roomAt,
-	roomsAt,
 	type Hold,
 	type Room
 } from '../../src/lib/shared/disk-room.ts';
@@ -29,8 +28,8 @@ type Target = {
 	soft?: true;
 	/** What is still to be written, from the work's own progress. */
 	left?: (progress: unknown) => number | null;
-	/** Takes nothing until its first progress says that it does. */
-	fromProgress?: boolean;
+	/** Takes nothing until it asks for its room (`Guard.room`). */
+	asks?: boolean;
 };
 type Targets = {
 	[N in OpName]?: (
@@ -54,9 +53,9 @@ const transferLeft = (progress: unknown): number | null => {
 export const GROWING: Targets = {
 	'fs.extract': (p) => ({ paths: [p.dest] }),
 	'fs.compress': (p) => ({ paths: [p.archive] }),
-	// a move on one disk takes nothing and says nothing; one to another disk copies, and its progress
-	// is the sign of it (a bind mount or a subvolume may need a copy on the same disk too)
-	'fs.transfer': (p) => ({ paths: [p.to], left: transferLeft, fromProgress: p.move }),
+	// it asks for its room before its first byte; a move on one disk takes nothing and never asks
+	// (only trying tells: a bind mount or a subvolume may need a copy on the same disk too)
+	'fs.transfer': (p) => ({ paths: [p.to], left: transferLeft, asks: p.move }),
 	'sqlite.copies': (p) => ({ paths: [p.target] }),
 	'restic.backup': (p) => ({ paths: repoPaths(p.repo) }),
 	'restic.restore': (p) => ({ paths: [p.target, CACHE] }),
@@ -92,12 +91,19 @@ export const noSpace = ({ path, free, need }: Room & { need: number }): AgentErr
 export type Guard = {
 	/** What the work says about itself while it runs. */
 	seen: (progress: unknown) => void;
+	/** Before its first byte the work says how much it is: held for it, or refused (rejects). */
+	room: (bytes: number) => Promise<void>;
 	/** Ends the looks; the error when the disk was why the work was stopped. */
 	end: () => AgentError | null;
 	/** After a failure: whether the disk got full between two looks and was why. */
 	why: () => Promise<AgentError | null>;
 };
-const NONE: Guard = { seen: () => undefined, end: () => null, why: () => Promise.resolve(null) };
+const NONE: Guard = {
+	seen: () => undefined,
+	room: () => Promise.resolve(),
+	end: () => null,
+	why: () => Promise.resolve(null)
+};
 
 /** Why work on these disks cannot go on: one of them is below its floor. */
 export async function belowFloor(
@@ -165,8 +171,8 @@ export async function guardDisk<N extends OpName>(
 		timer = setInterval(() => void look(), lookMs);
 		timer.unref();
 	};
-	if (!target.fromProgress) {
-		const taken = held.take(await roomsAt(paths, ask), target.bytes ?? 0);
+	if (!target.asks) {
+		const taken = await held.ask(paths, target.bytes ?? 0, ask);
 		if (isShort(taken)) {
 			if (target.soft) return NONE;
 			throw noSpace(taken);
@@ -174,25 +180,20 @@ export async function guardDisk<N extends OpName>(
 		hold = taken;
 		watch();
 	}
-	let left: number | null = null;
-	/** The first word of how much it is: held from now on, or stopped when there is no room for it. */
-	const begin = async () => {
-		const rooms = await roomsAt(paths, ask);
-		if (ended) return;
-		hold?.end();
-		const taken = held.take(rooms, left ?? 0);
-		if (isShort(taken)) return stopFor(noSpace(taken));
-		hold = taken;
-		watch();
-	};
+	let sized = target.bytes !== undefined;
 	return {
 		seen: (progress) => {
-			const now = target.left?.(progress) ?? null;
-			if (now === null) return;
-			const first = left === null;
-			left = now;
-			if (first) void begin().catch(() => undefined);
-			else hold?.left(now);
+			const now = sized ? (target.left?.(progress) ?? null) : null;
+			if (now !== null) hold?.left(now);
+		},
+		room: async (bytes) => {
+			const taken = await held.ask(paths, bytes, ask);
+			if (isShort(taken)) throw noSpace(taken);
+			hold?.end();
+			hold = taken;
+			sized = true;
+			if (ended) taken.end();
+			else watch();
 		},
 		end: () => {
 			ended = true;

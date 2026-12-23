@@ -3,7 +3,8 @@
 // file system threads until the disk answers, which may be never. So network disks are asked by a
 // process of its own (`stat -f`), which is ended when it takes too long; nothing is asked again while
 // its last question is open, and a disk that did not answer is left alone for a while, longer each
-// time. The mount table comes from the kernel and never waits for a disk.
+// time. The mount table comes from the kernel and never waits for a disk. A local disk can hang as well
+// (a broken one, iSCSI): its questions share two threads, whoever finds none free asks by a process.
 import { execFile } from 'node:child_process';
 import { readFile, realpath, statfs } from 'node:fs/promises';
 
@@ -15,25 +16,22 @@ export type DiskAnswer = {
 	bsize: number;
 	disk?: string;
 };
-/** Rejects with ENOENT for a path that is not there; null when the disk does not answer. */
-export type DiskAsk = (path: string) => Promise<DiskAnswer | null>;
+/**
+ * Rejects with ENOENT for a path that is not there; null when the disk does not answer. `fresh`: not
+ * an answer to a question that was asked before this one.
+ */
+export type DiskAsk = (path: string, fresh?: boolean) => Promise<DiskAnswer | null>;
 
-export type Mount = { point: string; id: string; type: string };
-/** `/proc/self/mountinfo`: mount points (octal escapes decoded), device number and type. */
+export type Mount = { point: string; id: string; type: string; source: string };
+const unescaped = (field: string) =>
+	field.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));
+/** `/proc/self/mountinfo`: mount points (octal escapes decoded), device number, type and source. */
 export const parseMounts = (text: string): Mount[] =>
 	text.split('\n').flatMap((line) => {
 		const f = line.split(' ');
-		const type = f[f.indexOf('-') + 1];
+		const [type, source = ''] = f.slice(f.indexOf('-') + 1);
 		return f[2] && f[4] && type
-			? [
-					{
-						point: f[4].replace(/\\([0-7]{3})/g, (_, o: string) =>
-							String.fromCharCode(parseInt(o, 8))
-						),
-						id: f[2],
-						type
-					}
-				]
+			? [{ point: unescaped(f[4]), id: f[2], type, source: unescaped(source) }]
 			: [];
 	});
 /** The mount a path lies on: the deepest, and of two on one place the later one. */
@@ -48,15 +46,19 @@ export const mountAt = (mounts: readonly Mount[], path: string): Mount | null =>
 	);
 /** File systems that wait for another machine. `fuseblk` is a local disk (NTFS). */
 const NETWORK = /^(nfs\d?|cifs|smb\d?|smbfs|9p|ceph|glusterfs|afs|davfs|lustre|fuse(\..+)?)$/;
-export const isNetwork = (m: Mount): boolean => NETWORK.test(m.type);
+export const isNetwork = (m: Pick<Mount, 'type'>): boolean => NETWORK.test(m.type);
 
 export const ANSWER_MS = 3000;
 const REST_MS = 30_000;
 const REST_MAX_MS = 600_000;
 /** An answer of a network disk holds this long: each one costs a process. */
 const KEEP_MS = 2000;
-/** Open questions on threads of our own, at most; Node has four of them for everything. */
-const OPEN_MAX = 2;
+/** Local questions on Node's threads at one time, answered soon or never; it has four for everything. */
+const THREADS = 2;
+/** A disk that works answers in microseconds: no thread by then means that both wait for a dead one. */
+const THREAD_WAIT_MS = 250;
+/** Local questions asked by a process meanwhile, at most. */
+const PROCESSES = 4;
 
 const byProcess = (path: string, ms: number): Promise<DiskAnswer> =>
 	new Promise((done, fail) => {
@@ -66,7 +68,7 @@ const byProcess = (path: string, ms: number): Promise<DiskAnswer> =>
 			{ timeout: ms, killSignal: 'SIGKILL', env: { ...process.env, LC_ALL: 'C' } },
 			(e, out, err) => {
 				const [blocks = 0, bavail = 0, bfree = 0, bsize = 0] = out.trim().split(' ').map(Number);
-				if (!e && bsize) done({ blocks: blocks, bavail: bavail, bfree: bfree, bsize });
+				if (!e && bsize) done({ blocks: blocks, bavail, bfree, bsize });
 				else fail(new Error(err || 'stat failed'));
 			}
 		);
@@ -89,7 +91,7 @@ export function diskAsker({
 	answerMs = ANSWER_MS,
 	now = Date.now
 }: Deps = {}): DiskAsk {
-	type Open = { answer: Promise<DiskAnswer | null>; late: boolean };
+	type Open = { answer: Promise<DiskAnswer | null>; late: boolean; disk?: string };
 	const open = new Map<string, Open>();
 	const resting = new Map<string, { until: number; ms: number }>();
 	const kept = new Map<string, { at: number; answer: DiskAnswer }>();
@@ -100,23 +102,33 @@ export function diskAsker({
 		resting.set(key, { until: now() + ms, ms });
 	};
 
+	const inTime = <T>(answer: Promise<T>): Promise<T | 'late'> => {
+		let timer: NodeJS.Timeout | undefined;
+		const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), answerMs)));
+		return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+	};
+
 	/** One question at a time under `key`; whoever asks meanwhile gets the same answer. */
 	async function once(
 		key: string,
-		question: () => Promise<DiskAnswer | null>
+		question: (q: { disk?: string }) => Promise<DiskAnswer | null>,
+		fresh = false
 	): Promise<DiskAnswer | null> {
 		let q = open.get(key);
+		if (q && !q.late && fresh) {
+			await inTime(q.answer.catch(() => null));
+			q = open.get(key);
+		}
 		if (q?.late || (resting.get(key)?.until ?? 0) > now()) return null;
 		if (!q) {
-			const mine: Open = { answer: question(), late: false };
+			const about: { disk?: string } = {};
+			const mine: Open = Object.assign(about, { answer: question(about), late: false });
 			q = mine;
 			open.set(key, mine);
 			const settled = () => void open.delete(key);
 			mine.answer.then(settled, settled);
 		}
-		let timer: NodeJS.Timeout | undefined;
-		const late = new Promise<'late'>((r) => (timer = setTimeout(() => r('late'), answerMs)));
-		const answer = await Promise.race([q.answer, late]).finally(() => clearTimeout(timer));
+		const answer = await inTime(q.answer);
 		if (answer !== 'late') {
 			if (answer) resting.delete(key);
 			return answer;
@@ -125,15 +137,45 @@ export function diskAsker({
 		q.late = true;
 		return null;
 	}
-	const stuck = () => [...open].filter(([k, q]) => q.late && k.startsWith('here ')).length;
 
-	async function overNetwork(m: Mount): Promise<DiskAnswer | null> {
-		const last = kept.get(m.point);
+	let threads = 0;
+	let processes = 0;
+	const waiting = new Set<() => void>();
+	/** False when none got free in time. Counted from the first moment, not once a question is late. */
+	const thread = (): Promise<boolean> => {
+		if (threads < THREADS) {
+			threads++;
+			return Promise.resolve(true);
+		}
+		return new Promise((done) => {
+			const mine = () => {
+				clearTimeout(timer);
+				done(true);
+			};
+			const timer = setTimeout(() => {
+				waiting.delete(mine);
+				done(false);
+			}, THREAD_WAIT_MS);
+			waiting.add(mine);
+		});
+	};
+	const freeThread = () => {
+		const [next] = waiting;
+		if (next) {
+			waiting.delete(next);
+			next();
+		} else threads--;
+	};
+
+	async function overNetwork(m: Mount, fresh?: boolean): Promise<DiskAnswer | null> {
+		const last = fresh ? null : kept.get(m.point);
 		if (last && now() - last.at < KEEP_MS) return last.answer;
 		// asked by its own top: every path on it has the same room
 		const key = `there ${m.point}`;
-		const answer = await once(key, () =>
-			remote(m.point, answerMs * 0.9).catch(() => (rest(key), null))
+		const answer = await once(
+			key,
+			() => remote(m.point, answerMs * 0.9).catch(() => (rest(key), null)),
+			fresh
 		);
 		if (!answer) return null;
 		const named = { ...answer, disk: m.id };
@@ -141,18 +183,35 @@ export function diskAsker({
 		return named;
 	}
 
-	return async (path) => {
+	return async (path, fresh) => {
 		const table = await mounts();
 		const named = mountAt(table, path);
-		if (named && isNetwork(named)) return overNetwork(named);
-		if (stuck() >= OPEN_MAX) return null;
+		if (named && isNetwork(named)) return overNetwork(named, fresh);
+		// it does not answer for another path of it
+		if (named && [...open.values()].some((q) => q.late && q.disk === named.id)) return null;
 		// a link may lead to another disk, a dead one included
-		return once(`here ${path}`, async () => {
-			const at = await real(path);
-			const m = mountAt(table, at);
-			if (m && isNetwork(m)) return overNetwork(m);
-			return { ...pick(await local(at)), ...(m ? { disk: m.id } : {}) };
-		});
+		const question = async (about: { disk?: string }): Promise<DiskAnswer | null> => {
+			if (!(await thread())) {
+				if (processes >= PROCESSES) return null;
+				processes++;
+				return remote(path, answerMs * 0.9)
+					.then((a) => ({ ...a, ...(named ? { disk: named.id } : {}) }))
+					.finally(() => processes--);
+			}
+			let m: Mount | null;
+			try {
+				const at = await real(path);
+				m = mountAt(table, at);
+				if (!m || !isNetwork(m)) {
+					about.disk = m?.id;
+					return { ...pick(await local(at)), ...(m ? { disk: m.id } : {}) };
+				}
+			} finally {
+				freeThread();
+			}
+			return overNetwork(m, fresh);
+		};
+		return once(`here ${path}`, question, fresh);
 	};
 }
 const pick = ({ blocks, bavail, bfree, bsize }: DiskAnswer): DiskAnswer => ({

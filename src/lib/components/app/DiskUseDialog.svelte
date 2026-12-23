@@ -2,6 +2,7 @@
 	// What takes the main disk, biggest first, each with the page that cleans it. Measured on opening.
 	import { untrack } from 'svelte';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
@@ -24,7 +25,7 @@
 		stacks: m.disk_use_stacks,
 		logs: m.disk_use_logs
 	};
-	type Row = { part: DiskPart | null; bytes: number | null };
+	type Row = { part: DiskPart | null; bytes: number | null; incomplete: boolean };
 	let use = $state.raw<DiskUse | null>(null);
 	let failed = $state(false);
 
@@ -39,6 +40,12 @@
 			failed = use === null;
 		}
 	}
+	const sizeOf = ({ bytes, incomplete }: Row): string =>
+		bytes === null
+			? m.disk_use_unknown()
+			: incomplete
+				? m.disk_use_at_least({ size: formatBytes(bytes) })
+				: formatBytes(bytes);
 	$effect(() => {
 		if (open) untrack(() => void load());
 	});
@@ -71,7 +78,7 @@
 		<DiskUsage used={use.used} total={use.total} mount="/" />
 		<RecordTable
 			label={m.disk_use_title()}
-			items={[...use.parts, { part: null, bytes: use.other }]}
+			items={[...use.parts, { part: null, bytes: use.other, incomplete: false }]}
 			rowKey={(r: Row) => r.part ?? 'other'}
 			row={(r: Row) => ({ 'data-part': r.part ?? 'other' })}
 			columns={[
@@ -79,11 +86,14 @@
 				{
 					label: m.maintenance_col_size(),
 					right: true,
-					text: (r: Row) => (r.bytes === null ? m.disk_use_unknown() : formatBytes(r.bytes))
+					text: sizeOf
 				}
 			]}
 			headless
 		/>
+		{#if use.parts.some((p) => p.incomplete)}
+			<Muted>{m.disk_use_incomplete()}</Muted>
+		{/if}
 	{:else if failed}
 		<p class="text-sm text-destructive" role="alert">{m.disk_use_failed()}</p>
 	{:else}

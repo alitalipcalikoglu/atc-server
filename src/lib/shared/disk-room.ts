@@ -23,9 +23,13 @@ export const reserveOf = (total: number): number =>
 export const floorOf = (total: number): number => reserveOf(total) / 2;
 
 /** The disk `path` lies on, or will; null when nobody can tell (not allowed, no answer). */
-export async function roomAt(path: string, ask: DiskAsk = askDisk): Promise<Room | null> {
+export async function roomAt(
+	path: string,
+	ask: DiskAsk = askDisk,
+	fresh = false
+): Promise<Room | null> {
 	for (let at = path; ; at = dirname(at)) {
-		const s = await ask(at).catch(() => 'gone' as const);
+		const s = await ask(at, fresh).catch(() => 'gone' as const);
 		if (s === null) return null;
 		// a pseudo file system counts no blocks
 		if (s !== 'gone')
@@ -37,9 +41,13 @@ export async function roomAt(path: string, ask: DiskAsk = askDisk): Promise<Room
 }
 
 /** One for each disk the paths lie on, by the first path of it. */
-export async function roomsAt(paths: readonly string[], ask?: DiskAsk): Promise<Room[]> {
+export async function roomsAt(
+	paths: readonly string[],
+	ask?: DiskAsk,
+	fresh?: boolean
+): Promise<Room[]> {
 	const rooms = new Map<string, Room>();
-	for (const r of await Promise.all(paths.map((p) => roomAt(p, ask))))
+	for (const r of await Promise.all(paths.map((p) => roomAt(p, ask, fresh))))
 		if (r && !rooms.has(r.disk)) rooms.set(r.disk, r);
 	return [...rooms.values()];
 }
@@ -53,27 +61,44 @@ export type Hold = {
 /** Room promised to running work, for each disk. */
 export class Holds {
 	private readonly held = new Map<string, Set<{ bytes: number }>>();
+	/** All that was ever given back, for each disk. */
+	private readonly given = new Map<string, number>();
+	private give(disk: string, bytes: number): void {
+		this.given.set(disk, (this.given.get(disk) ?? 0) + bytes);
+	}
 
 	on(disk: string): number {
 		let sum = 0;
 		for (const h of this.held.get(disk) ?? []) sum += h.bytes;
 		return sum;
 	}
+	/**
+	 * Asks the disks now and holds the room. What others wrote (and gave back) while the disk was asked
+	 * may not be in its answer: it counts as held still.
+	 */
+	async ask(paths: readonly string[], bytes: number, ask?: DiskAsk): Promise<Hold | Short> {
+		const before = new Map(this.given);
+		return this.take(await roomsAt(paths, ask, true), bytes, before);
+	}
 	/** Decided and held in one step: two that ask at once do not get the same room. */
-	take(rooms: readonly Room[], bytes: number): Hold | Short {
+	take(rooms: readonly Room[], bytes: number, before = this.given): Hold | Short {
 		for (const r of rooms) {
-			const others = this.on(r.disk);
+			const others = this.on(r.disk) + (this.given.get(r.disk) ?? 0) - (before.get(r.disk) ?? 0);
 			if (r.free - others - bytes < reserveOf(r.total))
 				return { ...r, need: reserveOf(r.total) + others + bytes };
 		}
 		const mine = { bytes };
 		for (const { disk } of rooms) this.held.set(disk, (this.held.get(disk) ?? new Set()).add(mine));
 		return {
-			left: (n) => void (mine.bytes = Math.max(0, n)),
+			left: (n) => {
+				const now = Math.max(0, n);
+				if (now < mine.bytes) for (const { disk } of rooms) this.give(disk, mine.bytes - now);
+				mine.bytes = now;
+			},
 			end: () => {
 				for (const { disk } of rooms) {
 					const all = this.held.get(disk);
-					all?.delete(mine);
+					if (all?.delete(mine)) this.give(disk, mine.bytes);
 					if (all?.size === 0) this.held.delete(disk);
 				}
 			}

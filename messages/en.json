@@ -5446,6 +5446,8 @@
 	"disk_use_logs": "Logs",
 	"disk_use_other": "System and other files",
 	"disk_use_unknown": "not measured",
+	"disk_use_at_least": "at least {size}",
+	"disk_use_incomplete": "Some files in the parts marked “at least” could not be read. What they take is counted under “System and other files”.",
 	"disk_use_loading": "Measuring the folders",
 	"disk_use_failed": "The disk usage could not be read. Check that the agent service runs and try again.",
 	"disk_use_low": "Less than {need} is free: backups, deploys and uploads do not start until there is room.",

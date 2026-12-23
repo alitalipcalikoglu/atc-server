@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -64,4 +64,22 @@ it('gives a start its room back from the file beside the database, little by lit
 	db.$client.close();
 	// a database without that file opens as ever
 	createDb(join(dir, 'bare.db')).$client.close();
+});
+
+// review: a delete that failed left the connection open, and with it the log could not be folded back
+it('closes its connection when the disk or the database refuses', async () => {
+	const file = join(dir, 'refuses.db');
+	const db = createDb(file);
+	runMigrations(db);
+	db.$client.exec(
+		"create trigger no_delete before delete on disk_reserve begin select raise(abort, 'refused'); end"
+	);
+	await expect(keepReserve(db)).rejects.toThrow('refused');
+	await expect(keepReserve(db)).rejects.toThrow('refused');
+	db.$client.exec('drop trigger no_delete');
+	expect(await keepReserve(db)).toBe(true);
+	expect(db.$client.prepare('select count(*) as n from disk_reserve').get()).toEqual({ n: 0 });
+	// only the last connection to go takes the log with it: the other one is closed by now
+	db.$client.close();
+	expect(existsSync(`${file}-wal`)).toBe(false);
 });

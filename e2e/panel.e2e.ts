@@ -179,9 +179,11 @@ test('the disk tile opens what takes the disk, each part with its page @phone', 
 	await page.goto('/');
 	await page.getByTestId('disk-use').click();
 	const dialog = page.getByTestId('disk-use-dialog');
-	await expect(dialog.getByText('Sistem ve diğer dosyalar')).toBeVisible();
+	await expect(dialog.getByText('Sistem ve diğer dosyalar', { exact: true })).toBeVisible();
 	const part = dialog.locator('[data-part="docker"]');
-	await expect(part).toContainText('GB');
+	// the stand-in says that something in it could not be read
+	await expect(part).toContainText(/en az .*GB/);
+	await expect(dialog.getByText('okunamayan dosyalar var')).toBeVisible();
 	for (const link of await dialog.getByRole('link').all())
 		expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(36);
 	const box = (await dialog.boundingBox())!;

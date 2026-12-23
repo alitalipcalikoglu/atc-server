@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
@@ -233,16 +234,29 @@ export async function prepareWorkers(): Promise<void> {
 	await Promise.race([free, delay(LEFTOVER_WAIT_MS, undefined, { ref: false })]);
 }
 
+type Failure = { code: string; message: string; detail?: unknown };
 type Reply =
+	| { room: number }
 	| { event: 'log' | 'progress'; data: unknown }
 	| { result: unknown }
-	| { error: { code: string; message: string; detail?: unknown } };
+	| { error: Failure };
+/** What the agent answers to `room`. */
+type Room = { error?: Failure };
+const failed = (e: unknown): Failure => {
+	const { code, message, detail } =
+		e instanceof AgentError
+			? e
+			: new AgentError('internal', e instanceof Error ? e.message : String(e));
+	return { code, message, detail };
+};
+const raised = ({ code, message, detail }: Failure) =>
+	new AgentError(code as AgentError['code'], message, detail);
 
 /** Runs an operation in a worker process; events, result and errors come back as if it ran here. */
 export async function runInWorker(
 	op: OpName,
 	params: unknown,
-	ctx: Pick<OpContext, 'emit' | 'signal'>
+	ctx: Pick<OpContext, 'emit' | 'signal' | 'room'>
 ): Promise<unknown> {
 	const run = asWorker(process.execPath, [process.argv[1]!, '--worker', op]);
 	const child = spawn(run.cmd, run.args, { stdio: ['pipe', 'pipe', 'inherit'], detached: true });
@@ -267,6 +281,13 @@ export async function runInWorker(
 				if (!line.startsWith('{')) continue;
 				const msg = JSON.parse(line) as Reply;
 				if ('event' in msg) ctx.emit(msg.event, msg.data);
+				else if ('room' in msg)
+					void Promise.resolve(ctx.room?.(msg.room))
+						.then(
+							(): Room => ({}),
+							(e: unknown): Room => ({ error: failed(e) })
+						)
+						.then((answer) => child.stdin.write(`${JSON.stringify(answer)}\n`));
 				else reply = msg;
 			}
 		});
@@ -274,19 +295,13 @@ export async function runInWorker(
 		child.on('close', (code, signal) => {
 			ctx.signal.removeEventListener('abort', stop);
 			if (reply && 'result' in reply) resolve(reply.result);
-			else if (reply && 'error' in reply)
-				reject(
-					new AgentError(
-						reply.error.code as AgentError['code'],
-						reply.error.message,
-						reply.error.detail
-					)
-				);
+			else if (reply && 'error' in reply) reject(raised(reply.error));
 			else if (ctx.signal.aborted) reject(new AgentError('cancelled', `${op}: cancelled`));
 			else reject(new AgentError('exec_failed', `${op}: worker ended with ${signal ?? code}`));
 		});
 		child.stdin.on('error', () => undefined);
-		child.stdin.end(JSON.stringify(params));
+		// stays open: the answers to what it asks follow
+		child.stdin.write(`${JSON.stringify(params)}\n`);
 	});
 }
 
@@ -297,23 +312,28 @@ export async function workerMain(op: string): Promise<number> {
 	const controller = new AbortController();
 	process.on('SIGTERM', () => controller.abort());
 	try {
-		let text = '';
-		for await (const chunk of process.stdin) text += String(chunk);
+		const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+		const next = async (): Promise<string> => {
+			const line = await lines.next();
+			if (line.done) throw new AgentError('cancelled', `${op}: the agent is gone`);
+			return line.value;
+		};
 		const def = isOpName(op) ? getOp(op) : undefined;
 		if (!def) throw new AgentError('unknown_op', `unknown op ${op}`);
-		const result = await def.handler(def.params.parse(JSON.parse(text)) as never, {
+		const result = await def.handler(def.params.parse(JSON.parse(await next())) as never, {
 			id: 'worker',
 			signal: controller.signal,
+			room: async (bytes) => {
+				await write({ room: bytes });
+				const { error } = JSON.parse(await next()) as Room;
+				if (error) throw raised(error);
+			},
 			emit: (event, data) => void write({ event, data })
 		});
 		await write({ result });
 		return 0;
 	} catch (e) {
-		const err =
-			e instanceof AgentError
-				? e
-				: new AgentError('internal', e instanceof Error ? e.message : String(e));
-		await write({ error: { code: err.code, message: err.message, detail: err.detail } });
+		await write({ error: failed(e) });
 		return 1;
 	}
 }

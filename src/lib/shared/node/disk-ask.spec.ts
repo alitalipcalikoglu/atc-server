@@ -15,7 +15,7 @@ it('tells the disk of a path from the mount table', () => {
 	expect(mountAt(t, '/mnt/usb disk/a')).toMatchObject({ id: '8:17' });
 	expect(mountAt(t, '/mnt/nasty')).toMatchObject({ id: '8:2' });
 	expect(t.map(isNetwork)).toEqual([false, false, true, true]);
-	expect(isNetwork({ point: '/', id: '', type: 'fuseblk' })).toBe(false);
+	expect(isNetwork({ type: 'fuseblk' })).toBe(false);
 });
 
 // review: `statfs` cannot be taken back, and the look every 200 ms asked a dead disk again and again
@@ -58,11 +58,52 @@ it('waits longer each time for a network disk that refuses, and asks again after
 	expect(await asked(95_000)).toBe(4);
 });
 
-it('keeps threads free when local disks do not answer', async () => {
-	const local = vi.fn(never);
-	const ask = diskAsker({ mounts, real, local, answerMs: 10 });
-	for (const p of ['/a', '/b', '/c', '/d', '/a']) expect(await ask(p)).toBeNull();
-	expect(local).toHaveBeenCalledTimes(2);
+// review: only questions that were late already counted, so several dead disks asked at once took all
+// of Node's threads
+it('gives several dead local disks two threads together, and asks the others by a process', async () => {
+	const table =
+		TABLE + '\n33 25 8:33 / /d1 rw - ext4 /dev/sdc1 rw\n34 25 8:49 / /d2 rw - ext4 /dev/sdd1 rw';
+	const many = () => Promise.resolve(parseMounts(table));
+	let open = 0;
+	let most = 0;
+	const local = vi.fn((p: string) => {
+		most = Math.max(most, ++open);
+		return /^\/(d\d|mnt)/.test(p) ? never() : Promise.resolve(answer).finally(() => open--);
+	});
+	const remote = vi.fn((p: string) => (p.startsWith('/srv') ? Promise.resolve(answer) : never()));
+	const ask = diskAsker({ mounts: many, real, local, remote, answerMs: 600 });
+	const dead = ['/d1/a', '/d2/a', '/mnt/usb disk/a', '/d1/b', '/d2/b'].map((p) => ask(p));
+	// a disk that works is still told of
+	expect(await ask('/srv/a')).toEqual({ ...answer, disk: '8:2' });
+	expect(await Promise.all(dead)).toEqual([null, null, null, null, null]);
+	expect(most).toBe(2);
+	// one that did not answer is not asked by another path either
+	const before = local.mock.calls.length + remote.mock.calls.length;
+	expect(await ask('/d1/c')).toBeNull();
+	expect(local.mock.calls.length + remote.mock.calls.length).toBe(before);
+});
+
+it('shares two threads among many questions that are answered', async () => {
+	const remote = vi.fn(never);
+	const local = () => new Promise<DiskAnswer>((r) => setTimeout(() => r(answer), 2));
+	const ask = diskAsker({ mounts, real, local, remote });
+	const all = await Promise.all(Array.from({ length: 40 }, (_, i) => ask(`/srv/${i}`)));
+	expect(all.every((a) => a?.disk === '8:2')).toBe(true);
+	expect(remote).not.toHaveBeenCalled();
+});
+
+// review: room was given on an answer up to two seconds old
+it('asks again for a fresh answer, also when an earlier question is still open', async () => {
+	let n = 0;
+	const remote = () =>
+		new Promise<DiskAnswer>((r) => setTimeout(() => r({ ...answer, bavail: ++n }), 5));
+	const ask = diskAsker({ mounts, real, remote });
+	expect(await Promise.all([ask('/mnt/nas/a'), ask('/mnt/nas/b', true)])).toMatchObject([
+		{ bavail: 1 },
+		{ bavail: 2 }
+	]);
+	expect(await ask('/mnt/nas/a')).toMatchObject({ bavail: 2 });
+	expect(await ask('/mnt/nas/a', true)).toMatchObject({ bavail: 3 });
 });
 
 it('says when a path is not there', async () => {

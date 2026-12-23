@@ -29,7 +29,14 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
-import { mountPoints, mountsWithin } from '../mounts.ts';
+import {
+	fileSystemAt,
+	mountPoints,
+	mountsWithin,
+	sameFileSystem,
+	type FileSystem
+} from '../mounts.ts';
+import { askDisk, isNetwork } from '../../../src/lib/shared/node/disk-ask.ts';
 import { exec, execLines } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import {
@@ -45,7 +52,7 @@ import { throwIfCancelled } from '../cancel.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { log } from '../log.ts';
 import { belowFloor, holds, LOOK_MS, noSpace } from '../disk-guard.ts';
-import { isShort, roomsAt, type Hold } from '../../../src/lib/shared/disk-room.ts';
+import { isShort, type Hold } from '../../../src/lib/shared/disk-room.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
 let idCache: { users: Map<number, string>; groups: Map<number, string>; at: number } | null = null;
@@ -604,34 +611,61 @@ async function letGo(u: Upload): Promise<void> {
 		u.stream.destroy();
 	});
 	await rm(u.tmp, { force: true }).catch(() => undefined);
-	await rm(join(uploadNotes(), u.id), { force: true }).catch(() => undefined);
+	// what could not be removed now is tried again later: its note stays
+	await settle(u.id).catch(() => false);
 }
 export async function dropIdleUploads(now = Date.now()): Promise<void> {
 	for (const u of [...uploads.values()]) if (now - u.at > UPLOAD_IDLE_MS) await letGo(u);
 }
 setInterval(() => void dropIdleUploads(), 60_000).unref();
 
-/** When the agent starts: unfinished files of uploads the one before was receiving. */
+type Note = { tmp: string; ino: number; fs?: FileSystem };
+/**
+ * Removes the unfinished file a note tells of. `later`: nobody can say yet. A disk that is not mounted
+ * shows an empty folder in its place, so "not there" counts only on the file system it was made on.
+ */
+async function removeLeft({ tmp, ino, fs }: Note): Promise<'removed' | 'gone' | 'later'> {
+	const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
+	const dir = dirname(tmp);
+	const here = await fileSystemAt(dir);
+	if (fs && !sameFileSystem(fs, here)) return 'later';
+	try {
+		// asked first: a disk that does not answer is not touched
+		if (!(await askDisk(dir, true))) return 'later';
+		const st = await lstat(tmp);
+		// only the very file that was made here; some network disks number their files anew each time
+		const network = fs && isNetwork(fs);
+		if (!st.isFile() || (!network && st.ino !== ino)) return 'gone';
+		await rm(tmp);
+		return 'removed';
+	} catch (e) {
+		// (it may have been unmounted since)
+		if (!missing(e)) return 'later';
+		return !fs || sameFileSystem(fs, await fileSystemAt(dir)) ? 'gone' : 'later';
+	}
+}
+/** One note of an upload that is over: it goes once its file is known to be gone. */
+async function settle(id: string): Promise<boolean> {
+	const note = join(uploadNotes(), id);
+	const text = await readFile(note, 'utf8');
+	let left: Note | null = null;
+	try {
+		left = JSON.parse(text) as Note;
+	} catch {
+		/* cut off while it was written: it names nothing */
+	}
+	const r = left?.tmp && UPLOAD_NAME.test(basename(left.tmp)) ? await removeLeft(left) : 'gone';
+	if (r !== 'later') await rm(note, { force: true });
+	return r === 'removed';
+}
+/** Unfinished files of uploads an earlier agent was receiving, or that could not be removed before. */
 export async function sweepUploads(): Promise<number> {
 	let swept = 0;
-	for (const id of await readdir(uploadNotes()).catch(() => [] as string[])) {
-		if (uploads.has(id)) continue;
-		const note = join(uploadNotes(), id);
-		try {
-			const { tmp, ino } = JSON.parse(await readFile(note, 'utf8')) as { tmp: string; ino: number };
-			const st = await lstat(tmp).catch(() => null);
-			// only the very file that was made here
-			if (st?.isFile() && st.ino === ino && UPLOAD_NAME.test(basename(tmp))) {
-				await rm(tmp, { force: true });
-				swept++;
-			}
-		} catch {
-			/* cut off while it was written */
-		}
-		await rm(note, { force: true }).catch(() => undefined);
-	}
+	for (const id of await readdir(uploadNotes()).catch(() => [] as string[]))
+		if (!uploads.has(id) && (await settle(id).catch(() => false))) swept++;
 	return swept;
 }
+setInterval(() => void sweepUploads(), 10 * 60_000).unref();
 
 defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 	if (!overwrite && (await lstat(path).catch(() => null)))
@@ -641,7 +675,7 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 		throw fsError(e, dir);
 	});
 	if (!dst.isDirectory()) throw new AgentError('bad_request', `${dir}: not a directory`);
-	const hold = holds.take(await roomsAt([dir]), size);
+	const hold = await holds.ask([dir], size);
 	if (isShort(hold)) throw noSpace(hold);
 	const id = randomUUID();
 	const tmp = join(dir, `.${basename(path)}.atc-upload-${id.slice(0, 8)}`);
@@ -659,7 +693,14 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 	try {
 		await mkdir(uploadNotes(), { recursive: true, mode: 0o700 });
 		const { ino } = await lstat(tmp);
-		await writeFile(join(uploadNotes(), id), JSON.stringify({ tmp, ino }), { mode: 0o600 });
+		// without links on the way: they may lead elsewhere by then
+		const real = await realpath(dir);
+		const note: Note = {
+			tmp: join(real, basename(tmp)),
+			ino,
+			fs: (await fileSystemAt(real)) ?? undefined
+		};
+		await writeFile(join(uploadNotes(), id), JSON.stringify(note), { mode: 0o600 });
 	} catch (err) {
 		log.warn({ err }, 'upload not noted: its file stays if the agent ends meanwhile');
 	}
