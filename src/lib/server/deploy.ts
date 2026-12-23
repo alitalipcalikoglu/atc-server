@@ -40,6 +40,7 @@ import {
 	appSource,
 	inRoot,
 	ownsProcess,
+	releaseRoots,
 	pm2Name,
 	releaseRoot,
 	removeProcesses,
@@ -53,6 +54,7 @@ export const RUNTIMES_DIR = '/opt/atc-server/runtimes';
 export const LOG_CAP = 512 * 1024;
 
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { rescueScript, sharedSteps, unmovedIn } from '#lib/server/shared-paths.js';
 import * as m from '#lib/paraglide/messages.js';
 export type { AgentLike };
 export type DeployDeps = {
@@ -106,7 +108,7 @@ export function nodeBinFor(
 		: fallback;
 }
 
-type JobStep = {
+export type JobStep = {
 	name: string;
 	cmd: string;
 	args: string[];
@@ -323,33 +325,6 @@ export function makeStepRunner(ctx: {
 	return (lockSuffix, steps, env = {}) => run(lockSuffix, steps, env, 1);
 }
 
-const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
-
-/**
- * Links every shared path of the app into the release: the first release that carries the path seeds
- * shared/ with it, a path nobody has yet becomes an empty directory (a database file is left for the app
- * to create through the link), and the release copy is replaced by
- * a symlink so uploads and database files survive deploys and the pruning of old releases.
- */
-export function sharedSteps(dir: string, releaseDir: string, paths: string[]): JobStep[] {
-	if (paths.length === 0) return [];
-	const script = [
-		'set -e',
-		`for p in ${paths.map(shq).join(' ')}; do`,
-		`  s=${shq(dir)}/shared/$p; r=${shq(releaseDir)}/$p`,
-		'  mkdir -p "$(dirname "$s")" "$(dirname "$r")"',
-		'  if [ ! -e "$s" ]; then',
-		'    if [ -e "$r" ] && [ ! -L "$r" ]; then mv -T "$r" "$s"; else',
-		'      case "$p" in *.db|*.sqlite|*.sqlite3) ;; *) mkdir -p "$s";; esac',
-		'    fi',
-		'  fi',
-		'  rm -rf "$r"; ln -sfn "$s" "$r"',
-		'  echo "$p -> shared/$p"',
-		'done'
-	].join('\n');
-	return [{ name: 'shared', cmd: 'bash', args: ['-c', script], timeoutMs: 120_000, okCodes: [0] }];
-}
-
 /** Atomic `current` switch: link to a temp name, then rename over the old symlink. */
 export function switchSteps(dir: string, releaseDir: string): JobStep[] {
 	return [
@@ -469,24 +444,48 @@ export async function remoteHead(
 /**
  * Keeps the newest `keep` release directories (run with cwd = the app/site dir); never fewer than the
  * live one and the one before it. What failed deploys left goes first: it is nothing to go back to
- * and would push good releases out.
+ * and would push good releases out. With `kept`, a release that goes hands over what it still held
+ * of its own at a kept path (see `rescueScript`); one whose files cannot be moved stays.
  */
-export function pruneStep(keep: number, failed: readonly string[] = []): JobStep {
+export function pruneStep(
+	keep: number,
+	failed: readonly string[] = [],
+	kept?: { paths: readonly string[]; roots: readonly string[] }
+): JobStep {
+	const old = `ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)}`;
+	const script = kept?.paths.length
+		? [
+				rescueScript(kept.paths, kept.roots),
+				'[ $# -eq 0 ] || rm -rf -- "$@"',
+				`${old} | while IFS= read -r d; do`,
+				'  d="${d%/}"',
+				'  if save "$d"; then rm -rf "$d"; else echo "!! $d stays: what it holds could not be moved"; fi',
+				'done'
+			].join('\n')
+		: `[ $# -eq 0 ] || rm -rf -- "$@"; ${old} | xargs -r rm -rf`;
 	return {
 		name: 'prune',
 		cmd: 'bash',
-		args: [
-			'-c',
-			`[ $# -eq 0 ] || rm -rf -- "$@"; ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)} | xargs -r rm -rf`,
-			'prune',
-			...failed.map((name) => `releases/${name}`)
-		],
+		args: ['-c', script, 'prune', ...failed.map((name) => `releases/${name}`)],
 		timeoutMs: 120_000,
 		okCodes: [0]
 	};
 }
 
-/** Release folders of failed deploys that no successful one shares; the live one is never among them. */
+/**
+ * Whether a release folder is what a deploy fetched that never became a good release, and nothing
+ * else (`rows`: every deploy known for the folder). A going back, a restore and the putting right of
+ * a cut deploy work in a release that ran before: when one of them fails, the folder is still that
+ * release. A folder no deploy is known for is nobody's to remove.
+ */
+export function neverGood(rows: readonly { kind: string; status: string }[]): boolean {
+	return (
+		rows.length > 0 &&
+		rows.every((r) => r.status !== 'ok' && (r.kind === 'git' || r.kind === 'archive'))
+	);
+}
+
+/** Release folders failed deploys fetched and nothing ever ran from; the live one is never among them. */
 export function failedReleases(
 	targetKind: 'app' | 'site',
 	targetId: string,
@@ -494,15 +493,15 @@ export function failedReleases(
 	db: Db
 ): string[] {
 	const rows = db
-		.select({ dir: deploy.releaseDir, status: deploy.status })
+		.select({ dir: deploy.releaseDir, status: deploy.status, kind: deploy.kind })
 		.from(deploy)
 		.where(and(eq(deploy.targetKind, targetKind), eq(deploy.targetId, targetId)))
 		.all();
-	const good = new Set(rows.filter((r) => r.status === 'ok').map((r) => r.dir));
-	const bad = rows.filter((r) => r.status !== 'ok' && r.status !== 'running').map((r) => r.dir);
-	return [...new Set(bad)]
-		.filter((d): d is string => d !== null && d !== live && !good.has(d))
-		.map((d) => basename(d))
+	const byDir = new Map<string, typeof rows>();
+	for (const r of rows) if (r.dir !== null) byDir.set(r.dir, [...(byDir.get(r.dir) ?? []), r]);
+	return [...byDir]
+		.filter(([d, of]) => d !== live && neverGood(of) && of.every((r) => r.status !== 'running'))
+		.map(([d]) => basename(d))
 		.filter((name) => /^[\w.-]+$/.test(name) && !/^\.+$/.test(name));
 }
 
@@ -897,7 +896,37 @@ export async function runDeploy(
 				`folder "${root}" is not in the release: check the root folder in the app settings`
 			);
 		// before the recipe: its migrations and seeds must reach the kept database, not a copy
-		await runSteps('shared', sharedSteps(row.dir, work, appSharedPaths(row)));
+		const fetched = opts.kind === 'git' || opts.kind === 'archive';
+		const unmoved: string[] = [];
+		await makeStepRunner({
+			agent: d.agent,
+			user: row.user,
+			dir: row.dir,
+			env: baseEnv,
+			path: appPath(nodeBin),
+			emit: (line) => {
+				const path = unmovedIn(line);
+				if (path !== null) unmoved.push(path);
+				emit(line);
+			},
+			signal: opts.signal
+		})(
+			'shared',
+			sharedSteps(row.dir, work, appSharedPaths(row), {
+				mode: fetched ? 'fresh' : 'back',
+				release: basename(releaseDir),
+				// a restore puts back what the backup held: what is there now goes on purpose
+				live:
+					opts.kind === 'restore' || !previous || previous === releaseDir
+						? null
+						: inRoot(previous, rootOf(previous))
+			})
+		).catch((e: unknown) => {
+			if (unmoved.length === 0) throw e;
+			throw new Error(
+				`${unmoved.join(', ')}: files of the app are still inside the running release; make the path persistent on the overview of the app first, then deploy again`
+			);
+		});
 		const env = appEnv(row);
 		await runSteps('env', [envFileStep(nodeBin, work)], {
 			...env,
@@ -960,7 +989,11 @@ export async function runDeploy(
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
 		if (opts.kind !== 'rollback')
 			await unbroken('prune', [
-				pruneStep(getMaintenance(d.db).appReleases, failedReleases('app', row.id, releaseDir, d.db))
+				pruneStep(
+					getMaintenance(d.db).appReleases,
+					failedReleases('app', row.id, releaseDir, d.db),
+					{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) }
+				)
 			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {

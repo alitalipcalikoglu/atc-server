@@ -42,13 +42,14 @@ const agentWith = (answer: () => Promise<unknown>) => {
 };
 const up = () => Promise.resolve({});
 const down = () => Promise.reject(new AgentError('unavailable' as never, 'agent down'));
-const cut = (releaseDir: string, switched: boolean, wasRunning = true) =>
+type Kind = (typeof deploy.$inferInsert)['kind'];
+const cut = (releaseDir: string, switched: boolean, wasRunning = true, kind: Kind = 'git') =>
 	db
 		.insert(deploy)
 		.values({
 			targetKind: 'app',
 			targetId: row.id,
-			kind: 'git',
+			kind,
 			status: 'running',
 			actor: 'admin',
 			startedAt: now.toISOString(),
@@ -114,6 +115,50 @@ describe('deploys cut by a stop of the panel', () => {
 			recursive: true
 		});
 		expect(recoveryOf(row.id, db)).toBeUndefined();
+	});
+
+	// audit 2026-12-23: a going back cut by a stop of the panel works in a release that ran before;
+	// it was taken for the half-made folder of a deploy and removed, the moment it was wanted back
+	it.each(['rollback', 'restore', 'resume'] as const)(
+		'keeps the release a cut %s was working in',
+		async (kind) => {
+			const good = `${row.dir}/releases/good`;
+			db.insert(deploy)
+				.values({
+					targetKind: 'app',
+					targetId: row.id,
+					kind: 'git',
+					status: 'ok',
+					actor: 'admin',
+					startedAt: '2026-12-19T10:00:00.000Z',
+					releaseDir: good
+				})
+				.run();
+			for (const switched of [false, true]) {
+				cut(good, switched, true, kind);
+				noteCutDeploys(db, now);
+				closeDeploys();
+				const { agent, calls } = agentWith(up);
+				await tendRecoveries(
+					deps(
+						agent,
+						job(() => Promise.resolve())
+					)
+				);
+				expect(recoveryOf(row.id, db)).toBeUndefined();
+				expect(calls.filter((c) => c.op === 'fs.delete')).toEqual([]);
+			}
+		}
+	);
+
+	it('keeps a folder it knows no deploy for, and one another deploy made good', async () => {
+		// the history of the folder is gone (pruned): nothing says it is half made
+		cut(fresh, false, true, 'rollback');
+		noteCutDeploys(db, now);
+		db.delete(deploy).run();
+		const { agent, calls } = agentWith(up);
+		await tendRecoveries(deps(agent));
+		expect(calls.filter((c) => c.op === 'fs.delete')).toEqual([]);
 	});
 
 	it('leaves an app that was stopped before the deploy stopped', async () => {

@@ -29,7 +29,7 @@ import {
 	ensureDeployKey,
 	envSchema,
 	getApp,
-	sharedPath,
+	keptPath,
 	listApps,
 	lastOkCommit,
 	listDeploySummaries,
@@ -76,7 +76,7 @@ import {
 } from '#lib/server/source-input.js';
 import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { probeRepo } from '#lib/server/repo-probe.js';
-import { persistWrite } from '#lib/server/release-writes.js';
+import { persistWrite, unmovedPaths } from '#lib/server/release-writes.js';
 import { satisfies } from '#lib/shared/node-range.js';
 import { applyCaddy, listSites } from '#lib/server/sites.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -111,7 +111,14 @@ async function applyDiskLimit(user: string, next: number | null, current: number
 
 export type AppOutcome =
 	| { kind: string; ok: true; [key: string]: unknown }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+	| {
+			kind: string;
+			ok: false;
+			error: string;
+			fieldErrors?: Record<string, string>;
+			/** Paths that cannot be kept by name: the running release holds files of its own there. */
+			unmoved?: string[];
+	  };
 
 const invalid = (kind: string, fieldErrors: Record<string, string> = {}): AppOutcome => ({
 	kind,
@@ -337,6 +344,19 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 	const next = result.data.diskLimitMb;
 	const diskProblem = await diskLimitProblem(next, row.diskLimitMb);
 	if (diskProblem) return invalid('update', { diskLimit: diskProblem });
+	// a path named here is linked at the next deploy, and what the running release holds there would
+	// stay behind: those files are moved first ("make persistent"). When the release cannot be
+	// looked at, the deploy itself refuses (sharedSteps).
+	const had = new Set(appSharedPaths(row));
+	const added = result.data.sharedPaths.filter((p) => !had.has(p));
+	const unmoved = await unmovedPaths(row, added).catch(() => [] as string[]);
+	if (unmoved.length)
+		return {
+			...invalid('update', {
+				sharedPaths: m.apps_error_shared_unmoved({ paths: unmoved.join(', ') })
+			}),
+			unmoved
+		};
 	return guarded(event, 'update', row.id, async () => {
 		// the limit first: a refused limit leaves the saved settings as they were
 		await applyDiskLimit(row.user, next, row.diskLimitMb);
@@ -658,7 +678,7 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 /** Moves a folder the app writes into its release under shared/, so deploys keep it. */
 export async function persistAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ path: sharedPath }).strict());
+	const parsed = await parseForm(event.request, z.object({ path: keptPath }).strict());
 	if (!parsed.data) return invalid('persist');
 	const row = ownApp(event.params.id);
 	const { path } = parsed.data;

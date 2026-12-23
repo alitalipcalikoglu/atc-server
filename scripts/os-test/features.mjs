@@ -376,14 +376,36 @@ const before = {
 			'ls -d /var/lib/docker/atc-restore-* /srv/*/*.before-* /srv/*/*.restoring-* 2>/dev/null || true'
 		);
 		must(left === '', `left behind: ${left}`);
+	},
+	// audit 2026-12-23: Node's archives name an ordinary account (1001) as the owner of their files
+	// and tar run by root kept it: that account owned the program the root agent runs
+	"programs are root's": async () => {
+		must(
+			sh('ls /opt/atc-server/runtimes') !== '',
+			'no app got a Node version: nothing was looked at'
+		);
+		must(notRoots() === '', `not root's: ${notRoots()}`);
+		// as an installation made before the fix left them: the agent's next start puts it right
+		sh('chown -R 1001:1001 /opt/atc-server/runtimes/node-* /opt/atc-server/runtime/node-*');
 	}
 };
+/** What under the installation is not root's; nothing when all is. */
+const notRoots = () => sh('find /opt/atc-server -xdev ! -user root -print | head -5');
 
 const after = {
 	'panel after a restart': async () => {
 		await until(() => page('/').then((p) => p.username), 'the panel does not answer');
 		for (const unit of ['atc-agent', 'atc-panel', 'pm2-root'])
 			must(sh(`systemctl show -P NRestarts ${unit}`) === '0', `${unit} failed at its first start`);
+	},
+	"programs are root's again": async () => {
+		must(notRoots() === '', `the agent's start left with another owner: ${notRoots()}`);
+		must(
+			sh(
+				'/opt/atc-server/runtime/node/bin/node /opt/atc-server/current/scripts/doctor.mjs | grep "Node dosyaları"'
+			).startsWith('OK'),
+			'doctor does not see it'
+		);
 	},
 	'sites after a restart': async () => {
 		await shows('zip-site.test', 'first', '/', 180_000);

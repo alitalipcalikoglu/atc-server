@@ -6,12 +6,15 @@ import {
 	appEnv,
 	appInput,
 	appRecipe,
+	appSharedPaths,
 	branchName,
 	createApp,
 	DEFAULT_RECIPE,
 	deleteAppRow,
 	gitUrl,
 	listApps,
+	outerPaths,
+	releaseRoots,
 	updateApp,
 	deployLog,
 	lastOkCommit,
@@ -138,5 +141,57 @@ describe('apps', () => {
 		expect(lastOkCommit('a1', 'site', db)).toBeNull();
 		expect(deployLog(list[2].id, db)?.log.startsWith('log 1')).toBe(true);
 		expect(deployLog(999, db)).toBeUndefined();
+	});
+});
+
+describe('kept paths', () => {
+	const input = (sharedPaths: string[]) =>
+		appInput.safeParse({ name: 'Shop', source: { kind: 'archive' }, sharedPaths });
+
+	// with a folder and a path inside it on the list, the deploy removed the inner one through the
+	// link it had just made for the outer one
+	it('keeps only the outer one of a folder and a path inside it', () => {
+		expect(outerPaths(['uploads/2026', 'uploads', 'data/app.db', 'uploads', 'uploads2'])).toEqual([
+			'uploads',
+			'data/app.db',
+			'uploads2'
+		]);
+		expect(input(['public/uploads/thumbs', 'public/uploads/']).data?.sharedPaths).toEqual([
+			'public/uploads'
+		]);
+		// a list saved before this rule is read the same way
+		expect(appSharedPaths({ sharedPaths: '["a/b","a"]' })).toEqual(['a']);
+	});
+
+	it('does not take the names the panel keeps under shared/ for itself', () => {
+		for (const p of ['.ssh', '.ssh/keys', '.replaced', '.before-deploy/x'])
+			expect(input([p]).success, p).toBe(false);
+		expect(input(['.sshd', 'data/.ssh']).success).toBe(true);
+	});
+
+	it('knows every folder inside a release the app has lived in', () => {
+		const db = freshDb();
+		const row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
+		const made = (rootDir: string) =>
+			db
+				.insert(deploy)
+				.values({
+					targetKind: 'app',
+					targetId: row.id,
+					kind: 'archive',
+					status: 'ok',
+					actor: 'a',
+					startedAt: '2026-12-01T00:00:00.000Z',
+					rootDir
+				})
+				.run();
+		made('apps/web');
+		made('');
+		made('apps/web');
+		expect(releaseRoots({ id: row.id, rootDir: 'web' }, db).sort()).toEqual([
+			'',
+			'apps/web',
+			'web'
+		]);
 	});
 });

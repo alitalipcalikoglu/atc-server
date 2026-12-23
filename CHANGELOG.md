@@ -2,6 +2,32 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.2] - 2026-12-23
+
+Bu sürüm üç acil sorunu kapatır: biri sunucunun güvenliğiyle, biri panelin dışarıdan kapatılabilmesiyle, biri uygulama verisinin kaybıyla ilgilidir.
+
+### Güvenlik
+
+- Panelle gelen ve sonradan indirilen Node sürümlerinin dosyaları root yerine sunucudaki sıradan bir kullanıcı hesabına ait kalabiliyordu; o hesap, panelin root olarak çalıştırdığı programı değiştirebiliyordu. Artık hepsi root'a ait kuruluyor. Var olan kurulumlar güncellemede ve agent her başladığında düzeltilir; `npm run doctor` bunu ayrıca denetler.
+- Oturum açmamış biri, bozuk biçimli ya da yarıda kesilen tek bir bağlantı isteğiyle paneli kapatabiliyordu. Panel kendiliğinden yeniden başlıyor ama o sırada süren işler kesiliyordu. Artık böyle istekler yalnızca kapatılıyor.
+- Güncelleyin.
+
+### Düzeltilenler
+
+- Ayarlar'da adıyla eklenen kalıcı bir yolun çalışan sürümdeki dosyaları taşınmıyordu. Sonraki dağıtım boş bir klasör bağlıyor; önceki sürüme dönmek ya da eski sürümlerin silinmesi bu dosyaları kalıcı olarak yok ediyordu. Artık dosyası olan bir yol adıyla eklenmiyor, “Kalıcı yap…” dosyaları taşıyor (Ayarlar'da da sunuluyor) ve dosyalar taşınmadan yeni dağıtım başlamıyor.
+- Önceki bir sürüme dönmek, o sürümün kalıcı yoldaki kendi klasörünü siliyordu. Artık hiçbir dosya silinmiyor: `shared/` altında kopya yoksa dönülen sürümün dosyaları kalıcı kopya oluyor, varsa `shared/.replaced/<sürüm>/` altına alınıyor.
+- “Kalıcı yap…”, `shared/` altında eski bir kopya varken uygulamanın kullandığı güncel dosyaları siliyordu. Artık güncel dosyalar kalıcı oluyor, eski kopya kenara alınıyor.
+- Bir klasör ve içindeki bir yol birlikte kalıcı yapılmışsa dağıtım, içteki yolun kalıcı dosyalarını siliyordu. Artık içteki yol klasörüyle birlikte korunuyor; liste kaydedilirken içteki satır kendiliğinden kalkar.
+- Kaydederken dosyayı yenisiyle değiştiren uygulamalarda kalıcı dosya her dağıtımda eski hâline dönüyordu. Artık dağıtım bunu fark edip duruyor ve nedenini söylüyor.
+- Silinen eski bir sürüm kalıcı bir yolda hâlâ kendi dosyalarını tutuyorsa bunlar silinmeden önce `shared/.replaced/<sürüm>/` altına alınıyor.
+- Panel bir geri dönüşün ya da geri yüklemenin ortasında kapanırsa, açılışta o işin üzerinde çalıştığı sürüm klasörü silinebiliyordu. Başarısız bir geri dönüşün hedefi olan sürüm de, bu sunucuda başarılı bir dağıtım kaydı yoksa (örneğin yedekten geldiyse) sonraki dağıtımda siliniyordu. Artık yalnızca yarıda kalmış ya da başarısız olmuş yeni bir dağıtımın klasörü silinir.
+- Aynı Node sürümü aynı anda iki kez kurulmaya başlarsa ya da kurulum yarıda kalırsa bozuk bir sürüm klasörü kalabiliyordu. Artık sürüm başına tek kurulum çalışır ve yarım kalan iz bırakmaz.
+
+### Değişenler
+
+- Genel bakıştaki “Bu dosyalar sonraki dağıtımda kaybolur” uyarısı, listede yazılı olduğu hâlde dosyaları taşınmamış kalıcı yolları da gösteriyor.
+- `.ssh`, `.replaced` ve `.before-deploy` kalıcı yol adı olarak kabul edilmiyor; bu adlar `shared/` altında panele ayrılmıştır.
+
 ## [1.62.1] - 2026-12-23
 
 Bu sürüm, sunucuya SSH ile girilememesine yol açabilen bir durumu kapatır.

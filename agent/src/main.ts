@@ -19,7 +19,7 @@ import './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';
 import { ensureGitUser } from './ops/users.ts';
-import './ops/runtime.ts';
+import { ownRuntimes } from './ops/runtime.ts';
 import './ops/panel.ts';
 import './ops/docker.ts';
 import './ops/security.ts';
@@ -70,6 +70,12 @@ if (gidRaw && (!Number.isInteger(gid) || gid! < 0)) {
 }
 
 await prepareWorkers();
+// before anything is run from them
+await ownRuntimes().then(
+	(dirs) =>
+		dirs.length > 0 && log.warn({ dirs }, "Node folders that were not root's given to root"),
+	(err: unknown) => log.error({ err }, 'Node folders could not be given to root')
+);
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
 await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));

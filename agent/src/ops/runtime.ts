@@ -1,12 +1,13 @@
 // Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org with SHA-256 verification.
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import {
 	pickNodeRelease,
@@ -19,12 +20,19 @@ const DIST = 'https://nodejs.org/dist';
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
 
 export const runtimePath = (version: string) => join(RUNTIMES_DIR, `node-${version}-linux-${arch}`);
+/** The folder of a version and nothing after its name: one still being unpacked is not a version. */
+const FOLDER = /^node-(v\d+\.\d+\.\d+)-linux-(?:x64|arm64)$/;
+const stagingOf = (dest: string) => `${dest}.staging`;
+const partOf = (version: string) =>
+	join(RUNTIMES_DIR, `.node-${version}-linux-${arch}.tar.xz.part`);
+/** One installation or removal of a version at a time: two of them shared the files they work in. */
+const inTurn = <T>(version: string, fn: () => Promise<T>) => oneAtATime(`runtime:${version}`, fn);
 
 defineOp('runtime.list', async () => {
 	const names = await readdir(RUNTIMES_DIR).catch(() => [] as string[]);
 	const runtimes = [];
 	for (const n of names) {
-		const m = /^node-(v\d+\.\d+\.\d+)-linux-/.exec(n);
+		const m = FOLDER.exec(n);
 		if (!m) continue;
 		const bin = join(RUNTIMES_DIR, n, 'bin', 'node');
 		if (await stat(bin).catch(() => null))
@@ -45,7 +53,11 @@ export function findSum(shasums: string, file: string): string | null {
 	return null;
 }
 
-defineOp('runtime.install', async ({ version }, ctx: OpContext) => {
+defineOp('runtime.install', ({ version }, ctx: OpContext) =>
+	inTurn(version, () => install(version, ctx))
+);
+
+async function install(version: string, ctx: OpContext) {
 	const dest = runtimePath(version);
 	if (await stat(join(dest, 'bin', 'node')).catch(() => null))
 		return { ok: true as const, path: dest, bin: join(dest, 'bin', 'node') };
@@ -58,7 +70,37 @@ defineOp('runtime.install', async ({ version }, ctx: OpContext) => {
 	if (!sums.ok) throw new AgentError('exec_failed', `SHASUMS256.txt: HTTP ${sums.status}`);
 	const expected = findSum(await sums.text(), file);
 	if (!expected) throw new AgentError('not_found', `${file} is not in SHASUMS256.txt`);
-	const tmp = join(RUNTIMES_DIR, `.${file}.part`);
+	const tmp = partOf(version);
+	const staging = stagingOf(dest);
+	try {
+		await download(version, file, expected, tmp, ctx);
+		ctx.emit('progress', { phase: 'extract', pct: 100 });
+		await rm(staging, { recursive: true, force: true });
+		await mkdir(staging, { recursive: true });
+		// Node's archives name an ordinary account (1001) as the owner of every file and tar run by
+		// root keeps what the archive says: whoever has that number on this server would own a program
+		// that root runs
+		await exec('tar', ['-xJf', tmp, '-C', staging, '--strip-components=1', '--no-same-owner'], {
+			timeoutMs: 300_000,
+			worker: true
+		});
+		await rename(staging, dest);
+	} finally {
+		// whatever stopped it (a full disk, the time limit, a cancel): nothing half made stays
+		await rm(tmp, { force: true });
+		await rm(staging, { recursive: true, force: true });
+	}
+	await chmod(dest, 0o755);
+	return { ok: true as const, path: dest, bin: join(dest, 'bin', 'node') };
+}
+
+async function download(
+	version: string,
+	file: string,
+	expected: string,
+	tmp: string,
+	ctx: OpContext
+): Promise<void> {
 	const res = await fetch(`${DIST}/${version}/${file}`, { signal: ctx.signal });
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
 	const total = Number(res.headers.get('content-length') ?? 0);
@@ -77,35 +119,55 @@ defineOp('runtime.install', async ({ version }, ctx: OpContext) => {
 			cb(null, chunk);
 		}
 	});
-	// a download that broke off or was cancelled leaves nothing behind
-	await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(tmp)).catch(
-		async (e: unknown) => {
-			await rm(tmp, { force: true });
-			throw e;
-		}
-	);
-	if (hash.digest('hex') !== expected) {
-		await rm(tmp, { force: true });
+	await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(tmp));
+	if (hash.digest('hex') !== expected)
 		throw new AgentError('exec_failed', `${file}: SHA-256 mismatch`);
-	}
-	ctx.emit('progress', { phase: 'extract', pct: 100 });
-	const staging = `${dest}.staging`;
-	await rm(staging, { recursive: true, force: true });
-	await mkdir(staging, { recursive: true });
-	await exec('tar', ['-xJf', tmp, '-C', staging, '--strip-components=1'], {
-		timeoutMs: 300_000,
-		worker: true
-	});
-	await rm(tmp, { force: true });
-	await rename(staging, dest);
-	await chmod(dest, 0o755);
-	return { ok: true as const, path: dest, bin: join(dest, 'bin', 'node') };
-});
+}
 
-defineOp('runtime.remove', async ({ version }) => {
-	await rm(runtimePath(version), { recursive: true, force: true });
-	return { ok: true as const };
-});
+defineOp('runtime.remove', ({ version }) =>
+	inTurn(version, async () => {
+		const dest = runtimePath(version);
+		// what an installation cut short left is the version's too
+		for (const path of [dest, stagingOf(dest)]) await rm(path, { recursive: true, force: true });
+		await rm(partOf(version), { force: true });
+		return { ok: true as const };
+	})
+);
+
+/** Where the Node this agent runs on was unpacked (`/opt/atc-server/runtime`). */
+const ownBase = () => dirname(dirname(dirname(process.execPath)));
+
+/**
+ * Gives every Node folder to root. An installation made before 1.62.2 unpacked them with the owner
+ * the archive names (1001): the account with that number could replace the `node` that root runs.
+ * Looks at the folder and its `node` only, tar wrote one owner on all of it. Answers what changed.
+ */
+export async function ownRuntimes(
+	bases: string[] = [RUNTIMES_DIR, ownBase()],
+	deps: { owner?: number; chown?: (dir: string, owner: number) => Promise<unknown> } = {}
+): Promise<string[]> {
+	const owner = deps.owner ?? 0;
+	// only root gives files away
+	if (!deps.chown && process.getuid?.() !== 0) return [];
+	const chown =
+		deps.chown ??
+		((dir: string, to: number) =>
+			exec('chown', ['-hR', `${to}:${to}`, '--', dir], { timeoutMs: 120_000 }));
+	const changed: string[] = [];
+	for (const base of new Set(bases)) {
+		for (const name of await readdir(base).catch(() => [] as string[])) {
+			if (!name.startsWith('node-')) continue;
+			const dir = join(base, name);
+			const folder = await lstat(dir).catch(() => null);
+			if (!folder?.isDirectory()) continue;
+			const bin = await lstat(join(dir, 'bin', 'node')).catch(() => null);
+			if (folder.uid === owner && (!bin || bin.uid === owner)) continue;
+			await chown(dir, owner);
+			changed.push(dir);
+		}
+	}
+	return changed;
+}
 
 export { satisfies };
 

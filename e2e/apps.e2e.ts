@@ -1042,6 +1042,55 @@ ownTest(
 	}
 );
 
+// audit 2026-12-23: the settings took the name of a path alone; the files stayed in the release, the
+// next deploy linked an empty folder and going back removed them
+ownTest(
+	'does not take a path by name while the running release holds its files: it moves them',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = await createApp(page, `Settings writes ${project(t)}`);
+		await deployFromGit(page);
+		await page.goto(`/apps/${id}?tab=settings`);
+		const paths = page.getByLabel('Kalıcı yollar');
+		/** Saves and waits for the answer: the toast of an earlier save may still be on the page. */
+		const save = () =>
+			Promise.all([
+				page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/update')),
+				page.getByRole('button', { name: 'Kaydet' }).click()
+			]);
+		await paths.fill('uploads\ncache');
+		await save();
+		await expect(page.getByText('Yolu yazmak dosyaları taşımaz')).toBeVisible();
+		// what was typed stays, nothing was saved
+		await expect(paths).toHaveValue('uploads\ncache');
+		const notice = page.getByTestId('unmoved-paths');
+		await expect(notice).toContainText('Önce dosyalar taşınmalı');
+		await expect(notice.getByRole('listitem')).toHaveText(/^\s*uploads/);
+		await expectNoOverflow(page);
+		await notice.getByRole('button', { name: 'Kalıcı yap…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('Dosyalar silinmez');
+		await confirm.getByRole('button', { name: 'Kalıcı yap', exact: true }).click();
+		await expect(page.getByText('uploads artık kalıcı')).toBeVisible();
+		await expect(notice).toHaveCount(0);
+		await expect(page.getByText('Yolu yazmak dosyaları taşımaz')).toHaveCount(0);
+		// the rest of the form is saved as usual now
+		await save();
+		await expect(page.getByText(`Settings writes ${project(t)} ayarları kaydedildi`)).toBeVisible();
+		await page.reload();
+		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads\ncache');
+		// a path inside a kept one is kept with it, and the panel's own names are not taken
+		await page.getByLabel('Kalıcı yollar').fill('uploads\nuploads/2026\ncache');
+		await save();
+		await page.reload();
+		await expect(page.getByLabel('Kalıcı yollar')).toHaveValue('uploads\ncache');
+		await page.getByLabel('Kalıcı yollar').fill('.ssh');
+		await save();
+		await expect(page.getByText('adları panele ayrılmıştır')).toBeVisible();
+	}
+);
+
 ownTest(
 	'offers to download the Node version the repository asks for, in one click',
 	{ tag: '@phone' },

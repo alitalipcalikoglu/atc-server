@@ -4,10 +4,10 @@
 // answers again.
 import { and, eq, inArray } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
-import { getApp } from '#lib/server/apps.js';
+import { getApp, type AppRow } from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, deployRecovery } from '#lib/server/db/schema.js';
-import type { DeployOutcome } from '#lib/server/deploy.js';
+import { neverGood, type DeployOutcome } from '#lib/server/deploy.js';
 import { deployRunning, startDeploy } from '#lib/server/deploy-jobs.js';
 import { follow } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
@@ -80,9 +80,32 @@ const reachable = (a: AgentLike, dir: string): Promise<boolean> =>
 		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
 	);
 
+/** Whether the folder is what a deploy that never succeeded fetched, and nothing else (`neverGood`). */
+function fetchedAndNeverGood(appId: string, releaseDir: string, db: Db): boolean {
+	return neverGood(
+		db
+			.select({ kind: deploy.kind, status: deploy.status })
+			.from(deploy)
+			.where(
+				and(
+					eq(deploy.targetKind, 'app'),
+					eq(deploy.targetId, appId),
+					eq(deploy.releaseDir, releaseDir)
+				)
+			)
+			.all()
+	);
+}
+
 /** The half-made release is removed only when neither the app nor the link uses it. */
-async function removeHalfMade(a: AgentLike, dir: string, releaseDir: string): Promise<void> {
-	if (!releaseDir.startsWith(`${dir}/releases/`)) return;
+async function removeHalfMade(
+	a: AgentLike,
+	row: AppRow,
+	releaseDir: string,
+	db: Db
+): Promise<void> {
+	if (!releaseDir.startsWith(`${row.dir}/releases/`)) return;
+	if (!fetchedAndNeverGood(row.id, releaseDir, db)) return;
 	await a
 		.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
 		.catch((err: unknown) =>
@@ -106,7 +129,7 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 	const told = { name: row.name };
 	if (!r.switched) {
 		// the live release was never touched
-		if (r.releaseDir !== row.currentRelease) await removeHalfMade(a, row.dir, r.releaseDir);
+		if (r.releaseDir !== row.currentRelease) await removeHalfMade(a, row, r.releaseDir, db);
 		dropRecovery(r.appId, db);
 		notify('deploy.recovery', {
 			key: row.id,
@@ -145,7 +168,7 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 		);
 		return true;
 	}
-	if (back && back !== r.releaseDir) await removeHalfMade(a, row.dir, r.releaseDir);
+	if (back && back !== r.releaseDir) await removeHalfMade(a, row, r.releaseDir, db);
 	dropRecovery(r.appId, db);
 	notify('deploy.recovery', {
 		key: row.id,

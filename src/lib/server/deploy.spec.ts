@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseStatusList } from '#lib/apps.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
-import { gitAccount } from './db/schema.js';
+import { deploy, gitAccount } from './db/schema.js';
 import {
 	appInput,
 	createApp,
@@ -20,7 +20,9 @@ import {
 	updateApp
 } from './apps.js';
 import {
+	failedReleases,
 	healthCheck,
+	neverGood,
 	nodeBinFor,
 	pruneStep,
 	recipeToSteps,
@@ -40,7 +42,15 @@ function freshDb() {
 
 /** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
 /** `crash`: the new release's process dies after its start; `both`: the previous one's too. */
-function fakeAgent(opts: { stepFail?: string; crash?: boolean | 'both'; missing?: string } = {}) {
+function fakeAgent(
+	opts: {
+		stepFail?: string;
+		crash?: boolean | 'both';
+		missing?: string;
+		/** What a step writes to its error stream. */
+		says?: Record<string, string[]>;
+	} = {}
+) {
 	const calls: { op: string; params: unknown }[] = [];
 	const agent: AgentLike = {
 		call: ((
@@ -65,6 +75,8 @@ function fakeAgent(opts: { stepFail?: string; crash?: boolean | 'both'; missing?
 						stream: 'out',
 						line: s.name === 'commit' ? 'abc123' : `ran ${s.name}`
 					});
+					for (const line of opts.says?.[s.name] ?? [])
+						o?.onEvent?.('log', { step: s.name, stream: 'err', line });
 					const failed = s.name === opts.stepFail;
 					results.push({
 						name: s.name,
@@ -469,9 +481,131 @@ describe('runDeploy', () => {
 		]);
 		const script = runs[3][0].args[1];
 		expect(script).toContain("for p in 'uploads' 'prisma/app.db'; do");
-		expect(script).toContain("s='/srv/apps/shop'/shared/$p");
+		expect(script).toContain("dir='/srv/apps/shop'; rel=");
+		expect(script).toContain('mode=fresh');
 		expect(script).toContain('ln -sfn "$s" "$r"');
 	});
+	// audit 2026-12-23: every release was treated as freshly fetched; going back to one that held the
+	// app's own files removed them whenever shared/ had the path
+	it('tells the script whose copy counts: a fetched release, the running one, one gone back to', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js',
+				sharedPaths: ['uploads']
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const at = (iso: string) => ({
+			agent,
+			db,
+			fetch: okFetch,
+			now: () => new Date(iso),
+			arch: 'x64' as const,
+			nodeExec: '/opt/node',
+			settleMs: 0
+		});
+		const scripts = () =>
+			calls
+				.filter((c) => c.op === 'job.runSteps')
+				.flatMap((c) => (c.params as { steps: { name: string; args: string[] }[] }).steps)
+				.filter((step) => step.name === 'shared')
+				.map((step) => step.args[1]);
+		const first = await runDeploy(row, { kind: 'git', actor: 'a' }, at('2026-12-14T15:00:00Z'));
+		const second = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			at('2026-12-14T16:00:00Z')
+		);
+		await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'rollback', actor: 'a', releaseDir: first.releaseDir! },
+			at('2026-12-14T17:00:00Z')
+		);
+		const [one, two, back] = scripts();
+		// nothing runs yet: nothing to leave behind
+		expect(one).toContain("mode=fresh; live=''");
+		// the running release is looked at: what it holds of its own would be left behind
+		expect(two).toContain(`mode=fresh; live='${first.releaseDir}'`);
+		expect(two).toContain(`keep="$dir/shared/.replaced/"'${second.releaseDir!.split('/').pop()}'`);
+		// going back: the old release may hold the app's files; the one that is left is named too
+		expect(back).toContain(`rel='${first.releaseDir}'; mode=back; live='${second.releaseDir}'`);
+	});
+	it('says which path holds the files when the shared step refuses, and touches nothing', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js',
+				sharedPaths: ['uploads', 'data']
+			}),
+			db
+		);
+		const first = fakeAgent();
+		const live = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'a' },
+			{
+				agent: first.agent,
+				db,
+				fetch: okFetch,
+				now,
+				arch: 'x64',
+				nodeExec: '/opt/node',
+				settleMs: 0
+			}
+		);
+		expect(live.status).toBe('ok');
+		const { agent, calls } = fakeAgent({
+			stepFail: 'shared',
+			says: {
+				shared: [
+					'!! uploads: the running release holds files of its own here, not the kept copy',
+					'!! make these paths persistent on the overview of the app first; nothing was changed'
+				]
+			}
+		});
+		const out = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			{
+				agent,
+				db,
+				fetch: okFetch,
+				now: () => new Date('2026-12-14T16:00:00Z'),
+				arch: 'x64',
+				nodeExec: '/opt/node',
+				settleMs: 0
+			}
+		);
+		expect(out.status).toBe('failed');
+		expect(out.error).toBe(
+			'uploads: files of the app are still inside the running release; make the path persistent on the overview of the app first, then deploy again'
+		);
+		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
+		expect(getApp(row.id, db)!.currentRelease).toBe(live.releaseDir);
+		// any other failure of the step keeps its own words
+		const other = fakeAgent({ stepFail: 'shared' });
+		const plain = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			{
+				agent: other.agent,
+				db,
+				fetch: okFetch,
+				now: () => new Date('2026-12-14T17:00:00Z'),
+				arch: 'x64',
+				nodeExec: '/opt/node',
+				settleMs: 0
+			}
+		);
+		expect(plain.error).toBe('step "shared" failed');
+	});
+
 	it('fails the deploy and rolls back when the process dies right after start', async () => {
 		const db = freshDb();
 		createApp(
@@ -862,7 +996,7 @@ describe('an app in a folder of its repository', () => {
 			);
 		expect(steps.find((s) => s.name === 'build')?.cwd).toBe(`${first.releaseDir}/apps/web`);
 		expect(steps.find((s) => s.name === 'shared')?.args[1]).toContain(
-			`r='${first.releaseDir}/apps/web'/$p`
+			`rel='${first.releaseDir}/apps/web'; mode=fresh`
 		);
 		expect(started(calls)).toMatchObject({
 			cwd: '/srv/apps/shop/current/apps/web',
@@ -937,5 +1071,59 @@ describe('pruneStep', () => {
 	it('keeps the set number of releases, and always the live one and the one before it', () => {
 		expect(pruneStep(8).args[1]).toContain('head -n -8 ');
 		expect(pruneStep(1).args[1]).toContain('head -n -2 ');
+	});
+});
+
+describe('failedReleases', () => {
+	// audit 2026-12-23: "a failed deploy's folder" was any folder with a failed record and no good
+	// one. A going back or a restore that failed works in a release that ran before, also one this
+	// server has no good record of (it came with a backup): the next deploy removed that release.
+	it('names only what a deploy fetched and nothing ever ran from', () => {
+		const db = freshDb();
+		const at = (name: string) => `/srv/apps/shop/releases/${name}`;
+		const row = (
+			kind: 'git' | 'archive' | 'rollback' | 'restore' | 'resume',
+			status: string,
+			name: string
+		) =>
+			db
+				.insert(deploy)
+				.values({
+					targetKind: 'app',
+					targetId: 'shop',
+					kind,
+					status: status as 'ok',
+					actor: 'a',
+					startedAt: '2026-12-01T00:00:00.000Z',
+					releaseDir: at(name)
+				})
+				.run();
+		row('git', 'failed', 'fetched-and-failed');
+		row('archive', 'cancelled', 'fetched-and-stopped');
+		row('git', 'ok', 'good');
+		row('rollback', 'failed', 'good');
+		// no good record here: the release came with a backup, and going back to it failed once
+		row('rollback', 'failed', 'from-a-backup');
+		row('restore', 'failed', 'restored');
+		row('git', 'failed', 'put-right-later');
+		row('resume', 'ok', 'put-right-later');
+		row('git', 'running', 'being-made');
+		row('git', 'failed', 'live-now');
+		expect(failedReleases('app', 'shop', at('live-now'), db).sort()).toEqual([
+			'fetched-and-failed',
+			'fetched-and-stopped'
+		]);
+		expect(failedReleases('site', 'shop', null, db)).toEqual([]);
+	});
+
+	it('takes a folder nobody has a record of for nobody’s', () => {
+		expect(neverGood([])).toBe(false);
+		expect(neverGood([{ kind: 'git', status: 'failed' }])).toBe(true);
+		expect(
+			neverGood([
+				{ kind: 'git', status: 'failed' },
+				{ kind: 'rollback', status: 'failed' }
+			])
+		).toBe(false);
 	});
 });

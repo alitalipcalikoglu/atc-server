@@ -2,14 +2,23 @@
 // release, so they are lost. Found by modification time (newer than the deploy that made the
 // release), grouped by folder, and made persistent on request: moved under shared/ and linked back,
 // as the deploy does for the paths it is told about.
+import { basename } from 'node:path';
 import { fake } from '#lib/server/fake.js';
-import { and, desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
 import { appAction } from '#lib/server/app-runtime.js';
-import { appSharedPaths, currentRoot, getApp, type AppRow } from '#lib/server/apps.js';
+import {
+	appSharedPaths,
+	currentRoot,
+	getApp,
+	outerPaths,
+	releaseFinished,
+	type AppRow
+} from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { app, deploy } from '#lib/server/db/schema.js';
-import { makeStepRunner, sharedSteps, type AgentLike } from '#lib/server/deploy.js';
+import { app } from '#lib/server/db/schema.js';
+import { makeStepRunner, type AgentLike, type JobStep } from '#lib/server/deploy.js';
+import { sharedSteps, unmovedStep } from '#lib/server/shared-paths.js';
 
 const MAX_FILES = 2000;
 /** Anywhere in a release: what package managers, frameworks and build tools keep there on purpose. */
@@ -66,7 +75,12 @@ export function writesFindArgs(since: string): string[] {
 /** SQLite keeps these beside the database: they go with it. */
 const COMPANION = /-(wal|shm|journal)$/;
 
-export type ReleaseWrite = { path: string; files: number };
+/**
+ * A folder of the running release that the next deploy would leave behind. `unmoved`: the path is
+ * on the list of kept paths, but the release holds files of its own there (it was named after the
+ * release was made, or the app put a file in the link's place); no deploy starts until it is moved.
+ */
+export type ReleaseWrite = { path: string; files: number; unmoved?: boolean };
 
 /**
  * New files → the folders to keep: a file's folder, merged into a parent that is itself on the
@@ -91,89 +105,114 @@ export function groupWrites(files: readonly string[]): ReleaseWrite[] {
 	return [...out].map(([path, n]) => ({ path, files: n }));
 }
 
-/** When the deploy that made `release` ended; null for a release no deploy recorded. */
-function releaseFinished(row: AppRow, db: Db): string | null {
-	if (!row.currentRelease) return null;
-	return (
-		db
-			.select({ at: deploy.finishedAt })
-			.from(deploy)
-			.where(
-				and(
-					eq(deploy.targetId, row.id),
-					eq(deploy.targetKind, 'app'),
-					eq(deploy.releaseDir, row.currentRelease)
-				)
-			)
-			.orderBy(desc(deploy.id))
-			.limit(1)
-			.get()?.at ?? null
+type Deps = { agent?: AgentLike; db?: Db };
+type LogLine = { step: string; stream: string; line: string };
+
+/** Runs read-only steps in the running release as the app's user; the lines each step wrote. */
+async function ask(
+	row: AppRow,
+	cwd: string,
+	steps: JobStep[],
+	a: AgentLike
+): Promise<Map<string, string[]> | null> {
+	const out = new Map<string, string[]>();
+	const r = await a.call(
+		'job.runSteps',
+		{
+			lockKey: `${row.dir}:writes`,
+			user: row.user,
+			cwd,
+			env: {},
+			path: [],
+			steps,
+			stopOnError: true
+		},
+		{
+			timeoutMs: steps.reduce((sum, s) => sum + s.timeoutMs, 10_000),
+			onEvent: (event, data) => {
+				const l = data as LogLine;
+				if (event !== 'log' || l.stream !== 'out') return;
+				out.set(l.step, [...(out.get(l.step) ?? []), l.line]);
+			}
+		}
 	);
+	return r.ok ? out : null;
 }
 
-/** What the running app wrote into its current release since it was deployed. */
-export async function releaseWrites(
-	row: AppRow,
-	deps: { agent?: AgentLike; db?: Db } = {}
-): Promise<ReleaseWrite[]> {
+/** E2E: an app named "… writes" keeps its uploads in the release. */
+const fakeUploads = (row: AppRow): boolean =>
+	/writes/i.test(row.name) && !appSharedPaths(row).includes('uploads');
+const keptLines = (lines: readonly string[] | undefined): Set<string> =>
+	new Set((lines ?? []).filter((l) => l.startsWith('kept:')).map((l) => l.slice(5)));
+
+/**
+ * What the next deploy would leave behind in the running release: the folders the app wrote into
+ * since it was deployed, and the kept paths it still holds files of its own for.
+ */
+export async function releaseWrites(row: AppRow, deps: Deps = {}): Promise<ReleaseWrite[]> {
 	const db = deps.db ?? getDb();
 	const since = releaseFinished(row, db);
 	const cwd = currentRoot(row, db);
 	if (!since || !cwd) return [];
-	const kept = new Set(appSharedPaths(row));
-	if (fake())
-		// E2E: an app named "… writes" keeps its uploads in the release
-		return /writes/i.test(row.name) && !kept.has('uploads') ? [{ path: 'uploads', files: 3 }] : [];
-	let out = '';
-	const r = await (deps.agent ?? defaultAgent)
-		.call(
-			'job.runSteps',
-			{
-				lockKey: `${row.dir}:writes`,
-				user: row.user,
-				cwd,
-				env: {},
-				path: [],
-				steps: [
-					{
-						name: 'writes',
-						cmd: 'find',
-						args: writesFindArgs(since),
-						timeoutMs: 20_000,
-						okCodes: [0, 1]
-					}
-				],
-				stopOnError: true
-			},
-			{
-				timeoutMs: 30_000,
-				onEvent: (event, data) => {
-					const l = data as { stream: string; line: string };
-					if (event === 'log' && l.stream === 'out') out += `${l.line}\n`;
-				}
-			}
-		)
-		.catch(() => null);
-	if (!r?.ok) return [];
-	const files = out.split('\n').filter(Boolean).slice(0, MAX_FILES);
-	return groupWrites(files).filter((w) => !kept.has(w.path));
+	if (fake()) return fakeUploads(row) ? [{ path: 'uploads', files: 3 }] : [];
+	const kept = appSharedPaths(row);
+	const steps: JobStep[] = [
+		{ name: 'writes', cmd: 'find', args: writesFindArgs(since), timeoutMs: 20_000, okCodes: [0, 1] }
+	];
+	if (kept.length) steps.push(unmovedStep(row.dir, kept));
+	const out = await ask(row, cwd, steps, deps.agent ?? defaultAgent).catch(() => null);
+	if (!out) return [];
+	const groups = groupWrites((out.get('writes') ?? []).filter(Boolean).slice(0, MAX_FILES));
+	const unmoved = kept.filter((p) => keptLines(out.get('unmoved')).has(p));
+	// a kept path is a link and `find` does not go into it: files found under one are in a real
+	// folder, and they go with the path they are under
+	const under = (g: ReleaseWrite, p: string): boolean => g.path === p || g.path.startsWith(`${p}/`);
+	return [
+		...unmoved.map((p) => ({
+			path: p,
+			files: groups.filter((g) => under(g, p)).reduce((sum, g) => sum + g.files, 0),
+			unmoved: true
+		})),
+		...groups.filter((g) => !unmoved.some((p) => under(g, p)))
+	];
+}
+
+/**
+ * The paths among `paths` the running release holds files of its own for: naming one of them a
+ * kept path does not move those files, and no deploy starts while they are there (`sharedSteps`).
+ * Nothing for an app without a release.
+ */
+export async function unmovedPaths(
+	row: AppRow,
+	paths: readonly string[],
+	deps: Deps = {}
+): Promise<string[]> {
+	const cwd = currentRoot(row, deps.db ?? getDb());
+	if (!cwd || paths.length === 0) return [];
+	if (fake()) return fakeUploads(row) ? paths.filter((p) => p === 'uploads') : [];
+	const out = await ask(row, cwd, [unmovedStep(row.dir, paths)], deps.agent ?? defaultAgent);
+	if (!out) throw new Error('the release could not be looked at');
+	const seen = keptLines(out.get('unmoved'));
+	return paths.filter((p) => seen.has(p));
 }
 
 /** Keeps `path` under shared/ from now on: stop, move and link, start again. */
-export async function persistWrite(
-	row: AppRow,
-	path: string,
-	deps: { agent?: AgentLike; db?: Db } = {}
-): Promise<void> {
+export async function persistWrite(row: AppRow, path: string, deps: Deps = {}): Promise<void> {
 	const db = deps.db ?? getDb();
-	const paths = [...new Set([...appSharedPaths(row), path])];
+	const paths = outerPaths([...appSharedPaths(row), path]);
 	const cwd = currentRoot(row, db);
 	if (!fake() && cwd) {
 		const a = deps.agent ?? defaultAgent;
 		await appAction(row, 'stop');
 		try {
 			const run = makeStepRunner({ agent: a, user: row.user, dir: row.dir, emit: () => undefined });
-			await run('persist', sharedSteps(row.dir, cwd, [path]));
+			await run(
+				'persist',
+				sharedSteps(row.dir, cwd, [path], {
+					mode: 'live',
+					release: basename(row.currentRelease ?? cwd)
+				})
+			);
 		} finally {
 			await appAction(row, 'restart');
 		}

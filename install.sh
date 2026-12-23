@@ -134,9 +134,13 @@ if [ ! -x "$NODE_DIR/bin/node" ]; then
 		curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
 	fi
 	(cd "$tmp" && sha256sum -c sums >/dev/null) || die "Node arşivi SHA-256 doğrulaması başarısız."
-	tar -xJf "$tmp/$tarball" -C "$APP_DIR/runtime"
+	tar -xJf "$tmp/$tarball" -C "$APP_DIR/runtime" --no-same-owner
 	rm -rf "$tmp"
 fi
+# Node's archives name an ordinary account (1001) as the owner of their files, and tar run by root
+# keeps what the archive says: an installation made before 1.62.2 has them so, and whoever has that
+# number on the server could replace the program root runs. Root's, on every run.
+chown -hR root:root "$APP_DIR/runtime"
 ln -sfn "$NODE_DIR" "$APP_DIR/runtime/node"
 export PATH="$APP_DIR/runtime/node/bin:$PATH"
 node -v >/dev/null || die "Node çalışmıyor."
@@ -349,6 +353,8 @@ install -m 0644 "$release/install/atc-agent.service" /etc/systemd/system/atc-age
 install -m 0644 "$release/install/atc-panel.service" /etc/systemd/system/atc-panel.service
 install -m 0644 "$release/install/pm2-root.service" /etc/systemd/system/pm2-root.service
 install -d -m 0755 "$APP_DIR/runtimes" /srv/apps /srv/sites
+# the Node versions of the apps were unpacked the same way (see the panel's own above)
+chown -hR root:root "$APP_DIR/runtimes"
 install -d /etc/systemd/system/caddy.service.d
 caddy_unit=/etc/systemd/system/caddy.service.d/atc.conf
 caddy_verb=reload-or-restart

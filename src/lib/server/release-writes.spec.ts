@@ -2,8 +2,20 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { groupWrites, writesFindArgs } from './release-writes.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentLike } from './agent/client.js';
+import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
+import { createDb, runMigrations, type Db } from './db/index.js';
+import { app, deploy } from './db/schema.js';
+import { groupWrites, releaseWrites, unmovedPaths, writesFindArgs } from './release-writes.js';
+
+const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
+vi.mock('./db/index.js', async (importActual) => ({
+	...(await importActual<object>()),
+	getDb: () => held.db
+}));
+// the real thing is asked here, not the stand-in of the browser tests
+vi.mock('./fake.js', () => ({ fake: () => false }));
 
 describe('groupWrites', () => {
 	it('groups new files by folder and merges sub-folders into their parent', () => {
@@ -67,5 +79,111 @@ describe('writesFindArgs', () => {
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('what the running release holds', () => {
+	const SINCE = '2026-12-20T10:00:00.000Z';
+	let db: Db;
+	let row: AppRow;
+	/** The app's folder; the release is `releases/r1` in it. */
+	let dir: string;
+	let root: string;
+	/** Runs the steps for real in the release folder, as the agent would. */
+	const agent: AgentLike = {
+		call: ((
+			op: string,
+			p: { cwd: string; steps: { name: string; cmd: string; args: string[]; okCodes: number[] }[] },
+			o: { onEvent: (e: string, d: unknown) => void }
+		) => {
+			if (op !== 'job.runSteps') return Promise.reject(new Error(op));
+			for (const step of p.steps) {
+				const out = execFileSync(step.cmd, step.args, { cwd: p.cwd, encoding: 'utf8' });
+				for (const line of out.split('\n').filter(Boolean))
+					o.onEvent('log', { step: step.name, stream: 'out', line });
+			}
+			return Promise.resolve({ ok: true, steps: [] });
+		}) as never
+	};
+	const put = (path: string, written: boolean) => {
+		const file = join(root, path);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(file, 'x');
+		const at = new Date(Date.parse(SINCE) + (written ? 3_600_000 : -3_600_000));
+		utimesSync(file, at, at);
+	};
+	const keep = (paths: string[]) => {
+		db.update(app)
+			.set({ sharedPaths: JSON.stringify(paths) })
+			.run();
+		row = getApp(row.id, db)!;
+	};
+	beforeEach(() => {
+		db = createDb(':memory:');
+		runMigrations(db);
+		held.db = db;
+		dir = mkdtempSync(join(tmpdir(), 'release-'));
+		root = join(dir, 'releases/r1');
+		mkdirSync(root, { recursive: true });
+		row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
+		db.update(app).set({ dir }).run();
+		db.insert(deploy)
+			.values({
+				targetKind: 'app',
+				targetId: row.id,
+				kind: 'archive',
+				status: 'ok',
+				actor: 'admin',
+				startedAt: SINCE,
+				finishedAt: SINCE,
+				releaseDir: root
+			})
+			.run();
+		setCurrentRelease(row.id, root, db);
+		row = getApp(row.id, db)!;
+	});
+	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+	// audit 2026-12-23: a path named in the settings stayed a real folder in the running release, and
+	// the files in it were left out of the warning because the name was on the list
+	it('lists a kept path that was never moved, whenever its files were written', async () => {
+		put('uploads/2026/photo.jpg', true);
+		put('uploads/older.jpg', false);
+		put('data/app.db', false);
+		put('cache/tile.png', true);
+		keep(['uploads', 'data/app.db', 'logs']);
+		expect(await releaseWrites(row, { agent, db })).toEqual([
+			{ path: 'uploads', files: 1, unmoved: true },
+			{ path: 'data/app.db', files: 0, unmoved: true },
+			{ path: 'cache', files: 1 }
+		]);
+	});
+
+	it('lists nothing for kept paths that are links, with new files behind them', async () => {
+		mkdirSync(join(dir, 'shared/uploads'), { recursive: true });
+		writeFileSync(join(dir, 'shared/uploads/new.jpg'), 'x');
+		symlinkSync(join(dir, 'shared/uploads'), join(root, 'uploads'));
+		keep(['uploads']);
+		expect(await releaseWrites(row, { agent, db })).toEqual([]);
+	});
+
+	it('names the paths the release holds files of its own for', async () => {
+		put('uploads/photo.jpg', true);
+		put('seeded/from-the-repository.txt', false);
+		put('empty/.gitkeep', false);
+		mkdirSync(join(dir, 'shared/behind'), { recursive: true });
+		writeFileSync(join(dir, 'shared/behind/new.txt'), 'x');
+		symlinkSync(join(dir, 'shared/behind'), join(root, 'linked'));
+		const asked = ['uploads', 'seeded', 'empty', 'linked', 'missing'];
+		// what the repository brought counts too: the kept copy would be seeded without it
+		expect(await unmovedPaths(row, asked, { agent, db })).toEqual(['uploads', 'seeded']);
+		expect(await unmovedPaths(row, [], { agent, db })).toEqual([]);
+	});
+
+	it('names nothing for an app that was never deployed, and says when it cannot look', async () => {
+		const never: AgentLike = { call: () => Promise.reject(new Error('not asked')) };
+		await expect(unmovedPaths(row, ['uploads'], { agent: never, db })).rejects.toThrow('not asked');
+		setCurrentRelease(row.id, null, db);
+		expect(await unmovedPaths(getApp(row.id, db)!, ['uploads'], { agent: never, db })).toEqual([]);
 	});
 });

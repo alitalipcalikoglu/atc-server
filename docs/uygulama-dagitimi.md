@@ -104,6 +104,19 @@ Uygulama › Dağıtım sekmesindeki **"Dağıtımdan önce veritabanını yedek
 
 Yedek alınamazsa dağıtım hiçbir şeyi değiştirmeden durur. Panel veritabanını kendiliğinden geri yüklemez; bunu yapıp yapmamak sizin kararınızdır.
 
+## Kalıcı yollar
+
+Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörüne yazdığı dosyalar (yüklemeler, SQLite veritabanı) yeni sürümde yoktur; eski sürümler silinirken de onlarla birlikte gider. Dağıtımlar arasında kalması gereken her klasör ya da dosya kalıcı yol yapılır: `shared/` altında durur ve her sürüme bağlantı olarak eklenir.
+
+- **Uygulama o yola henüz yazmadıysa** yolu Uygulama › Ayarlar › "Kalıcı yollar" alanına yazın; sonraki dağıtımda bağlanır. Depoda o klasör varsa içeriği ilk kopya olur, yoksa boş klasör açılır. `.db`, `.sqlite` ve `.sqlite3` dosyalarını uygulama ilk açılışta kendisi oluşturur.
+- **Çalışan sürümde o yolda dosya varsa** ad yazmak yetmez, dosyaların taşınması gerekir. Ayarlar böyle bir yolu kaydetmez ve "Kalıcı yap…" düğmesini gösterir; aynı düğme Genel bakış sekmesindeki "Bu dosyalar sonraki dağıtımda kaybolur" uyarısında da vardır. Düğme uygulamayı kısa süre durdurur, dosyaları `shared/` altına taşır, yerine bağlantı koyar, uygulamayı yeniden başlatır ve yolu listeye ekler.
+- Kalıcı bir yolun dosyaları hâlâ çalışan sürümün içindeyse yeni dağıtım `shared` adımında durur ve hangi yol olduğunu söyler. Hiçbir şey değişmez, çalışan sürüm çalışmaya devam eder. Yolu kalıcı yapıp yeniden dağıtın.
+- **Hiçbir dosya silinmez.** Bir yolun hem sürümde hem `shared/` altında dolu bir kopyası varsa yol veren kopya `shared/.replaced/<sürüm>/<yol>` altına alınır ve dağıtım günlüğüne `!!` ile başlayan bir satır düşer. Önceki bir sürüme dönüldüğünde `shared/` altında yalnızca deponun boş klasör dosyaları (`.gitkeep`, `.gitignore`, `.keep`) varsa, dönülen sürümün tuttuğu dosyalar kalıcı kopya olur. Silinen eski bir sürüm kalıcı bir yolda hâlâ kendi dosyalarını tutuyorsa onlar da silinmeden önce aynı klasöre alınır.
+- `shared/.replaced` kendiliğinden temizlenmez. Gerekeni yerine koyduktan sonra kalanı silebilirsiniz.
+- Bir klasör kalıcıysa içindeki her şey onunla birlikte kalıcıdır; içindeki bir yolu ayrıca yazmanız gerekmez (yazarsanız kaydederken listeden çıkar).
+- Kaydederken dosyayı yeni bir dosyayla değiştiren uygulamalar (JSON dosyasına yazan küçük veri kitaplıkları böyle çalışır) bağlantının yerine gerçek bir dosya koyar; panel bunu sonraki dağıtımda "dosyalar hâlâ çalışan sürümde" diye bildirir. Böyle uygulamalarda dosyayı değil, içinde durduğu klasörü kalıcı yapın.
+- `.ssh`, `.replaced` ve `.before-deploy` adları `shared/` altında panele ayrılmıştır; kalıcı yol olarak kullanılamaz.
+
 ## Süreç ayarları
 
 Örnek sayısı, çalışma kipi ve bellek sınırı uygulamanın nasıl başlatıldığına göre uygulanır:

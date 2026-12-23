@@ -26,6 +26,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import PersistPaths from './PersistPaths.svelte';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 
 	let {
@@ -44,7 +45,7 @@
 		currentRelease: string | null;
 		sites: readonly LinkedSite[];
 		/** Folders the running app writes into its release (lost on the next deploy). */
-		writes: readonly { path: string; files: number }[];
+		writes: readonly { path: string; files: number; unmoved?: boolean }[];
 		/** Set while the app still counts an answer of 404 as healthy. */
 		health: HealthNote | null;
 		/** Share of the restart limit that sends the memory warning. */
@@ -113,24 +114,13 @@
 {#if writes.length}
 	<Notice tone="warn" title={m.apps_writes_title()} testid="release-writes">
 		<p>{m.apps_writes_desc()}</p>
-		<ul class="mt-2 flex flex-col gap-2">
-			{#each writes as w (w.path)}
-				<li class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-					<span class="min-w-0 break-all">
-						<code>{w.path}</code> · {m.apps_writes_files({ count: w.files })}
-					</span>
-					<ConfirmForm
-						action={act('persist')}
-						fields={{ path: w.path }}
-						label={m.apps_writes_persist()}
-						title={m.apps_writes_persist_title({ path: w.path })}
-						description={m.apps_writes_persist_desc({ path: w.path, name: app.name })}
-						confirmLabel={m.apps_writes_persist_submit()}
-						done={() => m.apps_writes_persist_done({ path: w.path })}
-					/>
-				</li>
-			{/each}
-		</ul>
+		<PersistPaths
+			name={app.name}
+			items={writes.map((w) => ({
+				path: w.path,
+				note: w.unmoved ? m.apps_writes_unmoved() : m.apps_writes_files({ count: w.files })
+			}))}
+		/>
 	</Notice>
 {/if}
 

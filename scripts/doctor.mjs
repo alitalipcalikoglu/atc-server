@@ -53,6 +53,20 @@ try {
 } catch {
 	// not readable for this user
 }
+// what root runs is root's: Node's archives name another owner and an installation made before 1.62.2
+// kept it; the installer and the agent's start put it right
+const nodeDirs = [`${APP_DIR}/runtime`, `${APP_DIR}/runtimes`].filter((d) => existsSync(d));
+const strangers = spawnSync(
+	'find',
+	[...nodeDirs, '-xdev', '!', '-user', 'root', '-print', '-quit'],
+	{ encoding: 'utf8', timeout: 60_000 }
+);
+const stranger = (strangers.stdout ?? '').trim();
+ok(
+	"Node dosyaları root'a ait",
+	nodeDirs.length > 0 && strangers.status === 0 && stranger === '',
+	stranger ? `${stranger}: "sudo systemctl restart atc-agent" düzeltir` : ''
+);
 ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
 ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
 ok('pm2-root.service çalışıyor', unitActive('pm2-root'));

@@ -5,6 +5,8 @@
 	import { toast } from '#lib/toast.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import PersistPaths from './PersistPaths.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import { act } from '#lib/action-url.js';
 	import { emptyAppValues, type AppValues, type SourceValues } from '#lib/apps.js';
@@ -32,10 +34,29 @@
 	} = $props();
 
 	let values = $state<AppValues>(untrack(() => ({ ...emptyAppValues(), ...settings })));
+	/** Kept paths the form did not take by name: the running release holds files there. */
+	let unmoved = $state<string[]>([]);
 	const send = new FormSubmit({
-		onok: () => toast.success(m.apps_settings_saved({ name: values.name }))
+		onstart: () => (unmoved = []),
+		onok: () => toast.success(m.apps_settings_saved({ name: values.name })),
+		onerror: (_error, data) => {
+			const paths: unknown = data?.unmoved;
+			unmoved = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : [];
+		}
 	});
+	function moved(path: string): void {
+		unmoved = unmoved.filter((p) => p !== path);
+		// the list has the path now: what the form said about it no longer holds
+		if (unmoved.length === 0) send.clear();
+	}
 </script>
+
+{#if unmoved.length}
+	<Notice tone="warn" title={m.apps_unmoved_title()} testid="unmoved-paths">
+		<p>{m.apps_unmoved_desc()}</p>
+		<PersistPaths name={app.name} items={unmoved.map((path) => ({ path }))} ondone={moved} />
+	</Notice>
+{/if}
 
 <!-- each group of settings is its own card, two to a row; one form saves them all -->
 <form

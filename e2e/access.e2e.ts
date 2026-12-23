@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs';
+import { connect } from 'node:net';
 import { deleteSessionRow } from './auth';
 import { expect, ownTest, test } from './fixtures';
 
@@ -47,6 +48,32 @@ test.describe('without a session', () => {
 					}
 			}
 		expect(answered).toEqual([]);
+	});
+
+	// audit 2026-12-23: the terminal's upgrade listener parsed the address before it asked who is
+	// there, and an address that is no path threw: one request ended the panel
+	test('an upgrade request with a malformed address does not take the panel down', async ({
+		request
+	}) => {
+		const port = Number(process.env.PW_PORT ?? 4173);
+		for (const target of ['//', '/\\', 'http://', '//[']) {
+			const answer = await new Promise<string>((resolve) => {
+				let got = '';
+				const c = connect(port, '127.0.0.1', () =>
+					c.write(
+						`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: Upgrade\r\n` +
+							'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n' +
+							'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n'
+					)
+				);
+				c.on('data', (d) => (got += String(d)));
+				c.on('error', () => undefined);
+				c.on('close', () => resolve(got));
+			});
+			expect(answer, target).toBe('');
+			const health = await request.get(`http://127.0.0.1:${port}/api/health`);
+			expect(health.status(), target).toBe(200);
+		}
 	});
 
 	test('a malformed address is no server error', async ({ request }) => {

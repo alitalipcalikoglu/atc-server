@@ -56,6 +56,19 @@ export const sharedPath = z
 	}, 'path')
 	.transform((p) => p.replace(/\/+$/, ''));
 
+/** Under shared/ these names are the panel's: the deploy key, copies made before a deploy, copies set aside. */
+export const SHARED_RESERVED: readonly string[] = ['.ssh', '.before-deploy', '.replaced'];
+/** A path the app keeps across deploys (it lives under shared/). */
+export const keptPath = sharedPath.refine(
+	(p) => !SHARED_RESERVED.some((r) => p === r || p.startsWith(`${r}/`)),
+	'reserved'
+);
+/** A path inside another kept path is kept with it already: only the outer ones stay. */
+export function outerPaths(paths: readonly string[]): string[] {
+	const all = [...new Set(paths)];
+	return all.filter((p) => !all.some((q) => q !== p && p.startsWith(`${q}/`)));
+}
+
 export const sourceSchema = z.discriminatedUnion('kind', [
 	z.object({
 		kind: z.literal('git'),
@@ -140,7 +153,7 @@ export const appInput = z.object({
 	nodeEnv: nodeEnvValue.default('production'),
 	env: envSchema.default({}),
 	recipe: z.array(recipeStep).max(30).default(DEFAULT_RECIPE),
-	sharedPaths: z.array(sharedPath).max(50).default([]),
+	sharedPaths: z.array(keptPath).max(50).default([]).transform(outerPaths),
 	healthPath: z
 		.string()
 		.trim()
@@ -268,12 +281,43 @@ export const inRoot = (dir: string, root: string): string => (root ? `${dir}/${r
 /** Where the live release runs; null before the first deploy. */
 export const currentRoot = (row: AppRow, db?: Db): string | null =>
 	row.currentRelease && inRoot(row.currentRelease, releaseRoot(row, row.currentRelease, db));
+/** Every folder inside a release this app has lived in (the root folder setting, then and now). */
+export function releaseRoots(row: Pick<AppRow, 'id' | 'rootDir'>, db: Db = getDb()): string[] {
+	const made = db
+		.selectDistinct({ rootDir: deploy.rootDir })
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, 'app'), eq(deploy.targetId, row.id)))
+		.all();
+	return [...new Set([row.rootDir, ...made.map((r) => r.rootDir)])];
+}
+/** When the deploy that made the live release ended; null for a release no deploy recorded. */
+export function releaseFinished(
+	row: Pick<AppRow, 'id' | 'currentRelease'>,
+	db: Db = getDb()
+): string | null {
+	if (!row.currentRelease) return null;
+	return (
+		db
+			.select({ at: deploy.finishedAt })
+			.from(deploy)
+			.where(
+				and(
+					eq(deploy.targetId, row.id),
+					eq(deploy.targetKind, 'app'),
+					eq(deploy.releaseDir, row.currentRelease)
+				)
+			)
+			.orderBy(desc(deploy.id))
+			.limit(1)
+			.get()?.at ?? null
+	);
+}
 export function appRecipe(row: Pick<AppRow, 'recipe'>): RecipeStep[] {
 	return z.array(recipeStep).parse(JSON.parse(row.recipe));
 }
 
 export function appSharedPaths(row: Pick<AppRow, 'sharedPaths'>): string[] {
-	return z.array(z.string()).parse(JSON.parse(row.sharedPaths));
+	return outerPaths(z.array(z.string()).parse(JSON.parse(row.sharedPaths)));
 }
 
 /** One line per path -> list; blank lines dropped. */

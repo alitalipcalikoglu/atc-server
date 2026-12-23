@@ -10,7 +10,7 @@ import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
 import { SESSION_CHECK_MS, sessionWatch } from './session-watch.mjs';
-import { isOwnOrigin } from './origin.mjs';
+import { terminalUpgrade } from './upgrade.mjs';
 import {
 	PROXY_HEADER,
 	forwardedAddress,
@@ -52,7 +52,8 @@ const server = http.createServer((req, res) => {
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
-async function ask(req, path, init = {}) {
+async function ask(req, path, { signal, ...init } = {}) {
+	const limit = AbortSignal.timeout(5000);
 	const res = await fetch(`http://127.0.0.1:${PORT}/api/terminal/${path}`, {
 		...init,
 		headers: {
@@ -62,13 +63,13 @@ async function ask(req, path, init = {}) {
 			// the address was settled when the upgrade came in; vouch for it as Caddy does
 			...(PROXY_TOKEN ? { [PROXY_HEADER]: PROXY_TOKEN } : {})
 		},
-		signal: AbortSignal.timeout(5000)
+		signal: signal ? AbortSignal.any([signal, limit]) : limit
 	});
 	if (res.status === 401 || res.status === 403) return null;
 	if (!res.ok) throw new Error(`${path}: ${res.status}`);
 	return res.json();
 }
-const authorize = (req) => ask(req, 'auth');
+const authorize = (req, signal) => ask(req, 'auth', { signal });
 /** A new shell goes into the audit log, with who opened it, as whom and from where. */
 const opened = async (req, what) => {
 	const noted = await ask(req, 'opened', {
@@ -85,26 +86,15 @@ const shellOf = async (req, user) => {
 	return shell;
 };
 
-server.on('upgrade', (req, socket, head) => {
-	const url = new URL(req.url ?? '/', 'http://localhost');
-	if (url.pathname !== '/ws/terminal') return socket.destroy();
-	const own = { origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE };
-	if (!isOwnOrigin(req.headers.origin, own)) {
-		socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-		return socket.destroy();
-	}
-	authorize(req)
-		.then((auth) => {
-			if (!auth) {
-				socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-				return socket.destroy();
-			}
-			wss.handleUpgrade(req, socket, head, (ws) =>
-				bridgeTo(ws, req, url.searchParams.get('session'))
-			);
-		})
-		.catch(() => socket.destroy());
-});
+server.on(
+	'upgrade',
+	terminalUpgrade({
+		own: (req) => ({ origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE }),
+		authorize,
+		accept: (req, socket, head, session) =>
+			wss.handleUpgrade(req, socket, head, (ws) => bridgeTo(ws, req, session))
+	})
+);
 
 // Signing out, a revoked session or a changed password also ends the terminals opened with it, the
 // ones whose page was left included.

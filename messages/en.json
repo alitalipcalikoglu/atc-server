@@ -1864,6 +1864,7 @@
 			"match": { "countPlural=one": "{count} new file", "countPlural=*": "{count} new files" }
 		}
 	],
+	"apps_writes_unmoved": "a persistent path, but its files are still inside this release; no deploy starts until they are moved",
 	"apps_writes_persist": "Make persistent…",
 	"apps_writes_persist_title": "Make {path} persistent?",
 	"apps_writes_persist_desc": "{name} stops for a moment. The contents of {path} move under shared/, are linked into the release and the app restarts. No file is deleted; later deploys keep them.",
@@ -1880,8 +1881,11 @@
 		}
 	],
 	"apps_field_shared_paths": "Persistent paths",
-	"apps_field_shared_paths_help": "One release-relative path per line (uploads, data/app.db). They live under shared/ and are linked into every release, so uploads and database files survive deploys. A path the release lacks is created as an empty directory; the app creates .db, .sqlite and .sqlite3 files itself on its first start. Optional.",
-	"apps_error_shared_paths": "Invalid paths: only letters, digits, dots, dashes and / are allowed; .. and a leading / are not.",
+	"apps_field_shared_paths_help": "One release-relative path per line (uploads, data/app.db). They live under shared/ and are linked into every release, so uploads and database files survive deploys. A path the release lacks is created as an empty directory; the app creates .db, .sqlite and .sqlite3 files itself on its first start. A path the running release already holds files for is not added here: “Make persistent…” on the Overview tab moves them. Optional.",
+	"apps_error_shared_paths": "Invalid paths: only letters, digits, dots, dashes and / are allowed; .. and a leading / are not. The names .ssh, .replaced and .before-deploy belong to the panel.",
+	"apps_error_shared_unmoved": "The running release holds files at these paths: {paths}. Writing a path here does not move them; move them with “Make persistent…” in the notice at the top of the page.",
+	"apps_unmoved_title": "The files have to be moved first",
+	"apps_unmoved_desc": "The running release holds files at these paths. Making one persistent stops the app for a moment, moves the files under shared/ and adds the path to the list.",
 	"apps_group_app": "Application",
 	"apps_group_app_desc": "Source, entry script, Node version and the paths kept across deploys.",
 	"apps_group_process": "Process",
