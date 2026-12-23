@@ -1,9 +1,9 @@
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appDirOf, secureAllApps, secureAppDir } from './app-dir.ts';
+import { appDirOf, secureAllApps, secureAppDir, unsecuredApps } from './app-dir.ts';
 
 const me = { uid: process.getuid!(), gid: process.getgid!() };
 const mode = (p: string) => lstatSync(p).mode & 0o7777;
@@ -64,6 +64,30 @@ describe('the folder of an app', () => {
 		expect(await secureAllApps(root, passwd)).toBe(1);
 		expect(mode(dir)).toBe(0o1770);
 		expect(mode(join(root, 'foreign'))).toBe(0o755);
+	});
+
+	// audit 2026-12-23: a folder that could not be secured was a line in the agent's log and no more,
+	// while the app went on running with a log folder of its own
+	it('names the apps whose folder it could not secure, until it can or the app is gone', async () => {
+		const { root, dir } = fresh();
+		const passwd = join(root, 'passwd');
+		// `logs` is a link of the owner of the protected parts, to something that is no folder
+		writeFileSync(passwd, `app-shop:x:${me.uid + 1}:${me.gid}::${dir}:/usr/sbin/nologin\n`);
+		rmSync(join(dir, 'logs'), { recursive: true });
+		writeFileSync(join(root, 'file'), '');
+		symlinkSync(join(root, 'file'), join(dir, 'logs'));
+		expect(await secureAllApps(root, passwd)).toBe(0);
+		expect(await unsecuredApps(root)).toEqual(['shop']);
+		// put right, which a start of the app does as well: no longer named
+		rmSync(join(dir, 'logs'));
+		await secureAppDir(dir, me);
+		expect(await unsecuredApps(root)).toEqual([]);
+		// an app that is removed is not named for ever
+		writeFileSync(join(root, 'blog'), '');
+		await expect(secureAppDir(join(root, 'blog'), me)).rejects.toThrow(/not a directory/);
+		expect(await unsecuredApps(root)).toEqual(['blog']);
+		rmSync(join(root, 'blog'));
+		expect(await unsecuredApps(root)).toEqual([]);
 	});
 
 	it('knows an app folder by its log folder', () => {

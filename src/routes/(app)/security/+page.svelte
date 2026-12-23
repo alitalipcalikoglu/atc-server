@@ -81,6 +81,7 @@
 	users={data.users ?? []}
 	jails={data.fail2ban?.jails ?? []}
 	sshPorts={data.firewall?.sshPorts ?? data.ssh?.ports ?? []}
+	firewallOn={data.firewall?.active ?? false}
 	onjob={startJob}
 />
 <JobDialog bind:jobId title={jobTitle} />

@@ -21,10 +21,12 @@ import {
 	type SecurityFindingCode,
 	type SecurityTab,
 	type SshView,
-	type UserView
+	type UserView,
+	undoView
 } from '#lib/security.js';
 import { ruleCovers, sshReach } from '#lib/shared/firewall.js';
 import { Cached } from '#lib/server/cache.js';
+import { vpnUnguarded } from '#lib/server/vpn/view.js';
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
 
@@ -54,13 +56,14 @@ export const invalidateFindings = (): void => findingsCache.invalidate();
 
 /** What is wrong right now; `null` when the host cannot be queried. */
 export async function findingsNow(): Promise<SecurityFindingCode[] | null> {
-	const [fw, ssh, f2b, open] = await Promise.all([
+	const [fw, ssh, f2b, open, unguarded] = await Promise.all([
 		soft(firewallStatus()),
 		soft(sshConfig()),
 		soft(fail2banStatus()),
-		dockerOpen()
+		dockerOpen(),
+		vpnUnguarded()
 	]);
-	return fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open) : null;
+	return fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open, unguarded) : null;
 }
 
 export type SecurityData = {
@@ -83,6 +86,8 @@ function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): F
 		sshPorts: fw.sshPorts,
 		ssh: sshReach(fw.rules, fw.sshPorts, fw.defaultIncoming),
 		dockerOpen: open,
+		undo: undoView(fw.undo),
+		undone: fw.undone,
 		rules: fw.rules.map((r) => ({
 			num: r.num,
 			to: r.to,
@@ -116,18 +121,19 @@ export async function usersView(): Promise<UserView[] | null> {
 /** Loads only what the tab shows; the overview needs all three status sources. */
 export async function loadSecurity(tab: SecurityTab, q = ''): Promise<SecurityData> {
 	const all = tab === 'overview';
-	const [fw, ssh, f2b, users, open] = await Promise.all([
+	const [fw, ssh, f2b, users, open, unguarded] = await Promise.all([
 		all || tab === 'firewall' ? soft(firewallStatus()) : null,
 		// the users tab writes the connect command of a key, with the port SSH really listens on
 		all || tab === 'ssh' || tab === 'users' ? soft(sshConfig()) : null,
 		all || tab === 'fail2ban' ? soft(fail2banStatus()) : null,
 		tab === 'users' ? usersView() : null,
-		all || tab === 'firewall' ? dockerOpen() : []
+		all || tab === 'firewall' ? dockerOpen() : [],
+		all ? vpnUnguarded() : []
 	]);
 	return {
-		findings: all && fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open) : [],
+		findings: all && fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open, unguarded) : [],
 		firewall: fw && toFirewallView(fw, open),
-		ssh: ssh && { ...ssh },
+		ssh: ssh && { ...ssh, undo: undoView(ssh.undo) },
 		users,
 		fail2ban: f2b && {
 			...f2b,

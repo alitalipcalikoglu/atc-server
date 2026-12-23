@@ -2,8 +2,9 @@
 // on a Caddy reload) the panel re-attaches within the grace period and gets the scrollback replayed.
 import { spawn, type IPty } from 'node-pty';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { parsePasswd } from './users.ts';
+import { ROOT_ENV, setAndRun, writeAccountEnv } from '../account-env.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { log } from '../log.ts';
@@ -103,7 +104,9 @@ export function shellCommand(
  */
 export function asAccount(
 	program: { file: string; args: string[] },
-	account: { name: string; gid: number }
+	account: { name: string; gid: number },
+	/** The shell's variables (account-env.ts): setpriv is root and gets none of them. */
+	envFile?: string
 ): { file: string; args: string[] } {
 	return {
 		file: '/usr/bin/setpriv',
@@ -112,11 +115,15 @@ export function asAccount(
 			`--regid=${account.gid}`,
 			'--init-groups',
 			'--',
-			program.file,
-			...program.args
+			...(envFile === undefined
+				? [program.file, ...program.args]
+				: setAndRun(envFile, program.file, program.args))
 		]
 	};
 }
+
+/** How long the file of a shell's variables stays: the shell reads it as it starts. */
+const ENV_FILE_MS = 60_000;
 
 defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }) => {
 	if (sessions.size >= MAX_SESSIONS)
@@ -129,32 +136,40 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 	const shell = program.shell;
 	const id = randomUUID();
 	const dir = container ? '/' : (cwd ?? account.home);
+	const own: Record<string, string> = {
+		...(container ? {} : env),
+		...(path?.length ? { ATC_SHELL_PATH: path.join(':') } : {}),
+		TERM: 'xterm-256color',
+		HOME: account.home,
+		USER: name,
+		LOGNAME: name,
+		SHELL: shell,
+		PATH:
+			account.uid === 0
+				? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+				: '/usr/local/bin:/usr/bin:/bin',
+		LANG: 'C.UTF-8',
+		ATC_TERMINAL: '1'
+	};
 	// only a root agent can switch accounts; the tests run it as a plain user
-	const started =
-		process.getuid?.() === 0 && account.uid !== 0 && !container
-			? asAccount(program, account)
-			: program;
-	const pty = spawn(started.file, started.args, {
-		name: 'xterm-256color',
-		cols,
-		rows,
-		cwd: dir,
-		env: {
-			...(container ? {} : env),
-			...(path?.length ? { ATC_SHELL_PATH: path.join(':') } : {}),
-			TERM: 'xterm-256color',
-			HOME: account.home,
-			USER: name,
-			LOGNAME: name,
-			SHELL: shell,
-			PATH:
-				account.uid === 0
-					? '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
-					: '/usr/local/bin:/usr/bin:/bin',
-			LANG: 'C.UTF-8',
-			ATC_TERMINAL: '1'
-		}
-	});
+	const switches = process.getuid?.() === 0 && account.uid !== 0 && !container;
+	const envFile = switches ? await writeAccountEnv(account.uid, own) : undefined;
+	const forget = () => void (envFile && rm(envFile, { force: true }).catch(() => undefined));
+	const started = switches ? asAccount(program, account, envFile) : program;
+	let pty: IPty;
+	try {
+		pty = spawn(started.file, started.args, {
+			name: 'xterm-256color',
+			cols,
+			rows,
+			cwd: dir,
+			env: switches ? { ...ROOT_ENV } : own
+		});
+	} catch (err) {
+		forget();
+		throw err;
+	}
+	if (envFile) setTimeout(forget, ENV_FILE_MS).unref();
 	const s: Session = {
 		id,
 		user: container ? `docker:${container}` : name,
@@ -177,6 +192,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 		s.attach?.(buf);
 	});
 	pty.onExit(({ exitCode }) => {
+		forget();
 		s.exitCode = exitCode;
 		s.onExit?.();
 		setTimeout(() => sessions.delete(id), 5000).unref();

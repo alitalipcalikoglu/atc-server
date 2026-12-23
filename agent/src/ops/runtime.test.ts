@@ -27,6 +27,29 @@ vi.mock('../worker.ts', () => ({
 	}
 }));
 
+// what gpgv says is tried on real lists in node-signature.test.ts
+type Signer = (...a: unknown[]) => Promise<{ key: string; signer: string }>;
+const signed = vi.hoisted(() => {
+	const by: Signer = () => Promise.resolve({ key: 'KEY', signer: 'Somebody <some@body.example>' });
+	return { by, asked: [] as unknown[][] };
+});
+vi.mock('../node-signature.ts', () => ({
+	signedBy: (...a: unknown[]) => {
+		signed.asked.push(a);
+		return signed.by(...a);
+	}
+}));
+
+// packages are not asked about on the machine the tests run on
+const ensured = vi.hoisted(() => [] as string[]);
+vi.mock('./remote-disks.ts', () => ({
+	ensurePackage: (id: string) => {
+		ensured.push(id);
+		return Promise.reject(new Error('no package manager here'));
+	}
+}));
+
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { callOp } from './op-call.ts';
 import { findSum, ownRuntimes, readEngines, runtimePath } from './runtime.ts';
 
@@ -35,6 +58,7 @@ const FILE = `node-${V}-linux-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.
 let archive: Buffer;
 let sums: string;
 let body: () => BodyInit;
+let signature: () => Response;
 let downloads = 0;
 
 beforeAll(() => {
@@ -47,6 +71,9 @@ beforeAll(() => {
 beforeEach(() => {
 	sums = `${'0'.repeat(64)}  other.tar.gz\n${createHash('sha256').update(archive).digest('hex')}  ${FILE}\n`;
 	body = () => new Uint8Array(archive);
+	signature = () => new Response(new Uint8Array([1, 2, 3]));
+	signed.by = () => Promise.resolve({ key: 'KEY', signer: 'Somebody <some@body.example>' });
+	signed.asked.length = 0;
 	downloads = 0;
 	ran.length = 0;
 	vi.stubGlobal('fetch', (url: string) => {
@@ -54,9 +81,11 @@ beforeEach(() => {
 		return Promise.resolve(
 			url.endsWith('SHASUMS256.txt')
 				? new Response(sums)
-				: url.endsWith('index.json')
-					? Response.json([{ version: V, lts: 'Krypton' }])
-					: new Response(body(), { headers: { 'content-length': String(archive.length) } })
+				: url.endsWith('SHASUMS256.txt.sig')
+					? signature()
+					: url.endsWith('index.json')
+						? Response.json([{ version: V, lts: 'Krypton' }])
+						: new Response(body(), { headers: { 'content-length': String(archive.length) } })
 		);
 	});
 });
@@ -89,17 +118,48 @@ describe('node versions', () => {
 
 	it('installs, lists, does not download twice and removes', async () => {
 		const seen: string[] = [];
-		const r = await callOp('runtime.install', { version: V }, (_e, d) =>
-			seen.push((d as { phase: string }).phase)
+		const said: string[] = [];
+		const r = await callOp('runtime.install', { version: V }, (e, d) =>
+			e === 'log'
+				? said.push((d as { line: string }).line)
+				: seen.push((d as { phase: string }).phase)
 		);
 		expect(r.path).toBe(runtimePath(V));
 		expect([...new Set(seen)]).toEqual(['checksums', 'download', 'extract']);
+		// who signed the list of sums is in the log of the job, without an address
+		expect(said).toEqual(['-- the list of sums is signed by Somebody (KEY)']);
+		expect(signed.asked).toEqual([[V, Buffer.from(sums), Buffer.from([1, 2, 3])]]);
+		// the program that checks is asked for first; that it could not be installed is said by the
+		// check itself, not by a failed installation of a package
+		expect(ensured).toContain('gpgv');
 		expect(readdirSync(dir)).toHaveLength(1);
 		vi.stubGlobal('fetch', () => Promise.reject(new Error('no second download')));
 		expect((await callOp('runtime.install', { version: V })).bin).toBe(r.bin);
 		expect((await callOp('runtime.list', {})).runtimes.map((x) => x.version)).toEqual([V]);
 		await callOp('runtime.remove', { version: V });
 		expect(existsSync(r.path)).toBe(false);
+	});
+
+	// audit 2026-12-23: the list of sums came from where the archive comes from; whoever answered
+	// there could name the sum of an archive of their own
+	it("a list of sums Node's release team did not sign is not used: no archive is asked for", async () => {
+		const detail = { reason: 'signature', why: 'unknown_key', version: V, key: 'ABCD' };
+		signed.by = () => Promise.reject(new AgentError('exec_failed', 'unknown key', detail));
+		await expect(callOp('runtime.install', { version: V })).rejects.toMatchObject({ detail });
+		expect(downloads).toBe(0);
+		expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([]);
+	});
+
+	it('a release without a signature is asked about as one, and a list too long is not read', async () => {
+		signature = () => new Response(null, { status: 404 });
+		await callOp('runtime.install', { version: V });
+		expect(signed.asked[0]?.[2]).toBeNull();
+		await callOp('runtime.remove', { version: V });
+		signature = () => new Response(new Uint8Array(64 * 1024 + 1));
+		await expect(callOp('runtime.install', { version: V })).rejects.toThrow(/larger than/);
+		signature = () => new Response('', { status: 503 });
+		await expect(callOp('runtime.install', { version: V })).rejects.toThrow(/HTTP 503/);
+		expect(downloads).toBe(1);
 	});
 
 	// audit 2026-12-23: Node's archives name an ordinary account as the owner of their files, and tar

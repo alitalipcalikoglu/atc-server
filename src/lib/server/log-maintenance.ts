@@ -5,7 +5,13 @@ import { getMaintenance, type MaintenanceSettings } from '#lib/server/maintenanc
 import { MB, type LogKind } from '#lib/maintenance.js';
 
 type Agent = Pick<typeof realAgent, 'call'>;
-export type LogUsage = { appsBytes: number; dockerBytes: number; journalBytes: number };
+export type LogUsage = {
+	appsBytes: number;
+	dockerBytes: number;
+	journalBytes: number;
+	/** Apps whose logs are neither limited nor cleared: their log folder is not in its safe layout. */
+	skipped?: string[];
+};
 
 export function logUsage(parts?: LogKind[], a: Agent = realAgent): Promise<LogUsage> {
 	return a.call('logs.usage', parts ? { parts } : {}, { timeoutMs: 30_000 });
@@ -15,7 +21,7 @@ export function logUsage(parts?: LogKind[], a: Agent = realAgent): Promise<LogUs
 export async function applyLogLimits(
 	s: MaintenanceSettings = getMaintenance(),
 	a: Agent = realAgent
-): Promise<{ rotated: number; truncated: number }> {
+): Promise<{ rotated: number; truncated: number; skipped?: string[] }> {
 	await a.call(
 		'logs.configure',
 		{ journalDays: s.journalDays, journalMaxMb: s.journalMaxMb },
@@ -29,14 +35,18 @@ export async function applyLogLimits(
 		),
 		a.call('logs.trimDocker', { maxBytes: s.dockerLogsMaxMb * MB }, { timeoutMs: 300_000 })
 	]);
-	return { rotated: apps.rotated, truncated: docker.truncated };
+	return {
+		rotated: apps.rotated,
+		truncated: docker.truncated,
+		...(apps.skipped?.length ? { skipped: apps.skipped } : {})
+	};
 }
 
 export async function clearLogs(
 	target: LogKind,
 	id?: string,
 	a: Agent = realAgent
-): Promise<{ freedBytes: number }> {
+): Promise<{ freedBytes: number; skipped?: string[] }> {
 	const r = await a.call('logs.clear', id ? { target, id } : { target }, { timeoutMs: 120_000 });
-	return { freedBytes: r.freedBytes };
+	return { freedBytes: r.freedBytes, ...(r.skipped?.length ? { skipped: r.skipped } : {}) };
 }

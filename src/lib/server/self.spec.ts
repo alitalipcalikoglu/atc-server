@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('#lib/server/agent/client.js', () => ({
-	agent: {
-		call: vi.fn(() => Promise.resolve({ usage: { rssBytes: 50_000_000, cpuPct: 0.4 } }))
-	}
-}));
+const call = vi.hoisted(() =>
+	vi.fn(() => Promise.resolve<unknown>({ usage: { rssBytes: 50_000_000, cpuPct: 0.4 } }))
+);
+vi.mock('#lib/server/agent/client.js', () => ({ agent: { call } }));
 vi.mock('#lib/shared/node/self-usage.js', () => ({
 	selfUsage: () => ({ rssBytes: 60_000_000, cpuPct: 1.5 })
 }));
@@ -12,7 +11,7 @@ vi.mock('#lib/shared/node/self-usage.js', () => ({
 import { createDb, runMigrations } from './db/index.js';
 import { selfSample } from './db/schema.js';
 import { openAlertCount } from './notify/events.js';
-import { pruneSelf, sampleSelf, selfHistory, tellWorkers } from './self.js';
+import { pruneSelf, sampleSelf, selfHistory, tellFolders, tellWorkers } from './self.js';
 
 describe('panel self history', () => {
 	it('writes a row a minute and gives the last day in 15-minute averages', async () => {
@@ -51,5 +50,27 @@ it('raises an alert while heavy work has no limits or is held back', () => {
 	tellWorkers('waiting', db);
 	expect(openAlertCount(db)).toBe(1);
 	tellWorkers('limited', db);
+	expect(openAlertCount(db)).toBe(0);
+});
+
+// audit 2026-12-23: an app folder the agent could not bring to its safe layout was only a line in
+// the agent's log
+it('raises an alert for each app folder that is not in its safe layout, and closes it', async () => {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	tellFolders([], db);
+	expect(openAlertCount(db)).toBe(0);
+	tellFolders(['shop', 'blog'], db);
+	tellFolders(['shop', 'blog'], db);
+	expect(openAlertCount(db)).toBe(2);
+	tellFolders(['blog'], db);
+	expect(openAlertCount(db)).toBe(1);
+	tellFolders([], db);
+	expect(openAlertCount(db)).toBe(0);
+	// the sampler of every minute passes on what the agent's answer names
+	call.mockResolvedValueOnce({ usage: { rssBytes: 1, cpuPct: 0.1 }, unsecured: ['shop'] });
+	await sampleSelf(db, new Date());
+	expect(openAlertCount(db)).toBe(1);
+	await sampleSelf(db, new Date());
 	expect(openAlertCount(db)).toBe(0);
 });

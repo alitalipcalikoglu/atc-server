@@ -31,6 +31,21 @@ function spaceText(detail: unknown): string | null {
 	return noSpaceText({ path: d.path, free: d.free, need: d.need });
 }
 
+/** The agent did not take a Node release because of the signature on its list of sums. */
+export function signatureText(detail: unknown): string | null {
+	const d = detail as { reason?: unknown; why?: unknown; version?: unknown; key?: unknown } | null;
+	if (d?.reason !== 'signature') return null;
+	const version = typeof d.version === 'string' ? d.version : '';
+	if (d.why === 'unknown_key')
+		return m.agent_error_node_key_unknown({
+			version,
+			key: typeof d.key === 'string' ? d.key : '?'
+		});
+	if (d.why === 'missing') return m.agent_error_node_unsigned({ version });
+	if (d.why === 'no_verifier') return m.agent_error_node_no_verifier({ version });
+	return m.agent_error_node_signature_bad({ version });
+}
+
 /** What code that calls the agent needs of it: tests pass a fake with this shape. */
 export type AgentLike = {
 	call<N extends OpName>(
@@ -129,7 +144,9 @@ class AgentClient {
 						? busyText(frame.data.error.detail)
 						: frame.data.error.code === 'no_space'
 							? (spaceText(frame.data.error.detail) ?? frame.data.error.message)
-							: (resourceBusyText(frame.data.error.detail) ?? frame.data.error.message),
+							: (resourceBusyText(frame.data.error.detail) ??
+								signatureText(frame.data.error.detail) ??
+								frame.data.error.message),
 					frame.data.error.detail
 				)
 			);

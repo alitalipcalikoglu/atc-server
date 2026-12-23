@@ -65,7 +65,18 @@ export const networkOps = {
 			 * server, so a firewall in front of it (the provider's) or a wrong address is to blame.
 			 */
 			portPackets: nonNeg.nullable().optional(),
-			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2)
+			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2),
+			/**
+			 * Guarded ports whose rule is not in Docker's chain right now: what Docker forwards to one
+			 * of them passes the host's firewall by until the agent has set it (it keeps trying).
+			 * Older agents leave it out.
+			 */
+			unguarded: z
+				.array(z.object({ port: z.number().int(), proto: z.enum(['tcp', 'udp']) }))
+				.max(2000)
+				.optional(),
+			/** False when the record of the guards or the chain cannot be read: nothing can be said. */
+			guardsKnown: z.boolean().optional()
 		})
 	},
 	'vpn.install': {
@@ -105,7 +116,11 @@ export const networkOps = {
 							.object({
 								port: z.number().int().min(1).max(65535),
 								proto: z.enum(['tcp', 'udp']),
-								/** `docker`: a published container port (DOCKER-USER), `host`: ufw. */
+								/**
+								 * `docker`: a container's own published port, which cannot be closed without
+								 * Docker's chain; `host`: any other. Both are closed in ufw and, where Docker
+								 * runs, on its path (DOCKER-USER) too.
+								 */
 								via: z.enum(['host', 'docker']),
 								/** The VPN addresses let in; null: every device on wg0. */
 								devices: z.array(ipv4).max(VPN_MAX_DEVICES).nullable()

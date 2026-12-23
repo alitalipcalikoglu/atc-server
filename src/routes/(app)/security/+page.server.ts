@@ -12,10 +12,12 @@ import {
 	fail2banConfigAction,
 	firewallAction,
 	installFail2banAction,
+	keepChangeAction,
 	passwordAction,
 	removeKeyAction,
 	sshAction,
-	sudoAction
+	sudoAction,
+	undoChangeAction
 } from '#lib/server/security-actions.js';
 import { loadSecurity, refreshingFindings } from '#lib/server/security-view.js';
 import { SECURITY_TABS } from '#lib/security.js';
@@ -40,6 +42,8 @@ export const actions: Actions = {
 	addRule: refreshingFindings(addRuleAction),
 	deleteRule: refreshingFindings(deleteRuleAction),
 	ssh: refreshingFindings(sshAction),
+	keepChange: refreshingFindings(keepChangeAction),
+	undoChange: refreshingFindings(undoChangeAction),
 	password: refreshingFindings(passwordAction),
 	addUser: refreshingFindings(addUserAction),
 	deleteUser: refreshingFindings(deleteUserAction),

@@ -13,8 +13,11 @@ export const findingTitles: Record<SecurityFindingCode, () => string> = {
 	firewall_off: m.security_finding_firewall_off,
 	firewall_missing: m.security_finding_firewall_missing,
 	docker_ports_open: m.security_finding_docker_ports,
+	vpn_ports_unguarded: m.security_finding_vpn_unguarded,
 	ssh_password_on: m.security_finding_ssh_password_on,
 	ssh_root_password: m.security_finding_ssh_root_password,
+	ssh_change_waiting: m.security_finding_ssh_waiting,
+	firewall_change_waiting: m.security_finding_firewall_waiting,
 	fail2ban_missing: m.security_finding_fail2ban_missing,
 	fail2ban_inactive: m.security_finding_fail2ban_inactive
 };
@@ -22,8 +25,11 @@ export const findingDescriptions: Record<SecurityFindingCode, () => string> = {
 	firewall_off: m.security_finding_firewall_off_desc,
 	firewall_missing: m.security_finding_firewall_missing_desc,
 	docker_ports_open: m.security_finding_docker_ports_desc,
+	vpn_ports_unguarded: m.security_finding_vpn_unguarded_desc,
 	ssh_password_on: m.security_finding_ssh_password_on_desc,
 	ssh_root_password: m.security_finding_ssh_root_password_desc,
+	ssh_change_waiting: m.security_finding_change_waiting_desc,
+	firewall_change_waiting: m.security_finding_change_waiting_desc,
 	fail2ban_missing: m.security_finding_fail2ban_missing_desc,
 	fail2ban_inactive: m.security_finding_fail2ban_inactive_desc
 };

@@ -2,18 +2,15 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isProtected, looksBinary, strayLinks, onItself } from './fs.ts';
 import {
 	archiveKind,
 	checkEntries,
 	expansionCap,
-	isProtected,
-	looksBinary,
 	parseTarList,
 	parseUnzipList,
-	strayLinks,
-	topFolder,
-	onItself
-} from './fs.ts';
+	topFolder
+} from './archives.ts';
 import { absPath } from '../../../src/lib/shared/agent/ops.ts';
 
 describe('fs helpers', () => {

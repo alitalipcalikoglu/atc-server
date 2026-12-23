@@ -10,12 +10,15 @@ export function stream(
 	args: readonly string[],
 	ctx: OpContext,
 	timeoutMs: number,
-	env?: Record<string, string>
+	env?: Record<string, string>,
+	/** Written to the command's standard input. */
+	input?: string
 ): Promise<number> {
 	ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
 	return execLines(cmd, args, {
 		timeoutMs,
 		env,
+		input,
 		signal: ctx.signal,
 		worker: { quiet: false },
 		onLine: (line) => ctx.emit('log', { line })

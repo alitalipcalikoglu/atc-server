@@ -138,6 +138,12 @@ export const filesOps = {
 			.strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'fs.chmodTree': {
+		// The recursive half of `fs.chmod`: the agent runs it as a worker of its own. Links are left
+		// alone, nothing outside the tree is touched.
+		params: z.object({ path: absPath, mode: z.number().int().min(0).max(0o7777) }).strict(),
+		result: z.object({ ok: z.literal(true), changed: nonNeg })
+	},
 	'fs.chown': {
 		params: z
 			.object({

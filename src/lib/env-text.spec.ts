@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envToText, parseEnv } from './env-text.js';
+import { envToText, isLoaderName, loaderNames, parseEnv } from './env-text.js';
 
 describe('variables as text', () => {
 	it('reads comments, quotes and plain values', () => {
@@ -45,5 +45,19 @@ describe('variables as text', () => {
 	it('does not swallow the next lines after a lone quote', () => {
 		expect(parseEnv('A="abc\nB="x"\nC=3').env).toEqual({ A: '"abc', B: 'x', C: '3' });
 		expect(parseEnv('A="a" and "b"').env).toEqual({ A: '"a" and "b"' });
+	});
+
+	// audit 2026-12-23: nothing told the admin that these make every program load a library
+	it('names the variables the dynamic loader obeys', () => {
+		for (const key of ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT', 'LD_BIND_NOW'])
+			expect(isLoaderName(key)).toBe(true);
+		for (const key of ['LD', 'LD_', 'OLD_PRELOAD', 'XLD_PRELOAD', 'LDFLAGS', 'ld_preload'])
+			expect(isLoaderName(key)).toBe(false);
+		expect(
+			loaderNames(
+				'A=1\n# LD_PRELOAD=/commented.so\nLD_PRELOAD=/srv/x.so\nKEY="-----\nLD_AUDIT=in a value\n-----"\nLD_LIBRARY_PATH = /lib'
+			)
+		).toEqual(['LD_PRELOAD', 'LD_LIBRARY_PATH']);
+		expect(loaderNames('')).toEqual([]);
 	});
 });

@@ -340,6 +340,11 @@
 	{#if logs === null}
 		<FormError message={m.maintenance_logs_unavailable()} />
 	{:else}
+		{#if logs.skipped?.length}
+			<Notice tone="warn" title={m.maintenance_logs_skipped_title()} testid="logs-skipped">
+				{m.maintenance_logs_skipped({ apps: logs.skipped.join(', ') })}
+			</Notice>
+		{/if}
 		<RecordTable
 			label={m.maintenance_logs_title()}
 			items={logEntries}

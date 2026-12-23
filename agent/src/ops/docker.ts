@@ -55,6 +55,11 @@ defineOp('docker.install', async (_p, ctx) => {
 			JSON.stringify(
 				{
 					ip: '127.0.0.1',
+					// `ip` is for Docker's own bridge; every Compose project and every network made
+					// later is a bridge of its own and takes its default from here
+					'default-network-opts': {
+						bridge: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' }
+					},
 					'log-driver': 'json-file',
 					'log-opts': { 'max-size': '10m', 'max-file': '3' }
 				},
@@ -69,6 +74,9 @@ defineOp('docker.install', async (_p, ctx) => {
 	await forgetStarts('docker');
 	await step('systemctl', ['enable', '--now', 'docker'], { timeoutMs: 120_000 });
 	forgetVersion();
+	// ports the VPN guards were closed in the host's firewall only while there was no Docker to
+	// pass it by: from now on its chain holds them too (loaded here: that module reads this one)
+	await (await import('./vpn.ts')).restoreDockerGuards();
 	let ver: string | null;
 	try {
 		await version();

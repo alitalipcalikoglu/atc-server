@@ -19,7 +19,7 @@ vi.mock('../exec.ts', () => ({
 	execLines: () => Promise.resolve(0)
 }));
 const { findPlatform, PLATFORMS } = await import('./index.ts');
-const { restartSsh, restartSshOrGoBack } = await import('./sshd.ts');
+const { openSshPort, restartSsh, restartSshOrGoBack } = await import('./sshd.ts');
 const { parseOsRelease } = await import('./release.ts');
 
 const installer = readFileSync(new URL('../../../install.sh', import.meta.url), 'utf8');
@@ -101,6 +101,90 @@ describe('SSH that does not start with new settings', () => {
 			return Promise.resolve();
 		});
 		expect(restored).toBe(0);
+	});
+});
+
+// audit 2026-12-23: a rule that could not be added was swallowed and sshd moved to a port the
+// firewall kept shut; a firewall that could not be asked left the new settings in their file
+describe('the firewall on the port SSH moves to', () => {
+	type Rule = { to: string; action: string; from: string };
+	const wall = (
+		over: {
+			active?: boolean;
+			rules?: Rule[];
+			allow?: (rules: Rule[], port: number) => Promise<void>;
+			status?: () => Promise<never>;
+		} = {}
+	) => {
+		const rules = over.rules ?? [];
+		const allowed: number[] = [];
+		return {
+			allowed,
+			status:
+				over.status ??
+				(() =>
+					Promise.resolve({
+						installed: true,
+						active: over.active ?? true,
+						defaultIncoming: 'deny',
+						defaultOutgoing: 'allow',
+						rules: rules.map((r, i) => ({ num: i + 1, direction: 'IN', v6: false, ...r }))
+					})),
+			allow: async (port: number) => {
+				allowed.push(port);
+				if (over.allow) return over.allow(rules, port);
+				rules.push({ to: `${port}/tcp`, action: 'ALLOW', from: 'Anywhere' });
+			}
+		};
+	};
+	const moving = async (fw: ReturnType<typeof wall>) => {
+		let restored = 0;
+		const error = await openSshPort(
+			2222,
+			() => {
+				restored++;
+				return Promise.resolve();
+			},
+			fw as never
+		).then(
+			() => null,
+			(e: unknown) => e
+		);
+		return { error, restored };
+	};
+
+	it('opens the port and lets SSH move', async () => {
+		const fw = wall();
+		expect(await moving(fw)).toEqual({ error: null, restored: 0 });
+		expect(fw.allowed).toEqual([2222]);
+	});
+	it('adds nothing while the firewall is off', async () => {
+		const fw = wall({ active: false });
+		expect(await moving(fw)).toEqual({ error: null, restored: 0 });
+		expect(fw.allowed).toEqual([]);
+	});
+	it('puts the settings back when the rule cannot be added', async () => {
+		const fw = wall({ allow: () => Promise.reject(new Error('ufw exited with 1')) });
+		const { error, restored } = await moving(fw);
+		expect(error).toMatchObject({
+			code: 'exec_failed',
+			detail: { reason: 'ssh_port_shut', port: 2222 }
+		});
+		expect(String(error)).toContain('ufw exited with 1');
+		expect(restored).toBe(1);
+	});
+	it('puts them back when an earlier rule still refuses the port', async () => {
+		const fw = wall({ rules: [{ to: '2222/tcp', action: 'DENY', from: 'Anywhere' }] });
+		const { error, restored } = await moving(fw);
+		expect(error).toMatchObject({ detail: { reason: 'ssh_port_shut' } });
+		expect(restored).toBe(1);
+	});
+	it('puts them back when the firewall cannot be asked', async () => {
+		const fw = wall({ status: () => Promise.reject(new Error('ufw: locked')) });
+		const { error, restored } = await moving(fw);
+		expect(error).toMatchObject({ detail: { reason: 'ssh_port_shut' } });
+		expect(restored).toBe(1);
+		expect(fw.allowed).toEqual([]);
 	});
 });
 

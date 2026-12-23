@@ -13,11 +13,13 @@ import {
 	realpath,
 	rename,
 	rm,
-	utimes
+	utimes,
+	type FileHandle
 } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { defineOp } from './registry.ts';
+import { createIn, held, pinBelow } from '../pinned.ts';
 import { roomAt } from '../../../src/lib/shared/disk-room.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
@@ -161,51 +163,53 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 	return { files };
 });
 
-/** True when every folder between `root` and `path` is a real folder. */
-async function plainFolders(root: string, path: string): Promise<boolean> {
-	for (let dir = dirname(path); dir.length >= root.length; dir = dirname(dir)) {
-		if (!(await lstat(dir).catch(() => null))?.isDirectory()) return false;
-		if (dir === root) return true;
-	}
-	return false;
-}
-
 defineOp('sqlite.putBack', async ({ from, to }) => {
 	const files: string[] = [];
 	if (!(await lstat(from).catch(() => null))?.isDirectory()) return { files };
 	for (const e of await readdir(from, { recursive: true, withFileTypes: true })) {
 		if (!e.isFile()) continue;
 		const copy = join(e.parentPath, e.name);
-		const path = join(to, relative(from, copy));
-		if (!(await plainFolders(to, path))) continue;
-		const live = await lstat(path).catch(() => null);
-		if (live && !live.isFile()) continue;
-		// beside it first: the place may be on another disk than the copy
-		const fresh = `${path}.atc-new`;
-		await rm(fresh, { force: true });
-		const source = await open(copy, constants.O_RDONLY | constants.O_NOFOLLOW);
-		const st = await source.stat();
-		const out = await open(fresh, 'wx', 0o600);
+		const rel = relative(from, copy);
+		const path = join(to, rel);
+		// The folder of the database, with every folder on the way to it taken as itself, held open:
+		// all that follows happens in it through that handle. Audit 2026-12-23: the folders were
+		// looked at first and the file was then written and renamed by path; the folder is the app's,
+		// and a link put in place of one of them in between took root's write somewhere else.
+		const dir = await pinBelow(to, dirname(rel));
+		if (!dir) continue;
 		try {
-			const block = Buffer.alloc(1024 * 1024);
-			for (let n = 1; n > 0;) {
-				n = (await source.read(block, 0, block.length)).bytesRead;
-				if (n > 0) await out.write(block, 0, n);
+			const live = await lstat(held(dir, e.name)).catch(() => null);
+			if (live && !live.isFile()) continue;
+			// beside it first: the place may be on another disk than the copy
+			const fresh = `${e.name}.atc-new`;
+			await rm(held(dir, fresh), { force: true });
+			const source = await open(copy, constants.O_RDONLY | constants.O_NOFOLLOW);
+			let out: FileHandle | null = null;
+			try {
+				const st = await source.stat();
+				out = await createIn(dir, fresh, 0o600);
+				const block = Buffer.alloc(1024 * 1024);
+				for (let n = 1; n > 0;) {
+					n = (await source.read(block, 0, block.length)).bytesRead;
+					if (n > 0) await out.write(block, 0, n);
+				}
+				// the owner the rest of the folder was restored with; set on the open file, not by its
+				// name: the folder is the app's, and a link put under that name would be followed
+				const like = live ?? st;
+				await out.chown(like.uid, like.gid).catch(() => undefined);
+				await out.chmod(like.mode & 0o777);
+				await out.sync();
+			} finally {
+				await source.close();
+				await out?.close();
 			}
-			// the owner the rest of the folder was restored with; set on the open file, not by its
-			// name: the folder is the app's, and a link put under that name would be followed
-			const like = live ?? st;
-			await out.chown(like.uid, like.gid).catch(() => undefined);
-			await out.chmod(like.mode & 0o777);
-			await out.sync();
+			// the old log belongs to the old file: with the copy it would damage it
+			for (const s of BESIDE) await rm(held(dir, e.name + s), { force: true });
+			await rename(held(dir, fresh), held(dir, e.name));
+			files.push(path);
 		} finally {
-			await source.close();
-			await out.close();
+			await dir.close();
 		}
-		// the old log belongs to the old file: with the copy it would damage it
-		for (const s of BESIDE) await rm(path + s, { force: true });
-		await rename(fresh, path);
-		files.push(path);
 	}
 	return { files };
 });

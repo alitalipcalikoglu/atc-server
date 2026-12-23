@@ -52,9 +52,12 @@ describe('profileRepo', () => {
 				'API_KEY=your-api-key-here',
 				'PUBLIC_KEY_URL=https://example.com/key',
 				'PORT=3000',
-				'NODE_ENV=development'
+				'NODE_ENV=development',
+				// audit 2026-12-23: a repository proposed what the dynamic loader obeys
+				'LD_PRELOAD=./lib/fast.so',
+				'LD_LIBRARY_PATH=./lib'
 			].join('\n'),
-			'.env.sample': 'DATABASE_URL=other\nEXTRA=1'
+			'.env.sample': 'DATABASE_URL=other\nEXTRA=1\nLD_AUDIT=./audit.so'
 		}).env;
 		expect(env.map((e) => [e.key, e.secret, e.source])).toEqual([
 			['DATABASE_URL', false, '.env.example'],

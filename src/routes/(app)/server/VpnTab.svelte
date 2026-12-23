@@ -335,6 +335,11 @@
 		{#if !vpn.firewallActive}
 			<Notice tone="warn" title={m.vpn_firewall_off_title()}>{m.vpn_firewall_off()}</Notice>
 		{/if}
+		{#if vpn.unguarded.length}
+			<Notice tone="warn" title={m.vpn_unguarded_title()} testid="vpn-unguarded">
+				{m.vpn_unguarded({ ports: vpn.unguarded.join(', ') })}
+			</Notice>
+		{/if}
 		<RecordTable
 			label={m.vpn_rules_title()}
 			testid="vpn-rules"

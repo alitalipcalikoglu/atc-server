@@ -19,6 +19,7 @@ vi.mock('#lib/server/vpn/apply.js', () => ({
 
 import {
 	addKeyAction,
+	addUserAction,
 	generateKeyAction,
 	addRuleAction,
 	banAction,
@@ -27,10 +28,12 @@ import {
 	fail2banConfigAction,
 	firewallAction,
 	installFail2banAction,
+	keepChangeAction,
 	passwordAction,
 	removeKeyAction,
 	sshAction,
-	sudoAction
+	sudoAction,
+	undoChangeAction
 } from './security-actions.js';
 import { fakeSecurity, resetFakeSecurity, setFirewall } from './security.js';
 import { getJob, resetJobs } from './jobs.js';
@@ -70,6 +73,57 @@ describe('security actions', () => {
 			'security.firewall.enable',
 			'security.firewall.disable'
 		]);
+	});
+
+	// audit 2026-12-23: a change that shut the administrator out stayed for good
+	it('keeps a change on trial, or puts the earlier settings back, and audits both', async () => {
+		const move = () =>
+			sshAction(
+				event({
+					port: '2222',
+					permitRootLogin: 'prohibit-password',
+					passwordAuthentication: 'true'
+				})
+			);
+		vpn.applied = 0;
+		vpn.rules = [];
+		expect(await move()).toMatchObject({ ok: true });
+		expect(await keepChangeAction(event({ area: 'ssh' }))).toMatchObject({
+			kind: 'keepChange',
+			ok: true,
+			kept: true
+		});
+		expect(fakeSecurity().ssh.port).toBe(2222);
+		// nothing waits any more: said, not an error
+		expect(await keepChangeAction(event({ area: 'ssh' }))).toMatchObject({ ok: true, kept: false });
+		expect(await undoChangeAction(event({ area: 'ssh' }))).toMatchObject({
+			ok: true,
+			undone: false
+		});
+		expect(vpn.applied).toBe(0);
+
+		// with SSH only from the VPN, the guard follows the port back as it followed it there
+		vpn.rules = [{ kind: 'ssh' }];
+		await sshAction(
+			event({ port: '2200', permitRootLogin: 'prohibit-password', passwordAuthentication: 'true' })
+		);
+		vpn.applied = 0;
+		expect(await undoChangeAction(event({ area: 'ssh' }))).toMatchObject({
+			kind: 'undoChange',
+			ok: true,
+			undone: true
+		});
+		expect(fakeSecurity().ssh.port).toBe(2222);
+		expect(vpn.applied).toBe(1);
+		expect(audits.map((a) => `${a.action} ${a.target}`).filter((a) => a.includes('undo'))).toEqual([
+			'security.undo.keep ssh',
+			'security.undo.keep ssh',
+			'security.undo.now ssh',
+			'security.undo.now ssh'
+		]);
+		// an area the panel does not know is refused before anything is asked
+		expect(await keepChangeAction(event({ area: 'cron' }))).toMatchObject({ ok: false });
+		expect(await undoChangeAction(event({ area: '' }))).toMatchObject({ ok: false });
 	});
 
 	// regression: the VPN-only guard stayed on the old port, so the new SSH port was open to everyone
@@ -203,6 +257,26 @@ describe('security actions', () => {
 			)
 		).toMatchObject({ ok: false });
 		expect(JSON.stringify(audits)).not.toContain('a-long-password');
+	});
+
+	// audit 2026-12-23: the password is a line of what `chpasswd` reads; a line end in it named a
+	// second account
+	it('refuses a password with a line end in it, for a new account too', async () => {
+		const password = 'a-long-password-1\nroot:mine-now-123';
+		const changed = await passwordAction(event({ name: 'deploy', password, confirm: password }));
+		expect(changed).toMatchObject({
+			ok: false,
+			fieldErrors: { password: expect.any(String) as string }
+		});
+		const added = await addUserAction(
+			event({ name: 'newcomer', password, confirm: password, sudo: 'false' })
+		);
+		expect(added).toMatchObject({
+			ok: false,
+			fieldErrors: { password: expect.any(String) as string }
+		});
+		expect(fakeSecurity().users.map((u) => u.name)).not.toContain('newcomer');
+		expect(audits).toEqual([]);
 	});
 
 	it('grants sudo and protects root and the last sudo user', async () => {

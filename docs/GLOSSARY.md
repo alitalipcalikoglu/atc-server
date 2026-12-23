@@ -37,6 +37,7 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | güvenlik duvarı | ufw ile yönetilen port kuralları. | firewall |
 | kural | Güvenlik duvarı, VPN erişimi, bildirim ya da site yolu kuralı; önüne türünü yaz. | policy |
 | yasak | fail2ban'ın bir adresi engellemesi. | ban |
+| deneme süresi | SSH ya da güvenlik duvarı değişikliğinin, **Değişikliği koru** ile onaylanmazsa geri alındığı süre. | onay süresi, geri sayım, rollback süresi |
 | oturum | Panele ya da terminale açılmış giriş. | session |
 | iki adımlı doğrulama | Parolaya ek, kimlik doğrulayıcı uygulamadaki kod. | iki aşamalı doğrulama, 2FA |
 | kurtarma kodu | İki adımlı doğrulama için tek kullanımlık yedek kod. | yedek kod |

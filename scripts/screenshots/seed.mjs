@@ -38,6 +38,8 @@ const server = async () => {
 	const shown = { zone: 'Europe/Istanbul', dateStyle: 'dmy', clock: '24' };
 	await action('/settings?/saveDateTime', shown);
 	await action('/security?/firewall', { active: 'true' });
+	// turning it on is on trial: kept, or it is off again before the pictures are taken
+	await action('/security?/keepChange', { area: 'firewall' });
 	for (const port of ['80', '443'])
 		await action('/security?/addRule', { action: 'allow', port, proto: 'tcp' });
 	await job((await action('/security?/f2bInstall')).jobId);

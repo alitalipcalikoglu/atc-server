@@ -57,10 +57,33 @@ async function cleanLogs(dir: string): Promise<number> {
 }
 
 /**
+ * The app folders that could not be brought to the layout above, by name. The panel is told with
+ * every `agent.ping` and raises an alert. Audit 2026-12-23: only a line in the agent's log said so
+ * while the app went on running with a log folder of its own.
+ */
+const unsecured = new Set<string>();
+export async function unsecuredApps(root = APPS_DIR): Promise<string[]> {
+	// an app that was removed since has nothing left to protect
+	for (const name of unsecured)
+		if (!(await lstat(join(root, name)).catch(() => null))) unsecured.delete(name);
+	return [...unsecured].sort();
+}
+
+/**
  * Brings an app folder to the layout above; safe to repeat and while the app runs. A link that root
  * made (logs kept on another disk) stays: the app's account cannot have made it.
  */
-export async function secureAppDir(dir: string, { uid, gid }: Ids, owner = OWNER): Promise<void> {
+export async function secureAppDir(dir: string, ids: Ids, owner = OWNER): Promise<void> {
+	try {
+		await secure(dir, ids, owner);
+		unsecured.delete(basename(dir));
+	} catch (e) {
+		unsecured.add(basename(dir));
+		throw e;
+	}
+}
+
+async function secure(dir: string, { uid, gid }: Ids, owner: number): Promise<void> {
 	if (!(await holdDir(dir, owner, gid, 0o1770))) throw new Error(`${dir}: not a directory`);
 	const logs = join(dir, 'logs');
 	for (let tries = 0; ; tries++) {

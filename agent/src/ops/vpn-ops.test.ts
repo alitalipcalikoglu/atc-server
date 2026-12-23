@@ -1,0 +1,309 @@
+// The VPN operations against a stand-in for the server: its programs answer from a table and the
+// files of the VPN live in memory.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TaggedRule } from '../os/types.ts';
+
+type Answer = { code?: number; stdout?: string; stderr?: string } | Error;
+const host = vi.hoisted(() => ({
+	ran: [] as string[],
+	/** the first whose key the command line starts with answers */
+	answers: [] as [string, () => Answer][],
+	files: new Map<string, string>(),
+	removed: [] as string[],
+	tagged: null as TaggedRule[] | null,
+	setTagged: [] as TaggedRule[][],
+	linkUp: false
+}));
+const OURS =
+	/^\/(etc\/wireguard|etc\/atc-server|etc\/atc-vpn-guards|etc\/systemd\/system|var\/lib\/atc-server)(\/|$)/;
+
+vi.mock('../exec.ts', () => ({
+	exec: (cmd: string, args: string[], opts: { okCodes?: number[] } = {}) => {
+		const line = [cmd, ...args].join(' ');
+		host.ran.push(line);
+		let a: Answer = {};
+		if (line === 'ip link show wg0') a = { code: host.linkUp ? 0 : 1 };
+		const own = host.answers.find(([k]) => line.startsWith(k));
+		if (own) a = own[1]();
+		if (a instanceof Error) return Promise.reject(a);
+		const code = a.code ?? 0;
+		if (!(opts.okCodes ?? [0]).includes(code))
+			return Promise.reject(new Error(`${cmd} exited with ${code}`));
+		return Promise.resolve({ code, stdout: a.stdout ?? '', stderr: a.stderr ?? '' });
+	}
+}));
+vi.mock('../os/files.ts', async (actual) => ({
+	...(await actual<typeof import('../os/files.ts')>()),
+	hasProgram: () => Promise.resolve(true)
+}));
+vi.mock('./docker.ts', () => ({
+	DOCKER_SOCKET: '/nonexistent/docker.sock',
+	installed: () => Promise.resolve(false)
+}));
+vi.mock('../os/index.ts', async (actual) => ({
+	...(await actual<typeof import('../os/index.ts')>()),
+	platform: () => ({
+		firewall: {
+			status: () => Promise.resolve({ installed: true, active: true, rules: [] }),
+			tagged: () => Promise.resolve(host.tagged),
+			setTagged: (_tag: string, rules: TaggedRule[]) => {
+				host.setTagged.push(rules);
+				return Promise.resolve();
+			}
+		}
+	})
+}));
+vi.mock('node:fs/promises', async (actual) => {
+	const real = await actual<typeof import('node:fs/promises')>();
+	const missing = (path: string) =>
+		Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' }) as NodeJS.ErrnoException;
+	return {
+		...real,
+		mkdir: (path: string, ...rest: never[]) =>
+			OURS.test(path) ? Promise.resolve(undefined) : real.mkdir(path, ...rest),
+		access: (path: string, mode?: number) => {
+			if (!OURS.test(path)) return real.access(path, mode);
+			return host.files.has(path) ? Promise.resolve() : Promise.reject(missing(path));
+		},
+		chmod: (path: string, mode: number) =>
+			OURS.test(path) ? Promise.resolve() : real.chmod(path, mode),
+		readFile: (path: string, ...rest: never[]) => {
+			if (!OURS.test(path)) return real.readFile(path, ...rest);
+			const text = host.files.get(path);
+			return text === undefined ? Promise.reject(missing(path)) : Promise.resolve(text);
+		},
+		writeFile: (path: string, data: string, ...rest: never[]) => {
+			if (!OURS.test(path)) return real.writeFile(path, data, ...rest);
+			host.files.set(path, String(data));
+			return Promise.resolve();
+		},
+		rename: (from: string, to: string) => {
+			if (!OURS.test(from)) return real.rename(from, to);
+			host.files.set(to, host.files.get(from) ?? '');
+			host.files.delete(from);
+			return Promise.resolve();
+		},
+		rm: (path: string, ...rest: never[]) => {
+			if (!OURS.test(path)) return real.rm(path, ...rest);
+			host.removed.push(path);
+			host.files.delete(path);
+			return Promise.resolve();
+		}
+	};
+});
+
+import { callOp } from './op-call.ts';
+import { restoreDockerGuards } from './vpn.ts';
+
+const WG_CONF = '/etc/wireguard/wg0.conf';
+const GUARDS = '/var/lib/atc-server/vpn-guards.json';
+const off = {
+	enabled: false,
+	privateKey: 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=',
+	address: '10.88.0.1',
+	subnet: '10.88.0.0/24',
+	port: 51820,
+	peers: [],
+	dns: { enabled: false, names: [] },
+	guards: []
+};
+/** `systemctl show` of a unit that is known and in this state. */
+const shows = (state: string) => () => ({ stdout: `LoadState=loaded\nActiveState=${state}\n` });
+const unknown = () => ({ stdout: 'LoadState=not-found\nActiveState=inactive\n' });
+
+beforeEach(() => {
+	host.ran = [];
+	host.answers = [];
+	host.files = new Map([[WG_CONF, '[Interface]\nPrivateKey = …\n']]);
+	host.removed = [];
+	host.tagged = null;
+	host.setTagged = [];
+	host.linkUp = false;
+});
+
+// audit 2026-12-23: the exit codes 1 and 5 of `disable --now` counted as stopped
+describe('a VPN that does not stop', () => {
+	const stuck = () => {
+		host.linkUp = true;
+		host.answers.push(
+			['systemctl disable --now wg-quick@wg0', () => ({ code: 1, stderr: 'Job failed.' })],
+			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('failed')],
+			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
+			// taking the interface away by hand does not work either
+			['ip link delete dev wg0', () => ({ code: 1 })]
+		);
+	};
+
+	it('is not reported off: nothing of it is removed and no rule is touched', async () => {
+		stuck();
+		await expect(callOp('vpn.remove', {})).rejects.toMatchObject({
+			code: 'exec_failed',
+			detail: { reason: 'vpn_still_up', unit: 'wg-quick@wg0' }
+		});
+		expect(host.removed).toEqual([]);
+		expect(host.files.has(WG_CONF)).toBe(true);
+		expect(host.setTagged).toEqual([]);
+	});
+
+	it('fails the change that turns it off, before the firewall is touched', async () => {
+		stuck();
+		await expect(callOp('vpn.apply', off)).rejects.toMatchObject({
+			detail: { reason: 'vpn_still_up' }
+		});
+		expect(host.setTagged).toEqual([]);
+		expect(host.files.has(GUARDS)).toBe(false);
+	});
+
+	it('is stopped by taking its interface away when its unit could not', async () => {
+		host.linkUp = true;
+		host.answers.push(
+			['systemctl disable --now wg-quick@wg0', () => ({ code: 1 })],
+			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('failed')],
+			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
+			[
+				'ip link delete dev wg0',
+				() => {
+					host.linkUp = false;
+					return {};
+				}
+			]
+		);
+		expect(await callOp('vpn.apply', off)).toEqual({ ok: true, active: false });
+		expect(host.ran).toContain('ip link delete dev wg0');
+		expect(host.setTagged).toEqual([[]]);
+	});
+
+	it('says which service still runs when it is the DNS', async () => {
+		host.answers.push(
+			['systemctl disable --now atc-vpn-dns', () => ({ code: 1 })],
+			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', shows('active')]
+		);
+		await expect(callOp('vpn.remove', {})).rejects.toMatchObject({
+			detail: { reason: 'vpn_still_up', unit: 'atc-vpn-dns' }
+		});
+		expect(host.removed).toEqual([]);
+	});
+
+	it('is removed when both are down, a unit systemd does not know included', async () => {
+		host.answers.push(
+			['systemctl disable --now atc-vpn-dns', () => ({ code: 5 })],
+			['systemctl show -p LoadState -p ActiveState atc-vpn-dns', unknown],
+			['systemctl show -p LoadState -p ActiveState wg-quick@wg0', shows('inactive')]
+		);
+		expect(await callOp('vpn.remove', {})).toEqual({ ok: true });
+		expect(host.removed).toContain(WG_CONF);
+		expect(host.setTagged).toEqual([[]]);
+	});
+});
+
+describe('what the agent says about its port guards', () => {
+	const stored = [
+		{ port: 18091, proto: 'tcp', via: 'docker', devices: ['10.88.0.3'] },
+		{ port: 5432, proto: 'tcp', via: 'host', devices: null }
+	];
+	const chain = (...rules: string[]) => ['-N DOCKER-USER', ...rules, ''].join('\n');
+	const drop = (port: number) =>
+		`-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport ${port} --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP`;
+
+	it('names the guarded ports whose rule is not in the chain of Docker', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		host.answers.push(['iptables -w 5 -S DOCKER-USER', () => ({ stdout: chain(drop(18091)) })]);
+		expect(await callOp('vpn.status', {})).toMatchObject({
+			active: false,
+			unguarded: [{ port: 5432, proto: 'tcp' }],
+			guardsKnown: true
+		});
+		host.answers.unshift([
+			'iptables -w 5 -S DOCKER-USER',
+			() => ({ stdout: chain(drop(18091), drop(5432)) })
+		]);
+		expect((await callOp('vpn.status', {})).unguarded).toEqual([]);
+	});
+
+	it('counts only the ports of containers while Docker has no chain', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		host.answers.push(['iptables -w 5 -S DOCKER-USER', () => ({ code: 1 })]);
+		expect((await callOp('vpn.status', {})).unguarded).toEqual([{ port: 18091, proto: 'tcp' }]);
+	});
+
+	it('has none to name when nothing is guarded', async () => {
+		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: true });
+		expect(host.ran.join('\n')).not.toContain('DOCKER-USER');
+	});
+
+	// a record that cannot be read was "no guards": nothing was set again and nothing was said
+	it('says that it cannot tell when its record cannot be read', async () => {
+		host.files.set(GUARDS, '{"port":');
+		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: false });
+	});
+
+	it('records every guarded port for the path of Docker, one entry a port', async () => {
+		host.answers.push(
+			['systemctl show -p LoadState -p ActiveState', unknown],
+			['iptables -w 10 -S DOCKER-USER', () => ({ stdout: chain() })],
+			['ip6tables -w 10 -S DOCKER-USER', () => ({ code: 1 })]
+		);
+		await callOp('vpn.apply', {
+			...off,
+			guards: [
+				{ port: 5432, proto: 'tcp', via: 'host', devices: ['10.88.0.2'] },
+				{ port: 5432, proto: 'tcp', via: 'docker', devices: ['10.88.0.3'] }
+			]
+		});
+		expect(JSON.parse(host.files.get(GUARDS)!)).toEqual([
+			{ port: 5432, proto: 'tcp', via: 'docker', devices: ['10.88.0.2', '10.88.0.3'] }
+		]);
+		expect(host.ran).toContain('iptables-restore -w 10 --noflush');
+	});
+});
+
+// audit 2026-12-23: taking the panel off left nobody to set the guards after a restart
+describe('the guards without the agent, and with it again', () => {
+	const UNIT = '/etc/systemd/system/atc-vpn-guards.service';
+	const lines = (file: string) => host.files.get(file)!.trim().split('\n');
+
+	it('keeps the rules as text beside its record, for the unit a removal leaves', async () => {
+		host.answers.push(
+			['systemctl show -p LoadState -p ActiveState', unknown],
+			['iptables -w 10 -S DOCKER-USER', () => ({ stdout: '-N DOCKER-USER\n' })],
+			['ip6tables -w 10 -S DOCKER-USER', () => ({ code: 1 })]
+		);
+		await callOp('vpn.apply', {
+			...off,
+			guards: [
+				{ port: 5432, proto: 'tcp', via: 'host', devices: ['10.88.0.2'] },
+				{ port: 9000, proto: 'udp', via: 'docker', devices: null }
+			]
+		});
+		expect(lines('/var/lib/atc-server/vpn-guards.v4')).toEqual([
+			'-I DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 5432 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
+			'-I DOCKER-USER -s 10.88.0.2/32 -i wg0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 5432 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN',
+			'-I DOCKER-USER ! -i wg0 -p udp -m conntrack --ctstate DNAT --ctorigdstport 9000 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP'
+		]);
+		// the VPN addresses are IPv4: over IPv6 a port for chosen devices is closed to everyone
+		expect(lines('/var/lib/atc-server/vpn-guards.v6')).toHaveLength(2);
+		// none left: the files say so, and a removal leaves no unit
+		host.answers.unshift(['iptables -w 10 -S DOCKER-USER', () => ({ stdout: '-N DOCKER-USER\n' })]);
+		await callOp('vpn.apply', off);
+		expect(host.files.get('/var/lib/atc-server/vpn-guards.v4')).toBe('');
+	});
+
+	it('takes the guards back from that unit when it starts again', async () => {
+		host.files.set(UNIT, '[Unit]\n');
+		host.files.set('/etc/atc-vpn-guards/v4', 'old rules\n');
+		host.files.set(GUARDS, '[]');
+		host.answers.push(['iptables -w 10 -S DOCKER-USER', () => ({ stdout: '-N DOCKER-USER\n' })]);
+		await restoreDockerGuards();
+		expect(host.ran).toContain('systemctl disable --now atc-vpn-guards.service');
+		expect(host.removed).toEqual(expect.arrayContaining([UNIT, '/etc/atc-vpn-guards']));
+		expect(host.ran).toContain('systemctl daemon-reload');
+		// nothing is guarded any more: what that unit had set is looked for and taken out
+		expect(host.ran).toContain('iptables -w 10 -S DOCKER-USER');
+	});
+
+	it('touches nothing of the kind on a server that never had the unit', async () => {
+		await restoreDockerGuards();
+		expect(host.ran.join('\n')).not.toContain('atc-vpn-guards');
+		expect(host.removed).toEqual([]);
+	});
+});

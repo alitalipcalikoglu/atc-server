@@ -1,6 +1,6 @@
 // ufw, the firewall of Ubuntu and Debian. `--force` skips its question; rule numbers shift after
 // every change, so they are read again right before a deletion.
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -309,8 +309,104 @@ async function deleteTagged(tag: string): Promise<void> {
 	}
 }
 
+/** What each line of `ufw show added` matches, written as `specKey` writes it: `allow 3001/tcp`. */
+export function addedSpecs(text: string): Set<string> {
+	const specs = new Set<string>();
+	for (const line of text.split('\n')) {
+		const args = words(line.trim());
+		if (args[0] !== 'ufw' || args.length < 3) continue;
+		const comment = args.lastIndexOf('comment');
+		specs.add(args.slice(1, comment < 0 ? undefined : comment).join(' '));
+	}
+	return specs;
+}
+
+/** What `applyTagged` reads and changes: ufw and the agent's record of a tag; a stand-in in tests. */
+export type TaggedIo = {
+	read(tag: string): Promise<TaggedRule[] | null>;
+	write(tag: string, rules: readonly TaggedRule[]): Promise<void>;
+	/** Deletes every rule carrying the tag. */
+	clear(tag: string): Promise<void>;
+	run(args: readonly string[]): Promise<unknown>;
+	/** Whether ufw holds a rule at all: `insert 1` needs one to go before. */
+	any(): Promise<boolean>;
+	/** `ufw show added`. */
+	added(): Promise<string>;
+};
+
+/**
+ * Brings the rules of a tag to `rules` (see `taggedPlan`). A rule that should go and is still held
+ * afterwards stays in the record, so the next change finds it and tries again, and the call fails:
+ * the rule is in force. Audit 2026-12-23: `ufw delete` exiting with 1 counted as "it was not there"
+ * (ufw answers that with a message and 0), the rule left the record and nothing looked for it again.
+ */
+export async function applyTagged(
+	io: TaggedIo,
+	tag: string,
+	rules: readonly TaggedRule[]
+): Promise<void> {
+	const plan = taggedPlan(await io.read(tag), rules);
+	if (plan.clearFirst) await io.clear(tag);
+	// inserted at the top one by one, so the last goes first: reversed to keep the given order
+	for (const r of plan.add.filter((x) => x.first).reverse())
+		await io.run(taggedRuleArgs(r, tag, await io.any()));
+	for (const r of plan.add.filter((x) => !x.first)) await io.run(taggedRuleArgs(r, tag, false));
+	const failed = new Set<string>();
+	for (const r of plan.remove)
+		await io
+			.run(['--force', 'delete', r.action, ...ruleSpec(r)])
+			.catch(() => failed.add(specKey(r)));
+	// what ufw holds decides; its answer to each delete only when that cannot be read
+	const held = plan.remove.length ? await io.added().then(addedSpecs, () => null) : null;
+	const kept = plan.remove.filter((r) => (held ?? failed).has(specKey(r)));
+	await io.write(tag, [...rules, ...kept]);
+	if (kept.length)
+		throw new AgentError(
+			'exec_failed',
+			`the firewall still holds what should be gone: ${kept.map(specKey).join('; ')}`,
+			{ reason: 'firewall_rules_kept', rules: kept.map(specKey) }
+		);
+}
+
 /** Comments of the rules the panel keeps itself (the VPN's, agent/src/ops/vpn.ts). */
 const OWN_TAGS = ['atc-vpn'];
+
+/**
+ * Where ufw keeps what it was told: the rules (in their order), what happens to the rest, and
+ * whether it is on. `ufw reload` reads them again.
+ */
+export const UFW_STATE = [
+	'/etc/ufw/user.rules',
+	'/etc/ufw/user6.rules',
+	'/etc/default/ufw',
+	'/etc/ufw/ufw.conf'
+];
+export type UfwSnapshot = {
+	active: boolean;
+	files: Record<string, string | null>;
+	/** What the agent had last set under each of its tags: what the files hold of them. */
+	tagged: Record<string, TaggedRule[] | null>;
+};
+
+/** A file of ufw with new content and the mode it had (ufw complains about one others can write). */
+async function putBack(path: string, text: string): Promise<void> {
+	const mode = await stat(path).then(
+		(st) => st.mode & 0o777,
+		() => 0o640
+	);
+	await writeFile(`${path}.atc-tmp`, text, { mode });
+	await chmod(`${path}.atc-tmp`, mode);
+	await rename(`${path}.atc-tmp`, path);
+}
+
+const taggedIo: TaggedIo = {
+	read: readTagged,
+	write: writeTagged,
+	clear: deleteTagged,
+	run,
+	any: async () => (await storedRules()).length > 0,
+	added: async () => (await run(['show', 'added'], 15_000)).stdout
+};
 
 export const ufw: Firewall = {
 	name: 'ufw',
@@ -360,19 +456,34 @@ export const ufw: Firewall = {
 		if (!numbers.length) throw new AgentError('not_found', `rule ${num} not found`);
 		for (const n of numbers) await run(['--force', 'delete', String(n)]);
 	},
+	snapshot: async (): Promise<UfwSnapshot> => {
+		const verbose = parseUfwVerbose((await run(['status', 'verbose'], 15_000)).stdout);
+		const files: UfwSnapshot['files'] = {};
+		for (const path of UFW_STATE) files[path] = await readFile(path, 'utf8').catch(() => null);
+		const tagged: UfwSnapshot['tagged'] = {};
+		for (const tag of OWN_TAGS) tagged[tag] = await readTagged(tag);
+		return { active: verbose.active, files, tagged };
+	},
+	restore: async (snapshot) => {
+		const { active, files, tagged } = snapshot as UfwSnapshot;
+		for (const [path, text] of Object.entries(files))
+			if (UFW_STATE.includes(path) && text !== null) await putBack(path, text);
+		const now = parseUfwVerbose((await run(['status', 'verbose'], 15_000)).stdout);
+		if (!active) await run(['disable'], 60_000);
+		// `enable` on a firewall that is on reads nothing again
+		else await run(now.active ? ['reload'] : ['--force', 'enable'], 60_000);
+		// The files are from before, and with them the rules of the VPN from before. What the VPN
+		// closes is what it closes now: from what the files hold to what was set last.
+		for (const tag of OWN_TAGS) {
+			const want = await readTagged(tag);
+			if (want)
+				await applyTagged(
+					{ ...taggedIo, read: () => Promise.resolve(tagged[tag] ?? null) },
+					tag,
+					want
+				);
+		}
+	},
 	tagged: readTagged,
-	setTagged: async (tag, rules) => {
-		const plan = taggedPlan(await readTagged(tag), rules);
-		if (plan.clearFirst) await deleteTagged(tag);
-		// inserted at the top one by one, so the last goes first: reversed to keep the given order
-		for (const r of plan.add.filter((x) => x.first).reverse())
-			await run(taggedRuleArgs(r, tag, (await storedRules()).length > 0));
-		for (const r of plan.add.filter((x) => !x.first)) await run(taggedRuleArgs(r, tag, false));
-		for (const r of plan.remove)
-			await exec('ufw', ['--force', 'delete', r.action, ...ruleSpec(r)], {
-				timeoutMs: 30_000,
-				okCodes: [0, 1]
-			});
-		await writeTagged(tag, rules);
-	}
+	setTagged: (tag, rules) => applyTagged(taggedIo, tag, rules)
 };

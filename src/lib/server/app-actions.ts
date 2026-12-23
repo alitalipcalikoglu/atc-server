@@ -48,7 +48,7 @@ import {
 	updateApp,
 	currentRoot
 } from '#lib/server/apps.js';
-import { parseEnv } from '#lib/server/env-text.js';
+import { parseEnv } from '#lib/env-text.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';

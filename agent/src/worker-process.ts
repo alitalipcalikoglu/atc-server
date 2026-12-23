@@ -20,11 +20,13 @@ import {
 	WORKER_SLICE,
 	workerCommand
 } from './worker.ts';
+import { clearAccountEnvs } from './account-env.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 /** Operations that move data inside Node instead of a child command. */
 export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>([
+	'fs.chmodTree',
 	'fs.transfer',
 	'sqlite.copies',
 	'sqlite.putBack'
@@ -227,6 +229,7 @@ export async function prepareWorkers(): Promise<void> {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
 	markWorkers(await workerMark());
+	await clearAccountEnvs();
 	const free = endLeftovers(leftoverSteps(await knownMarks()))
 		.then(() => startWorkers())
 		.then(() => holdWorkers(false));

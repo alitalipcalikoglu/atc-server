@@ -21,6 +21,9 @@ async function firewallOn(page: Page): Promise<void> {
 	await sw.click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Duvarı aç' }).click();
 	await expect(sw).toBeChecked();
+	// turning it on is on trial: kept, or it would be off again in the middle of a later test
+	await page.getByTestId('undo-waiting').getByRole('button', { name: 'Değişikliği koru' }).click();
+	await expect(page.getByTestId('undo-waiting')).toHaveCount(0);
 }
 
 function forgetVpn(): void {
@@ -223,6 +226,22 @@ ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({
 	await confirm.getByRole('button', { name: 'Kaldır' }).click();
 	await expect(page.getByText('VPN deneme yeniden herkese açık')).toBeVisible();
 	await expect(card.getByRole('switch', { name: 'Yalnız VPN üzerinden erişim' })).not.toBeChecked();
+
+	// audit 2026-12-23: a port the server could not close on Docker's side was a line in its log.
+	// The page names the port (the stand-in never closes 64999) and stops when the rule goes
+	await page.goto('/server?tab=vpn');
+	await page.getByTestId('vpn-rule-add').click();
+	await pick(page, 'Hedef türü', 'Port');
+	await page.locator('#vpn-rule-port').fill('64999');
+	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Erişim kuralı kaydedildi')).toBeVisible();
+	await expect(page.getByTestId('vpn-unguarded')).toContainText('64999/tcp');
+	await expectNoOverflow(page);
+	await page.getByRole('button', { name: 'Port: 64999/tcp için işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Kaldır' }).click();
+	await expect(page.getByText('Port: 64999/tcp yeniden herkese açık')).toBeVisible();
+	await expect(page.getByTestId('vpn-unguarded')).toHaveCount(0);
 
 	// turning the VPN off and removing it state what they do
 	await page.goto('/server?tab=vpn');

@@ -2,7 +2,9 @@
 // two deploys of the same checkout never overlap. Output streams line by line to the caller.
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
-import { asWorker } from '../worker.ts';
+import { rm } from 'node:fs/promises';
+import { asWorker, markEnv, wrapsWorkers } from '../worker.ts';
+import { ROOT_ENV, writeAccountEnv } from '../account-env.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -60,6 +62,8 @@ function runStep(
 		gid: number;
 		cwd: string;
 		env: Record<string, string>;
+		/** `env` in a file for the account, where programs of root start the step. */
+		envFile?: string;
 		signal: AbortSignal;
 		onLine: (stream: 'out' | 'err', line: string) => void;
 	}
@@ -69,12 +73,18 @@ function runStep(
 		let status: StepResult['status'] = 'ok';
 		let child: ReturnType<typeof spawn>;
 		// a build may use every free processor, but never at the cost of the running services
-		const run = asWorker(step.cmd, step.args, { quiet: false, uid: opts.uid, gid: opts.gid });
+		const run = asWorker(step.cmd, step.args, {
+			quiet: false,
+			uid: opts.uid,
+			gid: opts.gid,
+			envFile: opts.envFile
+		});
 		const own = run.cmd === step.cmd ? { uid: opts.uid, gid: opts.gid } : {};
 		try {
 			child = spawn(run.cmd, run.args, {
 				cwd: step.cwd ?? opts.cwd,
-				env: opts.env,
+				// none of the application's variables for the programs of root in front of the step
+				env: opts.envFile === undefined ? opts.env : ROOT_ENV,
 				...own,
 				stdio: ['ignore', 'pipe', 'pipe'],
 				detached: true
@@ -151,7 +161,9 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 	const env = { ...baseEnv(p.user, p.cwd, p.path), ...p.env };
 	const results: StepResult[] = [];
 	let ok = true;
+	let envFile: string | undefined;
 	try {
+		if (wrapsWorkers()) envFile = await writeAccountEnv(uid, { ...env, ...markEnv() });
 		for (const step of p.steps) {
 			if (!ok && p.stopOnError) {
 				results.push({ name: step.name, code: null, ms: 0, status: 'skipped' });
@@ -169,6 +181,7 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 				gid,
 				cwd: p.cwd,
 				env,
+				envFile,
 				signal: controller.signal,
 				onLine: (stream, line) => ctx.emit('log', { step: step.name, stream, line })
 			});
@@ -179,6 +192,7 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 		}
 	} finally {
 		locks.delete(p.lockKey);
+		if (envFile) await rm(envFile, { force: true }).catch(() => undefined);
 	}
 	return { ok, steps: results };
 });

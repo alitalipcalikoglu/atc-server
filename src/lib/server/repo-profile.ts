@@ -3,7 +3,7 @@
 // it gets the file list and the contents of the few files `PROFILE_FILES` names, so every rule is
 // a unit test. Rules are general; none knows a particular project.
 import { RESERVED_ENV } from '#lib/server/apps.js';
-import { parseEnv } from '#lib/server/env-text.js';
+import { isLoaderName, parseEnv } from '#lib/env-text.js';
 
 /** Read from the repository root when present (the probe sends at most these). */
 export const PROFILE_FILES = [
@@ -123,7 +123,8 @@ function envOf(files: Record<string, string>): EnvSuggestion[] {
 		const text = files[source];
 		if (text === undefined) continue;
 		for (const [key, example] of Object.entries(parseEnv(text).env)) {
-			if (RESERVED_ENV.has(key) || out.has(key)) continue;
+			// a name the loader obeys is for the admin to write, not for a repository to propose
+			if (RESERVED_ENV.has(key) || isLoaderName(key) || out.has(key)) continue;
 			out.set(key, {
 				key,
 				example,

@@ -27,6 +27,9 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import NewPasswordFields from '#lib/components/app/NewPasswordFields.svelte';
 	import { dialogsOf } from '#lib/dialogs.js';
+	import Notice from '#lib/components/app/Notice.svelte';
+	import TimerResetIcon from '@lucide/svelte/icons/timer-reset';
+	import { ruleLetsIn, ruleRefuses, UNDO_MINUTES, type UndoArea } from '#lib/shared/undo.js';
 
 	let {
 		active = $bindable(null),
@@ -34,6 +37,7 @@
 		users = [],
 		jails = [],
 		sshPorts = [],
+		firewallOn = false,
 		onjob
 	}: {
 		active: ActiveSecurity;
@@ -42,6 +46,8 @@
 		jails?: readonly JailView[];
 		/** Every port sshd listens on; empty when the open tab does not read them. */
 		sshPorts?: readonly number[];
+		/** A rule refuses or lets in only while the firewall is on. */
+		firewallOn?: boolean;
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
@@ -117,6 +123,13 @@
 	type Key = UserView['keyList'][number];
 </script>
 
+<!-- a change that can shut somebody out goes back unless it is kept (shared/undo.ts) -->
+{#snippet trialNote(area: UndoArea)}
+	<Notice icon={TimerResetIcon} testid="undo-note">
+		{m.security_undo_note({ minutes: UNDO_MINUTES[area] })}
+	</Notice>
+{/snippet}
+
 {#if active?.kind === 'firewall'}
 	{@const enable = active.enable}
 	<FormDialog
@@ -133,7 +146,9 @@
 			: m.security_firewall_disable_submit()}
 		onsuccess={() =>
 			toast.success(enable ? m.security_firewall_enabled() : m.security_firewall_disabled())}
-	/>
+	>
+		{#if enable}{@render trialNote('firewall')}{/if}
+	</FormDialog>
 {:else if active?.kind === 'addRule'}
 	<FormDialog
 		bind:open={dialogs.addRule.open}
@@ -186,6 +201,7 @@
 				maxlength={60}
 				bind:value={ruleComment}
 			/>
+			{#if firewallOn && ruleRefuses(ruleAction)}{@render trialNote('firewall')}{/if}
 		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'deleteRule'}
@@ -201,9 +217,12 @@
 		fields={{ action: r.action, to: r.to, from: r.from }}
 		submitLabel={m.security_rule_delete_submit()}
 		onsuccess={() => toast.success(m.security_rule_deleted({ to: r.to }))}
-	/>
+	>
+		{#if ruleLetsIn(r.action)}{@render trialNote('firewall')}{/if}
+	</FormDialog>
 {:else if active?.kind === 'ssh'}
 	{@const f = active.fields}
+	{@const trial = active.trial}
 	<FormDialog
 		bind:open={dialogs.ssh.open}
 		title={m.security_ssh_confirm_title()}
@@ -216,7 +235,9 @@
 		fields={f}
 		submitLabel={m.security_ssh_confirm_submit()}
 		onsuccess={() => toast.success(m.security_ssh_saved())}
-	/>
+	>
+		{#if trial}{@render trialNote('ssh')}{/if}
+	</FormDialog>
 {:else if active?.kind === 'addUser'}
 	<FormDialog
 		bind:open={dialogs.addUser.open}

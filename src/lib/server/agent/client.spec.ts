@@ -14,7 +14,7 @@ vi.mock('#lib/server/config.js', () => ({
 	}
 }));
 
-import { agent, resourceBusyText } from './client.js';
+import { agent, resourceBusyText, signatureText } from './client.js';
 import { asPageRead } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -102,5 +102,34 @@ describe('agent client', () => {
 	it('says which resource is busy in the page language', () => {
 		expect(resourceBusyText({ resource: 'nginx' })).toContain('nginx');
 		expect(resourceBusyText(undefined)).toBeNull();
+	});
+
+	// audit 2026-12-23: a Node release whose list of sums nobody of Node's team signed is refused by
+	// the agent; the job has to say why in the page language, and what to do about it
+	it('says why a Node release was not taken', async () => {
+		const said = (detail: unknown) => signatureText(detail) ?? '';
+		const refusal = { reason: 'signature', version: 'v26.1.0' };
+		expect(said({ ...refusal, why: 'unknown_key', key: 'ABCD1234' })).toMatch(
+			/v26\.1\.0.*ABCD1234.*paneli güncelleyip/
+		);
+		expect(said({ ...refusal, why: 'bad' })).toContain('imzası geçerli değil');
+		expect(said({ ...refusal, why: 'missing' })).toContain('imzalanmamış');
+		expect(said({ ...refusal, why: 'no_verifier' })).toContain('gpgv paketini');
+		// a refusal of a kind this panel does not know yet is still a refusal
+		expect(said({ ...refusal, why: 'something new' })).toContain('imzası geçerli değil');
+		expect(signatureText({ reason: 'ssh_lockout' })).toBeNull();
+		expect(signatureText(null)).toBeNull();
+		// and it is what the caller gets, in place of the agent's own line
+		frames.length = 0;
+		const call = agent.call('runtime.install', { version: 'v26.1.0' });
+		await vi.waitFor(() => expect(frames.some((f) => f.op === 'runtime.install')).toBe(true));
+		const id = frames.find((f) => f.op === 'runtime.install')!.id;
+		const error = { code: 'exec_failed', message: 'x', detail: { ...refusal, why: 'missing' } };
+		peer!.write(JSON.stringify({ id, ok: false, error }) + '\n');
+		await expect(call).rejects.toMatchObject({
+			code: 'exec_failed',
+			message: m.agent_error_node_unsigned({ version: 'v26.1.0' }),
+			detail: error.detail
+		});
 	});
 });

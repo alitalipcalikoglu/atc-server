@@ -53,23 +53,45 @@ Hesabını oturum açarken parola (ve açıksa ikinci adım) ile doğruladığı
 **Bulgular** kartı sunucunun şu an açık bıraktığı riskleri önem derecesiyle (Yüksek, Orta, Düşük) listeler; her biri ilgili sekmede düzeltilir:
 
 - Güvenlik duvarı kapalı ya da kurulu değil.
-- Docker portları güvenlik duvarını atlıyor (kapsayıcı portları tüm adreslere açık; Docker bunları kurallardan önce geçirir). Düzeltmek için compose dosyasında portun başına `127.0.0.1:` yaz.
+- Docker portları güvenlik duvarını atlıyor (kapsayıcı portları tüm adreslere açık; Docker bunları kurallardan önce geçirir). Panelin kurduğu yığınlarda adres yazılmamış port (`8080:80`) kendiliğinden yalnız `127.0.0.1` üzerinde açılır; bulgu, `0.0.0.0:8080:80` gibi bilerek her adrese açılan ya da panel dışından başlatılan kapsayıcılar içindir. Kapatmak için compose dosyasında portun başına `127.0.0.1:` yazın ve yığını yeniden dağıtın.
+- Yalnız VPN'den açılan portların Docker koruması eksik (kural henüz kurulamadı; portlar **Sunucu › VPN** sekmesinde yazar, sunucu kurmayı yeniden dener).
 - SSH parola girişi açık; root parolayla girebiliyor.
+- SSH ayarlarında ya da güvenlik duvarında bir değişiklik deneme süresinde, onay bekliyor (aşağıda **Deneme süresi**).
 - fail2ban kurulu değil ya da çalışmıyor.
 
 Bulgu yoksa "Her şey yolunda" yazar. Bulgu sayısı panelin ana sayfasında da görünür.
 
+### Deneme süresi
+
+Sizi sunucunun dışında bırakabilecek bir değişiklik hemen uygulanır ama kalıcı olmaz: sayfanın üstünde kalan süreyi gösteren bir uyarı çıkar. Yeni ayarlarla sunucuya ve panele ulaşabildiğinizi gördükten sonra **Değişikliği koru** ile onaylarsınız. Süre dolana kadar onaylanmazsa sunucu, değişiklikten önceki ayarlara kendiliğinden döner; böylece sağlayıcının güvenlik duvarında açık olmayan bir SSH portu ya da panele giden yolu kapatan bir kural, sunucuya erişimi kalıcı olarak kesemez.
+
+| Değişiklik | Süre |
+| --- | --- |
+| SSH portu, parola ile girişin kapatılması, root girişinin daraltılması | 10 dakika |
+| Güvenlik duvarının açılması, Engelle kuralı eklenmesi, İzin ver ya da Sınırla kuralının silinmesi | 5 dakika |
+
+- Erişimi genişleten değişiklikler (parola girişini açmak, izin kuralı eklemek, güvenlik duvarını kapatmak) deneme süresine girmez.
+- Deneme süresindeyken yapılan yeni değişiklikler süreyi yeniden başlatır; onaylanmazlarsa hepsi birlikte geri alınır ve en son onaylanan duruma dönülür.
+- **Önceki ayarlara dön…** süreyi beklemeden geri alır.
+- Geri dönüşü sunucunun kendi zamanlayıcısı yapar (`systemctl list-timers 'atc-undo-*'`): panel ya da sunucu servisi o sırada çalışmıyor olsa da gerçekleşir; sunucu bu sırada yeniden başlarsa açılışta tamamlanır. Geri dönüş olduğunda panel bir bildirim gönderir (**Bildirimler** sayfasında "Geri alınan güvenlik değişikliği") ve ilgili sekmede bir gün boyunca yazar.
+- SSH yalnız VPN'den açıksa geri dönüşte VPN koruması da eski porta döner.
+- Yedekten geri yüklenen SSH ve güvenlik duvarı ayarları da deneme süresine girer; iş günlüğü bunu yazar.
+- Panel kaldırılırken bekleyen bir deneme süresi varsa sonlandırılır: o andaki ayarlar kalır, sonradan geri dönülmez ([Kaldırma](KURULUM.md)).
+- Geri alınan yalnız SSH'nin panelin yazdığı ayarları ile güvenlik duvarının kuralları ve açık ya da kapalı durumudur; kullanıcılar, anahtarlar ve fail2ban ayarları deneme süresine girmez (onlar için kaydetmeden önceki kilitlenme denetimleri geçerlidir).
+
 ### Güvenlik duvarı (ufw)
 
 - Açıkken gelen bağlantılar varsayılan olarak reddedilir; yalnız kurallar geçer. Açarken SSH portuna ve panelin 80/443 portlarına otomatik izin verilir; mevcut SSH oturumları kopmaz.
-- Kural: port (tek, liste ya da aralık), protokol, işlem (İzin ver, Engelle, Reddet, Sınırla), isteğe bağlı kaynak adresi ve not. **Sınırla** aynı adresten 30 saniyede 6'dan fazla bağlantıyı engeller.
+- Kural: port (tek, liste ya da aralık), protokol, işlem (İzin ver, Engelle, Sınırla), isteğe bağlı kaynak adresi ve not. **Sınırla** aynı adresten 30 saniyede 6'dan fazla bağlantıyı engeller.
 - **Kilitlenme denetimleri**: SSH portları okunamıyorsa güvenlik duvarı açılmaz. Elle eklenmiş bir kural SSH'yi herkese kapatıyorsa güvenlik duvarı açılmaz ve silinecek kural gösterilir. SSH portuna izin veren kuralı silerken uyarı çıkar.
+- Güvenlik duvarını açmak, engelleyen bir kural eklemek ve izin veren bir kuralı silmek **deneme süresine** girer (yukarıda): onaylanmazsa güvenlik duvarı önceki kurallarına ve durumuna döner.
 - Güvenlik duvarı kapatılırsa bütün portlar açık kalır; kurallar saklanır ama uygulanmaz. Yalnız VPN'e açılan hedefler için ([VPN](vpn.md)) güvenlik duvarının açık olması gerekir.
 
 ### SSH
 
 SSH portu, root girişi (Açık, Yalnızca anahtar, Kapalı) ve parola ile giriş ayarlanır. Kaydedince sshd yeniden yüklenir; açık oturumlar kopmaz.
 
+- Portu değiştirmek, parola ile girişi kapatmak ve root girişini daraltmak **deneme süresine** girer (yukarıda). Açık SSH oturumunuzu kapatmadan yeni ayarlarla ikinci bir oturum açın; açılıyorsa değişikliği koruyun. Onaylanmazsa SSH önceki ayarlarıyla yeniden yüklenir.
 - Port değişince güvenlik duvarına yeni port için izin kuralı eklenir. sshd başka portları da dinliyorsa (başka ayar dosyalarından) liste gösterilir; buradaki değişiklik onları kapatmaz.
 - Reddedilen kaydetmeler: "Yalnızca anahtar" için root'un anahtarı yoksa; parola girişini kapatmak için anahtarı olan bir sudo kullanıcısı yoksa; değişiklikten sonra SSH ile girebilen yönetici kalmayacaksa; başka bir sshd ayar dosyası bu ayarın önüne geçiyorsa.
 - sshd yeni ayarlarla başlamazsa önceki ayarlar geri yüklenir ve SSH onlarla açılır. Onlarla da açılmazsa sayfa bunu söyler: o anda sunucuya SSH ile girilemez. Oturumu kapatmadan Terminal sayfasında `systemctl status ssh` ile nedenine bakın; düzelttikten sonra `systemctl reset-failed ssh ssh.socket` ve `systemctl restart ssh` SSH'yi geri getirir.
@@ -93,6 +115,13 @@ fail2ban kurulu değilse buradan kurulur. Kurulunca SSH için etkinleşir; hata 
 ## Sürüm imzası
 
 Paketler OpenSSH imzasıyla yayımlanır; kurulum betiği ve panelin kendi güncellemesi imzayı doğrular, tutmazsa paket kurulmaz. Ayrıntı: [Sürüm imzası](surum-imzasi.md).
+
+## Uygulamalar için indirilen Node sürümleri
+
+Bir uygulama için seçilen Node sürümü nodejs.org'dan indirilir. Panel önce o sürümün sağlama listesini (`SHASUMS256.txt`) ve imzasını alır. İmza, panelle birlikte gelen Node yayın ekibi anahtarlarından biriyle atılmamışsa hiçbir şey indirilmez. İmza tutarsa arşivin SHA-256 özeti listedekiyle karşılaştırılır; tutmayan arşiv kurulmaz. İmzayı `gpgv` programı denetler; kurulumla birlikte gelir, sunucuda yoksa panel kurar.
+
+- Anahtar listesi panelin her sürümüyle birlikte gelir. Node ekibine yeni katılan birinin imzaladığı sürüm, o anahtarı tanımayan eski bir panelde kurulmaz; iş günlüğü anahtarı yazar. Paneli güncelleyin ya da başka bir Node sürümü seçin.
+- Süresi sonradan dolmuş bir anahtarla imzalanmış eski sürümler kurulur. İptal edilmiş bir anahtarla imzalanmış sürümler kurulmaz.
 
 ## Ön vekil
 

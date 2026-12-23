@@ -7,6 +7,7 @@ import { firewallStatus } from '#lib/server/security.js';
 import { getSetting } from '#lib/server/settings.js';
 import { listSites, panelSite } from '#lib/server/sites.js';
 import { inSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
+import type { OpResult } from '#lib/shared/agent/ops.js';
 import type { VpnAccessView, VpnRuleView, VpnView } from '#lib/vpn.js';
 import { vpnAgent } from './apply.js';
 import { endpointProblem } from './endpoint.js';
@@ -25,6 +26,24 @@ async function suggestEndpoint(db: Db): Promise<string> {
 	if (ip) return ip;
 	const domain = panelSite().domain;
 	return domain && !(await endpointProblem(domain)) ? domain : '';
+}
+
+/** The guarded ports the agent could not close on Docker's path yet, as `5432/tcp`. */
+export const unguardedPorts = (
+	status: Pick<OpResult<'vpn.status'>, 'unguarded'> | null | undefined
+): string[] => (status?.unguarded ?? []).map((g) => `${g.port}/${g.proto}`);
+
+/**
+ * For the security findings: the same ports, asked only where a VPN is set up. None when the agent
+ * cannot be asked: the page says that itself.
+ */
+export async function vpnUnguarded(db: Db = getDb()): Promise<string[]> {
+	if (!getVpn(db)) return [];
+	return unguardedPorts(
+		await vpnAgent()
+			.call('vpn.status', {}, { timeoutMs: 20_000 })
+			.catch(() => null)
+	);
 }
 
 export async function loadVpn(
@@ -75,6 +94,7 @@ export async function loadVpn(
 		endpointProblem: vpn ? await endpointProblem(vpn.endpoint) : null,
 		firewallActive: fw?.active ?? false,
 		portPackets: status?.portPackets ?? null,
+		unguarded: unguardedPorts(status),
 		devices: listDevices(db).map((d) => {
 			const p = peers.get(d.publicKey);
 			const at = p?.latestHandshake ? p.latestHandshake * 1000 : 0;

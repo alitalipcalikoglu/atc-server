@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
 	nonNeg,
 	absPath,
+	accountPassword,
 	unixName,
 	TASK_ID,
 	RUN_CURSOR,
@@ -10,6 +11,12 @@ import {
 	pm2Name,
 	pm2Process
 } from './schemas.ts';
+
+/**
+ * The apps (folder names under /srv/apps) whose logs were left out: root writes and empties log
+ * files only in a `logs` folder the app itself cannot change, and theirs is not such a one.
+ */
+const skippedApps = z.array(z.string().max(255)).max(10_000).optional();
 
 export const appsOps = {
 	// ---- pm2 (single root daemon, apps run as their own unix users) -------------------------------
@@ -112,7 +119,12 @@ export const appsOps = {
 	'logs.usage': {
 		// Bytes used by the hosted apps' pm2 logs, the containers' json logs and the systemd journal.
 		params: z.object({ parts: z.array(z.enum(['apps', 'docker', 'journal'])).optional() }).strict(),
-		result: z.object({ appsBytes: nonNeg, dockerBytes: nonNeg, journalBytes: nonNeg })
+		result: z.object({
+			appsBytes: nonNeg,
+			dockerBytes: nonNeg,
+			journalBytes: nonNeg,
+			skipped: skippedApps
+		})
 	},
 	'logs.configure': {
 		// Writes the journald retention drop-in, restarts journald and vacuums to the new limits.
@@ -127,7 +139,7 @@ export const appsOps = {
 	'logs.trimApps': {
 		// Rotates every app log above maxBytes (copy + truncate so pm2 keeps writing), keeping `keep` copies.
 		params: z.object({ maxBytes: nonNeg, keep: z.number().int().min(1).max(52) }).strict(),
-		result: z.object({ rotated: nonNeg })
+		result: z.object({ rotated: nonNeg, skipped: skippedApps })
 	},
 	'logs.trimDocker': {
 		// Truncates container json logs above maxBytes.
@@ -139,7 +151,7 @@ export const appsOps = {
 		params: z
 			.object({ target: z.enum(['journal', 'docker', 'apps']), id: dockerId.optional() })
 			.strict(),
-		result: z.object({ ok: z.literal(true), freedBytes: nonNeg })
+		result: z.object({ ok: z.literal(true), freedBytes: nonNeg, skipped: skippedApps })
 	},
 	// ---- jobs: ordered steps as a unix user, one lock per working directory -----------------------
 	'job.runSteps': {
@@ -308,7 +320,7 @@ export const appsOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'users.setPassword': {
-		params: z.object({ name: unixName, password: z.string().min(8).max(256) }).strict(),
+		params: z.object({ name: unixName, password: accountPassword(8) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
 	'users.setSudo': {

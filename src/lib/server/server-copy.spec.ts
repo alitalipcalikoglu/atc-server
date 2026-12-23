@@ -86,6 +86,28 @@ describe('server settings in a backup', () => {
 		]);
 		// one the panel has no form for is told, not dropped in silence
 		expect(lines.some((l) => l.includes('ALLOW OUT 53'))).toBe(true);
+		expect(lines.some((l) => l.includes('deneme süresinde'))).toBe(false);
+	});
+
+	// audit 2026-12-23: settings from a backup are the ones most likely to shut somebody out of
+	// another server; they wait to be kept like a change made by hand, and the job says so
+	it('says that what it put back is on trial', async () => {
+		await copyServerSettings(db, agent);
+		const waiting = { deadline: '2026-12-24T10:10:00.000Z', armedAt: '2026-12-24T10:00:00.000Z' };
+		const lines: string[] = [];
+		answers['firewall.status'] = { ...firewall, rules: [rule('22/tcp')], undo: waiting };
+		await putServerPart('firewall', serverCopyOf(db), (l) => lines.push(l), agent);
+		expect(lines.filter((l) => l.includes('5 dakika deneme süresinde'))).toHaveLength(1);
+		lines.length = 0;
+		answers['ssh.config'] = { ...ssh, port: 22 };
+		answers['ssh.config.set'] = { ...ssh, undo: waiting };
+		await putServerPart('ssh', serverCopyOf(db), (l) => lines.push(l), agent);
+		expect(lines.filter((l) => l.includes('10 dakika deneme süresinde'))).toHaveLength(1);
+		// settings that shut nobody out are not on trial: nothing is said
+		lines.length = 0;
+		answers['ssh.config.set'] = { ...ssh };
+		await putServerPart('ssh', serverCopyOf(db), (l) => lines.push(l), agent);
+		expect(lines.some((l) => l.includes('deneme süresinde'))).toBe(false);
 	});
 
 	it('sends SSH only what differs; the agent refuses what would lock everybody out', async () => {

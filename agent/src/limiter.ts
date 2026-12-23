@@ -41,6 +41,7 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'fs.rename',
 	'fs.delete',
 	'fs.chmod',
+	'fs.chmodTree',
 	'fs.chown',
 	'fs.uploadBegin',
 	'fs.uploadEnd',

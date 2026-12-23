@@ -1,4 +1,5 @@
-// Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org with SHA-256 verification.
+// Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org: the archive has
+// to have the sum the list of the release names, and that list the signature of Node's release team.
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -6,7 +7,9 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { defineOp, type OpContext } from './registry.ts';
+import { ensurePackage } from './remote-disks.ts';
 import { exec } from '../exec.ts';
+import { signedBy } from '../node-signature.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import {
@@ -64,11 +67,15 @@ async function install(version: string, ctx: OpContext) {
 	await mkdir(RUNTIMES_DIR, { recursive: true, mode: 0o755 });
 	const file = `node-${version}-linux-${arch}.tar.xz`;
 	ctx.emit('progress', { phase: 'checksums', pct: 0 });
-	const sums = await fetch(`${DIST}/${version}/SHASUMS256.txt`, {
-		signal: AbortSignal.timeout(30_000)
-	});
-	if (!sums.ok) throw new AgentError('exec_failed', `SHASUMS256.txt: HTTP ${sums.status}`);
-	const expected = findSum(await sums.text(), file);
+	const sums = await small(version, 'SHASUMS256.txt', 1024 * 1024);
+	if (!sums) throw new AgentError('not_found', `Node ${version} has no SHASUMS256.txt`);
+	// the program that checks the signature comes with install.sh; a server without it gets it here
+	await ensurePackage('gpgv', ctx.emit).catch(() => undefined);
+	// before a byte of the archive: a list nobody of the release team signed names no sum to trust
+	const by = await signedBy(version, sums, await small(version, 'SHASUMS256.txt.sig', 64 * 1024));
+	const who = by.signer.replace(/\s*<[^>]*>$/, '');
+	ctx.emit('log', { line: `-- the list of sums is signed by ${who} (${by.key})` });
+	const expected = findSum(sums.toString('utf8'), file);
 	if (!expected) throw new AgentError('not_found', `${file} is not in SHASUMS256.txt`);
 	const tmp = partOf(version);
 	const staging = stagingOf(dest);
@@ -92,6 +99,24 @@ async function install(version: string, ctx: OpContext) {
 	}
 	await chmod(dest, 0o755);
 	return { ok: true as const, path: dest, bin: join(dest, 'bin', 'node') };
+}
+
+/**
+ * A small file of a release, whole; null where the release has none. Never more than `max` bytes:
+ * what answers decides how much it sends, and this process has little room.
+ */
+async function small(version: string, name: string, max: number): Promise<Buffer | null> {
+	const res = await fetch(`${DIST}/${version}/${name}`, { signal: AbortSignal.timeout(30_000) });
+	if (res.status === 404) return null;
+	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${name}: HTTP ${res.status}`);
+	const parts: Buffer[] = [];
+	let got = 0;
+	for await (const chunk of Readable.fromWeb(res.body as never) as AsyncIterable<Buffer>) {
+		got += chunk.length;
+		if (got > max) throw new AgentError('exec_failed', `${name}: larger than ${max} bytes`);
+		parts.push(chunk);
+	}
+	return Buffer.concat(parts);
 }
 
 async function download(

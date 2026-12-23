@@ -3,6 +3,8 @@
 // again after a restart of the whole system.
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { call, guardPorts } from './agent.mjs';
+import { fromHere, fromOutside } from './outside.mjs';
 import { action, job, must, page, run, sh, shows, until, upload, visit } from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
@@ -278,6 +280,29 @@ const before = {
 			await job((await action('/docker?/stackVerb', { name: 'os-stack', verb })).jobId);
 		await until(() => stackPage() === 'kept', 'the volume lost its data');
 	},
+	// audit 2026-12-23: a published port that names no address was open on every address of the
+	// server, past the firewall, while the installation said such ports stay inside
+	'ports of a stack': async () => {
+		const compose = `services:
+  web:
+    image: nginx:alpine
+    ports: ["18080:80", "0.0.0.0:18081:80"]
+`;
+		const { jobId } = await action('/docker?/createStack', { name: 'os-ports', compose });
+		if (jobId) await job(jobId);
+		await until(() => fromHere(18080) === '200', 'the port without an address does not answer');
+		must(fromOutside(18080) === '000', 'a port without an address is open to the outside');
+		// whoever writes 0.0.0.0 means it
+		await until(() => fromOutside(18081) === '200', 'the port for every address is closed');
+		must(
+			sh('docker port os-ports-web-1 80/tcp').split('\n').sort().join() ===
+				'0.0.0.0:18081,127.0.0.1:18080',
+			`published as: ${sh('docker port os-ports-web-1 80/tcp')}`
+		);
+		await job(
+			(await action('/docker?/deleteStack', { name: 'os-ports', removeVolumes: '1' })).jobId
+		);
+	},
 	'site on a container': async () => {
 		// no published port: the panel has to find the address, also after the container got a new one
 		const bare = STACK.replace(/ +ports:.*\n/, '');
@@ -498,12 +523,53 @@ const after = {
 			await job((await action(`${contents}?/place`, { kind: 'server', id })).jobId);
 		}
 		must(sh('ufw status').includes('22/tcp'), 'the firewall lost the SSH port');
+		// settings from a backup that can shut somebody out wait to be kept like any other
+		for (const area of ['firewall', 'ssh']) await action('/security?/keepChange', { area });
+		must(
+			sh('ls /var/lib/atc-server/undo 2>/dev/null | grep -c waiting || true') === '0',
+			'a change still waits'
+		);
 	},
 	// the last one: the panel is gone after it
 	'taking the panel off': async () => {
 		const uninstall = 'bash /opt/atc-server/current/install/uninstall.sh --yes';
-		sh(uninstall);
+		// audit 2026-12-23: a port of a container open to VPN devices only stayed closed only while
+		// the agent was there to set its rules again after every start of the server
+		const port = 18083;
+		const closed = () => fromHere(port) === '200' && fromOutside(port) === '000';
+		if (!(await call('firewall.status')).active) await call('firewall.set', { active: true });
+		await call('undo.keep', { area: 'firewall' });
+		await call('vpn.install');
+		sh(
+			`docker run -q -d --restart unless-stopped --name os-guarded -p 0.0.0.0:${port}:80 nginx:alpine`
+		);
+		await until(() => fromOutside(port) === '200', 'the container does not answer outside', 90_000);
+		await guardPorts([port]);
+		must(closed(), 'the port is open to everyone');
+		// a change that still waits to be kept: the settings of now stay, nothing puts the earlier
+		// ones back once nobody is there to be told
+		must((await call('ssh.config.set', { port: 2222 })).undo, 'the new port is not on trial');
+		must(sh('systemctl is-active atc-undo-ssh.timer || true') === 'active', 'no timer waits');
+		const said = sh(uninstall);
 		must(sh('systemctl is-active atc-panel || true') !== 'active', 'the panel still runs');
+		must(sh('systemctl is-active atc-agent || true') !== 'active', 'the agent still runs');
+		must(/SSH ayarlarındaki deneme süresi bitirildi/.test(said), `not said: ${said}`);
+		must(sh('systemctl is-active atc-undo-ssh.timer || true') !== 'active', 'the timer waits on');
+		must(sh('ls /var/lib/atc-server/undo | grep -c waiting || true') === '0', 'a change waits on');
+		must(sh('sshd -T | grep -i "^port "') === 'port 2222', 'SSH is not on the port of now');
+		must(
+			sh('systemctl is-enabled atc-vpn-guards || true') === 'enabled',
+			'nothing keeps the port closed after the panel'
+		);
+		must(closed(), 'the port opened as the panel went');
+		// what a restart of the server does, and what the unit that is left makes of it
+		sh('iptables -F DOCKER-USER');
+		must(fromOutside(port) === '200', 'this test does not see an open port');
+		sh('systemctl restart atc-vpn-guards');
+		must(closed(), 'the unit that is left does not close the port');
+		sh('iptables -F DOCKER-USER && systemctl restart docker');
+		await until(closed, 'open after Docker started again', 120_000);
+		sh('docker rm -f os-guarded');
 		await shows('zip-site.test', 'first');
 		await shows('zip-app.test', 'v1 merhaba true true');
 		sh(`${uninstall} --stop-hosting`);

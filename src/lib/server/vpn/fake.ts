@@ -10,6 +10,9 @@ export function resetFakeVpn(installed = false): void {
 	state = { installed, applied: null };
 }
 
+/** A rule on this port reads as not yet guarded on Docker's path. */
+export const FAKE_UNGUARDED_PORT = 64999;
+
 export const fakeVpnAgent: AgentLike = {
 	async call(op, params, opts) {
 		await new Promise((r) => setTimeout(r, 10));
@@ -26,6 +29,11 @@ export const fakeVpnAgent: AgentLike = {
 					port: on ? (a?.port ?? null) : null,
 					// the first device connected: packets reach the port
 					portPackets: on ? 420 : null,
+					// a port the stand-in "could not close" on Docker's path, for the warning's test
+					unguarded: (a?.guards ?? [])
+						.filter((g) => g.port === FAKE_UNGUARDED_PORT)
+						.map((g) => ({ port: g.port, proto: g.proto })),
+					guardsKnown: true,
 					peers: on
 						? (a?.peers ?? []).map((p, i) => ({
 								publicKey: p.publicKey,

@@ -22,6 +22,7 @@ export const SYSTEM_PACKAGE_IDS = [
 	'curl',
 	'ca-certificates',
 	'gnupg',
+	'gpgv',
 	'apt-transport-https',
 	'debian-keyring',
 	'debian-archive-keyring',

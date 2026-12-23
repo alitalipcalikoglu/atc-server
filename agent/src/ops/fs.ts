@@ -24,7 +24,6 @@ import {
 	rename,
 	rm,
 	stat,
-	utimes,
 	writeFile
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -52,6 +51,8 @@ import { throwIfCancelled } from '../cancel.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { log } from '../log.ts';
 import { belowFloor, holds, LOOK_MS, noSpace } from '../disk-guard.ts';
+import { chmodTree, createIn, held, O_PATH, pinDir } from '../pinned.ts';
+import { runInWorker } from '../worker-process.ts';
 import { isShort, type Hold } from '../../../src/lib/shared/disk-room.ts';
 
 // ---- users/groups cache -----------------------------------------------------------------------
@@ -77,17 +78,33 @@ async function ids() {
 export function invalidateIds() {
 	idCache = null;
 }
-export async function resolveUser(name: string): Promise<number> {
-	const { users } = await ids();
+/**
+ * The number of a name. One that the remembered lists do not have is looked up once more in the
+ * files themselves: an account made a moment ago by something else (`useradd` in a shell, a package)
+ * exists, and "not found" would be wrong for as long as the lists are remembered.
+ */
+async function idOf(kind: 'users' | 'groups', name: string): Promise<number | undefined> {
 	if (/^\d+$/.test(name)) return Number(name);
-	for (const [uid, n] of users) if (n === name) return uid;
-	throw new AgentError('not_found', `user ${name} not found`);
+	const find = (list: Map<number, string>): number | undefined => {
+		for (const [id, n] of list) if (n === name) return id;
+		return undefined;
+	};
+	const known = idCache;
+	const id = find((await ids())[kind]);
+	// read for this question already: the answer is the one of the files
+	if (id !== undefined || idCache !== known) return id;
+	invalidateIds();
+	return find((await ids())[kind]);
+}
+export async function resolveUser(name: string): Promise<number> {
+	const uid = await idOf('users', name);
+	if (uid === undefined) throw new AgentError('not_found', `user ${name} not found`);
+	return uid;
 }
 export async function resolveGroup(name: string): Promise<number> {
-	const { groups } = await ids();
-	if (/^\d+$/.test(name)) return Number(name);
-	for (const [gid, n] of groups) if (n === name) return gid;
-	throw new AgentError('not_found', `group ${name} not found`);
+	const gid = await idOf('groups', name);
+	if (gid === undefined) throw new AgentError('not_found', `group ${name} not found`);
+	return gid;
 }
 
 export const fsError = (e: unknown, path: string): AgentError => {
@@ -317,27 +334,64 @@ function stillAsRead(path: string, now: BigIntStats | null, opts: WriteOpts): vo
  * before the rename: a change by another program (an editor over SSH) between the two is refused;
  * one in the instant between the last check and the rename cannot be, POSIX has no lock every
  * program honours.
+ *
+ * The folder is opened once and every step happens in it through that handle; the new file gets its
+ * owner through its own handle. Audit 2026-12-23: the steps went by path, and in a folder an app may
+ * write to the app could put a link in place of the new file between the write and the chown: root
+ * then gave a file of the system to the app's account. `between` is a test's way in at that moment.
  */
-async function writeChecked(path: string, data: Buffer, opts: WriteOpts) {
-	const existing = await lstat(path, { bigint: true }).catch(() => null);
-	if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
-	stillAsRead(path, existing, opts);
-	if (existing && !existing.isFile())
-		throw new AgentError('bad_request', `${path}: not a regular file`);
-	const tmp = join(dirname(path), `.${basename(path)}.atc-${randomUUID().slice(0, 8)}.tmp`);
+export async function writeChecked(
+	path: string,
+	data: Buffer,
+	opts: WriteOpts,
+	between?: (tmp: string) => void | Promise<void>
+) {
+	const name = basename(path);
+	const dir = await pinDir(dirname(path)).catch((e) => {
+		throw fsError(e, path);
+	});
 	try {
-		await writeFile(tmp, data, {
-			mode: opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644)
-		});
-		if (existing) await chown(tmp, Number(existing.uid), Number(existing.gid));
-		stillAsRead(path, await lstat(path, { bigint: true }).catch(() => null), opts);
-		await rename(tmp, path);
-	} catch (e) {
-		await rm(tmp, { force: true });
-		throw e instanceof AgentError ? e : fsError(e, path);
+		const existing = await lstat(held(dir, name), { bigint: true }).catch(() => null);
+		if (existing && opts.createOnly) throw new AgentError('conflict', `${path}: already exists`);
+		stillAsRead(path, existing, opts);
+		if (existing && !existing.isFile())
+			throw new AgentError('bad_request', `${path}: not a regular file`);
+		const tmp = `.${name}.atc-${randomUUID().slice(0, 8)}.tmp`;
+		let made = false;
+		try {
+			const file = await createIn(
+				dir,
+				tmp,
+				opts.mode ?? (existing ? Number(existing.mode) & 0o7777 : 0o644)
+			);
+			made = true;
+			let ours: BigIntStats;
+			try {
+				await file.writeFile(data);
+				await between?.(join(dirname(path), tmp));
+				if (existing) await file.chown(Number(existing.uid), Number(existing.gid));
+				ours = await file.stat({ bigint: true });
+			} finally {
+				await file.close();
+			}
+			// what is renamed into place is the file just written, not something put under its name
+			const named = await lstat(held(dir, tmp), { bigint: true }).catch(() => null);
+			if (named?.ino !== ours.ino || named.dev !== ours.dev)
+				throw new AgentError(
+					'conflict',
+					`${path}: the folder was changed while the file was saved`
+				);
+			stillAsRead(path, await lstat(held(dir, name), { bigint: true }).catch(() => null), opts);
+			await rename(held(dir, tmp), held(dir, name));
+		} catch (e) {
+			if (made) await rm(held(dir, tmp), { force: true }).catch(() => undefined);
+			throw e instanceof AgentError ? e : fsError(e, path);
+		}
+		const st = await lstat(held(dir, name), { bigint: true });
+		return { size: Number(st.size), mtime: st.mtime.toISOString(), version: fileVersion(st) };
+	} finally {
+		await dir.close();
 	}
-	const st = await stat(path, { bigint: true });
-	return { size: Number(st.size), mtime: st.mtime.toISOString(), version: fileVersion(st) };
 }
 
 defineOp(
@@ -452,9 +506,6 @@ defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
 	return { ok: true as const, deleted };
 });
 
-/** Linux `O_PATH`: the entry itself is opened, whatever it is, without reading it. */
-const O_PATH = 0o10000000;
-
 /**
  * Runs `change` on what `path` names itself, never on what a link there points at: the entry is
  * opened without following and changed through that handle. Review: root's chmod and chown followed
@@ -484,17 +535,35 @@ const isLink = async (path: string): Promise<boolean> =>
 		})
 	).isSymbolicLink();
 
-defineOp('fs.chmod', async ({ path, mode, recursive }) => {
-	const refused = new AgentError('bad_request', `${path} is a link: it has no mode of its own`);
+const linkHasNoMode = (path: string) =>
+	new AgentError('bad_request', `${path} is a link: it has no mode of its own`);
+
+defineOp('fs.chmod', async ({ path, mode, recursive }, ctx) => {
 	if (recursive) {
-		// `chmod -R` follows a link named on its command line (never one it meets on the way)
-		if (await isLink(path)) throw refused;
-		await exec('chmod', ['-R', mode.toString(8), '--', path], {
-			timeoutMs: UNLIMITED_MS,
-			worker: true
-		});
-	} else if (!(await onItself(path, (at) => chmod(at, mode)))) throw refused;
+		if (await isLink(path)) throw linkHasNoMode(path);
+		// a whole tree is heavy work: as a worker, like the copies
+		await runInWorker('fs.chmodTree', { path, mode }, ctx);
+	} else if (!(await onItself(path, (at) => chmod(at, mode)))) throw linkHasNoMode(path);
 	return { ok: true as const };
+});
+
+/**
+ * The recursive half of `fs.chmod`, run as a worker process (worker-process.ts). Audit 2026-12-23:
+ * `chmod -R` looked at an entry and changed it by name in two steps, and at the top the link check
+ * and the command were two steps too: in a folder an app may write to, a link put in between took
+ * root's chmod to a file of the system.
+ */
+defineOp('fs.chmodTree', async ({ path, mode }, ctx) => {
+	const r = await chmodTree(path, mode, ctx.signal).catch((e) => {
+		throw e instanceof AgentError ? e : fsError(e, path);
+	});
+	if (r === false) throw linkHasNoMode(path);
+	if (r.failed > 0)
+		throw new AgentError(
+			'exec_failed',
+			`${r.failed} of ${r.changed + r.failed} entries kept their mode: ${r.firstError}`
+		);
+	return { ok: true as const, changed: r.changed };
 });
 
 defineOp('fs.chown', async ({ path, user, group, recursive }) => {
@@ -753,151 +822,6 @@ defineOp('fs.uploadEnd', async ({ uploadId, abort }) => {
 	u.hold.end();
 	await rm(join(uploadNotes(), uploadId), { force: true }).catch(() => undefined);
 	return { ok: true as const, size: u.received };
-});
-
-// ---- archives ------------------------------------------------------------------------------------
-export type ArchiveKind = 'zip' | 'tar';
-export function archiveKind(name: string): ArchiveKind {
-	if (/\.zip$/i.test(name)) return 'zip';
-	if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar\.zst)$/i.test(name)) return 'tar';
-	throw new AgentError('bad_request', `${name}: unsupported archive type`);
-}
-/** Rejects absolute entries, parent traversal and entries that would escape dest. */
-export function checkEntries(names: string[]): void {
-	for (const n of names) {
-		if (
-			n.startsWith('/') ||
-			n.includes('\0') ||
-			/(^|\/)\.\.(\/|$)/.test(n) ||
-			/^[A-Za-z]:[\\/]/.test(n)
-		)
-			throw new AgentError('forbidden', `archive entry escapes the destination: ${n}`);
-	}
-}
-export function expansionCap(archiveSize: number): number {
-	return Math.max(2 * 1024 ** 3, 100 * archiveSize);
-}
-/** `unzip -l` prints "  size  date time  name"; the last line is the total. */
-export function parseUnzipList(text: string): { names: string[]; bytes: number } {
-	const names: string[] = [];
-	let bytes = 0;
-	for (const line of text.split('\n')) {
-		const m = /^\s*(\d+)\s+\S+\s+\S+\s+(.+)$/.exec(line);
-		if (m && m[2] && !/^-+$/.test(m[2])) {
-			names.push(m[2]);
-			bytes += Number(m[1]);
-		}
-	}
-	return { names, bytes };
-}
-export function parseTarList(text: string): { names: string[]; bytes: number } {
-	// tar -tvf: "-rw-r--r-- user/group size date time name"
-	const names: string[] = [];
-	let bytes = 0;
-	for (const line of text.split('\n')) {
-		const m = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/.exec(line);
-		if (m && m[2]) {
-			names.push(m[2]);
-			bytes += Number(m[1]);
-		}
-	}
-	return { names, bytes };
-}
-export function topFolder(names: string[]): string | null {
-	const tops = new Set(names.map((n) => n.replace(/\/.*$/, '')));
-	if (tops.size !== 1) return null;
-	const [top] = tops;
-	if (!names.some((n) => n.startsWith(`${top}/`) && n.length > top!.length + 1)) return null;
-	return names.every((n) => n === top || n === `${top}/` || n.startsWith(`${top}/`)) ? top! : null;
-}
-
-defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
-	const kind = archiveKind(archive);
-	const st = await stat(archive).catch((e) => {
-		throw fsError(e, archive);
-	});
-	const listing =
-		kind === 'zip'
-			? parseUnzipList(
-					(
-						await exec('unzip', ['-l', '--', archive], {
-							timeoutMs: UNLIMITED_MS,
-							worker: true,
-							signal: ctx.signal,
-							maxOutputBytes: 64 * 1024 * 1024
-						})
-					).stdout
-				)
-			: parseTarList(
-					(
-						await exec('tar', ['-tvf', archive], {
-							timeoutMs: UNLIMITED_MS,
-							worker: true,
-							signal: ctx.signal,
-							maxOutputBytes: 64 * 1024 * 1024
-						})
-					).stdout
-				);
-	checkEntries(listing.names);
-	const cap = expansionCap(st.size);
-	if (listing.bytes > cap)
-		throw new AgentError(
-			'forbidden',
-			`archive would expand to ${listing.bytes} bytes, above the cap of ${cap}`
-		);
-	const top = stripTop ? topFolder(listing.names) : null;
-	await mkdir(dest, { recursive: true });
-	ctx.emit('progress', { entries: 0, total: listing.names.length });
-	const args =
-		kind === 'zip'
-			? ['-o', '-q', '--', archive, '-d', dest]
-			: [
-					'-xf',
-					archive,
-					'-C',
-					dest,
-					// as root, tar gives each file the owner and the mode the archive names: somebody
-					// else's files, and programs that run as their owner (verified: 4755 came out)
-					'--no-same-owner',
-					'--no-same-permissions',
-					...(top ? ['--strip-components=1'] : [])
-				];
-	await exec(kind === 'zip' ? 'unzip' : 'tar', args, {
-		timeoutMs: UNLIMITED_MS,
-		worker: true,
-		signal: ctx.signal
-	});
-	if (kind === 'zip' && top) {
-		// unzip has no strip option: move the single top folder's content up.
-		const inner = join(dest, top);
-		for (const n of await readdir(inner)) await rename(join(inner, n), join(dest, n));
-		await rm(inner, { recursive: true, force: true });
-	}
-	ctx.emit('progress', { entries: listing.names.length, total: listing.names.length });
-	return { ok: true as const, entries: listing.names.length, bytes: listing.bytes };
-});
-
-defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
-	if (await lstat(archive).catch(() => null))
-		throw new AgentError('conflict', `${archive}: already exists`);
-	const cwd = dirname(paths[0]!);
-	const rel = paths.map((p) => {
-		if (dirname(p) !== cwd)
-			throw new AgentError('bad_request', 'all paths must share one parent directory');
-		return basename(p);
-	});
-	const run = { cwd, timeoutMs: UNLIMITED_MS, worker: true, signal: ctx.signal } as const;
-	try {
-		if (format === 'zip') await exec('zip', ['-r', '-q', '-y', '--', archive, ...rel], run);
-		else await exec('tar', ['-czf', archive, '-C', cwd, '--', ...rel], run);
-	} catch (e) {
-		// half an archive must not look like a finished one
-		await rm(archive, { force: true }).catch(() => undefined);
-		throw e;
-	}
-	const st = await stat(archive);
-	await utimes(archive, new Date(), new Date());
-	return { ok: true as const, size: st.size };
 });
 
 defineOp('fs.du', async ({ path, files, onDisk }) => {

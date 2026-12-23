@@ -44,7 +44,7 @@ import {
 	currentRoot,
 	startsWithNpm
 } from '#lib/server/apps.js';
-import { envToText } from '#lib/server/env-text.js';
+import { envToText } from '#lib/env-text.js';
 import { fileActions } from '#lib/server/file-actions.js';
 import { configFiles, loadFileList } from '#lib/server/files-view.js';
 import { listPackageScripts } from '#lib/server/app-scripts.js';

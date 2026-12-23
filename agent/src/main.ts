@@ -13,6 +13,7 @@ import { sweepUploads } from './ops/fs.ts';
 import './ops/disk-parts.ts';
 import './ops/sqlite.ts';
 import './ops/transfer.ts';
+import { sweepExtracts } from './ops/archives.ts';
 import './ops/caddy.ts';
 import './ops/certs.ts';
 import './ops/pm2.ts';
@@ -33,6 +34,7 @@ import './ops/tasks.ts';
 import { restoreDockerGuards } from './ops/vpn.ts';
 import { jailNotSynced, syncJailPorts } from './ops/security.ts';
 import { secureAllApps } from './app-dir.ts';
+import { resumeUndo, undoMain } from './undo.ts';
 
 // `--check-os`: does the profile of this operating system fit the machine?
 if (process.argv[2] === '--check-os') process.exit((await checkOs(console.log)) ? 0 : 1);
@@ -52,6 +54,9 @@ if (process.argv[2] === '--install-tools') {
 	console.log(`restic ${version}${have ? ' (already installed)' : ''}`);
 	process.exit(0);
 }
+
+// `--undo <area>`: started by a timer of systemd when a change on trial was not kept (undo.ts)
+if (process.argv[2] === '--undo') process.exit(await undoMain(process.argv[3]));
 
 // `--worker <op>`: this process is one background operation, not the agent
 const workerOp = process.argv[2] === '--worker' ? process.argv[3] : undefined;
@@ -78,10 +83,15 @@ await ownRuntimes().then(
 );
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
+await resumeUndo().catch((err: unknown) => log.error({ err }, 'changes on trial were not resumed'));
 await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));
 void syncJailPorts().catch(jailNotSynced);
 void watchRemoteDisks().catch((err: unknown) => log.error({ err }, 'remote disks not watched'));
 void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uploads removed'));
+void sweepExtracts().then(
+	(n) => n > 0 && log.info({ folders: n }, 'what was left of opening archives removed'),
+	(err: unknown) => log.error({ err }, 'what was left of opening archives could not be removed')
+);
 watchLoopDelay();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');

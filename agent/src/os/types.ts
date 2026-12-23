@@ -54,6 +54,13 @@ export interface Firewall {
 	add(rule: OpParams<'firewall.rule.add'>): Promise<void>;
 	/** By the number that `status` gave it, checked against the rules of this moment. */
 	remove(num: FirewallRule['num']): Promise<void>;
+	/**
+	 * Everything `restore` needs to bring the firewall back to this moment: on or off, its rules in
+	 * their order, what it does with the rest. Taken before a change that can shut somebody out.
+	 */
+	snapshot(): Promise<unknown>;
+	/** The firewall as `snapshot` saw it; what the panel itself keeps there (`setTagged`) as it is now. */
+	restore(snapshot: unknown): Promise<void>;
 	/** The rules last set with `tag`; null when that is not known. */
 	tagged(tag: string): Promise<TaggedRule[] | null>;
 	/**

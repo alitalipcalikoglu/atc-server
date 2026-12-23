@@ -64,7 +64,7 @@ fi
 apt_packages() {
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -qq
-	apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
+	apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg gpgv libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
 }
 # What the panel manages but a minimal system may lack. Only on the first installation: later the
 # administrator may have removed one on purpose.

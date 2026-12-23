@@ -10,6 +10,15 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { FirewallRule, OpParams, OpResult, SshConfig, SshKey } from '#lib/shared/agent/ops.js';
+import {
+	ruleLetsIn,
+	ruleRefuses,
+	sshTightens,
+	UNDO_MINUTES,
+	type UndoArea,
+	type UndoDone,
+	type UndoWaiting
+} from '#lib/shared/undo.js';
 
 export type FirewallStatus = OpResult<'firewall.status'>;
 export type Fail2banStatus = OpResult<'fail2ban.status'>;
@@ -46,6 +55,9 @@ type FakeState = {
 	};
 	/** sshd starts with neither the new settings nor the earlier ones */
 	sshDown?: boolean;
+	/** Changes on trial, each with the state to go back to; and how the last ones ended. */
+	undo: { [A in UndoArea]?: UndoWaiting & { restore: FakeState[A] } };
+	undone: { [A in UndoArea]?: UndoDone };
 };
 const initialFake = (): FakeState => ({
 	firewall: {
@@ -75,7 +87,9 @@ const initialFake = (): FakeState => ({
 		{ name: 'atc', uid: 1000, sudo: true },
 		{ name: 'deploy', uid: 1001, sudo: false }
 	],
-	fail2ban: { installed: false, active: false, config: null, banned: [], totalBanned: 0 }
+	fail2ban: { installed: false, active: false, config: null, banned: [], totalBanned: 0 },
+	undo: {},
+	undone: {}
 });
 let fakeState = initialFake();
 export function fakeSecurity(): FakeState {
@@ -100,6 +114,47 @@ function fakeSshConfig(f = fakeState): SshConfig {
 		admins
 	};
 }
+/** Like the agent: a change that can shut somebody out is on trial, with the state from before. */
+function fakeArm(area: UndoArea, f = fakeState): void {
+	const now = Date.now();
+	const wait = (Number(process.env.ATC_FAKE_UNDO_SECONDS) || UNDO_MINUTES[area] * 60) * 1000;
+	const had = f.undo[area];
+	const waiting = {
+		armedAt: had?.armedAt ?? new Date(now).toISOString(),
+		deadline: new Date(now + wait).toISOString()
+	};
+	if (area === 'ssh')
+		f.undo.ssh = { ...waiting, restore: f.undo.ssh?.restore ?? structuredClone(f.ssh) };
+	else
+		f.undo.firewall = {
+			...waiting,
+			restore: f.undo.firewall?.restore ?? structuredClone(f.firewall)
+		};
+	delete f.undone[area];
+}
+function fakeUndo(area: UndoArea, f = fakeState): boolean {
+	const waiting = f.undo[area];
+	if (!waiting) return false;
+	if (area === 'ssh') f.ssh = f.undo.ssh!.restore;
+	else f.firewall = f.undo.firewall!.restore;
+	delete f.undo[area];
+	f.undone[area] = { at: new Date().toISOString(), ok: true };
+	return true;
+}
+/** What the timer of the real agent does: a change nobody kept in time goes back. */
+function fakeDue(f = fakeState): void {
+	for (const area of ['ssh', 'firewall'] as const) {
+		const waiting = f.undo[area];
+		if (waiting && Date.parse(waiting.deadline) <= Date.now()) fakeUndo(area, f);
+	}
+}
+const fakeTrial = (area: UndoArea, f = fakeState): { undo?: UndoWaiting; undone?: UndoDone } => {
+	const waiting = f.undo[area];
+	return {
+		...(waiting && { undo: { deadline: waiting.deadline, armedAt: waiting.armedAt } }),
+		...(f.undone[area] && { undone: f.undone[area] })
+	};
+};
 /** Like the agent: no change may leave nobody who can sign in. */
 function fakeKeepSomebodyIn(change: SshChange): void {
 	if (locksOut(fakeSshConfig(), change))
@@ -111,6 +166,7 @@ const fakeAgent: AgentLike = {
 	async call(op, params, opts) {
 		await new Promise((r) => setTimeout(r, 10));
 		const f = fakeState;
+		fakeDue(f);
 		switch (op) {
 			case 'firewall.status':
 				return {
@@ -120,10 +176,27 @@ const fakeAgent: AgentLike = {
 					defaultIncoming: f.firewall.active ? 'deny' : null,
 					defaultOutgoing: f.firewall.active ? 'allow' : null,
 					rules: f.firewall.active ? f.firewall.rules : [],
-					sshPorts: f.ssh.ports
+					sshPorts: f.ssh.ports,
+					...fakeTrial('firewall', f)
 				} as OpResult<typeof op>;
+			case 'undo.keep': {
+				const { area } = params as OpParams<'undo.keep'>;
+				const kept = f.undo[area] !== undefined;
+				delete f.undo[area];
+				return { ok: true, kept } as OpResult<typeof op>;
+			}
+			case 'undo.now': {
+				const { area } = params as OpParams<'undo.now'>;
+				return { ok: true, undone: fakeUndo(area, f) } as OpResult<typeof op>;
+			}
+			case 'undo.ack':
+				// the page goes on showing how the trial ended
+				return { ok: true } as OpResult<typeof op>;
 			case 'firewall.set': {
 				const p = params as OpParams<'firewall.set'>;
+				const before = structuredClone(f.firewall);
+				// like the agent: turning it on is on trial, with the firewall from before
+				if (p.active && !f.firewall.active) fakeArm('firewall', f);
 				f.firewall.active = p.active;
 				// like the agent: SSH and the web ports are allowed before the firewall goes up
 				if (p.active) {
@@ -132,6 +205,8 @@ const fakeAgent: AgentLike = {
 					);
 					if (shut) {
 						f.firewall.active = false;
+						// refused: nothing is on trial that was not before
+						if (!before.active && f.undo.firewall?.restore.active === false) delete f.undo.firewall;
 						throw new AgentError('conflict', 'a firewall rule shuts SSH for everyone', {
 							reason: 'ssh_denied',
 							command: `ufw delete deny ${shut.to}`
@@ -156,6 +231,7 @@ const fakeAgent: AgentLike = {
 			}
 			case 'firewall.rule.add': {
 				const p = params as OpParams<'firewall.rule.add'>;
+				if (f.firewall.active && ruleRefuses(p.action)) fakeArm('firewall', f);
 				f.firewall.rules.push({
 					num: f.firewall.rules.length + 1,
 					to: `${p.port}${p.proto === 'any' ? '' : `/${p.proto}`}`,
@@ -169,13 +245,15 @@ const fakeAgent: AgentLike = {
 			}
 			case 'firewall.rule.delete': {
 				const p = params as OpParams<'firewall.rule.delete'>;
+				const rule = f.firewall.active && f.firewall.rules.find((r) => r.num === p.num);
+				if (rule && ruleLetsIn(rule.action)) fakeArm('firewall', f);
 				f.firewall.rules = f.firewall.rules
 					.filter((r) => r.num !== p.num)
 					.map((r, i) => ({ ...r, num: i + 1 }));
 				return { ok: true } as OpResult<typeof op>;
 			}
 			case 'ssh.config':
-				return fakeSshConfig() as OpResult<typeof op>;
+				return { ...fakeSshConfig(), ...fakeTrial('ssh', f) } as OpResult<typeof op>;
 			case 'ssh.config.set': {
 				const p = params as SshConfigPatch;
 				if (p.passwordAuthentication === false && fakeSshConfig().sudoUsersWithKeys.length === 0)
@@ -194,12 +272,14 @@ const fakeAgent: AgentLike = {
 						reason: 'ssh_down',
 						unit: 'ssh.service'
 					});
-				f.ssh = {
+				const next = {
 					...f.ssh,
 					...Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)),
 					...(p.port !== undefined && { ports: [p.port] })
 				};
-				return fakeSshConfig() as OpResult<typeof op>;
+				if (sshTightens(f.ssh, next)) fakeArm('ssh', f);
+				f.ssh = next;
+				return { ...fakeSshConfig(), ...fakeTrial('ssh', f) } as OpResult<typeof op>;
 			}
 			case 'ssh.keys.list': {
 				const p = params as OpParams<'ssh.keys.list'>;
@@ -364,6 +444,14 @@ export const deleteFirewallRule = (
 		return true;
 	});
 
+// ---- changes on trial (shared/undo.ts) ---------------------------------------------------------
+export const keepChange = (area: UndoArea, d: Deps = {}) =>
+	firewallTurn(() => agentOf(d).call('undo.keep', { area }, { timeoutMs: 60_000 }));
+export const undoChange = (area: UndoArea, d: Deps = {}) =>
+	firewallTurn(() => agentOf(d).call('undo.now', { area }, { timeoutMs: 180_000 }));
+export const ackUndone = (area: UndoArea, d: Deps = {}) =>
+	agentOf(d).call('undo.ack', { area }, { timeoutMs: 30_000 });
+
 // ---- ssh ---------------------------------------------------------------------------------------
 export const sshConfig = (d: Deps = {}) => agentOf(d).call('ssh.config', {});
 export const setSshConfig = (patch: SshConfigPatch, d: Deps = {}) =>
@@ -485,16 +573,22 @@ export function installFail2ban(d: Deps = {}): Job {
 export type SecurityFinding = SecurityFindingCode;
 export function securityFindings(
 	fw: FirewallStatus,
-	ssh: SshConfig,
+	ssh: SshConfig & { undo?: UndoWaiting },
 	f2b: Fail2banStatus,
-	dockerOpen: readonly unknown[] = []
+	dockerOpen: readonly unknown[] = [],
+	/** VPN-only ports the agent could not close on Docker's path yet. */
+	unguarded: readonly unknown[] = []
 ): SecurityFinding[] {
 	const out: SecurityFinding[] = [];
 	if (!fw.installed) out.push('firewall_missing');
 	else if (!fw.active) out.push('firewall_off');
 	else if (dockerOpen.length) out.push('docker_ports_open');
+	if (unguarded.length) out.push('vpn_ports_unguarded');
 	if (ssh.passwordAuthentication) out.push('ssh_password_on');
 	if (ssh.permitRootLogin === 'yes') out.push('ssh_root_password');
+	// a change on trial goes back unless somebody keeps it: said where the other warnings are
+	if (ssh.undo) out.push('ssh_change_waiting');
+	if (fw.undo) out.push('firewall_change_waiting');
 	if (!f2b.installed) out.push('fail2ban_missing');
 	else if (!f2b.active) out.push('fail2ban_inactive');
 	return out;

@@ -11,6 +11,8 @@ import {
 	firstExisting,
 	inGuardTurn,
 	keepDockerGuards,
+	missingGuards,
+	portGuards,
 	syncArgs,
 	taggedDockerRules,
 	vpnFirewallRules,
@@ -81,8 +83,8 @@ describe('vpn guards', () => {
 	it('drops a published container port for all but the devices let in, IPv6 too', () => {
 		const g = { port: 8080, proto: 'tcp' as const, via: 'docker' as const, devices: ['10.88.0.2'] };
 		expect(dockerGuardRules(g, false).map((r) => r.join(' '))).toEqual([
-			'-p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
-			'-s 10.88.0.2/32 -i wg0 -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN'
+			'-p tcp -m conntrack --ctstate DNAT --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
+			'-s 10.88.0.2/32 -i wg0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN'
 		]);
 		// the VPN addresses are IPv4: over IPv6 the port is closed to everyone
 		expect(dockerGuardRules(g, true)).toHaveLength(1);
@@ -113,6 +115,79 @@ describe('vpn guards', () => {
 		expect(lines[2]).toMatch(/-I DOCKER-USER -p tcp .* -j DROP$/);
 		expect(lines[3]).toMatch(/-I DOCKER-USER -s 10\.88\.0\.2\/32 -i wg0 .* -j RETURN$/);
 		expect(dockerGuardScript('-N DOCKER-USER\n', [], false)).toBeNull();
+	});
+});
+
+// audit 2026-12-23: a port closed by its number, or the port behind a site, was closed in ufw only:
+// when a container published it, Docker's own path passed ufw by and the port stayed open
+describe('guards on the path of Docker', () => {
+	const host = (port: number, devices: string[] | null) =>
+		({ port, proto: 'tcp', via: 'host', devices }) as const;
+	const own = (port: number, devices: string[] | null) =>
+		({ port, proto: 'tcp', via: 'docker', devices }) as const;
+
+	it('holds one entry a port, with the devices of every rule on it', () => {
+		expect(
+			portGuards([
+				host(9000, ['10.88.0.3']),
+				own(9000, ['10.88.0.2']),
+				host(22, []),
+				host(5432, ['10.88.0.2']),
+				host(5432, null)
+			])
+		).toEqual([
+			{ port: 9000, proto: 'tcp', via: 'docker', devices: ['10.88.0.2', '10.88.0.3'] },
+			{ port: 22, proto: 'tcp', via: 'host', devices: [] },
+			{ port: 5432, proto: 'tcp', via: 'host', devices: null }
+		]);
+	});
+
+	it('closes a port that is no container site of the panel on that path as well', () => {
+		const script = dockerGuardScript(
+			'-N DOCKER-USER\n',
+			portGuards([host(5432, null), host(9000, ['10.88.0.2'])]),
+			false
+		)!;
+		expect(script).toContain(
+			'-I DOCKER-USER ! -i wg0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 5432 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP'
+		);
+		expect(script).toMatch(/-I DOCKER-USER -p tcp .*--ctorigdstport 9000 .*-j DROP/);
+		expect(script).toMatch(
+			/-I DOCKER-USER -s 10\.88\.0\.2\/32 -i wg0 .*--ctorigdstport 9000 .*-j RETURN/
+		);
+	});
+
+	// what a container sends out to the same port number elsewhere is not what came for the port
+	it('meets only what was sent on to a container, never what a container sends out', () => {
+		for (const g of [own(8080, null), own(8080, ['10.88.0.2'])])
+			for (const rule of dockerGuardRules(g, false))
+				expect(rule.join(' ')).toContain('-m conntrack --ctstate DNAT --ctorigdstport 8080');
+	});
+
+	it('takes the rules of an older version out with the ones it puts in', () => {
+		const old =
+			'-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 8080 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP';
+		const lines = dockerGuardScript(`-N DOCKER-USER\n${old}\n`, [own(8080, [])], false)!.split(
+			'\n'
+		);
+		expect(lines[1]).toBe(old.replace('-A ', '-D '));
+		expect(lines[2]).toContain('--ctstate DNAT');
+	});
+
+	it('tells the ports whose drop is not in the chain', () => {
+		const listing = [
+			'-N DOCKER-USER',
+			'-A DOCKER-USER -s 10.88.0.3/32 -i wg0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 18091 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN',
+			'-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 18091 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
+			// somebody else's rule on the port of another guard does not count
+			'-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 1809 --ctdir ORIGINAL -j DROP',
+			'-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 9000 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
+			'-A DOCKER-USER -j RETURN'
+		].join('\n');
+		const guards = [own(18091, ['10.88.0.3']), host(1809, null), host(9000, null)];
+		expect(missingGuards(listing, guards).map((g) => g.port)).toEqual([1809, 9000]);
+		expect(missingGuards(listing, [own(18091, null)])).toEqual([]);
+		expect(missingGuards('-N DOCKER-USER\n', guards)).toHaveLength(3);
 	});
 });
 
@@ -194,7 +269,7 @@ describe('vpn container guards across Docker restarts', () => {
 			backoffMs: [20, 40],
 			apply: () => {
 				applied++;
-				return Promise.resolve(wanted);
+				return Promise.resolve(wanted ? 'set' : 'none');
 			}
 		});
 		await new Promise((r) => setTimeout(r, 60));
@@ -216,6 +291,74 @@ describe('vpn container guards across Docker restarts', () => {
 		expect(applied).toBe(3);
 		keep.stop();
 		await daemon.stop();
+	});
+});
+
+// audit 2026-12-23: guards that could not be set (a held iptables lock, a chain not there yet) were
+// logged and counted as set: nothing tried again until Docker's next start, the port stayed open
+describe('guards that could not be set', () => {
+	const until = async (cond: () => boolean) => {
+		for (let i = 0; i < 300 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
+		expect(cond()).toBe(true);
+	};
+	const daemonAt = async (socketPath: string) => {
+		const open = new Set<import('node:http').ServerResponse>();
+		const server = createServer((_req, res) => {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.write('');
+			open.add(res);
+		});
+		await new Promise<void>((r) => server.listen(socketPath, r));
+		return () =>
+			new Promise<void>((r) => {
+				for (const res of open) res.destroy();
+				server.close(() => r());
+			});
+	};
+
+	it('are tried again with a growing wait until they stand, with Docker running all along', async () => {
+		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		const stopDaemon = await daemonAt(socketPath);
+		const at: number[] = [];
+		const keep = keepDockerGuards({
+			socketPath,
+			backoffMs: [20, 200],
+			apply: () => {
+				at.push(Date.now());
+				// the first two fail, one of them by throwing
+				if (at.length === 1) return Promise.resolve('failed');
+				if (at.length === 2) return Promise.reject(new Error('iptables: lock held'));
+				return Promise.resolve('set');
+			}
+		});
+		await until(() => at.length === 3);
+		// the second wait is longer than the first
+		expect(at[2]! - at[1]!).toBeGreaterThan(at[1]! - at[0]! - 5);
+		// they stand: nothing more is tried
+		await new Promise((r) => setTimeout(r, 250));
+		expect(at).toHaveLength(3);
+		keep.stop();
+		await stopDaemon();
+	});
+
+	it('are not tried any more once the watch is stopped', async () => {
+		const socketPath = join(mkdtempSync(join(tmpdir(), 'atc-dockerd-')), 'docker.sock');
+		const stopDaemon = await daemonAt(socketPath);
+		let applied = 0;
+		const keep = keepDockerGuards({
+			socketPath,
+			backoffMs: [30, 60],
+			apply: () => {
+				applied++;
+				return Promise.resolve('failed');
+			}
+		});
+		await until(() => applied >= 2);
+		keep.stop();
+		const then = applied;
+		await new Promise((r) => setTimeout(r, 200));
+		expect(applied).toBe(then);
+		await stopDaemon();
 	});
 });
 

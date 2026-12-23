@@ -8,14 +8,18 @@ import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';
 import { rewriteOwnFile } from '../os/own-file.ts';
 import { platform } from '../os/index.ts';
-import { restartSshOrGoBack, sshd } from '../os/sshd.ts';
+import { openSshPort, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts';
+import { ackUndone, arm, keep, onUndo, undo, undoState } from '../undo.ts';
+import { ruleLetsIn, ruleRefuses, sshTightens } from '../../../src/lib/shared/undo.ts';
 import { forgetStarts } from '../os/units.ts';
+import { VPN_TAG } from './vpn.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
 import { parsePasswd } from './users.ts';
 import { invalidateIds } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { locksOut, type SshAdmin, type SshChange } from '../../../src/lib/shared/ssh-access.ts';
+import { PASSWORD_TEXT } from '../../../src/lib/shared/agent/ops/schemas.ts';
 import type { OpParams, OpResult, SshConfig, SshKey } from '../../../src/lib/shared/agent/ops.ts';
 
 export const SSHD_DROPIN = '/etc/ssh/sshd_config.d/10-atc.conf';
@@ -123,13 +127,16 @@ export function passwordUsable(shadow: string, user: string): boolean {
 	return !!field && /^[$_]|^[./0-9A-Za-z]{13}$/.test(field);
 }
 
+/** The groups whose members sudo lets run anything, as the distributions ship it. */
+export const ADMIN_GROUPS: readonly string[] = ['sudo', 'admin', 'wheel'];
+
 /** Members of the administrators' groups: the ones listed and the ones whose main group it is. */
 export function adminNames(group: string, passwd: string): string[] {
 	const names = new Set<string>(['root']);
 	const gids = new Set<number>();
 	for (const line of group.split('\n')) {
 		const [g, , gid, members] = line.split(':');
-		if (g !== 'sudo' && g !== 'admin' && g !== 'wheel') continue;
+		if (!ADMIN_GROUPS.includes(g ?? '')) continue;
 		gids.add(Number(gid));
 		for (const m of (members ?? '').split(',')) if (m) names.add(m);
 	}
@@ -263,15 +270,64 @@ async function sshAdmins(): Promise<SshAdmin[]> {
 	);
 }
 
-async function fullSshConfig(): Promise<SshConfig> {
-	const [settings, admins] = await Promise.all([sshdConfig(), sshAdmins()]);
+async function fullSshConfig(): Promise<OpResult<'ssh.config'>> {
+	const [settings, admins, trial] = await Promise.all([
+		sshdConfig(),
+		sshAdmins(),
+		undoState('ssh')
+	]);
 	return {
 		...settings,
 		sudoUsersWithKeys: admins.filter((u) => u.key).map((u) => u.name),
 		rootHasKey: admins.some((u) => u.name === 'root' && u.key),
-		admins
+		admins,
+		...trial
 	};
 }
+
+/**
+ * The SSH settings from before a change on trial: the panel's file, the port they had, and whether
+ * that port was one only the VPN reaches.
+ */
+type SshBefore = { dropin: string | null; port: number; vpnOnly: boolean };
+/** Whether the VPN's rules close `port` to everybody else. */
+const vpnCloses = (rules: readonly { port: number; action: string }[] | null, port: number) =>
+	rules?.some((r) => r.port === port && r.action === 'deny') ?? false;
+async function sshBefore(dropin: string | null, port: number): Promise<SshBefore> {
+	const guard = await platform()
+		.firewall.tagged(VPN_TAG)
+		.catch(() => null);
+	return { dropin, port, vpnOnly: vpnCloses(guard, port) };
+}
+onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
+	const now = await sshdConfig().catch(() => null);
+	const moved = now?.port !== port;
+	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
+	if (dropin === null) await rm(SSHD_DROPIN, { force: true });
+	else await writeRootFile(SSHD_DROPIN, dropin);
+	const { firewall } = platform();
+	// the way back in must be open: the rule of the earlier port may have been removed since
+	if (moved && (await firewall.status().catch(() => null))?.active)
+		await firewall.allow(port, 'ssh (atc)').catch((err: unknown) => {
+			log.error({ err, port }, 'the earlier SSH port could not be let through the firewall');
+		});
+	// SSH that only the VPN reached is not open to everybody for coming back: the guard the panel
+	// moved along with the port comes back with it (the panel sets all of it again when it hears)
+	if (moved && vpnOnly && now) {
+		const guard = await firewall.tagged(VPN_TAG).catch(() => null);
+		if (guard && !vpnCloses(guard, port) && vpnCloses(guard, now.port))
+			await firewall
+				.setTagged(
+					VPN_TAG,
+					guard.map((r) => (r.port === now.port ? { ...r, port } : r))
+				)
+				.catch((err: unknown) => {
+					log.error({ err, port }, 'the VPN guard did not follow SSH back to its port');
+				});
+	}
+	await restartSsh(moved);
+	await syncJailPorts().catch(jailNotSynced);
+});
 
 /**
  * Refuses a change after which no administrator could sign in over SSH any more. Settings that
@@ -295,28 +351,69 @@ async function writeRootFile(path: string, content: string, mode = 0o644): Promi
 // ---- users (extra) -----------------------------------------------------------------------------
 defineOp('users.setPassword', async ({ name, password }) => {
 	if (name === 'root') throw new AgentError('forbidden', 'root password is not managed here');
+	// `chpasswd` reads one `name:password` record a line: a line end in the password would be a
+	// second record, another account's (root's too). The schema refuses it; so does this
+	if (!PASSWORD_TEXT.test(password))
+		throw new AgentError('bad_request', 'a password cannot hold a line end');
 	await exec('chpasswd', [], { input: `${name}:${password}\n`, timeoutMs: 15_000 });
 	return { ok: true as const };
 });
 
-defineOp('users.groups', async ({ name }) => {
+/** Every group of an account, its main group too, as the account database has them now. */
+async function groupsOf(name: string): Promise<string[]> {
 	const r = await exec('id', ['-Gn', '--', name], { timeoutMs: 10_000 }).catch(() => {
 		throw new AgentError('not_found', `user ${name} not found`);
 	});
-	const groups = r.stdout.trim().split(/\s+/).filter(Boolean);
-	return {
-		groups,
-		sudo: groups.includes('sudo') || groups.includes('admin') || groups.includes('wheel')
-	};
+	return r.stdout.trim().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * What sudo itself lets an account run: the entries of `sudo -l -U`, whichever group or file gives
+ * them (cloud images ship a rule of their own for the first user). Empty when it lets nothing, and
+ * when sudo is not there to ask.
+ */
+export const sudoEntries = (listing: string): string[] =>
+	listing
+		.split('\n')
+		.filter((l) => /^\s+\(/.test(l))
+		.map((l) => l.trim());
+
+defineOp('users.groups', async ({ name }) => {
+	const groups = await groupsOf(name);
+	return { groups, sudo: groups.some((g) => ADMIN_GROUPS.includes(g)) };
 });
 
 defineOp('users.setSudo', async ({ name, sudo }) => {
 	if (name === 'root') throw new AgentError('forbidden', 'root is always privileged');
-	const group = platform().adminGroup;
-	if (!sudo) await keepSomebodyIn({ removeAdmin: name });
-	if (sudo) await exec('usermod', ['-aG', group, '--', name], { timeoutMs: 15_000 });
-	else await exec('gpasswd', ['-d', name, group], { timeoutMs: 15_000, okCodes: [0, 3] });
+	if (sudo) {
+		await exec('usermod', ['-aG', platform().adminGroup, '--', name], { timeoutMs: 15_000 });
+		invalidateIds();
+		return { ok: true as const };
+	}
+	await keepSomebodyIn({ removeAdmin: name });
+	// out of every group that gives the right, not only the one this system adds people to
+	for (const group of (await groupsOf(name)).filter((g) => ADMIN_GROUPS.includes(g)))
+		await exec('gpasswd', ['-d', name, group], { timeoutMs: 15_000, okCodes: [0, 3] });
 	invalidateIds();
+	// audit 2026-12-23: "removed" was said while the account kept the right another way
+	const groups = (await groupsOf(name)).filter((g) => ADMIN_GROUPS.includes(g));
+	if (groups.length)
+		throw new AgentError(
+			'conflict',
+			`${name} still runs commands as root: ${groups.join(', ')} is its main group`,
+			{ reason: 'still_admin', by: groups.join(', ') }
+		);
+	const listing = await exec('sudo', ['-n', '-l', '-U', name], { timeoutMs: 15_000 }).then(
+		(r) => r.stdout,
+		() => ''
+	);
+	const [entry] = sudoEntries(listing);
+	if (entry)
+		throw new AgentError(
+			'conflict',
+			`${name} still runs commands as root: a sudoers rule of its own lets it (${entry})`,
+			{ reason: 'still_admin', by: 'sudoers' }
+		);
 	return { ok: true as const };
 });
 
@@ -330,8 +427,31 @@ async function firewallStatus(): Promise<OpResult<'firewall.status'>> {
 			return [];
 		}
 	);
-	return { tool: firewall.name, ...(await firewall.status()), sshPorts };
+	return {
+		tool: firewall.name,
+		...(await firewall.status()),
+		sshPorts,
+		...(await undoState('firewall'))
+	};
 }
+
+/**
+ * Runs a change to the firewall that can shut somebody out on trial (undo.ts): the firewall as it
+ * is now is what comes back unless the change is kept. One that is off refuses nobody, whatever
+ * its rules say; turning it on is a change on trial of its own.
+ */
+async function onTrial<T>(risky: boolean, change: () => Promise<T>): Promise<T> {
+	const { firewall } = platform();
+	if (!risky) return change();
+	const armed = await arm('firewall', await firewall.snapshot());
+	try {
+		return await change();
+	} catch (e) {
+		await armed.cancel();
+		throw e;
+	}
+}
+onUndo('firewall', (snapshot) => platform().firewall.restore(snapshot));
 
 defineOp('firewall.status', firewallStatus);
 
@@ -341,7 +461,9 @@ defineOp('firewall.set', async ({ active }) => {
 		throw new AgentError('not_found', `${firewall.name} is not installed`);
 	if (active) {
 		const { ports } = await sshdConfig();
-		await firewall.enable(ports);
+		// one that is on already changes nothing by being turned on
+		const wasOn = (await firewall.status()).active;
+		await onTrial(!wasOn, () => firewall.enable(ports));
 		log.warn({ ports }, 'firewall enabled');
 	} else {
 		await firewall.disable();
@@ -351,12 +473,27 @@ defineOp('firewall.set', async ({ active }) => {
 });
 
 defineOp('firewall.rule.add', async (rule) => {
-	await platform().firewall.add(rule);
+	const { firewall } = platform();
+	const on = (await firewall.status()).active;
+	await onTrial(on && ruleRefuses(rule.action), () => firewall.add(rule));
 	return { ok: true as const };
 });
 
 defineOp('firewall.rule.delete', async ({ num }) => {
-	await platform().firewall.remove(num);
+	const { firewall } = platform();
+	// listed only while it is on
+	const rule = (await firewall.status()).rules.find((r) => r.num === num);
+	await onTrial(rule !== undefined && ruleLetsIn(rule.action), () => firewall.remove(num));
+	return { ok: true as const };
+});
+
+defineOp('undo.keep', async ({ area }) => ({ ok: true as const, kept: await keep(area) }));
+defineOp('undo.now', async ({ area }) => ({
+	ok: true as const,
+	undone: (await undo(area, false)) !== 'none'
+}));
+defineOp('undo.ack', async ({ area }) => {
+	await ackUndone(area);
 	return { ok: true as const };
 });
 
@@ -376,7 +513,6 @@ async function whoSets(key: string): Promise<string> {
 }
 
 defineOp('ssh.config.set', async (p) => {
-	const { firewall } = platform();
 	const before = await fullSshConfig();
 	const current = before;
 	const next = {
@@ -427,11 +563,20 @@ defineOp('ssh.config.set', async (p) => {
 		});
 	}
 	const portChanged = next.port !== current.port;
-	// keep the door open on the new port before sshd moves there
-	if (portChanged && (await firewall.status()).active)
-		await firewall.allow(next.port, 'ssh (atc)').catch(() => undefined);
-	// nobody may be locked out: when it does not start, back to the settings that worked
-	await restartSshOrGoBack(portChanged, restore);
+	// on trial from before SSH moves: what the checks above cannot see (a firewall in front of the
+	// server, a key that is not the administrator's) shows only once somebody tries to get in
+	const trial = sshTightens(current, next)
+		? await arm('ssh', await sshBefore(previous, current.port))
+		: null;
+	try {
+		// keep the door open on the new port before sshd moves there; no door, no move
+		if (portChanged) await openSshPort(next.port, restore);
+		// nobody may be locked out: when it does not start, back to the settings that worked
+		await restartSshOrGoBack(portChanged, restore);
+	} catch (e) {
+		await trial?.cancel();
+		throw e;
+	}
 	log.warn(next, 'sshd settings changed');
 	if (portChanged) await syncJailPorts().catch(jailNotSynced);
 	return fullSshConfig();

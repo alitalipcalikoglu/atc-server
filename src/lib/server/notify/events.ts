@@ -213,7 +213,8 @@ const LASTING: EventKind[] = [
 	'deploy.recovery',
 	'db.integrity',
 	'schedule.failed',
-	'agent.workers'
+	'agent.workers',
+	'app.folder'
 ];
 
 /** Announces again every lasting alert whose repeat time passed; returns how many. */

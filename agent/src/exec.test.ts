@@ -86,3 +86,27 @@ describe('execLines', () => {
 		expect(Date.now() - t0).toBeLessThan(3000);
 	});
 });
+
+// a second compose file is handed to `docker compose` this way
+describe('execLines with something to read', () => {
+	it('gives it to the command and closes the input after it', async () => {
+		const lines: string[] = [];
+		const code = await execLines('cat', [], {
+			timeoutMs: 10_000,
+			signal: new AbortController().signal,
+			input: 'one\ntwo\n',
+			onLine: (l) => void lines.push(l)
+		});
+		expect(code).toBe(0);
+		expect(lines).toEqual(['one', 'two']);
+	});
+	it('does not fail when the command ends without reading it', async () => {
+		const code = await execLines('true', [], {
+			timeoutMs: 10_000,
+			signal: new AbortController().signal,
+			input: 'x'.repeat(1_000_000),
+			onLine: () => undefined
+		});
+		expect(code).toBe(0);
+	});
+});

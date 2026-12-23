@@ -55,7 +55,9 @@ Açıkken cihazlar adları sunucunun VPN adresinden sorar. Yalnız VPN'den açı
 
 **Yalnız VPN'den erişim** tablosunda (ve site ile uygulama ayarlarındaki "VPN erişimi" kartında) bir hedef seçersin: site, uygulama, panel, SSH ya da port. Hedefe yalnız seçtiğin cihazlar (ya da "Tüm cihazlar") ulaşır.
 
-- Siteler ve uygulamalar için Caddy diğer herkese 403 döndürür; doğrudan port da güvenlik duvarında VPN dışına kapanır. Docker'ın yayınladığı portlar da kapatılır.
+- Siteler ve uygulamalar için Caddy diğer herkese 403 döndürür; doğrudan port da güvenlik duvarında VPN dışına kapanır.
+- Bir kapsayıcının yayınladığı port Docker'ın kendi yolundan geçer ve güvenlik duvarını atlar. Panel bu yüzden her Yalnız VPN portunu (site, uygulama, SSH ve port kuralları) Docker tarafında da kapatır; portu sonradan yayınlamaya başlayan kapsayıcı da kapalı kalır.
+- Docker tarafındaki kural kurulamadıysa VPN sekmesi ve **Güvenlik › Bulgular** hangi portların açık kaldığını yazar; sunucu kuralı kurmayı kendiliğinden yeniden dener.
 - Kural kaydedilebilmesi için **güvenlik duvarı açık** olmalı (**Güvenlik › Güvenlik duvarı**).
 - VPN kapalıyken izin listesi kimseyle eşleşmez: hedef herkese kapalı kalır, internete açılmaz.
 - Bir uygulamanın kuralı, onu sunan sitenin yolları için de geçerlidir.

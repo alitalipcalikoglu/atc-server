@@ -12,8 +12,9 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { selfSample } from '#lib/server/db/schema.js';
 import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
-import { fire, resolve } from '#lib/server/notify/events.js';
+import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
+import { tellUndone } from '#lib/server/security-undone.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/schedule-ledger.js';
@@ -134,10 +135,35 @@ export function tellWorkers(state: 'limited' | 'unlimited' | 'waiting', db: Db =
 	waiting();
 }
 
+/** Whether the last answer named a folder: an empty one after an empty one has nothing to close. */
+let foldersOpen = true;
+/**
+ * App folders the agent could not bring to their safe layout: an alert for each, closed when the
+ * folder is in order or the app is gone. Audit 2026-12-23: only the agent's log said so.
+ */
+export function tellFolders(apps: readonly string[], db: Db = getDb()): void {
+	if (!apps.length && !foldersOpen) return;
+	for (const app of apps)
+		fire(
+			'app.folder',
+			app,
+			{
+				severity: 'warning',
+				title: say('app_folder_open', { app }),
+				body: say('app_folder_open_body')
+			},
+			{ db }
+		);
+	resolveMissing('app.folder', [...apps], (app) => say('app_folder_held', { app }), { db });
+	foldersOpen = apps.length > 0;
+}
+
 /** One row for the minute just past; nothing in the first minute (no CPU figure yet). */
 export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<boolean> {
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
+	if (ping) tellFolders(ping.unsecured ?? [], db);
+	if (ping?.undone?.length) await tellUndone(ping.undone, { db });
 	const panel = selfUsage();
 	if (panel.cpuPct === null || panel.cpuPct === undefined) return false;
 	const usage = ping?.usage ?? null;

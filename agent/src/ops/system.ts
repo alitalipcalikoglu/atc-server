@@ -1,4 +1,6 @@
 import { workerState } from '../worker.ts';
+import { unsecuredApps } from '../app-dir.ts';
+import { undoneNow } from '../undo.ts';
 import os from 'node:os';
 import { readFile, statfs, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
@@ -17,16 +19,19 @@ import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 const startedAt = Date.now();
 
-defineOp('agent.ping', () =>
-	Promise.resolve({
+defineOp('agent.ping', async () => {
+	const [unsecured, undone] = [await unsecuredApps(), await undoneNow()];
+	return {
 		version: AGENT_VERSION,
 		protocol: PROTOCOL_VERSION,
 		pid: process.pid,
 		uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
 		usage: selfUsage(),
-		workers: workerState()
-	})
-);
+		workers: workerState(),
+		...(unsecured.length ? { unsecured } : {}),
+		...(undone.length ? { undone } : {})
+	};
+});
 
 function parseMeminfo(text: string): Record<string, number> {
 	const out: Record<string, number> = {};

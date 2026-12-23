@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	addFirewallRule,
 	addKey,
@@ -12,7 +12,10 @@ import {
 	sshConfig,
 	fail2banStatus,
 	installFail2ban,
-	banIp
+	banIp,
+	deleteFirewallRule,
+	keepChange,
+	undoChange
 } from './security.js';
 import { resetJobs } from './jobs.js';
 import { sshReach } from '#lib/shared/firewall.js';
@@ -26,6 +29,74 @@ describe('security adapter', () => {
 	});
 	afterEach(() => {
 		delete process.env.ATC_E2E_FAKE_STATS;
+		vi.useRealTimers();
+	});
+
+	// audit 2026-12-23: a change that shut the administrator out stayed for good. The stand-in puts
+	// the same changes on trial as the agent, so the pages and their tests see what a server shows.
+	it('puts firewall changes that can shut somebody out on trial, like the agent', async () => {
+		const findings = async () =>
+			securityFindings(await firewallStatus(), await sshConfig(), await fail2banStatus());
+		// while it is off a rule refuses nobody
+		await addFirewallRule({ action: 'deny', port: '25', proto: 'tcp' });
+		expect((await firewallStatus()).undo).toBeUndefined();
+		await setFirewall(true);
+		expect((await firewallStatus()).undo).toBeDefined();
+		expect(await findings()).toContain('firewall_change_waiting');
+		expect(await keepChange('firewall')).toEqual({ ok: true, kept: true });
+		expect((await firewallStatus()).undo).toBeUndefined();
+		expect(await findings()).not.toContain('firewall_change_waiting');
+		expect(await keepChange('firewall')).toEqual({ ok: true, kept: false });
+
+		// letting in shuts nobody out; refusing, and removing what lets in, may
+		await addFirewallRule({ action: 'allow', port: '8080', proto: 'tcp' });
+		expect((await firewallStatus()).undo).toBeUndefined();
+		const kept = (await firewallStatus()).rules.map((r) => r.to);
+		await addFirewallRule({ action: 'deny', port: '9000', proto: 'tcp' });
+		const first = (await firewallStatus()).undo;
+		expect(first).toBeDefined();
+		expect(await deleteFirewallRule({ action: 'ALLOW', to: '8080/tcp', from: 'Anywhere' })).toBe(
+			true
+		);
+		// both go back together, to the firewall somebody kept last
+		expect(await undoChange('firewall')).toEqual({ ok: true, undone: true });
+		const back = await firewallStatus();
+		expect(back.rules.map((r) => r.to)).toEqual(kept);
+		expect(back.undo).toBeUndefined();
+		expect(back.undone).toMatchObject({ ok: true });
+		expect(await undoChange('firewall')).toEqual({ ok: true, undone: false });
+	});
+
+	it('puts SSH settings that can shut somebody out on trial, and undoes them when the time is up', async () => {
+		vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+		const settle = async <T>(work: Promise<T>): Promise<T> => {
+			await vi.advanceTimersByTimeAsync(50);
+			return work;
+		};
+		// opening up shuts nobody out
+		const open = await settle(setSshConfig({ permitRootLogin: 'yes' }));
+		expect(open.undo).toBeUndefined();
+		const moved = await settle(setSshConfig({ port: 2222 }));
+		expect(moved.undo).toBeDefined();
+		expect(Date.parse(moved.undo!.deadline) - Date.now()).toBeGreaterThan(9 * 60_000);
+		expect(
+			securityFindings(
+				await settle(firewallStatus()),
+				await settle(sshConfig()),
+				await settle(fail2banStatus())
+			)
+		).toContain('ssh_change_waiting');
+		// nobody kept it
+		await vi.advanceTimersByTimeAsync(10 * 60_000 + 1000);
+		const back = await settle(sshConfig());
+		expect(back).toMatchObject({ port: 22, permitRootLogin: 'yes' });
+		expect(back.undo).toBeUndefined();
+		expect(back.undone).toMatchObject({ ok: true });
+		// a new trial starts without the outcome of the last one
+		const again = await settle(setSshConfig({ port: 2200 }));
+		expect(again.undone).toBeUndefined();
+		expect((await settle(keepChange('ssh'))).kept).toBe(true);
+		expect((await settle(sshConfig())).port).toBe(2200);
 	});
 
 	it('runs the firewall flow against the fake', async () => {
@@ -102,5 +173,12 @@ describe('security adapter', () => {
 		]);
 		const on = { ...(await firewallStatus()), active: true };
 		expect(securityFindings(on, await sshConfig(), st, [{}])).toContain('docker_ports_open');
+		// audit 2026-12-23: a guard the agent could not set was a line in its log and nothing else
+		expect(securityFindings(on, await sshConfig(), st, [], ['5432/tcp'])).toContain(
+			'vpn_ports_unguarded'
+		);
+		expect(securityFindings(on, await sshConfig(), st, [], [])).not.toContain(
+			'vpn_ports_unguarded'
+		);
 	});
 });

@@ -53,6 +53,7 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	curl: m.deps_role_curl,
 	'ca-certificates': m.deps_role_ca_certificates,
 	gnupg: m.deps_role_gnupg,
+	gpgv: m.deps_role_gpgv,
 	'apt-transport-https': m.deps_role_apt_transport_https,
 	'debian-keyring': m.deps_role_debian_keyring,
 	'debian-archive-keyring': m.deps_role_debian_archive_keyring,

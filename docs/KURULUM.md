@@ -259,6 +259,8 @@ Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kuru
 | (seçeneksiz) | Yalnız paneli ve ajanını kaldırır. Siteler, uygulamalar, zamanlanmış görevler ve VPN çalışmaya devam eder. |
 | `--stop-hosting` | Ayrıca panelden kurulan uygulamaları, görevleri ve uzak disk bağlantılarını durdurur, Caddy'yi kendi yapılandırmasına döndürür. Sonunda elle silebileceğin klasörleri listeler. |
 
-İki durumda da kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına, WireGuard tüneline dokunulmaz.
+İki durumda da kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına, WireGuard tüneline dokunulmaz. Onay bekleyen bir SSH ya da güvenlik duvarı değişikliği ([deneme süresi](guvenlik.md)) varsa betik onu sonlandırır ve bunu yazar: o andaki ayarlar kalır, önceki ayarlara dönülmez.
+
+**Yalnız VPN'den açılan portlar kapalı kalır.** Güvenlik duvarındaki kurallar yerinde durur; betik sonunda bunları, her birini silen komutla birlikte yazar. Bir kapsayıcının yayınladığı port güvenlik duvarını atladığı için ayrıca Docker tarafında kapatılır ve o kurallar sunucu yeniden başlayınca silinir. Panel varken ajan bunları yeniden kurar; kaldırmadan sonra bu işi betiğin bıraktığı küçük `atc-vpn-guards` birimi yapar (kuralları `/etc/atc-vpn-guards` klasöründen okur, Docker başlamadan önce kurar). Betik hangi portların böyle korunduğunu ve birimi kaldıran komutu yazar. Paneli yeniden kurduğunda ajan işi geri alır ve birimi kendisi kaldırır.
 
 Yedek deposuna parola verdiysen yedekler onsuz açılamaz. `/var/lib/atc-server` klasörünü silmeden önce parolanın sende kayıtlı olduğundan emin ol: panel onu bu klasördeki veritabanında tutar.

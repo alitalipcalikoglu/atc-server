@@ -11,7 +11,7 @@ import { exec, type ExecOptions } from '../exec.ts';
 import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
 import type { Step } from '../os/types.ts';
-import type { OnDemandPackageId } from '../../../src/lib/deps.ts';
+import type { SystemPackageId } from '../../../src/lib/deps.ts';
 import { mountPoints } from '../mounts.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
@@ -269,7 +269,11 @@ async function attempt(cmd: string, args: readonly string[], opts: ExecOptions):
 	}
 }
 
-export async function ensurePackage(id: OnDemandPackageId, emit: Emit): Promise<void> {
+/**
+ * A package a feature needs: installed where it is missing. One that comes with install.sh counts
+ * too: a server may have lost it, or was installed before the feature needed it.
+ */
+export async function ensurePackage(id: SystemPackageId, emit: Emit): Promise<void> {
 	const { packages, packageNames } = platform();
 	const names = packageNames[id];
 	if (!names || (await packages.installed(names)).size > 0) return;
@@ -278,18 +282,48 @@ export async function ensurePackage(id: OnDemandPackageId, emit: Emit): Promise<
 	// a repository that does not answer must not stop a package another one has
 	await packages.refresh(step).catch(() => undefined);
 	await packages.install(names.slice(0, 1), step, { recommended: false });
-	// the NFS client brings rpcbind, which would listen on every address; a client does not need it
-	if (id === 'nfs-common')
-		await exec('systemctl', ['disable', '--now', 'rpcbind.socket', 'rpcbind.service'], {
-			okCodes: [0, 1, 5]
-		});
 }
 
-async function prepare(d: RemoteDisk, ctx: OpContext): Promise<void> {
-	if (d.kind === 'smb') return ensurePackage('cifs-utils', ctx.emit);
-	if (d.kind === 'nfs') return ensurePackage('nfs-common', ctx.emit);
+const RPCBIND = ['rpcbind.socket', 'rpcbind.service'];
+/**
+ * The NFS client brings rpcbind, which listens on every address; a client does not need it. Closed
+ * each time an NFS disk is applied and looked at afterwards. Audit 2026-12-23: it was closed once,
+ * right after the package was installed, the answer was not read, and a close that failed then was
+ * never tried again: the service stayed open to everyone and nothing said so. Gives back what to
+ * tell the administrator when it still runs.
+ */
+export async function closeRpcbind(emit: Emit): Promise<string[]> {
+	await exec('systemctl', ['disable', '--now', ...RPCBIND], { okCodes: [0, 1, 5] }).catch(
+		() => undefined
+	);
+	const running: string[] = [];
+	for (const unit of RPCBIND) {
+		const state = await exec('systemctl', ['is-active', unit], { okCodes: [0, 3, 4] }).then(
+			(r) => r.stdout.trim(),
+			() => 'unknown'
+		);
+		if (state === 'active' || state === 'activating' || state === 'unknown') running.push(unit);
+	}
+	if (!running.length) return [];
+	const warning = `${running.join(' and ')} could not be stopped and may listen on every address of the server; a disk does not need it: systemctl disable --now ${RPCBIND.join(' ')}`;
+	emit('log', { line: `!! ${warning}` });
+	log.warn({ running }, 'rpcbind could not be stopped');
+	return [warning];
+}
+
+/** What the kind of disk needs on the server; gives back what the administrator should hear. */
+async function prepare(d: RemoteDisk, ctx: OpContext): Promise<string[]> {
+	if (d.kind === 'smb') {
+		await ensurePackage('cifs-utils', ctx.emit);
+		return [];
+	}
+	if (d.kind === 'nfs') {
+		await ensurePackage('nfs-common', ctx.emit);
+		return closeRpcbind(ctx.emit);
+	}
 	await ensurePackage('fuse3', ctx.emit);
 	if (!(await rcloneVersion())) await installRclone(ctx);
+	return [];
 }
 
 /** Host keys are learned on the first connection and kept: a changed server is refused later. */
@@ -594,7 +628,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 			'conflict',
 			`${waiting} files still wait for their upload to the current server`
 		);
-	await prepare(disk, ctx);
+	const warnings = await prepare(disk, ctx);
 	const hosts = await readFile(`${dir}/known_hosts`, 'utf8').catch(() => null);
 	await trial(disk, ctx.emit, hosts);
 
@@ -630,7 +664,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		if (backup) await rm(backup, { recursive: true, force: true });
 	}
 	log.info({ name, kind: disk.kind }, 'remote disk mounted');
-	return { ok: true as const };
+	return { ok: true as const, ...(warnings.length ? { warnings } : {}) };
 });
 
 defineOp('remotedisk.status', async ({ names, pending }) => ({

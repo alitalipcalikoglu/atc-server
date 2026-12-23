@@ -50,6 +50,15 @@ export function parseEnv(input: string): { env: Record<string, string>; badLines
 	return { env, badLines };
 }
 
+/**
+ * The names among the variables that the dynamic loader obeys (`LD_PRELOAD`, `LD_LIBRARY_PATH`,
+ * `LD_AUDIT`…): each makes every program the application starts load code from where it says.
+ * The editor says so and a repository's example file never proposes one.
+ */
+export const isLoaderName = (key: string): boolean => /^LD_[A-Za-z0-9_]+$/.test(key);
+export const loaderNames = (text: string): string[] =>
+	Object.keys(parseEnv(text).env).filter(isLoaderName);
+
 export function envToText(env: Record<string, string>): string {
 	return Object.entries(env)
 		.map(([k, v]) => {

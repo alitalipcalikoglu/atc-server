@@ -13,6 +13,7 @@
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import UndoNotice from './UndoNotice.svelte';
 
 	let { firewall, active = $bindable(null) }: { firewall: FirewallView; active: ActiveSecurity } =
 		$props();
@@ -39,6 +40,7 @@
 		data-testid="firewall-missing"
 	></SectionCard>
 {:else}
+	<UndoNotice area="firewall" undo={firewall.undo} undone={firewall.undone} />
 	{#if firewall.sshPorts.length === 0}
 		<Notice tone="warn" title={m.security_ssh_unknown_title()} testid="ssh-unknown">
 			<p>{m.security_ssh_unknown_desc()}</p>

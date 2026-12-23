@@ -8,6 +8,7 @@ import { parseForm } from '#lib/server/forms.js';
 import { generateEd25519 } from '#lib/server/ssh-keygen.js';
 import { keyFileName } from '#lib/security.js';
 import {
+	ackUndone,
 	addFirewallRule,
 	addKey,
 	banIp,
@@ -17,6 +18,7 @@ import {
 	fail2banStatus,
 	firewallStatus,
 	installFail2ban,
+	keepChange,
 	listKeys,
 	listShellUsers,
 	removeKey,
@@ -26,7 +28,8 @@ import {
 	setSshConfig,
 	setUserPassword,
 	setUserSudo,
-	sshConfig
+	sshConfig,
+	undoChange
 } from '#lib/server/security.js';
 import {
 	BANTIME_SPEC,
@@ -42,13 +45,20 @@ import {
 } from '#lib/security.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { getVpn, listRules } from '#lib/server/vpn/store.js';
+import { accountPassword, unixName } from '#lib/shared/agent/ops/schemas.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
+import { UNDO_AREAS } from '#lib/shared/undo.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'security';
 
-const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
+/** The password of a Linux account as the agent takes it, with the form's own words. */
+const linuxPassword = () =>
+	accountPassword(MIN_PASSWORD_LENGTH, {
+		short: m.security_error_password_short({ min: MIN_PASSWORD_LENGTH }),
+		text: m.security_error_password_text()
+	});
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 /** An invalid form reports its first field message when the dialog has no field to show it on. */
 const badForm = (kind: string, fieldErrors: Record<string, string>): Outcome =>
@@ -71,6 +81,7 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			by?: string;
 			command?: string;
 			unit?: string;
+			port?: number;
 		} | null;
 		if (d?.reason === 'ssh_lockout')
 			throw new Error(m.security_error_ssh_lockout(), { cause: err });
@@ -80,6 +91,16 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			throw new Error(m.security_error_ssh_denied({ command: d.command ?? '' }), { cause: err });
 		if (d?.reason === 'ssh_down')
 			throw new Error(m.security_error_ssh_down({ unit: d.unit ?? '' }), { cause: err });
+		if (d?.reason === 'ssh_port_shut')
+			throw new Error(m.security_error_ssh_port_shut({ port: d.port ?? 0 }), { cause: err });
+		if (d?.reason === 'undoing') throw new Error(m.security_error_undoing(), { cause: err });
+		if (d?.reason === 'still_admin')
+			throw new Error(
+				d.by === 'sudoers'
+					? m.security_error_still_admin_rule()
+					: m.security_error_still_admin_group({ groups: d.by ?? '' }),
+				{ cause: err }
+			);
 		throw err;
 	}
 }
@@ -109,6 +130,38 @@ export async function firewallAction(event: RequestEvent): Promise<Outcome> {
 			return { active, sshPorts: status.sshPorts };
 		}
 	).then((o) => ({ ...o, kind: 'firewall' }));
+}
+
+const areaForm = z.object({ area: z.enum(UNDO_AREAS) }).strict();
+
+/** Keeps a change that is on trial (shared/undo.ts): the earlier settings do not come back. */
+export async function keepChangeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, areaForm);
+	if (!parsed.data) return invalid('keepChange', m.security_error_invalid());
+	const { area } = parsed.data;
+	return guarded(event, AREA, 'undo.keep', area, async () => ({
+		area,
+		kept: (await keepChange(area)).kept
+	})).then((o) => ({ ...o, kind: 'keepChange' }));
+}
+
+/** Puts the settings from before a change on trial back now, without waiting for its time. */
+export async function undoChangeAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, areaForm);
+	if (!parsed.data) return invalid('undoChange', m.security_error_invalid());
+	const { area } = parsed.data;
+	return guarded(event, AREA, 'undo.now', area, async () => {
+		const { undone } = await refusalSaid(undoChange(area));
+		if (undone) {
+			// asked for here: nobody needs to be told that it happened
+			await ackUndone(area).catch(() => undefined);
+			// what the VPN closes follows the port SSH is on again and the rules that came back
+			if (getVpn()) await applyVpn();
+		}
+		return { area, undone };
+	}).then((o) => ({ ...o, kind: 'undoChange' }));
 }
 
 export async function addRuleAction(event: RequestEvent): Promise<Outcome> {
@@ -249,10 +302,7 @@ export async function passwordAction(event: RequestEvent): Promise<Outcome> {
 		z
 			.object({
 				name: unixName,
-				password: z
-					.string()
-					.min(MIN_PASSWORD_LENGTH, m.security_error_password_short({ min: MIN_PASSWORD_LENGTH }))
-					.max(256),
+				password: linuxPassword(),
 				confirm: z.string()
 			})
 			.strict()
@@ -467,25 +517,24 @@ export async function banAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
-const userForm = z
-	.object({
-		name: unixName,
-		password: z
-			.string()
-			.min(MIN_PASSWORD_LENGTH, m.security_error_password_short({ min: MIN_PASSWORD_LENGTH }))
-			.max(256),
-		confirm: z.string(),
-		sudo: z.enum(['true', 'false']).default('false')
-	})
-	.strict()
-	.refine((v) => v.password === v.confirm, {
-		path: ['confirm'],
-		message: m.security_error_password_mismatch()
-	});
+/** Built for each request: its messages are in the language of the request. */
+const userForm = () =>
+	z
+		.object({
+			name: unixName,
+			password: linuxPassword(),
+			confirm: z.string(),
+			sudo: z.enum(['true', 'false']).default('false')
+		})
+		.strict()
+		.refine((v) => v.password === v.confirm, {
+			path: ['confirm'],
+			message: m.security_error_password_mismatch()
+		});
 
 export async function addUserAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, userForm);
+	const parsed = await parseForm(event.request, userForm());
 	if (!parsed.data) {
 		const fe = { ...parsed.fieldErrors };
 		if (fe.name) fe.name = m.security_error_user_name();

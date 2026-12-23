@@ -64,7 +64,8 @@ export const backupOps = {
 		// Job: installs what is missing, tries the connection, then writes the unit and mounts; streams
 		// `log` { line }. Nothing is changed when the trial fails.
 		params: z.object({ disk: remoteDisk, create: z.boolean() }).strict(),
-		result: z.object({ ok: z.literal(true) })
+		// `warnings`: what stays wrong beside a disk that works (the job's log has them too)
+		result: z.object({ ok: z.literal(true), warnings: z.array(z.string()).max(20).optional() })
 	},
 	'remotedisk.status': {
 		// `pending: false` leaves the files still waiting to be sent uncounted (reported as 0): that

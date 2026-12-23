@@ -3,6 +3,7 @@ import { matchesQuery } from '#lib/filter.js';
 // the actions, the sudo/lockout guards and the dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
 import type { Reach } from '#lib/shared/firewall.js';
+import type { UndoDone, UndoWaiting } from '#lib/shared/undo.js';
 
 export const SECURITY_TABS = ['overview', 'firewall', 'ssh', 'users', 'fail2ban'] as const;
 export type SecurityTab = (typeof SECURITY_TABS)[number];
@@ -11,8 +12,11 @@ export type SecurityFindingCode =
 	| 'firewall_off'
 	| 'firewall_missing'
 	| 'docker_ports_open'
+	| 'vpn_ports_unguarded'
 	| 'ssh_password_on'
 	| 'ssh_root_password'
+	| 'ssh_change_waiting'
+	| 'firewall_change_waiting'
 	| 'fail2ban_missing'
 	| 'fail2ban_inactive';
 export type Severity = 'high' | 'medium' | 'low';
@@ -22,11 +26,19 @@ export const FINDING_META: Record<SecurityFindingCode, { severity: Severity; tab
 	firewall_off: { severity: 'high', tab: 'firewall' },
 	firewall_missing: { severity: 'high', tab: 'firewall' },
 	docker_ports_open: { severity: 'medium', tab: 'firewall' },
+	vpn_ports_unguarded: { severity: 'high', tab: 'firewall' },
 	ssh_password_on: { severity: 'medium', tab: 'ssh' },
 	ssh_root_password: { severity: 'high', tab: 'ssh' },
+	ssh_change_waiting: { severity: 'medium', tab: 'ssh' },
+	firewall_change_waiting: { severity: 'medium', tab: 'firewall' },
 	fail2ban_missing: { severity: 'medium', tab: 'fail2ban' },
 	fail2ban_inactive: { severity: 'medium', tab: 'fail2ban' }
 };
+/** A change on trial as a page shows it: with the seconds left when the page was loaded. */
+export type UndoView = UndoWaiting & { left: number };
+export const undoView = (undo: UndoWaiting | undefined, now = Date.now()): UndoView | undefined =>
+	undo && { ...undo, left: Math.max(0, Math.ceil((Date.parse(undo.deadline) - now) / 1000)) };
+
 export const severityTone = (s: Severity): Tone => (s === 'high' ? 'err' : 'warn');
 
 /** `80`, `80,443`, `6000:6100`: same rule as the agent's `firewall.rule.add`. */
@@ -118,6 +130,9 @@ export type FirewallView = {
 	rules: readonly RuleView[];
 	/** Containers the internet reaches past the firewall, each with its open ports. */
 	dockerOpen: readonly { name: string; ports: readonly string[] }[];
+	/** A change on trial, and the last one nobody kept (shared/undo.ts). */
+	undo?: UndoView;
+	undone?: UndoDone;
 };
 export type SshView = {
 	port: number;
@@ -126,6 +141,9 @@ export type SshView = {
 	passwordAuthentication: boolean;
 	sudoUsersWithKeys: readonly string[];
 	rootHasKey: boolean;
+	/** A change on trial, and the last one nobody kept (shared/undo.ts). */
+	undo?: UndoView;
+	undone?: UndoDone;
 };
 export type JailView = {
 	name: string;
@@ -171,6 +189,8 @@ export type ActiveSecurity =
 	| {
 			kind: 'ssh';
 			fields: { port: string; permitRootLogin: string; passwordAuthentication: string };
+			/** The change can shut somebody out: it goes back unless it is kept (shared/undo.ts). */
+			trial: boolean;
 	  }
 	| { kind: 'password'; user: UserView }
 	| { kind: 'addUser' }

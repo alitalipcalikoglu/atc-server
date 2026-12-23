@@ -106,6 +106,54 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 	return out;
 }
 
+/** A published port as `compose config` gives it. */
+type Port = Record<string, unknown> & {
+	host_ip?: unknown;
+	target?: unknown;
+	published?: unknown;
+	protocol?: unknown;
+};
+export type Unbound = { service: string; port: string };
+
+/**
+ * The published ports of a compose file that name no address, and the second compose file that
+ * binds them to 127.0.0.1 (null when there is none). Docker opens a port without an address on every
+ * address of the server and lets the connections in before the firewall's rules. The `ip` setting
+ * of the daemon covers its own bridge only, and every project gets a network of its own: audit
+ * 2026-12-23, a stack with `ports: "8080:80"` was open to the internet while the installation said
+ * published ports stay inside. Whoever wants a port on every address writes `0.0.0.0:8080:80`.
+ * Input: `compose config --format json`.
+ */
+const written = (v: unknown): string =>
+	typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+export function bindLoopback(config: unknown): { ports: Unbound[]; override: string | null } {
+	const services =
+		(config as { services?: Record<string, Record<string, unknown>> }).services ?? {};
+	const unbound = (p: unknown): p is Port =>
+		typeof p === 'object' && p !== null && !(p as Port).host_ip;
+	const ports: Unbound[] = [];
+	const lines = ['services:'];
+	for (const [service, svc] of Object.entries(services)) {
+		const list: unknown[] = Array.isArray(svc.ports) ? svc.ports : [];
+		if (!list.some(unbound)) continue;
+		// the whole list of the service: `!override` puts it in place of the one in the file
+		lines.push(`  ${JSON.stringify(service)}:`, '    ports: !override');
+		for (const p of list) {
+			if (unbound(p)) {
+				const [to, on] = [written(p.target), written(p.published)];
+				ports.push({
+					service,
+					port: `${on || `a free port to ${to}`}/${written(p.protocol) || 'tcp'}`
+				});
+			}
+			const entry = unbound(p) ? { ...p, host_ip: '127.0.0.1' } : p;
+			// a `$` would be read as a variable of the file
+			lines.push(`      - ${JSON.stringify(entry).replaceAll('$', '$$$$')}`);
+		}
+	}
+	return { ports, override: ports.length ? `${lines.join('\n')}\n` : null };
+}
+
 // ---- compose -----------------------------------------------------------------------------------
 /** `docker compose ps --format json` (one object per line, or one array on older versions). */
 export function composeStates(
@@ -140,7 +188,8 @@ export function composeStates(
 }
 
 defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, ctx) => {
-	const base = [
+	/** `more`: a second file follows on the standard input. */
+	const files = (more: boolean) => [
 		'compose',
 		'-p',
 		project,
@@ -148,9 +197,11 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		dir,
 		'-f',
 		`${dir}/${file}`,
+		...(more ? ['-f', '-'] : []),
 		'--progress',
 		'plain'
 	];
+	const base = files(false);
 	const env = await composeEnv();
 	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
 	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
@@ -184,7 +235,45 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		throw new AgentError('forbidden', `compose file not allowed: ${dangers.join('; ')}`, {
 			dangers
 		});
-	if (verb === 'config') return { ok: true as const, output: cfg.stdout.slice(0, 256 * 1024) };
+	const bind = bindLoopback(parsed);
+	const named = bind.ports.map((p) => `${p.service} ${p.port}`).slice(0, 2000);
+	if (verb === 'config')
+		return {
+			ok: true as const,
+			output: cfg.stdout.slice(0, 256 * 1024),
+			...(named.length ? { loopback: named } : {})
+		};
+	// what makes containers binds the ports that name no address; the other verbs make none
+	let override: string | undefined;
+	let left: { open?: string[]; loopback?: string[] } = {};
+	if (bind.override && (verb === 'up' || verb === 'create')) {
+		// What Compose makes of the two files together is asked first: one that does not know
+		// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
+		// after the other, and every port would be published twice.
+		const together = await exec(DOCKER_BIN, [...files(true), 'config', '--format', 'json'], {
+			timeoutMs: 60_000,
+			cwd: dir,
+			env,
+			input: bind.override
+		}).then(
+			(r) => JSON.parse(r.stdout) as unknown,
+			() => null
+		);
+		if (together !== null && bindLoopback(together).ports.length === 0) {
+			override = bind.override;
+			left = { loopback: named };
+			for (const p of bind.ports)
+				ctx.emit('log', {
+					line: `${p.service}: port ${p.port} names no address and is bound to 127.0.0.1; write 0.0.0.0: before it to open it on every address`
+				});
+		} else {
+			left = { open: named };
+			for (const p of bind.ports)
+				ctx.emit('log', {
+					line: `!! ${p.service}: port ${p.port} names no address and is open on every address of the server, past the firewall. This Docker Compose is too old to bind it for you: write 127.0.0.1: before the port`
+				});
+		}
+	}
 	const args =
 		verb === 'up'
 			? ['up', '-d', '--remove-orphans']
@@ -197,7 +286,14 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		const r = await exec(DOCKER_BIN, [...base, ...args], { timeoutMs: 60_000, cwd: dir });
 		return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 	}
-	const code = await stream(DOCKER_BIN, [...base, ...args], ctx, 30 * 60_000, env);
+	const code = await stream(
+		DOCKER_BIN,
+		[...files(override !== undefined), ...args],
+		ctx,
+		30 * 60_000,
+		env,
+		override
+	);
 	if (code !== 0) {
 		// half done: what each service is left in goes to the log and the error, so the panel
 		// shows which ones run and which do not
@@ -216,5 +312,5 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 			services
 		});
 	}
-	return { ok: true as const, output: '' };
+	return { ok: true as const, output: '', ...left };
 });

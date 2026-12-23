@@ -6,6 +6,7 @@ export const severityRank: Record<Severity, number> = { info: 0, warning: 1, cri
 export const EVENT_KINDS = [
 	'agent.down',
 	'agent.workers',
+	'app.folder',
 	'panel.down',
 	'dns.down',
 	'disk.high',
@@ -31,6 +32,7 @@ export const EVENT_KINDS = [
 	'restore.interrupted',
 	'docker.swap',
 	'security.updates',
+	'security.undone',
 	'reboot.required',
 	'update.available',
 	'store.update',

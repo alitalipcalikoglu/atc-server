@@ -8,6 +8,8 @@
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
+	import { sshTightens } from '#lib/shared/undo.js';
+	import UndoNotice from './UndoNotice.svelte';
 
 	let { ssh, active = $bindable(null) }: { ssh: SshView; active: ActiveSecurity } = $props();
 
@@ -41,7 +43,8 @@
 				port,
 				permitRootLogin: root,
 				passwordAuthentication: String(ssh.passwordAuthentication)
-			}
+			},
+			trial: sshTightens(ssh, { ...ssh, port: Number(port), permitRootLogin: root })
 		};
 	}
 	// the toggle applies on change, after the confirm; port and root login stay as saved
@@ -52,11 +55,13 @@
 				port: String(ssh.port),
 				permitRootLogin: ssh.permitRootLogin,
 				passwordAuthentication: String(value)
-			}
+			},
+			trial: sshTightens(ssh, { ...ssh, passwordAuthentication: value })
 		};
 	}
 </script>
 
+<UndoNotice area="ssh" undo={ssh.undo} undone={ssh.undone} />
 <SectionCard title={m.security_ssh_title()} description={m.security_ssh_desc()}>
 	<div class="divide-y">
 		<SwitchRow

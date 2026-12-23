@@ -11,6 +11,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { NODE_ENV_PRESETS } from '#lib/apps.js';
+	import { loaderNames } from '#lib/env-text.js';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -41,6 +42,7 @@
 		}
 	});
 	let saved = $state(false);
+	const loader = $derived(loaderNames(value));
 </script>
 
 <SectionCard title={m.apps_env_title()} description={m.apps_env_desc()}>
@@ -86,6 +88,11 @@
 			/>
 			<Muted>{m.apps_env_help()}</Muted>
 		</div>
+		{#if loader.length}
+			<Notice tone="warn" title={m.apps_env_loader_title()} testid="env-loader">
+				{m.apps_env_loader({ keys: loader.join(', ') })}
+			</Notice>
+		{/if}
 		{#if saved}
 			<Notice icon={InfoIcon}>{m.apps_env_pending()}</Notice>
 		{/if}

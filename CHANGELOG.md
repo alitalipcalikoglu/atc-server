@@ -2,6 +2,41 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.3] - 2026-12-24
+
+Bu sürüm sunucu, ajan ve ağ tarafındaki güvenlik açıklarını kapatır; sizi sunucunun dışında bırakabilecek SSH ve güvenlik duvarı değişikliklerine deneme süresi getirir.
+
+### Güvenlik
+
+- Barındırılan bir uygulama, kendi klasörlerine koyduğu bağlantılarla panelin root olarak yaptığı dosya işlemlerini (izin ve sahiplik değiştirme, dosya kaydetme, kopyalama, taşıma, arşiv açma) sistem dosyalarına yöneltebiliyordu; bu yolla sunucuda root yetkisi elde edilebiliyordu. Artık bu işlemler bağlantıları izlemiyor. Arşivler önce yalnız root'un girebildiği bir klasöre açılıp oradan yerine taşınıyor.
+- Uygulamanın ortam değişkenleri, uygulamanın hesabına geçilmeden önce root olarak çalışan programlara da veriliyordu; uygulamanın değişkenlerini değiştirebilen biri bunlarla root yetkisi elde edebiliyordu. Artık değişkenler yalnız uygulamanın kendi hesabıyla çalışan sürece ulaşıyor. Kitaplık yükleten değişkenler (`LD_PRELOAD`, `LD_LIBRARY_PATH` gibi) yazıldığında Ortam sekmesi ayrıca uyarıyor.
+- Docker yığınlarında adres yazılmadan yayımlanan portlar (`8080:80`) sunucunun bütün adreslerinde, güvenlik duvarı açık olsa da açılıyordu; panel ise yayımlanan portların dışarıya açılmadığını söylüyordu. Artık böyle portlar yalnız 127.0.0.1'e bağlanıyor. Var olan yığınlara bir sonraki başlatmada uygulanır ve iş günlüğüne yazılır. Bir portun internetten erişilmesini istiyorsanız compose dosyasında `0.0.0.0:8080:80` yazın.
+- “Yalnız VPN” port kuralı, bir kapsayıcının yayımladığı portu kapatmıyordu: panel kapalı gösterdiği hâlde port internete açıktı. Artık böyle portlar Docker tarafında da kapatılıyor. Docker ya da sunucu yeniden başladığında bu kurallar kurulamazsa başarana dek yeniden deneniyor; korumasız kalan port Güvenlik sayfasında ve Sunucu › VPN sekmesinde uyarı olarak görünüyor.
+- Panel kaldırıldıktan sonra sunucu yeniden başlayınca yalnız VPN'e açık kapsayıcı portları internete açılıyordu. Artık kaldırma betiği bu kuralları her açılışta yeniden kuran bir birim (`atc-vpn-guards`) bırakıyor ve koruduğu portları yazıyor.
+- Silinemeyen bir “Yalnız VPN” güvenlik duvarı kuralı silinmiş sayılıyor, kural yerinde kaldığı hâlde panel kaldırıldığını gösteriyordu. Artık silme doğrulanıyor; kalan kural kayıtta tutuluyor ve işlem hata veriyor.
+- Bir kullanıcının sudo yetkisi kaldırıldı dendiği hâlde hesap, başka bir yönetici grubu ya da ayrı bir sudo kuralı yüzünden root yetkisini koruyabiliyordu. Artık hesap bütün yönetici gruplarından çıkarılıyor; yetki sürüyorsa işlem nedenini söyleyerek hata veriyor.
+- Uygulamalar için indirilen Node sürümleri yalnız indirildikleri yerdeki sağlama listesiyle doğrulanıyordu. Artık o listeyi Node yayın ekibinin imzaladığı, panelle gelen anahtarlarla denetleniyor; imzası tutmayan ya da tanınmayan bir anahtarla imzalanmış sürüm kurulmuyor.
+- NFS diski eklendikten sonra `rpcbind` kapatılamazsa bütün adreslerde dinlemeyi sürdürüyor, bunu kimse öğrenmiyordu. Artık her NFS diski uygulanırken denetleniyor; kapanmadıysa iş günlüğü ve sonuç bunu söylüyor.
+- Güvenli düzene getirilemeyen uygulama klasörleri yalnız sunucunun günlüğüne yazılıyordu. Artık “Korunamayan uygulama klasörü” bildirimi gönderiliyor; günlükleri bu yüzden sınırlanmayan uygulamalar Ayarlar › Bakım sekmesinde adlarıyla gösteriliyor.
+- Sunucu kullanıcısı parolasında satır sonu kabul ediliyordu. Artık reddediliyor.
+- Güncelleyin.
+
+### Eklenenler
+
+- **Deneme süresi.** SSH portunu değiştirmek, parola ile girişi kapatmak, root girişini daraltmak, güvenlik duvarını açmak, engelleyen bir kural eklemek ya da izin veren bir kuralı silmek sizi sunucunun dışında bırakabilir. Bu değişiklikler artık hemen uygulanıyor ama kalıcı olmuyor: Güvenlik sayfasında kalan süreyi gösteren bir uyarı çıkıyor (SSH için 10, güvenlik duvarı için 5 dakika). Yeni ayarlarla sunucuya ulaşabildiğinizi görüp **Değişikliği koru** ile onaylamazsanız sunucu önceki ayarlara kendiliğinden dönüyor ve bildirim gönderiyor. Geri dönüşü sunucunun kendi zamanlayıcısı yapıyor: panel ya da ajan o sırada çalışmasa da gerçekleşiyor, sunucu yeniden başlarsa açılışta tamamlanıyor. Ayrıntı: `docs/guvenlik.md`.
+- Yedekten geri yüklenen SSH ve güvenlik duvarı ayarları da deneme süresine giriyor; iş günlüğü bunu yazıyor.
+
+### Düzeltilenler
+
+- SSH portu değiştirilirken güvenlik duvarı yeni portu açamazsa hata görmezden geliniyor, SSH yine de yeni porta taşınıyordu; sunucuya SSH ile girilemeyebiliyordu. Artık yeni portun açıldığı doğrulanmadan SSH taşınmıyor; açılamazsa ayar geri konuyor ve neden kaydedilmediği söyleniyor.
+- Kapatılan ya da kaldırılan VPN çalışmayı sürdürdüğü hâlde kapandı deniyordu. Artık durum durdurmadan sonra okunuyor; VPN hâlâ çalışıyorsa işlem hata veriyor ve yapılandırması silinmiyor.
+
+### Değişenler
+
+- Yeni Docker kurulumlarında, sonradan oluşturulan bütün ağlarda adres yazılmamış portların varsayılan adresi 127.0.0.1'dir.
+- Panel kaldırılırken onay bekleyen bir SSH ya da güvenlik duvarı değişikliği varsa deneme süresi sonlandırılır: o andaki ayarlar kalır, betik bunu yazar.
+- Kurulum `gpgv` paketini de kurar (Node sürümlerinin imza denetimi için); sunucuda yoksa ilk Node indirmesinde panel kurar. Ayarlar › Bağımlılıklar sekmesinde görünür.
+
 ## [1.62.2] - 2026-12-23
 
 Bu sürüm üç acil sorunu kapatır: biri sunucunun güvenliğiyle, biri panelin dışarıdan kapatılabilmesiyle, biri uygulama verisinin kaybıyla ilgilidir.

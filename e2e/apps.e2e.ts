@@ -318,7 +318,15 @@ ownTest(
 		).toBeVisible();
 		await expect(field).toHaveValue('PORT=80\nFOO=bar');
 
+		// audit 2026-12-23: nothing said what a name the dynamic loader obeys does
+		await expect(page.getByTestId('env-loader')).toHaveCount(0);
+		await field.fill('FOO=bar\n# LD_AUDIT=off\nLD_PRELOAD=/srv/lib/fast.so');
+		await expect(page.getByTestId('env-loader')).toContainText('LD_PRELOAD: bu adlar');
+		await expect(page.getByTestId('env-loader')).not.toContainText('LD_AUDIT');
+		await expectNoOverflow(page);
+
 		await field.fill('FOO=bar\nGREETING="hello world"\nAPI_TOKEN=s3cret-token');
+		await expect(page.getByTestId('env-loader')).toHaveCount(0);
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(
 			page.getByText('Değişiklik bir sonraki dağıtımda ya da yeniden başlatmada')

@@ -5,6 +5,7 @@
 // system.slice because weights only count between neighbours: next to the services, not above them.
 import { availableParallelism, totalmem } from 'node:os';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { setAndRun } from './account-env.ts';
 
 export const WORKER_SLICE = 'system-atcworker.slice';
 const MB = 1024 * 1024;
@@ -41,6 +42,11 @@ export type WorkerOptions = {
 	quiet?: boolean;
 	uid?: number;
 	gid?: number;
+	/**
+	 * The variables of the command (account-env.ts): the steps in front of it are root and get
+	 * none of them. The caller starts the whole with ROOT_ENV.
+	 */
+	envFile?: string;
 };
 
 /**
@@ -54,7 +60,7 @@ let expandOption: readonly string[] = [];
 const lastInLine = (
 	cmd: string,
 	args: readonly string[],
-	{ uid, gid }: WorkerOptions
+	{ uid, gid, envFile }: WorkerOptions
 ): string[] => [
 	'ionice',
 	'-c3',
@@ -66,8 +72,7 @@ const lastInLine = (
 	...(uid === undefined
 		? []
 		: ['setpriv', `--reuid=${uid}`, `--regid=${gid ?? uid}`, '--clear-groups', '--']),
-	cmd,
-	...args
+	...(envFile === undefined ? [cmd, ...args] : setAndRun(envFile, cmd, args))
 ];
 
 /** The command that runs `cmd` as a worker. Every step replaces itself, so one pid is enough. */
@@ -100,6 +105,11 @@ export function workerCommand(
 type Mode = 'scope' | 'nice' | 'plain';
 let mode: Mode = 'plain';
 export const enableWorkers = (as: Mode = 'scope'): void => void (mode = as);
+/** Whether programs of root stand in front of a worker's command. */
+export const wrapsWorkers = (): boolean => mode !== 'plain';
+/** What a worker's own environment must hold besides what the caller gives it. */
+export const markEnv = (): Record<string, string> =>
+	mode === 'nice' ? { [WORKER_MARK]: mark } : {};
 /** What this systemd-run needs to leave the arguments as they are. */
 export const keepArguments = (option: readonly string[]): void => void (expandOption = option);
 

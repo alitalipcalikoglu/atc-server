@@ -17,6 +17,7 @@ import {
 import { getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
+import { UNDO_MINUTES } from '#lib/shared/undo.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type ServerCopy = SettingValue<'server_copy'>;
@@ -126,6 +127,9 @@ export async function putServerPart(
 		}
 		if (saved.active && !now.active) await setFirewall(true, d);
 		for (const line of skipped) emit(m.restore_note_rule_skipped({ rule: line }));
+		// what can shut somebody out waits to be kept here as anywhere else: said where it is read
+		if ((await firewallStatus(d)).undo)
+			emit(m.restore_note_trial({ minutes: UNDO_MINUTES.firewall }));
 		return;
 	}
 	if (part === 'ssh') {
@@ -135,7 +139,7 @@ export async function putServerPart(
 			(v) => v === saved.permitRootLogin
 		);
 		const now = await sshConfig(d);
-		await setSshConfig(
+		const set = await setSshConfig(
 			{
 				...(saved.port !== now.port ? { port: saved.port } : {}),
 				...(root && root !== now.permitRootLogin ? { permitRootLogin: root } : {}),
@@ -144,6 +148,7 @@ export async function putServerPart(
 			d
 		);
 		emit(m.restore_note_ssh({ port: saved.port }));
+		if (set.undo) emit(m.restore_note_trial({ minutes: UNDO_MINUTES.ssh }));
 		return;
 	}
 	const saved = copy?.fail2ban;

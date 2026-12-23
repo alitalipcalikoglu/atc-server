@@ -3,7 +3,9 @@
 import { mkdir } from 'node:fs/promises';
 import { exec, type ExecOptions, type ExecResult } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { portReach } from '../../../src/lib/shared/firewall.ts';
 import { platform } from './index.ts';
+import type { Firewall } from './types.ts';
 import { forgetStarts } from './units.ts';
 
 /** Runs `sshd` to read or test its settings. */
@@ -60,5 +62,33 @@ export async function restartSshOrGoBack(
 			reason: 'ssh_down',
 			unit: platform().ssh.unit
 		});
+	}
+}
+
+/**
+ * Lets the port SSH moves to through the firewall, before SSH moves there. When the rule cannot be
+ * added, the firewall cannot be asked, or the port is still shut afterwards (an earlier rule refuses
+ * it), the settings go back (`restore`) and SSH stays where it is. Audit 2026-12-23: the failure was
+ * swallowed and sshd moved to a port the firewall kept shut; a firewall that could not be asked left
+ * the new settings in their file, in force at the next start.
+ */
+export async function openSshPort(
+	port: number,
+	restore: () => Promise<void>,
+	firewall: Pick<Firewall, 'status' | 'allow'> = platform().firewall
+): Promise<void> {
+	try {
+		if (!(await firewall.status()).active) return;
+		await firewall.allow(port, 'ssh (atc)');
+		const now = await firewall.status();
+		if (portReach(now.rules, port, now.defaultIncoming) === 'closed')
+			throw new Error('a rule that comes before it still refuses the port');
+	} catch (e) {
+		await restore();
+		throw new AgentError(
+			'exec_failed',
+			`the firewall does not let port ${port} in, SSH stays on its port: ${e instanceof Error ? e.message : String(e)}`,
+			{ reason: 'ssh_port_shut', port }
+		);
 	}
 }

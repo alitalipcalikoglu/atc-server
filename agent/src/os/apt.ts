@@ -138,6 +138,7 @@ export const DEBIAN_PACKAGE_NAMES: Platform['packageNames'] = {
 	curl: ['curl'],
 	'ca-certificates': ['ca-certificates'],
 	gnupg: ['gnupg'],
+	gpgv: ['gpgv'],
 	'apt-transport-https': ['apt-transport-https'],
 	'debian-keyring': ['debian-keyring'],
 	'debian-archive-keyring': ['debian-archive-keyring'],

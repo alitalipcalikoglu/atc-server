@@ -28,24 +28,34 @@ const LOG_FILE = /\.log(\.\d+)?$/;
 
 /**
  * Every log file of every hosted app: <dir>/logs/*.log and its rotated copies. They are emptied and
- * moved as root, so only plain files in a folder the app itself cannot change count.
+ * moved as root, so only plain files in a folder the app itself cannot change count. `skipped` names
+ * the apps left out for that: their logs are neither limited nor cleared. Audit 2026-12-23: they
+ * were left out without a word, "Temizle" said it was done and the logs grew until the disk was full.
  */
-async function appLogFiles(): Promise<string[]> {
-	const out: string[] = [];
-	const apps = await readdir(APPS_DIR, { withFileTypes: true }).catch(() => []);
+export async function appLogFiles(
+	root = APPS_DIR
+): Promise<{ files: string[]; skipped: string[] }> {
+	const files: string[] = [];
+	const skipped: string[] = [];
+	const apps = await readdir(root, { withFileTypes: true }).catch(() => []);
 	for (const a of apps) {
 		if (!a.isDirectory()) continue;
-		if (!(await logsHeld(join(APPS_DIR, a.name)))) continue;
-		const dir = join(APPS_DIR, a.name, 'logs');
-		const files = await readdir(dir).catch(() => []);
-		for (const f of files) {
+		const dir = join(root, a.name, 'logs');
+		if (!(await logsHeld(join(root, a.name)))) {
+			// no logs folder: nothing to leave out
+			if (await lstat(dir).catch(() => null)) skipped.push(a.name);
+			continue;
+		}
+		for (const f of await readdir(dir).catch(() => [])) {
 			if (!LOG_FILE.test(f)) continue;
 			const s = await lstat(join(dir, f)).catch(() => null);
-			if (s?.isFile() && s.nlink === 1) out.push(join(dir, f));
+			if (s?.isFile() && s.nlink === 1) files.push(join(dir, f));
 		}
 	}
-	return out;
+	return { files, skipped: skipped.sort() };
 }
+/** `skipped` only when there is something to say. */
+const named = (skipped: string[]) => (skipped.length ? { skipped } : {});
 
 async function sizeOf(path: string): Promise<number> {
 	return stat(path).then(
@@ -84,8 +94,9 @@ async function journalUsage(): Promise<number> {
 
 defineOp('logs.usage', async ({ parts }) => {
 	const want = (p: 'apps' | 'docker' | 'journal') => !parts || parts.includes(p);
+	const apps = want('apps') ? await appLogFiles() : { files: [], skipped: [] };
 	const [appsBytes, dockerBytes, journalBytes] = await Promise.all([
-		want('apps') ? appLogFiles().then(totalSize) : 0,
+		totalSize(apps.files),
 		want('docker')
 			? containerLogFiles().then((l) =>
 					Promise.all(l.map((c) => diskSize(c.path))).then((x) => x.reduce((a, b) => a + b, 0))
@@ -93,7 +104,7 @@ defineOp('logs.usage', async ({ parts }) => {
 			: 0,
 		want('journal') ? journalUsage() : 0
 	]);
-	return { appsBytes, dockerBytes, journalBytes };
+	return { appsBytes, dockerBytes, journalBytes, ...named(apps.skipped) };
 });
 
 defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
@@ -130,13 +141,14 @@ async function rotate(path: string, keep: number): Promise<void> {
 
 defineOp('logs.trimApps', async ({ maxBytes, keep }) => {
 	let rotated = 0;
-	for (const f of await appLogFiles()) {
+	const { files, skipped } = await appLogFiles();
+	for (const f of files) {
 		if (!f.endsWith('.log')) continue;
 		if ((await sizeOf(f)) <= maxBytes) continue;
 		await rotate(f, keep);
 		rotated++;
 	}
-	return { rotated };
+	return { rotated, ...named(skipped) };
 });
 
 defineOp('logs.trimDocker', async ({ maxBytes }) => {
@@ -172,10 +184,11 @@ defineOp('logs.clear', async ({ target, id }) => {
 		return { ok: true as const, freedBytes: await emptyJsonLog(path) };
 	}
 	let freedBytes = 0;
-	for (const f of await appLogFiles()) {
+	const { files, skipped } = await appLogFiles();
+	for (const f of files) {
 		freedBytes += await sizeOf(f);
 		if (f.endsWith('.log')) await truncate(f, 0);
 		else await rm(f, { force: true });
 	}
-	return { ok: true as const, freedBytes };
+	return { ok: true as const, freedBytes, ...named(skipped) };
 });

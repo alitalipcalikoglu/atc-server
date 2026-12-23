@@ -11,7 +11,7 @@ import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
-import { DOCKER_SOCKET } from './docker.ts';
+import { DOCKER_SOCKET, installed as dockerInstalled } from './docker.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
@@ -29,8 +29,17 @@ const WG_UNIT = `wg-quick@${VPN_INTERFACE}`;
 const DNS_UNIT = 'atc-vpn-dns';
 const DNS_CONF = '/etc/atc-server/vpn-dns.conf';
 const DNS_UNIT_FILE = `/etc/systemd/system/${DNS_UNIT}.service`;
-/** The container ports to drop outside wg0, kept so the agent sets them again after a reboot. */
+/** The ports to drop outside wg0 on Docker's path, kept so the agent sets them again after a reboot. */
 const GUARD_STATE = '/var/lib/atc-server/vpn-guards.json';
+/**
+ * The same guards as the rules themselves (IPv4, IPv6), a line each: what install/uninstall.sh
+ * leaves to a unit of its own when the panel is taken off the server and no agent is there to set
+ * them after a reboot (install/vpn-guards.sh reads them).
+ */
+export const GUARD_RULES = [
+	'/var/lib/atc-server/vpn-guards.v4',
+	'/var/lib/atc-server/vpn-guards.v6'
+];
 /** The comment on every firewall rule the VPN owns. */
 export const VPN_TAG = 'atc-vpn';
 
@@ -48,6 +57,35 @@ const systemctl = (args: string[], okCodes: number[] = [0]) =>
 
 async function linkUp(): Promise<boolean> {
 	return (await exec('ip', ['link', 'show', VPN_INTERFACE], { okCodes: [0, 1] })).code === 0;
+}
+
+/**
+ * Stops a unit and takes it out of the start-up, and returns only when it is down. A unit systemd
+ * does not know (`LoadState=not-found`) has nothing to stop. Audit 2026-12-23: the exit codes 1 and
+ * 5 of `disable --now` counted as stopped, so a VPN that did not stop was reported off, and removing
+ * it deleted the configuration `wg-quick down` needs to take the interface away.
+ */
+async function stopUnit(unit: string, stillUp?: () => Promise<boolean>): Promise<void> {
+	const stop = await systemctl(['disable', '--now', unit], [0, 1, 5]);
+	const show = (await systemctl(['show', '-p', 'LoadState', '-p', 'ActiveState', unit])).stdout;
+	const known = !/^LoadState=not-found$/m.test(show);
+	const running = known && /^ActiveState=(active|activating|reloading|deactivating)$/m.test(show);
+	if (running || (await stillUp?.()))
+		throw new AgentError(
+			'exec_failed',
+			`${unit} is still running: ${stop.stderr.trim() || 'it did not stop'}`,
+			{ reason: 'vpn_still_up', unit }
+		);
+}
+
+/** The interface down for good: by its unit, and by hand when the unit could not do it. */
+async function stopLink(): Promise<void> {
+	await stopUnit(WG_UNIT, async () => {
+		if (!(await linkUp())) return false;
+		// the unit failed to take it down (or never held it): without the interface nobody connects
+		await exec('ip', ['link', 'delete', 'dev', VPN_INTERFACE], { okCodes: [0, 1] });
+		return linkUp();
+	});
 }
 
 /** The `Address` and `ListenPort` lines: a change of either needs the interface restarted. */
@@ -88,23 +126,37 @@ export function dnsUnit(): string {
 	].join('\n');
 }
 
+/**
+ * One entry a port: the devices of every guard on it (all of wg0 when one of them says so), and
+ * `docker` when one of them is a container's own port.
+ */
+export function portGuards(guards: readonly Guard[]): Guard[] {
+	const out = new Map<string, Guard>();
+	for (const g of guards) {
+		const key = `${g.port}/${g.proto}`;
+		const had = out.get(key);
+		out.set(key, {
+			port: g.port,
+			proto: g.proto,
+			via: g.via === 'docker' || had?.via === 'docker' ? 'docker' : 'host',
+			devices:
+				g.devices === null || had?.devices === null
+					? null
+					: [...new Set([...(had?.devices ?? []), ...g.devices])].sort()
+		});
+	}
+	return [...out.values()];
+}
+
 /** The ufw rules of the VPN: its UDP port, DNS on wg0, and for each guarded port (a published
  * container port too: docker-proxy serves it through the host's own input, over IPv6 above all) an
  * allow per device let in, or for all of wg0, ahead of a deny for everyone else. */
 export function vpnFirewallRules(p: OpParams<'vpn.apply'>): TaggedRule[] {
 	const rules: TaggedRule[] = [];
-	const seen = new Set<string>();
-	for (const g of p.guards) {
-		const key = `${g.port}/${g.proto}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		const same = p.guards.filter((x) => x.port === g.port && x.proto === g.proto);
-		const devices = same.some((x) => x.devices === null)
-			? null
-			: [...new Set(same.flatMap((x) => x.devices ?? []))].sort();
+	for (const g of portGuards(p.guards)) {
 		const base = { port: g.port, proto: g.proto, iface: VPN_INTERFACE, first: true } as const;
-		if (devices === null) rules.push({ action: 'allow', ...base });
-		else for (const from of devices) rules.push({ action: 'allow', ...base, from });
+		if (g.devices === null) rules.push({ action: 'allow', ...base });
+		else for (const from of g.devices) rules.push({ action: 'allow', ...base, from });
 		rules.push({ action: 'deny', port: g.port, proto: g.proto, first: true });
 	}
 	if (p.enabled) {
@@ -115,11 +167,18 @@ export function vpnFirewallRules(p: OpParams<'vpn.apply'>): TaggedRule[] {
 	return rules;
 }
 
+/**
+ * What came for a port and was sent on to a container (`DNAT`): that is how a published port is
+ * reached from outside. Without that word the rule also met what containers send out to the same
+ * port number elsewhere, and dropped it.
+ */
 const match = (g: Guard): string[] => [
 	'-p',
 	g.proto,
 	'-m',
 	'conntrack',
+	'--ctstate',
+	'DNAT',
 	'--ctorigdstport',
 	String(g.port),
 	'--ctdir',
@@ -131,7 +190,7 @@ const match = (g: Guard): string[] => [
 ];
 
 /**
- * The DOCKER-USER rules of one published container port, in the order they are inserted at the
+ * The DOCKER-USER rules of one guarded port, in the order they are inserted at the
  * top (so the last comes first): the drop, then above it a return for each device let in. A port
  * for all of wg0 drops what does not come in on wg0. The VPN addresses are IPv4: over IPv6 nobody
  * is let in but wg0 as a whole.
@@ -166,12 +225,14 @@ export function dockerGuardScript(
 ): string | null {
 	const lines = [
 		...taggedDockerRules(listing).map((a) => a.join(' ')),
-		...guards.flatMap((g) =>
-			dockerGuardRules(g, v6).map((a) => ['-I', 'DOCKER-USER', ...a].join(' '))
-		)
+		...guardInserts(guards, v6)
 	];
 	return lines.length ? ['*filter', ...lines, 'COMMIT', ''].join('\n') : null;
 }
+
+/** The guards as the lines that put them at the top of DOCKER-USER, in the order they are given. */
+export const guardInserts = (guards: readonly Guard[], v6: boolean): string[] =>
+	guards.flatMap((g) => dockerGuardRules(g, v6).map((a) => ['-I', 'DOCKER-USER', ...a].join(' ')));
 
 /** The stored guards; ones written before devices were known let in all of wg0. */
 function parseGuards(text: string): Guard[] {
@@ -196,18 +257,55 @@ export function inGuardTurn<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Sets the container port guards in IPv4 and, where Docker filters IPv6 too, IPv6. Container ports
- * to guard without Docker's DOCKER-USER chain fail: they could not be closed. Without any, a missing
- * chain has nothing to hold.
+ * The guarded ports whose drop is not in the chain: `iptables -S DOCKER-USER` against what should
+ * be there. Such a port is open past the host's firewall to whatever Docker forwards to it.
+ */
+export function missingGuards(listing: string, guards: readonly Guard[]): Guard[] {
+	const drops = listing
+		.split('\n')
+		.map((l) => l.trim())
+		.filter(
+			(l) =>
+				l.startsWith('-A DOCKER-USER') &&
+				l.includes(`--comment ${VPN_TAG}`) &&
+				l.endsWith('-j DROP')
+		);
+	return guards.filter(
+		(g) =>
+			!drops.some(
+				(l) =>
+					` ${l} `.includes(` -p ${g.proto} `) && ` ${l} `.includes(` --ctorigdstport ${g.port} `)
+			)
+	);
+}
+
+/**
+ * Sets the guards on Docker's path, in IPv4 and, where Docker filters IPv6 too, IPv6: for every
+ * guarded port, not only a container's own. What a container publishes passes the host's firewall
+ * by, so a port closed by its number, or the port behind a site, stayed open to everyone when a
+ * container published it (audit 2026-12-23); one that starts to publish it later is closed too.
+ * Container ports to guard without Docker's DOCKER-USER chain fail: they could not be closed. Any
+ * other port has nothing to pass it by while the chain is missing.
  */
 export const applyDockerGuards = (guards: readonly Guard[]): Promise<void> =>
 	inGuardTurn(() => writeDockerGuards(guards));
 
 async function writeDockerGuards(guards: readonly Guard[]): Promise<void> {
-	const docker = guards.filter((g) => g.via === 'docker');
+	const all = portGuards(guards);
 	await mkdir('/var/lib/atc-server', { recursive: true });
-	await writeFile(GUARD_STATE, JSON.stringify(docker));
-	if (docker.length) keepDockerGuards();
+	await writeFile(`${GUARD_STATE}.tmp`, JSON.stringify(all));
+	await rename(`${GUARD_STATE}.tmp`, GUARD_STATE);
+	for (const [i, file] of GUARD_RULES.entries())
+		await writeFile(
+			file,
+			guardInserts(all, i === 1)
+				.map((line) => `${line}\n`)
+				.join(''),
+			{
+				mode: 0o600
+			}
+		);
+	if (all.length && (await dockerInstalled())) keepDockerGuards();
 	for (const [cmd, v6] of [
 		['iptables', false],
 		['ip6tables', true]
@@ -216,48 +314,67 @@ async function writeDockerGuards(guards: readonly Guard[]): Promise<void> {
 			? await exec(cmd, ['-w', '10', '-S', 'DOCKER-USER'], { okCodes: [0, 1] })
 			: null;
 		if (!list || list.code !== 0) {
-			if (!v6 && docker.length)
+			if (!v6 && all.some((g) => g.via === 'docker'))
 				throw new AgentError(
 					'conflict',
 					"Docker's DOCKER-USER chain is missing: published container ports cannot be closed to the VPN"
 				);
 			continue;
 		}
-		const script = dockerGuardScript(list.stdout, docker, v6);
+		const script = dockerGuardScript(list.stdout, all, v6);
 		if (script)
 			await exec(`${cmd}-restore`, ['-w', '10', '--noflush'], { input: script, timeoutMs: 30_000 });
 	}
 }
 
-/** The stored guards applied again; a failure is logged, the next Docker start tries again. */
-const reapplyDockerGuards = (): Promise<boolean> => inGuardTurn(rewriteDockerGuards);
-
-async function rewriteDockerGuards(): Promise<boolean> {
-	const text = await readFile(GUARD_STATE, 'utf8').catch(() => null);
-	if (!text) return false;
+/**
+ * The stored guards, or why there are none to give: `null` when none were ever stored, `'unknown'`
+ * when the record is there and cannot be read. That is not "no guards": taking it for that left
+ * the ports open and stopped the watch.
+ */
+async function storedGuards(): Promise<Guard[] | null | 'unknown'> {
 	try {
-		const guards = parseGuards(text);
-		if (!guards.length) return false;
-		await writeDockerGuards(guards);
-		return true;
+		return parseGuards(await readFile(GUARD_STATE, 'utf8'));
 	} catch (err) {
-		log.warn({ err }, 'VPN container guards not set');
-		return true;
+		if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+		log.warn({ err }, 'the record of the VPN port guards cannot be read');
+		return 'unknown';
+	}
+}
+
+/** `none`: nothing to guard; `set`: the guards are in the chain; `failed`: they are wanted and are not. */
+export type GuardsNow = 'none' | 'set' | 'failed';
+
+/** The stored guards applied again; a failure is logged and tried again by whoever asked. */
+const reapplyDockerGuards = (): Promise<GuardsNow> => inGuardTurn(rewriteDockerGuards);
+
+async function rewriteDockerGuards(): Promise<GuardsNow> {
+	const guards = await storedGuards();
+	if (guards === 'unknown') return 'failed';
+	if (!guards?.length) return 'none';
+	try {
+		await writeDockerGuards(guards);
+		return 'set';
+	} catch (err) {
+		log.warn({ err }, 'VPN port guards not set on the path of Docker; trying again');
+		return 'failed';
 	}
 }
 
 let keeper: { stop: () => void } | null = null;
 
 /**
- * While container ports are guarded: a connection to Docker's event stream, which ends when the
- * daemon stops. Each time it opens (the agent started, Docker started or restarted) the guards are
- * set again, so a Docker or server restart never leaves a port open until the next VPN change.
- * Nothing is polled while Docker runs; while it is down a reconnect is tried with backoff.
+ * While ports are guarded: a connection to Docker's event stream, which ends when the daemon stops.
+ * Each time it opens (the agent started, Docker started or restarted) the guards are set again, so a
+ * Docker or server restart never leaves a port open until the next VPN change. Guards that could not
+ * be set are tried again with a growing wait until they are (audit 2026-12-23: one failure, a held
+ * iptables lock, left them out until Docker's next start). Nothing is polled while Docker runs and
+ * the guards stand; while it is down a reconnect is tried with backoff.
  */
 export function keepDockerGuards(
 	o: {
 		socketPath?: string;
-		apply?: () => Promise<boolean>;
+		apply?: () => Promise<GuardsNow>;
 		backoffMs?: [number, number];
 	} = {}
 ): { stop: () => void } {
@@ -266,8 +383,10 @@ export function keepDockerGuards(
 	const apply = o.apply ?? reapplyDockerGuards;
 	const [first, max] = o.backoffMs ?? [1000, 30_000];
 	let wait = first;
+	let retryWait = first;
 	let stopped = false;
 	let timer: NodeJS.Timeout | null = null;
+	let retry: NodeJS.Timeout | null = null;
 	let req: http.ClientRequest | null = null;
 	const again = () => {
 		req = null;
@@ -279,6 +398,28 @@ export function keepDockerGuards(
 		timer.unref();
 		wait = Math.min(wait * 2, max);
 	};
+	const settle = () => {
+		void apply()
+			.catch((): GuardsNow => 'failed')
+			.then((now) => {
+				if (stopped) return;
+				if (now === 'none') return stop();
+				if (now === 'set') {
+					wait = first;
+					retryWait = first;
+					return;
+				}
+				// Docker need not start again for another try
+				if (retry) return;
+				retry = setTimeout(() => {
+					retry = null;
+					// between two connections the next one that opens does it
+					if (req) settle();
+				}, retryWait);
+				retry.unref();
+				retryWait = Math.min(retryWait * 2, max);
+			});
+	};
 	const connect = () => {
 		const filters = encodeURIComponent(JSON.stringify({ type: ['daemon'] }));
 		req = http.request({ socketPath, path: `/events?filters=${filters}`, method: 'GET' }, (res) => {
@@ -289,10 +430,7 @@ export function keepDockerGuards(
 			}
 			res.on('data', () => undefined);
 			res.on('close', again);
-			void apply().then((wanted) => {
-				if (!wanted) stop();
-				else wait = first;
-			});
+			settle();
 		});
 		req.on('error', again);
 		req.end();
@@ -300,6 +438,7 @@ export function keepDockerGuards(
 	const stop = () => {
 		stopped = true;
 		if (timer) clearTimeout(timer);
+		if (retry) clearTimeout(retry);
 		req?.destroy();
 		if (handle === keeper) keeper = null;
 	};
@@ -309,10 +448,58 @@ export function keepDockerGuards(
 	return handle;
 }
 
-/** At agent start: the guards again, once Docker answers (iptables rules do not survive a reboot). */
+/** What install/uninstall.sh leaves to keep the guards while no agent is there. */
+const GUARD_UNIT = 'atc-vpn-guards.service';
+const GUARD_UNIT_FILE = `/etc/systemd/system/${GUARD_UNIT}`;
+const GUARD_UNIT_DIR = '/etc/atc-vpn-guards';
+
+/**
+ * The agent is back on a server the panel was taken off: it keeps the guards itself again. The unit
+ * that kept them meanwhile goes, or it would set the rules of that day at every start, beside or
+ * against the ones of today.
+ */
+async function retireGuardUnit(): Promise<boolean> {
+	if (!(await firstExisting([GUARD_UNIT_FILE]))) return false;
+	await systemctl(['disable', '--now', GUARD_UNIT], [0, 1, 5]).catch(() => undefined);
+	await rm(GUARD_UNIT_FILE, { force: true });
+	await rm(GUARD_UNIT_DIR, { recursive: true, force: true });
+	await systemctl(['daemon-reload']).catch(() => undefined);
+	log.info('the VPN port guards are kept by the agent again');
+	return true;
+}
+
+/**
+ * At agent start, and when Docker has just been installed: the guards again, once Docker answers
+ * (iptables rules do not survive a reboot). A record that cannot be read keeps the watch too.
+ */
 export async function restoreDockerGuards(): Promise<void> {
-	const text = await readFile(GUARD_STATE, 'utf8').catch(() => null);
-	if (text && parseGuards(text).length) keepDockerGuards();
+	const retired = await retireGuardUnit();
+	const guards = await storedGuards();
+	if ((guards === 'unknown' || guards?.length) && (await dockerInstalled())) keepDockerGuards();
+	// nothing to guard any more: what that unit had set goes with it
+	else if (retired && guards !== 'unknown')
+		await applyDockerGuards([]).catch((err: unknown) =>
+			log.warn({ err }, 'the rules the removed guard unit had set could not be taken out')
+		);
+}
+
+/**
+ * The guarded ports that are open on Docker's path right now: their drop is not in the chain (it
+ * could not be set yet, or something flushed the chain). null when that cannot be said: the record
+ * or the chain cannot be read. Without Docker's chain nothing passes the host's firewall by.
+ */
+async function unguardedPorts(): Promise<Guard[] | null> {
+	const guards = await storedGuards();
+	if (guards === 'unknown') return null;
+	if (!guards?.length) return [];
+	if (!(await hasProgram('iptables'))) return guards.filter((g) => g.via === 'docker');
+	const list = await exec('iptables', ['-w', '5', '-S', 'DOCKER-USER'], {
+		okCodes: [0, 1],
+		timeoutMs: 10_000
+	}).catch(() => null);
+	if (!list) return null;
+	if (list.code !== 0) return guards.filter((g) => g.via === 'docker');
+	return missingGuards(list.stdout, guards);
 }
 
 /**
@@ -354,7 +541,14 @@ defineOp('vpn.status', async () => {
 		(await exec('systemctl', ['is-active', DNS_UNIT], { okCodes: [0, 3, 4] })).code === 0;
 	const configured =
 		active || dnsActive || (await firstExisting([WG_CONF, DNS_UNIT_FILE])) !== null;
-	if (!active) return { installed, active, configured, dnsActive, port: null, peers: [] };
+	// the guards stand with the VPN off too: a VPN-only port stays closed then, it never opens
+	const open = await unguardedPorts();
+	const guards = {
+		unguarded: (open ?? []).map((g) => ({ port: g.port, proto: g.proto })),
+		guardsKnown: open !== null
+	};
+	if (!active)
+		return { installed, active, configured, dnsActive, port: null, peers: [], ...guards };
 	const dump = (await exec('wg', ['show', VPN_INTERFACE, 'dump'], { timeoutMs: 10_000 })).stdout;
 	// the first line holds the interface's private key: only its port is read
 	const port = Number(dump.split('\n')[0]?.split('\t')[2]) || null;
@@ -366,7 +560,8 @@ defineOp('vpn.status', async () => {
 		dnsActive,
 		port,
 		portPackets: packets,
-		peers: parseDump(dump)
+		peers: parseDump(dump),
+		...guards
 	};
 });
 
@@ -415,7 +610,7 @@ defineOp('vpn.apply', async (p) => {
 			await forgetStarts(WG_UNIT);
 			await systemctl(['restart', WG_UNIT]);
 		}
-	} else await systemctl(['disable', '--now', WG_UNIT], [0, 1, 5]);
+	} else await stopLink();
 
 	if (p.enabled && p.dns.enabled) {
 		// systemd-resolved's list is only there where it runs: dnsmasq refuses to start on a missing file
@@ -434,7 +629,7 @@ defineOp('vpn.apply', async (p) => {
 		await systemctl(['enable', DNS_UNIT]);
 		await forgetStarts(DNS_UNIT);
 		await systemctl([changed ? 'restart' : 'start', DNS_UNIT]);
-	} else await systemctl(['disable', '--now', DNS_UNIT], [0, 1, 5]);
+	} else await stopUnit(DNS_UNIT);
 
 	const { firewall } = platform();
 	const fw = await firewall.status();
@@ -450,8 +645,9 @@ defineOp('vpn.apply', async (p) => {
 });
 
 defineOp('vpn.remove', async () => {
-	await systemctl(['disable', '--now', DNS_UNIT], [0, 1, 5]);
-	await systemctl(['disable', '--now', WG_UNIT], [0, 1, 5]);
+	// both down before a file goes: what still runs keeps its configuration, to be stopped by
+	await stopUnit(DNS_UNIT);
+	await stopLink();
 	await rm(DNS_UNIT_FILE, { force: true });
 	await rm(DNS_CONF, { force: true });
 	await rm(WG_CONF, { force: true });

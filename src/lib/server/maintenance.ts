@@ -335,6 +335,8 @@ export function registerMaintenance(db: Db = getDb()): void {
 		try {
 			const l = await applyLogLimits();
 			if (l.rotated > 0 || l.truncated > 0) log.info(l, 'maintenance logs');
+			if (l.skipped)
+				log.warn({ apps: l.skipped }, 'maintenance: logs of apps left alone, unsafe log folder');
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'maintenance logs skipped');
 		}

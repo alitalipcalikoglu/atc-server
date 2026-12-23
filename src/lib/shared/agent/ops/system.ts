@@ -10,6 +10,7 @@ import {
 	HOSTNAME_RE,
 	selfUsageSchema
 } from './schemas.ts';
+import { undoneList } from '../../undo.ts';
 
 export const systemOps = {
 	'agent.cancel': {
@@ -27,7 +28,11 @@ export const systemOps = {
 			/** Optional: an agent older than the panel during an update does not send it. */
 			usage: selfUsageSchema.optional(),
 			/** How heavy work runs: with its limits, without them, or held back for old workers. */
-			workers: z.enum(['limited', 'unlimited', 'waiting']).optional()
+			workers: z.enum(['limited', 'unlimited', 'waiting']).optional(),
+			/** Apps (folder names) whose folder could not be brought to its safe layout; none: left out. */
+			unsecured: z.array(z.string().max(255)).max(10_000).optional(),
+			/** Changes to SSH or the firewall that nobody kept and that were put back; none: left out. */
+			undone: undoneList.optional()
 		})
 	},
 	'system.info': {

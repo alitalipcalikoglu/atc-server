@@ -100,7 +100,8 @@ it('asks for the room a whole update takes on the disks it is made on', async ()
 it('every operation that changes files, Docker or backups fills a disk or says why not', () => {
 	// deletes, moves, renames, marks; small texts; or the panel's own answer to a full disk
 	const NOT = [
-		...['fs.write', 'fs.mkdir', 'fs.rename', 'fs.delete', 'fs.chmod', 'fs.chown', 'fs.uploadEnd'],
+		...['fs.write', 'fs.mkdir', 'fs.rename', 'fs.delete', 'fs.chmod', 'fs.chmodTree', 'fs.chown'],
+		'fs.uploadEnd',
 		...['sqlite.putBack', 'users.delete', 'apps.secure', 'runtime.remove', 'pm2.start'],
 		...['docker.container.create', 'docker.container.rename', 'docker.image.remove'],
 		...['docker.network.remove', 'docker.network.update', 'docker.volume.remove', 'docker.prune'],

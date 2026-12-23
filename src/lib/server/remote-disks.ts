@@ -94,13 +94,13 @@ export function applyRemoteDisk(disk: RemoteDisk, create: boolean): Job {
 		`${DISK_JOB}:${disk.name}`,
 		async (emit) => {
 			// the first disk of a kind may install packages
-			await agent.call(
+			const r = await agent.call(
 				'remotedisk.apply',
 				{ disk, create },
 				{ timeoutMs: 20 * 60_000, onEvent: toLines(emit) }
 			);
 			saveRemoteDisk(disk);
-			return { ok: true };
+			return { ok: true, ...(r.warnings?.length ? { warnings: r.warnings } : {}) };
 		},
 		{ exclusive: true }
 	);

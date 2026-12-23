@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	symlinkSync,
 	writeFileSync
 } from 'node:fs';
@@ -36,7 +37,7 @@ vi.mock('./docker.ts', () => ({
 	inspectLogPath: (id: string) => Promise.resolve(id === 'known' ? join(at.apps, 'c.log') : null)
 }));
 
-import { parseSize } from './logs.ts';
+import { appLogFiles, parseSize } from './logs.ts';
 import { callOp } from './op-call.ts';
 
 const logs = (app: string) => join(at.apps, app, 'logs');
@@ -65,12 +66,29 @@ describe('log files of the apps', () => {
 
 	it('counts log files only, and none in a folder the app could change', async () => {
 		const r = await callOp('logs.usage', { parts: ['apps'] });
-		expect(r).toEqual({ appsBytes: 313, dockerBytes: 0, journalBytes: 0 });
+		expect(r).toEqual({ appsBytes: 313, dockerBytes: 0, journalBytes: 0, skipped: ['loose'] });
 		expect(at.calls).toEqual([]);
 	});
 
+	// audit 2026-12-23: an app whose logs folder root may not write in was left out without a word:
+	// its logs were neither limited nor cleared, "cleared" was the answer, and the disk filled up
+	it('names the apps whose logs it leaves alone, in every answer about them', async () => {
+		expect((await callOp('logs.trimApps', { maxBytes: 100, keep: 2 })).skipped).toEqual(['loose']);
+		expect((await callOp('logs.clear', { target: 'apps' })).skipped).toEqual(['loose']);
+		// an app without a logs folder has nothing that could be left out
+		mkdirSync(join(at.apps, 'fresh'));
+		expect((await appLogFiles()).skipped).toEqual(['loose']);
+		// and when every folder is in order the answer carries no list at all
+		rmSync(join(at.apps, 'loose'), { recursive: true });
+		expect(await callOp('logs.clear', { target: 'apps' })).toEqual({ ok: true, freedBytes: 0 });
+		expect(await callOp('logs.usage', { parts: ['journal'] })).not.toHaveProperty('skipped');
+	});
+
 	it('moves what is over the limit aside and keeps the given number of copies', async () => {
-		expect(await callOp('logs.trimApps', { maxBytes: 100, keep: 2 })).toEqual({ rotated: 1 });
+		expect(await callOp('logs.trimApps', { maxBytes: 100, keep: 2 })).toEqual({
+			rotated: 1,
+			skipped: ['loose']
+		});
 		expect(read('shop', 'out.log')).toBe('');
 		expect(read('shop', 'out.log.1')).toHaveLength(300);
 		expect(read('shop', 'out.log.2')).toBe('old');

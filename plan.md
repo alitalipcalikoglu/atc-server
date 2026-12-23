@@ -335,12 +335,12 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 
 1.62.1 üzerinde projenin tamamı tarandı (28 alan; her bulgu kodda ikinci bir okumayla doğrulandı). Tekil bulgu: 444 (P0 3 · P1 60 · P2 167 · P3 214); P0 olanlar ilk fazdadır. Madde listesi ve kanıtlar özel iş planındadır; güvenlikle ilgili ayrıntılar düzeltmeyi taşıyan sürümle birlikte CHANGELOG'a yazılır. Her faz bir sürümdür, her düzeltme regresyon testiyle gelir.
 
-Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile yayımlandı.
+Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile; Faz 82, 1.62.3 ile yayımlandı.
 
 | Faz | Konu | Hedef | Bulgu |
 | --- | --- | --- | --- |
 | 81 | Acil düzeltmeler | Taramanın en yüksek öncelikli bulguları, başka hiçbir şey beklenmeden ayrı bir düzeltme sürümüyle kapanır. | 7 (P0 3 · P1 2 · P2 1 · P3 1) |
-| 82 | Güvenlik sertleştirmesi: sunucu, ajan ve ağ | Ayrıntılar, düzeltmeyi taşıyan sürümün CHANGELOG bölümünde yazılır. | 16 (P1 5 · P2 5 · P3 6) |
+| 82 | Güvenlik sertleştirmesi: sunucu, ajan ve ağ | Root ajanın uygulama klasörlerindeki dosya işlemleri, uygulama değişkenleri, Docker portları, VPN port korumaları ve sudo yetkisi için bulunan açıklar kapanır; SSH ve güvenlik duvarı değişiklikleri deneme süresine girer. Ayrıntılar CHANGELOG 1.62.3 bölümündedir. | 16 (P1 5 · P2 5 · P3 6) |
 | 83 | Güvenlik sertleştirmesi: web yüzü, vekil ve dış girdiler | Ayrıntılar, düzeltmeyi taşıyan sürümün CHANGELOG bölümünde yazılır. | 24 (P1 5 · P2 8 · P3 11) |
 | 84 | Kesinti ve çökme dayanıklılığı | Tek bir hatanın paneli, ajanı, Caddy'yi ya da bütün uygulamaları durdurduğu ve süren işleri kestiği yollar kapanır; çöken ya da takılan süreç fark edilir ve bildirilir. | 22 (P1 11 · P2 8 · P3 3) |
 | 85 | Yedekleme ve geri yükleme doğruluğu | "Başarılı" görünen her yedek gerçekten geri yüklenebilir olur; saklama, doğrulama ve onarım her durumda çalışır; döküm ancak diske yazıldıktan sonra başarılı sayılır. | 23 (P1 4 · P2 7 · P3 12) |

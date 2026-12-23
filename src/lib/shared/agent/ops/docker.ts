@@ -357,6 +357,14 @@ export const dockerOps = {
 				removeVolumes: z.boolean().default(false)
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), output: z.string() })
+		// `loopback`: published ports that name no address ("<service> <port>/<protocol>"); `up` and
+		// `create` bind them to 127.0.0.1, `config` names them. `open`: the same ports where this
+		// Docker Compose is too old to bind them: they are open on every address.
+		result: z.object({
+			ok: z.literal(true),
+			output: z.string(),
+			loopback: z.array(z.string().max(400)).max(2000).optional(),
+			open: z.array(z.string().max(400)).max(2000).optional()
+		})
 	}
 } as const;

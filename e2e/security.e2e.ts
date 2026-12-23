@@ -24,6 +24,19 @@ async function userMenu(page: Page, user: string, item: string): Promise<void> {
 const ruleRow = (page: Page, to: string): Locator =>
 	page.getByTestId('rule-row').filter({ has: page.getByText(to, { exact: true }) });
 
+/**
+ * A change that can shut somebody out waits to be kept (audit 2026-12-23: it stayed for good, also
+ * when it had shut the administrator out). Kept here, so the host every suite shares does not go
+ * back to its earlier settings in the middle of a later test.
+ */
+async function keepChange(page: Page): Promise<void> {
+	const waiting = page.getByTestId('undo-waiting');
+	await expect(waiting).toBeVisible();
+	await waiting.getByRole('button', { name: 'Değişikliği koru' }).click();
+	await expect(page.getByText('Değişiklik korundu').last()).toBeVisible();
+	await expect(waiting).toHaveCount(0);
+}
+
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the security page open right after sign-in without a second code', async ({ own }) => {
@@ -84,8 +97,25 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 		'22 numaralı SSH portuna ve panelin kullandığı 80/443 web portlarına otomatik izin verilir'
 	);
 	await expect(enable).toContainText('diğer tüm gelen portlar kapanır');
+	// turning it on can shut the administrator out: said before, and it waits to be kept after
+	await expect(enable.getByTestId('undo-note')).toContainText('5 dakika deneme süresinde kalır');
 	await enable.getByRole('button', { name: 'Duvarı aç' }).click();
 	await expect(page.getByText('Güvenlik duvarı açıldı')).toBeVisible();
+	const waiting = page.getByTestId('undo-waiting');
+	await expect(waiting).toContainText('Güvenlik duvarındaki değişiklik deneme süresinde');
+	await expect(waiting).toContainText('korunmazsa güvenlik duvarı önceki durumuna döner');
+	await expect(page.getByTestId('undo-left')).toContainText(/Kalan süre: [34] dk \d+ sn/);
+	await expectNoOverflow(page);
+	// the overview and the home page say that something waits
+	await page.goto('/security');
+	await expect(
+		page.getByTestId('finding').filter({ hasText: 'Güvenlik duvarındaki değişiklik onay bekliyor' })
+	).toBeVisible();
+	await page.goto('/security?tab=firewall');
+	await keepChange(page);
+	await page.goto('/security');
+	await expect(page.getByTestId('finding').filter({ hasText: 'onay bekliyor' })).toHaveCount(0);
+	await page.goto('/security?tab=firewall');
 	await expect(page.getByTestId('rule-row')).toHaveCount(2);
 	// regression: enabling must open the panel's web ports, not only SSH (the first enable locked the browser out)
 	await expect(ruleRow(page, '22/tcp')).toContainText('İzin ver');
@@ -101,17 +131,52 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 	await dialog.getByLabel('Port', { exact: true }).fill('8080');
 	await dialog.getByLabel('Kaynak adres').fill('203.0.113.0/24');
 	await dialog.getByLabel('Not').fill('dev');
+	// a rule that lets in shuts nobody out: nothing about a trial, before or after
+	await expect(dialog.getByTestId('undo-note')).toHaveCount(0);
 	await dialog.getByRole('button', { name: 'Kuralı ekle' }).click();
 	await expect(page.getByText('8080 portu için kural eklendi')).toBeVisible();
 	await expect(ruleRow(page, '8080/tcp')).toContainText('203.0.113.0/24');
 	await expect(ruleRow(page, '8080/tcp')).toContainText('dev');
+	await expect(waiting).toHaveCount(0);
+
+	// one that refuses is on trial; so is taking away one that lets in
+	await page.getByRole('button', { name: 'Kural ekle…' }).click();
+	await dialog.getByRole('combobox', { name: 'İşlem' }).click();
+	await page.getByRole('option', { name: 'Engelle', exact: true }).click();
+	await expect(dialog.getByTestId('undo-note')).toBeVisible();
+	await dialog.getByLabel('Port', { exact: true }).fill('9000');
+	await dialog.getByRole('button', { name: 'Kuralı ekle' }).click();
+	await expect(ruleRow(page, '9000/tcp')).toHaveCount(1);
+	await expect(waiting).toBeVisible();
 
 	await page.getByRole('button', { name: '8080/tcp kuralını sil' }).click();
 	const del = page.getByRole('alertdialog');
 	await expect(del).toContainText('8080/tcp');
+	await expect(del.getByTestId('undo-note')).toBeVisible();
 	await del.getByRole('button', { name: 'Kuralı sil' }).click();
 	await expect(page.getByText('8080/tcp kuralı silindi')).toBeVisible();
 	await expect(ruleRow(page, '8080/tcp')).toHaveCount(0);
+
+	// not kept: both changes go back together, to the firewall as it was kept last
+	await waiting.getByRole('button', { name: 'Önceki ayarlara dön…' }).click();
+	const back = page.getByRole('alertdialog');
+	await expect(back).toContainText('Güvenlik duvarı önceki durumuna dönsün mü?');
+	await expect(back).toContainText('bu değişikliklerden önceki kurallarıyla');
+	await back.getByRole('button', { name: 'Önceki ayarlara dön', exact: true }).click();
+	await expect(page.getByText('Önceki ayarlara dönüldü')).toBeVisible();
+	await expect(ruleRow(page, '8080/tcp')).toHaveCount(1);
+	await expect(ruleRow(page, '9000/tcp')).toHaveCount(0);
+	await expect(waiting).toHaveCount(0);
+	await expect(page.getByTestId('undo-undone')).toContainText(
+		'Güvenlik duvarı önceki durumuna döndü'
+	);
+
+	// taken away again, and kept this time
+	await page.getByRole('button', { name: '8080/tcp kuralını sil' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Kuralı sil' }).click();
+	await expect(ruleRow(page, '8080/tcp')).toHaveCount(0);
+	await expect(page.getByTestId('undo-undone')).toHaveCount(0);
+	await keepChange(page);
 
 	// deleting the only rule for the SSH port warns first, then the page flags the closed port
 	await page.getByRole('button', { name: '22/tcp kuralını sil' }).click();
@@ -123,6 +188,7 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 	await page.getByRole('dialog').getByLabel('Port', { exact: true }).fill('22');
 	await page.getByRole('dialog').getByRole('button', { name: 'Kuralı ekle' }).click();
 	await expect(page.getByTestId('ssh-closed')).toHaveCount(0);
+	await keepChange(page);
 
 	// turning it off states the exposure; cancel keeps it on
 	await page.getByRole('switch', { name: 'Güvenlik duvarı' }).click();
@@ -134,7 +200,9 @@ ownTest('turns the firewall on through a confirm, adds and deletes rules', async
 		expect.arrayContaining([
 			'security.firewall.enable',
 			'security.firewall.rule.add',
-			'security.firewall.rule.delete'
+			'security.firewall.rule.delete',
+			'security.undo.keep',
+			'security.undo.now'
 		])
 	);
 });
@@ -231,9 +299,20 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await page.goto('/security?tab=ssh');
 	await expect(page.getByText('Anahtarı olan sudo kullanıcıları: atc.')).toBeVisible();
 	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
+	// no password any more can shut somebody out: on trial
+	await expect(page.getByRole('dialog').getByTestId('undo-note')).toContainText(
+		'10 dakika deneme süresinde kalır'
+	);
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Parola ile giriş' })).not.toBeChecked();
+	await expect(page.getByTestId('undo-waiting')).toContainText(
+		'SSH ayarlarındaki değişiklik deneme süresinde'
+	);
+	await expect(page.getByTestId('undo-waiting')).toContainText(
+		'yeni bir SSH oturumu açabildiğinizi görün'
+	);
+	await keepChange(page);
 
 	// the last keyed sudo user keeps its key while password login is off
 	await page.goto('/security?tab=users');
@@ -251,8 +330,11 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	// back on: the shared host keeps its password login for the next runs
 	await page.goto('/security?tab=ssh');
 	await page.getByRole('switch', { name: 'Parola ile giriş' }).click();
+	// a password again shuts nobody out: nothing is on trial
+	await expect(page.getByRole('dialog').getByTestId('undo-note')).toHaveCount(0);
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByRole('switch', { name: 'Parola ile giriş' })).toBeChecked();
+	await expect(page.getByTestId('undo-waiting')).toHaveCount(0);
 	expect(auditActions()).toEqual(
 		expect.arrayContaining([
 			'security.ssh.key.remove',
@@ -275,18 +357,39 @@ ownTest('changes the ssh port after a confirm that names the effects', async ({ 
 	await expect(confirm).toContainText('port 2222');
 	await expect(confirm).toContainText('yeni port için güvenlik duvarı kuralı eklenir');
 	await expect(confirm).toContainText('anahtarınızın olduğundan emin olun');
+	await expect(confirm.getByTestId('undo-note')).toBeVisible();
 	await confirm.getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
 	await expect(page.getByLabel('SSH portu')).toHaveValue('2222');
 
 	// nothing left to save: the refreshed page data has arrived
 	await expect(save).toBeDisabled();
-	await page.getByLabel('SSH portu').fill('22');
-	await expect(save).toBeEnabled();
-	await save.click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
-	await expect(page.getByText('SSH ayarları kaydedildi').last()).toBeVisible();
+	// a port nobody may reach from outside: not kept, SSH goes back to the port that worked
+	const waiting = page.getByTestId('undo-waiting');
+	await expect(page.getByTestId('undo-left')).toContainText(/Kalan süre: [89] dk \d+ sn/);
+	await waiting.getByRole('button', { name: 'Önceki ayarlara dön…' }).click();
+	const back = page.getByRole('alertdialog');
+	await expect(back).toContainText('SSH önceki ayarlarına dönsün mü?');
+	await back.getByRole('button', { name: 'Önceki ayarlara dön', exact: true }).click();
+	await expect(page.getByText('Önceki ayarlara dönüldü')).toBeVisible();
 	await expect(page.getByLabel('SSH portu')).toHaveValue('22');
+	await expect(page.getByTestId('undo-undone')).toContainText('SSH önceki ayarlarına döndü');
+	await expect(waiting).toHaveCount(0);
+	await expectNoOverflow(page);
+
+	// moved again and kept, then back where the other suites expect it
+	for (const port of ['2222', '22']) {
+		await page.getByLabel('SSH portu').fill(port);
+		await save.click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
+		await expect(page.getByLabel('SSH portu')).toHaveValue(port);
+		await expect(save).toBeDisabled();
+		await keepChange(page);
+	}
+	await expect(page.getByTestId('undo-undone')).toHaveCount(0);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['security.undo.now', 'security.undo.keep'])
+	);
 });
 
 // regression: "Yalnızca anahtar" for root was saved without root having any key
@@ -302,6 +405,8 @@ ownTest('refuses key-only root login while root has no key, at the field', async
 	await save.click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet ve yeniden yükle' }).click();
 	await expect(page.getByText('SSH ayarları kaydedildi')).toBeVisible();
+	// less for root is on trial like every change that can shut somebody out
+	await keepChange(page);
 	// key only: root has no key, so it is said at the field and nothing is asked or saved
 	await rootLogin.click();
 	await page.getByRole('option', { name: 'Yalnızca anahtar' }).click();

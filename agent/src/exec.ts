@@ -1,6 +1,7 @@
 // The only way the agent runs external programs: argv arrays, no shell, clean env,
 // a timeout that kills the whole process group, bounded output.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
 import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { currentSignal } from './cancel.ts';
@@ -146,6 +147,8 @@ export function execLines(
 		env?: Record<string, string>;
 		worker?: WorkerOptions;
 		separator?: '\n' | '\0';
+		/** Written to the command's standard input, which is closed after it. */
+		input?: string;
 	}
 ): Promise<number> {
 	const sep = opts.separator ?? '\n';
@@ -160,9 +163,14 @@ export function execLines(
 	return new Promise((resolve, reject) => {
 		const child = spawn(run.cmd, run.args, {
 			env: { ...BASE_ENV, ...opts.env },
-			stdio: ['ignore', 'pipe', 'pipe'],
+			stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
 			detached: true
-		});
+		}) as ChildProcessByStdio<Writable | null, Readable, Readable>;
+		if (opts.input !== undefined) {
+			// a command that ends without reading it must not end the agent with it
+			child.stdin?.on('error', () => undefined);
+			child.stdin?.end(opts.input);
+		}
 		let settled = false;
 		const timers: NodeJS.Timeout[] = [];
 		const signalGroup = (sig: NodeJS.Signals) => {

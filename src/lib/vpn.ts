@@ -50,6 +50,11 @@ export type VpnView = {
 	firewallActive: boolean;
 	/** Packets let in on the VPN port since boot; null where the firewall counter is not readable. */
 	portPackets: number | null;
+	/**
+	 * Guarded ports (`5432/tcp`) whose rule is not in Docker's chain right now: a container that
+	 * publishes one of them is reached past the firewall until the agent has set the rule.
+	 */
+	unguarded: string[];
 	devices: VpnDeviceView[];
 	rules: VpnRuleView[];
 	targets: { sites: { id: string; name: string }[]; apps: { id: string; name: string }[] };

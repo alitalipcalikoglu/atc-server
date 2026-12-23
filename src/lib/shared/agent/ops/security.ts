@@ -1,6 +1,7 @@
 // What the agent can be asked about the firewall, SSH and fail2ban. Part of ops.ts, which everything imports.
 import { z } from 'zod';
 import { nonNeg, unixName, firewallRule, sshConfig, sshKey, fail2banConfig } from './schemas.ts';
+import { undoArea, undoFields } from '../../undo.ts';
 
 export const securityOps = {
 	// ---- firewall, ssh, fail2ban -------------------------------------------------------
@@ -15,7 +16,8 @@ export const securityOps = {
 			defaultOutgoing: z.string().nullable(),
 			rules: z.array(firewallRule),
 			/** Every port sshd listens on; empty when its settings could not be read (never a guess). */
-			sshPorts: z.array(nonNeg)
+			sshPorts: z.array(nonNeg),
+			...undoFields
 		})
 	},
 	'firewall.set': {
@@ -40,9 +42,25 @@ export const securityOps = {
 		params: z.object({ num: z.number().int().min(1).max(10_000) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	// A change that can shut the administrator out (shared/undo.ts) waits to be kept: `undo` in
+	// `ssh.config` and `firewall.status` says until when. Not kept, the earlier state comes back.
+	'undo.keep': {
+		params: z.object({ area: undoArea }).strict(),
+		// `kept` false: nothing was waiting (kept already, or put back in the meantime)
+		result: z.object({ ok: z.literal(true), kept: z.boolean() })
+	},
+	'undo.now': {
+		params: z.object({ area: undoArea }).strict(),
+		result: z.object({ ok: z.literal(true), undone: z.boolean() })
+	},
+	// The panel has told its administrators about the change that was put back.
+	'undo.ack': {
+		params: z.object({ area: undoArea }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'ssh.config': {
 		params: z.object({}).strict(),
-		result: sshConfig
+		result: sshConfig.extend(undoFields)
 	},
 	'ssh.config.set': {
 		// Writes /etc/ssh/sshd_config.d/10-atc.conf, validates with sshd -t, reloads. Refuses to turn
@@ -54,7 +72,7 @@ export const securityOps = {
 				passwordAuthentication: z.boolean().optional()
 			})
 			.strict(),
-		result: sshConfig
+		result: sshConfig.extend(undoFields)
 	},
 	'ssh.keys.list': {
 		params: z.object({ user: unixName }).strict(),

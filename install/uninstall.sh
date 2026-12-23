@@ -25,6 +25,74 @@ drop_units() { # drop_units <pattern>
 	done
 }
 
+# The ports that open for VPN devices only are closed on the path of Docker by rules that do not
+# outlive a restart of the server; the agent set them again each time, and it is going. A unit of its
+# own does that from here on, from the rules the agent kept as text. Audit 2026-12-23: after the first
+# restart such a port of a container was open to everyone.
+GUARDS="$ROOT/var/lib/atc-server"
+KEEP="$ROOT/etc/atc-vpn-guards"
+keep_vpn_guards() {
+	local family ports
+	[ -s "$GUARDS/vpn-guards.v4" ] || [ -s "$GUARDS/vpn-guards.v6" ] || return 0
+	install -d -m 0755 "$KEEP"
+	for family in v4 v6; do
+		if [ -s "$GUARDS/vpn-guards.$family" ]; then install -m 0600 "$GUARDS/vpn-guards.$family" "$KEEP/$family"
+		else rm -f -- "$KEEP/$family"; fi
+	done
+	install -m 0755 "$(dirname "$(readlink -f "$0")")/vpn-guards.sh" "$KEEP/apply"
+	cat >"$UNITS/atc-vpn-guards.service" <<-'UNIT'
+		[Unit]
+		Description=Ports open to VPN devices only stay closed on the path of Docker (left by ATC Server)
+		Documentation=file:/etc/atc-vpn-guards/apply
+		Before=docker.service
+		PartOf=docker.service
+		ConditionPathExists=/etc/atc-vpn-guards/apply
+
+		[Service]
+		Type=oneshot
+		RemainAfterExit=yes
+		ExecStart=/bin/sh /etc/atc-vpn-guards/apply
+
+		[Install]
+		WantedBy=multi-user.target docker.service
+	UNIT
+	systemctl daemon-reload
+	systemctl enable --now atc-vpn-guards.service >/dev/null 2>&1 ||
+		log "atc-vpn-guards birimi başlatılamadı: systemctl status atc-vpn-guards"
+	ports=$(cat "$KEEP"/v4 "$KEEP"/v6 2>/dev/null | sed -n 's/.*-p \([a-z]*\) .*--ctorigdstport \([0-9]*\) .*/\2\/\1/p' | sort -u | tr '\n' ' ')
+	echo "Yalnız VPN'den açılan portlar Docker tarafında kapalı kalır: ${ports% }"
+	echo "  Bunu artık atc-vpn-guards birimi sağlar (sunucu her açıldığında kuralları yeniden kurar). Kaldırmak için:"
+	echo "    systemctl disable --now atc-vpn-guards && rm -r /etc/atc-vpn-guards /etc/systemd/system/atc-vpn-guards.service"
+}
+# A change to SSH or the firewall that still waits to be kept: the agent would have put the earlier
+# settings back when its time was up, and a timer of systemd would do so without the agent. Whoever
+# takes the panel off is at the server with the settings of now: they stay, and nothing changes them
+# later with nobody there to be told. An undo that is running already is left to end.
+PENDING="$ROOT/var/lib/atc-server/undo"
+keep_pending_changes() {
+	local area
+	for area in ssh firewall; do
+		systemctl stop "atc-undo-$area.timer" >/dev/null 2>&1 || true
+		[ -e "$PENDING/$area.waiting.json" ] || continue
+		rm -f -- "$PENDING/$area.waiting.json"
+		case "$area" in
+			ssh) echo "SSH ayarlarındaki deneme süresi bitirildi: şu anki ayarlar kalır, önceki ayarlara dönülmez." ;;
+			*) echo "Güvenlik duvarındaki deneme süresi bitirildi: şu anki kurallar kalır, önceki kurallara dönülmez." ;;
+		esac
+	done
+}
+# What the firewall keeps of the VPN: nothing manages these rules any more, so they are named with
+# the command that takes each one away.
+show_vpn_rules() {
+	local rules
+	command -v ufw >/dev/null 2>&1 || return 0
+	rules=$(ufw show added 2>/dev/null | grep -e "comment 'atc-vpn'" || true)
+	[ -n "$rules" ] || return 0
+	echo "Güvenlik duvarında panelin Yalnız VPN kuralları yerinde kalır (SSH kuralı da): bu portlara yalnız VPN cihazları ulaşır."
+	echo "  Artık hiçbir şey bu kuralları yönetmiyor. İstemediğiniz kuralı şu komutla silersiniz:"
+	printf '%s\n' "$rules" | sed -e "s/ comment 'atc-vpn'\$//" -e 's/^ufw /    ufw delete /'
+}
+
 hosting="" yes=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -56,6 +124,8 @@ fi
 
 log "Panel ve ajan"
 for name in atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
+keep_pending_changes
+keep_vpn_guards
 
 if [ -n "$hosting" ]; then
 	log "Zamanlanmış görevler"
@@ -75,6 +145,7 @@ systemctl daemon-reload
 systemctl reset-failed 2>/dev/null || true
 
 log "ATC Server kaldırıldı. Kurulum komutunu yeniden çalıştırınca aynı yerden devam eder."
+show_vpn_rules
 if [ -z "$hosting" ]; then
 	echo "Uygulamaları çalıştıran pm2 ve Node /opt/atc-server içinde; o klasörü silmeyin. Panel olmadan yedek alınmaz ve izleme yapılmaz."
 else

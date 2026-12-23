@@ -52,6 +52,14 @@ export type FsEntry = z.infer<typeof fsEntry>;
  */
 export const GIT_USER = 'atc-git';
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);
+/**
+ * What the password of a Linux account may be made of: `chpasswd` reads one `name:password` record a
+ * line, so a line end in it starts a second record, and a NUL ends the text for the programs behind it.
+ */
+export const PASSWORD_TEXT = /^[^\r\n\0]*$/;
+/** The password of a Linux account, for the form and for the agent alike. */
+export const accountPassword = (min: number, says: { short?: string; text?: string } = {}) =>
+	z.string().min(min, says.short).max(256).regex(PASSWORD_TEXT, says.text);
 /** A scheduled task: also its unit name `atc-task-<id>`. */
 export const TASK_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 /** A position in a task's run log: the file (device:inode) and a byte offset. */
