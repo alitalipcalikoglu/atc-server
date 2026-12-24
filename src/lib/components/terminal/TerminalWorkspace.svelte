@@ -43,7 +43,8 @@
 	}
 
 	// svelte-ignore state_referenced_locally
-	const newest = cwd ? undefined : first.sessions[0];
+	// the newest shell nobody is at: one that is open in another tab or window stays there
+	const newest = cwd ? undefined : first.sessions.find((s) => !s.attached);
 	// the account a *new* shell runs as; resumed shells keep their own
 	// svelte-ignore state_referenced_locally
 	let user = $state(as ?? (newest && first.users.includes(newest.user) ? newest.user : 'root'));
@@ -89,7 +90,8 @@
 			return () => timers.forEach(clearTimeout);
 		}
 		// a shell that exited (or was closed) leaves the list
-		if (client.status === 'exit' || client.status === 'closed') void refresh();
+		if (client.status === 'exit' || client.status === 'closed' || client.status === 'moved')
+			void refresh();
 	});
 
 	type Session = TerminalSession;

@@ -8,6 +8,8 @@ export const EVENT_KINDS = [
 	'agent.workers',
 	'app.folder',
 	'panel.down',
+	'process.restarted',
+	'process.error',
 	'dns.down',
 	'disk.high',
 	'disk.disconnected',

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { notBack, parseEnviron, tailLines } from './pm2.ts';
+import { limited, notBack, parseEnviron, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
@@ -33,4 +33,16 @@ test('after a restart of pm2 only apps that ran before and run no more are missi
 	const before = [p('a', 'online'), p('b', 'online'), p('b', 'online'), p('c', 'stopped')];
 	expect(notBack(before, [p('a', 'online'), p('b', 'online'), p('c', 'stopped')])).toEqual([]);
 	expect(notBack(before, [p('a', 'errored'), p('c', 'stopped')])).toEqual(['a', 'b']);
+});
+
+test('holds the limit of a process that has one, unless the runner of its instances does', () => {
+	const d = (name: string, env: Record<string, unknown>) =>
+		({ name, pm2_env: env }) as unknown as Parameters<typeof limited>[0][number];
+	const list = [
+		d('plain', { max_memory_restart: 100 * 1024 * 1024 }),
+		d('no-limit', {}),
+		d('zero', { max_memory_restart: 0 })
+	];
+	expect(limited(list).map((p) => p.name)).toEqual(['plain']);
+	expect(limited([])).toEqual([]);
 });

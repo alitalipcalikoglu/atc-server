@@ -26,7 +26,8 @@ export const terminalOps = {
 	'terminal.attach': {
 		// Long-lived: replays the scrollback then streams `log` events { data: base64 } until the pty exits or the caller aborts.
 		params: z.object({ id: z.string().min(1).max(64) }).strict(),
-		result: z.object({ exitCode: z.number().int().nullable() })
+		// `moved`: another caller attached to the shell and goes on with it; the shell runs on
+		result: z.object({ exitCode: z.number().int().nullable(), moved: z.boolean().optional() })
 	},
 	'terminal.input': {
 		params: z.object({ id: z.string().min(1).max(64), data: z.string().max(1_000_000) }).strict(),

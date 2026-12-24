@@ -98,7 +98,7 @@ Betik sırasıyla şunları yapar:
 2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
 3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
 4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini ve yayıncı imzasını doğrular, ikisi de tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. İmzası olmayan ya da tutmayan paket kurulmaz. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
-5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, agent root yetkisiyle bir unix soketinde çalışır.
+5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, agent root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
 6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
 7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
 

@@ -2,7 +2,7 @@
 	// What systemd says about one service, as label/value rows: the service page and the panel
 	// home's Caddy dialog show it through this one list.
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
-	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { formatBytes, formatDateTime, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
 	import type { ServiceDetail } from '#lib/server/system.js';
@@ -33,7 +33,12 @@
 					},
 					{
 						label: m.services_detail_cpu(),
-						value: service.cpuNs === null ? dash : `${(service.cpuNs / 1e9).toFixed(1)} s`
+						value:
+							service.cpuMs === null
+								? dash
+								: service.cpuMs < 60_000
+									? `${(service.cpuMs / 1000).toFixed(1)} s`
+									: formatDuration(Math.round(service.cpuMs / 1000))
 					},
 					{ label: m.services_detail_restarts(), value: String(service.restarts) },
 					{

@@ -25,12 +25,14 @@ vi.mock('./exec.ts', async (orig) => ({
 const {
 	chooseExpansion,
 	endLeftovers,
+	leftoverUnits,
 	signalStrays,
 	startWorkers,
 	strayWorkers,
 	workerMark,
 	knownMarks,
-	workersAlive
+	workersAlive,
+	workerScopes
 } = await import('./worker-process.ts');
 const {
 	asWorker,
@@ -163,12 +165,43 @@ describe('the workers of an agent that is gone', () => {
 		const slice = join(root, 'system.slice', WORKER_SLICE);
 		await writeFile(join(root, 'cgroup.controllers'), 'cpu');
 		expect(await workersAlive(root)).toBe(false);
-		await mkdir(slice, { recursive: true });
-		await writeFile(join(slice, 'cgroup.events'), 'populated 1\nfrozen 0\n');
+		const scope = join(slice, 'run-r0a.scope');
+		await mkdir(scope, { recursive: true });
+		await writeFile(join(scope, 'cgroup.events'), 'populated 1\nfrozen 0\n');
 		expect(await workersAlive(root)).toBe(true);
-		await writeFile(join(slice, 'cgroup.events'), 'populated 0\nfrozen 0\n');
+		await writeFile(join(scope, 'cgroup.events'), 'populated 0\nfrozen 0\n');
 		expect(await workersAlive(root)).toBe(false);
 		await rm(root, { recursive: true });
+	});
+
+	// audit 2026-12-23: the whole slice was stopped, and with it the scheduled tasks of the server's
+	// owner that ran in it: they ended with every update of the panel
+	it('are the scopes of the slice: a service that runs there is not ended with them', async () => {
+		const root = await mkdtemp(join(tmpdir(), 'cgroup-'));
+		const slice = join(root, 'system.slice', WORKER_SLICE);
+		await writeFile(join(root, 'cgroup.controllers'), 'cpu');
+		expect(await workerScopes(root)).toEqual([]);
+		expect(await leftoverUnits(root)).toEqual([]);
+		const unit = async (name: string, populated: 0 | 1) => {
+			await mkdir(join(slice, name), { recursive: true });
+			await writeFile(join(slice, name, 'cgroup.events'), `populated ${populated}\nfrozen 0\n`);
+		};
+		// a task of before 1.62.5 that is still running, and nothing else
+		await unit('atc-task-0b6c.service', 1);
+		await writeFile(join(slice, 'cgroup.events'), 'populated 1\nfrozen 0\n');
+		expect(await workersAlive(root)).toBe(false);
+		expect(await leftoverUnits(root)).toEqual([]);
+		// two workers, one of them over already
+		await unit('run-r1f.scope', 1);
+		await unit('run-u22.scope', 0);
+		expect(await workersAlive(root)).toBe(true);
+		expect(await leftoverUnits(root)).toEqual(['run-r1f.scope']);
+		await rm(root, { recursive: true });
+		// control groups that cannot be read this way: the slice, as before
+		const old = await mkdtemp(join(tmpdir(), 'cgroup-'));
+		expect(await workerScopes(old)).toBeNull();
+		expect(await leftoverUnits(old)).toEqual([WORKER_SLICE]);
+		await rm(old, { recursive: true });
 	});
 
 	// review: without systemd-run heavy work ran as everything else, and only the log said so

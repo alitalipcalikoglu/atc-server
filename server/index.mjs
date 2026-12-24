@@ -11,6 +11,7 @@ import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
 import { SESSION_CHECK_MS, sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
+import { guardProcess } from './process-guard.mjs';
 import { sessionSecure } from '../scripts/lib/env.mjs';
 import {
 	PROXY_HEADER,
@@ -137,16 +138,34 @@ function bridgeTo(ws, req, resumeId) {
 server.listen(PORT, HOST, () => console.log(`Listening on http://${HOST}:${PORT}`));
 
 let stopping = false;
-function shutdown(signal) {
+function shutdown(signal, code = 0) {
 	if (stopping) return;
 	stopping = true;
 	console.log(`${signal}: shutting down`);
 	for (const ws of wss.clients) ws.close(1001, 'server restart');
-	server.close(() => process.exit(0));
+	server.close(() => process.exit(code));
 	setTimeout(() => {
 		server.closeAllConnections();
-		process.exit(0);
+		process.exit(code);
 	}, SHUTDOWN_MS).unref();
 }
+// what nothing else caught: written down as one JSON line like the rest of the panel's log, a
+// rejected promise survived, an error out of a listener answered with an orderly end and a failure
+guardProcess({
+	error: ({ err, origin }, msg) =>
+		console.error(
+			JSON.stringify({
+				level: 60,
+				time: Date.now(),
+				msg,
+				...(origin ? { origin } : {}),
+				err:
+					err instanceof Error
+						? { type: err.name, message: err.message, stack: err.stack }
+						: { message: String(err) }
+			})
+		),
+	shutdown: (code) => shutdown('uncaught error', code)
+});
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

@@ -12,6 +12,7 @@
 	import type { SelfUsage } from '#lib/shared/agent/ops.js';
 	import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
 	import type { SelfView } from '#lib/server/self.js';
+	import type { EndText } from '#lib/server/unit-restarts.js';
 
 	let { self }: { self: SelfView } = $props();
 
@@ -62,6 +63,27 @@
 				})
 	);
 
+	const endReason: Record<EndText, (p: { reason: string }) => string> = {
+		process_end_oom: m.server_self_end_oom,
+		process_end_error: m.server_self_end_error,
+		process_end_signal: m.server_self_end_signal,
+		process_end_timeout: m.server_self_end_timeout,
+		process_end_exit: m.server_self_end_exit,
+		process_end_other: m.server_self_end_other
+	};
+	const ends = $derived(
+		self.ends.length === 0
+			? m.server_self_ends_none()
+			: self.ends
+					.map((e) =>
+						(e.who === 'panel' ? m.server_self_ends_panel : m.server_self_ends_agent)({
+							at: formatDateTime(e.at),
+							reason: endReason[e.text]({ reason: e.reason ?? '?' })
+						})
+					)
+					.join(' · ')
+	);
+
 	const items = $derived([
 		{ label: m.server_self_panel(), value: usage(self.panel) },
 		{ label: m.server_self_panel_delay(), value: delay(self.panel) },
@@ -110,6 +132,14 @@
 			})
 		},
 		{ label: m.server_self_tasks(), value: tasks },
+		{ label: m.server_self_ends(), value: ends },
+		{
+			label: m.server_self_errors(),
+			value: m.server_self_errors_value({
+				panel: String(self.panel.unhandled ?? 0),
+				agent: String(self.agent?.unhandled ?? 0)
+			})
+		},
 		{
 			label: m.server_self_heavy(),
 			value: m.server_self_heavy_value({

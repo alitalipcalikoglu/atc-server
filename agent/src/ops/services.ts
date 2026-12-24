@@ -1,12 +1,16 @@
 // systemd services, processes, journal, package updates and reboot. Everything through execFile with argv arrays.
 import { spawn } from 'node:child_process';
+import { cutLine, newestThatFit } from '../answer-fit.ts';
+import { readFile } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
+import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
+import { journalEntry } from '../../../src/lib/shared/agent/ops/schemas.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
 import { holdBack } from '../output-flow.ts';
 import { jobLines } from './stream.ts';
@@ -78,8 +82,28 @@ export function parseShow(text: string): Record<string, string> {
 
 const SHOW_PROPS =
 	'Id,Description,LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecMainStartTimestamp,ExecMainStartTimestampMonotonic,MemoryCurrent,CPUUsageNSec,NRestarts,FragmentPath,Result';
-const numOrNull = (v: string | undefined) =>
-	v === undefined || v === '' || v === '[not set]' || !/^\d+$/.test(v) ? null : Number(v);
+/**
+ * A counter of systemd as a number, null when it has none. "None" is also written as the largest
+ * 64-bit number, and a real counter can pass what a JavaScript number holds exactly: both are null
+ * here, never a number the check of the answer refuses (the page of the service then did not open).
+ */
+export function numOrNull(v: string | undefined): number | null {
+	if (v === undefined || !/^\d+$/.test(v)) return null;
+	const n = Number(v);
+	return Number.isSafeInteger(n) ? n : null;
+}
+/**
+ * Processor time in milliseconds from systemd's nanoseconds. As nanoseconds it passed what a number
+ * holds exactly after 104 days of processor time, on a database server a matter of months (audit
+ * 2026-12-23); divided as a whole number first, it lasts longer than any server.
+ */
+export function cpuMsOf(nanoseconds: string | undefined): number | null {
+	if (nanoseconds === undefined || !/^\d{1,20}$/.test(nanoseconds)) return null;
+	const ns = BigInt(nanoseconds);
+	// the largest 64-bit number: no accounting for this unit
+	if (ns === 0xffff_ffff_ffff_ffffn) return null;
+	return Number(ns / 1_000_000n);
+}
 const unitSuffix = (n: string) => (n.includes('.') ? n : `${n}.service`);
 
 /**
@@ -116,7 +140,7 @@ async function getService(name: string) {
 		mainPid: Number(p.MainPID ?? 0),
 		startedAt: startedAt(p, uptime()),
 		memoryBytes: numOrNull(p.MemoryCurrent),
-		cpuNs: numOrNull(p.CPUUsageNSec),
+		cpuMs: cpuMsOf(p.CPUUsageNSec),
 		restarts: Number(p.NRestarts ?? 0),
 		fragmentPath: p.FragmentPath ?? '',
 		result: p.Result ?? ''
@@ -200,26 +224,116 @@ defineOp('process.kill', ({ pid, signal }) => {
 	return Promise.resolve({ ok: true as const });
 });
 
+// ---- restarts nobody asked for -----------------------------------------------------------------
+/**
+ * Why a unit ended last, from what systemd wrote about it: the result it failed with, or how its
+ * main process went. Lines are the newest last.
+ */
+export function endOf(lines: readonly { at: string; message: string }[]): {
+	reason: string;
+	at: string;
+} | null {
+	const newestFirst = lines.toReversed();
+	for (const line of newestFirst) {
+		const failed = /Failed with result '([a-z-]{1,40})'/.exec(line.message)?.[1];
+		if (failed) return { reason: failed, at: line.at };
+	}
+	for (const line of newestFirst) {
+		const exited = /Main process exited, code=([a-z]{1,20}), status=(\d{1,3})/.exec(line.message);
+		const how = exited?.[1];
+		// ended by itself with no error and started again by the unit's rule
+		if (how) return { reason: how === 'exited' && exited[2] === '0' ? 'exit' : how, at: line.at };
+	}
+	return null;
+}
+
+defineOp('system.unitRestarts', async ({ units }) => {
+	const boot = (await readFile('/proc/sys/kernel/random/boot_id', 'utf8').catch(() => '')).trim();
+	const shown = await exec('systemctl', ['show', '-p', 'Id,NRestarts', '--', ...units], {
+		env: SYSTEMCTL_ENV
+	});
+	const counts = new Map(
+		shown.stdout
+			.split(/\n\s*\n/)
+			.map(parseShow)
+			.filter((p) => p.Id)
+			.map((p) => [p.Id, numOrNull(p.NRestarts) ?? 0])
+	);
+	const out = [];
+	const hung = await watchdogEnds();
+	for (const unit of units) {
+		const restarts = counts.get(unit) ?? 0;
+		let end: ReturnType<typeof endOf> = null;
+		// what systemd itself wrote about the unit in this boot, read only when there is a restart
+		if (restarts > 0) {
+			const r = await exec(
+				'journalctl',
+				[
+					'-b',
+					'-n',
+					'60',
+					'-o',
+					'json',
+					'--no-pager',
+					'--output-fields=MESSAGE',
+					'_PID=1',
+					`UNIT=${unit}`
+				],
+				{ okCodes: [0, 1], timeoutMs: 15_000 }
+			).catch(() => null);
+			// ended from the watchdog because it answered nothing: systemd saw only the signal
+			end = withWatchdog(endOf(parseJournalLines(r?.stdout ?? '')), hung.get(unit));
+		}
+		out.push({ unit, restarts, reason: end?.reason ?? null, at: end?.at ?? null });
+	}
+	return { boot, units: out };
+});
+
 // ---- journal -----------------------------------------------------------------------------------
-type RawEntry = Record<string, string | number[] | undefined>;
-const str = (v: string | number[] | undefined): string | null =>
-	v === undefined ? null : Array.isArray(v) ? Buffer.from(v).toString('utf8') : v;
+/**
+ * A field as journalctl writes it: text, the bytes of a text that is not UTF-8, null for one too
+ * long to print, and a list of those when the record carries the field more than once.
+ */
+type RawField = string | number | null | undefined | RawField[];
+type RawEntry = Record<string, RawField>;
+function str(v: RawField): string | null {
+	if (v === undefined || v === null) return null;
+	if (typeof v === 'string') return v;
+	if (typeof v === 'number') return String(v);
+	if (v.length > 0 && v.every((b) => typeof b === 'number')) return Buffer.from(v).toString('utf8');
+	// the field more than once: the last one, as journalctl itself shows it
+	return v.length > 0 ? str(v[v.length - 1]) : null;
+}
+
+/** syslog's levels; a record whose level is none of them is shown as "info", like one without. */
+const INFO = 6;
+function priorityOf(v: RawField): number {
+	const text = str(v);
+	return text !== null && /^[0-7]$/.test(text.trim()) ? Number(text.trim()) : INFO;
+}
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+/**
+ * A record of the journal as the panel shows it, or null for one that cannot be shown. A record is
+ * written by whoever logs: one with a level outside 0-7, a field twice or a time that is no number
+ * used to fail the check of the whole answer, and the page of the system log stayed shut for as long
+ * as that record was among the newest (audit 2026-12-23).
+ */
 export function toJournalEntry(raw: RawEntry): JournalEntry | null {
 	const cursor = str(raw.__CURSOR);
 	const ts = str(raw.__REALTIME_TIMESTAMP);
-	if (!cursor || !ts) return null;
+	if (!cursor || !ts || !/^\d{1,17}$/.test(ts)) return null;
 	const pid = str(raw._PID);
-	return {
+	const entry = journalEntry.safeParse({
 		cursor,
 		at: new Date(Number(ts) / 1000).toISOString(),
-		priority: Number(str(raw.PRIORITY) ?? 6),
+		priority: priorityOf(raw.PRIORITY),
 		unit: str(raw._SYSTEMD_UNIT),
 		identifier: str(raw.SYSLOG_IDENTIFIER),
-		pid: pid && /^\d+$/.test(pid) ? Number(pid) : null,
-		message: (str(raw.MESSAGE) ?? '').replace(ANSI_RE, '')
-	};
+		pid: pid && /^\d{1,10}$/.test(pid) ? Number(pid) : null,
+		message: cutLine((str(raw.MESSAGE) ?? '').replace(ANSI_RE, ''))
+	});
+	return entry.success ? entry.data : null;
 }
 export function parseJournalLines(text: string): JournalEntry[] {
 	const out: JournalEntry[] = [];
@@ -258,7 +372,8 @@ defineOp('journal.query', async (p) => {
 		maxOutputBytes: 32 * 1024 * 1024,
 		okCodes: [0, 1]
 	});
-	const entries = parseJournalLines(r.stdout);
+	// the newest that fit in an answer; the cursor is that of the newest either way
+	const entries = newestThatFit(parseJournalLines(r.stdout));
 	return { entries, cursor: entries.at(-1)?.cursor ?? null };
 });
 defineOp(
@@ -298,11 +413,12 @@ defineOp('packages.updates', async ({ refresh }) => {
 		rebootRequired: await rebootRequired()
 	};
 });
-defineOp('packages.upgrade', async ({ packages: names }, ctx: OpContext) => {
+defineOp('packages.upgrading', async () => ({ running: await platform().packages.upgrading() }));
+defineOp('packages.upgrade', async ({ packages: names, attach }, ctx: OpContext) => {
 	const { packages, rebootRequired } = platform();
 	const lines = jobLines(ctx);
 	const upgraded = await packages
-		.upgrade(names, { onLine: (line) => lines.push({ line }), signal: ctx.signal })
+		.upgrade(names, { onLine: (line) => lines.push({ line }), signal: ctx.signal, attach })
 		.finally(() => lines.flush());
 	return { ok: true as const, upgraded, rebootRequired: await rebootRequired() };
 });

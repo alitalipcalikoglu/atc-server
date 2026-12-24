@@ -17,6 +17,7 @@ import {
 import {
 	endLeftovers,
 	leftoverSteps,
+	leftoverUnits,
 	strayWorkers,
 	workersAlive
 } from '../agent/src/worker-process.js';
@@ -33,16 +34,39 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 		await vi.waitFor(async () => expect(await workersAlive()).toBe(true), { timeout: 10_000 });
 		// the shell must have set its trap before the stop
 		await new Promise((r) => setTimeout(r, 1000));
+		// audit 2026-12-23: a service in the same slice (a scheduled task of before 1.62.5) is not a
+		// worker: it used to be ended with them at every start of the agent
+		const task = `atc-real-task-${process.pid}.service`;
+		await exec('systemd-run', [
+			`--unit=${task}`,
+			`--slice=${WORKER_SLICE}`,
+			'--quiet',
+			'sleep',
+			'120'
+		]);
+		const active = async () =>
+			(await exec('systemctl', ['is-active', task], { okCodes: [0, 3, 4] })).stdout.trim();
+		expect(await active()).toBe('active');
 		let kills = 0;
-		await endLeftovers({
-			stop: () => exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 2000 }),
-			kill: () => (kills++, exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE])),
-			alive: () => workersAlive(),
-			pause: () => new Promise((r) => setTimeout(r, 500))
-		});
-		expect(kills).toBeGreaterThan(0);
-		await gone;
-		expect(await workersAlive()).toBe(false);
+		try {
+			await endLeftovers({
+				stop: async () =>
+					exec('systemctl', ['stop', ...(await leftoverUnits())], { timeoutMs: 2000 }),
+				kill: async () => (
+					kills++,
+					exec('systemctl', ['kill', '--signal=SIGKILL', ...(await leftoverUnits())])
+				),
+				alive: () => workersAlive(),
+				pause: () => new Promise((r) => setTimeout(r, 500))
+			});
+			expect(kills).toBeGreaterThan(0);
+			await gone;
+			expect(await workersAlive()).toBe(false);
+			expect(await leftoverUnits()).toEqual([]);
+			expect(await active()).toBe('active');
+		} finally {
+			await exec('systemctl', ['stop', task], { okCodes: [0, 5] }).catch(() => undefined);
+		}
 
 		// one that ran without systemd-run: in no slice, known by its mark (review)
 		const mark = randomBytes(32).toString('hex');

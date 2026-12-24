@@ -20,6 +20,7 @@ import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { platform } from '../os/index.ts';
 import { sessionSecure } from '../../../scripts/lib/env.mjs';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -135,6 +136,9 @@ export function updateArgs(id: string, source: UpdateSource, tokenFile?: string)
 }
 
 defineOp('panel.update.start', async ({ source }) => {
+	// the update installs packages and restarts the agent; apt has one lock
+	if (await platform().packages.upgrading())
+		throw new AgentError('conflict', 'a package upgrade is running; the update waits for its end');
 	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 	await mkdir(UPDATE_RUN_DIR, { recursive: true });
 	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.

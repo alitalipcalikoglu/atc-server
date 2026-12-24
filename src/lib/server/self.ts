@@ -12,12 +12,14 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { selfSample } from '#lib/server/db/schema.js';
 import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
-import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
+import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { tellUndone } from '#lib/server/security-undone.js';
+import { resumeUpgrade } from '#lib/server/system.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/schedule-ledger.js';
+import { lastEnds, lookForRestarts, type Watched } from '#lib/server/unit-restarts.js';
 import { uptimeQueue, type UptimeQueue } from '#lib/server/uptime.js';
 import { selfUsage } from '#lib/shared/node/self-usage.js';
 import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
@@ -49,6 +51,8 @@ export type SelfView = {
 	tasks: { count: number; failed: { task: string; error: string | null }[] };
 	/** When the nightly care runs, `HH:MM`. */
 	careTime: string;
+	/** The last end of the panel and of the agent that nobody asked for; none: empty. */
+	ends: ReturnType<typeof lastEnds>;
 	/** The last 24 hours in 15-minute averages. */
 	history: SelfPoint[];
 };
@@ -112,6 +116,7 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 				.map((s) => ({ task: s.task, error: s.error?.slice(0, 120) ?? null }))
 		},
 		careTime: getNightly(db).maintenance,
+		ends: lastEnds(db),
 		history: selfHistory(db)
 	};
 }
@@ -158,6 +163,39 @@ export function tellFolders(apps: readonly string[], db: Db = getDb()): void {
 	foldersOpen = apps.length > 0;
 }
 
+/** The process id the agent answered under at the last look; null before the first. */
+let agentPid: number | null = null;
+/** Promises nobody handled, as counted at the last look: by the panel itself and by the agent. */
+const unhandled: Record<Watched, number | null> = { panel: null, agent: null };
+/** Forgets what the last look saw (tests). */
+export function forgetSelf(): void {
+	agentPid = null;
+	unhandled.panel = unhandled.agent = null;
+}
+
+/**
+ * A promise that was rejected with nothing handling it: the process went on (process-guard.mjs),
+ * and the administrator hears of it once for each minute in which the count grew.
+ */
+export function tellUnhandled(who: Watched, count: number | undefined, db: Db = getDb()): void {
+	if (count === undefined) return;
+	const before = unhandled[who];
+	unhandled[who] = count;
+	// a count that fell: the process is a new one. What it counted before the first look of this
+	// panel is told too when there is any: it happened while nobody was looking
+	if (count <= (before === null || count < before ? 0 : before)) return;
+	notify(
+		'process.error',
+		{
+			key: who,
+			severity: 'warning',
+			title: say(`process_error_${who}`),
+			body: say('process_error_body', { count })
+		},
+		{ db }
+	);
+}
+
 /** One row for the minute just past; nothing in the first minute (no CPU figure yet). */
 export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<boolean> {
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
@@ -165,6 +203,22 @@ export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<bo
 	if (ping) tellFolders(ping.unsecured ?? [], db);
 	if (ping?.undone?.length) await tellUndone(ping.undone, { db });
 	const panel = selfUsage();
+	tellUnhandled('panel', panel.unhandled, db);
+	tellUnhandled('agent', ping?.usage?.unhandled, db);
+	// the panel has just started, or the agent is another process than a minute ago: was either of
+	// them started again by systemd with nobody asking?
+	if (ping && typeof ping.pid === 'number' && ping.pid !== agentPid) {
+		const told = await lookForRestarts(db, now).catch((err: unknown) => {
+			log.warn({ err: (err as Error).message }, 'restarts of the panel units not read');
+			return null;
+		});
+		// not read: asked again at the next minute
+		if (told !== null) agentPid = ping.pid;
+		// a package upgrade that outlived the panel that started it is shown and guarded again
+		await resumeUpgrade().catch((err: unknown) =>
+			log.warn({ err: (err as Error).message }, 'a running package upgrade was not taken over')
+		);
+	}
 	if (panel.cpuPct === null || panel.cpuPct === undefined) return false;
 	const usage = ping?.usage ?? null;
 	const at = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();

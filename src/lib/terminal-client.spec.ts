@@ -82,6 +82,31 @@ describe('TerminalClient', () => {
 
 	// regression (flaky E2E): the newest shell ended between the page's list and the attach, and
 	// entering the terminal showed an empty screen instead of a shell
+	it('says that the shell goes on elsewhere, and does not take it for ended or closed', () => {
+		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
+		const saved = { WebSocket: g.WebSocket, window: g.window };
+		g.WebSocket = FakeSocket;
+		g.window = { location: { protocol: 'http:', host: 'panel.test' } };
+		try {
+			FakeSocket.instances = [];
+			const client = new TerminalClient();
+			client.connect({ cols: 80, rows: 24 }, 'shared');
+			const [ws] = FakeSocket.instances;
+			ws.onmessage?.({ data: JSON.stringify({ t: 'opened', id: 'shared' }) });
+			expect(client.status).toBe('open');
+			ws.onmessage?.({ data: JSON.stringify({ t: 'moved' }) });
+			ws.onclose?.();
+			expect(client.status).toBe('moved');
+			expect(client.active).toBe(false);
+			expect(client.sessionId).toBeNull();
+			// nothing is opened or resumed by itself: the two tabs would take it from each other
+			expect(FakeSocket.instances).toHaveLength(1);
+		} finally {
+			g.WebSocket = saved.WebSocket;
+			g.window = saved.window;
+		}
+	});
+
 	it('opens a new shell when the one resumed on entry has ended meanwhile', () => {
 		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
 		const saved = { WebSocket: g.WebSocket, window: g.window };

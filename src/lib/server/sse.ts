@@ -3,6 +3,15 @@ import type { RequestEvent } from '@sveltejs/kit';
 
 export type SseSender = {
 	send: (event: string, data: unknown) => void;
+	/**
+	 * Events that exist already (the lines a job has kept), in their order. They are handed to the
+	 * client as it reads, however many they are: nothing of them is copied, so they cost no memory
+	 * beyond what holds them anyway. Sent one by one they used to fill the queue at once: a job whose
+	 * log had reached its limit closed its stream on every connection, and the browser connected
+	 * again every second for as long as the page was open (audit 2026-12-23).
+	 */
+	replay: (events: readonly (readonly [event: string, data: unknown])[]) => void;
+	/** Ends the stream once what waits in it has been read. */
 	close: () => void;
 };
 
@@ -70,6 +79,11 @@ export type SseOptions = {
 	 */
 	latest?: readonly string[];
 	maxQueued?: number;
+	/**
+	 * Bytes of events that may wait behind a full queue: the first lines of a followed log come in
+	 * one burst, before the client has read anything. Twice `maxQueued` unless told otherwise.
+	 */
+	maxBacklog?: number;
 	/** Test hook: the keepalive interval. */
 	keepaliveMs?: number;
 };
@@ -117,7 +131,36 @@ export function sseResponse(
 				/** The newest event of each `latest` kind that waits for the client to catch up. */
 				const waiting = new Map<string, string>();
 				const full = (): boolean => (controller.desiredSize ?? 1) <= 0;
+				const frame = (event: string, data: unknown): string =>
+					`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+				/**
+				 * What waits behind a full queue, in order: a replay as it was handed over (references
+				 * only) and the events that came meanwhile (as text, counted in `held`).
+				 */
+				let backlog: (string | readonly [string, unknown] | null)[] = [];
+				let head = 0;
+				let held = 0;
+				const maxBacklog = opts.maxBacklog ?? 2 * (opts.maxQueued ?? SSE_MAX_QUEUED);
+				/** `close()` was asked for while events still waited. */
+				let closing = false;
+				const behind = (): boolean => head < backlog.length;
+				const drain = (): void => {
+					while (behind() && !full() && !closed) {
+						const next = backlog[head]!;
+						backlog[head++] = null;
+						if (typeof next === 'string') {
+							held -= next.length;
+							write(next);
+						} else write(frame(next[0], next[1]));
+					}
+					if (behind()) return;
+					backlog = [];
+					head = 0;
+					held = 0;
+					if (closing) hangUp();
+				};
 				flush = () => {
+					drain();
 					for (const [event, text] of waiting) {
 						if (full()) return;
 						waiting.delete(event);
@@ -138,7 +181,7 @@ export function sseResponse(
 						fullAtKeepalive = false;
 						return write(': keepalive\n\n');
 					}
-					if (fullAtKeepalive) return close();
+					if (fullAtKeepalive) return hangUp();
 					fullAtKeepalive = true;
 				}, opts.keepaliveMs ?? SSE_KEEPALIVE_MS);
 				let teardown = (): void => {};
@@ -150,21 +193,39 @@ export function sseResponse(
 					teardown();
 				};
 				cleanup = end;
-				const close = (): void => {
+				/** Ends the stream now, whatever still waits. */
+				function hangUp(): void {
 					end();
+					backlog = [];
 					try {
 						controller.close();
 					} catch {
 						// already closed by the cancel path
 					}
+				}
+				const close = (): void => {
+					if (behind() && !closed) closing = true;
+					else hangUp();
 				};
 				const sender: SseSender = {
 					send: (event, data) => {
-						const text = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-						if (!full()) return write(text);
+						if (closed) return;
+						const text = frame(event, data);
+						if (!behind() && !full()) return write(text);
 						if (latest.has(event)) return void waiting.set(event, text);
+						// behind what waits already, in its order
+						if (held + text.length <= maxBacklog) {
+							backlog.push(text);
+							held += text.length;
+							return;
+						}
 						// a client this far behind reconnects and gets the endpoint's replay instead
-						close();
+						hangUp();
+					},
+					replay: (events) => {
+						if (closed) return;
+						for (const e of events) backlog.push(e);
+						drain();
 					},
 					close
 				};
@@ -175,8 +236,8 @@ export function sseResponse(
 					throw e;
 				}
 				if (closed) teardown();
-				if (request.signal.aborted) close();
-				else request.signal.addEventListener('abort', close, { once: true });
+				if (request.signal.aborted) hangUp();
+				else request.signal.addEventListener('abort', hangUp, { once: true });
 			},
 			pull() {
 				flush();

@@ -83,6 +83,26 @@ describe('app usage', () => {
 		).toEqual(['15m', '15m']);
 	});
 
+	// regression (audit 2026-12-23): see db/ahead-of-clock.ts
+	it('goes on averaging after the clock was ahead: what is dated ahead of it is removed', () => {
+		const ahead = new Date(T0 + 365 * 86_400_000).toISOString();
+		state
+			.db!.insert(usageSample)
+			.values([
+				{ kind: 'app', target: 'shop', bucket: '15m', at: ahead, cpuPct: 1, memBytes: MB },
+				{ kind: 'app', target: 'shop', bucket: '1m', at: ahead, cpuPct: 1, memBytes: MB }
+			])
+			.run();
+		for (let i = 0; i < 20; i++)
+			storeSamples('app', [{ target: 'shop', cpuPct: 10, memBytes: 40 * MB }], minute(i));
+		rollup(state.db!, minute(20));
+		expect(usageHistory('app', 'shop', '7d', state.db!, minute(21))).toEqual([
+			{ at: '2026-12-19T10:00:00.000Z', cpu: 10, mem: 40 * MB }
+		]);
+		const rows = state.db!.select().from(usageSample).all();
+		expect(rows.some((r) => r.at === ahead)).toBe(false);
+	});
+
 	it('warns when memory stays near the limit for ten minutes and clears well below it', () => {
 		const apps = [{ id: 'shop', name: 'Shop', maxMemory: '100M' }];
 		for (let i = 0; i < 9; i++)

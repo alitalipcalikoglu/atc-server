@@ -2,6 +2,8 @@
 // (pm2.connect would otherwise spawn a daemon inside the agent's cgroup). Every call has a timeout.
 import { readFile, stat } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
+import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
+import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
@@ -211,9 +213,13 @@ defineOp('pm2.status', async () => {
 /** With what the instances of an app use counted in. */
 const measured = (list: Description[]) => withInstances(list.map(toProcess));
 
-defineOp('pm2.list', async () => ({
-	processes: await measured(await call('list', (a) => cb2<Description[]>((cb) => a.list(cb))))
-}));
+defineOp('pm2.list', async () => {
+	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
+	// apps that came back with nobody starting them through the agent (pm2 brought up by hand long
+	// after the agent): their limits are held from the first time anybody looks at the list
+	if (limited(list).length > 0) watchLimits();
+	return { processes: await measured(list) };
+});
 defineOp('pm2.describe', async ({ name }) => ({
 	processes: await measured(
 		await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))
@@ -303,7 +309,11 @@ defineOp('pm2.start', async (p) => {
 });
 
 const WATCH_MS = 30_000;
-let watching: ReturnType<typeof setInterval> | null = null;
+/** The processes whose limit is held here: one is set, and the runner does not hold it itself. */
+export const limited = (list: readonly Description[]): Description[] =>
+	list.filter(
+		(d) => Number(d.pm2_env?.max_memory_restart) > 0 && runnerInstances(d.pm2_env ?? {}) === null
+	);
 
 /**
  * pm2 holds a process to its memory limit by its own use alone: an app started through npm, or one
@@ -311,10 +321,8 @@ let watching: ReturnType<typeof setInterval> | null = null;
  */
 async function enforceLimits(): Promise<number> {
 	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
-	const limited = list.filter(
-		(d) => Number(d.pm2_env?.max_memory_restart) > 0 && runnerInstances(d.pm2_env ?? {}) === null
-	);
-	for (const d of limited) {
+	const held = limited(list);
+	for (const d of held) {
 		if (!d.pid || d.pm2_env?.status !== 'online') continue;
 		const limit = Number(d.pm2_env.max_memory_restart);
 		const children = (await descendantsOf(d.pid)).length;
@@ -324,24 +332,21 @@ async function enforceLimits(): Promise<number> {
 		log.warn({ name: d.name, used, limit }, 'pm2 app over its memory limit, restarted');
 		await call('restart', (a) => cb1((cb) => a.restart(d.name, { updateEnv: false }, cb)), 60_000);
 	}
-	return limited.length;
+	return held.length;
 }
 
-/** Looks every half minute, only while an app has a limit. */
-export function watchLimits(): void {
-	if (watching) return;
-	watching = setInterval(() => {
-		void enforceLimits().then(
-			(n) => {
-				if (n > 0 || !watching) return;
-				clearInterval(watching);
-				watching = null;
-			},
-			() => undefined
-		);
-	}, WATCH_MS);
-	watching.unref();
-}
+/**
+ * Looks every half minute, only while an app has a limit; five minutes without one and it rests.
+ * Armed when the agent starts, after pm2 was renewed and when an app is started with a limit.
+ */
+const limits = watchLoop({
+	name: LIMITS_LOOP,
+	look: enforceLimits,
+	everyMs: WATCH_MS,
+	idleRounds: 10,
+	maxEveryMs: 10 * 60_000
+});
+export const watchLimits = (): void => limits.arm();
 
 /** Replaces the instances of an app in turn; false when it does not run under the runner. */
 async function reloadRunner(name: string): Promise<boolean> {
@@ -405,6 +410,8 @@ defineOp('pm2.renew', async () => {
 		now = await list();
 	}
 	const missing = notBack(before, now);
+	// the apps are back under a new daemon: their limits are looked at again
+	watchLimits();
 	log.info({ restored: now.length, missing }, 'pm2 restarted from the active release');
 	return { restored: now.length, missing };
 });
@@ -445,7 +452,11 @@ defineOp('pm2.logs', async ({ name, lines, sinceStart }) => {
 		tailLines(d.outLog, lines),
 		tailLines(d.errLog, lines, sinceStart ? errLogStart.get(name) : 0)
 	]);
-	return { out, err };
+	// both lists in one answer: each gets half of the room, the newest lines of each
+	return {
+		out: newestThatFit(out.map(cutLine), ANSWER_BYTES / 2),
+		err: newestThatFit(err.map(cutLine), ANSWER_BYTES / 2)
+	};
 });
 
 defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {

@@ -77,6 +77,94 @@ describe('terminal ops over the socket', () => {
 	}, 15_000);
 });
 
+// audit 2026-12-23: the first of two tabs on one shell, when it ended, emptied what belonged to the
+// second: no more output there, and the shell was closed as left ten minutes later
+describe('a second caller on the same shell', () => {
+	it('ends the call of the first as continued elsewhere and keeps the shell when the first leaves', async () => {
+		type Frame = {
+			id: string;
+			ok?: boolean;
+			result?: Record<string, unknown>;
+			data?: { data: string };
+		};
+		const client = () => {
+			const c = createConnection(sock);
+			c.setEncoding('utf8');
+			const frames: Frame[] = [];
+			let buf = '';
+			c.on('data', (d: string) => {
+				buf += d;
+				let nl: number;
+				while ((nl = buf.indexOf('\n')) >= 0) {
+					frames.push(JSON.parse(buf.slice(0, nl)) as Frame);
+					buf = buf.slice(nl + 1);
+				}
+			});
+			const text = (id: string) =>
+				frames
+					.filter((f) => f.id === id && f.data)
+					.map((f) => Buffer.from(f.data!.data, 'base64').toString())
+					.join('');
+			return {
+				c,
+				frames,
+				text,
+				send: (o: object) => c.write(JSON.stringify(o) + '\n'),
+				connected: new Promise<void>((r) => c.once('connect', () => r()))
+			};
+		};
+		const until = async (pred: () => boolean, ms = 8000) => {
+			const t0 = Date.now();
+			while (!pred()) {
+				if (Date.now() - t0 > ms) throw new Error('timeout');
+				await new Promise((r) => setTimeout(r, 20));
+			}
+		};
+		const first = client();
+		const second = client();
+		await Promise.all([first.connected, second.connected]);
+		first.send({ id: 'o', op: 'terminal.open', params: { cols: 80, rows: 24, cwd: tmpdir() } });
+		await until(() => first.frames.some((f) => f.id === 'o' && f.result));
+		const id = first.frames.find((f) => f.id === 'o')!.result!.id as string;
+		first.send({ id: 'a', op: 'terminal.attach', params: { id } });
+		const say = (word: string) => Buffer.from(`echo ${word}_$((2+3))\n`).toString('base64');
+		first.send({ id: 'i', op: 'terminal.input', params: { id, data: say('ONE') } });
+		await until(() => first.text('a').includes('ONE_5'));
+
+		second.send({ id: 'b', op: 'terminal.attach', params: { id } });
+		// the first call is over, and says why; the shell is not
+		await until(() => first.frames.some((f) => f.id === 'a' && f.ok !== undefined));
+		expect(first.frames.find((f) => f.id === 'a' && f.ok !== undefined)?.result).toEqual({
+			exitCode: null,
+			moved: true
+		});
+		// the second got what was on the screen
+		await until(() => second.text('b').includes('ONE_5'));
+		const listed = async (tag: string) => {
+			second.send({ id: tag, op: 'terminal.list', params: {} });
+			await until(() => second.frames.some((f) => f.id === tag && f.result));
+			const all = second.frames.find((f) => f.id === tag)!.result!.sessions as {
+				id: string;
+				attached: boolean;
+			}[];
+			return all.find((x) => x.id === id);
+		};
+		// the first tab goes: nothing of the second's is touched
+		first.c.destroy();
+		await new Promise((r) => setTimeout(r, 150));
+		expect(await listed('l1')).toMatchObject({ attached: true });
+		second.send({ id: 'j', op: 'terminal.input', params: { id, data: say('TWO') } });
+		await until(() => second.text('b').includes('TWO_5'));
+
+		second.send({ id: 'c', op: 'terminal.close', params: { id } });
+		await until(() => second.frames.some((f) => f.id === 'b' && f.ok !== undefined));
+		expect(
+			second.frames.find((f) => f.id === 'b' && f.ok !== undefined)?.result
+		).not.toHaveProperty('moved');
+		second.c.end();
+	}, 20_000);
+});
+
 // regression (49ah): a caller that stopped reading let the pty's output pile up in the agent
 describe('terminal output to a lagging caller', () => {
 	it('stops reading the pty while the caller lags and goes on once it reads again', async () => {

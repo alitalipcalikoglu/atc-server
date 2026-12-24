@@ -23,6 +23,7 @@ type Session = {
 	line: string;
 	emit: ((chunk: string) => void) | null;
 	exit: ((code: number) => void) | null;
+	moveOn: (() => void) | null;
 };
 const sessions = new Map<Session['id'], Session>();
 let counter = 0;
@@ -148,6 +149,11 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					loopDelayMaxMs: 34
 				}
 			});
+		case 'system.unitRestarts':
+			return ok({
+				boot: 'fake-boot',
+				units: (p.units as string[]).map((unit) => ({ unit, restarts: 0, reason: null, at: null }))
+			});
 		case 'terminal.open': {
 			const id = `fake-${++counter}`;
 			const container = str(p.container);
@@ -160,7 +166,8 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				scrollback: '',
 				line: '',
 				emit: null,
-				exit: null
+				exit: null,
+				moveOn: null
 			};
 			sessions.set(id, s);
 			output(
@@ -172,14 +179,22 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		case 'terminal.attach': {
 			const s = sessions.get(String(p.id));
 			if (!s) return fail('not_found', 'no such session');
+			// a second caller takes the shell over, as the real agent does
+			s.moveOn?.();
 			send({ id: frame.id, event: 'log', data: { data: b64(s.scrollback) } });
-			s.emit = (chunk) => send({ id: frame.id, event: 'log', data: { data: b64(chunk) } });
+			const emit = (chunk: string) =>
+				send({ id: frame.id, event: 'log', data: { data: b64(chunk) } });
+			s.emit = emit;
 			s.exit = (code) => {
 				sessions.delete(s.id);
 				ok({ exitCode: code });
 			};
+			s.moveOn = () => {
+				s.emit = s.exit = s.moveOn = null;
+				ok({ exitCode: null, moved: true });
+			};
 			sock.once('close', () => {
-				if (s.emit) s.emit = null;
+				if (s.emit === emit) s.emit = s.exit = s.moveOn = null;
 			});
 			return;
 		}

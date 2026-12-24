@@ -17,6 +17,8 @@ export const WS_LIMITS = {
 	checkMs: 100
 };
 /** Close code and reason of a connection whose browser took too long (1013: try again later). */
+/** The shell was continued from another tab or window. */
+export const MOVED_CLOSE = { code: 4001, reason: 'continued elsewhere' };
 export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow' };
 
 /**
@@ -26,6 +28,25 @@ export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow
  *   shellOf: (user: string) => Promise<Record<string, unknown>>,
  *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
  */
+/** The most bytes the reason of a WebSocket close may have (RFC 6455: 125 less the two of the code). */
+const CLOSE_REASON_BYTES = 123;
+/**
+ * A message as the reason of a close: cut to the bytes that fit, never in the middle of a
+ * character. Cut by characters, a long message that is not ASCII (an error in Turkish) was more
+ * bytes than fit; `ws.close` threw, the browser was never told and the socket stayed open.
+ * @param {string} message
+ */
+export function closeReason(message) {
+	let out = '';
+	let bytes = 0;
+	for (const ch of String(message)) {
+		bytes += Buffer.byteLength(ch);
+		if (bytes > CLOSE_REASON_BYTES) break;
+		out += ch;
+	}
+	return out;
+}
+
 export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limits = WS_LIMITS }) {
 	let sessionId = resumeId;
 	/** An `open` under way: a second one on this connection gets no second shell. */
@@ -39,7 +60,7 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 	entry.drop = () => ws.close(UNSURE_CLOSE.code, UNSURE_CLOSE.reason);
 	const fail = (m) => {
 		send({ t: 'err', m });
-		ws.close(1011, m.slice(0, 120));
+		ws.close(1011, closeReason(m));
 	};
 
 	// while the output is paused the answers wait behind it: a key press does not time out sooner
@@ -78,7 +99,7 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 		// the page came back to a shell it had left
 		for (const o of open) if (o !== entry && o.id === sessionId && o.leftAt) open.delete(o);
 		send({ t: 'opened', id: sessionId });
-		const { exitCode } = await agent.call(
+		const { exitCode, moved } = await agent.call(
 			'terminal.attach',
 			{ id: sessionId },
 			(ev, data) => {
@@ -87,6 +108,12 @@ export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limi
 			{ timeoutMs: 0 }
 		);
 		open.delete(entry);
+		if (moved) {
+			// the shell goes on in another tab or window: this one says so and stays as it is
+			entry.id = null;
+			send({ t: 'moved' });
+			return ws.close(MOVED_CLOSE.code, MOVED_CLOSE.reason);
+		}
 		send({ t: 'exit', code: exitCode });
 		ws.close(1000, 'exit');
 	};

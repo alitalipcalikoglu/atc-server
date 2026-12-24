@@ -6,6 +6,7 @@ import { fake } from '#lib/server/fake.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { renderText, say, storeReason, type EventText } from '#lib/server/notify/text.js';
 import { log } from '#lib/server/log.js';
+import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { publishScopes } from '#lib/server/live.js';
 import { randomUUID } from 'node:crypto';
@@ -686,7 +687,10 @@ export const isDue = (
 	row.enabled &&
 	row.targetOn &&
 	(row.lastAt === null ||
-		now.getTime() - Date.parse(row.lastAt) >= effectiveInterval(row) * 60_000 - 5_000);
+		now.getTime() - Date.parse(row.lastAt) >= effectiveInterval(row) * 60_000 - 5_000 ||
+		// last run "in the future": the clock was ahead then. Waiting for that date would stop the
+		// check for as long as the clock was wrong by
+		Date.parse(row.lastAt) - now.getTime() > effectiveInterval(row) * 60_000);
 
 /**
  * Checks waiting for a worker or running: a pool of workers (uptimePoolSize) takes them in order. The pool outlives
@@ -704,16 +708,20 @@ function pump(): void {
 	while (workers < uptimePoolSize(workers + waiting.length) && waiting.length > 0) {
 		const q = waiting.shift()!;
 		workers++;
-		// read again: the row may have changed while it waited
-		const row = getCheck(q.id, q.db);
-		const waitedMs = Date.now() - q.queuedAt;
-		if (row) noteWait(waitedMs, row.intervalMin, Date.now());
-		const run =
-			row && isDue(row, q.now)
-				? runCheck(row, q.prober, q.db, undefined, waitedMs)
-				: Promise.resolve();
-		void run
-			.catch(() => undefined)
+		// in a turn of its own: what throws while the row is read (a database that is busy or gone)
+		// gives the place back like a check that failed. Thrown here it kept the place for good, and
+		// after as many of those as the pool has places no check ran any more (audit 2026-12-23)
+		void Promise.resolve()
+			.then(() => {
+				// read again: the row may have changed while it waited
+				const row = getCheck(q.id, q.db);
+				const waitedMs = Date.now() - q.queuedAt;
+				if (row) noteWait(waitedMs, row.intervalMin, Date.now());
+				return row && isDue(row, q.now)
+					? runCheck(row, q.prober, q.db, undefined, waitedMs)
+					: undefined;
+			})
+			.catch((err: unknown) => log.warn({ err, check: q.id }, 'uptime check not run'))
 			.finally(() => {
 				workers--;
 				pending.delete(q.id);
@@ -770,12 +778,19 @@ export function rollupHours(db: Db = getDb(), now = new Date()): void {
 	// an hour is summed once the checks that started in it have all finished (a check is stored
 	// under its start time when it ends, up to a timeout later)
 	const current = hourStart(now.getTime() - ROLLUP_GRACE_MS);
-	const last = db
-		.select({ at: uptimeHour.at })
-		.from(uptimeHour)
-		.orderBy(desc(uptimeHour.at))
-		.limit(1)
-		.get()?.at;
+	const last = newestBehindClock(
+		db,
+		'uptime hours',
+		() =>
+			db.select({ at: uptimeHour.at }).from(uptimeHour).orderBy(desc(uptimeHour.at)).limit(1).get()
+				?.at,
+		[
+			{ table: uptimeHour, at: uptimeHour.at },
+			{ table: uptimeSample, at: uptimeSample.at }
+		],
+		now.getTime(),
+		HOUR
+	);
 	// the first run starts at the oldest sample
 	const oldest = last
 		? null

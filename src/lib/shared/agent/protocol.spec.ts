@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameReader, frameLine, MAX_FRAME_BYTES, serverFrame } from './protocol.ts';
+import { FrameReader, frameIdOf, frameLine, MAX_FRAME_BYTES, serverFrame } from './protocol.ts';
 
 function read(chunks: readonly string[]): { lines: string[]; ok: boolean } {
 	const lines: string[] = [];
@@ -36,6 +36,47 @@ describe('frames read from a socket', () => {
 		const pieces = Array.from({ length: 20 }, () => 'x'.repeat(64 * 1024));
 		expect(read(pieces).ok).toBe(false);
 		expect(read([`${'x'.repeat(MAX_FRAME_BYTES)}\n`]).ok).toBe(true);
+	});
+});
+
+// audit 2026-12-23: the panel closed its one connection to the agent over a frame that was too
+// long, and every backup and deploy that ran on it ended as failed
+describe('a reader that is told of frames too long', () => {
+	const skip = (chunks: readonly string[]) => {
+		const lines: string[] = [];
+		const left: string[] = [];
+		const reader = new FrameReader((start) => left.push(start));
+		const ok = chunks.map((c) => reader.push(c, (l) => lines.push(l)));
+		return { lines, left, ok: ok.every(Boolean) };
+	};
+	const long = `{"id":"big","ok":true,"result":{"text":"${'x'.repeat(MAX_FRAME_BYTES + 10)}"}}`;
+
+	it('leaves the frame out and goes on with those before and after it', () => {
+		const r = skip([`{"id":"a"}\n${long}\n{"id":"b"}\n`]);
+		expect(r.ok).toBe(true);
+		expect(r.lines).toEqual(['{"id":"a"}', '{"id":"b"}']);
+		expect(r.left.map(frameIdOf)).toEqual(['big']);
+	});
+
+	it('holds no more than a frame while one too long arrives in pieces, and tells of it once', () => {
+		const pieces = [];
+		for (let i = 0; i < long.length; i += 64 * 1024) pieces.push(long.slice(i, i + 64 * 1024));
+		const r = skip(['{"id":"a"}\n', ...pieces, '\n{"id":"b"}\n{"id":"c"}', '\n']);
+		expect(r.ok).toBe(true);
+		expect(r.lines).toEqual(['{"id":"a"}', '{"id":"b"}', '{"id":"c"}']);
+		expect(r.left).toHaveLength(1);
+		const [left = ''] = r.left;
+		expect(frameIdOf(left)).toBe('big');
+		expect(left.length).toBeLessThanOrEqual(200);
+	});
+
+	it('reads the id only from what starts as a frame does', () => {
+		expect(frameIdOf('{"id":"7f3","event":"log","data":{')).toBe('7f3');
+		expect(frameIdOf('  {"id":"7f3","ok":true')).toBe('7f3');
+		expect(frameIdOf('{"ok":true,"id":"7f3"')).toBeNull();
+		expect(frameIdOf('{"id":"a\\"b"')).toBeNull();
+		expect(frameIdOf('xxxxxxxx')).toBeNull();
+		expect(frameIdOf('')).toBeNull();
 	});
 });
 

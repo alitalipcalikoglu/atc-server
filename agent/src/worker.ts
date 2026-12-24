@@ -8,6 +8,13 @@ import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { setAndRun } from './account-env.ts';
 
 export const WORKER_SLICE = 'system-atcworker.slice';
+/**
+ * Where the scheduled tasks of the server's owner run: the same limits, a slice of their own. They
+ * used to share the workers' slice, which a starting agent clears of what the last agent left: a
+ * task that had nothing to do with the agent ended with every update of the panel (audit
+ * 2026-12-23).
+ */
+export const TASK_SLICE = 'system-atctask.slice';
 const MB = 1024 * 1024;
 
 /** Work on files: what it reads must not push the memory of the running services out of the cache. */
@@ -17,10 +24,11 @@ export const quietMemory = (total = totalmem()): number =>
 export const workerCpus = (cpus = availableParallelism()): number =>
 	Math.max(1, Math.floor(cpus / 2));
 
-export const sliceFile =
-	(): string => `# Written by ATC Server at every start; changes are overwritten.
+export const sliceFile = (
+	what = 'background work'
+): string => `# Written by ATC Server at every start; changes are overwritten.
 [Unit]
-Description=ATC Server background work
+Description=ATC Server ${what}
 
 [Slice]
 CPUWeight=10
@@ -47,6 +55,11 @@ export type WorkerOptions = {
 	 * none of them. The caller starts the whole with ROOT_ENV.
 	 */
 	envFile?: string;
+	/**
+	 * The name of the worker's scope (`….scope`), for a caller that ends what the command left
+	 * running. Without it systemd makes one up.
+	 */
+	unit?: string;
 };
 
 /**
@@ -89,6 +102,7 @@ export function workerCommand(
 			'--collect',
 			...expandOption,
 			`--slice=${WORKER_SLICE}`,
+			...(opts.unit ? [`--unit=${opts.unit}`] : []),
 			'--nice=19',
 			...((opts.quiet ?? true) ? ['-p', `MemoryHigh=${quietMemory()}`] : []),
 			'--',
@@ -105,6 +119,8 @@ export function workerCommand(
 type Mode = 'scope' | 'nice' | 'plain';
 let mode: Mode = 'plain';
 export const enableWorkers = (as: Mode = 'scope'): void => void (mode = as);
+/** Whether a worker gets a scope of its own in the slice. */
+export const scopesWorkers = (): boolean => mode === 'scope';
 /** Whether programs of root stand in front of a worker's command. */
 export const wrapsWorkers = (): boolean => mode !== 'plain';
 /** What a worker's own environment must hold besides what the caller gives it. */

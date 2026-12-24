@@ -458,6 +458,20 @@ const fakeAgent: AgentLike = {
 export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
 
 // ---- running an update -------------------------------------------------------------------------
+/**
+ * An update installs packages itself and restarts the agent: beside a package upgrade it would wait
+ * for apt's lock until its patience ended, and fail half done. The agent refuses as well.
+ */
+async function refuseWhileUpgrading(deps: { agent?: AgentLike }): Promise<void> {
+	const upgrading = await agentOf(deps)
+		.call('packages.upgrading', {}, { timeoutMs: 10_000 })
+		.then(
+			(r) => r.running,
+			() => false
+		);
+	if (upgrading) throw new Error(m.selfupdate_error_upgrading());
+}
+
 export async function startUpdate(
 	target: ReleaseInfo,
 	deps: { agent?: AgentLike; db?: Db } = {}
@@ -466,6 +480,7 @@ export async function startUpdate(
 	const source = getSource(db);
 	// install.sh and update.sh refuse it as well; said here before anything starts
 	if (!target.sha256 || !target.signatureUrl) throw new Error(m.selfupdate_error_unsigned());
+	await refuseWhileUpgrading(deps);
 	if (fake() && source.repo === 'e2e/failing') fakeState.failNext = true;
 	if (fake() && source.repo === 'e2e/slow') fakeState.slowNext = true;
 	const r = await agentOf(deps).call(
@@ -499,6 +514,7 @@ export async function switchRelease(
 	deps: { agent?: AgentLike; db?: Db } = {}
 ): Promise<{ id: string }> {
 	const db = deps.db ?? getDb();
+	await refuseWhileUpgrading(deps);
 	const r = await agentOf(deps).call(
 		'panel.update.start',
 		{ source: { kind: 'release', path } },

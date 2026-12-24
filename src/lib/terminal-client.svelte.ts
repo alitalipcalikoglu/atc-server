@@ -1,12 +1,22 @@
 // Browser side of the terminal bridge in server/index.mjs: one WebSocket per shell, JSON frames,
 // terminal bytes as base64. Reactive status for the page; raw bytes go straight to xterm.
-export type TerminalStatus = 'idle' | 'connecting' | 'open' | 'closed' | 'error' | 'exit' | 'gone';
+export type TerminalStatus =
+	| 'idle'
+	| 'connecting'
+	| 'open'
+	| 'closed'
+	| 'error'
+	| 'exit'
+	| 'gone'
+	/** The shell goes on in another tab or window. */
+	| 'moved';
 
 type Frame =
 	| { t: 'opened'; id: string }
 	| { t: 'out'; d: string }
 	| { t: 'exit'; code: number }
 	| { t: 'gone' }
+	| { t: 'moved' }
 	| { t: 'signedout' }
 	| { t: 'err'; m: string };
 
@@ -105,6 +115,10 @@ export class TerminalClient {
 			} else if (frame.t === 'signedout') {
 				// leads to the sign-in page, and back here afterwards
 				window.location.reload();
+			} else if (frame.t === 'moved') {
+				// the shell is not ended and not this tab's any more
+				this.status = 'moved';
+				this.sessionId = null;
 			} else if (frame.t === 'gone') {
 				const instead = this.#instead;
 				this.#instead = null;

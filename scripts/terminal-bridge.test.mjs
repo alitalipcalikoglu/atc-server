@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bridge, SLOW_CLIENT_CLOSE } from '../server/terminal-bridge.mjs';
+import { bridge, closeReason, MOVED_CLOSE, SLOW_CLIENT_CLOSE } from '../server/terminal-bridge.mjs';
 import { connectAgent, MAX_FRAME_BYTES } from '../server/agent.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,6 +79,39 @@ test('a second open on the same connection while the first is under way opens no
 	assert.equal(ws.sent.filter((f) => f.t === 'opened').length, 1);
 	// the attach lasts as long as the shell: no request timeout
 	assert.deepEqual(agent.calls.find((c) => c.op === 'terminal.attach').opts, { timeoutMs: 0 });
+});
+
+// audit 2026-12-23: a shell continued from a second tab ended the first one's call with nothing said
+test('a shell continued elsewhere is told to the browser, which is not told that the shell ended', async () => {
+	let moveOn;
+	const agent = fakeAgent((op) => {
+		if (op === 'terminal.attach') return new Promise((r) => (moveOn = r));
+		return Promise.resolve({ ok: true });
+	});
+	const ws = new FakeWs();
+	const entry = { id: null, leftAt: 0, end: () => undefined };
+	const open = new Set([entry]);
+	bridge(ws, {
+		agent,
+		resumeId: 's1',
+		entry,
+		open,
+		shellOf: async () => ({}),
+		opened: async () => undefined
+	});
+	await tick();
+	assert.deepEqual(ws.sent, [{ t: 'opened', id: 's1' }]);
+	moveOn({ exitCode: null, moved: true });
+	await tick();
+	assert.deepEqual(ws.sent.at(-1), { t: 'moved' });
+	assert.equal(
+		ws.sent.some((f) => f.t === 'exit'),
+		false
+	);
+	assert.deepEqual(ws.closed, MOVED_CLOSE);
+	// this connection holds no shell any more: it is not kept as one that was left
+	assert.equal(open.has(entry), false);
+	assert.equal(entry.leftAt, 0);
 });
 
 // regression (49ah): output for a browser that took nothing piled up without limit
@@ -185,4 +218,19 @@ test('a frame past the limit drops the connection and fails what waits', async (
 	await assert.rejects(agent.call('terminal.list', {}), /frame too large/);
 	agent.close();
 	s.close();
+});
+
+// regression (audit 2026-12-23): the reason was cut to 120 characters, the limit is 123 bytes; a
+// long message with letters outside ASCII was more than that and the close itself threw
+test('the reason of a close fits in its bytes whatever the letters, and no character is cut in two', () => {
+	assert.equal(closeReason('short'), 'short');
+	const turkish = 'ş'.repeat(200);
+	const cut = closeReason(turkish);
+	assert.ok(Buffer.byteLength(cut) <= 123);
+	assert.equal(Buffer.byteLength(cut), 122);
+	assert.equal(cut, 'ş'.repeat(61));
+	const mixed = closeReason(`${'a'.repeat(121)}😀 and more`);
+	assert.equal(mixed, 'a'.repeat(121));
+	assert.equal(closeReason('a'.repeat(500)).length, 123);
+	assert.equal(closeReason(undefined), 'undefined');
 });

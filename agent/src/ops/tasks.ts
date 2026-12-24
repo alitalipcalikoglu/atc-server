@@ -16,7 +16,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists, write } from '../os/files.ts';
-import { WORKER_SLICE } from '../worker.ts';
+import { TASK_SLICE } from '../worker.ts';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 
@@ -88,7 +88,7 @@ ExecStartPre=+${RECORDER} start ${t.id}
 ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
 ExecStopPost=+${RECORDER} stop ${t.id}
 TimeoutStartSec=${t.timeoutSec}
-Slice=${WORKER_SLICE}
+Slice=${TASK_SLICE}
 Nice=10
 IOSchedulingClass=idle
 OOMScoreAdjust=500

@@ -143,7 +143,11 @@ if [ -z "$yes" ]; then
 fi
 
 log "Panel ve ajan"
-for name in atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
+# first what would start the two again
+drop_unit atc-watchdog.timer
+for name in atc-watchdog atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
+# the panel's memory ceiling for this server, written by the agent
+rm -rf -- "${UNITS:?}/atc-panel.service.d"
 keep_pending_changes
 keep_vpn_guards
 [ -n "$hosting" ] || keep_site_passwords

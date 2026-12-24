@@ -380,7 +380,9 @@ export const selfUsageSchema = z.object({
 	fds: z.number().int().nonnegative().nullable().optional(),
 	/** How long heavy ops waited for a slot over the last minute (the agent), and how many there were. */
 	opWaitP95Ms: z.number().nonnegative().nullable().optional(),
-	opWaits: z.number().int().nonnegative().optional()
+	opWaits: z.number().int().nonnegative().optional(),
+	/** Promises rejected with nothing handling them since the process started; it went on each time. */
+	unhandled: z.number().int().nonnegative().optional()
 });
 export type SelfUsage = z.infer<typeof selfUsageSchema>;
 

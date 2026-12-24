@@ -11,7 +11,16 @@ vi.mock('#lib/shared/node/self-usage.js', () => ({
 import { createDb, runMigrations } from './db/index.js';
 import { selfSample } from './db/schema.js';
 import { openAlertCount } from './notify/events.js';
-import { pruneSelf, sampleSelf, selfHistory, tellFolders, tellWorkers } from './self.js';
+import {
+	forgetSelf,
+	pruneSelf,
+	sampleSelf,
+	selfHistory,
+	tellFolders,
+	tellUnhandled,
+	tellWorkers
+} from './self.js';
+import { notificationEvent } from './db/schema.js';
 
 describe('panel self history', () => {
 	it('writes a row a minute and gives the last day in 15-minute averages', async () => {
@@ -73,4 +82,53 @@ it('raises an alert for each app folder that is not in its safe layout, and clos
 	expect(openAlertCount(db)).toBe(1);
 	await sampleSelf(db, new Date());
 	expect(openAlertCount(db)).toBe(0);
+});
+
+// audit 2026-12-23: a promise nobody handled ended the process; now it goes on, and says so
+it('tells of promises nobody handled once for each time their count grew', () => {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	forgetSelf();
+	const told = () => db.select().from(notificationEvent).all().length;
+	tellUnhandled('panel', undefined, db);
+	tellUnhandled('panel', 0, db);
+	tellUnhandled('agent', 0, db);
+	expect(told()).toBe(0);
+	tellUnhandled('panel', 2, db);
+	tellUnhandled('panel', 2, db);
+	expect(told()).toBe(1);
+	tellUnhandled('panel', 3, db);
+	expect(told()).toBe(2);
+	// a new process counts from nothing: 1 after 3 is one new error
+	tellUnhandled('panel', 1, db);
+	expect(told()).toBe(3);
+	// what the agent counted before this panel first looked is told as well
+	tellUnhandled('agent', 4, db);
+	expect(told()).toBe(4);
+	forgetSelf();
+});
+
+it('asks for the restarts when the panel has started and when the agent is another process', async () => {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	forgetSelf();
+	let pid = 100;
+	const asked: string[] = [];
+	call.mockImplementation(((op: string) => {
+		asked.push(op);
+		return Promise.resolve(
+			op === 'agent.ping'
+				? { pid, usage: { rssBytes: 1, cpuPct: 0.1 } }
+				: { boot: 'b', units: [{ unit: 'atc-agent.service', restarts: 0, reason: null, at: null }] }
+		);
+	}) as never);
+	const restarts = () => asked.filter((op) => op === 'system.unitRestarts').length;
+	await sampleSelf(db);
+	await sampleSelf(db);
+	expect(restarts()).toBe(1);
+	pid = 101;
+	await sampleSelf(db);
+	await sampleSelf(db);
+	expect(restarts()).toBe(2);
+	forgetSelf();
 });

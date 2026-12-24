@@ -2,6 +2,46 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.5] - 2026-12-24
+
+Bu sürüm tek bir hatanın paneli, ajanı ya da bütün uygulamaları durdurduğu ve süren işleri kestiği yolları kapatır; çöken ya da takılan panel ve ajan artık fark edilir, yeniden başlatılır ve bildirilir.
+
+### Güvenlik
+
+- Barındırılan bir uygulamanın günlüğündeki çok uzun satırlar ya da sistem günlüğündeki tek bir bozuk kayıt, panel ile ajan arasındaki bağlantıyı koparabiliyor; o sırada süren bütün yedekler ve dağıtımlar iptal oluyor, Sistem günlüğü sayfası hiç açılmıyordu. Artık sınırı aşan bir cevap yalnız kendi isteğini başarısız kılar; günlük cevapları sınıra sığan en yeni satırlarla, uzun satırlar kısaltılarak gelir ve bozuk kayıt sayfayı kapatmaz.
+- Çekirdek, belleği yetmeyen tek bir uygulama sürecini sonlandırdığında systemd barındırılan uygulamaların tamamını durduruyordu; belleği dolduran bir uygulama sunucudaki bütün uygulamaları kapatabiliyordu. Artık yalnız o süreç sonlanır ve pm2 onu kendi kuralıyla yeniden başlatır.
+- Güncelleyin.
+
+### Eklenenler
+
+- **Takılan panel ve ajan için bekçi.** Dakikada bir çalışan `atc-watchdog` zamanlayıcısı panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamazsa süreci sonlandırır ve systemd onu yeniden başlatır. Yeni başlamış, durdurulmuş ya da henüz dinlemeyen bir süreç sayılmaz. Bugüne dek yalnız kapanan süreç geri geliyordu; takılıp kalan panel ya da ajan biri fark edene kadar öyle kalıyordu.
+- **“Panelin ya da ajanın beklenmedik yeniden başlaması” ve “Panelde ya da ajanda yakalanmayan hata” bildirimleri.** Panel ya da ajan kendiliğinden yeniden başladığında nedeni (bellek yetmedi, hata ile kapandı, yanıt vermedi…) ve o açılıştan beri kaçıncı kez olduğu bildirilir. Sunucu sayfasında panelin ve ajanın kendi kullanımını gösteren kart son beklenmedik yeniden başlamayı, nedenini ve yakalanmayan hataların sayısını da gösterir.
+- **Belleğe göre tavan.** Panelin bellek tavanı sunucunun belleğine göre hesaplanır (1 GB'lık sunucuda 384 MB / 512 MB; eskiden sabit 512 MB / 1 GB idi ve küçük sunucuda hiç devreye girmiyordu). Ajan kendi belleğini izler: sınırını aşarsa iş yokken, çok aşarsa hemen yeniden başlar; böylece bir sızıntının bedelini başka bir süreç (çoğu kez bir veritabanı) ödemez.
+- Bir terminal oturumu başka bir sekmede ya da pencerede açılınca eski sekme oturumun orada sürdüğünü yazar; kabuk çalışmaya devam eder.
+
+### Düzeltilenler
+
+- Ajan yeniden başladığında (her panel güncellemesinde) süren paket yükseltmesi yarıda kesiliyor, `dpkg` yarım kalabiliyordu. Artık yükseltme ajandan bağımsız çalışır; yeni ajan ona yeniden bağlanır ve çıktı kaldığı yerden sürer. Yükseltme sürerken panel güncellemesi başlatılamaz. Yarım kalmış bir `dpkg` kurulumu sonraki yükseltmenin başında tamamlanır.
+- Ajan yeniden başladığında o sırada çalışan zamanlanmış görevler sonlandırılıyordu. Artık görevler kendi diliminde çalışır ve sürer.
+- Ajan yeniden başladıktan sonra, alt süreçlerle çalışan uygulamaların bellek sınırı bir uygulama panelden yeniden başlatılana kadar işlemiyordu. Artık ajan açılışta sınırları yeniden izlemeye başlar.
+- Aynı terminal ikinci bir sekmede açılıp ilk sekme kapatılınca yeni sekmenin bağlantısı kopuyor, kabuk on dakika sonra sonlanıyordu. Artık terminal son açıldığı yere geçer.
+- Günlüğü sınırına ulaşmış bir işin sayfası saniyede bir yeniden bağlanıyor, günlük baştan akıyordu. Artık geçmiş satırlar tek seferde gelir ve bağlantı açık kalır; kısa ömürlü bağlantılarda yeniden deneme aralığı uzar.
+- Hata veren bir zamanlanmış iş ya da yakalanmayan tek bir hata paneli ya da ajanı kapatabiliyor, hata sürdükçe her dakika yineleniyordu. Artık böyle hatalar günlüğe yazılır, sayılır ve süreç çalışmaya devam eder.
+- Arka planda program bırakan bir dağıtım betiği (ör. `setsid … &`) adımın hiç bitmemesine yol açıyor, süre sınırı da iptal de işlemiyor, uygulama ajan yeniden başlayana kadar “bir iş zaten çalışıyor” diyordu. Artık adım kendi süreci bitince biter ve geride kalan programlar sonlandırılır.
+- İptal edilen ya da süresi dolan bir veritabanı dökümü ve geri yüklemesi kapsayıcının içinde çalışmaya devam ediyordu; ardından başlatılan ikincisi onunla çakışabiliyordu. Artık kapsayıcıdaki komut da sonlandırılır ve iş ancak o bittikten sonra bitmiş sayılır.
+- İptal edilen komutlar yalnız nazikçe uyarılıyordu; uyarıyı dinlemeyen komut çalışmayı sürdürürken iş bitmiş görünüyordu. Artık üç saniye sonra zorla sonlandırılır.
+- Takas alanı, DNS, SSH, otomatik güncelleme ve uzak disk ayarları kaydedilirken iş iptal edilirse geri alma adımları çalışmıyor, ayar yarıda kalıyordu. Artık geri alma iptalden etkilenmez.
+- Aynı uygulama için aynı anda gelen iki dağıtım isteği nadiren birlikte başlayabiliyordu; hazırlık sırasında gelen iptal kaçabiliyordu.
+- Toplam işlemci süresi 104 günü geçen bir servisin ayrıntı sayfası açılmıyordu.
+- Sunucunun saati bir süre ileri gidip düzeldiğinde ölçüm, kullanım ve erişilebilirlik özetleri o ileri tarihe kadar duruyor, ileri tarihli denetimler yeniden çalışmıyordu. Artık ileri tarihli kayıtlar atlanır.
+- Gece yapılan olay temizliği çok bildirim birikmiş kurulumlarda paneli saniyelerce durdurabiliyordu (eksik dizin).
+
+### Değişenler
+
+- Paket yükseltmesi `atc-packages.service` adlı geçici birimde çalışır; çıktısı `journalctl -u atc-packages` ile de okunur.
+- Zamanlanmış görevler `system-atctask.slice` diliminde çalışır; arka plan işlerinin bellek ve işlemci sınırları onlara da uygulanır.
+- Kaldırma betiği bekçinin birimlerini ve panelin bellek ayarını da kaldırır.
+
 ## [1.62.4] - 2026-12-24
 
 Bu sürüm panelin web yüzündeki, sitelerin önündeki vekildeki ve dışarıdan gelen girdilerdeki güvenlik açıklarını kapatır; alan adı olmayan paneller için HTTPS seçeneği getirir.

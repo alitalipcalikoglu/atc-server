@@ -59,6 +59,42 @@ describe('agent client', () => {
 		expect(frames).toEqual([]);
 	});
 
+	// audit 2026-12-23: an answer longer than a frame closed the one connection, and every backup
+	// and deploy that ran on it ended as failed
+	it('fails only the request whose answer is too long and keeps the others on the connection', async () => {
+		frames.length = 0;
+		const long = agent.call('fs.du', { path: '/srv/long' }, { timeoutMs: 5000 });
+		const other = agent.call('fs.du', { path: '/srv/other' }, { timeoutMs: 5000 });
+		const failed = expect(long).rejects.toMatchObject({
+			code: 'internal',
+			message: expect.stringContaining('longer than a frame') as string
+		});
+		await vi.waitFor(() => expect(frames).toHaveLength(2));
+		const sock = peer!;
+		const events: unknown[] = [];
+		const third = agent.call(
+			'fs.du',
+			{ path: '/srv/third' },
+			{ timeoutMs: 5000, onEvent: (_e, d) => events.push(d) }
+		);
+		await vi.waitFor(() => expect(frames).toHaveLength(3));
+		// an event too long is left out, an answer too long fails its request; both in pieces
+		const big = 'x'.repeat(1024 * 1024 + 100);
+		sock.write(`{"id":"${frames[2].id}","event":"log","data":{"line":"${big.slice(0, 500_000)}`);
+		sock.write(`${big.slice(500_000)}"}}\n`);
+		sock.write(`{"id":"${frames[0].id}","ok":true,"result":{"bytes":1,"text":"${big}"}}\n`);
+		await failed;
+		sock.write(`{"id":"${frames[2].id}","event":"log","data":{"line":"short"}}\n`);
+		sock.write(`{"id":"${frames[1].id}","ok":true,"result":{"bytes":7,"files":0}}\n`);
+		sock.write(`{"id":"${frames[2].id}","ok":true,"result":{"bytes":9,"files":0}}\n`);
+		await expect(other).resolves.toMatchObject({ bytes: 7 });
+		await expect(third).resolves.toMatchObject({ bytes: 9 });
+		expect(events).toEqual([{ line: 'short' }]);
+		// the connection is the one it was
+		expect(peer).toBe(sock);
+		expect(sock.destroyed).toBe(false);
+	});
+
 	// the browser moved on to another page: the page read's agent work stops with it
 	it('cancels the agent work of a page read the browser gave up', async () => {
 		frames.length = 0;

@@ -1,5 +1,6 @@
 // DNS servers, swappiness and the system language. Each setting is
 // one file of its own beside the distribution's, so removing the file restores the default.
+import { cleanup } from '../cancel.ts';
 import { Resolver } from 'node:dns/promises';
 import { realpath, rm } from 'node:fs/promises';
 import { exec } from '../exec.ts';
@@ -99,10 +100,11 @@ defineOp('system.setDns', async ({ servers }) => {
 		await apply(servers.length > 0 ? dnsConf(servers) : '');
 		if (await systemResolves()) return { ok: true, silent: [] };
 	} catch (e) {
-		await apply(before);
+		// cancelled as well: the resolver must not go on with servers nobody has seen answer
+		await cleanup(() => apply(before));
 		throw e;
 	}
-	await apply(before);
+	await cleanup(() => apply(before));
 	return { ok: false, silent: [] };
 });
 

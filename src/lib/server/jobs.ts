@@ -313,11 +313,20 @@ export function cancelJob(id: string): boolean {
 	return true;
 }
 
-/** Replays existing lines to `fn`, then follows. Returns the unsubscribe function. */
-export function observeJob(id: string, fn: (e: JobEvent) => void): (() => void) | null {
+/**
+ * Replays existing lines to `fn`, then follows. Returns the unsubscribe function. With `replay` the
+ * lines that exist are handed over as one list (a copy of the list, not of the lines) instead of one
+ * by one: an event stream gives them to its client as it reads (sse.ts).
+ */
+export function observeJob(
+	id: string,
+	fn: (e: JobEvent) => void,
+	replay?: (lines: readonly string[]) => void
+): (() => void) | null {
 	const job = getJob(id);
 	if (!job) return null;
-	for (const line of job.lines) fn({ type: 'line', line });
+	if (replay) replay([...job.lines]);
+	else for (const line of job.lines) fn({ type: 'line', line });
 	if (job.status !== 'running') {
 		fn({ type: 'end', status: job.status, result: job.result, error: job.error });
 		return () => {};

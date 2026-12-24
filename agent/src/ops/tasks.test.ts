@@ -48,7 +48,8 @@ describe('scheduled task units', () => {
 		expect(unit).toContain(
 			'ExecStopPost=+/usr/local/lib/atc-server/task-record stop nightly-report'
 		);
-		expect(unit).toContain('Slice=system-atcworker.slice');
+		// a slice of their own: the workers' slice is cleared of what the last agent left
+		expect(unit).toContain('Slice=system-atctask.slice');
 		expect(unit).toContain('TimeoutStartSec=3600');
 		expect(serviceUnit({ ...task, cwd: '/srv/100%' })).toContain('WorkingDirectory=/srv/100%%');
 		expect(timerUnit({ ...task, calendars: ['Mon *-*-* 01:00:00', '*-*-01 01:00:00'] })).toContain(

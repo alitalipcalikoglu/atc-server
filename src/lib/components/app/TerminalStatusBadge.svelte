@@ -14,7 +14,8 @@
 		closed: 'muted',
 		error: 'err',
 		exit: 'warn',
-		gone: 'warn'
+		gone: 'warn',
+		moved: 'muted'
 	};
 	const text = $derived.by(() => {
 		switch (client.status) {
@@ -26,6 +27,8 @@
 				return m.terminal_status_error();
 			case 'exit':
 				return m.terminal_status_exit({ code: String(client.exitCode ?? 0) });
+			case 'moved':
+				return m.terminal_session_elsewhere();
 			default:
 				return m.terminal_status_closed();
 		}

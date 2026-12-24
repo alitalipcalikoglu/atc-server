@@ -1,5 +1,6 @@
 // The SSH server: its program and its restart, the same on every system but for the names in the
 // profile.
+import { cleanup } from '../cancel.ts';
 import { mkdir } from 'node:fs/promises';
 import { exec, type ExecOptions, type ExecResult } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -68,11 +69,14 @@ export async function restartSshOrGoBack(
 	try {
 		await restartSsh(portChanged);
 	} catch (e) {
-		await restore();
-		const back = await restartSsh(portChanged).then(
-			() => true,
-			() => false
-		);
+		// under a signal of its own: a cancelled op must not leave the server without SSH
+		const back = await cleanup(async () => {
+			await restore();
+			return restartSsh(portChanged).then(
+				() => true,
+				() => false
+			);
+		});
 		if (back) throw e;
 		throw new AgentError('exec_failed', 'the SSH server does not start', {
 			reason: 'ssh_down',

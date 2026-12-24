@@ -31,11 +31,17 @@ export interface PackageManager {
 	ownsFile(path: string): Promise<boolean>;
 	/** Never asks a question and keeps configuration files that were changed by hand. */
 	install(names: readonly string[], step: Step, opts?: { recommended?: boolean }): Promise<void>;
-	/** Everything, or only `names`; resolves with the number of packages replaced. */
+	/**
+	 * Everything, or only `names`; resolves with the number of packages replaced. The upgrade is a
+	 * run of its own (detached.ts): `signal` ends the reading, not the upgrade. With `attach` nothing
+	 * is started: the upgrade that runs (or has just ended) is read on from line `after`.
+	 */
 	upgrade(
 		names: readonly string[] | undefined,
-		run: { onLine: (line: string) => void; signal: AbortSignal }
+		run: { onLine: (line: string) => void; signal: AbortSignal; attach?: { after: number } }
 	): Promise<number>;
+	/** Whether an upgrade started here is still running. */
+	upgrading(): Promise<boolean>;
 }
 
 export interface Firewall {

@@ -244,6 +244,8 @@ describe('updates', () => {
 			{ agent: a, db }
 		);
 		expect(r.id).toBe('u1');
+		// asked first: no update beside a package upgrade
+		expect(calls.shift()).toMatchObject({ op: 'packages.upgrading' });
 		expect(calls[0]).toEqual({
 			op: 'panel.update.start',
 			params: {
@@ -263,6 +265,34 @@ describe('updates', () => {
 		await switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: a, db });
 		expect(lastUpdate(db)).toMatchObject({ version: '1.1.0' });
 		expect((await listReleases({ agent: a })).current).toBe('/r');
+	});
+
+	// audit 2026-12-23: an update started beside a package upgrade restarts the agent under it
+	it('starts no update and switches no release while packages are being upgraded', async () => {
+		const asked: string[] = [];
+		const a: AgentLike = {
+			call: (op: string) => {
+				asked.push(op);
+				return Promise.resolve(op === 'packages.upgrading' ? { running: true } : { id: 'u9' });
+			}
+		} as never;
+		const release = {
+			version: '1.2.0',
+			tag: 'v1.2.0',
+			name: '',
+			notes: '',
+			publishedAt: '',
+			prerelease: false,
+			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
+			sha256: 'a'.repeat(64),
+			signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
+			htmlUrl: ''
+		};
+		await expect(startUpdate(release, { agent: a, db })).rejects.toThrow(/upgrade|yükseltme/i);
+		await expect(
+			switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: a, db })
+		).rejects.toThrow(/upgrade|yükseltme/i);
+		expect(asked).toEqual(['packages.upgrading', 'packages.upgrading']);
 	});
 
 	it('fakes the whole flow under the E2E flag', async () => {

@@ -5,6 +5,7 @@ import { readdirSync } from 'node:fs';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { SelfUsage } from '../agent/ops.ts';
 import { MinuteWindow, rollMinuteWindows } from './minute-window.ts';
+import { guardCounts } from '../../../../server/process-guard.mjs';
 
 export type { SelfUsage };
 
@@ -68,6 +69,7 @@ export function selfUsage(): SelfUsage {
 		cpuPct: lastMinute ? lastMinute.cpuPct : null,
 		fds: openFds(),
 		opWaitP95Ms: opWait.lastMinute.p95,
-		opWaits: opWait.lastMinute.n
+		opWaits: opWait.lastMinute.n,
+		unhandled: guardCounts().rejections
 	};
 }

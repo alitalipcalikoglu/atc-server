@@ -1,4 +1,8 @@
-import { startServer } from './server.ts';
+import { opsRunning, startServer } from './server.ts';
+import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
+import { terminalCount } from './ops/terminal.ts';
+import { ensureWatchdog } from './watchdog-units.ts';
+import { guardProcess } from '../../server/process-guard.mjs';
 import { log } from './log.ts';
 import { prepareWorkers, workerMain } from './worker-process.ts';
 import { checkOs } from './os/check.ts';
@@ -16,7 +20,7 @@ import './ops/transfer.ts';
 import { sweepExtracts } from './ops/archives.ts';
 import './ops/caddy.ts';
 import './ops/certs.ts';
-import './ops/pm2.ts';
+import { watchLimits } from './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';
 import { ensureGitUser } from './ops/users.ts';
@@ -93,16 +97,46 @@ void sweepExtracts().then(
 	(err: unknown) => log.error({ err }, 'what was left of opening archives could not be removed')
 );
 watchLoopDelay();
+// the memory limits of the apps that are running: nobody starts them again after an update
+watchLimits();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');
 
 let stopping = false;
-const shutdown = (sig: string) => {
+const shutdown = (sig: string, code = 0) => {
 	if (stopping) return;
 	stopping = true;
 	log.info({ sig }, 'shutting down');
-	server.close(() => process.exit(0));
-	setTimeout(() => process.exit(0), 5000).unref();
+	server.close(() => process.exit(code));
+	setTimeout(() => process.exit(code), 5000).unref();
 };
+// what nothing else caught (server/process-guard.mjs): a rejected promise is written down and the
+// agent goes on with every running operation; an error out of a listener ends it in order
+guardProcess({
+	error: (fields, message) => log.error(fields, message),
+	shutdown: (code) => shutdown('uncaught error', code)
+});
+// Only the installed agent touches the units of the server; one started by hand for a test does not.
+if (process.getuid?.() === 0 && process.env.INVOCATION_ID) {
+	// the panel's ceiling follows the memory of this server (memory-ceilings.ts)
+	void writePanelCeiling().then(
+		(written) => written && log.info("the panel's memory ceiling written for this server"),
+		(err: unknown) => log.error({ err }, "the panel's memory ceiling could not be written")
+	);
+	// what starts the panel or this agent again when one of them hangs (install/watchdog.mjs)
+	void ensureWatchdog().then(
+		(changed) => changed && log.info('the watchdog of the panel and the agent is in place'),
+		(err: unknown) => log.error({ err }, 'the watchdog could not be put in place')
+	);
+}
+// the agent holds its own ceiling
+watchOwnMemory({
+	idle: () => opsRunning() === 0 && terminalCount() === 0,
+	restart: (why) => {
+		log.warn(why, 'the agent holds more memory than it may, it starts again');
+		// not 0: systemd counts it as a restart, and the panel tells of it
+		shutdown('memory', 1);
+	}
+});
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

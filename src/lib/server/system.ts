@@ -1,6 +1,8 @@
 // One entry point for the services/system pages: the root agent, or (only when
 // ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic in-memory fakes.
 import { fake } from '#lib/server/fake.js';
+import { runningJob, startJob } from '#lib/server/jobs.js';
+import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
@@ -21,7 +23,7 @@ import {
 import { isActionAllowed, type ServiceAction } from '#lib/services.js';
 import type { ProcessSort, SortOrder } from '#lib/processes.js';
 import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 /** Job kind of the (single) running package upgrade; stored in old job and audit records. */
 export const APT_JOB = 'apt.upgrade';
@@ -159,21 +161,66 @@ export function invalidateUpdatesCache(): void {
 	updatesCache.invalidate();
 }
 
-/** Upgrades everything, or only the named `packages`. */
+/** How long a call that was lost waits for the agent to be back, and how often it may be lost. */
+const AGENT_BACK_MS = 120_000;
+const MAX_LOST_CALLS = 20;
+/** The call ended because the connection did, not because the agent said anything about the work. */
+const lostCall = (err: unknown): boolean =>
+	err instanceof AgentError && err.code === 'internal' && /connection closed/.test(err.message);
+
+type UpgradeDeps = {
+	call?: typeof agent.call;
+	/** Test hook: the wait between two looks for the agent. */
+	pauseMs?: number;
+};
+
+/**
+ * Upgrades everything, or only the named `packages`; with `resume` starts nothing and reads on the
+ * upgrade that is running. The upgrade is a run of its own on the server (agent: detached.ts): when
+ * the agent is replaced under it (an update of the panel does that) the call is lost, not the
+ * upgrade, and the lines are read on from where they stopped. It has no time limit here either: the
+ * hour it had ended apt in the middle of dpkg on a slow server (audit 2026-12-23).
+ */
 export async function runUpgrade(
 	emit: (line: string) => void,
-	packages?: string[]
+	packages?: string[],
+	resume = false,
+	deps: UpgradeDeps = {}
 ): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
+	const pauseMs = deps.pauseMs ?? 2000;
 	try {
 		if (fake()) return await fakeUpgrade(emit);
-		return await agent.call('packages.upgrade', packages?.length ? { packages } : {}, {
-			timeoutMs: 60 * 60_000,
-			onEvent: (event, data) => {
-				if (event !== 'log') return;
-				const line = (data as { line?: unknown } | null)?.line;
-				if (typeof line === 'string') emit(line);
+		const call = deps.call ?? agent.call.bind(agent);
+		let lines = 0;
+		let attach = resume;
+		for (let lost = 0; ; lost++) {
+			try {
+				return await call(
+					'packages.upgrade',
+					attach ? { attach: { after: lines } } : packages?.length ? { packages } : {},
+					{
+						timeoutMs: UNLIMITED_MS,
+						onEvent: (event, data) => {
+							if (event !== 'log') return;
+							const line = (data as { line?: unknown } | null)?.line;
+							if (typeof line !== 'string') return;
+							lines++;
+							emit(line);
+						}
+					}
+				);
+			} catch (err) {
+				// nothing to read on: it ended while nobody could be told
+				if (attach && err instanceof AgentError && err.code === 'not_found')
+					throw new Error(m.updates_upgrade_end_unseen(), { cause: err });
+				if (!lostCall(err) || lost >= MAX_LOST_CALLS) throw err;
+				attach = true;
+				for (let waited = 0; waited < AGENT_BACK_MS; waited += pauseMs) {
+					await new Promise((r) => setTimeout(r, pauseMs));
+					if (await call('agent.ping', {}, { timeoutMs: 3000 }).then(Boolean, () => false)) break;
+				}
 			}
-		});
+		}
 	} finally {
 		invalidateUpdatesCache();
 		for (const fn of updateHooks.finished)
@@ -181,6 +228,28 @@ export async function runUpgrade(
 				.then(fn)
 				.catch(() => undefined);
 	}
+}
+
+/** Whether a package upgrade runs on the server, started by this panel or not. */
+export async function upgradeRunning(): Promise<boolean> {
+	if (fake()) return runningJob(APT_JOB) !== undefined;
+	// an agent that does not know the question, or does not answer: nothing known to run
+	return agent.call('packages.upgrading', {}, { timeoutMs: 10_000 }).then(
+		(r) => r.running,
+		() => false
+	);
+}
+
+/**
+ * An upgrade that runs with no job of this panel reading it (the panel was restarted under it): a
+ * job takes it over, so that its lines are shown again and nothing else starts apt beside it.
+ * Returns whether one was taken over.
+ */
+export async function resumeUpgrade(): Promise<boolean> {
+	if (fake() || runningJob(APT_JOB) || !(await upgradeRunning())) return false;
+	if (runningJob(APT_JOB)) return false;
+	startJob(APT_JOB, (emit) => runUpgrade(emit, undefined, true), { exclusive: true });
+	return true;
 }
 
 export async function reboot(): Promise<void> {

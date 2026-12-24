@@ -31,6 +31,8 @@ type Session = {
 	exitCode: number | null;
 	attach: ((data: Buffer) => void) | null;
 	onExit: (() => void) | null;
+	/** Ends the call that is attached now as "continued elsewhere"; null with nobody attached. */
+	moveOn: (() => void) | null;
 	detachedAt: number | null;
 	/** Not read while the attached caller lags (PTY_PAUSE_BYTES). */
 	paused: boolean;
@@ -181,6 +183,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 		exitCode: null,
 		attach: null,
 		onExit: null,
+		moveOn: null,
 		detachedAt: Date.now(),
 		paused: false
 	};
@@ -210,14 +213,29 @@ defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
 			s.paused = false;
 			if (s.exitCode === null) s.pty.resume();
 		};
-		const finish = () => {
+		// A second tab on the same shell: the call of the first ends as "continued elsewhere" and
+		// this one takes the shell over. The first used to end later (its tab was closed, its
+		// connection dropped) and emptied the fields that by then belonged to this call: the output
+		// stopped here, the shell counted as left and was closed ten minutes later (audit 2026-12-23).
+		s.moveOn?.();
+		/** This call still holds the shell. */
+		let mine = true;
+		const leave = (): boolean => {
+			if (!mine) return false;
+			mine = false;
+			ctx.signal.removeEventListener('abort', finish);
 			s.attach = null;
 			s.onExit = null;
+			s.moveOn = null;
+			return true;
+		};
+		function finish(): void {
+			if (!leave()) return;
 			s.detachedAt = Date.now();
 			// a detached shell keeps its scrollback going
 			go();
 			resolve({ exitCode: s.exitCode });
-		};
+		}
 		// replay, then live
 		for (const chunk of s.scrollback) ctx.emit('log', { data: chunk.toString('base64') });
 		if (s.exitCode !== null) return finish();
@@ -227,16 +245,24 @@ defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
 			s.paused = true;
 			s.pty.pause();
 			ctx.onDrain(() => {
-				if (s.attach) go();
+				if (mine) go();
 			});
 		};
 		s.onExit = finish;
+		s.moveOn = () => {
+			if (!leave()) return;
+			// what this caller held back is the business of the next one
+			go();
+			resolve({ exitCode: null, moved: true });
+		};
 		s.detachedAt = null;
 		ctx.signal.addEventListener('abort', finish, { once: true });
 	});
 });
 
 /** Test hook: whether the session's pty is held back for a lagging reader. */
+/** How many terminals are open, watched or not. */
+export const terminalCount = (): number => sessions.size;
 export const terminalPaused = (id: string): boolean => sessions.get(id)?.paused ?? false;
 
 defineOp('terminal.input', ({ id, data }) => {

@@ -1,5 +1,6 @@
 // Resource sampler: polls the agent every 5 s, keeps raw samples for 2 h, 1-minute averages for 48 h
 // and 15-minute averages for 30 d, and fans the latest sample out to SSE subscribers.
+import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, asc, eq, gte, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -78,15 +79,23 @@ export const ROLLUP_STEP_BUCKETS = { '1m': 60, '15m': 96 } as const;
 export function rollup(db: Db, from: 'raw' | '1m', to: '1m' | '15m', now = Date.now()): number {
 	const size = BUCKET_MS[to];
 	const currentStart = Math.floor(now / size) * size;
-	const last = db
-		.select({ at: metricSample.at })
-		.from(metricSample)
-		.where(eq(metricSample.bucket, to))
-		.orderBy(sql`${metricSample.at} desc`)
-		.limit(1)
-		.get();
+	const last = newestBehindClock(
+		db,
+		`metrics ${to}`,
+		() =>
+			db
+				.select({ at: metricSample.at })
+				.from(metricSample)
+				.where(eq(metricSample.bucket, to))
+				.orderBy(sql`${metricSample.at} desc`)
+				.limit(1)
+				.get()?.at,
+		[{ table: metricSample, at: metricSample.at }],
+		now,
+		size
+	);
 	let since: number;
-	if (last) since = Date.parse(last.at) + size;
+	if (last) since = Date.parse(last) + size;
 	else {
 		const first = db
 			.select({ at: metricSample.at })

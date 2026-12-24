@@ -174,8 +174,16 @@ function begin(t: Task, now: Date): void {
 	const run = Symbol(t.name);
 	active.set(t.name, run);
 	record(t, () => ledger.started(t.name, now));
-	void t
-		.run()
+	// a task that throws before its first `await` (or is no async function at all) fails like any
+	// other: thrown out of here it ended the tick, and out of the timer the panel, at every minute
+	// for as long as the cause lasted (audit 2026-12-23)
+	let running: Promise<unknown>;
+	try {
+		running = Promise.resolve(t.run());
+	} catch (e) {
+		running = Promise.reject(e instanceof Error ? e : new Error(String(e)));
+	}
+	void running
 		.then(
 			() => {
 				const at = new Date();
@@ -217,6 +225,9 @@ export function startScheduler(
 				const now = new Date();
 				try {
 					tick(now, lastTick);
+				} catch (e) {
+					// nothing thrown in a tick may leave the timer: the next minute is tried as usual
+					log.error({ err: e }, 'scheduler tick failed');
 				} finally {
 					lastTick = now;
 					try {

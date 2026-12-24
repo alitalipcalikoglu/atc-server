@@ -20,7 +20,12 @@ export type ExecOptions = {
 	signal?: AbortSignal;
 	/** Exit codes that are not failures (e.g. grep's 1). */
 	okCodes?: readonly number[];
+	/** Tests: a shorter wait than EXEC_STOP_GRACE_MS. */
+	graceMs?: number;
 };
+
+/** After SIGTERM a command of `exec` has this long to end, then it is killed; then it is let go. */
+export const EXEC_STOP_GRACE_MS = 3000;
 
 export type ExecResult = { code: number; stdout: string; stderr: string };
 
@@ -42,6 +47,7 @@ export function exec(
 	const timeoutMs = opts.timeoutMs ?? 30_000;
 	const maxOut = opts.maxOutputBytes ?? 8 * 1024 * 1024;
 	const okCodes = opts.okCodes ?? [0];
+	const grace = opts.graceMs ?? EXEC_STOP_GRACE_MS;
 	const signal = opts.signal ?? currentSignal();
 	if (signal?.aborted) return Promise.reject(new AgentError('cancelled', `${cmd} cancelled`));
 	let run: ReturnType<typeof asWorker>;
@@ -73,20 +79,44 @@ export function exec(
 				}
 			}
 		};
-		const timer = setTimeout(() => {
+		/**
+		 * Ends the command and settles with `why` once it is gone: SIGTERM, SIGKILL after the grace,
+		 * and after as long again whatever the process does (one stuck in the kernel on a dead disk
+		 * cannot be killed). A cancelled command used to get SIGTERM alone and count as over at once:
+		 * one that ignored it ran on with the lock of its op released, and the next op on the same
+		 * folder or container started beside it (audit 2026-12-23).
+		 */
+		let ending: Error | null = null;
+		const stops: NodeJS.Timeout[] = [];
+		const end = (why: Error) => {
+			if (ending || settled) return;
+			ending = why;
 			killGroup('SIGTERM');
-			setTimeout(() => killGroup('SIGKILL'), 3000).unref();
-			finish(new AgentError('timeout', `${cmd} timed out after ${timeoutMs} ms`));
-		}, timeoutMs);
-		const onAbort = () => {
-			killGroup('SIGTERM');
-			finish(new AgentError('cancelled', `${cmd} cancelled`));
+			stops.push(
+				setTimeout(() => {
+					killGroup('SIGKILL');
+					stops.push(
+						setTimeout(() => {
+							child.stdout.destroy();
+							child.stderr.destroy();
+							child.unref();
+							finish(why);
+						}, grace)
+					);
+				}, grace)
+			);
 		};
+		const timer = setTimeout(
+			() => end(new AgentError('timeout', `${cmd} timed out after ${timeoutMs} ms`)),
+			timeoutMs
+		);
+		const onAbort = () => end(new AgentError('cancelled', `${cmd} cancelled`));
 		signal?.addEventListener('abort', onAbort, { once: true });
 		const finish = (err: Error | null, res?: ExecResult) => {
 			if (settled) return;
 			settled = true;
 			clearTimeout(timer);
+			for (const t of stops) clearTimeout(t);
 			signal?.removeEventListener('abort', onAbort);
 			if (err) reject(err);
 			else resolve(res!);
@@ -107,6 +137,8 @@ export function exec(
 		child.stderr.on('data', collect('stderr'));
 		child.on('error', (err) => finish(new AgentError('exec_failed', `${cmd}: ${err.message}`)));
 		child.on('close', (code) => {
+			// it was ended: gone now, and the reason is the one it was ended for
+			if (ending) return finish(ending);
 			const c = code ?? -1;
 			if (okCodes.includes(c)) finish(null, { code: c, stdout, stderr });
 			else
@@ -214,6 +246,9 @@ export function execLines(
 			opts.signal.removeEventListener('abort', kill);
 		};
 		opts.signal.addEventListener('abort', kill, { once: true });
+		// cancelled between the start of the op and here: the listener would never hear of it, and the
+		// command ran to its time limit for nobody
+		if (opts.signal.aborted) kill();
 		let enough = false;
 		const line = (text: string) => {
 			if (enough) return;

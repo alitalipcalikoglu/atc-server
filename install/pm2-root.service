@@ -13,6 +13,9 @@ Environment=PATH=/opt/atc-server/runtime/node/bin:/usr/local/sbin:/usr/local/bin
 Environment=PM2_HOME=/root/.pm2
 PIDFile=/root/.pm2/pm2.pid
 Restart=on-failure
+# the kernel killing one app for its memory is that app's end, not the end of every app: without
+# this systemd stops the whole unit when a process in it is killed that way. pm2 starts the app again
+OOMPolicy=continue
 ExecStart=/opt/atc-server/runtime/node/bin/node /opt/atc-server/current/node_modules/pm2/bin/pm2 resurrect
 # the release this daemon runs from; the installer never deletes that one
 ExecStartPost=/bin/sh -c 'readlink -f /opt/atc-server/current > /opt/atc-server/pm2-release'

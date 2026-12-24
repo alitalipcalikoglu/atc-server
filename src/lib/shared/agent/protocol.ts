@@ -83,18 +83,45 @@ export const MAX_FRAME_BYTES = 1024 * 1024;
  */
 export class FrameReader {
 	private buffer = '';
+	/** Inside a frame that is too long: what arrives is left out up to the end of its line. */
+	private skipping = false;
+	/**
+	 * With `tooLong` the reader goes on after a frame that is too long instead of giving up: the
+	 * frame is left out, `tooLong` gets its first characters (enough for its id), and `push` never
+	 * answers false. The panel reads the agent this way: one answer too long must not cost the
+	 * backups and deploys that run on the same connection (audit 2026-12-23).
+	 */
+	constructor(private readonly tooLong?: (start: string) => void) {}
 	push(chunk: string, each: (line: string) => void): boolean {
+		if (this.skipping) {
+			const end = chunk.indexOf('\n');
+			if (end < 0) return true;
+			this.skipping = false;
+			chunk = chunk.slice(end + 1);
+		}
 		this.buffer += chunk;
 		let nl: number;
 		while ((nl = this.buffer.indexOf('\n')) >= 0) {
-			if (nl > MAX_FRAME_BYTES) return false;
+			if (nl > MAX_FRAME_BYTES && !this.tooLong) return false;
 			const line = this.buffer.slice(0, nl);
 			this.buffer = this.buffer.slice(nl + 1);
-			if (line.trim()) each(line);
+			if (nl > MAX_FRAME_BYTES) this.tooLong?.(line.slice(0, FRAME_START_CHARS));
+			else if (line.trim()) each(line);
 		}
-		return this.buffer.length <= MAX_FRAME_BYTES;
+		if (this.buffer.length <= MAX_FRAME_BYTES) return true;
+		if (!this.tooLong) return false;
+		this.tooLong(this.buffer.slice(0, FRAME_START_CHARS));
+		this.buffer = '';
+		this.skipping = true;
+		return true;
 	}
 }
+
+/** How much of a frame that is too long its reader is told: its id is at the start. */
+const FRAME_START_CHARS = 200;
+/** The id of a frame from its first characters, null when they do not start as a frame does. */
+export const frameIdOf = (start: string): string | null =>
+	/^\s*\{"id":"([^"\\]{1,100})"/.exec(start)?.[1] ?? null;
 
 /**
  * The line a frame of the agent travels as. One longer than a frame may be would make the panel

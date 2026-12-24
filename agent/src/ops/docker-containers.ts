@@ -1,4 +1,5 @@
 // Containers: list, create, act on, logs, figures and commands inside them. Part of docker.ts, which everything imports.
+import { cutLine, newestThatFit } from '../answer-fit.ts';
 import http from 'node:http';
 import type { DockerContainer, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -12,6 +13,8 @@ import { lockResolvers } from '../resource-lock.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { endMarked, EXEC_MARK } from '../marked.ts';
 import { stat } from 'node:fs/promises';
 import { type LogRecord, tailJsonLog } from '../json-log.ts';
 import {
@@ -313,17 +316,19 @@ defineOp('docker.logs', async ({ id, tail, since }) => {
 	if (own) {
 		const from = (since ?? 0) * 1000;
 		return {
-			lines: own
-				.filter((r) => !from || Date.parse(r.time) >= from)
-				.map(({ stream, line }) => ({ stream, line }))
+			lines: newestThatFit(
+				own
+					.filter((r) => !from || Date.parse(r.time) >= from)
+					.map(({ stream, line }) => ({ stream, line: cutLine(line) }))
+			)
 		};
 	}
 	const { res, tty } = await logStream(id, { tail, since });
 	const lines: { stream: 'out' | 'err'; line: string }[] = [];
 	await consumeLogs(res, tty, (stream, line) => {
-		if (lines.length < 5000) lines.push({ stream, line });
+		if (lines.length < 5000) lines.push({ stream, line: cutLine(line) });
 	});
-	return { lines };
+	return { lines: newestThatFit(lines) };
 });
 
 defineOp('docker.logs.follow', async ({ id, tail }, ctx) => {
@@ -421,7 +426,18 @@ const damaged = (e: Error) =>
 // ---- exec (dumps / restores) -------------------------------------------------------------------
 defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
 	const layers = stdinFile && gunzip ? await gzipLayers(stdinFile) : 0;
-	const args = ['exec', '-i', ...env.flatMap((e) => ['-e', e]), id, ...cmd];
+	// the command carries a mark of its own: ending the docker client does not end what runs inside
+	// the container, and by the mark it is found from here (marked.ts)
+	const mark = randomUUID();
+	const args = [
+		'exec',
+		'-i',
+		'-e',
+		`${EXEC_MARK}=${mark}`,
+		...env.flatMap((e) => ['-e', e]),
+		id,
+		...cmd
+	];
 	return new Promise((resolve, reject) => {
 		const child = spawn(DOCKER_BIN, args, {
 			env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root' },
@@ -438,7 +454,8 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			clearTimeout(timer);
 			fn();
 		};
-		const kill = () => {
+		/** Ends the client and the command inside the container; resolves once that one is gone. */
+		const kill = async (): Promise<void> => {
 			if (child.pid) {
 				try {
 					process.kill(-child.pid, 'SIGTERM');
@@ -446,12 +463,26 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 					/* gone */
 				}
 			}
+			await endMarked(EXEC_MARK, mark).catch(() => undefined);
 		};
-		const timer = setTimeout(() => {
-			kill();
-			finish(() => reject(new AgentError('timeout', 'docker exec timed out')));
-		}, timeoutMs);
-		ctx.signal.addEventListener('abort', kill, { once: true });
+		// over only once the command is: the next dump or restore of this container must not start
+		// beside it
+		let ending: AgentError | null = null;
+		let inside: Promise<void> = Promise.resolve();
+		const end = (why: AgentError): void => {
+			if (ending || settled) return;
+			ending = why;
+			inside = kill();
+			// the client's end settles it (below); should that never come, this does
+			void inside.then(() => setTimeout(() => finish(() => reject(why)), 2000).unref());
+		};
+		const timer = setTimeout(
+			() => end(new AgentError('timeout', 'docker exec timed out')),
+			timeoutMs
+		);
+		const onAbort = (): void => end(new AgentError('cancelled', 'docker exec cancelled'));
+		ctx.signal.addEventListener('abort', onAbort, { once: true });
+		if (ctx.signal.aborted) onAbort();
 		if (stdinFile && child.stdin) {
 			// a command that ends before it has read everything tells why itself
 			child.stdin.on('error', () => undefined);
@@ -493,6 +524,12 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			finish(() => reject(new AgentError('exec_failed', `docker exec: ${e.message}`)))
 		);
 		child.on('close', (code) => {
+			ctx.signal.removeEventListener('abort', onAbort);
+			// it was ended: the docker client says 0 when it is told to go, which is no success
+			if (ending) {
+				const why = ending;
+				return void inside.then(() => finish(() => reject(why)));
+			}
 			const done = () => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes }));
 			if (stdoutFile) void stat(stdoutFile).then(done, done);
 			else done();

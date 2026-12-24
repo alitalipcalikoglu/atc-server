@@ -1,3 +1,4 @@
+import { cleanup } from '../cancel.ts';
 import { workerState } from '../worker.ts';
 import { unsecuredApps } from '../app-dir.ts';
 import { undoneNow } from '../undo.ts';
@@ -9,6 +10,7 @@ import { autoUpdates, platform } from '../os/index.ts';
 import { osRelease } from '../os/release.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
+import { LIMITS_LOOP, loopArmed } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
 import { askDisk } from '../../../src/lib/shared/node/disk-ask.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -28,6 +30,7 @@ defineOp('agent.ping', async () => {
 		uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
 		usage: selfUsage(),
 		workers: workerState(),
+		limitsWatched: loopArmed(LIMITS_LOOP),
 		...(unsecured.length ? { unsecured } : {}),
 		...(undone.length ? { undone } : {})
 	};
@@ -360,7 +363,11 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			await exec('mkswap', [next], { timeoutMs: 120_000 });
 			await exec('swapon', [next], { timeoutMs: 120_000 });
 		} catch (e) {
-			await removeFile(next);
+			// in use already when the failure came after `swapon` (a cancel right behind it)
+			await cleanup(async () => {
+				await swapOff(next).catch(() => undefined);
+				await removeFile(next);
+			});
 			throw e;
 		}
 	} else if (old) {
@@ -375,10 +382,11 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 		try {
 			await swapOff(old);
 		} catch (e) {
-			if (next) {
-				await swapOff(next);
-				await removeFile(next);
-			}
+			if (next)
+				await cleanup(async () => {
+					await swapOff(next);
+					await removeFile(next);
+				});
 			throw e;
 		}
 	}

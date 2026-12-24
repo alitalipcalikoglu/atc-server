@@ -119,6 +119,31 @@ describe('metrics', () => {
 		expect(m.cpuPct).toBeCloseTo((6 * 5 * 10 + 15 * 100 + 14 * 100) / (30 + 29), 0);
 	});
 
+	// regression (audit 2026-12-23): one sum written while the clock of the server was a year ahead,
+	// and nothing was summed again until that date
+	it('goes on summing after the clock was ahead: what is dated ahead of it is removed', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const base = Date.parse('2026-01-01T00:00:00.000Z');
+		const add = (ms: number, bucket: 'raw' | '1m') =>
+			db
+				.insert(metricSample)
+				.values({ ...toPoint(stats(new Date(ms).toISOString(), 7)), bucket })
+				.run();
+		const year = 365 * 86_400_000;
+		add(base + year, '1m');
+		add(base + year + 5000, 'raw');
+		for (let s = 0; s < 120; s += 5) add(base + s * 1000, 'raw');
+		const now = base + 150_000;
+		expect(rollup(db, 'raw', '1m', now)).toBe(2);
+		const rows = db.select().from(metricSample).all();
+		expect(rows.every((r) => Date.parse(r.at) <= now)).toBe(true);
+		expect(rows.filter((r) => r.bucket === '1m')).toHaveLength(2);
+		// a sum of the minute before last is no row "ahead of the clock"
+		expect(rollup(db, 'raw', '1m', now)).toBe(0);
+		expect(db.select().from(metricSample).all()).toHaveLength(rows.length);
+	});
+
 	it('rolls raw samples into 1m and 15m buckets, leaving the current bucket open, and prunes', async () => {
 		const db = createDb(':memory:');
 		runMigrations(db);

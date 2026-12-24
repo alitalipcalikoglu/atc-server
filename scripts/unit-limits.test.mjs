@@ -22,6 +22,19 @@ test('the panel has a memory ceiling above its budget and below a small server',
 	assert.ok(max > high && max <= 1024);
 });
 
+// audit 2026-12-23: the fixed pair above is more than a server of 1 GB has; the agent writes the
+// pair that fits (agent/src/memory-ceilings.test.ts holds the numbers), and it goes with the product
+test('the ceiling written for this server is named in the unit and removed with the product', () => {
+	const source = readFileSync(new URL('../agent/src/memory-ceilings.ts', import.meta.url), 'utf8');
+	const name = /PANEL_DROP_IN = '(atc-panel\.service\.d)\/([\w.-]+)'/.exec(source);
+	assert.ok(name, 'the drop-in has a name');
+	assert.ok(unit('atc-panel.service').includes(`${name[1]}/${name[2]}`));
+	assert.ok(unit('uninstall.sh').includes(`/${name[1]}"`));
+	const main = readFileSync(new URL('../agent/src/main.ts', import.meta.url), 'utf8');
+	assert.match(main, /writePanelCeiling\(\)/);
+	assert.match(main, /watchOwnMemory\(/);
+});
+
 // audit 2026-12-23: Caddy, the way in to every site and to the panel, was started once and had no
 // ceiling: after a crash it stayed down, and what it took under a flood it took from everything else
 test('Caddy comes back after a crash and has a ceiling on its memory', () => {
@@ -33,6 +46,23 @@ test('Caddy comes back after a crash and has a ceiling on its memory', () => {
 	assert.ok(Number(share[1]) >= 25 && Number(share[1]) <= 60);
 	// its own collector follows the ceiling of the unit; a second, softer one would only slow it
 	assert.doesNotMatch(caddy, /^MemoryHigh=/m);
+});
+
+// audit 2026-12-23: the kernel killed one hosted app for its memory and systemd stopped the whole
+// unit with it, every other app included (the default, OOMPolicy=stop)
+test('one process killed for its memory does not take its whole unit along', () => {
+	for (const name of ['pm2-root.service', 'atc-agent.service'])
+		assert.match(unit(name), /^OOMPolicy=continue$/m, name);
+	// the panel is one process: killed, it is started again as a whole
+	assert.doesNotMatch(unit('atc-panel.service'), /^OOMPolicy=/m);
+});
+
+// what comes back by itself after a crash: the panel, the agent, pm2 and Caddy
+test('every unit of the product is started again after a failure', () => {
+	assert.match(unit('atc-panel.service'), /^Restart=always$/m);
+	assert.match(unit('atc-agent.service'), /^Restart=always$/m);
+	assert.match(unit('pm2-root.service'), /^Restart=on-failure$/m);
+	assert.match(unit('caddy-override.conf'), /^Restart=on-failure$/m);
 });
 
 // review (whole-project analysis): the security scan ran every five minutes past its cache

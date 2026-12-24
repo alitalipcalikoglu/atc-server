@@ -650,6 +650,63 @@ describe('history', () => {
 		const slow = listChecks(state.db!).find((c) => c.url.includes('t0.'))!;
 		expect(Date.parse(slow.lastAt!)).toBeLessThanOrEqual(t0.getTime() + 100);
 	});
+
+	// regression (audit 2026-12-23): see db/ahead-of-clock.ts. A check last run "next year" also
+	// waited for that year before it ran again
+	it('goes on summing and checking after the clock was ahead', () => {
+		const now = new Date('2026-12-19T12:00:00Z');
+		const ahead = '2027-12-19T12:00:00.000Z';
+		state.db!.insert(uptimeHour).values({ checkId: blog, at: ahead, n: 1, ok: 1, msSum: 5 }).run();
+		state
+			.db!.insert(uptimeSample)
+			.values([
+				{ checkId: blog, at: ahead, ok: true, ms: 5, status: 200 },
+				{ checkId: blog, at: '2026-12-19T09:10:00.000Z', ok: true, ms: 100, status: 200 },
+				{ checkId: blog, at: '2026-12-19T09:20:00.000Z', ok: false, ms: 0, status: null }
+			])
+			.run();
+		rollupHours(state.db!, now);
+		expect(state.db!.select().from(uptimeHour).all()).toEqual([
+			expect.objectContaining({ at: '2026-12-19T09:00:00.000Z', n: 2, ok: 1 })
+		]);
+		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(2);
+		const row = { enabled: true, targetOn: true, intervalMin: 5, kind: 'site' as const };
+		expect(isDue({ ...row, lastAt: ahead } as unknown as Parameters<typeof isDue>[0], now)).toBe(
+			true
+		);
+		// a moment ahead (two clocks that differ by seconds) is no wrong clock
+		const soon = new Date(now.getTime() + 20_000).toISOString();
+		expect(isDue({ ...row, lastAt: soon } as unknown as Parameters<typeof isDue>[0], now)).toBe(
+			false
+		);
+	});
+
+	// regression (audit 2026-12-23): the row of a queued check is read again when its turn comes; a
+	// database that threw there kept the place of the check for good
+	it('gives the place back when a check cannot even be read, and goes on checking', async () => {
+		const t0 = new Date('2026-12-20T10:00:00Z');
+		let gone = false;
+		const db = new Proxy(state.db!, {
+			get(target, key, receiver) {
+				if (gone) throw new Error('database is locked');
+				return Reflect.get(target, key, receiver) as unknown;
+			}
+		});
+		let probed = 0;
+		const prober: Prober = () => {
+			probed++;
+			return Promise.resolve({ ok: true, status: 200, ms: 5, error: null });
+		};
+		const queued = queueDueChecks(prober, db, t0);
+		// before the first of them has its turn
+		gone = true;
+		await uptimeSettled();
+		gone = false;
+		expect(await queued).toBeGreaterThan(0);
+		expect(probed).toBe(0);
+		expect(await runDueChecks(prober, state.db!, t0)).toBeGreaterThan(0);
+		expect(probed).toBeGreaterThan(0);
+	});
 });
 
 // the percentages counted only the runs there were: a day the server was off still read 100%

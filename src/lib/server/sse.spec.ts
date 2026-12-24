@@ -68,6 +68,68 @@ describe('sseResponse', () => {
 		expect([...all.matchAll(/event: line/g)].length).toBeLessThan(5);
 	});
 
+	// audit 2026-12-23: the lines a job had kept were sent one by one into the queue. A log at its
+	// limit filled it at once, the stream ended, and the browser connected again every second
+	it('hands a replay to the client as it reads, whole and in order, then what came meanwhile and the end', async () => {
+		const lines = Array.from({ length: 400 }, (_, i) => `${i}:${'x'.repeat(100)}`);
+		let sender!: Parameters<Parameters<typeof sseResponse>[1]>[0];
+		let cleaned = 0;
+		const res = sseResponse(
+			new Request('http://panel.test/api/jobs/x/stream'),
+			(s) => {
+				sender = s;
+				// far more than the queue holds: 400 lines of 100 bytes against 500
+				s.replay(lines.map((l) => ['line', l] as const));
+				return () => void cleaned++;
+			},
+			{ maxQueued: 500 }
+		);
+		// what comes while the replay still waits goes after it, and the end closes only then
+		sender.send('line', 'live');
+		sender.send('end', { status: 'done' });
+		sender.close();
+		const text = await new Response(res.body).text();
+		const seen = [...text.matchAll(/event: line\ndata: "([^"]*)"/g)].map((x) => x[1]);
+		expect(seen).toEqual([...lines, 'live']);
+		expect(text.endsWith('event: end\ndata: {"status":"done"}\n\n')).toBe(true);
+		expect(cleaned).toBe(1);
+	});
+
+	it('holds a first burst of events behind a full queue up to its limit, not without one', async () => {
+		const burst = (count: number) => {
+			let send!: (event: string, data: unknown) => void;
+			const res = sseResponse(
+				new Request('http://panel.test/api/y'),
+				(s) => {
+					send = s.send;
+					return () => {};
+				},
+				{ maxQueued: 500, maxBacklog: 5000 }
+			);
+			for (let i = 0; i < count; i++) send('log', { i, pad: 'x'.repeat(80) });
+			return { res, send };
+		};
+		// 30 events of about 110 bytes: past the queue, within the backlog
+		const some = burst(30);
+		const reader = some.res.body!.getReader();
+		let text = '';
+		while ((text.match(/event: log/g) ?? []).length < 30) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			text += new TextDecoder().decode(value);
+		}
+		expect([...text.matchAll(/"i":(\d+)/g)].map((x) => Number(x[1]))).toEqual(
+			Array.from({ length: 30 }, (_, i) => i)
+		);
+		// the stream is still open and takes more
+		some.send('log', { i: 30, pad: '' });
+		expect(new TextDecoder().decode((await reader.read()).value)).toContain('"i":30');
+		await reader.cancel();
+		// far past the backlog: the stream ends instead of holding it all
+		const many = await new Response(burst(500).res.body).text();
+		expect((many.match(/event: log/g) ?? []).length).toBeLessThan(10);
+	});
+
 	// regression (49ak): keepalives were written past the queue limit of a client that read nothing
 	it('adds no keepalive to a full queue and ends a stream whose client stays stalled', async () => {
 		vi.useFakeTimers();
@@ -174,8 +236,9 @@ describe('whileOpen', () => {
 		const reader = whileOpen(res.body!, () => true, 1000).getReader();
 		await reader.read(); // the first byte, then the client stalls
 		await vi.waitFor(() => expect(closedBySource).toBe(true), { timeout: 3000 });
-		// what was produced before the end is bounded by the limit, not by time
-		expect(sent).toBeLessThan(40);
+		// what was produced before the end is bounded by the limit, not by time: the queue (16 KiB)
+		// and what may wait behind it (twice that) are 48 lines of this length
+		expect(sent).toBeLessThan(60);
 		await reader.cancel();
 	});
 });

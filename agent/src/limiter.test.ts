@@ -11,6 +11,49 @@ import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
 // regression (user report): heavy reads ran all at once, and kept running after the panel gave up
 describe('Limiter', () => {
+	// regression (audit 2026-12-23): the place of a finished run was given back before the waiter took
+	// it; a caller that arrived in between ran too
+	it('hands the place of a finished run to the next in line, never to a newcomer as well', async () => {
+		const l = new Limiter(1);
+		let running = 0;
+		let most = 0;
+		const gates: (() => void)[] = [];
+		const work = () =>
+			l.run(async () => {
+				most = Math.max(most, ++running);
+				await new Promise<void>((done) => gates.push(done));
+				running--;
+			});
+		const first = work();
+		const second = work();
+		await Promise.resolve();
+		expect(l.active).toBe(1);
+		expect(l.queued).toBe(1);
+		// the first ends; a newcomer asks at every turn after that, as soon as a place looks free
+		const newcomers: Promise<void>[] = [];
+		const watch = async () => {
+			for (let turn = 0; turn < 12; turn++) {
+				if (l.active === 0 && newcomers.length === 0) newcomers.push(work());
+				await Promise.resolve();
+			}
+		};
+		gates.shift()?.();
+		const watched = watch();
+		await first;
+		await watched;
+		// the one that waited runs, alone
+		expect(running).toBe(1);
+		expect(newcomers).toHaveLength(0);
+		while (gates.length > 0 || running > 0) {
+			gates.shift()?.();
+			await new Promise((r) => setImmediate(r));
+		}
+		await Promise.all([second, ...newcomers]);
+		expect(most).toBe(1);
+		expect(l.active).toBe(0);
+		expect(l.queued).toBe(0);
+	});
+
 	it('runs at most its limit, in order, and drops a cancelled waiter without running it', async () => {
 		const l = new Limiter(2);
 		const order: string[] = [];

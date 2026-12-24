@@ -7,6 +7,19 @@ const BACKOFF_START_MS = 1000;
 /** A quick look at another tab keeps the stream open. */
 export const HIDDEN_GRACE_MS = 30_000;
 const BACKOFF_MAX_MS = 30_000;
+/**
+ * A stream that stayed open this long was a working one: the next reconnect starts from the short
+ * wait again. One that closes sooner keeps doubling it. The wait used to start over at every open:
+ * a stream the server ended right after opening it was opened again every second for as long as
+ * the page was there (audit 2026-12-23).
+ */
+export const STABLE_MS = 10_000;
+
+/** The wait before the next reconnect, given the last one and how long the stream was open. */
+export function nextDelay(delay: number, openMs: number | null): { wait: number; next: number } {
+	const wait = openMs !== null && openMs >= STABLE_MS ? BACKOFF_START_MS : delay;
+	return { wait, next: Math.min(wait * 2, BACKOFF_MAX_MS) };
+}
 
 export type SseHandlers = {
 	/** Named events; `close` stops the stream for good (no reconnect). */
@@ -55,9 +68,10 @@ export function createSseClient(): SseClient {
 			function open(): void {
 				const es = new EventSource(url());
 				source = es;
+				let openedAt: number | null = null;
 				es.addEventListener('open', () => {
 					connected = true;
-					delay = BACKOFF_START_MS;
+					openedAt = Date.now();
 					handlers.onopen?.();
 				});
 				for (const [name, fn] of Object.entries(handlers.events)) {
@@ -67,8 +81,9 @@ export function createSseClient(): SseClient {
 					connected = false;
 					es.close();
 					if (stopped || source !== es) return;
-					timer = setTimeout(open, delay);
-					delay = Math.min(delay * 2, BACKOFF_MAX_MS);
+					const { wait, next } = nextDelay(delay, openedAt === null ? null : Date.now() - openedAt);
+					timer = setTimeout(open, wait);
+					delay = next;
 				});
 			}
 			open();

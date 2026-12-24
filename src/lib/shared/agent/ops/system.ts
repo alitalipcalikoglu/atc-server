@@ -29,6 +29,8 @@ export const systemOps = {
 			usage: selfUsageSchema.optional(),
 			/** How heavy work runs: with its limits, without them, or held back for old workers. */
 			workers: z.enum(['limited', 'unlimited', 'waiting']).optional(),
+			/** Whether the loop that holds the memory limits of hosted apps is running. */
+			limitsWatched: z.boolean().optional(),
 			/** Apps (folder names) whose folder could not be brought to its safe layout; none: left out. */
 			unsecured: z.array(z.string().max(255)).max(10_000).optional(),
 			/** Changes to SSH or the firewall that nobody kept and that were put back; none: left out. */
@@ -158,7 +160,7 @@ export const systemOps = {
 			mainPid: nonNeg,
 			startedAt: z.string().nullable(),
 			memoryBytes: nonNeg.nullable(),
-			cpuNs: nonNeg.nullable(),
+			cpuMs: nonNeg.nullable(),
 			restarts: nonNeg,
 			fragmentPath: z.string(),
 			result: z.string()
@@ -250,10 +252,20 @@ export const systemOps = {
 					// no leading or trailing dash: the first is an option, the second means "remove" to apt
 					.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9+._-]*[A-Za-z0-9+]$/))
 					.max(500)
-					.optional()
+					.optional(),
+				/**
+				 * Starts nothing: reads on the upgrade that is running (or has just ended) from line
+				 * `after`. The upgrade is a run of its own that neither the agent's restart nor the end
+				 * of this call ends; a caller that lost its call asks again this way.
+				 */
+				attach: z.object({ after: nonNeg }).strict().optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), upgraded: nonNeg, rebootRequired: z.boolean() })
+	},
+	'packages.upgrading': {
+		params: z.object({}).strict(),
+		result: z.object({ running: z.boolean() })
 	},
 	'system.reboot': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	/** Clock and identity settings from timedatectl/hostnamectl. */
@@ -380,6 +392,32 @@ export const systemOps = {
 				})
 			),
 			paths: z.array(z.object({ path: z.string(), bytes: nonNeg }))
+		})
+	},
+	'system.unitRestarts': {
+		// How often systemd started the given units again by itself since the server booted (a
+		// restart somebody asked for does not count), and why the last of them ended. `boot` names
+		// the boot the counts belong to: they start at 0 with every boot.
+		params: z
+			.object({
+				units: z
+					.array(z.string().regex(/^[a-z0-9@._-]+\.service$/))
+					.min(1)
+					.max(10)
+			})
+			.strict(),
+		result: z.object({
+			boot: z.string().max(64),
+			units: z.array(
+				z.object({
+					unit: z.string(),
+					restarts: nonNeg,
+					/** systemd's word for the end: oom-kill, exit-code, signal, timeout, watchdog…; null: unknown. */
+					reason: z.string().max(40).nullable(),
+					/** When that end was written down, ISO; null with no reason. */
+					at: z.string().nullable()
+				})
+			)
 		})
 	},
 	'system.setDns': {

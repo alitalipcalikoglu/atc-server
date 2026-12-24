@@ -1,5 +1,6 @@
 // Daily security patches of the Debian family: unattended-upgrades, started by apt's systemd timer.
 // Each setting is a file of its own beside the distribution's; removing it restores the default.
+import { cleanup } from '../cancel.ts';
 import { stat, utimes } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -117,8 +118,10 @@ export const unattendedUpgrades: AutoUpdates = {
 				await utimes(TIMER_STAMP, now, now).catch(() => write(TIMER_STAMP, ''));
 			} finally {
 				// saved a few times in a row, the timer would be refused and patches would stop coming
-				await forgetStarts(TIMER);
-				await exec('systemctl', ['start', TIMER], { timeoutMs: 30_000 });
+				await cleanup(async () => {
+					await forgetStarts(TIMER);
+					await exec('systemctl', ['start', TIMER], { timeoutMs: 30_000 });
+				});
 			}
 		}
 	},

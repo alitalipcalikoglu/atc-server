@@ -1,7 +1,8 @@
 // apt and dpkg: the package manager of the Debian family.
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { exec, execLines } from '../exec.ts';
-import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
+import { exec } from '../exec.ts';
+import { forget, followDetached, readState, startDetached } from '../detached.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { osRelease } from './release.ts';
 import type { PackageManager, PackageUpdate, Platform, Step } from './types.ts';
 import { LINE_PIECE } from '../lines.ts';
@@ -61,6 +62,30 @@ export function parseAptList(text: string): PackageUpdate[] {
 	return out;
 }
 
+/** The upgrade as a run of its own, and where it writes (detached.ts). */
+export const UPGRADE_UNIT = 'atc-packages.service';
+export const UPGRADE_LOG = '/run/atc-server/packages.log';
+/**
+ * Finishes what a dpkg that was cut off (a power cut, a kill, a full disk) left half configured.
+ * Until then apt refuses every install and upgrade with "dpkg was interrupted, you must manually
+ * run 'dpkg --configure -a'", and nothing in the panel did that. With nothing left over it does
+ * nothing.
+ */
+export const REPAIR = [
+	'/usr/bin/dpkg',
+	'--configure',
+	'-a',
+	'--force-confdef',
+	'--force-confold'
+] as const;
+export const upgradeArgs = (names: readonly string[] | undefined): string[] => [
+	'-y',
+	...KEEP_CONFIG,
+	...WAIT_FOR_LOCK,
+	names?.length ? 'install' : 'upgrade',
+	...(names ?? [])
+];
+
 export const apt: PackageManager = {
 	name: 'apt',
 	ownsFile: async (path) => {
@@ -88,6 +113,8 @@ export const apt: PackageManager = {
 		parseAptPolicy((await exec('apt-cache', ['policy', ...names], { timeoutMs: 60_000 })).stdout),
 	updates: async () => parseAptList((await exec('apt', ['list', '--upgradable'])).stdout),
 	install: async (names, step, { recommended = true } = {}) => {
+		// what a dpkg that was cut off left half done: apt refuses everything until it is finished
+		await step(REPAIR[0], REPAIR.slice(1), { timeoutMs: 1_800_000, env }).catch(() => undefined);
 		await step(
 			'apt-get',
 			[
@@ -102,25 +129,41 @@ export const apt: PackageManager = {
 			{ timeoutMs: 1_800_000, env }
 		);
 	},
-	upgrade: async (names, { onLine, signal }) => {
+	upgrading: async () => (await readState(UPGRADE_UNIT)).state === 'running',
+	upgrade: async (names, { onLine, signal, attach }) => {
 		let upgraded = 0;
 		let tail = '';
-		const code = await execLines(
-			'apt-get',
-			['-y', ...KEEP_CONFIG, names?.length ? 'install' : 'upgrade', ...(names ?? [])],
-			{
-				timeoutMs: UNLIMITED_MS,
-				signal,
+		const now = await readState(UPGRADE_UNIT);
+		if (attach) {
+			if (now.state === 'none')
+				throw new AgentError('not_found', 'there is no package upgrade to go on reading');
+		} else {
+			if (now.state === 'running')
+				throw new AgentError('conflict', 'a package upgrade is already running');
+			await startDetached(UPGRADE_UNIT, 'apt-get', upgradeArgs(names), {
+				log: UPGRADE_LOG,
 				env,
-				worker: { quiet: false },
-				lineMax: LINE_PIECE,
-				onLine: (line) => {
-					if (/^Unpacking /.test(line)) upgraded++;
-					tail = (tail + line + '\n').slice(-4000);
-					onLine(line);
-				}
+				before: [REPAIR],
+				// behind the sites and databases for processor and disk, and no time limit: the repair
+				// of an interrupted dpkg and a large upgrade both take what they take
+				properties: ['Nice=19', 'CPUWeight=10', 'IOWeight=10', 'TimeoutStartSec=infinity']
+			});
+		}
+		const end = await followDetached(UPGRADE_UNIT, UPGRADE_LOG, {
+			after: attach?.after ?? 0,
+			signal,
+			lineMax: LINE_PIECE,
+			onLine: (line, replayed) => {
+				if (/^Unpacking /.test(line)) upgraded++;
+				tail = (tail + line + '\n').slice(-4000);
+				if (!replayed) onLine(line);
 			}
-		);
+		});
+		// the reader left (the panel's connection, its patience): apt goes on to its end
+		if (end === null)
+			throw new AgentError('cancelled', 'the package upgrade goes on; nobody reads it any more');
+		await forget(UPGRADE_UNIT);
+		const code = end.code;
 		if (code !== 0)
 			throw new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail });
 		return upgraded;

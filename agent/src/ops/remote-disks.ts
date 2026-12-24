@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { cleanup } from '../cancel.ts';
 import { randomBytes } from 'node:crypto';
 import { chmod, cp, mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { connect } from 'node:net';
@@ -388,7 +389,7 @@ async function trial(d: RemoteDisk, emit: Emit, previousHosts: string | null): P
 					});
 				}
 			} finally {
-				await exec('umount', ['-l', target], { okCodes: [0, 1, 32] });
+				await cleanup(() => exec('umount', ['-l', target], { okCodes: [0, 1, 32] }));
 			}
 			return;
 		}
@@ -648,17 +649,19 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		await systemctl(['enable', unitName(name)]);
 		await restartAndWait(name);
 	} catch (e) {
-		if (backup && oldUnit !== null) {
-			await systemctl(['stop', unitName(name)]);
-			await rm(dir, { recursive: true, force: true });
-			await cp(backup, dir, { recursive: true });
-			await chmod(dir, 0o700);
-			await writeFile(unit, oldUnit, { mode: 0o644 });
-			await systemctl(['daemon-reload']);
-			await systemctl(['reset-failed', unitName(name)]);
-			await systemctl(['restart', '--no-block', unitName(name)]);
-			ctx.emit('log', { line: 'the previous settings are back in use' });
-		} else await teardown(name);
+		await cleanup(async () => {
+			if (backup && oldUnit !== null) {
+				await systemctl(['stop', unitName(name)]);
+				await rm(dir, { recursive: true, force: true });
+				await cp(backup, dir, { recursive: true });
+				await chmod(dir, 0o700);
+				await writeFile(unit, oldUnit, { mode: 0o644 });
+				await systemctl(['daemon-reload']);
+				await systemctl(['reset-failed', unitName(name)]);
+				await systemctl(['restart', '--no-block', unitName(name)]);
+				ctx.emit('log', { line: 'the previous settings are back in use' });
+			} else await teardown(name);
+		});
 		throw e;
 	} finally {
 		if (backup) await rm(backup, { recursive: true, force: true });

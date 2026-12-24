@@ -2,6 +2,7 @@
 // a minute, rolled into 15-minute averages for the week view. Every kind uses the same table, the
 // same rollup and the same retention; only what is sampled differs (app-usage.ts, container-usage.ts).
 import { log } from '#lib/server/log.js';
+import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -57,13 +58,21 @@ const quarterOf = sql`substr(${usageSample.at}, 1, 14) || printf('%02d', (cast(s
  */
 export function rollup(db: Db = getDb(), now = new Date()): void {
 	const current = Math.floor(now.getTime() / QUARTER) * QUARTER;
-	const last = db
-		.select({ at: usageSample.at })
-		.from(usageSample)
-		.where(eq(usageSample.bucket, '15m'))
-		.orderBy(desc(usageSample.at))
-		.limit(1)
-		.get()?.at;
+	const last = newestBehindClock(
+		db,
+		'usage 15m',
+		() =>
+			db
+				.select({ at: usageSample.at })
+				.from(usageSample)
+				.where(eq(usageSample.bucket, '15m'))
+				.orderBy(desc(usageSample.at))
+				.limit(1)
+				.get()?.at,
+		[{ table: usageSample, at: usageSample.at }],
+		now.getTime(),
+		QUARTER
+	);
 	const from = last ? Date.parse(last) + QUARTER : current - 2 * KEEP_MINUTES_MS;
 	if (from < current)
 		db.run(sql`

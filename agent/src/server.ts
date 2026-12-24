@@ -208,6 +208,14 @@ export async function handleLine(
 	}
 }
 
+const connections = new Set<Map<string, AbortController>>();
+/** How many operations run right now, over every connection. */
+export const opsRunning = (): number => {
+	let n = 0;
+	for (const inflight of connections) n += inflight.size;
+	return n;
+};
+
 /** Operations one connection may have running at once; the panel's own stays far below. */
 export const MAX_INFLIGHT = 1024;
 
@@ -217,14 +225,27 @@ function attach(sock: Socket) {
 	sock.setMaxListeners(0);
 	const frames = new FrameReader();
 	const inflight = new Map<string, AbortController>();
+	connections.add(inflight);
 	sock.on('data', (chunk: string) => {
-		if (frames.push(chunk, (line) => void handleLine(sock, line, inflight))) return;
+		if (
+			frames.push(
+				chunk,
+				(line) =>
+					// it answers its own failures; what still leaves it (the answer itself could not be
+					// made) is one request lost, written down, and no reason for the agent to end
+					void handleLine(sock, line, inflight).catch((err: unknown) =>
+						log.error({ err }, 'a request ended outside its own handling')
+					)
+			)
+		)
+			return;
 		log.warn('client frame too large, closing');
 		sock.destroy();
 	});
 	sock.on('close', () => {
 		for (const ac of inflight.values()) ac.abort();
 		inflight.clear();
+		connections.delete(inflight);
 	});
 	sock.on('error', (err) => log.warn({ err }, 'client socket error'));
 }

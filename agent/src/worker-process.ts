@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exec } from './exec.ts';
+import { exec, EXEC_KILL_GRACE_MS } from './exec.ts';
 import { log } from './log.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
 import {
@@ -16,6 +16,7 @@ import {
 	keepArguments,
 	markWorkers,
 	sliceFile,
+	TASK_SLICE,
 	WORKER_MARK,
 	WORKER_SLICE,
 	workerCommand
@@ -32,7 +33,12 @@ export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'sqlite.copies',
 	'sqlite.putBack'
 ]);
-const SLICE_FILE = `/run/systemd/system/${WORKER_SLICE}`;
+const SLICE_DIR = '/run/systemd/system';
+/** The slices and what each is for (its description). */
+const SLICES: readonly (readonly [string, string])[] = [
+	[WORKER_SLICE, 'background work'],
+	[TASK_SLICE, 'scheduled tasks']
+];
 
 /** Arguments must reach a worker as they are: `${…}` belongs to the script, not to systemd-run. */
 export async function chooseExpansion(): Promise<void> {
@@ -49,8 +55,38 @@ export async function chooseExpansion(): Promise<void> {
 
 const CGROUPS = '/sys/fs/cgroup';
 
-/** Whether a process of the slice still lives, whatever systemd thinks of its unit. */
+/**
+ * The workers in the slice that still have a process: the scopes `systemd-run` made for them. What
+ * else runs there is not a worker and is left alone: until 1.62.5 the scheduled tasks were services
+ * of this slice, and one that was running when the panel was updated is still in it. Null where the
+ * control groups cannot be read this way (no cgroup v2): systemd is asked about the slice instead.
+ */
+export async function workerScopes(root = CGROUPS): Promise<string[] | null> {
+	const slice = `${root}/system.slice/${WORKER_SLICE}`;
+	let names: string[];
+	try {
+		names = await readdir(slice);
+	} catch (err) {
+		const unified = await access(`${root}/cgroup.controllers`).then(
+			() => true,
+			() => false
+		);
+		// no such slice: nothing in it
+		return unified && (err as NodeJS.ErrnoException).code === 'ENOENT' ? [] : null;
+	}
+	const alive: string[] = [];
+	for (const name of names) {
+		if (!/^[A-Za-z0-9@_.:\\-]+\.scope$/.test(name)) continue;
+		const events = await readFile(`${slice}/${name}/cgroup.events`, 'utf8').catch(() => '');
+		if (/^populated 1$/m.test(events)) alive.push(name);
+	}
+	return alive;
+}
+
+/** Whether a worker of the slice still lives, whatever systemd thinks of its unit. */
 export async function workersAlive(root = CGROUPS): Promise<boolean> {
+	const scopes = await workerScopes(root);
+	if (scopes !== null) return scopes.length > 0;
 	const events = `${root}/system.slice/${WORKER_SLICE}/cgroup.events`;
 	try {
 		return /^populated 1$/m.test(await readFile(events, 'utf8'));
@@ -152,6 +188,13 @@ export async function signalStrays(
 	}
 }
 
+/**
+ * What of the slice is ended: the scopes of the workers, never the slice with all that is in it.
+ * The whole slice only where its scopes cannot be listed.
+ */
+export const leftoverUnits = async (root = CGROUPS): Promise<string[]> =>
+	(await workerScopes(root)) ?? [WORKER_SLICE];
+
 /** How long the start of the agent waits for the old workers before it takes requests without them. */
 export const LEFTOVER_WAIT_MS = 15_000;
 
@@ -167,11 +210,13 @@ export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
 	return {
 		stop: async () => {
 			await signal('SIGTERM');
-			return exec('systemctl', ['stop', WORKER_SLICE], { timeoutMs: 45_000 });
+			const units = await leftoverUnits();
+			return units.length > 0 && exec('systemctl', ['stop', ...units], { timeoutMs: 45_000 });
 		},
 		kill: async () => {
 			await signal('SIGKILL');
-			return exec('systemctl', ['kill', '--signal=SIGKILL', WORKER_SLICE]);
+			const units = await leftoverUnits();
+			return units.length > 0 && exec('systemctl', ['kill', '--signal=SIGKILL', ...units]);
 		},
 		alive: async () => (await strays()).length > 0 || (await workersAlive()),
 		pause: () => delay(1000)
@@ -220,12 +265,15 @@ export async function prepareWorkers(): Promise<void> {
 	if (process.getuid?.() !== 0) return;
 	holdWorkers(true);
 	try {
-		const text = sliceFile();
-		if ((await readFile(SLICE_FILE, 'utf8').catch(() => '')) !== text) {
-			await mkdir('/run/systemd/system', { recursive: true });
-			await writeFile(SLICE_FILE, text);
-			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
+		let changed = false;
+		for (const [slice, what] of SLICES) {
+			const text = sliceFile(what);
+			if ((await readFile(`${SLICE_DIR}/${slice}`, 'utf8').catch(() => '')) === text) continue;
+			await mkdir(SLICE_DIR, { recursive: true });
+			await writeFile(`${SLICE_DIR}/${slice}`, text);
+			changed = true;
 		}
+		if (changed) await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
 	} catch (err) {
 		log.error({ err }, 'the slice of the background workers could not be written');
 	}
@@ -274,14 +322,22 @@ export async function runInWorker(
 	return new Promise((resolve, reject) => {
 		let reply: Reply | null = null;
 		let buf = '';
-		const stop = () => {
+		const send = (signal: NodeJS.Signals) => {
 			try {
-				if (child.pid) process.kill(-child.pid, 'SIGTERM');
+				if (child.pid) process.kill(-child.pid, signal);
 			} catch {
 				/* gone */
 			}
 		};
+		let kill: NodeJS.Timeout | undefined;
+		// one that does not end on SIGTERM is killed: its end is what frees the lock of the op
+		const stop = () => {
+			send('SIGTERM');
+			kill = setTimeout(() => send('SIGKILL'), EXEC_KILL_GRACE_MS);
+			kill.unref();
+		};
 		ctx.signal.addEventListener('abort', stop, { once: true });
+		if (ctx.signal.aborted) stop();
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (c: string) => {
 			buf += c;
@@ -290,7 +346,13 @@ export async function runInWorker(
 				const line = buf.slice(0, nl);
 				buf = buf.slice(nl + 1);
 				if (!line.startsWith('{')) continue;
-				const msg = JSON.parse(line) as Reply;
+				let msg: Reply;
+				try {
+					msg = JSON.parse(line) as Reply;
+				} catch {
+					// no line of the worker's own: thrown here it left a listener and ended the agent
+					continue;
+				}
 				if ('event' in msg) ctx.emit(msg.event, msg.data);
 				else if ('room' in msg)
 					void Promise.resolve(ctx.room?.(msg.room))
@@ -304,6 +366,7 @@ export async function runInWorker(
 		});
 		child.on('error', (e) => reject(new AgentError('exec_failed', `${op}: ${e.message}`)));
 		child.on('close', (code, signal) => {
+			clearTimeout(kill);
 			ctx.signal.removeEventListener('abort', stop);
 			if (reply && 'result' in reply) resolve(reply.result);
 			else if (reply && 'error' in reply) reject(raised(reply.error));

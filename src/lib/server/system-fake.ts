@@ -134,7 +134,7 @@ export function fakeGetService(name: string) {
 		mainPid: running ? 1000 + name.length : 0,
 		startedAt: running ? '2026-12-10T08:00:00.000Z' : null,
 		memoryBytes: running ? 48 * 1024 * 1024 : null,
-		cpuNs: running ? 1_250_000_000 : null,
+		cpuMs: running ? 1_250 : null,
 		restarts: restarts.get(name) ?? 0,
 		fragmentPath: `/etc/systemd/system/${name}`,
 		result: s.active === 'failed' ? 'exit-code' : 'success'

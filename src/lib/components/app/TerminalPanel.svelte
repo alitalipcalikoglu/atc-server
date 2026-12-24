@@ -54,6 +54,8 @@
 	</Notice>
 {:else if client.status === 'gone'}
 	<Notice>{m.terminal_gone()}</Notice>
+{:else if client.status === 'moved'}
+	<Notice>{m.terminal_moved()}</Notice>
 {/if}
 
 {#if controls}

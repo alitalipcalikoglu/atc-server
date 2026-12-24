@@ -8,6 +8,7 @@ import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agen
 import {
 	AgentError,
 	FrameReader,
+	frameIdOf,
 	MAX_FRAME_BYTES,
 	serverFrame
 } from '#lib/shared/agent/protocol.js';
@@ -76,7 +77,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 class AgentClient {
 	private socket: Socket | null = null;
 	private connecting: Promise<Socket> | null = null;
-	private frames = new FrameReader();
+	private frames = this.reader();
 	private readonly pending = new Map<string, Pending>();
 
 	private connect(): Promise<Socket> {
@@ -104,9 +105,25 @@ class AgentClient {
 	}
 
 	private onData(chunk: string) {
-		if (this.frames.push(chunk, (line) => this.onFrame(line))) return;
-		log.error('agent frame too large, dropping connection');
-		this.socket?.destroy();
+		this.frames.push(chunk, (line) => this.onFrame(line));
+	}
+
+	/**
+	 * A reader that leaves a frame that is too long out and keeps the connection. It used to be
+	 * closed over one, and every backup and deploy that ran on it ended as failed (audit
+	 * 2026-12-23). The request whose answer it was fails alone; an event is only left out.
+	 */
+	private reader(): FrameReader {
+		return new FrameReader((start) => {
+			const id = frameIdOf(start);
+			const p = id === null ? undefined : this.pending.get(id);
+			const event = /^[^,]*,"event":/.test(start);
+			log.error({ id, event, known: p !== undefined }, 'agent frame too large, left out');
+			if (!p || id === null || event) return;
+			clearTimeout(p.timer);
+			this.pending.delete(id);
+			p.reject(new AgentError('internal', 'the answer of the agent is longer than a frame may be'));
+		});
 	}
 
 	private onFrame(line: string) {
@@ -149,7 +166,7 @@ class AgentClient {
 
 	private onClose() {
 		this.socket = null;
-		this.frames = new FrameReader();
+		this.frames = this.reader();
 		for (const [id, p] of this.pending) {
 			clearTimeout(p.timer);
 			p.reject(new AgentError('internal', 'agent connection closed'));

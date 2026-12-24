@@ -91,6 +91,32 @@ describe('jobs registry', () => {
 		stop();
 	});
 
+	it('hands the kept lines over as one list to an observer that asks for it', async () => {
+		let release: () => void = () => {};
+		const job = startJob('t', async (emit) => {
+			emit('one');
+			emit('two');
+			await new Promise<void>((r) => (release = r));
+			emit('three');
+		});
+		await tick();
+		const seen: JobEvent[] = [];
+		const lists: (readonly string[])[] = [];
+		const stop = observeJob(
+			job.id,
+			(e) => seen.push(e),
+			(lines) => lists.push(lines)
+		)!;
+		expect(lists).toEqual([['one', 'two']]);
+		expect(seen).toEqual([]);
+		release();
+		await tick();
+		expect(seen.map((e) => (e.type === 'line' ? e.line : e.type))).toEqual(['three', 'end']);
+		// a copy of the list: lines the job drops later stay in what was handed over
+		expect(lists[0]).toEqual(['one', 'two']);
+		stop();
+	});
+
 	it('replays a finished job in full and returns null for an unknown id', async () => {
 		const job = startJob('t', (emit) => Promise.resolve(emit('x')));
 		await tick();

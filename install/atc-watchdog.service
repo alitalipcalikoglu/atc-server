@@ -1,0 +1,18 @@
+[Unit]
+Description=ATC Server: start the panel or the agent again when one of them hangs
+Documentation=https://github.com/alitalipcalikoglu/atc-server
+# a release from before this unit has no such file: then there is nothing to run
+ConditionPathExists=/opt/atc-server/current/install/watchdog.mjs
+
+[Service]
+Type=oneshot
+# a small heap: it asks two questions and ends
+ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=32 /opt/atc-server/current/install/watchdog.mjs
+RuntimeDirectory=atc-watchdog
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=90
+Nice=10
+MemoryMax=96M
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes

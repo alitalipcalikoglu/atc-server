@@ -1,6 +1,9 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exec, execLines, LINE_MAX } from './exec.ts';
-import { withSignal } from './cancel.ts';
+import { cleanup, withSignal } from './cancel.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 describe('exec', () => {
@@ -41,6 +44,117 @@ describe('exec', () => {
 		await expect(withSignal(ac.signal, () => exec('true', []))).rejects.toMatchObject({
 			code: 'cancelled'
 		});
+	});
+});
+
+// audit 2026-12-23: a cancelled command got SIGTERM alone and counted as over at once. One that did
+// not listen ran on while the lock of its op was free again
+describe('a command of exec that is ended', () => {
+	const alive = (pid: number): boolean => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	/** A shell that ignores SIGTERM and says its number first. */
+	const deaf = 'trap "" TERM; echo $$; while :; do sleep 0.2; done';
+
+	it('is killed when it does not listen, and the call is over only once it is gone', async () => {
+		for (const how of ['cancelled', 'timeout'] as const) {
+			const ac = new AbortController();
+			const started = Date.now();
+			const run = exec('sh', ['-c', deaf], {
+				signal: ac.signal,
+				graceMs: 300,
+				timeoutMs: how === 'timeout' ? 200 : 30_000
+			});
+			if (how === 'cancelled') setTimeout(() => ac.abort(), 200);
+			const err = (await run.catch((e: unknown) => e)) as AgentError;
+			expect(err.code).toBe(how);
+			// not at the SIGTERM (200 ms) but after the kill that followed the grace
+			expect(Date.now() - started).toBeGreaterThanOrEqual(450);
+			expect(Date.now() - started).toBeLessThan(5000);
+		}
+	});
+
+	it('leaves no process behind', async () => {
+		const ac = new AbortController();
+		let pid = 0;
+		const run = execLines('sh', ['-c', deaf], {
+			signal: ac.signal,
+			timeoutMs: 30_000,
+			graceMs: 200,
+			onLine: (line) => void (pid ||= Number(line))
+		});
+		await expect.poll(() => pid).toBeGreaterThan(0);
+		ac.abort();
+		await run;
+		expect(alive(pid)).toBe(false);
+		// the same through exec: the shell writes its number into a file exec does not read
+		const dir = await mkdtemp(join(tmpdir(), 'exec-'));
+		const file = join(dir, 'pid');
+		const stop = new AbortController();
+		const own = exec('sh', ['-c', `echo $$ > ${file}; ${deaf}`], {
+			signal: stop.signal,
+			graceMs: 200
+		});
+		await expect.poll(() => readFile(file, 'utf8').catch(() => '')).toMatch(/^\d+\n$/);
+		const shell = Number(await readFile(file, 'utf8'));
+		stop.abort();
+		await expect(own).rejects.toMatchObject({ code: 'cancelled' });
+		expect(alive(shell)).toBe(false);
+		await rm(dir, { recursive: true });
+	});
+
+	it('ends at once when it listens', async () => {
+		const ac = new AbortController();
+		const started = Date.now();
+		const run = exec('sleep', ['30'], { signal: ac.signal });
+		setTimeout(() => ac.abort(), 50);
+		await expect(run).rejects.toMatchObject({ code: 'cancelled' });
+		expect(Date.now() - started).toBeLessThan(1500);
+	});
+
+	// the listener was added without a look at the signal: a cancel that came before it was lost
+	it('does not run for nobody when the cancel came before execLines began', async () => {
+		const ac = new AbortController();
+		ac.abort();
+		const started = Date.now();
+		const code = await execLines('sleep', ['30'], {
+			signal: ac.signal,
+			timeoutMs: 60_000,
+			graceMs: 200,
+			onLine: () => undefined
+		});
+		expect(code).not.toBe(0);
+		expect(Date.now() - started).toBeLessThan(3000);
+	});
+});
+
+// audit 2026-12-23: what puts things back after a failure ran under the cancelled signal of its
+// op, where every command is refused before it starts
+describe('steps that put things back', () => {
+	it("run although the op was cancelled, and what they return or throw is the caller's", async () => {
+		const ac = new AbortController();
+		ac.abort();
+		await withSignal(ac.signal, async () => {
+			await expect(exec('true', [])).rejects.toMatchObject({ code: 'cancelled' });
+			const r = await cleanup(() => exec('sh', ['-c', 'printf back']));
+			expect(r.stdout).toBe('back');
+			await expect(cleanup(() => exec('false', []))).rejects.toMatchObject({ code: 'exec_failed' });
+			// and after it the op is as cancelled as before
+			await expect(exec('true', [])).rejects.toMatchObject({ code: 'cancelled' });
+		});
+	});
+
+	it('have a time limit of their own', async () => {
+		const started = Date.now();
+		await expect(cleanup(() => exec('sleep', ['30']), 150)).rejects.toMatchObject({
+			code: 'cancelled'
+		});
+		expect(Date.now() - started).toBeLessThan(3000);
 	});
 });
 

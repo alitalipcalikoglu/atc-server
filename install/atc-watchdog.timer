@@ -1,0 +1,11 @@
+[Unit]
+Description=ATC Server: look every minute whether the panel and the agent still answer
+Documentation=https://github.com/alitalipcalikoglu/atc-server
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

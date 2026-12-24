@@ -56,6 +56,20 @@ export const settingSchemas = {
 	host_cookie_since: z.string(),
 	/** Whether the panel ran over HTTPS when it last started (sessions.ts: sessionsFollowScheme). */
 	sessions_secure: z.boolean(),
+	/** How often systemd had started the panel's units again by itself at the last look (unit-restarts.ts). */
+	unit_restarts: z.object({
+		boot: z.string().max(64),
+		counts: z.record(z.string().max(80), z.number().int().nonnegative())
+	}),
+	/** The last end of the panel and of the agent that nobody asked for. */
+	unit_ends: z.partialRecord(
+		z.enum(['panel', 'agent']),
+		z.object({
+			at: z.string(),
+			reason: z.string().max(40).nullable(),
+			restarts: z.number().int().nonnegative()
+		})
+	),
 	/** The names of this server whose address was one of Cloudflare's when they were last looked up. */
 	cloudflare_seen: z.object({
 		at: z.string(),

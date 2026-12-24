@@ -125,15 +125,19 @@ export class Limiter {
 				signal?.addEventListener('abort', drop, { once: true });
 				this.waiting.push(go);
 			});
-		}
+			// the place came from the one that finished: it is counted already
+		} else this.running++;
 		// the wait for a slot, 0 when one was free: the Server page shows its last minute
 		opWait.add(performance.now() - asked);
-		this.running++;
 		try {
 			return await fn();
 		} finally {
-			this.running--;
-			this.waiting.shift()?.();
+			// handed to the next in line as it is, never given back first: between giving back and the
+			// waiter going on, a new caller found the place free and took it too, one over the limit
+			// (audit 2026-12-23)
+			const next = this.waiting.shift();
+			if (next) next();
+			else this.running--;
 		}
 	}
 }

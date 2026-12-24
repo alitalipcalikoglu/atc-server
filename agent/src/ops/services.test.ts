@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { mergeServices, parseJournalLines, parsePs, parseShow, startedAt } from './services.ts';
+import {
+	cpuMsOf,
+	endOf,
+	mergeServices,
+	numOrNull,
+	parseJournalLines,
+	parsePs,
+	parseShow,
+	startedAt
+} from './services.ts';
 import { parseAptList } from '../os/apt.ts';
 
 describe('services parsers', () => {
@@ -111,6 +120,42 @@ describe('services parsers', () => {
 		});
 		expect(e[1]).toMatchObject({ priority: 3, unit: null, pid: null, message: 'bad' });
 	});
+	// regression (audit 2026-12-23): anybody who may log wrote one record that shut the page of the
+	// system log: a level that is none, the same field twice, a time that is no number
+	it('shows a journal record with an odd level or a field twice, and skips only what has no time', () => {
+		const record = (more: Record<string, unknown>) =>
+			JSON.stringify({ __CURSOR: 'c', __REALTIME_TIMESTAMP: '1765700000123456', ...more });
+		const e = parseJournalLines(
+			[
+				record({ PRIORITY: '9', MESSAGE: 'nine' }),
+				record({ PRIORITY: 'emerg', MESSAGE: 'a word' }),
+				record({ PRIORITY: '-1', MESSAGE: 'below' }),
+				record({ PRIORITY: '2.5', MESSAGE: 'a fraction' }),
+				record({ PRIORITY: ['6', '3'], MESSAGE: ['first', 'last'] }),
+				record({ PRIORITY: 4, _PID: 12, MESSAGE: null }),
+				record({ PRIORITY: '', MESSAGE: [[104, 105], 'second'] }),
+				record({ _PID: '99999999999999999999', MESSAGE: 'a pid that is none' }),
+				JSON.stringify({ __CURSOR: 'c', __REALTIME_TIMESTAMP: 'soon', MESSAGE: 'no time' }),
+				JSON.stringify({ __CURSOR: 'c', __REALTIME_TIMESTAMP: '9'.repeat(30), MESSAGE: 'no time' }),
+				JSON.stringify({ __CURSOR: ['a', 'b'], __REALTIME_TIMESTAMP: '1765700000123456' }),
+				'[1, 2]',
+				'null'
+			].join('\n')
+		);
+		expect(e.map((x) => [x.priority, x.message, x.pid])).toEqual([
+			[6, 'nine', null],
+			[6, 'a word', null],
+			[6, 'below', null],
+			[6, 'a fraction', null],
+			[3, 'last', null],
+			[4, '', 12],
+			[6, 'second', null],
+			[6, 'a pid that is none', null],
+			[6, '', null]
+		]);
+		expect(e.at(-1)?.cursor).toBe('b');
+	});
+
 	it('parses apt list --upgradable', () => {
 		const text =
 			'Listing... Done\nopenssl/jammy-security 3.0.2-0ubuntu1.20 arm64 [upgradable from: 3.0.2-0ubuntu1.18]\ncurl/jammy-updates 7.81.0-1ubuntu1.21 arm64 [upgradable from: 7.81.0-1ubuntu1.20]\n';
@@ -133,6 +178,46 @@ describe('services parsers', () => {
 
 // regression: a unit that never ran ("n/a") and a zone written as a name ("CET") made the agent
 // throw "Invalid time value", and the service page answered 500
+// regression (audit 2026-12-23): after 104 days of processor time the nanoseconds were more than a
+// number holds exactly, the answer failed its check and the page of the service did not open
+it('gives processor time in milliseconds however long a service has run, and no number for none', () => {
+	expect(cpuMsOf('1250000000')).toBe(1250);
+	expect(cpuMsOf('999999')).toBe(0);
+	// ten years of one processor
+	expect(cpuMsOf('315360000000000000')).toBe(315_360_000_000);
+	expect(Number.isSafeInteger(cpuMsOf('18446744073709551614'))).toBe(true);
+	for (const none of [undefined, '', '[not set]', '18446744073709551615', '-1', '1e9'])
+		expect(cpuMsOf(none)).toBeNull();
+	expect(numOrNull('48')).toBe(48);
+	for (const none of [undefined, '', '[not set]', 'infinity', '18446744073709551615'])
+		expect(numOrNull(none)).toBeNull();
+});
+
+it('reads why a unit ended last from what systemd wrote about it', () => {
+	const line = (message: string, i: number) => ({ at: `2026-12-24T10:00:0${i}.000Z`, message });
+	const killed = [
+		'Started ATC Server panel.',
+		'atc-panel.service: A process of this unit has been killed by the OOM killer.',
+		'atc-panel.service: Main process exited, code=killed, status=9/KILL',
+		"atc-panel.service: Failed with result 'oom-kill'.",
+		'atc-panel.service: Scheduled restart job, restart counter is at 1.',
+		'Started ATC Server panel.'
+	].map(line);
+	expect(endOf(killed)).toEqual({ reason: 'oom-kill', at: '2026-12-24T10:00:03.000Z' });
+	// the newest failure, not the first
+	const twice = [...killed, line("atc-panel.service: Failed with result 'exit-code'.", 6)];
+	expect(endOf(twice)?.reason).toBe('exit-code');
+	// ended with no error and started again by the rule of the unit
+	const clean = [
+		'atc-agent.service: Main process exited, code=exited, status=0/SUCCESS',
+		'atc-agent.service: Deactivated successfully.',
+		'atc-agent.service: Scheduled restart job, restart counter is at 1.'
+	].map(line);
+	expect(endOf(clean)).toEqual({ reason: 'exit', at: '2026-12-24T10:00:00.000Z' });
+	expect(endOf(['Started ATC Server panel.'].map(line))).toBeNull();
+	expect(endOf([])).toBeNull();
+});
+
 it('reads the start time from the monotonic clock, or not at all', () => {
 	const now = Date.parse('2026-12-19T14:00:00Z');
 	// up 1000 s, started 400 s after boot: 600 s ago

@@ -3,7 +3,12 @@
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { rm } from 'node:fs/promises';
-import { asWorker, markEnv, wrapsWorkers } from '../worker.ts';
+import { randomUUID } from 'node:crypto';
+import { access } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { asWorker, markEnv, scopesWorkers, WORKER_SLICE, wrapsWorkers } from '../worker.ts';
+import { cleanup } from '../cancel.ts';
+import { exec } from '../exec.ts';
 import { ROOT_ENV, writeAccountEnv } from '../account-env.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -59,7 +64,43 @@ export function commandLine(step: Pick<Step, 'name' | 'cmd' | 'args'>): string {
 	return line.includes('\n') ? `$ ${step.name}` : `$ ${line}`;
 }
 
-function runStep(
+/**
+ * After the step's own process is gone, how long what it started may hold its output open. A
+ * build script that leaves a program behind in a session of its own (`setsid … &`) kept the pipe:
+ * the end of the step never came, neither its time limit nor a cancel reached that program, and the
+ * lock of the app stayed held until the agent was restarted ("a job is already running", audit
+ * 2026-12-23).
+ */
+export const STEP_PIPE_GRACE_MS = 2000;
+const CGROUPS = '/sys/fs/cgroup';
+
+/**
+ * Ends what a step left running in its scope: it is over, and nothing reads them any more. Nothing
+ * happens when the scope went with the step, as it does when nothing is left.
+ */
+export async function endScope(unit: string, root = CGROUPS): Promise<boolean> {
+	const dir = `${root}/system.slice/${WORKER_SLICE}/${unit}`;
+	const there = (): Promise<boolean> =>
+		access(dir).then(
+			() => true,
+			() => false
+		);
+	if (!(await there())) return false;
+	// under a signal of its own: a cancelled job is where this matters most
+	await cleanup(async () => {
+		const kill = (signal: string) =>
+			exec('systemctl', ['kill', `--signal=${signal}`, '--', unit], {
+				timeoutMs: 15_000,
+				okCodes: [0, 1, 5]
+			}).catch(() => undefined);
+		await kill('SIGTERM');
+		for (let look = 0; look < 10 && (await there()); look++) await delay(200);
+		if (await there()) await kill('SIGKILL');
+	});
+	return true;
+}
+
+export function runStep(
 	step: Step,
 	opts: {
 		uid: number;
@@ -72,18 +113,29 @@ function runStep(
 		onLine: (stream: 'out' | 'err', line: string) => void;
 		/** Whom the output goes to: the step waits in its write while they have not read it. */
 		flow?: Flow;
+		/** Tests: a shorter wait than STEP_PIPE_GRACE_MS. */
+		pipeGraceMs?: number;
 	}
 ): Promise<StepResult> {
 	return new Promise((resolve) => {
 		const started = Date.now();
 		let status: StepResult['status'] = 'ok';
 		let child: ReturnType<typeof spawn>;
+		const pipeGrace = opts.pipeGraceMs ?? STEP_PIPE_GRACE_MS;
+		// cancelled before it began: nothing is started for nobody
+		if (opts.signal.aborted) {
+			opts.onLine('err', 'cancelled');
+			return resolve({ name: step.name, code: null, ms: 0, status: 'failed' });
+		}
+		// the scope has a name of its own, so that what the step leaves running can be ended with it
+		const unit = scopesWorkers() ? `atc-step-${randomUUID().slice(0, 13)}.scope` : undefined;
 		// a build may use every free processor, but never at the cost of the running services
 		const run = asWorker(step.cmd, step.args, {
 			quiet: false,
 			uid: opts.uid,
 			gid: opts.gid,
-			envFile: opts.envFile
+			envFile: opts.envFile,
+			unit
 		});
 		const own = run.cmd === step.cmd ? { uid: opts.uid, gid: opts.gid } : {};
 		try {
@@ -108,16 +160,52 @@ function runStep(
 				}
 			}
 		};
+		const waits: NodeJS.Timeout[] = [];
+		let over = false;
+		/** The one end of the step, whichever of its ways comes first. */
+		const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+			if (over) return;
+			over = true;
+			clearTimeout(timer);
+			for (const t of waits) clearTimeout(t);
+			opts.signal.removeEventListener('abort', onAbort);
+			// nobody here sends SIGKILL without saying so: the kernel ended it at the memory limit
+			if (signal === 'SIGKILL' && status === 'ok')
+				opts.onLine('err', 'killed: the step needed more memory than background work may use');
+			if (status === 'ok' && !step.okCodes.includes(code ?? -1)) status = 'failed';
+			const result = { name: step.name, code, ms: Date.now() - started, status };
+			if (!unit) return resolve(result);
+			void endScope(unit)
+				.then(
+					(left) => left && opts.onLine('err', 'programs the step left running were ended'),
+					() => undefined
+				)
+				.then(() => resolve(result));
+		};
+		/** The output is let go of: what still holds it open is not the step. */
+		const letGo = (code: number | null, signal: NodeJS.Signals | null): void => {
+			child.stdout?.destroy();
+			child.stderr?.destroy();
+			finish(code, signal);
+		};
+		/** SIGTERM, SIGKILL after `ms`, and after the grace the step is over whatever became of it. */
+		const end = (ms: number): void => {
+			killGroup('SIGTERM');
+			waits.push(
+				setTimeout(() => {
+					killGroup('SIGKILL');
+					waits.push(setTimeout(() => letGo(null, 'SIGKILL'), pipeGrace));
+				}, ms)
+			);
+		};
 		const timer = setTimeout(() => {
 			status = 'timeout';
-			killGroup('SIGTERM');
-			setTimeout(() => killGroup('SIGKILL'), 5000).unref();
+			end(5000);
 		}, step.timeoutMs);
 		const onAbort = () => {
 			status = 'failed';
 			opts.onLine('err', 'cancelled');
-			killGroup('SIGTERM');
-			setTimeout(() => killGroup('SIGKILL'), 3000).unref();
+			end(3000);
 		};
 		opts.signal.addEventListener('abort', onAbort, { once: true });
 		const pipe = (stream: NodeJS.ReadableStream | null, which: 'out' | 'err') => {
@@ -137,33 +225,38 @@ function runStep(
 			opts.onLine('err', `${step.cmd}: ${e.message}`);
 			status = 'failed';
 		});
-		child.on('close', (code, signal) => {
-			clearTimeout(timer);
-			// nobody here sends SIGKILL without saying so: the kernel ended it at the memory limit
-			if (signal === 'SIGKILL' && status === 'ok')
-				opts.onLine('err', 'killed: the step needed more memory than background work may use');
-			opts.signal.removeEventListener('abort', onAbort);
-			if (status === 'ok' && !step.okCodes.includes(code ?? -1)) status = 'failed';
-			resolve({ name: step.name, code, ms: Date.now() - started, status });
+		// its own process is gone: what it wrote is read to the end, but not for longer than the grace
+		child.on('exit', (code, signal) => {
+			waits.push(setTimeout(() => letGo(code, signal), pipeGrace));
 		});
+		child.on('close', (code, signal) => finish(code, signal));
 	});
 }
 
 defineOp('job.runSteps', async (p, ctx: OpContext) => {
 	if (locks.has(p.lockKey))
 		throw new AgentError('conflict', `a job is already running for ${p.lockKey}`);
-	const uid = await resolveUser(p.user);
-	const gid = await resolveGroup(p.user);
+	// taken before the first wait: two requests for one key that came together both passed the
+	// check above while the first still looked up its account
 	const controller = new AbortController();
 	locks.set(p.lockKey, { controller, startedAt: Date.now() });
 	ctx.signal.addEventListener('abort', () => controller.abort(), { once: true });
-	const env = { ...baseEnv(p.user, p.cwd, p.path), ...p.env };
+	// a cancel that came before the listener
+	if (ctx.signal.aborted) controller.abort();
 	const results: StepResult[] = [];
 	let ok = true;
 	let envFile: string | undefined;
 	try {
+		const uid = await resolveUser(p.user);
+		const gid = await resolveGroup(p.user);
+		const env = { ...baseEnv(p.user, p.cwd, p.path), ...p.env };
 		if (wrapsWorkers()) envFile = await writeAccountEnv(uid, { ...env, ...markEnv() });
 		for (const step of p.steps) {
+			// cancelled while it prepared, or between two steps: no further step starts
+			if (controller.signal.aborted) {
+				ok = false;
+				break;
+			}
 			if (!ok && p.stopOnError) {
 				results.push({ name: step.name, code: null, ms: 0, status: 'skipped' });
 				ctx.emit('progress', { step: step.name, status: 'skipped' });

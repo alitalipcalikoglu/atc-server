@@ -707,7 +707,13 @@ export const notificationOutbox = sqliteTable(
 		createdAt: text('created_at').notNull(),
 		sentAt: text('sent_at')
 	},
-	(t) => [index('notification_outbox_due_idx').on(t.status, t.nextAt)]
+	(t) => [
+		index('notification_outbox_due_idx').on(t.status, t.nextAt),
+		// what a deleted event or channel looks its rows up by: without them the nightly prune of
+		// events read the whole outbox once for every event it removed (audit 2026-12-23)
+		index('notification_outbox_event_idx').on(t.eventId),
+		index('notification_outbox_channel_idx').on(t.channelId)
+	]
 );
 
 /** Browser push subscriptions of the admin. */

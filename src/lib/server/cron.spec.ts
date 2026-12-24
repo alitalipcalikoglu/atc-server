@@ -57,6 +57,27 @@ describe('cron', () => {
 		stopScheduler();
 	});
 	// a nightly task whose minute fell in a panel restart (an update at 03:29) did not run that day
+	// regression (audit 2026-12-23): a task that threw before its first await threw out of the tick
+	// and out of the timer; the panel ended, came back and ended again at the next minute
+	it('takes a task that throws at once for a failed run, and runs the others and the next minute', async () => {
+		stopScheduler();
+		let others = 0;
+		const broken = (): Promise<unknown> => {
+			throw new Error('thrown before any await');
+		};
+		schedule('broken', '* * * * *', broken);
+		schedule('plain', '* * * * *', (() => 'no promise') as unknown as () => Promise<unknown>);
+		schedule('other', '* * * * *', () => Promise.resolve(others++));
+		expect(tick(at('2026-12-14T03:30:10'))).toEqual(['broken', 'plain', 'other']);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(others).toBe(1);
+		// none of them is left "still running"
+		expect(tick(at('2026-12-14T03:31:10'))).toEqual(['broken', 'plain', 'other']);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(others).toBe(2);
+		stopScheduler();
+	});
+
 	it('catches up the minutes it did not tick, each task once', async () => {
 		stopScheduler();
 		const ran: string[] = [];
