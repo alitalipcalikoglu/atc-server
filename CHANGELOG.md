@@ -2,6 +2,45 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.20] - 2026-12-24
+
+Bu sürüm panelin tarayıcı tarafını hafifletir ve arayüz kurallarından kalan sapmaları giderir: sayfalar daha az veri ve istekle açılır, canlı yenileme bir üst sınıra bağlanır, canlı günlükler kendiliğinden kapanmaz, kaydedilmemiş metin sorulmadan kaybolmaz ve liste aramaları adres çubuğunda kalır.
+
+### Eklenenler
+
+- **Kaydedilmemiş değişiklik uyarısı.** Dosya düzenleyicide, ortam değişkenlerinde ya da bir kod alanında yazıp kaydetmediğiniz metin varken başka sayfaya ya da sekmeye geçmek, geri gitmek, sayfayı yenilemek ya da sekmeyi kapatmak önce sorar.
+- **Listelerde sayfalar.** Uzun listeler (servisler, imajlar, birimler, uyarılar ve diğer bütün tablolar) 50 satırlık sayfalarla gösterilir; arama listenin tamamında yapılır.
+- **Arama adres çubuğunda.** Listelerdeki arama kutusuna yazılan metin adrese yazılır; sayfa yenilendiğinde, geri dönüldüğünde ve bağlantı paylaşıldığında süzgeç korunur.
+- **Grafik kartlarında "Yenile".** Sunucu, uygulama ve kapsayıcı grafik kartlarının başlığında yenileme düğmesi vardır; arka planda kalmış bir sekmeye dönüldüğünde grafikler bir kez yeniden okunur.
+
+### Değiştirilenler
+
+- **Canlı yenileme.** Sunucudaki bir değişiklik aynı sayfa verisini en çok birkaç saniyede bir yeniden yükletir; sürekli çöküp kalkan bir uygulama sayfaları saniyede bir yenilemez, aralık yarım dakikaya kadar büyür. Bir iş bittiğinde sayfa verisi iki-üç kez değil bir kez yenilenir.
+- **Kopan canlı bağlantı.** Canlı bağlantı yeniden kurulduğunda açık sayfanın verisi bir kez yenilenir; arada kaçan değişiklikler görünür.
+- **Ana sayfa.** Caddy, paket güncellemeleri ve panel sürümü pencerelerinin içeriği sayfayla birlikte değil, pencere açıldığında okunur; ana sayfa daha az veriyle açılır.
+- **Daha küçük sayfalar.** Tarayıcının kullanmadığı kod (ajanın işlem tablosu ve şema kitaplığı) Sunucu, Yedekler, Dosyalar ve uygulama sayfalarına gönderilmez.
+- **Uygulama › Sürümler.** Sekme, temizlik sayıları için uygulamanın bütün dağıtım kayıtlarını okumaz; yalnızca gösterdiği son 20 kaydı okur.
+- **Kapsayıcı sayfası.** Ağ listesi her sekmede değil, düzenleme penceresi açılınca okunur.
+- **Sunucu › Ayarlar.** Sekme üç görünüme ayrıldı: Genel (saat, kimlik, ağ), Güncellemeler (otomatik güvenlik yamaları ve yama geçmişi), Bellek ve güç (takas alanı, yeniden başlatma, kapatma).
+- **Bildirimler.** Açık uyarılar ve abone tarayıcılar diğer listelerle aynı tabloda gösterilir.
+- **Dokunma hedefleri.** Bütün düğmeler dokunmatik ekranda en az 40 piksel yüksekliğindedir; önceden yirmi kadar düğme daha küçük kalıyordu.
+- **Yedekler.** Yavaş bir depo okunurken sayfa 3 saniyede bir değil, giderek seyrekleşen aralıklarla (en çok 30 saniye) yeniden sorar.
+
+### Düzeltilenler
+
+- **Canlı günlük kendiliğinden kapanmaz.** Uygulama, kapsayıcı ve servis günlüğünde canlı akış açıkken sunucudaki ilgisiz bir değişiklik akışı kapatmaz ve satırları eski hâline döndürmez.
+- **Uygulama günlüğünde kayıp satır.** Canlı akış yeniden bağlandığında günlüğün son satırları yeniden gönderilir; bağlantı kopukken yazılan satırlar eksik kalmaz.
+- **"Daha fazla göster".** Sonraki sayfa alınamazsa liste durmadan yeniden istemez ve her denemede hata bildirimi açmaz; hata listenin sonunda bir kez gösterilir ve "Yeniden dene" ile tekrarlanır.
+- **Geç gelen yanıt.** Klasör seçici, depo ve dal listeleri, imaj araması, DNS kartı ve dosya yöneticisinde art arda yapılan seçimlerde önceki isteğin geç gelen yanıtı yeni seçimin üstüne yazmaz.
+- **Başka kayda geçiş.** Aynı sayfada başka bir uygulamaya, kapsayıcıya, siteye ya da veritabanına geçildiğinde grafikler ve formlar önceki kaydın verisinde kalmaz.
+- **Git hesabı bağlama.** Cihaz koduyla bağlama penceresi kapatıldığında arka plandaki yoklama da durur.
+- **Güncelleme penceresi.** Oturum bittiğinde pencere süresiz "Panel yeniden başlıyor…" demez; giriş sayfasına dönülür.
+- **Hata metinleri.** Docker, sürüm ve dosya listelerindeki hatalar ajanın ham İngilizce metni yerine panelin diliyle gösterilir.
+- **Tarayıcı aboneliğini kaldırma.** Bildirimler › Tarayıcı'da bir aboneliği kaldırmak artık onay ister; önceden tek dokunuşla siliniyordu.
+- **Grafik verisi alınamadığında.** Grafik boşalıp "veri yok" demez; ekrandaki ölçümler kalır ve verinin yüklenemediği ayrıca söylenir.
+- **"Düzenle…" etiketi.** Uygulamanın yapılandırma dosyalarındaki düzenleme düğmesi, pencere açan diğer düğmeler gibi üç noktayla biter.
+- **Terim.** Bir uyarı metnindeki "volume" sözcüğü "birim" olarak düzeltildi.
+
 ## [1.62.19] - 2026-12-24
 
 Bu sürüm sessiz kalan arızaları yöneticiye söyler: alınamayan sertifika, eşitlenmeyen saat, başarısız güvenlik yaması, sağlıksız kapsayıcı, teslim edilemeyen bildirim ve geri alınan panel güncellemesi artık bildirim üretir.
