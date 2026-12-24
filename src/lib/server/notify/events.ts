@@ -216,7 +216,8 @@ const LASTING: EventKind[] = [
 	'schedule.failed',
 	'agent.workers',
 	'app.folder',
-	'site.rules'
+	'site.rules',
+	'caddy.behind'
 ];
 
 /** Announces again every lasting alert whose repeat time passed; returns how many. */

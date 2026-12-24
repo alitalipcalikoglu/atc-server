@@ -23,7 +23,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 }));
 
 import { getJob, runningJob, settled } from '../jobs.js';
-import { createSite, deleteSite, siteInput } from '../sites.js';
+import { buildCaddyConfig, createSite, deleteSite, sendCaddy, siteInput } from '../sites.js';
 import { fakeDns, fakeRecords } from './fake.js';
 import { saveToken } from './provider.js';
 import {
@@ -118,8 +118,47 @@ describe('wildcard certificates', () => {
 		expect(started).toBe(NAME);
 		await finish(runningJob(`dns.cert:${NAME}`)!.id);
 		expect(listDnsCerts()).toHaveLength(1);
+		// audit 2026-12-23: the certificate and its key went the moment no site served the name;
+		// a site switched off and on again, or a change Caddy refused, had to get a new one
 		deleteSite('wild', state.db!);
 		ensureWildcards(() => Promise.resolve());
+		expect(listDnsCerts()).toHaveLength(1);
+		// the config that is made now and the files that are written come from the same
+		// certificates: Caddy refuses a config that names a file which is not there
+		const files = certFilesForCaddy().map((f) => `/etc/caddy/atc-certs/${f.name}.crt`);
+		const named = (
+			buildCaddyConfig(state.db!, { domain: null, port: 3900, tls: false }) as {
+				apps: { tls?: { certificates: { load_files: { certificate: string }[] } } };
+			}
+		).apps.tls!.certificates.load_files.map((f) => f.certificate);
+		expect(named).toEqual(files);
+		// it goes when it has run out
+		const end = new Date(Date.parse(listDnsCerts()[0].notAfter!) + 1000);
+		ensureWildcards(() => Promise.resolve(), state.db!, end);
 		expect(listDnsCerts()).toEqual([]);
+	});
+
+	it('writes the files, loads the config and only then removes what is no longer used', async () => {
+		const calls: string[] = [];
+		const agent = (fail?: string) => ({
+			call: ((op: string, params: { prune?: boolean }) => {
+				calls.push(op === 'caddy.certs.sync' ? `${op} prune=${String(params.prune)}` : op);
+				return op === fail
+					? Promise.reject(new Error(`${op} failed`))
+					: Promise.resolve({ ok: true, warnings: ['w'] });
+			}) as never
+		});
+		expect(await sendCaddy({}, [], agent())).toEqual(['w']);
+		expect(calls).toEqual([
+			'caddy.certs.sync prune=false',
+			'caddy.config.load',
+			'caddy.certs.prune'
+		]);
+		// a refused load removes nothing: the saved config still names the old files
+		calls.length = 0;
+		await expect(sendCaddy({}, [], agent('caddy.config.load'))).rejects.toThrow('failed');
+		expect(calls).toEqual(['caddy.certs.sync prune=false', 'caddy.config.load']);
+		// files that could not be removed are no failure of the load
+		expect(await sendCaddy({}, [], agent('caddy.certs.prune'))).toEqual(['w']);
 	});
 });

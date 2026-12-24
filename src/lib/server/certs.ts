@@ -21,6 +21,7 @@ import type { PanelSite } from '#lib/server/caddy/config.js';
 import {
 	isWildcard,
 	listDnsCerts,
+	removeDnsCert,
 	RENEW_DAYS,
 	startWildcardJob,
 	WILDCARD_ID
@@ -135,12 +136,15 @@ export async function removeUnusedCerts(id?: string): Promise<number> {
 		return 1;
 	}
 	const rows = (await listCertRows()) ?? [];
-	// a wildcard certificate goes by itself once no site serves its name
-	const unused = rows.flatMap((r) =>
-		r.id !== null && !r.used && !r.id.startsWith(WILDCARD_ID) && !r.uploaded ? [r.id] : []
-	);
+	const unused = rows.flatMap((r) => (r.id !== null && !r.used && !r.uploaded ? [r.id] : []));
 	const targets = id === undefined ? unused : unused.filter((u) => u === id);
 	if (id !== undefined && targets.length === 0) throw new Error(`${id} is in use or gone`);
-	for (const target of targets) await agent.call('caddy.cert.remove', { id: target });
+	// one the panel got itself is kept until it ends once no site serves its name; this is how it
+	// goes sooner. The config is loaded again so that Caddy lets go of its file first.
+	const own = targets.filter((t) => t.startsWith(WILDCARD_ID));
+	for (const target of own) removeDnsCert(target.slice(WILDCARD_ID.length));
+	if (own.length > 0) await applyCaddy();
+	for (const target of targets.filter((t) => !own.includes(t)))
+		await agent.call('caddy.cert.remove', { id: target });
 	return targets.length;
 }

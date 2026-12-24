@@ -28,6 +28,7 @@ import { watchLimits } from './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';
 import { ensureGitUser } from './ops/users.ts';
+import { restoreReplaced } from './ops/certs.ts';
 import { ownRuntimes } from './ops/runtime.ts';
 import './ops/panel.ts';
 import './ops/docker.ts';
@@ -93,6 +94,11 @@ await ownRuntimes().then(
 	(dirs) =>
 		dirs.length > 0 && log.warn({ dirs }, "Node folders that were not root's given to root"),
 	(err: unknown) => log.error({ err }, 'Node folders could not be given to root')
+);
+// a renewal the last agent did not finish: a name left without its certificate gets it back
+await restoreReplaced().then(
+	(names) => names.length > 0 && log.warn({ names }, 'certificates set aside put back in use'),
+	(err: unknown) => log.warn({ err }, 'certificates set aside not looked at')
 );
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();

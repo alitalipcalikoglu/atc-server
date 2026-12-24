@@ -21,7 +21,7 @@ import {
 	type Site as CaddySite
 } from '#lib/server/caddy/config.js';
 import { config } from '#lib/server/config.js';
-import { fire, resolveMissing } from '#lib/server/notify/events.js';
+import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { proxyToken } from '../../../server/client-address.mjs';
@@ -527,6 +527,27 @@ export function tellUnreadableRules(db: Db = getDb()): void {
 	}
 }
 
+/**
+ * Hands a config and the certificate files it names to the agent, in the one order that leaves
+ * Caddy able to start at every moment: the new files are written, the config is loaded and saved,
+ * and only then the files no certificate needs any more are removed. They used to go first: a
+ * load that was refused, or an agent that ended in between, left the saved config naming files
+ * that were gone, and Caddy does not start with such a file (audit 2026-12-23).
+ */
+export async function sendCaddy(
+	cfg: Record<string, unknown>,
+	files: { name: string; cert: string; key: string }[],
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<string[]> {
+	await a.call('caddy.certs.sync', { files, prune: false }, { timeoutMs: 30_000 });
+	const r = await a.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
+	// left for the next load when it fails: a file too many harms nothing
+	await a
+		.call('caddy.certs.prune', { keep: files.map((f) => f.name) }, { timeoutMs: 30_000 })
+		.catch((err: unknown) => log.warn({ err }, 'certificate files no longer used not removed'));
+	return r.warnings;
+}
+
 /** Regenerates and loads the whole Caddy config; throws the agent's message when Caddy rejects it. */
 export async function applyCaddy(
 	db: Db = getDb(),
@@ -543,14 +564,15 @@ export async function applyCaddy(
 const caddyTurn = oneAtATime();
 
 async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }): Promise<string[]> {
+	// a wildcard name a site just got starts its certificate; one that ran out is forgotten. Before
+	// the config is made: the config and the files come from the same certificates then
+	ensureWildcards(() => applyCaddy(db, panel), db);
+	const files = keptCerts(db);
 	const cfg = buildCaddyConfig(db, panel);
 	lastAppliedCaddyConfig = cfg;
-	// a wildcard name a site just got (or lost) starts (or drops) its certificate
-	ensureWildcards(() => applyCaddy(db, panel), db);
 	if (fake()) return [];
-	// the files the config points at must be there first: Caddy refuses a config with a missing one
-	await agent.call('caddy.certs.sync', { files: keptCerts(db) }, { timeoutMs: 30_000 });
-	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
+	const warnings = await sendCaddy(cfg, files);
+	const r = { warnings };
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	tellUnreadableRules(db);
@@ -637,6 +659,62 @@ export async function applyCaddyOnBoot(
 		} catch (err) {
 			log.warn({ err, what }, 'not applied at start');
 		}
+	}
+	return false;
+}
+
+/** The longest pause between two tries of the load at start. */
+export const BOOT_RETRY_MAX_MS = 5 * 60_000;
+
+/**
+ * The load of Caddy's configuration at the panel's start, tried until it succeeds. It was given
+ * up after five tries in two minutes: a Caddy or an agent that came later ran what its file said,
+ * the database and Caddy stayed apart until somebody saved a site, and nobody was told (audit
+ * 2026-12-23). After the first round one alert is open until a load succeeds; the pauses grow to
+ * five minutes. `rounds` bounds the tries for tests.
+ */
+export async function keepCaddyLoaded(
+	deps: {
+		apply?: () => Promise<unknown>;
+		waits?: readonly number[];
+		maxMs?: number;
+		rounds?: number;
+		db?: Db;
+	} = {}
+): Promise<boolean> {
+	const apply = deps.apply ?? (() => applyCaddy());
+	const waits = deps.waits ?? BOOT_RETRY_MS;
+	if (await applyCaddyOnBoot(apply, waits)) return true;
+	const db = deps.db ?? getDb();
+	let error = '';
+	const tell = (): void => {
+		try {
+			fire(
+				'caddy.behind',
+				'config',
+				{
+					severity: 'critical',
+					title: say('caddy_behind'),
+					body: say('caddy_behind_body', { error })
+				},
+				{ db }
+			);
+		} catch (err) {
+			log.warn({ err }, 'the configuration that is not loaded was not announced');
+		}
+	};
+	let ms = waits.at(-1) ?? 60_000;
+	for (let round = 0; deps.rounds === undefined || round < deps.rounds; round++) {
+		try {
+			await apply();
+			resolve('caddy.behind', 'config', { title: say('caddy_caught_up') }, { db });
+			return true;
+		} catch (err) {
+			error = err instanceof Error ? err.message.slice(0, 300) : String(err);
+			if (round === 0) tell();
+		}
+		ms = Math.min(ms * 2, deps.maxMs ?? BOOT_RETRY_MAX_MS);
+		await new Promise((r) => setTimeout(r, ms).unref());
 	}
 	return false;
 }

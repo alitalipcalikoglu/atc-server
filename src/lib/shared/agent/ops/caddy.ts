@@ -66,7 +66,9 @@ export const caddyOps = {
 	},
 	'caddy.certs.sync': {
 		// The wildcard certificates the panel got itself: written as <fingerprint>.crt/.key into the
-		// directory Caddy loads them from (root:caddy, 0640); any other pair there is removed.
+		// directory Caddy loads them from (root:caddy, 0640). `prune: false` leaves every other pair:
+		// the panel removes them with `caddy.certs.prune` once the config that no longer names them
+		// is loaded and written.
 		params: z
 			.object({
 				files: z
@@ -85,10 +87,17 @@ export const caddyOps = {
 							})
 							.strict()
 					)
-					.max(500)
+					.max(500),
+				prune: z.boolean().optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), dir: z.string() })
+	},
+	'caddy.certs.prune': {
+		// Removes the pairs of the panel's own that are not in `keep`; refused (conflict) while the
+		// config on the disk still names one of them.
+		params: z.object({ keep: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(500) }).strict(),
+		result: z.object({ ok: z.literal(true), removed: nonNeg })
 	},
 	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	'caddy.authority': {

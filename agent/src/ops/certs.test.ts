@@ -7,6 +7,7 @@ import {
 	certError,
 	OWN_AUTHORITY,
 	renewCertificate,
+	restoreReplaced,
 	storedCerts,
 	wantsCertificate,
 	withoutCertificate,
@@ -45,7 +46,7 @@ describe('caddy configuration helpers', () => {
 		const log = [
 			'{"level":"error","msg":"x","identifier":"example.test","error":"first"}',
 			'{"level":"error","msg":"x","identifier":"else.test","error":"other"}',
-			'{"level":"error","msg":"example.test","error":"rateLimited"}',
+			'{"level":"error","msg":"x","identifiers":["example.test","www.example.test"],"error":"rateLimited"}',
 			'{"level":"info","msg":"example.test"}'
 		].join('\n');
 		expect(certError(log, HOST)).toEqual({ error: 'rateLimited', gaveUp: false });
@@ -53,6 +54,19 @@ describe('caddy configuration helpers', () => {
 			certError('{"level":"error","msg":"will retry","error":"[example.test] refused"}', HOST)
 		).toEqual({ error: '[example.test] refused', gaveUp: true });
 		expect(certError('', HOST)).toBeNull();
+		// audit 2026-12-23: a line about a name that contains this one counted as this one's, and
+		// the renewal of example.test was given up over a wrong DNS record of shop.example.test
+		const others = [
+			'{"level":"error","msg":"will retry","error":"[shop.example.test] refused"}',
+			'{"level":"error","msg":"x","identifier":"shop.example.test","error":"no such host"}',
+			'{"level":"error","msg":"could not get certificate from issuer","identifiers":["my-example.test"],"error":"x"}',
+			'{"level":"error","msg":"something about example.test in passing"}'
+		].join('\n');
+		expect(certError(others, HOST)).toBeNull();
+		expect(certError(others, 'shop.example.test')).toEqual({
+			error: 'no such host',
+			gaveUp: false
+		});
 	});
 });
 
@@ -103,6 +117,70 @@ describe('renewCertificate', () => {
 		expect(loads).toEqual([false, true, false, true]);
 		expect(await readdir(dataDir)).toEqual(['certificates']);
 	});
+	// audit 2026-12-23: the renewal put back the config it had read at its start; a site the panel
+	// saved in between was gone from the running config
+	it('puts back the config of that moment, never one read before another load', async () => {
+		await put('old');
+		let running: unknown = config;
+		const loaded: unknown[] = [];
+		const queue: (() => Promise<unknown>)[] = [];
+		let busy = false;
+		// a turn as the agent's: whoever asks while one runs waits for its end
+		const turn = async <T>(fn: () => Promise<T>): Promise<T> => {
+			while (busy) await new Promise((r) => setTimeout(r, 1));
+			busy = true;
+			try {
+				return await fn();
+			} finally {
+				busy = false;
+			}
+		};
+		const panelSaves = {
+			apps: { http: { servers: { atc: { routes: [{ match: [{ host: [HOST, 'new.test'] }] }] } } } }
+		};
+		const d: RenewDeps = {
+			...deps(false),
+			turn,
+			request: async (method, _path, body) => {
+				if (method === 'GET') return { status: 200, body: JSON.stringify(running) };
+				running = JSON.parse(body!);
+				loaded.push(running);
+				// the panel saves a site while the first load of the renewal is on its way
+				if (loaded.length === 1) queue.push(() => turn(async () => void (running = panelSaves)));
+				return { status: 200, body: '' };
+			}
+		};
+		const renewal = renewCertificate(HOST, d).catch(() => undefined);
+		while (queue.length === 0) await new Promise((r) => setTimeout(r, 1));
+		await queue[0]!();
+		await renewal;
+		expect(JSON.stringify(running)).toContain('new.test');
+	});
+
+	it('gives a name its old certificate back when the agent ended while the new one was waited for', async () => {
+		const aside = join(dataDir, 'atc-replaced', 'ca', HOST);
+		await mkdir(aside, { recursive: true });
+		await writeFile(join(aside, `${HOST}.crt`), SAMPLE_PEM);
+		await writeFile(join(aside, `${HOST}.key`), 'old');
+		// another name got its new certificate before the agent ended: its copy only goes
+		const done = join(dataDir, 'atc-replaced', 'ca', 'done.test');
+		await mkdir(done, { recursive: true });
+		await writeFile(join(done, 'done.test.key'), 'old');
+		const fresh = join(dataDir, 'certificates', 'ca', 'done.test');
+		await mkdir(fresh, { recursive: true });
+		await writeFile(join(fresh, 'done.test.crt'), SAMPLE_PEM);
+		await writeFile(join(fresh, 'done.test.key'), 'new');
+		let reloads = 0;
+		expect(await restoreReplaced(dataDir, () => Promise.resolve(void reloads++))).toEqual([HOST]);
+		expect(await readFile(join(dir(), `${HOST}.key`), 'utf8')).toBe('old');
+		expect(await readFile(join(fresh, 'done.test.key'), 'utf8')).toBe('new');
+		expect(await readdir(dataDir)).toEqual(['certificates']);
+		expect(reloads).toBe(1);
+		// nothing set aside: nothing to do, Caddy is not touched
+		expect(await restoreReplaced(dataDir, () => Promise.resolve(void reloads++))).toEqual([]);
+		expect(reloads).toBe(1);
+	});
+
 	it('refuses a domain that is not served with HTTPS before touching anything', async () => {
 		await expect(renewCertificate('plain.test', deps(true))).rejects.toThrow('automatic HTTPS');
 		expect(loads).toEqual([]);

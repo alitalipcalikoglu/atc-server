@@ -6,7 +6,14 @@ import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { defineOp } from './registry.ts';
-import { adminRequest, CADDY_DATA_DIR, parseCert, parseLoadError } from './caddy.ts';
+import {
+	adminRequest,
+	CADDY_CONFIG_FILE,
+	CADDY_DATA_DIR,
+	caddyTurn,
+	parseCert,
+	parseLoadError
+} from './caddy.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -60,6 +67,8 @@ export type RenewDeps = {
 	emit: (line: string) => void;
 	waitMs: number;
 	pollMs: number;
+	/** The turn of everything that changes Caddy's config (tests run without one). */
+	turn?: <T>(fn: () => Promise<T>) => Promise<T>;
 };
 
 const list = (dir: string): Promise<string[]> => readdir(dir).catch(() => []);
@@ -98,22 +107,28 @@ export async function renewCertificate(
 		await rename(join(from, issuer, name), target);
 	};
 
-	const config = await current();
-	if (!wantsCertificate(config, domain))
-		throw new AgentError('bad_request', `${domain} is not served with automatic HTTPS`);
+	// Reading the config, changing it and putting it back is one turn: a load by the panel in
+	// between was undone by the copy read before it. The turn is not kept while the new
+	// certificate is waited for.
+	const turn = d.turn ?? caddyTurn;
 	const since = Date.now();
-	const old = await issuersOf(root, name);
-	await load(withoutCertificate(config, domain));
 	const moved: string[] = [];
-	try {
-		for (const issuer of old) {
-			await move(root, keep, issuer);
-			moved.push(issuer);
+	await turn(async () => {
+		const config = await current();
+		if (!wantsCertificate(config, domain))
+			throw new AgentError('bad_request', `${domain} is not served with automatic HTTPS`);
+		const old = await issuersOf(root, name);
+		await load(withoutCertificate(config, domain));
+		try {
+			for (const issuer of old) {
+				await move(root, keep, issuer);
+				moved.push(issuer);
+			}
+			if (old.length > 0) d.emit(`The old certificate of ${domain} is set aside`);
+		} finally {
+			await load(config);
 		}
-		if (old.length > 0) d.emit(`The old certificate of ${domain} is set aside`);
-	} finally {
-		await load(config);
-	}
+	});
 	d.emit(`Asking for a new certificate of ${domain}`);
 	const end = Date.now() + d.waitMs;
 	let failure: CertFailure | null = null;
@@ -133,10 +148,15 @@ export async function renewCertificate(
 	const reason = failure?.error ?? 'no answer in time';
 	if (moved.length > 0) {
 		// a site with its old certificate is better than a site without one
-		const now = await current();
-		await load(withoutCertificate(now, domain));
-		for (const issuer of moved) await move(keep, root, issuer);
-		await load(now);
+		await turn(async () => {
+			const now = await current();
+			await load(withoutCertificate(now, domain));
+			try {
+				for (const issuer of moved) await move(keep, root, issuer);
+			} finally {
+				await load(now);
+			}
+		});
 		await rm(keep, { recursive: true, force: true });
 		d.emit(`The old certificate of ${domain} is back in use`);
 	}
@@ -149,7 +169,21 @@ export function certError(lines: string, domain: string): CertFailure | null {
 	for (const line of lines.split('\n')) {
 		if (!line.includes(domain) || !line.includes('"level":"error"')) continue;
 		try {
-			const e = JSON.parse(line) as { msg?: string; error?: string };
+			const e = JSON.parse(line) as {
+				msg?: string;
+				error?: string;
+				identifier?: unknown;
+				identifiers?: unknown;
+			};
+			// The line must be about this name, not about one that contains it: an error of
+			// shop.example.com ended the renewal of example.com (audit 2026-12-23). Caddy names the
+			// name in a field, or in brackets at the start of the error.
+			const named = [
+				...(typeof e.identifier === 'string' ? [e.identifier] : []),
+				...(Array.isArray(e.identifiers) ? e.identifiers : []),
+				...(/^\[([^\]]+)\]/.exec(e.error ?? '')?.[1] ?? '').split(/[\s,]+/).filter(Boolean)
+			];
+			if (!named.includes(domain)) continue;
 			const error = (e.error ?? e.msg)?.slice(0, 500);
 			if (error) found = { error, gaveUp: e.msg === 'will retry' };
 		} catch {
@@ -233,3 +267,35 @@ defineOp('caddy.cert.remove', async ({ id }) => {
 	await rm(path, { recursive: true, force: true });
 	return { ok: true as const };
 });
+
+/**
+ * A renewal sets the certificate in use aside and waits for the new one. An agent that ended in
+ * that wait (an update of the panel, a crash) left the old certificate in the folder it was set
+ * aside in, and nobody put it back when the new one was refused (audit 2026-12-23). At the
+ * agent's start, when no renewal runs: a name without a certificate gets its old one back, a
+ * copy of a name that has a new one goes. Answers the names it put back; Caddy is told to read
+ * its config again when there are any.
+ */
+export async function restoreReplaced(
+	dataDir: string = CADDY_DATA_DIR,
+	reload: () => Promise<unknown> = async () => {
+		const saved = await readFile(CADDY_CONFIG_FILE, 'utf8');
+		await caddyTurn(() => adminRequest('POST', '/load', saved));
+	}
+): Promise<string[]> {
+	const root = join(dataDir, 'certificates');
+	const keep = join(dataDir, 'atc-replaced');
+	const back: string[] = [];
+	for (const issuer of await list(keep))
+		for (const name of await list(join(keep, issuer))) {
+			if ((await issuersOf(root, name)).length > 0) continue;
+			const target = join(root, issuer, name);
+			await rm(target, { recursive: true, force: true });
+			await mkdir(dirname(target), { recursive: true });
+			await rename(join(keep, issuer, name), target);
+			back.push(name);
+		}
+	await rm(keep, { recursive: true, force: true });
+	if (back.length > 0) await reload().catch(() => undefined);
+	return back;
+}

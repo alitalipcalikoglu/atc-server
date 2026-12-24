@@ -9,6 +9,7 @@ import { ownAddresses } from './caddy/panel-target.js';
 import { saveProxySettings } from './trusted-proxies.js';
 import {
 	applyCaddyOnBoot,
+	keepCaddyLoaded,
 	applyVpnOnBoot,
 	buildCaddyConfig,
 	createSite,
@@ -330,6 +331,39 @@ describe('sites', () => {
 		expect(await applyCaddyOnBoot(apply, [1, 1, 1, 1])).toBe(true);
 		expect(calls).toBe(3);
 		expect(await applyCaddyOnBoot(() => Promise.reject(new Error('down')), [1, 1])).toBe(false);
+	});
+
+	// audit 2026-12-23: after five tries in two minutes the load was given up and nobody was told
+	it('goes on trying the load at start, with one alert open until it succeeds', async () => {
+		const db = freshDb();
+		let calls = 0;
+		let openThen = -1;
+		const apply = () => {
+			if (++calls < 6) return Promise.reject(new Error('caddy admin: ENOENT'));
+			openThen = openAlertCount(db);
+			return Promise.resolve([]);
+		};
+		const late = keepCaddyLoaded({ apply, waits: [1, 1], maxMs: 2, db });
+		expect(await late).toBe(true);
+		expect(calls).toBe(6);
+		// told once while it could not be loaded
+		expect(openThen).toBe(1);
+		// ended by the load that got through
+		expect(openAlertCount(db)).toBe(0);
+		// a Caddy that answers in the first round: nothing is said
+		calls = 5;
+		expect(await keepCaddyLoaded({ apply, waits: [1], db })).toBe(true);
+		expect(openAlertCount(db)).toBe(0);
+		// tests bound the rounds
+		expect(
+			await keepCaddyLoaded({
+				apply: () => Promise.reject(new Error('down')),
+				waits: [1],
+				maxMs: 1,
+				rounds: 2,
+				db
+			})
+		).toBe(false);
 	});
 
 	// regression: after a full restore or on a new server the VPN came back only when its settings

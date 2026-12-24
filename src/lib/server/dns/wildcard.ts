@@ -157,16 +157,23 @@ export function isDue(row: DnsCertRow | undefined, now: Date): boolean {
 }
 
 /**
- * Starts a job for every wanted name that is due (none without a DNS provider) and forgets the
- * certificates of names no site serves. Called after a site change and once a day.
+ * Starts a job for every wanted name that is due (none without a DNS provider). A certificate
+ * whose name no site serves any more is kept until it ends: switching a site off and on again, or
+ * a change Caddy refused and the panel took back, used to cost the certificate and its key, and
+ * the page says it is kept (audit 2026-12-23). It goes when it has run out, when it never was
+ * issued, or when the administrator removes it. Called after a site change and once a day.
  */
 export function ensureWildcards(apply: Apply, db: Db = getDb(), now = new Date()): string[] {
 	const wanted = wantedWildcards(db);
 	const rows = new Map(listDnsCerts(db).map((r) => [r.name, r]));
-	for (const name of rows.keys())
+	for (const [name, row] of rows)
 		if (!wanted.includes(name)) {
-			removeDnsCert(name, db);
-			resolve('cert.failed', name, { title: say('wildcard_gone', { name }) }, { db });
+			const valid =
+				row.cert !== null && row.notAfter !== null && Date.parse(row.notAfter) > now.getTime();
+			if (!valid) removeDnsCert(name, db);
+			// nobody waits for it any more: a failed try is no trouble of anyone's
+			if (!valid || row.error)
+				resolve('cert.failed', name, { title: say('wildcard_gone', { name }) }, { db });
 		}
 	if (!currentProvider(db)) return [];
 	const started: string[] = [];

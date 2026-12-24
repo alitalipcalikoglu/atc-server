@@ -41,6 +41,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'process.error': m.notif_event_process_error,
 	'app.folder': m.notif_event_app_folder,
 	'site.rules': m.notif_event_site_rules,
+	'caddy.behind': m.notif_event_caddy_behind,
 	'site.password': m.notif_event_site_password,
 	'security.undone': m.notif_event_security_undone,
 	'agent.down': m.notif_event_agent_down,

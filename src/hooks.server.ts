@@ -48,7 +48,7 @@ import { busyError, handleBusy } from '#lib/server/busy.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
-import { applyCaddyOnBoot, applyVpnOnBoot } from '#lib/server/sites.js';
+import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/sites.js';
 import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
@@ -157,7 +157,7 @@ if (!building && !preflight) {
 	);
 	if (process.env.NODE_ENV === 'production') {
 		if (isSetupDone()) {
-			void applyCaddyOnBoot();
+			void keepCaddyLoaded();
 			void applyVpnOnBoot(() => applyVpn());
 			void syncTasksOnBoot();
 			void endInterruptedRestoreOnBoot().catch((err: unknown) =>

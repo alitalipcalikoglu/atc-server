@@ -420,7 +420,7 @@ describe('what stands in front of and behind a site', () => {
 			expect(none.tls, JSON.stringify(other)).toBeUndefined();
 			expect(none.server.tls_connection_policies).toBeUndefined();
 			expect(
-				none.server.routes.filter((r) => !r.match && !['panel', 'no-site'].includes(r['@id']))
+				none.server.routes.filter((r) => !r.match && !['panel', 'no-site'].includes(r['@id'] ?? ''))
 			).toEqual([]);
 		}
 	});
