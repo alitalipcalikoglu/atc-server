@@ -2,6 +2,35 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.13] - 2026-12-24
+
+Bu sürüm Docker'ı, panelin yönettiği veritabanlarını ve ağ ayarlarını ele alır: yarıda kalan ya da iptal edilen bir işlemden sonra panel kaydı ile sunucu aynı kalır, aynı veritabanında iki iş birbirini bozmaz, veritabanlarına ve uzak disklere bellek sınırı gelir.
+
+### Eklenenler
+
+- **Veritabanı bellek sınırı.** Bir veritabanının **Ayarlar** sekmesinde isteğe bağlı bellek sınırı verilebilir; alan sunucunun belleğine göre bir öneri gösterir. Redis ve Valkey, sınırın dörtte üçüne ulaşınca yeni yazmaları reddeder ve kayıtlı veriyi silmez; önceden sınırı aşan kapsayıcı elindeki veriyle birlikte kapatılırdı. Var olan veritabanları değişmez: sınır yalnızca siz verince uygulanır.
+- **Docker yeniden başlarken kapsayıcılar çalışmayı sürdürür.** Panelin kurduğu Docker'da bu ayar artık açık gelir: Docker paketinin güncellenmesi kapsayıcıları kapatıp açmaz. Panelden önce kurulmuş bir Docker'ın ayar dosyasına dokunulmaz; **Docker › Ayarlar** sekmesi durumu gösterir ve eklenecek satırı yazar.
+
+### Değiştirilenler
+
+- Bir veritabanında aynı anda tek iş çalışır: geri yükleme, ayar, parola, sürüm değişikliği ya da silme sürerken başlatılan ikincisi “bu veritabanında süren bir iş var” diyerek hemen reddedilir. Önceden geri yükleme sürerken parola yenilenebiliyor, süren işi olan veritabanı silinebiliyor ve iş, panelde kaydı olmayan bir kapsayıcı bırakabiliyordu.
+- Port, ad ya da parola değişikliği veritabanı kapsayıcısını çalıştığı imajla yeniden kurar. Önceden etiketin o an gösterdiği imaj kullanılıyordu: etiket başka bir iş nedeniyle yenilenmişse veritabanı, yedeği alınmadan yeni sürümle açılabiliyordu. Sürüm değişikliği yalnızca **Güncelle** ve **Sürümü değiştir** eylemleriyle yapılır.
+- Yeni bir veritabanının portu seçilirken sunucuda başka bir programın dinlediği portlar atlanır; port yine de doluysa sıradaki boş port denenir. Önceden yalnızca panelin kendi kayıtlarına bakılıyor, 5000 numaralı port doluysa ilk veritabanı hiç kurulamıyordu.
+- S3, SFTP ve WebDAV disklerini bağlayan süreçlerin belleği sunucunun belleğine göre sınırlanır ve bellek biterse uygulamalardan önce bu süreçler kapatılır (kendiliğinden yeniden bağlanırlar). Ölçüm: 100.000 dosyalı bir klasör gezilip 1 GB yazılıp okunduğunda süreç sınırsızken 611 MB, sınırla 274 MB kullandı; hız değişmedi. Var olan diskler ajan açılışında güncellenir, sınır bağlantının bir sonraki başlangıcında geçerli olur.
+- Bir yığın durdurulurken, yeniden başlatılırken ve kaldırılırken dosyası okunmaz. Önceden dosyası sonradan reddedilen (elle değiştirilmiş, bozulmuş ya da bir güncellemeyle kuralları sıkılaşmış) bir yığın panelden ne durdurulabiliyor ne kaldırılabiliyordu.
+- Yığın başlatmadan önceki boş yer denetimi Docker'ın gerçek veri klasörüne bakar. Önceden veri klasörü başka bir diske taşınmış sunucularda yanlış disk denetleniyordu.
+
+### Düzeltilenler
+
+- **Kullanılmayanları temizle**, PostgreSQL 18 ve sonrasının veri birimini veritabanı olarak tanımıyor ve silebiliyordu. Veritabanı içeren birimler artık bütün sürümlerde korunur.
+- Bir ağın adı ya da ayarı değiştirilince alt ağı, IPv6 ayarı, sürücüsü ve MTU değeri siliniyordu; artık hepsi korunur.
+- İptal edilen bir ağ değişikliği ağı silinmiş, iptal edilen bir kapsayıcı oluşturma ise yarım bir kapsayıcı bırakabiliyordu. İptalden sonra ağ eski hâliyle geri gelir, yarım kapsayıcı kaldırılır.
+- Veritabanı adı ya da kullanıcı adı değişikliği yarıda kalınca panel eski adları gösterirken veritabanı yenileriyle çalışıyor, bağlantı bilgileri tutmuyordu; yeniden deneme de “zaten var” hatasıyla duruyordu. İşlem artık baştan çalıştırılabilir ve panel her açılışta veritabanına sorup kaydı gerçek duruma getirir.
+- Parola yenilenirken panel kapanırsa yeni parola hiçbir yerde kalmıyor, veritabanına panelden bağlanılamıyordu. Yeni parola artık işlemden önce kaydedilir; panel açılışta hangisinin geçerli olduğunu dener.
+- Reddedilen bir yığın dosyası veri klasöründe boş bir klasör bırakıyordu. Mağaza güncellemelerinde yeni dosya eski ortam değişkenleriyle denetleniyordu: yeni bir değişken gerektiren doğru dosya reddedilebiliyor, yalnızca eski değerlerle geçen dosya çalışanın yerine yazılabiliyordu. Dosya artık alacağı değerlerle birlikte denetlenir.
+- fail2ban'in reddettiği ayar dosyası diskte kalıyor, servis bir sonraki başlangıcında açılamayabiliyordu. Reddedilen dosyanın yerine önceki konur.
+- Joker sertifika alınırken panel kapanırsa ya da sağlayıcı silmeyi reddederse DNS doğrulama kaydı sağlayıcıda kalıyor, her denemede bir yenisi ekleniyordu. Panel artık açtığı kayıtları not eder; açılışta ve her yeni denemeden önce kendi bıraktıklarını siler, başkasının kayıtlarına dokunmaz.
+
 ## [1.62.12] - 2026-12-24
 
 Bu sürüm kurtarma betiklerini ve komut satırını ele alır: belgelerde yazan komutlar sunucuda gerçekten çalışır, yanlış yazılan bir seçenek hiçbir şeyi değiştirmez, şifreleme anahtarı değişikliği ve geri yükleme paneli okunamayan gizli değerlerle bırakmaz.

@@ -335,7 +335,7 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 
 1.62.1 üzerinde projenin tamamı tarandı (28 alan; her bulgu kodda ikinci bir okumayla doğrulandı). Tekil bulgu: 444 (P0 3 · P1 60 · P2 167 · P3 214); P0 olanlar ilk fazdadır. Madde listesi ve kanıtlar özel iş planındadır; güvenlikle ilgili ayrıntılar düzeltmeyi taşıyan sürümle birlikte CHANGELOG'a yazılır. Her faz bir sürümdür, her düzeltme regresyon testiyle gelir.
 
-Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile; Faz 82, 1.62.3 ile; Faz 83, 1.62.4 ile; Faz 84, 1.62.5 ile; Faz 85, 1.62.6 ile; Faz 86, 1.62.7 ile; Faz 87, 1.62.8 ile; Faz 88, 1.62.9 ile; Faz 89, 1.62.10 ile; Faz 90, 1.62.11 ile; Faz 91, 1.62.12 ile yayımlandı.
+Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile; Faz 82, 1.62.3 ile; Faz 83, 1.62.4 ile; Faz 84, 1.62.5 ile; Faz 85, 1.62.6 ile; Faz 86, 1.62.7 ile; Faz 87, 1.62.8 ile; Faz 88, 1.62.9 ile; Faz 89, 1.62.10 ile; Faz 90, 1.62.11 ile; Faz 91, 1.62.12 ile; Faz 92, 1.62.13 ile yayımlandı.
 
 | Faz | Konu | Hedef | Bulgu |
 | --- | --- | --- | --- |

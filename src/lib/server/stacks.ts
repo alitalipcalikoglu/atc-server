@@ -238,13 +238,13 @@ export async function updateStack(
 		try {
 			await via.call(
 				'fs.write',
-				{ path: temps[0]!, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
+				{ path: temps[0], content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
 				{ timeoutMs: 20_000 }
 			);
 			if (envFile && env !== undefined)
 				await via.call(
 					'fs.write',
-					{ path: temps[1]!, content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
+					{ path: temps[1], content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
 					{ timeoutMs: 20_000 }
 				);
 			await validateCompose(row, yaml, { via, file, envFile });

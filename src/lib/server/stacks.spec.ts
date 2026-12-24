@@ -129,7 +129,8 @@ describe('a stack file the agent refuses', () => {
 				if (op === 'fs.write') files.set(String(params.path), String(params.content));
 				if (op === 'fs.delete') for (const p of params.paths as string[]) files.delete(p);
 				if (op === 'docker.compose') {
-					const env = files.get(`${String(params.dir)}/${String(params.envFile ?? '.env')}`) ?? '';
+					const envFile = typeof params.envFile === 'string' ? params.envFile : '.env';
+					const env = files.get(`${String(params.dir)}/${envFile}`) ?? '';
 					if (o.refuse || (o.needs && !env.includes(`${o.needs}=`)))
 						return Promise.reject(
 							Object.assign(new Error('compose config: required variable is missing'), {
