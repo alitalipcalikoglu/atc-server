@@ -26,7 +26,10 @@ if (!ready) console.warn(`stale-locks.real: skipped, it needs root and ${RESTIC}
 
 let base = '';
 let repo = '';
-const locks = (): string[] => readdirSync(`${repo}/locks`);
+// A lock is written under a temporary name first (`<id>-tmp-<n>`): a restic killed in that moment
+// leaves that file, which is no lock and which nothing waits for (seen in CI).
+const locks = (): string[] =>
+	readdirSync(`${repo}/locks`).filter((name) => /^[0-9a-f]{64}$/.test(name));
 
 /** Starts restic, ends it with SIGKILL as soon as its lock is in the repository. */
 async function killedWithLock(args: string[], stdin: 'open' | 'none'): Promise<void> {
