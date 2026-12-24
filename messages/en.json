@@ -2131,6 +2131,19 @@
 			}
 		}
 	],
+	"apps_runtime_running": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "One process runs on this version now ({names}); restart the app first.",
+				"countPlural=other": "{count} processes run on this version now ({names}); restart the apps first."
+			}
+		}
+	],
+	"apps_runtime_col_newer": "Newer patch",
+	"apps_runtime_newer": "{version} is out",
+	"apps_runtime_newest": "None known",
 	"apps_runtime_remove_title": "Remove Node {version}?",
 	"apps_runtime_remove_desc": "The directory {path} is deleted. No app uses this version; install it again if you need it later.",
 	"apps_runtime_remove_submit": "Remove version",

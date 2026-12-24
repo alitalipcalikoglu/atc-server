@@ -10,6 +10,8 @@ import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
 import { appEnv, appOfProcess, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { pickNodeRelease, type NodeRelease } from '#lib/shared/node-range.js';
 
@@ -294,6 +296,51 @@ export async function flushAppLogs(row: Pick<AppRow, 'id'>): Promise<void> {
 }
 
 // ---- runtimes ----------------------------------------------------------------------------------
+/** Whether a process's Node file is the one of `version` under runtimes/. */
+export const usesRuntime = (interpreter: string | null | undefined, version: string): boolean =>
+	typeof interpreter === 'string' &&
+	new RegExp(
+		`/(?:node-)?${version.replace(/[.+]/g, '\\$&')}(?:-linux-(?:x64|arm64))?/bin/node$`
+	).test(interpreter);
+
+/**
+ * The pm2 processes that run on `version` now, whatever their apps' records say: an app whose
+ * version was changed and that was not started again still runs the old one, and removing it took
+ * the app down at its next crash (audit 2026-12-23). Throws when pm2 cannot be asked.
+ */
+export async function runningOn(version: string): Promise<string[]> {
+	return (await allProcesses())
+		.filter((p) => usesRuntime(p.interpreter, version))
+		.map((p) => p.name)
+		.sort();
+}
+
+/**
+ * The newest release of the same major line for every installed version that has one, kept for the
+ * list of versions: nothing on the page asks the download host. Called nightly; a host that does
+ * not answer leaves what was known.
+ */
+export async function noteNewerRuntimes(db: Db = getDb()): Promise<Record<string, string>> {
+	const newer: Record<string, string> = {};
+	for (const r of await listRuntimes()) {
+		const major = /^v(\d+)\./.exec(r.version)?.[1];
+		if (!major) continue;
+		const { version } = await resolveRuntime(major);
+		if (version && version !== r.version && newerThan(version, r.version))
+			newer[r.version] = version;
+	}
+	setSetting('runtime_newer', newer, db);
+	return newer;
+}
+const parts = (v: string): number[] => v.replace(/^v/, '').split('.').map(Number);
+const newerThan = (a: string, b: string): boolean => {
+	const [x, y] = [parts(a), parts(b)];
+	for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+	return false;
+};
+/** What the last nightly look found: installed version → the newer one of its line. */
+export const newerRuntimes = (db: Db = getDb()): Record<string, string> =>
+	getSetting('runtime_newer', db) ?? {};
 export async function listRuntimes(): Promise<Runtime[]> {
 	if (fake()) return [...fakeRuntimes];
 	return (await agent.call('runtime.list', {}, { timeoutMs: 15_000 })).runtimes;

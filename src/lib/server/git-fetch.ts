@@ -21,6 +21,8 @@ git -C "$1" grep -qI 'filter=lfs' "$2" -- .gitattributes '*/.gitattributes' 2>/d
 /**
  * $1 = folder of the clone; submodules have files of their own. A clone from an account's mirror
  * finds the files in the mirror ($ATC_LFS_STORE): copied, with no transfer and no address to reach.
+ * Once the files are in place the objects under .git go: every kept release held each large file
+ * twice (audit 2026-12-23). Files that stayed pointers keep what was fetched for them.
  */
 export const LFS_SCRIPT = `
 cd "$1"
@@ -33,6 +35,8 @@ else
 	git lfs pull || { echo "!! files in Git LFS could not be fetched: they stay as pointers"; exit 0; }
 fi
 [ ! -f .gitmodules ] || git submodule foreach -q --recursive 'git lfs install --local >/dev/null; git lfs pull || true'
+# the files are written out by now: the copies git keeps beside them would double every release
+find .git -type d -path '*/lfs/objects' -prune -exec rm -rf {} + 2>/dev/null || true
 `.trim();
 
 const step = (name: string, script: string, args: string[]) => ({

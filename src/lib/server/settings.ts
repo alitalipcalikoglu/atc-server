@@ -82,6 +82,8 @@ export const settingSchemas = {
 	}),
 	/** Cloudflare's address list as it was read last; without it the built-in one counts. */
 	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),
+	/** Installed Node versions that have a newer release in their line (app-runtime.ts). */
+	runtime_newer: z.record(z.string().max(40), z.string().max(40)),
 	/** Apps a "keep this path" stopped and still owes a start (release-writes.ts). */
 	persist_restart: z.array(z.string().max(80)).max(1000),
 	/** Deleted sites whose files may still be on the disk (site-leftovers.ts). */

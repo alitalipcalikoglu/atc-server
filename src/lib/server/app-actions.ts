@@ -13,6 +13,7 @@ import {
 	flushAppLogs,
 	installRuntime,
 	listRuntimes,
+	runningOn,
 	removeRuntime,
 	resolveRuntime
 } from '#lib/server/app-runtime.js';
@@ -888,6 +889,10 @@ export async function removeRuntimeAction(event: RequestEvent): Promise<AppOutco
 	if (using.length > 0)
 		return { kind: 'remove', ok: false, error: m.apps_runtime_in_use({ count: using.length }) };
 	return guarded(event, 'runtime.remove', version, async () => {
+		// what runs on it now counts as well: a record changed without a restart is not a free version
+		const names = await runningOn(version);
+		if (names.length > 0)
+			throw new Error(m.apps_runtime_running({ count: names.length, names: names.join(', ') }));
 		await removeRuntime(version);
 	});
 }

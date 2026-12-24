@@ -151,6 +151,23 @@ async function mustBeOn(): Promise<Status> {
 	return s;
 }
 
+/**
+ * Takes the disk limit off an account, where limits are on. The kernel keeps a limit by the
+ * account's number: one that stayed after its account was deleted went to whoever was given the
+ * number next, a new app with a limit nobody set (audit 2026-12-23). Never fails: a limit that
+ * could not be taken off must not keep an account from being made or removed.
+ */
+export async function dropQuota(user: string): Promise<boolean> {
+	try {
+		const s = await status();
+		if (s.state !== 'on') return false;
+		await exec('setquota', ['-u', user, '0', '0', '0', '0', s.mount], { timeoutMs: 30_000 });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 defineOp('quota.set', async ({ user, limitMb }) => {
 	const s = await mustBeOn();
 	const kb = limitMb === null ? 0 : limitMb * 1024;

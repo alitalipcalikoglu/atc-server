@@ -21,6 +21,9 @@ vi.mock('../exec.ts', () => ({
 		return Promise.resolve({ code: 0, stdout: '', stderr: '' });
 	}
 }));
+vi.mock('./quota.ts', () => ({
+	dropQuota: (user: string) => Promise.resolve(void host.calls.push(['dropQuota', user]))
+}));
 vi.mock('./security.ts', () => ({
 	keepSomebodyIn: ({ removeAdmin }: { removeAdmin: string }) =>
 		removeAdmin === host.lastAdmin
@@ -60,6 +63,8 @@ describe('users', () => {
 		expect(add).toEqual(expect.arrayContaining(['useradd', '--system', '--user-group']));
 		// a name is never read as an option
 		expect(add!.slice(-2)).toEqual(['--', 'atc-app-shop']);
+		// a limit the number's last owner left does not pass to the new account
+		expect(host.calls).toContainEqual(['dropQuota', 'atc-app-shop']);
 	});
 
 	// review (whole-project analysis): git ran as the panel's account, which may talk to the root agent
@@ -83,13 +88,15 @@ describe('users', () => {
 
 	it('ends the processes of an account before deleting it, the home only when asked', async () => {
 		await callOp('users.delete', { name: 'ali', removeHome: false });
+		// audit 2026-12-23: the disk limit stayed with the number and went to the next account
 		expect(host.calls).toEqual([
 			['pkill', '-KILL', '-u', 'ali'],
+			['dropQuota', 'ali'],
 			['userdel', '--', 'ali']
 		]);
 		host.calls = [];
 		await callOp('users.delete', { name: 'ali', removeHome: true });
-		expect(host.calls[1]).toEqual(['userdel', '--remove', '--', 'ali']);
+		expect(host.calls[2]).toEqual(['userdel', '--remove', '--', 'ali']);
 	});
 
 	it('touches nothing when the account is the last that can sign in, or reserved', async () => {

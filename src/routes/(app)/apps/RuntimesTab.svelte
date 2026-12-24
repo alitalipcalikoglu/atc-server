@@ -18,7 +18,7 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
-	type Runtime = { version: string; path: string; usedBy: number };
+	type Runtime = { version: string; path: string; usedBy: number; newer: string | null };
 	type Found = { version: string; lts: string | null; installed: boolean };
 
 	let { runtimes, onjob }: { runtimes: readonly Runtime[]; onjob: (jobId: string) => void } =
@@ -122,6 +122,12 @@
 			{
 				label: m.apps_runtime_col_used(),
 				text: (r: Runtime) => m.apps_runtime_used({ count: r.usedBy })
+			},
+			{
+				label: m.apps_runtime_col_newer(),
+				hideBelow: 'sm',
+				text: (r: Runtime) =>
+					r.newer ? m.apps_runtime_newer({ version: r.newer }) : m.apps_runtime_newest()
 			}
 		]}
 	>

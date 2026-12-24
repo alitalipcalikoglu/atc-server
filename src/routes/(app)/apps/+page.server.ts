@@ -13,6 +13,7 @@ import {
 import {
 	appProcesses,
 	listRuntimes,
+	newerRuntimes,
 	summarizeProcess,
 	type Runtime
 } from '#lib/server/app-runtime.js';
@@ -50,6 +51,7 @@ export const load: PageServerLoad = async (event) => {
 		tab === 'apps' ? quotaStatus().catch(() => null) : null
 	]);
 	const usage = runtimeUsage(rows);
+	const newer = newerRuntimes();
 	const accounts = listGitAccounts();
 	const usedBy =
 		tab === 'accounts'
@@ -82,7 +84,8 @@ export const load: PageServerLoad = async (event) => {
 		runtimes: runtimes.map((r) => ({
 			version: r.version,
 			path: r.path,
-			usedBy: usage[r.version] ?? 0
+			usedBy: usage[r.version] ?? 0,
+			newer: newer[r.version] ?? null
 		}))
 	};
 };

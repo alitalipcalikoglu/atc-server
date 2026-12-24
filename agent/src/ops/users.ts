@@ -5,6 +5,7 @@ import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { invalidateIds } from './fs.ts';
 import { keepSomebodyIn } from './security.ts';
+import { dropQuota } from './quota.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { GIT_USER } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -92,6 +93,8 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 		{ timeoutMs: 30_000 }
 	);
 	invalidateIds();
+	// the number may have been somebody's before, with a limit that stayed
+	await dropQuota(name);
 	const u = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((x) => x.name === name);
 	if (!u) throw new AgentError('internal', 'useradd succeeded but the user is missing');
 	return { ok: true as const, uid: u.uid, gid: u.gid };
@@ -101,6 +104,8 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	await keepSomebodyIn({ removeAdmin: name });
 	await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
+	// while the name still has its number: the limit is kept by the number and outlives the account
+	await dropQuota(name);
 	await exec('userdel', [...(removeHome ? ['--remove'] : []), '--', name], { timeoutMs: 60_000 });
 	invalidateIds();
 	return { ok: true as const };

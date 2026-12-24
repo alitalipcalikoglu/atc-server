@@ -1702,6 +1702,19 @@
 	"apps_runtime_remove": "Kaldır…",
 	"apps_runtime_remove_label": "{version} sürümünü kaldır",
 	"apps_runtime_in_use": "{count} uygulama bu sürümü kullanıyor; önce onların sürümünü değiştirin.",
+	"apps_runtime_running": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Bir süreç şu anda bu sürümle çalışıyor ({names}); önce uygulamayı yeniden başlatın.",
+				"countPlural=other": "{count} süreç şu anda bu sürümle çalışıyor ({names}); önce uygulamaları yeniden başlatın."
+			}
+		}
+	],
+	"apps_runtime_col_newer": "Yeni yama",
+	"apps_runtime_newer": "{version} çıktı",
+	"apps_runtime_newest": "Bilinen yenisi yok",
 	"apps_runtime_remove_title": "Node {version} kaldırılsın mı?",
 	"apps_runtime_remove_desc": "{path} dizini silinir. Bu sürümü kullanan uygulama yok; yeniden gerekirse tekrar kurmanız gerekir.",
 	"apps_runtime_remove_submit": "Sürümü kaldır",

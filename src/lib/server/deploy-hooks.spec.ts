@@ -236,6 +236,37 @@ describe('receiveHook', () => {
 		expect(state.started).toHaveLength(2);
 	});
 
+	// audit 2026-12-23: every signed call counted towards the limit, pings and other branches too;
+	// in a busy repository the push of the watched branch got 429 and was never sent again
+	it('counts only pushes that would deploy, and holds one over the limit instead of losing it', () => {
+		vi.useFakeTimers();
+		try {
+			const { row, secret } = enableHook('site', 'blog');
+			for (let i = 0; i < 40; i++)
+				expect(githubPush(row.id, secret, push(`feature-${i}`)).status).toBe(202);
+			expect(githubPush(row.id, secret, push('main')).body.result).toBe('started');
+			// the deploy ends at once every time: thirty starts in a minute are the limit
+			for (let i = 1; i < 30; i++) {
+				state.running.clear();
+				for (const fn of state.finished) fn({ kind: 'deploy:site:blog' });
+				expect(githubPush(row.id, secret, push('main', `${i}`.padStart(40, 'c'))).body.result).toBe(
+					'started'
+				);
+			}
+			state.running.clear();
+			for (const fn of state.finished) fn({ kind: 'deploy:site:blog' });
+			expect(state.started).toHaveLength(30);
+			const over = githubPush(row.id, secret, push('main', OTHER));
+			expect(over).toMatchObject({ status: 202, body: { result: 'queued' } });
+			expect(state.started).toHaveLength(30);
+			// when the limit opens the push that waited is deployed
+			vi.advanceTimersByTime(61_000);
+			expect(state.started).toHaveLength(31);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	// regression (user report): queued pushes lived in memory and a panel restart lost them
 	it('deploys a push that waited for a running deploy after a panel restart', () => {
 		const { row, secret } = enableHook('site', 'blog');

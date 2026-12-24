@@ -63,4 +63,47 @@ describe('the scripts the panel runs as steps', () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	// audit 2026-12-23: every kept release held each file in Git LFS twice, once under .git
+	it('leaves no second copy of the Git LFS files in a release', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'lfs-'));
+		try {
+			const bin = join(dir, 'bin');
+			mkdirSync(bin);
+			const git = (script: string) => {
+				writeFileSync(join(bin, 'git'), `#!/bin/sh\n${script}\n`);
+				chmodSync(join(bin, 'git'), 0o755);
+			};
+			const store = join(dir, 'mirror/lfs');
+			mkdirSync(join(store, 'objects/aa/a1'), { recursive: true });
+			writeFileSync(join(store, 'objects/aa/a1/aaa1'), 'big');
+			const release = (name: string) => {
+				const at = join(dir, name);
+				mkdirSync(join(at, '.git/modules/sub/lfs/objects/cc'), { recursive: true });
+				writeFileSync(join(at, '.git/modules/sub/lfs/objects/cc/ccc3'), 'big');
+				writeFileSync(join(at, 'app.js'), '');
+				return at;
+			};
+			const run = (at: string) =>
+				execFileSync('bash', ['-c', LFS_SCRIPT, 'lfs', at], {
+					env: { PATH: `${bin}:/usr/bin:/bin`, ATC_LFS_STORE: store },
+					encoding: 'utf8'
+				});
+			git('exit 0');
+			const good = release('good');
+			run(good);
+			expect(existsSync(join(good, '.git/lfs/objects'))).toBe(false);
+			expect(existsSync(join(good, '.git/modules/sub/lfs/objects'))).toBe(false);
+			expect(existsSync(join(good, 'app.js'))).toBe(true);
+			// the mirror is nobody's to empty from here
+			expect(existsSync(join(store, 'objects/aa/a1/aaa1'))).toBe(true);
+			// files that could not be written out: what was fetched for them stays
+			git('case "$*" in *checkout*) exit 1;; esac\nexit 0');
+			const bad = release('bad');
+			expect(run(bad)).toContain('they stay as pointers');
+			expect(existsSync(join(bad, '.git/lfs/objects/aa/a1/aaa1'))).toBe(true);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });

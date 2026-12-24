@@ -249,7 +249,12 @@ export function parseEvent(headers: Headers, body: Buffer): HookEvent {
 
 /** Wrong signatures per address: ten in ten minutes lock the address out for ten minutes. */
 const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
-/** Signed requests per hook: a runaway sender cannot queue deploys without end. */
+/**
+ * Pushes per hook that would start a deploy: a runaway sender cannot start deploys without end.
+ * Pings, other events and other branches are not counted: in a busy repository they used up the
+ * limit, the push of the watched branch was refused and its host does not send it again (audit
+ * 2026-12-23). A push over the limit is not lost either: it waits in the queue (`holdPush`).
+ */
 const perHook = new RateLimiter(30, 60_000);
 
 /** A push that arrives while its target deploys waits here (in the database) for that deploy. */
@@ -295,6 +300,30 @@ function queuePush(kind: DeployTarget, targetId: string, db: Db): 'started' | 'q
 	return startQueued(key, db) ? 'started' : 'queued';
 }
 
+/**
+ * A push over the limit: noted in the queue, where a target has one entry however many pushes
+ * came, and started when the limit opens again (or by the end of the deploy that runs now).
+ */
+function holdPush(kind: DeployTarget, targetId: string, waitSeconds: number, db: Db): 'queued' {
+	const key = deployJobKind(kind, targetId);
+	enqueue(key, QUEUE_HANDLER, { kind, targetId }, db);
+	if (!heldPushes.has(key)) {
+		const timer = setTimeout(() => {
+			heldPushes.delete(key);
+			const row = db
+				.select({ status: jobQueue.status })
+				.from(jobQueue)
+				.where(eq(jobQueue.key, key))
+				.get();
+			if (row?.status === 'waiting') startQueued(key, db);
+		}, waitSeconds * 1000);
+		timer.unref();
+		heldPushes.set(key, timer);
+	}
+	return 'queued';
+}
+const heldPushes = new Map<string, ReturnType<typeof setTimeout>>();
+
 // a deploy's queue entry goes when it ends; a push that came meanwhile starts the next one (the
 // newest commit is taken then)
 jobHooks.finished.push((job) => {
@@ -320,8 +349,6 @@ export function receiveHook(
 		badSignatures.fail(ip);
 		return { status: 401, body: { error: 'invalid signature' } };
 	}
-	if (perHook.blockedFor(row.id) > 0) return { status: 429, body: { error: 'too many requests' } };
-	perHook.fail(row.id);
 
 	const event = parseEvent(headers, body);
 	if (event.kind === 'ping') {
@@ -346,7 +373,10 @@ export function receiveHook(
 		record(row.id, 'skipped', event.commit, db);
 		return { status: 202, body: { result: 'skipped', reason: 'already deployed' } };
 	}
-	const result = queuePush(kind, row.targetId, db);
+	const over = perHook.blockedFor(row.id);
+	if (over === 0) perHook.fail(row.id);
+	const result =
+		over > 0 ? holdPush(kind, row.targetId, over, db) : queuePush(kind, row.targetId, db);
 	record(row.id, result, event.commit, db);
 	audit(
 		HOOK_ACTOR,

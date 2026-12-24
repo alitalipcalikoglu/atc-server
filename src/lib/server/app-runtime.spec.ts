@@ -9,6 +9,8 @@ import {
 	fakeSetProcess,
 	installRuntime,
 	listRuntimes,
+	runningOn,
+	usesRuntime,
 	type AppProcess
 } from './app-runtime.js';
 import { getJob, resetJobs } from './jobs.js';
@@ -21,6 +23,20 @@ describe('app runtime fake seam', () => {
 	afterEach(() => {
 		delete process.env.ATC_E2E_FAKE_STATS;
 		resetJobs();
+	});
+
+	// audit 2026-12-23: only the saved choice was looked at before a version was removed; an app
+	// whose choice had changed without a restart still ran the old one
+	it('knows which processes run on a Node version', async () => {
+		const bin = '/opt/atc-server/runtimes/node-v22.11.0-linux-arm64/bin/node';
+		expect(usesRuntime(bin, 'v22.11.0')).toBe(true);
+		expect(usesRuntime(bin, 'v22.11.1')).toBe(false);
+		expect(usesRuntime(bin, 'v2.11.0')).toBe(false);
+		expect(usesRuntime('/opt/atc-server/runtime/node/bin/node', 'v22.11.0')).toBe(false);
+		expect(usesRuntime(null, 'v22.11.0')).toBe(false);
+		fakeSetProcess('app-runs-old', 'online');
+		expect(await runningOn('v26.15.0')).toContain('app-runs-old');
+		expect(await runningOn('v20.1.0')).toEqual([]);
 	});
 
 	it('tracks process state through actions', async () => {
