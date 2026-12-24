@@ -2,7 +2,7 @@
 // at once wherever the unit's state is shown (no request); other changes reload only the data of
 // the scopes they touch, a moment later and together. Right after this tab reloaded its own data
 // (its own action) the echo of that action is skipped.
-import { invalidate } from '$app/navigation';
+import { invalidate, invalidateAll } from '$app/navigation';
 import { SvelteMap } from 'svelte/reactivity';
 import { createSseClient } from '#lib/sse-client.svelte.js';
 import { REFRESH, type RefreshScope } from '#lib/refresh.js';
@@ -82,6 +82,14 @@ export const live = {
 		const close = sse.start(() => '/api/live', {
 			// what changed while the stream was away is not known: the pages' own data counts again
 			onopen: () => units.clear(),
+			// a panel that answers and still refuses the stream: the session ended. The page's own
+			// data is asked for once, which leads to the sign-in. One that does not answer (it is
+			// restarting) is left alone: a reload would put the browser's error page there.
+			onstuck: () =>
+				void fetch('/api/health', { cache: 'no-store' }).then(
+					(r) => (r.ok ? invalidateAll() : undefined),
+					() => undefined
+				),
 			events: {
 				unit: (data) => {
 					const e = parse(data);

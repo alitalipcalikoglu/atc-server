@@ -97,9 +97,11 @@ function targetNow(
  * not run while the site is not published. An address check is left as it is.
  */
 export function syncChecks(db: Db = getDb()): void {
+	// every minute: without a check that follows a site or an app, nothing of them is read
+	const following = listChecks(db).filter((row) => row.targetKind !== 'url');
+	if (following.length === 0) return;
 	const targets = loadTargets(db);
-	for (const row of listChecks(db)) {
-		if (row.targetKind === 'url') continue;
+	for (const row of following) {
 		const t = targetNow(row, db, targets);
 		if (!t) {
 			db.delete(uptimeCheck).where(eq(uptimeCheck.id, row.id)).run();
@@ -873,6 +875,26 @@ export function uptimePercents(
 	db: Db = getDb(),
 	now = new Date()
 ): Map<string, Record<UptimeRange, number | null>> {
+	return percentsOf(db, now);
+}
+/** The page's own percents hold this long: checks run once a minute, and each adds one sample. */
+export const PERCENTS_KEEP_MS = 20_000;
+let percentsKept: { at: number; value: ReturnType<typeof percentsOf> } | null = null;
+/**
+ * The percents of the panel's database for the Uptime page. The sums run on the main thread and
+ * take a third of a second with 500 checks; every load and refresh of the page ran them again
+ * (audit 2026-12-23). A check run by hand forgets them (`forgetPercents`).
+ */
+export function uptimePercentsKept(
+	now = Date.now(),
+	read: () => ReturnType<typeof percentsOf> = () => percentsOf(getDb(), new Date(now))
+): ReturnType<typeof percentsOf> {
+	if (!percentsKept || now - percentsKept.at >= PERCENTS_KEEP_MS || now < percentsKept.at)
+		percentsKept = { at: now, value: read() };
+	return percentsKept.value;
+}
+export const forgetPercents = (): void => void (percentsKept = null);
+function percentsOf(db: Db, now: Date): Map<string, Record<UptimeRange, number | null>> {
 	const out = new Map<string, Record<UptimeRange, number | null>>();
 	const boundary = summedUntil(db);
 	const bound = Date.parse(boundary);

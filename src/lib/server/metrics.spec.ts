@@ -14,7 +14,9 @@ import {
 	type Stats,
 	nextSampleMs,
 	SAMPLE_MS,
-	BUSY_SAMPLE_MS
+	IDLE_SAMPLE_MS,
+	keepSample,
+	resetSampler
 } from './metrics.js';
 
 const stats = (at: string, cpu: number): Stats => ({
@@ -177,17 +179,47 @@ describe('metrics', () => {
 		rules();
 	});
 
-	it('samples less often while the machine is busy and no one watches', () => {
-		const stats = (usagePct: number, load: number) =>
-			({ cpu: { usagePct, cores: [0, 0] }, loadavg: [load, 0, 0] }) as unknown as Parameters<
-				typeof nextSampleMs
-			>[0];
-		expect(nextSampleMs(null, false)).toBe(SAMPLE_MS);
-		expect(nextSampleMs(stats(20, 1), false)).toBe(SAMPLE_MS);
-		expect(nextSampleMs(stats(95, 1), false)).toBe(BUSY_SAMPLE_MS);
-		expect(nextSampleMs(stats(20, 5), false)).toBe(BUSY_SAMPLE_MS);
-		// a page with live charts keeps the usual pace
-		expect(nextSampleMs(stats(95, 5), true)).toBe(SAMPLE_MS);
+	// audit 2026-12-23: an idle server was sampled every 5 s, and each sample was a write of its own
+	it('samples less often while no one watches', () => {
+		expect(nextSampleMs(false)).toBe(IDLE_SAMPLE_MS);
+		expect(nextSampleMs(true)).toBe(SAMPLE_MS);
+		expect(IDLE_SAMPLE_MS).toBeGreaterThan(SAMPLE_MS);
+	});
+
+	it('writes the samples of a minute together while no one watches, each at once for a page', () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		resetSampler();
+		const raw = () => db.select().from(metricSample).where(eq(metricSample.bucket, 'raw')).all();
+		const at = Date.UTC(2026, 11, 24, 10, 0, 0);
+		const point = (ms: number): Point => ({
+			at: new Date(ms).toISOString(),
+			cpuPct: 10,
+			memUsed: 1,
+			memTotal: 2,
+			swapUsed: 0,
+			load1: 0,
+			netRx: 0,
+			netTx: 0,
+			diskRead: 0,
+			diskWrite: 0,
+			processes: 1
+		});
+		// the first one starts a minute
+		keepSample(db, point(at), at, false);
+		expect(raw()).toHaveLength(1);
+		keepSample(db, point(at + 15_000), at + 15_000, false);
+		keepSample(db, point(at + 30_000), at + 30_000, false);
+		expect(raw()).toHaveLength(1);
+		// somebody opens the hour's chart: what is held is there
+		expect(history('1h', db, at + 31_000)).toHaveLength(3);
+		keepSample(db, point(at + 45_000), at + 45_000, true);
+		expect(raw()).toHaveLength(4);
+		keepSample(db, point(at + 60_000), at + 60_000, false);
+		expect(raw()).toHaveLength(4);
+		keepSample(db, point(at + 75_000), at + 75_000, false);
+		expect(raw()).toHaveLength(6);
+		resetSampler();
 	});
 
 	// concurrency report 7.6: 30 days were read as 2880 quarter-hour rows per chart

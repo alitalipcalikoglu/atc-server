@@ -41,6 +41,41 @@ function send(sock: Socket, frame: ServerFrame) {
 	if (line !== null) sock.write(line);
 }
 
+/**
+ * Bytes of events that may wait for the panel to read them. Events were written whatever the
+ * reader did: a log that ran faster than it was read (a build, a container that prints in a loop)
+ * grew in the agent's memory without a bound (audit 2026-12-23).
+ */
+export const EVENT_BACKLOG_MAX = 8 * 1024 * 1024;
+/**
+ * What becomes of an event while that much waits. Who follows a log is ended: the page asks again
+ * and gets the last lines. A job is never ended for its reader's sake: its line is left out, and
+ * counted, so that the log says so where lines are missing.
+ */
+export const eventFate = (backlog: number, follower: boolean): 'send' | 'drop' | 'end' =>
+	backlog <= EVENT_BACKLOG_MAX ? 'send' : follower ? 'end' : 'drop';
+/** The line that stands where others were left out. */
+export const leftOutLine = (count: number): string =>
+	`(${count} line${count === 1 ? ' was' : 's were'} left out here: written faster than read)`;
+
+/**
+ * Calls `fn` once when the socket has room again, and also when it closed or the operation was
+ * stopped: a wait for room on a connection that went away never ended, and held the file it read
+ * from open (audit 2026-12-23).
+ */
+export function whenRoom(sock: Socket, signal: AbortSignal, fn: () => void): void {
+	const once = (): void => {
+		sock.off('drain', once);
+		sock.off('close', once);
+		signal.removeEventListener('abort', once);
+		fn();
+	};
+	if (sock.destroyed || signal.aborted) return void fn();
+	sock.once('drain', once);
+	sock.once('close', once);
+	signal.addEventListener('abort', once, { once: true });
+}
+
 function toAgentError(err: unknown): AgentError {
 	if (err instanceof AgentError) return err;
 	log.error({ err }, 'unhandled error in op');
@@ -122,6 +157,7 @@ export async function handleLine(
 	// they are worked out reaches it, and it never starts for nobody
 	const ac = new AbortController();
 	inflight.set(id, ac);
+	if (isFollower(op)) followers.add(ac);
 	let resources: Awaited<ReturnType<typeof resourcesOf>>;
 	try {
 		resources = await resourcesOf(op, p.data);
@@ -165,16 +201,30 @@ export async function handleLine(
 		guard = await guardDisk(op, p.data as never, () => ac.abort(), {
 			docker: async () => [await dockerRoot(), '/var/lib/containerd']
 		});
+		const follower = isFollower(op);
+		let leftOut = 0;
 		const ctx = {
 			id,
 			emit: (event: 'log' | 'progress', data: unknown) => {
 				if (event === 'progress') guard?.seen(data);
+				// only what is a line of text or a figure may be left out: a piece of a file or of a
+				// terminal is data, and its sender waits for room itself (`onDrain`)
+				const text =
+					event === 'progress' || typeof (data as { line?: unknown } | null)?.line === 'string';
+				const fate = text || follower ? eventFate(sock.writableLength, follower) : 'send';
+				if (fate === 'end') return ac.abort();
+				// of progress only the newest matters: the next one says it again
+				if (fate === 'drop') return void (event === 'log' && leftOut++);
+				if (leftOut > 0 && event === 'log') {
+					send(sock, { id, event, data: { line: leftOutLine(leftOut), stream: 'err' } });
+					leftOut = 0;
+				}
 				send(sock, { id, event, data });
 			},
 			room: (bytes: number) => guard?.room(bytes) ?? Promise.resolve(),
 			signal: ac.signal,
 			backlog: () => sock.writableLength,
-			onDrain: (fn: () => void) => void sock.once('drain', fn)
+			onDrain: (fn: () => void) => whenRoom(sock, ac.signal, fn)
 		};
 		const run = (): Promise<unknown> =>
 			withSignal(ac.signal, () =>
@@ -207,10 +257,27 @@ export async function handleLine(
 		(ended as (() => void) | null)?.();
 		claim();
 		inflight.delete(id);
+		followers.delete(ac);
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;
 		// Routine ops (stats every 5 s) stay out of the journal; slow ones are worth a line.
 		log[ms > 1000 ? 'info' : 'debug']({ op, ms: Math.round(ms) }, 'op');
 	}
+}
+
+/** Operations that follow something for as long as somebody listens, and never end by themselves. */
+export const isFollower = (op: string): boolean => op.endsWith('.follow');
+const followers = new Set<AbortController>();
+/**
+ * Ends what follows a log or the events, at the agent's stop. Each of them holds a program
+ * (`journalctl -f`, `tail -F`) that only its own signal ends, and systemd ends the agent alone
+ * (`KillMode=process`, so that work under way lives on): they stayed behind at every restart
+ * (audit 2026-12-23). Returns how many were ended.
+ */
+export function endFollowers(): number {
+	const n = followers.size;
+	for (const ac of followers) ac.abort();
+	followers.clear();
+	return n;
 }
 
 const connections = new Set<Map<string, AbortController>>();

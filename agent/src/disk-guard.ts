@@ -193,7 +193,8 @@ export async function belowFloor(
 
 /**
  * How often a running operation's disks are looked at. A fast disk takes a gigabyte a second, and the
- * floor of a small one is 256 MB; a look costs a few microseconds.
+ * floor of a small one is 256 MB. A look is one `statfs` per disk; the mount table behind it is read
+ * once a second (`TABLE_KEEP_MS`), not for every look.
  */
 export const LOOK_MS = 200;
 

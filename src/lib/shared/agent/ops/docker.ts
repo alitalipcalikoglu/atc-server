@@ -37,8 +37,17 @@ export const dockerOps = {
 		result: z.object({ ok: z.literal(true), version: z.string().nullable() })
 	},
 	'docker.containers': {
+		/**
+		 * `images: false`: the image of each container as the engine lists it. The name behind a bare
+		 * image id and whether a newer copy waits cost up to three more questions per container; who
+		 * only wants addresses and states does not ask them.
+		 */
 		params: z
-			.object({ all: z.boolean().default(true), managed: z.boolean().default(false) })
+			.object({
+				all: z.boolean().default(true),
+				managed: z.boolean().default(false),
+				images: z.boolean().optional()
+			})
 			.strict(),
 		result: z.object({ containers: z.array(dockerContainer) })
 	},

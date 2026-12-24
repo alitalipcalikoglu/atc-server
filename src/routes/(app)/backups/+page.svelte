@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
+	import { laterVisible } from '#lib/visible.js';
 	import { REFRESH } from '#lib/refresh.js';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import DocsLink from '#lib/components/app/DocsLink.svelte';
@@ -23,8 +24,7 @@
 	const PENDING_RETRY_MS = 3000;
 	$effect(() => {
 		if (!data.pending) return;
-		const t = setTimeout(() => void invalidate(REFRESH.backups), PENDING_RETRY_MS);
-		return () => clearTimeout(t);
+		return laterVisible(() => void invalidate(REFRESH.backups), PENDING_RETRY_MS);
 	});
 
 	let active = $state<ActiveBackup>(null);

@@ -70,3 +70,25 @@ it('counts a device connected while its handshake is recent', () => {
 	expect(connectedPeers(text, 870)).toEqual(['AAA=', 'CCC=']);
 	expect(connectedPeers('', 1000)).toEqual([]);
 });
+
+// audit 2026-12-23: every unit that changed was read with a program of its own, the mounts, scopes
+// and one-command units that change all the time included; the pages show services
+it('tells the changes of services, not of what systemd makes for a moment', async () => {
+	const { isShownUnit } = await import('./events.ts');
+	for (const name of [
+		'nginx.service',
+		'atc-panel.service',
+		'pm2-root.service',
+		'getty@tty1.service'
+	])
+		expect(isShownUnit(name)).toBe(true);
+	for (const name of [
+		'run-r0a1b2c3d4e5f.service',
+		'run-u412.service',
+		'session-12.scope',
+		'mnt-disk.mount',
+		'apt-daily.timer',
+		'user.slice'
+	])
+		expect(isShownUnit(name)).toBe(false);
+});

@@ -109,9 +109,27 @@ export async function withInstances(list: readonly Pm2Process[]): Promise<Pm2Pro
 		}
 		out.push({ ...p, memoryBytes, cpuPct: Math.max(0, Math.round(cpuPct * 10) / 10) });
 	}
-	// a list of one app must not drop the readings of the others; ended processes go with the next full one
-	readings = list.length > 1 ? next : new Map([...readings, ...next]);
+	readings = keptReadings(readings, next, list.length > 1, performance.now());
 	return out;
+}
+/** A reading older than this is of a process that ended, or of an app nobody looks at any more. */
+const READING_KEPT_MS = 10 * 60_000;
+/**
+ * The readings the next look compares with. A whole list replaces them; a list of one app must not
+ * drop those of the others, so it is added to them. On a server with one app every list is such a
+ * list: the readings of processes that had ended were kept for ever, one for each short-lived child
+ * the app ever started (audit 2026-12-23). What was not read again for ten minutes goes.
+ */
+export function keptReadings<R extends { at: number }>(
+	old: ReadonlyMap<number, R>,
+	next: ReadonlyMap<number, R>,
+	whole: boolean,
+	now: number
+): Map<number, R> {
+	if (whole) return new Map(next);
+	const kept = new Map([...old].filter(([, r]) => now - r.at < READING_KEPT_MS));
+	for (const [pid, r] of next) kept.set(pid, r);
+	return kept;
 }
 
 /** Replaces the instances one by one; ends when none of the old ones is left. */

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { openEvents } from './events.js';
@@ -140,5 +140,58 @@ describe('containers', () => {
 		await look('running', 'Up Less than a second');
 		await look('restarting', 'Restarting (1) 5 seconds ago');
 		expect(open()).toEqual(['container.crashed web: web kapsayıcısı sürekli yeniden başlıyor']);
+	});
+});
+
+// audit 2026-12-23: each app and each container that was well asked the database on its own, every
+// minute, whether it had an event to close
+describe('what a look costs', () => {
+	const asked = (run: () => unknown): number => {
+		const prepare = vi.spyOn(db.$client, 'prepare');
+		run();
+		const n = prepare.mock.calls.length;
+		prepare.mockRestore();
+		return n;
+	};
+	const apps = (n: number): AppState[] =>
+		Array.from({ length: n }, (_, i) => ({
+			id: `a${i}`,
+			name: `A${i}`,
+			status: 'online',
+			restarts: 0
+		}));
+
+	it('does not grow with the number of apps that are well', () => {
+		evaluateAppCrashes(apps(40), deps());
+		const one = asked(() => evaluateAppCrashes(apps(1), deps()));
+		const many = asked(() => evaluateAppCrashes(apps(40), deps()));
+		expect(many).toBe(one);
+	});
+
+	it('still closes the event of the one that is well again', () => {
+		const list = apps(3);
+		evaluateAppCrashes(list, deps());
+		evaluateAppCrashes([{ ...list[1], status: 'errored', restarts: 16 }, list[0], list[2]], deps());
+		expect(open()).toEqual(['app.crashed a1: A1 durdu']);
+		for (let i = 0; i < 10; i++) evaluateAppCrashes(list, deps());
+		expect(open()).toEqual([]);
+	});
+
+	it('does not grow with the number of containers that run', async () => {
+		const running = (n: number): ContainerState[] =>
+			Array.from({ length: n }, (_, i) => ({
+				name: `c${i}`,
+				state: 'running',
+				status: 'Up 2 hours'
+			}));
+		const never = () => Promise.resolve(false);
+		await evaluateContainerCrashes(running(40), never, deps());
+		const prepare = vi.spyOn(db.$client, 'prepare');
+		await evaluateContainerCrashes(running(1), never, deps());
+		const one = prepare.mock.calls.length;
+		await evaluateContainerCrashes(running(40), never, deps());
+		const many = prepare.mock.calls.length - one;
+		prepare.mockRestore();
+		expect(many).toBe(one);
 	});
 });

@@ -10,6 +10,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker.js';
 import { log } from '#lib/server/log.js';
+import { streamOp } from '#lib/server/agent/stream.js';
 import {
 	applyCaddy,
 	listSites,
@@ -135,7 +136,9 @@ export async function checkContainer(
 
 /** Fills in the addresses without loading the proxy (the caller does that next). */
 export async function resolveContainerSites(): Promise<void> {
-	refreshAddresses(await listContainers(true));
+	// a first site of a container: its events are followed from now on
+	watch?.look();
+	refreshAddresses(await listContainers(true, false));
 }
 
 /**
@@ -164,33 +167,134 @@ const tracker = new LoadTracker();
 /** Follows containers that moved, stopped or came back. A failed load is tried again next time. */
 export async function syncContainerSites(): Promise<void> {
 	if (!listSites().some((s) => s.kind === 'container')) return;
-	if (refreshAddresses(await listContainers(true))) tracker.changed();
+	if (refreshAddresses(await listContainers(true, false))) tracker.changed();
 	await tracker.catchUp(() => applyCaddy());
 }
 
 /** Right after the panel itself changed containers; the regular round catches what fails here. */
 export const followContainers = (): Promise<void> => syncContainerSites().catch(() => undefined);
 
-const SYNC_MS = 5_000;
+/**
+ * The whole list is read this often whatever Docker tells: what an event stream missed (an agent
+ * that is older than the panel, a stream that ended unseen) is found by then.
+ */
+export const SAFETY_SYNC_MS = 5 * 60_000;
+/** The stand-in of the tests has no events: it is asked as often as the real one used to be. */
+const FAKE_SYNC_MS = 5_000;
+/** Docker tells a restart as several events (die, stop, start): the list is read once after them. */
+const SETTLE_MS = 500;
+/** After the panel's start: the containers may have moved while it was away. */
+const FIRST_ROUND_MS = 5_000;
+const RETRY_MS: [number, number] = [5_000, 60_000];
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+export type ContainerWatch = {
+	/** Starts or ends the event stream as container sites come and go; no reading of the list. */
+	look(): void;
+	stop(): void;
+	readonly following: boolean;
+};
+/**
+ * Follows Docker's own events while a site leads to a container, and reads the list when one says
+ * that a container changed. The list was read every five seconds for as long as the panel ran, a
+ * heavy question each time, although nothing had happened for days (audit 2026-12-23).
+ */
+export function watchContainers(o: {
+	wanted: () => boolean;
+	sync: () => Promise<void>;
+	follow: (onEvent: () => void) => { done: Promise<unknown>; close: () => void };
+	settleMs?: number;
+	retryMs?: [number, number];
+}): ContainerWatch {
+	const [first, max] = o.retryMs ?? RETRY_MS;
+	let stream: ReturnType<typeof o.follow> | null = null;
+	let settle: ReturnType<typeof setTimeout> | undefined;
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	let wait = first;
+	let stopped = false;
+	const changed = (): void => {
+		wait = first;
+		clearTimeout(settle);
+		settle = setTimeout(() => void o.sync().catch(() => undefined), o.settleMs ?? SETTLE_MS);
+		settle.unref();
+	};
+	const look = (): void => {
+		if (stopped) return;
+		if (!o.wanted()) {
+			clearTimeout(retry);
+			retry = undefined;
+			const s = stream;
+			stream = null;
+			s?.close();
+			return;
+		}
+		if (stream || retry) return;
+		const s = o.follow(changed);
+		stream = s;
+		void s.done
+			.catch(() => undefined)
+			.then(() => {
+				if (stream !== s) return;
+				stream = null;
+				if (stopped) return;
+				// the agent restarted or does not know the stream: again later, the safety round meanwhile
+				retry = setTimeout(() => {
+					retry = undefined;
+					look();
+				}, wait);
+				retry.unref();
+				wait = Math.min(wait * 2, max);
+			});
+	};
+	return {
+		look,
+		stop: () => {
+			stopped = true;
+			clearTimeout(settle);
+			clearTimeout(retry);
+			stream?.close();
+			stream = null;
+		},
+		get following() {
+			return stream !== null;
+		}
+	};
+}
+
+const hasContainerSites = (): boolean => listSites().some((s) => s.kind === 'container');
+let watch: ContainerWatch | null = null;
 
 /** Containers are also changed outside the panel (compose, a crash, a reboot), so this keeps looking. */
 export function startContainerSites(): void {
 	if (timer) return;
 	let failing = false;
-	const round = async () => {
+	const sync = async (): Promise<void> => {
 		try {
 			await syncContainerSites();
 			failing = false;
 		} catch (err) {
-			// said once, not every five seconds while Docker is stopped
+			// said once, not at every look while Docker is stopped
 			if (!failing) log.warn({ err }, 'container sites not refreshed');
 			failing = true;
 		}
-		timer = setTimeout(() => void round(), SYNC_MS);
+	};
+	if (!fake())
+		watch = watchContainers({
+			wanted: hasContainerSites,
+			sync,
+			follow: (onEvent) =>
+				streamOp('docker.events.follow', {}, (event) => {
+					if (event === 'log') onEvent();
+				})
+		});
+	const every = fake() ? FAKE_SYNC_MS : SAFETY_SYNC_MS;
+	const round = async () => {
+		watch?.look();
+		await sync();
+		timer = setTimeout(() => void round(), every);
 		timer.unref();
 	};
-	timer = setTimeout(() => void round(), SYNC_MS);
+	timer = setTimeout(() => void round(), FIRST_ROUND_MS);
 	timer.unref();
 }
 

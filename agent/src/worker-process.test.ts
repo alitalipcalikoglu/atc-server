@@ -25,6 +25,7 @@ vi.mock('./exec.ts', async (orig) => ({
 const {
 	chooseExpansion,
 	endLeftovers,
+	leftoverWait,
 	leftoverUnits,
 	signalStrays,
 	startWorkers,
@@ -79,6 +80,23 @@ describe('the workers of an agent that is gone', () => {
 			pause: () => Promise.resolve()
 		});
 		expect(did).toEqual(['stop', 'kill', 'stop', 'kill', 'stop']);
+	});
+
+	// audit 2026-12-23: one that cannot be killed was asked to end and looked for every few seconds
+	it('are looked for less and less often, and asked to end only in the first rounds', async () => {
+		const did: string[] = [];
+		const waits: number[] = [];
+		let rounds = 0;
+		await endLeftovers({
+			stop: () => (did.push('stop'), Promise.resolve()),
+			kill: () => (did.push('kill'), rounds++, Promise.resolve()),
+			alive: () => Promise.resolve(rounds < 8),
+			pause: (ms) => (ms === undefined ? undefined : waits.push(ms), Promise.resolve())
+		});
+		expect(did.filter((d) => d === 'stop')).toHaveLength(3);
+		expect(did.filter((d) => d === 'kill')).toHaveLength(8);
+		expect(waits).toEqual([1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000]);
+		expect(leftoverWait(40)).toBe(60_000);
 	});
 
 	// review: started without systemd-run they are in no slice, live on after the agent, and nobody

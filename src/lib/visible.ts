@@ -32,6 +32,31 @@ export function everyVisible(fn: () => void, ms: number): () => void {
 }
 
 /**
+ * Calls `fn` once, `ms` from now, or when the page shows again if it is hidden then: the next
+ * question of a chain of them (ask, wait for the answer, ask again) is not asked from a tab nobody
+ * looks at. Returns the cancel function.
+ */
+export function laterVisible(fn: () => void, ms: number): () => void {
+	let done = false;
+	const run = () => {
+		if (done) return;
+		if (hidden()) return;
+		done = true;
+		document.removeEventListener('visibilitychange', run);
+		fn();
+	};
+	const timer = setTimeout(() => {
+		document.addEventListener('visibilitychange', run);
+		run();
+	}, ms);
+	return () => {
+		done = true;
+		clearTimeout(timer);
+		document.removeEventListener('visibilitychange', run);
+	};
+}
+
+/**
  * Calls `onHidden` once the page has stayed hidden for `graceMs` (a quick tab switch keeps a live
  * stream open), and `onVisible` when it shows again after that. Returns the stop function.
  */

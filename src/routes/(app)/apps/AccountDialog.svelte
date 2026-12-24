@@ -1,6 +1,7 @@
 <script lang="ts">
 	// "Add account" (GitHub, GitLab, Gitea/Forgejo): paste a personal access token, or run the OAuth device flow with the
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
+	import { laterVisible } from '#lib/visible.js';
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { toast } from '#lib/toast.js';
@@ -48,7 +49,7 @@
 	let session = $state<Session | null>(null);
 	let device = $state<DeviceState | null>(null);
 	let pollError = $state<string | null>(null);
-	let timer: ReturnType<typeof setTimeout> | null = null;
+	let cancelPoll: (() => void) | null = null;
 
 	const modes = [
 		{ value: 'pat' as const, label: m.git_accounts_mode_pat() },
@@ -56,11 +57,16 @@
 	];
 
 	function stopPolling(): void {
-		if (timer) clearTimeout(timer);
-		timer = null;
+		cancelPoll?.();
+		cancelPoll = null;
 	}
 	function reset(): void {
 		stopPolling();
+		// the server asks GitHub until the code runs out: an attempt that was given up is told so
+		if (session && device?.status !== 'done')
+			void fetch(`/api/git/device/${session.id}`, { method: 'DELETE', keepalive: true }).catch(
+				() => undefined
+			);
 		token = '';
 		session = null;
 		device = null;
@@ -80,7 +86,7 @@
 			const state = (await res.json()) as DeviceState;
 			device = state;
 			if (state.status === 'pending') {
-				timer = setTimeout(() => void poll(id), 2000);
+				cancelPoll = laterVisible(() => void poll(id), 2000);
 				return;
 			}
 			if (state.status === 'done') {

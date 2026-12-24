@@ -42,6 +42,7 @@ export function recordPeers(peers: readonly Peer[], db: Db = getDb()): void {
 /** The five-minute look; asks the agent nothing while the VPN is off or has no device. */
 export async function sampleVpn(db: Db = getDb()): Promise<void> {
 	if (!getVpn(db)?.enabled || listDevices(db).length === 0) return;
-	const status = await vpnAgent().call('vpn.status', {}, { timeoutMs: 20_000 });
+	// the devices alone: the whole status starts five programs for what the page shows
+	const status = await vpnAgent().call('vpn.peers', {}, { timeoutMs: 20_000 });
 	if (status.active) recordPeers(status.peers, db);
 }

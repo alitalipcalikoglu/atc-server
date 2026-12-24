@@ -113,3 +113,41 @@ it('says when a path is not there', async () => {
 		disk: expect.stringMatching(/^\d+:\d+$/) as string
 	});
 });
+
+// audit 2026-12-23: every look of a running operation read and parsed the mount table again, five
+// times a second for each of its paths
+it('reads the mount table once for the questions of a second, and again for a fresh one', async () => {
+	let at = 0;
+	const table = vi.fn(() => Promise.resolve(parseMounts(TABLE)));
+	const ask = diskAsker({
+		mounts: table,
+		real: (p) => Promise.resolve(p),
+		local: () => Promise.resolve(answer),
+		now: () => at
+	});
+	await Promise.all([ask('/srv/a'), ask('/srv/b'), ask('/srv/c')]);
+	at += 400;
+	await ask('/srv/a');
+	expect(table).toHaveBeenCalledTimes(1);
+	await ask('/srv/a', true);
+	expect(table).toHaveBeenCalledTimes(2);
+	at += 1000;
+	await ask('/srv/a');
+	expect(table).toHaveBeenCalledTimes(3);
+});
+
+it('does not answer the next second from a mount table that could not be read', async () => {
+	const table = vi
+		.fn<() => Promise<ReturnType<typeof parseMounts>>>()
+		.mockRejectedValueOnce(new Error('EIO'))
+		.mockResolvedValue(parseMounts(TABLE));
+	const ask = diskAsker({
+		mounts: table,
+		real: (p) => Promise.resolve(p),
+		local: () => Promise.resolve(answer),
+		now: () => 0
+	});
+	await expect(ask('/srv/a')).rejects.toThrow('EIO');
+	expect(await ask('/srv/a')).toMatchObject({ bsize: answer.bsize });
+	expect(table).toHaveBeenCalledTimes(2);
+});

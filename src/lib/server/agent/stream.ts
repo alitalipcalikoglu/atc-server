@@ -66,3 +66,33 @@ export function streamOp<N extends OpName>(
 	done.catch(() => {});
 	return { done, close: () => sock.destroy() };
 }
+
+/** Why a followed stream is over, for the page that showed it. */
+export type FollowEnd = { reason: 'ended' | 'failed'; message?: string };
+
+/**
+ * Follows a stream of the agent for a page. `onEnd` when the agent ends it on its own (the
+ * container or the app stopped, the agent restarted): the three log pages only ever got the way to
+ * close it, so a stream that was over stayed open towards the browser, silent, and the browser
+ * had no reason to ask again (audit 2026-12-23). Not called after `close()`.
+ */
+export function followOp<N extends OpName>(
+	op: N,
+	params: OpParams<N>,
+	onEvent: (event: string, data: unknown) => void,
+	onEnd?: (end: FollowEnd) => void,
+	open: typeof streamOp = streamOp
+): () => void {
+	let closed = false;
+	const stream = open(op, params, onEvent);
+	void stream.done.then(
+		() => !closed && onEnd?.({ reason: 'ended' }),
+		(err: unknown) =>
+			!closed &&
+			onEnd?.({ reason: 'failed', message: err instanceof Error ? err.message : String(err) })
+	);
+	return () => {
+		closed = true;
+		stream.close();
+	};
+}

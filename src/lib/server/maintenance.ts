@@ -307,7 +307,7 @@ export async function trimDeployLogs(db: Db = getDb()): Promise<number> {
 			.select({ id: deploy.id })
 			.from(deploy)
 			.where(and(eq(deploy.targetKind, kind as 'app' | 'site'), eq(deploy.targetId, id.join(':'))))
-			.orderBy(desc(deploy.startedAt), desc(deploy.id))
+			.orderBy(desc(deploy.id))
 			.limit(DEPLOY_LOGS_WHOLE)
 			.all())
 			whole.add(r.id);

@@ -2,6 +2,7 @@
 	// Progress of one panel update run: status, phase, outcome and the live log. Polls the run every
 	// UPDATE_POLL_MS; while the panel restarts the request fails, which is shown as "restarting" and
 	// the polling goes on until the new panel answers. Shown in the update window and in the job tray.
+	import { laterVisible } from '#lib/visible.js';
 	import { untrack, type Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
@@ -46,7 +47,7 @@
 			restarting = false;
 		});
 		let stopped = false;
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		let cancel: (() => void) | undefined;
 		const poll = async (): Promise<void> => {
 			let outcome: ReturnType<typeof pollOutcome>;
 			try {
@@ -66,12 +67,13 @@
 					return;
 				}
 			}
-			timer = setTimeout(() => void poll(), UPDATE_POLL_MS);
+			// not from a tab nobody looks at: the next question waits until it shows again
+			cancel = laterVisible(() => void poll(), UPDATE_POLL_MS);
 		};
 		void poll();
 		return () => {
 			stopped = true;
-			clearTimeout(timer);
+			cancel?.();
 		};
 	});
 

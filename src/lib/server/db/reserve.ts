@@ -10,7 +10,7 @@
 // removed has to grow again. Beside the database lies a file only for that (`<db>-room`): a start
 // takes what it needs from it. (Found by trying: a panel restarted on a full disk did not open its
 // database at all, SQLITE_IOERR_SHMSIZE.)
-import { statfs } from 'node:fs/promises';
+import { open, statfs } from 'node:fs/promises';
 import Database from 'better-sqlite3';
 import type { Db } from './index.js';
 import { onOwnThread } from './thread.js';
@@ -65,6 +65,10 @@ export async function keepReserve(db: Db, stat = statfs): Promise<boolean> {
 	if (whole && sizeOf(roomFile(file)) >= ROOM_BYTES) return false;
 	const disk = await stat(file);
 	if (disk.bavail * disk.bsize < DISK_LEFT) return false;
+	// only the file beside the database is short (every start of the panel takes a part of it): no
+	// database is needed for that, and a thread with a connection of its own left 1.5 MB behind in
+	// the process each time (audit 2026-12-23)
+	if (whole) return fillRoom(roomFile(file), ROOM_BYTES, PIECE);
 	// on a thread of its own: 12 MB written to the disk and waited for held the panel up for as long
 	return onOwnThread<boolean>(file, MAKE, false, {
 		room: roomFile(file),
@@ -74,6 +78,23 @@ export async function keepReserve(db: Db, stat = statfs): Promise<boolean> {
 		pieces: Math.ceil(Math.max(RESERVE_BYTES - free, LOG_BYTES + 2 * MB) / PIECE),
 		piece: PIECE
 	});
+}
+/**
+ * Writes the file beside the database up to `bytes`, piece by piece and without holding the thread,
+ * and waits for the disk. False when it was long enough already.
+ */
+export async function fillRoom(room: string, bytes: number, piece: number): Promise<boolean> {
+	const size = sizeOf(room);
+	if (size >= bytes) return false;
+	const fd = await open(room, size ? 'r+' : 'w', 0o600);
+	try {
+		const part = Buffer.alloc(piece, 1);
+		for (let at = size; at < bytes; at += part.length) await fd.write(part, 0, part.length, at);
+		await fd.sync();
+	} finally {
+		await fd.close();
+	}
+	return true;
 }
 /**
  * The file beside the database is written, not a hole: only then the disk has set it aside. The pages

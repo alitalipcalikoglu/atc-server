@@ -1,5 +1,5 @@
 // apt and dpkg: the package manager of the Debian family.
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { forget, followDetached, readState, startDetached } from '../detached.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -112,6 +112,19 @@ export const apt: PackageManager = {
 	candidates: async (names) =>
 		parseAptPolicy((await exec('apt-cache', ['policy', ...names], { timeoutMs: 60_000 })).stdout),
 	updates: async () => parseAptList((await exec('apt', ['list', '--upgradable'])).stdout),
+	// the lists of the repositories and the record of what is installed: an `apt-get update` renames
+	// files into the first, every install and removal rewrites the second
+	stamp: async () => {
+		const at = await Promise.all(
+			['/var/lib/apt/lists', '/var/lib/dpkg/status'].map((p) =>
+				stat(p).then(
+					(s) => `${s.mtimeMs}:${s.size}`,
+					() => null
+				)
+			)
+		);
+		return at.includes(null) ? null : at.join(' ');
+	},
 	install: async (names, step, { recommended = true } = {}) => {
 		// what a dpkg that was cut off left half done: apt refuses everything until it is finished
 		await step(REPAIR[0], REPAIR.slice(1), { timeoutMs: 1_800_000, env }).catch(() => undefined);

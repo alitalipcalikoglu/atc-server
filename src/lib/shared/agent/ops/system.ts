@@ -137,7 +137,11 @@ export const systemOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'service.list': {
-		params: z.object({}).strict(),
+		/**
+		 * `enabled: false`: without whether each one starts with the server (`enabled` is then
+		 * `unknown`): that is a second program, and the alert rule reads the state alone.
+		 */
+		params: z.object({ enabled: z.boolean().optional() }).strict(),
 		result: z.object({
 			services: z.array(
 				z.object({
@@ -201,6 +205,15 @@ export const systemOps = {
 				afterCursor: z.string().max(512).optional()
 			})
 			.strict(),
+		result: z.object({ ended: z.literal(true) })
+	},
+	'docker.events.follow': {
+		// Streams `log` events of Docker's containers alone, from the engine's socket, until the
+		// client disconnects: `{ type: 'opened' }` each time the engine's stream opens (what changed
+		// before is not told: read the whole state once) and `{ type: 'container' }`. The panel
+		// follows it while a site leads to a container, in place of asking for the list every five
+		// seconds.
+		params: z.object({}).strict(),
 		result: z.object({ ended: z.literal(true) })
 	},
 	'events.follow': {

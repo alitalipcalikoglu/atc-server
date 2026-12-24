@@ -4,7 +4,7 @@ import { fake } from '#lib/server/fake.js';
 import { runningJob, startJob } from '#lib/server/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
-import { streamOp } from '#lib/server/agent/stream.js';
+import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
 import { Cached } from '#lib/server/cache.js';
 import { publishUnit } from '#lib/server/live.js';
@@ -46,9 +46,14 @@ export type Updates = OpResult<'packages.updates'>;
 export type UpdatesSummary = { count: number; security: number; rebootRequired: boolean };
 
 // ---- services ----------------------------------------------------------------------------------
-export async function listServices(): Promise<ServiceRow[]> {
+/** `enabled: false` for who reads the state alone (the alert rule): one program less each time. */
+export async function listServices({ enabled = true }: { enabled?: boolean } = {}): Promise<
+	ServiceRow[]
+> {
 	if (fake()) return fakeListServices();
-	return (await agent.call('service.list', {}, { timeoutMs: 20_000 })).services;
+	return (
+		await agent.call('service.list', enabled ? {} : { enabled: false }, { timeoutMs: 20_000 })
+	).services;
 }
 
 export async function getService(name: string): Promise<ServiceDetail> {
@@ -104,15 +109,20 @@ export async function queryJournal(
 /** Streams new entries to `onEntry`; returns the stop function (closes the agent call). */
 export function followJournal(
 	f: { unit?: string; priority?: number; afterCursor?: string },
-	onEntry: (e: JournalEntry) => void
+	onEntry: (e: JournalEntry) => void,
+	onEnd?: (end: FollowEnd) => void
 ): () => void {
 	if (fake()) return fakeFollow(f, onEntry);
-	const stream = streamOp('journal.follow', f, (event, data) => {
-		if (event !== 'log') return;
-		const e = (data ?? {}) as Partial<JournalEntry>;
-		if (typeof e.message === 'string' && typeof e.cursor === 'string') onEntry(e as JournalEntry);
-	});
-	return stream.close;
+	return followOp(
+		'journal.follow',
+		f,
+		(event, data) => {
+			if (event !== 'log') return;
+			const e = (data ?? {}) as Partial<JournalEntry>;
+			if (typeof e.message === 'string' && typeof e.cursor === 'string') onEntry(e as JournalEntry);
+		},
+		onEnd
+	);
 }
 
 // ---- apt ---------------------------------------------------------------------------------------

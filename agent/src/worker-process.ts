@@ -202,7 +202,7 @@ type LeftoverSteps = {
 	stop: () => Promise<unknown>;
 	kill: () => Promise<unknown>;
 	alive: () => Promise<boolean>;
-	pause: () => Promise<unknown>;
+	pause: (ms?: number) => Promise<unknown>;
 };
 export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
 	const strays = () => strayWorkers({ marks });
@@ -219,7 +219,7 @@ export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
 			return units.length > 0 && exec('systemctl', ['kill', '--signal=SIGKILL', ...units]);
 		},
 		alive: async () => (await strays()).length > 0 || (await workersAlive()),
-		pause: () => delay(1000)
+		pause: (ms = 1000) => delay(ms, undefined, { ref: false })
 	};
 }
 
@@ -231,20 +231,30 @@ export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
  */
 export async function endLeftovers(steps: LeftoverSteps): Promise<void> {
 	for (let round = 0; ; round++) {
-		await steps.stop().catch((err: unknown) => {
-			if (round === 0) log.warn({ err }, 'could not stop the workers of the previous agent');
-		});
+		// asked to end in the first rounds only: what did not listen then is killed, not asked again
+		if (round < ASKING_ROUNDS)
+			await steps.stop().catch((err: unknown) => {
+				if (round === 0) log.warn({ err }, 'could not stop the workers of the previous agent');
+			});
 		// no answer is not "none left"; what was just asked to end gets a moment (restic takes its
 		// lock away)
-		for (let look = 0; look < 5; look++) {
+		const looks = round < ASKING_ROUNDS ? 5 : 1;
+		for (let look = 0; look < looks; look++) {
 			if (!(await steps.alive().catch(() => true))) return;
-			if (look < 4) await steps.pause();
+			if (look < looks - 1) await steps.pause();
 		}
 		if (round === 0) log.warn('workers of the previous agent still run; heavy work waits');
 		await steps.kill().catch(() => undefined);
-		await steps.pause();
+		await steps.pause(leftoverWait(round));
 	}
 }
+/** Rounds in which the workers of the previous agent are asked to end before they are killed. */
+const ASKING_ROUNDS = 3;
+/**
+ * The wait after a round: 1 s, doubled up to a minute. One that cannot be killed was looked for
+ * every few seconds for as long as it lived, with a walk over /proc each time (audit 2026-12-23).
+ */
+export const leftoverWait = (round: number): number => Math.min(1000 * 2 ** round, 60_000);
 
 const RETRY_MS = 5 * 60_000;
 /** What systemd says the slice may use: `MemoryMax=<bytes>`, or `infinity` without a limit. */

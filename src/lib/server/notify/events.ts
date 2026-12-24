@@ -250,13 +250,29 @@ export function repeatOpen(deps: { db?: Db; now?: Clock } = {}): number {
 	return due.length;
 }
 
+/**
+ * The keys of a kind that have an open event, in one question. A rule that looks at many things each
+ * minute (every app, every container) hands it to `resolve` as `open`: each thing that is well asked
+ * the database on its own whether it had an event to close (audit 2026-12-23).
+ */
+export const openKeys = (kind: EventKind, db: Db = getDb()): Set<string> =>
+	new Set(
+		db
+			.select({ key: notificationEvent.key })
+			.from(notificationEvent)
+			.where(and(eq(notificationEvent.kind, kind), eq(notificationEvent.state, 'firing')))
+			.all()
+			.map((r) => r.key)
+	);
+
 /** Closes an open event and announces the recovery; a no-op when nothing is open. */
 export function resolve(
 	kind: EventKind,
 	key: string,
 	input: { title: EventText; body?: EventText; data?: Record<string, unknown> },
-	deps: { db?: Db; now?: Clock } = {}
+	deps: { db?: Db; now?: Clock; open?: ReadonlySet<string> } = {}
 ): EventRow | null {
+	if (deps.open && !deps.open.has(key)) return null;
 	const db = deps.db ?? getDb();
 	const now = (deps.now ?? (() => new Date()))();
 	const existing = openEvent(db, kind, key);

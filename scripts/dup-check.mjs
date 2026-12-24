@@ -572,6 +572,82 @@ export function checkDurableWrites(path, text) {
 	);
 }
 
+// bare-poll: a page that asks the server again after a while does so through src/lib/visible.ts
+// (everyVisible, laterVisible): a bare timer goes on asking from a tab nobody looks at.
+const BARE_POLL = /\bset(?:Timeout|Interval)\(.*\b(?:invalidate(?:All)?|poll)\(/;
+export function checkBarePolls(path, text) {
+	const p = norm(path);
+	if (!/^src\/(?:lib|routes)\//.test(p) || /^src\/lib\/server\//.test(p)) return [];
+	if (/\.(?:spec|server)\.ts$/.test(p) || p === 'src/lib/visible.ts') return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		BARE_POLL.test(line) && !isComment(line.trim()) && !allowed(lines, i, 'bare-poll')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'bare-poll',
+						message:
+							'a timer that asks the server again; use everyVisible or laterVisible (visible.ts)'
+					}
+				]
+			: []
+	);
+}
+
+// own-lookup: the panel resolves names in one place (src/lib/server/names.ts: a limit, a bounded
+// number at a time, shared questions) and asks other servers through safeFetch (an allowlist, a
+// body limit). A `dns.lookup` or a bare `fetch` of the server anywhere else has neither.
+const OWN_DNS = /from\s+['"](?:node:)?dns(?:\/promises)?['"]/;
+const OWN_FETCH = /(?<![\w.$])fetch\(\s*(?:['"`]https?:|new URL\()/;
+const LOOKUP_HOMES = new Set(['src/lib/server/names.ts', 'src/lib/server/notify/safe-fetch.ts']);
+export function checkOwnLookups(path, text) {
+	const p = norm(path);
+	if (!/^src\/(?:lib\/server\/|hooks\.server\.ts$|routes\/.*[.+]server\.ts$)/.test(p)) return [];
+	if (LOOKUP_HOMES.has(p) || /\.spec\.ts$/.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		(OWN_DNS.test(line) || OWN_FETCH.test(line)) &&
+		!isComment(line.trim()) &&
+		!allowed(lines, i, 'own-lookup')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'own-lookup',
+						message:
+							'a name resolved or a server asked on its own; use resolveName (names.ts) or safeFetch'
+					}
+				]
+			: []
+	);
+}
+
+// early-load: the libraries of what few servers ever do are loaded when first used, with
+// `await import(...)`: imported at the top of a module they were in the panel's memory from its
+// start on, for good (audit 2026-12-23). A type-only import loads nothing.
+const LATE_LIBRARIES = ['acme-client', 'nodemailer', 'web-push'];
+const EARLY_LOAD = new RegExp(
+	`^\\s*import\\s+(?!type\\b)[^;]*from\\s+['"](?:${LATE_LIBRARIES.join('|')})['"]`
+);
+export function checkEarlyLoads(path, text) {
+	const p = norm(path);
+	if (!/^src\//.test(p) || /\.spec\.ts$/.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		EARLY_LOAD.test(line) && !allowed(lines, i, 'early-load')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'early-load',
+						message: 'a library few servers use is loaded with the panel; use await import(...)'
+					}
+				]
+			: []
+	);
+}
+
 // notice-literal: what a notification or a channel's reason says is a message (say('id')), shown in
 // the reader's language; a sentence written there stays in one language.
 const NOTICE_LITERAL = /\b(?:title|body|error):\s*(['"`])((?:(?!\1).)*)\1/g;
@@ -689,6 +765,9 @@ export function run(rootDir) {
 		out.push(...checkSource(rel, text));
 		out.push(...checkNoticeText(rel, text));
 		out.push(...checkCookies(rel, text));
+		out.push(...checkOwnLookups(rel, text));
+		out.push(...checkEarlyLoads(rel, text));
+		out.push(...checkBarePolls(rel, text));
 		out.push(...checkLooseSchemas(rel, text));
 	}
 	return out;

@@ -81,8 +81,15 @@ export function rollup(db: Db = getDb(), now = new Date()): void {
 			FROM ${usageSample}
 			WHERE bucket = '1m' AND at >= ${new Date(from).toISOString()} AND at < ${new Date(current).toISOString()}
 			GROUP BY kind, target, q`);
-	void pruneUsage(db, now).catch((err: unknown) => log.warn({ err }, 'usage prune failed'));
+	// what is kept is counted in days: once an hour, not at every look
+	if (now.getTime() - lastPrune >= 3600_000 || now.getTime() < lastPrune) {
+		lastPrune = now.getTime();
+		void pruneUsage(db, now).catch((err: unknown) => log.warn({ err }, 'usage prune failed'));
+	}
 }
+let lastPrune = 0;
+/** Tests: the next look prunes again. */
+export const forgetUsagePrune = (): void => void (lastPrune = 0);
 
 /** Removes what is past its retention, in slices (a server that was off for days has a backlog). */
 export async function pruneUsage(db: Db = getDb(), now = new Date()): Promise<void> {

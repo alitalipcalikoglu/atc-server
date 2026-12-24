@@ -86,6 +86,8 @@ const SILENT: Record<string, string> = {
 	'src/routes/(app)/databases/[id]/+page.server.ts#test': 'tries a connection',
 	'src/routes/(app)/settings/+page.server.ts#totpBegin': 'shows a code; totpEnable saves it',
 	'src/routes/(app)/store/+page.server.ts#templateImport': 'makes a draft; templateSave saves it',
+	'src/routes/api/git/device/[id]/+server.ts#DELETE':
+		'gives up a sign-in at GitHub that was never finished; nothing was saved',
 	'src/routes/api/refresh/+server.ts#POST': 'drops caches',
 	'src/routes/api/v1/[...path]/+server.ts#POST': 'runs the actions of the pages, which write it',
 	'src/routes/theme/+page.server.ts#default': 'a cookie of the browser'

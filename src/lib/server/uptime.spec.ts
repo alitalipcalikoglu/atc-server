@@ -814,3 +814,22 @@ describe('time that was not measured', () => {
 		}
 	});
 });
+
+// audit 2026-12-23: the sums behind the Uptime page ran on the main thread at every load
+describe('the percents of the page', () => {
+	it('are summed once for the loads of twenty seconds, and again after a check run by hand', async () => {
+		const { forgetPercents, uptimePercentsKept, PERCENTS_KEEP_MS } = await import('./uptime.js');
+		forgetPercents();
+		const value: ReturnType<typeof uptimePercentsKept> = new Map();
+		const read = vi.fn(() => value);
+		uptimePercentsKept(1000, read);
+		uptimePercentsKept(1000 + PERCENTS_KEEP_MS - 1, read);
+		expect(read).toHaveBeenCalledTimes(1);
+		uptimePercentsKept(1000 + PERCENTS_KEEP_MS, read);
+		expect(read).toHaveBeenCalledTimes(2);
+		forgetPercents();
+		uptimePercentsKept(1000 + PERCENTS_KEEP_MS + 1, read);
+		expect(read).toHaveBeenCalledTimes(3);
+		forgetPercents();
+	});
+});

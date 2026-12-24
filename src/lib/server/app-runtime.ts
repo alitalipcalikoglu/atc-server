@@ -8,7 +8,7 @@ import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { Cached } from '#lib/server/cache.js';
-import { streamOp } from '#lib/server/agent/stream.js';
+import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { appEnv, appOfProcess, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -269,7 +269,11 @@ export async function appLogs(
 }
 
 /** Streams new log lines; returns the stop function. */
-export function followAppLogs(row: Pick<AppRow, 'id'>, onLine: (l: LogLine) => void): () => void {
+export function followAppLogs(
+	row: Pick<AppRow, 'id'>,
+	onLine: (l: LogLine) => void,
+	onEnd?: (end: FollowEnd) => void
+): () => void {
 	const name = pm2Name(row.id);
 	if (fake()) {
 		let n = 0;
@@ -279,19 +283,23 @@ export function followAppLogs(row: Pick<AppRow, 'id'>, onLine: (l: LogLine) => v
 		}, 500);
 		return () => clearInterval(t);
 	}
-	const stream = streamOp('pm2.follow', { name }, (event, data) => {
-		if (event !== 'log') return;
-		const l = (data ?? {}) as Partial<LogLine & { process: string }>;
-		// an app of several processes says which one wrote it, as `appLogs` does
-		const entry = l.process ? entryName(row.id, l.process) : null;
-		if (typeof l.line === 'string' && typeof l.stream === 'string')
-			onLine({
-				stream: l.stream,
-				line: entry ? `[${entry}] ${l.line}` : l.line,
-				at: l.at ?? new Date().toISOString()
-			});
-	});
-	return stream.close;
+	return followOp(
+		'pm2.follow',
+		{ name },
+		(event, data) => {
+			if (event !== 'log') return;
+			const l = (data ?? {}) as Partial<LogLine & { process: string }>;
+			// an app of several processes says which one wrote it, as `appLogs` does
+			const entry = l.process ? entryName(row.id, l.process) : null;
+			if (typeof l.line === 'string' && typeof l.stream === 'string')
+				onLine({
+					stream: l.stream,
+					line: entry ? `[${entry}] ${l.line}` : l.line,
+					at: l.at ?? new Date().toISOString()
+				});
+		},
+		onEnd
+	);
 }
 
 export async function flushAppLogs(row: Pick<AppRow, 'id'>): Promise<void> {

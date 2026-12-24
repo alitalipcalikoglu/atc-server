@@ -14,7 +14,7 @@ import { loginAttempt } from '#lib/server/db/schema.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { listCertRows } from '#lib/server/certs.js';
-import { listRemoteDisks, remoteDisks } from '#lib/server/remote-disks.js';
+import { listRemoteDisks, remoteDisks, watchedRemoteDisks } from '#lib/server/remote-disks.js';
 import { quotaUsage } from '#lib/server/disk-quota.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import { listApps } from '#lib/server/apps.js';
@@ -646,7 +646,9 @@ export async function appDisksTurn(
 	// no app has a limit: what is open belongs to a limit that was taken away
 	if (!limited.length)
 		return evaluateAppDisks([], getRules(deps.db), deps.db ? { db: deps.db } : {});
-	const users = await (deps.usage ?? quotaUsage)().catch(() => null);
+	const users = await (deps.usage ?? (() => quotaUsage({}, { settled: false })))().catch(
+		() => null
+	);
 	// quota cannot be read (switched off, agent busy): keep what is open
 	if (!users) return;
 	evaluateAppDisks(
@@ -702,7 +704,7 @@ function startTimedRules(): void {
 	// a name moved behind Cloudflare, or away from it, at its DNS: nothing here was changed
 	schedule('caddy.cloudflare-names', '11,41 * * * *', () => lookForProxies(), LIGHT);
 	// WireGuard forgets handshakes and traffic on a reboot; the totals are kept with the devices
-	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn());
+	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn(), LIGHT);
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()), LIGHT);
 	schedule('tasks.prune', '17 3 * * *', () => pruneRuns());
 	// not under the E2E fake: a tick must not change what the tests see
@@ -727,13 +729,13 @@ function startTimedRules(): void {
 		LIGHT
 	);
 	schedule('notify.heartbeat', '* * * * *', () => beat(), LIGHT);
-	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()));
-	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn());
+	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()), LIGHT);
+	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn(), LIGHT);
 	schedule(
 		'rules.remote-disks',
 		'* * * * *',
 		async () => {
-			if (agentReady()) evaluateRemoteDisks(await listRemoteDisks({ pending: false }));
+			if (agentReady()) evaluateRemoteDisks(await watchedRemoteDisks());
 		},
 		LIGHT
 	);
@@ -747,20 +749,25 @@ function startTimedRules(): void {
 		},
 		LIGHT
 	);
-	schedule('rules.disks-services', '*/5 * * * *', async () => {
-		const rules = getRules();
-		const disks = await loadDisks();
-		const remote = agentReady() ? await listRemoteDisks({ pending: false }) : [];
-		const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
-			usedBytes !== null && totalBytes !== null && availableBytes !== null
-				? [{ mount, usedBytes, totalBytes, availableBytes }]
-				: []
-		);
-		if (disks) evaluateDisks([...disks, ...sized], rules);
-		evaluateServices(await listServices().catch(() => null));
-		evaluateLogins(getDb(), rules, new Date());
-		evaluateSitePasswords(siteTries(), rules);
-	});
+	schedule(
+		'rules.disks-services',
+		'*/5 * * * *',
+		async () => {
+			const rules = getRules();
+			const disks = await loadDisks();
+			const remote = agentReady() ? await watchedRemoteDisks() : [];
+			const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
+				usedBytes !== null && totalBytes !== null && availableBytes !== null
+					? [{ mount, usedBytes, totalBytes, availableBytes }]
+					: []
+			);
+			if (disks) evaluateDisks([...disks, ...sized], rules);
+			evaluateServices(await listServices({ enabled: false }).catch(() => null));
+			evaluateLogins(getDb(), rules, new Date());
+			evaluateSitePasswords(siteTries(), rules);
+		},
+		LIGHT
+	);
 	// on its own, slower turn: it starts five to eight programs (ufw, sshd, fail2ban per jail), and
 	// ran every five minutes past its cache on a server where nothing had changed (review). What
 	// the panel itself changes drops the cache at once; this finds what was changed by hand.

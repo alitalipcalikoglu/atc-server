@@ -28,18 +28,79 @@ export function whileOpen(
 	open: () => boolean,
 	checkMs = SESSION_CHECK_MS
 ): ReadableStream<Uint8Array> {
-	const reader = body.getReader();
+	return whileWatched(body, (end) => {
+		const timer = setInterval(() => {
+			if (!open()) end();
+		}, checkMs);
+		return () => clearInterval(timer);
+	});
+}
+
+/**
+ * One look for all open streams: every `checkMs` the sessions that have a stream are asked about
+ * in one question, and the streams of those that are over end. Each stream had a timer and a
+ * question of its own (audit 2026-12-23); how soon a sign-out ends a stream is the same. A
+ * question that fails ends nothing: the next round asks again.
+ */
+export function sessionRounds(
+	openOf: (ids: string[]) => ReadonlySet<string>,
+	checkMs = SESSION_CHECK_MS
+): { watch: (id: string, end: () => void) => () => void; readonly watched: number } {
+	const streams = new Map<string, Set<() => void>>();
 	let timer: ReturnType<typeof setInterval> | undefined;
-	const stop = (): void => clearInterval(timer);
+	const round = (): void => {
+		const ids = [...streams.keys()];
+		let open: ReadonlySet<string>;
+		try {
+			open = openOf(ids);
+		} catch {
+			return;
+		}
+		for (const id of ids) if (!open.has(id)) for (const end of [...(streams.get(id) ?? [])]) end();
+	};
+	return {
+		watch(id, end) {
+			const ends = streams.get(id) ?? new Set();
+			streams.set(id, ends);
+			ends.add(end);
+			timer ??= setInterval(round, checkMs);
+			timer.unref();
+			return () => {
+				ends.delete(end);
+				if (ends.size === 0 && streams.get(id) === ends) streams.delete(id);
+				if (streams.size > 0) return;
+				clearInterval(timer);
+				timer = undefined;
+			};
+		},
+		get watched() {
+			return streams.size;
+		}
+	};
+}
+
+/**
+ * Passes `body` on until whoever `watch` hands `end` to calls it. `watch` returns its own stop,
+ * called once the stream is over either way.
+ */
+export function whileWatched(
+	body: ReadableStream<Uint8Array>,
+	watch: (end: () => void) => () => void
+): ReadableStream<Uint8Array> {
+	const reader = body.getReader();
+	let unwatch: (() => void) | undefined;
+	const stop = (): void => {
+		unwatch?.();
+		unwatch = undefined;
+	};
 	return new ReadableStream<Uint8Array>(
 		{
 			start() {
-				timer = setInterval(() => {
-					if (open()) return;
+				unwatch = watch(() => {
 					stop();
 					// the pending read ends with it, and so closes this stream
 					void reader.cancel();
-				}, checkMs);
+				});
 			},
 			async pull(controller) {
 				try {

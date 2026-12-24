@@ -19,6 +19,20 @@ const arg = (name, fallback) => {
 };
 const seconds = Number(arg('--seconds', '120'));
 const UNITS = { panel: 'atc-panel', agent: 'atc-agent' };
+/**
+ * What the product installs beside its own two services. Measured and shown, with no limit: how
+ * much they take depends on what the server hosts, but a server with nothing on it pays for them
+ * too, and the figures used to leave them out (audit 2026-12-23).
+ */
+const OTHERS = ['pm2-root', 'caddy'];
+const tryRead = (fn) => {
+	try {
+		const n = fn();
+		return Number.isFinite(n) ? n : null;
+	} catch {
+		return null;
+	}
+};
 const MB = 1024 * 1024;
 
 const cgroup = (unit) => `/sys/fs/cgroup/system.slice/${unit}.service`;
@@ -64,6 +78,7 @@ if (wait > 0) {
 }
 
 const start = Object.fromEntries(Object.entries(UNITS).map(([k, u]) => [k, cpuUsec(u)]));
+const otherStart = Object.fromEntries(OTHERS.map((u) => [u, tryRead(() => cpuUsec(u))]));
 const peak = { panel: 0, agent: 0 };
 const t0 = Date.now();
 while (Date.now() - t0 < seconds * 1000) {
@@ -79,6 +94,16 @@ for (const [k, u] of Object.entries(UNITS))
 		cpuPercent: Math.round(((cpuUsec(u) - start[k]) / elapsed) * 1000) / 10
 	};
 result.databaseMb = Math.round((dbBytes() / MB) * 10) / 10;
+// a unit that is not running (no Docker, no apps) has no cgroup: left out
+result.others = {};
+for (const u of OTHERS) {
+	const [memory, cpu] = [tryRead(() => anon(u)), tryRead(() => cpuUsec(u))];
+	if (memory === null || cpu === null || otherStart[u] === null) continue;
+	result.others[u] = {
+		memoryMb: Math.round((memory / MB) * 10) / 10,
+		cpuPercent: Math.round(((cpu - otherStart[u]) / elapsed) * 1000) / 10
+	};
+}
 
 const over = [];
 for (const k of Object.keys(UNITS))
@@ -94,6 +119,8 @@ else {
 		console.log(
 			`${k.padEnd(6)} memory ${result[k].memoryMb} MB (rss ${result[k].rssMb} MB)  cpu ${result[k].cpuPercent}% over ${seconds} s`
 		);
+	for (const [u, r] of Object.entries(result.others))
+		console.log(`also   ${u}: memory ${r.memoryMb} MB  cpu ${r.cpuPercent}% (no limit)`);
 	console.log(`db     ${result.databaseMb} MB`);
 }
 if (over.length) {

@@ -309,3 +309,19 @@ describe('the guards without the agent, and with it again', () => {
 		expect(host.removed).toEqual([]);
 	});
 });
+
+// audit 2026-12-23: the traffic of the devices was read with the whole status of the VPN (its
+// files, its units, its firewall) every minute
+describe('the devices alone', () => {
+	beforeEach(() => {
+		host.ran.length = 0;
+		host.answers.length = 0;
+	});
+
+	it('are read with one command, and a VPN that is off is an answer', async () => {
+		host.answers.push(['wg show', () => ({ code: 1 })]);
+		expect(await callOp('vpn.peers', {})).toEqual({ active: false, peers: [] });
+		expect(host.ran).toHaveLength(1);
+		expect(host.ran[0]).toMatch(/^wg show \S+ dump$/);
+	});
+});

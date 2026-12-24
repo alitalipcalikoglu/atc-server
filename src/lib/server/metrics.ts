@@ -15,19 +15,17 @@ export type Range = RangeValue;
 export const RANGES: readonly Range[] = RANGE_VALUES;
 
 export const SAMPLE_MS = 5_000;
-/** The pause between samples while the machine is busy and no one watches the live charts. */
-export const BUSY_SAMPLE_MS = 15_000;
+/** The pause between samples while no one watches the live charts. */
+export const IDLE_SAMPLE_MS = 15_000;
 
 /**
- * How long to wait before the next sample: the usual 5 s, or 15 s while the machine is busy (CPU
- * over 90 % or a load above twice the cores) and no page shows live figures: the sampler then
- * stays out of the way of the work, and the minute averages still have several samples each.
+ * How long to wait before the next sample: 5 s while a page shows live figures, 15 s otherwise.
+ * Nobody reads the five-second figures of a server nobody looks at: the minute averages have four
+ * samples each, and the rules ask for minutes of load, not seconds. It was 15 s only while the
+ * machine was busy, so an idle server was asked twelve times a minute (audit 2026-12-23).
  */
-export function nextSampleMs(s: Stats | null, watching: boolean): number {
-	if (!s || watching) return SAMPLE_MS;
-	const cores = Math.max(1, s.cpu.cores.length);
-	const busy = s.cpu.usagePct >= 90 || (s.loadavg[0] ?? 0) > 2 * cores;
-	return busy ? BUSY_SAMPLE_MS : SAMPLE_MS;
+export function nextSampleMs(watching: boolean): number {
+	return watching ? SAMPLE_MS : IDLE_SAMPLE_MS;
 }
 const RETENTION_MS = { raw: 2 * 3600_000, '1m': 48 * 3600_000, '15m': 30 * 86_400_000 } as const;
 const BUCKET_MS = { '1m': 60_000, '15m': 900_000 } as const;
@@ -63,7 +61,7 @@ export function average(points: Point[], at: string, weights?: number[]): Point 
 
 /** The time a raw sample stands for, from the gap to the one before it (unknown: the usual 5 s). */
 export const sampleSpan = (gapMs: number | null): number =>
-	gapMs === null || gapMs <= 0 ? SAMPLE_MS : Math.min(gapMs, BUSY_SAMPLE_MS);
+	gapMs === null || gapMs <= 0 ? SAMPLE_MS : Math.min(gapMs, IDLE_SAMPLE_MS);
 
 export const bucketStart = (iso: string, ms: number) =>
 	new Date(Math.floor(Date.parse(iso) / ms) * ms).toISOString();
@@ -212,6 +210,8 @@ function hourly(db: Db, since: string): Point[] {
 }
 
 export function history(range: Range, db: Db = getDb(), now = Date.now()): Point[] {
+	// what the sampler still holds belongs to the last minute of the hour's chart
+	if (range === '1h') writeHeld(db);
 	if (range === '30d') return hourly(db, new Date(now - 30 * 86_400_000).toISOString());
 	const spec = {
 		'1h': ['raw', 3600_000],
@@ -278,17 +278,51 @@ async function tick(): Promise<void> {
 	agentUp = true;
 	latestStats = s;
 	for (const fn of listeners) fn(s);
-	const db = getDb();
-	db.insert(metricSample)
-		.values({ ...toPoint(s), bucket: 'raw' })
-		.run();
-	const now = Date.now();
-	if (now - lastRollup > 60_000) {
-		lastRollup = now;
+	keepSample(getDb(), toPoint(s), Date.now(), watched());
+}
+
+/** Samples not written yet: they go to the database once a minute, or when somebody looks. */
+let held: Point[] = [];
+let lastPrune = 0;
+const PRUNE_EVERY_MS = 3600_000;
+/** Writes the samples that are held, in one transaction; nothing when there are none. */
+export function writeHeld(db: Db): void {
+	if (held.length === 0) return;
+	const rows = held.map((p) => ({ ...p, bucket: 'raw' as const }));
+	held = [];
+	db.insert(metricSample).values(rows).run();
+}
+/**
+ * Stores one sample. While a page shows live figures it is written at once, as the hour's chart
+ * reads the database. Otherwise the samples of a minute are written together with that minute's
+ * sums, in one transaction: each one was a write of its own, twelve a minute on a server nobody
+ * looked at, with the sums and three prunes beside them (audit 2026-12-23). A panel that ends in
+ * between loses at most that minute of five-second figures. Old rows go once an hour: what is kept
+ * is counted in hours and days.
+ */
+export function keepSample(db: Db, point: Point, now: number, watching: boolean): void {
+	held.push(point);
+	const minute = now - lastRollup > 60_000;
+	if (!minute) {
+		if (watching) writeHeld(db);
+		return;
+	}
+	lastRollup = now;
+	db.transaction(() => {
+		writeHeld(db);
 		rollup(db, 'raw', '1m', now);
 		rollup(db, '1m', '15m', now);
+	});
+	if (now - lastPrune >= PRUNE_EVERY_MS) {
+		lastPrune = now;
 		void prune(db, now).catch((err: unknown) => log.warn({ err }, 'metrics prune failed'));
 	}
+}
+/** Tests: the sampler starts over. */
+export function resetSampler(): void {
+	held = [];
+	lastRollup = 0;
+	lastPrune = 0;
 }
 
 export function startSampler(): void {
@@ -298,7 +332,7 @@ export function startSampler(): void {
 		void tick()
 			.catch((err: unknown) => log.warn({ err }, 'metrics sample failed'))
 			.finally(() => {
-				timer = setTimeout(loop, nextSampleMs(latestStats, watched()));
+				timer = setTimeout(loop, nextSampleMs(watched()));
 				timer.unref();
 			});
 	};

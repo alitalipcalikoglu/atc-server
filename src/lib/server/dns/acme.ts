@@ -11,13 +11,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as m from '#lib/paraglide/messages.js';
-import acme from 'acme-client';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { zoneOf } from './provider.js';
 import { DnsError, type DnsProvider, type DnsZone } from './types.js';
+
+/** Loaded at the first certificate, not with the panel (notify/channels/webpush.ts). */
+const acmeClient = async () => (await import('acme-client')).default;
 
 export type Issued = {
 	cert: string;
@@ -56,6 +58,7 @@ async function account(directory: string, db: Db): Promise<{ key: string; url: s
 	const saved = getSetting('acme_account', db);
 	if (saved && saved.directory === directory)
 		return { key: decryptSecret(saved.keyEnc), url: saved.url };
+	const acme = await acmeClient();
 	const key = (await acme.crypto.createPrivateEcdsaKey()).toString();
 	setSetting('acme_account', { directory, keyEnc: encryptSecret(key), url: null }, db);
 	return { key, url: null };
@@ -104,6 +107,7 @@ export async function issueWildcard(name: string, o: IssueOptions): Promise<Issu
 	const directory = o.directory ?? config.ACME_DIRECTORY;
 	const acct = await account(directory, db);
 	const backoff = o.backoff ?? { attempts: 10, min: 5_000, max: 30_000 };
+	const acme = await acmeClient();
 	const client = new acme.Client({
 		directoryUrl: directory,
 		accountKey: acct.key,

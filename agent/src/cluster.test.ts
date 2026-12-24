@@ -1,6 +1,13 @@
 import { spawn } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { childrenOf, pm2Launch, RUNNER, runnerInstances, withInstances } from './cluster.ts';
+import {
+	childrenOf,
+	keptReadings,
+	pm2Launch,
+	RUNNER,
+	runnerInstances,
+	withInstances
+} from './cluster.ts';
 import { toProcess } from './ops/pm2.ts';
 
 const app = {
@@ -66,5 +73,24 @@ describe('apps in several instances', () => {
 		} finally {
 			globalThis.process.kill(-shell.pid!, 'SIGKILL');
 		}
+	});
+});
+
+// audit 2026-12-23: on a server with one app the readings of ended processes were kept for ever
+describe('the readings the next look compares with', () => {
+	const at = (ms: number) => ({ ticks: 1, at: ms });
+	it('are replaced by a whole list', () => {
+		const kept = keptReadings(new Map([[1, at(0)]]), new Map([[2, at(5)]]), true, 10);
+		expect([...kept.keys()]).toEqual([2]);
+	});
+	it('are added to by the list of one app, without what was not read for ten minutes', () => {
+		const old = new Map([
+			[1, at(0)],
+			[2, at(500_000)],
+			[3, at(590_000)]
+		]);
+		const kept = keptReadings(old, new Map([[3, at(650_000)]]), false, 650_000);
+		expect([...kept.keys()].sort()).toEqual([2, 3]);
+		expect(kept.get(3)?.at).toBe(650_000);
 	});
 });

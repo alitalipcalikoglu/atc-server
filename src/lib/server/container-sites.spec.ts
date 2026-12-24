@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { containerRef, webPorts } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -185,5 +185,76 @@ describe('which container address changes Caddy has', () => {
 		expect(t.behind).toBe(true);
 		await t.catchUp(() => Promise.resolve());
 		expect(t.behind).toBe(false);
+	});
+});
+
+// audit 2026-12-23: the list of containers was asked for every five seconds for as long as the panel
+// ran; Docker's own events say when one changed
+describe('following the containers of sites', () => {
+	const stream = () => {
+		let end: () => void = () => undefined;
+		const done = new Promise<void>((r) => (end = r));
+		return { done, close: vi.fn(() => end()), end };
+	};
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+	it('reads the list once after the events of one change, and follows only while a site needs it', async () => {
+		const { watchContainers } = await import('./container-sites.js');
+		let wanted = false;
+		let tell: () => void = () => undefined;
+		const s = stream();
+		const follow = vi.fn((onEvent: () => void) => {
+			tell = onEvent;
+			return s;
+		});
+		const sync = vi.fn(() => Promise.resolve());
+		const w = watchContainers({ wanted: () => wanted, sync, follow, settleMs: 20 });
+		w.look();
+		expect(follow).not.toHaveBeenCalled();
+		wanted = true;
+		w.look();
+		w.look();
+		expect(follow).toHaveBeenCalledTimes(1);
+		expect(w.following).toBe(true);
+		// die, stop, start of one restart
+		tell();
+		tell();
+		tell();
+		await wait(60);
+		expect(sync).toHaveBeenCalledTimes(1);
+		// the last site of a container is gone
+		wanted = false;
+		w.look();
+		expect(s.close).toHaveBeenCalledTimes(1);
+		expect(w.following).toBe(false);
+		w.stop();
+	});
+
+	it('follows again after the stream ended, with a growing wait', async () => {
+		const { watchContainers } = await import('./container-sites.js');
+		const streams: ReturnType<typeof stream>[] = [];
+		const follow = vi.fn(() => {
+			const s = stream();
+			streams.push(s);
+			return s;
+		});
+		const w = watchContainers({
+			wanted: () => true,
+			sync: () => Promise.resolve(),
+			follow,
+			retryMs: [20, 40]
+		});
+		w.look();
+		streams[0]?.end();
+		await wait(5);
+		// between two streams a look opens no second one
+		w.look();
+		expect(follow).toHaveBeenCalledTimes(1);
+		await wait(40);
+		expect(follow).toHaveBeenCalledTimes(2);
+		w.stop();
+		streams[1]?.end();
+		await wait(60);
+		expect(follow).toHaveBeenCalledTimes(2);
 	});
 });

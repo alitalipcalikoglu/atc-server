@@ -45,6 +45,10 @@ export const fakeVpnAgent: AgentLike = {
 						: []
 				} as OpResult<typeof op>;
 			}
+			case 'vpn.peers': {
+				const full = await this.call('vpn.status', {});
+				return { active: full.active, peers: full.peers } as OpResult<typeof op>;
+			}
 			case 'vpn.install':
 				for (const line of [
 					'Installing wireguard-tools dnsmasq-base',

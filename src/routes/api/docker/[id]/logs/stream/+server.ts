@@ -10,7 +10,15 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 export const GET: RequestHandler = (event) => {
 	requireSudoApi(event);
 	if (!ID.test(event.params.id)) error(400, 'invalid id');
-	return sseResponse(event.request, ({ send }) =>
-		followContainerLogs(event.params.id, (line) => send('log', line))
+	return sseResponse(event.request, ({ send, close }) =>
+		followContainerLogs(
+			event.params.id,
+			(line) => send('log', line),
+			// the container stopped or the agent restarted: said, and the stream ends with it
+			(end) => {
+				send('end', end);
+				close();
+			}
+		)
 	);
 };

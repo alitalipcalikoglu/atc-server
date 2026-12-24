@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
@@ -82,4 +82,23 @@ it('closes its connection when the disk or the database refuses', async () => {
 	// only the last connection to go takes the log with it: the other one is closed by now
 	db.$client.close();
 	expect(existsSync(`${file}-wal`)).toBe(false);
+});
+
+// audit 2026-12-23: after every start of the panel the short file was filled on a thread with a
+// database connection of its own, which left memory behind in the process each time
+it('fills the file beside the database without a thread when only that is short', async () => {
+	const { fillRoom } = await import('./reserve.js');
+	const own = mkdtempSync(join(tmpdir(), 'atc-room-'));
+	try {
+		const room = join(own, 'room');
+		writeFileSync(room, Buffer.alloc(1000, 1));
+		expect(await fillRoom(room, 10_000, 4096)).toBe(true);
+		const bytes = readFileSync(room);
+		expect(bytes.length).toBeGreaterThanOrEqual(10_000);
+		// written, not a hole
+		expect(bytes.subarray(0, 10_000).every((b) => b === 1)).toBe(true);
+		expect(await fillRoom(room, 10_000, 4096)).toBe(false);
+	} finally {
+		rmSync(own, { recursive: true, force: true });
+	}
 });

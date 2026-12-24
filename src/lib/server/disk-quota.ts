@@ -67,8 +67,10 @@ export const quotaStatus = (d: Deps = {}) =>
 	agentOf(d).call('quota.status', {}, { timeoutMs: 30_000 });
 export const setDiskLimit = (user: string, limitMb: number | null, d: Deps = {}) =>
 	agentOf(d).call('quota.set', { user, limitMb }, { timeoutMs: 60_000 });
-export const quotaUsage = async (d: Deps = {}) =>
-	(await agentOf(d).call('quota.usage', {}, { timeoutMs: 90_000 })).users;
+/** `settled: false` for a look that repeats (the alert rule): the disk is not flushed first. */
+export const quotaUsage = async (d: Deps = {}, { settled = true }: { settled?: boolean } = {}) =>
+	(await agentOf(d).call('quota.usage', settled ? {} : { settled: false }, { timeoutMs: 90_000 }))
+		.users;
 
 /** Switches user quota on as a job: package, fstab, remount and the first count (minutes). */
 export function enableQuota(d: Deps = {}): Job {

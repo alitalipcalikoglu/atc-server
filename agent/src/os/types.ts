@@ -27,6 +27,11 @@ export interface PackageManager {
 	/** Newest known version of each name; null when no repository has it. */
 	candidates(names: readonly string[]): Promise<Map<string, string | null>>;
 	updates(): Promise<PackageUpdate[]>;
+	/**
+	 * Changes whenever the answer of `updates` may have: while it is the same, the last answer is
+	 * given again without asking the package manager. Null when it cannot be told.
+	 */
+	stamp?(): Promise<string | null>;
 	/** A package installed this file: it is the distribution's, not the administrator's. */
 	ownsFile(path: string): Promise<boolean>;
 	/** Never asks a question and keeps configuration files that were changed by hand. */

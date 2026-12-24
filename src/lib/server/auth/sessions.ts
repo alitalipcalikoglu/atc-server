@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { sameNetwork } from '../security/network.js';
@@ -59,6 +59,24 @@ export function sessionOpen(id: string, database: Db = getDb(), now = Date.now()
 		.where(eq(session.id, id))
 		.get();
 	return !!row && Date.parse(row.expiresAt) > now;
+}
+
+/** Which of `ids` are still open, in one question (the streams of every signed-in page). */
+export function sessionsOpen(
+	ids: readonly string[],
+	database: Db = getDb(),
+	now = Date.now()
+): Set<string> {
+	if (ids.length === 0) return new Set();
+	return new Set(
+		database
+			.select({ id: session.id, expiresAt: session.expiresAt })
+			.from(session)
+			.where(inArray(session.id, [...ids]))
+			.all()
+			.filter((row) => Date.parse(row.expiresAt) > now)
+			.map((row) => row.id)
+	);
 }
 
 export interface SessionInfo {

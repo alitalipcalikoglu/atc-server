@@ -660,6 +660,30 @@ function canonicalRoutes(site: Site): Route[] {
 	}));
 }
 
+/**
+ * Where Caddy writes. Without a `default` log of its own Caddy sends every record to stderr too:
+ * each visitor request went to access.log and to the journal, and pushed the other units out of
+ * the journal's share (audit 2026-12-23). Requests go to the file alone; the journal keeps the
+ * rest (certificate errors are looked for there), with the admin API's line for every load of the
+ * panel only from a warning on.
+ */
+export const CADDY_LOGGING = {
+	logs: {
+		default: { exclude: ['http.log.access', 'admin.api'] },
+		admin: { level: 'WARN', include: ['admin.api'] },
+		access: {
+			writer: {
+				output: 'file',
+				filename: '/var/log/caddy/access.log',
+				roll_size_mb: 50,
+				roll_keep: 5
+			},
+			encoder: { format: 'json' },
+			include: ['http.log.access']
+		}
+	}
+};
+
 /** A certificate the panel keeps (a wildcard it got, one the owner uploaded), loaded from the files the agent wrote. */
 export type LoadedCert = { certificate: string; key: string };
 
@@ -694,6 +718,11 @@ export function generateCaddyConfig(
 	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;
 	const routes: Route[] = siteRoutes(sites, panel, trusted);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
+	// No `encode` in front of the panel, on purpose (decided 2026-12-24): its script and style files
+	// leave the panel compressed already, made so once at build time, and what is left are pages and
+	// answers for a handful of signed-in people. Compressing those would cost the server CPU at every
+	// request to save them little, and a compressed page that carries a secret beside something the
+	// asker chose gives its length away (BREACH). The sites of the server are compressed: ENCODE.
 	const panelHandle = (): Route[] => {
 		const proxy = proxyHandler(panelUpstream, {
 			websocketFriendly: true,
@@ -869,19 +898,7 @@ export function generateCaddyConfig(
 		};
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },
-		logging: {
-			logs: {
-				access: {
-					writer: {
-						output: 'file',
-						filename: '/var/log/caddy/access.log',
-						roll_size_mb: 50,
-						roll_keep: 5
-					},
-					encoder: { format: 'json' }
-				}
-			}
-		},
+		logging: CADDY_LOGGING,
 		apps
 	};
 }

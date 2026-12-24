@@ -40,9 +40,25 @@ export const networkOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'quota.usage': {
-		params: z.object({}).strict(),
+		/**
+		 * `settled: false`: what the kernel counts now, without first forcing everything written to the
+		 * disk. The page and a limit that is being set want the exact figure; the rule of every five
+		 * minutes does not need the whole file system flushed for it.
+		 */
+		params: z.object({ settled: z.boolean().optional() }).strict(),
 		result: z.object({
 			users: z.record(z.string(), z.object({ usedKb: nonNeg, limitKb: nonNeg, files: nonNeg }))
+		})
+	},
+	/**
+	 * The devices' traffic alone, for the look of every five minutes: one program. `vpn.status`
+	 * answers the page and starts five (the link, the DNS unit, both firewalls).
+	 */
+	'vpn.peers': {
+		params: z.object({}).strict(),
+		result: z.object({
+			active: z.boolean(),
+			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2)
 		})
 	},
 	'vpn.status': {

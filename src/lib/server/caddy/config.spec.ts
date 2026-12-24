@@ -147,6 +147,28 @@ describe('caddy config generator', () => {
 
 // regression (user report): local processes could pose as any visitor address; Caddy now vouches
 // for the forwarded address with a token, which it must send to the panel and to no hosted site
+// audit 2026-12-23: without a `default` log of its own Caddy wrote every request to the journal too
+describe('where Caddy writes', () => {
+	it('sends requests to the file alone and keeps the rest in the journal', () => {
+		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, []) as {
+			logging: {
+				logs: Record<
+					string,
+					{ include?: string[]; exclude?: string[]; level?: string; writer?: { output: string } }
+				>;
+			};
+		};
+		const { default: rest, access, admin } = c.logging.logs;
+		expect(rest?.exclude).toContain('http.log.access');
+		expect(rest?.writer).toBeUndefined();
+		expect(access?.include).toEqual(['http.log.access']);
+		expect(access?.writer?.output).toBe('file');
+		// the admin API says a line for every load of the panel: only its warnings are kept
+		expect(rest?.exclude).toContain('admin.api');
+		expect(admin).toMatchObject({ level: 'WARN', include: ['admin.api'] });
+	});
+});
+
 describe('proxy token', () => {
 	it('goes to the panel upstream only', () => {
 		const c = generateCaddyConfig(

@@ -1,38 +1,26 @@
 // What changes on its own, as it happens: systemd units (from the manager's own journal lines,
-// which every unit change writes, a crash a moment after a start included) and Docker containers
-// (`docker events`). Nothing is polled; the op runs only while the panel follows it, which it does
-// only while a browser listens.
+// which every unit change writes, a crash a moment after a start included), Docker containers (the
+// engine's event stream, read from its socket) and pm2's apps (its log, as the file grows). Nothing
+// is polled but the VPN's handshakes; the op runs only while the panel follows it, which it does
+// only while a browser listens. One program is started for it: `journalctl`.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
-import { hasProgram } from '../os/files.ts';
 import { parseShow } from './services.ts';
 import { PM2_HOME } from './pm2.ts';
 import { existsSync } from 'node:fs';
 import { VPN_CONNECTED_SECONDS, VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
+import { containerChange, followContainerEvents, followFile } from '../follow.ts';
+import { DOCKER_SOCKET } from './docker-engine.ts';
+
+export { containerChange };
 
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 /** A unit's lines come in bursts (stopping, stopped, starting…): its state is read once after. */
 const SETTLE_MS = 300;
 const BACKOFF_START_MS = 1000;
 const BACKOFF_MAX_MS = 30_000;
-/** Lifecycle actions that change what a container list shows; exec and attach noise is not. */
-const CONTAINER_ACTIONS = new Set([
-	'create',
-	'start',
-	'restart',
-	'stop',
-	'die',
-	'kill',
-	'oom',
-	'pause',
-	'unpause',
-	'destroy',
-	'rename',
-	'health_status'
-]);
-
 /**
  * The unit a line of the systemd manager's journal is about, if the line tells a change of its
  * state (started, stopped, failed, exited: those carry a message id or a job). Other lines about a
@@ -71,34 +59,20 @@ export function connectedPeers(text: string, nowSec: number): string[] {
 		.sort();
 }
 
-/** WireGuard tells nobody about handshakes: while a page listens they are read this often. */
-const VPN_EVERY_MS = 15_000;
+/**
+ * WireGuard tells nobody about handshakes: while a page listens they are read this often. A device
+ * counts as connected for three minutes after its last one, so a minute is soon enough; it was
+ * read every 15 seconds, a program each time, whatever page was open (audit 2026-12-23).
+ */
+const VPN_EVERY_MS = 60_000;
 
-export type ContainerChange = { id: string; name: string; action: string; project: string | null };
-
-/** A `docker events --format '{{json .}}'` line, when it changes a container's state. */
-export function containerChange(line: string): ContainerChange | null {
-	try {
-		const e = JSON.parse(line) as {
-			Type?: string;
-			Action?: string;
-			Actor?: { ID?: string; Attributes?: Record<string, string> };
-		};
-		if (e.Type !== 'container' || typeof e.Action !== 'string') return null;
-		// "health_status: healthy" → "health_status"
-		const action = (e.Action.split(':')[0] ?? '').trim();
-		if (!CONTAINER_ACTIONS.has(action)) return null;
-		const attrs = e.Actor?.Attributes ?? {};
-		return {
-			id: e.Actor?.ID ?? '',
-			name: attrs.name ?? '',
-			action: action === 'health_status' ? e.Action.replace(/\s+/g, ' ').trim() : action,
-			project: attrs['com.docker.compose.project'] ?? null
-		};
-	} catch {
-		return null;
-	}
-}
+/**
+ * Whether a unit's change is told: the pages show services. Mounts, scopes, slices and timers
+ * change all the time, and so do the units systemd makes for one command (`run-r…`, `run-u…`);
+ * each of them was read with a `systemctl show` of its own (audit 2026-12-23).
+ */
+export const isShownUnit = (name: string): boolean =>
+	name.endsWith('.service') && !/^run-[ru]?[0-9a-f]+\.service$/.test(name);
 
 /** Runs `cmd` for as long as the op does, line by line; restarts it with a growing pause. */
 function follow(
@@ -141,6 +115,20 @@ function follow(
 	start();
 }
 
+defineOp('docker.events.follow', async (_p, ctx: OpContext) => {
+	const { signal } = ctx;
+	followContainerEvents(
+		DOCKER_SOCKET,
+		(change) => ctx.emit('log', { type: 'container', ...change }),
+		signal,
+		{ onOpen: () => ctx.emit('log', { type: 'opened' }) }
+	);
+	await new Promise<void>((resolve) =>
+		signal.addEventListener('abort', () => resolve(), { once: true })
+	);
+	return { ended: true as const };
+});
+
 defineOp('events.follow', async (_p, ctx: OpContext) => {
 	const { signal } = ctx;
 	const waiting = new Map<string, ReturnType<typeof setTimeout>>();
@@ -170,7 +158,7 @@ defineOp('events.follow', async (_p, ctx: OpContext) => {
 		['--follow', '--lines=0', '--output=json', '_PID=1'],
 		(line) => {
 			const unit = unitOfJournalLine(line);
-			if (!unit) return;
+			if (!unit || !isShownUnit(unit)) return;
 			clearTimeout(waiting.get(unit));
 			waiting.set(
 				unit,
@@ -183,12 +171,11 @@ defineOp('events.follow', async (_p, ctx: OpContext) => {
 		signal
 	);
 	// pm2's own log: an app that crashes or is restarted by pm2 (one PM2_HOME, see pm2.ts)
-	follow(
-		'tail',
-		['-F', '-n', '0', `${PM2_HOME}/pm2.log`],
+	followFile(
+		`${PM2_HOME}/pm2.log`,
 		(line) => {
 			const change = pm2Change(line);
-			if (change) ctx.emit('log', { type: 'pm2', ...change });
+			if (change && !signal.aborted) ctx.emit('log', { type: 'pm2', ...change });
 		},
 		signal
 	);
@@ -205,16 +192,12 @@ defineOp('events.follow', async (_p, ctx: OpContext) => {
 			.catch(() => undefined);
 	}, VPN_EVERY_MS);
 	signal.addEventListener('abort', () => clearInterval(vpnTimer), { once: true });
-	if (await hasProgram('docker'))
-		follow(
-			'docker',
-			['events', '--format', '{{json .}}', '--filter', 'type=container'],
-			(line) => {
-				const change = containerChange(line);
-				if (change) ctx.emit('log', { type: 'container', ...change });
-			},
-			signal
-		);
+	// no Docker: the socket is not there, and it is looked for again every half minute
+	followContainerEvents(
+		DOCKER_SOCKET,
+		(change) => ctx.emit('log', { type: 'container', ...change }),
+		signal
+	);
 	await new Promise<void>((resolve) =>
 		signal.addEventListener('abort', () => resolve(), { once: true })
 	);

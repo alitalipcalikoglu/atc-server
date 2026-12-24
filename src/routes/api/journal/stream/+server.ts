@@ -21,14 +21,19 @@ export const GET: RequestHandler = ({ request, url }) => {
 	const parsed = query.safeParse(raw);
 	if (!parsed.success) error(400, 'invalid query');
 	const { unit, priority, cursor } = parsed.data;
-	return sseResponse(request, ({ send }) => {
+	return sseResponse(request, ({ send, close }) => {
 		const stop = followJournal(
 			{
 				...(unit ? { unit } : {}),
 				...(priority !== undefined ? { priority } : {}),
 				...(cursor ? { afterCursor: cursor } : {})
 			},
-			(entry) => send('entry', entry)
+			(entry) => send('entry', entry),
+			// journalctl ended or the agent restarted: said, and the stream ends with it
+			(end) => {
+				send('end', end);
+				close();
+			}
 		);
 		return stop;
 	});

@@ -15,6 +15,7 @@ import {
 	SESSION_TOUCH_MS,
 	sessionCookieName,
 	sessionOpen,
+	sessionsOpen,
 	setSessionDays,
 	sudoActive,
 	validateSession
@@ -95,6 +96,12 @@ describe('sessions', () => {
 		setSessionDays(1, db);
 		expect(sessionOpen(hashToken(token), db, t0 + DAY - 1000)).toBe(true);
 		expect(sessionOpen(hashToken(token), db, t0 + DAY + 1000)).toBe(false);
+		// the same for many at once, as the open event streams are asked about
+		expect([...sessionsOpen([hashToken(token), 'gone'], db, t0 + DAY - 1000)]).toEqual([
+			hashToken(token)
+		]);
+		expect(sessionsOpen([hashToken(token)], db, t0 + DAY + 1000).size).toBe(0);
+		expect(sessionsOpen([], db).size).toBe(0);
 		setSessionDays(0, db);
 		const never = createSession(userId, {}, db, t0);
 		for (const x of [token, never.token])

@@ -100,3 +100,10 @@ test("nothing shows a toast past the panel's own toast module", () => {
 		.filter(Boolean);
 	assert.deepEqual(hits, ['src/lib/toast.ts']);
 });
+
+// audit 2026-12-23: the pm2 daemon ran on servers that host no app under it too
+test('pm2 does not start while the agent has put it to rest, and starts without that file', () => {
+	assert.match(unit('pm2-root.service'), /^ConditionPathExists=!\/opt\/atc-server\/pm2-idle$/m);
+	const agent = readFileSync(new URL('../agent/src/ops/pm2.ts', import.meta.url), 'utf8');
+	assert.match(agent, /PM2_REST_MARK = '\/opt\/atc-server\/pm2-idle'/);
+});

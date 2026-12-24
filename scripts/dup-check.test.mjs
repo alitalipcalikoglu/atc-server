@@ -9,7 +9,10 @@ import {
 	checkMessageKeys,
 	checkNoticeText,
 	checkOsWords,
+	checkBarePolls,
 	checkDurableWrites,
+	checkEarlyLoads,
+	checkOwnLookups,
 	checkSource,
 	run
 } from './dup-check.mjs';
@@ -535,6 +538,59 @@ describe('checkSource() unit cases', () => {
 		const text = (value) => checkMessageKeys('messages/tr.json', `\t"a": "${value}"`).length;
 		assert.equal(text("Ubuntu'nun yamaları"), 1);
 		assert.equal(text('Sistemin yamaları'), 0);
+	});
+
+	test('bare-poll: a page asks again only while somebody looks at it', () => {
+		const rules = (path, text) => checkBarePolls(path, text).map((f) => f.rule);
+		const bare = 'const t = setTimeout(() => void invalidate(REFRESH.backups), 3000);';
+		assert.deepEqual(rules('src/routes/(app)/backups/+page.svelte', bare), ['bare-poll']);
+		assert.deepEqual(rules('src/lib/a.svelte', 'timer = setTimeout(() => void poll(id), 2000);'), [
+			'bare-poll'
+		]);
+		assert.deepEqual(rules('src/lib/a.ts', 'setInterval(() => void invalidateAll(), 5000);'), [
+			'bare-poll'
+		]);
+		assert.deepEqual(
+			rules('src/lib/a.svelte', 'cancel = laterVisible(() => void poll(id), 2000);'),
+			[]
+		);
+		assert.deepEqual(rules('src/lib/visible.ts', bare), []);
+		assert.deepEqual(rules('src/lib/server/a.ts', bare), []);
+		assert.deepEqual(rules('src/lib/a.svelte', 'setTimeout(() => (open = false), 300);'), []);
+	});
+
+	test('own-lookup: names are resolved and servers asked in one place', () => {
+		const rules = (path, text) => checkOwnLookups(path, text).map((f) => f.rule);
+		const dns = "import { lookup } from 'node:dns/promises';";
+		assert.deepEqual(rules('src/lib/server/vpn/endpoint.ts', dns), ['own-lookup']);
+		assert.deepEqual(rules('src/routes/api/x/+server.ts', "await fetch('https://a.test/x');"), [
+			'own-lookup'
+		]);
+		assert.deepEqual(rules('src/lib/server/a.ts', 'await fetch(new URL(path, base));'), [
+			'own-lookup'
+		]);
+		assert.deepEqual(rules('src/lib/server/names.ts', dns), []);
+		assert.deepEqual(rules('src/lib/server/notify/safe-fetch.ts', dns), []);
+		assert.deepEqual(rules('src/lib/server/a.spec.ts', dns), []);
+		assert.deepEqual(rules('src/lib/server/a.ts', 'await safeFetch(url, {});'), []);
+		assert.deepEqual(rules('src/lib/server/a.ts', 'return this.fetch(false, args);'), []);
+		assert.deepEqual(rules('src/lib/a.ts', "await fetch('/api/x');"), []);
+	});
+
+	test('early-load: what few servers use is not loaded with the panel', () => {
+		const rules = (path, text) => checkEarlyLoads(path, text).map((f) => f.rule);
+		assert.deepEqual(rules('src/lib/server/a.ts', "import nodemailer from 'nodemailer';"), [
+			'early-load'
+		]);
+		assert.deepEqual(rules('src/lib/server/a.ts', "import { sendNotification } from 'web-push';"), [
+			'early-load'
+		]);
+		assert.deepEqual(
+			rules('src/lib/server/a.ts', "import type { Client } from 'acme-client';"),
+			[]
+		);
+		assert.deepEqual(rules('src/lib/server/a.ts', "const acme = await import('acme-client');"), []);
+		assert.deepEqual(rules('src/lib/server/a.spec.ts', "import acme from 'acme-client';"), []);
 	});
 
 	test('loose-rename: a file put in place by hand is not on the disk after a power cut', () => {

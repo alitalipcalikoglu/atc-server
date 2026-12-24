@@ -199,7 +199,8 @@ describe('maintenance', () => {
 		const db = createDb(':memory:');
 		runMigrations(db);
 		const long = `first line\n${'x'.repeat(DEPLOY_LOG_TAIL * 3)}\nthe outcome`;
-		for (let i = 0; i < DEPLOY_LOGS_WHOLE + 3; i++)
+		// the oldest first, as they are made: the newest has the highest id
+		for (let i = DEPLOY_LOGS_WHOLE + 2; i >= 0; i--)
 			db.insert(deploy)
 				.values({
 					targetKind: 'app',
@@ -215,7 +216,7 @@ describe('maintenance', () => {
 		const logs = db
 			.select()
 			.from(deploy)
-			.orderBy(deploy.id)
+			.orderBy(sql`${deploy.id} desc`)
 			.all()
 			.map((d) => d.log);
 		for (const whole of logs.slice(0, DEPLOY_LOGS_WHOLE)) expect(whole).toBe(long);

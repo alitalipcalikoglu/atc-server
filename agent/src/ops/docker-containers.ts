@@ -49,10 +49,7 @@ export const IMAGE_LABEL = 'atc.image';
 async function withImage(raw: RawContainer): Promise<DockerContainer> {
 	const c = toContainer(raw);
 	if (!isImageId(raw.Image)) return c;
-	const made = await inspect(raw.Id).then(
-		(d) => d.Config.Image,
-		() => raw.Image
-	);
+	const made = await madeFrom(raw);
 	// made from an image by its id on purpose (a database keeps the image it runs when its
 	// container is made again): the name it stands for is in a label
 	const image = isImageId(made) ? (raw.Labels?.[IMAGE_LABEL] ?? made) : made;
@@ -65,10 +62,37 @@ async function withImage(raw: RawContainer): Promise<DockerContainer> {
 	return { ...c, image, imageUpdate: !ran || !sameImage(ran, now) };
 }
 
-defineOp('docker.containers', async ({ all, managed }) => {
+/**
+ * What each container was made from, by its id: that never changes while the container lives. It
+ * was asked again for every container at every list (audit 2026-12-23).
+ */
+const madeBy = new Map<string, string>();
+async function madeFrom(raw: RawContainer): Promise<string> {
+	const known = madeBy.get(raw.Id);
+	if (known !== undefined) return known;
+	try {
+		const made = (await inspect(raw.Id)).Config.Image;
+		madeBy.set(raw.Id, made);
+		return made;
+	} catch {
+		// not kept: the next list asks again
+		return raw.Image;
+	}
+}
+/** Containers whose image is looked up at one time. */
+const IMAGE_LOOKUPS = 4;
+
+defineOp('docker.containers', async ({ all, managed, images }) => {
 	const filters = managed ? JSON.stringify({ label: [`${MANAGED_LABEL}=true`] }) : undefined;
 	const list = json<RawContainer[]>(await api('GET', `/containers/json?${q({ all, filters })}`));
-	return { containers: await Promise.all(list.map(withImage)) };
+	if (images === false) return { containers: list.map(toContainer) };
+	const containers = await mapLimit(list, IMAGE_LOOKUPS, withImage);
+	// a whole list names every container there is: what is not in it is gone
+	if (all && !managed) {
+		const there = new Set(list.map((c) => c.Id));
+		for (const id of madeBy.keys()) if (!there.has(id)) madeBy.delete(id);
+	}
+	return { containers };
 });
 
 type RawInspect = {

@@ -34,7 +34,8 @@ export const auditLog = sqliteTable(
 	// and by action: the lines of requests nobody signed in for have a bound of their own (audit.ts)
 	(t) => [
 		index('audit_log_at_idx').on(t.at),
-		index('audit_log_actor_idx').on(t.actor),
+		// with the time and the id: one person's lines come newest first without a sort of their own
+		index('audit_log_actor_idx').on(t.actor, t.at, t.id),
 		index('audit_log_action_idx').on(t.action)
 	]
 );
@@ -100,7 +101,9 @@ export const loginAttempt = sqliteTable(
 	},
 	(t) => [
 		index('login_attempt_ip_idx').on(t.ip, t.at),
-		index('login_attempt_user_idx').on(t.username, t.at)
+		index('login_attempt_user_idx').on(t.username, t.at),
+		// the prune of old attempts asks by time alone
+		index('login_attempt_at_idx').on(t.at)
 	]
 );
 
@@ -258,7 +261,8 @@ export const deploy = sqliteTable(
 		/** JSON `DbChange`: the steps that change a database, and what was saved before them. */
 		dbChange: text('db_change')
 	},
-	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.startedAt)]
+	// by id: every list of a target's deploys is newest first by it (ids and start times rise together)
+	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.id)]
 );
 
 /**

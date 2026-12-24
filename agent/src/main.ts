@@ -2,7 +2,7 @@ import { sweepHalf } from './half-work.ts';
 import { sweepRuntimeLeftovers } from './ops/runtime.ts';
 import { within } from './disk-alive.ts';
 import { releaseHeldVolumes } from './volume-hold.ts';
-import { opsRunning, startServer } from './server.ts';
+import { endFollowers, opsRunning, startServer } from './server.ts';
 import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
 import { terminalCount } from './ops/terminal.ts';
 import { ensureWatchdog } from './watchdog-units.ts';
@@ -24,7 +24,7 @@ import './ops/transfer.ts';
 import { sweepExtracts } from './ops/archives.ts';
 import './ops/caddy.ts';
 import './ops/certs.ts';
-import { watchLimits } from './ops/pm2.ts';
+import { restPm2, watchLimits } from './ops/pm2.ts';
 import './ops/logs.ts';
 import './ops/jobs.ts';
 import { ensureGitUser } from './ops/users.ts';
@@ -146,6 +146,9 @@ void sweepExtracts().then(
 watchLoopDelay();
 // the memory limits of the apps that are running: nobody starts them again after an update
 watchLimits();
+// a server that hosts no app under pm2 does not keep its daemon (pm2.ts); looked at once the
+// unit has had the time to bring its apps back
+setTimeout(() => void restPm2(), 90_000).unref();
 const server = await startServer({ socketPath, gid });
 log.info({ version: AGENT_VERSION, uid: process.getuid?.() }, 'atc-agent started');
 
@@ -154,6 +157,8 @@ const shutdown = (sig: string, code = 0) => {
 	if (stopping) return;
 	stopping = true;
 	log.info({ sig }, 'shutting down');
+	// their programs end with them; nothing else that runs is touched
+	endFollowers();
 	server.close(() => process.exit(code));
 	setTimeout(() => process.exit(code), 5000).unref();
 };

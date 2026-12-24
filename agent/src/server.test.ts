@@ -37,6 +37,72 @@ function roundtrip(lines: string[]): Promise<string[]> {
 beforeAll(async () => {
 	server = await startServer({ socketPath: sock });
 });
+
+// audit 2026-12-23: events were written whatever the panel read, and a wait for room on a
+// connection that had gone never ended
+describe('a panel that reads slower than the agent writes', () => {
+	it('ends who follows a log, and leaves out the lines of a job without ending it', async () => {
+		const { EVENT_BACKLOG_MAX, eventFate, leftOutLine } = await import('./server.ts');
+		expect(eventFate(0, true)).toBe('send');
+		expect(eventFate(EVENT_BACKLOG_MAX, false)).toBe('send');
+		expect(eventFate(EVENT_BACKLOG_MAX + 1, true)).toBe('end');
+		expect(eventFate(EVENT_BACKLOG_MAX + 1, false)).toBe('drop');
+		expect(leftOutLine(1)).toContain('1 line was left out');
+		expect(leftOutLine(40)).toContain('40 lines were left out');
+	});
+
+	it('stops waiting for room when the connection closes or the work is stopped', async () => {
+		const { whenRoom } = await import('./server.ts');
+		const { Socket } = await import('node:net');
+		const calls: string[] = [];
+		const closing = new Socket();
+		whenRoom(closing, new AbortController().signal, () => calls.push('closed'));
+		closing.emit('close');
+		closing.emit('drain');
+		const stopped = new Socket();
+		const ac = new AbortController();
+		whenRoom(stopped, ac.signal, () => calls.push('stopped'));
+		ac.abort();
+		stopped.emit('drain');
+		const drained = new Socket();
+		whenRoom(drained, new AbortController().signal, () => calls.push('room'));
+		drained.emit('drain');
+		drained.emit('close');
+		expect(calls).toEqual(['closed', 'stopped', 'room']);
+		expect(closing.listenerCount('drain') + stopped.listenerCount('close')).toBe(0);
+	});
+});
+
+// audit 2026-12-23: at the agent's stop nothing ended what followed a log, and the programs behind
+// them (`journalctl -f`, `tail -F`) stayed on the server after every restart
+describe('the stop of the agent', () => {
+	it('ends what follows a log, and names nothing else a follower', async () => {
+		const { defineOp } = await import('./ops/registry.ts');
+		const { Socket } = await import('node:net');
+		const { endFollowers, isFollower } = await import('./server.ts');
+		expect(['events.follow', 'journal.follow', 'docker.logs.follow'].every(isFollower)).toBe(true);
+		expect(['restic.backup', 'fs.read', 'followers.list'].some(isFollower)).toBe(false);
+		const untilAbort = ((_p: unknown, ctx: { signal: AbortSignal }) =>
+			new Promise((resolve) =>
+				ctx.signal.addEventListener('abort', () => resolve({ ended: true }))
+			)) as never;
+		defineOp('events.follow' as never, untilAbort);
+		const sock = new Socket();
+		sock.write = () => true;
+		Object.defineProperty(sock, 'writable', { value: true });
+		const inflight = new Map<string, AbortController>();
+		const follow = handleLine(
+			sock,
+			JSON.stringify({ id: 'f1', op: 'events.follow', params: {} }),
+			inflight
+		);
+		await new Promise((r) => setTimeout(r, 10));
+		expect(endFollowers()).toBe(1);
+		await follow;
+		expect(inflight.has('f1')).toBe(false);
+		expect(endFollowers()).toBe(0);
+	});
+});
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 /** One request after the other on one connection; rejects when the agent closes it. */

@@ -10,5 +10,15 @@ export const GET: RequestHandler = (event) => {
 	requireSudoApi(event);
 	const row = getApp(event.params.id);
 	if (!row) error(404, 'not found');
-	return sseResponse(event.request, ({ send }) => followAppLogs(row, (line) => send('log', line)));
+	return sseResponse(event.request, ({ send, close }) =>
+		followAppLogs(
+			row,
+			(line) => send('log', line),
+			// pm2 went away or the agent restarted: said, and the stream ends with it
+			(end) => {
+				send('end', end);
+				close();
+			}
+		)
+	);
 };

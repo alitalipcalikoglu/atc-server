@@ -170,7 +170,7 @@ export async function accountBranches(
 	const branches = await host.listBranches(hostRef(row), fullName);
 	branchCache.delete(key);
 	branchCache.set(key, { at: Date.now(), branches });
-	keepNewest(branchCache, 200);
+	keepNewest(branchCache, 200, LIST_TTL_MS);
 	return branches;
 }
 
@@ -237,6 +237,17 @@ export function getDeviceSession(id: string): DeviceSession | undefined {
 	return s ? publicSession(s) : undefined;
 }
 
+/**
+ * Gives an attempt up: the loop that asks GitHub ends at its next turn. A closed dialog left it
+ * asking until the code ran out, a quarter of an hour of requests for nobody (audit 2026-12-23).
+ * One that is done stays for the dialog that may still read it. True when one was given up.
+ */
+export function cancelDeviceFlow(id: string): boolean {
+	const s = sessions.get(id);
+	if (s?.status !== 'pending') return false;
+	return sessions.delete(id);
+}
+
 async function pollLoop(id: string, db: Db): Promise<void> {
 	const s = sessions.get(id);
 	if (!s) return;
@@ -246,6 +257,7 @@ async function pollLoop(id: string, db: Db): Promise<void> {
 			break;
 		}
 		await new Promise((r) => setTimeout(r, s.interval * 1000));
+		// given up meanwhile (`cancelDeviceFlow`)
 		if (!sessions.has(id)) return;
 		try {
 			const r = await gh.pollDeviceToken(s.clientId, s.deviceCode, s.interval);

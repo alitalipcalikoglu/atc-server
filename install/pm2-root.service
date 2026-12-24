@@ -4,6 +4,9 @@ Documentation=https://pm2.keymetrics.io/
 # the apps start after what they connect to, where it is installed (a unit that is not there
 # orders nothing): an app that tried its database once at boot stayed down
 After=network.target docker.service postgresql.service mariadb.service mysql.service redis-server.service redis.service valkey-server.service valkey.service mongod.service
+# at rest: the agent stops pm2 when no process is left under it and leaves this file, and takes it
+# away when the first app is started (agent/src/ops/pm2.ts). No file, no change: pm2 starts.
+ConditionPathExists=!/opt/atc-server/pm2-idle
 
 [Service]
 Type=forking

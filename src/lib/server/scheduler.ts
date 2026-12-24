@@ -166,6 +166,15 @@ export function flushLight(): void {
 }
 function record(t: Task, fn: () => void): void {
 	if (!t.light) return note(fn);
+	withLightRecords(fn);
+}
+/**
+ * A small write of every minute that may wait a moment: it goes to the database in the one
+ * transaction of the light tasks' records (the scheduler's own stamp, the panel's sample of
+ * itself). Each was a transaction of its own, every minute (audit 2026-12-23). A stop of the
+ * scheduler writes what waits.
+ */
+export function withLightRecords(fn: () => void): void {
 	waiting.push(fn);
 	flushTimer ??= setTimeout(flushLight, LIGHT_WAIT_MS).unref();
 }
@@ -231,7 +240,8 @@ export function startScheduler(
 				} finally {
 					lastTick = now;
 					try {
-						saved.save(now);
+						// with the records of this minute's light tasks, in their one write
+						withLightRecords(() => saved.save(now));
 					} catch (e) {
 						log.warn({ err: (e as Error).message }, 'scheduler tick not saved');
 					}

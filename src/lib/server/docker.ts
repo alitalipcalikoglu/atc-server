@@ -6,7 +6,7 @@ import { swapContainer } from '#lib/server/container-swap.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { imageRepo } from '#lib/docker-image.js';
 import { Cached } from '#lib/server/cache.js';
-import { streamOp } from '#lib/server/agent/stream.js';
+import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { noStopFromHere, startJob, type Job } from '#lib/server/jobs.js';
 import { imageInUse } from '#lib/docker.js';
 import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
@@ -322,10 +322,16 @@ export function installDocker(): Job {
 }
 
 // ---- containers --------------------------------------------------------------------------------
-export async function listContainers(all = true): Promise<DockerContainer[]> {
+/** `images: false`: without the name behind a bare image id and the update flag (addresses only). */
+export async function listContainers(all = true, images = true): Promise<DockerContainer[]> {
 	if (fake()) return [...fakeState.containers.values()].filter((c) => all || c.state === 'running');
-	return (await agent.call('docker.containers', { all, managed: false }, { timeoutMs: 20_000 }))
-		.containers;
+	return (
+		await agent.call(
+			'docker.containers',
+			{ all, managed: false, ...(images ? {} : { images: false }) },
+			{ timeoutMs: 20_000 }
+		)
+	).containers;
 }
 
 export async function inspectContainer(id: string): Promise<ContainerDetail> {
@@ -386,7 +392,11 @@ export async function containerLogs(
 	return (await agent.call('docker.logs', { id, tail }, { timeoutMs: 60_000 })).lines;
 }
 
-export function followContainerLogs(id: string, onLine: (l: LogLine) => void): () => void {
+export function followContainerLogs(
+	id: string,
+	onLine: (l: LogLine) => void,
+	onEnd?: (end: FollowEnd) => void
+): () => void {
 	if (fake()) {
 		let n = 0;
 		const t = setInterval(
@@ -395,13 +405,17 @@ export function followContainerLogs(id: string, onLine: (l: LogLine) => void): (
 		);
 		return () => clearInterval(t);
 	}
-	const stream = streamOp('docker.logs.follow', { id, tail: 50 }, (event, data) => {
-		if (event !== 'log') return;
-		const l = (data ?? {}) as Partial<LogLine>;
-		if (typeof l.line === 'string' && (l.stream === 'out' || l.stream === 'err'))
-			onLine({ stream: l.stream, line: l.line, at: l.at ?? new Date().toISOString() });
-	});
-	return stream.close;
+	return followOp(
+		'docker.logs.follow',
+		{ id, tail: 50 },
+		(event, data) => {
+			if (event !== 'log') return;
+			const l = (data ?? {}) as Partial<LogLine>;
+			if (typeof l.line === 'string' && (l.stream === 'out' || l.stream === 'err'))
+				onLine({ stream: l.stream, line: l.line, at: l.at ?? new Date().toISOString() });
+		},
+		onEnd
+	);
 }
 
 /** Every running container's stats, from the engine. */

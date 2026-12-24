@@ -2,6 +2,7 @@
 // CPU, open files and event loop delay, how long pages, API calls and agent calls took over the last
 // minute, the cache hit rate, the panel database on disk and its last care, the heavy jobs at work
 // or waiting, and the last day of CPU and memory (one row a minute, kept 7 days).
+import { withLightRecords } from '#lib/server/scheduler.js';
 import { getNightly } from '#lib/server/maintenance-settings.js';
 import { stat } from 'node:fs/promises';
 import { gte, lt, sql } from 'drizzle-orm';
@@ -197,7 +198,11 @@ export function tellUnhandled(who: Watched, count: number | undefined, db: Db = 
 }
 
 /** One row for the minute just past; nothing in the first minute (no CPU figure yet). */
-export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<boolean> {
+export async function sampleSelf(
+	db: Db = getDb(),
+	now = new Date(),
+	write: (fn: () => void) => void = (fn) => fn()
+): Promise<boolean> {
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
@@ -222,16 +227,15 @@ export async function sampleSelf(db: Db = getDb(), now = new Date()): Promise<bo
 	if (panel.cpuPct === null || panel.cpuPct === undefined) return false;
 	const usage = ping?.usage ?? null;
 	const at = new Date(Math.floor(now.getTime() / 60_000) * 60_000).toISOString();
-	db.insert(selfSample)
-		.values({
-			at,
-			panelCpu: panel.cpuPct,
-			panelRss: panel.rssBytes,
-			agentCpu: usage?.cpuPct ?? null,
-			agentRss: usage?.rssBytes ?? null
-		})
-		.onConflictDoNothing()
-		.run();
+	const row = {
+		at,
+		panelCpu: panel.cpuPct,
+		panelRss: panel.rssBytes,
+		agentCpu: usage?.cpuPct ?? null,
+		agentRss: usage?.rssBytes ?? null
+	};
+	// with the records of this minute's light tasks, in their one write
+	write(() => db.insert(selfSample).values(row).onConflictDoNothing().run());
 	return true;
 }
 
@@ -243,7 +247,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 export function startSelfSampler(): void {
 	if (timer) return;
 	timer = setInterval(() => {
-		sampleSelf().catch((err: unknown) =>
+		sampleSelf(getDb(), new Date(), withLightRecords).catch((err: unknown) =>
 			log.warn({ err: (err as Error).message }, 'self sample not written')
 		);
 	}, 60_000);

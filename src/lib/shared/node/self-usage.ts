@@ -9,8 +9,13 @@ import { guardCounts } from '../../../../server/process-guard.mjs';
 
 export type { SelfUsage };
 
-/** The histogram's timer period; each recorded value is the whole period plus the delay. */
-const RESOLUTION_MS = 20;
+/**
+ * The histogram's timer period; each recorded value is the whole period plus the delay. A tenth of
+ * a second: the figures the page shows are the worst of a minute (p99 and the longest), and a hold
+ * shorter than this is not one anybody acts on. At 20 ms each of the two processes woke fifty
+ * times a second for it, for as long as it ran (audit 2026-12-23).
+ */
+export const RESOLUTION_MS = 100;
 /** The delay alone, in milliseconds, from a recorded value in nanoseconds. */
 export const overResolution = (ns: number): number => Math.max(0, ns / 1e6 - RESOLUTION_MS);
 

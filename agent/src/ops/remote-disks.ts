@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { notUndone } from '../undone.ts';
 import { totalmem } from 'node:os';
 import { REMOTE_DISKS_DIR } from '../../../src/lib/shared/sensitive-paths.ts';
@@ -467,6 +468,8 @@ async function trial(d: RemoteDisk, emit: Emit, previousHosts: string | null): P
 }
 
 /** Asks systemd, or tells it something that may find nothing to do (a unit that is not there). */
+/** Disks whose state is read at one time. */
+const STATUS_AT_ONCE = 2;
 const systemctl = (args: string[], timeoutMs = 100_000) =>
 	exec('systemctl', args, { timeoutMs, okCodes: [0, 1, 3, 4, 5] });
 /**
@@ -596,14 +599,30 @@ const retryAt = (name: string): string | null | undefined => {
 	return r && (r.at === null ? null : new Date(r.at).toISOString());
 };
 
+/** `systemctl show -p Id -p ActiveState a b …`: a block of lines for each unit, by its name. */
+export function parseActiveStates(out: string): Map<string, string> {
+	const states = new Map<string, string>();
+	for (const block of out.split(/\n\s*\n/)) {
+		const id = /^Id=(.+)$/m.exec(block)?.[1];
+		const state = /^ActiveState=(.+)$/m.exec(block)?.[1];
+		if (id && state) states.set(id.trim(), state.trim());
+	}
+	return states;
+}
+
 /** Every minute: starts the disks whose time has come. */
 export async function retryStoppedDisks(now = Date.now()): Promise<void> {
 	const names = await remoteDiskNames();
 	for (const known of retries.keys()) if (!names.includes(known)) retries.delete(known);
+	if (names.length === 0) return;
+	// one program for all of them: each disk had its own, every minute (audit 2026-12-23)
+	const states = parseActiveStates(
+		(await systemctl(['show', '-p', 'Id', '-p', 'ActiveState', ...names.map(unitName)])).stdout
+	);
 	for (const name of names) {
-		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
-		if (/ActiveState=active/.test(r.stdout)) retries.delete(name);
-		if (!/ActiveState=failed/.test(r.stdout)) continue;
+		const state = states.get(unitName(name));
+		if (state === 'active') retries.delete(name);
+		if (state !== 'failed') continue;
 		const known = retries.get(name);
 		if (known?.at === null) continue;
 		if (known && now < known.at) continue;
@@ -835,7 +854,8 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 });
 
 defineOp('remotedisk.status', async ({ names, pending }) => ({
-	disks: await Promise.all(names.map((name) => statusOf(name, pending)))
+	// each one asks its server and starts programs of its own: a few at a time
+	disks: await mapLimit(names, STATUS_AT_ONCE, (name) => statusOf(name, pending))
 }));
 
 defineOp('remotedisk.reconnect', async ({ name }) => {

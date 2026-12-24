@@ -175,10 +175,12 @@ defineOp('quota.set', async ({ user, limitMb }) => {
 	return { ok: true as const };
 });
 
-defineOp('quota.usage', async () => {
+defineOp('quota.usage', async ({ settled }) => {
 	const s = await mustBeOn();
-	// what was written a moment ago counts once it reaches the disk
-	await exec('sync', ['-f', s.mount], { timeoutMs: 60_000 }).catch(() => null);
+	// what was written a moment ago counts once it reaches the disk; who looks every few minutes
+	// (the alert rule) does not flush the whole file system for it (audit 2026-12-23)
+	if (settled !== false)
+		await exec('sync', ['-f', s.mount], { timeoutMs: 60_000 }).catch(() => null);
 	const r = await exec('repquota', ['-u', '-O', 'csv', s.mount], { timeoutMs: 60_000 });
 	return { users: parseRepquotaCsv(r.stdout) };
 });

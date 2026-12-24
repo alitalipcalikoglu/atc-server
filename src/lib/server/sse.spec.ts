@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SSE_MAX_OPEN, sseResponse, whileOpen } from './sse.js';
+import { sessionRounds, SSE_MAX_OPEN, sseResponse, whileOpen, whileWatched } from './sse.js';
 
 describe('sseResponse', () => {
 	it('flushes a first byte at once so EventSource reports open before any event', async () => {
@@ -240,5 +240,53 @@ describe('whileOpen', () => {
 		// and what may wait behind it (twice that) are 48 lines of this length
 		expect(sent).toBeLessThan(60);
 		await reader.cancel();
+	});
+});
+
+// audit 2026-12-23: every open stream had a timer and a question of its own about its session
+describe('the streams of every sign-in, looked at together', () => {
+	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+	it('asks about all of them in one question and ends those whose sign-in is over', async () => {
+		let open = new Set(['a', 'b']);
+		const asked: string[][] = [];
+		const rounds = sessionRounds((ids) => (asked.push(ids), open), 10);
+		const ended: string[] = [];
+		const stops = [
+			rounds.watch('a', () => ended.push('a1')),
+			rounds.watch('a', () => ended.push('a2')),
+			rounds.watch('b', () => ended.push('b'))
+		];
+		await wait(25);
+		expect(ended).toEqual([]);
+		expect(asked[0]).toEqual(['a', 'b']);
+		open = new Set(['b']);
+		await wait(25);
+		expect(ended.slice(0, 2)).toEqual(['a1', 'a2']);
+		expect(ended).not.toContain('b');
+		for (const stop of stops) stop();
+		expect(rounds.watched).toBe(0);
+		const before = asked.length;
+		await wait(30);
+		expect(asked.length).toBe(before);
+	});
+
+	it('ends nothing when the question fails, and ends the stream that is watched', async () => {
+		let fail = true;
+		const rounds = sessionRounds(() => {
+			if (fail) throw new Error('database is locked');
+			return new Set<string>();
+		}, 10);
+		const res = sseResponse(new Request('http://x/'), () => () => undefined);
+		const reader = whileWatched(res.body!, (end) => rounds.watch('a', end)).getReader();
+		await wait(30);
+		expect(rounds.watched).toBe(1);
+		fail = false;
+		await wait(30);
+		// the retry line of the stream's start may wait in it: it is over after that
+		let last = await reader.read();
+		while (!last.done) last = await reader.read();
+		expect(last.done).toBe(true);
+		expect(rounds.watched).toBe(0);
 	});
 });

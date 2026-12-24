@@ -1,5 +1,4 @@
 import { connect, type Socket } from 'node:net';
-import nodemailer from 'nodemailer';
 import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 import { mailHtml, plainText, subject } from '#lib/server/notify/render.js';
 import { say } from '#lib/server/notify/text.js';
@@ -65,6 +64,8 @@ export async function transportFor(config: ChannelConfigs['smtp'], signal?: Abor
 		undefined,
 		{ signal }
 	);
+	// loaded at the first mail, not with the panel (webpush.ts)
+	const { default: nodemailer } = await import('nodemailer');
 	return nodemailer.createTransport({
 		host: addresses[0],
 		port: config.port,

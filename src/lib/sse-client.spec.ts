@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextDelay, STABLE_MS } from './sse-client.svelte.js';
+import { isStuck, nextDelay, STABLE_MS, STUCK_AFTER } from './sse-client.svelte.js';
 
 // audit 2026-12-23: the wait started over at every open, so a stream the server ended right after
 // opening it was opened again every second for as long as the page was there
@@ -18,5 +18,13 @@ describe('the wait before an event stream is opened again', () => {
 	it('starts short again after a stream that worked for a while', () => {
 		expect(nextDelay(30_000, STABLE_MS)).toEqual({ wait: 1000, next: 2000 });
 		expect(nextDelay(16_000, STABLE_MS - 1)).toEqual({ wait: 16_000, next: 30_000 });
+	});
+});
+
+// audit 2026-12-23: a tab whose session had ended asked for its stream every 30 seconds for good
+describe('a stream that never opens', () => {
+	it('is told once, at the third attempt in a row', () => {
+		const told = [1, 2, 3, 4, 5, 6].filter(isStuck);
+		expect(told).toEqual([STUCK_AFTER]);
 	});
 });

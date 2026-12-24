@@ -1,7 +1,7 @@
 // Apps and containers that stop on their own or keep restarting. pm2 and Docker only say what is so
 // right now, so the last minutes are remembered here (one look a minute). Stopping something by
 // hand, a deploy and a single restart are not told.
-import { fire, getRules, resolve, resolveMissing } from '#lib/server/notify/events.js';
+import { fire, getRules, openKeys, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say, type EventText, type EventTextId } from '#lib/server/notify/text.js';
 import type { Db } from '#lib/server/db/index.js';
 
@@ -55,6 +55,8 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 	}
 	const now = (deps.now ?? (() => new Date()))().getTime();
 	const live = new Set<string>();
+	// one question for all of them: an app that is well has nothing to close
+	const known = { ...deps, open: openKeys('app.crashed', deps.db) };
 	for (const a of apps) {
 		const key = `app:${a.id}`;
 		live.add(key);
@@ -87,11 +89,11 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 		else if (gone >= LOST_LOOKS) told('app_lost', say('app_lost_body'));
 		else if (gone) continue;
 		else if (a.status === 'stopped' || a.status === null)
-			resolve('app.crashed', a.id, { title: say('app_by_hand', { name: a.name }) }, deps);
+			resolve('app.crashed', a.id, { title: say('app_by_hand', { name: a.name }) }, known);
 		else if (loops >= LOOP_RESTARTS)
 			told('app_loops', say('loops_body', { count: loops, minutes: LOOP_MINUTES }));
 		else if (loops === 0 && a.status === 'online')
-			resolve('app.crashed', a.id, { title: say('app_steady', { name: a.name }) }, deps);
+			resolve('app.crashed', a.id, { title: say('app_steady', { name: a.name }) }, known);
 	}
 	forgetOthers('app:', live);
 	for (const key of counters.keys()) if (!live.has(key)) counters.delete(key);
@@ -136,6 +138,8 @@ export async function evaluateContainerCrashes(
 	const live = new Set<string>();
 	const told = (name: string, title: EventText, body: EventText) =>
 		fire('container.crashed', name, { severity: 'critical', title, body, data: { name } }, deps);
+	// one question for all of them: a container that is well has nothing to close
+	const known = { ...deps, open: openKeys('container.crashed', deps.db) };
 	for (const c of containers) {
 		const key = `container:${c.name}`;
 		live.add(key);
@@ -156,7 +160,7 @@ export async function evaluateContainerCrashes(
 					'container.crashed',
 					c.name,
 					{ title: say('container_steady', { name: c.name }) },
-					deps
+					known
 				);
 			continue;
 		}
@@ -175,7 +179,7 @@ export async function evaluateContainerCrashes(
 				'container.crashed',
 				c.name,
 				{ title: say('container_by_hand', { name: c.name }) },
-				deps
+				known
 			);
 	}
 	forgetOthers('container:', live);

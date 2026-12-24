@@ -213,9 +213,20 @@ export function resetCaches(): void {
 /**
  * Keeps a plain map that is filled by what users ask for (a repository, an image name) from growing
  * for ever: past `max` the entries set longest ago go. Review: such maps had a time limit on reading
- * and none on their size.
+ * and none on their size. With `ttlMs`, entries set longer ago than that go too: they were not served
+ * any more and stayed until 200 newer ones had come (audit 2026-12-23).
  */
-export function keepNewest<K, V>(map: Map<K, V>, max: number): void {
+export function keepNewest<K, V>(
+	map: Map<K, V>,
+	max: number,
+	ttlMs?: number,
+	now = Date.now()
+): void {
+	if (ttlMs !== undefined)
+		for (const [key, value] of map) {
+			const at = (value as { at?: unknown } | null)?.at;
+			if (typeof at === 'number' && now - at >= ttlMs) map.delete(key);
+		}
 	for (const key of map.keys()) {
 		if (map.size <= max) return;
 		map.delete(key);

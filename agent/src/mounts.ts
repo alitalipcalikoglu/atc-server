@@ -38,6 +38,8 @@ export async function fileSystemAt(path: string): Promise<FileSystem | null> {
 	if (!last || Date.now() - last.at > FS_KEPT_MS) {
 		const { stdout } = await exec('stat', ['-f', '-c', '%i', '--', point], { timeoutMs: 5000 });
 		last = { at: Date.now(), id: stdout.trim() };
+		// a disk that was taken out is not asked again: what is past its time goes with the next answer
+		for (const [k, v] of known) if (last.at - v.at > FS_KEPT_MS) known.delete(k);
 		known.set(key, last);
 	}
 	return { point, type, id: last.id };

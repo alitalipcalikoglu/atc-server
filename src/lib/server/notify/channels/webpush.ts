@@ -1,7 +1,6 @@
 // Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
 // `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
-import { createHash } from 'node:crypto';
-import { generateRequestDetails, generateVAPIDKeys } from 'web-push';
+import { createECDH, createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
@@ -22,6 +21,26 @@ export const PUSH_HOSTS = [
 ];
 export type VapidKeys = { publicKey: string; privateKey: string };
 
+/**
+ * The libraries of the three things few servers ever do (a push, a mail, a wildcard certificate)
+ * were loaded when the panel started and stayed in its memory for good. They are loaded when first
+ * used (audit 2026-12-23); a lint rule keeps their imports out of the top of a module.
+ */
+const webPush = () => import('web-push');
+
+/** A VAPID key pair: a P-256 point and its key, in the base64url the browsers take. */
+export function newVapidKeys(): VapidKeys {
+	const pair = createECDH('prime256v1');
+	pair.generateKeys();
+	return {
+		publicKey: pair.getPublicKey().toString('base64url'),
+		// always 32 bytes: a key with leading zeros comes shorter from the library
+		privateKey: Buffer.concat([Buffer.alloc(32), pair.getPrivateKey()])
+			.subarray(-32)
+			.toString('base64url')
+	};
+}
+
 export function vapidKeys(db: Db = getDb()): VapidKeys {
 	const enc = getSetting('vapid_keys_enc', db);
 	if (enc) {
@@ -31,7 +50,7 @@ export function vapidKeys(db: Db = getDb()): VapidKeys {
 			log.error({ err: e }, 'VAPID keys unreadable, regenerating');
 		}
 	}
-	const keys = generateVAPIDKeys();
+	const keys = newVapidKeys();
 	setSetting('vapid_keys_enc', encryptSecret(JSON.stringify(keys)), db);
 	return keys;
 }
@@ -145,6 +164,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 		const payload = pushPayload(m, ctx, openAlertCount(db));
 		let delivered = 0;
 		const errors: EventText[] = [];
+		const { generateRequestDetails } = await webPush();
 		for (const s of subs) {
 			try {
 				const request = generateRequestDetails(

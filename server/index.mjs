@@ -9,7 +9,7 @@ import { MAX_CONNECTIONS, SERVER_OPTIONS, tooLarge, watchBody } from './body-lim
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
-import { SESSION_CHECK_MS, sessionWatch } from './session-watch.mjs';
+import { sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
 import { guardProcess } from './process-guard.mjs';
 import { sessionSecure } from '../scripts/lib/env.mjs';
@@ -113,7 +113,6 @@ const watch = sessionWatch({
 		agent.close();
 	}
 });
-setInterval(() => void watch.round(), SESSION_CHECK_MS).unref();
 
 function bridgeTo(ws, req, resumeId) {
 	const entry = {
@@ -125,6 +124,7 @@ function bridgeTo(ws, req, resumeId) {
 		drop: () => undefined
 	};
 	open.add(entry);
+	watch.wake();
 	bridge(ws, {
 		agent: connectAgent(AGENT_SOCKET),
 		resumeId,

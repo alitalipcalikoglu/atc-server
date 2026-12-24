@@ -22,7 +22,8 @@ import {
 	syncChecks,
 	updateCheck,
 	unmeasuredMs,
-	uptimePercents,
+	uptimePercentsKept,
+	forgetPercents,
 	editUrlProblem
 } from '#lib/server/uptime.js';
 import type { UptimeTargets, UptimeView } from '#lib/uptime.js';
@@ -35,7 +36,7 @@ export function uptimeViews(): UptimeView[] {
 		...listSites().map((s) => [`site:${s.id}`, s.name] as const),
 		...listApps().map((a) => [`app:${a.id}`, a.name] as const)
 	]);
-	const percents = uptimePercents();
+	const percents = uptimePercentsKept();
 	const unmeasured = unmeasuredMs('24h');
 	return listChecks()
 		.map((c) => ({
@@ -121,6 +122,8 @@ export async function monitorRunAction(event: RequestEvent): Promise<Outcome> {
 	const row = parsed.data ? getCheck(parsed.data.id) : undefined;
 	if (!row) return { kind: 'monitorRun', ok: false, error: m.uptime_error_gone() };
 	const result = await runCheck(row);
+	// the sample it wrote is in the figures of the page that loads next
+	forgetPercents();
 	return {
 		kind: 'monitorRun',
 		ok: true,

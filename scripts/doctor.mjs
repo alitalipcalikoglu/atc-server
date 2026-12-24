@@ -86,11 +86,17 @@ ok(
 );
 ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
 ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
-ok('pm2-root.service çalışıyor', unitActive('pm2-root'));
+// with no app under it pm2 rests: the agent stopped it and starts it with the first app
+const pm2Rests = existsSync(`${APP_DIR}/pm2-idle`);
+ok(
+	pm2Rests ? 'pm2-root.service dinleniyor (uygulama yok)' : 'pm2-root.service çalışıyor',
+	pm2Rests || unitActive('pm2-root')
+);
 // written by the unit; without that directory the daemon cannot start any app
 const pm2Record = `${APP_DIR}/pm2-release`;
 const pm2Release = existsSync(pm2Record) ? readFileSync(pm2Record, 'utf8').trim() : '';
-ok('pm2 sürümü diskte', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'bilinmiyor');
+if (!pm2Rests)
+	ok('pm2 sürümü diskte', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'bilinmiyor');
 ok(`ajan soketi ${socket}`, existsSync(socket) && statSync(socket).isSocket());
 try {
 	const res = await fetch(`http://127.0.0.1:${port}/api/health`, {

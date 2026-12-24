@@ -601,8 +601,12 @@ const notRoots = () => sh('find /opt/atc-server -xdev ! -user root -print | head
 const after = {
 	'panel after a restart': async () => {
 		await until(() => page('/').then((p) => p.username), 'the panel does not answer');
+		// pm2 with no app under it is stopped by the agent: it has no start to count then
 		for (const unit of ['atc-agent', 'atc-panel', 'pm2-root'])
-			must(sh(`systemctl show -P NRestarts ${unit}`) === '0', `${unit} failed at its first start`);
+			must(
+				['0', ''].includes(sh(`systemctl show -P NRestarts ${unit}`)),
+				`${unit} failed at its first start`
+			);
 	},
 	"programs are root's again": async () => {
 		must(notRoots() === '', `the agent's start left with another owner: ${notRoots()}`);

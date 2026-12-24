@@ -11,13 +11,17 @@ import {
 } from '#lib/server/docker.js';
 import { evaluateContainerCrashes } from '#lib/server/notify/crashes.js';
 import { storeSamples, type Sample } from '#lib/server/usage.js';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
 /** Samples the running containers (none while Docker is not installed or not running). */
-export async function sampleContainers(db: Db = getDb(), now = new Date()): Promise<number> {
-	const status = await dockerStatus();
-	if (!status.running) return 0;
+export async function sampleContainers(
+	db: Db = getDb(),
+	now = new Date(),
+	list: () => Promise<DockerContainer[] | null> = listed
+): Promise<number> {
 	// the stopped ones too: one that ended by itself is told
-	const containers = status.containers.total > 0 ? await listContainers() : [];
+	const containers = await list();
+	if (!containers) return 0;
 	if (!fake())
 		await evaluateContainerCrashes(
 			containers,
@@ -38,4 +42,15 @@ export async function sampleContainers(db: Db = getDb(), now = new Date()): Prom
 	}
 	storeSamples('container', samples, now, db);
 	return samples.length;
+}
+
+/**
+ * The containers, or null while Docker is not installed or does not answer. The list itself says
+ * whether Docker runs: its status was asked first, every minute, and that is the engine's `/info`,
+ * for which dockerd starts its runtime and its init with `--version` each time (audit 2026-12-23).
+ */
+async function listed(): Promise<DockerContainer[] | null> {
+	// the stand-in of the tests has no engine to refuse
+	if (fake()) return (await dockerStatus()).running ? listContainers() : null;
+	return listContainers().catch(() => null);
 }

@@ -7,6 +7,7 @@ import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { platform } from '../os/index.ts';
+import type { PackageManager, PackageUpdate } from '../os/types.ts';
 import { forgetStarts } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
@@ -52,16 +53,19 @@ export function mergeServices(units: ListedUnit[], files: UnitFile[]) {
 		.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-defineOp('service.list', async () => {
+defineOp('service.list', async ({ enabled }) => {
 	const [units, files] = await Promise.all([
 		exec(
 			'systemctl',
 			['list-units', '--type=service', '--all', '--output=json', '--no-pager', '--plain'],
 			{ env: SYSTEMCTL_ENV }
 		),
-		exec('systemctl', ['list-unit-files', '--type=service', '--output=json', '--no-pager'], {
-			env: SYSTEMCTL_ENV
-		})
+		// who reads the state alone (the alert rule) is not told what starts with the server
+		enabled === false
+			? { stdout: '[]' }
+			: exec('systemctl', ['list-unit-files', '--type=service', '--output=json', '--no-pager'], {
+					env: SYSTEMCTL_ENV
+				})
 	]);
 	return {
 		services: mergeServices(
@@ -404,11 +408,28 @@ defineOp(
 );
 
 // ---- packages ---------------------------------------------------------------------------------------
+let lastUpdates: { stamp: string; packages: PackageUpdate[] } | null = null;
+/**
+ * The packages that wait. The list is asked of the package manager again only when its lists or
+ * what is installed changed since the last answer: the rule of every hour started `apt list` each
+ * time, on a server where nothing had changed for days (audit 2026-12-23).
+ */
+export async function updatesOf(
+	pm: Pick<PackageManager, 'updates' | 'stamp'>
+): Promise<PackageUpdate[]> {
+	const stamp = (await pm.stamp?.().catch(() => null)) ?? null;
+	if (stamp !== null && lastUpdates?.stamp === stamp) return lastUpdates.packages;
+	const packages = await pm.updates();
+	// read again after: a change while the list was made is seen by the next question
+	const after = (await pm.stamp?.().catch(() => null)) ?? null;
+	lastUpdates = stamp !== null && after === stamp ? { stamp, packages } : null;
+	return packages;
+}
 defineOp('packages.updates', async ({ refresh }) => {
 	const { packages, rebootRequired } = platform();
 	if (refresh) await packages.refresh();
 	return {
-		packages: await packages.updates(),
+		packages: await updatesOf(packages),
 		checkedAt: new Date().toISOString(),
 		rebootRequired: await rebootRequired()
 	};

@@ -83,6 +83,25 @@ export async function listRemoteDisks({ pending = true }: { pending?: boolean } 
 	);
 }
 
+/** The rules' reading of the disks holds this long. */
+const WATCH_KEEP_MS = 30_000;
+let watchedDisks: { at: number; disks: Promise<RemoteDiskView[]> } | null = null;
+/**
+ * The state and the sizes of the disks for the alert rules: one reading for the rules of a minute.
+ * The minute's rule and the five-minute one each asked on their own, and every answer costs a
+ * connection to the disk's server and four programs per disk (audit 2026-12-23).
+ */
+export function watchedRemoteDisks(
+	now = Date.now(),
+	read: () => Promise<RemoteDiskView[]> = () => listRemoteDisks({ pending: false })
+): Promise<RemoteDiskView[]> {
+	if (!watchedDisks || now - watchedDisks.at >= WATCH_KEEP_MS || now < watchedDisks.at)
+		watchedDisks = { at: now, disks: read() };
+	return watchedDisks.disks;
+}
+/** A disk was added, changed or removed, or the tests start over. */
+export const forgetWatchedDisks = (): void => void (watchedDisks = null);
+
 const toLines = (emit: (line: string) => void) => (event: string, data: unknown) => {
 	if (event === 'log') emit(String((data as { line?: string }).line ?? ''));
 	else if (event === 'progress') emit(`download ${(data as { pct: number }).pct}%`);

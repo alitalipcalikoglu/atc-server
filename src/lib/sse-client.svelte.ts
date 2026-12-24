@@ -21,11 +21,22 @@ export function nextDelay(delay: number, openMs: number | null): { wait: number;
 	return { wait, next: Math.min(wait * 2, BACKOFF_MAX_MS) };
 }
 
+/**
+ * Attempts in a row that never opened, after which the stream is "stuck": the server is there and
+ * refuses (a session that ended answers 401, which EventSource reports as a plain error). The page
+ * was left as it was, asking again every 30 seconds for as long as it stayed open (audit
+ * 2026-12-23). Told once per run of failures; a stream that opens starts the count over.
+ */
+export const STUCK_AFTER = 3;
+export const isStuck = (neverOpened: number): boolean => neverOpened === STUCK_AFTER;
+
 export type SseHandlers = {
 	/** Named events; `close` stops the stream for good (no reconnect). */
 	events: Record<string, (data: string, close: () => void) => void>;
 	/** Called on every (re)connect, e.g. to drop lines the server is about to replay. */
 	onopen?: () => void;
+	/** The stream did not open `STUCK_AFTER` times in a row (see `isStuck`). */
+	onstuck?: () => void;
 };
 
 export type SseClient = {
@@ -45,6 +56,7 @@ export function createSseClient(): SseClient {
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			let delay = BACKOFF_START_MS;
 			let stopped = false;
+			let neverOpened = 0;
 			const pause = (): void => {
 				clearTimeout(timer);
 				source?.close();
@@ -72,6 +84,7 @@ export function createSseClient(): SseClient {
 				es.addEventListener('open', () => {
 					connected = true;
 					openedAt = Date.now();
+					neverOpened = 0;
 					handlers.onopen?.();
 				});
 				for (const [name, fn] of Object.entries(handlers.events)) {
@@ -81,6 +94,7 @@ export function createSseClient(): SseClient {
 					connected = false;
 					es.close();
 					if (stopped || source !== es) return;
+					if (openedAt === null && isStuck(++neverOpened)) handlers.onstuck?.();
 					const { wait, next } = nextDelay(delay, openedAt === null ? null : Date.now() - openedAt);
 					timer = setTimeout(open, wait);
 					delay = next;

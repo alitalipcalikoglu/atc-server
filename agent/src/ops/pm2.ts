@@ -1,6 +1,6 @@
 // pm2 through its programmatic API. The daemon belongs to pm2-root.service; the agent never starts one
 // (pm2.connect would otherwise spawn a daemon inside the agent's cgroup). Every call has a timeout.
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
 import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
@@ -8,7 +8,7 @@ import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import type { Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
+import type { OpParams, OpResult, Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
 import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';
 import { appDirOf, secureAppDir } from '../app-dir.ts';
 import {
@@ -104,6 +104,87 @@ const cb1 = (fn: (cb: (err: Error | null) => void) => void) =>
 const cb2 = <T>(fn: (cb: (err: Error | null, v: T) => void) => void) =>
 	new Promise<T>((res, rej) => fn((e, v) => (e ? rej(e) : res(v))));
 
+/**
+ * pm2 at rest. Its daemon ran from the installation on, on servers that host no app under it too:
+ * tens of megabytes for nothing (audit 2026-12-23). With no process left the agent stops the unit
+ * and leaves this file; the unit does not start while it is there (`ConditionPathExists=!` in
+ * install/pm2-root.service), so a restart of the server keeps it at rest. The first app that is
+ * started takes the file away and starts the unit. Without the file everything is as it was: a
+ * server whose apps must come back at boot never depends on this file being written.
+ */
+export const PM2_REST_MARK = '/opt/atc-server/pm2-idle';
+const PM2_RELEASE_RECORD = '/opt/atc-server/pm2-release';
+export type RestDeps = {
+	marked: () => Promise<boolean>;
+	active: () => Promise<boolean>;
+	/** How many processes pm2 holds, stopped ones and its modules included. */
+	count: () => Promise<number>;
+	mark: () => Promise<void>;
+	unmark: () => Promise<void>;
+	stop: () => Promise<void>;
+	start: () => Promise<void>;
+};
+/** Stops pm2 when it holds nothing. Whether it was stopped. */
+export async function restIfEmpty(d: RestDeps): Promise<boolean> {
+	if (!(await d.active()) || (await d.count()) > 0) return false;
+	await d.mark();
+	try {
+		await d.stop();
+	} catch (err) {
+		// still running: it must come back at the next boot
+		await d.unmark();
+		throw err;
+	}
+	return true;
+}
+/** Before an app is started: pm2 back from its rest. */
+export async function wake(d: RestDeps): Promise<void> {
+	if (!(await d.marked())) return;
+	await d.unmark();
+	if (!(await d.active())) await d.start();
+}
+/** Starting an app and stopping pm2 for having none: one at a time. */
+let turn: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+	const next = turn.then(fn, fn);
+	turn = next.catch(() => undefined);
+	return next;
+};
+export const atRest = (): Promise<boolean> =>
+	stat(PM2_REST_MARK).then(
+		() => true,
+		() => false
+	);
+const restDeps: RestDeps = {
+	marked: atRest,
+	active: () => unitActive(),
+	count: async () => (await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).length,
+	mark: () => writeFile(PM2_REST_MARK, '', { mode: 0o644 }),
+	unmark: () => rm(PM2_REST_MARK, { force: true }),
+	stop: async () => {
+		resetConnection();
+		await exec('systemctl', ['stop', PM2_UNIT], { timeoutMs: 60_000 });
+		// no daemon runs from a release any more: that release need not be kept for it
+		await rm(PM2_RELEASE_RECORD, { force: true });
+	},
+	start: async () => {
+		await forgetStarts(PM2_UNIT);
+		await exec('systemctl', ['start', PM2_UNIT], { timeoutMs: 180_000 });
+	}
+};
+/** Puts pm2 to rest if it holds nothing; a failure is written down and changes nothing. */
+export const restPm2 = (): Promise<boolean> =>
+	inTurn(() => restIfEmpty(restDeps)).then(
+		(rested) => {
+			if (rested) log.info('pm2 holds no process: stopped until an app is started');
+			return rested;
+		},
+		(err: unknown) => {
+			log.warn({ err }, 'pm2 could not be put to rest');
+			return false;
+		}
+	);
+
 export async function unitActive(): Promise<boolean> {
 	const r = await exec('systemctl', ['is-active', PM2_UNIT], { okCodes: [0, 3] });
 	return r.stdout.trim() === 'active';
@@ -116,7 +197,10 @@ async function connect(): Promise<Api> {
 	const a = load();
 	if (renewing) throw new AgentError('conflict', 'pm2 is restarting');
 	if (connected) return a;
-	if (!(await unitActive())) throw new AgentError('conflict', `${PM2_UNIT} is not running`);
+	if (!(await unitActive()))
+		throw (await atRest())
+			? new AgentError('not_found', 'no process runs under pm2')
+			: new AgentError('conflict', `${PM2_UNIT} is not running`);
 	// connect(true) = no-daemon mode is NOT what we want; connect(false) with a daemon already up only attaches.
 	await withTimeout(
 		cb1((cb) => a.connect(false, cb)),
@@ -212,8 +296,11 @@ defineOp('pm2.status', async () => {
 
 /** With what the instances of an app use counted in. */
 const measured = (list: Description[]) => withInstances(list.map(toProcess));
+/** At rest and not being woken: there is no process to ask about. */
+const resting = async (): Promise<boolean> => (await atRest()) && !(await unitActive());
 
 defineOp('pm2.list', async () => {
+	if (await resting()) return { processes: [] };
 	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
 	// apps that came back with nobody starting them through the agent (pm2 brought up by hand long
 	// after the agent): their limits are held from the first time anybody looks at the list
@@ -221,9 +308,11 @@ defineOp('pm2.list', async () => {
 	return { processes: await measured(list) };
 });
 defineOp('pm2.describe', async ({ name }) => ({
-	processes: await measured(
-		await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))
-	)
+	processes: (await resting())
+		? []
+		: await measured(
+				await call('describe', (a) => cb2<Description[]>((cb) => a.describe(name, cb)))
+			)
 }));
 
 /** `KEY=value` entries of a NUL-separated environment block (`/proc/<pid>/environ`). */
@@ -255,7 +344,8 @@ defineOp('apps.secure', async ({ dir, user }) => {
 /** Where the error log of a process ended when it was last started here: what follows is of this start. */
 const errLogStart = new Map<string, number>();
 
-defineOp('pm2.start', async (p) => {
+defineOp('pm2.start', (p) => inTurn(() => startApp(p)));
+async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>> {
 	const uid = await resolveUser(p.user); // fail early with not_found
 	const gid = await resolveGroup(p.user).catch(() => undefined);
 	const dir = appDirOf(p.logDir);
@@ -300,6 +390,7 @@ defineOp('pm2.start', async (p) => {
 	}
 	const before = await stat(opts.error_file as string).catch(() => null);
 	errLogStart.set(p.name, before?.size ?? 0);
+	await wake(restDeps);
 	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
@@ -307,7 +398,7 @@ defineOp('pm2.start', async (p) => {
 	if (p.maxMemoryRestart) watchLimits();
 	log.info({ name: p.name, user: p.user }, 'pm2 app started');
 	return { ok: true as const, processes: procs.map(toProcess) };
-});
+}
 
 /** First wait before a crashed process is started again; pm2 grows it by half each time, to 15 s. */
 export const BACKOFF_MS = 100;
@@ -422,6 +513,12 @@ defineOp('pm2.action', async ({ name, action }) => {
 			120_000
 		);
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
+	// a name that is gone needs no place in its log any more
+	if (action === 'delete') {
+		errLogStart.delete(name);
+		// the last one gone: the daemon has nothing left to hold
+		void restPm2();
+	}
 	const procs =
 		action === 'delete'
 			? []
@@ -439,6 +536,7 @@ export const notBack = (before: readonly Description[], now: readonly Descriptio
 
 const RENEW_WAIT_MS = 60_000;
 defineOp('pm2.renew', async () => {
+	if (await resting()) return { restored: 0, missing: [] };
 	const list = () => call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
 	let before: Description[] = [];
 	if (await unitActive()) {
@@ -468,6 +566,7 @@ defineOp('pm2.renew', async () => {
 });
 
 defineOp('pm2.save', async () => {
+	if (await resting()) return { ok: true as const };
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
 	return { ok: true as const };
 });

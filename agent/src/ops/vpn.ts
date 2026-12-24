@@ -531,6 +531,15 @@ async function portPackets(port: number): Promise<number | null> {
 	return seen ? n : null;
 }
 
+defineOp('vpn.peers', async () => {
+	// no interface is an answer too: `wg` ends with 1 and the VPN is off
+	const r = await exec('wg', ['show', VPN_INTERFACE, 'dump'], {
+		timeoutMs: 10_000,
+		okCodes: [0, 1]
+	});
+	return r.code === 0 ? { active: true, peers: parseDump(r.stdout) } : { active: false, peers: [] };
+});
+
 defineOp('vpn.status', async () => {
 	const installed = (await hasProgram('wg')) && (await hasProgram('dnsmasq'));
 	const active = installed && (await linkUp());

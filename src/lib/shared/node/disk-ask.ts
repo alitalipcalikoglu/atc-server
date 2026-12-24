@@ -59,6 +59,14 @@ const REST_MS = 30_000;
 const REST_MAX_MS = 600_000;
 /** An answer of a network disk holds this long: each one costs a process. */
 const KEEP_MS = 2000;
+/**
+ * The mount table is read once for the questions of this long. A running operation looks at each
+ * of its paths five times a second, and each look read and parsed the whole of
+ * `/proc/self/mountinfo` again (audit 2026-12-23): on a server with many containers that is a
+ * hundred lines or more per path, all the time a backup or a build runs. A question that wants a
+ * fresh answer (the start of an operation) reads it again.
+ */
+export const TABLE_KEEP_MS = 1000;
 /** Local questions on Node's threads at one time, answered soon or never; it has four for everything. */
 const THREADS = 2;
 /** A disk that works answers in microseconds: no thread by then means that both wait for a dead one. */
@@ -104,6 +112,18 @@ export function diskAsker({
 	const open = new Map<string, Open>();
 	const resting = new Map<string, { until: number; ms: number }>();
 	const kept = new Map<string, { at: number; answer: DiskAnswer }>();
+	let table: { at: number; mounts: Promise<Mount[]> } | null = null;
+	const tableNow = (fresh?: boolean): Promise<Mount[]> => {
+		if (fresh || !table || now() - table.at >= TABLE_KEEP_MS) {
+			const mine = { at: now(), mounts: mounts() };
+			table = mine;
+			// a read that failed is not what the next second is answered from
+			mine.mounts.catch(() => {
+				if (table === mine) table = null;
+			});
+		}
+		return table.mounts;
+	};
 	const rest = (key: string) => {
 		const ms = Math.min((resting.get(key)?.ms ?? REST_MS / 2) * 2, REST_MAX_MS);
 		// paths come from requests: what is over long ago is not kept
@@ -188,12 +208,14 @@ export function diskAsker({
 		);
 		if (!answer) return null;
 		const named = { ...answer, disk: m.id };
+		// the answer of a disk that is not mounted any more is not asked for again: it goes here
+		for (const [point, k] of kept) if (now() - k.at >= KEEP_MS) kept.delete(point);
 		kept.set(m.point, { at: now(), answer: named });
 		return named;
 	}
 
 	return async (path, fresh) => {
-		const table = await mounts();
+		const table = await tableNow(fresh);
 		const named = mountAt(table, path);
 		if (named && isNetwork(named)) return overNetwork(named, fresh);
 		// it does not answer for another path of it

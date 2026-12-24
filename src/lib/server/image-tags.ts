@@ -68,7 +68,7 @@ export async function listImageVersions(repo: string, now = Date.now()): Promise
 	const versions = sortVersions(found).slice(0, MAX);
 	cache.delete(repo);
 	cache.set(repo, { at: now, versions });
-	keepNewest(cache, 200);
+	keepNewest(cache, 200, TTL_MS);
 	return versions;
 }
 

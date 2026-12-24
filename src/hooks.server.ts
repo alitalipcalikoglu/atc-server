@@ -15,7 +15,7 @@ import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import {
 	knewOldName,
 	openedElsewhere,
-	sessionOpen,
+	sessionsOpen,
 	sessionsFollowScheme,
 	validateSession
 } from '#lib/server/auth/sessions.js';
@@ -43,7 +43,7 @@ import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
 import { fixedHeaders, pageCaching } from '#lib/server/security/headers.js';
-import { whileOpen } from '#lib/server/sse.js';
+import { sessionRounds, whileWatched } from '#lib/server/sse.js';
 import { busyError, handleBusy } from '#lib/server/busy.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
@@ -102,6 +102,8 @@ import {
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
+/** The sign-ins that have an event stream open: asked about together (sse.ts). */
+const openStreams = sessionRounds((ids) => sessionsOpen(ids));
 
 // A trial start of a new release before it goes live (install.sh): its migrations run on a copy of
 // the database and it answers /api/health; nothing that reaches outside starts (no scheduler, no
@@ -359,7 +361,7 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 	if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return response;
 	const { id } = found.session;
 	return new Response(
-		whileOpen(response.body, () => sessionOpen(id)),
+		whileWatched(response.body, (end) => openStreams.watch(id, end)),
 		response
 	);
 };
