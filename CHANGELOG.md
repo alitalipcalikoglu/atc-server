@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.19] - 2026-12-24
+
+Bu sürüm sessiz kalan arızaları yöneticiye söyler: alınamayan sertifika, eşitlenmeyen saat, başarısız güvenlik yaması, sağlıksız kapsayıcı, teslim edilemeyen bildirim ve geri alınan panel güncellemesi artık bildirim üretir.
+
+### Eklenenler
+
+- **Sertifika alınamadı uyarısı.** HTTPS ile yayınlanan bir alan adı bir saatten uzun süre sertifikasız kalırsa uyarı açılır; sertifika alındığında kapanır. Önceden yalnızca var olan sertifikanın süresi izleniyordu.
+- **Saat eşitleme uyarısı.** Saat eşitleme açıkken sunucu saati iki saat boyunca zaman sunucusuyla eşitlenemezse uyarı açılır.
+- **Güvenlik yaması uyarısı.** Otomatik güvenlik yamalarının son çalışması hatayla bittiyse uyarı açılır; sonraki başarılı çalışmada kapanır.
+- **Sağlıksız kapsayıcı uyarısı.** Çalışan ama kendi sağlık denetimi beş dakikadır başarısız olan kapsayıcı bildirilir; yeniden sağlıklı olduğunda uyarı kapanır. Çökme bildirimleri kapalıysa bu uyarı da gönderilmez.
+- **Teslim edilemeyen bildirimler.** Bir kanal yeniden denemelerin ardından bildirimi teslim edemezse diğer kanallara haber verilir. Kanal yeniden çalıştığında son 24 saatte kaçırdığı bildirimler tek özet olarak gönderilir.
+- **Panel güncellemesi bildirimi.** Panel güncellemesi başarısız olur ya da geri alınırsa (sunucu yeniden başladıktan sonraki kurtarma dahil) nedeniyle birlikte bir kez bildirilir.
+- **Hata kimliği.** Beklenmeyen bir hatada sayfada kısa bir hata kimliği gösterilir; aynı kimlik panel günlüğündeki satırda da bulunur.
+- **`sudo atc update`.** Seçeneksiz çağrıldığında en yeni sürümü indirir, imzasını doğrular ve kurar; panele girilemediğinde de güncelleme yapılabilir.
+
+### Değiştirilenler
+
+- **Gözetim ve bakım görevleri.** Saatlik ve gecelik görevlerin adımları kendi hatalarını yutmaz: her adım yine çalışır, başarısız olanlar adlarıyla kaydedilir ve görev üç kez üst üste başarısız olursa "Zamanlanmış iş başarısız" uyarısı açılır. Önceden sürekli başarısız olan bir denetim yalnızca günlükte bir satırdı.
+- **`atc doctor`.** Caddy'yi, kuruluysa Docker'ı, panelin başarısız birimlerini, disklerdeki boş yeri ve boş dosya girdisini (inode), yarım kalmış güncellemeyi ve Node sürümünün kurucunun sabitlediği sürümle aynı olduğunu da denetler; panel sağlığını ajan ve Caddy ile birlikte sorar.
+
+### Düzeltilenler
+
+- **Uzak disk uyarıları.** Bağlantısı kopan uzak diskin doluluk uyarısı "disk kaldırıldı" diye kapatılmaz; disk yeniden ölçülene ya da tanımı silinene kadar açık kalır.
+- **Bildirim kaydı.** Bir uyarı ile kanallara gidecek gönderimleri birlikte yazılır; arada hata olursa uyarı kanallara hiç gitmeden listede kalmaz, sonraki denetimde yeniden açılır.
+
 ## [1.62.18] - 2026-12-24
 
 Bu sürüm ajanın yaptığı işlemlerin ve REST API'nin doğruluğunu düzeltir: uzun süren işler başarısız görünmez, iptal edilen işler durur, API hataları nedenine göre ayrı durum kodlarıyla döner.
