@@ -28,7 +28,8 @@ import {
 	ENGINES,
 	IMAGE_TAG,
 	imageVersion,
-	UPLOAD_EXTENSIONS
+	UPLOAD_EXTENSIONS,
+	kvMaxMemoryMb
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { MYSQL_MARK, pgMark } from '#lib/shared/db-data-marks.js';
@@ -193,7 +194,7 @@ const recordedPorts = (db: Db): number[] =>
 
 /** Container environment / command for the engine's official image (init vars apply once). */
 export function containerSpec(
-	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
+	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'> & { memoryMb?: number | null },
 	secrets: { password: string; rootPassword: string | null },
 	/** `appendonly: false` starts redis/valkey without AOF so it reads dump.rdb (RDB restore). */
 	opts: { appendonly?: boolean } = {}
@@ -252,7 +253,16 @@ export function containerSpec(
 					'--requirepass',
 					secrets.password,
 					'--appendonly',
-					opts.appendonly === false ? 'no' : 'yes'
+					opts.appendonly === false ? 'no' : 'yes',
+					// under a limit: it refuses new writes before the system ends it with what it holds
+					...(row.memoryMb
+						? [
+								'--maxmemory',
+								`${kvMaxMemoryMb(row.memoryMb)}mb`,
+								'--maxmemory-policy',
+								'noeviction'
+							]
+						: [])
 				],
 				healthcheck: {
 					test: [`${bin}-cli`, '-a', secrets.password, '--no-auth-warning', 'ping'],
@@ -497,6 +507,8 @@ export function createDatabase(
 		dbUser: engine.hasUsers ? (input.dbUser ?? id.replace(/-/g, '_')) : null,
 		passwordEnc: encryptSecret(password),
 		rootPasswordEnc: rootPassword ? encryptSecret(rootPassword) : null,
+		pending: null,
+		memoryMb: null,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -676,6 +688,7 @@ export function createContainerOf(
 			volumes: [{ name: row.volume, path }],
 			binds: [],
 			nofile: 65536,
+			...(row.memoryMb ? { memoryBytes: row.memoryMb * 1024 ** 2 } : {}),
 			healthcheck: spec.healthcheck,
 			start: opts.start ?? true
 		},
@@ -826,6 +839,8 @@ export type DatabasePatch = {
 	dbName?: string;
 	dbUser?: string;
 	expose: boolean;
+	/** Memory limit in MiB, null for none; undefined keeps the current one. */
+	memoryMb?: number | null;
 };
 
 /** The row after a patch; `changed` says which parts need a container rebuild or SQL renames. */
@@ -841,10 +856,19 @@ export function applyPatch(
 	const port = patch.expose
 		? (row.port ?? allocateDbPort(usedPorts.filter((p) => p !== row.port)))
 		: null;
+	const memoryMb = patch.memoryMb === undefined ? row.memoryMb : patch.memoryMb;
 	const renames = dbName !== row.dbName || dbUser !== row.dbUser;
-	const rebuild = renames || port !== row.port;
+	const rebuild = renames || port !== row.port || memoryMb !== row.memoryMb;
 	return {
-		next: { ...row, name: patch.name, dbName, dbUser, port, updatedAt: now.toISOString() },
+		next: {
+			...row,
+			name: patch.name,
+			dbName,
+			dbUser,
+			port,
+			memoryMb,
+			updatedAt: now.toISOString()
+		},
 		renames,
 		rebuild
 	};
@@ -1165,6 +1189,7 @@ function updateJob(
 					dbName: next.dbName,
 					dbUser: next.dbUser,
 					port: next.port,
+					memoryMb: next.memoryMb,
 					updatedAt: next.updatedAt
 				})
 				.where(eq(database.id, row.id))

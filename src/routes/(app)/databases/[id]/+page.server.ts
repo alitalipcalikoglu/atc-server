@@ -1,4 +1,6 @@
+import { totalmem } from 'node:os';
 import { z } from 'zod';
+import { suggestedDbMemoryMb } from '#lib/databases.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	controlAction,
@@ -47,8 +49,11 @@ export const load: PageServerLoad = async (event) => {
 			state: container?.state ?? null,
 			imageUpdate: container?.imageUpdate ?? false,
 			dbName: row.dbName,
-			dbUser: row.dbUser
+			dbUser: row.dbUser,
+			memoryMb: row.memoryMb
 		},
+		// what the settings form offers as a memory limit
+		memorySuggestMb: suggestedDbMemoryMb(totalmem()),
 		overview: {
 			volume: row.volume,
 			createdAt: row.createdAt

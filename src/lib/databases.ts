@@ -79,7 +79,24 @@ export type DatabaseSummary = {
 	/** Database and user names (engines with users); the detail page sends them for the settings form. */
 	dbName?: string | null;
 	dbUser?: string | null;
+	/** Memory limit of the container in MiB; null: none. */
+	memoryMb?: number | null;
 };
+
+/** The smallest memory limit a database can be given, in MiB: below it the engines do not start. */
+export const DB_MEMORY_MIN_MB = 128;
+/**
+ * A memory limit to offer for one database on a server with this much memory: a quarter of it,
+ * in steps of 256 MiB. Nothing is set from it; the field stays empty until somebody fills it.
+ */
+export const suggestedDbMemoryMb = (totalBytes: number): number =>
+	Math.max(256, Math.round(totalBytes / 4 / 1024 ** 2 / 256) * 256);
+/**
+ * How much of its container's limit a key/value store keeps for its data: the rest is for the
+ * copy it makes while saving and for its connections. At that mark it refuses new writes instead
+ * of being ended by the system with what it held.
+ */
+export const kvMaxMemoryMb = (limitMb: number): number => Math.floor(limitMb * 0.75);
 
 export type ActiveDatabase =
 	| null

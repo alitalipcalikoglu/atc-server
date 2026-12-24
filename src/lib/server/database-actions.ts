@@ -38,7 +38,7 @@ import { changeVersion } from '#lib/server/database-upgrade.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
 import { runningJob } from '#lib/server/jobs.js';
-import { ENGINES, IMAGE_TAG, imageVersion } from '#lib/databases.js';
+import { DB_MEMORY_MIN_MB, ENGINES, IMAGE_TAG, imageVersion } from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -57,7 +57,8 @@ const fieldMessage: Record<string, () => string> = {
 	engine: m.db_error_engine,
 	version: m.db_error_version,
 	dbName: m.db_error_ident,
-	dbUser: m.db_error_ident
+	dbUser: m.db_error_ident,
+	memoryMb: () => m.db_error_memory({ min: DB_MEMORY_MIN_MB })
 };
 
 const createForm = z
@@ -292,13 +293,22 @@ const identField = z
 	.regex(/^[a-z][a-z0-9_]{0,62}$/)
 	.optional()
 	.or(z.literal('').transform(() => undefined));
+/** No server the panel runs on has more: a typing mistake is caught, not a real size. */
+const DB_MEMORY_MAX_MB = 4 * 1024 * 1024;
 const updateForm = z
 	.object({
 		id: idSchema,
 		name: z.string().trim().min(1).max(80),
 		dbName: identField,
 		dbUser: identField,
-		expose: z.enum(['true', 'false']).default('true')
+		expose: z.enum(['true', 'false']).default('true'),
+		// empty: no limit
+		memoryMb: z
+			.union([
+				z.literal('').transform(() => null),
+				z.coerce.number().int().min(DB_MEMORY_MIN_MB).max(DB_MEMORY_MAX_MB)
+			])
+			.default(null)
 	})
 	.strict();
 
@@ -321,7 +331,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		name: f.name,
 		dbName: hasUsers ? f.dbName : undefined,
 		dbUser: hasUsers ? f.dbUser : undefined,
-		expose: f.expose === 'true'
+		expose: f.expose === 'true',
+		memoryMb: f.memoryMb
 	};
 	const recorded = listDatabasesPorts();
 	// only a database that is about to get a port needs to know which ones are somebody else's
@@ -347,7 +358,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 			name: f.name,
 			dbName: patch.dbName ?? null,
 			dbUser: patch.dbUser ?? null,
-			expose: patch.expose
+			expose: patch.expose,
+			memoryMb: patch.memoryMb
 		}
 	);
 }

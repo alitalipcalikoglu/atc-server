@@ -46,7 +46,7 @@
 		{:else if t === 'dumps'}
 			<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
 		{:else}
-			<SettingsTab database={d} bind:active />
+			<SettingsTab database={d} memorySuggestMb={data.memorySuggestMb} bind:active />
 		{/if}
 	{/snippet}
 </PageTabs>

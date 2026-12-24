@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
-import { dataPathOf } from '#lib/databases.js';
+import { dataPathOf, suggestedDbMemoryMb } from '#lib/databases.js';
 import { createDb, runMigrations } from './db/index.js';
 import {
 	allocateDbPort,
@@ -343,6 +343,8 @@ describe('database settings patch', () => {
 		dbUser: 'shop',
 		passwordEnc: 'x',
 		rootPasswordEnc: null,
+		pending: null,
+		memoryMb: null,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z'
 	};
@@ -818,5 +820,65 @@ describe('the port of a database', () => {
 		expect(ports[1]).toBeGreaterThan(5000);
 		expect(getDatabase(row.id, db)!.port).toBe(ports[1]);
 		expect(job.lines.join('\n')).toContain('port 5000 is in use');
+	});
+});
+
+// audit 2026-12-23: a container made by hand could be given a memory limit, the panel's own
+// databases could not, and a key/value store had no mark below it
+describe('the memory limit of a database', () => {
+	const limited = { engine: 'valkey', dbName: null, dbUser: null, memoryMb: 512 } as const;
+	it('is asked of the container, and a key/value store stops taking writes below it', async () => {
+		expect(containerSpec(limited, { password: 'x', rootPassword: null }).cmd).toEqual(
+			expect.arrayContaining(['--maxmemory', '384mb', '--maxmemory-policy', 'noeviction'])
+		);
+		// one without a limit is made as before
+		const free = containerSpec(
+			{ ...limited, memoryMb: null },
+			{ password: 'x', rootPassword: null }
+		);
+		expect(free.cmd).not.toContain('--maxmemory');
+
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(
+			databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
+			db
+		);
+		expect(row.memoryMb).toBeNull();
+		const made: Record<string, unknown>[] = [];
+		const agent = {
+			call: (op: string, params: Record<string, unknown>) => {
+				const env = ['PG_MAJOR=16', 'PGDATA=/var/lib/postgresql/data'];
+				if (op === 'docker.image.config') return Promise.resolve({ env });
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ state: 'exited', exitCode: 0, imageEnv: env, mounts: [] });
+				if (op === 'docker.container.create') made.push(params);
+				return Promise.resolve({ id: 'x' });
+			}
+		} as never;
+		const run = async (patch: Parameters<typeof updateDatabase>[1]) => {
+			const job = updateDatabase(getDatabase(row.id, db)!, patch, { db, agent });
+			await vi.waitFor(() => expect(job.status).toBe('ok'), { timeout: 10_000 });
+			resetJobs();
+		};
+		// a limit is a reason to make the container again, and is kept in the record
+		expect(applyPatch(row, { name: 'Shop', expose: false, memoryMb: 512 }, []).rebuild).toBe(true);
+		await run({ name: 'Shop', expose: false, memoryMb: 512 });
+		expect(made.at(-1)).toMatchObject({ memoryBytes: 512 * 1024 ** 2 });
+		expect(getDatabase(row.id, db)!.memoryMb).toBe(512);
+		// a later change of something else keeps it
+		await run({ name: 'Shop', expose: true });
+		expect(made.at(-1)).toMatchObject({ memoryBytes: 512 * 1024 ** 2 });
+		// and it can be taken off again
+		await run({ name: 'Shop', expose: true, memoryMb: null });
+		expect(made.at(-1)).not.toHaveProperty('memoryBytes');
+		expect(getDatabase(row.id, db)!.memoryMb).toBeNull();
+	});
+
+	it('is offered from the memory of the server', () => {
+		expect(suggestedDbMemoryMb(1024 ** 3)).toBe(256);
+		expect(suggestedDbMemoryMb(8 * 1024 ** 3)).toBe(2048);
+		expect(suggestedDbMemoryMb(7.7 * 1024 ** 3)).toBe(2048);
+		expect(suggestedDbMemoryMb(64 * 1024 ** 3)).toBe(16384);
 	});
 });
