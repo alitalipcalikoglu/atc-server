@@ -47,7 +47,11 @@ import {
 	entryCommand,
 	RUNS_KEPT,
 	startTask,
+	pieces,
+	stopTask,
 	syncAppTasks,
+	taskRunning,
+	unrecorded,
 	syncTasks,
 	taskProblem,
 	taskRuns
@@ -313,5 +317,81 @@ describe('what the agent is given to write', () => {
 		} finally {
 			agent.call = before;
 		}
+	});
+});
+
+describe('tasks too many for one call', () => {
+	// audit 2026-12-23: every change sent all tasks with all variables in one frame; above 1 MiB
+	// no task could be saved any more
+	it('sends all tasks in pieces and a changed task alone, always with the list of all', async () => {
+		expect(pieces(['aa', 'bb', 'cc'], 9)).toEqual([['aa', 'bb'], ['cc']]);
+		expect(pieces(['a-long-one'], 4)).toEqual([['a-long-one']]);
+		const row = createApp(
+			appInput.parse({
+				name: 'Big',
+				source: { kind: 'archive' },
+				env: Object.fromEntries(
+					Array.from({ length: 8 }, (_, i) => [`BLOB_${i}`, 'x'.repeat(8000)])
+				)
+			}),
+			state.db!
+		);
+		const ids: string[] = [];
+		for (let i = 0; i < 25; i++)
+			ids.push(
+				createTask({ ...input, name: `T${i}`, appId: row.id, user: row.user, cwd: row.dir }).id
+			);
+		const sent: { tasks: { id: string }[]; keep: string[] }[] = [];
+		const call = ((_op: string, params: (typeof sent)[number]) => {
+			expect(Buffer.byteLength(JSON.stringify(params))).toBeLessThan(1024 * 1024);
+			sent.push(params);
+			return Promise.resolve({ problems: [] });
+		}) as never;
+		await syncTasks(state.db!, [], { call });
+		expect(sent.length).toBeGreaterThan(1);
+		expect(sent.flatMap((s) => s.tasks.map((t) => t.id)).sort()).toEqual([...ids].sort());
+		for (const s of sent) expect([...s.keep].sort()).toEqual([...ids].sort());
+		sent.length = 0;
+		await syncTasks(state.db!, [ids[3]], { call });
+		expect(sent).toHaveLength(1);
+		expect(sent[0].tasks.map((t) => t.id)).toEqual([ids[3]]);
+		expect(sent[0].keep).toHaveLength(25);
+	});
+});
+
+describe('a run that is going, and a run that left no record', () => {
+	it('ends a run and writes how it ended', async () => {
+		const t = createTask({ ...input, command: 'sleep 600' });
+		await startTask(t);
+		expect(taskRunning(t.id)).toBe(true);
+		expect(taskRuns(t.id)).toHaveLength(0);
+		await stopTask(t);
+		expect(taskRunning(t.id)).toBe(false);
+		expect(taskRuns(t.id)[0]).toMatchObject({ ok: false, result: 'signal' });
+	});
+
+	// audit 2026-12-23: with a full disk the task did not start and nothing said so
+	it('says once that a timer fired and no run was recorded', () => {
+		const t = createTask(input);
+		const now = Date.parse(t.updatedAt) + 3_600_000;
+		const fired = new Date(now - 10 * 60_000).toISOString();
+		// still within the time a run needs to leave its record, or still going
+		expect(unrecorded(t, new Date(now - 60_000).toISOString(), false, state.db!, now)).toBe(false);
+		expect(unrecorded(t, fired, true, state.db!, now)).toBe(false);
+		expect(unrecorded(t, fired, false, state.db!, now)).toBe(true);
+		expect(state.fired).toEqual([`task.failed ${t.id}`]);
+		expect(unrecorded(t, fired, false, state.db!, now)).toBe(false);
+		// a trigger from before the task was last saved says nothing
+		const old = new Date(Date.parse(t.updatedAt) - 3_600_000).toISOString();
+		expect(unrecorded(t, old, false, state.db!, now)).toBe(false);
+	});
+
+	it('does not report a time whose run is in the history', async () => {
+		const t = createTask(input);
+		await startTask(t);
+		const run = taskRuns(t.id)[0];
+		const now = Date.parse(run.startedAt!) + 10 * 60_000;
+		expect(unrecorded(t, run.startedAt!, false, state.db!, now)).toBe(false);
+		expect(state.fired).toEqual([]);
 	});
 });

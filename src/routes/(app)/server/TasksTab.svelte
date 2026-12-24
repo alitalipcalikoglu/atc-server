@@ -10,6 +10,7 @@
 	import PauseIcon from '@lucide/svelte/icons/pause';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
@@ -114,6 +115,7 @@
 	const notifyOptions = TASK_NOTIFY.map((n) => ({ value: n, label: notifyLabels[n]() }));
 
 	let deleting = $state<TaskView | null>(null);
+	let stopping = $state<TaskView | null>(null);
 	let moving = $state<CronLine | null>(null);
 
 	// history window
@@ -139,9 +141,11 @@
 			? m.tasks_result_ok()
 			: r.result === 'timeout'
 				? m.tasks_result_timeout()
-				: r.code !== null
-					? m.tasks_result_code({ code: r.code })
-					: m.tasks_result_failed();
+				: r.result === 'signal'
+					? m.tasks_result_cut()
+					: r.code !== null
+						? m.tasks_result_code({ code: r.code })
+						: m.tasks_result_failed();
 	const took = (r: { startedAt: string | null; finishedAt: string | null }): string =>
 		runLength(
 			r.startedAt && r.finishedAt
@@ -159,6 +163,9 @@
 	<RowTitle name={t.name}>
 		{#if !t.enabled}
 			<StatusBadge tone="muted" text={m.tasks_state_off()} />
+		{/if}
+		{#if t.running}
+			<StatusBadge tone="info" text={m.tasks_state_running()} />
 		{/if}
 		{#if t.appName}
 			<StatusBadge tone="info" icon={false} text={t.appName} />
@@ -226,6 +233,14 @@
 					label={m.tasks_history()}
 					onselect={() => void history(t)}
 				/>
+				{#if t.running}
+					<RowMenuItem
+						icon={SquareIcon}
+						label={m.tasks_stop()}
+						danger
+						onselect={() => (stopping = t)}
+					/>
+				{/if}
 				<RowMenuItem icon={PencilIcon} label={m.tasks_edit()} onselect={() => open(t)} />
 				<RowMenuItem
 					icon={t.enabled ? PauseIcon : PlayIcon}
@@ -424,7 +439,9 @@
 <FormDialog
 	bind:open={() => deleting !== null, (o) => !o && (deleting = null)}
 	title={m.tasks_delete_title({ name: deleting?.name ?? '' })}
-	description={m.tasks_delete_desc({ name: deleting?.name ?? '' })}
+	description={deleting?.running
+		? `${m.tasks_delete_desc({ name: deleting.name })} ${m.tasks_delete_running()}`
+		: m.tasks_delete_desc({ name: deleting?.name ?? '' })}
 	action={act('taskDelete')}
 	fields={{ id: deleting?.id ?? '' }}
 	submitLabel={m.tasks_delete_submit()}
@@ -432,6 +449,20 @@
 	onsuccess={() => {
 		toast.success(m.tasks_deleted({ name: deleting?.name ?? '' }));
 		deleting = null;
+	}}
+/>
+
+<FormDialog
+	bind:open={() => stopping !== null, (o) => !o && (stopping = null)}
+	title={m.tasks_stop_title({ name: stopping?.name ?? '' })}
+	description={m.tasks_stop_desc()}
+	action={act('taskStop')}
+	fields={{ id: stopping?.id ?? '' }}
+	submitLabel={m.tasks_stop_submit()}
+	danger
+	onsuccess={() => {
+		toast.success(m.tasks_stopped({ name: stopping?.name ?? '' }));
+		stopping = null;
 	}}
 />
 

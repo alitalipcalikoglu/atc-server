@@ -8,6 +8,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists, write } from '../os/files.ts';
 import { TASK_SLICE } from '../worker.ts';
+import { totalmem } from 'node:os';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 
@@ -75,15 +76,23 @@ Description=ATC Server scheduled task ${t.id}
 Type=oneshot
 User=${t.user}
 WorkingDirectory=${unitValue(t.cwd)}
-ExecStartPre=+${RECORDER} start ${t.id}
+ExecStartPre=-+${RECORDER} start ${t.id}
 ExecStart=/bin/bash ${SCRIPT_DIR}/${t.id}.sh
-ExecStopPost=+${RECORDER} stop ${t.id}
+ExecStopPost=-+${RECORDER} stop ${t.id}
 TimeoutStartSec=${t.timeoutSec}
 Slice=${TASK_SLICE}
+MemoryMax=${taskMemory()}
 Nice=10
 IOSchedulingClass=idle
-OOMScoreAdjust=500
+OOMScoreAdjust=900
 `;
+// `-` before the recorder: a note that cannot be written (a full disk) must not keep the task from
+// running, least of all the task that makes room (audit 2026-12-23). The memory of one task has a
+// ceiling of its own and the task is the first to go when memory runs out: before, a task that
+// leaked could have a backup killed in its place.
+/** What one task may use: half of the memory, at least 512 MB. */
+export const taskMemory = (total = totalmem()): number =>
+	Math.round(Math.max(512 * 1024 * 1024, total * 0.5));
 
 export const timerUnit = (
 	t: TaskSpec
@@ -232,7 +241,8 @@ async function badCalendar(calendars: string[]): Promise<string | null> {
 defineOp('tasks.sync', async (p) => {
 	await writeIfChanged(RECORDER, RECORDER_SCRIPT, 0o755);
 	const problems: { id: string; error: string }[] = [];
-	const keep = new Set<string>();
+	// `keep`: the tasks given are a part of all, these are all; else the tasks given are all
+	const keep = new Set<string>(p.keep ?? []);
 	const on: string[] = [];
 	const off: string[] = [];
 	for (const t of p.tasks) {
@@ -263,11 +273,18 @@ defineOp('tasks.sync', async (p) => {
 		.filter((f) => f.startsWith(PREFIX) && f.endsWith('.timer'))
 		.map((f) => f.slice(PREFIX.length, -'.timer'.length))
 		.filter((id) => !keep.has(id));
-	if (stale.length)
+	if (stale.length) {
 		await exec('systemctl', ['disable', '--now', ...stale.map((id) => `${PREFIX}${id}.timer`)], {
 			timeoutMs: 60_000,
 			okCodes: [0, 1, 5]
 		});
+		// a run that is going ends with its task, before its files go: it used to run on in the
+		// background, and its end wrote the run log of a task that was no more (audit 2026-12-23)
+		await exec('systemctl', ['stop', ...stale.map((id) => `${PREFIX}${id}.service`)], {
+			timeoutMs: 120_000,
+			okCodes: [0, 1, 5]
+		});
+	}
 	for (const id of stale) {
 		await rm(unitPath(id, 'timer'), { force: true });
 		await rm(unitPath(id, 'service'), { force: true });
@@ -331,6 +348,31 @@ export async function readRunLog(
 	return { runs, cursor: { file, offset: from + (open_ ? open_.at : end) } };
 }
 
+/**
+ * What systemd says of the tasks' units, from `systemctl show` of all of them at once: the tasks
+ * that run now, and when each timer last started its task (ISO; never: absent).
+ */
+export function parseUnitStates(out: string): {
+	active: string[];
+	triggers: Record<string, string>;
+} {
+	const active: string[] = [];
+	const triggers: Record<string, string> = {};
+	for (const block of out.split(/\n\s*\n/)) {
+		const get = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
+		const m = /^atc-task-([a-z0-9-]+)\.(service|timer)$/.exec(get('Id'));
+		if (!m) continue;
+		const id = m[1]!;
+		if (m[2] === 'service') {
+			if (/^(active|activating|deactivating)$/.test(get('ActiveState'))) active.push(id);
+			continue;
+		}
+		const at = /^@(\d+)/.exec(get('LastTriggerUSec'));
+		if (at && Number(at[1]) > 0) triggers[id] = new Date(Number(at[1]) * 1000).toISOString();
+	}
+	return { active: active.sort(), triggers };
+}
+
 defineOp('tasks.runs', async (p) => {
 	const runs: RunRecord[] = [];
 	const cursors: Record<string, RunCursor> = {};
@@ -339,7 +381,34 @@ defineOp('tasks.runs', async (p) => {
 		runs.push(...r.runs);
 		if (r.cursor) cursors[id] = r.cursor;
 	}
-	return { runs, cursors };
+	const units = await exec(
+		'systemctl',
+		[
+			'show',
+			`${PREFIX}*.service`,
+			`${PREFIX}*.timer`,
+			'--timestamp=unix',
+			'-p',
+			'Id',
+			'-p',
+			'ActiveState',
+			'-p',
+			'LastTriggerUSec'
+		],
+		{ timeoutMs: 15_000, okCodes: [0, 1] }
+	).then(
+		(r) => parseUnitStates(r.stdout),
+		() => ({ active: [], triggers: {} })
+	);
+	return { runs, cursors, ...units };
+});
+
+/** Ends the run of a task that is going; its end is recorded like any other (result: signal). */
+defineOp('tasks.stop', async (p) => {
+	if (!(await exists(unitPath(p.id, 'service'))))
+		throw new AgentError('not_found', `task ${p.id} is not installed`);
+	await exec('systemctl', ['stop', `${PREFIX}${p.id}.service`], { timeoutMs: 120_000 });
+	return {};
 });
 
 /** The last lines a run printed, at most 16 KiB. */

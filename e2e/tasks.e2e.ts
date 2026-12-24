@@ -59,6 +59,26 @@ ownTest(
 		await expect(history).toContainText('fake run output');
 		await history.getByRole('button', { name: 'Kapat' }).first().click();
 
+		// audit 2026-12-23: a run that is going could not be ended from the panel
+		await menu(page, name, 'Düzenle…');
+		dialog = page.getByRole('dialog');
+		await dialog.getByLabel('Komut').fill('sleep 600');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await row(page, name)
+			.getByRole('button', { name: `${name} görevini şimdi çalıştır…` })
+			.click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Şimdi çalıştır' }).click();
+		await expect(row(page, name)).toContainText('Çalışıyor');
+		await closeToasts(page);
+		await menu(page, name, 'Çalışmayı durdur…');
+		const stop = page.getByRole('alertdialog');
+		await expect(stop).toContainText('bütün süreçler sonlandırılır');
+		await stop.getByRole('button', { name: 'Çalışmayı durdur' }).click();
+		await expect(row(page, name)).not.toContainText('Çalışıyor');
+		await expect(row(page, name).getByTestId('task-last')).toContainText('Yarıda kesildi');
+		await closeToasts(page);
+
 		// a failing command: the list says how it ended
 		await menu(page, name, 'Düzenle…');
 		dialog = page.getByRole('dialog');

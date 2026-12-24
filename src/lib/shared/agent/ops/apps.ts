@@ -253,7 +253,13 @@ export const appsOps = {
 							})
 							.strict()
 					)
-					.max(500)
+					.max(500),
+				/**
+				 * Every task there is, when `tasks` is only a part of them (a change of one task, or
+				 * one piece of many: all tasks with their variables may not fit one frame). Units of
+				 * tasks not named here go. Absent: `tasks` is all of them.
+				 */
+				keep: z.array(TASK_ID).max(2000).optional()
 			})
 			.strict(),
 		/** Tasks systemd refused (their old units stay); the rest are in place. */
@@ -269,6 +275,10 @@ export const appsOps = {
 			.strict(),
 		result: z.object({
 			cursors: z.record(z.string(), RUN_CURSOR).default({}),
+			/** Tasks whose run is going now. */
+			active: z.array(z.string()).default([]),
+			/** When the timer of a task last started it (ISO), by task. */
+			triggers: z.record(z.string(), z.string()).default({}),
 			runs: z.array(
 				z.object({
 					id: z.string(),
@@ -287,6 +297,11 @@ export const appsOps = {
 		result: z.object({ output: z.string() })
 	},
 	'tasks.start': {
+		params: z.object({ id: TASK_ID }).strict(),
+		result: z.object({})
+	},
+	// Ends the run that is going (systemctl stop); the task stays and runs again at its next time.
+	'tasks.stop': {
 		params: z.object({ id: TASK_ID }).strict(),
 		result: z.object({})
 	},

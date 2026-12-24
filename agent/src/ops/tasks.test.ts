@@ -10,6 +10,8 @@ import {
 	readRunLog,
 	RECORDER_SCRIPT,
 	serviceUnit,
+	parseUnitStates,
+	taskMemory,
 	shellQuote,
 	taskScript,
 	timerUnit,
@@ -42,12 +44,19 @@ describe('scheduled task units', () => {
 	it('runs as the user in the background slice and records each run as root', () => {
 		const unit = serviceUnit(task);
 		expect(unit).toContain('User=app-shop');
+		// audit 2026-12-23: `-`: a record that cannot be written (a full disk) does not keep the
+		// task from running
 		expect(unit).toContain(
-			'ExecStartPre=+/usr/local/lib/atc-server/task-record start nightly-report'
+			'ExecStartPre=-+/usr/local/lib/atc-server/task-record start nightly-report'
 		);
 		expect(unit).toContain(
-			'ExecStopPost=+/usr/local/lib/atc-server/task-record stop nightly-report'
+			'ExecStopPost=-+/usr/local/lib/atc-server/task-record stop nightly-report'
 		);
+		// audit 2026-12-23: a ceiling of its own, and the first to go when memory runs out
+		expect(unit).toContain(`MemoryMax=${taskMemory()}`);
+		expect(unit).toContain('OOMScoreAdjust=900');
+		expect(taskMemory(1024 ** 3)).toBe(512 * 1024 ** 2);
+		expect(taskMemory(16 * 1024 ** 3)).toBe(8 * 1024 ** 3);
 		// a slice of their own: the workers' slice is cleared of what the last agent left
 		expect(unit).toContain('Slice=system-atctask.slice');
 		expect(unit).toContain('TimeoutStartSec=3600');
@@ -140,6 +149,25 @@ describe('scheduled task units', () => {
 
 // regression: a line lost the variables set above it, the spacing inside its quotes and what cron
 // makes of a percent sign, so the moved task did something else
+// audit 2026-12-23: the panel could not tell a task that runs from one that does not, nor a run
+// the timer started from one that left no record
+describe('what systemd says of the task units', () => {
+	it('reads the tasks that run and when each timer last fired', () => {
+		const out = [
+			'Id=atc-task-report.service\nActiveState=activating',
+			'Id=atc-task-clean.service\nActiveState=inactive',
+			'Id=atc-task-report.timer\nActiveState=active\nLastTriggerUSec=@1798100000',
+			'Id=atc-task-clean.timer\nActiveState=active\nLastTriggerUSec=',
+			'Id=other.timer\nActiveState=active\nLastTriggerUSec=@5'
+		].join('\n\n');
+		expect(parseUnitStates(out)).toEqual({
+			active: ['report'],
+			triggers: { report: new Date(1798100000 * 1000).toISOString() }
+		});
+		expect(parseUnitStates('')).toEqual({ active: [], triggers: {} });
+	});
+});
+
 describe('a crontab line as cron runs it', () => {
 	it('carries the variables above it, not those of cron itself or below it', () => {
 		const text = [

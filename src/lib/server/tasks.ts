@@ -8,7 +8,7 @@ import { fake } from '#lib/server/fake.js';
 import { say } from '#lib/server/notify/text.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
-import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, notInArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { parseCron, type Cron, type CronField } from '#lib/server/cron.js';
@@ -200,13 +200,41 @@ export async function syncTasks(
 			enabled: t.enabled
 		};
 	});
-	const { problems } = await deps.call('tasks.sync', { tasks }, { timeoutMs: 120_000 });
-	refused.clear();
+	// a change of some tasks sends those alone; all of them go in pieces: every task carries the
+	// variables of its app, and all together did not fit one frame of the agent (audit 2026-12-23)
+	const keep = tasks.map((t) => t.id);
+	const sending = changed.length ? tasks.filter((t) => changed.includes(t.id)) : tasks;
+	const problems: TaskProblem[] = [];
+	for (const part of pieces(sending)) {
+		const r = await deps.call('tasks.sync', { tasks: part, keep }, { timeoutMs: 120_000 });
+		problems.push(...r.problems);
+	}
+	if (changed.length === 0) refused.clear();
+	else for (const id of changed) refused.delete(id);
+	for (const id of [...refused.keys()]) if (!keep.includes(id)) refused.delete(id);
 	for (const p of problems) refused.set(p.id, p.error);
 	const own = problems.filter((p) => changed.includes(p.id));
 	if (own.length) throw new TaskError(own.map((p) => p.error).join('; '));
 	if (problems.length) log.warn({ problems }, 'scheduled tasks the agent did not write');
 	return problems;
+}
+
+/** Bytes of tasks sent in one call: well below the frame of the agent (1 MiB). */
+export const SYNC_PIECE_BYTES = 400 * 1024;
+/** Cuts a list into pieces of at most `max` bytes as JSON; a single one always goes, even alone. */
+export function pieces<T>(list: readonly T[], max = SYNC_PIECE_BYTES): T[][] {
+	const out: T[][] = [[]];
+	let size = 0;
+	for (const item of list) {
+		const n = Buffer.byteLength(JSON.stringify(item));
+		if (size + n > max && out[out.length - 1]!.length > 0) {
+			out.push([]);
+			size = 0;
+		}
+		out[out.length - 1]!.push(item);
+		size += n;
+	}
+	return out;
 }
 
 /**
@@ -245,6 +273,8 @@ export async function syncTasksOnBoot(waits: readonly number[] = BOOT_RETRY_MS):
 export async function startTask(row: TaskRow, db: Db = getDb()): Promise<void> {
 	if (fake()) {
 		const now = new Date().toISOString();
+		// E2E: a command that sleeps is still going when the page comes back
+		if (/\bsleep\b/.test(row.command)) return void activeTasks.add(row.id);
 		const failing = /\bexit [1-9]/.test(row.command);
 		recordRun(
 			row,
@@ -261,6 +291,25 @@ export async function startTask(row: TaskRow, db: Db = getDb()): Promise<void> {
 		return;
 	}
 	await agent.call('tasks.start', { id: row.id });
+	activeTasks.add(row.id);
+}
+
+/** Tasks whose run is going, as of the last look (every minute, and after a start or a stop). */
+const activeTasks = new Set<string>();
+export const taskRunning = (id: string): boolean => activeTasks.has(id);
+
+/** Ends the run that is going; the task stays as it is and runs again at its next time. */
+export async function stopTask(row: TaskRow, db: Db = getDb()): Promise<void> {
+	if (fake()) {
+		if (!activeTasks.delete(row.id)) return;
+		const now = new Date().toISOString();
+		const inv = crypto.randomUUID().replace(/-/g, '');
+		const r = { inv, startedAt: now, finishedAt: now, result: 'signal', code: null };
+		return recordRun(row, r, 'fake run stopped', db);
+	}
+	await agent.call('tasks.stop', { id: row.id }, { timeoutMs: 130_000 });
+	activeTasks.delete(row.id);
+	await collectRuns(db).catch(() => 0);
 }
 
 type Finished = {
@@ -381,7 +430,12 @@ async function collectNow(db: Db): Promise<number> {
 	const rows = listTasks(db);
 	if (rows.length === 0) return 0;
 	const byId = new Map(rows.map((t) => [t.id, t]));
-	const { runs, cursors } = await agent.call('tasks.runs', {
+	const {
+		runs,
+		cursors,
+		active = [],
+		triggers = {}
+	} = await agent.call('tasks.runs', {
 		ids: rows.map((t) => t.id),
 		cursors: Object.fromEntries(
 			rows.flatMap((t) => {
@@ -393,6 +447,9 @@ async function collectNow(db: Db): Promise<number> {
 	const advance = (): void => {
 		runCursors.clear();
 		for (const [id, c] of Object.entries(cursors)) runCursors.set(id, c);
+		activeTasks.clear();
+		for (const id of active) activeTasks.add(id);
+		for (const row of rows) unrecorded(row, triggers[row.id], active.includes(row.id), db);
 	};
 	// a run that ended before the newest recorded one was taken already, even if the history no
 	// longer keeps it (the agent's log lists more runs than the history keeps)
@@ -430,6 +487,58 @@ async function collectNow(db: Db): Promise<number> {
 	// only once every run is stored: a failure above reads the same lines again next minute
 	advance();
 	return added;
+}
+
+/** How long after its time a run must have left a record before the panel says it did not. */
+const RECORD_GRACE_MS = 3 * 60_000;
+/** Triggers already reported, by task: said once, not every minute. */
+const reported = new Map<string, string>();
+
+/**
+ * A timer started its task and no run of that time is in the history: the task did not start, or
+ * its record could not be written (a full disk). Nothing told anyone that the nightly tasks were
+ * being skipped (audit 2026-12-23). A run that is going, or one that was still going at that
+ * time, is no such case.
+ */
+export function unrecorded(
+	row: TaskRow,
+	trigger: string | undefined,
+	running: boolean,
+	db: Db = getDb(),
+	now = Date.now()
+): boolean {
+	if (!trigger || running || !row.enabled || row.notify === 'never') return false;
+	const at = Date.parse(trigger);
+	if (!Number.isFinite(at) || now - at < RECORD_GRACE_MS || reported.get(row.id) === trigger)
+		return false;
+	// only what happened since the task was last saved: an older trigger says nothing of this one
+	if (at < Date.parse(row.updatedAt)) return false;
+	const near = new Date(at - 60_000).toISOString();
+	const seen = db
+		.select({ id: taskRun.id })
+		.from(taskRun)
+		.where(
+			and(
+				eq(taskRun.taskId, row.id),
+				or(gte(taskRun.startedAt, near), gte(taskRun.finishedAt, near))
+			)
+		)
+		.limit(1)
+		.get();
+	if (seen) return false;
+	reported.set(row.id, trigger);
+	fire(
+		'task.failed',
+		row.id,
+		{
+			severity: 'warning',
+			title: say('task_failed', { name: row.name }),
+			body: say('task_unrecorded', { time: trigger }),
+			data: { task: row.id, code: null }
+		},
+		{ db }
+	);
+	return true;
 }
 
 /** The task's runs, newest first; the ones still going come from the agent. */

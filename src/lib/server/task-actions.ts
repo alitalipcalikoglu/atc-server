@@ -25,6 +25,8 @@ import {
 	startTask,
 	syncTasks,
 	taskProblem,
+	taskRunning,
+	stopTask,
 	waitForRun,
 	taskInput,
 	updateTask,
@@ -64,6 +66,7 @@ export function taskView(t: TaskRow, appName: string, last: ReturnType<typeof la
 		notify: t.notify,
 		enabled: t.enabled,
 		nextRuns: t.enabled ? nextRuns(t.schedule) : [],
+		running: taskRunning(t.id),
 		problem: taskProblem(t.id),
 		last: run ? { at: run.startedAt, ok: run.ok, code: run.code, result: run.result } : null
 	};
@@ -217,6 +220,20 @@ export const taskActions = {
 		// a short task ends while the dialog waits: its run is in the history the page reloads with
 		const run = await waitForRun(row.id, since);
 		return { kind: 'run', ok: true, id: row.id, finished: run === null ? null : run.ok };
+	},
+
+	taskStop: async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ id: z.string().max(64) }).strict());
+		const row = parsed.data ? getTask(parsed.data.id) : undefined;
+		if (!row) return fail('stop', m.tasks_error_invalid());
+		try {
+			await stopTask(row);
+		} catch (err) {
+			return fail('stop', m.tasks_error_agent({ error: errText(err) }));
+		}
+		audit(event.locals.user!.username, 'tasks.stop', row.id, undefined, event.getClientAddress());
+		return { kind: 'stop', ok: true, id: row.id };
 	},
 
 	taskToggle: async (event: RequestEvent): Promise<Outcome> => {

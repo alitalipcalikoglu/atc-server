@@ -80,6 +80,7 @@ const TEXTS = {
 	app_memory_ok: m.event_app_memory_ok,
 	task_muted: m.event_task_muted,
 	task_failed: m.event_task_failed,
+	task_unrecorded: m.event_task_unrecorded,
 	task_recovered: m.event_task_recovered,
 	task_done: m.event_task_done,
 	site_down: m.event_site_down,
