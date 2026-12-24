@@ -2,7 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,4 +114,280 @@ test('the panel trusts the certificate authorities the system trusts', () => {
 	assert.match(unit, /^ExecStart=\S+node .*--use-system-ca .*server\/index\.mjs$/m);
 	// the trial start before the switch runs the same way
 	assert.match(install, /node" --max-old-space-size=256 --use-system-ca \\\n\t+server\/index\.mjs/);
+});
+
+/** A function of install.sh as text (they end with a brace at the start of a line). */
+function fn(name) {
+	const from = install.indexOf(`\n${name}() {`);
+	assert.ok(from >= 0, `install.sh has no ${name}`);
+	return install.slice(from, install.indexOf('\n}\n', from) + 3);
+}
+
+// audit 2026-12-23: `curl … | bash` runs what it has read so far, and a transfer cut in the middle
+// ran the first half of the installer
+test('install.sh runs nothing until the whole file is there', () => {
+	const lines = install.trimEnd().split('\n');
+	assert.equal(lines.at(-1), 'main "$@"');
+	assert.equal(lines.at(-2), '}');
+	const head = lines.slice(0, lines.indexOf('main() {'));
+	assert.ok(head.length > 5);
+	// in front of the function: comments and the shell options, nothing that acts
+	for (const line of head)
+		assert.ok(/^(#.*|set -euo pipefail|)$/.test(line), `runs before the file is whole: ${line}`);
+	// every cut of the file is a syntax error that prints nothing and does nothing
+	for (const part of [0.1, 0.5, 0.9, 0.999]) {
+		const cut = install.slice(0, Math.floor(install.length * part));
+		const r = spawnSync('bash', ['-s'], { input: cut, encoding: 'utf8' });
+		assert.notEqual(r.status, 0, `a file cut at ${part} ran`);
+		assert.equal(r.stdout, '', `a file cut at ${part} printed: ${r.stdout}`);
+	}
+});
+
+// audit 2026-12-23: apt ran at every update, without waiting for the lock, and one repository that
+// did not answer ended it
+test('apt is asked only for what is missing, waits for the lock and survives a list that fails', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-apt-'));
+	try {
+		const log = join(dir, 'apt.log');
+		const bin = (name, body) => {
+			writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`);
+			chmodSync(join(dir, name), 0o755);
+		};
+		// curl and git are there, unzip is not
+		bin('dpkg-query', 'case "${@: -1}" in curl|git) printf installed ;; *) exit 1 ;; esac');
+		bin(
+			'apt-get',
+			`echo "$*" >> "${log}"; case " $* " in *" update "*) exit \${UPDATE_RC:-0} ;; esac; exit 0`
+		);
+		const run = (packages, env = {}) =>
+			spawnSync(
+				'bash',
+				[
+					'-c',
+					`set -euo pipefail\nlog() { echo "LOG $*"; }\ndie() { echo "DIE $*"; exit 1; }\nAPT_WAIT=(-o DPkg::Lock::Timeout=120)\n${fn('apt_install')}\napt_install ${packages}`
+				],
+				{ encoding: 'utf8', env: { ...process.env, ...env, PATH: `${dir}:${process.env.PATH}` } }
+			);
+		assert.equal(run('curl git').status, 0);
+		assert.equal(existsSync(log), false, 'apt ran although nothing was missing');
+		assert.equal(run('curl unzip git').status, 0);
+		assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n'), [
+			'-o DPkg::Lock::Timeout=120 update -qq',
+			'-o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends unzip'
+		]);
+		// a repository that does not answer: a warning, and the package is installed all the same
+		rmSync(log);
+		const warned = run('unzip', { UPDATE_RC: '100' });
+		assert.equal(warned.status, 0, warned.stdout);
+		assert.match(warned.stdout, /LOG uyarı/);
+		assert.match(readFileSync(log, 'utf8'), /install -y -qq --no-install-recommends unzip/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// audit 2026-12-23: `bin/node` alone was taken for a whole Node; a half-unpacked folder stopped
+// every later build
+test('a Node folder is whole only when node says the version and npm runs', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-node-'));
+	try {
+		const make = (name, { node, npm }) => {
+			mkdirSync(join(dir, name, 'bin'), { recursive: true });
+			if (node) {
+				writeFileSync(join(dir, name, 'bin/node'), `#!/bin/sh\necho ${node}\n`);
+				chmodSync(join(dir, name, 'bin/node'), 0o755);
+			}
+			if (npm) {
+				writeFileSync(join(dir, name, 'bin/npm'), '#!/bin/sh\necho 11.0.0\n');
+				chmodSync(join(dir, name, 'bin/npm'), 0o755);
+			}
+			return join(dir, name);
+		};
+		const whole = (path) =>
+			spawnSync('bash', ['-c', `NODE_VERSION=v26.15.0\n${fn('node_whole')}\nnode_whole "$0"`, path])
+				.status === 0;
+		assert.equal(whole(make('whole', { node: 'v26.15.0', npm: true })), true);
+		assert.equal(whole(make('half', { node: 'v26.15.0', npm: false })), false);
+		assert.equal(whole(make('other', { node: 'v24.0.0', npm: true })), false);
+		assert.equal(whole(make('empty', { node: null, npm: false })), false);
+		assert.equal(whole(join(dir, 'missing')), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// audit 2026-12-23
+test('install.sh moves the Node link with the release and builds before it moves anything', () => {
+	const order = [
+		'node_whole "$NODE_DIR"',
+		'NODE_BEFORE="$(readlink',
+		'disk_short reserve',
+		'build_release() {',
+		'printf \'%s\\n\' "$NODE_DIR" > "$stage/.node-dir"',
+		'trap switch_back EXIT',
+		'point_node "$NODE_DIR" "$APP_DIR"\npoint_current "$release" "$APP_DIR"'
+	];
+	const at = order.map((word) => install.indexOf(word));
+	assert.ok(
+		at.every((i) => i >= 0),
+		`install.sh lacks: ${order.filter((_, i) => at[i] < 0).join(' | ')}`
+	);
+	assert.deepEqual(
+		[...at].sort((a, b) => a - b),
+		at
+	);
+	// the link is written nowhere else, and never before the build
+	assert.equal(install.match(/ln -sfn "\$NODE_DIR"/g), null);
+	// the way back takes the Node back too, and every download goes through the helper with limits
+	assert.match(fn('switch_back'), /point_node "\$NODE_BEFORE" "\$APP_DIR"/);
+	const curls = install.split('\n').filter((l) => /\bcurl\b/.test(l) && !/^\s*#/.test(l));
+	for (const line of curls)
+		assert.ok(
+			/^fetch\(\) \{|127\.0\.0\.1|apt_install|^#|curl -fsSL <url>/.test(line.trim()),
+			`a download without the limits: ${line.trim()}`
+		);
+	assert.match(fn('fetch'), /--connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3/);
+});
+
+// the first run of the new installer on a real system: install.sh named a function of its own
+// `point_node <dir>`, the functions of update.sh loaded after it brought `point_node <dir> <app dir>`,
+// and the switch stopped on an unset argument
+test('a function install.sh and update.sh both name takes the same arguments in both', () => {
+	const update = readFileSync(
+		join(dirname(fileURLToPath(import.meta.url)), '../install/update.sh'),
+		'utf8'
+	);
+	const named = (text) =>
+		new Map(
+			[...text.matchAll(/^(\w+)\(\) \{(?: # \1((?: <[^>]+>| \[[^\]]+\])*))?/gm)].map((f) => [
+				f[1],
+				(f[2] ?? '').match(/<[^>]+>/g)?.length ?? null
+			])
+		);
+	const [mine, theirs] = [named(install), named(update)];
+	const both = [...mine.keys()].filter((name) => theirs.has(name));
+	assert.ok(both.includes('point_node') && both.includes('point_current'));
+	for (const name of both) {
+		if (mine.get(name) !== null && theirs.get(name) !== null)
+			assert.equal(mine.get(name), theirs.get(name), `${name} takes other arguments in update.sh`);
+		// every call in install.sh gives as many arguments as the widest of the two needs
+		const need = Math.max(mine.get(name) ?? 0, theirs.get(name) ?? 0);
+		const calls = install
+			.split('\n')
+			.filter((l) => new RegExp(`(^|[;&|] |\\t)${name} "`).test(l) && !l.includes(`${name}()`));
+		for (const call of calls) {
+			const given = call.slice(call.indexOf(`${name} `)).match(/"[^"]*"/g)?.length ?? 0;
+			assert.ok(
+				given >= need,
+				`${name} is called with ${given} of ${need} arguments: ${call.trim()}`
+			);
+		}
+	}
+});
+
+// measured 2026-12-24 in a 1 GB system with an application, a database and Docker: the build of an
+// update takes about 700 MB more, the kernel ended it within seconds, and with swap it went through
+test('a server short of memory gets a swap file for the build, and only for the build', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-swap-'));
+	try {
+		const log = join(dir, 'calls.log');
+		const bin = (name, body) => {
+			writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`);
+			chmodSync(join(dir, name), 0o755);
+		};
+		bin(
+			'dd',
+			`echo "dd $*" >> "${log}"; for a in "$@"; do case "$a" in of=*) : > "\${a#of=}" ;; esac; done`
+		);
+		bin('mkswap', `echo "mkswap $*" >> "${log}"`);
+		bin('swapon', `echo "swapon $*" >> "${log}"; exit \${SWAPON_RC:-0}`);
+		bin('swapoff', `echo "swapoff $*" >> "${log}"`);
+		bin('systemd-detect-virt', 'exit ${IN_CONTAINER:-1}');
+		const meminfo = (availableMb, swapMb) => {
+			writeFileSync(
+				join(dir, 'meminfo'),
+				`MemTotal: 1000000 kB\nMemAvailable: ${availableMb * 1024} kB\nSwapTotal: 0 kB\nSwapFree: ${swapMb * 1024} kB\n`
+			);
+		};
+		const file = join(dir, 'app/.build-swap');
+		mkdirSync(join(dir, 'app'));
+		const run = (env = {}) => {
+			rmSync(log, { force: true });
+			const r = spawnSync(
+				'bash',
+				[
+					'-c',
+					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
+					file
+				],
+				{
+					encoding: 'utf8',
+					env: {
+						...process.env,
+						...env,
+						ATC_MEMINFO: join(dir, 'meminfo'),
+						PATH: `${dir}:${process.env.PATH}`
+					}
+				}
+			);
+			assert.equal(r.status, 0, r.stderr);
+			return {
+				out: r.stdout,
+				calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
+			};
+		};
+		// enough to give: nothing is touched
+		meminfo(1000, 600);
+		assert.deepEqual(run().calls, []);
+		// 600 MB to give: 1 GB of swap (in steps of 512 MB) while the build runs, gone after it
+		meminfo(600, 0);
+		const short = run();
+		assert.deepEqual(short.calls, [
+			`dd if=/dev/zero of=${file} bs=1M count=1024 status=none`,
+			`mkswap ${file}`,
+			`swapon ${file}`,
+			`swapoff ${file}`
+		]);
+		assert.match(short.out, new RegExp(`SWAP=${file}\\nAFTER=\\n`));
+		assert.equal(existsSync(file), false);
+		// a container cannot have swap of its own: a warning, and the build is tried as it is
+		const inside = run({ IN_CONTAINER: '0' });
+		assert.deepEqual(inside.calls, []);
+		assert.match(inside.out, /LOG uyarı: bellek dar \(600 MB boş\) ve kapsayıcıda/);
+		// a file system that takes no swap file: nothing is left behind
+		const refused = run({ SWAPON_RC: '1' });
+		assert.match(refused.out, /LOG uyarı: takas alanı açılamadı/);
+		assert.match(refused.out, /SWAP=\n/);
+		assert.equal(existsSync(file), false);
+		// what a run that was cut left is switched off and removed first
+		meminfo(4000, 0);
+		writeFileSync(file, 'left');
+		assert.deepEqual(run().calls, [`swapoff ${file}`]);
+		assert.equal(existsSync(file), false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('a build the kernel ended for memory is said to be that, with the swap file gone first', () => {
+	const order = [
+		'build_swap "$APP_DIR/.build-swap"',
+		'kills="$(oom_kills)"',
+		'build_release || built=$?',
+		'\nswap_off\n',
+		'derleme bellek yetmediği için sonlandırıldı'
+	];
+	const at = order.map((word) => install.indexOf(word));
+	assert.ok(
+		at.every((i) => i >= 0),
+		order.filter((_, i) => at[i] < 0).join(' | ')
+	);
+	assert.deepEqual(
+		[...at].sort((a, b) => a - b),
+		at
+	);
+	// every way out of the installer takes the swap file away
+	assert.match(fn('cleanup'), /swap_off/);
+	const counted = spawnSync('bash', ['-c', `${fn('oom_kills')}\noom_kills`], { encoding: 'utf8' });
+	assert.match(counted.stdout.trim(), /^\d+$/);
 });

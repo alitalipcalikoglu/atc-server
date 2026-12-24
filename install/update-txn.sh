@@ -169,6 +169,7 @@ txn_roll_back() {
 			if [ -e "$db$s" ]; then mv "$db$s" "$db.failed-$stamp$s" || return 1; fi
 		done
 		mv -f "$db.restoring" "$db" || return 1
+		find "$(dirname "$db")" -maxdepth 1 -name "$(basename "$db").failed-*" ! -name "$(basename "$db").failed-$stamp*" -delete 2>/dev/null || true
 		txn_log "database restored to its state before the update; the other one is $db.failed-$stamp"
 	fi
 	sync
@@ -181,6 +182,11 @@ txn_roll_back() {
 txn_clean_leftovers() {
 	rm -rf "$TXN_APP"/releases/.staging.* "$TXN_APP"/releases/.download.* "$TXN_DATA"/.preflight.* "$TXN_APP"/.preflight.* \
 		"$TXN_APP/current.new" "$TXN_APP/runtime/node.new" "$TXN_APP"/runtime/.node.* "$TXN_APP"/releases/.token.* 2>/dev/null
+	# the swap file of a build that was cut (off already after a restart)
+	if [ -e "$TXN_APP/.build-swap" ]; then
+		swapoff "$TXN_APP/.build-swap" 2>/dev/null || true
+		rm -f "$TXN_APP/.build-swap"
+	fi
 	return 0
 }
 

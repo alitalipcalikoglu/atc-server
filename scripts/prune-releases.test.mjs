@@ -46,3 +46,49 @@ test('keeps the newest, the one in use, the named ones and the pm2 one', () => {
 		rmSync(app, { recursive: true, force: true });
 	}
 });
+
+// audit 2026-12-23: what a killed installer left behind stayed for ever, and so did every Node the
+// installation had ever run on
+test('clears what a killed run left and the Node folders nothing uses', () => {
+	const app = mkdtempSync(join(tmpdir(), 'atc-prune-'));
+	try {
+		for (const d of [
+			'releases/1.0.0-a',
+			'releases/1.1.0-b',
+			'releases/.staging.x',
+			'releases/.download.y',
+			'.preflight.z',
+			'runtime/.node.q',
+			'runtime/node-v24',
+			'runtime/node-v25',
+			'runtime/node-v26'
+		])
+			mkdirSync(join(app, d), { recursive: true });
+		writeFileSync(join(app, 'releases/.token.t'), 'secret');
+		writeFileSync(join(app, 'releases/1.0.0-a/.node-dir'), `${join(app, 'runtime/node-v24')}\n`);
+		writeFileSync(join(app, 'releases/1.1.0-b/.node-dir'), `${join(app, 'runtime/node-v26')}\n`);
+		symlinkSync(join(app, 'runtime/node-v26'), join(app, 'runtime/node'));
+		symlinkSync(join(app, 'releases/1.1.0-b'), join(app, 'current'));
+		execFileSync('bash', [script, app, '3']);
+		// a download is its update's to clear
+		assert.deepEqual(readdirSync(join(app, 'releases')).sort(), [
+			'.download.y',
+			'1.0.0-a',
+			'1.1.0-b'
+		]);
+		assert.deepEqual(readdirSync(app).sort(), ['current', 'releases', 'runtime']);
+		assert.deepEqual(readdirSync(join(app, 'runtime')).sort(), ['node', 'node-v24', 'node-v26']);
+		// a release from before the note may need any Node: none goes
+		rmSync(join(app, 'releases/1.0.0-a/.node-dir'));
+		mkdirSync(join(app, 'runtime/node-v25'));
+		execFileSync('bash', [script, app, '3']);
+		assert.deepEqual(readdirSync(join(app, 'runtime')).sort(), [
+			'node',
+			'node-v24',
+			'node-v25',
+			'node-v26'
+		]);
+	} finally {
+		rmSync(app, { recursive: true, force: true });
+	}
+});

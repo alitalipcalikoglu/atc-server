@@ -12,7 +12,7 @@ set -euo pipefail
 # read so far, and a transfer cut in the middle ran the first half of this file (audit 2026-12-23).
 # Nothing runs before the file is whole. (The body is not indented, so that a change stays readable.)
 main() {
-NODE_VERSION="${ATC_NODE_VERSION:-v26.15.0}"
+NODE_VERSION="${ATC_NODE_VERSION:-v26.15.1}"
 APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 DATA_DIR=/var/lib/atc-server
@@ -36,7 +36,19 @@ log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 # What this run made and nobody needs after it: gone however the run ends (a run that is killed
 # leaves them; install/prune-releases.sh clears those of earlier runs under the lock).
 SCRATCH=()
-cleanup() { [ "${#SCRATCH[@]}" -eq 0 ] || rm -rf "${SCRATCH[@]}"; }
+BUILD_SWAP=""
+cleanup() {
+	swap_off
+	[ "${#SCRATCH[@]}" -eq 0 ] || rm -rf "${SCRATCH[@]}"
+}
+# The swap file of the build (build_swap, further down) goes when the build ends, however it ends.
+swap_off() {
+	[ -n "$BUILD_SWAP" ] || return 0
+	swapoff "$BUILD_SWAP" 2>/dev/null || true
+	# still in use (no memory to take its pages back): it stays until the next run or restart
+	if ! grep -q "^$BUILD_SWAP " /proc/swaps 2>/dev/null; then rm -f "$BUILD_SWAP"; fi
+	BUILD_SWAP=""
+}
 trap cleanup EXIT
 # Every download: an answer that does not begin in 20 seconds or crawls below 1 KB/s for a minute is
 # given up and tried again, so a host that hangs cannot hold the installation (and the lock) for ever.
@@ -159,8 +171,8 @@ if ! node_whole "$NODE_DIR"; then
 	# archive comes from proves only that both came from there. Another version (ATC_NODE_VERSION)
 	# has no sum here and is checked against the published list.
 	case "$tarball" in
-		node-v26.15.0-linux-x64.tar.xz) node_sum=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6 ;;
-		node-v26.15.0-linux-arm64.tar.xz) node_sum=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af ;;
+		node-v26.15.1-linux-x64.tar.xz) node_sum=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae ;;
+		node-v26.15.1-linux-arm64.tar.xz) node_sum=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420 ;;
 		*) node_sum="" ;;
 	esac
 	if [ -n "$node_sum" ]; then
@@ -188,8 +200,9 @@ chown -hR root:root "$APP_DIR/runtime"
 # the build, and a build that failed or a way back left the old release on a Node it was never
 # tried with (audit 2026-12-23).
 NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
-point_node() { # point_node <node dir>: in one rename, as point_current
-	ln -sfn "$1" "$APP_DIR/runtime/node.new" && mv -Tf "$APP_DIR/runtime/node.new" "$APP_DIR/runtime/node"
+# (the functions of install/update.sh are loaded over these further down: both take the same arguments)
+point_node() { # point_node <node dir> <app dir>: in one rename, as point_current
+	ln -sfn "$1" "$2/runtime/node.new" && mv -Tf "$2/runtime/node.new" "$2/runtime/node"
 }
 # what belongs to the release that runs (its database driver is built for its Node) is run with it
 with_node_before() { if [ -n "$NODE_BEFORE" ] && [ -x "$NODE_BEFORE/bin/node" ]; then PATH="$NODE_BEFORE/bin:$PATH" "$@"; else "$@"; fi; }
@@ -275,6 +288,44 @@ fi
 # it first when memory runs out, and it has an hour (ATC_BUILD_SECONDS). The switch after it runs
 # outside all of this. (No `$` in what systemd-run is handed: newer versions fill such in.)
 BUILD_SECONDS="${ATC_BUILD_SECONDS:-3600}"
+# The build takes about 700 MB beside everything that runs (measured in a 1 GB system with an
+# application, a database and Docker: without swap the kernel ends it within seconds, with 1 GB of
+# swap it takes 48 seconds). A server that has less than BUILD_MB of memory and swap to give gets a
+# swap file for as long as the build runs. Not in a container: swap is not a container's to manage.
+BUILD_MB=1536
+mem_free_mb() { # memory and swap that can be had, in MB
+	awk '/^(MemAvailable|SwapFree):/ { kb += $2 } END { print int(kb / 1024) }' "${ATC_MEMINFO:-/proc/meminfo}"
+}
+build_swap() { # build_swap <file>
+	local have want file="$1"
+	# what a run that was cut left: off and away, so that swap never piles up
+	if [ -e "$file" ]; then swapoff "$file" 2>/dev/null || true; rm -f "$file"; fi
+	have="$(mem_free_mb)"
+	[ "$have" -lt "$BUILD_MB" ] || return 0
+	if systemd-detect-virt --container --quiet 2>/dev/null; then
+		log "uyarı: bellek dar ($have MB boş) ve kapsayıcıda takas alanı açılamaz; derleme belleğe sığmayabilir"
+		return 0
+	fi
+	# in steps of 512 MB, and never the room the disk needs for the release itself
+	want=$(( ( (BUILD_MB - have + 511) / 512 ) * 512 ))
+	if [ "$(( $(df -Pk "$(dirname "$file")" | awk 'NR==2 { print $4 }') / 1024 ))" -lt "$((want + 1024))" ]; then
+		log "uyarı: bellek dar ($have MB boş), takas alanı için diskte yer yok; derleme belleğe sığmayabilir"
+		return 0
+	fi
+	log "Bellek dar ($have MB boş): derleme süresince $want MB takas alanı açılıyor"
+	BUILD_SWAP="$file"
+	if (umask 077 && dd if=/dev/zero of="$file" bs=1M count="$want" status=none) &&
+		mkswap "$file" >/dev/null 2>&1 && swapon "$file" 2>/dev/null; then
+		return 0
+	fi
+	rm -f "$file"; BUILD_SWAP=""
+	log "uyarı: takas alanı açılamadı; derleme belleğe sığmayabilir"
+}
+# how often the kernel ended a process for memory, here and (in a container) in this system
+oom_kills() {
+	{ awk '$1 == "oom_kill" { print $2 }' /proc/vmstat /sys/fs/cgroup/memory.events 2>/dev/null || true; } |
+		awk '{ n += $1 } END { print n + 0 }'
+}
 build_release() {
 	local quiet=()
 	local scope=(systemd-run --scope --quiet -p CPUWeight=10 -p IOWeight=10 -p MemoryHigh=75%)
@@ -285,6 +336,8 @@ build_release() {
 		'npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
 }
 log "Derleme ($version)"
+build_swap "$APP_DIR/.build-swap"
+kills="$(oom_kills)"
 built=0
 if [ "$watch_disks" = 1 ]; then
 	DISK_FULL=""
@@ -296,7 +349,11 @@ if [ "$watch_disks" = 1 ]; then
 else
 	(build_release) || built=$?
 fi
+swap_off
 [ "$built" != 124 ] || die "derleme $((BUILD_SECONDS / 60)) dakikada bitmedi ve durduruldu; etkin sürüm değişmedi."
+if [ "$built" != 0 ] && [ "$(oom_kills)" -gt "$kills" ]; then
+	die "derleme bellek yetmediği için sonlandırıldı ($(mem_free_mb) MB boş); çalışan uygulamalara dokunulmadı, etkin sürüm değişmedi. Sunucuya bellek ya da takas alanı ekleyip yeniden deneyin."
+fi
 [ "$built" = 0 ] || die "derleme başarısız; etkin sürüm değişmedi."
 # the Node this release was built with: it is started with it, and goes back to it
 printf '%s\n' "$NODE_DIR" > "$stage/.node-dir"
@@ -408,7 +465,7 @@ switch_back() {
 	txn_phase rolling_back
 	point_current "$PREV" "$APP_DIR"
 	# and its Node with it: the release before is started with what it ran on
-	[ -z "$NODE_BEFORE" ] || [ ! -x "$NODE_BEFORE/bin/node" ] || point_node "$NODE_BEFORE"
+	[ -z "$NODE_BEFORE" ] || [ ! -x "$NODE_BEFORE/bin/node" ] || point_node "$NODE_BEFORE" "$APP_DIR"
 	export PATH="${NODE_BEFORE:-$NODE_DIR}/bin:$PATH"
 	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
 	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
@@ -450,7 +507,7 @@ fail_point() {
 }
 trap switch_back EXIT
 mv "$stage" "$release"
-point_node "$NODE_DIR"
+point_node "$NODE_DIR" "$APP_DIR"
 point_current "$release" "$APP_DIR"
 
 

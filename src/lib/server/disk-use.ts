@@ -4,6 +4,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { RESTORE_DIR } from '#lib/server/backups.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { Cached } from '#lib/server/cache.js';
+import { config } from '#lib/server/config.js';
 import { DUMPS_DIR } from '#lib/server/databases.js';
 import { MIRRORS_DIR } from '#lib/server/git-access.js';
 import { INSTALL_DIR } from '#lib/server/self-usage.js';
@@ -27,8 +28,10 @@ export const diskParts = (): Record<DiskPart, string[]> => ({
 	logs: ['/var/log'],
 	// of restic, and what waits to be uploaded to the remote disks
 	caches: ['/var/cache/atc-server'],
-	// the releases of the panel with the Node versions of the apps, and the copies an update keeps
-	panel: [INSTALL_DIR, '/var/backups/atc-server'],
+	// the releases of the panel with the Node versions of the apps, the copies an update keeps, and
+	// the panel's own data: its database, and the one an update that was taken back set aside
+	// (`panel.db.failed-*`), which was counted nowhere
+	panel: [INSTALL_DIR, '/var/backups/atc-server', config.DATA_DIR],
 	// copies of the repositories of connected accounts, which deploys clone from
 	mirrors: [MIRRORS_DIR]
 });

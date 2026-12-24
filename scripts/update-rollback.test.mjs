@@ -2,7 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -123,6 +132,116 @@ test('a manual switch reads the schema the older release expects from the databa
 			'column app.note',
 			'table job'
 		]);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+// audit 2026-12-23: the database in use was moved away before the copy was written; a copy the
+// full disk cut short left the panel with no database, which it then made anew, empty
+test('a copy that cannot be written leaves the database where it is', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	try {
+		const db = join(tmp, 'panel.db');
+		writeFileSync(db, 'live');
+		writeFileSync(`${db}-wal`, 'wal');
+		const r = sh('db_restore "$1" "$2" S1 && echo restored || echo refused', '/nonexistent/x', db);
+		assert.equal(r.split('\n').at(-1), 'refused');
+		assert.equal(readFileSync(db, 'utf8'), 'live');
+		assert.equal(readFileSync(`${db}-wal`, 'utf8'), 'wal');
+		assert.deepEqual(readdirSync(tmp).sort(), ['panel.db', 'panel.db-wal']);
+		// and one that can: the copy is in place, what was there is set aside with its files
+		writeFileSync(join(tmp, 'snap'), 'before');
+		sh('db_restore "$1" "$2" S2', join(tmp, 'snap'), db);
+		assert.equal(readFileSync(db, 'utf8'), 'before');
+		assert.equal(readFileSync(`${db}.failed-S2`, 'utf8'), 'live');
+		assert.equal(existsSync(`${db}-wal`), false);
+		assert.equal(existsSync(`${db}.restoring`), false);
+		// a second way back: the database set aside by the first one goes, they never piled up
+		writeFileSync(join(tmp, 'snap'), 'before again');
+		sh('db_restore "$1" "$2" S3', join(tmp, 'snap'), db);
+		assert.deepEqual(readdirSync(tmp).sort(), ['panel.db', 'panel.db.failed-S3', 'snap']);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test('of the databases set aside only the newest stays, with its files', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	try {
+		const db = join(tmp, 'panel.db');
+		writeFileSync(db, 'live');
+		for (const [i, n] of ['A', 'B', 'C'].entries())
+			for (const s of ['', '-wal']) {
+				writeFileSync(`${db}.failed-${n}${s}`, n);
+				execFileSync('touch', ['-d', `2026-12-1${i} 00:00`, `${db}.failed-${n}${s}`]);
+			}
+		sh('prune_failed_dbs "$1"', db);
+		assert.deepEqual(readdirSync(tmp).sort(), [
+			'panel.db',
+			'panel.db.failed-C',
+			'panel.db.failed-C-wal'
+		]);
+		// nothing set aside: nothing happens
+		sh('prune_failed_dbs "$1"', join(tmp, 'other.db'));
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test('an older release is told from a newer one, a prerelease from its release', () => {
+	const older = (a, b) => sh('version_older "$1" "$2" && echo yes || echo no', a, b);
+	assert.equal(older('1.62.9', '1.62.10'), 'yes');
+	assert.equal(older('1.62.10', '1.62.9'), 'no');
+	assert.equal(older('1.62.10', '1.62.10'), 'no');
+	assert.equal(older('1.63.0-rc.1', '1.63.0'), 'yes');
+	assert.equal(older('1.63.0', '1.63.0-rc.1'), 'no');
+	assert.equal(older('nonsense', '1.0.0'), 'no');
+});
+
+test('the archive that was unpacked must be the release that was asked for, and no older one', () => {
+	const text = readFileSync(join(root, 'install/update.sh'), 'utf8');
+	const body = text.slice(
+		text.indexOf('\ninstall_url() {'),
+		text.indexOf('\n# ---- fetch, install, verify')
+	);
+	// said after the signature and before anything of the archive is run
+	const order = [
+		'verify_release',
+		'unpack',
+		'version_of "$dir"',
+		'version_older',
+		'install_from "$dir"'
+	];
+	const at = order.map((word) => body.indexOf(word));
+	assert.ok(
+		at.every((i) => i >= 0),
+		`install_url lacks one of ${order.join(', ')}`
+	);
+	assert.deepEqual(
+		[...at].sort((a, b) => a - b),
+		at
+	);
+	// both callers say which release they asked for
+	assert.match(text, /install_url "\$URL" "\$SHA" "\$1\/target\.sig" "\$TARGET_VERSION"/);
+	assert.match(text, /install_url "\$step_tar" "\$step_hex" "\$1\/step\.sig" "\$step_version"/);
+});
+
+test('a release says which Node it was built with, and a folder that is gone is not one', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	try {
+		const node = join(tmp, 'runtime/node-v26');
+		mkdirSync(join(node, 'bin'), { recursive: true });
+		writeFileSync(join(node, 'bin/node'), '#!/bin/sh\n', { mode: 0o755 });
+		const rel = join(tmp, 'rel');
+		mkdirSync(rel);
+		assert.equal(sh('node_of "$1" || echo none', rel), 'none');
+		writeFileSync(join(rel, '.node-dir'), `${node}\n`);
+		assert.equal(sh('node_of "$1" || echo none', rel), node);
+		writeFileSync(join(rel, '.node-dir'), `${tmp}/runtime/gone\n`);
+		assert.equal(sh('node_of "$1" || echo none', rel), 'none');
+		sh('point_node "$1" "$2"', node, tmp);
+		assert.equal(readlinkSync(join(tmp, 'runtime/node')), node);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}

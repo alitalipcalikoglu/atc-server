@@ -174,14 +174,25 @@ Kurulum ve güncelleme, çalışan sürümü korur:
 - Geçişten hemen önce diske bir güncelleme kaydı yazılır: önceki sürüm, yeni sürüm, yapılandırmanın ve Caddy ayarının kopyası, veritabanı kopyasının yeri (`/var/lib/atc-server/.update`). Güncelleme bitince kayıt silinir.
 - Güncelleme ortasında elektrik kesilir ya da sunucu çökerse, açılışta `atc-update-recover` servisi panel, ajan ve Caddy'den önce çalışır ve kaydı okur. Yeni sürüm sağlık denetiminden geçmemişse önceki sürüme, onun birimlerine, ayarlarına ve gerekirse güncelleme öncesi veritabanına döner. Geçmişse yalnızca kalan temizliği yapar ve yeni sürümde kalır. Yarım kalmış paket klasörleri de silinir. Ne yapıldığı `journalctl -u atc-update-recover` ile görülür.
 
-Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalışır. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
+Kurulum ve güncelleme sunucuyu ve üzerindeki uygulamaları da korur:
+
+- Sürüm sunucuda derlenir. Derleme düşük işlemci ve disk önceliğiyle çalışır; bellek daralırsa çekirdek önce derlemeyi sonlandırır, uygulamaları ve veritabanlarını değil. Derleme bir saatte bitmezse durdurulur ve çalışan sürüm değişmez (`ATC_BUILD_SECONDS` ile süre değiştirilebilir).
+- Derleme, çalışan her şeyin yanında yaklaşık 700 MB bellek ister. Boş bellek ile takas alanının toplamı 1,5 GB'ın altındaysa kurucu derleme süresince geçici bir takas dosyası açar (`/opt/atc-server/.build-swap`, 512 MB'lık adımlarla) ve derleme bitince kaldırır. 1 GB bellekli, bir uygulama, bir veritabanı ve Docker çalıştıran deneme sisteminde ölçüldü: takas alanı olmadan derleme saniyeler içinde sonlandırılıyor, 1 GB takas alanıyla güncelleme 48 saniyede bitiyor ve uygulama kesintisiz yanıt veriyor. Kapsayıcı içinde (LXC, OpenVZ) çalışan sunucularda takas dosyası açılamaz; orada bellek yetmezse güncelleme “derleme bellek yetmediği için sonlandırıldı” diyerek durur, çalışan sürüm ve uygulamalar etkilenmez.
+- Kurulum başlamadan disklerde yeterli yer aranır ve derleme boyunca izlenir; yer biterse kurulum durur, yarım kalan klasörler silinir.
+- Sistem paketlerine yalnızca eksik olan varsa dokunulur. Başka bir paket işlemi sürüyorsa (örneğin günlük güvenlik yamaları) iki dakikaya kadar beklenir. Yanıt vermeyen bir paket deposu güncellemeyi durdurmaz.
+- Panelin Node'u sürümle birlikte değişir: yeni Node yeni sürümün yanında hazırlanır, geçiş anında devreye girer; önceki sürüme dönülürse o sürümün Node'una da dönülür. Hiçbir sürümün kullanmadığı Node klasörleri sonraki güncellemede silinir.
+- Yarıda kesilen bir kurulumun bıraktığı geçici klasörler ve dosyalar sonraki kurulumda temizlenir.
+- İndirmeler bağlantı kurulamadığında ya da veri gelmediğinde bir dakika içinde bırakılır ve üç kez yeniden denenir.
+- Panel, GitHub belirteci tanımlı değilken sürüm dosyalarını herkese açık indirme adreslerinden alır; GitHub'ın saatlik istek sınırı dolduysa sınırın ne zaman kalkacağını söyler.
+
+Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalışır. Panelden verilen ikinci bir güncelleme, önceki sürüme geçiş ya da sürüm silme de bu sırada reddedilir. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
 
 ## 10. Önemli yollar
 
 | Yol | İçerik |
 | --- | --- |
 | `/opt/atc-server/current` | Çalışan sürüm (son üç sürüm `releases/` altında tutulur) |
-| `/opt/atc-server/runtime` | Panelin kendi Node'u |
+| `/opt/atc-server/runtime` | Panelin kendi Node'u (`node` bağlantısı çalışan sürümün Node klasörünü gösterir) |
 | `/etc/atc-server/panel.env`, `agent.env` | Yapılandırma; elle düzenlenmez, kurulum betiği yazar |
 | `/var/lib/atc-server` | Veritabanı, yüklemeler |
 | `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |

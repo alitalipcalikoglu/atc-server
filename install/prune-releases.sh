@@ -17,6 +17,10 @@ done
 # What a run that was killed left behind (the caller holds the lock of installations and updates, so
 # none of these belongs to a run in progress; a download is its update's to clear): half-made
 # releases, trial folders, token files, a Node that was being unpacked.
+if [ -e "$app_dir/.build-swap" ]; then
+	swapoff "$app_dir/.build-swap" 2>/dev/null || true
+	rm -f "$app_dir/.build-swap"
+fi
 rm -rf "$app_dir"/releases/.staging.* "$app_dir"/releases/.token.* "$app_dir"/.preflight.* \
 	"$app_dir"/runtime/.node.* "$app_dir/runtime/node.new" "$app_dir/current.new" 2>/dev/null || true
 

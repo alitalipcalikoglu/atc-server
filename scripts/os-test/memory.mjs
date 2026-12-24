@@ -3,10 +3,12 @@
 // builds an image, signs in and visits the application at once, round after round for MINUTES. The
 // kernel must not have ended anything for memory, no service may have failed, the application must
 // have gone on answering, and what is held at rest between the rounds must not climb: memory,
-// processes, open files, the write-ahead log.
+// processes, open files, the write-ahead log. `memory.mjs update` then updates the panel as the agent
+// does, to the same source under the next version: the build runs inside the limit, beside all that.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
 import { randomBytes } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
 import { nodeHeap } from './node-heap.mjs';
@@ -403,4 +405,92 @@ const load = {
 	}
 };
 
-await run(process.argv[2] === 'load' ? load : before);
+/** The same source as the next release: what an update builds on the server. */
+function nextRelease(dir) {
+	sh(`rm -rf ${dir} && cp -a /src ${dir}`);
+	const was = JSON.parse(readFileSync(`${dir}/package.json`, 'utf8')).version;
+	const [major, minor, patch] = was.split('.').map((n) => parseInt(n, 10));
+	const next = `${major}.${minor}.${patch + 1}`;
+	// (the lock file names the version twice, at its top)
+	for (const [file, times] of [
+		['package.json', 1],
+		['package-lock.json', 2]
+	]) {
+		let left = times;
+		const text = readFileSync(`${dir}/${file}`, 'utf8').replace(
+			new RegExp(`"version": "${was.replaceAll('.', '\\.')}"`, 'g'),
+			(found) => (left-- > 0 ? `"version": "${next}"` : found)
+		);
+		writeFileSync(`${dir}/${file}`, text);
+	}
+	return next;
+}
+
+/** An update to the next version of the same source, started as the agent starts it. */
+async function updated(id) {
+	await until(() => page('/').then((p) => p.username), 'the panel does not answer', 180_000);
+	await shows('hosted.test', 'hosted', '/', 180_000);
+	const runs = () =>
+		JSON.parse(readFileSync('/opt/atc-server/current/package.json', 'utf8')).version;
+	const was = runs();
+	const next = nextRelease('/root/os-update');
+	const kills = event('oom_kill');
+	const reached = event('max');
+	const were = restarts();
+	const busy = visitor();
+	let most = 0;
+	const watch = setInterval(() => (most = Math.max(most, heldNow())), 100);
+	const started = Date.now();
+	let app;
+	try {
+		// the runner of the release that runs, in a unit of its own
+		sh(`cp /opt/atc-server/current/install/update.sh /run/atc-server/update-${id}.sh`);
+		await promisify(execFile)(
+			'systemd-run',
+			[
+				...['--unit', `atc-update-${id}`, '--collect', '--property=KillMode=process'],
+				...['--quiet', '--wait', '/bin/bash', `/run/atc-server/update-${id}.sh`],
+				...['--id', id, '--from', '/root/os-update']
+			],
+			{ timeout: 45 * 60_000 }
+		).catch(() => null);
+	} finally {
+		clearInterval(watch);
+		app = await busy();
+	}
+	const minutes = ((Date.now() - started) / 60_000).toFixed(1);
+	const state = JSON.parse(readFileSync(`/run/atc-server/update-${id}.json`, 'utf8'));
+	const log = sh(`tail -n 12 /var/log/atc-server/update-${id}.log || true`);
+	const note = `limit ${Math.round(Number(cgroup('memory.max')) / MB)} MB, at most ${Math.round(most / MB)} MB that cannot be taken back, the limit reached ${event('max') - reached} times; ${minutes} min; ${app.n} visits, p95 ${Math.round(app.p95)} ms`;
+	await until(() => page('/').then((p) => p.username), 'the panel does not answer', 180_000);
+	// whatever became of the update: nothing that runs was restarted, the application went on
+	must(restarts() === were, `${were} → ${restarts()}; ${note}`);
+	must(app.failed === 0, `the application did not answer ${app.failed} times; ${note}`);
+	must(app.p95 < APP_P95_MS, `the application was held up; ${note}`);
+	return { state, log, note, was, next, runs: runs(), killed: event('oom_kill') - kills };
+}
+
+// with no swap the build does not fit (about 700 MB beside what runs): the kernel must end the
+// build and nothing else, the installer must say why, and the release that runs must stay
+const tight = {
+	'an update that does not fit in 1 GB harms nothing': async () => {
+		const u = await updated('ostight');
+		must(u.state.status === 'failed', `ended as ${u.state.status}; ${u.note}\n${u.log}`);
+		must(u.runs === u.was, `${u.runs} runs, not ${u.was}`);
+		must(/derleme bellek yetmediği için sonlandırıldı/.test(u.log), `not said why:\n${u.log}`);
+		return `${u.killed} of the build ended by the kernel; ${u.note}`;
+	}
+};
+
+// with the swap the installer adds on a server (a container cannot add its own: memory.sh gives it)
+const update = {
+	'an update in 1 GB with swap for the build': async () => {
+		const u = await updated('osmem');
+		must(u.state.status === 'done', `the update ended as ${u.state.status}; ${u.note}\n${u.log}`);
+		must(u.runs === u.next, `${u.runs} runs, not ${u.next}`);
+		must(u.killed === 0, `the kernel ended something; ${u.note}`);
+		return u.note;
+	}
+};
+
+await run({ load, tight, update }[process.argv[2]] ?? before);

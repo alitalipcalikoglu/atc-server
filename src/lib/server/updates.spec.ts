@@ -61,6 +61,7 @@ import {
 	isNewer,
 	lastUpdate,
 	peekUpdate,
+	removeRelease,
 	resetUpdateCache,
 	runScheduledCheck,
 	pickRelease,
@@ -311,6 +312,55 @@ describe('updates', () => {
 			switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: a, db })
 		).rejects.toThrow(/upgrade|yükseltme/i);
 		expect(asked).toEqual(['packages.upgrading', 'packages.upgrading']);
+	});
+
+	// audit 2026-12-23: a second update given while one ran took over the record of the first, and
+	// the page followed a run that had been refused
+	it('says that another run is in progress and leaves the record of that run alone', async () => {
+		const { AgentError } = await import('#lib/shared/agent/protocol.js');
+		const { setSetting } = await import('#lib/server/settings.js');
+		setSetting(
+			'update_state',
+			{ id: 'first', version: '1.2.0', startedAt: '2026-12-24T00:00:00Z' },
+			db
+		);
+		const refusing = (code: 'busy' | 'conflict', message: string): AgentLike =>
+			({
+				call: (op: string) =>
+					op === 'packages.upgrading'
+						? Promise.resolve({ running: false })
+						: Promise.reject(new AgentError(code, message))
+			}) as never;
+		const release = {
+			version: '1.3.0',
+			tag: 'v1.3.0',
+			name: '',
+			notes: '',
+			publishedAt: '',
+			prerelease: false,
+			downloadUrl: 'https://api.github.com/repos/me/panel/releases/assets/9',
+			sha256: 'a'.repeat(64),
+			signatureUrl: 'https://api.github.com/repos/me/panel/releases/assets/10',
+			htmlUrl: ''
+		};
+		const busy = refusing('busy', 'an installation or update is running');
+		const said = /başka bir kurulum|another installation/i;
+		await expect(startUpdate(release, { agent: busy, db })).rejects.toThrow(said);
+		await expect(
+			switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: busy, db })
+		).rejects.toThrow(said);
+		await expect(
+			removeRelease('/opt/atc-server/releases/1.1.0-x', {
+				agent: refusing('conflict', 'an installation or update is running')
+			})
+		).rejects.toThrow(said);
+		expect(lastUpdate(db)).toMatchObject({ id: 'first', version: '1.2.0' });
+		// any other refusal is said as it is
+		await expect(
+			removeRelease('/opt/atc-server/releases/1.1.0-x', {
+				agent: refusing('conflict', 'the release in use')
+			})
+		).rejects.toThrow('the release in use');
 	});
 
 	it('fakes the whole flow under the E2E flag', async () => {

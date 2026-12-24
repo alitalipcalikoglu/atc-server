@@ -1,0 +1,26 @@
+# Once a day: the pinned versions (Node, restic, rclone) against what their makers publish, and the
+# packages the panel runs with against the known advisories. A run that fails is the reminder; moving
+# a pin is a change somebody makes and tests. It tests nothing of the product and holds no release.
+name: Pinned versions
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+      - name: Pinned versions against the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pins-check.mjs
+      - name: Known advisories of the packages the panel runs with
+        if: always()
+        run: npm audit --omit=dev

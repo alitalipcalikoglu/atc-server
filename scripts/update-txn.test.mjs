@@ -302,7 +302,9 @@ test('install.sh records the switch before it and the unit runs the recovery bef
 		return m.index;
 	};
 	const begin = at(/\ttxn_begin "\$PREV" "\$release"/);
-	const move = at(/\nmv "\$stage" "\$release"\npoint_current "\$release" "\$APP_DIR"\n/);
+	const move = at(
+		/\nmv "\$stage" "\$release"\npoint_node "\$NODE_DIR" "\$APP_DIR"\npoint_current "\$release" "\$APP_DIR"\n/
+	);
 	const healthy = at(/\nsync\ntxn_phase healthy\n/);
 	const end = at(/\nbash "\$release\/install\/prune-releases\.sh"[^\n]*\ntxn_end\n/);
 	assert.ok(
@@ -325,4 +327,62 @@ test('install.sh records the switch before it and the unit runs the recovery bef
 	assert.match(unit, /^ExecStart=\/opt\/atc-server\/bin\/atc-update-recover$/m);
 	assert.match(unit, /^Type=oneshot$/m);
 	assert.match(unit, /^WantedBy=multi-user\.target$/m);
+});
+
+// audit 2026-12-23: the shared Node link moved before the build and never went back: the release
+// before was started with a Node it had never been tried with
+test('going back puts the Node link where the release that ran had it', () => {
+	for (const how of ['the release names its Node', 'the record names it']) {
+		const { r, app } = server();
+		try {
+			fakeSystemctl(r);
+			for (const v of ['v24', 'v26']) {
+				mkdirSync(join(app, 'runtime', `node-${v}`, 'bin'), { recursive: true });
+				writeFileSync(join(app, 'runtime', `node-${v}`, 'bin/node'), '#!/bin/sh\n');
+				chmodSync(join(app, 'runtime', `node-${v}`, 'bin/node'), 0o755);
+			}
+			const old = join(app, 'runtime/node-v24');
+			symlinkSync(old, join(app, 'runtime/node'));
+			if (how === 'the release names its Node')
+				writeFileSync(join(app, 'releases/1.0.0-a/.node-dir'), `${old}\n`);
+			const res = sh(
+				r,
+				`txn_begin "${app}/releases/1.0.0-a" "${app}/releases/1.1.0-b" 1.1.0 "" 0 ${how === 'the record names it' ? `"${old}"` : '""'}`
+			);
+			assert.equal(res.status, 0, res.stderr);
+			// the switch: the link and the release move, then the power goes
+			unlinkSync(join(app, 'runtime/node'));
+			symlinkSync(join(app, 'runtime/node-v26'), join(app, 'runtime/node'));
+			switchHalfway(r, app);
+			assert.equal(boot(r).status, 0);
+			assert.equal(readlinkSync(join(app, 'current')), join(app, 'releases/1.0.0-a'), how);
+			assert.equal(readlinkSync(join(app, 'runtime/node')), old, how);
+		} finally {
+			rmSync(r, { recursive: true, force: true });
+		}
+	}
+});
+
+test('a Node the record names outside the installation is never linked', () => {
+	const { r, app } = server();
+	try {
+		fakeSystemctl(r);
+		mkdirSync(join(app, 'runtime/node-v26/bin'), { recursive: true });
+		symlinkSync(join(app, 'runtime/node-v26'), join(app, 'runtime/node'));
+		mkdirSync(join(r, 'elsewhere/bin'), { recursive: true });
+		writeFileSync(join(r, 'elsewhere/bin/node'), '#!/bin/sh\n');
+		chmodSync(join(r, 'elsewhere/bin/node'), 0o755);
+		assert.equal(
+			sh(
+				r,
+				`txn_begin "${app}/releases/1.0.0-a" "${app}/releases/1.1.0-b" 1.1.0 "" 0 "${r}/elsewhere"`
+			).status,
+			0
+		);
+		switchHalfway(r, app);
+		assert.equal(boot(r).status, 0);
+		assert.equal(readlinkSync(join(app, 'runtime/node')), join(app, 'runtime/node-v26'));
+	} finally {
+		rmSync(r, { recursive: true, force: true });
+	}
 });

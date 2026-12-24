@@ -172,6 +172,25 @@ jobs:
       - name: Install rollback
         run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" ROLLBACK_CASES="${{ matrix.cases }}" bash scripts/install-rollback-check.sh
 
+  # the updater of this commit as a server runs it: a signed archive through the agent, the switch
+  # back, an archive that fails once live, one of another version than asked for
+  update-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
+      - name: Update through the agent, switch back, a release that fails
+        run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" bash scripts/update-run-check.sh
+
   # backups and restores, the panel's own and the panel's code against the agent, restic, Docker
   # and a PostgreSQL
   # the real tests on three machines side by side (about 6 minutes each): `versions` takes the

@@ -53,7 +53,9 @@ db_restore() { # db_restore <snapshot> <db> <stamp>
 	for s in "" -wal -shm; do
 		if [ -e "$2$s" ]; then mv "$2$s" "$2.failed-$3$s" || return 1; fi
 	done
-	mv -f "$2.restoring" "$2" && sync -- "$(dirname "$2")"
+	mv -f "$2.restoring" "$2" && sync -- "$(dirname "$2")" || return 1
+	# the one set aside now is the one to look into; those of earlier ways back go
+	find "$(dirname "$2")" -maxdepth 1 -name "$(basename "$2").failed-*" ! -name "$(basename "$2").failed-$3*" -delete 2>/dev/null || true
 }
 
 # Of the databases a way back set aside (<db>.failed-<stamp>, with their -wal and -shm) only the

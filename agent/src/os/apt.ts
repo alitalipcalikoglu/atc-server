@@ -238,7 +238,8 @@ export async function installDockerFromApt(
 		'containerd',
 		'runc'
 	]);
-	if (old.size > 0) await step('apt-get', ['remove', '-y', '-qq', ...old.keys()], { env });
+	if (old.size > 0)
+		await step('apt-get', ['remove', '-y', '-qq', ...WAIT_FOR_LOCK, ...old.keys()], { env });
 	// 2. repository key and source
 	await mkdir('/etc/apt/keyrings', { recursive: true, mode: 0o755 });
 	await step('curl', ['-fsSL', `https://download.docker.com/linux/${distro}/gpg`, '-o', KEYRING], {

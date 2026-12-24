@@ -2,6 +2,43 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.11] - 2026-12-24
+
+Bu sürüm kurulumu ve güncellemeyi ele alır: yarıda kalan, kilitle karşılaşan ya da küçük bir sunucuda çalışan kurucu kendini ve sunucudaki uygulamaları bozmaz, önceki sürüme dönüş her adımda aynı güvenceyle yapılır.
+
+### Eklenenler
+
+- Panelden verilen güncelleme, başka bir kurulum, güncelleme ya da geri yükleme sürerken **“Sunucuda başka bir kurulum, güncelleme ya da geri yükleme sürüyor”** yanıtını alır. Önceden ikinci güncelleme birincinin takibini bozuyordu. Sürmekte olan güncellemenin döneceği sürüm de bu sırada silinemez.
+- GitHub'ın saatlik istek sınırı dolduğunda güncelleme denetimi sınırın ne zaman kalkacağını söyler; önceden yalnızca “reddedildi (403)” yazıyordu.
+- Derleme süresi `ATC_BUILD_SECONDS` ile değiştirilebilir (varsayılan bir saat).
+
+### Değiştirilenler
+
+- Güncellemenin derlemesi düşük işlemci ve disk önceliğiyle çalışır; bellek daralırsa çekirdek uygulamaları değil derlemeyi sonlandırır. Önceden derleme sunucudaki uygulamalarla aynı öncelikte yarışıyordu.
+- Belleği dar sunucuda kurucu derleme süresince geçici bir takas dosyası açar ve derleme bitince kaldırır. 1 GB bellekli, uygulama ve veritabanı çalıştıran bir sunucuda güncellemenin derlemesi belleğe sığmıyordu; ölçümde takas alanı olmadan saniyeler içinde sonlandırıldı, takas alanıyla 48 saniyede bitti. Bellek yine de yetmezse güncelleme nedenini söyleyerek durur; çalışan sürüm ve uygulamalar etkilenmez.
+- Kurucu sistem paketlerine yalnızca eksik olan varsa dokunur, süren başka bir paket işlemini iki dakikaya kadar bekler. Önceden her güncellemede `apt` çalışıyor, günlük güvenlik yamalarıyla çakışan ya da tek bir deposu yanıt vermeyen sunucuda güncelleme duruyordu.
+- Panelin Node'u sürümle birlikte değişir ve sürümle birlikte geri döner. Önceden Node bağlantısı derlemeden önce yeni sürüme çevriliyor, güncelleme başarısız olduğunda eski sürüm hiç denenmediği bir Node ile çalışmaya devam ediyordu.
+- Önceki sürüme elle geçiş, güncellemeyle aynı kurtarma kaydını, ayar kopyasını ve sağlık denetimini kullanır; başarısız olursa ayarlar da geri konur.
+- Belirteç tanımlı değilken panel sürüm dosyalarını herkese açık indirme adreslerinden alır; bu adresler GitHub'ın saatlik 60 istek sınırına girmez.
+- Hiçbir sürümün kullanmadığı Node klasörleri ve yarıda kesilen kurulumların bıraktığı geçici klasörler güncellemede silinir. Geri dönüşten kalan veritabanı kopyalarından yalnızca en yenisi tutulur; bu kopyalar disk kullanımında **Panel** satırında sayılır.
+- Panel kendi Node'unu 26.15.1 sürümüne yükseltir.
+- Kurucunun bütün indirmeleri bağlanma süresi, en düşük hız ve yeniden deneme sınırı taşır.
+
+### Düzeltilenler
+
+- Geri dönüşte veritabanı önce kaldırılıp sonra kopyalanıyordu; kopya yazılamazsa (disk dolu) panel veritabanısız kalıyor ve boş bir veritabanıyla açılıyordu. Kopya artık önce yazılır, sonra yer değiştirir.
+- Yarım açılmış bir Node klasörü sonraki kurulumlarda tamam sayılıyor ve her derlemeyi durduruyordu. Node artık ayrı bir klasörde açılır, çalıştırılarak denetlenir ve tek adımda yerine konur; bozuk klasör yeniden kurulur.
+- Öldürülen ya da çöken bir güncelleme, sunucu yeniden başlayana kadar panelde “sürüyor” görünüyordu. Ajan artık çalışmayan güncellemeyi başarısız sayar ve kurtarmayı hemen başlatır.
+- Elle çalıştırılan kurucu disk yerini denetlemiyordu; disk derlemenin ortasında dolabiliyordu.
+- Bağlantısı kesilen `curl … | bash` kurulumu betiğin ilk yarısını çalıştırabiliyordu. Betik artık tamamı inmeden hiçbir şey yapmaz.
+- Paket kaldırma da artık paket kilidini bekler.
+
+### Güvenlik
+
+- Güncelleyici, indirdiği sürüm arşivini istenen sürümle karşılaştırır ve çalışan sürümden eski bir arşivi kurmaz.
+- Yarıda ölen kurucunun sunucuda bıraktığı geçici dosyalar artık kalmaz.
+- Güncelleyin.
+
 ## [1.62.10] - 2026-12-24
 
 Bu sürüm siteleri sunan Caddy'yi, alan adlarını ve sertifikaları ele alır: adlar doğru siteye gider, kapalı site ve bilinmeyen ad panele düşmez, sertifika dosyaları ile yapılandırma hiçbir anda birbirini tutmaz duruma gelmez ve tek bir sorunlu site öteki sitelerin kaydedilmesini engellemez.
