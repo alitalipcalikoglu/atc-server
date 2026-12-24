@@ -1,5 +1,6 @@
 // What the agent can be asked about Caddy. Part of ops.ts, which everything imports.
 import { z } from 'zod';
+import { DOMAIN } from '../../domain.ts';
 import { nonNeg } from './schemas.ts';
 
 const staged = z
@@ -71,10 +72,7 @@ export const caddyOps = {
 	'caddy.cert.renew': {
 		params: z
 			.object({
-				domain: z
-					.string()
-					.max(253)
-					.regex(/^(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/)
+				domain: z.string().max(253).regex(DOMAIN)
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true), notAfter: z.string() })

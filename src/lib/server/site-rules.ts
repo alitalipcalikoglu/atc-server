@@ -7,7 +7,7 @@ import {
 	canonicalPairs,
 	EMPTY_RULES,
 	siteRulesSchema,
-	UPSTREAM,
+	isUpstream,
 	type SiteRules
 } from '#lib/server/caddy/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -221,9 +221,7 @@ export function parsePaths(
 		const id = APP_TARGET.exec(to)?.[1];
 		if (to.startsWith('app:') && (!id || !apps.includes(id)))
 			return { ok: false, line: n, problem: 'app' };
-		const port = Number(to.slice(to.lastIndexOf(':') + 1));
-		if (!id && (!UPSTREAM.test(to) || port < 1 || port > 65_535))
-			return { ok: false, line: n, problem: 'upstream' };
+		if (!id && !isUpstream(to)) return { ok: false, line: n, problem: 'upstream' };
 		// the panel is no path of a site (see panel-target.ts)
 		if (!id && leadsToPanel(to, panel)) return { ok: false, line: n, problem: 'panel' };
 		if (out.some((p) => p.path === path)) return { ok: false, line: n, problem: 'duplicate' };

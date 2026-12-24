@@ -97,6 +97,43 @@ describe('sites', () => {
 		expect(site(`203.0.113.200:${port}`).success).toBe(true);
 	});
 
+	// audit 2026-12-23
+	it('takes a target only with a port that exists, in the form as in the path rules', () => {
+		const site = (upstream: string) =>
+			siteInput.safeParse({ name: 'x', domains: 'a.test', kind: 'proxy', upstream });
+		for (const upstream of ['10.0.0.5:0', '10.0.0.5:65536', '10.0.0.5:99999', 'https://a.test:0']) {
+			const r = site(upstream);
+			expect(r.success, upstream).toBe(false);
+			expect(r.error?.issues[0]).toMatchObject({ path: ['upstream'], message: 'upstream' });
+		}
+		for (const upstream of ['10.0.0.5:1', '10.0.0.5:65535', 'https://a.test'])
+			expect(site(upstream).success, upstream).toBe(true);
+	});
+
+	// audit 2026-12-23: a name with letters outside ASCII was refused as written, and an
+	// international ending even in its ASCII form
+	it('keeps a name with other letters in its ASCII form and shows it as it was written', () => {
+		const db = freshDb();
+		const input = siteInput.parse({
+			name: 'Çiçek',
+			domains: 'Çiçek.com, xn--iek-1lab.com *.çiçek.com пример.рф a.xn--p1ai',
+			kind: 'static'
+		});
+		expect(input.domains).toEqual([
+			// written twice, once in each form: one name
+			'xn--iek-1lab.com',
+			'*.xn--iek-1lab.com',
+			'xn--e1afmkfd.xn--p1ai',
+			'a.xn--p1ai'
+		]);
+		const view = siteView(createSite(input, db));
+		expect(view.readable).toEqual(['çiçek.com', '*.çiçek.com', 'пример.рф', 'a.рф']);
+		for (const bad of ['a b.com', 'ex_ample.com', '-a.com', 'a.c', 'a.xn--'])
+			expect(siteInput.safeParse({ name: 'x', domains: bad, kind: 'static' }).success, bad).toBe(
+				false
+			);
+	});
+
 	it('gives a row that leads to the panel no upstream: it answers 503, never the panel', () => {
 		const db = freshDb();
 		const panel = { port: 3900, domain: 'panel.test' };

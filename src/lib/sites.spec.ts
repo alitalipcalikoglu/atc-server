@@ -102,7 +102,8 @@ describe('row helpers', () => {
 		const site: SiteView = {
 			id: 's',
 			name: 'S',
-			domains: ['a.test', 'b.test'],
+			domains: ['a.test', 'xn--iek-1lab.com'],
+			readable: ['a.test', 'çiçek.com'],
 			kind: 'static',
 			upstream: '',
 			appId: '',
@@ -116,7 +117,7 @@ describe('row helpers', () => {
 			enabled: true,
 			closed: false
 		};
-		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nb.test', tls: false, spa: true });
+		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nçiçek.com', tls: false, spa: true });
 	});
 
 	it('opens a site at its first real domain, with the scheme it is served on', () => {

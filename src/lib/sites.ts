@@ -92,6 +92,8 @@ export type SiteView = {
 	id: string;
 	name: string;
 	domains: string[];
+	/** The same names as people read them (`çiçek.com` for `xn--iek-1lab.com`), in the same order. */
+	readable: string[];
 	kind: SiteKind;
 	upstream: string;
 	appId: string;
@@ -140,7 +142,7 @@ export const emptySiteValues = (): SiteValues => ({
 
 export const valuesOf = (s: SiteView): SiteValues => ({
 	name: s.name,
-	domains: s.domains.join('\n'),
+	domains: s.readable.join('\n'),
 	kind: s.kind,
 	upstream: s.upstream,
 	appId: s.appId,

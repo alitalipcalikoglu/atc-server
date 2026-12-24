@@ -1,4 +1,5 @@
 // What the agent can be asked about the panel itself: its settings and updates. Part of ops.ts, which everything imports.
+import { HOST_NAME } from '../../domain.ts';
 import { z } from 'zod';
 
 export const panelOps = {
@@ -11,10 +12,7 @@ export const panelOps = {
 		// Rewrites ORIGIN/DOMAIN/SESSION_SECURE in panel.env (atomic, other keys kept).
 		params: z
 			.object({
-				domain: z
-					.string()
-					.regex(/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/)
-					.nullable(),
+				domain: z.string().regex(HOST_NAME).nullable(),
 				tls: z.boolean(),
 				/** Host used in ORIGIN when there is no domain (the primary IP). */
 				// a host name or an address, with a port at most

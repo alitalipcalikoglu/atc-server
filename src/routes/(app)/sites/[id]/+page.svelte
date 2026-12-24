@@ -42,7 +42,7 @@
 		{/if}
 	{/snippet}
 	{#snippet meta()}
-		{data.site.domains.join(', ')}
+		{data.site.readable.join(', ')}
 	{/snippet}
 </PageHeader>
 

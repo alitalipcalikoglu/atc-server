@@ -1,18 +1,27 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
+import { domainToASCII, domainToUnicode } from 'node:url';
+import { DOMAIN } from '#lib/shared/domain.js';
 import { z } from 'zod';
 import { isIPv4, isLocalAddress } from '#lib/sites.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
 import { SITE_AUTH_URI, SITE_RULE_HEADER, signSiteRule } from '../../../../server/site-rule.mjs';
 
+/**
+ * A name as it is kept and served: `çiçek.com` becomes `xn--iek-1lab.com`. A name with such
+ * letters used to be refused as written, with nothing said about the form that would be taken
+ * (audit 2026-12-23).
+ */
+export const asciiDomain = (name: string): string => domainToASCII(name.trim()).toLowerCase();
+/** The same name as people read it; the name itself when it has no other form. */
+export const readableDomain = (name: string): string => domainToUnicode(name) || name;
+
 export const domainSchema = z
 	.string()
-	.trim()
-	.toLowerCase()
-	.min(1)
 	.max(253)
-	.regex(/^(?!-)(\*\.)?([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/, 'invalid domain');
+	.transform(asciiDomain)
+	.pipe(z.string().min(1).max(253).regex(DOMAIN, 'invalid domain'));
 
 /**
  * Access and redirect rules of a site (stored as JSON in `site.rules`). Values reach Caddy as
@@ -59,6 +68,17 @@ export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
 
 /** `host:port`; with `https://` in front the server behind it is asked over TLS. */
 export const UPSTREAM = /^(https:\/\/)?[a-z0-9.-]+:\d{1,5}$/;
+
+/**
+ * Whether `v` is a target somebody may type: the form above, with a port that exists. The one
+ * check of the site form and of the path rules: `:0` and `:99999` passed the form and reached
+ * visitors as a 502 (audit 2026-12-23). Stored rows are read with the pattern alone, so that one
+ * old row does not stop the config of all sites.
+ */
+export function isUpstream(v: string): boolean {
+	const port = Number(v.slice(v.lastIndexOf(':') + 1));
+	return UPSTREAM.test(v) && port >= 1 && port <= 65_535;
+}
 
 export const siteSchema = z.object({
 	id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),

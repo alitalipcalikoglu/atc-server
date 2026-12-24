@@ -17,8 +17,10 @@ import { getSetting, setSetting } from '#lib/server/settings.js';
 import { APP_TARGET, readSiteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
-	UPSTREAM,
+	isUpstream,
+	asciiDomain,
 	domainSchema,
+	readableDomain,
 	type LoadedCert,
 	type PanelSite,
 	type Site as CaddySite
@@ -83,7 +85,8 @@ export const domainsField = z
 		...new Set(
 			v
 				.split(/[\s,]+/)
-				.map((d) => d.trim().toLowerCase())
+				// the kept form here already: `Çiçek.com` and `xn--iek-1lab.com` are one name
+				.map((d) => asciiDomain(d) || d.trim().toLowerCase())
 				.filter(Boolean)
 		)
 	])
@@ -102,7 +105,7 @@ export const siteInput = z
 			.pipe(
 				z
 					.string()
-					.regex(UPSTREAM, 'upstream')
+					.refine(isUpstream, 'upstream')
 					// the panel is no site of its own (see panel-target.ts)
 					.refine((v) => !leadsToPanel(v, thisPanel()), PANEL_TARGET)
 			)
@@ -346,6 +349,7 @@ export const siteView = (r: SiteRow, appName = ''): SiteView => ({
 	id: r.id,
 	name: r.name,
 	domains: parseDomains(r),
+	readable: parseDomains(r).map(readableDomain),
 	kind: r.kind,
 	upstream: r.kind === 'proxy' ? (r.upstream ?? '') : '',
 	appId: r.appId ?? '',

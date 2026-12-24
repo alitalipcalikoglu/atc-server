@@ -63,7 +63,7 @@
 </script>
 
 {#snippet siteCell(s: Row)}
-	{@const d = domainSummary(s.domains)}
+	{@const d = domainSummary(s.readable)}
 	<RowTitle name={s.name} href={href(`/sites/${s.id}`)}>
 		<StatusBadge tone="info" text={kindLabels[s.kind]()} />
 		<span
@@ -90,7 +90,7 @@
 	<div class="min-w-0 text-sm wrap-anywhere whitespace-normal text-muted-foreground">
 		<span data-testid="site-domain">{d.first}</span>
 		{#if d.more > 0}
-			<span class="whitespace-nowrap" title={s.domains.slice(1).join(', ')}>
+			<span class="whitespace-nowrap" title={s.readable.slice(1).join(', ')}>
 				{m.sites_domains_more({ count: d.more })}
 			</span>
 		{/if}
