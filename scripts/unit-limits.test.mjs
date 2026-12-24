@@ -57,6 +57,12 @@ test('one process killed for its memory does not take its whole unit along', () 
 	assert.doesNotMatch(unit('atc-panel.service'), /^OOMPolicy=/m);
 });
 
+// audit 2026-12-23: every hosted app inherited LimitCORE=infinity from pm2's unit
+test('hosted apps write no core dumps unless the admin asks for them', () => {
+	assert.match(unit('pm2-root.service'), /^LimitCORE=0$/m);
+	assert.doesNotMatch(unit('pm2-root.service'), /^LimitCORE=infinity$/m);
+});
+
 // what comes back by itself after a crash: the panel, the agent, pm2 and Caddy
 test('every unit of the product is started again after a failure', () => {
 	assert.match(unit('atc-panel.service'), /^Restart=always$/m);

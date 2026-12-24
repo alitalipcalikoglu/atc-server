@@ -17,7 +17,9 @@ import {
 	LOG_CAP,
 	failedReleases,
 	pruneStep,
-	releaseName,
+	latest,
+	newestRelease,
+	nextReleaseName,
 	switchSteps,
 	type AgentLike,
 	type DeployKind,
@@ -140,8 +142,12 @@ export async function runSiteDeploy(
 		}
 		opts.emit?.(line);
 	};
+	/** What is live before this deploy: never pruned by it. */
+	const before = currentSiteRelease(row.id, db);
 	const releaseDir =
-		opts.kind === 'rollback' ? opts.releaseDir! : `${dir}/releases/${releaseName(now())}`;
+		opts.kind === 'rollback'
+			? opts.releaseDir!
+			: `${dir}/releases/${nextReleaseName(now(), latest(before, newestRelease('site', row.id, db)))}`;
 	// an older release publishes the folder it was deployed with, whatever the site uses now
 	const folder =
 		opts.kind === 'rollback'
@@ -208,7 +214,12 @@ export async function runSiteDeploy(
 		await unbroken('switch', switchSteps(dir, published));
 		if (opts.kind !== 'rollback')
 			await unbroken('prune', [
-				pruneStep(getMaintenance(db).appReleases, failedReleases('site', row.id, releaseDir, db))
+				pruneStep(
+					getMaintenance(db).appReleases,
+					failedReleases('site', row.id, releaseDir, db),
+					undefined,
+					[releaseDir, before]
+				)
 			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {

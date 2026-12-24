@@ -4,7 +4,7 @@
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { basename, dirname } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
@@ -45,6 +45,7 @@ import {
 	releaseRoot,
 	removeProcesses,
 	setCurrentRelease,
+	setProcessExpected,
 	startsWithNpm,
 	type AppRow,
 	type RecipeStep
@@ -198,6 +199,42 @@ export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 		return { ...step, cmd, args };
 	});
 }
+
+/**
+ * The name of a new release: the time, and always after the newest release known. A clock that
+ * was set back would give a name that sorts before the others: the oldest by name, and the first
+ * to be pruned, right after it went live.
+ */
+export function nextReleaseName(now: Date, newest: string | null | undefined): string {
+	const name = releaseName(now);
+	const last = newest ? basename(newest) : '';
+	const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$/.exec(last);
+	if (!m || name > last) return name;
+	const [y, mo, d, h, mi, s] = m.slice(1).map(Number) as [
+		number,
+		number,
+		number,
+		number,
+		number,
+		number
+	];
+	return releaseName(new Date(Date.UTC(y, mo - 1, d, h, mi, s + 1)));
+}
+/** The release folder with the newest name any deploy of the target is known by. */
+export function newestRelease(kind: 'app' | 'site', id: string, db: Db = getDb()): string | null {
+	const row = db
+		.select({ dir: deploy.releaseDir })
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id), isNotNull(deploy.releaseDir)))
+		.orderBy(desc(deploy.releaseDir))
+		.limit(1)
+		.get();
+	return row?.dir ?? null;
+}
+
+/** The later of two release folders by name. */
+export const latest = (a: string | null, b: string | null): string | null =>
+	!a ? b : !b ? a : basename(a) > basename(b) ? a : b;
 
 export const releaseName = (d: Date) =>
 	d
@@ -453,9 +490,19 @@ export async function remoteHead(
 export function pruneStep(
 	keep: number,
 	failed: readonly string[] = [],
-	kept?: { paths: readonly string[]; roots: readonly string[] }
+	kept?: { paths: readonly string[]; roots: readonly string[] },
+	protect: readonly (string | null | undefined)[] = []
 ): JobStep {
-	const old = `ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)}`;
+	// by name, whatever their place in the order: the release that is live and the one it replaced.
+	// The order alone removed the last good release after a going back, and the live one on a
+	// server whose clock had been set back (audit 2026-12-23).
+	const names = [...new Set(protect.map((p) => (p ? basename(p) : '')))].filter((n) =>
+		/^[A-Za-z0-9._-]+$/.test(n)
+	);
+	const spare = names.length
+		? ` | grep -vxF ${names.map((n) => `-e 'releases/${n}/'`).join(' ')}`
+		: '';
+	const old = `ls -1d releases/*/ 2>/dev/null | sort | head -n -${Math.max(2, keep)}${spare}`;
 	const script = kept?.paths.length
 		? [
 				rescueScript(kept.paths, kept.roots),
@@ -580,7 +627,8 @@ export function makeStarter(
 	nodeBin: string,
 	runSteps: StepRunner,
 	emit: (line: string) => void,
-	rootOf: (releaseDir: string) => string
+	rootOf: (releaseDir: string) => string,
+	db?: Db
 ): (dir: string) => Promise<string[]> {
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
 	const base = pm2Name(row.id);
@@ -674,6 +722,8 @@ export function makeStarter(
 				{ timeoutMs: 120_000 }
 			);
 		}
+		// from here on pm2 is meant to hold them: missing later, the app is lost, not stopped
+		setProcessExpected(row.id, true, db);
 		return names;
 	};
 }
@@ -703,8 +753,14 @@ export async function restartCurrent(
 		path: appPath(nodeBin),
 		emit
 	});
-	const names = await makeStarter(row, agent, nodeBin, runSteps, emit, (dir) =>
-		releaseRoot(row, dir, deps.db)
+	const names = await makeStarter(
+		row,
+		agent,
+		nodeBin,
+		runSteps,
+		emit,
+		(dir) => releaseRoot(row, dir, deps.db),
+		deps.db
 	)(row.currentRelease);
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 	return names;
@@ -739,7 +795,9 @@ export async function runDeploy(
 	};
 	const startedAt = d.now().toISOString();
 	const previous = row.currentRelease;
-	const releaseDir = opts.releaseDir ?? `${row.dir}/releases/${releaseName(d.now())}`;
+	const releaseDir =
+		opts.releaseDir ??
+		`${row.dir}/releases/${nextReleaseName(d.now(), latest(previous, newestRelease('app', row.id, d.db)))}`;
 	const rootOf = (dir: string) => releaseRoot(row, dir, d.db);
 	const root =
 		opts.rootDir ??
@@ -783,7 +841,7 @@ export async function runDeploy(
 		await unbroken('switch', switchSteps(row.dir, dir));
 		linked = dir;
 	};
-	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit, rootOf);
+	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit, rootOf, d.db);
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
@@ -999,7 +1057,8 @@ export async function runDeploy(
 				pruneStep(
 					getMaintenance(d.db).appReleases,
 					failedReleases('app', row.id, releaseDir, d.db),
-					{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) }
+					{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) },
+					[releaseDir, previous]
 				)
 			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');

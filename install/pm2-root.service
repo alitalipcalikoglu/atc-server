@@ -8,7 +8,11 @@ Type=forking
 User=root
 LimitNOFILE=infinity
 LimitNPROC=infinity
-LimitCORE=infinity
+# no core dumps from hosted apps: a Node process that runs out of memory aborts, and where the
+# system writes dumps to files each crash left hundreds of megabytes with the app's secrets in
+# them. To debug with dumps: a drop-in (systemctl edit pm2-root) with LimitCORE=infinity, then
+# restart the unit.
+LimitCORE=0
 Environment=PATH=/opt/atc-server/runtime/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=PM2_HOME=/root/.pm2
 PIDFile=/root/.pm2/pm2.pid

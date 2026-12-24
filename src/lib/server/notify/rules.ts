@@ -627,6 +627,40 @@ export function onBackupFinished(
 /** Small tasks of every minute: their records are written together. */
 const LIGHT = { light: true } as const;
 let started = false;
+
+/**
+ * The disk limits of the apps against what their accounts use. Without the agent nothing is known:
+ * open alerts stay as they are. They used to be closed as "the app has no limit any more" at every
+ * restart of the agent and opened again a few minutes later (audit 2026-12-23).
+ */
+export async function appDisksTurn(
+	deps: {
+		ready?: () => boolean;
+		apps?: () => { id: string; name: string; user: string; diskLimitMb: number | null }[];
+		usage?: typeof quotaUsage;
+		db?: Db;
+	} = {}
+): Promise<void> {
+	if (!(deps.ready ?? agentReady)()) return;
+	const limited = (deps.apps ?? listApps)().filter((a) => a.diskLimitMb);
+	// no app has a limit: what is open belongs to a limit that was taken away
+	if (!limited.length)
+		return evaluateAppDisks([], getRules(deps.db), deps.db ? { db: deps.db } : {});
+	const users = await (deps.usage ?? quotaUsage)().catch(() => null);
+	// quota cannot be read (switched off, agent busy): keep what is open
+	if (!users) return;
+	evaluateAppDisks(
+		limited.flatMap((a) => {
+			const u = users[a.user];
+			return u
+				? [{ id: a.id, name: a.name, usedBytes: u.usedKb * 1024, limitBytes: u.limitKb * 1024 }]
+				: [];
+		}),
+		getRules(deps.db),
+		deps.db ? { db: deps.db } : {}
+	);
+}
+
 export function startRules(): void {
 	if (started) return;
 	started = true;
@@ -694,22 +728,7 @@ function startTimedRules(): void {
 	);
 	schedule('notify.heartbeat', '* * * * *', () => beat(), LIGHT);
 	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()));
-	schedule('rules.app-disks', '*/5 * * * *', async () => {
-		const limited = listApps().filter((a) => a.diskLimitMb);
-		if (!agentReady() || !limited.length) return evaluateAppDisks([], getRules());
-		const users = await quotaUsage().catch(() => null);
-		// quota cannot be read (switched off, agent busy): keep what is open
-		if (!users) return;
-		evaluateAppDisks(
-			limited.flatMap((a) => {
-				const u = users[a.user];
-				return u
-					? [{ id: a.id, name: a.name, usedBytes: u.usedKb * 1024, limitBytes: u.limitKb * 1024 }]
-					: [];
-			}),
-			getRules()
-		);
-	});
+	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn());
 	schedule(
 		'rules.remote-disks',
 		'* * * * *',

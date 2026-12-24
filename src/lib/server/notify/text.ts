@@ -131,6 +131,8 @@ const TEXTS = {
 	app_loops: m.event_app_loops,
 	loops_body: m.event_loops_body,
 	app_by_hand: m.event_app_by_hand,
+	app_lost: m.event_app_lost,
+	app_lost_body: m.event_app_lost_body,
 	app_steady: m.event_app_steady,
 	container_stopped: m.event_container_stopped,
 	container_stopped_body: m.event_container_stopped_body,

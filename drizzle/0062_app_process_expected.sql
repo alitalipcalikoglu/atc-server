@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `process_expected` integer;

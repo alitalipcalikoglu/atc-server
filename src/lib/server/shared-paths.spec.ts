@@ -356,6 +356,25 @@ describe('pruneStep', () => {
 		expect(read(join(rel(names[2]), 'uploads/recent.jpg'))).toBe('stays where it is');
 	});
 
+	// audit 2026-12-23: the order of the names alone decided: after going back to the oldest
+	// release the next deploy removed it, the last good one; with the clock set back, the live one
+	it('never removes the live release nor the one it replaced, whatever their names', () => {
+		for (const n of names) file(join(rel(n), 'index.js'));
+		// went back to the oldest, then a deploy whose name sorts first (the clock was set back)
+		const early = '20261130-000000';
+		file(join(rel(early), 'index.js'));
+		for (const kept of [undefined, { paths: ['uploads'], roots: [''] }]) {
+			const r = bash(pruneStep(2, [], kept, [rel(early), `${rel(names[0])}/`, null]));
+			expect(r.code).toBe(0);
+			expect(readdirSync(join(dir, 'releases')).sort()).toEqual([
+				early,
+				names[0],
+				names[2],
+				names[3]
+			]);
+		}
+	});
+
 	it('looks in every folder the app has lived in, and removes what failed deploys left', () => {
 		for (const n of names) file(join(rel(n), 'index.js'));
 		file(join(rel(names[0]), 'apps/web/uploads/old.jpg'), 'from before');

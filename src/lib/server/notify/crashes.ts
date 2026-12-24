@@ -17,6 +17,7 @@ const running = new Set<string>();
 /** pm2's own restart counters at the last look: what grew since is this minute's restarts. */
 const counters = new Map<string, number>();
 export function forgetCrashes(): void {
+	missing.clear();
 	restarts.clear();
 	running.clear();
 	counters.clear();
@@ -35,7 +36,17 @@ const forgetOthers = (prefix: string, live: Set<string>): void => {
 };
 
 // ---- apps (pm2) ----------------------------------------------------------------------------------
-export type AppState = { id: string; name: string; status: string | null; restarts: number };
+export type AppState = {
+	id: string;
+	name: string;
+	status: string | null;
+	restarts: number;
+	/** The panel started it and nobody took it out of pm2: without a status it is lost. */
+	expected?: boolean;
+};
+/** Looks in a row without the app in pm2's list, by app: one look may fall into a restart of pm2. */
+const missing = new Map<string, number>();
+const LOST_LOOKS = 2;
 
 export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): void {
 	if (!getRules(deps.db).notifyCrashes) {
@@ -52,7 +63,10 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 		// a smaller count: the process was made anew (a deploy)
 		const grown = before === undefined || a.restarts < before ? 0 : a.restarts - before;
 		const loops = recent(key, grown, now);
-		const told = (title: EventTextId & ('app_stopped' | 'app_loops'), body: EventText) =>
+		const told = (
+			title: EventTextId & ('app_stopped' | 'app_loops' | 'app_lost'),
+			body: EventText
+		) =>
 			fire(
 				'app.crashed',
 				a.id,
@@ -64,7 +78,14 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 				},
 				deps
 			);
+		const gone = a.status === null && a.expected ? (missing.get(key) ?? 0) + 1 : 0;
+		if (gone) missing.set(key, gone);
+		else missing.delete(key);
 		if (a.status === 'errored') told('app_stopped', say('app_stopped_body'));
+		// audit 2026-12-23: an app that did not come back with pm2, or whose process was removed
+		// outside the panel, counted as stopped by hand: no alert, and an open one was closed
+		else if (gone >= LOST_LOOKS) told('app_lost', say('app_lost_body'));
+		else if (gone) continue;
 		else if (a.status === 'stopped' || a.status === null)
 			resolve('app.crashed', a.id, { title: say('app_by_hand', { name: a.name }) }, deps);
 		else if (loops >= LOOP_RESTARTS)
@@ -74,6 +95,7 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 	}
 	forgetOthers('app:', live);
 	for (const key of counters.keys()) if (!live.has(key)) counters.delete(key);
+	for (const key of missing.keys()) if (!live.has(key)) missing.delete(key);
 	resolveMissing(
 		'app.crashed',
 		apps.map((a) => a.id),

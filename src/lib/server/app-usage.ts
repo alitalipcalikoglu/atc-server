@@ -89,7 +89,13 @@ export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<nu
 		evaluateAppCrashes(
 			apps.map((a) => {
 				const p = procs.get(a.id);
-				return { id: a.id, name: a.name, status: p?.status ?? null, restarts: p?.restarts ?? 0 };
+				return {
+					id: a.id,
+					name: a.name,
+					status: p?.status ?? null,
+					restarts: p?.restarts ?? 0,
+					expected: a.processExpected === true && Boolean(a.currentRelease)
+				};
 			}),
 			{ db, now: () => now }
 		);

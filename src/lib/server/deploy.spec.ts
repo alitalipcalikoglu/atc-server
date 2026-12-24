@@ -25,6 +25,8 @@ import {
 	neverGood,
 	nodeBinFor,
 	pruneStep,
+	nextReleaseName,
+	latest,
 	recipeToSteps,
 	releaseName,
 	restartCurrent,
@@ -1064,6 +1066,23 @@ describe('an app in a folder of its repository', () => {
 		);
 		expect(out).toMatchObject({ status: 'rolled_back' });
 		expect(out.error).toContain('"docs/out"');
+	});
+});
+
+// audit 2026-12-23: the name came from the clock alone
+describe('nextReleaseName', () => {
+	it('is the time, and after the newest release known when the clock is behind it', () => {
+		const now = new Date('2026-12-24T10:00:00Z');
+		expect(nextReleaseName(now, null)).toBe('20261224-100000');
+		expect(nextReleaseName(now, '/srv/apps/shop/releases/20261223-235959')).toBe('20261224-100000');
+		expect(nextReleaseName(now, '/srv/apps/shop/releases/20261231-235959')).toBe('20270101-000000');
+		expect(nextReleaseName(now, '/srv/apps/shop/releases/20261224-100000')).toBe('20261224-100001');
+		// a folder that is no release name decides nothing
+		expect(nextReleaseName(now, '/srv/apps/shop/releases/zz-by-hand')).toBe('20261224-100000');
+		expect(latest('/a/releases/20261201-000000', '/a/releases/20261202-000000')).toBe(
+			'/a/releases/20261202-000000'
+		);
+		expect(latest(null, '/a/releases/20261202-000000')).toBe('/a/releases/20261202-000000');
 	});
 });
 

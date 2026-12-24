@@ -218,6 +218,11 @@ export const app = sqliteTable('app', {
 	backupBeforeDeploy: integer('backup_before_deploy', { mode: 'boolean' }).notNull().default(false),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
+	/**
+	 * The panel put the app's processes into pm2 and the admin did not take them out: missing from
+	 * pm2's list, the app is lost, not stopped by hand. null: not known (rows of before 1.62.9).
+	 */
+	processExpected: integer('process_expected', { mode: 'boolean' }),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

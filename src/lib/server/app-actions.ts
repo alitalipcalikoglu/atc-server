@@ -690,6 +690,7 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 		// start looks the start file up again
 		else if (action === 'remove') {
 			await appAction(row, 'delete');
+			setProcessExpected(row.id, false);
 			// one a backup had stopped and could not start again is not waited for any longer
 			void retryPausedNow();
 		} else await appAction(row, action === 'start' ? 'restart' : action);

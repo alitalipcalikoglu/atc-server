@@ -5864,6 +5864,8 @@
 			}
 		}
 	],
+	"event_app_lost": "App {name} is not in the process list",
+	"event_app_lost_body": "The app was started from the panel and was not stopped, but it is no longer in the list of the process manager (pm2): it may not have come back after a restart of the server, or the process was removed outside the panel. Start it again with “Start” on the page of the app.",
 	"event_app_by_hand": "App {name} is not being run any more",
 	"event_app_steady": "App {name} runs steadily again",
 	"event_container_stopped": "Container {name} stopped",

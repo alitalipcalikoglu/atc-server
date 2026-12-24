@@ -4732,6 +4732,8 @@
 	"event_app_stopped_body": "Uygulama art arda çöktü ve artık kendiliğinden başlatılmıyor. Nedenini uygulamanın Günlükler sekmesinde görebilirsiniz.",
 	"event_app_loops": "{name} sürekli yeniden başlıyor",
 	"event_loops_body": "Son {minutes} dakikada {count} kez yeniden başladı. Nedenini uygulamanın Günlükler sekmesinde görebilirsiniz.",
+	"event_app_lost": "{name} süreç listesinde yok",
+	"event_app_lost_body": "Uygulama panelden başlatılmıştı ve durdurulmadı, ancak süreç yöneticisinin (pm2) listesinde artık yok: sunucu yeniden başladıktan sonra geri gelmemiş ya da süreç panel dışında silinmiş olabilir. Uygulamanın sayfasından “Başlat” ile yeniden başlatabilirsiniz.",
 	"event_app_by_hand": "{name} artık çalıştırılmıyor",
 	"event_app_steady": "{name} yeniden düzgün çalışıyor",
 	"event_container_stopped": "{name} kapsayıcısı durdu",

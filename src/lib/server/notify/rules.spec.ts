@@ -9,6 +9,7 @@ import {
 	evaluateLogins,
 	evaluateSitePasswords,
 	evaluateRemoteDisks,
+	appDisksTurn,
 	evaluateAppDisks,
 	evaluateServices,
 	evaluateStats,
@@ -70,6 +71,31 @@ describe('notification rules', () => {
 		evaluateRemoteDisks(disk('connecting'), deps);
 		expect(open()).toEqual(['disk.disconnected:nas:critical']);
 		evaluateRemoteDisks(disk('connected'), deps);
+		expect(open()).toEqual([]);
+	});
+
+	// audit 2026-12-23: with the agent away the open alerts were closed as "no limit any more"
+	it('keeps an open app disk alert while the agent is away or the quota cannot be read', async () => {
+		const M = 2 ** 20;
+		evaluateAppDisks(
+			[{ id: 'shop', name: 'Shop', usedBytes: 90 * M, limitBytes: 100 * M }],
+			DEFAULT_RULES,
+			{ db, now: () => t0 }
+		);
+		const apps = () => [{ id: 'shop', name: 'Shop', user: 'app-shop', diskLimitMb: 100 }];
+		const usage = (kb: number) => () =>
+			Promise.resolve({ 'app-shop': { usedKb: kb, limitKb: 100 * 1024 } });
+		await appDisksTurn({ ready: () => false, apps, usage: usage(10) as never, db });
+		expect(open()).toEqual(['app.disk:shop:warning']);
+		await appDisksTurn({
+			ready: () => true,
+			apps,
+			usage: () => Promise.reject(new Error('busy')),
+			db
+		});
+		expect(open()).toEqual(['app.disk:shop:warning']);
+		// read again and well below: closed for the right reason
+		await appDisksTurn({ ready: () => true, apps, usage: usage(10 * 1024) as never, db });
 		expect(open()).toEqual([]);
 	});
 

@@ -30,6 +30,27 @@ describe('apps', () => {
 	const look = (status: string | null, restarts: number, id = 'shop') =>
 		evaluateAppCrashes([{ id, name: 'Shop', status, restarts } satisfies AppState], deps());
 
+	// audit 2026-12-23: an app missing from pm2's list counted as stopped by hand
+	it('tells an app the panel started that is no longer in the list, not at the first look', () => {
+		const lost = (expected: boolean) =>
+			evaluateAppCrashes(
+				[{ id: 'shop', name: 'Shop', status: null, restarts: 0, expected } satisfies AppState],
+				deps()
+			);
+		look('online', 0);
+		lost(true);
+		expect(open()).toEqual([]);
+		lost(true);
+		expect(open()).toEqual(['app.crashed shop: Shop süreç listesinde yok']);
+		// back in the list: closed
+		look('online', 0);
+		expect(open()).toEqual([]);
+		// taken out by the admin, or never started: nothing to tell
+		lost(false);
+		lost(false);
+		expect(open()).toEqual([]);
+	});
+
 	it('tells the one pm2 gave up on, until it runs again', () => {
 		look('online', 0);
 		look('errored', 16);

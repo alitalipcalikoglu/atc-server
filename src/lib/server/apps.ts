@@ -445,6 +445,11 @@ export function setBackupBeforeDeploy(id: string, on: boolean, db: Db = getDb())
 		.run();
 }
 
+/** Whether pm2 is meant to hold the app's processes: set by a start, cleared by "remove". */
+export function setProcessExpected(id: string, expected: boolean, db: Db = getDb()): void {
+	db.update(app).set({ processExpected: expected }).where(eq(app.id, id)).run();
+}
+
 export function setCurrentRelease(id: string, releaseDir: string | null, db: Db = getDb()): void {
 	db.update(app)
 		.set({ currentRelease: releaseDir, updatedAt: new Date().toISOString() })
