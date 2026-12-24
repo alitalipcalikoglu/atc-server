@@ -69,6 +69,9 @@ export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
 /** `host:port`; with `https://` in front the server behind it is asked over TLS. */
 export const UPSTREAM = /^(https:\/\/)?[a-z0-9.-]+:\d{1,5}$/;
 
+/** The second certificate authority; Caddy gets an account there by the address alone. */
+export const ZEROSSL = 'https://acme.zerossl.com/v2/DV90';
+
 /**
  * Whether `v` is a target somebody may type: the form above, with a port that exists. The one
  * check of the site form and of the path rules: `:0` and `:99999` passed the form and reached
@@ -667,7 +670,9 @@ export function generateCaddyConfig(
 	{
 		trusted = [],
 		proven = null,
-		uploaded = () => false
+		uploaded = () => false,
+		email,
+		headers = []
 	}: {
 		/** Addresses of the proxies in front of this server. */
 		trusted?: readonly string[];
@@ -678,6 +683,10 @@ export function generateCaddyConfig(
 		proven?: { ranges: readonly string[]; cas: readonly string[] } | null;
 		/** Whether one of the loaded certificates is the owner's for this name. */
 		uploaded?: (domain: string) => boolean;
+		/** The address given to the certificate authorities. */
+		email?: string;
+		/** Request header names with `_` or `.` that are passed on. */
+		headers?: readonly string[];
 	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
@@ -752,6 +761,8 @@ export function generateCaddyConfig(
 	];
 	// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
 	if (panel.domain) routes.push({ '@id': 'no-site', handle: [NOT_FOUND], terminal: true });
+	const underscore = headers.filter((h) => h.includes('_'));
+	const dotted = headers.filter((h) => h.includes('.'));
 	const server: Record<string, unknown> = {
 		listen: anyTls ? [':80', ':443'] : [':80'],
 		// behind Cloudflare's proxy or a load balancer the connecting address is the proxy's; the
@@ -796,6 +807,10 @@ export function generateCaddyConfig(
 		// HTTP/3 runs over UDP 443, which the firewall the panel sets up keeps closed: announcing it
 		// made browsers try and fall back
 		protocols: ['h1', 'h2'],
+		// Caddy drops a request header with `_` (since 2.11.4) or `.` (2.11.6) in its name unless
+		// it is named here; an app that reads such a header got nothing, and nobody was told
+		...(underscore.length ? { expected_underscore_headers: underscore } : {}),
+		...(dotted.length ? { expected_dot_headers: dotted } : {}),
 		routes,
 		errors: { routes: ERROR_ROUTES },
 		logs: { default_logger_name: 'access' }
@@ -822,21 +837,35 @@ export function generateCaddyConfig(
 		// proxied WebSockets are given; a download or upload longer than that is cut by a load.
 		http: { grace_period: STREAM_CLOSE_DELAY, servers: { atc: server } }
 	};
-	if (loaded.length || ownTls)
+	// Without an address Caddy asks Let's Encrypt alone; with one, a second authority stands in
+	// when the first refuses or is away, and both can write before a certificate ends. The policy
+	// without subjects is the one for every name no other policy takes.
+	const policies = [
+		...(ownTls ? [{ subjects: [ownTls], issuers: [{ module: 'internal' }] }] : []),
+		...(email
+			? [
+					{
+						issuers: [
+							{ module: 'acme', email },
+							{ module: 'acme', ca: ZEROSSL, email }
+						]
+					}
+				]
+			: [])
+	];
+	if (loaded.length || ownTls || policies.length)
 		apps.tls = {
-			certificates: {
-				...(loaded.length
-					? { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
-					: {}),
-				...(ownTls ? { automate: [ownTls] } : {})
-			},
-			...(ownTls
+			...(loaded.length || ownTls
 				? {
-						automation: {
-							policies: [{ subjects: [ownTls], issuers: [{ module: 'internal' }] }]
+						certificates: {
+							...(loaded.length
+								? { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
+								: {}),
+							...(ownTls ? { automate: [ownTls] } : {})
 						}
 					}
-				: {})
+				: {}),
+			...(policies.length ? { automation: { policies } } : {})
 		};
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },

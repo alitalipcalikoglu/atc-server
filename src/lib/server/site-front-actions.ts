@@ -5,6 +5,14 @@ import { errMessage } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import {
+	caddyOptions,
+	MAX_HEADER_NAMES,
+	parseHeaderNames,
+	saveCaddyOptions,
+	type CaddyOptions,
+	type HeaderNamesProblem
+} from '#lib/server/caddy/options.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -179,6 +187,70 @@ export async function proxyLookAction(): Promise<Outcome> {
 	} catch (e) {
 		return { kind: 'proxyLook', ok: false, error: m.sites_error_caddy({ error: errMessage(e) }) };
 	}
+}
+
+/** One change of Caddy's own settings at a time; a change Caddy refuses is taken back. */
+const optionsTurn = oneAtATime();
+function changeOptions(
+	event: RequestEvent,
+	kind: string,
+	target: string,
+	change: (now: CaddyOptions) => CaddyOptions
+): Promise<Outcome> {
+	return guarded(event, 'sites', kind, target, () =>
+		optionsTurn(async () => {
+			const before = caddyOptions();
+			const next = change(before);
+			saveCaddyOptions(next);
+			try {
+				await applyCaddy();
+			} catch (e) {
+				if (JSON.stringify(caddyOptions()) === JSON.stringify(next)) saveCaddyOptions(before);
+				throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
+			}
+		})
+	);
+}
+
+/** The address the certificate authorities get; empty takes it away. */
+export async function caddyEmailAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ email: z.union([z.literal(''), z.email().max(254)]) }).strict()
+	);
+	if (!parsed.data)
+		return invalid('caddyEmail', m.sites_error_invalid(), { email: m.sites_caddy_email_error() });
+	const email = parsed.data.email.toLowerCase();
+	return changeOptions(event, 'caddy_email', email ? 'set' : 'removed', ({ headers }) => ({
+		headers,
+		...(email ? { email } : {})
+	}));
+}
+
+const headerNameProblems: Record<HeaderNamesProblem, (p: { name: string }) => string> = {
+	name: m.sites_caddy_headers_error_name,
+	plain: m.sites_caddy_headers_error_plain,
+	too_many: () => m.sites_caddy_headers_error_many({ max: MAX_HEADER_NAMES })
+};
+
+/** The request headers with `_` or `.` in their names that reach the sites. */
+export async function caddyHeadersAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ headers: z.string().max(5000) }).strict()
+	);
+	if (!parsed.data) return invalid('caddyHeaders', m.sites_error_invalid());
+	const names = parseHeaderNames(parsed.data.headers);
+	if (!names.ok)
+		return invalid('caddyHeaders', m.sites_error_invalid(), {
+			headers: headerNameProblems[names.problem]({ name: names.name })
+		});
+	return changeOptions(event, 'caddy_headers', names.value.join(', ') || 'none', (now) => ({
+		...now,
+		headers: names.value
+	}));
 }
 
 export async function proxyRangesAction(event: RequestEvent): Promise<Outcome> {

@@ -87,7 +87,7 @@ Default listen `localhost:2019`; overridable by `CADDY_ADMIN` env or `admin.list
 
 https://caddyserver.com/docs/automatic-https
 - Needs: public DNS A/AAAA to the server, ports 80 and 443 reachable (open in ufw), writable persistent data dir, the domain present in config.
-- Issuers: Let's Encrypt, fallback ZeroSSL. Challenges HTTP-01 and TLS-ALPN-01 on by default; DNS-01 needs a provider plugin (not in the apt build).
+- Issuers: Let's Encrypt; ZeroSSL is a fallback **only when an `email` is configured** (since Caddy 2.8 the default issuers leave ZeroSSL out without one). The panel writes both issuers itself once the owner sets the certificate e-mail (**Siteler › Ön vekil › Caddy ayarları**). Challenges HTTP-01 and TLS-ALPN-01 on by default; DNS-01 needs a provider plugin (not in the apt build).
 - HTTP -> HTTPS redirect is automatic.
 - Failure handling: retry, next challenge, next issuer, then exponential backoff up to 1 day between tries for up to 30 days; uses LE staging while retrying. Sites serve while certs are pending. Internal limit 10 attempts per ACME account per 10 s.
 - Set `email` (global option / `tls` automation policy) so CA notices reach the admin.

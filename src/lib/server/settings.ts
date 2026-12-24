@@ -44,6 +44,11 @@ export const settingSchemas = {
 		keyEnc: z.string(),
 		url: z.string().nullable().default(null)
 	}),
+	/** What the owner sets for Caddy as a whole (caddy/options.ts). */
+	caddy_options: z.object({
+		email: z.string().max(254).optional(),
+		headers: z.array(z.string().max(64)).max(50).default([])
+	}),
 	/** Proxies in front of the server whose word on the visitor's address is believed. */
 	trusted_proxies: z.object({
 		/** `auto`: while one of the server's names is answered by Cloudflare (trusted-proxies.ts). */

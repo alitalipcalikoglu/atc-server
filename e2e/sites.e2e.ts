@@ -1150,6 +1150,65 @@ ownTest(
 	}
 );
 
+// audit 2026-12-23: no place to give the certificate authorities an address, and request headers
+// with `_` or `.` in their names never reached an app
+ownTest(
+	'the front proxy tab keeps the certificate e-mail and the header names the apps expect',
+	async ({ own }, t) => {
+		ownTest.skip(t.project.name === 'phone', 'one setting for the whole panel');
+		const { page } = own;
+		const stored = () =>
+			withDb(
+				(db) =>
+					JSON.parse(
+						(
+							db.prepare("select value from setting where key = 'caddy_options'").get() as
+								{ value: string } | undefined
+						)?.value ?? '{}'
+					) as { email?: string; headers?: string[] }
+			);
+		await page.goto('/sites?tab=proxy');
+		await hydrated(page);
+		const dialog = page.getByRole('dialog');
+		const save = async () => {
+			await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		};
+
+		const mail = page.getByTestId('caddy-email');
+		await expect(mail).toContainText('Ayarlı değil');
+		await mail.getByRole('button', { name: 'Düzenle…' }).click();
+		await dialog.getByLabel('E-posta adresi').fill('admin@example.org');
+		await save();
+		await expect(dialog).toBeHidden();
+		await expect(mail).toContainText('admin@example.org');
+		expect(stored().email).toBe('admin@example.org');
+
+		const names = page.getByTestId('caddy-headers');
+		await expect(names).toContainText('Liste boş');
+		await names.getByRole('button', { name: 'Düzenle…' }).click();
+		// a name that needs no entry is said so, and the dialog keeps what was typed
+		await dialog.getByLabel('Başlık adları').fill('x-api-key');
+		await save();
+		await expect(dialog).toContainText('listeye yazmanız gerekmez');
+		await dialog.getByLabel('Başlık adları').fill('X_Api_Key\nx.trace.id');
+		await save();
+		await expect(dialog).toBeHidden();
+		await expect(names).toContainText('x_api_key, x.trace.id');
+		expect(stored().headers).toEqual(['x_api_key', 'x.trace.id']);
+
+		// as it was, for the other tests
+		await mail.getByRole('button', { name: 'Düzenle…' }).click();
+		await dialog.getByLabel('E-posta adresi').fill('');
+		await save();
+		await expect(dialog).toBeHidden();
+		await names.getByRole('button', { name: 'Düzenle…' }).click();
+		await dialog.getByLabel('Başlık adları').fill('');
+		await save();
+		await expect(dialog).toBeHidden();
+		expect(stored()).toEqual({ headers: [] });
+	}
+);
+
 // audit 2026-12-23: Caddy hashed every password a visitor of a site sent, itself and without a
 // limit. It asks the panel now; nobody else gets an answer there, and the answer carries nothing of
 // the panel to the visitor of the site.

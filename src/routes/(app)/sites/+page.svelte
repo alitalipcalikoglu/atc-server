@@ -41,7 +41,7 @@
 		{:else if t === 'panel'}
 			<PanelTab panel={data.panel} />
 		{:else if t === 'proxy'}
-			<ProxyTab proxies={data.proxies} />
+			<ProxyTab proxies={data.proxies} options={data.caddyOptions} />
 		{/if}
 	{/snippet}
 </PageTabs>

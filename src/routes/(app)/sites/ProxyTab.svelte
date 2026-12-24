@@ -17,9 +17,11 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { CloudflareMode } from '#lib/cloudflare.js';
 	import type { ProxyView } from '#lib/server/trusted-proxies.js';
+	import type { CaddyOptions } from '#lib/server/caddy/options.js';
+	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { proxies }: { proxies: ProxyView } = $props();
+	let { proxies, options }: { proxies: ProxyView; options: CaddyOptions } = $props();
 
 	const verbs = new RowActions();
 	let choosing = $state(false);
@@ -28,6 +30,10 @@
 	let ca = $state('');
 	let editing = $state(false);
 	let ranges = $state('');
+	let mailing = $state(false);
+	let email = $state('');
+	let naming = $state(false);
+	let headerNames = $state('');
 
 	const modes: { value: CloudflareMode; label: string }[] = $derived([
 		{ value: 'auto', label: m.sites_proxy_mode_auto() },
@@ -144,6 +150,95 @@
 		{/snippet}
 	</SettingRow>
 </SectionCard>
+
+<SectionCard title={m.sites_caddy_title()} description={m.sites_caddy_desc()}>
+	<div data-testid="caddy-email">
+		<SettingRow
+			label={m.sites_caddy_email()}
+			description={options.email
+				? m.sites_caddy_email_on({ email: options.email })
+				: m.sites_caddy_email_off()}
+		>
+			{#snippet control()}
+				<Button
+					variant="secondary"
+					class="tap"
+					onclick={() => {
+						email = options.email ?? '';
+						mailing = true;
+					}}
+				>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</div>
+	<div data-testid="caddy-headers">
+		<SettingRow
+			label={m.sites_caddy_headers()}
+			description={options.headers.length
+				? m.sites_caddy_headers_on({ names: options.headers.join(', ') })
+				: m.sites_caddy_headers_off()}
+		>
+			{#snippet control()}
+				<Button
+					variant="secondary"
+					class="tap"
+					onclick={() => {
+						headerNames = options.headers.join('\n');
+						naming = true;
+					}}
+				>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</div>
+</SectionCard>
+
+<FormDialog
+	bind:open={mailing}
+	title={m.sites_caddy_email()}
+	description={m.sites_caddy_email_desc()}
+	action={act('caddyEmail')}
+	submitLabel={m.action_save()}
+	onsuccess={() => toast.success(m.sites_caddy_email_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextField
+			id="caddy-email"
+			name="email"
+			autocomplete="email"
+			maxlength={254}
+			label={m.sites_caddy_email_field()}
+			help={m.sites_caddy_email_help()}
+			error={errors.email}
+			bind:value={email}
+		/>
+	{/snippet}
+</FormDialog>
+
+<FormDialog
+	bind:open={naming}
+	title={m.sites_caddy_headers()}
+	description={m.sites_caddy_headers_desc()}
+	action={act('caddyHeaders')}
+	submitLabel={m.action_save()}
+	onsuccess={() => toast.success(m.sites_caddy_headers_saved())}
+>
+	{#snippet children(errors: Record<string, string>)}
+		<TextareaField
+			id="caddy-header-names"
+			name="headers"
+			label={m.sites_caddy_headers_field()}
+			help={m.sites_caddy_headers_help()}
+			error={errors.headers}
+			rows={5}
+			mono
+			bind:value={headerNames}
+		/>
+	{/snippet}
+</FormDialog>
 
 <FormDialog
 	bind:open={choosing}

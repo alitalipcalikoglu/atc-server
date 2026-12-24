@@ -11,6 +11,7 @@ import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
+import { caddyOptions } from '#lib/server/caddy/options.js';
 import { agent } from '#lib/server/agent/client.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -492,7 +493,12 @@ export function buildCaddyConfig(
 		},
 		sites,
 		loadedCerts(db),
-		{ trusted: trustedRanges(db), proven: provenProxies(db), uploaded: uploadedFor(db) }
+		{
+			trusted: trustedRanges(db),
+			proven: provenProxies(db),
+			uploaded: uploadedFor(db),
+			...caddyOptions(db)
+		}
 	);
 }
 

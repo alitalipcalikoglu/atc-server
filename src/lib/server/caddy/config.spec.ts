@@ -502,6 +502,47 @@ describe('what the generated routes promise', () => {
 		expect(of('203.0.113.9:8080').load_balancing).toBeUndefined();
 	});
 
+	// audit 2026-12-23
+	it('gives the authorities the address and a second authority with it, and none without', () => {
+		const panel = { domain: 'panel.test', port: 3900, tls: true };
+		const tls = (c: Record<string, unknown>) => (c.apps as { tls?: unknown }).tls;
+		expect(tls(generateCaddyConfig(panel, []))).toBeUndefined();
+		expect(tls(generateCaddyConfig(panel, [], [], { email: 'a@example.org' }))).toEqual({
+			automation: {
+				policies: [
+					{
+						issuers: [
+							{ module: 'acme', email: 'a@example.org' },
+							{ module: 'acme', ca: 'https://acme.zerossl.com/v2/DV90', email: 'a@example.org' }
+						]
+					}
+				]
+			}
+		});
+		// the panel under an address keeps its own policy, in front
+		const own = tls(
+			generateCaddyConfig({ domain: null, port: 3900, tls: true, address: '203.0.113.5' }, [], [], {
+				email: 'a@example.org'
+			})
+		) as { automation: { policies: { subjects?: string[] }[] } };
+		expect(own.automation.policies.map((p) => p.subjects)).toEqual([['203.0.113.5'], undefined]);
+	});
+
+	// audit 2026-12-23: Caddy drops such headers unless they are named
+	it('names the request headers with an underscore or a dot that are passed on', () => {
+		const server = (headers?: string[]) =>
+			(
+				generateCaddyConfig({ domain: null, port: 3900, tls: false }, [], [], { headers }) as {
+					apps: { http: { servers: { atc: Record<string, unknown> } } };
+				}
+			).apps.http.servers.atc;
+		expect(server()).not.toHaveProperty('expected_underscore_headers');
+		expect(server()).not.toHaveProperty('expected_dot_headers');
+		const s = server(['x_api_key', 'x.trace.id', 'a_b.c']);
+		expect(s.expected_underscore_headers).toEqual(['x_api_key', 'a_b.c']);
+		expect(s.expected_dot_headers).toEqual(['x.trace.id', 'a_b.c']);
+	});
+
 	it('lets no old server wait for ever after a load, and announces no HTTP/3', () => {
 		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, []) as unknown as {
 			apps: { http: { grace_period: string; servers: { atc: { protocols: string[] } } } };

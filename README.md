@@ -144,6 +144,7 @@ Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
 
 - [Kurulum](docs/KURULUM.md): adım adım kurulum, güvenlik duvarı, sorun giderme, panele yeniden girme.
 - [Uygulama dağıtımı](docs/uygulama-dagitimi.md): Git'ten ya da arşivden uygulama ve site dağıtımı.
+- [Siteler ve sertifikalar](docs/siteler.md): alan adları, kapalı siteler, Caddy ayarları, sertifikalar ve yapılandırma yüklemesi.
 - [Yedekleme](docs/yedekleme.md): yedeğin parçaları, sonuçları, sınırları ve geri yükleme.
 - [Bildirimler](docs/bildirimler.md): kanallar, kurallar ve olaylar.
 - [VPN](docs/vpn.md): WireGuard kurulumu, cihazlar ve yalnız VPN'den erişim.

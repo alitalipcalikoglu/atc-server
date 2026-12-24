@@ -17,6 +17,8 @@ import {
 	updateSiteAction
 } from '#lib/server/site-actions.js';
 import {
+	caddyEmailAction,
+	caddyHeadersAction,
 	proxyClientCaAction,
 	proxyClientCaRemoveAction,
 	proxyCloudflareAction,
@@ -25,6 +27,7 @@ import {
 	uploadCertAction
 } from '#lib/server/site-front-actions.js';
 import { proxyView } from '#lib/server/trusted-proxies.js';
+import { caddyOptions } from '#lib/server/caddy/options.js';
 import { containerTargets } from '#lib/server/container-sites.js';
 import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
@@ -76,6 +79,7 @@ export const load: PageServerLoad = async (event) => {
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
 		proxies: proxyView(),
+		caddyOptions: caddyOptions(),
 		panel: {
 			...currentPanelDomain(undefined, event.request.headers.get('host')),
 			origin: config.ORIGIN ?? ''
@@ -97,5 +101,7 @@ export const actions: Actions = {
 	proxyClientCa: proxyClientCaAction,
 	proxyClientCaRemove: proxyClientCaRemoveAction,
 	proxyLook: proxyLookAction,
-	proxyRanges: proxyRangesAction
+	proxyRanges: proxyRangesAction,
+	caddyEmail: caddyEmailAction,
+	caddyHeaders: caddyHeadersAction
 };
