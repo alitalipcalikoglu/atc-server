@@ -2,6 +2,7 @@
 // third of their life) and deletes a certificate two weeks after it expired; these ops are for the
 // cases in between. Caddy has no API for this, so a replacement goes: take the domain out of
 // automatic HTTPS, move its files away, put it back, and wait for the new certificate to appear.
+import { notUndone, undoAll } from '../undone.ts';
 import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -127,6 +128,16 @@ export async function renewCertificate(
 				moved.push(issuer);
 			}
 			if (old.length > 0) d.emit(`The old certificate of ${domain} is set aside`);
+		} catch (e) {
+			// one of them did not move: those set aside before it come back, or the site is left
+			// without the certificate it had and nobody hears of it (audit 2026-12-23)
+			throw await undoAll(
+				e,
+				moved.splice(0).map((issuer) => ({
+					what: `the certificate of ${domain} from ${issuer} (set aside in ${keep})`,
+					run: () => move(keep, root, issuer)
+				}))
+			);
 		} finally {
 			await load(config);
 		}
@@ -148,21 +159,32 @@ export async function renewCertificate(
 		return { notAfter: cert.notAfter };
 	}
 	const reason = failure?.error ?? 'no answer in time';
+	const refused = new AgentError('exec_failed', `no new certificate: ${reason}`);
 	if (moved.length > 0) {
 		// a site with its old certificate is better than a site without one
-		await turn(async () => {
+		const back = await turn(async () => {
 			const now = await current();
 			await load(withoutCertificate(now, domain));
 			try {
-				for (const issuer of moved) await move(keep, root, issuer);
+				return await undoAll(
+					refused,
+					moved.map((issuer) => ({
+						what: `the old certificate of ${domain} from ${issuer} (still in ${keep})`,
+						run: () => move(keep, root, issuer)
+					}))
+				);
 			} finally {
 				await load(now);
 			}
-		});
+		}).catch((err: unknown) =>
+			notUndone(refused, [{ what: `the old certificate of ${domain} (still in ${keep})`, err }])
+		);
+		// what was set aside goes only when all of it is back in its place
+		if (back !== refused) throw back;
 		await rm(keep, { recursive: true, force: true });
 		d.emit(`The old certificate of ${domain} is back in use`);
 	}
-	throw new AgentError('exec_failed', `no new certificate: ${reason}`);
+	throw refused;
 }
 
 /** The newest error about `domain` in Caddy's JSON log lines. */

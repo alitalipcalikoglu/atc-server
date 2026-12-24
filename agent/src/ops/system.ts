@@ -457,7 +457,13 @@ defineOp('system.selfUsage', async ({ units, paths }) => {
 					worker: true,
 					okCodes: [0, 1]
 				});
-				return { path, bytes: Number(r.stdout.split('\t')[0] ?? 0) || 0 };
+				// measured in part is still the better figure here; none at all stays 0, as before
+				const first = (r.stdout.split('\t')[0] ?? '').trim();
+				return {
+					path,
+					bytes: Number(first) || 0,
+					...(r.code !== 0 || !/^\d+$/.test(first) ? { incomplete: true } : {})
+				};
 			})
 		)
 	]);

@@ -188,7 +188,11 @@ export const filesOps = {
 	'sqlite.putBack': {
 		// The other way round: every file under `from` takes the place of the one under `to`.
 		params: z.object({ from: absPath, to: absPath }).strict(),
-		result: z.object({ files: z.array(z.string()) })
+		/** `skipped`: copies that were not put in place, each with why. */
+		result: z.object({
+			files: z.array(z.string()),
+			skipped: z.array(z.object({ path: z.string(), reason: z.string() })).default([])
+		})
 	},
 	'apps.secure': {
 		// Gives an app's folder to root (sticky) so that its account changes its own files only.
@@ -276,7 +280,8 @@ export const filesOps = {
 		params: z
 			.object({ path: absPath, files: z.boolean().optional(), onDisk: z.boolean().optional() })
 			.strict(),
-		result: z.object({ bytes: nonNeg, files: nonNeg })
+		/** `incomplete`: a part of the tree could not be read; the figures are what was read. */
+		result: z.object({ bytes: nonNeg, files: nonNeg, incomplete: z.boolean().optional() })
 	},
 	'fs.search': {
 		params: z

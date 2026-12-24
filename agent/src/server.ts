@@ -1,6 +1,6 @@
 // Unix-socket server: NDJSON framing, per-request validation, dispatch to ops.
 import { onLiveDisk } from './disk-alive.ts';
-import { guardDisk, type Guard } from './disk-guard.ts';
+import { diskVerdict, guardDisk, type Guard } from './disk-guard.ts';
 import { dockerRoot } from './ops/docker-engine.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
@@ -185,12 +185,8 @@ export async function handleLine(
 		// a read of a path the user named: not begun on a disk that does not answer, and given up
 		// at its limit, so that its place in the line is free again
 		const result: unknown = await inLine(op, () => onLiveDisk(op, p.data as never, run), ac.signal);
-		// stopped for the disk: a job that says "not ok" was not at fault itself
-		const full = guard.end();
-		if ((result as { ok?: unknown } | null)?.ok === false) {
-			const why = full ?? (await guard.why());
-			if (why) throw why;
-		}
+		const why = await diskVerdict(result, guard);
+		if (why) throw why;
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {
 			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');

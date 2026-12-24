@@ -425,9 +425,20 @@ describe('a run that is going, and a run that left no record', () => {
 		expect(unrecorded(t, fired, false, state.db!, now)).toBe(true);
 		expect(state.fired).toEqual([`task.failed ${t.id}`]);
 		expect(unrecorded(t, fired, false, state.db!, now)).toBe(false);
+		// kept in the history too, with what systemd knew of it
+		expect(taskRuns(t.id)[0]).toMatchObject({ ok: false, result: 'unrecorded', startedAt: fired });
 		// a trigger from before the task was last saved says nothing
 		const old = new Date(Date.parse(t.updatedAt) - 3_600_000).toISOString();
 		expect(unrecorded(t, old, false, state.db!, now)).toBe(false);
+	});
+
+	it('keeps the gap in the history of a task that notifies nobody, with the result of the unit', () => {
+		const t = createTask({ ...input, notify: 'never' });
+		const now = Date.parse(t.updatedAt) + 3_600_000;
+		const fired = new Date(now - 10 * 60_000).toISOString();
+		expect(unrecorded(t, fired, false, state.db!, now, 'exit-code')).toBe(true);
+		expect(taskRuns(t.id)[0]?.output).toContain('systemd says of the last run: exit-code');
+		expect(state.fired).toEqual([]);
 	});
 
 	it('does not report a time whose run is in the history', async () => {

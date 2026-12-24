@@ -4,6 +4,9 @@ import {
 	adminNames,
 	ignoredSettings,
 	jailLocal,
+	keepSomebodyIn,
+	notAnswering,
+	syncJailPorts,
 	parseJailList,
 	parseJailLocal,
 	parseJailStatus,
@@ -332,5 +335,105 @@ describe('addRuleArgs', () => {
 		expect(addRuleArgs({ ...rule, from: '10.0.0.0/8', comment: undefined }).join(' ')).toBe(
 			'allow from 10.0.0.0/8 to any port 8080 proto tcp'
 		);
+	});
+});
+
+// audit 2026-12-23: the jail file was written before fail2ban was told; when that failed, every
+// later look found the file "already right" and the service guarded the old port for good
+describe('the SSH jail after the port moved', () => {
+	const jail = (port: number) =>
+		jailLocal({ maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] }, [port]);
+	const server = (text: string, reload: () => Promise<void>) => {
+		const s = {
+			text,
+			reloads: 0,
+			read: () => Promise.resolve(s.text),
+			write: (t: string) => {
+				s.text = t;
+				return Promise.resolve();
+			},
+			ports: () => Promise.resolve([2222]),
+			reload: () => {
+				s.reloads++;
+				return reload();
+			}
+		};
+		return s;
+	};
+
+	it('follows the port, and has nothing to do the second time', async () => {
+		const s = server(jail(22), () => Promise.resolve());
+		expect(await syncJailPorts(s)).toBe(true);
+		expect(s.text).toBe(jail(2222));
+		expect(await syncJailPorts(s)).toBe(false);
+		expect(s.reloads).toBe(1);
+	});
+
+	it('says so when fail2ban did not take it, and tries again at the next look', async () => {
+		let broken = true;
+		const s = server(jail(22), () =>
+			broken ? Promise.reject(new Error('fail2ban does not answer')) : Promise.resolve()
+		);
+		await expect(syncJailPorts(s)).rejects.toThrow('fail2ban does not answer');
+		// as it was: the difference is what makes the next look try
+		expect(s.text).toBe(jail(22));
+		broken = false;
+		expect(await syncJailPorts(s)).toBe(true);
+		expect(s.reloads).toBe(2);
+	});
+
+	it('leaves a file the panel did not write alone', async () => {
+		const s = server('[sshd]\nenabled = true\n', () => Promise.resolve());
+		expect(await syncJailPorts(s)).toBe(false);
+		expect(s.reloads).toBe(0);
+	});
+});
+
+// audit 2026-12-23: an install or a new configuration said "done" over a fail2ban that never
+// came up
+it('says after what fail2ban went silent, with the last line of its journal', () => {
+	expect(
+		notAnswering(
+			'the install',
+			'ERROR Failed during configuration: Have not found any log file for sshd jail'
+		)
+	).toBe(
+		'fail2ban does not answer after the install: ERROR Failed during configuration: Have not found any log file for sshd jail'
+	);
+	expect(notAnswering('it was switched on', '')).toBe(
+		'fail2ban does not answer after it was switched on'
+	);
+});
+
+// audit 2026-12-23: settings that could not be read counted as "this server has no sshd", and the
+// last administrator could be removed without the check ever running
+describe('the check that somebody can still sign in', () => {
+	const access = {
+		permitRootLogin: 'no',
+		passwordAuthentication: true,
+		pubkeyAuthentication: true,
+		admins: [{ name: 'ops', key: true, password: true }],
+		rootHasKey: false
+	} as never;
+	const unread = () => Promise.reject(new Error('sshd -T exited with 255'));
+
+	it('refuses the change that shuts out the last one', async () => {
+		const os = { config: () => Promise.resolve(access), hasSshd: () => Promise.resolve(true) };
+		await expect(keepSomebodyIn({ removeAdmin: 'ops' }, os)).rejects.toMatchObject({
+			detail: { reason: 'ssh_lockout' }
+		});
+	});
+
+	it('refuses every change while a server with sshd does not say its settings', async () => {
+		const os = { config: unread, hasSshd: () => Promise.resolve(true) };
+		await expect(keepSomebodyIn({ removeAdmin: 'ops' }, os)).rejects.toMatchObject({
+			code: 'exec_failed',
+			detail: { reason: 'ssh_unread', command: 'sshd -T' }
+		});
+	});
+
+	it('has nothing to check on a server without sshd', async () => {
+		const os = { config: unread, hasSshd: () => Promise.resolve(false) };
+		await expect(keepSomebodyIn({ removeAdmin: 'ops' }, os)).resolves.toBeUndefined();
 	});
 });

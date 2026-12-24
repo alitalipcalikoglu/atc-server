@@ -5,6 +5,8 @@
 // agent (every update of the panel) nothing looked any more and the limits of every app that works
 // in child processes were void until one of them was started again (audit 2026-12-23).
 
+import { log } from './log.ts';
+
 export type WatchLoop = {
 	/** Starts the loop, or gives a running one its patience back; never a second loop. */
 	arm: () => void;
@@ -56,7 +58,9 @@ export function watchLoop(options: {
 				if (idle >= idleRounds) running = false;
 				else next();
 			},
-			() => {
+			(err: unknown) => {
+				// a look that fails is no quiet one: it used to leave no trace at all
+				log.warn({ err, loop: options.name ?? 'unnamed' }, 'a watch round failed');
 				wait = Math.min(wait * 2, maxEveryMs);
 				if (running) next();
 			}

@@ -61,8 +61,15 @@ export async function wholeSqlite(
 ): Promise<void> {
 	const from = `${root}${SQLITE_COPIES()}${dir}`;
 	if (!(await exists(a, from))) return;
-	const { files } = await a.call('sqlite.putBack', { from, to }, { timeoutMs: UNLIMITED_MS });
+	const { files, skipped = [] } = await a.call(
+		'sqlite.putBack',
+		{ from, to },
+		{ timeoutMs: UNLIMITED_MS }
+	);
 	for (const f of files) emit(`-- SQLite ${f}`);
+	// said in the log of the restore: such a database is as the backup read it while it was written to
+	for (const s of skipped)
+		emit(`!! SQLite ${s.path} was not put back whole (${s.reason}): check this database`);
 }
 
 /** What is at `path` (`dev:ino`): a restore's undo removes only what it made. */

@@ -10,6 +10,8 @@ export type ReleaseDir = {
 	path: string;
 	/** Null while the size could not be measured (the agent refused or timed out). */
 	bytes: number | null;
+	/** A part of the folder could not be read: `bytes` is a lower bound. */
+	partial?: boolean;
 	mtime: string;
 };
 
@@ -38,12 +40,18 @@ export async function listReleaseDirs(appDir: string): Promise<ReleaseDir[]> {
 		dirs.map((d) =>
 			agent
 				.call('fs.du', { path: d.path, files: false }, { timeoutMs: 120_000 })
-				.then((r) => r.bytes)
+				.then((r) => ({ bytes: r.bytes, partial: r.incomplete === true }))
 				.catch(() => null)
 		)
 	);
 	return dirs
-		.map((d, i) => ({ name: d.name, path: d.path, bytes: sizes[i] ?? null, mtime: d.mtime }))
+		.map((d, i) => ({
+			name: d.name,
+			path: d.path,
+			bytes: sizes[i]?.bytes ?? null,
+			...(sizes[i]?.partial ? { partial: true } : {}),
+			mtime: d.mtime
+		}))
 		.sort((a, b) => b.name.localeCompare(a.name));
 }
 const listDir = async (path: string) =>

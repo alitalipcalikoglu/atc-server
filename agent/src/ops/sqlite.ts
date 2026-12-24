@@ -224,7 +224,9 @@ export async function copyWhole(source: Reads, out: Writes): Promise<number> {
 
 defineOp('sqlite.putBack', async ({ from, to }) => {
 	const files: string[] = [];
-	if (!(await lstat(from).catch(() => null))?.isDirectory()) return { files };
+	// what was left as the backup's files hold it (read while somebody wrote): said, with why
+	const skipped: { path: string; reason: string }[] = [];
+	if (!(await lstat(from).catch(() => null))?.isDirectory()) return { files, skipped };
 	for (const e of await readdir(from, { recursive: true, withFileTypes: true })) {
 		if (!e.isFile()) continue;
 		const copy = join(e.parentPath, e.name);
@@ -235,10 +237,16 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 		// looked at first and the file was then written and renamed by path; the folder is the app's,
 		// and a link put in place of one of them in between took root's write somewhere else.
 		const dir = await pinBelow(to, dirname(rel));
-		if (!dir) continue;
+		if (!dir) {
+			skipped.push({ path, reason: 'its folder is not there, or is not a plain folder' });
+			continue;
+		}
 		try {
 			const live = await lstat(held(dir, e.name)).catch(() => null);
-			if (live && !live.isFile()) continue;
+			if (live && !live.isFile()) {
+				skipped.push({ path, reason: 'something that is not a plain file is in its place' });
+				continue;
+			}
 			// beside it first: the place may be on another disk than the copy
 			const fresh = `${e.name}.atc-new`;
 			await rm(held(dir, fresh), { force: true });
@@ -260,7 +268,11 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 				// the owner the rest of the folder was restored with; set on the open file, not by its
 				// name: the folder is the app's, and a link put under that name would be followed
 				const like = live ?? st;
-				await out.chown(like.uid, like.gid).catch(() => undefined);
+				await out.chown(like.uid, like.gid).catch((err: unknown) => {
+					// a database left to root is one its app cannot open: only a file system that has
+					// no owners at all is let through (audit 2026-12-23)
+					if (!noOwners(err)) throw err;
+				});
 				await out.chmod(like.mode & 0o777);
 				await out.sync();
 				whole = true;
@@ -279,5 +291,11 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 			await dir.close();
 		}
 	}
-	return { files };
+	return { files, skipped };
 });
+
+/** A file system that keeps no owners (FAT, some network mounts) refuses `chown` with these. */
+export const noOwners = (err: unknown): boolean =>
+	['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS'].includes(
+		(err as NodeJS.ErrnoException | null)?.code ?? ''
+	);

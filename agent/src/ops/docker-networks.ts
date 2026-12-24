@@ -1,4 +1,5 @@
 // Networks. Part of docker.ts, which everything imports.
+import { notUndone } from '../undone.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
@@ -142,9 +143,11 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 			if ((await there(target)) || (await there(name))) return;
 			await api('POST', '/networks/create', networkAgain(full));
 			log.warn({ network: name }, 'docker: the network was put back as it was');
-		}, UNDO_MS).catch((err: unknown) =>
-			log.error({ err, network: name }, 'docker: the network could not be made again')
-		);
+		}, UNDO_MS).catch((err: unknown) => {
+			log.error({ err, network: name }, 'docker: the network could not be made again');
+			// the caller heard only why the change failed, and went on as if the network were there
+			throw notUndone(e, [{ what: `the network ${name}, which is gone`, err }]);
+		});
 		throw e;
 	}
 });

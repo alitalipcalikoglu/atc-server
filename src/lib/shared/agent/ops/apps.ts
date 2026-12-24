@@ -135,7 +135,8 @@ export const appsOps = {
 		result: z.object({
 			appsBytes: nonNeg,
 			dockerBytes: nonNeg,
-			journalBytes: nonNeg,
+			/** Null when journalctl did not say. */
+			journalBytes: nonNeg.nullable(),
 			skipped: skippedApps
 		})
 	},
@@ -173,7 +174,8 @@ export const appsOps = {
 		params: z
 			.object({ target: z.enum(['journal', 'docker', 'apps']), id: dockerId.optional() })
 			.strict(),
-		result: z.object({ ok: z.literal(true), freedBytes: nonNeg, skipped: skippedApps })
+		/** `freedBytes` null: cleared, and the sizes before or after could not be read. */
+		result: z.object({ ok: z.literal(true), freedBytes: nonNeg.nullable(), skipped: skippedApps })
 	},
 	// ---- jobs: ordered steps as a unix user, one lock per working directory -----------------------
 	'job.runSteps': {
@@ -279,6 +281,8 @@ export const appsOps = {
 			active: z.array(z.string()).default([]),
 			/** When the timer of a task last started it (ISO), by task. */
 			triggers: z.record(z.string(), z.string()).default({}),
+			/** systemd's `Result` of the last run of a task, by task: what is known of a run that left no record. */
+			results: z.record(z.string(), z.string()).default({}),
 			runs: z.array(
 				z.object({
 					id: z.string(),

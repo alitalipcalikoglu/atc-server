@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, test } from 'vitest';
-import { limited, notBack, parseEnviron, tailLines } from './pm2.ts';
+import { eachHeld, limited, notBack, parseEnviron, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
@@ -60,5 +60,36 @@ describe('how a process that ended is started again', () => {
 			exp_backoff_restart_delay: 500,
 			min_uptime: 2000
 		});
+	});
+});
+
+// audit 2026-12-23: one app that could not be measured or restarted ended the round for all the
+// apps after it, and the failure was written nowhere
+describe('holding the memory limits, one app at a time', () => {
+	it('goes on with the others, and says the name of the one that failed', async () => {
+		const looked: string[] = [];
+		const said: string[] = [];
+		const say = {
+			warn: (o: unknown, msg: string) =>
+				void said.push(`warn ${(o as { name: string }).name}: ${msg}`),
+			error: (o: unknown, msg: string) =>
+				void said.push(`error ${(o as { name: string }).name}: ${msg}`)
+		};
+		const failures = new Map<string, number>();
+		const look = (name: string) => {
+			looked.push(name);
+			return name === 'app-b' ? Promise.reject(new Error('pm2 timeout')) : Promise.resolve();
+		};
+		const names = ['app-a', 'app-b', 'app-c'];
+		await eachHeld(names, look, say as never, failures);
+		expect(looked).toEqual(names);
+		expect(said).toEqual(['warn app-b: pm2: the memory limit of an app could not be looked at']);
+		// louder once it goes on
+		await eachHeld(names, look, say as never, failures);
+		await eachHeld(names, look, say as never, failures);
+		expect(said.at(-1)).toBe('error app-b: pm2: the memory limit of an app is not being held');
+		// a look that works, or an app that is gone, starts the count again
+		await eachHeld(['app-a', 'app-c'], look, say as never, failures);
+		expect(failures.size).toBe(0);
 	});
 });

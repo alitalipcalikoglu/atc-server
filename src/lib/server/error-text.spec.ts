@@ -24,4 +24,18 @@ describe('errText', () => {
 		const err = new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND x.test') });
 		expect(errText(err)).toBe(m.network_error({ detail: 'getaddrinfo ENOTFOUND x.test' }));
 	});
+	// audit 2026-12-23: a change whose way back failed too told one of the two reasons
+	it('says what could not be put back after a failed change, in a sentence of its own', () => {
+		const err = new AgentError(
+			'exec_failed',
+			'network create failed; and not put back: the network web, which is gone (pool overlaps)',
+			{ notUndone: [{ what: 'the network web, which is gone', error: 'pool overlaps' }] }
+		);
+		expect(errText(err)).toBe(
+			m.agent_error_not_undone({
+				detail: 'network create failed',
+				left: 'the network web, which is gone (pool overlaps)'
+			})
+		);
+	});
 });

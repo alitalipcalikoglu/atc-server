@@ -341,17 +341,49 @@ export const limited = (list: readonly Description[]): Description[] =>
 async function enforceLimits(): Promise<number> {
 	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
 	const held = limited(list);
-	for (const d of held) {
-		if (!d.pid || d.pm2_env?.status !== 'online') continue;
-		const limit = Number(d.pm2_env.max_memory_restart);
-		const children = (await descendantsOf(d.pid)).length;
-		if (children === 0) continue;
-		const used = (d.monit?.memory ?? 0) + (await treeMemory(d.pid));
-		if (used <= limit) continue;
-		log.warn({ name: d.name, used, limit }, 'pm2 app over its memory limit, restarted');
-		await call('restart', (a) => cb1((cb) => a.restart(d.name, { updateEnv: false }, cb)), 60_000);
-	}
+	await eachHeld(
+		held.map((d) => d.name ?? ''),
+		async (name) => {
+			const d = held.find((x) => (x.name ?? '') === name);
+			if (!d?.pid || d.pm2_env?.status !== 'online') return;
+			const limit = Number(d.pm2_env.max_memory_restart);
+			const children = (await descendantsOf(d.pid)).length;
+			if (children === 0) return;
+			const used = (d.monit?.memory ?? 0) + (await treeMemory(d.pid));
+			if (used <= limit) return;
+			log.warn({ name, used, limit }, 'pm2 app over its memory limit, restarted');
+			await call('restart', (a) => cb1((cb) => a.restart(name, { updateEnv: false }, cb)), 60_000);
+		}
+	);
 	return held.length;
+}
+
+/** Looks in a row that failed for an app, by name: said louder once it goes on. */
+const limitFailures = new Map<string, number>();
+/**
+ * One app at a time, each on its own: an app that could not be measured or restarted used to end
+ * the round for all that came after it, and nothing was written anywhere (audit 2026-12-23). The
+ * failure is logged with the name of the app, as an error from the third look in a row on.
+ */
+export async function eachHeld(
+	names: readonly string[],
+	look: (name: string) => Promise<void>,
+	say: Pick<typeof log, 'warn' | 'error'> = log,
+	failures: Map<string, number> = limitFailures
+): Promise<void> {
+	for (const name of [...failures.keys()]) if (!names.includes(name)) failures.delete(name);
+	for (const name of names) {
+		try {
+			await look(name);
+			failures.delete(name);
+		} catch (err) {
+			const times = (failures.get(name) ?? 0) + 1;
+			failures.set(name, times);
+			const line = { err, name, times };
+			if (times >= 3) say.error(line, 'pm2: the memory limit of an app is not being held');
+			else say.warn(line, 'pm2: the memory limit of an app could not be looked at');
+		}
+	}
 }
 
 /**

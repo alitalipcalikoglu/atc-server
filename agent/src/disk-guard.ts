@@ -156,6 +156,21 @@ export type Guard = {
 	/** After a failure: whether the disk got full between two looks and was why. */
 	why: () => Promise<AgentError | null>;
 };
+/**
+ * Why the answer of an op is not its answer: the guard stopped the work for the disk, or the work
+ * said "not ok" on a disk that got full. A cut that the work survived (it caught the abort and
+ * answered `ok`, or answers in a shape of its own) used to lose that reason: the caller saw an
+ * odd exit code and not "the disk is full" (audit 2026-12-23).
+ */
+export async function diskVerdict(
+	result: unknown,
+	guard: Pick<Guard, 'end' | 'why'>
+): Promise<AgentError | null> {
+	const cut = guard.end();
+	if (cut) return cut;
+	return (result as { ok?: unknown } | null)?.ok === false ? guard.why() : null;
+}
+
 const NONE: Guard = {
 	seen: () => undefined,
 	room: () => Promise.resolve(),

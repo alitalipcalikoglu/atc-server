@@ -2,6 +2,7 @@
 // through execFile with argv arrays; the lockout guards (SSH allowed before the firewall starts, no
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
+import { undoAll } from '../undone.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
@@ -331,11 +332,26 @@ onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
 });
 
 /**
- * Refuses a change after which no administrator could sign in over SSH any more. Settings that
- * cannot be read refuse nothing: a server without sshd has its users managed too.
+ * Refuses a change after which no administrator could sign in over SSH any more. A server without
+ * sshd has its users managed too. One that has it and does not say its settings is another matter:
+ * every read failure used to count as "no sshd" and the check was passed over in silence, at the
+ * removal of an account, of sudo rights and of the last key (audit 2026-12-23).
  */
-export async function keepSomebodyIn(change: SshChange): Promise<void> {
-	const now = await fullSshConfig().catch(() => null);
+export async function keepSomebodyIn(
+	change: SshChange,
+	os: {
+		config: () => Promise<Parameters<typeof locksOut>[0]>;
+		hasSshd: () => Promise<boolean>;
+	} = { config: fullSshConfig, hasSshd: () => hasProgram('sshd') }
+): Promise<void> {
+	const now = await os.config().catch(async (err: unknown) => {
+		if (!(await os.hasSshd())) return null;
+		throw new AgentError(
+			'exec_failed',
+			`the SSH settings could not be read, so the change was not made: ${err instanceof Error ? err.message : String(err)}`,
+			{ reason: 'ssh_unread', command: 'sshd -T' }
+		);
+	});
 	if (now && locksOut(now, change))
 		throw new AgentError('forbidden', 'nobody could sign in over SSH any more', {
 			reason: 'ssh_lockout'
@@ -581,18 +597,32 @@ defineOp('ssh.config.set', async (p) => {
 	const trial = sshTightens(current, next)
 		? await arm('ssh', await sshBefore(previous, current.port))
 		: null;
+	let shut: (() => Promise<void>) | null = null;
 	try {
 		// keep the door open on the new port before sshd moves there; no door, no move
-		if (portChanged) await openSshPort(next.port, restore);
-		// nobody may be locked out: when it does not start, back to the settings that worked
-		await restartSshOrGoBack(portChanged, restore);
+		if (portChanged) shut = await openSshPort(next.port, restore);
+		// nobody may be locked out: when it does not start, or does not listen where it should,
+		// back to the settings that worked
+		await restartSshOrGoBack(portChanged, restore, portChanged ? next.port : undefined);
 	} catch (e) {
 		await trial?.cancel();
-		throw e;
+		// SSH is back on its port: the door opened for the new one is of no use to it, and stayed
+		// open to everybody (audit 2026-12-23). Only the rule added here goes.
+		throw shut
+			? await undoAll(e, [
+					{ what: `the firewall rule that opens port ${next.port} (remove it by hand)`, run: shut }
+				])
+			: e;
 	}
 	log.warn(next, 'sshd settings changed');
-	if (portChanged) await syncJailPorts().catch(jailNotSynced);
-	return fullSshConfig();
+	// what did not follow the port is said to whoever moved it, not only to the log
+	const warnings: string[] = [];
+	if (portChanged)
+		await syncJailPorts().catch((err: unknown) => {
+			jailNotSynced(err);
+			warnings.push(`fail2ban: ${err instanceof Error ? err.message : String(err)}`);
+		});
+	return { ...(await fullSshConfig()), warnings };
 });
 
 defineOp('ssh.keys.list', async ({ user, lines }) => ({ keys: await listKeys(user, lines) }));
@@ -635,30 +665,73 @@ defineOp('ssh.keys.remove', async ({ user, fingerprint }) => {
 
 // ---- fail2ban ----------------------------------------------------------------------------------
 /** Right after a (re)start fail2ban-client fails until the server socket is up; wait for it. */
-async function waitForFail2ban(maxMs = 15_000): Promise<void> {
+async function waitForFail2ban(maxMs = 15_000): Promise<boolean> {
 	const until = Date.now() + maxMs;
 	for (;;) {
 		const r = await exec('fail2ban-client', ['ping'], { timeoutMs: 5_000, okCodes: [0, 255] });
-		if (r.code === 0) return;
-		if (Date.now() > until) return;
+		if (r.code === 0) return true;
+		if (Date.now() > until) return false;
 		await new Promise((resolve) => setTimeout(resolve, 500));
 	}
 }
+
+/**
+ * fail2ban must answer after `what`, or `what` did not work: an install, a switch-on and a new
+ * configuration used to say "done" over a service that never came up (audit 2026-12-23). The
+ * last line of its journal goes with the error: it is where fail2ban says why.
+ */
+async function needFail2ban(what: string): Promise<void> {
+	if (await waitForFail2ban()) return;
+	const last = await exec('journalctl', ['-u', 'fail2ban', '-n', '1', '-o', 'cat', '--no-pager'], {
+		timeoutMs: 10_000,
+		okCodes: [0, 1]
+	}).then(
+		(r) => r.stdout.trim(),
+		() => ''
+	);
+	throw new AgentError('exec_failed', notAnswering(what, last), { reason: 'fail2ban_silent' });
+}
+export const notAnswering = (what: string, lastLine: string): string =>
+	`fail2ban does not answer after ${what}${lastLine ? `: ${lastLine.slice(0, 300)}` : ''}`;
 
 /**
  * Keeps fail2ban's SSH jail on the ports sshd listens on: after the port moved it went on blocking
  * addresses on the old one only. Also at agent start, for a port changed before this existed or by
  * hand. Only the file the panel wrote is touched. True when it had to change.
  */
-export async function syncJailPorts(): Promise<boolean> {
-	const text = await readFile(JAIL_FILE, 'utf8').catch(() => '');
+export async function syncJailPorts(
+	os: {
+		read: () => Promise<string>;
+		write: (text: string) => Promise<void>;
+		ports: () => Promise<number[]>;
+		/** Loads the file into a fail2ban that runs; nothing to do for one that does not. */
+		reload: () => Promise<void>;
+	} = {
+		read: () => readFile(JAIL_FILE, 'utf8').catch(() => ''),
+		write: (text) => writeRootFile(JAIL_FILE, text),
+		ports: async () => (await sshdConfig()).ports,
+		reload: async () => {
+			const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
+			if (up.code === 0) await reloadFail2ban();
+		}
+	}
+): Promise<boolean> {
+	const text = await os.read();
 	const config = parseJailLocal(text);
 	if (!config) return false;
-	const next = jailLocal(config, (await sshdConfig()).ports);
+	const next = jailLocal(config, await os.ports());
 	if (next === text) return false;
-	await writeRootFile(JAIL_FILE, next);
-	const up = await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3, 4] });
-	if (up.code === 0) await reloadFail2ban();
+	await os.write(next);
+	try {
+		await os.reload();
+	} catch (e) {
+		// The file is how the next look knows that something is owed: left as written, every later
+		// one found it "already right" and the service kept the old port for good (audit 2026-12-23)
+		await os
+			.write(text)
+			.catch((err: unknown) => log.error({ err }, 'fail2ban: the SSH jail file was not put back'));
+		throw e;
+	}
 	log.info('fail2ban: the SSH jail follows the new port');
 	return true;
 }
@@ -670,7 +743,7 @@ async function reloadFail2ban(): Promise<void> {
 		await forgetStarts('fail2ban');
 		await exec('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
 	});
-	await waitForFail2ban();
+	await needFail2ban('its settings were loaded again');
 }
 
 defineOp('fail2ban.status', async () => {
@@ -716,7 +789,7 @@ defineOp('fail2ban.install', async (_p, ctx) => {
 	if (up.code === 0) await waitForFail2ban();
 	await forgetStarts('fail2ban');
 	await step('systemctl', ['restart', 'fail2ban'], { timeoutMs: 60_000 });
-	await waitForFail2ban();
+	await needFail2ban('the install');
 	ctx.emit('log', { line: 'fail2ban is answering' });
 	return { ok: true as const };
 });
@@ -727,7 +800,7 @@ defineOp('fail2ban.set', async ({ active }) => {
 	if (active) {
 		await forgetStarts('fail2ban');
 		await exec('systemctl', ['enable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
-		await waitForFail2ban();
+		await needFail2ban('it was switched on');
 	} else {
 		await exec('systemctl', ['disable', '--now', 'fail2ban'], { timeoutMs: 60_000 });
 	}
@@ -758,9 +831,16 @@ defineOp('fail2ban.config.set', async (c) => {
 		throw e;
 	}
 	// an address put on the list is let in now, not only from its next ban on
-	for (const ip of c.ignoreip.filter((a) => !a.includes('/')))
-		await exec('fail2ban-client', ['unban', ip], { timeoutMs: 15_000, okCodes: [0, 255] });
-	return { ok: true as const };
+	// one that is still banned is named: its owner was told "saved" and stayed locked out
+	const notUnbanned: string[] = [];
+	for (const ip of c.ignoreip.filter((a) => !a.includes('/'))) {
+		const r = await exec('fail2ban-client', ['unban', ip], {
+			timeoutMs: 15_000,
+			okCodes: [0, 255]
+		}).catch(() => null);
+		if (r?.code !== 0) notUnbanned.push(ip);
+	}
+	return { ok: true as const, notUnbanned };
 });
 
 defineOp('fail2ban.ban', async ({ jail, ip, unban }) => {

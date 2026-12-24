@@ -751,8 +751,8 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
-	const meaning = exitMeaning(r.code);
-	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic forget');
+	// 3 is "some snapshots were not removed": not a forget that worked (audit 2026-12-23)
+	if (r.code !== 0) throw failFrom(r, 'restic forget');
 	// forget prints the groups as one JSON array (first non-NDJSON document)
 	const first = r.stdout.split('\n').find((l) => l.startsWith('['));
 	if (first) {
@@ -879,10 +879,38 @@ defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
-	const meaning = exitMeaning(r.code);
-	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic forget');
-	return { ok: true as const, removed: snapshots.length };
+	if (r.code === 0) return { ok: true as const, removed: snapshots.length };
+	if (r.code !== 3 || snapshots.length === 0) throw failFrom(r, `restic ${args[0]}`);
+	// restic could not remove some of them, and does not say which: the repository does
+	const there = new Set<string>();
+	await readSnapshots(repo, [], ctx.signal, (s) => void there.add(s.id));
+	throw notForgotten(snapshots, there, r);
 });
+
+/**
+ * `restic forget` ended with 3: it removed some snapshots and not others. That used to count as
+ * all of them gone; the panel dropped their records while the data stayed in the repository
+ * (audit 2026-12-23). The error names those still there; the panel reads the repository again
+ * and keeps the record of each of them.
+ */
+export function notForgotten(
+	asked: readonly string[],
+	there: ReadonlySet<string>,
+	r: Pick<RunResult, 'code' | 'stderr' | 'exitError'>
+): AgentError {
+	const isThere = (id: string) => [...there].some((full) => full.startsWith(id));
+	const left = asked.filter(isThere);
+	const why = r.stderr.trim().split('\n').pop() ?? '';
+	return new AgentError(
+		'exec_failed',
+		left.length
+			? `restic forget: ${left.length} of ${asked.length} snapshots were not removed (${left
+					.map((id) => id.slice(0, 8))
+					.join(', ')})${why ? `: ${why}` : ''}`
+			: `restic forget: ended with a warning after the snapshots were removed${why ? `: ${why}` : ''}`,
+		{ exit: r.code, left }
+	);
+}
 
 /** `restic repair …` for what a check found. */
 export const repairArgs = (what: 'index' | 'snapshots'): string[] =>
@@ -915,23 +943,51 @@ defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
 	if (readDataSubset) args.push(`--read-data-subset=${readDataSubset}`);
 	let summary: { num_errors?: number; suggest_prune?: boolean; suggest_repair_index?: boolean } =
 		{};
+	let got = false;
 	const r = await runRestic(args, {
 		repo,
 		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
 		onJson: (j) => {
-			if (j.message_type === 'summary') summary = j;
+			if (j.message_type !== 'summary') return;
+			summary = j;
+			got = true;
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
+	return checkOutcome(r, got ? summary : null);
+});
+
+/**
+ * What a check found, when it said so. One that ended with 1 without its summary did not look at
+ * the repository at all (no room for its cache, a lock, a network that went): that used to be
+ * reported as "1 error in the repository", with the true reason nowhere (audit 2026-12-23).
+ */
+export function checkOutcome(
+	r: RunResult,
+	summary: { num_errors?: number; suggest_prune?: boolean; suggest_repair_index?: boolean } | null
+): { ok: true; errors: number; suggestPrune: boolean; suggestRepairIndex: boolean } {
 	if (r.code !== 0 && r.code !== 1) throw failFrom(r, 'restic check');
+	if (!summary) {
+		if (r.code === 0)
+			return { ok: true, errors: 0, suggestPrune: false, suggestRepairIndex: false };
+		const e = failFrom(r, 'restic check');
+		throw new AgentError(
+			'exec_failed',
+			`${e.message} (the check did not finish: nothing is known of the repository)`,
+			{
+				exit: r.code,
+				unfinished: true
+			}
+		);
+	}
 	return {
-		ok: true as const,
+		ok: true,
 		errors: summary.num_errors ?? (r.code === 1 ? 1 : 0),
 		suggestPrune: Boolean(summary.suggest_prune),
 		suggestRepairIndex: Boolean(summary.suggest_repair_index)
 	};
-});
+}
 
 defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
 	const existing = await stat(target).catch(() => null);
@@ -1002,7 +1058,6 @@ defineOp('restic.stats', async ({ repo }) => {
 		repo,
 		timeoutMs: 600_000
 	});
-	if (r.code !== 0) throw failFrom(r, 'restic stats');
 	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
 		total_size?: number;
 		total_file_count?: number;
@@ -1019,7 +1074,9 @@ defineOp('restic.stats', async ({ repo }) => {
 		totalSize: f.total_size ?? j.total_size ?? 0,
 		totalFileCount: f.total_file_count ?? 0,
 		snapshotsCount: j.snapshots_count ?? 0,
-		rawSize: j.total_size ?? null
+		rawSize: j.total_size ?? null,
+		// the second count did not come: the size above is the stored one, and is said to be so
+		...(files.code === 0 ? {} : { incomplete: true })
 	};
 });
 

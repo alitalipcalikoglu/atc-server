@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sizeLabel } from '#lib/size-label.js';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
@@ -47,11 +48,19 @@
 		/** Whether the release directory still exists and how much it takes (apps only). */
 		onDisk?: boolean;
 		bytes?: number | null;
+		/** `bytes` is a lower bound: a part of the folder could not be read. */
+		partial?: boolean;
 		/** What the deploy did to the app's databases (apps only). */
 		dbChange?: DbChange | null;
 	};
 	/** A release directory without a deploy record (leftover of an interrupted run). */
-	type OrphanDir = { name: string; path: string; bytes: number | null; mtime: string };
+	type OrphanDir = {
+		name: string;
+		path: string;
+		bytes: number | null;
+		partial?: boolean;
+		mtime: string;
+	};
 	/** Disk bookkeeping of an app's releases; the page that offers cleanup actions passes it. */
 	export type ReleaseCleanup = {
 		dirCount: number;
@@ -238,7 +247,7 @@
 			</div>{/snippet}
 		{#snippet size(r: Release)}<span data-testid="release-size">
 				{#if r.onDisk}
-					{formatBytes(r.bytes ?? 0)}
+					{sizeLabel(r.bytes, r.partial)}
 				{:else if r.onDisk === false && r.releaseDir}
 					<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
 				{/if}
@@ -389,7 +398,11 @@
 					hideBelow: 'sm',
 					text: (d: Orphan) => formatDateTime(d.mtime)
 				},
-				{ label: m.sites_col_size(), right: true, text: (d: Orphan) => formatBytes(d.bytes ?? 0) }
+				{
+					label: m.sites_col_size(),
+					right: true,
+					text: (d: Orphan) => sizeLabel(d.bytes, d.partial)
+				}
 			]}
 		>
 			{#snippet actions(d: Orphan)}

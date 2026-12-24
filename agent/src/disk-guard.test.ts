@@ -2,7 +2,14 @@ import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GROWING, guardDisk, HOLD_THEMSELVES, RELEASE_BYTES, uploadCaches } from './disk-guard.ts';
+import {
+	diskVerdict,
+	GROWING,
+	guardDisk,
+	HOLD_THEMSELVES,
+	RELEASE_BYTES,
+	uploadCaches
+} from './disk-guard.ts';
 import { Holds } from '../../src/lib/shared/disk-room.ts';
 import { LEFTOVER_CONFLICTS } from './limiter.ts';
 import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
@@ -227,4 +234,18 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 	);
 	expect(open.sort()).toEqual(NOT.sort());
 	for (const op of Object.keys(GROWING)) expect(ops).toHaveProperty([op as OpName]);
+});
+
+// audit 2026-12-23: work the guard had stopped for the disk, and that answered `ok` all the same,
+// lost the reason: the caller saw "dump exited with 137"
+it('gives the full disk as the reason whatever shape the answer of the work has', async () => {
+	const { AgentError } = await import('../../src/lib/shared/agent/protocol.ts');
+	const full = new AgentError('no_space', 'the disk is full');
+	const cut = { end: () => full, why: () => Promise.resolve(null) };
+	expect(await diskVerdict({ ok: true, code: 137 }, cut)).toBe(full);
+	expect(await diskVerdict({ files: [] }, cut)).toBe(full);
+	// not stopped by the guard: only a "not ok" is asked about, between two looks
+	const filled = { end: () => null, why: () => Promise.resolve(full) };
+	expect(await diskVerdict({ ok: false }, filled)).toBe(full);
+	expect(await diskVerdict({ ok: true }, filled)).toBeNull();
 });

@@ -1,5 +1,6 @@
 // DNS servers, swappiness and the system language. Each setting is
 // one file of its own beside the distribution's, so removing the file restores the default.
+import { notUndone, undoAll } from '../undone.ts';
 import { cleanup } from '../cancel.ts';
 import { Resolver } from 'node:dns/promises';
 import { realpath, rm } from 'node:fs/promises';
@@ -101,10 +102,18 @@ defineOp('system.setDns', async ({ servers }) => {
 		if (await systemResolves()) return { ok: true, silent: [] };
 	} catch (e) {
 		// cancelled as well: the resolver must not go on with servers nobody has seen answer
-		await cleanup(() => apply(before));
-		throw e;
+		throw await undoAll(e, [
+			{ what: 'the name servers of before', run: () => cleanup(() => apply(before)) }
+		]);
 	}
-	await cleanup(() => apply(before));
+	// the new ones resolve nothing: back to those of before, and when that fails too it is said,
+	// or the answer "they do not work" leaves a server that resolves no name at all
+	await cleanup(() => apply(before)).catch((err: unknown) => {
+		throw notUndone(
+			new AgentError('exec_failed', 'the server resolves no name with these servers'),
+			[{ what: 'the name servers of before', err }]
+		);
+	});
 	return { ok: false, silent: [] };
 });
 

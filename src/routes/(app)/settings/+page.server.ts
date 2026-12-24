@@ -379,7 +379,7 @@ export const actions: Actions = {
 			kind: 'logs';
 			ok: boolean;
 			error?: string;
-			freedBytes?: number;
+			freedBytes?: number | null;
 		},
 	depsCheck: async (event) => {
 		requireSudo(event);

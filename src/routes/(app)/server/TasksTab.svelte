@@ -139,13 +139,15 @@
 	const resultText = (r: { ok: boolean; code: number | null; result: string }): string =>
 		r.ok
 			? m.tasks_result_ok()
-			: r.result === 'timeout'
-				? m.tasks_result_timeout()
-				: r.result === 'signal'
-					? m.tasks_result_cut()
-					: r.code !== null
-						? m.tasks_result_code({ code: r.code })
-						: m.tasks_result_failed();
+			: r.result === 'unrecorded'
+				? m.tasks_result_unrecorded()
+				: r.result === 'timeout'
+					? m.tasks_result_timeout()
+					: r.result === 'signal'
+						? m.tasks_result_cut()
+						: r.code !== null
+							? m.tasks_result_code({ code: r.code })
+							: m.tasks_result_failed();
 	const took = (r: { startedAt: string | null; finishedAt: string | null }): string =>
 		runLength(
 			r.startedAt && r.finishedAt

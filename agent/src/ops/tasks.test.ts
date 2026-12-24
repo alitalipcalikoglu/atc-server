@@ -11,6 +11,7 @@ import {
 	RECORDER_SCRIPT,
 	serviceUnit,
 	parseUnitStates,
+	parseTimersOn,
 	taskMemory,
 	shellQuote,
 	taskScript,
@@ -155,16 +156,18 @@ describe('what systemd says of the task units', () => {
 	it('reads the tasks that run and when each timer last fired', () => {
 		const out = [
 			'Id=atc-task-report.service\nActiveState=activating',
-			'Id=atc-task-clean.service\nActiveState=inactive',
+			'Id=atc-task-clean.service\nActiveState=inactive\nResult=exit-code',
 			'Id=atc-task-report.timer\nActiveState=active\nLastTriggerUSec=@1798100000',
 			'Id=atc-task-clean.timer\nActiveState=active\nLastTriggerUSec=',
 			'Id=other.timer\nActiveState=active\nLastTriggerUSec=@5'
 		].join('\n\n');
 		expect(parseUnitStates(out)).toEqual({
 			active: ['report'],
-			triggers: { report: new Date(1798100000 * 1000).toISOString() }
+			triggers: { report: new Date(1798100000 * 1000).toISOString() },
+			// what is known of a run that left no record of its own
+			results: { clean: 'exit-code' }
 		});
-		expect(parseUnitStates('')).toEqual({ active: [], triggers: {} });
+		expect(parseUnitStates('')).toEqual({ active: [], triggers: {}, results: {} });
 	});
 });
 
@@ -231,5 +234,21 @@ describe('readRunLog', () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+// audit 2026-12-23: a "disable" that answered 1 counted as "the timer was not there"; a task the
+// owner had switched off went on running at its times, and the panel showed it as off
+describe('the timers that are still on after they were switched off', () => {
+	it('are those that wait for their time or start with the server', () => {
+		const out = [
+			'Id=atc-task-report.timer\nActiveState=active\nUnitFileState=disabled',
+			'Id=atc-task-clean.timer\nActiveState=inactive\nUnitFileState=enabled',
+			'Id=atc-task-gone.timer\nActiveState=inactive\nUnitFileState=',
+			'Id=atc-task-off.timer\nActiveState=inactive\nUnitFileState=disabled',
+			'Id=other.timer\nActiveState=active\nUnitFileState=enabled'
+		].join('\n\n');
+		expect(parseTimersOn(out)).toEqual(['clean', 'report']);
+		expect(parseTimersOn('')).toEqual([]);
 	});
 });

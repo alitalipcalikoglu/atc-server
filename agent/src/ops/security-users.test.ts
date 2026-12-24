@@ -31,6 +31,12 @@ vi.mock('../exec.ts', () => ({
 	}
 }));
 
+// a server without sshd, whatever the machine of the test has: its accounts are managed too
+vi.mock('../os/files.ts', async (actual) => ({
+	...(await actual<typeof import('../os/files.ts')>()),
+	hasProgram: (name: string) => Promise.resolve(name !== 'sshd')
+}));
+
 import { callOp } from './op-call.ts';
 import { sudoEntries } from './security.ts';
 

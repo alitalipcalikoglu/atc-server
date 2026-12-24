@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	backupArgs,
 	assetFor,
+	checkOutcome,
+	notForgotten,
 	exitMeaning,
 	forgetArgs,
 	initLock,
@@ -401,5 +403,54 @@ describe('repairing a repository', () => {
 	it('builds the index anew, or writes the damaged snapshots again without what is lost', () => {
 		expect(repairArgs('index')).toEqual(['repair', 'index']);
 		expect(repairArgs('snapshots')).toEqual(['repair', 'snapshots', '--forget']);
+	});
+});
+
+// audit 2026-12-23: restic ends a forget with 3 when it removed some snapshots and not others;
+// all of them counted as gone
+describe('a forget that left snapshots behind', () => {
+	const run = { code: 3, stderr: 'unable to remove 7c1e pack file\n', exitError: null };
+
+	it('names the ones the repository still has, by the ids that were asked for', () => {
+		const there = new Set(['a'.repeat(64), 'c'.repeat(64)]);
+		const e = notForgotten(['aaaaaaaa', 'bbbbbbbb', 'c'.repeat(64)], there, run);
+		expect(e.code).toBe('exec_failed');
+		expect(e.message).toBe(
+			'restic forget: 2 of 3 snapshots were not removed (aaaaaaaa, cccccccc): unable to remove 7c1e pack file'
+		);
+		expect(e.detail).toEqual({ exit: 3, left: ['aaaaaaaa', 'c'.repeat(64)] });
+	});
+
+	it('is still not a clean end when every snapshot went', () => {
+		const e = notForgotten(['aaaaaaaa'], new Set(), run);
+		expect(e.message).toContain('ended with a warning after the snapshots were removed');
+		expect(e.detail).toEqual({ exit: 3, left: [] });
+	});
+});
+
+// audit 2026-12-23: a check that could not run at all ended with 1 like one that found damage, and
+// was recorded as "1 error in the repository"
+describe('the outcome of a check', () => {
+	const ended = (code: number, stderr = '') => ({ code, stdout: '', stderr, exitError: null });
+
+	it('is what the summary of restic says', () => {
+		expect(checkOutcome(ended(0), { num_errors: 0, suggest_prune: true })).toEqual({
+			ok: true,
+			errors: 0,
+			suggestPrune: true,
+			suggestRepairIndex: false
+		});
+		expect(checkOutcome(ended(1), { num_errors: 4 }).errors).toBe(4);
+		// an older restic that says nothing of the number: damage all the same
+		expect(checkOutcome(ended(1), {}).errors).toBe(1);
+		expect(checkOutcome(ended(0), null).errors).toBe(0);
+	});
+
+	it('is the reason of restic itself when the check did not finish', () => {
+		const run = ended(1, 'Fatal: unable to create lock in backend: no space left on device\n');
+		expect(() => checkOutcome(run, null)).toThrow(
+			/no space left on device \(the check did not finish: nothing is known of the repository\)/
+		);
+		expect(() => checkOutcome(ended(11, 'repository is already locked'), null)).toThrow(/locked/);
 	});
 });

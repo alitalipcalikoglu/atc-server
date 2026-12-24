@@ -285,7 +285,17 @@ defineOp('tasks.sync', async (p) => {
 			okCodes: [0, 1, 5]
 		});
 	}
+	// A timer systemd did not stop goes on starting its task: the files of such a task stay (a
+	// unit without its script would only fail at every start) and the task is told as a problem,
+	// where "disable" answering 1 used to count as "it was not there" (audit 2026-12-23).
+	const stuck = new Set(await timersOn(stale));
+	for (const id of stuck)
+		problems.push({
+			id,
+			error: 'its timer could not be stopped: the task still runs at its times'
+		});
 	for (const id of stale) {
+		if (stuck.has(id)) continue;
 		await rm(unitPath(id, 'timer'), { force: true });
 		await rm(unitPath(id, 'service'), { force: true });
 		await rm(`${SCRIPT_DIR}/${id}.sh`, { force: true });
@@ -299,8 +309,47 @@ defineOp('tasks.sync', async (p) => {
 			timeoutMs: 60_000,
 			okCodes: [0, 1, 5]
 		});
+	const offIds = off.map((u) => u.slice(PREFIX.length, -'.timer'.length));
+	for (const id of await timersOn(offIds))
+		problems.push({
+			id,
+			error: 'its timer could not be stopped: the task still runs at its times'
+		});
 	return { problems };
 });
+
+/** The tasks among `ids` whose timer waits for its time or is set to start with the server. */
+export function parseTimersOn(out: string): string[] {
+	const on: string[] = [];
+	for (const block of out.split(/\n\s*\n/)) {
+		const get = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
+		const m = /^atc-task-([a-z0-9-]+)\.timer$/.exec(get('Id'));
+		if (!m) continue;
+		if (/^(active|activating)$/.test(get('ActiveState')) || /^enabled/.test(get('UnitFileState')))
+			on.push(m[1]!);
+	}
+	return on.sort();
+}
+
+async function timersOn(ids: readonly string[]): Promise<string[]> {
+	if (ids.length === 0) return [];
+	// no loose exit codes: a systemd that does not answer is not "all of them stopped"
+	const r = await exec(
+		'systemctl',
+		[
+			'show',
+			...ids.map((id) => `${PREFIX}${id}.timer`),
+			'-p',
+			'Id',
+			'-p',
+			'ActiveState',
+			'-p',
+			'UnitFileState'
+		],
+		{ timeoutMs: 15_000 }
+	);
+	return parseTimersOn(r.stdout);
+}
 
 /** Where the next read of a run log starts: the file (device:inode) and a byte offset in it. */
 export type RunCursor = { file: string; offset: number };
@@ -355,8 +404,11 @@ export async function readRunLog(
 export function parseUnitStates(out: string): {
 	active: string[];
 	triggers: Record<string, string>;
+	/** What systemd says of the last run of each task (`Result`: success, exit-code, …). */
+	results: Record<string, string>;
 } {
 	const active: string[] = [];
+	const results: Record<string, string> = {};
 	const triggers: Record<string, string> = {};
 	for (const block of out.split(/\n\s*\n/)) {
 		const get = (key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(block)?.[1]?.trim() ?? '';
@@ -365,12 +417,13 @@ export function parseUnitStates(out: string): {
 		const id = m[1]!;
 		if (m[2] === 'service') {
 			if (/^(active|activating|deactivating)$/.test(get('ActiveState'))) active.push(id);
+			if (/^[a-z-]+$/.test(get('Result'))) results[id] = get('Result');
 			continue;
 		}
 		const at = /^@(\d+)/.exec(get('LastTriggerUSec'));
 		if (at && Number(at[1]) > 0) triggers[id] = new Date(Number(at[1]) * 1000).toISOString();
 	}
-	return { active: active.sort(), triggers };
+	return { active: active.sort(), triggers, results };
 }
 
 defineOp('tasks.runs', async (p) => {
@@ -393,12 +446,14 @@ defineOp('tasks.runs', async (p) => {
 			'-p',
 			'ActiveState',
 			'-p',
-			'LastTriggerUSec'
+			'LastTriggerUSec',
+			'-p',
+			'Result'
 		],
 		{ timeoutMs: 15_000, okCodes: [0, 1] }
 	).then(
 		(r) => parseUnitStates(r.stdout),
-		() => ({ active: [], triggers: {} })
+		() => ({ active: [], triggers: {}, results: {} })
 	);
 	return { runs, cursors, ...units };
 });

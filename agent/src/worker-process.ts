@@ -247,16 +247,34 @@ export async function endLeftovers(steps: LeftoverSteps): Promise<void> {
 }
 
 const RETRY_MS = 5 * 60_000;
+/** What systemd says the slice may use: `MemoryMax=<bytes>`, or `infinity` without a limit. */
+const sliceLimit = async (): Promise<string> =>
+	(await exec('systemctl', ['show', WORKER_SLICE, '-p', 'MemoryMax'], { timeoutMs: 15_000 }))
+		.stdout;
+/** Whether that answer names a limit. */
+export const hasMemoryMax = (out: string): boolean => /^MemoryMax=[1-9]\d*$/m.test(out.trim());
 /** Limits for heavy work; without them it goes on at the lowest priority and they are tried again. */
-export async function startWorkers(retryMs = RETRY_MS): Promise<void> {
+export async function startWorkers(
+	retryMs = RETRY_MS,
+	limitOf: () => Promise<string> = sliceLimit
+): Promise<void> {
 	try {
 		await chooseExpansion();
+		// A scope in the slice is limited only when systemd has the limit of the slice: its file
+		// may not have been written, or systemd not have read it. The panel was told "limited" all
+		// the same (audit 2026-12-23). Asked of systemd itself, and read once more when it is not
+		// there: a file written at an earlier start that systemd never loaded is found here.
+		if (!hasMemoryMax(await limitOf())) {
+			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });
+			if (!hasMemoryMax(await limitOf()))
+				throw new Error(`systemd has no memory limit for ${WORKER_SLICE}`);
+		}
 		enableWorkers('scope');
 	} catch (err) {
 		// stopping all heavy work would stop the backups too: the panel tells the admin instead
-		log.error({ err }, 'heavy work has no memory limit: systemd-run does not work');
+		log.error({ err }, 'heavy work has no memory limit');
 		enableWorkers('nice');
-		setTimeout(() => void startWorkers(retryMs), retryMs).unref();
+		setTimeout(() => void startWorkers(retryMs, limitOf), retryMs).unref();
 	}
 }
 

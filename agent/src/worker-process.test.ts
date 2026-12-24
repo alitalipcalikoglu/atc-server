@@ -28,6 +28,7 @@ const {
 	leftoverUnits,
 	signalStrays,
 	startWorkers,
+	hasMemoryMax,
 	strayWorkers,
 	workerMark,
 	knownMarks,
@@ -209,7 +210,8 @@ describe('the workers of an agent that is gone', () => {
 		vi.useFakeTimers();
 		try {
 			host.systemd = -1;
-			await startWorkers(1000);
+			const limit = { out: 'MemoryMax=3075227648\n' };
+			await startWorkers(1000, () => Promise.resolve(limit.out));
 			expect(workerState()).toBe('unlimited');
 			expect(asWorker('tar', ['-x'], { uid: 1001 })).toEqual({
 				cmd: 'nice',
@@ -232,6 +234,14 @@ describe('the workers of an agent that is gone', () => {
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(workerState()).toBe('limited');
 			expect(asWorker('tar', ['-x']).cmd).toBe('systemd-run');
+			// audit 2026-12-23: systemd-run works, but systemd has no limit for the slice (its file
+			// was not written, or never read): that is not "limited"
+			limit.out = 'MemoryMax=infinity\n';
+			await startWorkers(60_000, () => Promise.resolve(limit.out));
+			expect(workerState()).toBe('unlimited');
+			expect(hasMemoryMax('MemoryMax=3075227648')).toBe(true);
+			expect(hasMemoryMax('MemoryMax=infinity')).toBe(false);
+			expect(hasMemoryMax('')).toBe(false);
 		} finally {
 			vi.useRealTimers();
 			enableWorkers('plain');

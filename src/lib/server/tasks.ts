@@ -214,7 +214,8 @@ export async function syncTasks(
 	else for (const id of changed) refused.delete(id);
 	for (const id of [...refused.keys()]) if (!keep.includes(id)) refused.delete(id);
 	for (const p of problems) refused.set(p.id, p.error);
-	const own = problems.filter((p) => changed.includes(p.id));
+	// a task that is gone and still scheduled is nobody else's: whoever removed it hears of it
+	const own = problems.filter((p) => changed.includes(p.id) || !keep.includes(p.id));
 	if (own.length) throw new TaskError(own.map((p) => p.error).join('; '));
 	if (problems.length) log.warn({ problems }, 'scheduled tasks the agent did not write');
 	return problems;
@@ -463,7 +464,8 @@ async function collectNow(db: Db): Promise<number> {
 		runs,
 		cursors,
 		active = [],
-		triggers = {}
+		triggers = {},
+		results = {}
 	} = await agent.call('tasks.runs', {
 		ids: rows.map((t) => t.id),
 		cursors: Object.fromEntries(
@@ -478,7 +480,8 @@ async function collectNow(db: Db): Promise<number> {
 		for (const [id, c] of Object.entries(cursors)) runCursors.set(id, c);
 		activeTasks.clear();
 		for (const id of active) activeTasks.add(id);
-		for (const row of rows) unrecorded(row, triggers[row.id], active.includes(row.id), db);
+		for (const row of rows)
+			unrecorded(row, triggers[row.id], active.includes(row.id), db, Date.now(), results[row.id]);
 	};
 	// a run that ended before the newest recorded one was taken already, even if the history no
 	// longer keeps it (the agent's log lists more runs than the history keeps)
@@ -517,6 +520,8 @@ async function collectNow(db: Db): Promise<number> {
 
 /** How long after its time a run must have left a record before the panel says it did not. */
 const RECORD_GRACE_MS = 3 * 60_000;
+/** The result of a run the recorder left no line of. */
+export const UNRECORDED = 'unrecorded';
 /** Triggers already reported, by task: said once, not every minute. */
 const reported = new Map<string, string>();
 
@@ -531,9 +536,11 @@ export function unrecorded(
 	trigger: string | undefined,
 	running: boolean,
 	db: Db = getDb(),
-	now = Date.now()
+	now = Date.now(),
+	/** What systemd says of the last run of the unit, when the agent read it. */
+	result?: string
 ): boolean {
-	if (!trigger || running || !row.enabled || row.notify === 'never') return false;
+	if (!trigger || running || !row.enabled) return false;
 	const at = Date.parse(trigger);
 	if (!Number.isFinite(at) || now - at < RECORD_GRACE_MS || reported.get(row.id) === trigger)
 		return false;
@@ -553,6 +560,22 @@ export function unrecorded(
 		.get();
 	if (seen) return false;
 	reported.set(row.id, trigger);
+	// in the history as a run of its own, so that the page shows the gap and not only a notification
+	// somebody may have missed (audit 2026-12-23); found again by its time after a restart
+	db.insert(taskRun)
+		.values({
+			taskId: row.id,
+			inv: `unrecorded-${row.id}-${at}`,
+			startedAt: new Date(at).toISOString(),
+			finishedAt: null,
+			ok: false,
+			result: UNRECORDED,
+			code: null,
+			output: `(no record of this run was written; systemd says of the last run: ${result ?? 'nothing'})`
+		})
+		.onConflictDoNothing()
+		.run();
+	if (row.notify === 'never') return true;
 	fire(
 		'task.failed',
 		row.id,

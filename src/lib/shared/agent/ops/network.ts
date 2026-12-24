@@ -150,7 +150,8 @@ export const networkOps = {
 	},
 	'fail2ban.config.set': {
 		params: fail2banConfig.strict(),
-		result: z.object({ ok: z.literal(true) })
+		/** `notUnbanned`: addresses now on the ignore list whose ban could not be lifted. */
+		result: z.object({ ok: z.literal(true), notUnbanned: z.array(z.string()).default([]) })
 	},
 	'fail2ban.ban': {
 		params: z

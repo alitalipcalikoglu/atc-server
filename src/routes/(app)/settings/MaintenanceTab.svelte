@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Settings › Maintenance: how long the panel keeps its own records and a way to prune them now.
+	import { sizeLabel } from '#lib/size-label.js';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { enhance } from '$app/forms';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
@@ -113,7 +114,7 @@
 	};
 	const unitOf = (u: 'mb' | 'count' | 'days') =>
 		u === 'mb' ? 'MB' : u === 'days' ? m.maintenance_unit_days() : m.maintenance_unit_count();
-	const logBytes = (kind: LogKind): number =>
+	const logBytes = (kind: LogKind): number | null =>
 		logs === null
 			? 0
 			: kind === 'apps'
@@ -130,7 +131,7 @@
 	type LogEntry = {
 		kind: LogKind | 'restores' | 'cache';
 		label: string;
-		bytes: number;
+		bytes: number | null;
 		limit: string;
 	};
 	/** The log files, and the finished restores that take disk space beside them. */
@@ -399,7 +400,7 @@
 				{
 					label: m.maintenance_col_size(),
 					right: true,
-					text: (l: LogEntry) => formatBytes(l.bytes)
+					text: (l: LogEntry) => sizeLabel(l.bytes)
 				},
 				{ label: m.maintenance_col_limit(), hideBelow: 'md', text: (l: LogEntry) => l.limit }
 			]}
@@ -411,7 +412,7 @@
 						fields={{ target: 'cache' }}
 						label={m.maintenance_log_clear()}
 						title={m.maintenance_cache_clear_title()}
-						description={m.maintenance_cache_clear_desc({ size: formatBytes(l.bytes) })}
+						description={m.maintenance_cache_clear_desc({ size: sizeLabel(l.bytes) })}
 						confirmLabel={m.maintenance_log_clear_confirm()}
 						done={() => m.maintenance_cache_cleared()}
 					/>
@@ -421,7 +422,7 @@
 						fields={{ target: l.kind }}
 						label={m.maintenance_log_clear()}
 						title={m.maintenance_log_clear_title({ kind: l.label })}
-						description={m.maintenance_log_clear_desc({ size: formatBytes(l.bytes) })}
+						description={m.maintenance_log_clear_desc({ size: sizeLabel(l.bytes) })}
 						confirmLabel={m.maintenance_log_clear_confirm()}
 						done={clearedText}
 					/>

@@ -98,6 +98,10 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			throw new Error(m.security_error_ssh_denied({ command: d.command ?? '' }), { cause: err });
 		if (d?.reason === 'ssh_down')
 			throw new Error(m.security_error_ssh_down({ unit: d.unit ?? '' }), { cause: err });
+		if (d?.reason === 'ssh_unread')
+			throw new Error(m.security_error_ssh_unread({ command: d.command ?? 'sshd -T' }), {
+				cause: err
+			});
 		if (d?.reason === 'ssh_port_shut')
 			throw new Error(m.security_error_ssh_port_shut({ port: d.port ?? 0 }), { cause: err });
 		if (d?.reason === 'undoing') throw new Error(m.security_error_undoing(), { cause: err });
@@ -294,10 +298,14 @@ export const sshAction = readingFirst('ssh', async (event: RequestEvent): Promis
 		'ssh.config',
 		'sshd',
 		async () => {
-			await refusalSaid(setSshConfig(patch));
+			const set = await refusalSaid(setSshConfig(patch));
 			// SSH only from the VPN: the guard follows the port, or the new one is open to everyone
 			if (patch.port !== undefined && listRules().some((r) => r.kind === 'ssh')) await applyVpn();
-			return { port: next.port };
+			const [unsynced] = set.warnings ?? [];
+			return {
+				port: next.port,
+				...(unsynced ? { warning: m.security_ssh_saved_f2b({ reason: unsynced }) } : {})
+			};
 		},
 		patch
 	);
@@ -523,8 +531,10 @@ export const fail2banConfigAction = readingFirst(
 			'fail2ban.config',
 			'fail2ban',
 			async () => {
-				await setFail2banConfig(config);
-				return {};
+				const { notUnbanned = [] } = await setFail2banConfig(config);
+				return notUnbanned.length
+					? { warning: m.security_f2b_config_saved_banned({ ips: notUnbanned.join(', ') }) }
+					: {};
 			},
 			config
 		);

@@ -195,7 +195,8 @@ export const load: PageServerLoad = async (event) => {
 						dbChange: parseDbChange(d.dbChange),
 						// folders that could not be listed are not folders that are gone
 						onDisk: dirsUnread ? undefined : dirOf(d.releaseDir) !== undefined,
-						bytes: dirOf(d.releaseDir)?.bytes ?? null
+						bytes: dirOf(d.releaseDir)?.bytes ?? null,
+						partial: dirOf(d.releaseDir)?.partial === true
 					}))
 				: [],
 		cleanup:

@@ -209,7 +209,9 @@ export const backupOps = {
 			totalSize: nonNeg,
 			totalFileCount: nonNeg,
 			snapshotsCount: nonNeg,
-			rawSize: nonNeg.nullable()
+			rawSize: nonNeg.nullable(),
+			/** The second count failed: `totalSize` is what the repository stores, no files counted. */
+			incomplete: z.boolean().optional()
 		})
 	},
 	'restic.unlock': {

@@ -63,6 +63,7 @@ export const securityOps = {
 		result: sshConfig.extend(undoFields)
 	},
 	'ssh.config.set': {
+		// `warnings`: what did not follow the change (fail2ban still on the old port), for the user
 		// Writes /etc/ssh/sshd_config.d/10-atc.conf, validates with sshd -t, reloads. Refuses to turn
 		// password login off while no sudo-capable user has an authorized key.
 		params: z
@@ -72,7 +73,7 @@ export const securityOps = {
 				passwordAuthentication: z.boolean().optional()
 			})
 			.strict(),
-		result: sshConfig.extend(undoFields)
+		result: sshConfig.extend(undoFields).extend({ warnings: z.array(z.string()).default([]) })
 	},
 	'ssh.keys.list': {
 		// `lines`: with the line of each key as the file has it (a backup needs the key itself)

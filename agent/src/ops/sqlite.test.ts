@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { callOp } from './op-call.ts';
-import { copyWhole, holdsWrites, ONE_GO_MAX_MS } from './sqlite.ts';
+import { copyWhole, holdsWrites, noOwners, ONE_GO_MAX_MS } from './sqlite.ts';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-sqlite-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -153,8 +153,39 @@ describe('copies of SQLite files', () => {
 		const restored = join(base, `restored${n}`);
 		mkdirSync(restored);
 		symlinkSync(outside, join(restored, 'data'));
-		expect((await callOp('sqlite.putBack', { from: target, to: restored })).files).toEqual([]);
+		const back = await callOp('sqlite.putBack', { from: target, to: restored });
+		expect(back.files).toEqual([]);
+		// audit 2026-12-23: what was passed over is told, with why
+		expect(back.skipped).toEqual([
+			{
+				path: join(restored, 'data/app.db'),
+				reason: 'its folder is not there, or is not a plain folder'
+			}
+		]);
 		expect(readFileSync(join(outside, 'app.db'), 'utf8')).toBe('mine');
+	});
+
+	// audit 2026-12-23: a copy whose place held a folder or a link was passed over without a word,
+	// and a database that could not be given to its owner stayed root's and counted as put back
+	it('names a copy whose place holds something else, and lets only a disk without owners keep root', async () => {
+		const copy = join(target, 'data/app.db');
+		mkdirSync(dirname(copy), { recursive: true });
+		writeFileSync(copy, 'copy');
+		const restored = join(base, `restored${n}`);
+		mkdirSync(join(restored, 'data/app.db'), { recursive: true });
+		const back = await callOp('sqlite.putBack', { from: target, to: restored });
+		expect(back.files).toEqual([]);
+		expect(back.skipped).toEqual([
+			{
+				path: join(restored, 'data/app.db'),
+				reason: 'something that is not a plain file is in its place'
+			}
+		]);
+		const refused = (code: string) => Object.assign(new Error(code), { code });
+		expect(noOwners(refused('EPERM'))).toBe(true);
+		expect(noOwners(refused('ENOTSUP'))).toBe(true);
+		expect(noOwners(refused('EIO'))).toBe(false);
+		expect(noOwners(refused('EROFS'))).toBe(false);
 	});
 
 	it('copies a database that is written to all the time', async () => {

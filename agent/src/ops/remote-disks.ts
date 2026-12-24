@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { notUndone } from '../undone.ts';
 import { totalmem } from 'node:os';
 import { REMOTE_DISKS_DIR } from '../../../src/lib/shared/sensitive-paths.ts';
 import { cleanup } from '../cancel.ts';
@@ -465,16 +466,45 @@ async function trial(d: RemoteDisk, emit: Emit, previousHosts: string | null): P
 	}
 }
 
+/** Asks systemd, or tells it something that may find nothing to do (a unit that is not there). */
 const systemctl = (args: string[], timeoutMs = 100_000) =>
 	exec('systemctl', args, { timeoutMs, okCodes: [0, 1, 3, 4, 5] });
+/**
+ * Tells systemd something that must happen. The loose codes above are what a question needs; used
+ * for changes too, an `enable` that failed left a disk that mounted now and not after the next
+ * restart of the server, with the job ended as done (audit 2026-12-23).
+ */
+const systemctlDo = (args: string[], timeoutMs = 100_000) => exec('systemctl', args, { timeoutMs });
 
-/** Creates the empty mount folder; `+i` is refused by some file systems, which is no reason to stop. */
-async function prepareFolder(path: string): Promise<void> {
-	if (await isMounted(path)) return;
+/** Enables the unit and looks whether systemd has it so: it starts with the server, or it does not. */
+async function enableUnit(name: string): Promise<void> {
+	await systemctlDo(['enable', unitName(name)]);
+	const r = await systemctl(['is-enabled', unitName(name)]);
+	if (!enabledState(r.stdout))
+		throw new AgentError(
+			'exec_failed',
+			`${unitName(name)} is not set to start with the server (${r.stdout.trim() || 'no answer'})`
+		);
+}
+/** What `systemctl is-enabled` says of a unit that starts with the server. */
+export const enabledState = (out: string): boolean =>
+	/^(enabled|enabled-runtime)$/.test(out.trim());
+
+/** What the user is told when the empty mount folder could not be closed to writing. */
+export const UNGUARDED_FOLDER =
+	'the empty folder could not be closed to writing (the file system refuses it): while the disk is not connected, what is written there lands on the disk of the server';
+
+/**
+ * Creates the empty mount folder. `+i` is refused by some file systems, which is no reason to
+ * stop; false then, so that the owner hears that the folder is not guarded.
+ */
+async function prepareFolder(path: string): Promise<boolean> {
+	if (await isMounted(path)) return true;
 	await mkdir(path, { recursive: true, mode: 0o755 });
 	if ((await readdir(path)).length > 0)
 		throw new AgentError('conflict', `${path}: the folder is not empty`);
-	await exec('chattr', ['+i', path], { okCodes: [0, 1] });
+	const r = await exec('chattr', ['+i', path], { okCodes: [0, 1] }).catch(() => null);
+	return r?.code === 0;
 }
 
 async function unitError(name: string): Promise<string | null> {
@@ -513,8 +543,13 @@ async function teardown(name: string): Promise<void> {
 	const path = mountPath(name);
 	await systemctl(['disable', '--now', unitName(name)]);
 	if (await isMounted(path)) await exec('umount', ['-l', path]);
+	// a unit systemd still has enabled would be started at the next boot from a file that is gone
+	// by then only if the removal below works: looked at before the file goes
+	const still = await systemctl(['is-enabled', unitName(name)]);
+	if (enabledState(still.stdout))
+		throw new AgentError('exec_failed', `${unitName(name)} could not be switched off`);
 	await rm(`${UNIT_DIR}/${unitName(name)}`, { force: true });
-	await systemctl(['daemon-reload']);
+	await systemctlDo(['daemon-reload']);
 	await systemctl(['reset-failed', unitName(name)]);
 	if (await isMounted(path)) throw new AgentError('conflict', `${path}: still mounted`);
 	await exec('chattr', ['-i', path], { okCodes: [0, 1] });
@@ -628,11 +663,11 @@ export async function watchRemoteDisks(): Promise<void> {
 		changed = true;
 		if (unit === null) back.push(name);
 	}
-	if (changed) await systemctl(['daemon-reload']);
+	if (changed) await systemctlDo(['daemon-reload']);
 	for (const name of back) {
 		await prepareFolder(mountPath(name));
 		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });
-		await systemctl(['enable', unitName(name)]);
+		await enableUnit(name);
 		await systemctl(['reset-failed', unitName(name)]);
 		await systemctl(['start', '--no-block', unitName(name)]);
 		log.info({ name }, 'remote disk unit written again');
@@ -744,6 +779,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 
 	const backup = known ? `/run/atc-server/disk-old-${randomBytes(6).toString('hex')}` : null;
 	const oldUnit = await readFile(unit, 'utf8').catch(() => null);
+	let backupKept = false;
 	if (backup) await cp(dir, backup, { recursive: true, mode: 0 });
 	try {
 		ctx.emit('log', { line: `mounting ${mountPath(name)}` });
@@ -757,27 +793,42 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		if (moved) await rm(cacheDir(name), { recursive: true, force: true });
 		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });
 		await writeFile(unit, unitFile(disk), { mode: 0o644 });
-		await systemctl(['daemon-reload']);
-		await prepareFolder(mountPath(name));
-		await systemctl(['enable', unitName(name)]);
+		await systemctlDo(['daemon-reload']);
+		if (!(await prepareFolder(mountPath(name)))) warnings.push(UNGUARDED_FOLDER);
+		await enableUnit(name);
 		await restartAndWait(name);
 	} catch (e) {
-		await cleanup(async () => {
+		const failed = await cleanup(async () => {
 			if (backup && oldUnit !== null) {
 				await systemctl(['stop', unitName(name)]);
 				await rm(dir, { recursive: true, force: true });
 				await cp(backup, dir, { recursive: true });
 				await chmod(dir, 0o700);
 				await writeFile(unit, oldUnit, { mode: 0o644 });
-				await systemctl(['daemon-reload']);
+				await systemctlDo(['daemon-reload']);
 				await systemctl(['reset-failed', unitName(name)]);
 				await systemctl(['restart', '--no-block', unitName(name)]);
 				ctx.emit('log', { line: 'the previous settings are back in use' });
 			} else await teardown(name);
-		});
-		throw e;
+		}).then(
+			() => null,
+			(err: unknown) => ({ err })
+		);
+		if (failed === null) throw e;
+		// The copy of the settings of before is the only one left: it stays where it is, named in
+		// the error, instead of going with the `finally` below (audit 2026-12-23).
+		const kept = backup && oldUnit !== null ? backup : null;
+		backupKept = kept !== null;
+		throw notUndone(e, [
+			{
+				what: kept
+					? `the settings of ${name} of before (a copy is in ${kept} until the server restarts)`
+					: `what was written for ${name}`,
+				err: failed.err
+			}
+		]);
 	} finally {
-		if (backup) await rm(backup, { recursive: true, force: true });
+		if (backup && !backupKept) await rm(backup, { recursive: true, force: true });
 	}
 	log.info({ name, kind: disk.kind }, 'remote disk mounted');
 	return { ok: true as const, ...(warnings.length ? { warnings } : {}) };

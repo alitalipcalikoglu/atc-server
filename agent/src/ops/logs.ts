@@ -97,13 +97,17 @@ export function parseSize(text: string): number {
 	return Math.round(Number(m[1]) * unit);
 }
 
-async function journalUsage(): Promise<number> {
+/** Bytes of the journal; null when journalctl did not say: unknown is not "0 B" (audit 2026-12-23). */
+async function journalUsage(): Promise<number | null> {
 	const r = await exec('journalctl', ['--disk-usage'], {
 		env: SYSTEMCTL_ENV,
 		timeoutMs: 15_000
 	}).catch(() => null);
-	return r ? parseSize(r.stdout) : 0;
+	return r && /[\d.]+\s*[KMGT]?i?B?/i.test(r.stdout) ? parseSize(r.stdout) : null;
 }
+/** What a clean-up freed; null when one of the two sizes is not known. */
+export const freed = (before: number | null, after: number | null): number | null =>
+	before === null || after === null ? null : Math.max(0, before - after);
 
 defineOp('logs.usage', async ({ parts }) => {
 	const want = (p: 'apps' | 'docker' | 'journal') => !parts || parts.includes(p);
@@ -133,10 +137,10 @@ defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
 		env: SYSTEMCTL_ENV,
 		timeoutMs: 30_000
 	});
+	// only 0: a clean-up that failed was passed over and the settings answered "saved"
 	await exec('journalctl', [`--vacuum-time=${journalDays}d`, `--vacuum-size=${journalMaxMb}M`], {
 		env: SYSTEMCTL_ENV,
-		timeoutMs: 60_000,
-		okCodes: [0, 1]
+		timeoutMs: 60_000
 	});
 	return { ok: true as const };
 });
@@ -262,18 +266,11 @@ defineOp('logs.trimDocker', async ({ maxBytes }) => {
 defineOp('logs.clear', async ({ target, id }) => {
 	if (target === 'journal') {
 		const before = await journalUsage();
-		await exec('journalctl', ['--rotate'], {
-			env: SYSTEMCTL_ENV,
-			timeoutMs: 30_000,
-			okCodes: [0, 1]
-		});
-		await exec('journalctl', ['--vacuum-time=1s'], {
-			env: SYSTEMCTL_ENV,
-			timeoutMs: 60_000,
-			okCodes: [0, 1]
-		});
-		const after = await journalUsage();
-		return { ok: true as const, freedBytes: Math.max(0, before - after) };
+		// only 0, with what journalctl said: a clean-up that failed answered "cleared, 0 B freed"
+		// (audit 2026-12-23)
+		await exec('journalctl', ['--rotate'], { env: SYSTEMCTL_ENV, timeoutMs: 30_000 });
+		await exec('journalctl', ['--vacuum-time=1s'], { env: SYSTEMCTL_ENV, timeoutMs: 60_000 });
+		return { ok: true as const, freedBytes: freed(before, await journalUsage()) };
 	}
 	if (target === 'docker') {
 		if (!id) throw new AgentError('bad_request', 'container id missing');

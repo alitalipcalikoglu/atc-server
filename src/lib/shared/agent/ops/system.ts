@@ -394,7 +394,10 @@ export const systemOps = {
 					cpuPct: z.number()
 				})
 			),
-			paths: z.array(z.object({ path: z.string(), bytes: nonNeg }))
+			/** `incomplete`: a part of the folder could not be read, the figure is a lower bound. */
+			paths: z.array(
+				z.object({ path: z.string(), bytes: nonNeg, incomplete: z.boolean().optional() })
+			)
 		})
 	},
 	'system.unitRestarts': {

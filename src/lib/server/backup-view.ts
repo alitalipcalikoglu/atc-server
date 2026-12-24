@@ -123,7 +123,7 @@ export type RepoView = {
 	/** The newest file backup in it. */
 	last: RunView | null;
 	/** Size and snapshot count as restic measured them; null when that is unknown. */
-	stats: { size: number; snapshots: number; at: string } | null;
+	stats: { size: number; snapshots: number; at: string; partial?: boolean } | null;
 };
 function pauseView(chosen: readonly string[]): BackupData['pause'] {
 	const choices = pauseChoices();
@@ -386,6 +386,7 @@ export async function loadBackups(
 					? {
 							size: stats.value.totalSize,
 							snapshots: stats.value.snapshotsCount,
+							...(stats.value.incomplete ? { partial: true } : {}),
 							at: new Date(stats.at).toISOString()
 						}
 					: null

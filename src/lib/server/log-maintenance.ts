@@ -8,7 +8,7 @@ type Agent = Pick<typeof realAgent, 'call'>;
 export type LogUsage = {
 	appsBytes: number;
 	dockerBytes: number;
-	journalBytes: number;
+	journalBytes: number | null;
 	/** Apps whose logs are neither limited nor cleared: their log folder is not in its safe layout. */
 	skipped?: string[];
 };
@@ -71,7 +71,7 @@ export async function clearLogs(
 	target: LogKind,
 	id?: string,
 	a: Agent = realAgent
-): Promise<{ freedBytes: number; skipped?: string[] }> {
+): Promise<{ freedBytes: number | null; skipped?: string[] }> {
 	const r = await a.call('logs.clear', id ? { target, id } : { target }, { timeoutMs: 120_000 });
 	return { freedBytes: r.freedBytes, ...(r.skipped?.length ? { skipped: r.skipped } : {}) };
 }
