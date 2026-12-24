@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
-import { docker, PANEL_ENV, quietly, SOCKET, tree, type State } from './lib.js';
+import { docker, PANEL_ENV, quietly, SOCKET, tree, type State, needs } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -63,10 +63,10 @@ import { provisionSite, runSiteDeploy, siteDir } from '#lib/server/site-deploy.j
 import { createSite, getSite } from '#lib/server/sites.js';
 
 const ready = existsSync(SOCKET) && process.getuid?.() === 0;
-if (!ready)
-	console.warn(
-		`backup-restore.real: skipped, it needs root and the agent socket ${SOCKET} (an installed ATC Server)`
-	);
+needs(
+	ready,
+	`backup-restore.real: skipped, it needs root and the agent socket ${SOCKET} (an installed ATC Server)`
+);
 
 const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
 const BOX = `${NAME}-box`;

@@ -90,7 +90,7 @@
 					type="submit"
 					loading={send.busy}
 					{disabled}
-					class="tap bg-destructive text-on-accent hover:bg-destructive/90"
+					class="tap bg-danger-solid text-on-accent hover:bg-danger-solid/90"
 				>
 					{submitLabel}
 				</LoadingButton>

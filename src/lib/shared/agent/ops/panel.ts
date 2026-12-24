@@ -4,10 +4,6 @@ import { z } from 'zod';
 
 export const panelOps = {
 	// ---- panel (its own env file; the panel cannot write /etc/atc-server itself) ----------------
-	'panel.config.get': {
-		params: z.object({}).strict(),
-		result: z.object({ origin: z.string(), domain: z.string().nullable(), tls: z.boolean() })
-	},
 	'panel.config.set': {
 		// Rewrites ORIGIN/DOMAIN/SESSION_SECURE in panel.env (atomic, other keys kept).
 		params: z

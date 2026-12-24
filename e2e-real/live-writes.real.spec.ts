@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { docker, PANEL_ENV, quietly, SOCKET, type State } from './lib.js';
+import { docker, PANEL_ENV, quietly, SOCKET, type State, needs } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -55,7 +55,7 @@ import { follow, type Job } from '#lib/server/jobs.js';
 import { restoreItem } from '#lib/server/restore-item.js';
 
 const ready = existsSync(SOCKET) && process.getuid?.() === 0;
-if (!ready) console.warn(`live-writes.real: skipped, it needs root and the agent socket ${SOCKET}`);
+needs(ready, `live-writes.real: skipped, it needs root and the agent socket ${SOCKET}`);
 
 const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
 const PW = randomBytes(12).toString('hex');

@@ -29,7 +29,8 @@ export type Endpoint = {
 	method: 'GET' | 'POST';
 	/** `{name}` marks a path parameter. */
 	path: string;
-	scope: ApiScope | null;
+	/** Every endpoint needs one: an endpoint without a scope was open to any key (audit 2026-12-23). */
+	scope: ApiScope;
 	summary: string;
 	params?: z.ZodObject;
 	query?: z.ZodObject;

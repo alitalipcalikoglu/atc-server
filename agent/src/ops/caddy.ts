@@ -81,12 +81,6 @@ defineOp('caddy.status', async () => {
 	return { running, version, configLoaded };
 });
 
-defineOp('caddy.config.get', async () => {
-	const r = await adminRequest('GET', '/config/');
-	if (r.status !== 200) throw new AgentError('exec_failed', `caddy admin returned ${r.status}`);
-	return { config: JSON.parse(r.body || 'null') as unknown };
-});
-
 export function parseLoadError(body: string): string {
 	try {
 		const j = JSON.parse(body) as { error?: string };
@@ -221,23 +215,6 @@ defineOp('caddy.config.check', async ({ config, staged }) => {
 	}
 });
 
-defineOp('caddy.upstreams', async () => {
-	const r = await adminRequest('GET', '/reverse_proxy/upstreams');
-	if (r.status !== 200) throw new AgentError('exec_failed', `caddy admin returned ${r.status}`);
-	const list = JSON.parse(r.body || '[]') as {
-		address: string;
-		num_requests: number;
-		fails: number;
-	}[];
-	return {
-		upstreams: list.map((u) => ({
-			address: u.address,
-			numRequests: u.num_requests,
-			fails: u.fails
-		}))
-	};
-});
-
 export function parseCert(pem: string, path: string) {
 	const c = new X509Certificate(pem);
 	const sans = (c.subjectAltName ?? '')
@@ -256,11 +233,6 @@ export function parseCert(pem: string, path: string) {
 		path
 	};
 }
-
-defineOp('caddy.reload', async () => {
-	await exec('systemctl', ['reload', 'caddy'], { timeoutMs: 60_000 });
-	return { ok: true as const };
-});
 
 /** Where Caddy keeps the root certificate of its own authority (the key beside it is never read). */
 export const authorityRoot = (dataDir = CADDY_DATA_DIR): string =>

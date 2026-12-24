@@ -6,6 +6,7 @@ vi.mock('./config.js', async (importOriginal) => {
 });
 
 import { createDb, runMigrations } from './db/index.js';
+import { auditLog } from './db/schema.js';
 import {
 	accountRepos,
 	accountToken,
@@ -60,10 +61,14 @@ describe('git accounts (fake GitHub)', () => {
 
 	it('runs the device flow to a stored oauth account', async () => {
 		const db = freshDb();
-		const s = await startDeviceFlow('Iv1.fakeclient', db);
+		const s = await startDeviceFlow('Iv1.fakeclient', db, { actor: 'admin', ip: '203.0.113.9' });
 		expect(s).toMatchObject({ status: 'pending', userCode: 'ABCD-1234' });
 		await vi.waitFor(() => expect(getDeviceSession(s.id)?.status).toBe('done'), { timeout: 5000 });
 		expect(getDeviceSession(s.id)?.accountId).toBe('octocat');
+		// audit 2026-12-23: the account added in the background was in no line of the audit log
+		expect(db.select().from(auditLog).all()).toMatchObject([
+			{ actor: 'admin', action: 'git.account.add', target: 'octocat', ip: '203.0.113.9' }
+		]);
 		expect(listGitAccounts(db)[0]).toMatchObject({
 			tokenKind: 'oauth',
 			oauthClientId: 'Iv1.fakeclient'

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { createSite, siteInput } from './sites.js';
 import { JobConflictError, getJob, resetJobs, startJob, type Job } from './jobs.js';
+import { entered, jobsEnded } from './jobs-testing.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	archiveName,
@@ -27,7 +28,6 @@ const okOutcome: DeployOutcome = {
 	commit: null,
 	error: null
 };
-const settle = () => new Promise((r) => setTimeout(r, 10));
 
 describe('deploy jobs', () => {
 	beforeEach(() => {
@@ -49,13 +49,13 @@ describe('deploy jobs', () => {
 			})
 		};
 		const job = startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
-		await settle();
+		await entered(runners.site);
 		expect(() => startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners)).toThrow(
 			JobConflictError
 		);
 		expect(getJob(job.id)?.lines).toEqual(['cloning']);
 		release!();
-		await settle();
+		await jobsEnded();
 		expect(getJob(job.id)).toMatchObject({ status: 'ok', result: okOutcome });
 	});
 
@@ -71,19 +71,22 @@ describe('deploy jobs', () => {
 			)
 		};
 		const job = startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
-		await settle();
+		await jobsEnded();
 		expect(getJob(job.id)).toMatchObject({ status: 'failed', error: 'health check failed' });
 	});
 
 	// a deploy started while the site was being deleted wrote into the folder that went away
 	it('refuses a deploy while the site is being deleted', async () => {
 		let finish = (): void => undefined;
-		startJob(deleteJobKind('site', 'blog'), () => new Promise<void>((r) => (finish = r)));
+		const deleting = vi.fn(() => new Promise<void>((r) => (finish = r)));
+		startJob(deleteJobKind('site', 'blog'), deleting);
 		expect(() => startDeploy('site', 'blog', { kind: 'git', actor: 'admin' })).toThrow(
 			m.deploy_error_deleting()
 		);
+		// the job's work starts a turn after the job: ended before that, it was never let go
+		await entered(deleting);
 		finish();
-		await settle();
+		await jobsEnded();
 	});
 
 	it('rejects an unknown target', () => {
@@ -204,12 +207,12 @@ describe('deploy jobs', () => {
 				})
 			};
 			startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
-			await settle();
+			await entered(runners.site);
 			await expect(send('blog')).rejects.toBeInstanceOf(JobConflictError);
 			expect(upload).not.toHaveBeenCalled();
 			expect(calls).toEqual([]);
 			release!();
-			await settle();
+			await jobsEnded();
 		});
 
 		// audit 2026-12-23: an archive whose job was cancelled in the line, or whose panel ended
@@ -240,7 +243,7 @@ describe('deploy jobs', () => {
 				})
 			};
 			startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
-			await settle();
+			await entered(runners.site);
 			expect(await sweepDeployUploads(agent)).toBe(2);
 			const deleted = () => calls.filter((c) => c.op === 'fs.delete').map((c) => c.params);
 			expect(deleted()).toEqual([
@@ -252,7 +255,7 @@ describe('deploy jobs', () => {
 				}
 			]);
 			release!();
-			await settle();
+			await jobsEnded();
 			calls.length = 0;
 			expect(await sweepDeployUploads(agent)).toBe(4);
 		});
@@ -272,7 +275,7 @@ describe('deploy jobs', () => {
 					runners,
 					agent
 				);
-				await settle();
+				await jobsEnded();
 				expect(calls).toEqual([
 					{ op: 'fs.delete', params: { paths: [archive], recursive: false } }
 				]);
@@ -288,7 +291,7 @@ describe('deploy jobs', () => {
 				runners,
 				agent
 			);
-			await settle();
+			await jobsEnded();
 			expect(calls).toEqual([]);
 		});
 	});

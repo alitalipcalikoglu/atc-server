@@ -26,7 +26,7 @@
 	type="button"
 	variant="outline"
 	size="icon"
-	class="tap border-destructive/50 text-destructive hover:text-destructive"
+	class="danger-outline tap border-destructive/50 text-destructive hover:text-destructive"
 	{disabled}
 	aria-label={label}
 	title={disabled && reason ? reason : label}

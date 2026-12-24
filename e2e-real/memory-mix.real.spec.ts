@@ -20,7 +20,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SOCKET, type State } from './lib.js';
+import { SOCKET, type State, needs } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -38,7 +38,7 @@ import { WORKER_SLICE } from '../agent/src/worker.js';
 const run = promisify(execFile);
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
 const ready = existsSync(SOCKET) && existsSync(RESTIC) && process.getuid?.() === 0;
-if (!ready) console.warn(`memory-mix.real: skipped, it needs root, the agent and ${RESTIC}`);
+needs(ready, `memory-mix.real: skipped, it needs root, the agent and ${RESTIC}`);
 
 const REPOS = 5;
 const SNAPSHOTS = 200;

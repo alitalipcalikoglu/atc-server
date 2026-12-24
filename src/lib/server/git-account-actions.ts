@@ -131,7 +131,10 @@ export async function deviceStartAction(event: RequestEvent): Promise<GitOutcome
 	}
 	const { clientId } = parsed.data;
 	return guarded(event, 'account.device', clientId, async () => {
-		const session = await startDeviceFlow(clientId);
+		const session = await startDeviceFlow(clientId, undefined, {
+			actor: event.locals.user!.username,
+			ip: event.getClientAddress()
+		});
 		return { session };
 	});
 }

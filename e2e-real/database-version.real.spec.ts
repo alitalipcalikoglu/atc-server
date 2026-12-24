@@ -36,10 +36,10 @@ import {
 } from '#lib/server/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/jobs.js';
-import { checkoutAgent, docker } from './lib.js';
+import { checkoutAgent, docker, needs } from './lib.js';
 
 const ready = process.getuid?.() === 0;
-if (!ready) console.warn('database-version.real: skipped, it needs root');
+needs(ready, 'database-version.real: skipped, it needs root');
 
 const PREFIX = 'atc-real-dbv';
 const lines: string[] = [];

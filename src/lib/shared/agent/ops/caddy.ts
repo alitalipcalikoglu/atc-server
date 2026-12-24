@@ -18,7 +18,6 @@ export const caddyOps = {
 			configLoaded: z.boolean()
 		})
 	},
-	'caddy.config.get': { params: z.object({}).strict(), result: z.object({ config: z.unknown() }) },
 	'caddy.config.load': {
 		// Whole-config replace: atomic in Caddy, old config kept on error. Also written to /etc/caddy/atc.json.
 		// `staged`: a config too large for one message, handed over before with `caddy.config.part`.
@@ -44,12 +43,6 @@ export const caddyOps = {
 		// Caddy's own `validate` of a config; nothing is loaded or written.
 		params: z.object({ config: z.record(z.string(), z.unknown()).optional(), staged }).strict(),
 		result: z.object({ ok: z.boolean(), error: z.string().optional() })
-	},
-	'caddy.upstreams': {
-		params: z.object({}).strict(),
-		result: z.object({
-			upstreams: z.array(z.object({ address: z.string(), numRequests: nonNeg, fails: nonNeg }))
-		})
 	},
 	'caddy.certs': {
 		params: z.object({}).strict(),
@@ -123,7 +116,6 @@ export const caddyOps = {
 		params: z.object({ keep: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(500) }).strict(),
 		result: z.object({ ok: z.literal(true), removed: nonNeg })
 	},
-	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
 	'caddy.authority': {
 		// The root certificate of Caddy's own authority (it signs what no public authority does: the
 		// panel under an address); null while Caddy has not made one.

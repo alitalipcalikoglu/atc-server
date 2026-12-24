@@ -6,6 +6,8 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	clearLocks,
+	noteKeyChange,
+	unlock,
 	disableTwoFactor,
 	findUser,
 	openAccess,
@@ -85,6 +87,19 @@ describe('the way back into the panel', () => {
 		expect(secondFactorWait(row.id, db)).toBe(0);
 		raw.exec('drop table second_factor_lock');
 		expect(() => clearLocks(raw)).not.toThrow();
+	});
+
+	// audit 2026-12-23: these two recovery commands left no line in the audit log
+	it('writes down that root ended the locks and changed the key', () => {
+		unlock(raw);
+		noteKeyChange(raw, 7);
+		const lines = raw
+			.prepare(`select actor, action, target from audit_log where action like 'account.recover.%'`)
+			.all();
+		expect(lines).toEqual([
+			{ actor: 'root', action: 'account.recover.unlock', target: 'locks' },
+			{ actor: 'root', action: 'account.recover.key', target: '7 secrets' }
+		]);
 	});
 
 	it('ends sign-ins that are under way', async () => {

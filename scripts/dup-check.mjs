@@ -781,6 +781,69 @@ export function checkTabCards(path, text) {
 	];
 }
 
+// unnamed-field: a text field drawn without the field components has a visible label of its own
+// (`id` with a `Label for`). A field named only by `aria-label` or by its placeholder has no name
+// a sighted user can read once something is typed.
+export function checkUnnamedField(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.includes('/components/ui/')) return [];
+	const out = [];
+	for (const m of text.matchAll(/<(?:Input|Textarea)(?=[\s>/])/g)) {
+		const tag = tagAt(text, m.index);
+		const named = /(?:\s|^)(?:id=|\{id\}|aria-labelledby=|\{\.\.\.)/.test(tag);
+		if (named && /<Label(?=[\s>])/.test(text)) continue;
+		// the search box of a list of choices: the window or the field it opens from names it
+		if (/dup-check:\s*allow\s+unnamed-field[^\n]*\n\s*$/.test(text.slice(0, m.index))) continue;
+		out.push({
+			path,
+			line: text.slice(0, m.index).split('\n').length,
+			rule: 'unnamed-field',
+			message:
+				'a text field without a visible label (aria-label or placeholder only); use a field component, or id with <Label for>'
+		});
+	}
+	return out;
+}
+
+// solid-danger: white text on `bg-destructive` cannot be read in the dark theme, where that red is
+// a light text colour. A solid red surface is `bg-danger-solid`.
+export function checkSolidDanger(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.includes('/components/ui/')) return [];
+	const out = [];
+	text.split('\n').forEach((line, i) => {
+		if (/\bbg-destructive(?![\w/-])/.test(line) && /\btext-on-accent\b/.test(line))
+			out.push({
+				path,
+				line: i + 1,
+				rule: 'solid-danger',
+				message: 'white text on bg-destructive is unreadable in the dark theme; use bg-danger-solid'
+			});
+	});
+	return out;
+}
+
+// palette-tone: colours come from the theme's tokens, which have a dark mapping. A numbered tone of
+// the stock palette (`text-red-500`, `bg-slate-100`) has none and stays the same in the dark theme.
+const PALETTE_TONE =
+	/\b(?:text|bg|border|ring|fill|stroke|from|to|via|divide|outline|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/;
+export function checkPaletteTone(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.includes('/components/ui/')) return [];
+	const out = [];
+	text.split('\n').forEach((line, i) => {
+		const m = PALETTE_TONE.exec(line);
+		if (!m || /dup-check:\s*allow\s+palette-tone/.test(line)) return;
+		out.push({
+			path,
+			line: i + 1,
+			rule: 'palette-tone',
+			message: `${m[0]}: a tone of the stock palette has no dark mapping; use a theme token`
+		});
+	});
+	return out;
+}
+
 // glossary: the foreign words the glossary's last column rules out do not appear in the Turkish
 // texts. Only its words in Latin letters without Turkish ones that stand alone are looked for
 // ("volume", "container"): a Turkish word of that column ("paket", "proje") is right for another
@@ -965,6 +1028,9 @@ export function run(rootDir) {
 		out.push(...checkEarlyLoads(rel, text));
 		out.push(...checkRecordKey(rel, text));
 		out.push(...checkDangerDirect(rel, text));
+		out.push(...checkUnnamedField(rel, text));
+		out.push(...checkPaletteTone(rel, text));
+		out.push(...checkSolidDanger(rel, text));
 		out.push(...checkTabCards(rel, text));
 		out.push(...checkSearchAddress(rel, text));
 		out.push(...checkOpTable(rel, text));

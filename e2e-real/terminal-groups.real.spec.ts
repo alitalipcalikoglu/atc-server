@@ -4,9 +4,10 @@
 import { spawn } from 'node-pty';
 import { describe, expect, it } from 'vitest';
 import { asAccount } from '../agent/src/ops/terminal.ts';
+import { needs } from './lib.js';
 
 describe('a terminal opened as another account', () => {
-	it.skipIf(process.getuid?.() !== 0)(
+	it.skipIf(!needs(process.getuid?.() === 0, 'terminal-groups.real: skipped, it needs root'))(
 		'has the groups of that account and none of root',
 		async () => {
 			const started = asAccount(

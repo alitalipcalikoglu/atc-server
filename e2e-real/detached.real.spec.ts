@@ -6,9 +6,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { followDetached, forget, readState, startDetached } from '../agent/src/detached.js';
+import { needs } from './lib.js';
 
 const ready = existsSync('/run/systemd/system') && process.getuid?.() === 0;
-if (!ready) console.warn('detached.real: skipped, it needs root and systemd');
+needs(ready, 'detached.real: skipped, it needs root and systemd');
 
 describe.skipIf(!ready)('a run that outlives its reader', () => {
 	it('goes on when the reader leaves and tells the next one the rest and its end', async () => {

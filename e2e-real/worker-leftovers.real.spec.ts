@@ -21,9 +21,10 @@ import {
 	strayWorkers,
 	workersAlive
 } from '../agent/src/worker-process.js';
+import { needs } from './lib.js';
 
 const ready = existsSync('/run/systemd/system') && process.getuid?.() === 0;
-if (!ready) console.warn('worker-leftovers.real: skipped, it needs root and systemd');
+needs(ready, 'worker-leftovers.real: skipped, it needs root and systemd');
 
 describe.skipIf(!ready)('workers of an agent that is gone', () => {
 	it('are found and ended, also one that does not listen', async () => {

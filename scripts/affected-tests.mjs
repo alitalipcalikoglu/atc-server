@@ -42,7 +42,8 @@ export const isClient = (f) =>
 	) &&
 	!isServer(f) &&
 	!/\.(spec|test)\.ts$/.test(f);
-const BUDGET_SPEC = 'e2e/budget.e2e.ts';
+/** What a page may load and ask: the chosen pages in detail, and every page under one ceiling. */
+const BUDGET_SPECS = ['e2e/budget.e2e.ts', 'e2e/budget-pages.e2e.ts'];
 
 /** A helper of the browser tests: a file under e2e/ that is no test itself. */
 export const isHelper = (f) => /^e2e\/[^/]+\.ts$/.test(f) && !f.endsWith('.e2e.ts');
@@ -360,7 +361,7 @@ export function plan(base, only) {
 		sweepAll.push('the sign-in pages are accessible');
 	// code the browser loads changed: what a page may load is measured (a minute; two pages stood at
 	// their limit and 1.62.4 found out in CI)
-	if (changed.some(isClient)) picked.add(BUDGET_SPEC);
+	if (changed.some(isClient)) for (const s of BUDGET_SPECS) picked.add(s);
 	const full = fromGraph || everyTest;
 	// a whole-panel change: every browser test is CI's. Here run the tests that were changed
 	// themselves, the ones of signing in, the budget, and the tests of the parts whose own pages
@@ -373,7 +374,7 @@ export function plan(base, only) {
 	);
 	const local = new Set(changed.filter((f) => /^e2e\/.*\.e2e\.ts$/.test(f) && existsSync(f)));
 	for (const s of BOOT_SPECS) local.add(`e2e/${s}.e2e.ts`);
-	if (picked.has(BUDGET_SPEC)) local.add(BUDGET_SPEC);
+	for (const s of BUDGET_SPECS) if (picked.has(s)) local.add(s);
 	if (!everyTest) for (const f of usingHelper) local.add(f);
 	for (const spec of specs) {
 		if (spec === 'sweep.e2e.ts') continue;

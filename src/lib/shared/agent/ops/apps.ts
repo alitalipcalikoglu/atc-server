@@ -20,14 +20,6 @@ const skippedApps = z.array(z.string().max(255)).max(10_000).optional();
 
 export const appsOps = {
 	// ---- pm2 (single root daemon, apps run as their own unix users) -------------------------------
-	'pm2.status': {
-		params: z.object({}).strict(),
-		result: z.object({
-			daemon: z.boolean(),
-			version: z.string().nullable(),
-			unitActive: z.boolean()
-		})
-	},
 	'pm2.list': {
 		params: z.object({}).strict(),
 		result: z.object({ processes: z.array(pm2Process) })
@@ -221,10 +213,6 @@ export const appsOps = {
 				})
 			)
 		})
-	},
-	'job.cancel': {
-		params: z.object({ lockKey: z.string().min(1).max(512) }).strict(),
-		result: z.object({ ok: z.literal(true), cancelled: z.boolean() })
 	},
 	// ---- unix users for hosted apps ------------------------------------------------------------
 	// Scheduled tasks (src/lib/server/tasks.ts): one systemd service + timer per task.

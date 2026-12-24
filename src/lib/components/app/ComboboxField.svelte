@@ -92,6 +92,7 @@
 			{/snippet}
 		</Popover.Trigger>
 		<Popover.Content class="flex w-(--bits-popover-anchor-width) flex-col gap-2 p-2" align="start">
+			<!-- dup-check: allow unnamed-field (the filter of the field's own choices) -->
 			<Input
 				type="text"
 				{placeholder}

@@ -206,7 +206,7 @@
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.files_upload_skip()}</AlertDialog.Cancel>
 			<AlertDialog.Action
-				class="bg-destructive text-on-accent hover:bg-destructive/90"
+				class="bg-danger-solid text-on-accent hover:bg-danger-solid/90"
 				onclick={() => {
 					conflict?.resolve(true);
 					conflict = null;

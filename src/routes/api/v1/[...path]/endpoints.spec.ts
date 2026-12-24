@@ -9,10 +9,11 @@ describe('REST API v1 table', () => {
 		const keys = ENDPOINTS.map((e) => `${e.method} ${e.path}`);
 		expect(new Set(keys).size).toBe(keys.length);
 		expect(Object.keys(ENDPOINT_LABELS).sort()).toEqual([...keys].sort());
-		for (const e of ENDPOINTS) expect(e.scope === null || isApiScope(e.scope)).toBe(true);
+		// audit 2026-12-23: the test let an endpoint without a scope through
+		for (const e of ENDPOINTS) expect(isApiScope(e.scope), e.path).toBe(true);
 		// every change needs a write scope
 		for (const e of ENDPOINTS.filter((x) => x.method === 'POST'))
-			expect(e.scope?.endsWith(':write')).toBe(true);
+			expect(e.scope.endsWith(':write')).toBe(true);
 	});
 
 	it('makes an OpenAPI 3.1 document with bearer security and path parameters', () => {

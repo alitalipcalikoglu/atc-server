@@ -46,6 +46,6 @@ export type ApiKeyView = {
 export type ApiEndpointView = {
 	method: 'GET' | 'POST';
 	path: string;
-	scope: ApiScope | null;
+	scope: ApiScope;
 	summary: string;
 };

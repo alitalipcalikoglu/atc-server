@@ -19,10 +19,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
 import '../agent/src/ops/restic.js';
 import type { OpName } from '#lib/shared/agent/ops.js';
+import { needs } from './lib.js';
 
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
 const ready = existsSync(RESTIC) && process.getuid?.() === 0;
-if (!ready) console.warn(`stale-locks.real: skipped, it needs root and ${RESTIC}`);
+needs(ready, `stale-locks.real: skipped, it needs root and ${RESTIC}`);
 
 let base = '';
 let repo = '';

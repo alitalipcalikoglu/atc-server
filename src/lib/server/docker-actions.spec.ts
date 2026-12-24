@@ -20,6 +20,7 @@ import {
 import { fakeDocker, listContainers, listImages, listVolumes } from './docker.js';
 import { pruneImpact } from './docker-view.js';
 import { getJob, resetJobs } from './jobs.js';
+import { jobsEnded } from './jobs-testing.js';
 
 function event(fields: Record<string, string> = {}, cookies: Record<string, string> = {}) {
 	const body = new URLSearchParams(fields);
@@ -73,7 +74,7 @@ describe('docker actions', () => {
 		});
 		const r = await pullAction(event({ image: 'alpine:3.22' }));
 		expect(r).toMatchObject({ ok: true, image: 'alpine:3.22' });
-		await new Promise((res) => setTimeout(res, 10));
+		await jobsEnded();
 		expect(getJob(String((r as unknown as { jobId: string }).jobId))?.status).toBe('ok');
 		expect((await listImages()).some((i) => i.tags.includes('alpine:3.22'))).toBe(true);
 	});

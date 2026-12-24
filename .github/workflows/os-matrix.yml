@@ -24,7 +24,15 @@ on:
     paths:
       - install.sh
       - install/**
-      - agent/src/os/**
+      # everything that runs a command of the system: the agent, the panel's own server, the
+      # set-up scripts and what both sides share (audit 2026-12-23: most of it started nothing)
+      - agent/src/**
+      - server/**
+      - scripts/setup.mjs
+      - scripts/lib/**
+      - src/lib/shared/**
+      - package.json
+      - package-lock.json
       - scripts/os-test/**
       - .github/workflows/os-matrix.yml
 permissions:
@@ -40,7 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ${{ fromJSON(inputs.base && format('["{0}"]', inputs.base) || '["ubuntu:22.04","ubuntu:24.04","ubuntu:26.04","debian:12","debian:13"]') }}
+        # a push to main tries the oldest and the newest system; all five run each week, at a
+        # release and by hand
+        base: ${{ fromJSON(inputs.base && format('["{0}"]', inputs.base) || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') && '["ubuntu:22.04","ubuntu:26.04"]') || '["ubuntu:22.04","ubuntu:24.04","ubuntu:26.04","debian:12","debian:13"]') }}
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -52,7 +62,14 @@ jobs:
       - name: Install, use, restart and remove on ${{ matrix.base }}
         env:
           CASES: ${{ inputs.cases }}
-        run: sudo env PATH="$PATH" CASES="$CASES" bash scripts/os-test/run.sh ${{ matrix.base }}
+        run: sudo env PATH="$PATH" CASES="$CASES" ATC_OS_TEST_LOGS=/tmp/atc-os-test-logs bash scripts/os-test/run.sh ${{ matrix.base }}
+      # the installer's and the features' output of each system (scripts/os-test/run.sh keeps them)
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: os-test-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: /tmp/atc-os-test-logs/
+          retention-days: 7
   # everything heavy at once in 1 GB, again and again for an hour (ci.yml: ten minutes each commit)
   memory:
     # not for a look at one system or one case

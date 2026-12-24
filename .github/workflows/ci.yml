@@ -41,6 +41,13 @@ jobs:
       - run: npm audit --omit=dev
       # a rollback starts an old stack with the images it ran, on the real engine
       - run: sudo bash scripts/docker-old-images-check.sh
+      # the wildcard certificate (ACME DNS-01) against Let's Encrypt's test CA: its one real test
+      # ran nowhere (audit 2026-12-23)
+      - name: A wildcard certificate from a real ACME server
+        run: |
+          sudo bash scripts/pebble.sh
+          ATC_PEBBLE_URL=https://127.0.0.1:14000/dir npx vitest run src/lib/server/dns/acme.pebble.spec.ts
+          sudo bash scripts/pebble.sh stop
 
   e2e:
     runs-on: ubuntu-24.04
@@ -108,8 +115,21 @@ jobs:
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
         run: bash scripts/wait-health.sh
+      # the check an administrator is told to run first when something is wrong: the installer
+      # swallowed its result and nothing else ran it (audit 2026-12-23)
+      - name: Doctor finds nothing on a fresh update
+        run: sudo atc doctor
       - name: The old workers are gone, nothing else is
         run: sudo bash scripts/old-workers-check.sh after
+      - name: Keep the traces of a failure
+        if: failure()
+        run: sudo bash scripts/ci-traces.sh "$RUNNER_TEMP/traces"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: traces-upgrade-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/traces/
+          retention-days: 7
 
   # a server that missed both signing-key rotations: from a release before them, the panel's own
   # update (install/update.sh of the installed release, as the agent runs it) walks through the
@@ -149,6 +169,15 @@ jobs:
           sudo grep -q '1\. adım:' /var/log/atc-server/update-walk.log
       - name: Health
         run: bash scripts/wait-health.sh
+      - name: Keep the traces of a failure
+        if: failure()
+        run: sudo bash scripts/ci-traces.sh "$RUNNER_TEMP/traces"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: traces-upgrade-walk-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/traces/
+          retention-days: 7
 
   # broken releases over this one: refused by the trial start, switched back after going live
   rollback:
@@ -171,6 +200,15 @@ jobs:
         run: bash scripts/wait-health.sh
       - name: Install rollback
         run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" ROLLBACK_CASES="${{ matrix.cases }}" bash scripts/install-rollback-check.sh
+      - name: Keep the traces of a failure
+        if: failure()
+        run: sudo bash scripts/ci-traces.sh "$RUNNER_TEMP/traces"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: traces-rollback-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/traces/
+          retention-days: 7
 
   # the updater of this commit as a server runs it: a signed archive through the agent, the switch
   # back, an archive that fails once live, one of another version than asked for
@@ -190,6 +228,15 @@ jobs:
         run: bash scripts/wait-health.sh
       - name: Update through the agent, switch back, a release that fails
         run: sudo env PATH="/opt/atc-server/runtime/node/bin:$PATH" bash scripts/update-run-check.sh
+      - name: Keep the traces of a failure
+        if: failure()
+        run: sudo bash scripts/ci-traces.sh "$RUNNER_TEMP/traces"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: traces-update-run-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/traces/
+          retention-days: 7
 
   # backups and restores, the panel's own and the panel's code against the agent, restic, Docker
   # and a PostgreSQL
@@ -237,5 +284,15 @@ jobs:
             writes) set -- $(printf 'e2e-real/%s ' $writes) ;;
             *) set -- $(printf -- "--exclude e2e-real/%s* " $versions $writes) ;;
           esac
-          sudo env PATH="$PATH" npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
+          # a suite whose precondition is missing fails here instead of skipping itself
+          sudo env PATH="$PATH" ATC_REAL_REQUIRED=1 npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"
+      - name: Keep the traces of a failure
+        if: failure()
+        run: sudo bash scripts/ci-traces.sh "$RUNNER_TEMP/traces"
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: traces-data-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/traces/
+          retention-days: 7

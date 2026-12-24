@@ -33,7 +33,8 @@ export function openApi(endpoints: readonly Endpoint[], origin: string, app: str
 		];
 		(paths[e.path] ??= {})[e.method.toLowerCase()] = {
 			summary: e.summary,
-			...(e.scope ? { 'x-scope': e.scope, security: [{ bearer: [] }] } : { security: [] }),
+			'x-scope': e.scope,
+			security: [{ bearer: [] }],
 			...(params.length ? { parameters: params } : {}),
 			...(e.body
 				? {

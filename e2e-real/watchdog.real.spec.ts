@@ -7,9 +7,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { askAgent, MISSES, round, unitLook } from '../install/watchdog.mjs';
+import { needs } from './lib.js';
 
 const ready = existsSync('/run/systemd/system') && process.getuid?.() === 0;
-if (!ready) console.warn('watchdog.real: skipped, it needs root and systemd');
+needs(ready, 'watchdog.real: skipped, it needs root and systemd');
 
 const unit = `atc-real-watchdog-${process.pid}.service`;
 const sh = (cmd: string, ...args: string[]): string =>

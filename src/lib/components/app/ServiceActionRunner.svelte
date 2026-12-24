@@ -100,7 +100,7 @@
 			<AlertDialog.Footer>
 				<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>
 				<AlertDialog.Action
-					class="bg-destructive text-on-accent hover:bg-destructive/90"
+					class="bg-danger-solid text-on-accent hover:bg-danger-solid/90"
 					onclick={() => {
 						const target = confirming;
 						open = false;

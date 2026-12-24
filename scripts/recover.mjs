@@ -12,13 +12,14 @@ import { askSecret } from './lib/ask.mjs';
 import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import {
-	clearLocks,
 	disableTwoFactor,
 	findUser,
+	noteKeyChange,
 	openAccess,
 	panelDoor,
 	setPassword,
-	sshPorts
+	sshPorts,
+	unlock
 } from './lib/recover-core.mjs';
 import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
 import { localCopies } from './lib/panel-copies.mjs';
@@ -143,6 +144,7 @@ try {
 		execFileSync('systemctl', ['stop', 'atc-panel']);
 		stopped = true;
 		const r = changeKey(db, `${CONF_DIR}/panel.env`);
+		noteKeyChange(db, r.changed);
 		said = r.finished
 			? 'Yarıda kalan anahtar değişikliği tamamlandı.'
 			: `Anahtar değişti; ${r.changed} gizli değer yeniden şifrelendi.`;
@@ -166,7 +168,7 @@ try {
 		said +=
 			'\nEski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
 	} else {
-		clearLocks(db);
+		unlock(db);
 		said = 'Giriş kilitleri kaldırıldı.';
 	}
 	db.close();

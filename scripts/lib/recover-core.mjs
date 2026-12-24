@@ -71,6 +71,27 @@ export function clearLocks(db) {
 }
 
 /**
+ * The `unlock` command: the locks end and the audit log says that root ended them. The other
+ * recovery commands left their line; this one and the change of key did not (audit 2026-12-23).
+ * @param {Db} db
+ */
+export function unlock(db) {
+	db.transaction(() => {
+		clearLocks(db);
+		note(db, 'account.recover.unlock', 'locks');
+	})();
+}
+
+/**
+ * The audit line of a change of the encryption key (`new-key`).
+ * @param {Db} db
+ * @param {number} changed stored secrets written again with the new key
+ */
+export function noteKeyChange(db, changed) {
+	note(db, 'account.recover.key', `${changed} secrets`);
+}
+
+/**
  * A sign-in begun before the change does not end in a session (user.auth_version of the panel). A
  * database the new panel has not opened yet lacks the column.
  * @param {Db} db

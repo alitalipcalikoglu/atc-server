@@ -7,9 +7,10 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
 import '../agent/src/ops/services.js';
+import { needs } from './lib.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/run/systemd/system');
-if (!ready) console.warn('service-action.real: skipped, it needs root and systemd');
+needs(ready, 'service-action.real: skipped, it needs root and systemd');
 
 const slow = `atc-real-slow-${process.pid}.service`;
 const broken = `atc-real-broken-${process.pid}.service`;

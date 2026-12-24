@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, TestInfo } from '@playwright/test';
-import { noHorizontalOverflow, stackedHeaderActions } from './auth';
+import { layoutFaults, noHorizontalOverflow, stackedHeaderActions } from './auth';
 import { expect, test } from './fixtures';
 import {
 	createSamples,
@@ -44,12 +44,60 @@ async function withTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
 	await page.context().addCookies([{ name: 'theme', value: theme, url }]);
 }
 
+/**
+ * The windows a view opens (every button whose label ends in "…"), each measured like a page:
+ * most forms of the panel are in a window, and no sweep looked into one (audit 2026-12-23).
+ */
+async function windowFaults(page: Page, url: string, touch: boolean): Promise<string[]> {
+	const found: string[] = [];
+	const openers = await page
+		.getByRole('main')
+		.getByRole('button')
+		.evaluateAll((els) =>
+			els
+				.map((el, i) => ({
+					i,
+					name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim()
+				}))
+				.filter((b) => b.name.endsWith('…') && !(els[b.i] as HTMLButtonElement).disabled)
+				.map((b) => b.name)
+		);
+	for (const name of [...new Set(openers)]) {
+		const button = page.getByRole('main').getByRole('button', { name, exact: true }).first();
+		if (!(await button.isVisible())) continue;
+		await button.click();
+		const win = page.locator('[role=dialog], [role=alertdialog]').last();
+		try {
+			await win.waitFor({ state: 'visible', timeout: 3000 });
+		} catch {
+			// a menu or a navigation, not a window
+			if (page.url().replace(/^https?:\/\/[^/]+/, '') !== url) await page.goto(url);
+			else await page.keyboard.press('Escape');
+			continue;
+		}
+		await settled(page);
+		const where = `${url} › ${name}`;
+		found.push(...(await violations(page, where)));
+		for (const f of await layoutFaults(page, touch, '[role=dialog], [role=alertdialog]'))
+			found.push(`${where}: ${f}`);
+		const wide = await win.evaluate((el) => el.scrollWidth - el.clientWidth);
+		if (wide > 1) found.push(`${where}: the window scrolls sideways by ${wide} px`);
+		await page.keyboard.press('Escape');
+		await win.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => page.goto(url));
+	}
+	return found;
+}
+
 async function violations(page: Page, where: string): Promise<string[]> {
 	const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
 	return result.violations.flatMap((v) => {
 		const targets = v.nodes
 			.slice(0, 4)
-			.map((n) => n.target.join(' '))
+			// a generated id says nothing: the start of the element says which one it is
+			.map(
+				(n) =>
+					`${n.target.join(' ')} ${n.html.replace(/\s+/g, ' ').slice(0, 90)} ${n.failureSummary?.replace(/\s+/g, ' ').slice(0, 200) ?? ''}`
+			)
 			.join(' | ');
 		const line = `${where}: ${v.id} (${v.impact}) ${v.help} → ${targets}`;
 		if (FAILING.has(v.impact ?? '')) return [line];
@@ -71,6 +119,8 @@ for (const [route, address] of Object.entries(PAGES)) {
 		test.setTimeout(120_000);
 		const found: string[] = [];
 		const urls = await tabsOf(page, address(samples));
+		// the tools are windows over the home page
+		if (route === '/') urls.push('/?open=files', '/?open=terminal');
 		for (const theme of themes(t)) {
 			await withTheme(page, theme);
 			for (const url of urls) {
@@ -79,6 +129,12 @@ for (const [route, address] of Object.entries(PAGES)) {
 				await settled(page);
 				found.push(...(await violations(page, `[${theme}] ${url}`)));
 				if (theme !== 'dark') continue;
+				for (const f of await layoutFaults(page, isPhone(t))) found.push(`${url}: ${f}`);
+				// a tool's window is over the page: it is what is measured, nothing under it can be opened
+				if (url.includes('open='))
+					for (const f of await layoutFaults(page, isPhone(t), '[role=dialog]'))
+						found.push(`${url} (window): ${f}`);
+				else found.push(...(await windowFaults(page, url, isPhone(t))));
 				const before = page.viewportSize()!;
 				for (const width of widths(t)) {
 					await page.setViewportSize({ width, height: before.height });

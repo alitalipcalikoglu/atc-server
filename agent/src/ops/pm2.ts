@@ -270,30 +270,6 @@ async function call<T>(what: string, fn: (a: Api) => Promise<T>, ms = 30_000): P
 	}
 }
 
-defineOp('pm2.status', async () => {
-	const active = await unitActive();
-	let version: string | null = null;
-	try {
-		version = (
-			JSON.parse(await readFile(agentRequire.resolve('pm2/package.json'), 'utf8')) as {
-				version: string;
-			}
-		).version;
-	} catch {
-		/* ignore */
-	}
-	let daemon = false;
-	if (active) {
-		try {
-			await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)), 5000);
-			daemon = true;
-		} catch {
-			daemon = false;
-		}
-	}
-	return { daemon, version, unitActive: active };
-});
-
 /** With what the instances of an app use counted in. */
 const measured = (list: Description[]) => withInstances(list.map(toProcess));
 /** At rest and not being woken: there is no process to ask about. */

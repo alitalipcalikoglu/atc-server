@@ -12,39 +12,20 @@ import { prepareWorkers, workerMain } from './worker-process.ts';
 import { checkOs } from './os/check.ts';
 import { AGENT_VERSION } from './version.ts';
 import { watchLoopDelay } from '../../src/lib/shared/node/self-usage.ts';
-import './ops/system.ts';
-import './ops/stats.ts';
-import './ops/services.ts';
-import './ops/events.ts';
-import './ops/terminal.ts';
+import './ops/all.ts';
 import { sweepUploads } from './ops/fs.ts';
-import './ops/disk-parts.ts';
-import './ops/sqlite.ts';
-import './ops/transfer.ts';
 import { sweepExtracts } from './ops/archives.ts';
-import './ops/caddy.ts';
-import './ops/certs.ts';
 import { restPm2, watchLimits } from './ops/pm2.ts';
-import './ops/logs.ts';
-import './ops/jobs.ts';
 import { ensureGitUser } from './ops/users.ts';
 import { restoreReplaced } from './ops/certs.ts';
 import { ownRuntimes } from './ops/runtime.ts';
-import './ops/panel.ts';
-import './ops/docker.ts';
-import './ops/security.ts';
-import './ops/quota.ts';
 import {
 	installedVersion as resticVersion,
 	installRestic,
 	sweepCheckCaches,
 	sweepOldCaches
 } from './ops/restic.ts';
-import './ops/rclone.ts';
 import { watchRemoteDisks } from './ops/remote-disks.ts';
-import './ops/deps.ts';
-import './ops/git.ts';
-import './ops/tasks.ts';
 import { restoreDockerGuards } from './ops/vpn.ts';
 import { jailNotSynced, syncJailPorts } from './ops/security.ts';
 import { secureAllApps } from './app-dir.ts';

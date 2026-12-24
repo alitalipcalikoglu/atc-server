@@ -23,7 +23,7 @@ import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MAX_FRAME_BYTES } from '#lib/shared/agent/protocol.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-import { SOCKET, type State } from './lib.js';
+import { SOCKET, type State, needs } from './lib.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -39,7 +39,7 @@ import type { BackupRepo } from '#lib/server/backup-repos.js';
 const run = promisify(execFile);
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
 const ready = existsSync(RESTIC) && process.getuid?.() === 0;
-if (!ready) console.warn(`snapshot-list.real: skipped, it needs root and ${RESTIC}`);
+needs(ready, `snapshot-list.real: skipped, it needs root and ${RESTIC}`);
 
 /** Snapshots in the repository; each names PATHS paths of some 450 characters. */
 const COUNT = Number(process.env.SNAPSHOT_LIST_COUNT ?? 400);
@@ -58,6 +58,9 @@ const restic = (args: string[]) =>
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc') as () => void;
 const MB = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+const agentThere =
+	ready && needs(existsSync(SOCKET), `snapshot-list.real: two tests skipped, they need ${SOCKET}`);
 
 describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 	beforeAll(async () => {
@@ -137,7 +140,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 	}, 1_800_000);
 
 	// review: the panel's side was not measured: the socket, and the whole list it keeps for the page
-	it.skipIf(!existsSync(SOCKET))(
+	it.skipIf(!agentThere)(
 		'reaches the panel whole through the agent socket, held at a measured size',
 		async () => {
 			const { stdout } = await restic(['snapshots', '--json']);
@@ -163,7 +166,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 
 	// review: several big repositories at once were not measured: the memory of the panel and of the
 	// agent while they come, and what is left of lists nobody waits for any more
-	it.skipIf(!existsSync(SOCKET))(
+	it.skipIf(!agentThere)(
 		'lists several big repositories at once within bounds, and lets go of them when asked to',
 		async () => {
 			const repos = Array.from({ length: REPOS }, (_, i) => `${base}/repo-${i}`);

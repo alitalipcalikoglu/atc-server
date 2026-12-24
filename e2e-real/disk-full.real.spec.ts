@@ -18,10 +18,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { floorOf, reserveOf } from '#lib/shared/disk-room.js';
+import { needs } from './lib.js';
 
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
 const ready = process.getuid?.() === 0 && existsSync(RESTIC);
-if (!ready) console.warn(`disk-full.real: skipped, it needs root and ${RESTIC}`);
+needs(ready, `disk-full.real: skipped, it needs root and ${RESTIC}`);
 
 const MB = 1024 * 1024;
 const base = mkdtempSync(join(tmpdir(), 'atc-real-test-full-'));

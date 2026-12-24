@@ -1,6 +1,7 @@
 // Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
+import { audit } from '#lib/server/audit.js';
 import { keepNewest } from '#lib/server/cache.js';
 import { asc, eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -197,11 +198,20 @@ export type DeviceSession = {
 	accountId: string | null;
 	error: string | null;
 };
-const sessions = new Map<string, DeviceSession & { deviceCode: string; interval: number }>();
+/** Who started the flow: the account it ends in is written to the audit log in their name. */
+export type DeviceActor = { actor: string; ip?: string };
+const sessions = new Map<
+	string,
+	DeviceSession & { deviceCode: string; interval: number; by: DeviceActor | null }
+>();
 const SESSION_KEEP_MS = 10 * 60_000;
 
 /** Asks GitHub for a user code and starts polling for the token in the background. */
-export async function startDeviceFlow(clientId: string, db: Db = getDb()): Promise<DeviceSession> {
+export async function startDeviceFlow(
+	clientId: string,
+	db: Db = getDb(),
+	by: DeviceActor | null = null
+): Promise<DeviceSession> {
 	const code = await gh.requestDeviceCode(clientId);
 	const id = crypto.randomUUID();
 	const s = {
@@ -214,7 +224,8 @@ export async function startDeviceFlow(clientId: string, db: Db = getDb()): Promi
 		accountId: null,
 		error: null,
 		deviceCode: code.deviceCode,
-		interval: code.interval
+		interval: code.interval,
+		by
 	};
 	sessions.set(id, s);
 	void pollLoop(id, db);
@@ -271,6 +282,9 @@ async function pollLoop(id: string, db: Db): Promise<void> {
 			);
 			s.accountId = row.id;
 			s.status = 'done';
+			// The account is added here, in the background, minutes after the action that started
+			// the flow: the audit log had the start and never the account (audit 2026-12-23).
+			if (s.by) audit(s.by.actor, 'git.account.add', row.id, { via: 'device' }, s.by.ip, db);
 		} catch (e) {
 			s.status = 'failed';
 			s.error = e instanceof Error ? e.message : String(e);

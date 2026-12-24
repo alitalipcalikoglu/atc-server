@@ -301,9 +301,3 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 	}
 	return { ok, steps: results };
 });
-
-defineOp('job.cancel', ({ lockKey }) => {
-	const r = locks.get(lockKey);
-	if (r) r.controller.abort();
-	return Promise.resolve({ ok: true as const, cancelled: !!r });
-});

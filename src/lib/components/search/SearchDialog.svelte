@@ -101,6 +101,7 @@
 			<Dialog.Title>{m.search_title()}</Dialog.Title>
 			<Dialog.Description>{m.search_desc()}</Dialog.Description>
 		</Dialog.Header>
+		<!-- dup-check: allow unnamed-field (the window's one field, named by its title) -->
 		<Input
 			type="text"
 			role="combobox"

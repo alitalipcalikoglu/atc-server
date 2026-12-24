@@ -231,3 +231,86 @@ export function tabListOverflow(page: Page) {
 			return { fits: x <= 0, scrollbar: scrollContainer && (x > 0 || y > 0) };
 		});
 }
+
+/**
+ * What the layout rules ask of every view and that only a few pages were measured for (audit
+ * 2026-12-23): cards at least 12 px apart, and on a touch screen targets at least 36 px tall,
+ * text fields of 16 px (Safari zooms into smaller ones) and button labels and column titles on
+ * one line. `within` narrows it to an open window.
+ */
+export async function layoutFaults(page: Page, touch: boolean, within = 'body'): Promise<string[]> {
+	return page.evaluate(
+		({ touch, within }) => {
+			const root = document.querySelector(within) ?? document.body;
+			const shown = (el: Element) => {
+				const r = el.getBoundingClientRect();
+				const cs = getComputedStyle(el);
+				return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden';
+			};
+			const name = (el: Element) =>
+				(el.getAttribute('aria-label') ?? el.textContent ?? '')
+					.trim()
+					.replace(/\s+/g, ' ')
+					.slice(0, 40) || el.tagName.toLowerCase();
+			const out: string[] = [];
+			const cards = [...root.querySelectorAll('[data-slot=card]')].filter(shown);
+			for (const a of cards)
+				for (const b of cards) {
+					if (a === b || a.contains(b) || b.contains(a)) continue;
+					const ra = a.getBoundingClientRect();
+					const rb = b.getBoundingClientRect();
+					const overlapX = ra.left < rb.right - 1 && rb.left < ra.right - 1;
+					const gap = rb.top - ra.bottom;
+					if (overlapX && gap > -1 && gap < 11.5)
+						out.push(`cards ${Math.round(gap)} px apart: "${name(a.querySelector('h2,h3') ?? a)}"`);
+				}
+			if (!touch) return out;
+			const targets = root.querySelectorAll(
+				'button, a[href], [role=tab], [role=switch], [role=checkbox], [role=radio], [role=combobox], select'
+			);
+			for (const el of targets) {
+				if (!shown(el) || el.closest('[aria-hidden=true]') || el.closest('.cm-editor, .xterm'))
+					continue;
+				const r = el.getBoundingClientRect();
+				// an enlarged hit area (a pseudo element with a negative inset) counts
+				const inset = Math.max(
+					...['::before', '::after'].map((pseudo) => {
+						const cs = getComputedStyle(el, pseudo);
+						return cs.content !== 'none' && cs.position === 'absolute'
+							? -parseFloat(cs.top) || 0
+							: 0;
+					})
+				);
+				// a link in running text or naming a row is read, not aimed at: the rule is about
+				// buttons, chips, tabs and toggles
+				if (el.tagName === 'A' && el.getAttribute('data-slot') !== 'button') continue;
+				if (r.height + 2 * Math.max(0, inset) < 35.5)
+					out.push(`target ${Math.round(r.height)} px tall: "${name(el)}"`);
+			}
+			for (const el of root.querySelectorAll(
+				'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=color]):not([type=hidden]), textarea, select'
+			)) {
+				if (!shown(el)) continue;
+				const size = parseFloat(getComputedStyle(el).fontSize);
+				if (size < 16) out.push(`field of ${size} px: "${name(el)}"`);
+			}
+			for (const el of root.querySelectorAll('[data-slot=button], th')) {
+				if (!shown(el) || el.querySelector('br')) continue;
+				const cs = getComputedStyle(el);
+				const line = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				const rows = new Set(
+					[...range.getClientRects()]
+						.filter((r) => r.width > 1)
+						.map((r) => Math.round(r.top / (line / 2)))
+				);
+				const text = (el.textContent ?? '').trim();
+				if (text && rows.size > 2 && el.getBoundingClientRect().height > line * 2.2)
+					out.push(`label on more than one line: "${name(el)}"`);
+			}
+			return out;
+		},
+		{ touch, within }
+	);
+}

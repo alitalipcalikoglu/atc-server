@@ -38,6 +38,7 @@ import {
 } from './databases.js';
 import { listContainers } from './docker.js';
 import { follow, getJob, resetJobs } from './jobs.js';
+import { jobsEnded } from './jobs-testing.js';
 import * as m from '#lib/paraglide/messages.js';
 
 function event(fields: Record<string, string>) {
@@ -51,7 +52,6 @@ function event(fields: Record<string, string>) {
 		getClientAddress: () => '127.0.0.1'
 	} as unknown as RequestEvent;
 }
-const settle = () => new Promise((r) => setTimeout(r, 20));
 
 describe('database actions', () => {
 	beforeEach(() => {
@@ -84,26 +84,26 @@ describe('database actions', () => {
 		const info = (r as unknown as { info: { password: string; urlHost: string } }).info;
 		expect(info.password.length).toBeGreaterThan(20);
 		expect(info.urlHost).toContain('127.0.0.1:5000');
-		await settle();
+		await jobsEnded();
 		expect((await listContainers()).some((c) => c.name === 'atc-db-shop-action')).toBe(true);
 		expect(state.audits).toContain('databases.create');
 	});
 
 	it('dumps, restores, deletes the dump and the database', async () => {
 		await createDatabaseAction(event({ name: 'Flow', engine: 'mariadb', expose: 'false' }));
-		await settle();
+		await jobsEnded();
 		expect(await controlAction(event({ id: 'flow', action: 'restart' }))).toMatchObject({
 			ok: true,
 			kind: 'restart'
 		});
 		expect(await dumpAction(event({ id: 'flow' }))).toMatchObject({ ok: true });
-		await settle();
+		await jobsEnded();
 		const [dump] = listDumps('flow');
 		expect(dump).toMatchObject({ status: 'ok', size: 1234 });
 		expect(await restoreAction(event({ id: 'flow', dumpId: String(dump.id) }))).toMatchObject({
 			ok: true
 		});
-		await settle();
+		await jobsEnded();
 		expect(await restoreAction(event({ id: 'flow', dumpId: '999' }))).toMatchObject({ ok: false });
 		expect(await deleteDumpAction(event({ id: 'flow', dumpId: String(dump.id) }))).toMatchObject({
 			ok: true
@@ -116,13 +116,13 @@ describe('database actions', () => {
 
 	it('restores key-value engines as a job too (file swap plus container recreations)', async () => {
 		await createDatabaseAction(event({ name: 'Cache', engine: 'valkey', expose: 'false' }));
-		await settle();
+		await jobsEnded();
 		await dumpAction(event({ id: 'cache' }));
-		await settle();
+		await jobsEnded();
 		const [dump] = listDumps('cache');
 		const r = await restoreAction(event({ id: 'cache', dumpId: String(dump.id) }));
 		expect(r).toMatchObject({ ok: true });
-		await settle();
+		await jobsEnded();
 		const jobId = r.ok && typeof r.jobId === 'string' ? r.jobId : '';
 		const lines = (getJob(jobId)?.lines ?? []).join('\n');
 		expect(lines).toContain('disable appendonly');
@@ -134,9 +134,9 @@ describe('database actions', () => {
 	// under a running restore, and a database with a job under way could be removed
 	it('while a restore holds the database, nothing else touches it', async () => {
 		await createDatabaseAction(event({ name: 'Held', engine: 'postgres', expose: 'false' }));
-		await settle();
+		await jobsEnded();
 		await dumpAction(event({ id: 'held' }));
-		await settle();
+		await jobsEnded();
 		const [dump] = listDumps('held');
 		const before = JSON.stringify(await listContainers(true));
 		const busy = { ok: false, error: m.db_error_busy() };
@@ -168,7 +168,7 @@ describe('database actions', () => {
 		expect(listDumps('held')).toHaveLength(1);
 		// another database is not held up
 		await createDatabaseAction(event({ name: 'Other', engine: 'postgres', expose: 'false' }));
-		await settle();
+		await jobsEnded();
 		release = claimDatabase('held', 'alone');
 		expect(await controlAction(event({ id: 'other', action: 'restart' }))).toMatchObject({
 			ok: true
@@ -176,9 +176,9 @@ describe('database actions', () => {
 		release();
 		// and once it is free the work runs
 		expect(await all.restore()).toMatchObject({ ok: true });
-		await settle();
+		await jobsEnded();
 		expect(await all.password()).toMatchObject({ ok: true });
-		await settle();
+		await jobsEnded();
 		expect(await all.remove()).toMatchObject({ ok: true });
 	});
 
@@ -211,7 +211,7 @@ describe('database actions', () => {
 		expect(() => databaseJob('x', 'shared', 'test.other:x', () => Promise.resolve(null))).toThrow(
 			DatabaseBusyError
 		);
-		await settle();
+		await jobsEnded();
 		expect(getJob(outer.id)?.status).toBe('failed');
 		expect(seen).toEqual(['inner', 'true', 'step']);
 		expect(databaseBusy('x')).toBe(false);

@@ -76,13 +76,6 @@ export function describeOrigin(env: Record<string, string>) {
 	return { origin, domain, tls: sessionSecure(env.SESSION_SECURE) };
 }
 
-defineOp('panel.config.get', async () => {
-	const text = await readFile(PANEL_ENV_FILE, 'utf8').catch(() => {
-		throw new AgentError('not_found', `${PANEL_ENV_FILE} missing`);
-	});
-	return describeOrigin(parseEnvFile(text));
-});
-
 defineOp('panel.config.set', async ({ domain, tls, fallbackHost }) => {
 	const text = await readFile(PANEL_ENV_FILE, 'utf8').catch(() => {
 		throw new AgentError('not_found', `${PANEL_ENV_FILE} missing`);

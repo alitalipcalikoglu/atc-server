@@ -134,6 +134,12 @@
 	--color-warning: var(--warning);
 	--color-info: var(--info);
 	--color-on-accent: var(--on-accent);
+	/*
+	 * The red of a solid button (the confirm of a destructive action), the same in both themes:
+	 * white on it is 5.4:1. `destructive` is a text colour, light in the dark theme, and white on
+	 * that was 2.9:1 (found by the sweep of the windows, 2026-12-25).
+	 */
+	--color-danger-solid: #c0392b;
 }
 
 :root {
@@ -234,6 +240,46 @@ html.dark {
 	.tap,
 	[data-slot='button'] {
 		min-height: 2.5rem;
+	}
+}
+
+/*
+ * The outlined red button of a destructive action stands on a surface of its own. The outline
+ * button is see-through in the dark theme: inside a tinted notice its red text was 3.9:1 on the
+ * tint showing through (found by the sweep of the windows, 2026-12-25). Unlayered on purpose.
+ */
+.danger-outline {
+	background-color: var(--background);
+}
+
+.danger-outline:hover:not(:disabled) {
+	background-color: color-mix(in oklch, var(--destructive) 12%, var(--background));
+}
+
+/* an icon button stays square when the touch height makes it taller */
+.tap:is(.size-6, .size-7, .size-8) {
+	min-width: 2.25rem;
+}
+
+@media (pointer: coarse) {
+	.tap:is(.size-6, .size-7, .size-8, .size-9) {
+		min-width: 2.5rem;
+	}
+}
+
+/*
+ * A switch is 18 px tall and a checkbox 16: the area that takes the touch reaches past them, to
+ * 36 px and to 40 px on a touch screen. It was 34 and 32 (found by the sweep, 2026-12-25).
+ */
+[data-slot='switch']::after,
+[data-slot='checkbox']::after {
+	inset-block: -0.625rem;
+}
+
+@media (pointer: coarse) {
+	[data-slot='switch']::after,
+	[data-slot='checkbox']::after {
+		inset-block: -0.75rem;
 	}
 }
 

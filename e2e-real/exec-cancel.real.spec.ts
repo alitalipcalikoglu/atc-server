@@ -7,9 +7,10 @@ import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
 import '../agent/src/ops/docker.js';
+import { needs } from './lib.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');
-if (!ready) console.warn('exec-cancel.real: skipped, it needs root and Docker');
+needs(ready, 'exec-cancel.real: skipped, it needs root and Docker');
 
 const name = `atc-real-exec-${process.pid}`;
 const docker = (...args: string[]): string =>

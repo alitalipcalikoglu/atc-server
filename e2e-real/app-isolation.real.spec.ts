@@ -6,11 +6,10 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { agent } from '#lib/server/agent/client.js';
-import { SOCKET } from './lib.js';
+import { SOCKET, needs } from './lib.js';
 
 const ready = process.getuid?.() === 0 && existsSync(SOCKET);
-if (!ready)
-	console.warn(`app-isolation.real: skipped, it needs root and the agent socket ${SOCKET}`);
+needs(ready, `app-isolation.real: skipped, it needs root and the agent socket ${SOCKET}`);
 
 const user = 'app-atc-real-test';
 const dir = '/srv/apps/atc-real-test';

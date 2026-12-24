@@ -3,7 +3,7 @@
 	// What is typed goes into the address as `q` after a short pause (the list starts from
 	// `addressQuery()`), without a navigation: nothing is loaded again.
 	import { replaceState } from '$app/navigation';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { withQuery } from '#lib/address-query.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -30,7 +30,12 @@
 	$effect(() => {
 		if (!address) return;
 		const typed = value;
+		const from = location.pathname;
 		const timer = setTimeout(() => {
+			// The user went on to another page meanwhile: the address is no longer this list's.
+			// Written then, it took the place of the page that was being opened (a link clicked
+			// right after typing opened nothing).
+			if (navigating.to || location.pathname !== from) return;
 			const next = withQuery(location.href, typed);
 			if (next !== null) void replaceState(next, page.state);
 		}, 300);

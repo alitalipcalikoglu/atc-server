@@ -16,6 +16,9 @@ import {
 	checkOpTable,
 	checkRecordKey,
 	checkDangerDirect,
+	checkUnnamedField,
+	checkPaletteTone,
+	checkSolidDanger,
 	checkTabCards,
 	TAB_CARDS_MAX,
 	checkSearchAddress,
@@ -106,7 +109,7 @@ const CASES = [
 	{
 		rule: 'ui-literal',
 		file: 'src/routes/placeholder/+page.svelte',
-		body: ['<Input placeholder="Adınız" />'],
+		body: ['<Label for="n">{m.n()}</Label><Input id="n" placeholder="Adınız" />'],
 		at: 5
 	},
 	{
@@ -139,7 +142,8 @@ const CLEAN = {
 	'src/routes/clean/+page.svelte': [
 		...HEADER,
 		'<Button>{m.some_key()}</Button>',
-		'<Input bind:value={x} />',
+		'<Label for="x">{m.some_key()}</Label>',
+		'<Input id="x" bind:value={x} />',
 		'<p>{m.some_key()} {count}</p>'
 	],
 	// shadcn-svelte components are exempt from every rule.
@@ -497,6 +501,39 @@ describe('checkSource() unit cases', () => {
 			]),
 			[]
 		);
+	});
+
+	// audit 2026-12-23: rules marked as linted that no check looked at
+	test('unnamed-field: a text field has a label one can read', () => {
+		const rules = (body) =>
+			checkUnnamedField('src/routes/a/Form.svelte', body.join('\n')).map((f) => f.rule);
+		assert.deepEqual(rules(['<Input aria-label={m.x()} bind:value />']), ['unnamed-field']);
+		assert.deepEqual(rules(['<Textarea placeholder={m.x()} bind:value />']), ['unnamed-field']);
+		assert.deepEqual(
+			rules(['<Label for="a">{m.x()}</Label>', '<Input id="a" name="a" bind:value />']),
+			[]
+		);
+		assert.deepEqual(
+			checkUnnamedField('src/lib/components/ui/input/input.svelte', '<Input />'),
+			[]
+		);
+	});
+
+	// found by the sweep of the windows (2026-12-25): the confirm button was white on light red
+	test('solid-danger: a solid red surface has its own colour', () => {
+		const rules = (line) => checkSolidDanger('src/routes/a/Ask.svelte', line).map((f) => f.rule);
+		assert.deepEqual(rules('<Button class="bg-destructive text-on-accent">{m.x()}</Button>'), [
+			'solid-danger'
+		]);
+		assert.deepEqual(rules('<Button class="bg-danger-solid text-on-accent">{m.x()}</Button>'), []);
+		assert.deepEqual(rules('<span class="bg-destructive/15 text-destructive">{m.x()}</span>'), []);
+	});
+
+	test('palette-tone: colours are theme tokens', () => {
+		const rules = (line) => checkPaletteTone('src/routes/a/Card.svelte', line).map((f) => f.rule);
+		assert.deepEqual(rules('<p class="text-red-500">{m.x()}</p>'), ['palette-tone']);
+		assert.deepEqual(rules('<div class="bg-slate-100 p-2"></div>'), ['palette-tone']);
+		assert.deepEqual(rules('<p class="text-destructive bg-muted/50 gap-2 p-10">{m.x()}</p>'), []);
 	});
 
 	// audit 2026-12-23: a tab of seven unrelated cards passed, the check looked at pages only

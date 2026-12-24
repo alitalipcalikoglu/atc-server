@@ -175,7 +175,7 @@
 		rowKey={(e: ApiEndpointView) => `${e.method} ${e.path}`}
 		columns={[
 			{ label: m.api_col_endpoint(), main: true, wrap: true, cell: endpointCell },
-			{ label: m.api_col_scope(), mono: true, text: (e: ApiEndpointView) => e.scope ?? '' },
+			{ label: m.api_col_scope(), mono: true, text: (e: ApiEndpointView) => e.scope },
 			{ label: m.api_col_summary(), hideBelow: 'md', text: endpointLabel }
 		]}
 	/>

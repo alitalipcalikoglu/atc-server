@@ -120,16 +120,17 @@ export async function tabsOf(page: Page, url: string): Promise<string[]> {
 	const own = tabs.filter(Boolean);
 	if (!own.length) return [url];
 	const urls = own.map((t) => `${url}${url.includes('?') ? '&' : '?'}tab=${t}`);
-	// the services tab has tabs of its own
-	const nested = urls.findIndex((u) => u === '/server?tab=services');
-	if (nested >= 0) {
+	// tabs with views of their own (`?view=`)
+	for (const own of ['/server?tab=services', '/server?tab=settings']) {
+		const nested = urls.findIndex((u) => u === own);
+		if (nested < 0) continue;
 		await page.goto(urls[nested]);
 		const views = await page
 			.getByRole('tablist')
 			.nth(1)
 			.getByRole('tab')
 			.evaluateAll((els) => els.map((el) => el.getAttribute('data-value') ?? ''));
-		urls.splice(nested, 1, ...views.map((v) => `${urls[nested]}&view=${v}`));
+		urls.splice(nested, 1, ...views.map((v) => `${own}&view=${v}`));
 	}
 	return urls;
 }
@@ -137,7 +138,16 @@ export async function tabsOf(page: Page, url: string): Promise<string[]> {
 /** Colour transitions (a button changing variant as a stream connects) would be sampled midway. */
 export const settled = (page: Page): Promise<unknown> =>
 	page.waitForFunction(
-		() => document.getAnimations().every((a) => !(a instanceof CSSTransition)),
+		// a window fades in with an animation: measured midway, its text is half transparent.
+		// What turns for ever (a spinner) never ends and is not waited for.
+		() =>
+			document
+				.getAnimations()
+				.every(
+					(a) =>
+						!(a instanceof CSSTransition) &&
+						(a.effect?.getComputedTiming().iterations === Infinity || a.playState !== 'running')
+				),
 		undefined,
 		{ timeout: 5000 }
 	);

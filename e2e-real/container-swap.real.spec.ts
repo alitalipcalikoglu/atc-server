@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { docker, quietly, SOCKET, type State } from './lib.js';
+import { docker, quietly, SOCKET, type State, needs } from './lib.js';
 
 const state = vi.hoisted((): State => ({
 	dataDir: '',
@@ -41,7 +41,7 @@ import { createContainer, recreateContainer } from '#lib/server/docker.js';
 import { follow } from '#lib/server/jobs.js';
 
 const ready = process.getuid?.() === 0 && existsSync(SOCKET);
-if (!ready) console.warn(`container-swap.real: skipped, it needs root and ${SOCKET}`);
+needs(ready, `container-swap.real: skipped, it needs root and ${SOCKET}`);
 
 const IMAGE = 'postgres:16-alpine';
 const WEB = 'atc-swap-test-web';

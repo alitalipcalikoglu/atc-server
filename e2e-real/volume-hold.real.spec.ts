@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { checkoutAgent, docker } from './lib.js';
+import { checkoutAgent, docker, needs } from './lib.js';
 
 const ready = process.getuid?.() === 0;
-if (!ready) console.warn('volume-hold.real: skipped, it needs root');
+needs(ready, 'volume-hold.real: skipped, it needs root');
 
 const NAME = 'atc-real-hold';
 

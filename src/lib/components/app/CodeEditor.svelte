@@ -56,13 +56,15 @@
 				{ EditorState, Transaction },
 				lang,
 				{ defaultKeymap, history, historyKeymap, indentWithTab },
-				{ syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching }
+				{ syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching },
+				{ tags }
 			] = await Promise.all([
 				import('@codemirror/view'),
 				import('@codemirror/state'),
 				language === 'yaml' ? import('@codemirror/lang-yaml') : Promise.resolve(null),
 				import('@codemirror/commands'),
-				import('@codemirror/language')
+				import('@codemirror/language'),
+				import('@lezer/highlight')
 			]);
 			if (cancelled || !host) return;
 			// the style sheets CodeMirror builds at runtime pass the CSP through the response nonce
@@ -84,6 +86,17 @@
 					backgroundColor: 'color-mix(in oklch, var(--primary) 20%, transparent)'
 				}
 			});
+			// The colours of the code are the theme's own, so they are readable in both themes.
+			// CodeMirror's stock colours are made for a white page: dark blue on the dark theme's
+			// background was unreadable (found by the sweep of the windows, 2026-12-25).
+			const colours = HighlightStyle.define([
+				{ tag: [tags.comment, tags.meta], color: 'var(--muted-foreground)' },
+				{ tag: [tags.keyword, tags.operatorKeyword, tags.definitionKeyword], color: 'var(--info)' },
+				{ tag: [tags.propertyName, tags.attributeName, tags.labelName], color: 'var(--info)' },
+				{ tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--success)' },
+				{ tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--warning)' },
+				{ tag: tags.invalid, color: 'var(--destructive)' }
+			]);
 			view = new EditorView({
 				parent: host,
 				state: EditorState.create({
@@ -94,13 +107,16 @@
 						history(),
 						indentOnInput(),
 						bracketMatching(),
-						syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+						syntaxHighlighting(colours, { fallback: true }),
 						keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
 						...(lang ? [lang.yaml()] : []),
 						...(nonce ? [EditorView.cspNonce.of(nonce)] : []),
 						theme,
 						EditorView.contentAttributes.of({
 							'aria-labelledby': `${id}-label`,
+							// said outright: the editor scrolls, and a checker that does not count an
+							// editable region as reachable by keyboard reports the scroller
+							tabindex: '0',
 							...(error || help ? { 'aria-describedby': `${id}-${error ? 'error' : 'help'}` } : {}),
 							'aria-invalid': error ? 'true' : 'false'
 						}),

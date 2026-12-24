@@ -63,8 +63,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 	const { e, params } = found;
 	const key = event.locals.apiKey;
 	if (!key) return apiError(401, 'missing_token');
-	if (e.scope && !scopeAllows(key.scopes, e.scope))
-		return apiError(403, 'scope', { needed: e.scope });
+	if (!scopeAllows(key.scopes, e.scope)) return apiError(403, 'scope', { needed: e.scope });
 	try {
 		const p = e.params ? e.params.safeParse(params) : { success: true as const, data: {} };
 		if (!p.success) return apiError(400, 'invalid_path');

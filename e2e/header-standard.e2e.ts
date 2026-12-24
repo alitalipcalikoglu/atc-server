@@ -64,8 +64,10 @@ test('refresh fetches only the page data, never the layout', async ({ page }) =>
 
 test('detail page verbs sit in the overview card header', async ({ page }) => {
 	await page.goto('/docker');
+	// the fixture has containers: a list without one is a broken fixture, not a reason to pass
+	// without checking anything (audit 2026-12-23)
 	const link = page.getByTestId('container-row').first().getByRole('link').first();
-	if ((await link.count()) === 0) test.skip(true, 'no container in the fixture');
+	await expect(link).toBeVisible();
 	await link.click();
 	await expect(page.locator('h1')).toHaveCount(1);
 	await expect(page.getByTestId('page-header').getByRole('button')).toHaveCount(0);

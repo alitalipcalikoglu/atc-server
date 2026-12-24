@@ -80,7 +80,7 @@
 							? neutral
 								? 'tap'
 								: 'tap text-destructive hover:text-destructive'
-							: 'tap border-destructive/50 text-destructive hover:text-destructive'}
+							: 'danger-outline tap border-destructive/50 text-destructive hover:text-destructive'}
 						aria-label={label}
 						title={label}
 					>
@@ -92,7 +92,7 @@
 						variant={tone === 'default' ? 'secondary' : 'outline'}
 						class={tone === 'default'
 							? undefined
-							: 'border-destructive/50 text-destructive hover:text-destructive'}
+							: 'danger-outline border-destructive/50 text-destructive hover:text-destructive'}
 					>
 						{label}
 					</Button>
@@ -117,7 +117,7 @@
 						loading={busy}
 						class={tone === 'default'
 							? 'tap'
-							: 'tap bg-destructive text-on-accent hover:bg-destructive/90'}
+							: 'tap bg-danger-solid text-on-accent hover:bg-danger-solid/90'}
 						onclick={proceed}
 					>
 						{confirmLabel}
