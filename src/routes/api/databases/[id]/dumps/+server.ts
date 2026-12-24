@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { audit } from '#lib/server/audit.js';
+import { auditedApi } from '#lib/server/action-kit.js';
+import { agentFailure } from '#lib/server/failure.js';
 import {
 	DUMPS_DIR,
 	getDatabase,
@@ -32,26 +33,27 @@ export const PUT: RequestHandler = async (event) => {
 	if (size > MAX_UPLOAD) error(413, { message: 'too large' });
 	if (!event.request.body) error(400, { message: 'empty body' });
 	const path = uploadedDumpPath(row, name.data);
+	const body = event.request.body;
 	try {
-		let written = size;
-		if (fake()) {
-			// the fake engine has no dumps dir: drain the body and record the row
-			await event.request.body.pipeTo(new WritableStream());
-		} else {
-			await agent.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-			written = await uploadFromBody(event.request.body, { path, size, overwrite: false });
-		}
-		const dumpId = registerUploadedDump(row, path, written);
-		audit(
-			event.locals.user!.username,
-			'databases.dump.upload',
-			row.id,
-			{ path, size: written },
-			event.getClientAddress()
+		return json(
+			await auditedApi(event, 'databases.dump.upload', row.id, async () => {
+				let written = size;
+				if (fake()) {
+					// the fake engine has no dumps dir: drain the body and record the row
+					await body.pipeTo(new WritableStream());
+				} else {
+					await agent.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+					written = await uploadFromBody(body, { path, size, overwrite: false });
+				}
+				const dumpId = registerUploadedDump(row, path, written);
+				return {
+					answer: { ok: true, id: dumpId, size: written },
+					detail: { path, size: written }
+				};
+			})
 		);
-		return json({ ok: true, id: dumpId, size: written });
 	} catch (e) {
-		if (e instanceof AgentError) error(e.code === 'conflict' ? 409 : 400, { message: e.message });
+		if (e instanceof AgentError) agentFailure(e, e.message, 400);
 		throw e;
 	}
 };

@@ -9,10 +9,15 @@ import { authenticate } from './keys.js';
 /** Paths anyone may read: the description of the API. */
 export const API_PUBLIC = new Set([`${API_V1}/openapi.json`]);
 
-export const apiError = (status: number, error: string, extra: Record<string, unknown> = {}) =>
+export const apiError = (
+	status: number,
+	error: string,
+	extra: Record<string, unknown> = {},
+	headers: Record<string, string> = {}
+) =>
 	new Response(JSON.stringify({ error, ...extra }), {
 		status,
-		headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+		headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }
 	});
 
 /** null = go on; otherwise the answer. Sets `locals.user` and `locals.apiKey` for a valid key. */

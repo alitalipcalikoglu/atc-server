@@ -62,6 +62,32 @@ describe("the engine's container events, from its socket", () => {
 		expect(asked.length).toBe(after);
 	});
 
+	// audit 2026-12-23: a Docker installed while a page was open was not followed
+	it('follows an engine that is installed later as soon as its socket is there', async () => {
+		const socketPath = join(dir, 'later.sock');
+		const stop = new AbortController();
+		let opened = 0;
+		// the wait between tries is far longer than the test: only the socket's appearing brings it in
+		followContainerEvents(socketPath, () => undefined, stop.signal, {
+			onOpen: () => opened++,
+			backoffMs: [60_000, 60_000],
+			appearMs: 20
+		});
+		await new Promise((r) => setTimeout(r, 100));
+		const engine = http.createServer((_req, res) => {
+			res.writeHead(200, { 'content-type': 'application/json' });
+			res.write(event('start', 'web'));
+		});
+		await new Promise<void>((r) => engine.listen(socketPath, r));
+		try {
+			await until(() => opened === 1);
+		} finally {
+			stop.abort();
+			engine.closeAllConnections();
+			await new Promise((r) => engine.close(r));
+		}
+	});
+
 	it('waits and tries again where no Docker is, and ends with its signal', async () => {
 		const stop = new AbortController();
 		const changes: ContainerChange[] = [];

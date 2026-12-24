@@ -30,7 +30,9 @@
 			// the answer carries the unit's new state: every place that shows it changes at once
 			if (typeof data.active === 'string' && typeof data.enabled === 'string')
 				live.setUnit(submitted.unit, { active: data.active, enabled: data.enabled });
-			toast.success(done[submitted.verb]({ name: submitted.unit }));
+			// systemd is still at it (a service that takes minutes to stop): said, not called done
+			if (data.pending === true) toast.info(m.services_action_pending({ name: submitted.unit }));
+			else toast.success(done[submitted.verb]({ name: submitted.unit }));
 		}
 	});
 

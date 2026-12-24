@@ -180,7 +180,13 @@ export const systemOps = {
 				action: z.enum(['start', 'stop', 'restart', 'reload', 'enable', 'disable'])
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), active: z.string(), enabled: z.string() })
+		result: z.object({
+			ok: z.literal(true),
+			active: z.string(),
+			enabled: z.string(),
+			/** systemd still works on it: the state is the one on the way, not a failure. */
+			pending: z.boolean().optional()
+		})
 	},
 	'journal.query': {
 		params: z
@@ -277,7 +283,17 @@ export const systemOps = {
 				attach: z.object({ after: nonNeg }).strict().optional()
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), upgraded: nonNeg, rebootRequired: z.boolean() })
+		result: z.object({
+			ok: z.literal(true),
+			upgraded: nonNeg,
+			rebootRequired: z.boolean(),
+			/** An upgrade of everything left these as they are; their reasons are in the log too. */
+			keptBack: z
+				.array(
+					z.object({ name: z.string(), reason: z.enum(['held', 'removal', 'deferred']) }).strict()
+				)
+				.optional()
+		})
 	},
 	'packages.upgrading': {
 		params: z.object({}).strict(),
@@ -476,6 +492,7 @@ export const systemOps = {
 	},
 	'system.setHostname': {
 		params: z.object({ hostname: z.string().regex(HOSTNAME_RE) }).strict(),
-		result: z.object({ ok: z.literal(true) })
+		/** `warning`: the name is set but the server's own /etc/hosts could not be written. */
+		result: z.object({ ok: z.literal(true), warning: z.string().optional() })
 	}
 } as const;

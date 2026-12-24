@@ -150,8 +150,11 @@ export async function hostnameAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('hostname', m.server_settings_error_invalid(), parsed.fieldErrors);
 	const { hostname } = parsed.data;
 	return guarded(event, AREA, 'hostname', hostname, async () => {
-		await setHostname(hostname);
-		return { hostname };
+		const reason = await setHostname(hostname);
+		return {
+			hostname,
+			...(reason ? { warning: m.server_settings_hostname_hosts_warning({ reason }) } : {})
+		};
 	});
 }
 

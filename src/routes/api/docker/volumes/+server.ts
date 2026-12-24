@@ -1,7 +1,8 @@
+import { agentFailure } from '#lib/server/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { audit } from '#lib/server/audit.js';
+import { auditedApi } from '#lib/server/action-kit.js';
 import { newDockerName } from '#lib/shared/agent/ops.js';
 import { createVolume, listVolumes } from '#lib/server/docker.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -16,7 +17,7 @@ export const GET: RequestHandler = async (event) => {
 			volumes: volumes.map((v) => ({ name: v.name, driver: v.driver, inUse: v.inUse }))
 		});
 	} catch (e) {
-		error(502, { message: e instanceof Error ? e.message : 'volumes failed' });
+		agentFailure(e);
 	}
 };
 
@@ -32,18 +33,15 @@ export const POST: RequestHandler = async (event) => {
 	if ((await listVolumes().catch(() => [])).some((v) => v.name === name))
 		error(409, { message: m.docker_error_volume_taken() });
 	try {
-		await createVolume(name);
-	} catch (e) {
-		error(502, {
-			message: m.docker_error_volume_create({ error: e instanceof Error ? e.message : String(e) })
+		await auditedApi(event, 'docker.volume.create', name, async () => {
+			await createVolume(name);
+			return { answer: null };
 		});
+	} catch (e) {
+		agentFailure(
+			e,
+			m.docker_error_volume_create({ error: e instanceof Error ? e.message : String(e) })
+		);
 	}
-	audit(
-		event.locals.user!.username,
-		'docker.volume.create',
-		name,
-		undefined,
-		event.getClientAddress()
-	);
 	return json({ ok: true, name });
 };

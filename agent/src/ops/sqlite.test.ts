@@ -22,7 +22,7 @@ let target = '';
 let n = 0;
 beforeEach(() => {
 	root = join(base, `app${++n}`);
-	target = join(base, `copies${n}`);
+	target = join(base, `copies${n}`, 'backup/sqlite');
 	mkdirSync(join(root, 'data'), { recursive: true });
 });
 const make = (path: string, rows: number, wal = true) => {
@@ -38,6 +38,32 @@ const count = (path: string) => {
 	db.close();
 	return r.n;
 };
+
+// audit 2026-12-23: the folder named was removed with all in it, wherever it was
+describe('the folder the copies are put in', () => {
+	it("is the panel's own folder for them and nothing else", async () => {
+		const { assertCopiesTarget } = await import('./sqlite.ts');
+		const kept = join(base, 'kept');
+		mkdirSync(kept, { recursive: true });
+		writeFileSync(join(kept, 'file'), 'x');
+		for (const bad of [kept, '/srv', '/backup/sqlite', '/var/lib/atc-server'])
+			await expect(
+				callOp('sqlite.copies', { roots: [root], exclude: [], keep: [], target: bad })
+			).rejects.toMatchObject({ code: 'forbidden' });
+		expect(existsSync(join(kept, 'file'))).toBe(true);
+		await expect(assertCopiesTarget(`${kept}/../kept/backup/sqlite`)).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		// a file or a link in its place is not emptied either
+		const odd = join(base, 'odd/backup');
+		mkdirSync(odd, { recursive: true });
+		symlinkSync(kept, join(odd, 'sqlite'));
+		await expect(assertCopiesTarget(join(odd, 'sqlite'))).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		await expect(assertCopiesTarget('/var/lib/atc-server/backup/sqlite')).resolves.toBeUndefined();
+	});
+});
 
 describe('copies of SQLite files', () => {
 	it('copies a database in use whole, its log included, at its own path below the target', async () => {

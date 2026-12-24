@@ -64,16 +64,17 @@ export async function getService(name: string): Promise<ServiceDetail> {
 export async function serviceAction(
 	name: string,
 	action: ServiceAction
-): Promise<{ active: string; enabled: string }> {
+): Promise<{ active: string; enabled: string; pending?: boolean }> {
 	if (!isActionAllowed(name, action)) {
 		throw new AgentError('forbidden', `${name} is protected: ${action} is not allowed`);
 	}
-	const r = fake()
+	const r: { active: string; enabled: string; pending?: boolean } = fake()
 		? fakeServiceAction(name, action)
-		: await agent.call('service.action', { name, action }, { timeoutMs: 60_000 });
+		: // longer than the agent waits for systemd: past its wait the answer is "still going"
+			await agent.call('service.action', { name, action }, { timeoutMs: 120_000 });
 	// every open page showing the unit takes the new state; a later crash comes from the agent
 	publishUnit({ name, active: r.active, sub: '', enabled: r.enabled });
-	return { active: r.active, enabled: r.enabled };
+	return { active: r.active, enabled: r.enabled, ...(r.pending ? { pending: true } : {}) };
 }
 
 // ---- processes ---------------------------------------------------------------------------------

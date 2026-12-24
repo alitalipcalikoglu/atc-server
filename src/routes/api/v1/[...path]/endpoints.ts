@@ -3,6 +3,7 @@
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
 import { errMessage } from '#lib/server/error-text.js';
 import { log } from '#lib/server/log.js';
+import { FAILURE_STATUS, failureHeaders, type FailureReason } from '#lib/server/failure.js';
 import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
 import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
@@ -49,11 +50,26 @@ export class ApiFailure extends Error {
 	constructor(
 		readonly status: number,
 		readonly error: string,
-		readonly fieldErrors?: Record<string, string>
+		readonly fieldErrors?: Record<string, string>,
+		/** Sent with the answer: `Retry-After` of a busy server. */
+		readonly headers: Record<string, string> = {}
 	) {
 		super(error);
 	}
 }
+
+/** The failure of an action or a call as the API says it: the status of its reason, else 400. */
+export const failureOf = (
+	text: string,
+	reason: FailureReason | null | undefined,
+	fieldErrors?: Record<string, string>
+): ApiFailure =>
+	new ApiFailure(
+		reason ? FAILURE_STATUS[reason] : 400,
+		text,
+		fieldErrors,
+		failureHeaders(reason ?? null)
+	);
 
 /** A name in the address: of an app, a site, a container (id or name) or a job. */
 const id = z
@@ -100,8 +116,13 @@ async function runFormAction(
 		const data = (out.data ?? {}) as { error?: string; message?: string };
 		throw new ApiFailure(out.status, data.error ?? data.message ?? 'failed');
 	}
-	const o = (out ?? {}) as { ok?: boolean; error?: string; fieldErrors?: Record<string, string> };
-	if (o.ok === false) throw new ApiFailure(400, o.error ?? 'failed', o.fieldErrors);
+	const o = (out ?? {}) as {
+		ok?: boolean;
+		error?: string;
+		fieldErrors?: Record<string, string>;
+		reason?: FailureReason;
+	};
+	if (o.ok === false) throw failureOf(o.error ?? 'failed', o.reason, o.fieldErrors);
 	const rest: Record<string, unknown> = { ...o };
 	delete rest.kind;
 	delete rest.ok;
@@ -399,7 +420,15 @@ export const ENDPOINTS: Endpoint[] = [
 		body: z.object({ repos: z.array(z.string().max(64)).max(50).optional() }).strict(),
 		response: actionResult,
 		handle: ({ event, body }) => {
-			const repos = (body.repos as string[] | undefined) ?? listRepos().map((r) => r.id);
+			const known = listRepos().map((r) => r.id);
+			const repos = (body.repos as string[] | undefined) ?? known;
+			// a name that is no repository was left out in silence and the backup went to the
+			// rest: the caller believed all of them were written (audit 2026-12-23)
+			const unknown = repos.filter((r) => !known.includes(r));
+			if (unknown.length > 0)
+				throw new ApiFailure(400, 'invalid_body', {
+					repos: `unknown repositories: ${unknown.join(', ')}`
+				});
 			return runFormAction(event, runAction, '/backups', {}, { repos: repos.join(',') });
 		}
 	},

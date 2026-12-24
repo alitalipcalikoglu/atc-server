@@ -54,7 +54,7 @@ export function containerChange(line: string): ContainerChange | null {
 	}
 }
 
-type Backoff = { backoffMs?: [number, number]; steadyMs?: number };
+type Backoff = { backoffMs?: [number, number]; steadyMs?: number; appearMs?: number };
 
 /**
  * The container events of the engine at `socketPath`, until `signal` ends it. `onOpen` each time
@@ -71,6 +71,33 @@ export function followContainerEvents(
 	let wait = first;
 	let timer: NodeJS.Timeout | undefined;
 	let req: http.ClientRequest | null = null;
+	let appears: FSWatcher | null = null;
+	const stopLooking = (): void => {
+		appears?.close();
+		appears = null;
+	};
+	/**
+	 * No Docker on this server yet: its socket is watched for, so that one installed while a page
+	 * is open is followed as it starts and not up to half a minute later (audit 2026-12-23). The
+	 * growing wait goes on beside it, for a folder that cannot be watched.
+	 */
+	const lookForSocket = (): void => {
+		if (appears || signal.aborted) return;
+		try {
+			appears = watch(dirname(socketPath), (_event, name) => {
+				if (name !== basename(socketPath) || signal.aborted) return;
+				stopLooking();
+				clearTimeout(timer);
+				wait = first;
+				// the engine makes its socket a moment before it listens on it
+				timer = setTimeout(connect, o.appearMs ?? 500);
+				timer.unref();
+			});
+			appears.on('error', stopLooking);
+		} catch {
+			appears = null;
+		}
+	};
 	const connect = (): void => {
 		if (signal.aborted) return;
 		const started = Date.now();
@@ -103,15 +130,20 @@ export function followContainerEvents(
 			res.on('data', (chunk: Buffer) => lines.pushBytes(chunk));
 			res.on('close', again);
 			res.on('error', again);
+			stopLooking();
 			o.onOpen?.();
 		});
-		req.on('error', again);
+		req.on('error', (err: NodeJS.ErrnoException) => {
+			if (err.code === 'ENOENT') lookForSocket();
+			again();
+		});
 		req.end();
 	};
 	signal.addEventListener(
 		'abort',
 		() => {
 			clearTimeout(timer);
+			stopLooking();
 			req?.destroy();
 		},
 		{ once: true }

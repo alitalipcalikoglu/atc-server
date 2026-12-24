@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
 	updateState,
+	versionIn,
 	type UpdateDeps,
 	describeOrigin,
 	originFor,
@@ -85,6 +86,25 @@ APP_KEY=abc==
 
 // regression (user report): the panel could delete the old release the pm2 daemon still runs from,
 // and pm2 could then start no app until it was restarted
+// audit 2026-12-23: one package.json cut short by a full disk made the whole list of releases fail
+describe('the version a release names', () => {
+	it('tells a file that cannot be read from one that names no version', () => {
+		expect(versionIn('{"version":"1.2.3"}')).toBe('1.2.3');
+		expect(versionIn('{"name":"x"}')).toBe('');
+		expect(versionIn('{"version":7}')).toBe('');
+		expect(versionIn('null')).toBe('');
+		expect(versionIn('{"version":"1.2')).toBeNull();
+		expect(versionIn('')).toBeNull();
+	});
+
+	it('lists such a release by its folder and never switches to it', () => {
+		const source = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8');
+		expect(source).toContain('{ ...base, version: n, unreadable: true }');
+		const start = source.slice(source.indexOf("defineOp('panel.update.start'"));
+		expect(start.slice(0, start.indexOf('\n});'))).toMatch(/versionIn\(text\) === null/);
+	});
+});
+
 describe('releases in use', () => {
 	it('keeps the active release and the one pm2 runs from', async () => {
 		const app = mkdtempSync(join(tmpdir(), 'atc-rel-'));

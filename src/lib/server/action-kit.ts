@@ -5,12 +5,26 @@ import { errMessage, errText } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/audit.js';
 import { JobConflictError, type Job } from '#lib/server/jobs.js';
+import { failureReason, type FailureReason } from '#lib/server/failure.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type Outcome =
 	| { kind: string; ok: true; [key: string]: unknown }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+	| {
+			kind: string;
+			ok: false;
+			error: string;
+			fieldErrors?: Record<string, string>;
+			/** What kind of failure it was, when the error says: the API answers with its status. */
+			reason?: FailureReason;
+	  };
+
+/** `reason`, when the error has one. */
+const reasonOf = (err: unknown): { reason?: FailureReason } => {
+	const reason = failureReason(err);
+	return reason ? { reason } : {};
+};
 
 export const invalid = (
 	kind: string,
@@ -40,7 +54,30 @@ export async function guarded(
 			{ ...detail, error: errMessage(err) },
 			event.getClientAddress()
 		);
-		return { kind, ok: false, error: errText(err) };
+		return { kind, ok: false, error: errText(err), ...reasonOf(err) };
+	}
+}
+
+/**
+ * `guarded` for an endpoint that answers by itself (an upload, a call from a dialog): audits
+ * `action` with the detail `work` returns, or `<action>.failed` with the reason, and lets the
+ * error through for the endpoint's own status. A change that failed there left no line in the
+ * audit log, while the same change from a form did (audit 2026-12-23).
+ */
+export async function auditedApi<T>(
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	action: string,
+	target: string | undefined,
+	work: () => Promise<{ answer: T; detail?: Record<string, unknown> }>
+): Promise<T> {
+	const actor = event.locals.user?.username ?? 'admin';
+	try {
+		const { answer, detail } = await work();
+		audit(actor, action, target, detail, event.getClientAddress());
+		return answer;
+	} catch (err) {
+		audit(actor, `${action}.failed`, target, { error: errMessage(err) }, event.getClientAddress());
+		throw err;
 	}
 }
 
@@ -72,8 +109,9 @@ export function startAudited(
 		);
 		return { kind, ok: true, jobId: job.id, ...extra };
 	} catch (err) {
-		if (err instanceof JobConflictError) return { kind, ok: false, error: runningMessage };
-		return { kind, ok: false, error: errText(err) };
+		if (err instanceof JobConflictError)
+			return { kind, ok: false, error: runningMessage, reason: 'conflict' };
+		return { kind, ok: false, error: errText(err), ...reasonOf(err) };
 	}
 }
 

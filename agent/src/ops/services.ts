@@ -7,7 +7,7 @@ import { defineOp, type OpContext } from './registry.ts';
 import { exec } from '../exec.ts';
 import { watchdogEnds, withWatchdog } from '../watchdog-units.ts';
 import { platform } from '../os/index.ts';
-import type { PackageManager, PackageUpdate } from '../os/types.ts';
+import type { KeptBack, PackageManager, PackageUpdate } from '../os/types.ts';
 import { forgetStarts } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
@@ -157,12 +157,89 @@ defineOp('service.action', async ({ name, action }) => {
 	const unit = unitSuffix(name);
 	if (PROTECTED_UNITS.has(unit) && action !== 'restart')
 		throw new AgentError('forbidden', `${unit} cannot be ${action}ed from the panel`);
+	if (action === 'enable' || action === 'disable') {
+		// starts nothing: only what happens at the next boot changes
+		const atBoot = action;
+		await exec('systemctl', [atBoot, '--', unit], { env: SYSTEMCTL_ENV, timeoutMs: 120_000 });
+		const s = await getService(unit);
+		return { ok: true as const, active: s.active, enabled: s.enabled };
+	}
+	// Handed to systemd and watched from here: waited for with `systemctl stop`, a service that
+	// takes longer to stop than the wait (a database that writes itself out) was reported as
+	// failed while systemd went on and stopped it (audit 2026-12-23).
+	const limits = parseShow(
+		(
+			await exec(
+				'systemctl',
+				['show', '-p', 'TimeoutStartUSec,TimeoutStopUSec,LoadState', '--', unit],
+				{ env: SYSTEMCTL_ENV }
+			)
+		).stdout
+	);
+	if (limits.LoadState === 'not-found')
+		throw new AgentError('not_found', `service ${name} not found`);
 	// the administrator's own order is not a service that keeps falling over
 	if (action === 'start' || action === 'restart') await forgetStarts(unit);
-	await exec('systemctl', [action, '--', unit], { env: SYSTEMCTL_ENV, timeoutMs: 120_000 });
+	await exec('systemctl', [action, '--no-block', '--', unit], {
+		env: SYSTEMCTL_ENV,
+		timeoutMs: 30_000
+	});
+	const until = Date.now() + actionWaitMs(action, limits);
+	let now = await jobState(unit);
+	while (now.pending && Date.now() < until) {
+		await new Promise((r) => setTimeout(r, ACTION_POLL_MS));
+		now = await jobState(unit);
+	}
 	const s = await getService(unit);
+	if (now.pending)
+		return { ok: true as const, active: s.active, enabled: s.enabled, pending: true };
+	if (action !== 'stop' && s.active === 'failed')
+		throw new AgentError(
+			'exec_failed',
+			`${unit} did not ${action}: ${now.result || 'failed'} (its last lines are in the journal)`,
+			{ unit, result: now.result }
+		);
 	return { ok: true as const, active: s.active, enabled: s.enabled };
 });
+
+const ACTION_POLL_MS = 400;
+/** The longest a service action is waited for; past it the answer is "still going". */
+export const ACTION_WAIT_MAX_MS = 75_000;
+/** A span as systemd prints it ("1min 30s", "500ms", "infinity") in milliseconds. */
+export function parseSpan(text: string | undefined): number {
+	if (!text || text === 'infinity') return Infinity;
+	const unit: Record<string, number> = {
+		us: 0.001,
+		ms: 1,
+		s: 1000,
+		min: 60_000,
+		h: 3_600_000,
+		d: 86_400_000,
+		w: 604_800_000
+	};
+	let ms = 0;
+	for (const m of text.matchAll(/([\d.]+)\s*([a-z]+)/g))
+		ms += Number(m[1]) * (unit[m[2] ?? ''] ?? 0);
+	return ms > 0 ? ms : Infinity;
+}
+/** How long this action of this unit is waited for: its own limits, never past the longest wait. */
+export function actionWaitMs(
+	action: 'start' | 'stop' | 'restart' | 'reload',
+	limits: { TimeoutStartUSec?: string; TimeoutStopUSec?: string }
+): number {
+	const start = parseSpan(limits.TimeoutStartUSec);
+	const stop = parseSpan(limits.TimeoutStopUSec);
+	const own = action === 'stop' ? stop : action === 'restart' ? start + stop : start;
+	return Math.min(own + 5000, ACTION_WAIT_MAX_MS);
+}
+/** Whether systemd still works on the unit, and how its last run ended. */
+async function jobState(unit: string): Promise<{ pending: boolean; result: string }> {
+	const p = parseShow(
+		(await exec('systemctl', ['show', '-p', 'Job,Result', '--', unit], { env: SYSTEMCTL_ENV }))
+			.stdout
+	);
+	return { pending: (p.Job ?? '') !== '', result: p.Result ?? '' };
+}
 
 // ---- processes ---------------------------------------------------------------------------------
 export function parsePs(text: string) {
@@ -434,14 +511,29 @@ defineOp('packages.updates', async ({ refresh }) => {
 		rebootRequired: await rebootRequired()
 	};
 });
+const KEPT_BACK_WHY: Record<KeptBack['reason'], string> = {
+	held: 'held by the administrator (apt-mark hold)',
+	removal: 'upgrading it would remove another package; do that by hand with "apt full-upgrade"',
+	deferred: 'held back by the distribution for now (a phased update or a pin)'
+};
+/** What the log says about the packages an upgrade of everything left as they are. */
+export function keptBackLines(keptBack: readonly KeptBack[]): string[] {
+	if (keptBack.length === 0) return [];
+	return [
+		`${keptBack.length} package${keptBack.length === 1 ? ' was' : 's were'} left as ${keptBack.length === 1 ? 'it is' : 'they are'}:`,
+		...keptBack.map((k) => `  ${k.name}: ${KEPT_BACK_WHY[k.reason]}`)
+	];
+}
 defineOp('packages.upgrading', async () => ({ running: await platform().packages.upgrading() }));
 defineOp('packages.upgrade', async ({ packages: names, attach }, ctx: OpContext) => {
 	const { packages, rebootRequired } = platform();
 	const lines = jobLines(ctx);
-	const upgraded = await packages
+	const { upgraded, keptBack } = await packages
 		.upgrade(names, { onLine: (line) => lines.push({ line }), signal: ctx.signal, attach })
 		.finally(() => lines.flush());
-	return { ok: true as const, upgraded, rebootRequired: await rebootRequired() };
+	// said at the end of the log, where the result is read
+	for (const line of keptBackLines(keptBack)) ctx.emit('log', { line });
+	return { ok: true as const, upgraded, keptBack, rebootRequired: await rebootRequired() };
 });
 defineOp('system.reboot', async () => {
 	await exec('systemctl', ['reboot', '--no-wall'], { timeoutMs: 10_000 });

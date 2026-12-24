@@ -94,7 +94,9 @@ export const panelOps = {
 					version: z.string(),
 					installedAt: z.string(),
 					/** The pm2 this release brings along. */
-					pm2Version: z.string().nullable().optional()
+					pm2Version: z.string().nullable().optional(),
+					/** Its package.json is broken: `version` is the folder's name; only removable. */
+					unreadable: z.boolean().optional()
 				})
 			)
 		})

@@ -11,6 +11,16 @@ describe('exec', () => {
 		const r = await exec('sh', ['-c', 'printf hi; exit 0']);
 		expect(r).toEqual({ code: 0, stdout: 'hi', stderr: '' });
 	});
+	// audit 2026-12-23: each piece of the output was decoded by itself
+	it('keeps a letter whose bytes arrive in two pieces', async () => {
+		const r = await exec('sh', [
+			'-c',
+			"printf 'i\\305'; printf ' a\\304' >&2; sleep 0.3; printf '\\237le'; printf '\\261' >&2"
+		]);
+		expect(r.stdout).toBe('işle');
+		expect(r.stderr).toBe(' aı');
+	});
+
 	it('rejects non-zero exit with exec_failed and stderr detail', async () => {
 		await expect(exec('sh', ['-c', 'echo bad >&2; exit 3'])).rejects.toMatchObject({
 			code: 'exec_failed',

@@ -150,7 +150,9 @@
 	action={act('hostname')}
 	submitLabel={m.server_settings_hostname_submit()}
 	onsuccess={(d: Record<string, unknown>) =>
-		toast.success(m.server_settings_hostname_saved({ hostname: String(d.hostname) }))}
+		typeof d.warning === 'string'
+			? toast.warning(d.warning, { duration: 30_000 })
+			: toast.success(m.server_settings_hostname_saved({ hostname: String(d.hostname) }))}
 >
 	{#snippet children(errors: Record<string, string>)}
 		<TextField

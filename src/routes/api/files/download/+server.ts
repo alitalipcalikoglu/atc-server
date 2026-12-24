@@ -1,3 +1,4 @@
+import { agentFailure } from '#lib/server/failure.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { auditRead } from '#lib/server/action-kit.js';
@@ -11,8 +12,8 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = pathParam.safeParse(event.url.searchParams.get('path'));
 	if (!parsed.success) error(400, { message: 'invalid path' });
 	const path = parsed.data;
-	const st = await agent.call('fs.stat', { path }).catch(() => null);
-	if (!st) error(404, { message: 'not found' });
+	// not there is 404; a busy or stopped agent says so instead (audit 2026-12-23)
+	const st = await agent.call('fs.stat', { path }).catch(agentFailure);
 	if (st.type !== 'file') error(400, { message: 'not a file' });
 	const inline = event.url.searchParams.get('inline') === '1';
 	// a picture drawn in the page is read over and over; a file that leaves the server is noted.

@@ -2,6 +2,7 @@
 // a timeout that kills the whole process group, bounded output.
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { currentSignal } from './cancel.ts';
@@ -121,6 +122,7 @@ export function exec(
 			if (err) reject(err);
 			else resolve(res!);
 		};
+		const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
 		const collect = (which: 'stdout' | 'stderr') => (chunk: Buffer) => {
 			bytes += chunk.length;
 			if (bytes > maxOut) {
@@ -130,8 +132,10 @@ export function exec(
 				);
 				return;
 			}
-			if (which === 'stdout') stdout += chunk.toString('utf8');
-			else stderr += chunk.toString('utf8');
+			// a letter of several bytes may come in two pieces: decoded piece by piece it turned into
+			// two marks of an unreadable character (audit 2026-12-23)
+			if (which === 'stdout') stdout += decoders.stdout.write(chunk);
+			else stderr += decoders.stderr.write(chunk);
 		};
 		child.stdout.on('data', collect('stdout'));
 		child.stderr.on('data', collect('stderr'));
@@ -140,6 +144,8 @@ export function exec(
 			// it was ended: gone now, and the reason is the one it was ended for
 			if (ending) return finish(ending);
 			const c = code ?? -1;
+			stdout += decoders.stdout.end();
+			stderr += decoders.stderr.end();
 			if (okCodes.includes(c)) finish(null, { code: c, stdout, stderr });
 			else
 				finish(

@@ -1,7 +1,8 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { audit } from '#lib/server/audit.js';
+import { auditedApi } from '#lib/server/action-kit.js';
+import { agentFailure } from '#lib/server/failure.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { uploadFromBody, uploadQuery } from '#lib/server/files.js';
 import { invalidateListings } from '#lib/server/files-view.js';
@@ -18,18 +19,15 @@ export const PUT: RequestHandler = async (event) => {
 	if (!Number.isInteger(size) || size < 0) error(411, { message: 'content-length required' });
 	if (!event.request.body) error(400, { message: 'empty body' });
 	try {
-		const written = await uploadFromBody(event.request.body, { ...q.data, size });
+		const body = event.request.body;
+		const written = await auditedApi(event, 'files.upload', q.data.path, async () => {
+			const bytes = await uploadFromBody(body, { ...q.data, size });
+			return { answer: bytes, detail: { size: bytes } };
+		});
 		invalidateListings();
-		audit(
-			event.locals.user!.username,
-			'files.upload',
-			q.data.path,
-			{ size: written },
-			event.getClientAddress()
-		);
 		return json({ ok: true, size: written });
 	} catch (e) {
-		if (e instanceof AgentError) error(e.code === 'conflict' ? 409 : 400, { message: e.message });
+		if (e instanceof AgentError) agentFailure(e, e.message, 400);
 		throw e;
 	}
 };

@@ -19,7 +19,7 @@ import {
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
 import { LINE_PIECE } from '../lines.ts';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -379,6 +379,21 @@ describe('sameImage', () => {
 });
 
 describe('a dump file fed into a container', () => {
+	// audit 2026-12-23: the read of the whole file before the command could not be stopped
+	it('is not read on once the work is stopped or its time is up', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'gzip-stop-'));
+		await writeFile(join(dir, 'f'), gzipSync(Buffer.from('SELECT 1;\n'.repeat(20_000))));
+		const stopped = new AbortController();
+		stopped.abort();
+		await expect(gzipLayers(join(dir, 'f'), stopped.signal)).rejects.toMatchObject({
+			code: 'cancelled'
+		});
+		const late = AbortSignal.timeout(1);
+		await new Promise((r) => setTimeout(r, 20));
+		await expect(gzipLayers(join(dir, 'f'), late)).rejects.toMatchObject({ code: 'timeout' });
+		await rm(dir, { recursive: true, force: true });
+	});
+
 	it('tells how often it is compressed and refuses a damaged one', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'gzip-layers-'));
 		const layers = async (data: Buffer) => {

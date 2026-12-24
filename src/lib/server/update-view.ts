@@ -41,7 +41,13 @@ export type UpdatesData = {
 		/** pm2 runs from an older release: its version, the active one's, and the apps it runs. */
 		pm2Behind: { from: string | null; to: string | null; running: number } | null;
 		/** `notes`: the version's section of the CHANGELOG.md that release shipped with. */
-		items: { path: string; version: string; installedAt: string; notes: string }[];
+		items: {
+			path: string;
+			version: string;
+			installedAt: string;
+			notes: string;
+			unreadable?: boolean;
+		}[];
 	} | null;
 	/** The run recorded before the panel restarted, with its state read once. */
 	last: UpdateRunView | null;
@@ -124,7 +130,7 @@ export async function loadUpdates(): Promise<UpdatesData> {
 					items: await Promise.all(
 						releases.releases.map(async (r) => ({
 							...r,
-							notes: await releaseNotes(r.path, r.version)
+							notes: r.unreadable ? '' : await releaseNotes(r.path, r.version)
 						}))
 					)
 				}

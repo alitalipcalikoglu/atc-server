@@ -1,3 +1,4 @@
+import { agentFailure } from '#lib/server/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -15,6 +16,6 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		return json({ tags: await listImageTags(parsed.data) });
 	} catch (e) {
-		error(502, { message: e instanceof Error ? e.message : 'tags failed' });
+		agentFailure(e);
 	}
 };

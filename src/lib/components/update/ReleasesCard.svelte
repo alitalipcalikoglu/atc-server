@@ -33,7 +33,13 @@
 		refreshScope?: RefreshScope;
 	} = $props();
 
-	type Row = { path: string; version: string; installedAt: string; notes: string };
+	type Row = {
+		path: string;
+		version: string;
+		installedAt: string;
+		notes: string;
+		unreadable?: boolean;
+	};
 	const releases = $derived(data.releases);
 	const busy = $derived(data.last?.status === 'running');
 
@@ -65,7 +71,8 @@
 {#snippet versionCell(row: Row)}
 	{@const active = row.path === releases?.current}
 	<div class="flex flex-wrap items-center gap-2">
-		<span class="font-medium">{formatVersion(row.version)}</span>
+		<span class="font-medium">{row.unreadable ? row.version : formatVersion(row.version)}</span>
+		{#if row.unreadable}<StatusBadge tone="warn" text={m.selfupdate_unreadable()} />{/if}
 		{#if active}<StatusBadge tone="ok" text={m.selfupdate_active()} />{/if}
 		{#if row.path === releases?.pm2}<StatusBadge tone="muted" text={m.selfupdate_pm2()} />{/if}
 	</div>
@@ -117,20 +124,24 @@
 	>
 		{#snippet actions(row: Row)}
 			{@const active = row.path === releases?.current}
-			{@const version = formatVersion(row.version)}
+			{@const version = row.unreadable ? row.version : formatVersion(row.version)}
 			<div class="inline-flex items-center gap-1">
-				<RowIconButton
-					icon={FileTextIcon}
-					label={m.selfupdate_notes_open({ version })}
-					onclick={() => showNotes(row)}
-				/>
-				{#if !active}
+				{#if !row.unreadable}
 					<RowIconButton
-						icon={Undo2Icon}
-						label={m.selfupdate_switch({ version })}
-						disabled={busy}
-						onclick={() => ask(row)}
+						icon={FileTextIcon}
+						label={m.selfupdate_notes_open({ version })}
+						onclick={() => showNotes(row)}
 					/>
+				{/if}
+				{#if !active}
+					{#if !row.unreadable}
+						<RowIconButton
+							icon={Undo2Icon}
+							label={m.selfupdate_switch({ version })}
+							disabled={busy}
+							onclick={() => ask(row)}
+						/>
+					{/if}
 					{#if row.path !== releases?.pm2}
 						<ConfirmForm
 							action={routeAction('/settings', 'updateRemoveRelease')}

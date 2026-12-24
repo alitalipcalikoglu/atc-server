@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	cpuModel,
@@ -7,6 +8,7 @@ import {
 	parseMounts,
 	parseProcSwaps,
 	dmiValue,
+	hostsWithName,
 	parseTimedatectl
 } from './system.ts';
 import {
@@ -14,7 +16,9 @@ import {
 	parseAutoReboot,
 	parseAutoUpgrades,
 	parseTimerNext,
-	periodicConf
+	periodicConf,
+	patchesOn,
+	PERIODIC_CONF
 } from '../os/unattended-upgrades.ts';
 import { parseSupportDates } from '../os/distro-info.ts';
 
@@ -139,6 +143,48 @@ describe('replacing the swap file', () => {
 			`${other}\n/swapfile none swap sw 0 0\n`
 		);
 		expect(fstabWithSwap(fstab, ['/swap.img', null], null)).toBe(`${other}\n`);
+	});
+});
+
+// audit 2026-12-23: a new name of the server was not put into /etc/hosts
+describe("the server's own name in /etc/hosts", () => {
+	const hosts =
+		'127.0.0.1\tlocalhost\n127.0.1.1\told.example.com old extra # set by the installer\n\n::1 ip6-localhost\n';
+	it('replaces the old name on its line and keeps the rest of the file', () => {
+		expect(hostsWithName(hosts, 'old', 'new')).toBe(
+			'127.0.0.1\tlocalhost\n127.0.1.1\tnew extra # set by the installer\n\n::1 ip6-localhost\n'
+		);
+		expect(hostsWithName(hosts, 'old.example.com', 'web.example.org')).toContain(
+			'127.0.1.1\tweb.example.org web extra # set by the installer'
+		);
+	});
+
+	it('adds a line after the loopback one when none names the server', () => {
+		expect(hostsWithName('127.0.0.1 localhost\n::1 ip6-localhost\n', 'old', 'new')).toBe(
+			'127.0.0.1 localhost\n127.0.1.1\tnew\n::1 ip6-localhost\n'
+		);
+		expect(hostsWithName('', 'old', 'new')).toBe('127.0.1.1\tnew\n');
+		// a line of 127.0.1.1 for something else is not the server's
+		expect(hostsWithName('127.0.1.1 other\n', 'old', 'new')).toContain('127.0.1.1 other');
+	});
+});
+
+// audit 2026-12-23: the switch rewrote the distribution's 20auto-upgrades and took the
+// administrator's other values in it away
+describe('the switch of the daily patches', () => {
+	it('lives in a file of the panel that apt reads after the others', () => {
+		expect(PERIODIC_CONF).toBe('/etc/apt/apt.conf.d/99zz-atc-server-periodic');
+		const source = readFileSync(new URL('../os/unattended-upgrades.ts', import.meta.url), 'utf8');
+		expect(source).not.toMatch(/write\(AUTO_UPGRADES/);
+	});
+
+	it('is read as apt reads it, and from the files when apt does not answer', () => {
+		const dump =
+			'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n';
+		expect(patchesOn(dump, periodicConf(false), '')).toBe(true);
+		expect(patchesOn('', periodicConf(false), periodicConf(true))).toBe(false);
+		expect(patchesOn('', '', periodicConf(true))).toBe(true);
+		expect(patchesOn('', '', '')).toBe(false);
 	});
 });
 

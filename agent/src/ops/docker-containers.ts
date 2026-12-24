@@ -451,16 +451,27 @@ defineOp('docker.stats', async ({ ids }) => {
 });
 
 /** The file into `to`, unpacked `layers` times on the way. */
-const feed = (file: string, layers: number, to: Writable): Promise<void> =>
-	pipeline([
-		createReadStream(file),
-		...Array.from({ length: layers }, () => createGunzip()),
-		to
-	] as [Readable, ...Duplex[], Writable]);
+const feed = (file: string, layers: number, to: Writable, signal?: AbortSignal): Promise<void> =>
+	pipeline(
+		[createReadStream(file), ...Array.from({ length: layers }, () => createGunzip()), to] as [
+			Readable,
+			...Duplex[],
+			Writable
+		],
+		{ signal }
+	);
 const MAX_GZIP_LAYERS = 3;
 
 /** How many times a file is gzipped (0 = not at all); read to its end, so a cut-off one is refused. */
-export async function gzipLayers(file: string): Promise<number> {
+export async function gzipLayers(file: string, signal?: AbortSignal): Promise<number> {
+	// the whole file is read here, before the command: of a dump of gigabytes that took minutes
+	// nobody could stop and no time limit counted (audit 2026-12-23)
+	const stopped = (): AgentError | null =>
+		signal?.aborted
+			? signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
+				? new AgentError('timeout', 'reading the compressed file timed out')
+				: new AgentError('cancelled', 'docker exec cancelled')
+			: null;
 	let layers = 0;
 	for (; layers < MAX_GZIP_LAYERS; layers++) {
 		let head = Buffer.alloc(0);
@@ -470,15 +481,15 @@ export async function gzipLayers(file: string): Promise<number> {
 				done(head.length === 2 ? new Error('enough') : null);
 			}
 		});
-		await feed(file, layers, first).catch((e: Error) => {
-			if (e.message !== 'enough') throw damaged(e);
+		await feed(file, layers, first, signal).catch((e: Error) => {
+			if (e.message !== 'enough') throw stopped() ?? damaged(e);
 		});
 		if (head[0] !== 0x1f || head[1] !== 0x8b) break;
 	}
 	if (layers > 0)
-		await feed(file, layers, new Writable({ write: (_chunk, _enc, done) => done() })).catch(
+		await feed(file, layers, new Writable({ write: (_chunk, _enc, done) => done() }), signal).catch(
 			(e: Error) => {
-				throw damaged(e);
+				throw stopped() ?? damaged(e);
 			}
 		);
 	return layers;
@@ -510,7 +521,17 @@ export async function savedWhole(
 }
 
 defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
-	const layers = stdinFile && gunzip ? await gzipLayers(stdinFile) : 0;
+	const layers =
+		stdinFile && gunzip
+			? await gzipLayers(
+					stdinFile,
+					// a limit past what a timer can count is no limit
+					timeoutMs < 2 ** 31
+						? AbortSignal.any([ctx.signal, AbortSignal.timeout(timeoutMs)])
+						: ctx.signal
+				)
+			: 0;
+	if (ctx.signal.aborted) throw new AgentError('cancelled', 'docker exec cancelled');
 	// the command carries a mark of its own: ending the docker client does not end what runs inside
 	// the container, and by the mark it is found from here (marked.ts)
 	const mark = randomUUID();

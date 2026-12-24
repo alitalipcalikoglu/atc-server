@@ -622,8 +622,12 @@ export const deleteUserAction = readingFirst(
 		if (await shutsSsh({ removeAdmin: name }))
 			return invalid('deleteUser', m.security_error_lockout({ name }));
 		return guarded(event, AREA, 'user.delete', name, async () => {
-			await refusalSaid(deleteShellUser(name, removeHome === '1'));
-			return { name };
+			const r = await refusalSaid(deleteShellUser(name, removeHome === '1'));
+			// the account is gone and its folder is not: said, and it stays on the screen
+			return {
+				name,
+				...(r.warning ? { warning: m.security_user_home_left({ name, reason: r.warning }) } : {})
+			};
 		});
 	}
 );

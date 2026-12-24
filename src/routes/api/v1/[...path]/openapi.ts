@@ -49,7 +49,8 @@ export function openApi(endpoints: readonly Endpoint[], origin: string, app: str
 					content: { 'application/json': { schema: schema(e.response) } }
 				},
 				...Object.fromEntries(
-					['400', '401', '403', '404', '429'].map((s) => [
+					// 409: something else is in the way; 502/504: the agent is down or late; 503: busy
+					['400', '401', '403', '404', '409', '429', '502', '503', '504'].map((s) => [
 						s,
 						{ description: s, content: { 'application/json': { schema: error } } }
 					])

@@ -254,13 +254,15 @@ export async function powerOff(): Promise<void> {
 	}
 }
 
-export async function setHostname(hostname: string): Promise<void> {
+/** Sets the name; resolves with the reason when the server's own /etc/hosts could not follow. */
+export async function setHostname(hostname: string): Promise<string | null> {
 	if (fake()) {
 		fakeState.hostname = hostname;
-		return;
+		return null;
 	}
 	const before = osHostname();
-	await agent.call('system.setHostname', { hostname });
+	const r = await agent.call('system.setHostname', { hostname });
 	// the backups taken under the old name stay this server's own
 	if (before !== hostname) rememberHostname(before);
+	return r.warning ?? null;
 }

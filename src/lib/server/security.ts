@@ -513,8 +513,11 @@ export async function createShellUser(
 	if (input.sudo) await a.call('users.setSudo', { name: input.name, sudo: true });
 }
 
+/** How long the removal of an account with its folder is waited for. */
+export const USER_DELETE_MS = 30 * 60_000;
 export const deleteShellUser = (name: string, removeHome: boolean, d: Deps = {}) =>
-	agentOf(d).call('users.delete', { name, removeHome });
+	// a large home folder takes what it takes: the account goes first, the folder after it
+	agentOf(d).call('users.delete', { name, removeHome }, { timeoutMs: USER_DELETE_MS });
 
 /** The home folder of every user, as the server has it (not always `/home/<name>`). */
 export async function userHomes(d: Deps = {}): Promise<Record<string, string>> {

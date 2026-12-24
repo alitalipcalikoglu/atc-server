@@ -7,6 +7,7 @@ import { parsePasswd } from './users.ts';
 import { ROOT_ENV, setAndRun, writeAccountEnv } from '../account-env.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { EXEC_MARK, endMarked } from '../marked.ts';
 import { log } from '../log.ts';
 
 const SCROLLBACK_BYTES = 256 * 1024;
@@ -29,6 +30,8 @@ type Session = {
 	scrollback: Buffer[];
 	scrollbackBytes: number;
 	exitCode: number | null;
+	/** A shell in a container: what it is found by after its client is gone. */
+	mark: string | null;
 	attach: ((data: Buffer) => void) | null;
 	onExit: (() => void) | null;
 	/** Ends the call that is attached now as "continued elsewhere"; null with nobody attached. */
@@ -62,6 +65,18 @@ function destroy(s: Session) {
 			/* gone */
 		}
 	}
+	endInside(s);
+}
+/**
+ * The shell of a container's terminal is no child of the agent: the hang-up ends the docker
+ * client, and the shell went on inside the container, with what ran in it (audit 2026-12-23).
+ * It is found by its mark and ended from the host.
+ */
+function endInside(s: Session): void {
+	if (!s.mark) return;
+	const mark = s.mark;
+	s.mark = null;
+	void endMarked(EXEC_MARK, mark, { skip: s.pty.pid ? [s.pty.pid] : [] }).catch(() => undefined);
 }
 
 // Reap detached sessions.
@@ -75,7 +90,9 @@ setInterval(() => {
 export function shellCommand(
 	account: { shell: string; uid: number },
 	container: string | undefined,
-	ownPath = false
+	ownPath = false,
+	/** For a shell in a container: the mark it is found by from the host (marked.ts). */
+	mark?: string
 ): { file: string; args: string[]; shell: string } {
 	if (container)
 		return {
@@ -83,6 +100,7 @@ export function shellCommand(
 			args: [
 				'exec',
 				'-it',
+				...(mark ? ['-e', `${EXEC_MARK}=${mark}`] : []),
 				container,
 				'sh',
 				'-c',
@@ -134,7 +152,8 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 	// the shell runs as the chosen account: its uid/gid, home and login shell from passwd
 	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
 	if (!account) throw new AgentError('not_found', `user ${name} not found`);
-	const program = shellCommand(account, container, Boolean(path?.length));
+	const mark = container ? randomUUID() : null;
+	const program = shellCommand(account, container, Boolean(path?.length), mark ?? undefined);
 	const shell = program.shell;
 	const id = randomUUID();
 	const dir = container ? '/' : (cwd ?? account.home);
@@ -181,6 +200,7 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 		scrollback: [],
 		scrollbackBytes: 0,
 		exitCode: null,
+		mark,
 		attach: null,
 		onExit: null,
 		moveOn: null,
@@ -197,6 +217,8 @@ defineOp('terminal.open', async ({ cols, rows, cwd, user, container, env, path }
 	pty.onExit(({ exitCode }) => {
 		forget();
 		s.exitCode = exitCode;
+		// the client is gone (its page closed, the agent told it to): so is what it ran inside
+		endInside(s);
 		s.onExit?.();
 		setTimeout(() => sessions.delete(id), 5000).unref();
 	});

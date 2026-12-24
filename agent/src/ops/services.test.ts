@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	ACTION_WAIT_MAX_MS,
+	actionWaitMs,
+	parseSpan,
 	cpuMsOf,
 	endOf,
 	mergeServices,
@@ -10,6 +13,27 @@ import {
 	startedAt
 } from './services.ts';
 import { parseAptList } from '../os/apt.ts';
+
+// audit 2026-12-23: a service that took longer to stop than the wait was reported as failed
+describe('how long a service action is waited for', () => {
+	it('reads the spans systemd prints', () => {
+		expect(parseSpan('1min 30s')).toBe(90_000);
+		expect(parseSpan('500ms')).toBe(500);
+		expect(parseSpan('2h')).toBe(7_200_000);
+		expect(parseSpan('infinity')).toBe(Infinity);
+		expect(parseSpan(undefined)).toBe(Infinity);
+	});
+
+	it('follows the limits of the unit and never passes the longest wait', () => {
+		const quick = { TimeoutStartUSec: '10s', TimeoutStopUSec: '5s' };
+		expect(actionWaitMs('stop', quick)).toBe(10_000);
+		expect(actionWaitMs('start', quick)).toBe(15_000);
+		expect(actionWaitMs('restart', quick)).toBe(20_000);
+		const slow = { TimeoutStartUSec: '1min 30s', TimeoutStopUSec: 'infinity' };
+		expect(actionWaitMs('stop', slow)).toBe(ACTION_WAIT_MAX_MS);
+		expect(actionWaitMs('restart', slow)).toBe(ACTION_WAIT_MAX_MS);
+	});
+});
 
 describe('services parsers', () => {
 	it('merges list-units with unit-file states and drops templates', () => {

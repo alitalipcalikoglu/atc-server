@@ -23,12 +23,20 @@ const ALL = [
 ];
 
 /** The request as the hook hands it over: the key is checked, the path decoded once by SvelteKit. */
-async function ask(method: 'GET' | 'POST', path: string, query = ''): Promise<[number, unknown]> {
+async function ask(
+	method: 'GET' | 'POST',
+	path: string,
+	query = '',
+	body?: unknown
+): Promise<[number, unknown]> {
 	const url = new URL(`https://panel.test/api/v1/${encodeURI(path)}${query}`);
 	const event = {
 		params: { path },
 		url,
-		request: new Request(url, { method }),
+		request: new Request(url, {
+			method,
+			...(body === undefined ? {} : { body: JSON.stringify(body) })
+		}),
 		locals: { apiKey: { id: 'k', name: 'test', scopes: ALL }, user: null, session: null }
 	} as unknown as RequestEvent;
 	const answer = await (method === 'GET' ? GET : POST)(event);
@@ -81,6 +89,30 @@ describe('REST API v1: what an address names', () => {
 		expect(await ask('GET', 'apps/abc', '?x=1')).toEqual([400, { error: 'invalid_query' }]);
 		expect(await ask('GET', 'sites', '?limit=5&page=2')).toEqual([400, { error: 'invalid_query' }]);
 		expect((await ask('GET', 'sites', '?limit=5'))[0]).toBe(200);
+	});
+});
+
+describe('REST API v1: what a request carries', () => {
+	// audit 2026-12-23: an endpoint that names no body took any field in silence
+	it('refuses a field of an endpoint that takes no body', async () => {
+		const [status, answer] = await ask('POST', 'apps/no-such/start', '', { force: true });
+		expect(status).toBe(400);
+		expect(answer).toMatchObject({ error: 'invalid_body' });
+		// with nothing in it, the request gets to its handler as before
+		expect(await ask('POST', 'apps/no-such/start', '', {})).toEqual([
+			404,
+			{ error: 'app not found' }
+		]);
+	});
+
+	// audit 2026-12-23: a repository nobody knows was left out and the backup went to the rest
+	it('refuses a backup to a repository that is not there, and names it', async () => {
+		const [status, answer] = await ask('POST', 'backups/run', '', { repos: ['no-such-repo'] });
+		expect(status).toBe(400);
+		expect(answer).toEqual({
+			error: 'invalid_body',
+			fieldErrors: { repos: 'unknown repositories: no-such-repo' }
+		});
 	});
 });
 

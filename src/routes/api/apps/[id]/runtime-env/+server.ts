@@ -1,3 +1,4 @@
+import { agentFailure } from '#lib/server/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { getApp } from '#lib/server/apps.js';
@@ -14,6 +15,6 @@ export const GET: RequestHandler = async (event) => {
 		return json({ processes: await appRuntimeEnv(row) });
 	} catch (e) {
 		log.warn({ app: row.id, err: e instanceof Error ? e.message : String(e) }, 'runtime env');
-		error(502, 'the environment could not be read');
+		agentFailure(e, 'the environment could not be read');
 	}
 };

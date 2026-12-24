@@ -21,6 +21,8 @@ export type ServiceActionResult =
 			/** The unit's state after the action: the page shows it without reading the unit again. */
 			active: string;
 			enabled: string;
+			/** systemd is still at it: the state is the one on the way. */
+			pending?: boolean;
 	  }
 	| { kind: 'service'; ok: false; error: string };
 
@@ -41,7 +43,8 @@ export async function serviceActionHandler(event: RequestEvent): Promise<Service
 			name,
 			action,
 			active: result.active,
-			enabled: result.enabled
+			enabled: result.enabled,
+			...(result.pending ? { pending: true } : {})
 		};
 	} catch (err) {
 		audit(

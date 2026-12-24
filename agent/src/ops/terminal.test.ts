@@ -248,6 +248,9 @@ describe('shellCommand', () => {
 		expect(shellCommand({ shell: '/usr/sbin/nologin', uid: 1001 }, undefined, true).args[0]).toBe(
 			'--rcfile'
 		);
+		// audit 2026-12-23: the shell carries a mark, so that it can be ended when its client is gone
+		const marked = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123', false, 'm-1');
+		expect(marked.args.slice(0, 5)).toEqual(['exec', '-it', '-e', 'ATC_EXEC_ID=m-1', 'abc123']);
 		const inside = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123');
 		expect(inside.file).toBe('/usr/bin/docker');
 		expect(inside.args.slice(0, 3)).toEqual(['exec', '-it', 'abc123']);

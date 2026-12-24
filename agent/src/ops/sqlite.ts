@@ -17,7 +17,9 @@ import {
 	utimes,
 	type FileHandle
 } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { isProtected } from './fs.ts';
+import { mountPoints } from '../mounts.ts';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { defineOp } from './registry.ts';
 import { createIn, held, pinBelow } from '../pinned.ts';
@@ -171,7 +173,25 @@ export async function copyDatabase(from: string, to: string, signal?: AbortSigna
 	await utimes(to, st.atime, st.mtime);
 }
 
+/**
+ * The one kind of folder `sqlite.copies` may empty: the panel's own `…/backup/sqlite`, itself a
+ * folder and nothing the server needs. The folder was removed with everything in it wherever the
+ * request pointed, with none of the checks of `fs.delete` (audit 2026-12-23).
+ */
+export async function assertCopiesTarget(target: string): Promise<void> {
+	const p = resolve(target);
+	const refuse = (why: string) => new AgentError('forbidden', `${target}: ${why}`);
+	if (p !== target || !p.endsWith('/backup/sqlite') || p.split('/').length < 5)
+		throw refuse('not a folder for copies of databases');
+	if (isProtected(p) || isProtected(dirname(p))) throw refuse('protected path');
+	const st = await lstat(p).catch(() => null);
+	if (st && !st.isDirectory()) throw refuse('not a folder');
+	if ((await mountPoints()).some((m) => m === p || m.startsWith(`${p}/`)))
+		throw refuse('a disk is mounted there');
+}
+
 defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
+	await assertCopiesTarget(target);
 	await rm(target, { recursive: true, force: true });
 	const found = new Map<string, Found & { real: string }>();
 	for (const root of roots) {

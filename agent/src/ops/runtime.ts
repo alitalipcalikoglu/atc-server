@@ -1,5 +1,6 @@
 // Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org: the archive has
 // to have the sum the list of the release names, and that list the signature of Node's release team.
+import { fetchOut } from '../fetch-out.ts';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -119,7 +120,7 @@ async function install(version: string, ctx: OpContext) {
  * what answers decides how much it sends, and this process has little room.
  */
 async function small(version: string, name: string, max: number): Promise<Buffer | null> {
-	const res = await fetch(`${DIST}/${version}/${name}`, { signal: AbortSignal.timeout(30_000) });
+	const res = await fetchOut(`${DIST}/${version}/${name}`, { signal: AbortSignal.timeout(30_000) });
 	if (res.status === 404) return null;
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${name}: HTTP ${res.status}`);
 	return readBounded(res, max, name);
@@ -132,7 +133,7 @@ async function download(
 	tmp: string,
 	ctx: OpContext
 ): Promise<void> {
-	const res = await fetch(`${DIST}/${version}/${file}`, { signal: ctx.signal });
+	const res = await fetchOut(`${DIST}/${version}/${file}`, { signal: ctx.signal });
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
 	const total = Number(res.headers.get('content-length') ?? 0);
 	const hash = createHash('sha256');
@@ -208,7 +209,7 @@ const DIST_INDEX_MAX = 8 * 1024 * 1024;
 
 defineOp('runtime.resolve', async ({ range }) => {
 	if (!distCache || Date.now() - distCache.at > 3600_000) {
-		const r = await fetch(`${DIST}/index.json`, { signal: AbortSignal.timeout(30_000) });
+		const r = await fetchOut(`${DIST}/index.json`, { signal: AbortSignal.timeout(30_000) });
 		if (!r.ok) throw new AgentError('exec_failed', `nodejs.org index: HTTP ${r.status}`);
 		const list = await jsonBounded<NodeRelease[]>(r, DIST_INDEX_MAX, 'nodejs.org index');
 		distCache = { at: Date.now(), list };

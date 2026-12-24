@@ -140,9 +140,10 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 		}
 		if (e instanceof StackError)
 			return invalid('storeInstall', m.store_error_compose({ detail: e.message }));
-		if (e instanceof JobConflictError) return invalid('storeInstall', m.store_error_busy());
+		if (e instanceof JobConflictError)
+			return { ...invalid('storeInstall', m.store_error_busy()), reason: 'conflict' };
 		// the line of heavy work is full: nothing was made
-		if (e instanceof BusyError) return invalid('storeInstall', e.message);
+		if (e instanceof BusyError) return { ...invalid('storeInstall', e.message), reason: 'busy' };
 		throw e;
 	}
 }

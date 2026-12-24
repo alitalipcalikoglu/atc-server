@@ -3,6 +3,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { audit } from '#lib/server/audit.js';
+import { auditedApi } from '#lib/server/action-kit.js';
 import {
 	listSubscriptions,
 	removeSubscription,
@@ -31,16 +32,16 @@ export const POST: RequestHandler = async (event) => {
 	const body = subscription.safeParse(await event.request.json().catch(() => null));
 	if (!body.success) error(400, { message: 'invalid subscription' });
 	try {
-		const r = await saveSubscription(
-			body.data,
-			event.request.headers.get('user-agent')?.slice(0, 200) ?? ''
-		);
-		audit(
-			event.locals.user?.username ?? 'admin',
+		const r = await auditedApi(
+			event,
 			'push.subscribe',
 			new URL(body.data.endpoint).hostname,
-			undefined,
-			event.getClientAddress()
+			async () => ({
+				answer: await saveSubscription(
+					body.data,
+					event.request.headers.get('user-agent')?.slice(0, 200) ?? ''
+				)
+			})
 		);
 		return json({ ok: true, id: r.id });
 	} catch (e) {

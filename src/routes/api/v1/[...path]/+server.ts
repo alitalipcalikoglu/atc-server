@@ -5,6 +5,8 @@ import { scopeAllows } from '#lib/api.js';
 import { apiError } from '#lib/server/api/auth.js';
 import { Paged, pageOf, readLimited } from '#lib/server/api/http.js';
 import { log } from '#lib/server/log.js';
+import { errText } from '#lib/server/error-text.js';
+import { FAILURE_STATUS, failureHeaders, failureReason } from '#lib/server/failure.js';
 import { ApiFailure, ENDPOINTS, type Endpoint } from './endpoints.js';
 import { openApi } from './openapi.js';
 import { appName } from '#lib/brand.js';
@@ -71,7 +73,9 @@ async function handle(event: RequestEvent): Promise<Response> {
 		let body: Record<string, unknown> = {};
 		if (e.method === 'POST') {
 			const raw = await readBody(event);
-			const b = e.body ? e.body.safeParse(raw) : { success: true as const, data: {} };
+			// an endpoint that names no body takes none: unknown fields were taken in silence while
+			// the documentation said they are refused (audit 2026-12-23)
+			const b = (e.body ?? NO_QUERY).safeParse(raw);
 			if (!b.success)
 				return apiError(400, 'invalid_body', {
 					fieldErrors: Object.fromEntries(
@@ -96,7 +100,17 @@ async function handle(event: RequestEvent): Promise<Response> {
 			return apiError(
 				err.status,
 				err.error,
-				err.fieldErrors ? { fieldErrors: err.fieldErrors } : {}
+				err.fieldErrors ? { fieldErrors: err.fieldErrors } : {},
+				err.headers
+			);
+		// busy, in the way of a running job, an agent that is down: said with their own status
+		const reason = failureReason(err);
+		if (reason)
+			return apiError(
+				FAILURE_STATUS[reason],
+				reason === 'not_found' ? 'not_found' : errText(err),
+				{ reason },
+				failureHeaders(reason)
 			);
 		log.error({ err, path, key: key.name }, 'api request failed');
 		return apiError(500, 'internal_error');

@@ -364,7 +364,8 @@ export const appsOps = {
 	},
 	'users.delete': {
 		params: z.object({ name: unixName, removeHome: z.boolean().default(false) }).strict(),
-		result: z.object({ ok: z.literal(true) })
+		/** `warning`: the account is gone, its home folder could not be removed whole. */
+		result: z.object({ ok: z.literal(true), warning: z.string().optional() })
 	},
 	'users.setPassword': {
 		params: z.object({ name: unixName, password: accountPassword(8) }).strict(),

@@ -23,6 +23,7 @@ import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
+import { currentSignal } from '../cancel.ts';
 import { isProtected } from './fs.ts';
 import { mountOf, mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { asWorker, workerCpus, quietMemory } from '../worker.ts';
@@ -317,6 +318,11 @@ export function resticCommand(
 }
 
 async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
+	// as `exec` does: who gives no signal is stopped with the operation that runs it. The short
+	// calls (statistics, a list, a check of the password) gave none, and a slow repository kept its
+	// place among the reads for ten minutes after the page was left (audit 2026-12-23)
+	const signal = o.signal ?? currentSignal();
+	if (signal?.aborted) throw new AgentError('cancelled', 'restic cancelled');
 	await assertReachable(o.repo);
 	if (!o.foreground && WAITS_FOR_LOCKS.has(args[0] ?? '')) await clearStaleLocks(o.repo);
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
@@ -379,7 +385,7 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 				}
 			};
 			const timer = setTimeout(term, o.timeoutMs);
-			o.signal?.addEventListener('abort', term, { once: true });
+			signal?.addEventListener('abort', term, { once: true });
 			let readFailed: Error | null = null;
 			// one line of restic can be a whole list (every snapshot): the bound of a line is the
 			// bound of the output itself, and a longer one arrives in pieces that parse as nothing
@@ -443,7 +449,7 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			});
 			child.on('close', (code) => {
 				clearTimeout(timer);
-				o.signal?.removeEventListener('abort', term);
+				signal?.removeEventListener('abort', term);
 				if (readFailed) return reject(readFailed);
 				// what came without a line end
 				outLines.end();

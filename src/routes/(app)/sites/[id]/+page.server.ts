@@ -37,6 +37,7 @@ import {
 	sourceView
 } from '#lib/server/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
+import type { FailureReason } from '#lib/server/failure.js';
 import { REFRESH } from '#lib/refresh.js';
 
 const TABS = ['deploy', 'releases', 'access', 'settings'] as const;
@@ -97,7 +98,13 @@ export const load: PageServerLoad = async (event) => {
 
 type Outcome =
 	| { kind: string; ok: true; [key: string]: unknown }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+	| {
+			kind: string;
+			ok: false;
+			error: string;
+			fieldErrors?: Record<string, string>;
+			reason?: FailureReason;
+	  };
 
 function ownSite(id: string) {
 	const row = getSite(id);
@@ -124,7 +131,7 @@ function startSiteDeploy(
 		return { kind, ok: true, jobId: job.id };
 	} catch (err) {
 		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.sites_deploy_running() };
+			return { kind, ok: false, error: m.sites_deploy_running(), reason: 'conflict' };
 		return { kind, ok: false, error: errText(err) };
 	}
 }

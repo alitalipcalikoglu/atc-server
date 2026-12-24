@@ -18,7 +18,8 @@ vi.mock('../exec.ts', () => ({
 		host.calls.push([cmd, ...args]);
 		if (cmd === 'useradd')
 			host.passwd += `${args.at(-1)}:x:998:997::${args[args.indexOf('--home-dir') + 1]}:/usr/sbin/nologin\n`;
-		return Promise.resolve({ code: 0, stdout: '', stderr: '' });
+		// pkill: 1 when nothing of the account runs any more
+		return Promise.resolve({ code: cmd === 'pkill' ? 1 : 0, stdout: '', stderr: '' });
 	}
 }));
 vi.mock('./quota.ts', () => ({
@@ -89,14 +90,18 @@ describe('users', () => {
 	it('ends the processes of an account before deleting it, the home only when asked', async () => {
 		await callOp('users.delete', { name: 'ali', removeHome: false });
 		// audit 2026-12-23: the disk limit stayed with the number and went to the next account
+		// audit 2026-12-23: locked first, so that nothing new starts under the name meanwhile
 		expect(host.calls).toEqual([
+			['usermod', '--lock', '--expiredate', '1', '--', 'ali'],
 			['pkill', '-KILL', '-u', 'ali'],
 			['dropQuota', 'ali'],
 			['userdel', '--', 'ali']
 		]);
 		host.calls = [];
+		// audit 2026-12-23: the folder never goes with `userdel --remove`, which had a time limit
 		await callOp('users.delete', { name: 'ali', removeHome: true });
-		expect(host.calls[2]).toEqual(['userdel', '--remove', '--', 'ali']);
+		expect(host.calls[3]).toEqual(['userdel', '--', 'ali']);
+		expect(host.calls.some((c) => c.includes('--remove'))).toBe(false);
 	});
 
 	it('touches nothing when the account is the last that can sign in, or reserved', async () => {

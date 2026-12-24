@@ -1,5 +1,6 @@
 // Pinned release binaries (restic, rclone): the release's SHA256SUMS names the expected sum, the
 // asset streams to disk with progress and is thrown away when the sum differs.
+import { fetchOut } from './fetch-out.ts';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -42,12 +43,12 @@ export async function downloadVerified(
 	ctx.emit('log', { line: `downloading ${file}` });
 	let expected: string | null = pinned[file] ?? null;
 	if (!expected) {
-		const sums = await fetch(`${base}/SHA256SUMS`, { signal: ctx.signal });
+		const sums = await fetchOut(`${base}/SHA256SUMS`, { signal: ctx.signal });
 		if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
 		expected = findSum(await textBounded(sums, SUMS_MAX, 'SHA256SUMS'), file);
 	}
 	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
-	const res = await fetch(`${base}/${file}`, { signal: ctx.signal });
+	const res = await fetchOut(`${base}/${file}`, { signal: ctx.signal });
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
 	const hash = createHash('sha256');
 	const total = Number(res.headers.get('content-length') ?? 0);

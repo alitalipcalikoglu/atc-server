@@ -117,8 +117,9 @@ type UpdateSource = OpParams<'panel.update.start'>['source'];
 /** update.sh's arguments for a source; the token goes in a root-only file, never on argv. */
 export function updateArgs(id: string, source: UpdateSource, tokenFile?: string): string[] {
 	const args = ['--id', id];
-	if (source.kind === 'release') args.push('--switch', source.path);
-	else {
+	if (source.kind === 'release') {
+		args.push('--switch', source.path);
+	} else {
 		args.push('--url', source.url, '--sha256', source.sha256, '--sig-url', source.signatureUrl);
 		if (source.chain) {
 			args.push('--repo', source.chain.repo, '--version', source.chain.version);
@@ -230,6 +231,12 @@ defineOp('panel.update.start', async ({ source }) => {
 	// 2026-12-23). Refused here, before anything is written.
 	if (await updateDeps.locked())
 		throw new AgentError('busy', 'an installation, update or restore is running');
+	if (source.kind === 'release') {
+		// a release whose package.json cannot be read is not one to go back to
+		const text = await readFile(`${source.path}/package.json`, 'utf8').catch(() => null);
+		if (text === null || versionIn(text) === null)
+			throw new AgentError('bad_request', `${source.path}: this release cannot be read`);
+	}
 	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 	await mkdir(UPDATE_RUN_DIR, { recursive: true });
 	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.
@@ -347,6 +354,16 @@ defineOp('panel.release.remove', async ({ path }) => {
 	return { ok: true as const };
 });
 
+/** The version a package.json names: '' when it names none, null when it cannot be read. */
+export function versionIn(text: string): string | null {
+	try {
+		const version = (JSON.parse(text) as { version?: unknown } | null)?.version;
+		return typeof version === 'string' ? version : '';
+	} catch {
+		return null;
+	}
+}
+
 defineOp('panel.releases', async () => {
 	const current = await realpath(`${APP_DIR}/current`).catch(() => null);
 	const names = await readdir(`${APP_DIR}/releases`).catch(() => [] as string[]);
@@ -354,17 +371,24 @@ defineOp('panel.releases', async () => {
 	for (const n of names) {
 		if (n.startsWith('.')) continue;
 		const path = `${APP_DIR}/releases/${n}`;
-		const pkg = await readFile(`${path}/package.json`, 'utf8').then(
-			(t) => (JSON.parse(t) as { version?: string }).version ?? 'unknown',
-			() => null
-		);
-		if (!pkg) continue;
-		const st = await stat(path);
+		const text = await readFile(`${path}/package.json`, 'utf8').catch(() => null);
+		// not a release: no package.json at all
+		if (text === null) continue;
+		const st = await stat(path).catch(() => null);
+		if (!st) continue;
 		const pm2Version = await readFile(`${path}/node_modules/pm2/package.json`, 'utf8').then(
-			(t) => (JSON.parse(t) as { version?: string }).version ?? null,
+			(t) => versionIn(t),
 			() => null
 		);
-		releases.push({ path, version: pkg, installedAt: st.mtime.toISOString(), pm2Version });
+		const base = { path, installedAt: st.mtime.toISOString(), pm2Version };
+		// a file cut short by a full disk or a power cut made the whole list fail, and with it the
+		// page that could have removed the folder (audit 2026-12-23): listed, by its folder's name
+		const version = versionIn(text);
+		releases.push(
+			version === null
+				? { ...base, version: n, unreadable: true }
+				: { ...base, version: version || 'unknown' }
+		);
 	}
 	releases.sort((a, b) => (a.installedAt < b.installedAt ? 1 : -1));
 	return { current, pm2: await pm2Release(), releases };

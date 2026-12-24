@@ -1,12 +1,15 @@
 // Unix users for hosted apps. System accounts with nologin, one per app.
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { cleanup } from '../cancel.ts';
+import { mountPoints } from '../mounts.ts';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
-import { invalidateIds } from './fs.ts';
+import { invalidateIds, isProtected as isProtectedPath } from './fs.ts';
 import { keepSomebodyIn } from './security.ts';
 import { dropQuota } from './quota.ts';
-import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import { GIT_USER } from '../../../src/lib/shared/agent/ops.ts';
 
 const PROTECTED_USERS = new Set([
@@ -103,10 +106,65 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 defineOp('users.delete', async ({ name, removeHome }) => {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	await keepSomebodyIn({ removeAdmin: name });
-	await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
+	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
+	const home = removeHome && account ? await removableHome(account.home, name, account.uid) : null;
+	// nobody signs in or starts anything under the name from here on; then what runs is ended
+	await exec('usermod', ['--lock', '--expiredate', '1', '--', name], {
+		timeoutMs: 30_000,
+		okCodes: [0, 6]
+	});
+	for (let round = 0; round < 5; round++) {
+		const left = await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
+		if (left.code === 1) break;
+		await new Promise((r) => setTimeout(r, 200));
+	}
 	// while the name still has its number: the limit is kept by the number and outlives the account
 	await dropQuota(name);
-	await exec('userdel', [...(removeHome ? ['--remove'] : []), '--', name], { timeoutMs: 60_000 });
+	// the account first and without its folder: `userdel --remove` deleted a large home under a
+	// time limit, and cut off it left half a folder and, at times, the account (audit 2026-12-23)
+	await exec('userdel', ['--', name], { timeoutMs: 60_000 });
 	invalidateIds();
-	return { ok: true as const };
+	if (home === null) return { ok: true as const };
+	// begun, it is finished: whoever asked may be gone by the time a large folder is
+	const left = await cleanup(async () => {
+		await exec('rm', ['-rf', '--one-file-system', '--', home], {
+			timeoutMs: UNLIMITED_MS,
+			worker: true
+		});
+		await rm(`/var/mail/${name}`, { force: true });
+		await rm(`/var/spool/mail/${name}`, { force: true });
+	}).then(
+		() => null,
+		(err: unknown) => (err instanceof Error ? err.message : String(err))
+	);
+	return left === null
+		? { ok: true as const }
+		: { ok: true as const, warning: `the account is deleted, its folder ${home} is not: ${left}` };
 });
+
+/**
+ * The home folder that goes with its account, or the reason it does not: a system folder, a
+ * folder another account lives in, a disk mounted there. null when there is none to remove.
+ */
+export async function removableHome(
+	home: string,
+	name: string,
+	uid: number
+): Promise<string | null> {
+	const path = resolve(home);
+	const refuse = (why: string) =>
+		new AgentError('conflict', `${path} is not removed with the account: ${why}`);
+	const st = await lstat(path).catch(() => null);
+	if (!st) return null;
+	if (!st.isDirectory()) throw refuse('it is not a folder');
+	if (st.uid !== uid) throw refuse('it belongs to another account');
+	if (path.split('/').length < 3 || isProtectedPath(path))
+		throw refuse('it is a folder of the system');
+	const others = parsePasswd(await readFile('/etc/passwd', 'utf8')).filter(
+		(u) => u.name !== name && (resolve(u.home) === path || resolve(u.home).startsWith(`${path}/`))
+	);
+	if (others.length > 0) throw refuse(`${others[0]?.name ?? 'another account'} lives there too`);
+	if ((await mountPoints()).some((m) => m === path || m.startsWith(`${path}/`)))
+		throw refuse('a disk is mounted there');
+	return path;
+}

@@ -106,7 +106,11 @@ class AgentClient {
 			sock.setEncoding('utf8');
 			const fail = (err: Error) => {
 				this.connecting = null;
-				reject(new AgentError('internal', `agent socket unavailable: ${err.message}`));
+				reject(
+					new AgentError('internal', `agent socket unavailable: ${err.message}`, {
+						unreachable: true
+					})
+				);
 			};
 			sock.once('error', fail);
 			sock.once('connect', () => {
@@ -189,7 +193,7 @@ class AgentClient {
 		this.frames = this.reader();
 		for (const [id, p] of this.pending) {
 			clearTimeout(p.timer);
-			p.reject(new AgentError('internal', 'agent connection closed'));
+			p.reject(new AgentError('internal', 'agent connection closed', { unreachable: true }));
 			this.pending.delete(id);
 		}
 	}

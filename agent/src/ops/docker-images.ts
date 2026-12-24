@@ -1,4 +1,5 @@
 // Images, volumes and cleaning up; what registries say about an image. Part of docker.ts, which everything imports.
+import { fetchOut } from '../fetch-out.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
@@ -215,7 +216,7 @@ defineOp('docker.image.tags', async ({ name, limit }) => {
 		.map(encodeURIComponent)
 		.join('/');
 	const signal = withTimeout(20_000);
-	return { tags: await hubTags(repo, limit, (url) => fetch(url, { signal })) };
+	return { tags: await hubTags(repo, limit, (url) => fetchOut(url, { signal })) };
 });
 
 type RawImage = {
@@ -245,7 +246,7 @@ export const localImage = async (ref: string): Promise<RawImage> =>
 const registryFetch =
 	(signal: AbortSignal) =>
 	(url: string, headers: Record<string, string>, method?: 'GET' | 'HEAD'): Promise<Response> =>
-		fetch(url, { headers, method, signal });
+		fetchOut(url, { headers, method, signal });
 
 defineOp('docker.registries.set', async ({ accounts }) => {
 	await saveAccounts(accounts);

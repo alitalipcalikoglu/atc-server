@@ -16,7 +16,7 @@ const AUTO_UPGRADES = '/etc/apt/apt.conf.d/20auto-upgrades';
  * panel counted updates on an old list and said there were none.
  */
 export const periodicConf = (enabled: boolean): string =>
-	`APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "${enabled ? '1' : '0'}";\n`;
+	`// Written by ATC Server (Server > Settings)\nAPT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "${enabled ? '1' : '0'}";\n`;
 /** Patches were switched off by an earlier version, which switched the lists off with them. */
 export const listsOff = (text: string): boolean =>
 	/Update-Package-Lists\s+"0"/.test(text) && /Unattended-Upgrade\s+"0"/.test(text);
@@ -59,15 +59,31 @@ const patchTime = (): Promise<string | null> =>
 		() => null
 	);
 
+/**
+ * The panel's two periodic values, in a file of its own that apt reads last. They were written
+ * over the distribution's `20auto-upgrades`, and what an administrator had put there (how often
+ * packages are downloaded or cleaned) was gone at the first click (audit 2026-12-23).
+ */
+export const PERIODIC_CONF = '/etc/apt/apt.conf.d/99zz-atc-server-periodic';
+
 async function keepLists(): Promise<void> {
-	if (listsOff(await read(AUTO_UPGRADES))) await write(AUTO_UPGRADES, periodicConf(false));
+	if (listsOff(await read(AUTO_UPGRADES)) && !(await exists(PERIODIC_CONF)))
+		await write(PERIODIC_CONF, periodicConf(false));
+}
+
+/** Whether patches install on their own: what apt itself reads, from all its files together. */
+export function patchesOn(dump: string, own: string, distribution: string): boolean {
+	if (dump.trim() !== '') return parseAutoUpgrades(dump);
+	// apt-config did not answer: the last file that says it counts
+	return parseAutoUpgrades(/Unattended-Upgrade\s+"/.test(own) ? own : distribution);
 }
 
 export const unattendedUpgrades: AutoUpdates = {
 	state: async () => {
 		await keepLists();
-		const [auto, installed, conf, next, last, time] = await Promise.all([
+		const [auto, own, installed, conf, next, last, time] = await Promise.all([
 			read(AUTO_UPGRADES),
+			read(PERIODIC_CONF),
 			exists(PROGRAM),
 			exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
 			exec(
@@ -85,7 +101,7 @@ export const unattendedUpgrades: AutoUpdates = {
 			stat('/var/lib/apt/periodic/unattended-upgrades-stamp').catch(() => null),
 			patchTime()
 		]);
-		const enabled = parseAutoUpgrades(auto);
+		const enabled = patchesOn(conf.stdout, own, auto);
 		return {
 			installed,
 			enabled,
@@ -99,7 +115,7 @@ export const unattendedUpgrades: AutoUpdates = {
 	setEnabled: async (enabled) => {
 		if (!(await exists(PROGRAM)))
 			throw new AgentError('not_found', 'unattended-upgrades is not installed');
-		await write(AUTO_UPGRADES, periodicConf(enabled));
+		await write(PERIODIC_CONF, periodicConf(enabled));
 	},
 	setSchedule: async ({ time, reboot, rebootTime }) => {
 		await write(TIMER_CONF, timerConf(time));

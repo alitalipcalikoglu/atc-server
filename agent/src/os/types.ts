@@ -17,6 +17,9 @@ export type Step = (
 
 export type PackageUpdate = OpResult<'packages.updates'>['packages'][number];
 
+/** A package an upgrade of everything left as it is, and why. */
+export type KeptBack = { name: string; reason: 'held' | 'removal' | 'deferred' };
+
 export interface PackageManager {
 	/** Its name as an administrator knows it ("apt"). */
 	readonly name: string;
@@ -37,14 +40,15 @@ export interface PackageManager {
 	/** Never asks a question and keeps configuration files that were changed by hand. */
 	install(names: readonly string[], step: Step, opts?: { recommended?: boolean }): Promise<void>;
 	/**
-	 * Everything, or only `names`; resolves with the number of packages replaced. The upgrade is a
+	 * Everything, or only `names`; resolves with the number of packages replaced and, for
+	 * everything, with the packages that were left as they are. The upgrade is a
 	 * run of its own (detached.ts): `signal` ends the reading, not the upgrade. With `attach` nothing
 	 * is started: the upgrade that runs (or has just ended) is read on from line `after`.
 	 */
 	upgrade(
 		names: readonly string[] | undefined,
 		run: { onLine: (line: string) => void; signal: AbortSignal; attach?: { after: number } }
-	): Promise<number>;
+	): Promise<{ upgraded: number; keptBack: KeptBack[] }>;
 	/** Whether an upgrade started here is still running. */
 	upgrading(): Promise<boolean>;
 }

@@ -4,7 +4,7 @@ import { exec } from '../exec.ts';
 import { forget, followDetached, readState, startDetached } from '../detached.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { osRelease } from './release.ts';
-import type { PackageManager, PackageUpdate, Platform, Step } from './types.ts';
+import type { KeptBack, PackageManager, PackageUpdate, Platform, Step } from './types.ts';
 import { LINE_PIECE } from '../lines.ts';
 
 /** debconf must not ask: nobody is there to answer. */
@@ -82,9 +82,64 @@ export const upgradeArgs = (names: readonly string[] | undefined): string[] => [
 	'-y',
 	...KEEP_CONFIG,
 	...WAIT_FOR_LOCK,
-	names?.length ? 'install' : 'upgrade',
-	...(names ?? [])
+	// everything: with the packages an upgrade newly needs (a kernel, a library under a new name).
+	// Plain `upgrade` left those out and said nothing; nothing is removed this way either
+	// (audit 2026-12-23)
+	...(names?.length ? ['install', ...names] : ['upgrade', '--with-new-pkgs'])
 ];
+
+/** The names apt lists under "kept back", from the lines of its output. */
+export function keptBackIn(lines: readonly string[]): string[] {
+	const names: string[] = [];
+	let inside = false;
+	for (const line of lines) {
+		if (/^The following packages have been kept back:/.test(line)) inside = true;
+		else if (inside && /^\s+\S/.test(line)) names.push(...line.trim().split(/\s+/));
+		else inside = false;
+	}
+	return [...new Set(names)];
+}
+
+/**
+ * Why each of `names` was left as it is: held by the administrator, an upgrade that would remove
+ * another package (never done from the panel), or held back by the distribution for now (a phased
+ * update, a pin).
+ */
+export function keptBackReasons(
+	names: readonly string[],
+	held: readonly string[],
+	simulated: string
+): KeptBack[] {
+	const removes = /^Remv /m.test(simulated);
+	const wouldInstall = new Set(
+		[...simulated.matchAll(/^Inst (\S+)/gm)].map((m) => m[1]).filter((n) => n !== undefined)
+	);
+	return names.map((name) => ({
+		name,
+		reason: held.includes(name)
+			? 'held'
+			: removes && wouldInstall.has(name)
+				? 'removal'
+				: 'deferred'
+	}));
+}
+
+async function whyKeptBack(names: readonly string[]): Promise<KeptBack[]> {
+	if (names.length === 0) return [];
+	const held = await exec('apt-mark', ['showhold'], { timeoutMs: 30_000, env }).then(
+		(r) => r.stdout.split('\n').filter(Boolean),
+		() => []
+	);
+	const simulated = await exec('apt-get', ['-s', 'dist-upgrade'], {
+		timeoutMs: 120_000,
+		env,
+		worker: true
+	}).then(
+		(r) => r.stdout,
+		() => ''
+	);
+	return keptBackReasons(names, held, simulated);
+}
 
 export const apt: PackageManager = {
 	name: 'apt',
@@ -146,6 +201,7 @@ export const apt: PackageManager = {
 	upgrade: async (names, { onLine, signal, attach }) => {
 		let upgraded = 0;
 		let tail = '';
+		const said: string[] = [];
 		const now = await readState(UPGRADE_UNIT);
 		if (attach) {
 			if (now.state === 'none')
@@ -169,6 +225,8 @@ export const apt: PackageManager = {
 			onLine: (line, replayed) => {
 				if (/^Unpacking /.test(line)) upgraded++;
 				tail = (tail + line + '\n').slice(-4000);
+				// the list of what is kept back comes before the work: its lines are few
+				if (said.length < 2000) said.push(line);
 				if (!replayed) onLine(line);
 			}
 		});
@@ -179,7 +237,7 @@ export const apt: PackageManager = {
 		const code = end.code;
 		if (code !== 0)
 			throw new AgentError('exec_failed', `apt-get exited with ${code}`, { code, stderr: tail });
-		return upgraded;
+		return { upgraded, keptBack: names?.length ? [] : await whyKeptBack(keptBackIn(said)) };
 	}
 };
 

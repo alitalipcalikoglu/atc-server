@@ -57,6 +57,7 @@ import { parseEnv } from '#lib/env-text.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
+import type { FailureReason } from '#lib/server/failure.js';
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/deploy-jobs.js';
 import { appPorts, busyPorts } from '#lib/server/host-ports.js';
@@ -147,6 +148,8 @@ export type AppOutcome =
 			ok: false;
 			error: string;
 			fieldErrors?: Record<string, string>;
+			/** What kind of failure it was, when the error says (action-kit's `Outcome`). */
+			reason?: FailureReason;
 			/** Paths that cannot be kept by name: the running release holds files of its own there. */
 			unmoved?: string[];
 	  };
@@ -562,7 +565,8 @@ function startAppDeploy(
 		);
 		return { kind, ok: true, jobId: job.id };
 	} catch (err) {
-		if (err instanceof JobConflictError) return { kind, ok: false, error: m.apps_deploy_running() };
+		if (err instanceof JobConflictError)
+			return { kind, ok: false, error: m.apps_deploy_running(), reason: 'conflict' };
 		return { kind, ok: false, error: errText(err) };
 	}
 }
@@ -914,7 +918,12 @@ export async function installRuntimeAction(event: RequestEvent): Promise<AppOutc
 		return { kind: 'install', ok: true, jobId: job.id };
 	} catch (err) {
 		if (err instanceof JobConflictError)
-			return { kind: 'install', ok: false, error: m.apps_runtime_install_running() };
+			return {
+				kind: 'install',
+				ok: false,
+				error: m.apps_runtime_install_running(),
+				reason: 'conflict'
+			};
 		return { kind: 'install', ok: false, error: errText(err) };
 	}
 }

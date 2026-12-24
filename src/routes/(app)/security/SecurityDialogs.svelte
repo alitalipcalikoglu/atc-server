@@ -291,7 +291,8 @@
 		action={act('deleteUser')}
 		fields={{ name: u.name }}
 		submitLabel={m.security_user_delete_submit()}
-		onsuccess={() => toast.success(m.security_user_deleted({ name: u.name }))}
+		onsuccess={(data: { warning?: unknown }) =>
+			saved(data, m.security_user_deleted({ name: u.name }))}
 	>
 		<div class="flex items-center gap-2">
 			<Checkbox id="delete-user-home" name="removeHome" value="1" />

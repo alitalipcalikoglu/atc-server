@@ -489,7 +489,59 @@ defineOp('system.setNtp', async ({ enabled }) => {
 	return { ok: true as const };
 });
 
+/**
+ * /etc/hosts with the server's own name in it. The line of `127.0.1.1` that names the old one
+ * gets the new one in its place (its other names stay); with no such line one is added. Every
+ * other line stays as it is.
+ */
+export function hostsWithName(text: string, old: string, name: string): string {
+	const lines = text.split('\n');
+	const short = (n: string) => n.split('.')[0] ?? n;
+	const own = lines.findIndex((line) => {
+		const [address, ...names] = (line.split('#')[0] ?? '').trim().split(/\s+/);
+		return address === '127.0.1.1' && names.some((n) => short(n) === short(old));
+	});
+	const entry = name.includes('.') ? `127.0.1.1\t${name} ${short(name)}` : `127.0.1.1\t${name}`;
+	if (own >= 0) {
+		const line = lines[own] ?? '';
+		const comment = line.includes('#') ? ` ${line.slice(line.indexOf('#'))}` : '';
+		const others = (line.split('#')[0] ?? '')
+			.trim()
+			.split(/\s+/)
+			.slice(1)
+			.filter((n) => short(n) !== short(old) && short(n) !== short(name));
+		lines[own] = [entry, ...others].join(' ') + comment;
+		return lines.join('\n');
+	}
+	// after the lines of the loopback address, where the distributions put it
+	const after = lines.findLastIndex((line) => /^127\.0\.0\.1\s/.test(line));
+	lines.splice(after + 1, 0, entry);
+	const out = lines.join('\n');
+	return out.endsWith('\n') ? out : `${out}\n`;
+}
+
 defineOp('system.setHostname', async ({ hostname }) => {
+	const old = os.hostname();
 	await exec('hostnamectl', ['set-hostname', hostname], { timeoutMs: 10_000 });
-	return { ok: true as const };
+	// hostnamectl leaves /etc/hosts alone: on Debian the server then could not resolve its own
+	// name, and sudo and mail waited for a timeout at every call (audit 2026-12-23)
+	const resolves = await exec('getent', ['hosts', hostname], {
+		timeoutMs: 10_000,
+		okCodes: [0, 2]
+	}).then(
+		(r) => r.code === 0,
+		() => true
+	);
+	let warning: string | undefined;
+	if (!resolves)
+		await cleanup(() =>
+			rewriteSystemFile(
+				'/etc/hosts',
+				(text) => hostsWithName(text, old, hostname),
+				(path) => readFile(path, 'utf8')
+			)
+		).catch((err: unknown) => {
+			warning = `the name was set, /etc/hosts could not be updated: ${err instanceof Error ? err.message : String(err)}`;
+		});
+	return { ok: true as const, ...(warning ? { warning } : {}) };
 });

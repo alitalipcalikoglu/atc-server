@@ -1,3 +1,4 @@
+import { agentFailure } from '#lib/server/failure.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -19,6 +20,7 @@ export const GET: RequestHandler = async (event) => {
 				.map((e) => ({ name: e.name, path: e.path, type: e.type }))
 		});
 	} catch (e) {
-		error(404, { message: e instanceof Error ? e.message : 'not found' });
+		// a busy or stopped agent is not "no such folder" (audit 2026-12-23)
+		agentFailure(e);
 	}
 };
