@@ -35,6 +35,15 @@ export const FULL = [
 	/^e2e\/global-(setup|teardown)\.ts$/
 ];
 
+/** Code the browser loads: components, pages, texts and what they import; not the server's code. */
+export const isClient = (f) =>
+	/^messages\/|^src\/.*\.svelte$|^src\/(lib|routes)\/.*\.ts$|^src\/app\.css$|^src\/routes\/layout\.css$/.test(
+		f
+	) &&
+	!isServer(f) &&
+	!/\.(spec|test)\.ts$/.test(f);
+const BUDGET_SPEC = 'e2e/budget.e2e.ts';
+
 /** A helper of the browser tests: a file under e2e/ that is no test itself. */
 export const isHelper = (f) => /^e2e\/[^/]+\.ts$/.test(f) && !f.endsWith('.e2e.ts');
 /** The stand-in agent and its file system: every operation the panel asks of the agent in a test. */
@@ -349,8 +358,28 @@ export function plan(base, only) {
 		sweepAll.push('the English panel has no Turkish text');
 	if (pageSections.some((s) => signIn.includes(s)))
 		sweepAll.push('the sign-in pages are accessible');
+	// code the browser loads changed: what a page may load is measured (a minute; two pages stood at
+	// their limit and 1.62.4 found out in CI)
+	if (changed.some(isClient)) picked.add(BUDGET_SPEC);
 	const full = fromGraph || everyTest;
-	if (full) for (const s of BOOT_SPECS) picked.add(`e2e/${s}.e2e.ts`);
+	// a whole-panel change: every browser test is CI's. Here run the tests that were changed
+	// themselves, the ones of signing in, the budget, and the tests of the parts whose own pages
+	// changed; not every part the change reaches through shared code, which is nearly all of them
+	const own = new Set(
+		changed
+			.map((f) => (/\/\+layout/.test(f) ? null : routeOf(f)))
+			.filter((r) => r !== null)
+			.map(sectionOf)
+	);
+	const local = new Set(changed.filter((f) => /^e2e\/.*\.e2e\.ts$/.test(f) && existsSync(f)));
+	for (const s of BOOT_SPECS) local.add(`e2e/${s}.e2e.ts`);
+	if (picked.has(BUDGET_SPEC)) local.add(BUDGET_SPEC);
+	if (!everyTest) for (const f of usingHelper) local.add(f);
+	for (const spec of specs) {
+		if (spec === 'sweep.e2e.ts') continue;
+		const opens = specSections(readFileSync(join('e2e', spec), 'utf8'));
+		if ([...own].some((s) => opens.has(s))) local.add(`e2e/${spec}`);
+	}
 	return {
 		base,
 		changed,
@@ -360,7 +389,11 @@ export function plan(base, only) {
 		sweepAll: full ? [] : sweepAll,
 		// what a whole-panel change still runs here, while CI runs everything: the tests of the
 		// parts that changed themselves and of signing in (decision 2026-12-24)
-		local: { e2e: [...picked].sort(), sweep: sweepRoutes, sweepAll },
+		local: {
+			e2e: [...local].sort(),
+			sweep: sweepRoutes.filter((r) => own.has(sectionOf(r))),
+			sweepAll: []
+		},
 		unit: [...new Set(sources)],
 		scripts: changed.some((f) => f.startsWith('scripts/') && f.endsWith('.mjs'))
 	};

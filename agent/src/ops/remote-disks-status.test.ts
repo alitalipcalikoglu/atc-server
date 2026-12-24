@@ -19,7 +19,7 @@ describe('remotedisk.status', () => {
 		await callOp('remotedisk.status', { names: ['media'], pending: false });
 		expect(ran).not.toContain('grep');
 		ran.length = 0;
-		const { disks } = await callOp('remotedisk.status', { names: ['media'] } as never);
+		const { disks } = await callOp('remotedisk.status', { names: ['media'] });
 		expect(ran).toContain('grep');
 		expect(disks[0]).toMatchObject({ name: 'media', pending: 0 });
 	});

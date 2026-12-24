@@ -6,6 +6,7 @@ import {
 	changedLines,
 	FULL,
 	helperSpecs,
+	isClient,
 	standInOps,
 	importers,
 	reach,
@@ -186,5 +187,28 @@ describe('sweepGrep', () => {
 		assert.deepEqual(standInOps(text, [7, 8]), ['users.list']);
 		assert.deepEqual(standInOps(text, [12]), []);
 		assert.deepEqual(changedLines('@@ -3,0 +4,2 @@ x\n+a\n+b\n@@ -9 +11 @@\n-a\n+b\n'), [4, 5, 11]);
+	});
+
+	// regression (1.62.4): two pages passed their budget of JavaScript and only CI measured it
+	it('knows the code the browser loads from the code of the server', () => {
+		for (const f of [
+			'src/routes/(app)/sites/ProxyTab.svelte',
+			'src/lib/components/ui/button/button.svelte',
+			'src/lib/shared/notify.ts',
+			'src/lib/format.ts',
+			'messages/tr.json'
+		])
+			assert.equal(isClient(f), true, f);
+		for (const f of [
+			'src/lib/server/sites.ts',
+			'src/routes/(app)/sites/+page.server.ts',
+			'src/routes/api/health/+server.ts',
+			'src/hooks.server.ts',
+			'src/lib/format.spec.ts',
+			'agent/src/ops/fs.ts',
+			'scripts/setup.mjs',
+			'e2e/auth.ts'
+		])
+			assert.equal(isClient(f), false, f);
 	});
 });
