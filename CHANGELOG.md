@@ -2,6 +2,25 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.21] - 2026-12-25
+
+Bu sürüm test boşluklarının ilk bölümünü kapatır; yeni taramanın bulduğu arayüz kusurlarını ve denetim kaydındaki üç eksiği de giderir.
+
+### Düzeltilenler
+
+- **Koyu temada onay düğmesi.** Silme, durdurma ve benzeri eylemlerin onay penceresindeki kırmızı düğmenin yazısı koyu temada açık kırmızı üstünde okunmuyordu; düğme iki temada da aynı koyu kırmızıdır.
+- **Dokunma alanları.** Anahtarların ve onay kutularının dokunma alanı telefonda 40 piksele çıkarıldı (34 ve 32 pikseldi); pencerelerin kapatma düğmesi de artık en az 36 piksel yüksekliğindedir.
+- **Kod düzenleyicinin renkleri.** Koyu temada kod düzenleyicideki anahtar ve değer renkleri okunmuyordu; renkler artık temanın kendi renkleridir.
+- **Uyarı kutusundaki kırmızı düğme.** Paket güncellemeleri penceresinde sarı uyarının içindeki "yeniden başlat" düğmesi koyu temada zor okunuyordu; kırmızı çerçeveli düğmeler kendi zemininde durur.
+- **Arama sonrası bağlantı.** Bir listede arama yazdıktan hemen sonra tıklanan bağlantı bazen açılmıyordu (1.62.20 ile gelen hata).
+- **Denetim kaydı.** Cihaz koduyla bağlanan Git hesabı, hesabın eklendiği anda başlatan kullanıcının adıyla kayda geçer; önceden yalnızca bağlamanın başlatıldığı yazılıyordu. `atc recover unlock` ve `atc recover new-key` komutları da kayda geçer.
+- **API anahtarı kapsamları.** Kapsamı olmayan bir API ucu tanımlanamaz; her uç bir kapsam ister.
+
+### Değiştirilenler
+
+- **Kök ajanı.** Panelin hiçbir yerden çağırmadığı altı işlem ajandan kaldırıldı.
+- **Testler.** Her sayfa için JavaScript ve istek bütçesi ölçülür (açık bırakılan bir sayfa beş dakikada sunucuya en çok beş istek yapabilir; ölçülen sıfırdır). Yerleşim taraması pencereleri, dokunma hedeflerini, alan yazı boyutunu ve kart aralıklarını da ölçer. Ön koşulu eksik gerçek testler otomatik koşuda atlanmak yerine hata verir.
+
 ## [1.62.20] - 2026-12-24
 
 Bu sürüm panelin tarayıcı tarafını hafifletir ve arayüz kurallarından kalan sapmaları giderir: sayfalar daha az veri ve istekle açılır, canlı yenileme bir üst sınıra bağlanır, canlı günlükler kendiliğinden kapanmaz, kaydedilmemiş metin sorulmadan kaybolmaz ve liste aramaları adres çubuğunda kalır.
