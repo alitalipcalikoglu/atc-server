@@ -352,6 +352,8 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 	if (dir === null || uid === 0) throw new AgentError('bad_request', `${p.logDir}: not an app's`);
 	// pm2 opens the logs as root: the app must not be able to put something else in their place
 	await secureAppDir(dir, { uid, gid: gid ?? uid });
+	// before the first question to pm2: at rest it has no daemon to answer one
+	await wake(restDeps);
 	const { env: launchEnv, ...launch } = pm2Launch(p);
 	const logs = p.logName ? `${p.logName}.` : '';
 	const opts: StartOptions = {
@@ -390,7 +392,6 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 	}
 	const before = await stat(opts.error_file as string).catch(() => null);
 	errLogStart.set(p.name, before?.size ?? 0);
-	await wake(restDeps);
 	// `start` resolves with the raw child process, not a description: re-describe for the normalized shape.
 	await call('start', (a) => cb2<Description[]>((cb) => a.start(opts, cb)), 60_000);
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));

@@ -24,6 +24,19 @@ function server(state: { active: boolean; marked: boolean; count: number; stopFa
 	return { deps, did, state };
 }
 
+// regression (1.62.17, before its release): an app that replaces one of its name asked pm2 about
+// it before pm2 was woken, and could not be started on a server where pm2 rested
+describe('the start of an app', () => {
+	it('wakes pm2 before it asks it anything', async () => {
+		const { readFileSync } = await import('node:fs');
+		const source = readFileSync(new URL('./pm2.ts', import.meta.url), 'utf8');
+		const start = source.slice(source.indexOf('async function startApp('));
+		const body = start.slice(0, start.indexOf('\n}\n'));
+		expect(body.indexOf('await wake(restDeps)')).toBeGreaterThan(0);
+		expect(body.indexOf('await wake(restDeps)')).toBeLessThan(body.indexOf('await call('));
+	});
+});
+
 describe('pm2 with nothing under it', () => {
 	it('is stopped, the mark first: a boot in between does not bring it back', async () => {
 		const s = server({ active: true, marked: false, count: 0 });

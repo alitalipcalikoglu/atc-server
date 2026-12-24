@@ -49,14 +49,12 @@ function send(sock: Socket, frame: ServerFrame) {
 export const EVENT_BACKLOG_MAX = 8 * 1024 * 1024;
 /**
  * What becomes of an event while that much waits. Who follows a log is ended: the page asks again
- * and gets the last lines. A job is never ended for its reader's sake: its line is left out, and
- * counted, so that the log says so where lines are missing.
+ * and gets the last lines. Nothing of any other operation is ever left out: its events are its
+ * answer (the pages of a list, the lines of a command the panel parses), and the ones that write
+ * much wait for the reader themselves (output-flow.ts, `onDrain`).
  */
-export const eventFate = (backlog: number, follower: boolean): 'send' | 'drop' | 'end' =>
-	backlog <= EVENT_BACKLOG_MAX ? 'send' : follower ? 'end' : 'drop';
-/** The line that stands where others were left out. */
-export const leftOutLine = (count: number): string =>
-	`(${count} line${count === 1 ? ' was' : 's were'} left out here: written faster than read)`;
+export const eventFate = (backlog: number, follower: boolean): 'send' | 'end' =>
+	follower && backlog > EVENT_BACKLOG_MAX ? 'end' : 'send';
 
 /**
  * Calls `fn` once when the socket has room again, and also when it closed or the operation was
@@ -202,23 +200,11 @@ export async function handleLine(
 			docker: async () => [await dockerRoot(), '/var/lib/containerd']
 		});
 		const follower = isFollower(op);
-		let leftOut = 0;
 		const ctx = {
 			id,
 			emit: (event: 'log' | 'progress', data: unknown) => {
 				if (event === 'progress') guard?.seen(data);
-				// only what is a line of text or a figure may be left out: a piece of a file or of a
-				// terminal is data, and its sender waits for room itself (`onDrain`)
-				const text =
-					event === 'progress' || typeof (data as { line?: unknown } | null)?.line === 'string';
-				const fate = text || follower ? eventFate(sock.writableLength, follower) : 'send';
-				if (fate === 'end') return ac.abort();
-				// of progress only the newest matters: the next one says it again
-				if (fate === 'drop') return void (event === 'log' && leftOut++);
-				if (leftOut > 0 && event === 'log') {
-					send(sock, { id, event, data: { line: leftOutLine(leftOut), stream: 'err' } });
-					leftOut = 0;
-				}
+				if (eventFate(sock.writableLength, follower) === 'end') return ac.abort();
 				send(sock, { id, event, data });
 			},
 			room: (bytes: number) => guard?.room(bytes) ?? Promise.resolve(),

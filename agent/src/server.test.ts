@@ -41,14 +41,14 @@ beforeAll(async () => {
 // audit 2026-12-23: events were written whatever the panel read, and a wait for room on a
 // connection that had gone never ended
 describe('a panel that reads slower than the agent writes', () => {
-	it('ends who follows a log, and leaves out the lines of a job without ending it', async () => {
-		const { EVENT_BACKLOG_MAX, eventFate, leftOutLine } = await import('./server.ts');
+	it('ends who follows a log, and never leaves out an event of another operation', async () => {
+		const { EVENT_BACKLOG_MAX, eventFate } = await import('./server.ts');
 		expect(eventFate(0, true)).toBe('send');
-		expect(eventFate(EVENT_BACKLOG_MAX, false)).toBe('send');
+		expect(eventFate(EVENT_BACKLOG_MAX, true)).toBe('send');
 		expect(eventFate(EVENT_BACKLOG_MAX + 1, true)).toBe('end');
-		expect(eventFate(EVENT_BACKLOG_MAX + 1, false)).toBe('drop');
-		expect(leftOutLine(1)).toContain('1 line was left out');
-		expect(leftOutLine(40)).toContain('40 lines were left out');
+		// regression (1.62.17, before its release): lines of a list were left out as if they were
+		// a log, and the list of the snapshots of big repositories came back short
+		expect(eventFate(EVENT_BACKLOG_MAX * 100, false)).toBe('send');
 	});
 
 	it('stops waiting for room when the connection closes or the work is stopped', async () => {
