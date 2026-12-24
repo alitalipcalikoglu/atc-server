@@ -3873,6 +3873,7 @@
 	"siterules_problem_address": "geçerli bir IP adresi ya da ağ değil (ör. 203.0.113.7 ya da 10.0.0.0/8)",
 	"siterules_problem_header_name": "başlık adı yalnız harf, rakam ve tire içerebilir",
 	"siterules_problem_header_value": "değer boş olamaz, en çok 1000 karakter olur ve süslü ayraç içeremez",
+	"siterules_problem_header_twice": "bu başlık yalnızca bir kez yazılabilir; yukarıdaki satırda zaten var",
 	"siterules_problem_header_reserved": "bu başlığı sunucu kendisi yönetir",
 	"siterules_problem_too_many": "çok fazla satır",
 	"siterules_canonical_missing": "Bu seçenek için sitenin alan adları arasında hem çıplak ad hem de www'lu adı olmalı (ör. example.com ve www.example.com).",

@@ -45,6 +45,7 @@ const problems: Record<LineProblem, () => string> = {
 	header_name: m.siterules_problem_header_name,
 	header_value: m.siterules_problem_header_value,
 	header_reserved: m.siterules_problem_header_reserved,
+	header_twice: m.siterules_problem_header_twice,
 	too_many: m.siterules_problem_too_many
 };
 

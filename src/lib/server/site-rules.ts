@@ -75,6 +75,7 @@ export type LineProblem =
 	| 'header_name'
 	| 'header_value'
 	| 'header_reserved'
+	| 'header_twice'
 	| 'upstream'
 	| 'panel'
 	| 'app'
@@ -142,6 +143,30 @@ const RESERVED = new Set([
 	'www-authenticate'
 ]);
 
+/**
+ * Headers that mean one thing only: a second line of the same name is a mistake, not a second
+ * value. Any other name may be written on several lines and is sent with all of its values.
+ */
+const ONE_VALUE = new Set([
+	'x-frame-options',
+	'x-content-type-options',
+	'strict-transport-security',
+	'referrer-policy',
+	'content-security-policy',
+	'content-security-policy-report-only',
+	'permissions-policy',
+	'cross-origin-opener-policy',
+	'cross-origin-embedder-policy',
+	'cross-origin-resource-policy',
+	'access-control-allow-origin',
+	'access-control-allow-credentials',
+	'access-control-max-age',
+	'cache-control',
+	'content-type',
+	'x-robots-tag',
+	'server'
+]);
+
 /** `Name: value` per line. */
 export function parseHeaders(text: string, max = 30): Parsed<SiteRules['headers']> {
 	const out: SiteRules['headers'] = [];
@@ -154,6 +179,12 @@ export function parseHeaders(text: string, max = 30): Parsed<SiteRules['headers'
 		if (RESERVED.has(name.toLowerCase())) return { ok: false, line: n, problem: 'header_reserved' };
 		if (!value || value.length > 1000 || /[{}\p{Cc}]/u.test(value))
 			return { ok: false, line: n, problem: 'header_value' };
+		// audit 2026-12-23: of two lines with one name the last won and the other was lost unsaid
+		if (
+			ONE_VALUE.has(name.toLowerCase()) &&
+			out.some((h) => h.name.toLowerCase() === name.toLowerCase())
+		)
+			return { ok: false, line: n, problem: 'header_twice' };
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ name, value });
 	}

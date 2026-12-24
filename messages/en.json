@@ -4816,6 +4816,7 @@
 	"siterules_problem_address": "not a valid IP address or network (e.g. 203.0.113.7 or 10.0.0.0/8)",
 	"siterules_problem_header_name": "a header name has only letters, digits and dashes",
 	"siterules_problem_header_value": "the value is not empty, at most 1000 characters and has no braces",
+	"siterules_problem_header_twice": "this header can be written once only; a line above has it already",
 	"siterules_problem_header_reserved": "the server manages this header itself",
 	"siterules_problem_too_many": "too many lines",
 	"siterules_canonical_missing": "For this choice the site's domains need both the bare name and its www name (e.g. example.com and www.example.com).",

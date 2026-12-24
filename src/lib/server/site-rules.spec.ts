@@ -60,6 +60,14 @@ describe('site rule parsers', () => {
 		expect(parseHeaders('Content-Length: 1')).toMatchObject({ problem: 'header_reserved' });
 		expect(parseHeaders('Bad Name: x')).toMatchObject({ problem: 'header_name' });
 		expect(parseHeaders('no colon')).toMatchObject({ problem: 'format' });
+		// audit 2026-12-23: a name on two lines: both values where a header takes several, the
+		// second line named where it takes one
+		expect(parseHeaders('Link: <a>\nlink: <b>')).toMatchObject({ ok: true });
+		expect(parseHeaders('X-Frame-Options: DENY\nx-frame-options: SAMEORIGIN')).toEqual({
+			ok: false,
+			line: 2,
+			problem: 'header_twice'
+		});
 	});
 
 	it('needs both names for a www redirect', () => {
@@ -217,7 +225,7 @@ describe('site rules in the Caddy config', () => {
 				[]
 			)
 		);
-		expect(routes.map((r) => r['@id'])).toEqual(['panel-twin', 'panel-https', 'panel']);
+		expect(routes.map((r) => r['@id'])).toEqual(['panel-twin', 'panel-https', 'panel', 'no-site']);
 		expect(byId(routes, 'panel-twin').handle[0]).toMatchObject({
 			status_code: 301,
 			headers: { Location: ['https://example.com{http.request.uri}'] }
@@ -225,7 +233,7 @@ describe('site rules in the Caddy config', () => {
 		const off = routesOf(
 			generateCaddyConfig({ domain: 'example.com', port: 3900, tls: true, https: false }, [])
 		);
-		expect(off.map((r) => r['@id'])).toEqual(['panel']);
+		expect(off.map((r) => r['@id'])).toEqual(['panel', 'no-site']);
 	});
 
 	it('puts headers, the allowlist, maintenance, redirects and the password before the site', () => {
