@@ -224,3 +224,31 @@ describe('execLines with something to read', () => {
 		expect(code).toBe(0);
 	});
 });
+
+// audit 2026-12-23: work that says how it is getting on had a limit on its whole time only
+describe('a command that goes quiet', () => {
+	const signal = new AbortController().signal;
+	it('is ended when it wrote nothing for the time it is given, and the call says so', async () => {
+		const started = Date.now();
+		await expect(
+			execLines('sh', ['-c', 'echo first; sleep 30'], {
+				timeoutMs: 60_000,
+				idleMs: 300,
+				graceMs: 200,
+				signal,
+				onLine: () => undefined
+			})
+		).rejects.toMatchObject({ code: 'timeout' });
+		expect(Date.now() - started).toBeLessThan(5000);
+	});
+	it('runs on for as long as it writes', async () => {
+		const lines: string[] = [];
+		const code = await execLines(
+			'sh',
+			['-c', 'for i in 1 2 3 4 5 6; do echo $i; sleep 0.15; done'],
+			{ timeoutMs: 60_000, idleMs: 600, signal, onLine: (l) => void lines.push(l) }
+		);
+		expect(code).toBe(0);
+		expect(lines).toHaveLength(6);
+	});
+});

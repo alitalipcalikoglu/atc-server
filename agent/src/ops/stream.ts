@@ -14,12 +14,15 @@ export function stream(
 	timeoutMs: number,
 	env?: Record<string, string>,
 	/** Written to the command's standard input. */
-	input?: string
+	input?: string,
+	/** Ends the command when it wrote nothing for this long (then `timeoutMs` is its outer bound). */
+	idleMs?: number
 ): Promise<number> {
 	ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
 	const meter = jobLines(ctx);
 	return execLines(cmd, args, {
 		timeoutMs,
+		idleMs,
 		env,
 		input,
 		signal: ctx.signal,

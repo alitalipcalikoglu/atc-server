@@ -9,6 +9,10 @@ const host = vi.hoisted(() => ({
 	overrides: true,
 	/** The file of the stack does not parse. */
 	broken: false,
+	/** Whether the Compose at hand reads its own resolved file back to the same services. */
+	readsBack: true,
+	/** What `docker compose pull --help` names. */
+	pullHelp: '--ignore-buildable --policy string',
 	asked: [] as { args: string[]; input?: string }[],
 	ran: [] as { args: string[]; input?: string }[]
 }));
@@ -43,6 +47,15 @@ vi.mock('../exec.ts', () => ({
 		host.asked.push({ args, input: opts.input });
 		if (host.broken && args.includes('config'))
 			return Promise.reject(new Error('yaml: line 4: did not find expected key'));
+		if (args.includes('--help'))
+			return Promise.resolve({ code: 0, stderr: '', stdout: host.pullHelp });
+		// the hashes of the services: of the file, and of what was handed in on the standard input
+		if (args.includes('--hash'))
+			return Promise.resolve({
+				code: 0,
+				stderr: '',
+				stdout: opts.input === undefined || host.readsBack ? 'web 1a\ndb 2b\n' : 'web 9z\n'
+			});
 		const config =
 			opts.input === undefined ? host.config : together(host.config as Stack, opts.input);
 		return Promise.resolve({
@@ -102,11 +115,15 @@ beforeEach(() => {
 	host.config = STACK;
 	host.overrides = true;
 	host.broken = false;
+	host.readsBack = true;
+	host.pullHelp = '--ignore-buildable --policy string';
 	host.asked = [];
 	host.ran = [];
 });
 
 describe('published ports that name no address', () => {
+	// a Compose that cannot be handed its own resolved file: the ports are bound by a second file
+	const old = () => (host.readsBack = false);
 	it('are found, and those with an address of their own are left as written', () => {
 		const { ports, override } = bindLoopback(STACK);
 		expect(ports).toEqual([
@@ -140,10 +157,11 @@ describe('published ports that name no address', () => {
 			{ services: { a: { image: 'x' } } },
 			{ services: { a: { ports: [port({ target: 80, published: '80', host_ip: '::1' })] } } }
 		])
-			expect(bindLoopback(config)).toEqual({ ports: [], override: null });
+			expect(bindLoopback(config)).toEqual({ ports: [], override: null, model: config });
 	});
 
 	it('are bound to 127.0.0.1 when the stack is made or started', async () => {
+		old();
 		for (const verb of ['up', 'create'] as const) {
 			host.ran = [];
 			const lines: string[] = [];
@@ -176,6 +194,7 @@ describe('published ports that name no address', () => {
 	});
 
 	it('are named before anything is started, and the other verbs change nothing', async () => {
+		old();
 		const r = await callOp('docker.compose', { ...call, verb: 'config' });
 		expect(r.loopback).toHaveLength(4);
 		expect(host.ran).toEqual([]);
@@ -189,6 +208,7 @@ describe('published ports that name no address', () => {
 	});
 
 	it('leave a file without such ports to run as it always did', async () => {
+		old();
 		host.config = {
 			services: { a: { ports: [port({ target: 80, published: '80', host_ip: '127.0.0.1' })] } }
 		};
@@ -200,6 +220,7 @@ describe('published ports that name no address', () => {
 
 	it('are said to be open where the Compose at hand cannot bind them', async () => {
 		// before 2.24.4 the second list is added to the first: every port would be there twice
+		old();
 		host.overrides = false;
 		const lines: string[] = [];
 		const r = await callOp('docker.compose', { ...call, verb: 'up' }, (_e, d) =>
@@ -215,8 +236,9 @@ describe('published ports that name no address', () => {
 	});
 
 	it('asks Compose what the two files give together before it relies on them', async () => {
+		old();
 		await callOp('docker.compose', { ...call, verb: 'up' });
-		const probe = host.asked.find((a) => a.input !== undefined);
+		const probe = host.asked.find((a) => a.input !== undefined && a.args.includes('--format'));
 		expect(probe!.args).toEqual(expect.arrayContaining(['-f', '-', 'config', '--format', 'json']));
 		expect(probe!.input).toBe(bindLoopback(STACK).override);
 	});
@@ -282,5 +304,87 @@ describe('a stack whose file is refused or broken', () => {
 				[...byName, 'ps', '--all', '--format', 'json']
 			]);
 		}
+	});
+});
+
+// audit 2026-12-23: the file was read once to be judged and once more to be started
+describe('what is started', () => {
+	const onInput = [
+		'compose',
+		'-p',
+		'shop',
+		'--project-directory',
+		'/srv/stacks/shop',
+		'-f',
+		'-',
+		'--progress',
+		'plain'
+	];
+	type Model = { services: Record<string, { ports?: { host_ip?: string }[] }> };
+
+	it('is the resolved file that was judged, with its ports bound, not the file read again', async () => {
+		for (const verb of ['up', 'create'] as const) {
+			host.ran = [];
+			const lines: string[] = [];
+			const r = await callOp('docker.compose', { ...call, verb }, (_e, d) =>
+				lines.push((d as { line: string }).line)
+			);
+			const [ran] = host.ran;
+			expect(ran!.args).toEqual([
+				...onInput,
+				...(verb === 'up' ? ['up', '-d', '--remove-orphans'] : ['create'])
+			]);
+			const model = JSON.parse(ran!.input!) as Model;
+			expect(model.services.web!.ports!.map((p) => p.host_ip)).toEqual([
+				'127.0.0.1',
+				'127.0.0.1',
+				'0.0.0.0',
+				'127.0.0.1',
+				'127.0.0.1'
+			]);
+			// everything else is as it was judged
+			expect({ ...model.services, web: 0, 'my.svc': 0 }).toEqual({
+				...STACK.services,
+				web: 0,
+				'my.svc': 0
+			});
+			expect(r.loopback).toHaveLength(4);
+			expect(r.open).toBeUndefined();
+			expect(lines.filter((l) => l.includes('bound to 127.0.0.1'))).toHaveLength(4);
+		}
+	});
+
+	it('is the file as it is for a Compose that does not read its resolved file back the same', async () => {
+		host.readsBack = false;
+		const lines: string[] = [];
+		await callOp('docker.compose', { ...call, verb: 'up' }, (_e, d) =>
+			lines.push((d as { line: string }).line)
+		);
+		expect(host.ran[0]!.args).toContain('/srv/stacks/shop/compose.yaml');
+		expect(lines.join('\n')).toContain('does not read its own resolved file back the same way');
+	});
+
+	it('brings images as a step of its own: all for an update, the missing ones for a start', async () => {
+		await callOp('docker.compose', { ...call, verb: 'pull' });
+		await callOp('docker.compose', { ...call, verb: 'pull', missing: true });
+		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([
+			['pull', '--ignore-buildable'],
+			['pull', '--ignore-buildable', '--policy', 'missing']
+		]);
+		expect(host.ran.every((r) => r.input !== undefined)).toBe(true);
+		// a Compose that knows neither flag
+		host.ran = [];
+		host.pullHelp = 'Usage: docker compose pull';
+		await callOp('docker.compose', { ...call, verb: 'pull' });
+		await callOp('docker.compose', { ...call, verb: 'pull', missing: true });
+		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([['pull']]);
+	});
+
+	it('builds as a step of its own, and only a file that builds something', async () => {
+		await callOp('docker.compose', { ...call, verb: 'build' });
+		expect(host.ran).toEqual([]);
+		host.config = { services: { app: { build: { context: '/srv/stacks/shop/app' } } } };
+		await callOp('docker.compose', { ...call, verb: 'build' });
+		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([['build']]);
 	});
 });

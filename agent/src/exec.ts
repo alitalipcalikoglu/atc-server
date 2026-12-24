@@ -173,6 +173,11 @@ export function execLines(
 	args: readonly string[],
 	opts: {
 		timeoutMs: number;
+		/**
+		 * Ends the command when it wrote nothing for this long, and rejects with `timeout`: for work
+		 * that has no fair limit on its whole time but says how it is getting on.
+		 */
+		idleMs?: number;
 		signal: AbortSignal;
 		onLine: (line: string) => boolean | void;
 		onError?: (line: string) => void;
@@ -240,8 +245,20 @@ export function execLines(
 			);
 		};
 		timers.push(setTimeout(kill, opts.timeoutMs));
+		let idle: NodeJS.Timeout | undefined;
+		let wentQuiet = false;
+		const heard = (): void => {
+			if (opts.idleMs === undefined || settled) return;
+			clearTimeout(idle);
+			idle = setTimeout(() => {
+				wentQuiet = true;
+				kill();
+			}, opts.idleMs);
+		};
+		heard();
 		const settle = () => {
 			settled = true;
+			clearTimeout(idle);
 			for (const t of timers) clearTimeout(t);
 			opts.signal.removeEventListener('abort', kill);
 		};
@@ -262,6 +279,7 @@ export function execLines(
 			const lines = new Lines(each, { max: opts.lineMax ?? LINE_MAX, sep: by });
 			const wait = opts.flow && holdBack(opts.flow, s);
 			s.on('data', (c: Buffer) => {
+				heard();
 				lines.pushBytes(c);
 				wait?.();
 			});
@@ -280,6 +298,13 @@ export function execLines(
 		child.on('close', (code) => {
 			if (settled) return;
 			settle();
+			if (wentQuiet)
+				return reject(
+					new AgentError(
+						'timeout',
+						`${cmd}: nothing was written for ${Math.round((opts.idleMs ?? 0) / 60_000)} minutes`
+					)
+				);
 			resolve(code ?? 1);
 		});
 	});

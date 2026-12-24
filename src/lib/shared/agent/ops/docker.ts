@@ -390,7 +390,10 @@ export const dockerOps = {
 					.regex(/^[A-Za-z0-9._-]+\.ya?ml$/)
 					.default('compose.yaml'),
 				/** `create`: the containers and volumes are made but nothing starts. */
-				verb: z.enum(['up', 'create', 'down', 'pull', 'restart', 'ps', 'config']),
+				/** `build`: the images the file builds, as a step of its own before the start. */
+				verb: z.enum(['up', 'create', 'down', 'pull', 'build', 'restart', 'ps', 'config']),
+				/** With `pull`: only the images that are not here yet. */
+				missing: z.boolean().default(false),
 				removeVolumes: z.boolean().default(false),
 				/**
 				 * A file in `dir` whose variables are used in place of those of `.env`: a file is judged

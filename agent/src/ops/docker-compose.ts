@@ -3,108 +3,11 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { isRootCap } from '../../../src/lib/shared/compose-risk.ts';
-import { posix } from 'node:path';
+import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { DOCKER_BIN } from './docker-engine.ts';
 import { stream } from './stream.ts';
 
-/** Root-equivalent settings a user compose file is not allowed to use. Input: `compose config --format json`. */
-export function composeDangers(config: unknown, projectDir: string): string[] {
-	const out: string[] = [];
-	const services =
-		(config as { services?: Record<string, Record<string, unknown>> }).services ?? {};
-	const root = projectDir.replace(/\/+$/, '') + '/';
-	// a path of the server (not a named volume, an address or an image) that is not in the project;
-	// `..` is taken out first: Compose leaves it in an absolute path, and the engine follows it
-	const outside = (path: unknown): path is string =>
-		typeof path === 'string' &&
-		(path.startsWith('/') || path.startsWith('.')) &&
-		!(posix.resolve(root, path) + '/').startsWith(root);
-	const paths = (list: unknown): unknown[] =>
-		(Array.isArray(list) ? list : list === undefined ? [] : [list]).map((f: unknown) =>
-			typeof f === 'object' && f !== null ? (f as { path?: unknown }).path : f
-		);
-	for (const [name, svc] of Object.entries(services)) {
-		if (svc.privileged) out.push(`${name}: privileged`);
-		// the server's own, or those of a container that is not part of this file
-		for (const key of ['pid', 'network_mode', 'ipc']) {
-			const v = svc[key];
-			if (v === 'host' || (typeof v === 'string' && v.startsWith('container:')))
-				out.push(`${name}: ${key}: ${v.split(':')[0]}`);
-		}
-		// files Compose reads as root and hands to the container
-		for (const key of ['env_file', 'label_file'])
-			for (const f of paths(svc[key]))
-				if (outside(f)) out.push(`${name}: ${key} outside the project (${f})`);
-		const build = svc.build as
-			{ context?: unknown; dockerfile?: unknown; additional_contexts?: unknown } | undefined;
-		if (build && typeof build === 'object') {
-			const context = typeof build.context === 'string' ? build.context : '.';
-			const more = Object.values((build.additional_contexts ?? {}) as Record<string, unknown>);
-			for (const c of [context, ...more])
-				if (outside(c)) out.push(`${name}: build context outside the project (${c})`);
-			const file = build.dockerfile;
-			if (
-				typeof file === 'string' &&
-				!outside(context) &&
-				outside(posix.resolve(root, context, file))
-			)
-				out.push(`${name}: dockerfile outside the project (${file})`);
-		}
-		if (svc.userns_mode === 'host') out.push(`${name}: userns_mode: host`);
-		if (Array.isArray(svc.cap_add) && (svc.cap_add as string[]).some(isRootCap))
-			out.push(`${name}: cap_add`);
-		if (Array.isArray(svc.devices) && svc.devices.length) out.push(`${name}: devices`);
-		if (Array.isArray(svc.device_cgroup_rules) && svc.device_cgroup_rules.length)
-			out.push(`${name}: device_cgroup_rules`);
-		if (svc.use_api_socket) out.push(`${name}: use_api_socket`);
-		for (const hook of ['post_start', 'pre_stop'])
-			if (
-				Array.isArray(svc[hook]) &&
-				(svc[hook] as { privileged?: boolean }[]).some((h) => h.privileged)
-			)
-				out.push(`${name}: ${hook}: privileged`);
-		// what another container has mounted (the Docker socket, folders of the server)
-		if (
-			Array.isArray(svc.volumes_from) &&
-			(svc.volumes_from as string[]).some((v) => v.startsWith('container:'))
-		)
-			out.push(`${name}: volumes_from: container`);
-		if (
-			Array.isArray(svc.security_opt) &&
-			(svc.security_opt as string[]).some((o) => /unconfined|disable/.test(o))
-		)
-			out.push(`${name}: security_opt`);
-		for (const v of (svc.volumes as unknown[]) ?? []) {
-			const m =
-				typeof v === 'string'
-					? {
-							type: v.startsWith('/') || v.startsWith('.') ? 'bind' : 'volume',
-							source: v.split(':')[0]
-						}
-					: (v as { type?: string; source?: string });
-			if (m.type === 'bind' && m.source) {
-				const src = m.source;
-				if (src.includes('docker.sock')) out.push(`${name}: mounts the docker socket`);
-				else if (!(posix.resolve(root, src) + '/').startsWith(root))
-					out.push(`${name}: bind mount outside the project (${src})`);
-			}
-		}
-	}
-	// the same folders and files, reached through a definition at the top of the file
-	const top = config as Record<string, Record<string, Record<string, unknown> | null> | undefined>;
-	for (const [name, v] of Object.entries(top.volumes ?? {})) {
-		const opts = (v?.driver_opts ?? {}) as Record<string, unknown>;
-		if (outside(opts.device)) out.push(`volume ${name}: outside the project (${opts.device})`);
-		// an overlay is put together from folders named in its options
-		const layers = /(?:lowerdir|upperdir|workdir)=/.test(typeof opts.o === 'string' ? opts.o : '');
-		if (layers) out.push(`volume ${name}: overlay of server folders`);
-	}
-	for (const section of ['secrets', 'configs'])
-		for (const [name, v] of Object.entries(top[section] ?? {}))
-			if (outside(v?.file)) out.push(`${section} ${name}: outside the project (${v.file})`);
-	return out;
-}
+export { composeDangers };
 
 /** A published port as `compose config` gives it. */
 type Port = Record<string, unknown> & {
@@ -126,16 +29,26 @@ export type Unbound = { service: string; port: string };
  */
 const written = (v: unknown): string =>
 	typeof v === 'string' || typeof v === 'number' ? String(v) : '';
-export function bindLoopback(config: unknown): { ports: Unbound[]; override: string | null } {
+export function bindLoopback(config: unknown): {
+	ports: Unbound[];
+	override: string | null;
+	/** The file itself with those ports bound: what is handed to Compose in place of the two. */
+	model: unknown;
+} {
 	const services =
 		(config as { services?: Record<string, Record<string, unknown>> }).services ?? {};
 	const unbound = (p: unknown): p is Port =>
 		typeof p === 'object' && p !== null && !(p as Port).host_ip;
 	const ports: Unbound[] = [];
 	const lines = ['services:'];
+	const bound: Record<string, Record<string, unknown>> = { ...services };
 	for (const [service, svc] of Object.entries(services)) {
 		const list: unknown[] = Array.isArray(svc.ports) ? svc.ports : [];
 		if (!list.some(unbound)) continue;
+		bound[service] = {
+			...svc,
+			ports: list.map((p) => (unbound(p) ? { ...p, host_ip: '127.0.0.1' } : p))
+		};
 		// the whole list of the service: `!override` puts it in place of the one in the file
 		lines.push(`  ${JSON.stringify(service)}:`, '    ports: !override');
 		for (const p of list) {
@@ -151,7 +64,11 @@ export function bindLoopback(config: unknown): { ports: Unbound[]; override: str
 			lines.push(`      - ${JSON.stringify(entry).replaceAll('$', '$$$$')}`);
 		}
 	}
-	return { ports, override: ports.length ? `${lines.join('\n')}\n` : null };
+	return {
+		ports,
+		override: ports.length ? `${lines.join('\n')}\n` : null,
+		model: ports.length ? { ...(config as object), services: bound } : config
+	};
 }
 
 // ---- compose -----------------------------------------------------------------------------------
@@ -187,38 +104,39 @@ export function composeStates(
 	});
 }
 
-defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, envFile }, ctx) => {
-	/** `more`: a second file follows on the standard input. */
-	const files = (more: boolean) => [
+defineOp('docker.compose', async (params, ctx) => {
+	const { project, dir, file, verb, removeVolumes, envFile, missing } = params;
+	const head = [
 		'compose',
 		'-p',
 		project,
 		'--project-directory',
 		dir,
-		...(envFile ? ['--env-file', `${dir}/${envFile}`] : []),
-		'-f',
-		`${dir}/${file}`,
-		...(more ? ['-f', '-'] : []),
-		'--progress',
-		'plain'
+		...(envFile ? ['--env-file', `${dir}/${envFile}`] : [])
 	];
-	const base = files(false);
+	const plain = ['--progress', 'plain'];
+	const base = [...head, '-f', `${dir}/${file}`, ...plain];
+	/** `only`: the file comes on the standard input. `more`: a second file follows there. */
+	const files = (input: 'only' | 'more') =>
+		input === 'only'
+			? [...head, '-f', '-', ...plain]
+			: [...head, '-f', `${dir}/${file}`, '-f', '-', ...plain];
+	const byName = ['compose', '-p', project, ...plain];
 	// What makes no container reads no file: Compose finds the containers, networks and volumes of
 	// the project by their labels. The file was read and judged before these too, so a stack whose
 	// file had come to be refused (rules made stricter by an update, an edit by hand, a file that no
 	// longer parses) could not be stopped or removed any more (audit 2026-12-23). With the project
 	// named and no file given, Compose reads none, not even one in the folder it is started in.
 	if (verb === 'down' || verb === 'restart' || verb === 'ps') {
-		const named = ['compose', '-p', project, '--progress', 'plain'];
 		if (verb === 'ps') {
-			const r = await exec(DOCKER_BIN, [...named, 'ps', '--all', '--format', 'json'], {
+			const r = await exec(DOCKER_BIN, [...byName, 'ps', '--all', '--format', 'json'], {
 				timeoutMs: 60_000,
 				cwd: '/'
 			});
 			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 		}
 		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
-		const code = await stream(DOCKER_BIN, [...named, ...args], ctx, 30 * 60_000);
+		const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);
 		if (code !== 0)
 			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
 		return { ok: true as const, output: '' };
@@ -264,54 +182,111 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, env
 			output: cfg.stdout.slice(0, 256 * 1024),
 			...(named.length ? { loopback: named } : {})
 		};
-	// what makes containers binds the ports that name no address; the other verbs make none
-	let override: string | undefined;
-	let left: { open?: string[]; loopback?: string[] } = {};
-	if (bind.override && (verb === 'up' || verb === 'create')) {
-		// What Compose makes of the two files together is asked first: one that does not know
-		// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
-		// after the other, and every port would be published twice.
-		const together = await exec(DOCKER_BIN, [...files(true), 'config', '--format', 'json'], {
+	// Nothing a build would do: the step is asked for before every start, most stacks have none
+	const builds = Object.values(
+		(parsed as { services?: Record<string, { build?: unknown }> }).services ?? {}
+	).some((svc) => svc.build !== undefined && svc.build !== null);
+	if (verb === 'build' && !builds) return { ok: true as const, output: '' };
+
+	// What is started is what was judged: the resolved file itself, handed to Compose on its
+	// standard input. Compose used to read the file a second time for the start, so a container that
+	// has the folder of its stack mounted could put another file there between the two readings
+	// (audit 2026-12-23). A Compose that does not read its own resolved file back to the same
+	// services (the hashes tell) is given the file as before.
+	const hashes = (args: string[], input?: string) =>
+		exec(DOCKER_BIN, [...args, 'config', '--hash', '*'], {
 			timeoutMs: 60_000,
 			cwd: dir,
 			env,
-			input: bind.override
+			...(input === undefined ? {} : { input })
 		}).then(
-			(r) => JSON.parse(r.stdout) as unknown,
+			(r) => r.stdout.trim().split('\n').sort().join('\n'),
 			() => null
 		);
-		if (together !== null && bindLoopback(together).ports.length === 0) {
-			override = bind.override;
+	const [ofFile, ofModel] = await Promise.all([
+		hashes(base),
+		hashes(files('only'), JSON.stringify(parsed))
+	]);
+	const whole = ofFile !== null && ofFile !== '' && ofFile === ofModel;
+	const makes = verb === 'up' || verb === 'create';
+	let input: string | undefined;
+	let from = base;
+	let left: { open?: string[]; loopback?: string[] } = {};
+	if (whole) {
+		// with the ports that name no address bound in it: nothing is left to a second file
+		input = JSON.stringify(bind.model);
+		from = files('only');
+		if (makes && named.length) {
 			left = { loopback: named };
 			for (const p of bind.ports)
 				ctx.emit('log', {
 					line: `${p.service}: port ${p.port} names no address and is bound to 127.0.0.1; write 0.0.0.0: before it to open it on every address`
 				});
-		} else {
-			left = { open: named };
-			for (const p of bind.ports)
-				ctx.emit('log', {
-					line: `!! ${p.service}: port ${p.port} names no address and is open on every address of the server, past the firewall. This Docker Compose is too old to bind it for you: write 127.0.0.1: before the port`
-				});
+		}
+	} else {
+		ctx.emit('log', {
+			line: 'this Docker Compose does not read its own resolved file back the same way: started from the file as it is'
+		});
+		if (bind.override && makes) {
+			// What Compose makes of the two files together is asked first: one that does not know
+			// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
+			// after the other, and every port would be published twice.
+			const together = await exec(DOCKER_BIN, [...files('more'), 'config', '--format', 'json'], {
+				timeoutMs: 60_000,
+				cwd: dir,
+				env,
+				input: bind.override
+			}).then(
+				(r) => JSON.parse(r.stdout) as unknown,
+				() => null
+			);
+			if (together !== null && bindLoopback(together).ports.length === 0) {
+				input = bind.override;
+				from = files('more');
+				left = { loopback: named };
+				for (const p of bind.ports)
+					ctx.emit('log', {
+						line: `${p.service}: port ${p.port} names no address and is bound to 127.0.0.1; write 0.0.0.0: before it to open it on every address`
+					});
+			} else {
+				left = { open: named };
+				for (const p of bind.ports)
+					ctx.emit('log', {
+						line: `!! ${p.service}: port ${p.port} names no address and is open on every address of the server, past the firewall. This Docker Compose is too old to bind it: write 127.0.0.1: before the port, or update Docker Compose`
+					});
+			}
 		}
 	}
-	const args = verb === 'up' ? ['up', '-d', '--remove-orphans'] : [verb];
-	const code = await stream(
-		DOCKER_BIN,
-		[...files(override !== undefined), ...args],
-		ctx,
-		30 * 60_000,
-		env,
-		override
-	);
+	const run = (args: string[]) =>
+		stream(DOCKER_BIN, [...from, ...args], ctx, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
+	let code: number;
+	if (verb === 'pull') {
+		// flags an older Compose does not know are left out: it says which ones it has
+		const known = await exec(DOCKER_BIN, ['compose', 'pull', '--help'], { timeoutMs: 20_000 }).then(
+			(r) => r.stdout + r.stderr,
+			() => ''
+		);
+		// only what is missing, when the stack is merely started; one that cannot be told so brings
+		// nothing here, and the start brings what is missing by itself
+		if (missing && !known.includes('--policy')) return { ok: true as const, output: '' };
+		code = await run([
+			'pull',
+			// what is built here is in no registry
+			...(known.includes('--ignore-buildable') ? ['--ignore-buildable'] : []),
+			...(missing ? ['--policy', 'missing'] : [])
+		]);
+	} else if (verb === 'up') code = await run(['up', '-d', '--remove-orphans']);
+	else code = await run([verb]);
 	if (code !== 0) {
 		// half done: what each service is left in goes to the log and the error, so the panel
 		// shows which ones run and which do not
-		const ps = await exec(DOCKER_BIN, [...base, 'ps', '--all', '--format', 'json'], {
-			timeoutMs: 60_000,
-			cwd: dir,
-			okCodes: [0, 1]
-		}).catch(() => null);
+		const ps = makes
+			? await exec(DOCKER_BIN, [...byName, 'ps', '--all', '--format', 'json'], {
+					timeoutMs: 60_000,
+					cwd: '/',
+					okCodes: [0, 1]
+				}).catch(() => null)
+			: null;
 		const services = composeStates(ps?.stdout ?? '');
 		for (const sv of services)
 			ctx.emit('log', {
@@ -324,3 +299,13 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, env
 	}
 	return { ok: true as const, output: '', ...left };
 });
+
+/**
+ * A step that brings or builds images has no time limit of its own: a big image on a slow line,
+ * or a build on a small server, took longer than the thirty minutes there were, and a start cut
+ * there left some services new and some old (audit 2026-12-23). It ends when nothing was written
+ * for a quarter of an hour (a pull writes its progress several times a second), and when it is
+ * cancelled; the long limit is for a command that writes for ever.
+ */
+const COMPOSE_IDLE_MS = 15 * 60_000;
+const COMPOSE_LIMIT_MS = 12 * 60 * 60_000;
