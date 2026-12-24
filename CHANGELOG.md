@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.16] - 2026-12-24
+
+Bu sürüm ajanın sessizce yuttuğu hataları ele alır: ajanın “tamam” dediği işlem sunucuda gerçekten olmuştur; başarısız kalan adım işlemi başarısız kılar ya da uyarı olarak panele döner, geri alma adımının hatası ilk hatayı örtmez.
+
+### Değiştirilenler
+
+- **Yedek silme.** restic bazı yedekleri silemezse hepsi silinmiş sayılmaz: iş, depoda kalanların kimlikleriyle birlikte hata verir, panel kayıtları depodaki gerçek duruma göre düzeltir ve bir sonraki saklama kuralı çalışması kalanları yeniden dener.
+- **Depo doğrulama.** Hiç çalışamayan bir doğrulama (kilit, dolu disk, kopan ağ) artık “depoda 1 hata var” diye değil, restic'in kendi nedeniyle ve “doğrulama tamamlanmadı” notuyla bildirilir.
+- **Zamanlanmış görevler.** Kaydı yazılamayan bir çalışma geçmişte “Kayıt yazılamadı” satırıyla görünür (bildirim almayan görevlerde de). Kapatılan ya da silinen bir görevin zamanlayıcısı durmazsa işlem bunu söyleyerek başarısız olur ve görev panelde açık kalır; önceden görev kapalı görünüyor, zamanı gelince yine çalışıyordu.
+- **SSH portu.** Port değişikliğinden sonra SSH'nin yeni portu gerçekten dinlediği denetlenir; dinlemiyorsa önceki ayarlara dönülür. Geri dönüşte yeni port için eklenen güvenlik duvarı izni de kaldırılır (önceden var olan izin durur). fail2ban yeni porta geçirilemezse kayıt sonucu bunu uyarı olarak gösterir ve ajan bir sonraki denemede yeniden uygular.
+- **Kilitlenme denetimi.** SSH ayarları okunamadığında hesap silme, sudo yetkisi kaldırma ve son anahtarı silme işlemleri reddedilir; önceden denetim sessizce atlanıyordu. SSH sunucusu hiç kurulu olmayan sunucularda işlemler eskisi gibi çalışır.
+- **fail2ban.** Kurulum, açma ve ayar kaydı, servis yanıt vermiyorsa servisin son günlük satırıyla birlikte hata verir. Yok sayma listesine eklenen ama yasağı kaldırılamayan adresler kayıt sonucunda adlarıyla gösterilir.
+- **Geri alma.** Bir değişiklik başarısız olup geri alınırken geri alma adımı da başarısız olursa hata iletisi iki nedeni birlikte taşır ve eski hâline getirilemeyenleri adıyla sayar (Docker ağı, uzak disk ayarları, site sertifikası, DNS sunucuları, SSH ayarları). Uzak diskin önceki ayarlarının kopyası bu durumda silinmez.
+- **Uzak diskler.** Birim açılışta başlayacak şekilde etkinleştirilemezse iş başarısız olur; önceden disk o an bağlanıyor, sunucu yeniden başlayınca bağlanmıyordu. Boş bağlama klasörü yazmaya kapatılamıyorsa bu, kayıt sonucunda uyarı olarak gösterilir.
+- **SQLite geri yükleme.** Yerine konamayan veritabanı kopyaları geri yükleme günlüğünde nedeniyle yazılır; sahipliği verilemeyen dosya “geri kondu” sayılmaz (yalnızca sahiplik tutmayan dosya sistemleri hoş görülür).
+- **Arka plan işlerinin bellek sınırı.** Sınır systemd'de gerçekten yürürlükte değilse panel “sınırlı” demez ve kurulum aralıklarla yeniden denenir.
+- **Sistem günlüğü.** Günlük temizliği başarısız olursa “temizlendi” denmez, hata gösterilir. Boyut okunamadığında “0 B” yerine “ölçülemedi” yazar.
+- **Boyutlar.** Bir bölümü okunamayan klasör ve depo boyutları “en az …” diye, hiç ölçülemeyenler “ölçülemedi” diye gösterilir; önceden ikisi de kesin sayı gibi (ölçülemeyen “0 B” olarak) görünüyordu.
+- Disk dolduğu için kesilen işlem, sonucunun biçimi ne olursa olsun “disk dolu” nedeniyle biter.
+- Uygulamaların bellek sınırı izleyicisi her uygulamayı ayrı ele alır: birinde oluşan hata diğerlerinin denetimini engellemez ve uygulamanın adıyla ajan günlüğüne yazılır.
+
 ## [1.62.15] - 2026-12-24
 
 Bu sürüm panelin sessizce yuttuğu hataları ele alır: sunucudan yanıt alınamadığında sayfalar artık “yok”, “kurulu değil” ya da boş liste göstermez, neyin okunamadığını söyler; başarısız bir adımı olan iş “başarılı” diye bitmez.
