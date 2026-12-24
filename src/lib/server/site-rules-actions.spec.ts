@@ -120,7 +120,7 @@ describe('two rules of a site saved one after the other', () => {
 		refuse(new Error('caddy says no'));
 		expect(await one).toMatchObject({ ok: false });
 		expect(await two).toMatchObject({ ok: true });
-		const stored = JSON.parse(state.rules!) as { allow: string[]; headers: unknown[] };
+		const stored = JSON.parse(state.rules) as { allow: string[]; headers: unknown[] };
 		expect(stored.allow).toEqual([]);
 		expect(stored.headers).toEqual([{ name: 'X-A', value: 'b' }]);
 	});

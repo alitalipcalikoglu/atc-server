@@ -150,13 +150,15 @@ describe('renewCertificate', () => {
 		const d: RenewDeps = {
 			...deps(false),
 			turn,
-			request: async (method, _path, body) => {
-				if (method === 'GET') return { status: 200, body: JSON.stringify(running) };
+			request: (method, _path, body) => {
+				if (method === 'GET')
+					return Promise.resolve({ status: 200, body: JSON.stringify(running) });
 				running = JSON.parse(body!);
 				loaded.push(running);
 				// the panel saves a site while the first load of the renewal is on its way
-				if (loaded.length === 1) queue.push(() => turn(async () => void (running = panelSaves)));
-				return { status: 200, body: '' };
+				if (loaded.length === 1)
+					queue.push(() => turn(() => Promise.resolve(void (running = panelSaves))));
+				return Promise.resolve({ status: 200, body: '' });
 			}
 		};
 		const renewal = renewCertificate(HOST, d).catch(() => undefined);

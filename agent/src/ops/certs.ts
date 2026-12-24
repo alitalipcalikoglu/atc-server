@@ -182,7 +182,7 @@ export function certError(lines: string, domain: string): CertFailure | null {
 			// name in a field, or in brackets at the start of the error.
 			const named = [
 				...(typeof e.identifier === 'string' ? [e.identifier] : []),
-				...(Array.isArray(e.identifiers) ? e.identifiers : []),
+				...(Array.isArray(e.identifiers) ? (e.identifiers as unknown[]) : []),
 				...(/^\[([^\]]+)\]/.exec(e.error ?? '')?.[1] ?? '').split(/[\s,]+/).filter(Boolean)
 			];
 			if (!named.includes(domain)) continue;

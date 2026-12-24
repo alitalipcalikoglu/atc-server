@@ -1,5 +1,6 @@
 // Caddy admin API over its root-only Unix socket. The panel generates the whole JSON config; the agent
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
+import { forgetStarts } from '../os/units.ts';
 import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
@@ -128,7 +129,11 @@ const loadDeps: LoadDeps = {
 			await rm(file, { force: true });
 		}
 	},
-	start: () => exec('systemctl', ['restart', 'caddy'], { timeoutMs: 90_000 }).then(() => undefined)
+	// somebody's save: systemd's count of earlier starts must not keep Caddy down
+	start: async () => {
+		await forgetStarts('caddy');
+		await exec('systemctl', ['restart', 'caddy'], { timeoutMs: 90_000 });
+	}
 };
 
 /**
