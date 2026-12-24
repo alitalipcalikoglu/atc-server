@@ -19,6 +19,13 @@ vi.mock('./config.js', async () => {
 
 // what is put on the disk, in order with the agent's calls
 const order = vi.hoisted(() => [] as string[]);
+/** A disk without room for a backup: `refuse` names the paths that lie on it. */
+const room = vi.hoisted(() => ({ refuse: null as null | ((paths: string[]) => boolean) }));
+vi.mock('./room.js', async (importActual) => ({
+	...(await importActual<typeof import('./room.js')>()),
+	needRoom: (...paths: string[]) =>
+		room.refuse?.(paths) ? Promise.reject(new Error('no space left')) : Promise.resolve()
+}));
 vi.mock('./db/durable.js', () => ({
 	onDisk: () => {
 		order.push('disk');
@@ -29,9 +36,11 @@ vi.mock('./db/durable.js', () => ({
 import { createDb, MIGRATIONS_FOLDER } from './db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { backupRun, backupSet, database } from './db/schema.js';
+import { backupRun, backupSet, database, dbDump } from './db/schema.js';
+import { DUMPS_DIR } from './databases.js';
 import { endInterruptedPause } from './backup-pause.js';
-import { cancelJob, resetJobs, type Job } from './jobs.js';
+import { cancelJob, observeJob, resetJobs, type Job } from './jobs.js';
+import { cutBackupParts } from './backup-snapshots.js';
 import { scheduledTasks, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import { PG_DUMP } from './databases.js';
@@ -52,12 +61,16 @@ import {
 	listForPage,
 	listSnapshots,
 	keepWholeBackups,
+	lastGoodAt,
+	lastPartialAt,
 	filesSelection,
 	DEFAULT_PLAN,
 	firstPlan,
 	getPlan,
 	listRestores,
 	pullDatabaseDump,
+	SQLITE_COPIES,
+	sweepBackupLeftovers,
 	pulledDumps,
 	restoredSnapshots,
 	restoreFiles,
@@ -363,6 +376,92 @@ describe('backups', () => {
 		expect(new Set(pulled().map((d) => d.path)).size).toBe(2);
 		await done(pullDatabaseDump(stored, row, snap, { ...deps, now: at(6) }, pulled()));
 		expect(pulled()).toHaveLength(1);
+	});
+
+	// audit 2026-12-23: the dump pulled out of a backup was written down when its file was whole;
+	// a panel that ended before that left a file no list showed
+	it('writes a dump pulled out of a backup down before its file begins, and leaves nothing of one that fails', async () => {
+		const stored = { id: 'r1', name: '', scheduled: true, spec: repo } as never;
+		const row = addDatabase(db);
+		const dumps = () =>
+			db.select({ status: dbDump.status, size: dbDump.size, path: dbDump.path }).from(dbDump).all();
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		const during: string[] = [];
+		const agent: AgentLike = {
+			call: (op, params, o) => {
+				if (op === 'restic.dump') during.push(...dumps().map((d) => d.status));
+				return base.call(op, params, o);
+			}
+		};
+		await done(pullDatabaseDump(stored, row, 'abcdef0123456789', { db, agent }));
+		expect(during).toEqual(['running']);
+		expect(dumps().map((d) => d.status)).toEqual(['ok']);
+
+		calls.length = 0;
+		const failing = fakeAgent(calls, new Set(['restic.dump']));
+		const job = await done(
+			pullDatabaseDump(stored, row, 'abcdef0123456789', { db, agent: failing })
+		);
+		expect(job.status).toBe('failed');
+		expect(dumps()).toHaveLength(1);
+		expect(calls.filter((c) => c.op === 'fs.delete')).toHaveLength(1);
+
+		// the database is deleted while the file is written: no record can name it, so it goes
+		calls.length = 0;
+		const deleting: AgentLike = {
+			call: (op, params, o) => {
+				if (op === 'restic.dump') db.delete(database).run();
+				return base.call(op, params, o);
+			}
+		};
+		expect(
+			(await done(pullDatabaseDump(stored, row, 'abcdef0123456789', { db, agent: deleting })))
+				.status
+		).toBe('failed');
+		expect(calls.filter((c) => c.op === 'fs.delete')).toHaveLength(1);
+	});
+
+	// audit 2026-12-23: the whole copies of SQLite files went when the next backup began (never,
+	// with the schedule off), and half a dump of a backup stayed with no record
+	it('removes at the start of the panel what a backup it ended in left on the disk', async () => {
+		const row = addDatabase(db);
+		const dir = `${DUMPS_DIR()}/${row.id}`;
+		db.insert(dbDump)
+			.values({
+				databaseId: row.id,
+				path: `${dir}/restic-aaaa1111-1.dump`,
+				status: 'ok',
+				createdAt: 'x'
+			})
+			.run();
+		const deleted: unknown[] = [];
+		const agent = {
+			call: (op: string, params: { path?: string; paths?: string[] }) => {
+				if (op === 'fs.delete') return Promise.resolve(void deleted.push(params));
+				if (op !== 'fs.list') return Promise.resolve({});
+				const file = (name: string) => ({ name, type: 'file' });
+				return Promise.resolve({
+					entries:
+						params.path === dir
+							? [
+									file('restic-aaaa1111-1.dump'),
+									file('restic-bbbb2222-1.dump'),
+									file('20261224T030000Z.dump'),
+									// not a name of the panel: an admin put it there
+									file('mine.sql'),
+									{ name: '20261224T040000Z.dump', type: 'dir' }
+								]
+							: []
+				});
+			}
+		} as unknown as AgentLike;
+		expect(await sweepBackupLeftovers({ db, agent })).toEqual([
+			SQLITE_COPIES(),
+			`${dir}/restic-bbbb2222-1.dump`,
+			`${dir}/20261224T030000Z.dump`
+		]);
+		expect(deleted[0]).toEqual({ paths: [SQLITE_COPIES()], recursive: true });
 	});
 
 	it('finds the last file backup behind a window full of database runs', () => {
@@ -1229,6 +1328,51 @@ describe('backups', () => {
 		expect(backups()).toEqual([]);
 	});
 
+	// audit 2026-12-23: a volume with driver options (NFS, a bind) is an empty folder while none of
+	// its containers runs; that folder was saved and the backup counted as whole
+	it('mounts a volume Docker mounts from elsewhere for the copy, and counts the part as failed when it cannot', async () => {
+		const source = {
+			kind: 'stack' as const,
+			name: 'shop',
+			volumes: [
+				{ name: 'shop_html', path: '/v/shop_html' },
+				{ name: 'shop_media', path: '/v/shop_media', outside: true }
+			],
+			databases: []
+		};
+		const docker = () => Promise.resolve([source]);
+		const calls: { op: string; params: unknown }[] = [];
+		const base = fakeAgent(calls);
+		let mountFails = false;
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				const r = await base.call(op, params, options);
+				if (op !== 'docker.volume.hold') return r;
+				const p = params as { release?: boolean };
+				if (mountFails && !p.release) throw new Error('mount: connection timed out');
+				return { held: !p.release } as never;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const steps = () =>
+			calls.splice(0).flatMap((c) => {
+				const p = c.params as { tags?: string[]; name?: string; release?: boolean };
+				if (c.op === 'docker.volume.hold') return [`${p.release ? 'release' : 'hold'} ${p.name}`];
+				return c.op === 'restic.backup' && p.tags![0] === 'docker' ? ['copy'] : [];
+			});
+		expect((await done(runBackup('manual', { db, agent, docker }))).status).toBe('ok');
+		expect(steps()).toEqual(['hold shop_media', 'copy', 'release shop_media']);
+		expect(listRuns(5, db).find((r) => r.kind === 'backup')?.status).toBe('ok');
+
+		mountFails = true;
+		await done(runBackup('manual', { db, agent, docker }));
+		expect(steps()).toEqual(['hold shop_media', 'copy']);
+		const run = listRuns(5, db).find((r) => r.kind === 'backup')!;
+		expect(run.status).toBe('partial');
+		expect(run.log).toContain('docker shop: volume shop_media');
+	});
+
 	// its dump failed every night and the whole backup counted as incomplete
 	it('starts a stopped database for its dump and stops it again, whatever becomes of the dump', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -1238,14 +1382,18 @@ describe('backups', () => {
 			call: async (op, params, options) => {
 				if (dumpFails && op === 'restic.backup' && (params as { tags: string[] }).tags[0] === 'db')
 					throw new Error('no dump');
+				// audit 2026-12-23: written down before it is started, for a panel that ends meanwhile
+				if (op === 'docker.container.action')
+					noted.push([...(getSetting('backup_started', db) ?? [])]);
 				const r = await base.call(op, params, options);
 				return op === 'docker.container.inspect'
 					? ({ state: 'exited', health: 'healthy' } as never)
 					: r;
 			}
 		};
+		const noted: string[][] = [];
 		await connectRepo(repo, '', { db, agent });
-		addDatabase(db);
+		const row = addDatabase(db);
 		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
 		const actions = () =>
 			calls.splice(0).flatMap((c) => {
@@ -1255,6 +1403,8 @@ describe('backups', () => {
 			});
 		expect((await done(runBackup('manual', { db, agent }))).status).toBe('ok');
 		expect(actions()).toEqual(['files', 'start', 'db', 'stop', 'manifest']);
+		expect(noted).toEqual([[row.containerName], [row.containerName]]);
+		expect(getSetting('backup_started', db)).toBeUndefined();
 		dumpFails = true;
 		expect((await done(runBackup('manual', { db, agent }))).status).toBe('failed');
 		expect(actions()).toEqual(['files', 'start', 'stop', 'manifest']);
@@ -1723,6 +1873,65 @@ describe('backups', () => {
 		expect(lastRun('files', db, second.id)?.status).toBe('ok');
 	});
 
+	// audit 2026-12-23: a repository whose disk is full failed before its run was written down;
+	// the backup to the other one made a record, so nothing told of the one that got none
+	it('writes a failed backup down for the repository whose disk has no room', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		const [first, second] = await two(agent);
+		room.refuse = (paths) => paths.includes('/mnt/nas/atc');
+		try {
+			const job = await done(runBackup('schedule', { db, agent }));
+			expect(job.status).toBe('failed');
+			expect(job.error).toContain('second (no space left)');
+		} finally {
+			room.refuse = null;
+		}
+		const runs = listRuns(20, db).filter((r) => r.kind === 'backup');
+		expect(runs.map((r) => [r.repoId, r.status, r.error]).sort()).toEqual(
+			[
+				[first.id, 'ok', null],
+				[second.id, 'failed', 'no space left']
+			].sort()
+		);
+		expect(lastGoodAt(second.id, db)).toBeNull();
+		expect(lastGoodAt(first.id, db)).not.toBeNull();
+	});
+
+	// audit 2026-12-23: any good file part counted as a good backup of the plan
+	it('counts as the last good backup a whole one only', () => {
+		const add = (
+			kind: string,
+			status: 'ok' | 'warning' | 'partial' | 'failed',
+			startedAt: string,
+			parentId: number | null = null
+		) =>
+			db
+				.insert(backupRun)
+				.values({ kind, repoId: 'r1', trigger: 'schedule', status, startedAt, parentId })
+				.returning()
+				.get().id;
+		// history of before the whole backup had a record of its own
+		add('files', 'ok', '2026-12-01');
+		expect(lastGoodAt('r1', db)).toBe('2026-12-01');
+		const whole = add('backup', 'warning', '2026-12-10');
+		add('files', 'ok', '2026-12-10', whole);
+		// one stack before a store update
+		const stack = add('backup:stack:shop', 'ok', '2026-12-12');
+		add('files', 'ok', '2026-12-12', stack);
+		// stopped after its files were saved
+		const stopped = add('backup', 'failed', '2026-12-13');
+		add('files', 'ok', '2026-12-13', stopped);
+		// the databases could not be dumped
+		const partial = add('backup', 'partial', '2026-12-14');
+		add('files', 'ok', '2026-12-14', partial);
+		expect(lastGoodAt('r1', db)).toBe('2026-12-10');
+		expect(lastPartialAt('r1', lastGoodAt('r1', db), db)).toBe('2026-12-14');
+		add('backup', 'ok', '2026-12-15');
+		expect(lastGoodAt('r1', db)).toBe('2026-12-15');
+		expect(lastPartialAt('r1', lastGoodAt('r1', db), db)).toBeNull();
+	});
+
 	it('leaves out a repository that is not scheduled unless it is asked for', async () => {
 		const agent = fakeAgent([]);
 		const [first, second] = await two(agent);
@@ -1901,6 +2110,84 @@ describe('backups', () => {
 			['files', 'failed', 'stopped'],
 			['backup', 'failed', 'stopped']
 		]);
+	});
+
+	// audit 2026-12-23: the parts were written down when the backup ended. One that was stopped
+	// after its files were saved looked like a backup whose list was lost: kept for ever, with
+	// every snapshot no backup names
+	it('writes down the parts of a backup that is stopped, and lets them go after the next one', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls);
+		let hang = true;
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				hang && op === 'restic.backup' && (params as { tags: string[] }).tags.includes('db')
+					? new Promise((_, reject) =>
+							options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+						)
+					: inner.call(op, params, options)
+		};
+		await connectRepo(repo, '', { db, agent });
+		const [r] = listRepos(db);
+		addDatabase(db);
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const job = runBackup('manual', { db, agent });
+		await expect.poll(() => (made.get(calls) ?? []).length).toBe(1);
+		await new Promise((wait) => setTimeout(wait, 30));
+		expect(cancelJob(job.id)).toBe(true);
+		expect((await done(job)).status).toBe('failed');
+		const cut = made.get(calls)!.find((x) => x.tags.includes('files'))!;
+		expect(getSetStatus(r.id, cut.id, db)).toBe('failed');
+		// a first pass of a backup that stops apps, left by one that did not end
+		made.get(calls)!.push({ ...cut, id: 'f'.repeat(64), shortId: 'ffffffff', tags: ['warm'] });
+
+		hang = false;
+		const lines: string[] = [];
+		const next = runBackup('manual', { db, agent });
+		observeJob(next.id, (e) => e.type === 'line' && lines.push(e.line));
+		expect((await done(next)).status).not.toBe('failed');
+		const left = made.get(calls)!.map((x) => x.id);
+		expect(left).not.toContain(cut.id);
+		expect(left).not.toContain('f'.repeat(64));
+		expect(left).toHaveLength(3);
+		expect(lines.join('\n')).not.toContain('the list of its parts is missing');
+	});
+
+	// the same for a backup that was cut before the parts were written down as it goes
+	it('knows a backup of the history that failed, though nothing else names its parts', () => {
+		const [parent] = db
+			.insert(backupRun)
+			.values({
+				kind: 'backup',
+				repoId: 'r1',
+				trigger: 'schedule',
+				status: 'failed',
+				startedAt: 'x'
+			})
+			.returning()
+			.all();
+		const part = (kind: string, snapshotId: string | null, parentId = parent.id) =>
+			db
+				.insert(backupRun)
+				.values({
+					kind,
+					repoId: 'r1',
+					trigger: 'schedule',
+					status: 'ok',
+					startedAt: 'x',
+					snapshotId,
+					parentId
+				})
+				.run();
+		part('files', 'files1');
+		part('db:shop', 'dump1');
+		part('db:blog', null);
+		expect(cutBackupParts('r1', 'files1', db)).toEqual(['dump1']);
+		expect(cutBackupParts('r2', 'files1', db)).toBeNull();
+		expect(cutBackupParts('r1', 'other', db)).toBeNull();
+		// one that ended is no cut backup: a lost list stays a lost list
+		db.update(backupRun).set({ status: 'warning' }).where(eq(backupRun.id, parent.id)).run();
+		expect(cutBackupParts('r1', 'files1', db)).toBeNull();
 	});
 
 	it('closes the runs a restart of the panel cut off', () => {

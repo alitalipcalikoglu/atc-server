@@ -18,6 +18,7 @@ import { log } from '#lib/server/log.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 
 /** Nothing stays stopped longer, however slow the repository is. */
 const PAUSE_LIMIT_MS = PAUSE_LIMIT_MINUTES * 60_000;
@@ -48,6 +49,13 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 		try {
 			await work();
 		} catch (e) {
+			// Removed since it was stopped (with its app, or by hand because it would not start):
+			// there is nothing to start. Audit 2026-12-23: it stayed on the list for ever, the alert
+			// never closed and every later backup that stops apps ended incomplete over it.
+			if (e instanceof AgentError && e.code === 'not_found') {
+				emit?.(`${name} is no longer there: nothing to start again`);
+				return;
+			}
 			failed.push(name);
 			log.error({ err: e, name }, 'backup: could not be started again');
 			emit?.(`${name} could not be started again: ${e instanceof Error ? e.message : String(e)}`);
@@ -144,6 +152,23 @@ function tryAgainLater(deps: Deps): void {
 			.catch((err: unknown) => log.error({ err }, 'backup: trying to start again failed'));
 	}, wait);
 	retry.timer.unref();
+}
+
+/**
+ * After an app or a container was removed: what a backup stopped and could not start again is
+ * tried at once, so that the one that is gone leaves the list and the alert closes with it.
+ */
+export function retryPausedNow(deps: Deps = {}): Promise<unknown> {
+	const held = getSetting('backup_paused', deps.db ?? getDb());
+	// a backup has apps stopped right now: its own end tries what is left
+	if (!held || pausing > 0) return Promise.resolve();
+	retrying = retrying
+		.then(() => {
+			const now = getSetting('backup_paused', deps.db ?? getDb());
+			return now ? startAgain(now, deps) : [];
+		})
+		.catch((err: unknown) => log.error({ err }, 'backup: trying to start again failed'));
+	return retrying;
 }
 
 /** Tests: forgets the tries under way. */
@@ -269,6 +294,60 @@ export async function endInterruptedPause(deps: Deps = {}): Promise<string[]> {
 	if (!held) return [];
 	log.warn({ held }, 'backup: the last run ended while apps were stopped; they are started again');
 	return startAgain(held, deps);
+}
+
+/** Before a backup starts the container of a database that is kept stopped: on disk first. */
+export async function noteStarted(name: string, db: Db = getDb()): Promise<void> {
+	const now = getSetting('backup_started', db) ?? [];
+	if (!now.includes(name)) setSetting('backup_started', [...now, name], db);
+	await onDisk(db);
+}
+/** It is stopped again, or its backup has said that it is not. */
+export function forgetStarted(name: string, db: Db = getDb()): void {
+	const left = (getSetting('backup_started', db) ?? []).filter((n) => n !== name);
+	if (left.length > 0) setSetting('backup_started', left, db);
+	else deleteSetting('backup_started', db);
+}
+
+const STARTED_KEY = 'started';
+/**
+ * Panel start: the databases the last run had started for their dump and did not stop again
+ * (audit 2026-12-23: with the restart rule of their containers they then ran for good). Returns the
+ * ones that could not be stopped; those are told, once.
+ */
+export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: Deps = {}): Promise<
+	string[]
+> {
+	const names = getSetting('backup_started', db);
+	if (!names || fake()) return [];
+	log.warn({ names }, 'backup: the last run ended with stopped databases started; stopping them');
+	const failed: string[] = [];
+	for (const name of names)
+		await a
+			.call(
+				'docker.container.action',
+				{ id: name, action: 'stop', timeoutSec: 60 },
+				{ timeoutMs: 120_000 }
+			)
+			.catch((e: unknown) => {
+				if (e instanceof AgentError && e.code === 'not_found') return;
+				log.error({ err: e, name }, 'backup: a database started for its dump is not stopped');
+				failed.push(name);
+			});
+	deleteSetting('backup_started', db);
+	if (failed.length > 0)
+		fire(
+			'backup.restart',
+			STARTED_KEY,
+			{
+				severity: 'warning',
+				title: say('backup_left_running', { names: failed.join(', ') }),
+				body: say('backup_left_running_body'),
+				data: { names: failed }
+			},
+			{ db }
+		);
+	return failed;
 }
 
 const dockerChoice = <K extends DockerSource['kind']>(kind: K, name: string) => ({

@@ -1,0 +1,392 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+
+const state = vi.hoisted(() => ({
+	call: () => Promise.resolve({})
+}));
+vi.mock('#lib/server/config.js', async (importActual) => ({
+	config: {
+		...(await importActual<typeof import('./config.js')>()).config,
+		APP_KEY: Buffer.alloc(32, 7).toString('base64'),
+		DATA_DIR: `${process.env.TMPDIR ?? '/tmp'}/atc-restore-database-test`
+	}
+}));
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: { call: (op: string, params: unknown) => state.call(op, params) }
+}));
+
+import type { AgentLike } from './agent/client.js';
+import type { Archive } from './archive.js';
+import {
+	createDatabase,
+	databaseBack,
+	destroyDatabase,
+	getDatabase,
+	loadsWhole,
+	PG_LOAD,
+	restoreDatabase,
+	syncDataVolumes,
+	withDataVolume,
+	type DatabaseRow,
+	type DumpRow
+} from './databases.js';
+import { dbDump } from './db/schema.js';
+import { untilDone } from './jobs.js';
+import { createDb, MIGRATIONS_FOLDER, type Db } from './db/index.js';
+import { restoreDatabaseItem } from './restore-docker.js';
+import type { RestoreContext } from './restore-context.js';
+import { takeBack } from './restore-journal.js';
+import { Undo } from './undo.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+
+type Container = {
+	labels: Record<string, string>;
+	state: 'running' | 'exited';
+	volume: string;
+	health: string;
+};
+let db: Db;
+let row: DatabaseRow;
+let containers: Map<string, Container>;
+let calls: string[];
+let fail: Record<string, Error>;
+
+/** Where the image of the databases of these tests has its data. */
+const DATA = '/var/lib/postgresql/data';
+const notFound = (name: string) => new AgentError('not_found', `no such container: ${name}`);
+const agent = {
+	call: (op: string, params: Record<string, unknown>) => {
+		const text = (v: unknown) => (typeof v === 'string' ? v : '');
+		const id = text(params.id) || text(params.name) || text(params.image);
+		calls.push(`${op} ${text(params.action)} ${id}`.replace(/ +/g, ' ').trim());
+		if (fail[op]) return Promise.reject(fail[op]);
+		const c = containers.get(id);
+		switch (op) {
+			case 'docker.containers':
+				return Promise.resolve({
+					containers: [...containers].map(([name, x]) => ({ name, labels: x.labels }))
+				});
+			case 'docker.volumes':
+				return Promise.resolve({
+					volumes: [...new Set([...containers.values()].map((x) => x.volume))].map((name) => ({
+						name
+					}))
+				});
+			case 'docker.container.inspect':
+				if (!c) return Promise.reject(notFound(id));
+				return Promise.resolve({
+					name: id,
+					state: c.state,
+					labels: c.labels,
+					health: c.health,
+					imageEnv: ['PGDATA=/var/lib/postgresql/data'],
+					mounts: [{ type: 'volume', source: c.volume, destination: DATA }]
+				});
+			case 'docker.container.action':
+				if (!c) return Promise.reject(notFound(id));
+				if (params.action === 'remove') containers.delete(id);
+				else c.state = params.action === 'start' ? 'running' : 'exited';
+				return Promise.resolve({ ok: true });
+			case 'docker.container.rename': {
+				if (!c) return Promise.reject(notFound(id));
+				const to = String(params.name);
+				if (containers.has(to)) return Promise.reject(new AgentError('conflict', 'name in use'));
+				containers.delete(id);
+				containers.set(to, c);
+				return Promise.resolve({ ok: true });
+			}
+			case 'docker.container.create': {
+				const name = String(params.name);
+				if (containers.has(name)) return Promise.reject(new AgentError('conflict', 'name in use'));
+				containers.set(name, {
+					labels: params.labels as Record<string, string>,
+					state: 'running',
+					volume: (params.volumes as { name: string }[])[0].name,
+					health: 'healthy'
+				});
+				return Promise.resolve({ id: name });
+			}
+			default:
+				return Promise.resolve({ ok: true });
+		}
+	}
+} as unknown as AgentLike;
+
+const own = (volume: string, patch: Partial<Container> = {}): Container => ({
+	labels: { 'atc.database': row.id, 'atc.engine': row.engine },
+	state: 'running',
+	volume,
+	health: 'healthy',
+	...patch
+});
+const names = () => [...containers.keys()].sort();
+const did = (op: string) => calls.filter((c) => c.startsWith(op));
+
+beforeEach(() => {
+	db = createDb(':memory:');
+	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	row = createDatabase({ name: 'Shop', engine: 'postgres', expose: false }, db);
+	containers = new Map();
+	calls = [];
+	fail = {};
+	state.call = (op, params) => agent.call(op as never, params as never);
+});
+
+// audit 2026-12-23: the container in use was removed, then the image pulled. With the registry out
+// of reach neither the restored nor the old database came up, and the journal that waited kept
+// every other restore from starting
+describe('a database restored from a backup', () => {
+	const ctxOf = (undo: Undo): RestoreContext => {
+		const saved = createDb(':memory:');
+		migrate(saved, { migrationsFolder: MIGRATIONS_FOLDER });
+		createDatabase({ name: 'Shop', engine: 'postgres', expose: false }, saved);
+		const snapshot = {
+			id: 'dump1',
+			tags: ['db', `db:${row.id}`],
+			time: '2026-12-20T02:00:00Z',
+			hostname: 'h',
+			paths: ['/shop.sql']
+		} as unknown as ResticSnapshot;
+		return {
+			archive: { db: saved, secret: (v: string) => v } as unknown as Archive,
+			db,
+			a: agent,
+			restic: agent,
+			repo: { spec: {} } as RestoreContext['repo'],
+			snapshots: [snapshot],
+			actor: 'admin',
+			newerImages: false,
+			stamp: '20261224',
+			emit: () => undefined,
+			undo,
+			finish: [],
+			runners: {} as RestoreContext['runners']
+		};
+	};
+
+	it('leaves the one in use alone when the image cannot be pulled', async () => {
+		containers.set(row.containerName, own(row.volume));
+		fail['docker.image.pull'] = new Error('registry: i/o timeout');
+		await expect(restoreDatabaseItem(ctxOf(new Undo()), row.id)).rejects.toThrow('i/o timeout');
+		expect(did('docker.container.action')).toEqual([]);
+		expect(did('docker.container.rename')).toEqual([]);
+		expect(containers.get(row.containerName)?.state).toBe('running');
+	});
+
+	it('sets the old container aside, and brings that very one back without a pull when the load fails', async () => {
+		containers.set(row.containerName, own(row.volume));
+		const undo = new Undo(null, (step, done) =>
+			takeBack(step, agent, db, undefined, undefined, done)
+		);
+		const ctx = ctxOf(undo);
+		// the dump does not load
+		fail['docker.exec'] = new Error('pg_restore: error');
+		fail['docker.exec.file'] = fail['docker.exec'];
+		await expect(restoreDatabaseItem(ctx, row.id)).rejects.toThrow(/pg_restore/);
+		const aside = `${row.containerName}-before-20261224`;
+		expect(names()).toEqual([row.containerName, aside].sort());
+		expect(containers.get(aside)).toMatchObject({ state: 'exited', volume: row.volume });
+		// the registry goes away before the restore is taken back
+		const pulls = did('docker.image.pull').length;
+		fail['docker.image.pull'] = new Error('registry: i/o timeout');
+		expect(await undo.rollback(() => undefined)).toEqual([]);
+		expect(did('docker.image.pull')).toHaveLength(pulls);
+		expect(names()).toEqual([row.containerName]);
+		expect(containers.get(row.containerName)).toMatchObject({
+			state: 'running',
+			volume: row.volume
+		});
+	});
+});
+
+// audit 2026-12-23: PostgreSQL's own format was loaded table by table, so a load that ended half
+// way left a part dropped and a part loaded; and nothing saved what a load that no transaction
+// holds was about to replace
+describe('a dump loaded into a database in use', () => {
+	const head = (content: string, binary = false) => {
+		const call = agent.call.bind(agent);
+		state.call = (op, params) =>
+			op === 'fs.read'
+				? Promise.resolve({
+						content: binary ? Buffer.from(content, 'latin1').toString('base64') : content,
+						binary
+					})
+				: op === 'docker.exec'
+					? (calls.push(`docker.exec ${(params as { cmd: string[] }).cmd[0]}`), fail['docker.exec'])
+						? Promise.reject(fail['docker.exec'])
+						: Promise.resolve({ exitCode: 0, bytes: 10 })
+					: call(op as never, params as never);
+		return {
+			call: (op: string, params: unknown) => state.call(op, params)
+		} as unknown as AgentLike;
+	};
+	const dumpOf = (r: DatabaseRow): DumpRow => ({
+		id: 1,
+		databaseId: r.id,
+		path: '/x/in.sql',
+		size: 1,
+		status: 'ok',
+		error: null,
+		createdAt: '2026-12-24T00:00:00.000Z',
+		finishedAt: null
+	});
+	const dumps = () => db.select().from(dbDump).all();
+
+	it('loads the format of PostgreSQL in one transaction', () => {
+		expect(PG_LOAD).toMatch(/PGDMP\*\).*pg_restore.*--single-transaction/);
+	});
+
+	it('knows which dumps load all or nothing', async () => {
+		const maria = createDatabase({ name: 'M', engine: 'mariadb', expose: false }, db);
+		const dump = { path: '/x/in' };
+		expect(await loadsWhole(head('PGDMP\x01\x0e\x00', true), row, dump)).toBe(true);
+		expect(await loadsWhole(head('CREATE TABLE a (id int);'), row, dump)).toBe(true);
+		expect(await loadsWhole(head('--\n-- PostgreSQL database cluster dump\n--'), row, dump)).toBe(
+			false
+		);
+		// compressed: nothing says what is in it
+		expect(await loadsWhole(head('\x1f\x8b\x08\x00', true), row, dump)).toBe(false);
+		expect(await loadsWhole(head('anything'), maria, dump)).toBe(false);
+	});
+
+	it('saves what is there before a load that cannot be taken back', async () => {
+		const a = head('-- PostgreSQL database cluster dump');
+		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a }));
+		// the dump of what was there, then the load
+		expect(did('docker.exec')).toHaveLength(2);
+		expect(dumps().map((d) => d.status)).toEqual(['ok']);
+	});
+
+	// found by the real test: the name of a dump says the second it was taken in, and the copy
+	// saved before a load wrote over the dump of the same second, the one about to be loaded
+	it('never saves that copy over another dump', async () => {
+		const a = head('-- PostgreSQL database cluster dump');
+		const now = () => new Date('2026-12-24T06:44:51.000Z');
+		for (let i = 0; i < 3; i++)
+			await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a, now }));
+		const paths = dumps().map((d) => d.path.split('/').at(-1));
+		expect(paths).toEqual([
+			'20261224T064451Z.dump',
+			'20261224T064451Z-2.dump',
+			'20261224T064451Z-3.dump'
+		]);
+	});
+
+	it('loads nothing when that copy cannot be taken, unless asked to', async () => {
+		const a = head('-- PostgreSQL database cluster dump');
+		fail['docker.exec'] = new AgentError('no_space', 'no space left on the disk');
+		await expect(
+			untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a }))
+		).rejects.toThrow(/no space left/);
+		// only the dump was tried: the load never began
+		expect(did('docker.exec')).toHaveLength(1);
+		expect(dumps().map((d) => d.status)).toEqual(['failed']);
+		delete fail['docker.exec'];
+		calls = [];
+		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a, safety: false }));
+		expect(did('docker.exec')).toHaveLength(1);
+		expect(did('fs.read')).toEqual([]);
+	});
+
+	it('takes no copy for a load that is all or nothing, or into a database made for it', async () => {
+		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: head('PGDMP', true) }));
+		const a = head('-- PostgreSQL database cluster dump');
+		await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a, scratch: true }));
+		expect(did('docker.exec')).toHaveLength(2);
+		expect(dumps()).toEqual([]);
+	});
+});
+
+// audit 2026-12-23: a PostgreSQL made before 1.33.1 has its data in an unnamed volume; the record
+// named the panel's own, which a restore removed and a take-back mounted, empty
+describe('a database whose data is in another volume than its record names', () => {
+	const unnamed = 'f'.repeat(64);
+
+	it('gets its record put right from its container, while that one is there', async () => {
+		containers.set(row.containerName, own(unnamed));
+		expect((await withDataVolume(row, agent, db)).volume).toBe(unnamed);
+		expect(getDatabase(row.id, db)?.volume).toBe(unnamed);
+		// nothing to read once the container is gone: the record stays as it is
+		containers.clear();
+		expect((await withDataVolume(getDatabase(row.id, db)!, agent, db)).volume).toBe(unnamed);
+	});
+
+	it('is put right for all of them when the panel starts', async () => {
+		containers.set(row.containerName, own(unnamed));
+		expect(await syncDataVolumes(agent, db)).toBe(1);
+		expect(await syncDataVolumes(agent, db)).toBe(0);
+	});
+
+	it('loses that volume, not the one of the record, when it is deleted with its data', async () => {
+		containers.set(row.containerName, own(unnamed));
+		await destroyDatabase(row, { removeVolume: true }, db, agent);
+		expect(calls).toContain(`docker.volume.remove ${unnamed}`);
+		expect(calls).not.toContain(`docker.volume.remove ${row.volume}`);
+	});
+});
+
+// audit 2026-12-23: a step that made the old container again failed on its name whenever that
+// container was still there, at every start of the panel
+describe('the step that brings the container of a database back', () => {
+	const back = (aside?: string) =>
+		databaseBack(row.id, row.containerName, aside, { agent, db, waitMs: 0 });
+	const aside = 'atc-db-shop-before-1';
+
+	it('gives the one set aside its name again, in place of what the restore made', async () => {
+		containers.set(aside, own(row.volume, { state: 'exited' }));
+		containers.set(row.containerName, own(`${row.volume}-1`));
+		await back(aside);
+		expect(names()).toEqual([row.containerName]);
+		expect(containers.get(row.containerName)).toMatchObject({
+			state: 'running',
+			volume: row.volume
+		});
+		expect(did('docker.image.pull')).toEqual([]);
+		// a second run (the panel ended during the first) finds it back and only asks it
+		calls = [];
+		await back(aside);
+		expect(did('docker.container.action')).toEqual([]);
+		expect(did('docker.container.create')).toEqual([]);
+	});
+
+	it('starts the one that was only stopped when the panel ended', async () => {
+		containers.set(row.containerName, own(row.volume, { state: 'exited' }));
+		await back(aside);
+		expect(containers.get(row.containerName)?.state).toBe('running');
+		expect(did('docker.container.create')).toEqual([]);
+	});
+
+	it('runs for a journal of an older release: a container still there is started, not made again', async () => {
+		containers.set(row.containerName, own(row.volume, { state: 'exited' }));
+		const step = { label: 'old database', op: 'db-provision' as const, id: row.id };
+		await takeBack(step, agent, db);
+		await takeBack(step, agent, db);
+		expect(containers.get(row.containerName)?.state).toBe('running');
+		expect(did('docker.container.create')).toEqual([]);
+	});
+
+	it('makes it again from the record when nothing is left of it', async () => {
+		await back(aside);
+		expect(containers.get(row.containerName)).toMatchObject({ volume: row.volume });
+		expect(did('docker.image.pull')).toHaveLength(1);
+	});
+
+	it('replaces a half-made one on another volume, and never touches a container that is not its own', async () => {
+		containers.set(row.containerName, own(`${row.volume}-1`));
+		await back();
+		expect(containers.get(row.containerName)).toMatchObject({ volume: row.volume });
+
+		containers.set(row.containerName, own(row.volume, { labels: {} }));
+		await expect(back(aside)).rejects.toThrow(/not the one of this database/);
+		expect(names()).toEqual([row.containerName]);
+	});
+
+	it('says so when the database does not answer, and can be run again', async () => {
+		containers.set(row.containerName, own(row.volume, { state: 'exited', health: 'starting' }));
+		await expect(back()).rejects.toThrow(/does not answer/);
+		containers.get(row.containerName)!.health = 'healthy';
+		await back();
+		expect(getDatabase(row.id, db)?.containerName).toBe(row.containerName);
+	});
+});

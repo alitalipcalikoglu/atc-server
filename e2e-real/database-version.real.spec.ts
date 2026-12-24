@@ -1,9 +1,9 @@
 // Databases on a real Docker: moving one to another version with its extra databases and accounts,
 // the way back when that fails, and making a lost container again. The agent's operations run from
 // this checkout in this process. Root only; everything it makes is removed at the end.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ dataDir: '', appKey: '', db: null }));
@@ -21,11 +21,17 @@ import {
 	connectionInfo,
 	createDatabase,
 	databaseInput,
+	dumpDatabase,
 	getDatabase,
 	listDatabases,
+	listDumps,
 	provisionDatabase,
+	RDB_RESTORE_LABEL,
 	rebuildDatabase,
+	restoreDatabase,
 	secretsOf,
+	sweepRdbRestores,
+	volumeFor,
 	type DatabaseRow
 } from '#lib/server/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
@@ -167,6 +173,44 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		expect(sql(row, 'select count(*) from t')).toBe('1000');
 	});
 
+	// audit 2026-12-23: PostgreSQL's own format was loaded table by table; a load that ended half
+	// way left the tables before the break replaced and the ones after it dropped
+	it('leaves every table as it was when a dump of PostgreSQL breaks off half way', async () => {
+		const row = await make('postgres', '18-alpine');
+		sql(row, 'create table a as select g id from generate_series(1, 1000) g');
+		sql(row, 'create table b as select g id, md5(g::text) t from generate_series(1, 20000) g');
+		const dump = (await follow(dumpDatabase(row, { db, agent }), say)) as { path: string };
+		truncateSync(dump.path, Math.floor(statSync(dump.path).size * 0.6));
+		// what the load would replace
+		sql(row, 'delete from a where id > 10');
+		const [kept] = listDumps(row.id, 10, db);
+		await expect(follow(restoreDatabase(row, kept, { db, agent }), say)).rejects.toThrow(
+			/restore exited/
+		);
+		expect(sql(row, 'select count(*) from a')).toBe('10');
+		expect(sql(row, 'select count(*) from b')).toBe('20000');
+		// all or nothing by itself: no copy of the database was taken first
+		expect(listDumps(row.id, 10, db)).toHaveLength(1);
+	});
+
+	// MariaDB ends a transaction at every table it makes: what is there is saved before the load
+	it('saves a MariaDB as it is before a dump is loaded into it', async () => {
+		const row = await make('mariadb', '11.4');
+		sql(row, 'create table t (id int primary key); insert into t values (1), (2)');
+		const dump = (await follow(dumpDatabase(row, { db, agent }), say)) as { path: string };
+		sql(row, 'insert into t values (3)');
+		const [first] = listDumps(row.id, 10, db);
+		expect(first.path).toBe(dump.path);
+		await follow(restoreDatabase(row, first, { db, agent }), say);
+		expect(sql(row, 'select count(*) from t')).toBe('2');
+		const saved = listDumps(row.id, 10, db).filter((d) => d.id !== first.id);
+		expect(saved.map((d) => d.status)).toEqual(['ok']);
+		// the copy has what the load replaced
+		await follow(restoreDatabase(row, saved[0], { db, agent, safety: false }), say);
+		expect(sql(row, 'select count(*) from t')).toBe('3');
+		expect(listDumps(row.id, 10, db)).toHaveLength(2);
+	});
+
 	it('runs the old version again when the new one cannot take the data', async () => {
 		const row = await make('mariadb', 'lts');
 		sql(row, 'create table t (id int); insert into t values (1), (2)');
@@ -206,6 +250,65 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		expect(sql(now, 'GET k')).toBe('v');
 		expect(sql(now, 'CONFIG GET appendonly')).toContain('yes');
 	});
+
+	// audit 2026-12-23: the file was put on the volume in use; one that did not load left the old
+	// keys deleted, and a panel that ended between the steps left the store without persistence
+	it('loads a key/value file into a copy, and leaves the store alone when the file does not load', async () => {
+		// (the port of the record is a demo database's on this machine)
+		const row = { ...listDatabases(db).find((r) => r.engine === 'valkey')!, port: null };
+		const copies = () =>
+			docker('ps', '-a', '--filter', `label=${RDB_RESTORE_LABEL}`, '--format', '{{.Names}}').trim();
+		const volumes = () =>
+			docker('volume', 'ls', '-q')
+				.split('\n')
+				.filter((v) => v.startsWith(volumeFor(row.id)))
+				.sort();
+		// the volume of before the version change is another database's by now
+		const before = volumes();
+		expect(before).toContain(row.volume);
+		expect(sql(row, 'SET kept yes')).toBe('OK');
+		await follow(dumpDatabase(row, { db, agent }), say);
+		const good = listDumps(row.id, 1, db)[0];
+		expect(good.status).toBe('ok');
+		expect(sql(row, 'SET later 1')).toBe('OK');
+
+		const bad = join(dirname(good.path), 'bad.rdb');
+		writeFileSync(bad, 'this is no database'.repeat(200));
+		await expect(
+			follow(restoreDatabase(row, { ...good, path: bad }, { db, agent }), say)
+		).rejects.toThrow(/did not come up with this file/);
+		expect(sql(row, 'GET later')).toBe('1');
+		expect(sql(row, 'CONFIG GET appendonly')).toContain('yes');
+		expect(copies()).toBe('');
+		expect(volumes()).toEqual(before);
+
+		await follow(restoreDatabase(row, good, { db, agent }), say);
+		const now = getDatabase(row.id, db)!;
+		expect(sql(now, 'GET kept')).toBe('yes');
+		expect(sql(now, 'GET later')).toBe('');
+		expect(sql(now, 'CONFIG GET appendonly')).toContain('yes');
+		expect(now.volume).not.toBe(row.volume);
+		const after = [...before.filter((v) => v !== row.volume), now.volume].sort();
+		expect(volumes()).toEqual(after);
+		expect(copies()).toBe('');
+
+		// the panel ended while the copy was loading: the next start takes it away
+		docker(
+			'run',
+			'-d',
+			'--name',
+			`${row.containerName}-restoring`,
+			'--label',
+			`${RDB_RESTORE_LABEL}=${row.id}`,
+			'-v',
+			`${volumeFor(row.id)}-cut:/data`,
+			now.image
+		);
+		expect(await sweepRdbRestores(agent)).toBe(1);
+		expect(copies()).toBe('');
+		expect(volumes()).toEqual(after);
+		expect(sql(now, 'GET kept')).toBe('yes');
+	}, 300_000);
 
 	it('cleans up after a panel that stopped half way', async () => {
 		const row = listDatabases(db).find((r) => r.image === 'postgres:18-alpine')!;

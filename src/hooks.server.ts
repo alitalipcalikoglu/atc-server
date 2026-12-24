@@ -59,7 +59,8 @@ import { startSelfSampler } from '#lib/server/self.js';
 import {
 	closeInterruptedRuns,
 	ensureDefaultRepoOnBoot,
-	registerSchedules
+	registerSchedules,
+	sweepBackupLeftovers
 } from '#lib/server/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
@@ -72,11 +73,17 @@ import { SITE_AUTH_PATH } from '../server/site-rule.mjs';
 import { setJobStore, untilDone } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { endInterruptedPause } from '#lib/server/backup-pause.js';
+import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup-pause.js';
 import { endInterruptedRestoreOnBoot } from '#lib/server/restore-journal.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
 import { finishUpgrade } from '#lib/server/database-upgrade.js';
-import { answers, getDatabase, rebuildDatabase } from '#lib/server/databases.js';
+import {
+	answers,
+	getDatabase,
+	rebuildDatabase,
+	sweepRdbRestores,
+	syncDataVolumes
+} from '#lib/server/databases.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
 import { deployEnded, noteCutDeploys, tendRecoveries } from '#lib/server/deploy-recovery.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
@@ -149,6 +156,24 @@ if (!building && !preflight) {
 			void applyCaddyOnBoot(() => syncRegistries(), undefined, 'image registry accounts');
 			void endInterruptedPause().catch((err: unknown) =>
 				log.error({ err }, 'backup: stopped apps not started again')
+			);
+			void endInterruptedStarts().catch((err: unknown) =>
+				log.error({ err }, 'backup: databases started for their dump not stopped')
+			);
+			// half dumps and whole copies of SQLite files of a backup the panel ended in
+			void sweepBackupLeftovers().then(
+				(gone) => gone.length > 0 && log.warn({ gone }, 'backup: leftovers of a cut run removed'),
+				(err: unknown) => log.warn({ err }, 'backup: leftovers of a cut run not removed')
+			);
+			// a database of before 1.33.1 may have its data in another volume than its record names
+			void syncDataVolumes().then(
+				(n) => n > 0 && log.warn({ databases: n }, 'databases: records now name their volume'),
+				(err: unknown) => log.warn({ err }, 'databases: the volumes could not be read')
+			);
+			// the copy a restore of a key/value store was loading when the panel ended
+			void sweepRdbRestores().then(
+				(n) => n > 0 && log.warn({ copies: n }, 'databases: copies of a cut restore removed'),
+				(err: unknown) => log.warn({ err }, 'databases: copies of a cut restore not removed')
 			);
 			void recoverSwaps(undefined, {
 				finishUpgrade,

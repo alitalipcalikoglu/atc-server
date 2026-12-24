@@ -24,8 +24,11 @@ export type DockerDatabase = {
 export type DockerSource = {
 	kind: 'stack' | 'container';
 	name: string;
-	/** `external`: not made by the compose file, so a restore has to make it. */
-	volumes: { name: string; path: string; external?: boolean }[];
+	/**
+	 * `external`: not made by the compose file, so a restore has to make it. `outside`: its data is
+	 * mounted from elsewhere by driver options, and only while one of its containers runs.
+	 */
+	volumes: { name: string; path: string; external?: boolean; outside?: boolean }[];
 	/** Running services with a database that is copied as files, not dumped: may not be consistent. */
 	live?: string[];
 	databases: DockerDatabase[];
@@ -43,7 +46,17 @@ const dockerSource = z.looseObject({
 	kind: z.enum(['stack', 'container']),
 	name: z.string().min(1),
 	volumes: z.array(
-		z.looseObject({ name: z.string(), path: z.string(), external: z.boolean().optional() })
+		z.looseObject({
+			name: z.string(),
+			path: z.string(),
+			external: z.boolean().optional(),
+			/**
+			 * Its data is mounted from elsewhere by driver options (NFS, CIFS, a bind, a disk), and
+			 * only while a container that uses it runs: a backup mounts it for the copy, a restore
+			 * does not put it back in place.
+			 */
+			outside: z.boolean().optional()
+		})
 	),
 	live: z.array(z.string()).optional(),
 	databases: z.array(
@@ -300,7 +313,8 @@ export function dockerSources(
 		volumes: s.volumes.map((v) => ({
 			name: v.name,
 			path: v.mountpoint,
-			...(s.kind === 'stack' && projectOf.get(v.name) !== s.name ? { external: true } : {})
+			...(s.kind === 'stack' && projectOf.get(v.name) !== s.name ? { external: true } : {}),
+			...(Object.keys(v.options ?? {}).length > 0 ? { outside: true } : {})
 		}))
 	}));
 	return sources;

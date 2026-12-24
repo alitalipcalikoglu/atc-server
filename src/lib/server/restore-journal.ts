@@ -9,9 +9,8 @@ import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js'
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { app, database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
-import { getDatabase, provisionDatabase } from '#lib/server/databases.js';
+import { databaseBack, getDatabase } from '#lib/server/databases.js';
 import { getApp, removeProcesses } from '#lib/server/apps.js';
-import { untilDone } from '#lib/server/jobs.js';
 import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/restore-docker.js';
 import { deploysBack } from '#lib/server/restore-files.js';
@@ -70,7 +69,10 @@ type Deps = {
 	runners?: Runners;
 };
 
-/** One step taken back; each is safe to run again (a second start after a cut first one). */
+/**
+ * One step taken back; each is safe to run again (a second start after a cut first one). Returns
+ * what a person has to look at when the step is over all the same (an app that does not come up).
+ */
 export async function takeBack(
 	step: JournalStep,
 	a: AgentLike,
@@ -79,7 +81,7 @@ export async function takeBack(
 	runners: Runners = defaultRunners,
 	/** Marks the step done in the journal, in the transaction of the records it writes. */
 	done: () => void = () => undefined
-): Promise<void> {
+): Promise<string | void> {
 	const kept = (what: string, columns: readonly string[]) => {
 		if (columns.length) emit(`-- ${what}: changed since the restore, kept: ${columns.join(', ')}`);
 	};
@@ -156,14 +158,23 @@ export async function takeBack(
 		case 'app-start': {
 			// the record is the old one again by now (its step ran before this one)
 			const row = getApp(step.app, db);
-			if (!row) return;
-			const r = await runners.app(
-				row,
-				{ kind: 'rollback', actor: 'restore', releaseDir: step.release },
-				emit
-			);
-			if (r.status !== 'ok') throw new Error(r.error ?? r.status);
-			return;
+			if (!row || step.stopped) return;
+			// deployed since: what runs now is what the admin wants, not what the journal remembers
+			if (row.currentRelease !== step.release) return;
+			// Files and records are back by now; whether the app comes up is its own matter. Audit
+			// 2026-12-23: an app that was broken before the restore failed this step for ever, which
+			// kept every other restore from starting and put the app back on this release at each
+			// start of the panel.
+			const why = await runners
+				.app(row, { kind: 'rollback', actor: 'restore', releaseDir: step.release }, emit)
+				.then(
+					(r) => (r.status === 'ok' ? null : (r.error ?? r.status)),
+					(e: unknown) => (e instanceof Error ? e.message : String(e))
+				);
+			if (why === null) return;
+			const note = `${row.name} was put back as it was, but does not start: ${why}`;
+			emit(`-- ${note}`);
+			return note;
 		}
 		case 'docker-back':
 			return putDockerBack(step, { a, emit });
@@ -176,11 +187,15 @@ export async function takeBack(
 			return;
 		}
 		case 'db-provision': {
-			// the record is the old one again by now (its step ran before this one)
+			// written before 1.62.7, when the old container was removed. The record is the old one
+			// again by now (its step ran before this one); audit 2026-12-23: a container that was
+			// still there, or made by a first try, failed every later try on its name
 			const row = getDatabase(step.id, db);
-			if (row) await untilDone(() => provisionDatabase(row, { agent: a }));
+			if (row) await databaseBack(step.id, row.containerName, undefined, { agent: a, db, emit });
 			return;
 		}
+		case 'db-back':
+			return databaseBack(step.id, step.name, step.aside, { agent: a, db, emit });
 		case 'container-remove':
 			for (const action of ['stop', 'remove'] as const)
 				await a
@@ -276,10 +291,11 @@ async function takeBackJournal({
 			continue;
 		}
 		try {
-			await takeBack(step, a, db, undefined, deps.runners, () => {
+			const note = await takeBack(step, a, db, undefined, deps.runners, () => {
 				step.done = true;
 				setSetting('restore_journal', { ...journal, steps }, db);
 			});
+			if (note) look.push(note);
 		} catch (err) {
 			// the step's label and kind only: its data may hold what a container was given (secrets)
 			log.error({ err, step: step.label, op: step.op }, 'restore: a step could not be taken back');
@@ -324,6 +340,34 @@ async function takeBackJournal({
 		{ db }
 	);
 	return { failed, look };
+}
+
+/**
+ * The restore that could not be taken back and still waits: what it was and the steps that are
+ * left. Null when there is none, or when it is the one that runs right now.
+ */
+export function pendingRestore(db: Db = getDb()): { item: string; steps: string[] } | null {
+	const journal = getSetting('restore_journal', db);
+	if (!journal || journal.startedAt === live) return null;
+	const steps = journal.steps.filter((s) => !s.done && s.op !== 'note' && s.op !== 'caddy');
+	return { item: journal.item, steps: steps.map((s) => s.label) };
+}
+
+/**
+ * Gives up on taking it back: the journal goes, with the steps that are left. For the admin who
+ * has put right by hand what a step keeps failing on; nothing else lets the next restore start.
+ */
+export function dropPendingRestore(db: Db = getDb()): Promise<{ item: string; steps: string[] }> {
+	const next = running.then(async () => {
+		const pending = pendingRestore(db);
+		if (!pending) return { item: '', steps: [] };
+		log.warn(pending, 'restore: the admin gave up on taking it back');
+		deleteSetting('restore_journal', db);
+		await onDisk(db);
+		return pending;
+	});
+	running = next.catch(() => undefined);
+	return next;
 }
 
 /** Waits between the tries at start: the agent may come up a little after the panel. */

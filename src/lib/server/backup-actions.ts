@@ -1,5 +1,6 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
+import { dropPendingRestore, pendingRestore } from '#lib/server/restore-journal.js';
 import { releaseList } from '#lib/server/snapshot-list.js';
 import { errText } from '#lib/server/error-text.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
@@ -183,6 +184,18 @@ export async function adoptHostAction(event: RequestEvent): Promise<Outcome> {
 		rememberHostname(host);
 		invalidateBackupCaches();
 		return { host };
+	});
+}
+
+/** Gives up on taking back a restore that was cut short: the steps that are left are dropped. */
+export async function dropRestoreAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({}).strict());
+	if (!parsed.data) return invalid('dropRestore', m.backup_error_invalid());
+	const pending = pendingRestore();
+	return guarded(event, AREA, 'restore.drop', pending?.item ?? '', async () => {
+		const dropped = await dropPendingRestore();
+		return { steps: dropped.steps.length };
 	});
 }
 

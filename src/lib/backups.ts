@@ -277,7 +277,8 @@ export type ActiveBackup =
 			time: string;
 	  }
 	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter }
-	| { kind: 'adoptHost'; host: string; count: number };
+	| { kind: 'adoptHost'; host: string; count: number }
+	| { kind: 'dropRestore'; steps: string[] };
 
 /** Rows on one page of the snapshot list. */
 export const SNAPSHOT_PAGE_SIZE = 50;

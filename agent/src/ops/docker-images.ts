@@ -3,6 +3,7 @@ import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
 import { dataKind } from '../data-kinds.ts';
+import { holdVolume, releaseVolume, type VolumeInfo } from '../volume-hold.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
 import { existsSync } from 'node:fs';
@@ -130,6 +131,7 @@ defineOp('docker.volumes', async () => {
 					Mountpoint: string;
 					CreatedAt?: string;
 					Labels?: Record<string, string> | null;
+					Options?: Record<string, string> | null;
 			  }[]
 			| null;
 	}>(await api('GET', '/volumes'));
@@ -144,9 +146,19 @@ defineOp('docker.volumes', async () => {
 			mountpoint: v.Mountpoint,
 			created: v.CreatedAt ?? null,
 			labels: v.Labels ?? {},
-			inUse: used.has(v.Name)
+			inUse: used.has(v.Name),
+			...(Object.keys(v.Options ?? {}).length > 0 ? { options: v.Options! } : {})
 		}))
 	};
+});
+
+defineOp('docker.volume.hold', async ({ name, release }) => {
+	if (release) {
+		await releaseVolume(name);
+		return { held: false };
+	}
+	const v = json<VolumeInfo>(await api('GET', `/volumes/${encodeURIComponent(name)}`));
+	return { held: await holdVolume(name, v) };
 });
 
 defineOp('docker.volume.remove', async ({ name }) => {

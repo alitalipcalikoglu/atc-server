@@ -139,6 +139,37 @@ describe('whole backups', () => {
 		// review: a run cut between two calls leaves the file snapshot, so the rest is still a backup
 		expect(forget).toEqual([a[1].id, a[2].id, a[0].id]);
 	});
+	// audit 2026-12-23: a backup that was stopped, or cut by the end of the panel, stayed in the
+	// repository for ever, or took the place of a day in the window
+	it('lets a backup that did not end go as soon as a later one that ended is there', () => {
+		const cut = [
+			snap('c1', '2026-12-21T03:00', ['files']),
+			snap('c2', '2026-12-21T03:01', ['db', 'db:shop'])
+		];
+		const whole = (id: string, time: string) => snap(id, time, ['files']);
+		const older = whole('b1', '2026-12-20T03:00');
+		const newer = whole('d1', '2026-12-22T03:00');
+		const of =
+			(failed: Set<string>): SetOf =>
+			(s) => ({
+				set: s.id[0],
+				series: 'files',
+				time: s.id[0] === 'c' ? cut[0].time : s.time,
+				rank: failed.has(s.id[0]) ? 2 : 0,
+				failed: failed.has(s.id[0])
+			});
+		const policy = { ...none, keepLast: 5 };
+		// room for all of them: only the one that did not end goes, parts first
+		expect(retentionForget([older, ...cut, newer], hostname(), of(new Set(['c'])), policy)).toEqual(
+			[cut[1].id, cut[0].id]
+		);
+		// the newest there is: it stays until a later one ended, as what was saved of that night
+		expect(retentionForget([older, ...cut], hostname(), of(new Set(['c'])), policy)).toEqual([]);
+		// a later one that did not end either makes no room
+		expect(
+			retentionForget([older, ...cut, newer], hostname(), of(new Set(['c', 'd'])), policy)
+		).toEqual([]);
+	});
 	it('groups what no backup names by its tags, and leaves other servers alone', () => {
 		const other = { ...snap('c1', '2026-12-19T03:00', ['files']), hostname: 'elsewhere' };
 		const loose = [

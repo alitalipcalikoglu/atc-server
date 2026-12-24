@@ -62,6 +62,7 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'docker.network.remove',
 	'docker.network.update',
 	'docker.volume.remove',
+	'docker.volume.hold',
 	'docker.exec',
 	'docker.prune',
 	'pm2.start',

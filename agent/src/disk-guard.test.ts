@@ -131,6 +131,7 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 		...['sqlite.putBack', 'users.delete', 'apps.secure', 'runtime.remove', 'pm2.start'],
 		...['docker.container.create', 'docker.container.rename', 'docker.image.remove'],
 		...['docker.network.remove', 'docker.network.update', 'docker.volume.remove', 'docker.prune'],
+		'docker.volume.hold',
 		...['restic.init', 'restic.wipe', 'restic.unlock', 'restic.cache'],
 		...['remotedisk.remove', 'panel.release.remove']
 	];

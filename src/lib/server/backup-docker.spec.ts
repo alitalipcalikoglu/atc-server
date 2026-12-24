@@ -1,3 +1,4 @@
+import { outsideVolumes } from './restore-docker.js';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -123,6 +124,29 @@ describe('what of Docker is backed up', () => {
 		});
 		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
 	});
+	// audit 2026-12-23: a volume with driver options is an empty folder while none of its
+	// containers runs; nothing in the backup's list of sources said which volumes those are
+	it('marks the volumes whose data Docker mounts from elsewhere', () => {
+		const nfs = { ...volume('shop_html', 'shop'), options: { type: 'nfs', device: ':/x' } };
+		const got = dockerSources([{ name: 'shop' }], all(), [volume('shop_db', 'shop'), nfs], mounts);
+		expect(got[0].volumes).toEqual([
+			{ name: 'shop_db', path: '/v/shop_db' },
+			{ name: 'shop_html', path: '/v/shop_html', outside: true }
+		]);
+		// a restore does not put such a volume back in place, whether the backup or this server
+		// says that it is one
+		const [shop] = got;
+		expect(outsideVolumes(shop, [])).toEqual(['shop_html']);
+		const plain = { ...shop, volumes: shop.volumes.map((v) => ({ name: v.name, path: v.path })) };
+		expect(outsideVolumes(plain, [])).toEqual([]);
+		expect(outsideVolumes(plain, [{ name: 'shop_db', options: { device: '/dev/sdb1' } }])).toEqual([
+			'shop_db'
+		]);
+		expect(outsideVolumes(plain, [{ name: 'shop_db', options: {} }, { name: 'other' }])).toEqual(
+			[]
+		);
+	});
+
 	// the backup knew the tags only: a restore after the tag moved on created another version
 	it('writes down the images by digest, per service and per container', () => {
 		const D = (c: string) => `sha256:${c.repeat(64)}`;

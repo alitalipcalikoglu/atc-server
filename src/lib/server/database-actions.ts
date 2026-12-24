@@ -201,8 +201,12 @@ const dumpRef = z.object({ id: idSchema, dumpId: z.coerce.number().int().positiv
 
 export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, dumpRef);
+	const parsed = await parseForm(
+		event.request,
+		dumpRef.extend({ unsaved: z.enum(['', 'yes']).default('') })
+	);
 	if (!parsed.data) return invalid('restore', m.db_error_invalid());
+	const safety = parsed.data.unsaved !== 'yes';
 	const row = ownDatabase(parsed.data.id);
 	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restore', m.db_error_dump_missing());
@@ -211,9 +215,9 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 		AREA,
 		'restore',
 		row.id,
-		() => restoreDatabase(row, dump),
+		() => restoreDatabase(row, dump, { safety }),
 		m.db_error_restore_running(),
-		{ dumpId: dump.id }
+		{ dumpId: dump.id, safety }
 	);
 }
 

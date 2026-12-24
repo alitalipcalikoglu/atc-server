@@ -8,6 +8,7 @@ import { count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
+import { log } from '#lib/server/log.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import * as m from '#lib/paraglide/messages.js';
 import { swapContainer } from '#lib/server/container-swap.js';
@@ -27,7 +28,7 @@ import {
 	UPLOAD_EXTENSIONS
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
 export type DumpRow = typeof dbDump.$inferSelect;
@@ -256,7 +257,9 @@ export const PG_LOAD = [
 	'own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }',
 	"{ print }'; }",
 	'case "$(printf "$head" | tr -d "\\000")" in',
-	'PGDMP*) whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner ;;',
+	// all or nothing: without it a load that ends half way (the connection, the disk, the panel)
+	// leaves some tables dropped and some loaded (audit 2026-12-23)
+	'PGDMP*) whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner --single-transaction ;;',
 	'*"database cluster dump"*) sql own | psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null ;;',
 	// all or nothing, and without the owners of the server it came from
 	'*) sql "" | psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$u" -d "$d" >/dev/null ;;',
@@ -487,7 +490,7 @@ export function createContainerOf(
 	row: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
 	path: string,
-	opts: { appendonly?: boolean; start?: boolean } = {}
+	opts: { appendonly?: boolean; start?: boolean; labels?: Record<string, string> } = {}
 ): Promise<{ id: string }> {
 	const spec = containerSpec(row, secrets, opts);
 	return a.call(
@@ -498,7 +501,7 @@ export function createContainerOf(
 			env: spec.env,
 			restartPolicy: 'unless-stopped',
 			cmd: spec.cmd,
-			labels: { 'atc.database': row.id, 'atc.engine': row.engine },
+			labels: opts.labels ?? { 'atc.database': row.id, 'atc.engine': row.engine },
 			ports: row.port
 				? [{ container: ENGINES[row.engine].port, host: row.port, proto: 'tcp' }]
 				: [],
@@ -514,7 +517,8 @@ export function createContainerOf(
 
 export function provisionDatabase(
 	row: DatabaseRow,
-	deps: { agent?: AgentLike; waitMs?: number } = {}
+	/** `pulled`: the image is here already (a restore gets it before it stops anything). */
+	deps: { agent?: AgentLike; waitMs?: number; pulled?: boolean } = {}
 ): Job {
 	const a = deps.agent ?? agent;
 	return startJob(
@@ -534,7 +538,7 @@ export function provisionDatabase(
 				return { ok: true };
 			}
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
-			await pullWithProgress(a, row.image, emit);
+			if (!deps.pulled) await pullWithProgress(a, row.image, emit);
 			const r = await createContainerOf(a, row, secretsOf(row), await dataPathIn(a, row));
 			emit(`started ${row.containerName} (${r.id})`);
 			// the first start sets the data directory up; a dump or an app would fail until then
@@ -546,6 +550,71 @@ export function provisionDatabase(
 		},
 		{ exclusive: true }
 	);
+}
+
+/** A container by its name; null when there is none. */
+const containerNamed = (a: AgentLike, name: string) =>
+	a.call('docker.container.inspect', { id: name }, { timeoutMs: 20_000 }).catch((e: unknown) => {
+		if (e instanceof AgentError && e.code === 'not_found') return null;
+		throw e;
+	});
+
+/**
+ * The container of a database as it was before a restore that did not end: the one the restore set
+ * aside (`aside`) gets its name back and is started. No image is pulled for that, so it comes back
+ * with the registry out of reach, and with the release it ran (audit 2026-12-23: the old one was
+ * removed and made again from its tag). Safe to run again: a container that is back already is
+ * started and asked; one that is gone (removed by hand, a journal of before 1.62.7) is made again
+ * from the record.
+ */
+export async function databaseBack(
+	id: string,
+	name: string,
+	aside: string | undefined,
+	deps: { agent?: AgentLike; db?: Db; waitMs?: number; emit?: (line: string) => void } = {}
+): Promise<void> {
+	if (fake()) return;
+	const a = deps.agent ?? agent;
+	const emit = deps.emit ?? (() => undefined);
+	const row = getDatabase(id, deps.db ?? getDb());
+	const ours = (c: { labels: Record<string, string> }) => c.labels['atc.database'] === id;
+	const drop = async (container: string) => {
+		for (const action of ['stop', 'remove'] as const)
+			await a.call(
+				'docker.container.action',
+				{ id: container, action, timeoutSec: 60 },
+				{ timeoutMs: 180_000 }
+			);
+	};
+	const old = aside ? await containerNamed(a, aside) : null;
+	let there = await containerNamed(a, name);
+	// only a container the panel made for this database is ever taken away
+	if (there && !ours(there))
+		throw new Error(`the container ${name} is not the one of this database; it was left alone`);
+	if (old && aside) {
+		if (!ours(old)) throw new Error(`the container ${aside} is not the one of this database`);
+		// what the restore put in its place
+		if (there) await drop(name);
+		emit(`-- ${aside} is ${name} again`);
+		await a.call('docker.container.rename', { id: aside, name }, { timeoutMs: 60_000 });
+		there = await containerNamed(a, name);
+	} else if (there && row && !there.mounts.some((mount) => mount.source === row.volume)) {
+		// on another volume than the record names: the half-made one of the restore
+		await drop(name);
+		there = null;
+	}
+	if (!there) {
+		if (row) await follow(provisionDatabase(row, { agent: a, waitMs: deps.waitMs }), emit);
+		return;
+	}
+	if (there.state !== 'running')
+		await a.call(
+			'docker.container.action',
+			{ id: name, action: 'start', timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		);
+	if (!(await answers({ containerName: name }, a, deps.waitMs)))
+		throw new Error(`${name} started but does not answer; see the log of its container`);
 }
 
 // ---- settings ----------------------------------------------------------------------------------
@@ -726,6 +795,40 @@ export const dataVolume = (
 	mounts.find((x) => x.type === 'volume' && x.destination === path)?.source ?? null;
 
 /**
+ * The record of a database with the volume its data really is in. Read from its container, so it
+ * has to be asked while that one is there: once the container is gone nothing names an unnamed
+ * volume any more. Audit 2026-12-23: only a rebuild from the panel put the record right; a restore
+ * or a deletion went by the record, and left the data of such a database behind or without it.
+ */
+export async function withDataVolume(
+	row: DatabaseRow,
+	a: AgentLike = agent,
+	db: Db = getDb()
+): Promise<DatabaseRow> {
+	if (fake()) return row;
+	const current = await containerNamed(a, row.containerName);
+	if (!current) return row;
+	const volume = dataVolume(current.mounts, dataPathOf(row.engine, current.imageEnv));
+	if (volume === null || volume === row.volume) return row;
+	log.warn(
+		{ database: row.id, volume, was: row.volume },
+		'database: the record named another volume'
+	);
+	db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
+	return { ...row, volume };
+}
+
+/** Panel start: every record names the volume its data is in; returns how many were put right. */
+export async function syncDataVolumes(a: AgentLike = agent, db: Db = getDb()): Promise<number> {
+	let fixed = 0;
+	for (const row of listDatabases(db)) {
+		const now = await withDataVolume(row, a, db).catch(() => row);
+		if (now.volume !== row.volume) fixed++;
+	}
+	return fixed;
+}
+
+/**
  * Replaces the container on the same volume with the environment and command `next` and `secrets`
  * call for (a short outage): used when identifiers, the port or a key/value store's password change.
  */
@@ -736,8 +839,9 @@ async function recreateContainer(
 	next: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
 	emit: (line: string) => void,
-	opts: { appendonly?: boolean } = {}
-): Promise<void> {
+	/** `volume`: the data is put on this one, which is written to the record once it runs there. */
+	opts: { appendonly?: boolean; volume?: string } = {}
+): Promise<string> {
 	emit(`== recreating ${row.containerName}`);
 	if (fake()) {
 		fakeRemoveManaged(row.containerName, null);
@@ -749,7 +853,7 @@ async function recreateContainer(
 			containerPort: ENGINES[next.engine].port,
 			labels: { 'atc.database': next.id, 'atc.engine': next.engine }
 		});
-		return;
+		return row.volume;
 	}
 	const current = await a.call(
 		'docker.container.inspect',
@@ -757,8 +861,9 @@ async function recreateContainer(
 		{ timeoutMs: 20_000 }
 	);
 	const path = await dataPathIn(a, next, pgMajorOf(current.imageEnv ?? []));
-	const volume = dataVolume(current.mounts ?? [], path) ?? next.volume;
-	if (volume !== next.volume) {
+	const had = dataVolume(current.mounts ?? [], path) ?? next.volume;
+	const volume = opts.volume ?? had;
+	if (!opts.volume && volume !== next.volume) {
 		emit(`-- the data is in the volume ${volume}; it stays there`);
 		db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
 	}
@@ -772,7 +877,9 @@ async function recreateContainer(
 			db
 		}
 	);
+	if (opts.volume) db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
 	emit(`started ${next.containerName} (${r.id})`);
+	return had;
 }
 
 /** What every data directory of the engine has, below the volume; null when it can be empty. */
@@ -988,6 +1095,8 @@ export async function destroyDatabase(
 ): Promise<void> {
 	if (fake()) fakeRemoveManaged(row.containerName, opts.removeVolume ? row.volume : null);
 	else {
+		// asked before the container goes: afterwards nothing says where its data was
+		if (opts.removeVolume) row = await withDataVolume(row, a, db).catch(() => row);
 		await a
 			.call(
 				'docker.container.action',
@@ -1020,64 +1129,110 @@ export function dumpDatabase(
 	row: DatabaseRow,
 	deps: { db?: Db; agent?: AgentLike; now?: () => Date } = {}
 ): Job {
+	return startJob(dumpJobKind(row.id), (emit) => takeDump(row, deps, emit), { exclusive: true });
+}
+
+/** One dump of a database, written down from its start; the file of one that fails is removed. */
+async function takeDump(
+	row: DatabaseRow,
+	deps: { db?: Db; agent?: AgentLike; now?: () => Date },
+	emit: (line: string) => void
+): Promise<{ id: number; path: string; bytes: number }> {
 	const db = deps.db ?? getDb();
 	const a = deps.agent ?? agent;
 	const now = deps.now ?? (() => new Date());
 	const { cmd, env, ext } = dumpCommand(row, secretsOf(row));
-	const path = dumpPath(row, ext, now());
+	// Never the file of another dump: the name says the second, and the copy saved before a load
+	// is taken in the second the dump it loads was made in (found by the real test: it wrote over
+	// the very file that was about to be loaded).
+	const taken = new Set(
+		db
+			.select({ path: dbDump.path })
+			.from(dbDump)
+			.where(eq(dbDump.databaseId, row.id))
+			.all()
+			.map((d) => d.path)
+	);
+	const first = dumpPath(row, ext, now());
+	let path = first;
+	for (let n = 2; taken.has(path); n++) path = first.replace(/(\.[^./]+)$/, `-${n}$1`);
 	const [inserted] = db
 		.insert(dbDump)
 		.values({ databaseId: row.id, path, status: 'running', createdAt: now().toISOString() })
 		.returning({ id: dbDump.id })
 		.all();
 	const dumpId = inserted.id;
-	return startJob(
-		dumpJobKind(row.id),
-		async (emit) => {
-			try {
-				let bytes = 0;
-				if (fake()) {
-					emit(`$ ${cmd[0]} … > ${path}`);
-					bytes = 1234;
-				} else {
-					await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-					emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
-					const r = await a.call(
-						'docker.exec',
-						{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
-						{
-							timeoutMs: UNLIMITED_MS,
-							onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
-						}
-					);
-					if (r.exitCode !== 0) throw new Error(`dump exited with ${r.exitCode}`);
-					bytes = r.bytes;
+	try {
+		let bytes = 0;
+		if (fake()) {
+			emit(`$ ${cmd[0]} … > ${path}`);
+			bytes = 1234;
+		} else {
+			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+			emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
+			const r = await a.call(
+				'docker.exec',
+				{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
+				{
+					timeoutMs: UNLIMITED_MS,
+					onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
 				}
-				db.update(dbDump)
-					.set({ status: 'ok', size: bytes, finishedAt: now().toISOString() })
-					.where(eq(dbDump.id, dumpId))
-					.run();
-				emit(`== done (${bytes} bytes)`);
-				return { id: dumpId, path, bytes };
-			} catch (e) {
-				const msg = e instanceof Error ? e.message : String(e);
-				db.update(dbDump)
-					.set({ status: 'failed', error: msg, finishedAt: now().toISOString() })
-					.where(eq(dbDump.id, dumpId))
-					.run();
-				if (!fake())
-					await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
-				throw e;
-			}
-		},
-		{ exclusive: true }
-	);
+			);
+			if (r.exitCode !== 0) throw new Error(`dump exited with ${r.exitCode}`);
+			bytes = r.bytes;
+		}
+		db.update(dbDump)
+			.set({ status: 'ok', size: bytes, finishedAt: now().toISOString() })
+			.where(eq(dbDump.id, dumpId))
+			.run();
+		emit(`== done (${bytes} bytes)`);
+		return { id: dumpId, path, bytes };
+	} catch (e) {
+		const msg = e instanceof Error ? e.message : String(e);
+		db.update(dbDump)
+			.set({ status: 'failed', error: msg, finishedAt: now().toISOString() })
+			.where(eq(dbDump.id, dumpId))
+			.run();
+		if (!fake())
+			await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
+		throw e;
+	}
+}
+
+/**
+ * Whether a dump loads all or nothing, so that a load that fails leaves the database as it was:
+ * PostgreSQL's own format and plain SQL do (one transaction), a key/value file is loaded into a
+ * copy. A dump of a whole PostgreSQL server drops and makes databases, which no transaction holds,
+ * and MariaDB ends a transaction at every table it makes.
+ */
+export async function loadsWhole(
+	a: AgentLike,
+	row: Pick<DatabaseRow, 'engine'>,
+	dump: Pick<DumpRow, 'path'>
+): Promise<boolean> {
+	if (row.engine === 'mariadb') return false;
+	if (row.engine !== 'postgres') return true;
+	const head = await a.call('fs.read', { path: dump.path, maxBytes: 2048 });
+	if (!head.binary) return !head.content.includes('database cluster dump');
+	// a compressed file does not say what is in it
+	return Buffer.from(head.content, 'base64').subarray(0, 5).toString('latin1') === 'PGDMP';
 }
 
 export function restoreDatabase(
 	row: DatabaseRow,
 	dump: DumpRow,
-	deps: { db?: Db; agent?: AgentLike } = {}
+	/**
+	 * `scratch`: the database holds nothing yet (it was made for this load), so a key/value file is
+	 * loaded on the volume it has; one in use is loaded into a copy first.
+	 */
+	deps: {
+		db?: Db;
+		agent?: AgentLike;
+		scratch?: boolean;
+		/** False: load a dump that cannot be taken back without saving what is there first. */
+		safety?: boolean;
+		now?: () => Date;
+	} = {}
 ): Job {
 	const a = deps.agent ?? agent;
 	const secrets = secretsOf(row);
@@ -1086,9 +1241,30 @@ export function restoreDatabase(
 		restoreJobKind(row.id),
 		async (emit) => {
 			if (!rc) {
-				await restoreRdb(deps.db ?? getDb(), a, row, secrets, dump, emit);
+				await (deps.scratch ? loadRdbInPlace : restoreRdb)(
+					deps.db ?? getDb(),
+					a,
+					row,
+					secrets,
+					dump,
+					emit
+				);
 				emit('== done');
 				return { ok: true };
+			}
+			// A load that cannot be taken back as a whole: what is there now is saved first, and
+			// without that copy nothing is loaded. Audit 2026-12-23: the window only advised it.
+			if (!deps.scratch && deps.safety !== false && !fake() && !(await loadsWhole(a, row, dump))) {
+				emit('== this dump does not load all or nothing: saving the database as it is first');
+				try {
+					const kept = await takeDump(row, deps, emit);
+					emit(`== saved as ${kept.path}`);
+				} catch (e) {
+					throw new Error(
+						m.db_error_safety_dump({ why: e instanceof Error ? e.message : String(e) }),
+						{ cause: e }
+					);
+				}
 			}
 			emit(`$ docker exec -i ${row.containerName} ${rc.cmd.join(' ')} < ${dump.path}`);
 			if (fake()) return { ok: true };
@@ -1152,7 +1328,7 @@ export function restoreToNewDatabase(
 			async (emit) => {
 				await follow(provisionDatabase(row, deps), emit);
 				emit(`== load the backup into ${row.name}`);
-				await follow(restoreDatabase(row, dump, deps), emit);
+				await follow(restoreDatabase(row, dump, { ...deps, scratch: true }), emit);
 				return { ok: true };
 			},
 			{ exclusive: true }
@@ -1166,19 +1342,14 @@ export function restoreToNewDatabase(
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/**
- * Redis/Valkey read dump.rdb only when AOF is off, and rewrite their files on shutdown. So: stop
- * them from writing, swap the file, start once without AOF (loads the RDB), turn AOF back on and
- * wait for its rewrite, then come back to the normal command line. Two short outages.
- */
-async function restoreRdb(
-	db: Db,
+/** The commands a restore of a key/value store sends to the server in the container `name`. */
+function rdbServer(
 	a: AgentLike,
-	row: DatabaseRow,
-	secrets: { password: string; rootPassword: string | null },
-	dump: DumpRow,
+	row: Pick<DatabaseRow, 'engine'>,
+	name: string,
+	secrets: { password: string },
 	emit: (line: string) => void
-): Promise<void> {
+) {
 	const bin = row.engine === 'redis' ? 'redis-cli' : 'valkey-cli';
 	const cli = `${bin} --no-auth-warning`;
 	const dataPath = ENGINES[row.engine].dataPath;
@@ -1201,7 +1372,7 @@ async function restoreRdb(
 		const lines: string[] = [];
 		const r = await a.call(
 			'docker.exec',
-			{ id: row.containerName, cmd, env, stdinFile, timeoutMs: UNLIMITED_MS },
+			{ id: name, cmd, env, stdinFile, timeoutMs: UNLIMITED_MS },
 			{
 				timeoutMs: UNLIMITED_MS,
 				onEvent: (e, d) => {
@@ -1215,55 +1386,192 @@ async function restoreRdb(
 		if (r.exitCode !== 0) throw new Error(`${label ?? cmd.join(' ')}: exited with ${r.exitCode}`);
 		return lines;
 	};
-	await exec('disable appendonly and save points', [
-		'sh',
-		'-c',
-		`${cli} CONFIG SET appendonly no && ${cli} CONFIG SET save ""`
-	]);
-	await exec(
-		`write ${dataPath}/dump.rdb from ${dump.path}`,
-		['sh', '-c', rdbRestoreScript(dataPath)],
-		dump.path
-	);
+	return {
+		/** Nothing is written from here on, and the file is put where the next start reads it. */
+		put: async (file: string) => {
+			await exec('disable appendonly and save points', [
+				'sh',
+				'-c',
+				`${cli} CONFIG SET appendonly no && ${cli} CONFIG SET save ""`
+			]);
+			await exec(
+				`write ${dataPath}/dump.rdb from ${file}`,
+				['sh', '-c', rdbRestoreScript(dataPath)],
+				file
+			);
+		},
+		/** Waits until the server answers; gives up at once when its container keeps ending. */
+		up: async (why: string) => {
+			for (let i = 0; ; i++) {
+				const pong = await exec(null, [bin, '--no-auth-warning', 'PING'], undefined, true).catch(
+					() => []
+				);
+				if (pong.some((l) => l.includes('PONG'))) return;
+				// a server that ended over the file is started again and again: no use waiting a minute
+				const state = i >= 5 && !fake() ? (await containerNamed(a, name))?.state : 'running';
+				if (i >= 60 || (state !== 'running' && state !== 'created')) throw new Error(why);
+				await sleep(1000);
+			}
+		},
+		/** Turns AOF on again and waits until what was loaded is written to it. */
+		persist: async () => {
+			await exec('re-enable appendonly', [
+				bin,
+				'--no-auth-warning',
+				'CONFIG',
+				'SET',
+				'appendonly',
+				'yes'
+			]);
+			for (let i = 0; ; i++) {
+				const info = await exec(
+					null,
+					[bin, '--no-auth-warning', 'INFO', 'persistence'],
+					undefined,
+					true
+				);
+				const has = (text: string) => info.some((l) => l.startsWith(text));
+				if (
+					has('aof_enabled:1') &&
+					has('aof_rewrite_in_progress:0') &&
+					has('aof_rewrite_scheduled:0')
+				) {
+					if (!has('aof_last_bgrewrite_status:ok'))
+						throw new Error('AOF rewrite after the restore failed');
+					return;
+				}
+				if (i >= 600) throw new Error('AOF rewrite after the restore did not finish');
+				await sleep(1000);
+			}
+		}
+	};
+}
+
+/**
+ * Redis/Valkey read dump.rdb only when AOF is off, and rewrite their files on shutdown. So: stop
+ * them from writing, swap the file, start once without AOF (loads the RDB), turn AOF back on and
+ * wait for its rewrite, then come back to the normal command line. On the volume the server has:
+ * only for one that holds nothing yet (a copy being made, a version change, a restore from a
+ * backup into a new volume).
+ */
+async function loadRdbInPlace(
+	db: Db,
+	a: AgentLike,
+	row: DatabaseRow,
+	secrets: { password: string; rootPassword: string | null },
+	dump: DumpRow,
+	emit: (line: string) => void
+): Promise<void> {
+	const server = rdbServer(a, row, row.containerName, secrets, emit);
+	await server.put(dump.path);
 	await recreateContainer(db, a, row, row, secrets, emit, { appendonly: false });
 	emit('== waiting for the server');
-	for (let i = 0; ; i++) {
-		const pong = await exec(null, [bin, '--no-auth-warning', 'PING'], undefined, true).catch(
-			() => []
-		);
-		if (pong.some((l) => l.includes('PONG'))) break;
-		if (i >= 60) throw new Error('server did not come back after the restore');
-		await sleep(1000);
-	}
-	await exec('re-enable appendonly', [
-		bin,
-		'--no-auth-warning',
-		'CONFIG',
-		'SET',
-		'appendonly',
-		'yes'
-	]);
-	for (let i = 0; ; i++) {
-		const info = await exec(
-			null,
-			[bin, '--no-auth-warning', 'INFO', 'persistence'],
-			undefined,
-			true
-		);
-		const has = (s: string) => info.some((l) => l.startsWith(s));
-		if (
-			has('aof_enabled:1') &&
-			has('aof_rewrite_in_progress:0') &&
-			has('aof_rewrite_scheduled:0')
-		) {
-			if (!has('aof_last_bgrewrite_status:ok'))
-				throw new Error('AOF rewrite after the restore failed');
-			break;
-		}
-		if (i >= 600) throw new Error('AOF rewrite after the restore did not finish');
-		await sleep(1000);
-	}
+	await server.up('server did not come back after the restore');
+	await server.persist();
 	await recreateContainer(db, a, row, row, secrets, emit);
+}
+
+/** Marks the copy a key/value store is loaded into before it takes the place of the one in use. */
+export const RDB_RESTORE_LABEL = 'atc.database.restoring';
+
+/**
+ * Removes the copies a restore of a key/value store left when the panel ended in the middle of it,
+ * with their volumes: the database in use was never touched by them. `id`: of one database only.
+ */
+export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promise<number> {
+	if (fake()) return 0;
+	const { containers } = await a.call(
+		'docker.containers',
+		{ all: true, managed: false },
+		{ timeoutMs: 20_000 }
+	);
+	let removed = 0;
+	for (const c of containers) {
+		const of = c.labels[RDB_RESTORE_LABEL];
+		if (!of || (id && of !== id)) continue;
+		const detail = await containerNamed(a, c.name);
+		for (const action of ['stop', 'remove'] as const)
+			await a
+				.call(
+					'docker.container.action',
+					{ id: c.name, action, timeoutSec: 30 },
+					{ timeoutMs: 120_000 }
+				)
+				.catch(() => undefined);
+		for (const mount of detail?.mounts ?? [])
+			if (mount.type === 'volume' && mount.source.startsWith(`${volumeFor(of)}-`))
+				await a
+					.call('docker.volume.remove', { name: mount.source }, { timeoutMs: 60_000 })
+					.catch(() => undefined);
+		removed++;
+	}
+	return removed;
+}
+
+/**
+ * A file loaded into a key/value store that is in use. It goes into a copy of the server on a new
+ * volume first (see `loadRdbInPlace` for the steps); only when the copy read it and wrote its AOF
+ * does the database move to that volume (one short outage), and the old volume goes after that.
+ * Audit 2026-12-23: this ran on the volume in use, where a file that did not load, or a panel that
+ * ended between the steps, left the old keys deleted or the server without persistence.
+ */
+async function restoreRdb(
+	db: Db,
+	a: AgentLike,
+	row: DatabaseRow,
+	secrets: { password: string; rootPassword: string | null },
+	dump: DumpRow,
+	emit: (line: string) => void
+): Promise<void> {
+	// the stand-in has no volumes to tell apart
+	if (fake()) return loadRdbInPlace(db, a, row, secrets, dump, emit);
+	const copy: DatabaseRow = {
+		...row,
+		containerName: `${row.containerName}-restoring`,
+		volume: `${volumeFor(row.id)}-${Date.now().toString(36)}`,
+		// reached by nobody but this restore
+		port: null
+	};
+	const server = rdbServer(a, row, copy.containerName, secrets, emit);
+	const act = (action: 'stop' | 'remove' | 'restart') =>
+		a.call(
+			'docker.container.action',
+			{ id: copy.containerName, action, timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		);
+	const dropVolume = (name: string) =>
+		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
+	try {
+		// what an earlier try that was cut short left
+		await sweepRdbRestores(a, row.id);
+		emit(`== a copy of ${row.name} on the new volume ${copy.volume}`);
+		await createContainerOf(a, copy, secrets, ENGINES[row.engine].dataPath, {
+			appendonly: false,
+			labels: { [RDB_RESTORE_LABEL]: row.id }
+		});
+		await server.up('the copy of the server did not start');
+		await server.put(dump.path);
+		// it does not save when it stops (told so above) and reads the file when it starts
+		await act('restart');
+		emit('== waiting for the server');
+		await server.up(
+			'the server did not come up with this file; the database in use was not changed'
+		);
+		await server.persist();
+		// stopped in its own time: what it holds is in the volume, which stays
+		await act('stop');
+		await act('remove');
+		// only now is the database in use touched; a container that does not start there brings
+		// the old one back on its own volume
+		const old = await recreateContainer(db, a, row, row, secrets, emit, { volume: copy.volume });
+		if (old !== copy.volume) await dropVolume(old);
+	} catch (err) {
+		await act('stop').catch(() => undefined);
+		await act('remove').catch(() => undefined);
+		// in use only when the database moved to it, and then the engine refuses to remove it
+		await dropVolume(copy.volume);
+		throw err;
+	}
 }
 
 export async function deleteDump(

@@ -88,9 +88,14 @@ export function keptBackups<T extends { time: string; rank?: number }>(
 }
 
 /** The backup a snapshot belongs to; null for one no backup is known to have. */
-export type SetOf = (
-	snapshot: ResticSnapshot
-) => { set: string; series: string; time: string; rank: number } | null;
+export type SetOf = (snapshot: ResticSnapshot) => {
+	set: string;
+	series: string;
+	time: string;
+	rank: number;
+	/** It did not end (stopped, cut by the end of the panel, broken): no backup to count on. */
+	failed?: boolean;
+} | null;
 
 /**
  * A whole backup's series: one stack, or the whole server, whatever marks the snapshot has. The
@@ -121,7 +126,13 @@ export function retentionForget(
 	/** Snapshots never let go here (a backup whose parts are not known for sure). */
 	keep: ReadonlySet<string> = new Set()
 ): string[] {
-	type Entry = { series: string; time: string; rank: number; ids: ResticSnapshot[] };
+	type Entry = {
+		series: string;
+		time: string;
+		rank: number;
+		failed?: boolean;
+		ids: ResticSnapshot[];
+	};
 	const sets = new Map<string, Entry>();
 	const loose = new Map<string, ResticSnapshot[]>();
 	for (const s of snapshots) {
@@ -140,7 +151,13 @@ export function retentionForget(
 	const series = new Map<string, Entry[]>();
 	for (const e of sets.values()) series.set(e.series, [...(series.get(e.series) ?? []), e]);
 	for (const list of series.values()) {
-		const kept = keptBackups(list, policy);
+		// A backup that did not end makes room as soon as a later one that did is there: it is not
+		// weighed against the others, where it would take the place of a day, week or month.
+		const ended = list.filter((e) => !e.failed);
+		const newest = ended.reduce((t, e) => (e.time > t ? e.time : t), '');
+		const cut = list.filter((e) => e.failed && e.time < newest);
+		const weighed = list.filter((e) => !cut.includes(e));
+		const kept = keptBackups(weighed, policy);
 		for (const e of list) if (!kept.has(e)) forget.push(...e.ids);
 	}
 	for (const list of loose.values()) {

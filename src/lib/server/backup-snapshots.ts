@@ -6,7 +6,12 @@ import { closeArchive, forgetView } from '#lib/server/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
 import type { BackupRunRow } from '#lib/server/backups.js';
 import { UNLIMITED_MS, AgentError } from '#lib/shared/agent/protocol.js';
-import { agentOf, RESTORE_DIR, databaseStdin } from '#lib/server/backup-selection.js';
+import {
+	agentOf,
+	RESTORE_DIR,
+	SQLITE_COPIES,
+	databaseStdin
+} from '#lib/server/backup-selection.js';
 import { and, eq, like, desc } from 'drizzle-orm';
 import { dbDump, backupRun } from '#lib/server/db/schema.js';
 import {
@@ -15,6 +20,7 @@ import {
 	letGoOfParts,
 	markUnchecked,
 	reconcileSets,
+	recordSet,
 	type SetStatus,
 	setsOfRepo,
 	getSetStatus
@@ -23,6 +29,7 @@ import { formatBytes } from '#lib/format.js';
 import { BusyError } from '#lib/server/busy.js';
 import { ListTooBig, ListTooLong, releaseList, SnapshotList } from '#lib/server/snapshot-list.js';
 import { log } from '#lib/server/log.js';
+import { fake } from '#lib/server/fake.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { hostname } from 'node:os';
 import { ownHostnames } from '#lib/server/own-hostnames.js';
@@ -43,7 +50,13 @@ import {
 	message,
 	WARM_TAG
 } from '#lib/server/backup-runs.js';
-import { type DumpRow, type DatabaseRow, DUMPS_DIR, deleteDump } from '#lib/server/databases.js';
+import {
+	type DumpRow,
+	type DatabaseRow,
+	DUMPS_DIR,
+	deleteDump,
+	listDatabases
+} from '#lib/server/databases.js';
 import { type Job, startJob } from '#lib/server/jobs.js';
 import { type ResticSnapshot, resticSnapshot, type ResticPolicy } from '#lib/shared/agent/ops.js';
 import { type SetOf, manifestOf, seriesOf, retentionForget } from '#lib/server/backup-retention.js';
@@ -474,6 +487,17 @@ async function keepWhole(
 			if (e instanceof PartsLost) return 'lost' as const;
 			throw e;
 		});
+		// The panel's own history knows this one: a backup that was stopped or cut before 1.62.7
+		// wrote its parts down nowhere else. It is no backup whose list was lost.
+		const cut = parts === 'lost' ? cutBackupParts(repo.id, head.id, db) : null;
+		if (cut) {
+			recordSet(repo.id, head.id, cut, 'failed', db);
+			setOfPart.set(head.id, head.id);
+			for (const id of cut) if (byId.has(id) && !setOfPart.has(id)) setOfPart.set(id, head.id);
+			status.set(head.id, 'failed');
+			emit(`retention: backup ${head.shortId} did not end; it goes once a later one is there`);
+			continue;
+		}
 		if (parts === 'lost') {
 			lost++;
 			// review: guessed by time, a part of another backup could go with it
@@ -499,7 +523,8 @@ async function keepWhole(
 			set: head.id,
 			series: seriesOf(head.tags, head.paths),
 			time: head.time,
-			rank: outcome === 'ok' ? 0 : outcome === null ? 1 : 2
+			rank: outcome === 'ok' ? 0 : outcome === null ? 1 : 2,
+			failed: outcome === 'failed'
 		};
 	};
 	// review: while a backup's list is lost, a snapshot no backup names may be one of its parts
@@ -510,7 +535,14 @@ async function keepWhole(
 		if (loose.length)
 			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
 	}
-	const forget = retentionForget(mine, hostname(), setOf, policy, keep);
+	// The first pass of a backup that stops apps is of use to that backup only. One that is still
+	// there is of a backup that did not end (audit 2026-12-23: only the success path took it away).
+	const warm = mine.filter((s) => s.tags.includes(WARM_TAG) && !keep.has(s.id));
+	const rest = mine.filter((s) => !warm.includes(s));
+	const forget = [
+		...warm.map((s) => s.id),
+		...retentionForget(rest, hostname(), setOf, policy, keep)
+	];
 	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;
 	if (forget.length) await forgetting(forget, prune);
 	// review: what an earlier run let go of is dropped from the repository too, even with nothing
@@ -532,6 +564,79 @@ async function keepWhole(
 }
 
 /**
+ * The other parts of a backup the run history has as one that failed, by its file snapshot; null
+ * when the history does not know it, or knows it as one that ended.
+ */
+export function cutBackupParts(repoId: string, filesId: string, db: Db = getDb()): string[] | null {
+	const files = db
+		.select({ parentId: backupRun.parentId })
+		.from(backupRun)
+		.where(
+			and(
+				eq(backupRun.repoId, repoId),
+				eq(backupRun.kind, 'files'),
+				eq(backupRun.snapshotId, filesId)
+			)
+		)
+		.get();
+	if (!files?.parentId) return null;
+	const parent = db
+		.select({ status: backupRun.status })
+		.from(backupRun)
+		.where(eq(backupRun.id, files.parentId))
+		.get();
+	if (parent?.status !== 'failed') return null;
+	return db
+		.select({ snapshotId: backupRun.snapshotId })
+		.from(backupRun)
+		.where(eq(backupRun.parentId, files.parentId))
+		.all()
+		.flatMap((r) => (r.snapshotId && r.snapshotId !== filesId ? [r.snapshotId] : []));
+}
+
+/** A dump file the panel named itself: one taken on the Databases page, or pulled out of a backup. */
+const OWN_DUMP = /^(restic-.+|\d{8}T\d{6}Z(-\d+)?)\.[a-z0-9]+$/;
+
+/**
+ * Panel start, when no backup runs: what a panel that ended during a backup left on the disk with
+ * nothing that lists it. The whole copies of SQLite files a backup reads (they went only when the
+ * next backup began, never with the schedule off), and dump files of the panel's own naming that
+ * have no record. Returns the paths that were removed.
+ */
+export async function sweepBackupLeftovers(deps: Deps = {}): Promise<string[]> {
+	const { db, a } = depsOf(deps);
+	if (fake()) return [];
+	const gone: string[] = [];
+	const remove = (path: string, recursive: boolean) =>
+		a.call('fs.delete', { paths: [path], recursive }, { timeoutMs: UNLIMITED_MS }).then(
+			() => void gone.push(path),
+			(e: unknown) => {
+				if (!(e instanceof AgentError && e.code === 'not_found'))
+					log.warn({ err: e, path }, 'backup: a leftover of a cut backup is not removed');
+			}
+		);
+	const copies = await a
+		.call('fs.list', { path: SQLITE_COPIES(), hidden: true, limit: 1 })
+		.catch(() => null);
+	if (copies) await remove(SQLITE_COPIES(), true);
+	const recorded = new Set(
+		db
+			.select({ path: dbDump.path })
+			.from(dbDump)
+			.all()
+			.map((d) => d.path)
+	);
+	for (const row of listDatabases(db)) {
+		const dir = `${DUMPS_DIR()}/${row.id}`;
+		const list = await a.call('fs.list', { path: dir, hidden: true }).catch(() => null);
+		for (const f of list?.entries ?? [])
+			if (f.type === 'file' && OWN_DUMP.test(f.name) && !recorded.has(`${dir}/${f.name}`))
+				await remove(`${dir}/${f.name}`, false);
+	}
+	return gone;
+}
+
+/**
  * Pulls a database dump out of a snapshot into the dumps folder so the Databases page can restore
  * it. The dumps it replaces go only after the new one is complete.
  */
@@ -550,30 +655,44 @@ export function pullDatabaseDump(
 			const ext = s.filename.slice(s.filename.lastIndexOf('.') + 1);
 			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${copyName(snapshot, now())}.${ext}`;
 			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-			const r = await inTurn(repo, emit, signal, () => {
-				emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
-				return a.call(
-					'restic.dump',
-					{ repo: repo.spec, snapshot, path: `/${s.filename}`, outFile },
-					{ timeoutMs: UNLIMITED_MS, signal }
-				);
-			}).catch(async (e: unknown) => {
-				// half a dump is of no use and nothing would list it
-				await a.call('fs.delete', { paths: [outFile], recursive: false }).catch(() => undefined);
-				throw e;
-			});
-			const dump = db
+			// Written down before the file begins, like a dump of the Databases page: a panel that
+			// ends meanwhile leaves a record the list shows and deletes with its file (audit
+			// 2026-12-23: the path was in the memory of the job only).
+			const started = db
 				.insert(dbDump)
 				.values({
 					databaseId: row.id,
 					path: outFile,
-					size: r.bytes,
-					status: 'ok',
-					createdAt: now().toISOString(),
-					finishedAt: now().toISOString()
+					status: 'running',
+					createdAt: now().toISOString()
 				})
 				.returning()
 				.get();
+			let dump: DumpRow | undefined;
+			let r: { bytes: number };
+			try {
+				r = await inTurn(repo, emit, signal, () => {
+					emit(`restic dump ${snapshot.slice(0, 8)} ${s.filename} → ${outFile}`);
+					return a.call(
+						'restic.dump',
+						{ repo: repo.spec, snapshot, path: `/${s.filename}`, outFile },
+						{ timeoutMs: UNLIMITED_MS, signal }
+					);
+				});
+				dump = db
+					.update(dbDump)
+					.set({ status: 'ok', size: r.bytes, finishedAt: now().toISOString() })
+					.where(eq(dbDump.id, started.id))
+					.returning()
+					.get();
+				// the database was deleted meanwhile, and its records with it
+				if (!dump) throw new Error(`${row.name} is no longer there`);
+			} catch (e) {
+				// half a dump is of no use, and neither is one without a record: nothing would list it
+				await a.call('fs.delete', { paths: [outFile], recursive: false }).catch(() => undefined);
+				db.delete(dbDump).where(eq(dbDump.id, started.id)).run();
+				throw e;
+			}
 			emit(`dump ready (${r.bytes} bytes)`);
 			for (const old of replaces) {
 				await deleteDump(old, db, a);

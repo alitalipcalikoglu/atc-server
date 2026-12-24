@@ -2751,6 +2751,9 @@
 	"db_restore_desc": "The current data of {name} is overwritten with the backup from {date}; changes made after the backup are lost. This cannot be undone; take a current backup first.",
 	"db_restore_desc_kv": "The current data of {name} is replaced with the backup from {date}; changes made after it are lost. The server restarts twice meanwhile (a short outage). This cannot be undone; taking a fresh backup first is advised.",
 	"db_restore_submit": "Restore",
+	"db_restore_unsaved": "Load without backing up the current data",
+	"db_restore_unsaved_help": "When a backup cannot be loaded all or nothing (MariaDB backups, and PostgreSQL backups with more than one database), the panel backs up the current data itself before it loads; if that backup cannot be taken, the load does not start. If the disk has no room, this option loads without it; a load that stops half way then cannot be taken back.",
+	"db_error_safety_dump": "The load did not start and the database was not touched: this backup cannot be loaded all or nothing, so the current data was to be backed up first, and that failed ({why}). Free disk space, or choose to load without a backup in the restore window.",
 	"db_danger_title": "Danger zone",
 	"db_danger_desc": "These actions cannot be undone.",
 	"db_delete_label": "Delete the database",
@@ -4408,6 +4411,16 @@
 	"restore_error_account_first": "Restore or add the Git account {id} first.",
 	"restore_error_no_dump": "The database snapshot of the same backup was not found.",
 	"restore_error_no_data": "The data of the same backup was not found.",
+	"restore_error_outside_volume": [
+		{
+			"declarations": ["input names", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{names}: the data of this volume is not in Docker’s own folder but in a place mounted from outside (NFS, CIFS, another folder or a disk). The panel cannot put such a volume back in place; nothing was changed. Find the files in the opened backup with “Open in Files” and put them where the volume is mounted from yourself.",
+				"countPlural=*": "{names}: the data of these volumes is not in Docker’s own folder but in places mounted from outside (NFS, CIFS, another folder or a disk). The panel cannot put such volumes back in place; nothing was changed. Find the files in the opened backup with “Open in Files” and put them where the volumes are mounted from yourself."
+			}
+		}
+	],
 	"restore_error_port": "Port {port} is used by {name}.",
 	"restore_error_container": "The name {name} is used by a container created outside the panel.",
 	"restore_error_shared": "The volume {volume} is also used by {name}. Stop and remove that one first.",
@@ -5890,6 +5903,7 @@
 		}
 	],
 	"event_backup_missed_body": "The scheduled backup is late. The Backups page shows why.",
+	"event_backup_missed_partial_body": "Backups run but end incomplete: some parts were saved and some were not. An incomplete backup does not count as a whole one. The Backups page shows which part could not be taken.",
 	"event_backup_back": "Repository {repo} is up to date again",
 	"event_backup_not_started": "The scheduled backup could not start",
 	"event_schedule_failed": [
@@ -6146,6 +6160,8 @@
 	"event_backup_restart_failed": "{names}, stopped for a backup, could not be started again",
 	"event_backup_restart_failed_body": "The panel tries again after 1, 2, 5, 10 and 30 minutes, then every hour. If it does not come right by itself, read the log and start it by hand.",
 	"event_backup_restart_ok": "Everything stopped for a backup runs again",
+	"event_backup_left_running": "{names}, started for the backup, could not be stopped again",
+	"event_backup_left_running_body": "These databases are kept stopped and were started while their backup was taken; the panel ended meanwhile, so they stayed running, and they could not be stopped when the panel was back. You can stop them by hand on the Databases page.",
 	"notif_event_restore_interrupted": "Interrupted restore",
 	"notif_event_docker_swap": "Container replacement cut short",
 	"event_docker_swap_stuck": "The replacement of the container {name} was cut short and could not be finished",
@@ -6162,6 +6178,13 @@
 	"event_restore_cut_kept": "The restore of {item} was cut short when the panel ended and could not be fully taken back",
 	"event_restore_cut_kept_body": "The step that could not be taken back: {steps}. The remaining steps are kept; the panel tries again at every start and before every new restore.",
 	"restore_error_pending": "An earlier restore that was cut short could not be taken back yet: {steps}. The panel tries again before every restore; start this one again once the problem is solved.",
+	"restore_pending_title": "A restore that was cut short could not be taken back",
+	"restore_pending_desc": "No new restore can start because the steps below could not be taken back. The panel tries again at every start and before every restore. If you have fixed by hand what the step fails on, or have given up on the step, you can drop the steps that are left.",
+	"restore_pending_drop": "Drop the remaining steps…",
+	"restore_pending_drop_title": "Drop the remaining steps?",
+	"restore_pending_drop_confirm": "These steps are no longer taken back: {steps}. A folder or container that was set aside stays where it is and is not deleted by itself; the panel does not touch it again. Restores can be started again.",
+	"restore_pending_drop_submit": "Drop the steps",
+	"restore_pending_dropped": "The remaining steps were dropped; a restore can be started again",
 	"docker_registry_title": "Private registry accounts",
 	"docker_registry_desc": "Accounts of image registries that ask for a login. Used for pulls, stacks and update checks; the password is stored encrypted.",
 	"docker_registry_add": "Add account…",

@@ -112,6 +112,28 @@ Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kul
 - Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
 - Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur. Yerindeki veritabanı bozuksa bu denetim atlanır ve dosya olduğu gibi kenara alınır.
 
+## Geri yükleme ya da yedek yarıda kalırsa
+
+- **Veritabanını yedekten geri yükleme.** Gereken imaj, çalışan veritabanına dokunulmadan önce indirilir; indirilemezse hiçbir şey değişmez. Çalışan kapsayıcı silinmez, durdurulup kenara alınır (`…-before-…` adıyla) ve yenisi çalışır hâle gelene kadar öyle kalır. Yeni kurulum ya da yükleme başarısız olursa kenardaki kapsayıcı eski adına döner ve başlatılır.
+- **Geri alma tamamlanamazsa.** Bir adım geri alınamadığında (imaj yok, Docker kapalı) Genel bakış'ta “Yarım kalan bir geri yükleme geri alınamadı” uyarısı durur ve yeni geri yükleme başlatılamaz. Sorunu giderip paneli yeniden başlatmak geri almayı yeniden dener. Geri alınamayacağından eminseniz “Kalan adımları bırak…” kalan adımları siler; o adımların dokunduğu şeyler olduğu gibi kalır, elle bakmanız gerekir.
+- **Geri alınan uygulama başlamıyorsa.** Dosyalar ve kayıtlar eski hâline döner, başlamayan uygulama geri almayı durdurmaz; günlük nedenini yazar. Geri yüklemeden önce durdurulmuş olan uygulama geri alırken de başlatılmaz.
+- **Yarıda kesilen yedek.** Durdurulan ya da panelin kapanmasıyla kesilen bir yedeğin depoya yazdığı parçalar “başarısız yedek” olarak kayda geçer, sonraki tam yedekten sonra saklama kuralıyla silinir. Kesilen yedeğin diskte bıraktığı yarım dökümler ve SQLite kopyaları panel açılırken temizlenir; yedek için başlatılmış durdurulmuş veritabanları yeniden durdurulur.
+- **Yedek için durdurulan uygulama silindiyse.** Artık var olmayan uygulama ya da kapsayıcı yeniden başlatılmaya çalışılmaz; listeden düşer ve uyarısı kapanır.
+
+## Veritabanı yedeğini yerine yükleme (Veritabanları › Yedekler)
+
+- PostgreSQL yedekleri tek işlemle yüklenir: yükleme yarıda kalırsa veritabanı önceki hâliyle kalır.
+- MariaDB yedekleri ve birden çok veritabanı içeren PostgreSQL yedekleri ya hep ya hiç yüklenemez. Panel bunlardan önce mevcut verinin yedeğini kendisi alır; alamazsa (ör. diskte yer yok) yükleme başlamaz. Pencerede “Mevcut verinin yedeğini almadan yükle” seçilirse bu adım atlanır.
+- Redis ve Valkey dosyası önce veritabanının bir kopyasına yüklenir; kopya dosyayla açılırsa veritabanı onun verisine geçer, açılmazsa veritabanına hiç dokunulmaz.
+
+## Verisi dışarıdan bağlanan Docker birimleri
+
+Sürücü seçenekleriyle tanımlanan birimler (NFS, CIFS, başka bir klasöre ya da diske bağlanan `local` birimler) Docker tarafından yalnızca kapsayıcıları çalışırken bağlanır; yığın durmuşken birimin klasörü boştur.
+
+- **Yedek.** Yığın durmuşsa ya da yedek için durdurulduysa panel birimi kopya süresince kendisi bağlar, sonra bırakır. Bağlanamazsa (sunucuya ulaşılamıyor) o birimin parçası başarısız sayılır ve yedek “eksik” biter; boş klasör sağlam yedek sayılmaz.
+- **Geri yükleme.** Panel böyle bir birimi yerine geri yüklemez ve bunu en başta, hiçbir şeye dokunmadan söyler. Dosyaları açılmış yedekte “Dosyalarda aç…” ile bulup birimin bağlandığı yere kendiniz koyabilirsiniz.
+- Kendi eklentisiyle bağlanan birimler (`local` dışındaki sürücüler) ve bellekte duran `tmpfs` birimleri bu kapsamda değildir.
+
 ## Uzak diskteki depo
 
 SFTP, S3 ya da WebDAV ile bağlanan bir uzak diske yazılan dosya önce bu sunucudaki yazma önbelleğine iner, karşıya sonradan yüklenir. Panel bu yüzden uzak diskteki depoya alınan yedeği, o diskin bekleyen yüklemesi sıfırlanınca tamamlanmış sayar:

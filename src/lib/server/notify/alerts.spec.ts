@@ -142,6 +142,23 @@ describe('backups and other scheduled work', () => {
 		expect(open()).toEqual([]);
 	});
 
+	// audit 2026-12-23: backups that end incomplete are no good backups; the notice says that
+	// they ran, or it reads as if nothing had
+	it('says so when backups ran but none of them was whole', () => {
+		const now = at('2026-12-20T12:00:00.000Z');
+		const repo = {
+			id: 'r',
+			name: 'Yerel',
+			since: '2026-12-01T00:00:00.000Z',
+			lastGoodAt: '2026-12-10T03:00:00.000Z'
+		};
+		const told = () => JSON.stringify(openEvents(db).at(-1));
+		evaluateBackups([repo], 48, { db, now });
+		expect(told()).not.toContain('backup_missed_partial_body');
+		evaluateBackups([{ ...repo, partialAt: '2026-12-19T03:00:00.000Z' }], 48, { db, now });
+		expect(told()).toContain('backup_missed_partial_body');
+	});
+
 	it('tells a task that fails three times in a row, and closes it when one works', () => {
 		const ledger = dbLedger(db);
 		const run = (error: string | null) => {

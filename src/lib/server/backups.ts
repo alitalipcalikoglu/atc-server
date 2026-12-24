@@ -17,7 +17,7 @@ import { backupRun, setting } from '#lib/server/db/schema.js';
 import { copyServerSettings } from '#lib/server/server-copy.js';
 import { dirname } from 'node:path';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { eq, and, inArray, desc } from 'drizzle-orm';
+import { eq, and, inArray, desc, isNull, or } from 'drizzle-orm';
 import { fire } from '#lib/server/notify/events.js';
 import { formatBytes } from '#lib/format.js';
 import {
@@ -43,7 +43,7 @@ import { manifestText, MANIFEST_TAG, manifestFile } from '#lib/backup-manifest.j
 import { openRepo, ensureDefaultRepo } from '#lib/server/backup-connect.js';
 import { remoteDiskOf, uploadsLeft } from '#lib/server/backup-uploads.js';
 import { rehearse, type Rehearsal } from '#lib/server/backup-rehearsal.js';
-import { pauseTargets, pause } from '#lib/server/backup-pause.js';
+import { forgetStarted, noteStarted, pauseTargets, pause } from '#lib/server/backup-pause.js';
 import { recordSet, setStatus } from '#lib/server/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/scheduler.js';
@@ -89,17 +89,52 @@ export type { AgentLike };
  */
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const { db, a, emit, signal, trigger } = run;
-	// before anything is paused or copied: a backup must not take the server's last space
-	await needRoom(config.DATA_DIR, ...(repo.spec.kind === 'local' ? [repo.spec.path] : []));
 	const plan = getPlan(db);
 	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
 	const parts: BackupPart[] = [];
 	const summary = openRun(db, repo.id, backupKind(run.stack), trigger, run.now());
+	// Before anything is paused or copied: a backup must not take the server's last space. With the
+	// run written down, so that the repository has its failed backup in the list and its notice
+	// (audit 2026-12-23: it failed before that, and the backup to another repository hid it).
+	try {
+		await needRoom(config.DATA_DIR, ...(repo.spec.kind === 'local' ? [repo.spec.path] : []));
+	} catch (e) {
+		closeRun(
+			db,
+			summary,
+			{ status: 'failed', error: message(e), bytes: 0, files: 0, log: message(e) },
+			run.now()
+		);
+		throw e;
+	}
 	let retention = 'retention not run';
 	let downtime: string | null = null;
 	let broken: string | null = null;
 	let setFiles: string | null = null;
 	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
+	/**
+	 * Written down as the backup goes, as one that did not end: when it is stopped, or the panel
+	 * ends, its parts are known for what they are, and retention lets them go once a later backup
+	 * is there. Audit 2026-12-23: they were written down at the very end only; a backup cut before
+	 * that looked like one whose list was lost, which is kept for ever, with every snapshot near it.
+	 */
+	const noteSet = () => {
+		const rows = db
+			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
+			.from(backupRun)
+			.where(eq(backupRun.parentId, summary.id))
+			.all();
+		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		if (!files) return;
+		setFiles = files;
+		recordSet(
+			repo.id,
+			files,
+			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+			'failed',
+			db
+		);
+	};
 	/**
 	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
 	 * panel's records (a move, a lost panel) still puts the right parts together. Tried twice; a
@@ -235,6 +270,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				finishedAt: run.now().toISOString(),
 				...(inconsistent ? { inconsistent } : {})
 			});
+			noteSet();
 			return true;
 		} catch (e) {
 			emit(`${label} failed: ${message(e)}`);
@@ -332,23 +368,54 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			const unsafe = ranAgain || (!stopped && (source.live ?? []).length > 0);
 			if (ranAgain) emit(`docker ${source.name}: copied while it runs again (time limit)`);
 			else if (unsafe) emit(`docker ${source.name}: no dump for ${source.live!.join(', ')}`);
-			await withSqlite(run, { roots: paths, exclude: [], keep: [] }, (copies, notes) =>
-				attempt(
-					tag,
-					`docker ${source.name}`,
-					{
-						paths: [...paths, ...copies],
-						exclude: [],
-						tags: [
-							'docker',
-							tag,
-							...(undumped.size > 0 || unsafe ? [INCONSISTENT_TAG] : []),
-							...partial
-						]
-					},
-					{ inconsistent: undumped.size > 0 || unsafe, notes }
-				)
-			);
+			// A volume whose data Docker mounts from elsewhere is an empty folder while none of its
+			// containers runs: mounted for the copy, or its part counts as failed (audit 2026-12-23:
+			// the empty folder was saved and the backup counted as whole).
+			const mounted: string[] = [];
+			for (const v of volumes.filter((x) => x.outside))
+				try {
+					const r = await a.call('docker.volume.hold', { name: v.name }, { timeoutMs: 180_000 });
+					if (r.held) {
+						mounted.push(v.name);
+						emit(`docker ${source.name}: volume ${v.name} mounted for the copy`);
+					}
+				} catch (e) {
+					emit(`docker ${source.name}: volume ${v.name} could not be mounted: ${message(e)}`);
+					const at = run.now().toISOString();
+					parts.push({
+						label: `docker ${source.name}: volume ${v.name}`,
+						status: 'failed',
+						startedAt: at,
+						finishedAt: at
+					});
+				}
+			try {
+				await withSqlite(run, { roots: paths, exclude: [], keep: [] }, (copies, notes) =>
+					attempt(
+						tag,
+						`docker ${source.name}`,
+						{
+							paths: [...paths, ...copies],
+							exclude: [],
+							tags: [
+								'docker',
+								tag,
+								...(undumped.size > 0 || unsafe ? [INCONSISTENT_TAG] : []),
+								...partial
+							]
+						},
+						{ inconsistent: undumped.size > 0 || unsafe, notes }
+					)
+				);
+			} finally {
+				for (const name of mounted)
+					await a
+						.call('docker.volume.hold', { name, release: true }, { timeoutMs: 180_000 })
+						.catch((e: unknown) => {
+							log.warn({ err: e, name }, 'backup: a volume mounted for the copy stays mounted');
+							emit(`docker ${source.name}: volume ${name} stays mounted: ${message(e)}`);
+						});
+			}
 		};
 
 		const databases = plan.includeDatabases && !run.stack ? listDatabases(db) : [];
@@ -515,7 +582,7 @@ async function withSqlite<T>(
  * be stopped again; the backup says so in its outcome (review: only its log did).
  */
 async function whileRunning<T>(
-	{ a, emit }: Run,
+	{ a, emit, db }: Run,
 	row: DatabaseRow,
 	work: () => Promise<T>,
 	leftRunning: (error: string) => void
@@ -529,6 +596,8 @@ async function whileRunning<T>(
 	const act = (action: 'start' | 'stop') =>
 		a.call('docker.container.action', { id, action, timeoutSec: 60 }, { timeoutMs: 120_000 });
 	emit(`db ${row.name}: is stopped; started for the dump`);
+	// on disk before it runs: a panel that ends during the dump stops it when it is back
+	await noteStarted(id, db);
 	try {
 		await act('start');
 		await answers(row, a);
@@ -538,6 +607,7 @@ async function whileRunning<T>(
 			emit(`db ${row.name}: not stopped again: ${message(e)}`);
 			leftRunning(message(e));
 		});
+		forgetStarted(id, db);
 	}
 }
 
@@ -802,7 +872,14 @@ export function planStaleHours(db: Db = getDb()): number {
  */
 export function scheduledRepos(db: Db = getDb()): {
 	staleHours: number;
-	repos: { id: string; name: string; lastGoodAt: string | null; since: string }[];
+	repos: {
+		id: string;
+		name: string;
+		lastGoodAt: string | null;
+		since: string;
+		/** A later backup saved a part of the plan only. */
+		partialAt?: string | null;
+	}[];
 } {
 	if (!getPlan(db).enabled) return { staleHours: STALE_HOURS, repos: [] };
 	const planAt =
@@ -812,16 +889,25 @@ export function scheduledRepos(db: Db = getDb()): {
 		staleHours: planStaleHours(db),
 		repos: listRepos(db)
 			.filter((r) => r.scheduled)
-			.map((r) => ({
-				id: r.id,
-				name: r.name,
-				since: r.createdAt > planAt ? r.createdAt : planAt,
-				lastGoodAt: lastGoodAt(r.id, db)
-			}))
+			.map((r) => {
+				const good = lastGoodAt(r.id, db);
+				return {
+					id: r.id,
+					name: r.name,
+					since: r.createdAt > planAt ? r.createdAt : planAt,
+					lastGoodAt: good,
+					partialAt: lastPartialAt(r.id, good, db)
+				};
+			})
 	};
 }
 
-/** When the last good backup to a repository began (a warning counts: the copy is there). */
+/**
+ * When the last good backup to a repository began (a warning counts: the copy is there). A whole
+ * backup by its own outcome; a file part only where the history has no whole backup for it (from
+ * before they were written down). Audit 2026-12-23: every good file part counted, so the backup of
+ * one stack before a store update, or a backup stopped after its files, kept the plan "on time".
+ */
 export const lastGoodAt = (repoId: string, db: Db = getDb()): string | null =>
 	db
 		.select({ at: backupRun.startedAt })
@@ -829,13 +915,39 @@ export const lastGoodAt = (repoId: string, db: Db = getDb()): string | null =>
 		.where(
 			and(
 				eq(backupRun.repoId, repoId),
-				inArray(backupRun.kind, ['backup', 'files']),
+				or(
+					eq(backupRun.kind, 'backup'),
+					and(eq(backupRun.kind, 'files'), isNull(backupRun.parentId))
+				),
 				inArray(backupRun.status, ['ok', 'warning'])
 			)
 		)
 		.orderBy(desc(backupRun.id))
 		.limit(1)
 		.get()?.at ?? null;
+
+/** When the newest backup to a repository that saved only a part of the plan began, if after `since`. */
+export const lastPartialAt = (
+	repoId: string,
+	since: string | null,
+	db: Db = getDb()
+): string | null => {
+	const at =
+		db
+			.select({ at: backupRun.startedAt })
+			.from(backupRun)
+			.where(
+				and(
+					eq(backupRun.repoId, repoId),
+					eq(backupRun.kind, 'backup'),
+					eq(backupRun.status, 'partial')
+				)
+			)
+			.orderBy(desc(backupRun.id))
+			.limit(1)
+			.get()?.at ?? null;
+	return at !== null && (since === null || at > since) ? at : null;
+};
 
 /**
  * A scheduled backup that ends before its run was written down (another one running, the line full,

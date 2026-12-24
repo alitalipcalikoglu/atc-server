@@ -68,7 +68,12 @@ import { addRepo } from './backup-repos.js';
 import { listRuns, type AgentLike, type BackupRunRow } from './backups.js';
 import { getSetStatus, partsOfSet } from './backup-sets.js';
 import { LISTED_TAG } from '#lib/backups.js';
-import { endInterruptedRestore, forgetRunningRestore } from './restore-journal.js';
+import {
+	dropPendingRestore,
+	endInterruptedRestore,
+	forgetRunningRestore,
+	pendingRestore
+} from './restore-journal.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
 	app,
@@ -1185,6 +1190,98 @@ describe('an app', () => {
 		// its site never lost the link
 		expect(getSite('home', db)?.appId).toBe('shop');
 	});
+	// audit 2026-12-23: an app that was broken before the restore could not be started again on its
+	// old release either; that step failed for ever, and the journal it kept refused every restore
+	it('is put back as it was when it never started, and holds no other restore up', async () => {
+		createApp(input('shop'), db);
+		db.update(app).set({ name: 'Current', currentRelease: '/srv/apps/shop/releases/9' }).run();
+		put('/srv/apps/shop/releases/9/server.js', 'current');
+		const broken = () => Promise.resolve(outcome({ status: 'failed', error: 'unhealthy' }));
+		const lines: string[] = [];
+		saved.$client.close();
+		await expect(
+			follow(
+				restoreItem(run, { kind: 'app', id: 'shop' }, 'admin', {
+					runners: { ...ok, app: broken }
+				}),
+				(l) => lines.push(l)
+			)
+		).rejects.toThrow('unhealthy');
+		expect(lines.join('\n')).toContain('Current was put back as it was, but does not start');
+		expect(read('/srv/apps/shop/releases/9/server.js')).toBe('current');
+		expect(getApp('shop', db)?.name).toBe('Current');
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+		expect(pendingRestore(db)).toBeNull();
+	});
+
+	it('is left alone by the journal once it was deployed again, or when it was stopped before', async () => {
+		createApp(input('shop'), db);
+		db.update(app).set({ currentRelease: '/srv/apps/shop/releases/10' }).run();
+		const started: string[] = [];
+		const runners = {
+			...ok,
+			app: (_row: unknown, o: { kind: string }) => {
+				started.push(o.kind);
+				return Promise.resolve(outcome());
+			}
+		};
+		const journal = (step: Record<string, unknown>) => {
+			forgetRunningRestore();
+			setSetting(
+				'restore_journal',
+				{
+					item: 'place:app:shop',
+					startedAt: '2026-12-01T00:00:00.000Z',
+					steps: [{ label: 'start again', op: 'app-start', app: 'shop', ...step }]
+				} as never,
+				db
+			);
+		};
+		// the admin deployed release 10 since the restore that remembers release 9
+		journal({ release: '/srv/apps/shop/releases/9' });
+		expect(await endInterruptedRestore({ db, runners })).toEqual({ failed: [], look: [] });
+		journal({ release: '/srv/apps/shop/releases/10', stopped: true });
+		expect(await endInterruptedRestore({ db, runners })).toEqual({ failed: [], look: [] });
+		expect(started).toEqual([]);
+		// the one that ran and is on the release of the journal is started, and named when it fails
+		journal({ release: '/srv/apps/shop/releases/10' });
+		const broken = () => Promise.resolve(outcome({ status: 'failed', error: 'unhealthy' }));
+		expect(await endInterruptedRestore({ db, runners: { ...ok, app: broken } })).toEqual({
+			failed: [],
+			look: ['shop was put back as it was, but does not start: unhealthy']
+		});
+		expect(getSetting('restore_journal', db)).toBeUndefined();
+	});
+
+	it('lets the admin give up on steps that cannot be taken back', async () => {
+		put('/srv/x.before-1/f', 'old');
+		put('/srv/x/f', 'somebody else');
+		forgetRunningRestore();
+		setSetting(
+			'restore_journal',
+			{
+				item: 'place:site:home',
+				startedAt: '2026-12-01T00:00:00.000Z',
+				steps: [
+					{ label: 'old folder', op: 'rename', from: '/srv/x.before-1', to: '/srv/x' },
+					{ label: 'look at it', op: 'note' }
+				]
+			} as never,
+			db
+		);
+		const r = await endInterruptedRestore({ db, tell: false });
+		expect(r?.failed).toHaveLength(1);
+		expect(pendingRestore(db)).toEqual({ item: 'place:site:home', steps: ['old folder'] });
+		expect(await dropPendingRestore(db)).toEqual({
+			item: 'place:site:home',
+			steps: ['old folder']
+		});
+		expect(pendingRestore(db)).toBeNull();
+		// nothing was touched: what was set aside is still there for the admin
+		expect(read('/srv/x.before-1/f')).toBe('old');
+		expect(await endInterruptedRestore({ db })).toBeNull();
+	});
+
 	// review: starting the app again on its old release was only in the restore's memory: after a
 	// cut its files came back but nothing ran; its release records were deleted, not set aside
 	it('runs the old release again at the next start after a cut, with its release records', async () => {

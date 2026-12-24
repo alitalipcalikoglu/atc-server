@@ -178,10 +178,25 @@ export const dockerOps = {
 					mountpoint: z.string(),
 					created: z.string().nullable(),
 					labels: z.record(z.string(), z.string()),
-					inUse: z.boolean()
+					inUse: z.boolean(),
+					/**
+					 * The driver options of a volume that has some (NFS, CIFS, a bind, a disk): Docker
+					 * mounts such a volume only while a container that uses it runs. An agent before
+					 * 1.62.7 sends none.
+					 */
+					options: z.record(z.string(), z.string()).optional()
 				})
 			)
 		})
+	},
+	/**
+	 * Mounts a volume with driver options where Docker mounts it, for the time a backup reads it
+	 * while no container has it mounted; `release` takes that mount off again. `held`: this call
+	 * mounted it (false for an ordinary volume and for one Docker has mounted).
+	 */
+	'docker.volume.hold': {
+		params: z.object({ name: dockerName, release: z.boolean().optional() }).strict(),
+		result: z.object({ held: z.boolean() })
 	},
 	'docker.volume.remove': {
 		params: z.object({ name: dockerName }).strict(),

@@ -155,6 +155,7 @@ export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> 
 			return id ? image(id) : [];
 		}
 		case 'docker.volume.create':
+		case 'docker.volume.hold':
 		case 'docker.volume.remove': {
 			const name = str(p.name);
 			return name ? [volumeLock(name), dockerShared] : [];

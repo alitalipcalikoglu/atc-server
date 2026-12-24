@@ -1,3 +1,4 @@
+import { releaseHeldVolumes } from './volume-hold.ts';
 import { opsRunning, startServer } from './server.ts';
 import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
 import { terminalCount } from './ops/terminal.ts';
@@ -96,6 +97,10 @@ await resumeUndo().catch((err: unknown) => log.error({ err }, 'changes on trial 
 await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));
 void syncJailPorts().catch(jailNotSynced);
 void watchRemoteDisks().catch((err: unknown) => log.error({ err }, 'remote disks not watched'));
+void releaseHeldVolumes().then(
+	(names) => names.length > 0 && log.warn({ names }, 'volumes a cut backup had mounted taken off'),
+	(err: unknown) => log.warn({ err }, 'volumes a cut backup had mounted not taken off')
+);
 void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uploads removed'));
 void sweepCheckCaches()
 	.then(

@@ -16,6 +16,7 @@ import { remoteDisks } from '#lib/server/remote-disks.js';
 import { diskMount } from '#lib/remote-disks.js';
 import { filesCandidate, partsOfBackup, wholeBackupOf } from '#lib/server/restore-item.js';
 import { defaultAgent } from '#lib/server/restore-context.js';
+import { pendingRestore } from '#lib/server/restore-journal.js';
 import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
@@ -168,6 +169,8 @@ export type BackupData = {
 	snapshotPages: { page: number; pages: number; total: number };
 	/** Snapshots: backups in the repository under names that are not this server's. */
 	otherHosts: { host: string; count: number }[];
+	/** Overview: a restore that was cut short and could not be taken back, with the steps left. */
+	pendingRestore: { item: string; steps: string[] } | null;
 	/** Snapshots: why there is no list. */
 	snapshotsError: string | null;
 	restores: RunView[];
@@ -481,6 +484,7 @@ export async function loadBackups(
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total },
 		otherHosts: all?.value ? otherHosts(all.value, ownHostnames()) : [],
+		pendingRestore: tab === 'overview' ? pendingRestore() : null,
 		snapshotsError,
 		repoId: current?.id ?? null,
 		snapshots: snapshots

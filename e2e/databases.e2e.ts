@@ -167,6 +167,11 @@ ownTest(
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('üzerine yazılır');
 		await expect(confirm).toContainText('geri alınamaz');
+		// a backup that cannot be loaded all or nothing: the panel saves what is there first,
+		// unless this is ticked
+		const unsaved = confirm.getByLabel('Mevcut verinin yedeğini almadan yükle');
+		await expect(unsaved).not.toBeChecked();
+		await expect(confirm).toContainText('yükleme başlamaz');
 		await confirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
 		const restore = page.getByTestId('job-dialog');
 		await expect(restore).toContainText('pg_restore');

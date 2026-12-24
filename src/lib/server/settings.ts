@@ -280,6 +280,11 @@ export const settingSchemas = {
 		processes: z.array(z.string()),
 		containers: z.array(z.string())
 	}),
+	/**
+	 * The containers of databases their owner keeps stopped that a backup started for a dump:
+	 * written before each start, so that a panel that ends meanwhile stops them when it is back.
+	 */
+	backup_started: z.array(z.string().max(255)).max(1000),
 	/** How long the last backup kept the chosen apps stopped. */
 	backup_downtime: z.object({ at: z.string(), seconds: z.number() }),
 	restic_pruned_at: z.record(z.string().max(64), z.string().max(40)),

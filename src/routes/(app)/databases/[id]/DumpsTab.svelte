@@ -1,4 +1,5 @@
 <script lang="ts">
+	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import { resolve } from '$app/paths';
 	import { toast } from '#lib/toast.js';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
@@ -48,6 +49,8 @@
 
 	type Active = null | { kind: 'dump' } | { kind: 'restore' | 'restoreNew' | 'delete'; dump: Dump };
 	let active = $state<Active>(null);
+	/** The restore window: load without saving what is there first. */
+	let unsaved = $state<'yes'[]>([]);
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>(m.db_job_dump());
 	let uploadOpen = $state(false);
@@ -174,7 +177,17 @@
 			jobTitle = m.db_job_restore();
 			jobId = String(data.jobId);
 		}}
-	/>
+	>
+		{#if ENGINES[database.engine].hasUsers}
+			<CheckboxList
+				id="restore-unsaved"
+				name="unsaved"
+				options={[{ value: 'yes', label: m.db_restore_unsaved() }]}
+				bind:selected={unsaved}
+			/>
+			<Muted>{m.db_restore_unsaved_help()}</Muted>
+		{/if}
+	</FormDialog>
 {:else if active?.kind === 'restoreNew'}
 	{@const dump = active.dump}
 	<FormDialog

@@ -10,6 +10,7 @@ import {
 	lastOkCommit,
 	listApps,
 	provisionApp,
+	ownsProcess,
 	removeProcesses,
 	setReleaseCommit,
 	type AppRow,
@@ -322,9 +323,21 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	// the same rollback from the journal)
 	if (current?.currentRelease) {
 		const releaseDir = current.currentRelease;
-		await undo.add('start again', { op: 'app-start', app: id, release: releaseDir }, async () => {
-			const r = await ctx.runners.app(current, { kind: 'rollback', actor, releaseDir }, emit);
-			if (r.status !== 'ok') throw new Error(r.error ?? r.status);
+		// one that was stopped by hand stays stopped when the restore is taken back
+		const stopped = await a.call('pm2.list', {}, { timeoutMs: 15_000 }).then(
+			(r) => {
+				const own = r.processes.filter((p) => ownsProcess(id, p.name));
+				return own.length > 0 && own.every((p) => p.status === 'stopped');
+			},
+			() => false
+		);
+		// taken back by the runner the start of the panel uses too: an app that does not come up is
+		// told about, and holds nothing back
+		await undo.add('start again', {
+			op: 'app-start',
+			app: id,
+			release: releaseDir,
+			...(stopped ? { stopped } : {})
 		});
 	}
 	emit('-- stop');

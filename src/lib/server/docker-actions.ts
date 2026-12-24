@@ -1,4 +1,5 @@
 // Form-action bodies of /docker and /docker/[id]: parse, run through the docker adapter, audit.
+import { retryPausedNow } from '#lib/server/backup-pause.js';
 import { fake } from '#lib/server/fake.js';
 import { availableParallelism } from 'node:os';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -100,6 +101,8 @@ export async function containerActionAction(event: RequestEvent): Promise<Outcom
 		async () => {
 			await containerAction(row.id, action);
 			await followContainers();
+			// one a backup had stopped and could not start again is not waited for any longer
+			if (action === 'remove') void retryPausedNow();
 			return { name: row.name };
 		},
 		{ id: row.id }

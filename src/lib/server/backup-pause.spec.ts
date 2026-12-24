@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDb, MIGRATIONS_FOLDER, runMigrations } from './db/index.js';
-import { liveCopied, pause, resetRestartTries } from './backup-pause.js';
+import {
+	endInterruptedStarts,
+	forgetStarted,
+	liveCopied,
+	noteStarted,
+	pause,
+	resetRestartTries,
+	retryPausedNow
+} from './backup-pause.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { encryptSecret } from './crypto.js';
 import { getSetting, setSetting } from './settings.js';
 import { notificationEvent } from './db/schema.js';
@@ -101,6 +110,85 @@ describe('stopping apps for a backup', () => {
 		expect(events()).toEqual([['backup.restart', 'resolved']]);
 		await vi.advanceTimersByTimeAsync(3_600_000);
 		expect(starts).toHaveLength(4);
+	});
+
+	// audit 2026-12-23: an app or container removed while it was on the list of what a backup
+	// stopped was tried every hour for ever; the alert stayed and every backup ended incomplete
+	it('lets go of what is no longer there, and closes the alert', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		let removed = false;
+		const a = {
+			call: (op: string, params: { id?: string; name?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{ name: 'shop-web', state: 'running', labels: { [COMPOSE_LABEL]: 'shop' } }
+						]
+					});
+				if (params.action !== 'start') return Promise.resolve();
+				return Promise.reject(
+					removed ? new AgentError('not_found', 'no such container') : new Error('no such image')
+				);
+			}
+		} as unknown as AgentLike;
+		const { end } = await pause(
+			{ apps: [], docker: [{ kind: 'stack', name: 'shop', volumes: [], databases: [] }] },
+			{ db, agent: a }
+		);
+		expect((await end()).failed).toEqual(['shop-web']);
+		expect(getSetting('backup_paused', db)?.containers).toEqual(['shop-web']);
+		// the admin removes it
+		removed = true;
+		const lines: string[] = [];
+		await retryPausedNow({ db, agent: a, emit: (l) => lines.push(l) });
+		expect(getSetting('backup_paused', db)).toBeUndefined();
+		expect(lines).toEqual(['shop-web is no longer there: nothing to start again']);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.state])
+		).toEqual([['backup.restart', 'resolved']]);
+		// nothing on the list: nothing is asked
+		await retryPausedNow({ db, agent: a });
+	});
+
+	// audit 2026-12-23: a database kept stopped was started for its dump; a panel that ended then
+	// never stopped it, and with the restart rule of its container it ran for good
+	it('stops at the start of the panel the databases the last run had started for a dump', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const stopped: string[] = [];
+		const a = {
+			call: (_op: string, params: { id: string; action: string }) => {
+				if (params.id === 'atc-db-gone')
+					return Promise.reject(new AgentError('not_found', 'no such container'));
+				if (params.id === 'atc-db-stuck') return Promise.reject(new Error('docker is down'));
+				stopped.push(`${params.action} ${params.id}`);
+				return Promise.resolve({ ok: true });
+			}
+		} as unknown as AgentLike;
+		expect(await endInterruptedStarts({ db, agent: a })).toEqual([]);
+		await noteStarted('atc-db-shop', db);
+		await noteStarted('atc-db-gone', db);
+		await noteStarted('atc-db-shop', db);
+		expect(getSetting('backup_started', db)).toEqual(['atc-db-shop', 'atc-db-gone']);
+		forgetStarted('atc-db-gone', db);
+		await noteStarted('atc-db-gone', db);
+		await noteStarted('atc-db-stuck', db);
+		expect(await endInterruptedStarts({ db, agent: a })).toEqual(['atc-db-stuck']);
+		expect(stopped).toEqual(['stop atc-db-shop']);
+		expect(getSetting('backup_started', db)).toBeUndefined();
+		// the one that still runs is told
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.key, e.state])
+		).toEqual([['backup.restart', 'started', 'firing']]);
 	});
 
 	// regression: the later try for what an earlier backup could not start read the same list a new

@@ -180,7 +180,7 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 					const dump = db.select().from(dbDump).where(eq(dbDump.id, dumped.id)).get()!;
 					emit(`== load the dump into ${next.image}`);
 					await started(to, path);
-					await follow(restoreDatabase(to, dump, { db, agent: a }), emit);
+					await follow(restoreDatabase(to, dump, { db, agent: a, scratch: true }), emit);
 					await halt(to.containerName);
 					const made = await createContainerOf(a, next, secrets, path);
 					if (!(await answers(next, a, deps.waitMs)))

@@ -470,7 +470,13 @@ export function evaluateReboot(
 
 /** A repository of the plan that got no good backup for too long, whatever the reason. */
 export function evaluateBackups(
-	repos: { id: string; name: string; lastGoodAt: string | null; since: string }[],
+	repos: {
+		id: string;
+		name: string;
+		lastGoodAt: string | null;
+		since: string;
+		partialAt?: string | null;
+	}[],
 	staleHours: number,
 	deps: Deps = {}
 ): void {
@@ -488,7 +494,8 @@ export function evaluateBackups(
 					repo: r.name,
 					hours: Math.floor((now - Date.parse(r.lastGoodAt ?? r.since)) / 3_600_000)
 				}),
-				body: say('backup_missed_body'),
+				// backups were taken, but none of them whole: said, or it reads as "nothing ran"
+				body: say(r.partialAt ? 'backup_missed_partial_body' : 'backup_missed_body'),
 				data: { repo: r.name, lastGoodAt: r.lastGoodAt }
 			},
 			deps

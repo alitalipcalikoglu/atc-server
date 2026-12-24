@@ -107,6 +107,28 @@
 	</Notice>
 {/if}
 
+{#if data.pendingRestore}
+	{@const pending = data.pendingRestore}
+	<Notice tone="err" title={m.restore_pending_title()} testid="restore-pending">
+		{m.restore_pending_desc()}
+		<ul class="mt-1 list-disc pl-5">
+			{#each pending.steps as step, i (i)}
+				<li class="break-all">{step}</li>
+			{/each}
+		</ul>
+		<div class="mt-2">
+			<Button
+				variant="outline"
+				size="sm"
+				class="tap"
+				onclick={() => (active = { kind: 'dropRestore', steps: pending.steps })}
+			>
+				{m.restore_pending_drop()}
+			</Button>
+		</div>
+	</Notice>
+{/if}
+
 {#if data.awayStale.length > 0}
 	<Notice tone="warn" title={m.backup_away_stale_title()} testid="backups-away-stale">
 		{m.backup_away_stale_desc()}

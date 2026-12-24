@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.7] - 2026-12-24
+
+Bu sürüm geri yüklemenin ve yedeğin yarıda kaldığı durumları ele alır: kesilen bir işten sonra veritabanı, uygulama ve disk önceki hâlinde kalır, panel ne kaldığını söyler.
+
+### Eklenenler
+
+- Genel bakış'ta **“Yarım kalan bir geri yükleme geri alınamadı”** uyarısı ve **“Kalan adımları bırak…”** düğmesi. Geri alınamayan bir adım artık sonraki geri yüklemeleri süresiz engellemez.
+- Veritabanları › Yedekler'de geri yükleme penceresine **“Mevcut verinin yedeğini almadan yükle”** seçeneği. Ya hep ya hiç yüklenemeyen yedeklerde (MariaDB, birden çok veritabanı içeren PostgreSQL yedeği) panel önce mevcut verinin yedeğini kendisi alır.
+- Verisi dışarıdan bağlanan Docker birimleri (NFS, CIFS, başka klasöre ya da diske bağlanan birimler) yığın durmuşken de yedeğe girer: panel birimi kopya süresince bağlar.
+
+### Düzeltilenler
+
+- Yedekten veritabanı geri yüklenirken çalışan kapsayıcı, yeni imaj indirilmeden önce siliniyordu; imaj indirilemezse ne yeni ne eski veritabanı açılıyordu. Artık imaj önce indirilir, eski kapsayıcı kenara alınır ve bir şey ters giderse yerine konur.
+- Redis ya da Valkey'e bozuk bir yedek dosyası yüklendiğinde veritabanı açılmıyor, eski verisi de dosyanın altında kalıyordu. Dosya artık önce bir kopyada denenir; açılmazsa veritabanına dokunulmaz.
+- PostgreSQL yedeği yüklenirken bağlantı koparsa ya da disk dolarsa tabloların bir bölümü silinmiş, bir bölümü yüklenmiş kalıyordu. Yükleme artık tek işlemdir: yarıda kalırsa önceki veri aynen durur.
+- 1.33.1 öncesinde kurulmuş PostgreSQL veritabanlarında başarısız bir geri yüklemenin geri alınması boş bir birim bağlıyordu, silme ise asıl veriyi diskte bırakıyordu. Panel artık verinin gerçekte durduğu birimi kapsayıcıdan okur ve kaydını düzeltir.
+- Geri alınan bir uygulama başlamadığında geri alma duruyor, kalan adımlar hiç çalışmıyordu. Artık kalan adımlar tamamlanır, başlamayan uygulama nedeniyle bildirilir. Geri yüklemeden önce durdurulmuş uygulama geri alınırken başlatılmaz.
+- Durdurulan ya da kesilen bir yedeğin depoya yazdığı parçalar hiçbir kayda geçmiyor, saklama kuralı bunları hiç silmiyordu. Artık “başarısız yedek” olarak kaydedilir ve sonraki tam yedekten sonra silinir.
+- İki depolu planda diski dolan depo, çalıştırma kaydı ve bildirim olmadan atlanıyordu. Artık o depo için başarısız yedek kaydı ve bildirimi oluşur.
+- Yedek gecikme uyarısı, tek bir Docker yığınının yedeğini ya da yarıda kalan yedeğin dosya parçasını tam yedek sayıyordu; tam yedek günlerce alınmasa da uyarı açılmayabiliyordu. Artık yalnızca tam biten yedek sayılır; yedekler eksik bitiyorsa uyarı bunu ayrıca söyler.
+- Yedek için durdurulan uygulama ya da kapsayıcı sonradan silinirse panel onu saatte bir başlatmayı deniyor, uyarı hiç kapanmıyor ve sonraki yedekler “eksik” bitiyordu. Artık var olmayan uygulama listeden düşer.
+- Verisi dışarıdan bağlanan bir Docker birimini panel yerine geri yüklemez ve bunu en başta söyler; önceden geri yükleme “tamamlandı” deyip eski veriyi yerinde bırakıyordu.
+- Panel yedek sırasında kapanırsa geride kalan yarım dökümler ve SQLite kopyaları açılışta temizlenir; yedek için başlatılmış durdurulmuş veritabanı açık kalmaz, yeniden durdurulur.
+- Aynı saniyede alınan iki veritabanı yedeği aynı dosyaya yazılmaz.
+
 ## [1.62.6] - 2026-12-24
 
 Bu sürüm yedeklerin gerçekten alındığını, depoda durduğunu ve geri yüklenebildiğini doğrulayan yolları tamamlar: uzak diske ulaşmayan yedek, kilitli kalan depo, okunamayan döküm ve bozulan depo artık fark edilir ve panelden giderilir.

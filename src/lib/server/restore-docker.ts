@@ -24,6 +24,7 @@ import { databaseStdin, dbTag, INCONSISTENT_TAG, progressLines } from '#lib/serv
 import {
 	answers,
 	containerNameFor,
+	databaseBack,
 	DUMPS_DIR,
 	getDatabase,
 	listDatabases,
@@ -31,6 +32,7 @@ import {
 	pullWithProgress,
 	restoreDatabase,
 	volumeFor,
+	withDataVolume,
 	type DatabaseRow
 } from '#lib/server/databases.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -41,7 +43,8 @@ import {
 	listImages,
 	listVolumes,
 	placeContainer,
-	type ContainerCreateInput
+	type ContainerCreateInput,
+	type DockerVolume
 } from '#lib/server/docker.js';
 import { follow } from '#lib/server/jobs.js';
 import {
@@ -112,13 +115,32 @@ export function databaseBlocked(
 	return stranger ? m.restore_error_container({ name: containerNameFor(row.id) }) : null;
 }
 
+/** Stops a container and gives it another name; one that is not there is nothing to set aside. */
+async function stopAside(a: RestoreContext['a'], name: string, aside: string): Promise<void> {
+	const gone = (e: unknown) => {
+		if (!(e instanceof AgentError && e.code === 'not_found')) throw e;
+		return null;
+	};
+	const stopped = await a
+		.call(
+			'docker.container.action',
+			{ id: name, action: 'stop', timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		)
+		.catch(gone);
+	if (stopped)
+		await a.call('docker.container.rename', { id: name, name: aside }, { timeoutMs: 60_000 });
+}
+
 export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Promise<void> {
 	const { archive, db, a, undo, emit, stamp } = ctx;
 	const saved = getDatabase(id, archive.db);
 	if (!saved) throw new Error(m.restore_error_gone());
 	const blocked = databaseBlocked(saved, ctx.snapshots, await listContainers(true), db);
 	if (blocked) throw new Error(blocked);
-	const current = getDatabase(id, db);
+	const recorded = getDatabase(id, db);
+	// where the data of the one in use really is: what is taken away at the end is that volume
+	const current = recorded && (await withDataVolume(recorded, a, db));
 	const taken = new Set((await listVolumes()).map((v) => v.name));
 	const row: DatabaseRow = {
 		...saved,
@@ -142,16 +164,27 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		{ timeoutMs: UNLIMITED_MS }
 	);
 
+	// Before anything is stopped: with the registry out of reach the database in use goes on
+	// (audit 2026-12-23: it was removed first, and neither the new nor the old one came up).
+	if (!fake()) await pullWithProgress(a, row.image, emit);
+
 	const dropVolume = (name: string) =>
 		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
 	if (current) {
-		// after the record below is the old one again
-		await undo.add('old database', { op: 'db-provision', id }, () =>
-			follow(provisionDatabase(current, { agent: a }), emit)
+		// Set aside under another name, not removed: taking the restore back needs no image and
+		// no registry, and brings back the very container that ran. After the record below is the
+		// old one again.
+		const aside = `${current.containerName}-before-${stamp}`;
+		await undo.add('old database', { op: 'db-back', id, name: current.containerName, aside }, () =>
+			databaseBack(id, current.containerName, aside, { agent: a, db, emit })
 		);
 		emit(`-- stop ${current.containerName}`);
-		await takeAway(ctx, current.containerName);
-		if (current.volume !== row.volume) ctx.finish.push(() => dropVolume(current.volume));
+		if (fake()) await takeAway(ctx, current.containerName);
+		else await stopAside(a, current.containerName, aside);
+		ctx.finish.push(async () => {
+			await takeAway(ctx, aside);
+			if (current.volume !== row.volume) await dropVolume(current.volume);
+		});
 	}
 	const write = {
 		table: 'database' as const,
@@ -173,7 +206,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 			await dropVolume(row.volume);
 		}
 	);
-	await follow(provisionDatabase(row, { agent: a }), emit);
+	await follow(provisionDatabase(row, { agent: a, pulled: true }), emit);
 	emit('-- load');
 	const dump = {
 		id: 0,
@@ -185,7 +218,7 @@ export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Prom
 		createdAt: '',
 		finishedAt: null
 	};
-	await follow(restoreDatabase(row, dump, { agent: a }), emit);
+	await follow(restoreDatabase(row, dump, { agent: a, scratch: true }), emit);
 	if (!(await answers(row, a))) throw new Error(m.restore_error_no_answer({ name: row.name }));
 }
 
@@ -216,6 +249,17 @@ type Definition =
 	  };
 /** What the Docker steps need of a restore: also what the panel's start has. */
 type DockerCtx = Pick<RestoreContext, 'a' | 'emit'>;
+
+/** The volumes of a source whose data is mounted from elsewhere, in the backup or on this server. */
+export function outsideVolumes(
+	source: DockerSource,
+	now: readonly Pick<DockerVolume, 'name' | 'options'>[]
+): string[] {
+	const here = new Set(
+		now.filter((v) => Object.keys(v.options ?? {}).length > 0).map((v) => v.name)
+	);
+	return source.volumes.filter((v) => v.outside === true || here.has(v.name)).map((v) => v.name);
+}
 
 export function dockerBlocked(
 	source: DockerSource,
@@ -759,6 +803,14 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	if (!source) throw new Error(m.restore_error_gone());
 	const blocked = dockerBlocked(source, ctx.snapshots, await listContainers(true), db);
 	if (blocked) throw new Error(blocked);
+	// A volume whose data Docker mounts from elsewhere cannot be set aside and put back like a
+	// folder of its own: the files would land under the mount and be covered by it at the first
+	// start (audit 2026-12-23: that restore ended as done with the old data in place).
+	const elsewhere = outsideVolumes(source, await listVolumes());
+	if (elsewhere.length > 0)
+		throw new Error(
+			m.restore_error_outside_volume({ names: elsewhere.join(', '), count: elsewhere.length })
+		);
 	const { name } = source;
 	const dir = `${STACKS_DIR()}/${name}`;
 	const next: Definition =

@@ -391,6 +391,17 @@
 		submitLabel={m.backup_other_host_submit()}
 		onsuccess={() => toast.success(m.backup_other_host_done({ host: a.host }))}
 	/>
+{:else if active?.kind === 'dropRestore'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.dropRestore.open}
+		title={m.restore_pending_drop_title()}
+		description={m.restore_pending_drop_confirm({ steps: a.steps.join('; ') })}
+		action={act('dropRestore')}
+		submitLabel={m.restore_pending_drop_submit()}
+		danger
+		onsuccess={() => toast.success(m.restore_pending_dropped())}
+	/>
 {:else if active?.kind === 'pullDump'}
 	{@const a = active}
 	{#snippet openPulled()}

@@ -87,6 +87,12 @@ const SHOTS = [
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],
 	['veritabani-yedekler', 'Veritabanı › Yedekler', '/databases/blog-verisi?tab=dumps'],
 	[
+		'veritabani-geri-yukle',
+		'Veritabanı › Geri yükle',
+		'/databases/blog-verisi?tab=dumps',
+		['için işlemler', 'menuitem:=Geri yükle…']
+	],
+	[
 		'veritabani-yeniye-yukle',
 		'Veritabanı › Yeni veritabanına geri yükle',
 		'/databases/blog-verisi?tab=dumps',
@@ -191,7 +197,9 @@ for (const [name, title, path, opens] of SHOTS) {
 				? [step.slice(0, step.indexOf(':')), step.slice(step.indexOf(':') + 1)]
 				: ['button', step];
 			// the page's first match; later steps act in what the previous one opened
-			const target = page.getByRole(role, { name });
+			// `=` first: this name and no longer one that holds it
+			const exact = name.startsWith('=');
+			const target = page.getByRole(role, { name: exact ? name.slice(1) : name, exact });
 			await (i === 0 ? target.first() : target.last()).click();
 		}
 		if (opens) await page.locator('[role=dialog],[role=alertdialog]').first().waitFor();

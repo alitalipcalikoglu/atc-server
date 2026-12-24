@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { retryPausedNow } from '#lib/server/backup-pause.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';
@@ -670,8 +671,11 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 			await restartCurrent(row);
 		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
 		// start looks the start file up again
-		else if (action === 'remove') await appAction(row, 'delete');
-		else await appAction(row, action === 'start' ? 'restart' : action);
+		else if (action === 'remove') {
+			await appAction(row, 'delete');
+			// one a backup had stopped and could not start again is not waited for any longer
+			void retryPausedNow();
+		} else await appAction(row, action === 'start' ? 'restart' : action);
 	});
 }
 
@@ -712,6 +716,7 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 					await dropDeployKey(row);
 					await dropHook('app', row.id, appSource(row));
 					await destroyApp(row, undefined, undefined, { emit, signal });
+					void retryPausedNow();
 					await removeMirror(row.id, agent);
 					fakeSetProcess(pm2Name(row.id), null);
 					// the app's scheduled tasks went with its row; their timers go too

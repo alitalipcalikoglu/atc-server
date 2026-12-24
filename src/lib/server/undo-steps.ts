@@ -64,6 +64,14 @@ export const journalStep = z.discriminatedUnion('op', [
 	}),
 	/** A database's container made again from its record (after the record is the old one). */
 	z.object({ ...base, op: z.literal('db-provision'), id: z.string() }),
+	/** A database's container that was set aside under `aside` while the restore runs. */
+	z.object({
+		...base,
+		op: z.literal('db-back'),
+		id: z.string(),
+		name: z.string(),
+		aside: z.string()
+	}),
 	/** A container the restore made, with the volume made for it. */
 	z.object({
 		...base,
@@ -84,7 +92,14 @@ export const journalStep = z.discriminatedUnion('op', [
 		aside: z.string()
 	}),
 	/** An app started again on the release it ran before the restore. */
-	z.object({ ...base, op: z.literal('app-start'), app: z.string(), release: z.string() }),
+	z.object({
+		...base,
+		op: z.literal('app-start'),
+		app: z.string(),
+		release: z.string(),
+		/** It did not run when the restore began: it is left stopped. */
+		stopped: z.boolean().optional()
+	}),
 	/**
 	 * The containers of a stack or a container as they were: the new volumes go, the old ones come
 	 * back from where they were set aside (`aside`, named before anything moved), and the old

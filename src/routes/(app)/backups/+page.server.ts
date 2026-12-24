@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	adoptHostAction,
+	dropRestoreAction,
 	checkAction,
 	repairAction,
 	connectAction,
@@ -57,6 +58,7 @@ export const actions: Actions = {
 	unlock: unlockAction,
 	repair: repairAction,
 	adoptHost: adoptHostAction,
+	dropRestore: dropRestoreAction,
 	remove: removeAction,
 	repoRename: renameRepoAction,
 	repoSchedule: scheduleRepoAction,

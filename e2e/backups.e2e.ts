@@ -837,6 +837,44 @@ ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	await expect(page.getByText(`${DB_ID} silindi`)).toBeVisible();
 });
 
+// audit 2026-12-23: a restore whose take-back kept failing on one step left a journal behind that
+// nothing showed and nothing could end; every later restore was refused
+ownTest('shows a restore that could not be taken back and lets its steps go', async ({ own }) => {
+	const { page } = own;
+	const journal = {
+		item: 'app:shop',
+		startedAt: '2026-12-01T00:00:00.000Z',
+		steps: [
+			{ label: 'files of shop', op: 'rename', from: '/srv/x-before', to: '/srv/x', done: true },
+			{ label: 'old container of shop-db', op: 'rename', from: '/srv/y-before', to: '/srv/y' }
+		]
+	};
+	withDb((db) =>
+		db
+			.prepare('insert or replace into setting (key, value, updated_at) values (?, ?, ?)')
+			.run('restore_journal', JSON.stringify(journal), new Date().toISOString())
+	);
+	try {
+		await page.goto('/backups');
+		const notice = page.getByTestId('restore-pending');
+		await expect(notice).toContainText('Yarım kalan bir geri yükleme geri alınamadı');
+		// what is left to take back, not what was already done
+		await expect(notice.getByRole('listitem')).toHaveText(['old container of shop-db']);
+		await expectNoOverflow(page);
+		await notice.getByRole('button', { name: 'Kalan adımları bırak…' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('old container of shop-db');
+		await expect(confirm).toContainText('yerinde kalır');
+		await expectNoOverflow(page);
+		await confirm.getByRole('button', { name: 'Adımları bırak', exact: true }).click();
+		await expect(page.getByText('Kalan adımlar bırakıldı')).toBeVisible();
+		await expect(notice).toHaveCount(0);
+		expect(auditActions()).toContain('backups.restore.drop');
+	} finally {
+		withDb((db) => db.prepare("delete from setting where key = 'restore_journal'").run());
+	}
+});
+
 ownTest(
 	'every backups tab and dialog fits the screen without sideways scrolling',
 	{ tag: '@phone' },
