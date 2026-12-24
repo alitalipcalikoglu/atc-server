@@ -7,7 +7,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { imageRepo } from '#lib/docker-image.js';
 import { Cached } from '#lib/server/cache.js';
 import { streamOp } from '#lib/server/agent/stream.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { noStopFromHere, startJob, type Job } from '#lib/server/jobs.js';
 import { imageInUse } from '#lib/docker.js';
 import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
@@ -721,7 +721,7 @@ export function placeContainer(
 export function createContainer(input: ContainerCreateInput): Job {
 	return startJob(
 		`${DOCKER_CREATE_JOB}:${input.name}`,
-		async (emit) => {
+		async (emit, signal) => {
 			if (fake()) {
 				if (fakeFind(input.name)) throw new Error(`container ${input.name} already exists`);
 				emit(`Pulling ${input.image}`);
@@ -747,6 +747,7 @@ export function createContainer(input: ContainerCreateInput): Job {
 				{ image: input.image },
 				{
 					timeoutMs: 30 * 60_000,
+					signal,
 					onEvent: (event, data) => {
 						if (event !== 'progress') return;
 						const p = data as { id?: string; status: string };
@@ -756,12 +757,14 @@ export function createContainer(input: ContainerCreateInput): Job {
 					}
 				}
 			);
+			// the image is here: from now on a container is being made
+			noStopFromHere(signal);
 			emit(`Creating ${input.name}`);
 			const r = await placeContainer(input);
 			emit(`Started ${input.name} (${r.id})`);
 			return { ok: true, id: r.id };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
@@ -792,7 +795,7 @@ export function recreateContainer(
 ): Job {
 	return startJob(
 		`${DOCKER_RECREATE_JOB}:${current.name}`,
-		async (emit) => {
+		async (emit, signal) => {
 			if (fake()) {
 				const c = fakeFind(current.id);
 				if (!c) throw new Error('not found');
@@ -815,7 +818,13 @@ export function recreateContainer(
 				return { ok: true };
 			}
 			emit(`Pulling ${input.image}`);
-			await agent.call('docker.image.pull', { image: input.image }, { timeoutMs: 30 * 60_000 });
+			await agent.call(
+				'docker.image.pull',
+				{ image: input.image },
+				{ timeoutMs: 30 * 60_000, signal }
+			);
+			// the image is here: from now on the container is being replaced
+			noStopFromHere(signal);
 			const { state, mounts } = await agent.call(
 				'docker.container.inspect',
 				{ id: current.id },
@@ -835,7 +844,7 @@ export function recreateContainer(
 			emit(`Started ${current.name} (${r.id})`);
 			return { ok: true, id: r.id };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
@@ -844,6 +853,17 @@ export function fakeCompose(): Map<string, string> {
 	return fakeState.compose;
 }
 export function fakeComposeUp(project: string, services: string[]): void {
+	// the data of the project, which stays when it is taken down without its volumes
+	const data = `${project}_data`;
+	if (services.length && !fakeState.volumes.some((v) => v.name === data))
+		fakeState.volumes.push({
+			name: data,
+			driver: 'local',
+			mountpoint: `/var/lib/docker/volumes/${data}/_data`,
+			created: new Date().toISOString(),
+			labels: { 'com.docker.compose.project': project },
+			inUse: true
+		});
 	for (const svc of services)
 		if (!fakeFind(`${project}-${svc}-1`))
 			fakeAddManaged({
@@ -864,43 +884,55 @@ export function fakeImagesCurrent(project: string): void {
 	for (const c of fakeState.containers.values())
 		if (c.composeProject === project) c.imageUpdate = false;
 }
-export function fakeComposeDown(project: string): void {
+export function fakeComposeDown(project: string, volumes = false): void {
 	for (const c of [...fakeState.containers.values()])
 		if (c.composeProject === project) fakeState.containers.delete(c.id);
+	fakeState.volumes = fakeState.volumes.flatMap((v) =>
+		v.labels['com.docker.compose.project'] !== project
+			? [v]
+			: volumes
+				? []
+				: [{ ...v, inUse: false }]
+	);
 }
 
 export function pullImage(image: string): Job {
-	return startJob(`${DOCKER_PULL_JOB}:${image}`, async (emit) => {
-		if (fake()) {
-			emit(`Pulling ${image}`);
-			emit('Status: Downloaded newer image');
-			const tag = image.includes(':') ? image : `${image}:latest`;
-			if (!fakeState.images.some((i) => i.tags.includes(tag)))
-				fakeState.images.push({
-					id: `pull${fakeState.images.length}`.padEnd(12, '0'),
-					tags: [tag],
-					size: 12_000_000,
-					created: new Date().toISOString(),
-					dangling: false
-				});
-			return { ok: true, image };
-		}
-		let last = '';
-		return agent.call(
-			'docker.image.pull',
-			{ image },
-			{
-				timeoutMs: 30 * 60_000,
-				onEvent: (event, data) => {
-					if (event !== 'progress') return;
-					const p = data as { status: string; id?: string; current?: number; total?: number };
-					const line = p.id
-						? `${p.id}: ${p.status}${p.total ? ` ${Math.round(((p.current ?? 0) / p.total) * 100)}%` : ''}`
-						: p.status;
-					if (line !== last) emit(line);
-					last = line;
-				}
+	return startJob(
+		`${DOCKER_PULL_JOB}:${image}`,
+		async (emit, signal) => {
+			if (fake()) {
+				emit(`Pulling ${image}`);
+				emit('Status: Downloaded newer image');
+				const tag = image.includes(':') ? image : `${image}:latest`;
+				if (!fakeState.images.some((i) => i.tags.includes(tag)))
+					fakeState.images.push({
+						id: `pull${fakeState.images.length}`.padEnd(12, '0'),
+						tags: [tag],
+						size: 12_000_000,
+						created: new Date().toISOString(),
+						dangling: false
+					});
+				return { ok: true, image };
 			}
-		);
-	});
+			let last = '';
+			return agent.call(
+				'docker.image.pull',
+				{ image },
+				{
+					timeoutMs: 30 * 60_000,
+					signal,
+					onEvent: (event, data) => {
+						if (event !== 'progress') return;
+						const p = data as { status: string; id?: string; current?: number; total?: number };
+						const line = p.id
+							? `${p.id}: ${p.status}${p.total ? ` ${Math.round(((p.current ?? 0) / p.total) * 100)}%` : ''}`
+							: p.status;
+						if (line !== last) emit(line);
+						last = line;
+					}
+				}
+			);
+		},
+		{ cancellable: true }
+	);
 }

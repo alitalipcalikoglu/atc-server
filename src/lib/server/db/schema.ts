@@ -935,8 +935,33 @@ export const storeInstall = sqliteTable('store_install', {
 	 * install or update): a rollback brings back exactly these, even when their tags moved on.
 	 */
 	images: text('images'),
+	/**
+	 * SHA-256 of the compose file as the panel wrote it at the install or the last update: a file
+	 * that no longer has it was edited by hand, and an update says so before it replaces it.
+	 */
+	fileHash: text('file_hash'),
+	/**
+	 * An update that has begun and not ended, encrypted JSON (`UpdateJournal`): the compose file,
+	 * the `.env` and the images from before it. Written before anything changes, so a panel that
+	 * ends half way knows at its next start what to put back.
+	 */
+	pendingUpdate: text('pending_update'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
+});
+
+/**
+ * The answers of an app that was removed with its data kept, by the name of its stack: the
+ * passwords its volumes were made with. An app installed again under that name gets them back;
+ * database images set a password only on an empty volume, so new ones would lock it out of its
+ * own data.
+ */
+export const storeKept = sqliteTable('store_kept', {
+	stack: text('stack').primaryKey(),
+	source: text('source').notNull(),
+	templateId: text('template_id').notNull(),
+	valuesEnc: text('values_enc').notNull(),
+	removedAt: text('removed_at').notNull()
 });
 
 /** Store templates written in the panel; the template (compose included) as JSON. */

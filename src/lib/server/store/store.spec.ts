@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { notificationEvent, stack, storeInstall } from '#lib/server/db/schema.js';
 import {
@@ -16,6 +16,9 @@ import {
 	builtinCount,
 	builtinTemplates,
 	checkStoreUpdates,
+	editedByHand,
+	fileHash,
+	recoverStoreUpdates,
 	storeWorkRunning,
 	composeImages,
 	envFile,
@@ -26,8 +29,8 @@ import {
 	updateInstall,
 	type UpdateSteps
 } from './store.js';
-import { encryptSecret } from '#lib/server/crypto.js';
-import { follow, resetJobs, startJob } from '#lib/server/jobs.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { cancelJob, follow, resetJobs, startJob } from '#lib/server/jobs.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 
 let db: Db;
@@ -325,7 +328,8 @@ describe('image updates', () => {
 
 	describe('update of an install', () => {
 		const D = `sha256:${'a'.repeat(64)}`;
-		const install = () => {
+		const NOW = 'services:\n  ghost:\n    image: ghost:5\n';
+		const install = (over: Partial<typeof storeInstall.$inferInsert> = {}) => {
 			const at = new Date().toISOString();
 			db.insert(stack).values({ name: 'blog', dir: '/x/blog', createdAt: at, updatedAt: at }).run();
 			db.insert(storeInstall)
@@ -338,27 +342,35 @@ describe('image updates', () => {
 					version: '0.1.0',
 					valuesEnc: encryptSecret('{}'),
 					createdAt: at,
-					updatedAt: at
+					updatedAt: at,
+					...over
 				})
 				.run();
 			return db.select().from(storeInstall).get()!;
 		};
+		const saved = () => db.select().from(storeInstall).get()!;
 		const job = (fail?: string) =>
 			startJob(`t-${Math.random()}`, () =>
 				fail ? Promise.reject(new Error(fail)) : Promise.resolve({ ok: true })
 			);
-		const steps = (over: Partial<UpdateSteps> = {}) => {
+		/** `fails`: the starts that fail, in order (the first is the update, the second the way back). */
+		const steps = (over: Partial<UpdateSteps> = {}, fails: (string | undefined)[] = []) => {
 			const did: string[] = [];
+			let runs = 0;
 			const s: UpdateSteps = {
 				backup: () => (did.push('backup'), job()),
-				current: () =>
-					Promise.resolve({ compose: 'services:\n  ghost:\n    image: ghost:5\n', env: "A='1'\n" }),
+				current: () => Promise.resolve({ compose: NOW, env: "A='1'\n" }),
 				pins: () => Promise.resolve({ ghost: `ghost@${D}` }),
+				prepare: () => (did.push('prepare'), Promise.resolve()),
+				keep: (compose) => (
+					did.push(`keep ${compose.split('image: ')[1]?.trim()}`),
+					Promise.resolve()
+				),
 				write: (compose, env) => (
 					did.push(`write ${compose.split('image: ')[1]?.trim()} ${env.trim()}`),
 					Promise.resolve()
 				),
-				run: (verb) => (did.push(verb), job()),
+				run: (verb) => (did.push(verb), job(fails[runs++])),
 				resolved: () => Promise.resolve(null),
 				...over
 			};
@@ -377,71 +389,199 @@ describe('image updates', () => {
 				'backup not complete, nothing was changed: backup failed: local (docker blog/db)'
 			);
 			expect(did).toEqual(['backup']);
-			expect(db.select().from(storeInstall).get()?.version).toBe('0.1.0');
+			expect(saved().version).toBe('0.1.0');
+		});
+
+		// audit 2026-12-23: the images came after the file was written, and nothing was kept of it
+		it('brings the new images first, keeps the replaced files and then writes and starts', async () => {
+			resetJobs();
+			const { s, did } = steps();
+			await end(updateInstall(install(), false, db, s));
+			expect(did[0]).toBe('prepare');
+			expect(did[1]).toBe('keep ghost:5');
+			expect(did[2]).toMatch(/^write /);
+			expect(did.slice(3)).toEqual(['up']);
 		});
 
 		// a failed update left the new compose file and half-pulled images behind
 		it('rolls back to the previous files and images by digest when the update fails', async () => {
 			resetJobs();
 			const row = install();
-			const { s, did } = steps({
-				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
-			});
+			const { s, did } = steps({}, ['web keeps starting and ending']);
 			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(
-				'update failed and was rolled back to 0.1.0 with its previous images: pull failed'
+				'update failed and was rolled back to 0.1.0 with its previous images: web keeps starting and ending'
 			);
-			expect(did[1]).toBe('update');
+			expect(did[3]).toBe('up');
 			// the old file, with the image it ran pinned, and the old .env
-			expect(did.slice(2)).toEqual([`write ghost@${D} A='1'`, 'up']);
-			expect(db.select().from(storeInstall).get()?.version).toBe('0.1.0');
+			expect(did.slice(4)).toEqual([`write ghost@${D} A='1'`, 'up']);
+			expect(saved().version).toBe('0.1.0');
+			expect(saved().pendingUpdate).toBeNull();
+			// the file on the disk is the pinned one: it is not taken for an edit by hand next time
+			expect(editedByHand(saved(), NOW.replace('ghost:5', `ghost@${D}`))).toBe(false);
 		});
 
 		// review: a service written on one line (`ghost: *base`) kept its tag on the way back, and
 		// started the version whose update had just failed
 		it('starts nothing on the way back when an image cannot be pinned', async () => {
 			resetJobs();
-			const { s, did } = steps({
-				current: () =>
-					Promise.resolve({
-						compose: 'x-base: &base\n  image: ghost:5\nservices:\n  ghost: *base\n',
-						env: ''
-					}),
-				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
-			});
+			const { s, did } = steps(
+				{
+					current: () =>
+						Promise.resolve({
+							compose: 'x-base: &base\n  image: ghost:5\nservices:\n  ghost: *base\n',
+							env: ''
+						})
+				},
+				['start failed']
+			);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
 				'the rollback failed too: images not pinned: ghost'
 			);
-			expect(did.slice(2)).toEqual([]);
+			expect(did.slice(4)).toEqual([]);
 		});
 
 		// review: what the line reader missed, compose's own reading of the file finds
 		it('starts nothing on the way back when compose would not run the pinned images', async () => {
 			resetJobs();
-			const { s, did } = steps({
-				resolved: () => Promise.resolve({ ghost: 'ghost:5' }),
-				run: (verb) => (did.push(verb), job(verb === 'update' ? 'pull failed' : undefined))
-			});
+			const { s, did } = steps({ resolved: () => Promise.resolve({ ghost: 'ghost:5' }) }, [
+				'start failed'
+			]);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
 				'the rollback failed too: images not pinned: ghost'
 			);
-			expect(did.at(-1)).not.toBe('up');
+			expect(did.filter((d) => d === 'up')).toHaveLength(1);
 		});
 
-		it('says so when the way back fails as well', async () => {
+		it('says so when the way back fails as well, and keeps what it needs to try again', async () => {
 			resetJobs();
-			const { s } = steps({ run: () => job('engine gone') });
+			const { s } = steps({}, ['engine gone', 'engine gone']);
 			await expect(end(updateInstall(install(), false, db, s))).rejects.toThrow(
 				'update failed (engine gone) and the rollback failed too: engine gone'
 			);
+			expect(saved().pendingUpdate).not.toBeNull();
 		});
 
-		it('writes down the digests of the new version', async () => {
+		it('writes down the digests and the file of the new version', async () => {
 			resetJobs();
 			const { s } = steps();
 			await end(updateInstall(install(), true, db, s));
-			const row = db.select().from(storeInstall).get()!;
+			const row = saved();
 			expect(row.version).not.toBe('0.1.0');
 			expect(JSON.parse(row.images!)).toEqual({ ghost: `ghost@${D}` });
+			expect(row.fileHash).toBe(fileHash(findTemplate('builtin/ghost', db)!.template.compose));
+			expect(row.pendingUpdate).toBeNull();
+		});
+
+		// audit 2026-12-23: newer images of the same version rewrote the file from the template
+		it('leaves the file alone when only the images are newer', async () => {
+			resetJobs();
+			const version = findTemplate('builtin/ghost', db)!.template.version;
+			const { s, did } = steps();
+			await end(updateInstall(install({ version, fileHash: 'not-this-file' }), false, db, s));
+			expect(did).toEqual(['update']);
+			expect(saved().fileHash).toBe('not-this-file');
+		});
+
+		// audit 2026-12-23: a file edited by hand was replaced without a word
+		it('does not replace a file edited by hand until the admin has seen it', async () => {
+			resetJobs();
+			const row = install({ fileHash: fileHash('services: {}\n') });
+			const { s, did } = steps();
+			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow(/elle değiştirilmiş/);
+			expect(did).toEqual([]);
+			expect(saved().pendingUpdate).toBeNull();
+			resetJobs();
+			await end(updateInstall(row, false, db, s, { overwrite: true }));
+			expect(did).toContain('keep ghost:5');
+			// a file that is the one the panel wrote asks nothing
+			expect(editedByHand({ fileHash: fileHash(NOW) }, NOW)).toBe(false);
+			expect(editedByHand({ fileHash: null }, NOW)).toBe(false);
+		});
+
+		// audit 2026-12-23: a store update could not be stopped, whatever it waited for
+		it('can be given up while the images come, and has changed nothing then', async () => {
+			resetJobs();
+			const { s, did } = steps({
+				prepare: (_c, _e, _emit, signal) =>
+					new Promise((_done, fail) =>
+						signal.addEventListener('abort', () => fail(new Error('cancelled')))
+					)
+			});
+			const j = updateInstall(install(), false, db, s);
+			expect(j.cancellable).toBe(true);
+			await new Promise((r) => setTimeout(r, 20));
+			expect(cancelJob(j.id)).toBe(true);
+			await expect(end(j)).rejects.toThrow();
+			expect(did).toEqual([]);
+			expect(saved().pendingUpdate).toBeNull();
+			expect(saved().version).toBe('0.1.0');
+		});
+
+		it('cannot be stopped any more once the files change', async () => {
+			resetJobs();
+			let open = (): void => undefined;
+			const { s } = steps({
+				write: () => new Promise<void>((done) => (open = done))
+			});
+			const j = updateInstall(install(), false, db, s);
+			await vi.waitFor(() => expect(j.cancellable).toBe(false));
+			expect(cancelJob(j.id)).toBe(false);
+			// what the way back needs is on the disk before the first file is written
+			const journal = JSON.parse(decryptSecret(saved().pendingUpdate!)) as { compose: string };
+			expect(journal.compose).toBe(NOW);
+			open();
+			await end(j);
+		});
+
+		// audit 2026-12-23: a second try took the half-new state for "the previous version"
+		it('goes back to the version from before the first try, not to what a cut one left', async () => {
+			resetJobs();
+			const first = {
+				version: '0.1.0',
+				compose: 'services:\n  ghost:\n    image: ghost:4\n',
+				env: "A='old'\n",
+				pins: { ghost: `ghost@sha256:${'b'.repeat(64)}` },
+				at: '2026-12-01T00:00:00.000Z'
+			};
+			const row = install({ pendingUpdate: encryptSecret(JSON.stringify(first)) });
+			const { s, did } = steps({}, ['start failed']);
+			await expect(end(updateInstall(row, false, db, s))).rejects.toThrow('rolled back to 0.1.0');
+			expect(did.slice(4)).toEqual([`write ghost@sha256:${'b'.repeat(64)} A='old'`, 'up']);
+		});
+
+		// audit 2026-12-23: a panel that ended half way through an update left the stack as it was
+		it('is put back at the next start of the panel, and the admin is told', async () => {
+			resetJobs();
+			const journal = {
+				version: '0.1.0',
+				compose: NOW,
+				env: "A='1'\n",
+				pins: { ghost: `ghost@${D}` },
+				at: '2026-12-01T00:00:00.000Z'
+			};
+			install({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
+			const { s, did } = steps();
+			const jobs = recoverStoreUpdates(db, () => s);
+			expect(jobs).toHaveLength(1);
+			await end(jobs[0]!);
+			expect(did).toEqual([`write ghost@${D} A='1'`, 'up']);
+			expect(saved().pendingUpdate).toBeNull();
+			expect(saved().version).toBe('0.1.0');
+			const told = db.select().from(notificationEvent).all();
+			expect(told.map((e) => [e.kind, e.severity])).toEqual([['store.update', 'warning']]);
+			// nothing to put back: nothing is started
+			resetJobs();
+			expect(recoverStoreUpdates(db, () => s)).toEqual([]);
+		});
+
+		it('keeps its record when it cannot be put back, and says that too', async () => {
+			resetJobs();
+			const journal = { version: '0.1.0', compose: NOW, env: '', pins: {}, at: '' };
+			install({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
+			const { s } = steps({}, ['engine gone']);
+			await expect(end(recoverStoreUpdates(db, () => s)[0]!)).rejects.toThrow('engine gone');
+			expect(saved().pendingUpdate).not.toBeNull();
+			expect(db.select().from(notificationEvent).all()[0]?.severity).toBe('critical');
 		});
 	});
 });

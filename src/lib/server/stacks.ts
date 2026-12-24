@@ -94,39 +94,34 @@ export async function readCompose(row: StackRow): Promise<string> {
 	return r.content;
 }
 
+/**
+ * Writes the `.env` (when given) and the compose file. `createOnly`: a file that is there already
+ * is somebody's and is not written over; the call ends with `conflict`. `wrote` gets every file
+ * that was written.
+ */
 async function writeCompose(
 	dir: string,
 	yaml: string,
 	env?: string,
-	via: AgentLike = agent
+	via: AgentLike = agent,
+	createOnly = false,
+	wrote: string[] = []
 ): Promise<void> {
 	if (fake()) return;
 	await via
 		.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 })
 		.catch(() => undefined);
-	if (env !== undefined)
+	const write = async (name: string, content: string, mode: number): Promise<void> => {
+		const path = `${dir}/${name}`;
 		await via.call(
 			'fs.write',
-			{
-				path: `${dir}/${STACK_ENV}`,
-				content: env,
-				encoding: 'utf8',
-				mode: 0o600,
-				createOnly: false
-			},
+			{ path, content, encoding: 'utf8', mode, createOnly },
 			{ timeoutMs: 20_000 }
 		);
-	await via.call(
-		'fs.write',
-		{
-			path: `${dir}/${STACK_FILE}`,
-			content: yaml,
-			encoding: 'utf8',
-			mode: 0o640,
-			createOnly: false
-		},
-		{ timeoutMs: 20_000 }
-	);
+		wrote.push(path);
+	};
+	if (env !== undefined) await write(STACK_ENV, env, 0o600);
+	await write(STACK_FILE, yaml, 0o640);
 }
 
 /** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
@@ -180,7 +175,10 @@ export async function validateCompose(
 
 /**
  * Creates the directory and file (and the `.env` when given); the caller starts `up` as a job
- * afterwards. A file the agent refuses leaves no directory behind.
+ * afterwards. A file the agent refuses leaves nothing behind. The name is taken before anything is
+ * written, and nothing that is there is written over: of two installs under one name sent at the
+ * same moment, the second replaced the `.env` of the first with passwords of its own and then
+ * failed, so the containers were made with passwords the panel never recorded (audit 2026-12-23).
  */
 export async function createStack(
 	name: string,
@@ -188,33 +186,72 @@ export async function createStack(
 	env?: string,
 	via: AgentLike = agent
 ): Promise<StackRow> {
-	if (getDb().select().from(stack).where(eq(stack.name, name)).get())
+	const db = getDb();
+	if (db.select().from(stack).where(eq(stack.name, name)).get())
 		throw new StackError('exists', `stack ${name} exists`);
 	const dir = `${STACKS_DIR()}/${name}`;
+	const now = new Date().toISOString();
+	const row: StackRow = { name, dir, createdAt: now, updatedAt: now };
+	// in the same turn as the look above: no other request comes between the two
+	db.insert(stack).values(row).run();
 	// a folder that was there before this call is somebody's: it is not removed with a refused file
-	const made =
-		!fake() &&
-		(await via.call('fs.stat', { path: dir }, { timeoutMs: 20_000 }).then(
-			() => false,
-			(e: unknown) => (e as { code?: string }).code === 'not_found'
-		));
+	let made = false;
+	const wrote: string[] = [];
 	try {
-		await writeCompose(dir, yaml, env, via);
+		made =
+			!fake() &&
+			(await via.call('fs.stat', { path: dir }, { timeoutMs: 20_000 }).then(
+				() => false,
+				(e: unknown) => (e as { code?: string }).code === 'not_found'
+			));
+		await writeCompose(dir, yaml, env, via, true, wrote).catch((e: unknown) => {
+			if ((e as { code?: string }).code === 'conflict')
+				throw new StackError('exists', `stack ${name}: its folder has a compose file already`);
+			throw e;
+		});
 		await validateCompose({ name, dir }, yaml, { via });
 	} catch (e) {
+		db.delete(stack).where(eq(stack.name, name)).run();
 		// with or without an `.env`: the panel's own form gives none, and every refused stack left
 		// its folder behind (audit 2026-12-23)
-		if (made)
-			await via
-				.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 60_000 })
-				.catch(() => undefined);
+		await dropFiles(dir, made, wrote, via);
 		throw e;
 	}
 	if (fake()) fakeCompose().set(name, yaml);
-	const now = new Date().toISOString();
-	const row: StackRow = { name, dir, createdAt: now, updatedAt: now };
-	getDb().insert(stack).values(row).run();
+	madeFolders.add(dir);
+	if (!made) madeFolders.delete(dir);
 	return row;
+}
+
+/** The folders this panel made for a stack since it started: `dropStack` removes those whole. */
+const madeFolders = new Set<string>();
+async function dropFiles(
+	dir: string,
+	whole: boolean,
+	files: string[],
+	via: AgentLike
+): Promise<void> {
+	if (fake()) return;
+	const paths = whole ? [dir] : files;
+	if (paths.length)
+		await via
+			.call('fs.delete', { paths, recursive: whole }, { timeoutMs: 60_000 })
+			.catch(() => undefined);
+}
+
+/**
+ * Takes back a stack that was made and never started: its files and its record, without a job.
+ * For a caller whose next step failed (the site of a store app, a job that could not start).
+ */
+export async function dropStack(row: StackRow, via: AgentLike = agent): Promise<void> {
+	await dropFiles(
+		row.dir,
+		madeFolders.delete(row.dir),
+		[`${row.dir}/${STACK_FILE}`, `${row.dir}/${STACK_ENV}`],
+		via
+	);
+	if (fake()) fakeCompose().delete(row.name);
+	getDb().delete(stack).where(eq(stack.name, row.name)).run();
 }
 
 /** Rewrites the file (and the `.env` when given) after validating it; the caller starts `up`. */
@@ -262,6 +299,77 @@ export async function updateStack(
 		.set({ updatedAt: new Date().toISOString() })
 		.where(eq(stack.name, row.name))
 		.run();
+}
+
+/** The copies of the files an update of a store app replaced, beside them. */
+export const PREVIOUS = '.previous';
+export async function keepPrevious(
+	row: StackRow,
+	yaml: string,
+	env: string,
+	via: AgentLike = agent
+): Promise<void> {
+	if (fake()) return;
+	for (const [name, content, mode] of [
+		[STACK_FILE, yaml, 0o640],
+		[STACK_ENV, env, 0o600]
+	] as const)
+		await via.call(
+			'fs.write',
+			{
+				path: `${row.dir}/${name}${PREVIOUS}`,
+				content,
+				encoding: 'utf8',
+				mode,
+				createOnly: false
+			},
+			{ timeoutMs: 20_000 }
+		);
+}
+
+/**
+ * Judges a file a stack is about to get and brings and builds its images, while the stack runs on
+ * with the file it has: what takes the time, and can be given up, is done before anything changes.
+ */
+export async function prepareStack(
+	row: StackRow,
+	yaml: string,
+	env: string,
+	emit: (line: string) => void,
+	signal: AbortSignal,
+	via: AgentLike = agent
+): Promise<void> {
+	if (fake()) return validateCompose(row, yaml);
+	const mark = randomBytes(6).toString('hex');
+	const file = `.compose-new-${mark}.yaml`;
+	const envFile = `.env-new-${mark}`;
+	const temps = [file, envFile].map((f) => `${row.dir}/${f}`);
+	try {
+		await via.call(
+			'fs.write',
+			{ path: temps[0], content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
+			{ timeoutMs: 20_000 }
+		);
+		await via.call(
+			'fs.write',
+			{ path: temps[1], content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
+			{ timeoutMs: 20_000 }
+		);
+		await validateCompose(row, yaml, { via, file, envFile });
+		await needRoom(...(await dockerFolders(via)));
+		for (const verb of ['pull', 'build'] as const) {
+			emit(`docker compose -p ${row.name} ${verb}`);
+			await via.call(
+				'docker.compose',
+				{ project: row.name, dir: row.dir, file, envFile, verb, removeVolumes: false },
+				{ idleMs: STACK_IDLE_MS, signal, onEvent: (_event, data) => emit(lineOf(data)) }
+			);
+		}
+	} finally {
+		await via
+			.call('fs.delete', { paths: temps, recursive: false }, { timeoutMs: 20_000 })
+			.catch(() => undefined);
+	}
 }
 
 /**
@@ -334,7 +442,7 @@ async function runStack(
 	if (fake() || !starts) noStop();
 	if (fake()) {
 		emit(`docker compose -p ${row.name} ${verb}${removeVolumes ? ' -v' : ''}`);
-		fakeStack(row.name, verb, emit);
+		fakeStack(row.name, verb, emit, removeVolumes);
 		return { ok: true };
 	}
 	if (!starts) {
@@ -424,9 +532,15 @@ async function watchServices(
 	}
 }
 
-function fakeStack(name: string, verb: StackVerb, emit: (line: string) => void): void {
+function fakeStack(
+	name: string,
+	verb: StackVerb,
+	emit: (line: string) => void,
+	removeVolumes = false
+): void {
 	const services = composeServices(fakeCompose().get(name) ?? '');
-	if (verb === 'down' || verb === 'restart') fakeComposeDown(name);
+	if (verb === 'down') fakeComposeDown(name, removeVolumes);
+	if (verb === 'restart') fakeComposeDown(name);
 	if (verb === 'up' || verb === 'restart') fakeComposeUp(name, services);
 	if (verb === 'update') fakeImagesCurrent(name);
 	const done = { up: 'Started', restart: 'Started', down: 'Removed', update: 'Pulled' }[verb];
@@ -451,7 +565,7 @@ export function deleteStack(
 			noStopFromHere(signal);
 			emit(`docker compose -p ${row.name} down${removeVolumes ? ' -v' : ''}`);
 			if (fake()) {
-				fakeComposeDown(row.name);
+				fakeComposeDown(row.name, removeVolumes);
 				fakeCompose().delete(row.name);
 			} else {
 				await via

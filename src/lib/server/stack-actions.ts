@@ -9,6 +9,7 @@ import {
 	composeServices,
 	createStack,
 	deleteStack,
+	dropStack,
 	getStack,
 	MAX_COMPOSE_BYTES,
 	stackJob,
@@ -16,6 +17,10 @@ import {
 	updateStack
 } from '#lib/server/stacks.js';
 import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
+import { getInstall, removeInstall, storeWorkRunning } from '#lib/server/store/store.js';
+import { needHeavyPlace } from '#lib/server/jobs.js';
+import { BusyError } from '#lib/server/busy.js';
+import { STACK_JOB } from '#lib/server/stacks.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'docker';
@@ -31,6 +36,7 @@ function stackErrorOutcome(kind: string, e: unknown): Outcome {
 			compose: m.docker_stack_error_compose({ detail: e.message })
 		});
 	}
+	if (e instanceof BusyError) return invalid(kind, e.message);
 	return invalid(kind, e instanceof Error ? e.message : String(e));
 }
 
@@ -50,6 +56,8 @@ export async function createStackAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('createStack', m.docker_error_invalid(), { name: m.docker_stack_error_name() });
 	let row;
 	try {
+		// before anything is written: a job that cannot start would leave a stack that never ran
+		needHeavyPlace(`${STACK_JOB}:${name}`);
 		row = await createStack(name, compose);
 	} catch (e) {
 		return stackErrorOutcome('createStack', e);
@@ -63,6 +71,8 @@ export async function createStackAction(event: RequestEvent): Promise<Outcome> {
 		m.docker_stack_error_running(),
 		{ services: composeServices(compose).length }
 	);
+	// the job did not start: the stack that was made for it is taken back
+	if (!outcome.ok) await dropStack(row);
 	return outcome.ok ? { ...outcome, name } : outcome;
 }
 
@@ -78,6 +88,7 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 			compose: m.docker_stack_error_compose_empty()
 		});
 	const { name, compose } = parsed.data;
+	if (storeWorkRunning(name)) return invalid('updateStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
 		await updateStack(row, compose);
@@ -110,6 +121,9 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('stackVerb', m.docker_error_invalid());
 	const { name, verb } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
+	// an install or update of the store that is at work on this stack: a second hand on it made
+	// the update fail after it had written its file, and its way back with it (audit 2026-12-23)
+	if (storeWorkRunning(name)) return invalid('stackVerb', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
 		const outcome = startAudited(
@@ -143,14 +157,20 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	const forget = parsed.data.forget === '1';
+	if (storeWorkRunning(name)) return invalid('deleteStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
+		// an app of the store: its site and its record go with it, and its answers stay with its data
+		const install = getInstall(name);
 		const outcome = startAudited(
 			event,
 			AREA,
 			'stack.delete',
 			name,
-			() => deleteStack(row, removeVolumes, { forget }),
+			() =>
+				install
+					? removeInstall(install, removeVolumes, undefined, { forget })
+					: deleteStack(row, removeVolumes, { forget }),
 			m.docker_stack_error_running(),
 			{ removeVolumes, forget }
 		);

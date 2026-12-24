@@ -36,5 +36,9 @@ export const findingLabels: Record<
 	security_opt: m.store_review_security_opt,
 	docker_socket: m.store_review_docker_socket,
 	host_path: m.store_review_host_path,
-	project_path: m.store_review_project_path
+	project_path: m.store_review_project_path,
+	refused: m.store_review_setting_refused,
+	unreadable: m.store_review_unreadable,
+	outside: m.store_review_outside,
+	image_tag: m.store_review_image_tag
 };

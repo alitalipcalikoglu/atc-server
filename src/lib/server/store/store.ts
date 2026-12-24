@@ -2,21 +2,33 @@
 // installed as compose stacks. The answers live in the stack's `.env` (0600) and, encrypted with
 // APP_KEY, in `store_install`, so an update can write the file again with the template's new version.
 import { say } from '#lib/server/notify/text.js';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { appName } from '#lib/brand.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting } from '#lib/server/settings.js';
-import { stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { stack, storeInstall, storeKept, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { listContainers } from '#lib/server/docker.js';
+import { listContainers, listVolumes } from '#lib/server/docker.js';
 import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
-import { notPinned, pinImages, reviewCompose } from '#lib/server/store/compose-import.js';
+import { notPinned, pinImages } from '#lib/server/store/compose-import.js';
+import { learnReview, reviewOf as reviewOfFile } from '#lib/server/store/compose-review.js';
+import * as m from '#lib/paraglide/messages.js';
 import { stackPins, type ImagePins } from '#lib/server/image-pins.js';
-import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import {
+	cancelJob,
+	follow,
+	needHeavyPlace,
+	noStopFromHere,
+	runningJob,
+	startJob,
+	type Job
+} from '#lib/server/jobs.js';
+import { JOB_STOPPED } from '#lib/jobs.js';
+import { log } from '#lib/server/log.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
 import {
@@ -34,7 +46,10 @@ import { resolveContainerSites } from '#lib/server/container-sites.js';
 import {
 	createStack,
 	deleteStack,
+	dropStack,
 	getStack,
+	keepPrevious,
+	prepareStack,
 	MAX_COMPOSE_BYTES,
 	readCompose,
 	STACK_ENV,
@@ -144,7 +159,31 @@ export function findTemplate(ref: string, db: Db = getDb()): SourcedTemplate | u
 
 /** The built-in templates are reviewed with the panel; an own or imported one is shown its review. */
 export const reviewOf = (source: StoreSource, t: Pick<StoreTemplate, 'compose'>) =>
-	source === 'custom' ? reviewCompose(t.compose) : [];
+	source === 'custom' ? reviewOfFile(t.compose) : [];
+
+/** How long a page waits for the agent's reviews; the rest are made by the next page that asks. */
+const REVIEW_WAIT_MS = 2500;
+/**
+ * Has the agent review the own templates among `list` that it has not reviewed yet, with made-up
+ * answers in place of the ones an install would ask for. A failure leaves the reading of the text.
+ */
+export async function learnReviews(
+	list: Pick<SourcedTemplate, 'source' | 'template'>[]
+): Promise<void> {
+	const all = (async () => {
+		for (const { source, template: t } of list) {
+			if (source !== 'custom') continue;
+			const env = envFile({
+				...resolveAnswers(t, {}).values,
+				...panelValues('review', t.web ? 'review.example' : null)
+			});
+			await learnReview(t.compose, env).catch(() => undefined);
+		}
+	})();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	await Promise.race([all, new Promise((done) => (timer = setTimeout(done, REVIEW_WAIT_MS)))]);
+	clearTimeout(timer);
+}
 
 function itemOf(
 	{ source, sourceName, template: t }: SourcedTemplate,
@@ -219,7 +258,8 @@ export function searchStore(
 export type InstallRow = typeof storeInstall.$inferSelect;
 export class StoreError extends Error {
 	constructor(
-		readonly code: 'not_found' | 'exists' | 'answers' | 'domain' | 'domain_taken' | 'running',
+		readonly code:
+			'not_found' | 'exists' | 'answers' | 'domain' | 'domain_taken' | 'running' | 'old_data',
 		message: string,
 		readonly fields: Record<string, string> = {}
 	) {
@@ -269,7 +309,8 @@ export function resolveAnswers(
 	const values: Record<string, string> = {};
 	const generated: string[] = [];
 	for (const f of t.fields) {
-		const v = (given[f.key] ?? previous[f.key] ?? '').trim();
+		// a field left empty is not an answer: what was answered before stands
+		const v = (given[f.key] ?? '').trim() || (previous[f.key] ?? '').trim();
 		if (v !== '') values[f.key] = v;
 		else if (f.type === 'password' && f.generate) {
 			values[f.key] = generateSecret();
@@ -298,7 +339,37 @@ export type InstallResult = {
 	secrets: { key: string; label: string; value: string }[];
 	/** The site's address with its scheme, when a domain was given. */
 	site: string | null;
+	/** Installed with the answers of an app removed earlier under this name, whose data is still here. */
+	kept: boolean;
 };
+
+/** SHA-256 of a compose file as the panel wrote it. */
+export const fileHash = (compose: string): string =>
+	createHash('sha256').update(compose).digest('hex');
+
+/**
+ * What an app removed earlier under this name left behind: its volumes, and its answers when it was
+ * an app of the same template. Answers whose volumes are gone are forgotten here.
+ */
+async function leftBehind(
+	stackName: string,
+	found: SourcedTemplate,
+	db: Db
+): Promise<{ volumes: string[]; values: Record<string, string> | null }> {
+	const volumes = (await listVolumes())
+		.filter((v) => v.labels['com.docker.compose.project'] === stackName)
+		.map((v) => v.name);
+	const kept = db.select().from(storeKept).where(eq(storeKept.stack, stackName)).get();
+	if (volumes.length === 0) {
+		if (kept) db.delete(storeKept).where(eq(storeKept.stack, stackName)).run();
+		return { volumes, values: null };
+	}
+	const same = kept?.source === found.source && kept.templateId === found.template.id;
+	return {
+		volumes,
+		values: same ? (JSON.parse(decryptSecret(kept.valuesEnc)) as Record<string, string>) : null
+	};
+}
 
 export async function installTemplate(
 	input: InstallInput,
@@ -312,7 +383,20 @@ export async function installTemplate(
 	if (Object.keys(problems).length) throw new StoreError('answers', 'answers', problems);
 	if (db.select().from(stack).where(eq(stack.name, input.stack)).get())
 		throw new StoreError('exists', `stack ${input.stack} exists`);
-	const { values, generated } = resolveAnswers(t, input.answers);
+	const kind = `${STORE_JOB}.install:${input.stack}`;
+	// before anything is made: with the line of heavy work full the job could not start, and the
+	// stack, the site and the record stayed behind with passwords nobody was shown (audit 2026-12-23)
+	needHeavyPlace(kind);
+	// Database images set their password on an empty volume only: an app that finds the data of an
+	// earlier one under its name needs the passwords that data was made with.
+	const old = await leftBehind(input.stack, found, db);
+	if (old.volumes.length && !old.values) {
+		const unknown = t.fields.some(
+			(f) => f.type === 'password' && f.generate && !(input.answers[f.key] ?? '').trim()
+		);
+		if (unknown) throw new StoreError('old_data', old.volumes.join(', '));
+	}
+	const { values, generated } = resolveAnswers(t, input.answers, old.values ?? {});
 	const domain = t.web ? input.domain : null;
 	// a domain another site or the panel uses is said before anything is made
 	if (domain && domainConflicts([domain], listSites(db), undefined, panelSite(), db).length)
@@ -321,52 +405,65 @@ export async function installTemplate(
 	// the stack first: its validation rejects a template the agent does not allow before a site exists
 	const row = await createStack(input.stack, t.compose, env);
 	let site: SiteRow | null = null;
-	if (domain && t.web) {
-		try {
-			site = createSite(
-				{
-					name: `${t.name} (${input.stack})`,
-					domains: [domain],
-					kind: 'container',
-					container: `${input.stack}/${t.web.service}`,
-					containerPort: t.web.port,
-					tls: input.https ? 'auto' : 'none',
-					spa: false
-				},
-				db
-			);
-			await applyCaddy();
-		} catch (e) {
-			if (site) deleteSite(site.id, db);
-			deleteStack(row, false, { forget: true });
-			throw new StoreError('domain', e instanceof Error ? e.message : String(e));
+	let job: Job;
+	try {
+		if (domain && t.web) {
+			try {
+				site = createSite(
+					{
+						name: `${t.name} (${input.stack})`,
+						domains: [domain],
+						kind: 'container',
+						container: `${input.stack}/${t.web.service}`,
+						containerPort: t.web.port,
+						tls: input.https ? 'auto' : 'none',
+						spa: false
+					},
+					db
+				);
+				await applyCaddy();
+			} catch (e) {
+				throw new StoreError('domain', e instanceof Error ? e.message : String(e));
+			}
 		}
+		const now = new Date().toISOString();
+		db.insert(storeInstall)
+			.values({
+				stack: input.stack,
+				source: found.source,
+				templateId: t.id,
+				name: t.name,
+				color: t.color,
+				version: t.version,
+				valuesEnc: encryptSecret(JSON.stringify(values)),
+				siteId: site?.id ?? null,
+				fileHash: fileHash(t.compose),
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+		job = startJob(
+			kind,
+			async (emit, signal) => {
+				await follow(stackJob(row, 'up', false, agent, signal), emit);
+				if (site) await resolveContainerSites().then(() => applyCaddy());
+				await recordPins(input.stack, db);
+				return { ok: true };
+			},
+			{ exclusive: true, cancellable: true }
+		);
+	} catch (e) {
+		// nothing runs yet: everything made so far is taken back, so the same name can be tried again
+		db.delete(storeInstall).where(eq(storeInstall.stack, input.stack)).run();
+		if (site) {
+			deleteSite(site.id, db);
+			await applyCaddy().catch((err: unknown) => log.warn({ err }, 'caddy not applied'));
+		}
+		await dropStack(row);
+		throw e;
 	}
-	const now = new Date().toISOString();
-	db.insert(storeInstall)
-		.values({
-			stack: input.stack,
-			source: found.source,
-			templateId: t.id,
-			name: t.name,
-			color: t.color,
-			version: t.version,
-			valuesEnc: encryptSecret(JSON.stringify(values)),
-			siteId: site?.id ?? null,
-			createdAt: now,
-			updatedAt: now
-		})
-		.run();
-	const job = startJob(
-		`${STORE_JOB}.install:${input.stack}`,
-		async (emit) => {
-			await follow(stackJob(row, 'up'), emit);
-			if (site) await resolveContainerSites().then(() => applyCaddy());
-			await recordPins(input.stack, db);
-			return { ok: true };
-		},
-		{ exclusive: true }
-	);
+	// the answers live in the record of the install from here on
+	db.delete(storeKept).where(eq(storeKept.stack, input.stack)).run();
 	const shown = Object.fromEntries(
 		Object.entries(values).filter(([k]) => t.fields.find((f) => f.key === k)?.type !== 'password')
 	);
@@ -382,7 +479,8 @@ export async function installTemplate(
 			label: localText(t.fields.find((f) => f.key === key)!.label, locale),
 			value: values[key]
 		})),
-		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null
+		site: domain ? panelValues(input.stack, domain, input.https).ATC_URL : null,
+		kept: old.values !== null
 	};
 }
 
@@ -411,6 +509,21 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 	if (rows.length === 0) return [];
 	const templates = allTemplates(db);
 	const containers = await listContainers(true).catch(() => []);
+	// only where a new version would replace the file: is it still the one the panel wrote?
+	const edits = new Map<string, { before: string; after: string }>();
+	await Promise.all(
+		rows.map(async (r) => {
+			const t = templates.find(
+				(x) =>
+					templateRef(x.source, x.template.id) ===
+					templateRef(r.source as StoreSource, r.templateId)
+			)?.template;
+			if (!t || r.fileHash === null || !newerVersion(t.version, r.version)) return;
+			const now = await readCompose(getStack(r.stack)).catch(() => null);
+			if (now !== null && editedByHand(r, now))
+				edits.set(r.stack, { before: now, after: t.compose });
+		})
+	);
 	return rows.map((r) => {
 		const ref = templateRef(r.source as StoreSource, r.templateId);
 		const t = templates.find((x) => templateRef(x.source, x.template.id) === ref)?.template;
@@ -429,7 +542,8 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain } : null,
 			installedAt: r.createdAt,
-			review: t ? reviewOf(r.source as StoreSource, t) : []
+			review: t ? reviewOf(r.source as StoreSource, t) : [],
+			edited: edits.get(r.stack) ?? null
 		};
 	});
 }
@@ -442,10 +556,25 @@ export type UpdateSteps = {
 	current: () => Promise<{ compose: string; env: string }>;
 	/** What the stack's containers run now, by digest. */
 	pins: () => Promise<ImagePins>;
+	/**
+	 * Judges the new files and brings their images while the stack runs on with the old ones:
+	 * nothing has changed when this is given up.
+	 */
+	prepare: (
+		compose: string,
+		env: string,
+		emit: (line: string) => void,
+		signal: AbortSignal
+	) => Promise<void>;
+	/** Leaves the files that are about to be replaced beside the new ones (`.previous`). */
+	keep: (compose: string, env: string) => Promise<void>;
 	/** Validates and writes the files. */
 	write: (compose: string, env: string) => Promise<void>;
-	/** `update` pulls and recreates; `up` brings the written file up without pulling first. */
-	run: (verb: 'update' | 'up') => Job;
+	/**
+	 * `update` pulls and recreates; `up` brings the written file up. `within`: the signal of the
+	 * update, which can be given up until the containers change.
+	 */
+	run: (verb: 'update' | 'up', within?: AbortSignal) => Job;
 	/** The image of each service of the written file as compose resolves it; null: not known. */
 	resolved: () => Promise<Record<string, string | null> | null>;
 };
@@ -463,8 +592,10 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch(() => '')
 		}),
 		pins: () => stackPins(row.stack),
+		prepare: (compose, env, emit, signal) => prepareStack(stackRow, compose, env, emit, signal),
+		keep: (compose, env) => keepPrevious(stackRow, compose, env),
 		write: (compose, env) => updateStack(stackRow, compose, env),
-		run: (verb) => stackJob(stackRow, verb),
+		run: (verb, within) => stackJob(stackRow, verb, false, agent, within),
 		resolved: () => stackImages(stackRow)
 	};
 }
@@ -474,111 +605,261 @@ const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>
 	row.images ? (JSON.parse(row.images) as ImagePins) : {};
 
 /**
- * Backs up first when asked (the stack and the panel's records, to every repository), then writes
- * the new template version with the kept answers and pulls and starts it. A backup that did not end
- * complete stops the update before anything changes. When the update fails, the previous compose
- * file and `.env` come back with the previous images pinned by digest and the stack is brought up
- * again; the job fails and says whether the way back worked.
+ * What an update that has begun needs to be undone: written to the database before anything
+ * changes. In memory only, it was lost with a panel that ended half way; the stack stayed with
+ * some services new and some old, and the next try took that half-new state for "the previous
+ * one" (audit 2026-12-23).
+ */
+export type UpdateJournal = {
+	version: string;
+	compose: string;
+	env: string;
+	pins: ImagePins;
+	at: string;
+};
+const journalOf = (row: Pick<InstallRow, 'pendingUpdate'>): UpdateJournal | null =>
+	row.pendingUpdate ? (JSON.parse(decryptSecret(row.pendingUpdate)) as UpdateJournal) : null;
+
+/**
+ * Puts the files of the journal back with their images pinned by digest and brings the stack up
+ * (its services are watched like after any start). Returns the compose file as written.
+ */
+async function putBack(
+	s: UpdateSteps,
+	j: Pick<UpdateJournal, 'compose' | 'env' | 'pins'>,
+	emit: (line: string) => void
+): Promise<string> {
+	const services = Object.keys(j.pins);
+	if (services.length)
+		emit(`-- images pinned: ${services.map((k) => `${k} ${j.pins[k]}`).join(', ')}`);
+	const pinned = pinImages(j.compose, j.pins);
+	// review: a service left on its tag would start the version that just failed
+	if (pinned.missed.length > 0) throw new Error(`images not pinned: ${pinned.missed.join(', ')}`);
+	await s.write(pinned.yaml, j.env);
+	// compose's own reading of it: what the line reader missed is found here
+	const wrong = notPinned((await s.resolved()) ?? {}, j.pins);
+	if (wrong.length > 0) throw new Error(`images not pinned: ${wrong.join(', ')}`);
+	await follow(s.run('up'), emit);
+	return pinned.yaml;
+}
+
+/** Whether the compose file of an install is no longer the one the panel wrote. */
+export const editedByHand = (row: Pick<InstallRow, 'fileHash'>, compose: string): boolean =>
+	row.fileHash !== null && fileHash(compose) !== row.fileHash;
+
+/**
+ * Backs up first when asked (the stack and the panel's records, to every repository). A new
+ * version of the template is then judged and its images are brought while the app runs on; only
+ * then are the files written (the replaced ones stay beside them as `.previous`) and the stack is
+ * started and watched. Newer images of the same version leave the files alone. A backup that did
+ * not end complete stops the update before anything changes, and until the containers change the
+ * update can be stopped. When it fails, the previous compose file and `.env` come back with the
+ * previous images pinned by digest and the stack is brought up again; the job fails and says
+ * whether the way back worked. `overwrite`: the admin was shown that the file was edited by hand.
  */
 export function updateInstall(
 	row: InstallRow,
 	backupFirst: boolean,
 	db: Db = getDb(),
-	steps?: UpdateSteps
+	steps?: UpdateSteps,
+	opts: { overwrite?: boolean } = {}
 ): Job {
 	const found = findTemplate(templateRef(row.source as StoreSource, row.templateId), db);
 	if (!found) throw new StoreError('not_found', 'template not found');
 	const t = found.template;
 	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
+	const set = (values: Partial<InstallRow>): void => {
+		db.update(storeInstall).set(values).where(eq(storeInstall.stack, row.stack)).run();
+	};
 	return startJob(
 		`${STORE_JOB}.update:${row.stack}`,
-		async (emit) => {
+		async (emit, signal) => {
+			const stopped = (): void => {
+				if (signal.aborted) throw new Error(JOB_STOPPED);
+			};
 			if (backupFirst) {
 				emit('== backup');
 				// the stack and the panel's records: enough to come back to, without copying the server.
 				// A partial backup fails its job too: an incomplete one is not one to come back to
-				await follow(s.backup(), emit).catch((e: unknown) => {
-					throw new Error(`backup not complete, nothing was changed: ${errorText(e)}`, {
-						cause: e
-					});
-				});
+				const backup = s.backup();
+				const stop = (): void => void cancelJob(backup.id);
+				signal.addEventListener('abort', stop, { once: true });
+				await follow(backup, emit)
+					.catch((e: unknown) => {
+						throw new Error(`backup not complete, nothing was changed: ${errorText(e)}`, {
+							cause: e
+						});
+					})
+					.finally(() => signal.removeEventListener('abort', stop));
 			}
+			stopped();
 			const { values } = resolveAnswers(t, {}, readValues(row));
 			const env = envFile({
 				...values,
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
 			});
-			// the way back: the files as they are and the exact images running now
-			const before = await s.current();
-			const pins = {
-				...savedPins(row),
-				...(await s.pins().catch((e: unknown) => {
-					emit(`-- the running images could not be read: ${errorText(e)}`);
-					return {};
-				}))
+			const current = await s.current();
+			// The way back: the files as they are and the exact images running now. An update that
+			// began earlier and never ended has written it down already, and what is on the disk and
+			// running now is its half-done work, not "the previous version".
+			const journal: UpdateJournal = journalOf(row) ?? {
+				version: row.version,
+				compose: current.compose,
+				env: current.env,
+				pins: {
+					...savedPins(row),
+					...(await s.pins().catch((e: unknown) => {
+						emit(`-- the running images could not be read: ${errorText(e)}`);
+						return {};
+					}))
+				},
+				at: new Date().toISOString()
 			};
+			// newer images of the installed version: the files stay as they are, edits included
+			const rewrite = newerVersion(t.version, row.version) || row.pendingUpdate !== null;
+			if (rewrite && editedByHand(row, current.compose) && !opts.overwrite)
+				throw new Error(m.store_error_edited());
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
+			if (rewrite) await s.prepare(t.compose, env, emit, signal);
+			stopped();
+			set({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
 			try {
-				await s.write(t.compose, env);
-				await follow(s.run('update'), emit);
-			} catch (e) {
-				emit(`!! update failed: ${errorText(e)}`);
-				emit(`== rollback to ${row.version}`);
-				try {
-					const services = Object.keys(pins);
-					if (services.length)
-						emit(`-- images pinned: ${services.map((k) => `${k} ${pins[k]}`).join(', ')}`);
-					const pinned = pinImages(before.compose, pins);
-					// review: a service left on its tag would start the version that just failed
-					if (pinned.missed.length > 0)
-						throw new Error(`images not pinned: ${pinned.missed.join(', ')}`, { cause: e });
-					await s.write(pinned.yaml, before.env);
-					// compose's own reading of it: what the line reader missed is found here
-					const wrong = notPinned((await s.resolved()) ?? {}, pins);
-					if (wrong.length > 0)
-						throw new Error(`images not pinned: ${wrong.join(', ')}`, { cause: e });
+				if (rewrite) {
+					// from here the files change
+					noStopFromHere(signal);
+					await s.keep(current.compose, current.env);
+					await s.write(t.compose, env);
 					await follow(s.run('up'), emit);
+				} else await follow(s.run('update', signal), emit);
+			} catch (e) {
+				// given up while the images came: nothing was changed, there is nothing to put back
+				if (signal.aborted) {
+					set({ pendingUpdate: null });
+					throw e;
+				}
+				emit(`!! update failed: ${errorText(e)}`);
+				emit(`== rollback to ${journal.version}`);
+				let written: string;
+				try {
+					written = await putBack(s, journal, emit);
 				} catch (back) {
 					throw new Error(
 						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(back)}`,
 						{ cause: back }
 					);
 				}
+				set({ pendingUpdate: null, fileHash: fileHash(written) });
 				throw new Error(
-					`update failed and was rolled back to ${row.version} with its previous images: ${errorText(e)}`,
+					`update failed and was rolled back to ${journal.version} with its previous images: ${errorText(e)}`,
 					{ cause: e }
 				);
 			}
 			const now = await s.pins().catch(() => ({}));
-			db.update(storeInstall)
-				.set({
-					version: t.version,
-					color: t.color,
-					valuesEnc: encryptSecret(JSON.stringify(values)),
-					// the images were just pulled
-					imageUpdate: false,
-					images: Object.keys(now).length ? JSON.stringify(now) : null,
-					updatedAt: new Date().toISOString()
-				})
-				.where(eq(storeInstall.stack, row.stack))
-				.run();
+			set({
+				version: t.version,
+				color: t.color,
+				valuesEnc: encryptSecret(JSON.stringify(values)),
+				// the images were just pulled
+				imageUpdate: false,
+				images: Object.keys(now).length ? JSON.stringify(now) : null,
+				...(rewrite ? { fileHash: fileHash(t.compose) } : {}),
+				pendingUpdate: null,
+				updatedAt: new Date().toISOString()
+			});
 			return { ok: true };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }
 
 /**
- * `down` (with the volumes when asked), then the site made at install and the files. An app that
- * cannot be stopped keeps its site and its place in the store.
+ * At the start of the panel: an update the last run did not see the end of is put back to the
+ * version from before it, and the admin is told. One that cannot be put back keeps its record: the
+ * next start, or the next update, begins from it.
  */
-export function removeInstall(row: InstallRow, removeData: boolean, db: Db = getDb()): Job {
+export function recoverStoreUpdates(
+	db: Db = getDb(),
+	stepsOf: (row: InstallRow) => UpdateSteps = (row) => defaultSteps(row, getStack(row.stack), db)
+): Job[] {
+	const jobs: Job[] = [];
+	for (const row of listInstalls(db)) {
+		const journal = journalOf(row);
+		if (!journal) continue;
+		const told = (ok: boolean, body: string): void => {
+			notify(
+				'store.update',
+				{
+					key: `${row.stack}:reverted`,
+					severity: ok ? 'warning' : 'critical',
+					title: say(ok ? 'update_reverted' : 'update_not_reverted', {
+						name: row.name,
+						stack: row.stack,
+						version: journal.version
+					}),
+					body,
+					data: { stack: row.stack, version: journal.version }
+				},
+				{ db }
+			);
+		};
+		try {
+			jobs.push(
+				startJob(
+					`${STORE_JOB}.update:${row.stack}`,
+					async (emit) => {
+						emit(`== the update begun at ${journal.at} did not end: back to ${journal.version}`);
+						try {
+							const written = await putBack(stepsOf(row), journal, emit);
+							db.update(storeInstall)
+								.set({ pendingUpdate: null, fileHash: fileHash(written) })
+								.where(eq(storeInstall.stack, row.stack))
+								.run();
+							told(true, '');
+						} catch (e) {
+							told(false, errorText(e));
+							throw e;
+						}
+						return { ok: true };
+					},
+					{ exclusive: true }
+				)
+			);
+		} catch (err) {
+			log.warn({ err, stack: row.stack }, 'store update not put back');
+		}
+	}
+	return jobs;
+}
+
+/**
+ * `down` (with the volumes when asked), then the site made at install and the files. An app that
+ * cannot be stopped keeps its site and its place in the store. With its data kept, its answers are
+ * kept too, under the name of its stack: the passwords its volumes were made with.
+ */
+export function removeInstall(
+	row: InstallRow,
+	removeData: boolean,
+	db: Db = getDb(),
+	opts: { forget?: boolean } = {}
+): Job {
 	return deleteStack(getStack(row.stack), removeData, {
+		...opts,
 		removed: async () => {
 			// the site and the store record go together: a stop between them would leave a record
 			// whose site is gone, or a site whose app is gone
 			db.transaction(() => {
 				if (row.siteId && getSite(row.siteId, db)) deleteSite(row.siteId, db);
+				db.delete(storeKept).where(eq(storeKept.stack, row.stack)).run();
+				if (!removeData)
+					db.insert(storeKept)
+						.values({
+							stack: row.stack,
+							source: row.source,
+							templateId: row.templateId,
+							valuesEnc: row.valuesEnc,
+							removedAt: new Date().toISOString()
+						})
+						.run();
 				db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
 			});
 			if (row.siteId) await applyCaddy();

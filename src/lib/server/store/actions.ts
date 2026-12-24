@@ -8,6 +8,7 @@ import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action
 import { audit } from '#lib/server/audit.js';
 import { parseForm } from '#lib/server/forms.js';
 import { JobConflictError } from '#lib/server/jobs.js';
+import { BusyError } from '#lib/server/busy.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { StackError } from '#lib/server/stacks.js';
 import { pointDomains } from '#lib/server/site-actions.js';
@@ -114,7 +115,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			stack: r.stack,
 			notes: r.notes,
 			secrets: r.secrets,
-			site: r.site
+			site: r.site,
+			kept: r.kept
 		};
 	} catch (e) {
 		if (e instanceof StoreError) {
@@ -130,11 +132,17 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 				return invalid('storeInstall', m.store_error_site({ detail: e.message }), {
 					domain: m.store_error_site({ detail: e.message })
 				});
+			if (e.code === 'old_data') {
+				const old = m.store_error_old_data({ volumes: e.message });
+				return invalid('storeInstall', old, { stack: old });
+			}
 			return invalid('storeInstall', m.store_error_template_gone());
 		}
 		if (e instanceof StackError)
 			return invalid('storeInstall', m.store_error_compose({ detail: e.message }));
 		if (e instanceof JobConflictError) return invalid('storeInstall', m.store_error_busy());
+		// the line of heavy work is full: nothing was made
+		if (e instanceof BusyError) return invalid('storeInstall', e.message);
 		throw e;
 	}
 }
@@ -143,10 +151,18 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parseForm(
 		event.request,
-		z.object({ stack: z.string().regex(STACK_NAME), backup: z.enum(['on', 'off']) }).strict()
+		z
+			.object({
+				stack: z.string().regex(STACK_NAME),
+				backup: z.enum(['on', 'off']),
+				/** The window showed that the file was edited by hand and what the update changes. */
+				overwrite: z.enum(['on']).optional()
+			})
+			.strict()
 	);
 	const row = p.data && getInstall(p.data.stack);
 	if (!p.data || !row) return invalid('storeUpdate', m.store_error_install_gone());
+	const overwrite = p.data.overwrite === 'on';
 	const backup = p.data.backup === 'on' && listRepos().length > 0;
 	try {
 		return startAudited(
@@ -154,7 +170,7 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 			AREA,
 			'update',
 			row.stack,
-			() => updateInstall(row, backup),
+			() => updateInstall(row, backup, undefined, undefined, { overwrite }),
 			m.store_error_busy(),
 			{ from: row.version, backup }
 		);

@@ -176,7 +176,15 @@ export type ComposeFinding = {
 		| 'security_opt'
 		| 'docker_socket'
 		| 'host_path'
-		| 'project_path';
+		| 'project_path'
+		/** A setting the agent refuses that has no line of its own; `detail` names it. */
+		| 'refused'
+		/** A part that could not be read before the install; `detail` says what. */
+		| 'unreadable'
+		/** A volume or network of another project. */
+		| 'outside'
+		/** Images named by a tag, not pinned by digest. */
+		| 'image_tag';
 	service: string;
 	/** The capabilities, the mounted path… */
 	detail: string;
@@ -236,6 +244,11 @@ export type StoreInstallView = {
 	installedAt: string;
 	/** Security review of the compose file an update would write (own templates). */
 	review: ComposeFinding[];
+	/**
+	 * The compose file was edited by hand since the panel wrote it, and a new version would replace
+	 * it: the file as it is and the one it would become. Null: not edited, or no new version.
+	 */
+	edited: { before: string; after: string } | null;
 };
 
 export const STORE_TABS = ['catalog', 'installed', 'templates'] as const;

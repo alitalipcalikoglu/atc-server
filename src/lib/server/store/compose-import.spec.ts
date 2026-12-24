@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeServices } from '#lib/server/stacks.js';
-import {
-	addExpose,
-	composeFields,
-	containerPort,
-	importCompose,
-	reviewCompose
-} from './compose-import.js';
+import { addExpose, composeFields, containerPort, importCompose } from './compose-import.js';
 import { builtinTemplates } from './store.js';
 
 const ok = (yaml: string) => {
@@ -242,90 +236,3 @@ configs:
 });
 
 // an imported compose file went straight to the agent: what it asks of the server was never shown
-describe('security review of a compose file', () => {
-	it('lists root, host namespaces, privileges, devices, the socket and folders of the server', () => {
-		const yaml = `services:
-  web:
-    image: nginx
-    user: "0:0"
-    network_mode: host
-    cap_add: [NET_ADMIN]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ./conf:/etc/nginx/conf.d:ro
-      - data:/data
-  worker:
-    image: busybox
-    user: "1000"
-    privileged: true
-    pid: host
-    ipc: host
-    cap_add:
-      - SYS_ADMIN
-    devices:
-      - /dev/fuse:/dev/fuse
-    security_opt:
-      - apparmor:unconfined
-    volumes:
-      - type: bind
-        source: /etc
-        target: /host-etc
-      - ../other:/x
-  plain:
-    image: alpine
-volumes:
-  data:
-`;
-		const f = reviewCompose(yaml).map((x) => [x.service, x.code, x.blocked, x.detail]);
-		expect(f).toEqual([
-			['web', 'root', false, '0:0'],
-			['web', 'host_network', true, ''],
-			['web', 'cap_add', false, 'NET_ADMIN'],
-			['web', 'docker_socket', true, '/var/run/docker.sock'],
-			['web', 'project_path', false, './conf'],
-			['worker', 'privileged', true, ''],
-			['worker', 'host_pid', true, ''],
-			['worker', 'host_ipc', true, ''],
-			['worker', 'cap_add', true, 'SYS_ADMIN'],
-			['worker', 'devices', true, '/dev/fuse:/dev/fuse'],
-			['worker', 'security_opt', true, 'apparmor:unconfined'],
-			['worker', 'host_path', true, '/etc'],
-			['worker', 'host_path', true, '../other'],
-			['plain', 'image_user', false, '']
-		]);
-		expect(reviewCompose('version: "3"\n')).toEqual([]);
-	});
-
-	it('finds server folders and files behind volumes, secrets and configs', () => {
-		const yaml = `services:
-  web:
-    image: nginx
-    user: '1000'
-volumes:
-  data:
-    driver_opts:
-      type: none
-      o: bind
-      device: /etc # all of it
-  flow: { driver_opts: { type: none, device: "/root", o: bind } }
-  nfs:
-    driver_opts: { type: nfs, device: ':/x' }
-  plain:
-secrets:
-  key:
-    file: /etc/shadow
-  own:
-    file: ./key.txt
-`;
-		expect(reviewCompose(yaml)).toEqual([
-			{ code: 'host_path', service: 'data', detail: '/etc', blocked: true },
-			{ code: 'host_path', service: 'flow', detail: '/root', blocked: true },
-			{ code: 'host_path', service: 'key', detail: '/etc/shadow', blocked: true }
-		]);
-	});
-
-	it('finds nothing the agent would refuse in the built-in templates', () => {
-		for (const t of builtinTemplates())
-			expect(reviewCompose(t.compose).filter((x) => x.blocked)).toEqual([]);
-	});
-});

@@ -200,6 +200,19 @@ async function inSlot<T>(
 	}
 }
 
+/**
+ * Throws what `startJob` would throw for a line that is full, before the caller makes anything a
+ * job that cannot start would leave behind.
+ */
+export function needHeavyPlace(kind: string): void {
+	if (
+		isHeavyJob(kind) &&
+		!insideHeavy.getStore() &&
+		heavyRunning + heavyWaiting.length + heavyPending >= HEAVY_JOB_MAX + HEAVY_QUEUE_MAX
+	)
+		throw new HeavyQueueFullError();
+}
+
 export function startJob(
 	kind: string,
 	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,

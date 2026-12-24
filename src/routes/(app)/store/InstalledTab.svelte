@@ -5,6 +5,7 @@
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import DiffView from '#lib/components/app/DiffView.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -155,11 +156,25 @@
 			? m.store_update_desc({ stack: a.stack })
 			: m.store_update_images_desc({ stack: a.stack })}
 		action={act('update')}
-		fields={backupRepos > 0 ? { stack: a.stack } : { stack: a.stack, backup: 'off' }}
+		fields={{
+			stack: a.stack,
+			...(backupRepos > 0 ? {} : { backup: 'off' }),
+			...(a.edited ? { overwrite: 'on' } : {})
+		}}
 		submitLabel={m.store_update_submit()}
 		onsuccess={follow(m.store_update_job({ name: a.stack }))}
 	>
 		<ComposeReview findings={a.review} />
+		{#if a.edited}
+			<Notice tone="warn" title={m.store_update_edited_title()} testid="store-update-edited">
+				{m.store_update_edited_desc()}
+			</Notice>
+			<DiffView
+				label={m.store_update_edited_diff()}
+				before={a.edited.before}
+				after={a.edited.after}
+			/>
+		{/if}
 		{#if backupRepos > 0}
 			<SwitchField
 				id="store-update-backup"

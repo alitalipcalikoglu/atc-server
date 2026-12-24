@@ -1,0 +1,189 @@
+// audit 2026-12-23: what an install of a store app leaves behind when it cannot go on, and what an
+// app removed with its data kept needs to come back
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
+import { decryptSecret } from '#lib/server/crypto.js';
+import { follow, HEAVY_JOB_MAX, HEAVY_QUEUE_MAX, resetJobs, startJob } from '#lib/server/jobs.js';
+import { BusyError } from '#lib/server/busy.js';
+import { listVolumes, removeVolume } from '#lib/server/docker.js';
+import { getStack, stackJob } from '#lib/server/stacks.js';
+import { saveOwnTemplate } from './sources.js';
+import { getInstall, installTemplate, removeInstall, StoreError } from './store.js';
+import { templateSchema } from '#lib/store.js';
+
+const db = createDb(':memory:');
+runMigrations(db);
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<object>()),
+	getDb: () => db
+}));
+vi.mock('#lib/server/sites.js', async (importActual) => ({
+	...(await importActual<object>()),
+	applyCaddy: () => Promise.resolve([])
+}));
+vi.mock('#lib/server/container-sites.js', async (importActual) => ({
+	...(await importActual<object>()),
+	followContainers: () => Promise.resolve(),
+	resolveContainerSites: () => Promise.resolve()
+}));
+
+const was = process.env.ATC_E2E_FAKE_STATS;
+beforeAll(() => {
+	process.env.ATC_E2E_FAKE_STATS = '1';
+	saveOwnTemplate(
+		templateSchema.parse({
+			id: 'notes',
+			name: 'Notes',
+			description: 'A notes app with a database.',
+			category: 'other',
+			version: '1.0.0',
+			fields: [
+				{ key: 'DB_PASSWORD', label: 'Database password', type: 'password', generate: true },
+				{ key: 'ADMIN_USER', label: 'User', type: 'text', default: 'admin' }
+			],
+			web: { service: 'web', port: 80 },
+			compose: 'services:\n  web:\n    image: nginx:1\n  db:\n    image: postgres:18\n'
+		}),
+		'',
+		db
+	);
+});
+afterAll(() => {
+	if (was === undefined) delete process.env.ATC_E2E_FAKE_STATS;
+	else process.env.ATC_E2E_FAKE_STATS = was;
+});
+beforeEach(() => resetJobs());
+
+const input = (name: string, answers: Record<string, string> = {}) => ({
+	ref: 'custom/notes',
+	stack: name,
+	domain: null,
+	https: true,
+	answers: { DB_PASSWORD: '', ADMIN_USER: '', ...answers }
+});
+const password = (name: string): string =>
+	(JSON.parse(decryptSecret(getInstall(name, db)!.valuesEnc)) as { DB_PASSWORD: string })
+		.DB_PASSWORD;
+const done = (job: ReturnType<typeof startJob>) => follow(job, () => undefined);
+
+describe('an app removed with its data kept', () => {
+	it('comes back under its name with the passwords its data was made with', async () => {
+		const first = await installTemplate(input('notes'), 'en', db);
+		await done(first.job);
+		expect(first.kept).toBe(false);
+		expect(first.secrets.map((s) => s.key)).toEqual(['DB_PASSWORD']);
+		const made = password('notes');
+		await done(removeInstall(getInstall('notes', db)!, false, db));
+		expect(getInstall('notes', db)).toBeUndefined();
+		expect(
+			db
+				.select()
+				.from(storeKept)
+				.all()
+				.map((k) => k.stack)
+		).toEqual(['notes']);
+		expect((await listVolumes()).map((v) => v.name)).toContain('notes_data');
+
+		const again = await installTemplate(input('notes'), 'en', db);
+		await done(again.job);
+		expect(again.kept).toBe(true);
+		// nothing new was made up, so nothing is shown as new
+		expect(again.secrets).toEqual([]);
+		expect(password('notes')).toBe(made);
+		// the answers live in the record of the install again
+		expect(db.select().from(storeKept).all()).toEqual([]);
+	});
+
+	it('is forgotten with its data', async () => {
+		await done(removeInstall(getInstall('notes', db)!, true, db));
+		expect(db.select().from(storeKept).all()).toEqual([]);
+		expect((await listVolumes()).map((v) => v.name)).not.toContain('notes_data');
+	});
+
+	it('is forgotten when its volumes were removed some other way', async () => {
+		await done((await installTemplate(input('gone'), 'en', db)).job);
+		const made = password('gone');
+		await done(removeInstall(getInstall('gone', db)!, false, db));
+		await removeVolume('gone_data');
+		await done((await installTemplate(input('gone'), 'en', db)).job);
+		expect(password('gone')).not.toBe(made);
+		await done(removeInstall(getInstall('gone', db)!, true, db));
+	});
+
+	it('is not installed over with new passwords when the panel does not have the old ones', async () => {
+		// a stack of that name made by hand left its volume behind
+		db.insert(stack)
+			.values({ name: 'byhand', dir: '/x/byhand', createdAt: '', updatedAt: '' })
+			.run();
+		const { fakeCompose } = await import('#lib/server/docker.js');
+		fakeCompose().set('byhand', 'services:\n  db:\n    image: postgres:18\n');
+		await done(stackJob(getStack('byhand'), 'up'));
+		const { deleteStack } = await import('#lib/server/stacks.js');
+		await done(deleteStack(getStack('byhand'), false));
+		const refused = await installTemplate(input('byhand'), 'en', db).catch((e: unknown) => e);
+		expect(refused).toBeInstanceOf(StoreError);
+		expect((refused as StoreError).code).toBe('old_data');
+		expect((refused as StoreError).message).toBe('byhand_data');
+		expect(db.select().from(stack).all()).toEqual([]);
+		// whoever knows the passwords of that data writes them down
+		const r = await installTemplate(input('byhand', { DB_PASSWORD: 'the-old-one' }), 'en', db);
+		await done(r.job);
+		expect(password('byhand')).toBe('the-old-one');
+		await done(removeInstall(getInstall('byhand', db)!, true, db));
+	});
+});
+
+describe('an install that cannot go on', () => {
+	it('makes nothing while the line of heavy work is full', async () => {
+		const open: (() => void)[] = [];
+		for (let i = 0; i < HEAVY_JOB_MAX + HEAVY_QUEUE_MAX; i++)
+			startJob(`docker.pull:img-${i}`, () => new Promise<void>((r) => open.push(r)));
+		await expect(installTemplate(input('busy'), 'en', db)).rejects.toBeInstanceOf(BusyError);
+		expect(db.select().from(stack).all()).toEqual([]);
+		expect(db.select().from(storeInstall).all()).toEqual([]);
+		expect(db.select().from(site).all()).toEqual([]);
+		resetJobs();
+	});
+
+	it('takes back the stack, the site and the record when its job cannot start', async () => {
+		// a job of that name is at work already
+		const held = startJob('store.install:taken', () => new Promise<void>(() => undefined), {
+			exclusive: true
+		});
+		const r = await installTemplate(
+			{ ...input('taken'), domain: 'taken.example.com' },
+			'en',
+			db
+		).catch((e: unknown) => e);
+		expect(r).toBeInstanceOf(Error);
+		expect(db.select().from(stack).all()).toEqual([]);
+		expect(db.select().from(storeInstall).all()).toEqual([]);
+		expect(db.select().from(site).all()).toEqual([]);
+		void held;
+	});
+
+	it('gives one name to one of two installs sent together, with one set of passwords', async () => {
+		const both = await Promise.allSettled([
+			installTemplate(input('twin'), 'en', db),
+			installTemplate(input('twin'), 'en', db)
+		]);
+		const ok = both.filter((r) => r.status === 'fulfilled');
+		const failed = both.filter((r) => r.status === 'rejected');
+		expect(ok).toHaveLength(1);
+		expect(failed).toHaveLength(1);
+		expect((failed[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'exists' });
+		const won = (ok[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof installTemplate>>>)
+			.value;
+		await done(won.job);
+		// the passwords that were shown are the ones on record
+		expect(won.secrets[0]?.value).toBe(password('twin'));
+		expect(
+			db
+				.select()
+				.from(storeInstall)
+				.all()
+				.map((i) => i.stack)
+		).toEqual(['twin']);
+	});
+});

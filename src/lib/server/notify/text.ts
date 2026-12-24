@@ -94,6 +94,8 @@ const TEXTS = {
 	panel_update: m.event_panel_update,
 	template_update: m.event_template_update,
 	images_update: m.event_images_update,
+	update_reverted: m.event_update_reverted,
+	update_not_reverted: m.event_update_not_reverted,
 	schedule_cut: m.event_schedule_cut,
 	workers_unlimited: m.event_workers_unlimited,
 	workers_unlimited_body: m.event_workers_unlimited_body,

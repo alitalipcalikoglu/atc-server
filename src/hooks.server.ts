@@ -92,6 +92,7 @@ import {
 	syncDataVolumes
 } from '#lib/server/databases.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
+import { recoverStoreUpdates } from '#lib/server/store/store.js';
 import {
 	deployEnded,
 	deployLeftUnfinished,
@@ -229,6 +230,13 @@ if (!building && !preflight) {
 					(n) => n > 0 && log.warn({ databases: n }, 'databases: cut changes settled'),
 					(err: unknown) => log.warn({ err }, 'databases: cut changes not settled')
 				);
+			// an update of a store app the panel's end cut: back to the version from before it
+			try {
+				const back = recoverStoreUpdates();
+				if (back.length) log.warn({ apps: back.length }, 'store: cut updates are put back');
+			} catch (err) {
+				log.warn({ err }, 'store: cut updates not put back');
+			}
 			void tendRecoveries().catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);

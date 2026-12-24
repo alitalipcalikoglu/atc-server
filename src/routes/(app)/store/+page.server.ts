@@ -14,7 +14,7 @@ import {
 	templateSaveAction
 } from '#lib/server/store/actions.js';
 import { listOwnTemplates, rowPending, rowSource } from '#lib/server/store/sources.js';
-import { installViews, searchStore } from '#lib/server/store/store.js';
+import { allTemplates, installViews, learnReviews, searchStore } from '#lib/server/store/store.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { STORE_CATEGORIES, STORE_TABS, ownTemplateView, type StoreTab } from '#lib/store.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -31,6 +31,9 @@ export const load: PageServerLoad = async (event) => {
 		category: STORE_CATEGORIES.find((x) => x === c) ?? null,
 		page: Math.max(1, Math.min(10_000, Number.parseInt(params.get('page') ?? '1', 10) || 1))
 	};
+	// the agent's review of the own templates, made once for each file; the reading of the text
+	// stands in for one it has not made yet
+	if (tab !== 'templates') await learnReviews(allTemplates());
 	return {
 		tab,
 		catalog: tab === 'catalog' ? searchStore(getLocale(), query) : null,

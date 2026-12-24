@@ -34,6 +34,7 @@
 		notes: string;
 		secrets: { key: string; label: string; value: string }[];
 		site: string | null;
+		kept: boolean;
 	};
 	let jobId = $state<string | null>(null);
 	let result = $state<Result | null>(null);
@@ -52,7 +53,8 @@
 			name: shown?.name ?? '',
 			notes: r.notes ?? '',
 			secrets: r.secrets ?? [],
-			site: r.site ?? null
+			site: r.site ?? null,
+			kept: r.kept === true
 		};
 		item = null;
 		jobId = typeof r.jobId === 'string' ? r.jobId : null;
@@ -141,6 +143,9 @@
 				<Dialog.Description>{m.store_result_desc()}</Dialog.Description>
 			</Dialog.Header>
 			<div class="flex min-w-0 flex-col gap-4">
+				{#if r.kept}
+					<Notice tone="info" testid="store-result-kept">{m.store_result_kept()}</Notice>
+				{/if}
 				{#if r.secrets.length}
 					<Notice tone="warn" title={m.store_secrets_once_title()}>
 						{m.store_secrets_once_desc()}
