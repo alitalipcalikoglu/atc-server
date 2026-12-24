@@ -33,12 +33,19 @@ ok(
 	existsSync(`${APP_DIR}/current/build/index.js`) &&
 		existsSync(`${APP_DIR}/current/build-agent/agent.mjs`)
 );
-// a restore cut short (a crash, a power cut): `npm run restore -- --undo` finishes the way back
+// a restore cut short (a crash, a power cut): `atc restore --undo` finishes the way back
 const pending = pendingRestore(process.env.BACKUP_DIR ?? '/var/backups/atc-server');
 ok(
 	'yarım kalan geri yükleme yok',
 	pending === null,
-	pending ? `${pending.before}: npm run restore -- --undo` : ''
+	pending ? `${pending.before}: sudo atc restore --undo` : ''
+);
+// a change of the key cut half way: the panel's next start ends it (scripts/finish-key.mjs)
+const keyWaits = existsSync(`${CONF_DIR}/panel.env.new-key`);
+ok(
+	'yarım kalan anahtar değişikliği yok',
+	!keyWaits,
+	keyWaits ? 'sudo atc recover new-key ya da sudo systemctl restart atc-panel tamamlar' : ''
 );
 // a damaged database keeps the panel from starting; only who may read the file is told
 const dbFile = panelEnv.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
@@ -48,7 +55,7 @@ try {
 	ok(
 		'panel veritabanı sağlam',
 		problem === null,
-		problem ? `${problem}: npm run restore -- --latest` : ''
+		problem ? `${problem}: sudo atc restore --latest` : ''
 	);
 } catch {
 	// not readable for this user

@@ -21,7 +21,8 @@ import {
 	sshPorts
 } from './lib/recover-core.mjs';
 import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
-import { changeKey, keyChangePending } from './lib/rekey-core.mjs';
+import { localCopies } from './lib/panel-copies.mjs';
+import { changeKey, keyChangePending, resealCopies } from './lib/rekey-core.mjs';
 
 const USAGE = `Kullanım (root olarak):
   atc recover password [kullanıcı]     yeni parola belirler
@@ -145,10 +146,25 @@ try {
 		said = r.finished
 			? 'Yarıda kalan anahtar değişikliği tamamlandı.'
 			: `Anahtar değişti; ${r.changed} gizli değer yeniden şifrelendi.`;
+		// the copies of the database that carry no key of their own follow the key
+		const key = readEnv('panel').APP_KEY;
+		if (panel.APP_KEY && key && key !== panel.APP_KEY) {
+			const copies = localCopies({
+				backupDir: process.env.BACKUP_DIR ?? '/var/backups/atc-server',
+				dataDir: panel.DATA_DIR ?? '/var/lib/atc-server'
+			})
+				.map((c) => c.path)
+				.filter((p) => p.endsWith('.db'));
+			const c = resealCopies(Database, copies, panel.APP_KEY, key);
+			if (c.done.length)
+				said += `\nVeritabanının ${c.done.length} kopyası da yeni anahtarla yazıldı.`;
+			if (c.failed.length)
+				said += `\nŞu kopyalar açılamadı ve eski anahtarla kaldı (geri yüklenirse gizli değerleri açılmaz): ${c.failed.join(', ')}`;
+		}
 		if (r.unreadable.length)
 			said += `\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`;
 		said +=
-			'\nEski yedekler eski anahtarı içerir. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
+			'\nEski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
 	} else {
 		clearLocks(db);
 		said = 'Giriş kilitleri kaldırıldı.';

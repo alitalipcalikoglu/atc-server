@@ -48,7 +48,7 @@ Panele ulaşamaz olursanız (443 kapalı, adres değişti) sunucuda şu komut pa
 
 ```bash
 cd /opt/atc-server/current
-sudo /opt/atc-server/runtime/node/bin/node scripts/setup.mjs --no-ssl --yes
+sudo atc setup --no-ssl --yes
 ```
 
 ## Kilitler

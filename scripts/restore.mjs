@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import {
 	DEFAULT_REPO,
+	keyProblemOf,
 	localCopies,
 	needsConfig,
 	newestMigration,
@@ -33,13 +34,13 @@ const BACKUP_DIR = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
 const USAGE = `Kullanım (root olarak):
   atc restore --list                   bu sunucudaki kopyaları gösterir
   atc restore --latest                 en yeni sağlam kopyayı geri yükler
-  atc restore <yedek.tar.gz | kopya.db> [--verify]
+  atc restore <yedek.tar.gz | kopya.db> [--verify] [--ignore-key]
   atc restore --repo <depo adresi> [--snapshot <kimlik>] [--verify]
   atc restore --undo                   yarım kalan geri yüklemeyi geri alır`;
 let args;
 try {
 	args = parseArgs(process.argv.slice(2), {
-		flags: ['--list', '--latest', '--verify', '--undo'],
+		flags: ['--list', '--latest', '--verify', '--undo', '--ignore-key'],
 		values: ['--repo', '--snapshot'],
 		positionals: 1
 	});
@@ -67,6 +68,8 @@ const list = args.flags.has('--list');
 const latest = args.flags.has('--latest');
 const verifyOnly = args.flags.has('--verify');
 const undo = args.flags.has('--undo');
+// a copy whose secrets no key at hand opens is restored only when this says so
+const ignoreKey = args.flags.has('--ignore-key');
 
 // One installation, update or restore at a time (lib/cli.mjs). A check only reads.
 if (!verifyOnly && !list) underAdminLock();
@@ -140,6 +143,7 @@ function tryCopy(label, unpack) {
 	try {
 		unpack(dir);
 		problem = problemOf(Database, join(dir, 'panel.db'), newest);
+		if (problem === null && !ignoreKey) problem = keyProblemOf(Database, dir, CONF_DIR);
 	} catch (e) {
 		problem = e instanceof Error ? e.message : String(e);
 	}
@@ -200,7 +204,10 @@ try {
 			if (!s) throw new Error(`${repo}: panel kayıtlarını içeren yedek bulunamadı`);
 			dir = fromRepo(repo, s, password);
 		} else dir = tryCopy(archive, (d) => unpackCopy(archive, d));
-		if (!dir) throw new Error('kopya sağlam değil; hiçbir şey değiştirilmedi');
+		if (!dir)
+			throw new Error(
+				'kopya geri yüklenmedi; hiçbir şey değiştirilmedi. (Gizli değerleri açılmayan bir kopyayı yine de geri yüklemek için --ignore-key: kayıtlı parola, belirteç ve anahtarları panelde yeniden girmeniz gerekir.)'
+			);
 		// an archive that was named is restored whole, as ever
 		if ((latest || repo) && !needsConfig(dir, CONF_DIR))
 			rmSync(join(dir, 'etc'), { recursive: true, force: true });

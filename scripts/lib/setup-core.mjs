@@ -50,7 +50,9 @@ export function savedBackupCron(Database, file) {
 	const db = opened(Database, file);
 	if (!db) return null;
 	try {
-		const row = db.prepare("select value from setting where key = 'backup_plan'").get();
+		const row = /** @type {{ value: string } | undefined} */ (
+			db.prepare("select value from setting where key = 'backup_plan'").get()
+		);
 		const cron = row ? JSON.parse(row.value)?.cron : null;
 		return typeof cron === 'string' && cron ? cron : null;
 	} catch {

@@ -18,6 +18,7 @@ import {
 	formatSigners,
 	parseSigners,
 	rotated,
+	rotationProblem,
 	SLOTS,
 	withNext
 } from './lib/release-keys.mjs';
@@ -54,6 +55,28 @@ function newKey(slot) {
 	return allowedSigner(publicKey);
 }
 
+/** install/release-signing.pub as the newest published release carries it; null when unreadable. */
+function publishedSigners() {
+	const tag = spawnSync(
+		'gh',
+		['release', 'view', '--repo', repo, '--json', 'tagName', '-q', '.tagName'],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
+	);
+	const name = tag.status === 0 ? tag.stdout.trim() : '';
+	if (!name) return null;
+	const file = spawnSync(
+		'gh',
+		[
+			'api',
+			'-H',
+			'Accept: application/vnd.github.raw',
+			`repos/${repo}/contents/${PUB}?ref=${encodeURIComponent(name)}`
+		],
+		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
+	);
+	return file.status === 0 && file.stdout.trim() ? file.stdout : null;
+}
+
 let entries;
 if (mode === '--init') {
 	if (existsSync(PUB)) {
@@ -73,8 +96,10 @@ if (mode === '--init') {
 		entries = withNext(now, newKey(slot));
 	} else {
 		const active = now.find((e) => e.role === 'active');
-		if (!active || !now.some((e) => e.role === 'next')) {
-			console.error('no next key to rotate to; --add-next first');
+		// before any secret is overwritten: the key list of the newest published release
+		const problem = rotationProblem(now, publishedSigners());
+		if (!active || problem) {
+			console.error(`${problem ?? 'no active key'}; nothing changed`);
 			process.exit(1);
 		}
 		// the retired key's secret is overwritten by the new next key

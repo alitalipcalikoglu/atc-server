@@ -8,13 +8,16 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
+	keyProblemOf,
 	localCopies,
 	needsConfig,
 	NEWER_RELEASE,
+	OTHER_KEY,
 	newestMigration,
 	problemOf,
 	unpackCopy
 } from './lib/panel-copies.mjs';
+import { seal } from './lib/rekey-core.mjs';
 
 const Database = createRequire(import.meta.url)('better-sqlite3');
 
@@ -118,6 +121,44 @@ test('a copy of a newer release is passed over, and the one before it is taken',
 		assert.equal(problemOf(Database, newer), null);
 		panelDb(join(root, 'plain.db'));
 		assert.equal(problemOf(Database, join(root, 'plain.db'), newest), null);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// audit 2026-12-23: a copy of the database alone from before a change of the key passed every check;
+// `restore --latest` took it and the panel came back healthy with no secret it could open
+test('a copy whose secrets the key at hand does not open is not a copy to restore', () => {
+	const root = mkdtempSync(join(tmpdir(), 'atc-copies-key-'));
+	try {
+		const key = (n) => Buffer.alloc(32, n).toString('base64');
+		const conf = join(root, 'conf');
+		const work = join(root, 'work');
+		mkdirSync(conf);
+		mkdirSync(work);
+		writeFileSync(join(conf, 'panel.env'), `APP_KEY=${key(2)}\n`);
+		panelDb(join(work, 'panel.db'));
+		// no secret at all: nothing a key could fail to open
+		assert.equal(keyProblemOf(Database, work, conf), null);
+		const db = new Database(join(work, 'panel.db'));
+		db.prepare('insert into setting values (?, ?)').run(
+			'token',
+			JSON.stringify(seal('s3cret', key(1)))
+		);
+		db.close();
+		// the database alone is read with the key in place, which is another one
+		assert.equal(keyProblemOf(Database, work, conf), OTHER_KEY);
+		// an archive brings its own key along and is read with that
+		mkdirSync(join(work, 'etc'));
+		writeFileSync(join(work, 'etc/panel.env'), `APP_KEY=${key(1)}\n`);
+		assert.equal(keyProblemOf(Database, work, conf), null);
+		// the key in place is the copy's own
+		rmSync(join(work, 'etc'), { recursive: true });
+		writeFileSync(join(conf, 'panel.env'), `APP_KEY=${key(1)}\n`);
+		assert.equal(keyProblemOf(Database, work, conf), null);
+		// no key at all in place
+		rmSync(join(conf, 'panel.env'));
+		assert.equal(keyProblemOf(Database, work, conf), OTHER_KEY);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -64,6 +64,8 @@ Bu komut:
 - emekliye ayrılan anahtarı listeden çıkarır;
 - `install/release-signing.pub` ile `install.sh`'i günceller.
 
+Komut, yayınlanmış son sürümün anahtar listesine bakar: etkin olacak yedek anahtar o listede yoksa hiçbir şeyi değiştirmeden durur. Yani bir değişim yayınlanmadan ikincisi yapılamaz; yapılsaydı hiçbir sunucunun tanımadığı bir anahtar etkin olur, tanıdıkları anahtarın özel yarısı da silinmiş olurdu. Sürüm yayınlanırken de imzalar bir önceki sürümün listesiyle ayrıca doğrulanır.
+
 Değişiklik sıradan bir sürümle yayınlanır. Bu sürüm yeni etkin anahtarla, yani sunucuların zaten güvendiği eski yedek anahtarla imzalanır. Böylece:
 
 - Bir önceki sürümdeki her sunucu bu sürümü sorunsuz kurar.

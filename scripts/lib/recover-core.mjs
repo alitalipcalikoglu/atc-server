@@ -150,7 +150,8 @@ export function openAccess(db) {
  * @returns {string[]}
  */
 export function sshPorts(said, files) {
-	const from = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+	const from = (/** @type {string} */ text, /** @type {RegExp} */ pattern) =>
+		[...text.matchAll(pattern)].map((m) => m[1]);
 	const ports =
 		said !== null
 			? from(said, /^(?:port |listenaddress .*:)(\d+)/gim)
@@ -169,6 +170,7 @@ export function sshPorts(said, files) {
  * @returns {Promise<'open' | 'closed' | 'unknown'>}
  */
 export async function panelDoor(deps) {
+	/** @returns {Promise<'open' | 'closed' | 'unknown'>} */
 	const look = async () => {
 		let code = null;
 		for (let i = 0; i < (deps.tries ?? 30); i++) {

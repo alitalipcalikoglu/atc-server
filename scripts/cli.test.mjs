@@ -61,7 +61,8 @@ test('each script stops on a mistyped option before it does anything', () => {
 			['recover.mjs', 'unlock', '--force'],
 			['setup.mjs', '--yes', '--prot', '3901'],
 			['setup.mjs', '--ssl', '--no-ssl'],
-			['backup.mjs', '--keep', '3']
+			['backup.mjs', '--keep', '3'],
+			['logs.mjs', '--help']
 		]) {
 			const r = run(script, ...args);
 			assert.equal(r.status, 1, `${script} ${args.join(' ')}: ${r.stdout}${r.stderr}`);

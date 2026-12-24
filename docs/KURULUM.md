@@ -116,7 +116,7 @@ Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
 Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
 
 ```bash
-cd /opt/atc-server/current && sudo node scripts/setup.mjs --print-setup-token
+sudo atc setup --print-setup-token
 ```
 
 Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.9.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
@@ -159,7 +159,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 - **Kendi sertifikan**: **Siteler → Sertifikalar → Kendi sertifikanızı yükleyin…**; panel onu yenilemez, bitmeden uyarır.
 - **Özel imajlar**: deponun giriş bilgisini **Docker → Ayarlar → Şifreli depo hesapları** kartına ekle.
 - **Uygulamalar**: uygulamaları Git deposundan, bağlı bir Git hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub, GitLab ya da Gitea hesabı ekle.
-- **Yedekler**: gece yedeği saati kurulumda ayarlanır; yedeklerin saklanacağı diskler ve geri yükleme buradan yönetilir. Yeni disk **Sunucu › Diskler** sayfasından eklenir, sonra **Yedekler › Depolar**'da seçilir. Yedeklerin sonuçları ve sınırları: [yedekleme.md](yedekleme.md).
+- **Yedekler**: gece yedeğinin saati kurulumda sorulur ve sonradan **Yedekler** sayfasındaki **Zamanlama** bölümünden değiştirilir (orada bir kez kaydedildikten sonra kurulum bu soruyu sormaz); yedeklerin saklanacağı diskler ve geri yükleme buradan yönetilir. Yeni disk **Sunucu › Diskler** sayfasından eklenir, sonra **Yedekler › Depolar**'da seçilir. Yedeklerin sonuçları ve sınırları: [yedekleme.md](yedekleme.md).
 - **Ayarlar → Güncellemeler**: yeni sürüm çıktığında tek tıkla güncelleme; sağlık kontrolü geçmezse önceki sürüme otomatik dönülür.
 
 ## 9. Güncelleme ve yeniden kurulum
@@ -185,7 +185,7 @@ Kurulum ve güncelleme sunucuyu ve üzerindeki uygulamaları da korur:
 - İndirmeler bağlantı kurulamadığında ya da veri gelmediğinde bir dakika içinde bırakılır ve üç kez yeniden denenir.
 - Panel, GitHub belirteci tanımlı değilken sürüm dosyalarını herkese açık indirme adreslerinden alır; GitHub'ın saatlik istek sınırı dolduysa sınırın ne zaman kalkacağını söyler.
 
-Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalışır. Panelden verilen ikinci bir güncelleme, önceki sürüme geçiş ya da sürüm silme de bu sırada reddedilir. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
+Kurulum, güncelleme ve `atc restore` aynı anda yalnızca bir tane çalışır. Panelden verilen ikinci bir güncelleme, önceki sürüme geçiş ya da sürüm silme de bu sırada reddedilir. İkincisi "başka bir kurulum, güncelleme ya da geri yükleme sürüyor" diyerek hemen durur.
 
 ## 10. Önemli yollar
 
@@ -196,8 +196,9 @@ Kurulum, güncelleme ve `npm run restore` aynı anda yalnızca bir tane çalış
 | `/etc/atc-server/panel.env`, `agent.env` | Yapılandırma; elle düzenlenmez, kurulum betiği yazar |
 | `/var/lib/atc-server` | Veritabanı, yüklemeler |
 | `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |
-| `/var/backups/atc-server` | Panelin kendi kopyaları: `npm run backup` çıktıları ve geri yüklemeden önceki durum |
+| `/var/backups/atc-server` | Panelin kendi kopyaları: `atc backup` çıktıları ve geri yüklemeden önceki durum |
 | `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
+| `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
 | `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
 ## 11. Sorun giderme
@@ -213,7 +214,7 @@ sudo journalctl -u caddy -n 50 --no-pager
 - **Panel hiç açılmıyor**: aşağıdaki [Panel açılmıyorsa](#panel-açılmıyorsa) adımları.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
 - **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
-- **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `cd /opt/atc-server/current && sudo /opt/atc-server/runtime/node/bin/node scripts/setup.mjs --no-ssl --yes` paneli düz http'ye geri alır ([Güvenlik](guvenlik.md#alan-adı-olmadan-https)).
+- **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `sudo atc setup --no-ssl --yes` paneli düz http'ye geri alır ([Güvenlik](guvenlik.md#alan-adı-olmadan-https)).
 - **Giriş yaptıktan kısa süre sonra yeniden giriş isteniyor (alan adsız panel)**: düz http kipinde oturum açıldığı adrese bağlıdır; bağlantınızın adresi değişince yeniden giriş istenir. HTTPS'te bu bağ yoktur.
 - **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
 
@@ -221,7 +222,7 @@ sudo journalctl -u caddy -n 50 --no-pager
 
 Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 
-1. `cd /opt/atc-server/current && sudo npm run doctor` çalıştır; hangi parçanın HATA verdiğini söyler.
+1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler.
 2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
 3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
 4. `df -h` ile diske bak. Panel, disk dolsa da açılmaya, girişe ve temizliğe yetecek yeri önceden ayırır (`panel.db-room` dosyası bunun içindir, silme); o da bittiyse yer açıp paneli yeniden başlat. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.
@@ -233,7 +234,7 @@ Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 | Kaybolan | Ne olur | Ne yapılır |
 | --- | --- | --- |
 | Panel parolası, iki adımlı giriş cihazı | Panele girilemez | [Panele yeniden girme](#12-panele-yeniden-girme) |
-| `APP_KEY` (`/etc/atc-server/panel.env`) | Panelde kayıtlı parolalar, belirteçler ve ortam değişkenleri okunamaz | Yedeklerin içinde bu dosya da vardır: `sudo npm run restore -- --latest` veritabanını ve ayarları birlikte getirir. Yedek de yoksa anahtar geri üretilemez; kayıtlı her gizli değer yeniden girilir. |
+| `APP_KEY` (`/etc/atc-server/panel.env`) | Panelde kayıtlı parolalar, belirteçler ve ortam değişkenleri okunamaz | Yedek arşivlerinin ve depolardaki yedeklerin içinde bu dosya da vardır: `sudo atc restore --latest` anahtarı gizli değerleri açan en yeni kopyayı seçer, veritabanını ve ayarları birlikte getirir. `atc setup`, veritabanında gizli değer varken anahtarsız bir yapılandırmaya yeni anahtar yazmaz ve bu yolu gösterir. Yedek de yoksa anahtar geri üretilemez: `sudo atc setup --new-key` yeni bir anahtar yazar, kayıtlı her gizli değer yeniden girilir. |
 | Yedek deposunun parolası | Depodaki yedekler açılamaz; parola kırılamaz ve sıfırlanamaz | Panel, parola kayıtlıyken yedek almayı ve geri yüklemeyi sürdürür ama parolayı göstermez. Panel çalışırken bildiğin bir parolayla yeni bir depo oluştur ve hemen yedek al. |
 
 Bu yüzden depo parolasını ve en az bir yedeği sunucunun dışında sakla.
@@ -243,8 +244,7 @@ Bu yüzden depo parolasını ve en az bir yedeği sunucunun dışında sakla.
 Panele giremeyen ama sunucuda root yetkisi olan kişi için. SSH ile ya da sağlayıcının web konsolundan sunucuya girip şu komutları çalıştır:
 
 ```bash
-cd /opt/atc-server/current
-sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
+sudo atc recover password
 ```
 
 | Komut | Ne yapar |
@@ -255,19 +255,21 @@ sudo /opt/atc-server/runtime/node/bin/node scripts/recover.mjs password
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
 | `new-key` | Şifreleme anahtarını (`APP_KEY`) değiştirir ve veritabanındaki bütün gizli değerleri yeni anahtarla yeniden şifreler. Panel bu sırada birkaç saniye kapalıdır, oturumlar açık kalır. |
 
-Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne yazılır. Kullanıcı adı yalnızca birden çok panel kullanıcısı varsa gerekir.
+Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne yazılır. Kullanıcı adı yalnızca birden çok panel kullanıcısı varsa gerekir. Yeni parola panelin kendi kurallarından geçer (en az 12 karakter, yaygın bir parola ya da kullanıcı adını içeren bir parola olamaz). Komutlar kurulum, güncelleme ve geri yüklemeyle aynı anda çalışmaz; biri sürüyorsa hemen durur.
 
-Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa aynı komutu yeniden çalıştır; kaldığı yerden tamamlar. Eski yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştir.
+`open-access`, kuralı kaldırdıktan sonra panelin gerçekten açıldığına Caddy üzerinden bakar; SSH portlarını da her çalıştırılışında güvenlik duvarında yeniden açar. Panel hâlâ kapalıysa "kaldırıldı" demez, nedenini yazar.
+
+Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa panelin bir sonraki açılışı onu kendiliğinden tamamlar (aynı komutu yeniden çalıştırmak da tamamlar); `atc doctor` yarım kalan bir değişikliği gösterir. Eski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder; sunucudaki yalnızca veritabanı olan kopyalar (güncelleme öncesi kopyalar, gece yedeğinin kopyası) yeni anahtarla yeniden yazılır. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştir.
 
 SSH de yalnız VPN'e açıksa ve VPN çalışmıyorsa sunucuya sağlayıcının web konsolundan (VNC, seri konsol) girilir.
 
 ## 13. Kaldırma
 
 ```bash
-sudo bash /opt/atc-server/current/install/uninstall.sh
+sudo atc uninstall
 ```
 
-Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kurulum komutunu yeniden çalıştırınca panel aynı yerden devam eder.
+Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kurulum komutunu yeniden çalıştırınca panel aynı yerden devam eder. `--stop-hosting` ile kaldırılan uzak diskler de yeniden kurulumdan sonra ajanın ilk açılışında kendiliğinden yeniden bağlanır.
 
 | Seçenek | Ne yapar |
 | --- | --- |

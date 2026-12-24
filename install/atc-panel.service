@@ -10,6 +10,11 @@ User=atc-panel
 Group=atc-panel
 EnvironmentFile=/etc/atc-server/panel.env
 WorkingDirectory=/opt/atc-server/current
+# A change of APP_KEY that was cut between the database and this file's key is ended first (as root:
+# the configuration is root's to write). Should that fail, the panel does not start with a key its
+# database was not written with.
+# Node is started for it only when such a change waits.
+ExecStartPre=+/bin/sh -c 'if [ -e /etc/atc-server/panel.env.new-key ]; then exec /opt/atc-server/runtime/node/bin/node /opt/atc-server/current/scripts/finish-key.mjs; fi'
 # V8 sizes its heap from the machine's memory and collects lazily on a big server: under load the
 # panel then held 550 MB that it did not need. A cap keeps the heap close to what is in use.
 # --use-system-ca: a Git server of one's own with a certificate of the company's authority is

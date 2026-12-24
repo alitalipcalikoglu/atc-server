@@ -354,6 +354,8 @@ async function writeSecrets(d: RemoteDisk, dir: string, previousHosts: string | 
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	await chmod(dir, 0o700);
 	await put('disk.json', JSON.stringify({ ...endpointOf(d), location: locationOf(d) }));
+	// the unit once more: the agent's start writes it again when it is gone (see `unitRepair`)
+	await put(UNIT_COPY, unitFile(d));
 	if (d.kind === 'smb')
 		await put(
 			'credentials',
@@ -541,17 +543,56 @@ export async function retryStoppedDisks(now = Date.now()): Promise<void> {
 	}
 }
 
-/** At the agent's start: units of earlier versions get the limit, and the minute look begins. */
+/** The unit of a disk as it was written last, kept beside its secrets (see `unitRepair`). */
+const UNIT_COPY = 'unit';
+
+/**
+ * What the agent's start writes for one disk, from its unit and the copy kept beside its secrets.
+ * Taking the panel off with `--stop-hosting` deletes the units and keeps the records; a unit was
+ * written only when a disk was saved, so after the panel was installed again no disk came back and
+ * "connect again" had nothing to start (audit 2026-12-23). A disk saved before there was a copy
+ * gets one from its unit.
+ */
+export function unitRepair(
+	unit: string | null,
+	copy: string | null
+): { unit?: string; copy?: string; lost?: true } {
+	if (unit === null) {
+		if (copy === null) return { lost: true };
+		return { unit: withStartLimit(copy) ?? copy };
+	}
+	const text = withStartLimit(unit) ?? unit;
+	return { ...(text !== unit ? { unit: text } : {}), ...(copy !== text ? { copy: text } : {}) };
+}
+
+/**
+ * At the agent's start: units of earlier versions get the limit, a unit that is gone is written
+ * again and started, and the minute look begins.
+ */
 export async function watchRemoteDisks(): Promise<void> {
 	let changed = false;
+	const back: string[] = [];
 	for (const name of await remoteDiskNames()) {
 		const path = `${UNIT_DIR}/${unitName(name)}`;
-		const text = withStartLimit(await readFile(path, 'utf8').catch(() => ''));
-		if (text === null) continue;
-		await writeFile(path, text, { mode: 0o644 });
+		const kept = `${confDir(name)}/${UNIT_COPY}`;
+		const unit = await readFile(path, 'utf8').catch(() => null);
+		const fix = unitRepair(unit, await readFile(kept, 'utf8').catch(() => null));
+		if (fix.lost) log.warn({ name }, 'remote disk without a unit: save it again in the panel');
+		if (fix.copy !== undefined) await writeFile(kept, fix.copy, { mode: 0o600 });
+		if (fix.unit === undefined) continue;
+		await writeFile(path, fix.unit, { mode: 0o644 });
 		changed = true;
+		if (unit === null) back.push(name);
 	}
 	if (changed) await systemctl(['daemon-reload']);
+	for (const name of back) {
+		await prepareFolder(mountPath(name));
+		await mkdir(cacheDir(name), { recursive: true, mode: 0o700 });
+		await systemctl(['enable', unitName(name)]);
+		await systemctl(['reset-failed', unitName(name)]);
+		await systemctl(['start', '--no-block', unitName(name)]);
+		log.info({ name }, 'remote disk unit written again');
+	}
 	setInterval(
 		() =>
 			void retryStoppedDisks().catch((err: unknown) =>

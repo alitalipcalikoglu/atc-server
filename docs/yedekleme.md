@@ -82,26 +82,30 @@ Bütün sunucuyu taşımak için:
 | Uzak disklerin ve imaj depolarının sunucudaki açık parola dosyaları | Panel bunları kendi veritabanında şifreli tutar; uzak diski yeniden bağladığınızda dosyalar yeniden yazılır |
 | Panel kullanıcıları ve API anahtarları | Yeniden açın ve oluşturun |
 
-## Komut satırından geri yükleme (`npm run restore`)
+## Komut satırından geri yükleme (`atc restore`)
 
-Komutlar kurulum klasöründe (`cd /opt/atc-server/current`) root olarak çalışır; panelin açılıyor olması gerekmez.
+Komutlar root olarak çalışır (`sudo atc restore …`); panelin açılıyor olması gerekmez. `atc` komutu kurulumla gelir ve panelin kendi Node'unu kullanır; sunucuda ayrıca Node ya da npm gerekmez. Yanlış yazılmış ya da fazladan bir seçenekte komut hiçbir şey yapmadan durur ve doğru kullanımı yazar.
 
 | Komut | Ne yapar |
 | --- | --- |
-| `npm run restore -- --list` | Bu sunucudaki kopyaları yeniden eskiye gösterir ve her birini denetler. |
-| `npm run restore -- --latest` | En yeni sağlam kopyayı bulur ve geri yükler. |
-| `npm run restore -- <yedek.tar.gz>` | Belirli bir arşivi veritabanı ve ayarlarıyla geri yükler. |
-| `npm run restore -- <kopya.db>` | Yalnızca veritabanını geri yükler; ayarlar yerinde kalır. |
-| `npm run restore -- --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
-| `npm run restore -- --undo` | Yarım kalan geri yüklemeyi geri alır. |
+| `atc restore --list` | Bu sunucudaki kopyaları yeniden eskiye gösterir ve her birini denetler. |
+| `atc restore --latest` | En yeni sağlam kopyayı bulur ve geri yükler. |
+| `atc restore <yedek.tar.gz>` | Belirli bir arşivi veritabanı ve ayarlarıyla geri yükler. |
+| `atc restore <kopya.db>` | Yalnızca veritabanını geri yükler; ayarlar yerinde kalır. |
+| `atc restore --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
+| `atc restore --undo` | Yarım kalan geri yüklemeyi geri alır. Geri dönülecek kopya artık yerinde değilse hiçbir şeye dokunmadan durur. |
+| `--verify` (bir kopyayla birlikte) | Kopyayı yalnızca denetler, hiçbir şeyi değiştirmez. |
+| `--ignore-key` (bir kopyayla birlikte) | Gizli değerleri eldeki anahtarla açılmayan bir kopyayı yine de geri yükler. |
+
+Geri yükleme, kopyadaki gizli değerlerin (kayıtlı parolalar, belirteçler) geri yüklemeden sonra açılabileceğini de denetler: bir arşiv kendi anahtarını içinde taşır; yalnızca veritabanı olan bir kopya ise yerindeki anahtarla okunur. Şifreleme anahtarı değiştirilmeden önceki ya da anahtar kaybından sonraki bir kopya bu yüzden kendiliğinden seçilmez ve `--list` çıktısında "gizli değerleri eldeki anahtarla açılmıyor" diye görünür. Böyle bir kopyayı bilerek geri yüklemek için `--ignore-key` yazılır; kayıtlı gizli değerler sonra panelde yeniden girilir.
 
 `--verify` eklenirse kopya yalnızca denetlenir, hiçbir şey değişmez.
 
 ### Panel veritabanı bozulduysa
 
-Belirtisi: panel açılmıyor, `npm run doctor` çıktısında "panel veritabanı sağlam" satırı HATA veriyor.
+Belirtisi: panel açılmıyor, `atc doctor` çıktısında "panel veritabanı sağlam" satırı HATA veriyor.
 
-1. `npm run restore -- --latest` çalıştır. Panel durur, en yeni sağlam kopya yerine konur, panel yeniden açılır. Kopyalar şunlardır: `npm run backup` arşivleri, güncelleme öncesi kopyalar, her yedekte veri klasörüne bırakılan kopya ve varsayılan yedek deposundaki anlık görüntüler.
+1. `atc restore --latest` çalıştır. Panel durur, en yeni sağlam kopya yerine konur, panel yeniden açılır. Kopyalar şunlardır: `atc backup` arşivleri, güncelleme öncesi kopyalar, her yedekte veri klasörüne bırakılan kopya ve varsayılan yedek deposundaki anlık görüntüler.
 2. Bu sunucuda sağlam kopya yoksa `--repo` ile uzak depodan al.
 3. Bozuk dosya silinmez; `/var/backups/atc-server/before-restore-…` klasöründe durur.
 
@@ -109,7 +113,7 @@ Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kul
 
 ### Kesintiye karşı güvenceler
 
-- Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
+- Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `atc restore --undo` yarım kalan işi geri alır.
 - Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur. Yerindeki veritabanı bozuksa bu denetim atlanır ve dosya olduğu gibi kenara alınır.
 
 ## Geri yükleme ya da yedek yarıda kalırsa

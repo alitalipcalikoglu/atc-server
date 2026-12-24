@@ -127,6 +127,110 @@ function renameDurable(from, to) {
 export const keyChangePending = (envFile) => existsSync(`${envFile}.new-key`);
 
 /**
+ * Writes every secret the old key opens again with the new one, in one transaction.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} old
+ * @param {string} key
+ * @returns {{ changed: number, unreadable: string[] }} `unreadable`: where secrets lie that the old
+ * key did not open; they are left as they are
+ */
+export function resealAll(db, old, key) {
+	let changed = 0;
+	/** @type {Set<string>} */
+	const unreadable = new Set();
+	db.pragma('synchronous = FULL');
+	// what a page held before is overwritten, not left in the file
+	db.pragma('secure_delete = ON');
+	db.transaction(() => {
+		walk(db, (s, where) => {
+			const plain = open(s, old);
+			if (plain === null) {
+				unreadable.add(where);
+				return null;
+			}
+			const sealed = seal(plain, key);
+			if (open(sealed, key) !== plain) throw new Error('Şifreleme denetimi geçmedi.');
+			changed++;
+			return sealed;
+		});
+	}).immediate();
+	return { changed, unreadable: [...unreadable] };
+}
+
+/**
+ * How many secrets a database holds and how many of them a key opens.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string | null} key
+ */
+export function secretsOpened(db, key) {
+	let total = 0;
+	let opened = 0;
+	walk(db, (s) => {
+		total++;
+		if (key && open(s, key) !== null) opened++;
+		return null;
+	});
+	return { total, opened };
+}
+
+/**
+ * After the key changed: the copies of the database that lie on this server without a key of their
+ * own (those taken before updates, the one of the nightly backup) are written with the new key too.
+ * Left with the old one, the newest of them was what `restore --latest` picked, and the panel came
+ * back healthy with every secret unreadable (audit 2026-12-23). A copy that cannot be opened is
+ * named and left: it is a copy.
+ * @param {typeof import('better-sqlite3')} Database
+ * @param {string[]} files
+ * @param {string} old
+ * @param {string} key
+ * @returns {{ done: string[], failed: string[] }}
+ */
+export function resealCopies(Database, files, old, key) {
+	const done = [];
+	const failed = [];
+	for (const file of files) {
+		let db;
+		try {
+			db = new Database(file, { fileMustExist: true });
+			db.pragma('busy_timeout = 10000');
+			if (resealAll(db, old, key).changed > 0) {
+				db.pragma('wal_checkpoint(TRUNCATE)');
+				done.push(file);
+			}
+		} catch {
+			failed.push(file);
+		} finally {
+			db?.close();
+		}
+	}
+	return { done, failed };
+}
+
+/**
+ * Ends a key change that was cut between the database and the file: when the database holds
+ * secrets of the waiting key, that key takes its place; when it holds none, the change never
+ * reached the database and the waiting file goes. Run before every start of the panel
+ * (scripts/finish-key.mjs): started with the old key over a database of the new one, the panel
+ * opened no secret and wrote new ones with the wrong key (audit 2026-12-23).
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} envFile
+ * @returns {{ pending: boolean, finished: boolean, byNext: number }}
+ */
+export function finishKeyChange(db, envFile) {
+	const pending = `${envFile}.new-key`;
+	if (!existsSync(pending)) return { pending: false, finished: false, byNext: 0 };
+	const next = parseEnvFile(readFileSync(pending, 'utf8')).APP_KEY ?? '';
+	let byNext = 0;
+	walk(db, (s) => {
+		if (open(s, next) !== null) byNext++;
+		return null;
+	});
+	if (byNext > 0) renameDurable(pending, envFile);
+	else rmSync(pending);
+	return { pending: true, finished: byNext > 0, byNext };
+}
+
+/**
  * @param {import('better-sqlite3').Database} db
  * @param {string} envFile
  * @param {{ beforeSwitch?: () => void }} [hooks] for the tests: a cut between database and file
@@ -140,19 +244,8 @@ export function changeKey(db, envFile, hooks = {}) {
 	if (!old || Buffer.from(old, 'base64').length !== 32)
 		throw new Error(`${envFile} içinde geçerli bir APP_KEY yok; hiçbir şey değişmedi.`);
 
-	if (existsSync(pending)) {
-		const next = parseEnvFile(readFileSync(pending, 'utf8')).APP_KEY ?? '';
-		let byNext = 0;
-		walk(db, (s) => {
-			if (open(s, next) !== null) byNext++;
-			return null;
-		});
-		if (byNext > 0) {
-			renameDurable(pending, envFile);
-			return { changed: byNext, unreadable: [], finished: true };
-		}
-		rmSync(pending);
-	}
+	const earlier = finishKeyChange(db, envFile);
+	if (earlier.finished) return { changed: earlier.byNext, unreadable: [], finished: true };
 
 	const key = randomBytes(32).toString('base64');
 	const lines = text
@@ -162,26 +255,9 @@ export function changeKey(db, envFile, hooks = {}) {
 	if (parseEnvFile(lines).APP_KEY !== key) throw new Error('Yeni yapılandırma yazılamadı.');
 	writeDurable(pending, lines, statSync(envFile));
 
-	let changed = 0;
-	/** @type {Set<string>} */
-	const unreadable = new Set();
+	let done;
 	try {
-		db.pragma('synchronous = FULL');
-		// what a page held before is overwritten, not left in the file
-		db.pragma('secure_delete = ON');
-		db.transaction(() => {
-			walk(db, (s, where) => {
-				const plain = open(s, old);
-				if (plain === null) {
-					unreadable.add(where);
-					return null;
-				}
-				const sealed = seal(plain, key);
-				if (open(sealed, key) !== plain) throw new Error('Şifreleme denetimi geçmedi.');
-				changed++;
-				return sealed;
-			});
-		}).immediate();
+		done = resealAll(db, old, key);
 	} catch (e) {
 		rmSync(pending, { force: true });
 		throw e;
@@ -189,5 +265,5 @@ export function changeKey(db, envFile, hooks = {}) {
 	db.pragma('wal_checkpoint(TRUNCATE)');
 	hooks.beforeSwitch?.();
 	renameDurable(pending, envFile);
-	return { changed, unreadable: [...unreadable], finished: false };
+	return { ...done, finished: false };
 }

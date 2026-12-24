@@ -59,6 +59,24 @@ export function rotated(entries, line) {
 	];
 }
 
+/**
+ * Why a rotation must wait, or null: the key that becomes the active one has to be in the list of
+ * the newest published release, because an installation checks an update with the keys of the
+ * release it runs. A second rotation before the first was released made a key the active one that
+ * no server knew, with the private half of the one they knew already overwritten (audit 2026-12-23).
+ * @param {SignerEntry[]} entries the list as it is now
+ * @param {string | null} published install/release-signing.pub of the newest published release
+ */
+export function rotationProblem(entries, published) {
+	const next = entries.find((e) => e.role === 'next');
+	if (!next) return 'no next key to rotate to; --add-next first';
+	if (published === null) return 'the keys of the newest published release could not be read';
+	const known = published.split('\n').map((l) => l.trim());
+	return known.includes(next.line.trim())
+		? null
+		: 'the next key is not in the newest published release yet: no installation would take an update signed with it. Release the current list first, then rotate.';
+}
+
 /** install.sh with its embedded copy of the file replaced (between the SIGNERS markers). */
 export function embedSigners(installSh, text) {
 	const re = /(RELEASE_SIGNERS="\$\(cat <<'SIGNERS'\n)[\s\S]*?(\nSIGNERS\n\)")/;

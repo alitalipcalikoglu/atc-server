@@ -2,6 +2,39 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.12] - 2026-12-24
+
+Bu sürüm kurtarma betiklerini ve komut satırını ele alır: belgelerde yazan komutlar sunucuda gerçekten çalışır, yanlış yazılan bir seçenek hiçbir şeyi değiştirmez, şifreleme anahtarı değişikliği ve geri yükleme paneli okunamayan gizli değerlerle bırakmaz.
+
+### Eklenenler
+
+- **`atc` komutu.** Kurulum `/usr/local/sbin/atc` komutunu yerleştirir: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır. Önceden belgeler `npm run doctor`, `npm run restore` gibi komutlar veriyordu; sunucuda Node da npm de yolda olmadığından bu komutlar tam gerektikleri anda çalışmıyordu. Belgeler ve betiklerin kendi iletileri artık `atc …` yazar.
+- `atc restore --ignore-key`: gizli değerleri eldeki anahtarla açılmayan bir kopyayı bilerek geri yükler.
+- `atc setup --new-key`: anahtarı gerçekten kaybolmuş bir kurulumda yeni anahtarla sürdürmeyi açıkça ister.
+- `atc doctor`, yarıda kalmış bir şifreleme anahtarı değişikliğini gösterir.
+
+### Değiştirilenler
+
+- Komut satırı betikleri (`restore`, `recover`, `setup`, `backup`, `logs`) bilinmeyen, fazladan ya da iki kez yazılmış bir seçenekte hiçbir şey yapmadan durur ve doğru kullanımı yazar. Önceden tanınmayan seçenek sessizce atlanıyordu: `--verify` yerine `--verfy` yazan kişi denetim yerine gerçek geri yüklemeyi başlatıyordu.
+- `atc recover` ve `atc setup`, kurulum, güncelleme ve geri yüklemeyle aynı kilidi kullanır; biri sürerken başlatılan ikincisi hemen durur. Önceden anahtar değişikliği süren bir güncellemeyle aynı anda çalışabiliyor, geri alınan güncelleme yeni anahtarın üzerine eski yapılandırmayı yazabiliyordu.
+- `atc recover password`, panelin kendi parola kurallarını uygular (en az 12, en çok 128 karakter; yaygın bir parola ya da kullanıcı adını içeren bir parola olamaz). Önceden komut satırı panelin reddettiği parolaları kabul ediyordu.
+- Kurulum, **Yedekler** sayfasında bir zamanlama kaydedildikten sonra yedek zamanını sormaz ve nereden değiştirileceğini yazar; sorduğunda da yanıtı doğrular. Önceden yanıt hiçbir şeyi değiştirmediği hâlde özet yeni zamanı gösteriyor, geçersiz bir zaman sessizce varsayılana dönüyordu.
+- `restore-check` deneme betiği yalnızca açıkça deneme makinesi olarak işaretlenmiş bir sistemde çalışır; her sürümle gelen bu betik çalışan bir sunucuda yanlışlıkla başlatılırsa veritabanına yazıp üzerine geri yükleme yapıyordu.
+- Sürüm imza anahtarının döndürülmesi, etkin olacak anahtar yayınlanmış son sürümün listesinde yoksa hiçbir şeyi değiştirmeden durur; her sürümün imzası yayınlanmadan önce bir önceki sürümün anahtar listesiyle de doğrulanır.
+
+### Düzeltilenler
+
+- Şifreleme anahtarı değiştirildikten sonra sunucudaki yalnızca veritabanı olan kopyalar (güncelleme öncesi kopyalar, gece yedeğinin kopyası) eski anahtarla kalıyordu; `restore --latest` bunların en yenisini seçiyor ve panel sağlıklı açıldığı hâlde kayıtlı hiçbir parola ve belirteç okunamıyordu. Bu kopyalar artık anahtarla birlikte yeniden yazılır; geri yükleme de bir kopyanın gizli değerlerinin geri yüklemeden sonra açılabileceğini denetler ve açılmayan kopyayı kendiliğinden seçmez.
+- Anahtar değişikliği veritabanı yazıldıktan sonra, yapılandırma değişmeden kesilirse panel eski anahtarla açılıyor, hiçbir gizli değeri okuyamıyor ve yenilerini yanlış anahtarla yazıyordu. Panelin her açılışı artık önce yarım kalan değişikliği tamamlar.
+- Yapılandırmasında `APP_KEY` kalmamış bir kurulumda `setup` sessizce yeni bir anahtar üretiyor, veritabanındaki bütün gizli değerler okunamaz oluyordu. Kurulum artık durur ve anahtarın yedekten nasıl geri alınacağını yazar.
+- `atc recover open-access`, ajan çalışmıyorken kuralı veritabanından silip “kaldırıldı” diyor, panel ise kapalı kalmaya devam ediyordu. Komut artık panelin açıldığına Caddy üzerinden bakar, gerekirse ajanı başlatır ve panel hâlâ kapalıysa bunu söyler.
+- Aynı komut, `sshd` ayarını okuyamadığında kuralı sildikten sonra yarıda kalıyor, ikinci çalıştırmada SSH portunu artık açmıyordu. SSH portları her çalıştırmada, kural silinmeden önce açılır; `sshd` yanıt vermezse portlar ayar dosyalarından okunur.
+- `atc recover`, dolu diskte veritabanını açamıyordu; panelin ayırdığı yedek yer artık komut satırında da kullanılır.
+- `--stop-hosting` ile kaldırılıp yeniden kurulan sunucuda uzak diskler geri gelmiyor, **Yeniden bağlan** da çalışmıyordu. Ajan artık açılışta eksik disk birimlerini yeniden yazar ve başlatır.
+- `atc backup`, arşivi yeniden okuyup denetlemeden yerine koyuyordu; yarım yazılmış bir arşiv sağlam kopyalar arasında görünebiliyordu. Denetimi geçmeyen arşiv silinir.
+- Yarıda kesilen (Ctrl+C, bağlantı kopması) geri yükleme geçici klasörünü yedek klasöründe bırakıyordu; klasör artık kesintide ve bir sonraki çalıştırmada silinir.
+- `atc restore --undo`, geri dönülecek kopya silinmişse paneli durdurup veritabanını kaldırıyordu. Artık hiçbir şeye dokunmadan durur ve nedenini yazar.
+
 ## [1.62.11] - 2026-12-24
 
 Bu sürüm kurulumu ve güncellemeyi ele alır: yarıda kalan, kilitle karşılaşan ya da küçük bir sunucuda çalışan kurucu kendini ve sunucudaki uygulamaları bozmaz, önceki sürüme dönüş her adımda aynı güvenceyle yapılır.

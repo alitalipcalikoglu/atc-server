@@ -74,6 +74,20 @@ jobs:
             ssh-keygen -Y verify -f install/release-signing.pub -I atc-server-release -n atc-server-release \
               -s "$f.sig" < "$f"
           done
+      - name: Check the signatures with the keys of the release before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # an installation checks an update with the keys of the release it runs: signed with a key
+          # those do not list, this release would be one no server takes
+          prev=$(gh release list --exclude-drafts --limit 20 --json tagName -q '.[].tagName' | grep -vx "$GITHUB_REF_NAME" | head -1 || true)
+          if [ -z "$prev" ]; then echo "no release before this one"; exit 0; fi
+          gh api -H 'Accept: application/vnd.github.raw' \
+            "repos/$GITHUB_REPOSITORY/contents/install/release-signing.pub?ref=$prev" > "$RUNNER_TEMP/signers-before"
+          for f in "dist/atc-server-${{ steps.v.outputs.version }}.tar.gz" dist/install.sh; do
+            ssh-keygen -Y verify -f "$RUNNER_TEMP/signers-before" -I atc-server-release -n atc-server-release \
+              -s "$f.sig" < "$f" || { echo "$f: not signed with a key that $prev lists"; exit 1; }
+          done
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

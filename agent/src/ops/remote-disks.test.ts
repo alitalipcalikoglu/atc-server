@@ -18,6 +18,7 @@ import {
 	isLasting,
 	retryWait,
 	unitFile,
+	unitRepair,
 	withStartLimit
 } from './remote-disks.ts';
 
@@ -174,6 +175,21 @@ describe('a disk that does not come up', () => {
 			null
 		])
 			expect(isLasting(e), String(e)).toBe(false);
+	});
+	// audit 2026-12-23: after `--stop-hosting` and a new installation no disk came back
+	it('a unit that is gone is written again from the copy kept beside the secrets', () => {
+		const unit = unitFile(smb);
+		const old = unit.replace(
+			'StartLimitIntervalSec=900\nStartLimitBurst=4',
+			'StartLimitIntervalSec=0'
+		);
+		expect(unitRepair(null, unit)).toEqual({ unit });
+		expect(unitRepair(null, old)).toEqual({ unit });
+		// saved before there was a copy: the unit in use becomes it
+		expect(unitRepair(unit, null)).toEqual({ copy: unit });
+		expect(unitRepair(old, null)).toEqual({ unit, copy: unit });
+		expect(unitRepair(unit, unit)).toEqual({});
+		expect(unitRepair(null, null)).toEqual({ lost: true });
 	});
 	it('units of earlier versions get the limit', () => {
 		const old = '[Unit]\nDescription=x\nStartLimitIntervalSec=0\n\n[Service]\nRestartSec=30\n';

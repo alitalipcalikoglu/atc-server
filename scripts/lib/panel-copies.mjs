@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnvFile } from './env.mjs';
+import { secretsOpened } from './rekey-core.mjs';
 
 export const DEFAULT_REPO = '/var/backups/atc-restic';
 const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
@@ -126,6 +127,29 @@ export function unpackSnapshot(repo, id, work, { dataDir, confDir, password = ''
 	copyFileSync(join(out, db), join(work, 'panel.db'));
 	if (existsSync(join(out, confDir)))
 		cpSync(join(out, confDir), join(work, 'etc'), { recursive: true });
+}
+
+/** What a copy whose secrets the key does not open is called. */
+export const OTHER_KEY = 'gizli değerleri eldeki anahtarla açılmıyor';
+
+/**
+ * Null when the secrets of an unpacked copy can be read after it is restored: with the key the copy
+ * brings (its `etc/`), or, for a copy of the database alone, with the key in place. A copy from
+ * before a change of the key, or one that outlived the loss of the key, passed every other check
+ * and came back as a healthy panel that could open nothing (audit 2026-12-23).
+ */
+export function keyProblemOf(Database, work, confDir) {
+	const key = existsSync(join(work, 'etc')) ? keyOf(join(work, 'etc')) : keyOf(confDir);
+	let db;
+	try {
+		db = new Database(join(work, 'panel.db'), { readonly: true, fileMustExist: true });
+		const { total, opened } = secretsOpened(db, key);
+		return total > 0 && opened === 0 ? OTHER_KEY : null;
+	} catch (e) {
+		return e instanceof Error ? e.message : String(e);
+	} finally {
+		db?.close();
+	}
 }
 
 const keyOf = (dir) => {
