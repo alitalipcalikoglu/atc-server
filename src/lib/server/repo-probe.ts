@@ -108,7 +108,8 @@ export async function probeRepo(
 						okCodes: [0]
 					}
 				],
-				stopOnError: true
+				stopOnError: true,
+				output: 'all'
 			},
 			{
 				timeoutMs: 150_000,

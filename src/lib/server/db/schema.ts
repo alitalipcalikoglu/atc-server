@@ -31,7 +31,12 @@ export const auditLog = sqliteTable(
 		ip: text('ip')
 	},
 	// the person filter lists everyone in the log: read from this index, not from every row
-	(t) => [index('audit_log_at_idx').on(t.at), index('audit_log_actor_idx').on(t.actor)]
+	// and by action: the lines of requests nobody signed in for have a bound of their own (audit.ts)
+	(t) => [
+		index('audit_log_at_idx').on(t.at),
+		index('audit_log_actor_idx').on(t.actor),
+		index('audit_log_action_idx').on(t.action)
+	]
 );
 
 export const user = sqliteTable('user', {

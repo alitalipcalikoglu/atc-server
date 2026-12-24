@@ -5,12 +5,13 @@ import http from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
 // before the handler, which reads its limit when it is loaded
-import { tooLarge } from './body-limit.mjs';
+import { MAX_CONNECTIONS, SERVER_OPTIONS, tooLarge, watchBody } from './body-limit.mjs';
 import { handler } from '../build/handler.js';
 import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
 import { SESSION_CHECK_MS, sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
+import { sessionSecure } from '../scripts/lib/env.mjs';
 import {
 	PROXY_HEADER,
 	forwardedAddress,
@@ -22,7 +23,7 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const PORT = Number(process.env.PORT ?? 3900);
 const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
 const ORIGIN = process.env.ORIGIN;
-const SESSION_SECURE = process.env.SESSION_SECURE === 'true';
+const SESSION_SECURE = sessionSecure(process.env.SESSION_SECURE);
 const SHUTDOWN_MS = Number(process.env.SHUTDOWN_TIMEOUT ?? 10) * 1000;
 /** What Caddy sends to vouch for X-Forwarded-For (see client-address.mjs). */
 const PROXY_TOKEN = proxyToken(process.env.APP_KEY);
@@ -45,11 +46,13 @@ const nextWorker =
 			}
 		: () => false;
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(SERVER_OPTIONS, (req, res) => {
 	withClientAddress(req.headers, req.socket.remoteAddress, PROXY_TOKEN);
+	watchBody(req, res);
 	if (tooLarge(req, res) || nextWorker(req, res)) return;
 	handler(req, res);
 });
+server.maxConnections = MAX_CONNECTIONS;
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 async function ask(req, path, { signal, ...init } = {}) {
@@ -60,7 +63,7 @@ async function ask(req, path, { signal, ...init } = {}) {
 			...init.headers,
 			cookie: req.headers.cookie ?? '',
 			'x-forwarded-for': forwardedAddress(req.headers, req.socket.remoteAddress),
-			// the address was settled when the upgrade came in; vouch for it as Caddy does
+			// the address was settled when the upgrade came in (terminalUpgrade); vouch for it as Caddy does
 			...(PROXY_TOKEN ? { [PROXY_HEADER]: PROXY_TOKEN } : {})
 		},
 		signal: signal ? AbortSignal.any([signal, limit]) : limit
@@ -89,6 +92,7 @@ const shellOf = async (req, user) => {
 server.on(
 	'upgrade',
 	terminalUpgrade({
+		token: PROXY_TOKEN,
 		own: (req) => ({ origin: ORIGIN, host: req.headers.host, secure: SESSION_SECURE }),
 		authorize,
 		accept: (req, socket, head, session) =>

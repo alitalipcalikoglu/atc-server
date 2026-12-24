@@ -159,6 +159,30 @@ describe('what the running release holds', () => {
 		]);
 	});
 
+	// audit 2026-12-23: every line of the listing made a copy of all the lines before it; a release
+	// with very many new files kept the panel busy for minutes
+	it('looks at the first files of a release that has very many new ones, and keeps no more', async () => {
+		const many: AgentLike = {
+			call: ((
+				_op: string,
+				p: { steps: { name: string }[] },
+				o: { onEvent: (e: string, d: unknown) => void }
+			) => {
+				for (let i = 0; i < 300_000; i++)
+					o.onEvent('log', { step: 'writes', stream: 'out', line: `./cache/${i % 50}/f${i}` });
+				if (p.steps.some((s) => s.name === 'unmoved'))
+					o.onEvent('log', { step: 'unmoved', stream: 'out', line: 'kept:uploads' });
+				return Promise.resolve({ ok: true, steps: [] });
+			}) as never
+		};
+		keep(['uploads']);
+		const started = Date.now();
+		const found = await releaseWrites(row, { agent: many, db });
+		expect(Date.now() - started).toBeLessThan(2000);
+		expect(found[0]).toEqual({ path: 'uploads', files: 0, unmoved: true });
+		expect(found.slice(1).reduce((sum, g) => sum + g.files, 0)).toBe(2000);
+	});
+
 	it('lists nothing for kept paths that are links, with new files behind them', async () => {
 		mkdirSync(join(dir, 'shared/uploads'), { recursive: true });
 		writeFileSync(join(dir, 'shared/uploads/new.jpg'), 'x');

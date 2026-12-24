@@ -31,6 +31,14 @@ const SHOTS = [
 		'Kendi sertifikanızı yükleyin…'
 	],
 	['siteler-on-vekil', 'Siteler › Ön vekil', '/sites?tab=proxy'],
+	['siteler-cloudflare-guveni', "Siteler › Cloudflare'e güven", '/sites?tab=proxy', 'Değiştir…'],
+	[
+		'siteler-cloudflare-sertifikasi',
+		'Siteler › Cloudflare istemci sertifikası',
+		'/sites?tab=proxy',
+		'Zorunlu kıl…'
+	],
+	['siteler-panel-adresi', 'Siteler › Panel adresi', '/sites?tab=panel'],
 	['uygulamalar', 'Uygulamalar', '/apps'],
 	['uygulamalar-yeni', 'Uygulamalar › Yeni uygulama', '/apps', 'Yeni uygulama…'],
 	['git-hesabi-ekle', 'Uygulamalar › Git hesabı ekle', '/apps?tab=accounts', 'Hesap ekle…'],

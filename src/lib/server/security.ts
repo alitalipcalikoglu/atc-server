@@ -575,13 +575,20 @@ export function securityFindings(
 	fw: FirewallStatus,
 	ssh: SshConfig & { undo?: UndoWaiting },
 	f2b: Fail2banStatus,
-	dockerOpen: readonly unknown[] = [],
+	/** Containers the internet reaches; `null` when Docker is there and did not say. */
+	dockerOpen: readonly unknown[] | null = [],
 	/** VPN-only ports the agent could not close on Docker's path yet. */
-	unguarded: readonly unknown[] = []
+	unguarded: readonly unknown[] = [],
+	/** The panel is opened over plain http: its password and its session cross the network as they are. */
+	plainHttp = false
 ): SecurityFinding[] {
 	const out: SecurityFinding[] = [];
+	// first: everything else on the page is managed through it (audit 2026-12-23: nothing said so)
+	if (plainHttp) out.push('panel_plain_http');
 	if (!fw.installed) out.push('firewall_missing');
 	else if (!fw.active) out.push('firewall_off');
+	// not known is not "none" (audit 2026-12-23: it counted as none, and the page said all was well)
+	else if (dockerOpen === null) out.push('docker_unread');
 	else if (dockerOpen.length) out.push('docker_ports_open');
 	if (unguarded.length) out.push('vpn_ports_unguarded');
 	if (ssh.passwordAuthentication) out.push('ssh_password_on');

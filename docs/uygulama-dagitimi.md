@@ -85,6 +85,7 @@ Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başla
 - Dağıtım sırasında panel kapanırsa kuyruktaki kayıt kalır ve panel açılınca dağıtım yeniden başlar.
 - Kuyruk **en az bir kez** çalışır: kapanışa denk gelen bir dağıtım ikinci kez yapılabilir. Push dağıtımı her seferinde en yeni commit'i dağıttığı için tekrarı zararsızdır.
 - Elle başlatılan dağıtımlar kuyruğa girmez. Kapanışta yarıda kalırlarsa "yarıda kaldı" olarak işaretlenir ve kendiliğinden yeniden başlamaz.
+- Webhook çağrısının gövdesi en çok 2 MB olabilir ve 30 saniye içinde gelmelidir; aynı anda en çok 8 çağrının gövdesi bellekte tutulur. İmzası yanlış çağrılar yüzünden kilitlenen bir adres ve sırası dolu bir çağrı 429 ve `Retry-After` alır; depo sunucuları böyle bir çağrıyı kendiliğinden yeniden dener.
 
 ## Veritabanı değişiklikleri (migration) geri alınmaz
 

@@ -1,5 +1,3 @@
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { BusyError } from './busy.js';
 import { Cached } from './cache.js';
@@ -15,10 +13,7 @@ import {
 	useList
 } from './snapshot-list.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
-
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
-const live = () => (gc(), process.memoryUsage().heapUsed);
+import { liveHeap as live } from '#lib/shared/node/full-gc.js';
 
 /** As it comes off the wire: every text a new one. */
 const row = (n: number, paths: string[]): ResticSnapshot =>

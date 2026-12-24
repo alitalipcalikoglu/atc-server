@@ -27,9 +27,10 @@ export async function until(ask, what, ms = 60_000) {
 	}
 }
 
-export const ORIGIN = /^ORIGIN=(.+)$/m
-	.exec(readFileSync('/etc/atc-server/panel.env', 'utf8'))[1]
-	.replace(/["']/g, '');
+/** The address the panel is configured with, now: a check may move it. */
+export const origin = () =>
+	/^ORIGIN=(.+)$/m.exec(readFileSync('/etc/atc-server/panel.env', 'utf8'))[1].replace(/["']/g, '');
+export const ORIGIN = origin();
 const JAR = '/root/os-test-cookies.json';
 const cookies = new Map(existsSync(JAR) ? JSON.parse(readFileSync(JAR, 'utf8')) : []);
 
@@ -48,15 +49,16 @@ function unflatten(flat) {
 }
 
 async function send(path, init = {}) {
+	const own = origin();
 	const headers = {
-		origin: ORIGIN,
+		origin: own,
 		cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
 		...init.headers
 	};
 	const res = await fetch(`http://127.0.0.1:3900${path}`, {
 		redirect: 'manual',
 		...init,
-		headers: { ...headers, host: new URL(ORIGIN).host }
+		headers: { ...headers, host: new URL(own).host }
 	});
 	for (const c of res.headers.getSetCookie()) {
 		const [, name, value] = /^([^=]+)=([^;]*)/.exec(c);
@@ -65,6 +67,15 @@ async function send(path, init = {}) {
 	}
 	writeFileSync(JAR, JSON.stringify([...cookies]), { mode: 0o600 });
 	return res;
+}
+
+/** Whether the browser holds a cookie of this name. */
+export const hasCookie = (name) => cookies.has(name);
+
+/** A file or an answer of the panel as it is. */
+export async function read(path) {
+	const res = await send(path);
+	return { status: res.status, text: await res.text() };
 }
 
 /** Submits a form action, e.g. `action('/sites?/create', { … })`; throws what the form would show. */
@@ -125,10 +136,18 @@ export async function upload(path, file) {
 }
 
 /** What a visitor of the domain gets through Caddy. */
-export const visit = (domain, path = '/') =>
+export const visit = (domain, path = '/', headers = {}) =>
 	new Promise((resolve, reject) => {
 		const req = request(
-			{ host: '127.0.0.1', port: 80, path, headers: { host: domain }, timeout: 20_000 },
+			{
+				host: '127.0.0.1',
+				port: 80,
+				path,
+				headers: { ...headers, host: domain },
+				timeout: 30_000,
+				// each its own connection: a flood is as many connections as requests
+				agent: false
+			},
 			(res) => {
 				let body = '';
 				res.setEncoding('utf8');
@@ -140,10 +159,10 @@ export const visit = (domain, path = '/') =>
 		req.on('error', reject);
 		req.end();
 	});
-export const shows = (domain, text, path = '/', ms = 60_000) =>
+export const shows = (domain, text, path = '/', ms = 60_000, headers = {}) =>
 	until(
 		async () => {
-			const r = await visit(domain, path);
+			const r = await visit(domain, path, headers);
 			if (r.status === 200 && r.body.includes(text)) return true;
 			throw new Error(`HTTP ${r.status} ${r.body.replace(/\s+/g, ' ').slice(0, 160)}`);
 		},

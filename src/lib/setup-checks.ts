@@ -34,7 +34,9 @@ export type SetupFacts = {
 const done = (ok: boolean): SetupState => (ok ? 'ok' : 'todo');
 
 export function httpsState(f: Pick<SetupFacts, 'domain' | 'tls' | 'cert'>): SetupState {
-	if (!f.domain || !f.tls) return 'todo';
+	if (!f.tls) return 'todo';
+	// under the server's address Caddy's own authority signs and renews: no certificate to wait for
+	if (!f.domain) return 'ok';
 	if (f.cert.kind === 'unknown') return 'unknown';
 	if (f.cert.kind === 'expired') return 'error';
 	return done(f.cert.kind === 'valid');

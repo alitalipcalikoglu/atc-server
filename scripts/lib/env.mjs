@@ -31,3 +31,20 @@ export function readEnv(name) {
 	const file = `${CONF_DIR}/${name}.env`;
 	return existsSync(file) ? parseEnvFile(readFileSync(file, 'utf8')) : {};
 }
+
+/**
+ * SESSION_SECURE, whether the panel is reached over HTTPS, as every part of the product reads it:
+ * the panel (src/lib/server/config.ts), its own server in front (server/index.mjs), the agent and
+ * the setup. One reading: audit 2026-12-23 found three of the four taking only `true`, so a file
+ * edited by hand to `1` gave Secure cookies and a terminal that accepted a plain http origin.
+ * A value that means nothing is refused, by whoever starts with it.
+ * @param {string | undefined} value
+ * @param {boolean} [unset] the answer when it is not set (production: yes)
+ * @returns {boolean}
+ */
+export function sessionSecure(value, unset = true) {
+	if (value === undefined || value === '') return unset;
+	if (value === 'true' || value === '1') return true;
+	if (value === 'false' || value === '0') return false;
+	throw new Error(`SESSION_SECURE is "${value}": write true or false`);
+}

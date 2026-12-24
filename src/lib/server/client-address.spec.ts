@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	DIRECT_HEADER,
 	PROXY_HEADER,
 	forwardedAddress,
 	proxyToken,
@@ -37,7 +38,8 @@ describe('forwarded address only with the proxy token', () => {
 
 	it('gives a request without the token, or with a wrong one, its own socket address', () => {
 		expect(withClientAddress({ 'x-forwarded-for': '198.51.100.9' }, '127.0.0.1', token)).toEqual({
-			'x-forwarded-for': '127.0.0.1'
+			'x-forwarded-for': '127.0.0.1',
+			[DIRECT_HEADER]: '1'
 		});
 		expect(
 			withClientAddress(
@@ -45,14 +47,28 @@ describe('forwarded address only with the proxy token', () => {
 				'127.0.0.1',
 				token
 			)
-		).toEqual({ 'x-forwarded-for': '127.0.0.1' });
+		).toEqual({ 'x-forwarded-for': '127.0.0.1', [DIRECT_HEADER]: '1' });
 		expect(
 			withClientAddress(
 				{ 'x-forwarded-for': '198.51.100.9', [PROXY_HEADER]: ['a', 'b'] },
 				'127.0.0.1',
 				token
 			)
-		).toEqual({ 'x-forwarded-for': '127.0.0.1' });
+		).toEqual({ 'x-forwarded-for': '127.0.0.1', [DIRECT_HEADER]: '1' });
+	});
+
+	// regression (audit 2026-12-23): "from this machine" was read off the forwarded address
+	it('marks only a request that came without Caddy, and never believes the mark of a request', () => {
+		const through = withClientAddress(
+			{ 'x-forwarded-for': '127.0.0.1', [PROXY_HEADER]: token, [DIRECT_HEADER]: '1' },
+			'127.0.0.1',
+			token
+		);
+		expect(through).toEqual({ 'x-forwarded-for': '127.0.0.1' });
+		expect(withClientAddress({ [DIRECT_HEADER]: '0' }, '203.0.113.7', token)).toEqual({
+			'x-forwarded-for': '203.0.113.7',
+			[DIRECT_HEADER]: '1'
+		});
 	});
 
 	it('is made from APP_KEY: another key gives another token, none without a key', () => {

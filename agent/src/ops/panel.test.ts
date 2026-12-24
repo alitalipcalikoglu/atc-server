@@ -56,7 +56,28 @@ APP_KEY=abc==
 		});
 		expect(originFor('p.example.com', true, '1.2.3.4')).toBe('https://p.example.com');
 		expect(originFor('p.example.com', false, '1.2.3.4')).toBe('http://p.example.com');
-		expect(originFor(null, true, '1.2.3.4')).toBe('http://1.2.3.4');
+		// without a domain the server's address, over HTTPS too when asked (audit 2026-12-23: it
+		// could only be plain http, where the session cookie reaches every port of the address)
+		expect(originFor(null, false, '1.2.3.4')).toBe('http://1.2.3.4');
+		expect(originFor(null, true, '1.2.3.4')).toBe('https://1.2.3.4');
+	});
+
+	// audit 2026-12-23: only `true` counted here, `1` in the panel
+	it('reads SESSION_SECURE as the panel does', () => {
+		const tls = (value?: string) =>
+			describeOrigin({
+				ORIGIN: 'https://p.test',
+				...(value === undefined ? {} : { SESSION_SECURE: value })
+			}).tls;
+		expect([tls('true'), tls('1'), tls('false'), tls('0'), tls(''), tls()]).toEqual([
+			true,
+			true,
+			false,
+			false,
+			true,
+			true
+		]);
+		expect(() => tls('yes')).toThrow(/SESSION_SECURE/);
 	});
 });
 

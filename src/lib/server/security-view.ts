@@ -27,6 +27,9 @@ import {
 import { ruleCovers, sshReach } from '#lib/shared/firewall.js';
 import { Cached } from '#lib/server/cache.js';
 import { vpnUnguarded } from '#lib/server/vpn/view.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { log } from '#lib/server/log.js';
+import { config } from '#lib/server/config.js';
 
 const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
 
@@ -54,6 +57,12 @@ jobHooks.finished.push((j) => {
 export const refreshFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.refresh();
 export const invalidateFindings = (): void => findingsCache.invalidate();
 
+/**
+ * A result with a check that could not be made is asked for again after this long, not kept for
+ * its half hour: what it could not see may be open.
+ */
+export const PARTIAL_TTL_MS = 60_000;
+
 /** What is wrong right now; `null` when the host cannot be queried. */
 export async function findingsNow(): Promise<SecurityFindingCode[] | null> {
 	const [fw, ssh, f2b, open, unguarded] = await Promise.all([
@@ -63,7 +72,10 @@ export async function findingsNow(): Promise<SecurityFindingCode[] | null> {
 		dockerOpen(),
 		vpnUnguarded()
 	]);
-	return fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open, unguarded) : null;
+	if (open === null) setTimeout(() => findingsCache.invalidate(), PARTIAL_TTL_MS).unref();
+	return fw && ssh && f2b
+		? securityFindings(fw, ssh, f2b, open, unguarded, !config.SESSION_SECURE)
+		: null;
 }
 
 export type SecurityData = {
@@ -74,18 +86,34 @@ export type SecurityData = {
 	fail2ban: Fail2banView | null;
 };
 
-/** None without Docker, and none when it does not answer: the page works without it. */
-const dockerOpen = async (): Promise<FirewallView['dockerOpen']> =>
-	openToInternet((await soft(listContainers(false))) ?? []);
+type DockerOpen = FirewallView['dockerOpen'] | null;
+/**
+ * The containers whose ports the internet reaches. None without Docker; `null` when Docker is there
+ * and did not answer, which is no clean result (audit 2026-12-23: it read as one, and the overview
+ * said that all was well while a database port was open).
+ */
+export async function dockerOpen(
+	list: typeof listContainers = listContainers
+): Promise<DockerOpen> {
+	try {
+		return openToInternet(await list(false));
+	} catch (err) {
+		// no socket, or nobody behind it: no Docker runs, so nothing of it is open
+		if (err instanceof AgentError && err.code === 'not_found') return [];
+		log.warn({ err }, 'security: the containers could not be listed');
+		return null;
+	}
+}
 
-function toFirewallView(fw: FirewallStatus, open: FirewallView['dockerOpen']): FirewallView {
+function toFirewallView(fw: FirewallStatus, open: DockerOpen): FirewallView {
 	return {
 		tool: fw.tool,
 		installed: fw.installed,
 		active: fw.active,
 		sshPorts: fw.sshPorts,
 		ssh: sshReach(fw.rules, fw.sshPorts, fw.defaultIncoming),
-		dockerOpen: open,
+		dockerOpen: open ?? [],
+		dockerUnread: open === null,
 		undo: undoView(fw.undo),
 		undone: fw.undone,
 		rules: fw.rules.map((r) => ({
@@ -131,7 +159,10 @@ export async function loadSecurity(tab: SecurityTab, q = ''): Promise<SecurityDa
 		all ? vpnUnguarded() : []
 	]);
 	return {
-		findings: all && fw && ssh && f2b ? securityFindings(fw, ssh, f2b, open, unguarded) : [],
+		findings:
+			all && fw && ssh && f2b
+				? securityFindings(fw, ssh, f2b, open, unguarded, !config.SESSION_SECURE)
+				: [],
 		firewall: fw && toFirewallView(fw, open),
 		ssh: ssh && { ...ssh, undo: undoView(ssh.undo) },
 		users,

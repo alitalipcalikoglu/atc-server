@@ -11,13 +11,16 @@ import type { Db } from '#lib/server/db/index.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { parseAllow } from '#lib/server/site-rules.js';
 import { lineError } from '#lib/server/site-rules-actions.js';
-import { applyCaddy } from '#lib/server/sites.js';
+import { applyCaddy, lookAtNames, lookForProxies } from '#lib/server/sites.js';
 import {
+	ClientCaError,
 	proxySettings,
+	readClientCa,
 	refreshCloudflareRanges,
 	saveProxySettings,
 	type ProxySettings
 } from '#lib/server/trusted-proxies.js';
+import { CLOUDFLARE_MODES, type ClientCaProblem } from '#lib/cloudflare.js';
 import {
 	addUploadedCert,
 	CertInputError,
@@ -90,30 +93,92 @@ export function changeProxies(
 async function saveProxies(
 	event: RequestEvent,
 	kind: string,
-	change: (now: ProxySettings) => ProxySettings
+	change: (now: ProxySettings) => ProxySettings,
+	apply?: () => Promise<unknown>
 ): Promise<Outcome> {
+	const next = change(proxySettings());
 	return guarded(
 		event,
 		'sites',
 		kind,
-		change(proxySettings()).cloudflare ? 'cloudflare' : '-',
-		async () => void (await changeProxies(change)),
-		{ ranges: change(proxySettings()).ranges }
+		`cloudflare: ${next.cloudflare === 'auto' ? 'auto' : next.cloudflare ? 'on' : 'off'}`,
+		async () => void (await changeProxies(change, apply)),
+		{ ranges: next.ranges, certificate: next.clientCa ? 'required' : 'not required' }
 	);
+}
+
+const caProblems: Record<ClientCaProblem, () => string> = {
+	none: m.sites_proxy_ca_error_none,
+	key: m.sites_proxy_ca_error_key,
+	invalid: m.sites_proxy_ca_error_invalid,
+	not_ca: m.sites_proxy_ca_error_not_ca,
+	expired: m.sites_proxy_ca_error_expired,
+	many: m.sites_proxy_ca_error_many
+};
+
+/** From here on a connection from Cloudflare must show a certificate of the pasted authority. */
+export async function proxyClientCaAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ ca: z.string().max(32_768) }).strict());
+	if (!parsed.data) return invalid('proxyClientCa', m.sites_error_invalid());
+	try {
+		const { pem } = readClientCa(parsed.data.ca);
+		const r = await saveProxies(event, 'proxy_client_ca', (now) => ({ ...now, clientCa: pem }));
+		// whom the certificate is asked of is Cloudflare's list: the current one follows
+		if (r.ok)
+			void refreshCloudflareRanges()
+				.then((changed) => (changed ? applyCaddy() : undefined))
+				.catch(() => undefined);
+		return r;
+	} catch (e) {
+		if (!(e instanceof ClientCaError)) throw e;
+		return invalid('proxyClientCa', m.sites_error_invalid(), { ca: caProblems[e.problem]() });
+	}
+}
+
+export async function proxyClientCaRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	return saveProxies(event, 'proxy_client_ca_remove', ({ cloudflare, ranges }) => ({
+		cloudflare,
+		ranges
+	}));
 }
 
 export async function proxyCloudflareAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
+	const parsed = await parseForm(
+		event.request,
+		z.object({ mode: z.enum(CLOUDFLARE_MODES) }).strict()
+	);
 	if (!parsed.data) return invalid('proxyCloudflare', m.sites_error_invalid());
-	const cloudflare = parsed.data.on === '1';
-	const r = await saveProxies(event, 'proxy_cloudflare', (now) => ({ ...now, cloudflare }));
+	const { mode } = parsed.data;
+	const cloudflare = mode === 'auto' ? 'auto' : mode === 'on';
+	const r = await saveProxies(
+		event,
+		'proxy_cloudflare',
+		(now) => ({ ...now, cloudflare }),
+		// "auto" is settled before Caddy is loaded: what the page shows next is what counts
+		async () => {
+			if (cloudflare === 'auto') await lookAtNames();
+			await applyCaddy();
+		}
+	);
 	// the list built into the panel may be old: the current one follows, without the page waiting
-	if (r.ok && cloudflare)
+	if (r.ok && cloudflare !== false)
 		void refreshCloudflareRanges()
 			.then((changed) => (changed ? applyCaddy() : undefined))
 			.catch(() => undefined);
 	return r;
+}
+
+/** "Yenile" of the card: the names are looked up now instead of at the next half hour. */
+export async function proxyLookAction(): Promise<Outcome> {
+	try {
+		await lookForProxies();
+		return { kind: 'proxyLook', ok: true };
+	} catch (e) {
+		return { kind: 'proxyLook', ok: false, error: m.sites_error_caddy({ error: errMessage(e) }) };
+	}
 }
 
 export async function proxyRangesAction(event: RequestEvent): Promise<Outcome> {

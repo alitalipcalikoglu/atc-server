@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { completeLogin, pendingLogin } from '#lib/server/auth/login.js';
 import { verifySecondFactor } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { auditGuest } from '#lib/server/audit-guest.js';
 import { isBusy } from '#lib/server/busy.js';
 import { parseForm } from '#lib/server/forms.js';
 import { reserveAll, secondFactorBySession } from '#lib/server/security/ratelimit.js';
@@ -46,7 +47,7 @@ export const actions: Actions = {
 			if (!method) {
 				secondFactorBySession.fail(key);
 				countSecondFactor(row.id);
-				audit(row.username, 'auth.totp.fail', undefined, undefined, ip);
+				auditGuest(row.username, 'auth.totp.fail', undefined, ip);
 				return { error: m.auth_code_invalid() };
 			}
 			secondFactorBySession.reset(key);

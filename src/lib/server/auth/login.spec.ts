@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Cookies } from '@sveltejs/kit';
 import * as OTPAuth from 'otpauth';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,10 +7,16 @@ import { generateTotpSecret } from '../security/totp.js';
 import { createDb, runMigrations, type Db } from '../db/index.js';
 import { loginAttempt, session, user } from '../db/schema.js';
 import { BusyError } from '../busy.js';
-import { getUserByUsername, nextAuthVersion, verifySecondFactor } from './users.js';
+import { getUserByUsername, nextAuthVersion, USERNAME_RE, verifySecondFactor } from './users.js';
 import { hashPassword } from '../security/password.js';
 import { loginByIp, loginByUsername } from '../security/ratelimit.js';
-import { attemptPassword, completeLogin, pendingLogin, setPendingLogin } from './login.js';
+import {
+	attemptPassword,
+	completeLogin,
+	NOT_AN_ACCOUNT,
+	pendingLogin,
+	setPendingLogin
+} from './login.js';
 
 const NOW = new Date().toISOString();
 const PASSWORD = 'correct horse battery';
@@ -91,6 +98,50 @@ describe('the locks of the sign-in', () => {
 
 // review: the cookie between the password and the code named only the account, so a sign-in begun
 // with the old password went on after it was changed
+// audit 2026-12-23: a name that is no account was kept as typed for thirty days, in the database and
+// in every backup of it; a password typed into the wrong field among them
+describe('what is kept of an attempt', () => {
+	const kept = () =>
+		db
+			.select({ username: loginAttempt.username, ok: loginAttempt.ok })
+			.from(loginAttempt)
+			.all()
+			.map((r) => `${r.username} ${r.ok ? 'ok' : 'failed'}`);
+
+	it('is not the name that was typed when it is no account', async () => {
+		await attemptPassword('hunter2-my-password', 'x', '203.0.113.5', db);
+		await attemptPassword('admin', 'wrong', '203.0.113.5', db);
+		await attemptPassword('admin', PASSWORD, '203.0.113.5', db);
+		expect(kept()).toEqual([`${NOT_AN_ACCOUNT} failed`, 'admin failed', 'admin ok']);
+		expect(JSON.stringify(db.select().from(loginAttempt).all())).not.toContain('hunter2');
+		// no account can have the mark as its name
+		expect(USERNAME_RE.test(NOT_AN_ACCOUNT)).toBe(false);
+	});
+
+	it('is cleared of such names in the rows that were there', () => {
+		const at = new Date().toISOString();
+		db.insert(loginAttempt)
+			.values([
+				{ at, ip: '203.0.113.5', username: 'hunter2-my-password', ok: false },
+				{ at, ip: '203.0.113.5', username: 'admin', ok: false },
+				{ at, ip: '203.0.113.5', username: 'admin', ok: true },
+				// an account that was removed since: its sign-ins stay as they are
+				{ at, ip: '203.0.113.5', username: 'gone', ok: true }
+			])
+			.run();
+		db.$client.exec(readFileSync('drizzle/0057_login_names.sql', 'utf8'));
+		expect(kept()).toEqual([`${NOT_AN_ACCOUNT} failed`, 'admin failed', 'admin ok', 'gone ok']);
+	});
+
+	it('is nothing at all while the address or the name is locked', async () => {
+		for (let i = 0; i < 10; i++) await attemptPassword('admin', 'wrong', '203.0.113.5', db);
+		const before = kept().length;
+		const r = await attemptPassword('admin', 'wrong', '203.0.113.5', db);
+		expect(r).toMatchObject({ ok: false, refused: true });
+		expect(kept()).toHaveLength(before);
+	});
+});
+
 describe('a sign-in under way when the account changes', () => {
 	const jar = () => {
 		const kept = new Map<string, string>();

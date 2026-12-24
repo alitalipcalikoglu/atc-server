@@ -9,9 +9,11 @@ export const SECURITY_TABS = ['overview', 'firewall', 'ssh', 'users', 'fail2ban'
 export type SecurityTab = (typeof SECURITY_TABS)[number];
 
 export type SecurityFindingCode =
+	| 'panel_plain_http'
 	| 'firewall_off'
 	| 'firewall_missing'
 	| 'docker_ports_open'
+	| 'docker_unread'
 	| 'vpn_ports_unguarded'
 	| 'ssh_password_on'
 	| 'ssh_root_password'
@@ -21,11 +23,20 @@ export type SecurityFindingCode =
 	| 'fail2ban_inactive';
 export type Severity = 'high' | 'medium' | 'low';
 
-/** Severity and the tab where a finding is fixed. */
-export const FINDING_META: Record<SecurityFindingCode, { severity: Severity; tab: SecurityTab }> = {
+/** A page outside Security where a finding is fixed. */
+export const FINDING_PAGES = { panel: '/sites?tab=panel' } as const;
+export type FindingPage = keyof typeof FINDING_PAGES;
+
+/** Severity and where a finding is fixed: a tab of the Security page, or another page. */
+export const FINDING_META: Record<
+	SecurityFindingCode,
+	{ severity: Severity } & ({ tab: SecurityTab } | { page: FindingPage })
+> = {
+	panel_plain_http: { severity: 'high', page: 'panel' },
 	firewall_off: { severity: 'high', tab: 'firewall' },
 	firewall_missing: { severity: 'high', tab: 'firewall' },
 	docker_ports_open: { severity: 'medium', tab: 'firewall' },
+	docker_unread: { severity: 'medium', tab: 'firewall' },
 	vpn_ports_unguarded: { severity: 'high', tab: 'firewall' },
 	ssh_password_on: { severity: 'medium', tab: 'ssh' },
 	ssh_root_password: { severity: 'high', tab: 'ssh' },
@@ -130,6 +141,8 @@ export type FirewallView = {
 	rules: readonly RuleView[];
 	/** Containers the internet reaches past the firewall, each with its open ports. */
 	dockerOpen: readonly { name: string; ports: readonly string[] }[];
+	/** Docker is there and did not answer: which ports are open is not known. */
+	dockerUnread: boolean;
 	/** A change on trial, and the last one nobody kept (shared/undo.ts). */
 	undo?: UndoView;
 	undone?: UndoDone;

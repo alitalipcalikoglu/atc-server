@@ -3,6 +3,7 @@
 	import AuthCard from '#lib/components/app/AuthCard.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -17,6 +18,11 @@
 
 <AuthCard title={m.auth_login_title()} description={m.auth_login_description()}>
 	<form method="POST" class="flex flex-col gap-4" use:enhance={send.enhance}>
+		{#if data.moved && !form?.error}
+			<Notice tone="warn" testid="login-moved" title={m.auth_login_moved_title()}>
+				{m.auth_login_moved()}
+			</Notice>
+		{/if}
 		<FormError message={form?.error} />
 		<input type="hidden" name="next" value={data.next} />
 		<TextField

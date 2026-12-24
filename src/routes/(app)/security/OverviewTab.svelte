@@ -8,6 +8,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
 		FINDING_META,
+		FINDING_PAGES,
 		severityTone,
 		type Fail2banView,
 		type FirewallView,
@@ -16,6 +17,7 @@
 	} from '#lib/security.js';
 	import {
 		findingDescriptions,
+		findingPageLabels,
 		findingTitles,
 		rootLoginLabel,
 		severityLabels,
@@ -64,9 +66,15 @@
 						/>
 					{/snippet}
 					{#snippet control()}
-						<Button href={href(`/security?tab=${meta.tab}`)} variant="outline" class="tap">
-							{m.security_finding_go({ tab: tabLabels[meta.tab]() })}
-						</Button>
+						{#if 'tab' in meta}
+							<Button href={href(`/security?tab=${meta.tab}`)} variant="outline" class="tap">
+								{m.security_finding_go({ tab: tabLabels[meta.tab]() })}
+							</Button>
+						{:else}
+							<Button href={href(FINDING_PAGES[meta.page])} variant="outline" class="tap">
+								{m.security_finding_open({ page: findingPageLabels[meta.page]() })}
+							</Button>
+						{/if}
 					{/snippet}
 				</SettingRow>
 			</div>

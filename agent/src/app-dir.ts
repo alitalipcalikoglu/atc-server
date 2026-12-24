@@ -106,7 +106,7 @@ async function secure(dir: string, { uid, gid }: Ids, owner: number): Promise<vo
 		}
 		if (tries >= 5) throw new Error(`${logs}: could not be secured`);
 	}
-	for (const sub of ['releases', 'shared', 'uploads']) {
+	for (const sub of ['releases', 'shared']) {
 		const path = join(dir, sub);
 		const made = await mkdir(path, { mode: 0o750 }).then(
 			() => true,

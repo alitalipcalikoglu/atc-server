@@ -12,6 +12,8 @@ Bu belge, yeni açılmış bir Ubuntu ya da Debian sunucusuna ATC Server'ın ba�
 
 Alan adı olmadan da kurulabilir; panel o zaman `http://<sunucu-ip>` üzerinden çalışır. Alan adı ile Caddy otomatik HTTPS sertifikası alır, oturum çerezleri güvenli olur ve telefonlarda panel uygulama olarak ana ekrana eklenebilir.
 
+**Düz http'nin riski**: parolanız ve oturum çereziniz ağ üzerinden şifrelenmeden gider; tarayıcı oturum çerezini aynı adresin bütün portlarına gönderdiği için sunucuda barındırdığınız bir uygulama da onu görebilir. Panel bu kipte oturumu açıldığı adrese bağlar ve **Güvenlik** sayfasında yüksek önemde uyarır; internete açık bir sunucuda alan adı verin ya da kurulumdan sonra **Siteler → Panel adresi** sekmesinde alan adı olmadan HTTPS'i açın (sertifikayı Caddy kendisi imzalar, tarayıcı ilk açılışta uyarır). Ayrıntı: [Güvenlik, Düz http ile çalışan panel](guvenlik.md#düz-http-ile-çalışan-panel).
+
 ## 2. Alan adını hazırla (önerilen)
 
 DNS sağlayıcında sunucunun genel IP'sine bir **A kaydı** aç:
@@ -117,7 +119,7 @@ Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
 cd /opt/atc-server/current && sudo node scripts/setup.mjs --print-setup-token
 ```
 
-Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.9.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor.
+Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.9.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
 
 ## 5. Güvenlik duvarı
 
@@ -153,7 +155,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 - **Panel → Sunucu**: CPU, bellek, disk ve servis durumu.
 - **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
 - **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**. Orada `http://` ile gelenlerin HTTPS'e gönderilmesi (varsayılan açık) ve www'lu ile www'suz adın birbirine yönlendirilmesi (root → www ya da www → root) de seçilir; aynı iki seçenek her sitenin **Erişim ve yönlendirme › Yönlendirmeler** penceresinde de vardır.
-- **Cloudflare ya da yük dengeleyici**: siteler bunun arkasındaysa **Siteler → Ön vekil** sekmesinde belirt; yoksa bütün ziyaretçiler aynı adresten geliyor görünür. Cloudflare'de SSL/TLS kipini **Full (strict)** yap: **Flexible** kipi sunucuya http ile bağlanır ve otomatik HTTPS'i açık sitelerde sonsuz yönlendirmeye yol açar.
+- **Cloudflare ya da yük dengeleyici**: Cloudflare kendiliğinden tanınır (alan adlarınız Cloudflare'in adresine çıkıyorsa); başka bir vekili **Siteler → Ön vekil** sekmesinde belirt, yoksa bütün ziyaretçiler aynı adresten geliyor görünür. Cloudflare'de SSL/TLS kipini **Full (strict)** yap: **Flexible** kipi sunucuya http ile bağlanır ve otomatik HTTPS'i açık sitelerde sonsuz yönlendirmeye yol açar. Aynı sekmede Cloudflare'in istemci sertifikasını zorunlu kılabilirsin ([Güvenlik, Ön vekil](guvenlik.md#ön-vekil)).
 - **Kendi sertifikan**: **Siteler → Sertifikalar → Kendi sertifikanızı yükleyin…**; panel onu yenilemez, bitmeden uyarır.
 - **Özel imajlar**: deponun giriş bilgisini **Docker → Ayarlar → Şifreli depo hesapları** kartına ekle.
 - **Uygulamalar**: uygulamaları Git deposundan, bağlı bir Git hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub, GitLab ya da Gitea hesabı ekle.
@@ -200,6 +202,8 @@ sudo journalctl -u caddy -n 50 --no-pager
 - **Panel hiç açılmıyor**: aşağıdaki [Panel açılmıyorsa](#panel-açılmıyorsa) adımları.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
 - **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
+- **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `cd /opt/atc-server/current && sudo /opt/atc-server/runtime/node/bin/node scripts/setup.mjs --no-ssl --yes` paneli düz http'ye geri alır ([Güvenlik](guvenlik.md#alan-adı-olmadan-https)).
+- **Giriş yaptıktan kısa süre sonra yeniden giriş isteniyor (alan adsız panel)**: düz http kipinde oturum açıldığı adrese bağlıdır; bağlantınızın adresi değişince yeniden giriş istenir. HTTPS'te bu bağ yoktur.
 - **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
 
 ### Panel açılmıyorsa

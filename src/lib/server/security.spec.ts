@@ -173,12 +173,20 @@ describe('security adapter', () => {
 		]);
 		const on = { ...(await firewallStatus()), active: true };
 		expect(securityFindings(on, await sshConfig(), st, [{}])).toContain('docker_ports_open');
+		// audit 2026-12-23: a list Docker did not give counted as an empty one
+		expect(securityFindings(on, await sshConfig(), st, null)).toContain('docker_unread');
+		expect(securityFindings(on, await sshConfig(), st, [])).not.toContain('docker_unread');
 		// audit 2026-12-23: a guard the agent could not set was a line in its log and nothing else
 		expect(securityFindings(on, await sshConfig(), st, [], ['5432/tcp'])).toContain(
 			'vpn_ports_unguarded'
 		);
 		expect(securityFindings(on, await sshConfig(), st, [], [])).not.toContain(
 			'vpn_ports_unguarded'
+		);
+		// audit 2026-12-23: a panel opened over plain http was nowhere among the warnings
+		expect(securityFindings(on, await sshConfig(), st, [], [], true)[0]).toBe('panel_plain_http');
+		expect(securityFindings(on, await sshConfig(), st, [], [], false)).not.toContain(
+			'panel_plain_http'
 		);
 	});
 });

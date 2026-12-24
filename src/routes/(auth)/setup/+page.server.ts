@@ -1,7 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { cookieOptions, setSessionCookie } from '#lib/server/auth/cookies.js';
+import { dropCookie, setCookie, setSessionCookie } from '#lib/server/auth/cookies.js';
 import { createSession } from '#lib/server/auth/sessions.js';
 import {
 	checkSetupToken,
@@ -14,10 +14,12 @@ import {
 } from '#lib/server/auth/setup.js';
 import { isSetupDone, markSetupDone, USERNAME_RE } from '#lib/server/auth/users.js';
 import { audit } from '#lib/server/audit.js';
+import { auditGuest } from '#lib/server/audit-guest.js';
 import { getDb } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/forms.js';
 import { checkPasswordPolicy, hashPassword } from '#lib/server/security/password.js';
+import { networkOf } from '#lib/server/security/network.js';
 import { setupTokenByIp } from '#lib/server/security/ratelimit.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -35,7 +37,7 @@ export const load: PageServerLoad = ({ cookies }) => {
 };
 
 function saveState(cookies: import('@sveltejs/kit').Cookies, state: SetupState): void {
-	cookies.set(SETUP_COOKIE, sealSetupState(state), cookieOptions(SETUP_TTL_MS / 1000));
+	setCookie(cookies, SETUP_COOKIE, sealSetupState(state), SETUP_TTL_MS / 1000);
 }
 
 function requireState(
@@ -65,16 +67,16 @@ export const actions: Actions = {
 	token: async ({ request, cookies, getClientAddress }): Promise<Result> => {
 		guard();
 		const ip = getClientAddress();
-		const wait = setupTokenByIp.blockedFor(ip);
+		const wait = setupTokenByIp.blockedFor(networkOf(ip));
 		if (wait > 0) return { error: m.setup_token_locked({ minutes: Math.ceil(wait / 60) }) };
 		const parsed = await parseForm(request, tokenSchema);
 		if (!parsed.data) return { fieldErrors: { token: m.error_required() } };
 		if (!checkSetupToken(parsed.data.token)) {
-			setupTokenByIp.fail(ip);
-			audit('setup', 'setup.token.fail', undefined, undefined, ip);
+			setupTokenByIp.fail(networkOf(ip));
+			auditGuest('setup', 'setup.token.fail', undefined, ip);
 			return { fieldErrors: { token: m.setup_token_invalid() } };
 		}
-		setupTokenByIp.reset(ip);
+		setupTokenByIp.reset(networkOf(ip));
 		saveState(cookies, { step: 2 });
 		redirect(303, `${localizeHref('/setup')}?step=2`);
 	},
@@ -125,7 +127,7 @@ export const actions: Actions = {
 			userAgent: request.headers.get('user-agent') ?? undefined
 		});
 		setSessionCookie(cookies, created.token, created.expiresAt);
-		cookies.delete(SETUP_COOKIE, { path: '/' });
+		dropCookie(cookies, SETUP_COOKIE);
 		audit(username, 'setup.completed', undefined, undefined, ip);
 		redirect(303, localizeHref('/'));
 	}

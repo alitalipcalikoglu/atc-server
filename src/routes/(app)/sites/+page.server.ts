@@ -17,11 +17,14 @@ import {
 	updateSiteAction
 } from '#lib/server/site-actions.js';
 import {
+	proxyClientCaAction,
+	proxyClientCaRemoveAction,
 	proxyCloudflareAction,
+	proxyLookAction,
 	proxyRangesAction,
 	uploadCertAction
 } from '#lib/server/site-front-actions.js';
-import { proxySettings } from '#lib/server/trusted-proxies.js';
+import { proxyView } from '#lib/server/trusted-proxies.js';
 import { containerTargets } from '#lib/server/container-sites.js';
 import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
 import { certStatus } from '#lib/sites.js';
@@ -72,8 +75,11 @@ export const load: PageServerLoad = async (event) => {
 		dnsReady: dnsSettings() !== null,
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
-		proxies: proxySettings(),
-		panel: { ...currentPanelDomain(), origin: config.ORIGIN ?? '' }
+		proxies: proxyView(),
+		panel: {
+			...currentPanelDomain(undefined, event.request.headers.get('host')),
+			origin: config.ORIGIN ?? ''
+		}
 	};
 };
 
@@ -88,5 +94,8 @@ export const actions: Actions = {
 	removeCerts: removeCertsAction,
 	uploadCert: uploadCertAction,
 	proxyCloudflare: proxyCloudflareAction,
+	proxyClientCa: proxyClientCaAction,
+	proxyClientCaRemove: proxyClientCaRemoveAction,
+	proxyLook: proxyLookAction,
 	proxyRanges: proxyRangesAction
 };

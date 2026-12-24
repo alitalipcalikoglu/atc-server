@@ -37,6 +37,8 @@
 	{#snippet badges()}
 		{#if !data.site.enabled}
 			<StatusBadge tone="muted" text={m.sites_disabled()} />
+		{:else if data.site.closed}
+			<StatusBadge tone="err" text={m.sites_rules_closed()} />
 		{/if}
 	{/snippet}
 	{#snippet meta()}

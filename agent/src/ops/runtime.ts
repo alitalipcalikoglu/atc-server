@@ -11,6 +11,7 @@ import { ensurePackage } from './remote-disks.ts';
 import { exec } from '../exec.ts';
 import { signedBy } from '../node-signature.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
+import { jsonBounded, readBounded } from '../bounded-body.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import {
 	pickNodeRelease,
@@ -109,14 +110,7 @@ async function small(version: string, name: string, max: number): Promise<Buffer
 	const res = await fetch(`${DIST}/${version}/${name}`, { signal: AbortSignal.timeout(30_000) });
 	if (res.status === 404) return null;
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${name}: HTTP ${res.status}`);
-	const parts: Buffer[] = [];
-	let got = 0;
-	for await (const chunk of Readable.fromWeb(res.body as never) as AsyncIterable<Buffer>) {
-		got += chunk.length;
-		if (got > max) throw new AgentError('exec_failed', `${name}: larger than ${max} bytes`);
-		parts.push(chunk);
-	}
-	return Buffer.concat(parts);
+	return readBounded(res, max, name);
 }
 
 async function download(
@@ -197,12 +191,15 @@ export async function ownRuntimes(
 export { satisfies };
 
 let distCache: { at: number; list: NodeRelease[] } | null = null;
+/** The list of every Node release is a few hundred kilobytes and grows by a line a week. */
+const DIST_INDEX_MAX = 8 * 1024 * 1024;
 
 defineOp('runtime.resolve', async ({ range }) => {
 	if (!distCache || Date.now() - distCache.at > 3600_000) {
 		const r = await fetch(`${DIST}/index.json`, { signal: AbortSignal.timeout(30_000) });
 		if (!r.ok) throw new AgentError('exec_failed', `nodejs.org index: HTTP ${r.status}`);
-		distCache = { at: Date.now(), list: (await r.json()) as NodeRelease[] };
+		const list = await jsonBounded<NodeRelease[]>(r, DIST_INDEX_MAX, 'nodejs.org index');
+		distCache = { at: Date.now(), list };
 	}
 	return pickNodeRelease(distCache.list, range);
 });

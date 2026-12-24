@@ -7,6 +7,10 @@ import { asWorker, markEnv, wrapsWorkers } from '../worker.ts';
 import { ROOT_ENV, writeAccountEnv } from '../account-env.ts';
 import { resolveGroup, resolveUser } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { LINE_READ, Lines } from '../lines.ts';
+import { gapLine, holdBack, LineMeter, type Flow } from '../output-flow.ts';
+
+type StepLine = { stream: 'out' | 'err' | 'sys'; line: string };
 
 type Running = { controller: AbortController; startedAt: number };
 const locks = new Map<string, Running>();
@@ -66,6 +70,8 @@ function runStep(
 		envFile?: string;
 		signal: AbortSignal;
 		onLine: (stream: 'out' | 'err', line: string) => void;
+		/** Whom the output goes to: the step waits in its write while they have not read it. */
+		flow?: Flow;
 	}
 ): Promise<StepResult> {
 	return new Promise((resolve) => {
@@ -116,21 +122,14 @@ function runStep(
 		opts.signal.addEventListener('abort', onAbort, { once: true });
 		const pipe = (stream: NodeJS.ReadableStream | null, which: 'out' | 'err') => {
 			if (!stream) return;
-			let buf = '';
-			stream.setEncoding('utf8');
-			stream.on('data', (c: string) => {
-				buf += c;
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					opts.onLine(which, buf.slice(0, nl).replace(/\r$/, ''));
-					buf = buf.slice(nl + 1);
-				}
-				if (buf.length > 64 * 1024) {
-					opts.onLine(which, buf);
-					buf = '';
-				}
+			// the panel may read the lines of a step: whole up to LINE_READ, and only `\n` ends one
+			const lines = new Lines((line) => opts.onLine(which, line), { max: LINE_READ });
+			const wait = opts.flow && holdBack(opts.flow, stream);
+			stream.on('data', (c: Buffer) => {
+				lines.pushBytes(c);
+				wait?.();
 			});
-			stream.on('end', () => buf && opts.onLine(which, buf));
+			stream.on('end', () => lines.end());
 		};
 		pipe(child.stdout, 'out');
 		pipe(child.stderr, 'err');
@@ -176,6 +175,12 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 				stream: 'sys',
 				line: commandLine(step)
 			});
+			const say = (l: StepLine) => ctx.emit('log', { step: step.name, ...l });
+			// output for people is measured (output-flow.ts); a caller that reads it gets every line
+			const meter =
+				p.output === 'log'
+					? new LineMeter<StepLine>(say, (n) => ({ stream: 'sys', line: gapLine(n) }))
+					: null;
 			const r = await runStep(step, {
 				uid,
 				gid,
@@ -183,8 +188,10 @@ defineOp('job.runSteps', async (p, ctx: OpContext) => {
 				env,
 				envFile,
 				signal: controller.signal,
-				onLine: (stream, line) => ctx.emit('log', { step: step.name, stream, line })
+				flow: { backlog: ctx.backlog, onDrain: ctx.onDrain, signal: controller.signal },
+				onLine: (stream, line) => (meter ? meter.push({ stream, line }) : say({ stream, line }))
 			});
+			meter?.flush();
 			results.push(r);
 			ctx.emit('progress', { step: step.name, status: r.status, code: r.code, ms: r.ms });
 			if (r.status !== 'ok') ok = false;

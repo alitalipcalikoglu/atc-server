@@ -22,6 +22,19 @@ test('the panel has a memory ceiling above its budget and below a small server',
 	assert.ok(max > high && max <= 1024);
 });
 
+// audit 2026-12-23: Caddy, the way in to every site and to the panel, was started once and had no
+// ceiling: after a crash it stayed down, and what it took under a flood it took from everything else
+test('Caddy comes back after a crash and has a ceiling on its memory', () => {
+	const caddy = unit('caddy-override.conf');
+	assert.match(caddy, /^Restart=on-failure$/m);
+	assert.match(caddy, /^RestartSec=\d+$/m);
+	const share = /^MemoryMax=(\d+)%$/m.exec(caddy);
+	assert.ok(share, 'a share of the memory of the server, whatever its size');
+	assert.ok(Number(share[1]) >= 25 && Number(share[1]) <= 60);
+	// its own collector follows the ceiling of the unit; a second, softer one would only slow it
+	assert.doesNotMatch(caddy, /^MemoryHigh=/m);
+});
+
 // review (whole-project analysis): the security scan ran every five minutes past its cache
 test('the security findings are refreshed on their own half-hourly turn', () => {
 	const rules = readFileSync(new URL('../src/lib/server/notify/rules.ts', import.meta.url), 'utf8');

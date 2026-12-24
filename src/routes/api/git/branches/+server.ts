@@ -5,7 +5,9 @@ import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { gitMessage } from '#lib/server/git-account-actions.js';
 import { accountBranches, getGitAccount, REPO_RE } from '#lib/server/git-accounts.js';
 
-const query = z.object({ account: z.string().min(1).max(64), repo: z.string().regex(REPO_RE) });
+const query = z
+	.object({ account: z.string().min(1).max(64), repo: z.string().regex(REPO_RE) })
+	.strict();
 
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);

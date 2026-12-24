@@ -282,8 +282,13 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ ok: true, warnings: [] });
 		case 'caddy.certs.sync':
 			return ok({ ok: true, dir: '/etc/caddy/atc-certs' });
+		case 'caddy.authority':
+			return ok({ pem: '-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n' });
 		case 'panel.config.set':
-			return ok({ ok: true, origin: p.domain ? `https://${str(p.domain)}` : 'http://127.0.0.1' });
+			return ok({
+				ok: true,
+				origin: `${p.tls ? 'https' : 'http'}://${p.domain ? str(p.domain) : '127.0.0.1'}`
+			});
 		case 'panel.restart':
 			return ok({ ok: true });
 		case 'users.list':

@@ -44,6 +44,11 @@ describe('file helpers', () => {
 			overwrite: true
 		});
 		expect(uploadQuery.safeParse({ path: 'relative' }).success).toBe(false);
+		// audit 2026-12-23: a parameter nobody knows was passed over in silence
+		expect(uploadQuery.safeParse({ path: '/srv/x', mode: '777' }).success).toBe(false);
+		// a page from before the update still names the size
+		expect(uploadQuery.safeParse({ path: '/srv/x', size: '5' }).success).toBe(true);
+		expect(uploadQuery.safeParse({ path: '/srv/x', size: '-5' }).success).toBe(false);
 	});
 });
 

@@ -38,9 +38,10 @@ describe('file manager paths', () => {
 		expect(filesHref('/srv', { hidden: false, sort: 'size', order: 'desc', page: 2 })).toBe(
 			'/files?path=%2Fsrv&hidden=0&sort=size&order=desc&page=2'
 		);
-		expect(uploadHref('/srv/a b.txt', 5, true)).toBe(
-			'/api/files/upload?path=%2Fsrv%2Fa%20b.txt&size=5&overwrite=1'
+		expect(uploadHref('/srv/a b.txt', true)).toBe(
+			'/api/files/upload?path=%2Fsrv%2Fa%20b.txt&overwrite=1'
 		);
+		expect(uploadHref('/srv/a', false)).toBe('/api/files/upload?path=%2Fsrv%2Fa');
 	});
 });
 

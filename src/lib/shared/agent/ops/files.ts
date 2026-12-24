@@ -156,10 +156,9 @@ export const filesOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'fs.strayLinks': {
-		// Symbolic links below a folder that lead out of it, or to a name in `hidden` inside it.
-		params: z
-			.object({ path: absPath, hidden: z.array(z.string().min(1).max(64)).max(20).default([]) })
-			.strict(),
+		// Symbolic links below a folder that lead out of it; with `site` also the ones that end
+		// inside it at a name a static site does not serve (site-hidden.ts).
+		params: z.object({ path: absPath, site: z.boolean().default(false) }).strict(),
 		result: z.object({
 			links: z.array(z.object({ path: z.string(), target: z.string() })).max(20)
 		})

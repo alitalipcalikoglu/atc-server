@@ -46,6 +46,7 @@ import {
 	type OpParams
 } from '../../../src/lib/shared/agent/ops.ts';
 import { sortEntries } from '../../../src/lib/shared/fs-sort.ts';
+import { hiddenInSite } from '../../../src/lib/shared/site-hidden.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
@@ -588,7 +589,7 @@ defineOp('fs.chown', async ({ path, user, group, recursive }) => {
 /** Links below `root` whose end is outside it or under one of the hidden names; the first twenty. */
 export async function strayLinks(
 	root: string,
-	hidden: readonly string[]
+	site: boolean
 ): Promise<{ path: string; target: string }[]> {
 	const base = await realpath(root);
 	const out: { path: string; target: string }[] = [];
@@ -602,8 +603,7 @@ export async function strayLinks(
 			const target = await readlink(path);
 			// a link to nothing is judged by where it points: the file may appear later
 			const end = relative(base, await realpath(path).catch(() => resolve(dir, target)));
-			const parts = end.split(sep);
-			if (parts[0] === '..' || parts.some((p) => hidden.includes(p)))
+			if (end.split(sep)[0] === '..' || (site && hiddenInSite(end.split(sep).join('/'))))
 				out.push({ path: relative(base, path), target });
 			if (out.length >= 20) break;
 		}
@@ -611,8 +611,8 @@ export async function strayLinks(
 	return out;
 }
 
-defineOp('fs.strayLinks', async ({ path, hidden }) => ({
-	links: await strayLinks(path, hidden).catch((e) => {
+defineOp('fs.strayLinks', async ({ path, site }) => ({
+	links: await strayLinks(path, site).catch((e) => {
 		throw fsError(e, path);
 	})
 }));

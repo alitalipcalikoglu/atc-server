@@ -9,6 +9,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	renameSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -32,7 +33,7 @@ vi.mock('node:fs/promises', async (actual) => {
 });
 
 import './archives.ts';
-import { memberNames, sweepExtracts, topFolder } from './archives.ts';
+import { sweepExtracts } from './archives.ts';
 import { callOp } from './op-call.ts';
 
 let base = '';
@@ -244,16 +245,128 @@ describe('what an agent that ended in the middle left', () => {
 	});
 });
 
-describe('the names of an archive', () => {
-	it('are taken as they come out of it', () => {
-		expect(memberNames(['./', './top/', './top/a.txt', 'b', '.', './/c'])).toEqual([
-			'top/',
-			'top/a.txt',
-			'b',
-			'c'
+describe('the listing of an archive', () => {
+	const many = (count: number, extra: string[] = []): string => {
+		const archive = join(base, 'many.tar');
+		execFileSync('python3', [
+			'-I',
+			'-c',
+			[
+				'import sys, tarfile',
+				't = tarfile.open(sys.argv[1], "w")',
+				'for i in range(int(sys.argv[2])):',
+				'    t.addfile(tarfile.TarInfo("site/node_modules/pkg-%d/index.js" % i))',
+				'for name in sys.argv[3:]:',
+				'    t.addfile(tarfile.TarInfo(name))',
+				't.close()'
+			].join('\n'),
+			archive,
+			String(count),
+			...extra
 		]);
+		return archive;
+	};
+
+	// audit 2026-12-23: the listing was collected whole in the agent and taken apart in one go
+	it('is read as it comes: other work goes on while an archive of many entries is looked at', async () => {
+		const archive = many(8000);
+		let last = performance.now();
+		let longest = 0;
+		const beat = setInterval(() => {
+			const now = performance.now();
+			longest = Math.max(longest, now - last);
+			last = now;
+		}, 5);
+		const progress: { entries: number; total: number }[] = [];
+		try {
+			const r = await callOp('fs.extract', { archive, dest, stripTop: true }, (event, data) => {
+				if (event === 'progress') progress.push(data as { entries: number; total: number });
+			});
+			expect(r).toMatchObject({ ok: true, entries: 8000, bytes: 0 });
+		} finally {
+			clearInterval(beat);
+		}
+		expect(progress[0]).toEqual({ entries: 0, total: 8000 });
+		expect(progress.at(-1)).toEqual({ entries: 8000, total: 8000 });
+		// the single folder at the top was found without keeping a name
+		expect(readdirSync(dest)).toEqual(['node_modules']);
+		expect(readdirSync(join(dest, 'node_modules')).length).toBe(8000);
+		expect(longest).toBeLessThan(500);
 	});
 
+	it('ends at a name that would leave the destination, and nothing is opened', async () => {
+		const archive = many(50, ['site/../../outside/x']);
+		await expect(extract(archive)).rejects.toMatchObject({
+			code: 'forbidden',
+			message: expect.stringContaining('site/../../outside/x') as string
+		});
+		expect(readdirSync(dest)).toEqual([]);
+		expect(readdirSync(outside)).toEqual([]);
+	});
+
+	it('says what the program said about a file that is no archive', async () => {
+		const archive = join(base, 'broken.tar.gz');
+		writeFileSync(archive, 'this is not an archive');
+		await expect(extract(archive)).rejects.toMatchObject({
+			code: 'exec_failed',
+			message: 'tar exited with 2',
+			detail: {
+				code: 2,
+				stderr: expect.stringMatching(/not look like a tar archive|not in gzip format/) as string
+			}
+		});
+		expect(readdirSync(dest)).toEqual([]);
+	});
+});
+
+// audit 2026-12-23: the archive was opened by its name, and a link there was followed. Where it
+// waits in a folder somebody else writes to, that account could put a link to an archive only root
+// reads in its place and was handed the content
+describe('the archive that is opened', () => {
+	it('is never a link: what it leads to stays where it is', async () => {
+		put('secret.txt', 'only for root');
+		const real = pack('tar', ['secret.txt']);
+		const hidden = join(outside, 'backup.tar.gz');
+		renameSync(real, hidden);
+		const link = join(base, 'upload.tar.gz');
+		symlinkSync(hidden, link);
+		await expect(extract(link)).rejects.toMatchObject({
+			code: 'bad_request',
+			message: `${link}: a link, not an archive`
+		});
+		expect(readdirSync(dest)).toEqual([]);
+		// the same archive under its own name is opened as before
+		await extract(hidden);
+		expect(tree(dest)).toEqual(['secret.txt']);
+	});
+
+	it('is a file: a folder or a pipe of that name is refused at once', async () => {
+		const folder = join(base, 'folder.zip');
+		mkdirSync(folder);
+		await expect(extract(folder)).rejects.toMatchObject({ code: 'bad_request' });
+		const pipe = join(base, 'pipe.tar');
+		execFileSync('mkfifo', [pipe]);
+		const started = Date.now();
+		await expect(extract(pipe)).rejects.toMatchObject({
+			code: 'bad_request',
+			message: `${pipe}: not a file`
+		});
+		expect(Date.now() - started).toBeLessThan(2000);
+		await expect(extract(join(base, 'none.zip'))).rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	it('is named as it was asked for when the program complains about it', async () => {
+		const archive = join(base, 'broken.zip');
+		writeFileSync(archive, 'this is not an archive');
+		const failure = await extract(archive).then(
+			() => null,
+			(e: { message: string; detail?: { stderr?: string } }) => e
+		);
+		expect(failure?.message).not.toContain('/proc/');
+	});
+});
+
+describe('the names of an archive', () => {
 	// a zip whose names begin with `./` named `.` as its single top folder: the destination itself
 	// was "moved up" and then removed with everything in it
 	it('with `./` in front still leave the destination in place when the top folder is left out', async () => {
@@ -265,7 +378,6 @@ describe('the names of an archive', () => {
 			archive
 		]);
 		writeFileSync(join(dest, 'kept.txt'), 'kept');
-		expect(topFolder(memberNames(['./top/a.txt', './top/sub/b.txt']))).toBe('top');
 		await extract(archive, true);
 		expect(existsSync(dest)).toBe(true);
 		expect(tree(dest)).toEqual(['a.txt', 'kept.txt', 'sub/', 'sub/b.txt']);

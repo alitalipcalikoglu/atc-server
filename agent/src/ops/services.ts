@@ -7,6 +7,9 @@ import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { JournalEntry } from '../../../src/lib/shared/agent/ops.ts';
+import { LINE_PARSED, Lines } from '../lines.ts';
+import { holdBack } from '../output-flow.ts';
+import { jobLines } from './stream.ts';
 
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 
@@ -267,16 +270,17 @@ defineOp(
 				env: { PATH: '/usr/bin:/bin', ...SYSTEMCTL_ENV },
 				stdio: ['ignore', 'pipe', 'pipe']
 			});
-			let buf = '';
-			child.stdout.setEncoding('utf8');
-			child.stdout.on('data', (chunk: string) => {
-				buf += chunk;
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					const line = buf.slice(0, nl);
-					buf = buf.slice(nl + 1);
+			const lines = new Lines(
+				(line) => {
 					for (const e of parseJournalLines(line)) ctx.emit('log', e);
-				}
+				},
+				{ max: LINE_PARSED }
+			);
+			// journald measures what each unit writes itself; the reader waits while the panel reads
+			const wait = holdBack(ctx, child.stdout);
+			child.stdout.on('data', (chunk: Buffer) => {
+				lines.pushBytes(chunk);
+				wait();
 			});
 			child.on('error', (e) => reject(new AgentError('exec_failed', `journalctl: ${e.message}`)));
 			child.on('close', () => resolve({ ended: true as const }));
@@ -296,10 +300,10 @@ defineOp('packages.updates', async ({ refresh }) => {
 });
 defineOp('packages.upgrade', async ({ packages: names }, ctx: OpContext) => {
 	const { packages, rebootRequired } = platform();
-	const upgraded = await packages.upgrade(names, {
-		onLine: (line) => ctx.emit('log', { line }),
-		signal: ctx.signal
-	});
+	const lines = jobLines(ctx);
+	const upgraded = await packages
+		.upgrade(names, { onLine: (line) => lines.push({ line }), signal: ctx.signal })
+		.finally(() => lines.flush());
 	return { ok: true as const, upgraded, rebootRequired: await rebootRequired() };
 });
 defineOp('system.reboot', async () => {

@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import argon2 from 'argon2';
 import { EMPTY_RULES, generateCaddyConfig, maintenancePage, siteSchema } from './caddy/config.js';
+import { hashSitePassword } from './site-password.js';
+import { readSiteRule } from '../../../server/site-rule.mjs';
+import { standalone } from '../../../install/caddy-standalone.mjs';
 import {
 	canonicalMissing,
-	hashSitePassword,
 	parseAllow,
 	parseHeaders,
 	parsePaths,
 	parseRedirects,
 	rulesView,
-	siteRules
+	readSiteRules
 } from './site-rules.js';
 
 type Route = { '@id'?: string; match?: unknown; handle: Record<string, unknown>[] };
@@ -67,14 +69,37 @@ describe('site rule parsers', () => {
 		expect(canonicalMissing(['example.com'], 'none')).toBe(false);
 	});
 
-	it('hashes the password so Caddy can check it, and never shows the hash', async () => {
+	it('hashes the password, and never shows the hash', async () => {
 		const hash = await hashSitePassword('correct horse');
 		expect(hash).toMatch(/^\$argon2id\$/);
 		expect(await argon2.verify(hash, 'correct horse')).toBe(true);
 		const row = { rules: JSON.stringify({ ...EMPTY_RULES, auth: { user: 'bob', hash } }) };
-		expect(siteRules(row).auth?.user).toBe('bob');
+		expect(readSiteRules(row)?.auth?.user).toBe('bob');
 		expect(JSON.stringify(rulesView(row))).not.toContain('argon2');
-		expect(rulesView({ rules: '{broken' }).authUser).toBeNull();
+		expect(rulesView(row)).toMatchObject({ unreadable: false, authUser: 'bob' });
+	});
+
+	// audit 2026-12-23: rules that could not be read counted as "no rules": the password and the
+	// address list of a site were gone without a word, and the next save wrote over what was there
+	it('reads rules that cannot be read as that, never as no rules', () => {
+		expect(readSiteRules({ rules: null })).toEqual(EMPTY_RULES);
+		const hash = '$argon2id$v=19$x';
+		for (const rules of [
+			'{broken',
+			'[]',
+			'"text"',
+			// a password and an address list, with one field that is not what the schema knows
+			JSON.stringify({
+				...EMPTY_RULES,
+				auth: { user: 'bob', hash },
+				allow: ['10.0.0.0/8'],
+				https: 'yes'
+			}),
+			JSON.stringify({ ...EMPTY_RULES, auth: { user: 'bob', hash }, redirects: [{ from: '/a' }] })
+		]) {
+			expect(readSiteRules({ rules }), rules).toBeNull();
+			expect(rulesView({ rules })).toMatchObject({ unreadable: true, authUser: null });
+		}
 	});
 });
 
@@ -90,6 +115,7 @@ const byId = (routes: Route[], id: string): Route => {
 
 describe('site rules in the Caddy config', () => {
 	const panel = { domain: null, port: 3900, tls: false };
+	const withKey = { ...panel, proxyToken: 'proxy-token', passwordKey: 'key-of-the-panel' };
 	const make = (rules: Partial<typeof EMPTY_RULES>) =>
 		siteSchema.parse({
 			id: 'shop',
@@ -99,9 +125,26 @@ describe('site rules in the Caddy config', () => {
 			rules: { ...EMPTY_RULES, ...rules }
 		});
 
+	it('closes a site whose rules cannot be read: nothing of it is served', () => {
+		const closed = siteSchema.parse({
+			id: 'shop',
+			domains: ['example.com'],
+			kind: 'static',
+			root: '/srv/sites/shop/current',
+			closed: true
+		});
+		const route = byId(routesOf(generateCaddyConfig(panel, [closed])), 'site-shop');
+		expect(route.match).toEqual([{ host: ['example.com'] }]);
+		expect(route.handle).toEqual([
+			{ handler: 'static_response', status_code: 503, headers: { 'Retry-After': ['10'] } }
+		]);
+		expect(JSON.stringify(route)).not.toMatch(/file_server|reverse_proxy|authentication/);
+	});
+
 	it('keeps a site without rules as it was', () => {
 		const route = byId(routesOf(generateCaddyConfig(panel, [make({})])), 'site-shop');
-		expect(route.handle.map((h) => h.handler)).toEqual(['encode', 'file_server']);
+		// nothing in front of the site but its own rule for hidden files
+		expect(route.handle.map((h) => h.handler)).toEqual(['subroute', 'encode', 'file_server']);
 	});
 
 	it('redirects the bare name to www, keeping the path', () => {
@@ -188,7 +231,7 @@ describe('site rules in the Caddy config', () => {
 	it('puts headers, the allowlist, maintenance, redirects and the password before the site', () => {
 		const route = byId(
 			routesOf(
-				generateCaddyConfig(panel, [
+				generateCaddyConfig(withKey, [
 					make({
 						headers: [{ name: 'X-Frame-Options', value: 'DENY' }],
 						allow: ['10.0.0.0/8'],
@@ -207,12 +250,119 @@ describe('site rules in the Caddy config', () => {
 			'static_response',
 			'static_response',
 			'static_response',
-			'authentication',
-			'encode'
+			// the password: Caddy asks the panel
+			'reverse_proxy',
+			// the site itself: its hidden files first (they are not served), then the files
+			'subroute'
+		]);
+		expect(sub.routes.at(-1)?.handle.map((h) => h.handler)).toEqual([
+			'subroute',
+			'encode',
+			'file_server'
 		]);
 		expect(sub.routes[1].match).toEqual([{ not: [{ client_ip: { ranges: ['10.0.0.0/8'] } }] }]);
 		expect(sub.routes[2].handle[0]).toMatchObject({ status_code: 503 });
 		expect(sub.routes[3]).toMatchObject({ match: [{ path: ['/old'] }] });
+	});
+
+	// audit 2026-12-23: Caddy hashed every password it was sent itself, as many at once as came
+	describe('the password of a site', () => {
+		const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA';
+		const asking = (p: typeof panel, user = 'bob') => {
+			const route = byId(
+				routesOf(generateCaddyConfig(p, [make({ auth: { user, hash } })])),
+				'site-shop'
+			);
+			const sub = route.handle[0] as { routes: Route[] };
+			return sub.routes[0].handle[0] as {
+				handler: string;
+				upstreams: { dial: string }[];
+				rewrite: { method: string; uri: string };
+				headers: { request: { delete: string[]; set: Record<string, string[]> } };
+				handle_response: { match: { status_code: number[] }; routes: unknown[] }[];
+				load_balancing: { try_duration: string };
+			};
+		};
+
+		it('is asked of the panel, with nothing of the visitor but the name and password', () => {
+			const ask = asking(withKey);
+			expect(ask.handler).toBe('reverse_proxy');
+			expect(ask.upstreams).toEqual([{ dial: '127.0.0.1:3900' }]);
+			// GET, so the body stays for the site; no query of the visitor
+			expect(ask.rewrite).toEqual({ method: 'GET', uri: '/api/site-auth?' });
+			// cookies of the site, and an `Upgrade` the panel would take for a terminal, stay behind
+			expect(ask.headers.request.delete).toEqual(['*']);
+			expect(Object.keys(ask.headers.request.set).sort()).toEqual([
+				'Authorization',
+				'X-Forwarded-For',
+				'x-atc-proxy',
+				'x-atc-site-rule'
+			]);
+			expect(ask.headers.request.set.Authorization).toEqual([
+				'{http.request.header.Authorization}'
+			]);
+			expect(ask.headers.request.set['X-Forwarded-For']).toEqual(['{http.vars.client_ip}']);
+			expect(ask.headers.request.set['x-atc-proxy']).toEqual(['proxy-token']);
+			// only a 2xx goes on to the site; anything else is the answer the visitor gets
+			expect(ask.handle_response).toEqual([{ match: { status_code: [2] }, routes: [] }]);
+			// a panel that starts again is waited for
+			expect(ask.load_balancing.try_duration).toBe('10s');
+		});
+
+		it('sends the rule signed, in letters that mean nothing to Caddy', () => {
+			const [sent] = asking(withKey, 'böb').headers.request.set['x-atc-site-rule'];
+			expect(sent).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+			expect(readSiteRule(sent, 'key-of-the-panel')).toEqual({ site: 'shop', user: 'böb', hash });
+			expect(readSiteRule(sent, 'another key')).toBeNull();
+			expect(readSiteRule(`${sent.slice(0, -2)}AA`, 'key-of-the-panel')).toBeNull();
+			expect(readSiteRule('', 'key-of-the-panel')).toBeNull();
+			expect(readSiteRule(null, 'key-of-the-panel')).toBeNull();
+		});
+
+		it('leaves no check of a password to Caddy itself', () => {
+			const text = JSON.stringify(
+				generateCaddyConfig(withKey, [make({ auth: { user: 'bob', hash } })])
+			);
+			expect(text).not.toMatch(/"authentication"|http_basic|hash_cache/);
+		});
+
+		it('is turned into a check of Caddy itself when the panel is taken off the server', () => {
+			const config = generateCaddyConfig(withKey, [
+				make({ allow: ['10.0.0.0/8'], auth: { user: 'böb', hash } })
+			]);
+			expect(standalone(config)).toEqual(['shop']);
+			const sub = byId(routesOf(config), 'site-shop').handle[0] as { routes: Route[] };
+			expect(sub.routes.map((r) => r.handle[0].handler)).toEqual([
+				'static_response',
+				'authentication',
+				'subroute'
+			]);
+			expect(sub.routes[1].handle[0]).toEqual({
+				handler: 'authentication',
+				providers: {
+					http_basic: {
+						accounts: [{ username: 'böb', password: hash }],
+						hash: { algorithm: 'argon2id' },
+						hash_cache: {},
+						realm: 'restricted'
+					}
+				}
+			});
+			// nothing asks the panel any more; a second run changes nothing
+			expect(JSON.stringify(config)).not.toMatch(/site-auth|x-atc-site-rule/);
+			expect(standalone(config)).toEqual([]);
+		});
+
+		it('closes the site when nothing can sign the rule: never open without its password', () => {
+			const route = byId(
+				routesOf(generateCaddyConfig(panel, [make({ auth: { user: 'bob', hash } })])),
+				'site-shop'
+			);
+			const sub = route.handle[0] as { routes: Route[] };
+			expect(sub.routes[0].handle).toEqual([
+				{ handler: 'static_response', status_code: 503, headers: { 'Retry-After': ['10'] } }
+			]);
+		});
 	});
 
 	it('escapes the maintenance text, braces included', () => {
@@ -231,6 +381,7 @@ describe('site rules in the Caddy config', () => {
 
 describe('parsePaths', () => {
 	const apps = ['blog'];
+	const panel = { port: 3900, domain: 'panel.test' };
 	it('reads addresses and apps; a slash at the end of the target leaves the path out', () => {
 		const r = parsePaths(
 			'# notes\n/api 127.0.0.1:4000/\n/admin/ app:blog\n/x/* https://lan.example.com\n/y http://h:80',
@@ -259,6 +410,14 @@ describe('parsePaths', () => {
 		expect(why('/a 127.0.0.1:99999')).toBe('1 upstream');
 		expect(why('/a unix//run/docker.sock')).toBe('1 upstream');
 		expect(why('/a app:none')).toBe('1 app');
+		// audit 2026-12-23: the panel's own port is no path of a site
+		for (const to of ['127.0.0.1:3900', 'localhost:3900/', 'http://127.1:3900', 'panel.test:3900'])
+			expect(parsePaths(`/ok 10.0.0.5:80\n/a ${to}`, apps, 50, panel), to).toEqual({
+				ok: false,
+				line: 2,
+				problem: 'panel'
+			});
+		expect(parsePaths('/a 127.0.0.1:3901', apps, 50, panel).ok).toBe(true);
 		expect(why('/a 127.0.0.1:1\n/a/ 127.0.0.1:2')).toBe('2 duplicate');
 	});
 });

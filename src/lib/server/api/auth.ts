@@ -1,5 +1,6 @@
 // The REST API's door: a bearer key, never the session cookie. Wrong tokens are limited per
 // address, requests per key; the key's name is who the audit log names ("API: <name>").
+import { networkOf } from '#lib/server/security/network.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { normalizePath, API_V1 } from '#lib/server/security/routes.js';
 import { apiByKey, apiFailByIp } from '#lib/server/security/ratelimit.js';
@@ -22,11 +23,13 @@ export function apiAuth(event: RequestEvent): Response | null {
 	if (API_PUBLIC.has(normalizePath(event.url.pathname)) && event.request.method === 'GET')
 		return null;
 	const ip = event.getClientAddress();
-	const wait = apiFailByIp.blockedFor(ip);
+	// by the /64 on IPv6: one device has all of it
+	const from = networkOf(ip);
+	const wait = apiFailByIp.blockedFor(from);
 	if (wait > 0) return apiError(429, 'too_many_requests', { retryAfter: wait });
 	const auth = authenticate(event.request.headers.get('authorization'), ip);
 	if (!auth.ok) {
-		apiFailByIp.fail(ip);
+		apiFailByIp.fail(from);
 		return apiError(auth.status, auth.error);
 	}
 	const busy = apiByKey.blockedFor(auth.key.id);

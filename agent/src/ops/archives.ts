@@ -19,7 +19,7 @@ import { basename, dirname, join } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { fsError } from './fs.ts';
 import { copyInto } from './transfer.ts';
-import { exec } from '../exec.ts';
+import { exec, execLines } from '../exec.ts';
 import { held, makeDirIn, pinDir, removeIn } from '../pinned.ts';
 import { workerState } from '../worker.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
@@ -30,56 +30,94 @@ export function archiveKind(name: string): ArchiveKind {
 	if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar\.zst)$/i.test(name)) return 'tar';
 	throw new AgentError('bad_request', `${name}: unsupported archive type`);
 }
-/** Rejects absolute entries, parent traversal and entries that would escape dest. */
-export function checkEntries(names: string[]): void {
-	for (const n of names) {
-		if (
-			n.startsWith('/') ||
-			n.includes('\0') ||
-			/(^|\/)\.\.(\/|$)/.test(n) ||
-			/^[A-Za-z]:[\\/]/.test(n)
-		)
-			throw new AgentError('forbidden', `archive entry escapes the destination: ${n}`);
-	}
-}
+/** A name of an archive that would leave the destination: absolute, through `..`, with a drive. */
+export const escapes = (name: string): boolean =>
+	name.startsWith('/') ||
+	name.includes('\0') ||
+	/(^|\/)\.\.(\/|$)/.test(name) ||
+	/^[A-Za-z]:[\\/]/.test(name);
 export function expansionCap(archiveSize: number): number {
 	return Math.max(2 * 1024 ** 3, 100 * archiveSize);
 }
 /** `unzip -l` prints "  size  date time  name"; the last line is the total. */
-export function parseUnzipList(text: string): { names: string[]; bytes: number } {
-	const names: string[] = [];
-	let bytes = 0;
-	for (const line of text.split('\n')) {
-		const m = /^\s*(\d+)\s+\S+\s+\S+\s+(.+)$/.exec(line);
-		if (m && m[2] && !/^-+$/.test(m[2])) {
-			names.push(m[2]);
-			bytes += Number(m[1]);
+const ZIP_ENTRY = /^\s*(\d+)\s+\S+\s+\S+\s+(.+)$/;
+/** `tar -tvf` prints "-rw-r--r-- user/group size date time name", a link with ` -> its end`. */
+const TAR_ENTRY = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/;
+
+/**
+ * What is asked of an archive before it is opened, read from its listing line by line: how many
+ * entries, how many bytes once opened, whether a name leaves the destination, and the single folder
+ * at the top if everything is inside one. No name is kept.
+ *
+ * audit 2026-12-23: the whole listing was collected as one text of up to 64 MiB in the root agent
+ * and taken apart there in one go, every name kept in a list that was walked four more times. An
+ * archive of some hundred thousand entries came close to the agent's memory limit and held up every
+ * other request meanwhile; one with a longer listing could not be opened at all.
+ */
+export class ArchiveListing {
+	entries = 0;
+	bytes = 0;
+	/** The first name that would leave the destination; reading ends there. */
+	escaping: string | null = null;
+	/** The first part of every name so far: undefined before the first, null when they differ. */
+	private top: string | null | undefined;
+	private below = false;
+
+	constructor(private readonly kind: ArchiveKind) {}
+
+	/** One line of the listing; false when no more needs to be read. */
+	take(line: string): boolean {
+		const m = (this.kind === 'zip' ? ZIP_ENTRY : TAR_ENTRY).exec(line);
+		const name = m?.[2];
+		if (!m || !name || (this.kind === 'zip' && /^-+$/.test(name))) return true;
+		if (escapes(name)) {
+			this.escaping = name;
+			return false;
 		}
+		this.entries++;
+		this.bytes += Number(m[1]);
+		// the name as it comes out: `./a/b` is `a/b`, the folder itself (`./`) none
+		const member = name.replace(/^(?:\.\/+)+/, '');
+		if (member === '' || member === '.') return true;
+		const cut = member.indexOf('/');
+		const first = cut < 0 ? member : member.slice(0, cut);
+		if (this.top === undefined) this.top = first;
+		else if (this.top !== first) this.top = null;
+		if (cut >= 0 && member.length > cut + 1) this.below = true;
+		return true;
 	}
-	return { names, bytes };
-}
-export function parseTarList(text: string): { names: string[]; bytes: number } {
-	// tar -tvf: "-rw-r--r-- user/group size date time name"
-	const names: string[] = [];
-	let bytes = 0;
-	for (const line of text.split('\n')) {
-		const m = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/.exec(line);
-		if (m && m[2]) {
-			names.push(m[2]);
-			bytes += Number(m[1]);
-		}
+
+	/** The one folder everything else is in, or null. */
+	get topFolder(): string | null {
+		return this.top && this.below ? this.top : null;
 	}
-	return { names, bytes };
 }
-/** The names as they come out of an archive: `./a/b` is `a/b`, the folder itself (`./`) none. */
-export const memberNames = (names: string[]): string[] =>
-	names.map((n) => n.replace(/^(?:\.\/+)+/, '')).filter((n) => n !== '' && n !== '.');
-export function topFolder(names: string[]): string | null {
-	const tops = new Set(names.map((n) => n.replace(/\/.*$/, '')));
-	if (tops.size !== 1) return null;
-	const [top] = tops;
-	if (!names.some((n) => n.startsWith(`${top}/`) && n.length > top!.length + 1)) return null;
-	return names.every((n) => n === top || n === `${top}/` || n.startsWith(`${top}/`)) ? top! : null;
+
+/** Asks the archive for its listing; the answer is never held as a whole. */
+async function readListing(
+	kind: ArchiveKind,
+	archive: string,
+	signal: AbortSignal
+): Promise<ArchiveListing> {
+	const listing = new ArchiveListing(kind);
+	const cmd = kind === 'zip' ? 'unzip' : 'tar';
+	let complaints = '';
+	const code = await execLines(cmd, kind === 'zip' ? ['-l', '--', archive] : ['-tvf', archive], {
+		timeoutMs: UNLIMITED_MS,
+		worker: {},
+		signal,
+		onLine: (line) => listing.take(line),
+		onError: (line) => void (complaints = `${complaints}${line}\n`.slice(-4000))
+	});
+	if (signal.aborted) throw new AgentError('cancelled', `${cmd} cancelled`);
+	if (listing.escaping !== null)
+		throw new AgentError('forbidden', `archive entry escapes the destination: ${listing.escaping}`);
+	if (code !== 0)
+		throw new AgentError('exec_failed', `${cmd} exited with ${code}`, {
+			code,
+			stderr: complaints
+		});
+	return listing;
 }
 
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? '';
@@ -229,39 +267,61 @@ setInterval(() => void sweepExtracts().catch(() => undefined), 10 * 60_000).unre
  */
 defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 	const kind = archiveKind(archive);
-	const st = await stat(archive).catch((e) => {
+	const source = await holdArchive(archive);
+	try {
+		// the programs are given the file that is held, not its name: see holdArchive
+		const file = `/proc/${process.pid}/fd/${source.fd}`;
+		return await extractHeld(kind, file, (await source.stat()).size, dest, stripTop, ctx);
+	} catch (e) {
+		// what they say names the file as they were given it
+		if (e instanceof AgentError && e.message.includes(`/proc/${process.pid}/fd/${source.fd}`))
+			throw new AgentError(
+				e.code,
+				e.message.replaceAll(`/proc/${process.pid}/fd/${source.fd}`, archive),
+				e.detail
+			);
+		throw e;
+	} finally {
+		await source.close();
+	}
+});
+
+/**
+ * The archive itself, held open for as long as it is worked on. A link in its place is refused, and
+ * so is everything that is no file: an archive that waits where somebody else may write (an app's
+ * folder) could be changed for a link to an archive only root reads, whose content root would then
+ * have opened and handed to that account. What is listed is also what is opened afterwards: both
+ * read the one file that is held, whatever the name points at by then (audit 2026-12-23).
+ */
+async function holdArchive(archive: string): Promise<FileHandle> {
+	// O_NONBLOCK: a pipe of that name would never open
+	const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+	const handle = await open(archive, flags).catch((e: NodeJS.ErrnoException) => {
+		if (e.code === 'ELOOP')
+			throw new AgentError('bad_request', `${archive}: a link, not an archive`);
 		throw fsError(e, archive);
 	});
-	const listing =
-		kind === 'zip'
-			? parseUnzipList(
-					(
-						await exec('unzip', ['-l', '--', archive], {
-							timeoutMs: UNLIMITED_MS,
-							worker: true,
-							signal: ctx.signal,
-							maxOutputBytes: 64 * 1024 * 1024
-						})
-					).stdout
-				)
-			: parseTarList(
-					(
-						await exec('tar', ['-tvf', archive], {
-							timeoutMs: UNLIMITED_MS,
-							worker: true,
-							signal: ctx.signal,
-							maxOutputBytes: 64 * 1024 * 1024
-						})
-					).stdout
-				);
-	checkEntries(listing.names);
-	const cap = expansionCap(st.size);
+	if ((await handle.stat()).isFile()) return handle;
+	await handle.close();
+	throw new AgentError('bad_request', `${archive}: not a file`);
+}
+
+async function extractHeld(
+	kind: ArchiveKind,
+	archive: string,
+	size: number,
+	dest: string,
+	stripTop: boolean,
+	ctx: OpContext
+): Promise<{ ok: true; entries: number; bytes: number }> {
+	const listing = await readListing(kind, archive, ctx.signal);
+	const cap = expansionCap(size);
 	if (listing.bytes > cap)
 		throw new AgentError(
 			'forbidden',
 			`archive would expand to ${listing.bytes} bytes, above the cap of ${cap}`
 		);
-	const top = stripTop ? topFolder(memberNames(listing.names)) : null;
+	const top = stripTop ? listing.topFolder : null;
 	await mkdir(dest, { recursive: true });
 	// the destination is looked up once, as it was written; below it nothing is followed
 	const into = await pinDir(dest).catch((e: unknown) => {
@@ -278,7 +338,7 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 		// stays root's alone
 		closed = await makeDirIn(into, staging);
 		room = await makeDirIn(closed, 'x');
-		ctx.emit('progress', { entries: 0, total: listing.names.length });
+		ctx.emit('progress', { entries: 0, total: listing.entries });
 		const at = `/proc/${process.pid}/fd/${room.fd}`;
 		const args =
 			kind === 'zip'
@@ -328,9 +388,9 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 		if (removed) await rm(join(extractNotes(), staging), { force: true }).catch(() => undefined);
 		opening.delete(staging);
 	}
-	ctx.emit('progress', { entries: listing.names.length, total: listing.names.length });
-	return { ok: true as const, entries: listing.names.length, bytes: listing.bytes };
-});
+	ctx.emit('progress', { entries: listing.entries, total: listing.entries });
+	return { ok: true as const, entries: listing.entries, bytes: listing.bytes };
+}
 
 defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 	if (await lstat(archive).catch(() => null))

@@ -4,6 +4,7 @@ import { availableParallelism } from 'node:os';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
+import { dropCookie } from '#lib/server/auth/cookies.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import {
 	containerAction,
@@ -72,7 +73,7 @@ export function installAction(event: RequestEvent): Outcome {
 		installDocker,
 		m.docker_error_install_running()
 	);
-	if (outcome.ok) event.cookies.delete(FAKE_OFF_COOKIE, { path: '/' });
+	if (outcome.ok) dropCookie(event.cookies, FAKE_OFF_COOKIE);
 	return outcome;
 }
 

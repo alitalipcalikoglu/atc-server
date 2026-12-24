@@ -52,7 +52,8 @@ ownTest(
 
 		await page.goto('/');
 		const warning = page.getByTestId('home-security');
-		await expect(warning).toContainText('3 güvenlik uyarısı');
+		// the test panel is opened over plain http, which is the first thing it says
+		await expect(warning).toContainText('4 güvenlik uyarısı');
 		// warnings come before the figures
 		const tile = (await page.getByText('Çalışma süresi', { exact: true }).boundingBox())!;
 		expect((await warning.boundingBox())!.y).toBeLessThan(tile.y);
@@ -64,8 +65,20 @@ ownTest(
 		const codes = await page
 			.getByTestId('finding')
 			.evaluateAll((els) => els.map((e) => e.dataset.code));
-		expect(codes).toEqual(['firewall_off', 'ssh_password_on', 'fail2ban_missing']);
-		await expect(page.getByTestId('finding').first()).toContainText('Güvenlik duvarı kapalı');
+		expect(codes).toEqual([
+			'panel_plain_http',
+			'firewall_off',
+			'ssh_password_on',
+			'fail2ban_missing'
+		]);
+		// regression (audit 2026-12-23): a panel over plain http was nowhere among the warnings
+		const plain = page.getByTestId('finding').first();
+		await expect(plain).toContainText('Panel düz http ile çalışıyor');
+		await expect(plain).toContainText('Yüksek');
+		await expect(
+			plain.getByRole('link', { name: 'Siteler › Panel adresi sayfasını aç' })
+		).toHaveAttribute('href', /\/sites\?tab=panel$/);
+		await expect(page.getByTestId('finding').nth(1)).toContainText('Güvenlik duvarı kapalı');
 		await expect(page.getByText('Her şey yolunda')).toHaveCount(0);
 		await expect(page.getByText('Port 22')).toBeVisible();
 		await expect(page.getByText('Parola girişi: Açık · Root: Yalnızca anahtar')).toBeVisible();
@@ -611,9 +624,9 @@ ownTest('the overview shows what is left after the fixes', async ({ own }, t) =>
 	const codes = await page
 		.getByTestId('finding')
 		.evaluateAll((els) => els.map((e) => e.dataset.code));
-	expect(codes).toEqual(['ssh_password_on']);
+	expect(codes).toEqual(['panel_plain_http', 'ssh_password_on']);
 	await page.goto('/');
-	await expect(page.getByTestId('home-security')).toContainText('1 güvenlik uyarısı');
+	await expect(page.getByTestId('home-security')).toContainText('2 güvenlik uyarısı');
 });
 
 ownTest(

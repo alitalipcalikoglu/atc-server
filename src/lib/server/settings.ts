@@ -46,8 +46,25 @@ export const settingSchemas = {
 	}),
 	/** Proxies in front of the server whose word on the visitor's address is believed. */
 	trusted_proxies: z.object({
-		cloudflare: z.boolean().default(true),
-		ranges: z.array(z.string().max(64)).max(200).default([])
+		/** `auto`: while one of the server's names is answered by Cloudflare (trusted-proxies.ts). */
+		cloudflare: z.union([z.boolean(), z.literal('auto')]).default('auto'),
+		ranges: z.array(z.string().max(64)).max(200).default([]),
+		/** PEM of the authorities a connection from Cloudflare must show a certificate of. */
+		clientCa: z.string().max(32_768).optional()
+	}),
+	/** When this panel learned the `__Host-` name of the session cookie (auth/sessions.ts). */
+	host_cookie_since: z.string(),
+	/** Whether the panel ran over HTTPS when it last started (sessions.ts: sessionsFollowScheme). */
+	sessions_secure: z.boolean(),
+	/** The names of this server whose address was one of Cloudflare's when they were last looked up. */
+	cloudflare_seen: z.object({
+		at: z.string(),
+		names: z.array(z.string().max(255)).max(10),
+		/**
+		 * Carried over by the update from a version that always believed Cloudflare: believed until
+		 * the first look that got answers.
+		 */
+		assumed: z.boolean().optional()
 	}),
 	/** Cloudflare's address list as it was read last; without it the built-in one counts. */
 	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),

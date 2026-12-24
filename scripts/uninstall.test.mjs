@@ -8,10 +8,17 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import {
+	SITE_AUTH_URI,
+	SITE_RULE_HEADER,
+	signSiteRule,
+	siteRuleKey
+} from '../server/site-rule.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '../install/uninstall.sh');
 const PANEL = ['etc/systemd/system/atc-panel.service', 'etc/systemd/system/atc-agent.service'];
@@ -53,7 +60,8 @@ function run(args, more = {}) {
 	}
 	for (const [f, text] of Object.entries(more)) {
 		mkdirSync(join(root, f, '..'), { recursive: true });
-		writeFileSync(join(root, f), text);
+		// Caddy's configuration is root's and caddy's to read
+		writeFileSync(join(root, f), text, f.endsWith('.json') ? { mode: 0o640 } : {});
 	}
 	mkdirSync(join(root, 'run/lock'), { recursive: true });
 	const bin = join(root, 'bin');
@@ -166,6 +174,96 @@ test('a change that waits to be kept stays, and nothing puts the earlier setting
 	}
 	// nothing waits: nothing is said
 	assert.doesNotMatch(run(['--yes']).out, /deneme süresi/);
+});
+
+// audit 2026-12-23 (the password of a site is checked by the panel, which Caddy asks): with the
+// panel gone and the sites staying, a site with a password would have answered nobody
+test('the sites with a password are checked by Caddy itself once the panel is gone', () => {
+	const key = siteRuleKey(Buffer.alloc(32, 9).toString('base64'));
+	const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA';
+	const asks = {
+		handler: 'reverse_proxy',
+		upstreams: [{ dial: '127.0.0.1:3900' }],
+		rewrite: { method: 'GET', uri: SITE_AUTH_URI },
+		headers: {
+			request: {
+				delete: ['*'],
+				set: { [SITE_RULE_HEADER]: [signSiteRule({ site: 'shop', user: 'böb', hash }, key)] }
+			}
+		},
+		handle_response: [{ match: { status_code: [2] }, routes: [] }]
+	};
+	const site = { handler: 'file_server', root: '/srv/sites/shop/current' };
+	const config = JSON.stringify({
+		apps: {
+			http: {
+				servers: {
+					atc: {
+						routes: [
+							{
+								handle: [{ handler: 'subroute', routes: [{ handle: [asks] }, { handle: [site] }] }]
+							},
+							{ handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '127.0.0.1:3900' }] }] }
+						]
+					}
+				}
+			}
+		}
+	});
+	const file = 'etc/caddy/atc.json';
+	const r = run(['--yes'], { [file]: config });
+	assert.equal(r.status, 0, r.out);
+	const after = JSON.parse(readFileSync(join(r.root, file), 'utf8'));
+	const [first, second] = after.apps.http.servers.atc.routes[0].handle[0].routes;
+	assert.deepEqual(first.handle, [
+		{
+			handler: 'authentication',
+			providers: {
+				http_basic: {
+					accounts: [{ username: 'böb', password: hash }],
+					hash: { algorithm: 'argon2id' },
+					hash_cache: {},
+					realm: 'restricted'
+				}
+			}
+		}
+	]);
+	// the site itself and the way to the panel are as they were
+	assert.deepEqual(second.handle, [site]);
+	assert.deepEqual(
+		after.apps.http.servers.atc.routes[1],
+		JSON.parse(config).apps.http.servers.atc.routes[1]
+	);
+	assert.doesNotMatch(readFileSync(join(r.root, file), 'utf8'), /site-auth|x-atc-site-rule/);
+	// Caddy takes it after the panel is gone, and whoever took the panel off is told
+	assert.ok(r.calls.indexOf('atc-panel.service') < r.calls.indexOf('reload caddy'));
+	assert.match(r.out, /parolasını bundan sonra Caddy kendisi denetler: shop\n/);
+	assert.equal(statSync(join(r.root, file)).mode & 0o777, 0o640);
+
+	// Caddy goes back to its own configuration with --stop-hosting: the panel's is left alone
+	const stopped = run(['--stop-hosting', '--yes'], { [file]: config });
+	assert.equal(readFileSync(join(stopped.root, file), 'utf8'), config);
+	assert.doesNotMatch(stopped.out, /Caddy kendisi denetler/);
+
+	// a configuration without such a site is not written again, and nothing is said
+	const plain = JSON.stringify({ apps: { http: { servers: { atc: { routes: [] } } } } });
+	const none = run(['--yes'], { [file]: plain });
+	assert.equal(readFileSync(join(none.root, file), 'utf8'), plain);
+	assert.doesNotMatch(none.calls, /caddy/);
+	assert.doesNotMatch(none.out, /Caddy kendisi/);
+
+	// a rule that does not read: the site is closed, never open
+	const broken = JSON.parse(config);
+	broken.apps.http.servers.atc.routes[0].handle[0].routes[0].handle[0].headers.request.set[
+		SITE_RULE_HEADER
+	] = ['%%%'];
+	const closed = run(['--yes'], { [file]: JSON.stringify(broken) });
+	assert.equal(closed.status, 0, closed.out);
+	assert.deepEqual(
+		JSON.parse(readFileSync(join(closed.root, file), 'utf8')).apps.http.servers.atc.routes[0]
+			.handle[0].routes[0].handle,
+		[{ handler: 'static_response', status_code: 503 }]
+	);
 });
 
 test('nothing is left behind when no port is guarded', () => {

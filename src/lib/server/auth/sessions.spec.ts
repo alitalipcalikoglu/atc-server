@@ -5,15 +5,21 @@ import { setSetting } from '../settings.js';
 import {
 	createSession,
 	describeUserAgent,
+	endAllSessions,
+	sessionsFollowScheme,
 	hashToken,
+	knewOldName,
 	listSessions,
+	openedElsewhere,
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
+	sessionCookieName,
 	sessionOpen,
 	setSessionDays,
 	sudoActive,
 	validateSession
 } from './sessions.js';
+import { sameNetwork } from '../security/network.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 30 * DAY;
@@ -119,6 +125,82 @@ describe('sessions', () => {
 		createSession(userId, {}, db);
 		expect(revokeOtherSessions(userId, hashToken(a.token), db)).toBe(2);
 		expect(listSessions(userId, db).map((s) => s.id)).toEqual([hashToken(a.token)]);
+	});
+
+	// regression (audit 2026-12-23): on a panel opened as http://IP the browser sends the session
+	// cookie to every port of that address; an app hosted there saw it and could use the panel
+	describe('on a panel over plain http', () => {
+		it('counts only where it was opened', () => {
+			const { token } = createSession(userId, { ip: '203.0.113.7' }, db);
+			expect(validateSession(token, db, undefined, true, '203.0.113.7')?.user.username).toBe(
+				'admin'
+			);
+			// the hosted app asking from the server itself, or whoever it gave the cookie to
+			for (const elsewhere of ['127.0.0.1', '10.0.0.5', '203.0.113.8', '2001:db8::1', ''])
+				expect(validateSession(token, db, undefined, true, elsewhere)).toBeNull();
+			expect(openedElsewhere(token, '127.0.0.1', db)).toBe(true);
+			expect(openedElsewhere(token, '203.0.113.7', db)).toBe(false);
+			expect(openedElsewhere('bogus', '127.0.0.1', db)).toBe(false);
+			expect(openedElsewhere(undefined, '127.0.0.1', db)).toBe(false);
+			// refused, not ended: the one who shows it from elsewhere cannot sign the owner out
+			expect(validateSession(token, db, undefined, true, '203.0.113.7')).not.toBeNull();
+			// over HTTPS nobody else gets the cookie: the address is not asked about
+			expect(validateSession(token, db)).not.toBeNull();
+		});
+
+		it('takes the same IPv4 address in either spelling and the same /64 of IPv6', () => {
+			expect(sameNetwork('203.0.113.7', '::ffff:203.0.113.7')).toBe(true);
+			expect(sameNetwork('203.0.113.7', '203.0.113.8')).toBe(false);
+			// a device changes the second half of its IPv6 address by itself
+			expect(sameNetwork('2001:db8:1:2:aaaa::1', '2001:db8:1:2:bbbb::9')).toBe(true);
+			expect(sameNetwork('2001:db8:1:2::1', '2001:db8:1:3::1')).toBe(false);
+			expect(sameNetwork('203.0.113.7', '2001:db8::1')).toBe(false);
+			expect(sameNetwork('not an address', 'not an address')).toBe(false);
+			const six = createSession(userId, { ip: '2001:db8:1:2:aaaa::1' }, db);
+			expect(
+				validateSession(six.token, db, undefined, true, '2001:db8:1:2:cccc::5')
+			).not.toBeNull();
+		});
+
+		it('a session whose address was never written down is not turned away', () => {
+			const { token } = createSession(userId, {}, db);
+			expect(validateSession(token, db, undefined, true, '203.0.113.7')).not.toBeNull();
+			expect(openedElsewhere(token, '203.0.113.7', db)).toBe(false);
+		});
+	});
+
+	it('knows the old cookie name only from sessions of before the new one', () => {
+		// the update writes the moment down (0059_host_cookie.sql); every session here is later
+		const { token } = createSession(userId, {}, db, Date.now() + 1000);
+		const row = validateSession(token, db)!;
+		expect(knewOldName(row.session.createdAt, db)).toBe(false);
+		expect(knewOldName('2020-01-01T00:00:00.000Z', db)).toBe(true);
+		expect(sessionCookieName(true)).toBe('__Host-atc_session');
+		expect(sessionCookieName(false)).toBe('atc_session');
+	});
+
+	it('ends every session when the panel moves to HTTPS', () => {
+		createSession(userId, {}, db);
+		createSession(userId, {}, db);
+		expect(endAllSessions(db)).toBe(2);
+		expect(listSessions(userId, db)).toEqual([]);
+	});
+
+	// review 2026-12-24: only the panel's own page ended them; after `setup --ssl` at the command
+	// line a cookie taken over plain http opened the panel over HTTPS, from anywhere
+	it('ends the sessions of plain http at the first start over HTTPS, however it got there', () => {
+		createSession(userId, {}, db);
+		// the first start that looks: nothing is known of before, nothing ends
+		expect(sessionsFollowScheme(false, db)).toBe(0);
+		expect(sessionsFollowScheme(false, db)).toBe(0);
+		expect(listSessions(userId, db)).toHaveLength(1);
+		expect(sessionsFollowScheme(true, db)).toBe(1);
+		expect(listSessions(userId, db)).toEqual([]);
+		// over HTTPS from then on, and back to plain http, they stay
+		createSession(userId, {}, db);
+		expect(sessionsFollowScheme(true, db)).toBe(0);
+		expect(sessionsFollowScheme(false, db)).toBe(0);
+		expect(listSessions(userId, db)).toHaveLength(1);
 	});
 
 	it('labels common user agents', () => {

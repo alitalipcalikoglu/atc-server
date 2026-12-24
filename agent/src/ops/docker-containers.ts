@@ -34,6 +34,8 @@ import {
 	computeStats,
 	DOCKER_BIN
 } from './docker-engine.ts';
+import { LINE_READ, Lines } from '../lines.ts';
+import { caughtUp, gapLine, holdBack, LineMeter, type Flow } from '../output-flow.ts';
 
 // ---- containers --------------------------------------------------------------------------------
 /** The engine lists a bare image id once the name moved to a newer image: show the name again. */
@@ -278,19 +280,21 @@ async function logStream(id: string, query: Record<string, string | number | boo
 async function consumeLogs(
 	res: http.IncomingMessage,
 	tty: boolean,
-	onLine: (stream: 'out' | 'err', line: string) => void
+	onLine: (stream: 'out' | 'err', line: string) => void,
+	/** Whom the lines go to: the engine is not read while they have not read what waits. */
+	flow?: Flow
 ): Promise<void> {
 	const splitter = new LineSplitter();
 	let rest: Buffer = Buffer.alloc(0);
 	for await (const chunk of res) {
 		const b = chunk as Buffer;
-		if (tty) {
-			splitter.push({ stream: 'out', data: b }, onLine);
-			continue;
+		if (tty) splitter.push({ stream: 'out', data: b }, onLine);
+		else {
+			const parsed = parseMultiplexed(Buffer.concat([rest, b]));
+			rest = Buffer.from(parsed.rest);
+			for (const f of parsed.frames) splitter.push(f, onLine);
 		}
-		const parsed = parseMultiplexed(Buffer.concat([rest, b]));
-		rest = Buffer.from(parsed.rest);
-		for (const f of parsed.frames) splitter.push(f, onLine);
+		if (flow) await caughtUp(flow);
 	}
 	splitter.flush(onLine);
 }
@@ -329,16 +333,25 @@ defineOp('docker.logs.follow', async ({ id, tail }, ctx) => {
 	const opened = Date.now();
 	const abort = () => res.destroy();
 	ctx.signal.addEventListener('abort', abort, { once: true });
+	// a container may write as fast as it likes: what goes to the reader is measured
+	const meter = new LineMeter<{ stream: 'out' | 'err'; line: string; at: string }>(
+		(l) => ctx.emit('log', l),
+		(n) => ({ stream: 'err', line: gapLine(n), at: new Date().toISOString() })
+	);
 	try {
 		for (const r of (own && (await fileTail(id, tail))) ?? [])
 			if (!(Date.parse(r.time) > opened))
 				ctx.emit('log', { stream: r.stream, line: r.line, at: r.time });
-		await consumeLogs(res, tty, (stream, line) =>
-			ctx.emit('log', { stream, line, at: new Date().toISOString() })
+		await consumeLogs(
+			res,
+			tty,
+			(stream, line) => meter.push({ stream, line, at: new Date().toISOString() }),
+			ctx
 		);
 	} catch (e) {
 		if (!ctx.signal.aborted) throw e;
 	} finally {
+		meter.flush();
 		ctx.signal.removeEventListener('abort', abort);
 	}
 	return { ended: true as const };
@@ -455,24 +468,27 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			stdout.on('data', (c: Buffer) => (bytes += c.length));
 			stdout.pipe(out);
 		} else {
-			let buf = '';
-			stdout.setEncoding('utf8');
-			stdout.on('data', (c: string) => {
-				bytes += Buffer.byteLength(c);
-				buf += c;
-				let nl: number;
-				while ((nl = buf.indexOf('\n')) >= 0) {
-					ctx.emit('log', { stream: 'out', line: buf.slice(0, nl) });
-					buf = buf.slice(nl + 1);
-				}
+			// What waits for its line end has a bound (lines.ts): a command may never write one. The
+			// panel reads these lines (a list of databases), so every one goes on, and the command
+			// waits in its write while the panel has not read them (output-flow.ts).
+			const out = new Lines((line) => ctx.emit('log', { stream: 'out', line }), {
+				max: LINE_READ
 			});
+			const wait = holdBack(ctx, stdout);
+			stdout.on('data', (c: Buffer) => {
+				bytes += c.length;
+				out.pushBytes(c);
+				wait();
+			});
+			stdout.on('end', () => out.end());
 		}
-		let errTail = '';
-		stderr.setEncoding('utf8');
-		stderr.on('data', (c: string) => {
-			errTail = (errTail + c).slice(-4000);
-			for (const line of c.split('\n')) if (line) ctx.emit('log', { stream: 'err', line });
+		const err = new Lines((line) => line && ctx.emit('log', { stream: 'err', line }));
+		const waitErr = holdBack(ctx, stderr);
+		stderr.on('data', (c: Buffer) => {
+			err.pushBytes(c);
+			waitErr();
 		});
+		stderr.on('end', () => err.end());
 		child.on('error', (e) =>
 			finish(() => reject(new AgentError('exec_failed', `docker exec: ${e.message}`)))
 		);
@@ -480,7 +496,6 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			const done = () => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes }));
 			if (stdoutFile) void stat(stdoutFile).then(done, done);
 			else done();
-			void errTail;
 		});
 	});
 });

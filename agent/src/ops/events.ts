@@ -10,6 +10,7 @@ import { parseShow } from './services.ts';
 import { PM2_HOME } from './pm2.ts';
 import { existsSync } from 'node:fs';
 import { VPN_CONNECTED_SECONDS, VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
+import { LINE_PARSED, Lines } from '../lines.ts';
 
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 /** A unit's lines come in bursts (stopping, stopped, starting…): its state is read once after. */
@@ -116,18 +117,9 @@ function follow(
 			env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ...SYSTEMCTL_ENV },
 			stdio: ['ignore', 'pipe', 'ignore']
 		});
-		let buf = '';
-		child.stdout?.setEncoding('utf8');
-		child.stdout?.on('data', (chunk: string) => {
-			buf += chunk;
-			// a line longer than this is not one of ours; drop it rather than grow
-			if (buf.length > 1_000_000) buf = '';
-			let nl: number;
-			while ((nl = buf.indexOf('\n')) >= 0) {
-				onLine(buf.slice(0, nl));
-				buf = buf.slice(nl + 1);
-			}
-		});
+		// a line longer than the bound is not one of ours: it comes in pieces that say nothing
+		const lines = new Lines(onLine, { max: LINE_PARSED });
+		child.stdout?.on('data', (chunk: Buffer) => lines.pushBytes(chunk));
 		child.on('error', () => undefined);
 		child.on('close', () => {
 			child = null;

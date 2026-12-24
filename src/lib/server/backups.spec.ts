@@ -1778,7 +1778,10 @@ describe('backups', () => {
 			{ id: 'main', name: 'restic', createdAt: '2026-01-01', scheduled: true, spec: repo }
 		]);
 		expect(lastRun('files', old, 'main')?.status).toBe('ok');
-		expect(old.$client.prepare('select count(*) as n from setting').get()).toEqual({ n: 0 });
+		// nothing of it is left among the settings; what is there, a later migration wrote
+		expect(old.$client.prepare('select key from setting').all()).toEqual([
+			{ key: 'host_cookie_since' }
+		]);
 	});
 
 	it('writes a consistent copy of the panel database', async () => {

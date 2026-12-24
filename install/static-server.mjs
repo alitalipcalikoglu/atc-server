@@ -80,6 +80,16 @@ function send(req, res, status, { file, info }) {
 		.pipe(res);
 }
 
+/**
+ * Names with a dot in front are never part of a site, at any depth; the one exception is the folder
+ * of well-known addresses at the top. The panel's rule (src/lib/shared/site-hidden.ts), written out
+ * here because this file runs alone, with the app's own Node; a test holds the two together.
+ */
+function hiddenInSite(path) {
+	const names = path.split('/').filter((name) => name !== '');
+	return names.some((name, i) => name.startsWith('.') && !(i === 0 && name === '.well-known'));
+}
+
 const server = createServer(async (req, res) => {
 	if (req.method !== 'GET' && req.method !== 'HEAD')
 		return res.writeHead(405, { allow: 'GET, HEAD' }).end();
@@ -90,8 +100,7 @@ const server = createServer(async (req, res) => {
 	} catch {
 		return res.writeHead(400).end();
 	}
-	// hidden files are never part of a site, except the well-known folder
-	if (path.includes('\0') || /\/\.(?!well-known\/)/.test(path)) return res.writeHead(404).end();
+	if (path.includes('\0') || hiddenInSite(path)) return res.writeHead(404).end();
 	const name = path.replace(/\/+$/, '');
 	const exact = path.endsWith('/') ? null : await find(path);
 	if (exact) return send(req, res, 200, exact);

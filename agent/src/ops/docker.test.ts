@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	composeStates,
 	hubTags,
+	HUB_ANSWER_MAX,
 	LineSplitter,
 	composeDangers,
 	pullRef,
@@ -15,6 +16,7 @@ import {
 	toContainer
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
+import { LINE_PIECE } from '../lines.ts';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,6 +56,31 @@ describe('docker helpers', () => {
 		for (const f of b.frames) sp.push(f, (s, l) => lines.push(`${s}:${l}`));
 		sp.flush((s, l) => lines.push(`${s}:${l}`));
 		expect(lines).toEqual(['out:hello', 'err:oops', 'out:world']);
+	});
+
+	// audit 2026-12-23: a container that never ends its line (a progress bar that only returns the
+	// carriage) was kept whole for as long as its log was watched, and looked through again with
+	// every frame
+	it('hands on a log line that never ends in pieces, and holds no more than one of them', () => {
+		const sp = new LineSplitter();
+		const sizes: number[] = [];
+		const frame = { stream: 'out' as const, data: Buffer.alloc(32 * 1024, 0x2e) };
+		// fifty megabytes without a line end
+		for (let i = 0; i < 1600; i++) sp.push(frame, (_s, l) => sizes.push(l.length));
+		expect(sizes.length).toBe(Math.floor((1600 * 32 * 1024 - 1) / LINE_PIECE));
+		expect(new Set(sizes)).toEqual(new Set([LINE_PIECE]));
+		sp.flush((_s, l) => sizes.push(l.length));
+		expect(sizes.reduce((a, b) => a + b, 0)).toBe(1600 * 32 * 1024);
+
+		// each state of a progress bar is a line of its own, on the stream it came from
+		const lines: string[] = [];
+		const bar = new LineSplitter();
+		const say = (s: 'out' | 'err', l: string) => lines.push(`${s}:${l}`);
+		bar.push({ stream: 'out', data: Buffer.from('10%\r50%\r') }, say);
+		bar.push({ stream: 'err', data: Buffer.from('warn\r\n') }, say);
+		bar.push({ stream: 'out', data: Buffer.from('100%\r\ndone') }, say);
+		bar.flush(say);
+		expect(lines).toEqual(['out:10%', 'out:50%', 'err:warn', 'out:100%', 'out:done']);
 	});
 
 	it('tells the id of an image whose name moved on from a name', () => {
@@ -273,6 +300,23 @@ describe('hubTags', () => {
 			return Promise.resolve(page(['1']));
 		});
 		expect(urls).toHaveLength(1);
+	});
+
+	// audit 2026-12-23: Docker Hub's answer was read whole, whatever its size
+	it('refuses a page that is larger than a page of tags can be', async () => {
+		const fat = () =>
+			Promise.resolve(
+				new Response('x', { headers: { 'content-length': String(HUB_ANSWER_MAX + 1) } })
+			);
+		await expect(hubTags('a/b', 2, fat)).rejects.toMatchObject({
+			code: 'exec_failed',
+			message: `Docker Hub tags: larger than ${HUB_ANSWER_MAX} bytes`
+		});
+		// an oversized `latest` is left out: the page is useful without it
+		const tags = await hubTags('a/b', 2, (url) =>
+			url.endsWith('/latest') ? fat() : Promise.resolve(page(['2', '1']))
+		);
+		expect(tags.map((t) => t.name)).toEqual(['2', '1']);
 	});
 });
 

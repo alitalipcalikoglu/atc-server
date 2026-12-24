@@ -85,6 +85,43 @@ describe('caddy config generator', () => {
 		]);
 		expect(JSON.stringify(c)).toContain('"try_files":["{http.request.uri.path}","/index.html"]');
 	});
+	// audit 2026-12-23: only `.git` and `.env` were hidden, by the file server's own list
+	it('static sites answer 404 for names with a dot in front before any file is looked at', () => {
+		type Handler = { handler: string; routes?: { match?: unknown; handle: Handler[] }[] };
+		const handlers = (spa: boolean): Handler[] => {
+			const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, [
+				site({ id: 's', domains: ['s.test'], kind: 'static', root: '/srv/s', spa })
+			]) as {
+				apps: { http: { servers: { atc: { routes: { '@id'?: string; handle: Handler[] }[] } } } };
+			};
+			return c.apps.http.servers.atc.routes.find((r) => r['@id'] === 'site-s')!.handle;
+		};
+		for (const spa of [false, true]) {
+			const [first, ...rest] = handlers(spa);
+			expect(first.handler).toBe('subroute');
+			expect(first.routes).toEqual([
+				{
+					match: [
+						{ path_regexp: { pattern: '^/+[^/]+/(.*/)?\\.' } },
+						{
+							path_regexp: { pattern: '^/+\\.' },
+							not: [{ path_regexp: { pattern: '^/+\\.well-known(/|$)' } }]
+						}
+					],
+					handle: [{ handler: 'static_response', status_code: 404 }]
+				}
+			]);
+			// the file server after it, with no list of its own
+			const text = JSON.stringify(rest);
+			expect(text).toContain('"handler":"file_server","root":"/srv/s"');
+			expect(text).not.toContain('"hide"');
+		}
+		// a proxied site serves what its own server decides
+		const proxied = generateCaddyConfig({ domain: null, port: 3900, tls: false }, [
+			site({ id: 'p', domains: ['p.test'], kind: 'proxy', upstream: '127.0.0.1:4001' })
+		]);
+		expect(JSON.stringify(proxied)).not.toContain('path_regexp');
+	});
 });
 
 // regression (user report): local processes could pose as any visitor address; Caddy now vouches
@@ -243,5 +280,125 @@ describe('what stands in front of and behind a site', () => {
 		expect(ranges).toContain('173.245.48.0/20');
 		expect(ranges).not.toContain('0.0.0.0/0');
 		expect(JSON.stringify(c)).not.toContain('CF-Connecting-IP');
+	});
+
+	// audit 2026-12-23: an address of Cloudflare alone does not say through whose account a request
+	// came. With an authority given, a connection from those addresses must show its certificate
+	it('asks a certificate of the connections that must prove themselves, and of no other', () => {
+		type Server = {
+			tls_connection_policies?: Record<string, unknown>[];
+			routes: { '@id'?: string; match?: unknown[]; handle: unknown[]; terminal?: boolean }[];
+		};
+		const serverOf = (c: Record<string, unknown>): Server =>
+			(c.apps as { http: { servers: { atc: Server } } }).http.servers.atc;
+		const plain = serverOf(generateCaddyConfig(panel, [proxy()], [], { trusted: ['10.0.0.0/8'] }));
+		expect(plain.tls_connection_policies).toBeUndefined();
+		expect(plain.routes.some((r) => r['@id'] === 'proven-plain')).toBe(false);
+
+		const proven = { ranges: ['173.245.48.0/20', '2400:cb00::/32'], cas: ['QUJD'] };
+		const s = serverOf(
+			generateCaddyConfig(panel, [proxy()], [], { trusted: proven.ranges, proven })
+		);
+		expect(s.tls_connection_policies).toEqual([
+			{
+				match: { remote_ip: { ranges: proven.ranges } },
+				client_authentication: {
+					ca: { provider: 'inline', trusted_ca_certs: ['QUJD'] },
+					mode: 'require_and_verify'
+				}
+			},
+			// everybody else connects as before
+			{}
+		]);
+		// no certificate can be shown over plain HTTP: sent to HTTPS before any site or the panel
+		expect(s.routes[0]).toEqual({
+			'@id': 'proven-plain',
+			match: [{ remote_ip: { ranges: proven.ranges }, protocol: 'http' }],
+			handle: [
+				{
+					handler: 'static_response',
+					status_code: 308,
+					headers: { Location: ['https://{http.request.host}{http.request.uri}'] }
+				}
+			],
+			terminal: true
+		});
+		// nothing to ask for without an authority, or without anybody to ask it of
+		for (const none of [
+			{ ranges: proven.ranges, cas: [] },
+			{ ranges: [], cas: ['QUJD'] }
+		])
+			expect(
+				serverOf(generateCaddyConfig(panel, [proxy()], [], { proven: none }))
+					.tls_connection_policies
+			).toBeUndefined();
+	});
+
+	// audit 2026-12-23: a panel without a domain had plain http and nothing else. No public
+	// authority signs an address, so Caddy's own does, for the one address the panel is opened at
+	it('serves the panel over HTTPS under its address with a certificate of its own authority', () => {
+		type Server = {
+			listen: string[];
+			tls_connection_policies?: Record<string, unknown>[];
+			automatic_https?: unknown;
+			routes: { '@id'?: string; match?: Record<string, unknown>[]; terminal?: boolean }[];
+		};
+		type Tls = {
+			certificates: { automate?: string[]; load_files?: unknown[] };
+			automation?: { policies: unknown[] };
+		};
+		const parts = (c: Record<string, unknown>) => {
+			const apps = c.apps as { http: { servers: { atc: Server } }; tls?: Tls };
+			return { server: apps.http.servers.atc, tls: apps.tls };
+		};
+		const own = { domain: null, port: 3900, tls: true, address: '203.0.113.7' };
+		const { server, tls } = parts(generateCaddyConfig(own, [proxy({ tls: 'none' })]));
+		expect(server.listen).toEqual([':80', ':443']);
+		// the sites first; then whatever came over plain http goes to HTTPS, and the panel is last
+		expect(server.routes.map((r) => r['@id'])).toEqual(['site-a', 'panel-https', 'panel']);
+		expect(server.routes[1].match).toEqual([{ protocol: 'http' }]);
+		expect(server.routes[2].match).toBeUndefined();
+		// a browser that opens an address names no host: it is shown the panel's certificate
+		expect(server.tls_connection_policies).toEqual([{ default_sni: '203.0.113.7' }]);
+		expect(tls).toEqual({
+			certificates: { automate: ['203.0.113.7'] },
+			automation: {
+				policies: [{ subjects: ['203.0.113.7'], issuers: [{ module: 'internal' }] }]
+			}
+		});
+
+		// beside the certificates the panel brought, and behind the connections that prove themselves
+		const proven = { ranges: ['173.245.48.0/20'], cas: ['QUJD'] };
+		const loaded = [{ certificate: '/c/a.crt', key: '/c/a.key' }];
+		const both = parts(
+			generateCaddyConfig(own, [proxy({ ownCert: true })], loaded, { proven, trusted: [] })
+		);
+		expect(both.tls?.certificates).toEqual({ load_files: loaded, automate: ['203.0.113.7'] });
+		expect(both.server.tls_connection_policies).toHaveLength(2);
+		expect(both.server.tls_connection_policies?.[0]).toHaveProperty('client_authentication');
+		expect(both.server.tls_connection_policies?.[1]).toEqual({ default_sni: '203.0.113.7' });
+		// review: beside a client certificate Caddy refuses (421) every request whose host is not
+		// the name of the handshake, and a browser that opens an address names none
+		expect((both.server as { strict_sni_host?: boolean }).strict_sni_host).toBe(false);
+		expect((server as { strict_sni_host?: boolean }).strict_sni_host).toBeUndefined();
+		expect(both.server.routes.map((r) => r['@id'])).toEqual([
+			'proven-plain',
+			'site-a-https',
+			'site-a',
+			'panel-https',
+			'panel'
+		]);
+
+		// plain http, a domain, or no address to make it for: nothing of it
+		for (const other of [
+			{ domain: null, port: 3900, tls: false, address: '203.0.113.7' },
+			{ domain: 'panel.test', port: 3900, tls: true, address: null },
+			{ domain: null, port: 3900, tls: true }
+		]) {
+			const none = parts(generateCaddyConfig(other, [proxy({ tls: 'none' })]));
+			expect(none.tls, JSON.stringify(other)).toBeUndefined();
+			expect(none.server.tls_connection_policies).toBeUndefined();
+			expect(none.server.routes.filter((r) => !r.match && r['@id'] !== 'panel')).toEqual([]);
+		}
 	});
 });

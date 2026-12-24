@@ -122,6 +122,9 @@ export const setupTokenByIp = new RateLimiter(5, 15 * MIN);
 export const apiFailByIp = new RateLimiter(20, 15 * MIN, 15 * MIN);
 /** Requests of one API key: every request counts. */
 export const apiByKey = new RateLimiter(120, MIN);
+/** Wrong passwords of one address at one site (site-password.ts). */
+export const SITE_PASSWORD_TRIES = 10;
+export const sitePasswordByAddress = new RateLimiter(SITE_PASSWORD_TRIES, 15 * MIN, 15 * MIN);
 
 /** A place in each of the limiters, given back together; null when one of them has none. */
 export function reserveAll(pairs: readonly (() => (() => void) | null)[]): (() => void) | null {

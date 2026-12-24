@@ -1,11 +1,13 @@
 import { createHmac } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, hydrated, ownTest, expectSteady } from './fixtures';
+import argon2 from 'argon2';
+import { expect, hydrated, ownTest, expectSteady, test } from './fixtures';
+import { SITE_RULE_HEADER, signSiteRule, siteRuleKey } from '../server/site-rule.mjs';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
 // projects share one database and one agent, so every test names its sites and domains after its
@@ -444,9 +446,26 @@ ownTest(
 		await expect(page.getByRole('button', { name: 'Yeni site…' })).toHaveCount(0);
 		await expectNoOverflow(page);
 
-		await page.getByLabel('Alan adı', { exact: true }).fill('not a domain');
-		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		// regression (audit 2026-12-23): without a domain the panel had plain http and nothing else.
+		// HTTPS is offered there too, and the page says what the browser will make of it
 		const confirm = page.getByRole('alertdialog');
+		const tls = page.getByRole('switch', { name: 'Otomatik HTTPS' });
+		await expect(page.getByLabel('Alan adı', { exact: true })).toHaveValue('');
+		await expect(tls).not.toBeChecked();
+		await expect(page.getByText('sertifikayı Caddy kendisi imzalar')).toBeVisible();
+		await expect(page.getByTestId('panel-root-cert')).toHaveCount(0);
+		await tls.click();
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		await expect(confirm).toContainText('sunucunun adresinde https ile açılır');
+		await expect(confirm).toContainText('bağlantının güvenli olmadığını söyleyecek');
+		await expect(confirm).toContainText('Düz http üzerinden açılmış bütün oturumlar kapanır');
+		await expectNoOverflow(page);
+		await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+		await tls.click();
+
+		await page.getByLabel('Alan adı', { exact: true }).fill('not a domain');
+		await expect(page.getByText('sertifikayı Caddy kendisi imzalar')).toHaveCount(0);
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
 		await expect(confirm).toContainText('yeniden başlar');
 		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
 		await expect(page.getByText('Geçerli bir alan adı yazın')).toHaveCount(2);
@@ -463,6 +482,37 @@ ownTest(
 			/Panel yeniden başlatılıyor, \d sn sonra https:\/\/panel-\w+\.example\.test adresine yönlendirileceksiniz/
 		);
 		await expectNoOverflow(page);
+	}
+);
+
+// regression (audit 2026-12-23): a panel without a domain could not leave plain http, where its
+// session cookie reaches every port of the address
+// on one screen only: the stand-in panel never restarts, so the second move would change nothing
+// (the page itself is looked at on the phone by the test above)
+ownTest(
+	'the panel moves to HTTPS without a domain, at the address of the server',
+	async ({ own }) => {
+		const { page } = own;
+		await page.goto('/sites?tab=panel');
+		await expect(page.getByLabel('Alan adı', { exact: true })).toHaveValue('');
+		await page.getByRole('switch', { name: 'Otomatik HTTPS' }).click();
+		// nothing to redirect by name without one
+		await expect(page.getByRole('combobox', { name: 'Alan adı yönlendirmesi' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Adresi değiştir' }).click();
+		await expect(page.getByTestId('panel-restart')).toContainText(
+			/Panel yeniden başlatılıyor, \d sn sonra https:\/\/[\d.]+ adresine yönlendirileceksiniz/
+		);
+		const last = withDb(
+			(db) =>
+				db
+					.prepare(
+						"select target, detail from audit_log where action = 'sites.panel_domain' order by id desc limit 1"
+					)
+					.get() as { target: string; detail: string }
+		);
+		expect(last.target).toBe('-');
+		expect(JSON.parse(last.detail)).toMatchObject({ tls: true });
 	}
 );
 
@@ -969,23 +1019,93 @@ ownTest(
 	}
 );
 
+/** A throw-away certificate authority, and a certificate that is none. */
+function testAuthority(): { ca: string; leaf: string } {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-e2e-ca-'));
+	const openssl = (...args: string[]) =>
+		execFileSync('openssl', args, { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] });
+	const EC = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
+	try {
+		openssl(
+			...['req', '-x509', ...EC, '-days', '400', '-subj', '/CN=origin-pull.e2e.test'],
+			...['-addext', 'basicConstraints=critical,CA:TRUE', '-keyout', 'ca.key', '-out', 'ca.crt']
+		);
+		openssl(
+			...['req', '-x509', ...EC, '-days', '30', '-subj', '/CN=client', '-CA', 'ca.crt'],
+			...['-CAkey', 'ca.key', '-addext', 'basicConstraints=critical,CA:FALSE'],
+			...['-keyout', 'leaf.key', '-out', 'leaf.crt']
+		);
+		return {
+			ca: readFileSync(join(dir, 'ca.crt'), 'utf8'),
+			leaf: readFileSync(join(dir, 'leaf.crt'), 'utf8')
+		};
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
 ownTest(
-	'the front proxy tab trusts Cloudflare and own proxies after asking',
+	'the front proxy tab says when Cloudflare is believed, asks for its certificate and keeps own proxies',
 	async ({ own }, t) => {
 		ownTest.skip(t.project.name === 'phone', 'one setting for the whole panel');
 		const { page } = own;
+		const stored = () =>
+			withDb(
+				(db) =>
+					JSON.parse(
+						(
+							db.prepare("select value from setting where key = 'trusted_proxies'").get() as
+								{ value: string } | undefined
+						)?.value ?? '{}'
+					) as { cloudflare?: unknown; ranges?: string[]; clientCa?: string }
+			);
 		await page.goto('/sites?tab=proxy');
 		await hydrated(page);
-		const cloudflare = page.getByTestId('proxy-cloudflare').getByRole('switch');
-		// Cloudflare is trusted from the start, as before this tab existed
-		await expect(cloudflare).toBeChecked();
-		await cloudflare.click();
-		const confirm = page.getByRole('alertdialog');
-		await confirm.getByRole('button', { name: 'Vazgeç ve kapat' }).click();
-		await expect(cloudflare).not.toBeChecked();
+		const cloudflare = page.getByTestId('proxy-cloudflare');
+		const unproven = page.getByTestId('proxy-unproven');
+		const dialog = page.getByRole('dialog');
+		const choose = async (mode: string) => {
+			await cloudflare.getByRole('button', { name: 'Değiştir…' }).click();
+			await dialog.getByRole('combobox').click();
+			await page.getByRole('option', { name: mode, exact: true }).click();
+			await dialog.getByRole('button', { name: 'Kaydet' }).click();
+			await expect(dialog).toBeHidden();
+		};
+		// regression (audit 2026-12-23): Cloudflare was believed on every server from the start,
+		// behind Cloudflare or not
+		await expect(cloudflare).toContainText("Cloudflare'e güvenilmiyor");
+		await expect(cloudflare).toContainText(
+			'Otomatik: panelin ve sitelerin alan adlarından hiçbiri'
+		);
+		await expect(unproven).toHaveCount(0);
+
+		// believed always: the page says what that rests on and how to close it
+		await choose('Her zaman');
+		await expect(cloudflare).toContainText("Cloudflare'e güveniliyor");
+		await expect(unproven).toContainText('Authenticated Origin Pulls');
+		expect(stored().cloudflare).toBe(true);
+
+		// the certificate Cloudflare has to show: only an authority is taken
+		const cert = page.getByTestId('proxy-client-ca');
+		const { ca, leaf } = testAuthority();
+		await expect(cert).toContainText('Sertifika istenmiyor');
+		await cert.getByRole('button', { name: 'Zorunlu kıl…' }).click();
+		const submit = dialog.getByRole('button', { name: 'Zorunlu kıl', exact: true });
+		await dialog.getByRole('textbox').fill('not a certificate');
+		await submit.click();
+		await expect(dialog).toContainText('Sertifika bulunamadı');
+		await dialog.getByRole('textbox').fill(leaf);
+		await submit.click();
+		await expect(dialog).toContainText('Bu bir yetkili sertifikası değil');
+		await dialog.getByRole('textbox').fill(ca);
+		await submit.click();
+		await expect(dialog).toBeHidden();
+		await expect(cert).toContainText('Sertifika zorunlu');
+		await expect(cert).toContainText('origin-pull.e2e.test');
+		await expect(unproven).toHaveCount(0);
+		expect(stored().clientCa).toContain('-----BEGIN CERTIFICATE-----');
 
 		await page.getByRole('button', { name: 'Düzenle…' }).click();
-		const dialog = page.getByRole('dialog');
 		await dialog.getByRole('textbox').fill('0.0.0.0/0');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('Bu kadar geniş bir ağa güvenilemez');
@@ -997,16 +1117,89 @@ ownTest(
 		await expect(
 			page.getByText('1 adres ya da ağın bildirdiği ziyaretçi adresine güveniliyor')
 		).toBeVisible();
+		// regression: saving the other proxies wrote Cloudflare's setting anew; what was chosen stays
+		expect(stored()).toMatchObject({ cloudflare: true, ranges: ['203.0.113.7'] });
+		expect(stored().clientCa).toContain('-----BEGIN CERTIFICATE-----');
 
-		await cloudflare.click();
-		await confirm.getByRole('button', { name: 'Güven', exact: true }).click();
-		await expect(cloudflare).toBeChecked();
+		// and back: no certificate asked, nobody believed
+		await cert.getByRole('button', { name: 'Kaldır…' }).click();
+		await page
+			.getByRole('alertdialog')
+			.getByRole('button', { name: 'Kaldır', exact: true })
+			.click();
+		await expect(cert).toContainText('Sertifika istenmiyor');
+		await expect(unproven).toBeVisible();
+		await choose('Hiçbir zaman');
+		await expect(cloudflare).toContainText("Cloudflare'e güvenilmiyor");
+		await expect(unproven).toHaveCount(0);
 		await page.getByRole('button', { name: 'Düzenle…' }).click();
 		await dialog.getByRole('textbox').fill('');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toBeHidden();
+		await choose('Otomatik');
+		await expect(cloudflare).toContainText('Otomatik');
+		expect(stored()).toEqual({ cloudflare: 'auto', ranges: [] });
 		expect(auditActions()).toEqual(
-			expect.arrayContaining(['sites.proxy_cloudflare', 'sites.proxy_ranges'])
+			expect.arrayContaining([
+				'sites.proxy_cloudflare',
+				'sites.proxy_client_ca',
+				'sites.proxy_client_ca_remove',
+				'sites.proxy_ranges'
+			])
 		);
 	}
 );
+
+// audit 2026-12-23: Caddy hashed every password a visitor of a site sent, itself and without a
+// limit. It asks the panel now; nobody else gets an answer there, and the answer carries nothing of
+// the panel to the visitor of the site.
+test('the password of a site is checked for Caddy alone, and locks after its tries', async ({
+	playwright,
+	baseURL
+}, t) => {
+	const api = await playwright.request.newContext({ baseURL });
+	const key = siteRuleKey(Buffer.alloc(32, 42).toString('base64'));
+	const hash = await argon2.hash('a long password', {
+		type: argon2.argon2id,
+		memoryCost: 19_456,
+		timeCost: 2,
+		parallelism: 1
+	});
+	// each project its own site: the tries of an address are counted by site
+	const site = `probe-${t.project.name}`;
+	const rule = signSiteRule({ site, user: 'bob', hash }, key);
+	const basic = (password: string) => `Basic ${Buffer.from(`bob:${password}`).toString('base64')}`;
+	const ask = (headers: Record<string, string>) =>
+		api.get('/api/site-auth?next=/somewhere', { headers, maxRedirects: 0 });
+
+	// no rule, or one the panel did not sign: nothing here, not even a hint that it exists
+	const unsigned: Record<string, string>[] = [
+		{},
+		{ authorization: basic('a long password') },
+		{ [SITE_RULE_HEADER]: 'a.b' }
+	];
+	for (const headers of unsigned) expect((await ask(headers)).status()).toBe(404);
+
+	const none = await ask({ [SITE_RULE_HEADER]: rule });
+	expect(none.status()).toBe(401);
+	expect(none.headers()['www-authenticate']).toBe('Basic realm="restricted", charset="UTF-8"');
+	// what goes on to the visitor of a site: no cookie and no page rules of the panel
+	expect(none.headers()['set-cookie']).toBeUndefined();
+	expect(none.headers()['content-security-policy']).toBeUndefined();
+
+	const ok = await ask({ [SITE_RULE_HEADER]: rule, authorization: basic('a long password') });
+	expect(ok.status()).toBe(200);
+	expect(ok.headers()['set-cookie']).toBeUndefined();
+
+	let last = none;
+	for (let i = 0; i < 10; i++)
+		last = await ask({ [SITE_RULE_HEADER]: rule, authorization: basic(`guess ${i}`) });
+	expect(last.status()).toBe(429);
+	expect(Number(last.headers()['retry-after'])).toBeGreaterThan(800);
+	// locked: the right password is refused unseen as well
+	expect(
+		(await ask({ [SITE_RULE_HEADER]: rule, authorization: basic('a long password') })).status()
+	).toBe(429);
+	expect(auditActions()).toContain('sites.password.fail');
+	await api.dispose();
+});

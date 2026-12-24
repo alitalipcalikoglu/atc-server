@@ -1,5 +1,5 @@
 // Shared request handler for `PUT /api/{apps,sites}/[id]/archive?name=<file>`: the raw archive body
-// streams to <dir>/uploads and an archive deploy job starts; the response carries the job id.
+// streams to the folder archives wait in and an archive deploy job starts; the response carries the job id.
 import { error, json, type RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/audit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';

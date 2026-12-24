@@ -62,7 +62,9 @@
 				? m.setup_https_until({ date: formatDateTime(setup.certNotAfter) })
 				: setup.domain
 					? m.setup_https_desc()
-					: m.setup_https_needs_domain(),
+					: setup.httpsOn
+						? m.setup_https_own()
+						: m.setup_https_off(),
 		twoFactor: m.setup_2fa_desc,
 		backup: m.setup_backup_desc,
 		notifications: () =>

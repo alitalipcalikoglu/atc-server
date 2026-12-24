@@ -73,6 +73,49 @@ export class AgentError extends Error {
 export const MAX_FRAME_BYTES = 1024 * 1024;
 
 /**
+ * Cuts what a socket delivers into frames, one line each. `push` answers false when a frame is
+ * longer than one may be: the connection is of no use any more and the caller closes it.
+ *
+ * Complete frames are handed on before the rest is measured. Each reader used to measure everything
+ * that had arrived first: a frame near the limit that came together with the start of the next one
+ * counted as one frame too long, and the connection was closed over it with all that ran on it
+ * (audit 2026-12-23).
+ */
+export class FrameReader {
+	private buffer = '';
+	push(chunk: string, each: (line: string) => void): boolean {
+		this.buffer += chunk;
+		let nl: number;
+		while ((nl = this.buffer.indexOf('\n')) >= 0) {
+			if (nl > MAX_FRAME_BYTES) return false;
+			const line = this.buffer.slice(0, nl);
+			this.buffer = this.buffer.slice(nl + 1);
+			if (line.trim()) each(line);
+		}
+		return this.buffer.length <= MAX_FRAME_BYTES;
+	}
+}
+
+/**
+ * The line a frame of the agent travels as. One longer than a frame may be would make the panel
+ * close the connection, and with it everything else it had running there: an event that long is
+ * left out (null), an answer becomes the error that says so. `tooLong` hears of either.
+ */
+export function frameLine(
+	frame: ServerFrame,
+	tooLong: () => void = () => undefined
+): string | null {
+	const text = JSON.stringify(frame);
+	// three bytes at most for each unit of a string
+	if (text.length * 3 < MAX_FRAME_BYTES || Buffer.byteLength(text) < MAX_FRAME_BYTES)
+		return text + '\n';
+	tooLong();
+	if ('event' in frame) return null;
+	const error = { code: 'internal' as const, message: 'the answer is longer than a frame may be' };
+	return JSON.stringify({ id: frame.id, ok: false, error }) + '\n';
+}
+
+/**
  * How much of a file one `fs.uploadChunk` carries. It travels as base64 inside one frame, so it is
  * four thirds of this on the wire and has to stay under the frame limit with room for the rest of
  * the frame. Review: 1 MiB chunks made 1.4 MB frames; the agent closed the connection on each, and

@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { checkMessageKeys, checkNoticeText, checkOsWords, checkSource, run } from './dup-check.mjs';
+import {
+	checkCookies,
+	checkLooseSchemas,
+	checkMessageKeys,
+	checkNoticeText,
+	checkOsWords,
+	checkSource,
+	run
+} from './dup-check.mjs';
 
 // Shared 4-line header; every violating fixture puts its violation on line 5.
 const HEADER = [
@@ -541,5 +549,50 @@ describe('checkSource() unit cases', () => {
 			[]
 		);
 		assert.deepEqual(rules('src/lib/server/sites.ts', "error: 'two words'"), []);
+	});
+
+	// audit 2026-12-23: three removals named no `secure`; on plain http the cookies stayed
+	test('cookie-options: cookies are written and removed in one place', () => {
+		const rules = (path, text) => checkCookies(path, text).map((f) => f.rule);
+		const at = 'src/lib/server/auth/login.ts';
+		assert.deepEqual(rules(at, "ctx.cookies.delete(LOGIN_COOKIE, { path: '/' });"), [
+			'cookie-options'
+		]);
+		assert.deepEqual(rules(at, 'cookies.set(NAME, value, cookieOptions());'), ['cookie-options']);
+		assert.deepEqual(rules('src/lib/Menu.svelte', 'document.cookie = `a=${b}; path=/`;'), [
+			'cookie-options'
+		]);
+		assert.deepEqual(rules(at, 'dropCookie(ctx.cookies, LOGIN_COOKIE);'), []);
+		assert.deepEqual(rules(at, 'const token = event.cookies.get(SESSION_COOKIE);'), []);
+		assert.deepEqual(rules('src/lib/server/auth/cookies.ts', 'cookies.delete(name, o);'), []);
+		assert.deepEqual(rules('src/lib/server/auth/login.spec.ts', 'cookies.delete(name);'), []);
+	});
+
+	// audit 2026-12-23: five API routes took parameters nobody knows in silence
+	test('strict-input: an API route reads its query and body through a strict schema', () => {
+		const rules = (path, text) => checkLooseSchemas(path, text).map((f) => `${f.rule}:${f.line}`);
+		const at = 'src/routes/api/git/branches/+server.ts';
+		assert.deepEqual(rules(at, 'const query = z.object({ account: z.string() });'), [
+			'strict-input:1'
+		]);
+		assert.deepEqual(rules(at, 'const query = z.object({ account: z.string() }).strict();'), []);
+		const spread = [
+			'const query = z',
+			'\t.object({',
+			'\t\ta: z.string().regex(/\\)/),',
+			'\t})',
+			'\t.strict();'
+		];
+		assert.deepEqual(rules(at, spread.join('\n')), []);
+		assert.deepEqual(rules(at, spread.slice(0, 4).join('\n') + ';'), ['strict-input:1']);
+		// each of them: the one inside is a boundary too
+		assert.deepEqual(
+			rules(at, 'const body = z.object({ a: z.object({ b: z.string() }) }).strict();'),
+			['strict-input:1']
+		);
+		assert.deepEqual(
+			rules('src/lib/server/files.ts', 'const q = z.object({ a: z.string() });'),
+			[]
+		);
 	});
 });

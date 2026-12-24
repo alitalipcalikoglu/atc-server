@@ -2,6 +2,8 @@
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
 import { keepReserve } from '#lib/server/db/reserve.js';
+import { trimAudit } from '#lib/server/audit.js';
+import { flushGuests } from '#lib/server/audit-guest.js';
 import { removeLeftovers } from '#lib/server/container-swap.js';
 import { syncRegistriesIfDue } from '#lib/server/registry-accounts.js';
 import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
@@ -240,8 +242,12 @@ export async function pruneRecords(
 			return pruneEvents(limit, db, now);
 		case 'outbox':
 			return pruneOutbox(limit, db, now);
-		case 'audit':
-			return deleteInChunks(db, auditLog, lt(auditLog.at, cutoffOf(now, limit)));
+		case 'audit': {
+			// what was counted for requests without a session is written before the old lines go
+			flushGuests(now.getTime(), db);
+			const old = await deleteInChunks(db, auditLog, lt(auditLog.at, cutoffOf(now, limit)));
+			return old + (await trimAudit(db));
+		}
 		case 'loginAttempts':
 			return pruneLoginAttempts(db, now.getTime(), limit);
 		case 'backupRuns':

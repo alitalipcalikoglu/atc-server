@@ -3,7 +3,7 @@
 import { createConnection } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
-import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/protocol.js';
+import { AgentError, FrameReader, serverFrame } from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
 
 export type AgentStream<N extends OpName> = {
@@ -21,7 +21,7 @@ export function streamOp<N extends OpName>(
 	const id = randomUUID();
 	const sock = createConnection(config.AGENT_SOCKET);
 	sock.setEncoding('utf8');
-	let buffer = '';
+	const frames = new FrameReader();
 	let settled = false;
 	let fail: (e: Error) => void = () => {};
 	const done = new Promise<OpResult<N>>((resolve, reject) => {
@@ -35,40 +35,28 @@ export function streamOp<N extends OpName>(
 			fail(new AgentError('internal', `agent socket unavailable: ${e.message}`))
 		);
 		sock.on('close', () => fail(new AgentError('internal', 'agent connection closed')));
-		sock.on('data', (chunk: string) => {
-			buffer += chunk;
-			if (buffer.length > MAX_FRAME_BYTES) {
-				sock.destroy();
+		const onLine = (line: string): void => {
+			let frame;
+			try {
+				frame = serverFrame.safeParse(JSON.parse(line));
+			} catch {
 				return;
 			}
-			let nl: number;
-			while ((nl = buffer.indexOf('\n')) >= 0) {
-				const line = buffer.slice(0, nl);
-				buffer = buffer.slice(nl + 1);
-				if (!line.trim()) continue;
-				let frame;
-				try {
-					frame = serverFrame.safeParse(JSON.parse(line));
-				} catch {
-					continue;
-				}
-				if (!frame.success || frame.data.id !== id) continue;
-				if ('event' in frame.data) {
-					onEvent(frame.data.event, frame.data.data);
-				} else if (!settled) {
-					settled = true;
-					if (frame.data.ok) resolve(ops[op].result.parse(frame.data.result) as OpResult<N>);
-					else
-						reject(
-							new AgentError(
-								frame.data.error.code,
-								frame.data.error.message,
-								frame.data.error.detail
-							)
-						);
-					sock.destroy();
-				}
+			if (!frame.success || frame.data.id !== id) return;
+			if ('event' in frame.data) {
+				onEvent(frame.data.event, frame.data.data);
+			} else if (!settled) {
+				settled = true;
+				if (frame.data.ok) resolve(ops[op].result.parse(frame.data.result) as OpResult<N>);
+				else
+					reject(
+						new AgentError(frame.data.error.code, frame.data.error.message, frame.data.error.detail)
+					);
+				sock.destroy();
 			}
+		};
+		sock.on('data', (chunk: string) => {
+			if (!frames.push(chunk, onLine)) sock.destroy();
 		});
 	});
 	// the caller may only call close(); never leave a rejection unhandled

@@ -66,6 +66,7 @@ type Api = {
 };
 
 import { createRequire as mkRequire } from 'node:module';
+import { gapLine, LineMeter } from '../output-flow.ts';
 export const agentRequire = mkRequire(import.meta.url);
 let api: Api | null = null;
 function load(): Api {
@@ -461,8 +462,14 @@ defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
 			const n = nameOf(packet);
 			return n === name || (typeof n === 'string' && n.startsWith(`${name}:`));
 		};
-		const emit = (stream: 'out' | 'err' | 'event', line: string, packet: unknown) =>
-			ctx.emit('log', { stream, line, at: new Date().toISOString(), process: nameOf(packet) });
+		// pm2 hands its lines on as they come and cannot be told to wait: they are measured
+		type Followed = { stream: 'out' | 'err' | 'event'; line: string; at: string; process?: string };
+		const meter = new LineMeter<Followed>(
+			(l) => ctx.emit('log', l),
+			(n) => ({ stream: 'err', line: gapLine(n), at: new Date().toISOString() })
+		);
+		const emit = (stream: Followed['stream'], line: string, packet: unknown) =>
+			meter.push({ stream, line, at: new Date().toISOString(), process: nameOf(packet) });
 		bus.on(
 			'log:out',
 			(p) => forName(p) && emit('out', String((p as { data: string }).data).replace(/\n$/, ''), p)
@@ -487,6 +494,7 @@ defineOp('pm2.follow', async ({ name }, ctx: OpContext) => {
 			} catch {
 				/* ignore */
 			}
+			meter.flush();
 			resolve({ ended: true as const });
 		};
 		bus.on('pm2:kill', stop);

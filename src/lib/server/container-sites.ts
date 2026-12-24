@@ -10,7 +10,15 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker.js';
 import { log } from '#lib/server/log.js';
-import { applyCaddy, listSites, parseDomains, SiteError, type SiteRow } from '#lib/server/sites.js';
+import {
+	applyCaddy,
+	listSites,
+	PANEL_TARGET,
+	parseDomains,
+	SiteError,
+	type SiteRow
+} from '#lib/server/sites.js';
+import { leadsToPanel, thisPanel } from '#lib/server/caddy/panel-target.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { siteUrl } from '#lib/sites.js';
 
@@ -104,10 +112,25 @@ export function refreshAddresses(
 	return changed;
 }
 
-/** The container a form names must exist and be able to show a site. */
-export async function checkContainer(ref: string | undefined): Promise<void> {
-	if (!siteTargets(await listContainers(true)).some((t) => t.ref === ref))
+/**
+ * The container a form names must exist and be able to show a site (`known`: one that was chosen
+ * before may be gone for now), and its port must not be the panel's own: a container on the
+ * server's network answers at 127.0.0.1 (see panel-target.ts).
+ */
+export async function checkContainer(
+	ref: string | undefined,
+	port: number | undefined,
+	known = false
+): Promise<void> {
+	const containers = await listContainers(true).catch((err: unknown) => {
+		if (known) return [];
+		throw err;
+	});
+	if (!known && !siteTargets(containers).some((t) => t.ref === ref))
 		throw new SiteError('container', 'not found');
+	const address = ref && port ? containerAddress(ref, port, containers) : null;
+	if (address && leadsToPanel(address, thisPanel()))
+		throw new SiteError('containerPort', PANEL_TARGET);
 }
 
 /** Fills in the addresses without loading the proxy (the caller does that next). */

@@ -49,16 +49,35 @@ const answerProblemText = (code: 'required' | 'invalid' | 'quote'): string =>
 			? m.store_error_quote()
 			: m.store_error_answer();
 
+/**
+ * The form of one template: the fixed fields and one for each of its questions, nothing else. What
+ * a value may be is said below, in the words of its field; here only what the form may hold.
+ */
+const installForm = (fields: readonly { key: string }[]) =>
+	z
+		.object({
+			ref: z.string().max(200),
+			stack: z.string().max(200).default(''),
+			domain: z.string().max(300).default(''),
+			https: z.literal('on').optional(),
+			dns: z.enum(['0', '1']).optional(),
+			...Object.fromEntries(fields.map((f) => [`field_${f.key}`, z.string().max(2000).default('')]))
+		})
+		.strict();
+
 export async function storeInstallAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const form = await event.request.formData();
-	const get = (k: string) => {
-		const v = form.get(k);
-		return typeof v === 'string' ? v : '';
-	};
-	const ref = get('ref');
-	const found = ref.length <= 200 ? findTemplate(ref) : undefined;
+	let found: ReturnType<typeof findTemplate>;
+	const parsed = await parseForm(event.request, (raw) => {
+		const ref = raw.ref ?? '';
+		found = ref.length <= 200 ? findTemplate(ref) : undefined;
+		return installForm(found?.template.fields ?? []);
+	});
 	if (!found) return invalid('storeInstall', m.store_error_template_gone());
+	if (!parsed.data) return invalid('storeInstall', m.error_form_invalid(), parsed.fieldErrors);
+	const sent: Record<string, string | undefined> = parsed.data;
+	const get = (k: string): string => sent[k] ?? '';
+	const ref = get('ref');
 	const stack = get('stack').trim();
 	const domain = get('domain').trim().toLowerCase();
 	const fieldErrors: Record<string, string> = {};

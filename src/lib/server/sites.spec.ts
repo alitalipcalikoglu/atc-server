@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
-import { app } from './db/schema.js';
+import { eq } from 'drizzle-orm';
+import { app, site } from './db/schema.js';
+import { openAlertCount } from './notify/events.js';
+import { config } from './config.js';
+import { generateCaddyConfig } from './caddy/config.js';
+import { ownAddresses } from './caddy/panel-target.js';
+import { saveProxySettings } from './trusted-proxies.js';
 import {
 	applyCaddyOnBoot,
 	applyVpnOnBoot,
@@ -12,12 +18,17 @@ import {
 	domainsField,
 	getSite,
 	listSites,
+	PANEL_TARGET,
 	panelSite,
 	putSiteBack,
+	servedNames,
 	setSiteEnabled,
 	setSiteTls,
 	siteInput,
+	siteView,
 	SiteError,
+	tellUnreadableRules,
+	unreadableRules,
 	slugify,
 	toCaddySites,
 	updateSite
@@ -57,13 +68,137 @@ describe('sites', () => {
 			siteInput.safeParse({ name: 'x', domains: 'a.test', kind: 'app', appId: '' }).success
 		).toBe(false);
 	});
+	// audit 2026-12-23: a site could be sent to the panel's own port, and the panel's sign-in was
+	// open under that site's name whatever the panel's own access said
+	it('refuses the port of the panel as the target of a site', () => {
+		const port = config.PORT;
+		const site = (upstream: string) =>
+			siteInput.safeParse({ name: 'x', domains: 'a.test', kind: 'proxy', upstream });
+		for (const upstream of [
+			`127.0.0.1:${port}`,
+			`localhost:${port}`,
+			`http://127.1:${port}`,
+			`https://127.0.0.1:${port}`,
+			`${ownAddresses()[0]}:${port}`
+		]) {
+			const r = site(upstream);
+			expect(r.success, upstream).toBe(false);
+			expect(r.error?.issues[0]).toMatchObject({ path: ['upstream'], message: PANEL_TARGET });
+		}
+		// any other port of this server is a site like every other
+		expect(site(`127.0.0.1:${port + 1}`).success).toBe(true);
+		expect(site(`203.0.113.200:${port}`).success).toBe(true);
+	});
+
+	it('gives a row that leads to the panel no upstream: it answers 503, never the panel', () => {
+		const db = freshDb();
+		const panel = { port: 3900, domain: 'panel.test' };
+		const row = createSite(
+			siteInput.parse({ name: 'Old', domains: 'old.test', kind: 'proxy', upstream: '10.0.0.5:80' }),
+			db
+		);
+		const rules = (to: string) => JSON.stringify({ paths: [{ path: '/p', to, strip: false }] });
+		const built = (o: Partial<typeof row>) =>
+			toCaddySites([{ ...row, ...o }], [{ id: 'shop', port: 3900 }], undefined, panel)[0];
+		// as the forms wrote it before they refused it
+		expect(built({ upstream: '127.0.0.1:3900' })).toMatchObject({ id: 'old', kind: 'proxy' });
+		expect(built({ upstream: '127.0.0.1:3900' }).upstream).toBeUndefined();
+		expect(built({ upstream: 'panel.test:3900' }).upstream).toBeUndefined();
+		// a container on the server's own network that took the port
+		const moved = built({
+			kind: 'container',
+			container: 'web',
+			containerPort: 3900,
+			upstream: '127.0.0.1:3900'
+		});
+		expect(moved.upstream).toBeUndefined();
+		// an app that was given the port
+		expect(built({ kind: 'app', appId: 'shop', upstream: null }).upstream).toBeUndefined();
+		// a path of an otherwise fine site
+		const path = built({ rules: rules('localhost:3900') });
+		expect(path.upstream).toBe('10.0.0.5:80');
+		expect(path.paths).toEqual([{ path: '/p', strip: false }]);
+		expect(built({ rules: rules('app:shop') }).paths).toEqual([{ path: '/p', strip: false }]);
+		expect(built({ rules: rules('10.0.0.6:3900') }).paths).toEqual([
+			{ path: '/p', strip: false, upstream: '10.0.0.6:3900' }
+		]);
+		// what Caddy is told: the site is there and answers 503
+		const json = JSON.stringify(
+			generateCaddyConfig({ ...panel, tls: false }, [built({ upstream: '127.0.0.1:3900' })])
+		);
+		expect(json).toContain('"site-old"');
+		expect(json).toContain('"status_code":503');
+		expect(json.match(/127\.0\.0\.1:3900/g)).toHaveLength(1);
+	});
+
+	// audit 2026-12-23: unreadable rules were "no rules", and the site opened to everybody
+	it('keeps a site closed while its rules cannot be read, says so, and opens it when they can', () => {
+		const db = freshDb();
+		const input = (name: string, domain: string) =>
+			siteInput.parse({ name, domains: domain, kind: 'proxy', upstream: '10.0.0.5:80' });
+		createSite(input('Shop', 'shop.test'), db);
+		createSite(input('Blog', 'blog.test'), db);
+		const damaged = JSON.stringify({ auth: { user: 'bob', hash: 'x' }, allow: 'everyone' });
+		db.update(site).set({ rules: damaged }).where(eq(site.id, 'shop')).run();
+		expect(unreadableRules(db)).toEqual(['shop']);
+		expect(siteView(getSite('shop', db)!).closed).toBe(true);
+		expect(siteView(getSite('blog', db)!).closed).toBe(false);
+		const built = toCaddySites(listSites(db), []);
+		expect(built.find((s) => s.id === 'shop')).toMatchObject({ closed: true });
+		expect(built.find((s) => s.id === 'shop')?.rules).toBeUndefined();
+		expect(built.find((s) => s.id === 'blog')?.closed).toBeUndefined();
+		const config = JSON.stringify(buildCaddyConfig(db));
+		/** What Caddy is told of one site: from its id to the next one. */
+		const route = (id: string) => {
+			const from = config.indexOf(`"site-${id}"`);
+			const next = config.indexOf('"@id"', from);
+			expect(from).toBeGreaterThan(0);
+			return config.slice(from, next < 0 ? undefined : next);
+		};
+		expect(route('shop')).toContain('"status_code":503');
+		expect(route('shop')).not.toMatch(/reverse_proxy|10\.0\.0\.5/);
+		expect(route('blog')).toContain('reverse_proxy');
+		expect(route('blog')).not.toContain('"status_code":503');
+
+		// an alert for as long as it is so
+		tellUnreadableRules(db);
+		tellUnreadableRules(db);
+		expect(openAlertCount(db)).toBe(1);
+		db.update(site).set({ rules: null }).where(eq(site.id, 'shop')).run();
+		tellUnreadableRules(db);
+		expect(openAlertCount(db)).toBe(0);
+		expect(siteView(getSite('shop', db)!).closed).toBe(false);
+	});
+
 	it('derives the panel route from ORIGIN', () => {
 		expect(panelSite('https://panel.example.com', 3900)).toEqual({
 			domain: 'panel.example.com',
 			port: 3900,
 			tls: true
 		});
-		expect(panelSite('http://10.0.0.5', 3900)).toEqual({ domain: null, port: 3900, tls: false });
+		// without a domain the address it is opened at: over HTTPS its certificate is made for it
+		expect(panelSite('http://10.0.0.5', 3900)).toEqual({
+			domain: null,
+			port: 3900,
+			tls: false,
+			address: '10.0.0.5'
+		});
+		expect(panelSite('https://203.0.113.7', 3900)).toEqual({
+			domain: null,
+			port: 3900,
+			tls: true,
+			address: '203.0.113.7'
+		});
+		expect(panelSite('https://[2001:db8::7]', 3900)).toMatchObject({
+			domain: null,
+			tls: true,
+			address: '2001:db8::7'
+		});
+		expect(panelSite('http://localhost:3900', 3900)).toEqual({
+			domain: null,
+			port: 3900,
+			tls: false
+		});
 		expect(panelSite(undefined, 3900)).toEqual({ domain: null, port: 3900, tls: false });
 	});
 	// the REST API read every site to send one page of them
@@ -261,5 +396,39 @@ describe('sites', () => {
 		expect(getSite(row.id, db)?.tls).toBe('auto');
 		expect(setSiteTls(row.id, 'none', db, getSite(row.id, db)!.domains)).toBe(true);
 		expect(getSite(row.id, db)?.tls).toBe('none');
+	});
+
+	// regression (audit 2026-12-23): every server believed what a request from an address of
+	// Cloudflare said about the visitor, behind Cloudflare or not
+	it('tells Caddy of no trusted proxy on a server nobody set one for', () => {
+		const db = freshDb();
+		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
+		const plain = JSON.stringify(buildCaddyConfig(db));
+		expect(plain).not.toContain('trusted_proxies');
+		expect(plain).not.toContain('tls_connection_policies');
+		saveProxySettings({ cloudflare: true, ranges: [] }, db);
+		expect(JSON.stringify(buildCaddyConfig(db))).toContain('"trusted_proxies"');
+	});
+
+	it('names what the server answers under: the panel, its twin and the sites that are on', () => {
+		const db = freshDb();
+		createSite(
+			siteInput.parse({ name: 'Blog', domains: 'blog.test www.blog.test', kind: 'static' }),
+			db
+		);
+		const off = createSite(
+			siteInput.parse({ name: 'Off', domains: 'off.test', kind: 'static' }),
+			db
+		);
+		setSiteEnabled(off.id, false, db);
+		expect(servedNames(db, { domain: null, port: 3900, tls: false })).toEqual([
+			'blog.test',
+			'www.blog.test'
+		]);
+		expect(servedNames(db, { domain: 'panel.test', port: 3900, tls: true })).toEqual([
+			'panel.test',
+			'blog.test',
+			'www.blog.test'
+		]);
 	});
 });

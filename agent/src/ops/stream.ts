@@ -2,6 +2,8 @@
 // and it runs as a background worker.
 import type { OpContext } from './registry.ts';
 import { execLines } from '../exec.ts';
+import { LINE_PIECE } from '../lines.ts';
+import { gapLine, LineMeter } from '../output-flow.ts';
 import type { Step } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -15,15 +17,25 @@ export function stream(
 	input?: string
 ): Promise<number> {
 	ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
+	const meter = jobLines(ctx);
 	return execLines(cmd, args, {
 		timeoutMs,
 		env,
 		input,
 		signal: ctx.signal,
 		worker: { quiet: false },
-		onLine: (line) => ctx.emit('log', { line })
-	});
+		flow: ctx,
+		lineMax: LINE_PIECE,
+		onLine: (line) => meter.push({ line })
+	}).finally(() => meter.flush());
 }
+
+/** The lines of a command on their way to a job log, measured (output-flow.ts). */
+export const jobLines = (ctx: OpContext): LineMeter<{ line: string }> =>
+	new LineMeter(
+		(l) => ctx.emit('log', l),
+		(n) => ({ line: gapLine(n) })
+	);
 
 /** The steps of an installation: each is logged, and the first that fails ends the job. */
 export const jobStep =

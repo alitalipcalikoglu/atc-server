@@ -2,12 +2,13 @@ import { and, eq, lt } from 'drizzle-orm';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
+import { networkOf } from '../security/network.js';
 import { loginByIp, loginByUsername, longestBlock, reserveAll } from '../security/ratelimit.js';
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
 import { signPayload, verifyPayload } from '../security/signed-cookie.js';
 import { getUserById, getUserByUsername, type UserRow } from './users.js';
 import { createSession } from './sessions.js';
-import { clearSessionCookie, cookieOptions, setSessionCookie } from './cookies.js';
+import { clearSessionCookie, dropCookie, setCookie, setSessionCookie } from './cookies.js';
 import { audit } from '../audit.js';
 import { BusyError } from '#lib/server/busy.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -18,12 +19,23 @@ import { getMaintenance } from '#lib/server/maintenance-settings.js';
 export const LOGIN_COOKIE = 'atc_login';
 export const LOGIN_TTL_MS = 5 * 60 * 1000;
 
-export type PasswordResult = { ok: true; user: UserRow } | { ok: false; lockedFor?: number };
+export type PasswordResult =
+	| { ok: true; user: UserRow }
+	/** `refused`: the address or the name is locked, the password was not looked at. */
+	| { ok: false; lockedFor?: number; refused?: true };
 
-function record(database: Db, ip: string, username: string, ok: boolean, now = Date.now()): void {
+/**
+ * Written for an attempt under a name that is no account. What was typed is not kept: a password
+ * typed into the wrong field would stay readable in the database and in every backup of it for as
+ * long as the attempts are kept (audit 2026-12-23; the audit log had this already). No account can
+ * have this name (USERNAME_RE).
+ */
+export const NOT_AN_ACCOUNT = '?';
+
+function record(database: Db, ip: string, account: string | null, ok: boolean, now: number): void {
 	database
 		.insert(loginAttempt)
-		.values({ at: new Date(now).toISOString(), ip, username: username.slice(0, 64), ok })
+		.values({ at: new Date(now).toISOString(), ip, username: account ?? NOT_AN_ACCOUNT, ok })
 		.run();
 }
 
@@ -51,7 +63,7 @@ function knownAddress(database: Db, username: string, ip: string): boolean {
  * before, or a stranger could keep the administrator out. The one of the address always holds.
  */
 function blockedFor(database: Db, username: string, ip: string, now: number): number {
-	const own = longestBlock([[loginByIp, ip]], now);
+	const own = longestBlock([[loginByIp, networkOf(ip)]], now);
 	const name = longestBlock([[loginByUsername, username]], now);
 	return name > own && !knownAddress(database, username, ip) ? name : own;
 }
@@ -69,10 +81,10 @@ export async function attemptPassword(
 	now = Date.now()
 ): Promise<PasswordResult> {
 	const lockedFor = blockedFor(database, username, ip, now);
-	if (lockedFor > 0) return { ok: false, lockedFor };
+	if (lockedFor > 0) return { ok: false, lockedFor, refused: true };
 	const known = knownAddress(database, username, ip);
 	const release = reserveAll([
-		() => loginByIp.reserve(ip, now),
+		() => loginByIp.reserve(networkOf(ip), now),
 		// as the lock of the name: strangers do not take the places of an address the account knows
 		...(known ? [] : [() => loginByUsername.reserve(username, now)])
 	]);
@@ -85,9 +97,9 @@ export async function attemptPassword(
 		// the account as it is now: the password may have been changed while the hash was in line
 		const current = row && getUserByUsername(username, database);
 		if (current?.id !== row?.id || current?.authVersion !== row?.authVersion) ok = false;
-		record(database, ip, username, ok, now);
+		record(database, ip, row?.username ?? null, ok, now);
 		if (!ok || !row || !current) {
-			loginByIp.fail(ip, now);
+			loginByIp.fail(networkOf(ip), now);
 			loginByUsername.fail(username, now);
 			const after = blockedFor(database, username, ip, now);
 			return { ok: false, lockedFor: after > 0 ? after : undefined };
@@ -120,10 +132,11 @@ export function pruneLoginAttempts(
 
 /** A sign-in whose password was right and whose second factor is still to come. */
 export function setPendingLogin(cookies: Cookies, row: UserRow, next: string): void {
-	cookies.set(
+	setCookie(
+		cookies,
 		LOGIN_COOKIE,
 		signPayload('login', { uid: row.id, v: row.authVersion, next }, LOGIN_TTL_MS),
-		cookieOptions(LOGIN_TTL_MS / 1000)
+		LOGIN_TTL_MS / 1000
 	);
 }
 
@@ -154,7 +167,7 @@ export function completeLogin(
 	ctx: { cookies: Cookies; request: Request; ip: string },
 	database: Db = getDb()
 ): boolean {
-	ctx.cookies.delete(LOGIN_COOKIE, { path: '/' });
+	dropCookie(ctx.cookies, LOGIN_COOKIE);
 	// in one transaction: recover.mjs changes the account from another process
 	const created = database.transaction(
 		(tx) => {

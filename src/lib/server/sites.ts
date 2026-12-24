@@ -6,12 +6,12 @@ import { listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
-import { trustedRanges } from '#lib/server/trusted-proxies.js';
+import { lookForCloudflare, provenProxies, trustedRanges } from '#lib/server/trusted-proxies.js';
 import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { APP_TARGET, siteRules } from '#lib/server/site-rules.js';
+import { APP_TARGET, readSiteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
 	UPSTREAM,
@@ -21,7 +21,11 @@ import {
 	type Site as CaddySite
 } from '#lib/server/caddy/config.js';
 import { config } from '#lib/server/config.js';
+import { fire, resolveMissing } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
+import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { proxyToken } from '../../../server/client-address.mjs';
+import { siteRuleKey } from '../../../server/site-rule.mjs';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -60,6 +64,9 @@ export function slugify(name: string): string {
 		.slice(0, 63);
 }
 
+/** The word of the form and of `SiteError` for a target that is the panel's own port. */
+export const PANEL_TARGET = 'panel';
+
 /** An address as people paste it: `http://` is what a bare one means, https has its port. */
 export function normalUpstream(v: string): string {
 	const bare = v.replace(/^http:\/\//, '').replace(/\/+$/, '');
@@ -89,7 +96,13 @@ export const siteInput = z
 			.trim()
 			.toLowerCase()
 			.transform(normalUpstream)
-			.pipe(z.string().regex(UPSTREAM, 'upstream'))
+			.pipe(
+				z
+					.string()
+					.regex(UPSTREAM, 'upstream')
+					// the panel is no site of its own (see panel-target.ts)
+					.refine((v) => !leadsToPanel(v, thisPanel()), PANEL_TARGET)
+			)
 			.optional()
 			.or(z.literal('').transform(() => undefined)),
 		appId: slugSchema.optional().or(z.literal('').transform(() => undefined)),
@@ -163,7 +176,9 @@ export function panelSite(
 	return {
 		domain: isIp || u.hostname === 'localhost' ? null : u.hostname,
 		port,
-		tls: u.protocol === 'https:'
+		tls: u.protocol === 'https:',
+		// the address it is opened at without a domain: over HTTPS the certificate is made for it
+		...(isIp ? { address: u.hostname.replace(/^\[|\]$/g, '') } : {})
 	};
 }
 
@@ -334,34 +349,50 @@ export const siteView = (r: SiteRow, appName = ''): SiteView => ({
 	spa: r.spa,
 	upstreamVerify: r.upstreamVerify,
 	enabled: r.enabled,
-	unreachable: r.kind === 'container' && !r.upstream
+	unreachable: r.kind === 'container' && !r.upstream,
+	closed: readSiteRules(r) === null
 });
 
 /** Rows -> generator input; app sites proxy to 127.0.0.1:<app port> and drop out when the app is gone. */
 export function toCaddySites(
 	rows: SiteRow[],
 	apps: Pick<typeof app.$inferSelect, 'id' | 'port'>[],
-	access: (r: SiteRow) => SiteAccess = () => ({ vpn: null, ownCert: false })
+	access: (r: SiteRow) => SiteAccess = () => ({ vpn: null, ownCert: false }),
+	panel: Panel = thisPanel()
 ): CaddySite[] {
 	const ports = new Map(apps.map((a) => [a.id, a.port]));
+	/**
+	 * The forms refuse a target that is the panel's own port; a row from before they did, or one a
+	 * container moved onto that port, gets no upstream here: it answers 503, never the panel.
+	 */
+	const safe = (r: SiteRow, upstream: string | null | undefined): string | undefined => {
+		if (!upstream) return undefined;
+		if (!leadsToPanel(upstream, panel)) return upstream;
+		log.warn({ site: r.id, upstream }, 'a site leads to the panel itself: it answers 503 there');
+		return undefined;
+	};
 	// a public site carries no VPN fields at all
 	const vpnOf = (r: SiteRow): Partial<SiteAccess> => {
 		const a = access(r);
 		return a.vpn === null ? {} : { vpn: a.vpn, ...(a.ownCert ? { ownCert: true } : {}) };
 	};
-	const rulesOf = (r: SiteRow): Pick<CaddySite, 'rules' | 'paths'> => {
+	const rulesOf = (r: SiteRow): Pick<CaddySite, 'rules' | 'paths' | 'closed'> => {
 		if (!r.rules) return {};
-		const rules = siteRules(r);
+		const rules = readSiteRules(r);
+		if (!rules) return { closed: true };
 		const paths = rules.paths.map(({ path, to, strip }) => {
 			const id = APP_TARGET.exec(to)?.[1];
-			if (!id) return { path, strip, upstream: to };
+			if (!id) {
+				const upstream = safe(r, to);
+				return { path, strip, ...(upstream ? { upstream } : {}) };
+			}
 			const port = ports.get(id);
 			// an app open to the VPN only stays so behind a path of a public site
 			const { vpn } = access({ ...r, id: '', kind: 'app', appId: id });
 			return {
 				path,
 				strip,
-				...(port ? { upstream: `127.0.0.1:${port}` } : {}),
+				...(port && safe(r, `127.0.0.1:${port}`) ? { upstream: `127.0.0.1:${port}` } : {}),
 				...(vpn ? { vpn } : {})
 			};
 		});
@@ -387,7 +418,7 @@ export function toCaddySites(
 				id: r.id,
 				domains,
 				kind: 'proxy',
-				upstream: r.upstream,
+				upstream: safe(r, r.upstream),
 				...(r.upstreamVerify === null ? {} : { verify: r.upstreamVerify }),
 				tls: r.tls,
 				spa: false,
@@ -400,7 +431,7 @@ export function toCaddySites(
 				id: r.id,
 				domains,
 				kind: 'proxy',
-				upstream: r.upstream ?? undefined,
+				upstream: safe(r, r.upstream),
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
@@ -412,7 +443,7 @@ export function toCaddySites(
 				id: r.id,
 				domains,
 				kind: 'proxy',
-				upstream: `127.0.0.1:${ports.get(r.appId)}`,
+				upstream: safe(r, `127.0.0.1:${ports.get(r.appId)}`),
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
@@ -434,12 +465,13 @@ export function buildCaddyConfig(
 			...panel,
 			vpn: panelAccess(db),
 			proxyToken: proxyToken(config.APP_KEY),
+			passwordKey: siteRuleKey(config.APP_KEY),
 			twin: panel.twin === undefined ? panelTwin(panel.domain, routing.canonical) : panel.twin,
 			https: panel.https ?? routing.https
 		},
 		toCaddySites(listSites(db), apps, siteAccess(db)),
 		loadedCerts(db),
-		{ trusted: trustedRanges(db), uploaded: uploadedFor(db) }
+		{ trusted: trustedRanges(db), proven: provenProxies(db), uploaded: uploadedFor(db) }
 	);
 }
 
@@ -457,6 +489,39 @@ const CERTS_DIR = '/etc/caddy/atc-certs';
 
 /** Last config handed to the agent (inspectable by tests; the E2E seam skips the agent). */
 export let lastAppliedCaddyConfig: Record<string, unknown> | null = null;
+
+/** Ids of the sites whose stored rules cannot be read (they are closed, see readSiteRules). */
+export const unreadableRules = (db: Db = getDb()): string[] =>
+	listSites(db)
+		.filter((r) => readSiteRules(r) === null)
+		.map((r) => r.id);
+
+/**
+ * An alert for each site that is closed because its rules cannot be read, ended when they can be
+ * read again or the site is gone. Said each time the configuration is loaded, which is when such a
+ * site closes.
+ */
+export function tellUnreadableRules(db: Db = getDb()): void {
+	const ids = unreadableRules(db);
+	try {
+		for (const id of ids) {
+			log.error({ site: id }, 'the rules of a site cannot be read: it answers 503');
+			fire(
+				'site.rules',
+				id,
+				{
+					severity: 'critical',
+					title: say('site_rules_unreadable', { site: id }),
+					body: say('site_rules_unreadable_body')
+				},
+				{ db }
+			);
+		}
+		resolveMissing('site.rules', ids, (id) => say('site_rules_readable', { site: id }), { db });
+	} catch (err) {
+		log.warn({ err }, 'unreadable site rules not announced');
+	}
+}
 
 /** Regenerates and loads the whole Caddy config; throws the agent's message when Caddy rejects it. */
 export async function applyCaddy(
@@ -484,6 +549,11 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	const r = await agent.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
+	tellUnreadableRules(db);
+	// a name that is new here may be answered by Cloudflare: looked up beside the save, not in it
+	void lookForProxies(db, { changedOnly: true }).catch((err: unknown) =>
+		log.warn({ err }, 'the names of the server were not looked up')
+	);
 	// a site or app change can move a port that a VPN-only rule keeps closed
 	if (opts.vpn !== false && listRules(db).length)
 		// as a job: the site's save does not wait for the firewall, the job window shows the result
@@ -491,6 +561,56 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 			.then((m) => m.startVpnApply(db))
 			.catch((err: unknown) => log.warn({ err }, 'VPN guards not updated'));
 	return r.warnings;
+}
+
+/** Every name this server answers under: the panel's and those of the sites that are on. */
+export function servedNames(db: Db = getDb(), panel: PanelSite = panelSite()): string[] {
+	const twin = panelTwin(panel.domain, panelRouting(db).canonical);
+	return [
+		...(panel.domain ? [panel.domain] : []),
+		...(twin ? [twin] : []),
+		...listSites(db)
+			.filter((r) => r.enabled)
+			.flatMap(parseDomains)
+	];
+}
+
+/** The same look for a caller that loads the configuration itself afterwards (a form action). */
+export async function lookAtNames(db: Db = getDb()): Promise<void> {
+	if (!fake()) await lookForCloudflare(servedNames(db), db);
+}
+
+let lookedFor = '';
+/** Looks repeated soon because a name got no answer; the half-hourly one goes on after them. */
+const LOOK_AGAIN_MS = 60_000;
+const LOOKS_AGAIN = 5;
+let looksAgain = 0;
+
+/**
+ * Looks whether Cloudflare answers for one of the server's names, and loads Caddy's configuration
+ * again when that changes whose word on the visitor counts (trusted-proxies.ts). `changedOnly`:
+ * after a change of the sites, when the names are not the ones of the last look.
+ */
+export async function lookForProxies(
+	db: Db = getDb(),
+	{ changedOnly = false }: { changedOnly?: boolean } = {}
+): Promise<void> {
+	if (fake()) return;
+	const names = servedNames(db);
+	const key = names.join();
+	if (changedOnly && key === lookedFor) return;
+	lookedFor = key;
+	const look = await lookForCloudflare(names, db);
+	if (look.changed) await applyCaddy(db);
+	if (!look.unanswered) looksAgain = 0;
+	else if (looksAgain++ < LOOKS_AGAIN)
+		setTimeout(
+			() =>
+				void lookForProxies(db).catch((err: unknown) =>
+					log.warn({ err }, 'the names of the server were not looked up')
+				),
+			LOOK_AGAIN_MS
+		).unref();
 }
 
 const BOOT_RETRY_MS = [2_000, 5_000, 10_000, 30_000, 60_000];

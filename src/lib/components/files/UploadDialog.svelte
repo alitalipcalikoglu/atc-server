@@ -34,7 +34,7 @@
 
 	function put(item: Item, overwrite: boolean): Promise<UploadReply> {
 		return putFile(
-			uploadHref(joinPath(dir, item.file.name), item.file.size, overwrite),
+			uploadHref(joinPath(dir, item.file.name), overwrite),
 			item.file,
 			(loaded) => (item.loaded = loaded)
 		);

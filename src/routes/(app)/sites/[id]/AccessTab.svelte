@@ -5,6 +5,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import VpnAccessCard from '#lib/components/vpn/VpnAccessCard.svelte';
 	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
@@ -103,111 +104,136 @@
 	};
 </script>
 
-<CardGrid cols={3}>
-	<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
-		<SettingRow
-			label={m.siterules_redirects_label()}
-			description={[
-				...(site.tls === 'auto' && rules.https ? [m.redirect_https_on()] : []),
-				canonicalLabels[rules.canonical](),
-				m.siterules_redirects_count({ count: count(rules.redirects) })
-			].join(' · ')}
-		>
+{#if rules.unreadable}
+	<!-- nothing of the rules can be shown or changed: the one way on is to begin again -->
+	<Notice tone="err" title={m.siterules_unreadable_title()} testid="rules-unreadable">
+		<p>{m.siterules_unreadable_desc()}</p>
+	</Notice>
+	<SectionCard title={m.siterules_reset_card_title()} description={m.siterules_reset_card_desc()}>
+		<SettingRow label={m.siterules_reset_label()} description={m.siterules_reset_row_desc()}>
 			{#snippet control()}
-				<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
-					{m.siterules_edit()}
-				</Button>
-			{/snippet}
-		</SettingRow>
-		<SettingRow
-			label={m.siterules_paths_label()}
-			description={m.siterules_paths_count({ count: count(rules.paths) })}
-		>
-			{#snippet control()}
-				<Button variant="secondary" class="tap" onclick={() => edit('paths')}>
-					{m.siterules_edit()}
-				</Button>
-			{/snippet}
-		</SettingRow>
-		<SettingRow
-			label={m.siterules_headers_label()}
-			description={m.siterules_headers_count({ count: count(rules.headers) })}
-		>
-			{#snippet control()}
-				<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
-					{m.siterules_edit()}
-				</Button>
+				<ConfirmForm
+					action={act('rulesReset')}
+					label={m.siterules_reset()}
+					title={m.siterules_reset_title()}
+					description={m.siterules_reset_desc({ domains: site.domains.join(', ') })}
+					confirmLabel={m.siterules_reset_submit()}
+					done={() => m.siterules_reset_done()}
+					failed={(error: string) => toast.error(error)}
+				/>
 			{/snippet}
 		</SettingRow>
 	</SectionCard>
-
-	<SectionCard title={m.siterules_access_title()} description={m.siterules_access_desc()}>
-		<SettingRow label={m.siterules_auth_label()} description={m.siterules_auth_desc()}>
-			{#snippet badge()}
-				<span data-testid="site-auth">
-					{#if rules.authUser}
-						<StatusBadge tone="ok" text={m.siterules_auth_on({ user: rules.authUser })} />
-					{:else}
-						<StatusBadge tone="muted" text={m.siterules_auth_off()} />
-					{/if}
-				</span>
-			{/snippet}
-			{#snippet control()}
-				<div class="flex flex-wrap items-center justify-end gap-2">
-					<Button variant="secondary" class="tap" onclick={() => edit('auth')}>
-						{rules.authUser ? m.siterules_auth_change() : m.siterules_auth_set()}
+{:else}
+	<CardGrid cols={3}>
+		<SectionCard title={m.siterules_redirects_title()} description={m.siterules_redirects_desc()}>
+			<SettingRow
+				label={m.siterules_redirects_label()}
+				description={[
+					...(site.tls === 'auto' && rules.https ? [m.redirect_https_on()] : []),
+					canonicalLabels[rules.canonical](),
+					m.siterules_redirects_count({ count: count(rules.redirects) })
+				].join(' · ')}
+			>
+				{#snippet control()}
+					<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
+						{m.siterules_edit()}
 					</Button>
-					{#if rules.authUser}
-						<ConfirmForm
-							action={act('rulesAuthClear')}
-							label={m.siterules_auth_clear()}
-							title={m.siterules_auth_clear_title()}
-							description={m.siterules_auth_clear_desc({ domains: site.domains.join(', ') })}
-							confirmLabel={m.siterules_auth_clear_submit()}
-							done={() => m.siterules_auth_cleared()}
-							failed={(error: string) => toast.error(error)}
-						/>
-					{/if}
-				</div>
-			{/snippet}
-		</SettingRow>
-		<SettingRow
-			label={m.siterules_allow_label()}
-			description={rules.allow
-				? m.siterules_allow_count({ count: count(rules.allow) })
-				: m.siterules_allow_everyone()}
-		>
-			{#snippet control()}
-				<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
-					{m.siterules_edit()}
-				</Button>
-			{/snippet}
-		</SettingRow>
-	</SectionCard>
+				{/snippet}
+			</SettingRow>
+			<SettingRow
+				label={m.siterules_paths_label()}
+				description={m.siterules_paths_count({ count: count(rules.paths) })}
+			>
+				{#snippet control()}
+					<Button variant="secondary" class="tap" onclick={() => edit('paths')}>
+						{m.siterules_edit()}
+					</Button>
+				{/snippet}
+			</SettingRow>
+			<SettingRow
+				label={m.siterules_headers_label()}
+				description={m.siterules_headers_count({ count: count(rules.headers) })}
+			>
+				{#snippet control()}
+					<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
+						{m.siterules_edit()}
+					</Button>
+				{/snippet}
+			</SettingRow>
+		</SectionCard>
 
-	<SectionCard title={m.siterules_maintenance_title()} description={m.siterules_maintenance_desc()}>
-		<div data-testid="site-maintenance">
-			<SwitchRow
-				label={m.siterules_maintenance_switch()}
-				description={m.siterules_maintenance_switch_desc()}
-				checked={rules.maintenance.on}
-				onchange={() => (dialog = 'maintenance')}
-			/>
-		</div>
-		<SettingRow
-			label={m.siterules_message_label()}
-			description={rules.maintenance.message
-				? short(rules.maintenance.message)
-				: m.siterules_message_default()}
+		<SectionCard title={m.siterules_access_title()} description={m.siterules_access_desc()}>
+			<SettingRow label={m.siterules_auth_label()} description={m.siterules_auth_desc()}>
+				{#snippet badge()}
+					<span data-testid="site-auth">
+						{#if rules.authUser}
+							<StatusBadge tone="ok" text={m.siterules_auth_on({ user: rules.authUser })} />
+						{:else}
+							<StatusBadge tone="muted" text={m.siterules_auth_off()} />
+						{/if}
+					</span>
+				{/snippet}
+				{#snippet control()}
+					<div class="flex flex-wrap items-center justify-end gap-2">
+						<Button variant="secondary" class="tap" onclick={() => edit('auth')}>
+							{rules.authUser ? m.siterules_auth_change() : m.siterules_auth_set()}
+						</Button>
+						{#if rules.authUser}
+							<ConfirmForm
+								action={act('rulesAuthClear')}
+								label={m.siterules_auth_clear()}
+								title={m.siterules_auth_clear_title()}
+								description={m.siterules_auth_clear_desc({ domains: site.domains.join(', ') })}
+								confirmLabel={m.siterules_auth_clear_submit()}
+								done={() => m.siterules_auth_cleared()}
+								failed={(error: string) => toast.error(error)}
+							/>
+						{/if}
+					</div>
+				{/snippet}
+			</SettingRow>
+			<SettingRow
+				label={m.siterules_allow_label()}
+				description={rules.allow
+					? m.siterules_allow_count({ count: count(rules.allow) })
+					: m.siterules_allow_everyone()}
+			>
+				{#snippet control()}
+					<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
+						{m.siterules_edit()}
+					</Button>
+				{/snippet}
+			</SettingRow>
+		</SectionCard>
+
+		<SectionCard
+			title={m.siterules_maintenance_title()}
+			description={m.siterules_maintenance_desc()}
 		>
-			{#snippet control()}
-				<Button variant="secondary" class="tap" onclick={() => edit('message')}>
-					{m.siterules_edit()}
-				</Button>
-			{/snippet}
-		</SettingRow>
-	</SectionCard>
-</CardGrid>
+			<div data-testid="site-maintenance">
+				<SwitchRow
+					label={m.siterules_maintenance_switch()}
+					description={m.siterules_maintenance_switch_desc()}
+					checked={rules.maintenance.on}
+					onchange={() => (dialog = 'maintenance')}
+				/>
+			</div>
+			<SettingRow
+				label={m.siterules_message_label()}
+				description={rules.maintenance.message
+					? short(rules.maintenance.message)
+					: m.siterules_message_default()}
+			>
+				{#snippet control()}
+					<Button variant="secondary" class="tap" onclick={() => edit('message')}>
+						{m.siterules_edit()}
+					</Button>
+				{/snippet}
+			</SettingRow>
+		</SectionCard>
+	</CardGrid>
+{/if}
 
 <!-- who reaches the site over the VPN, beside the names that point to it -->
 <CardGrid>

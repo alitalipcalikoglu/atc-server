@@ -2,7 +2,17 @@
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
-import { chmod, chown, mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+	chmod,
+	chown,
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	writeFile
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
@@ -137,6 +147,23 @@ defineOp('caddy.reload', async () => {
 	await exec('systemctl', ['reload', 'caddy'], { timeoutMs: 60_000 });
 	return { ok: true as const };
 });
+
+/** Where Caddy keeps the root certificate of its own authority (the key beside it is never read). */
+export const authorityRoot = (dataDir = CADDY_DATA_DIR): string =>
+	join(dataDir, 'pki', 'authorities', 'local', 'root.crt');
+
+export async function readAuthority(file = authorityRoot()): Promise<string | null> {
+	const pem = await readFile(file, 'utf8').catch(() => null);
+	if (!pem || pem.length > 16_384) return null;
+	try {
+		// what is handed out is a certificate and nothing else
+		return new X509Certificate(pem).toString();
+	} catch {
+		return null;
+	}
+}
+
+defineOp('caddy.authority', async () => ({ pem: await readAuthority() }));
 
 /** Caddy's group: the owner group of its home (the Debian/Ubuntu package makes user and group caddy). */
 async function caddyGid(): Promise<number> {

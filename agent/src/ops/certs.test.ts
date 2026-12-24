@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	certDirName,
 	certError,
+	OWN_AUTHORITY,
 	renewCertificate,
+	storedCerts,
 	wantsCertificate,
 	withoutCertificate,
 	type RenewDeps
@@ -104,5 +106,33 @@ describe('renewCertificate', () => {
 	it('refuses a domain that is not served with HTTPS before touching anything', async () => {
 		await expect(renewCertificate('plain.test', deps(true))).rejects.toThrow('automatic HTTPS');
 		expect(loads).toEqual([]);
+	});
+});
+
+// HTTPS of the panel under an address: Caddy's own authority signs a certificate for hours and
+// renews it itself. Among the certificates of the domains it read as one that is late and unused
+describe('the certificates of the domains', () => {
+	let root: string;
+	beforeEach(async () => {
+		root = await mkdtemp(join(tmpdir(), 'stored-'));
+	});
+	afterEach(() => rm(root, { recursive: true, force: true }));
+	const put = async (issuer: string, name: string, pem = SAMPLE_PEM) => {
+		await mkdir(join(root, issuer, name), { recursive: true });
+		await writeFile(join(root, issuer, name, `${name}.crt`), pem);
+	};
+
+	it('lists what the issuers gave and leaves out what the own authority signed', async () => {
+		await put('acme-v02.api.letsencrypt.org-directory', HOST);
+		await put('acme-v02.api.letsencrypt.org-directory', 'wildcard_.example.test');
+		await put(OWN_AUTHORITY, '203.0.113.7');
+		await put('acme.zerossl.com-v2-dv90', 'broken.test', 'not a certificate');
+		const certs = await storedCerts(root);
+		expect(certs.map((c) => c.id).sort()).toEqual([
+			`acme-v02.api.letsencrypt.org-directory/${HOST}`,
+			'acme-v02.api.letsencrypt.org-directory/wildcard_.example.test'
+		]);
+		expect(certs.every((c) => c.domain === HOST)).toBe(true);
+		expect(await storedCerts(join(root, 'nowhere'))).toEqual([]);
 	});
 });

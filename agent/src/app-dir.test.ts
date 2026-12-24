@@ -20,7 +20,7 @@ describe('the folder of an app', () => {
 		await secureAppDir(dir, me);
 		expect(mode(dir)).toBe(0o1770);
 		expect(mode(join(dir, 'logs'))).toBe(0o750);
-		for (const d of ['releases', 'shared', 'uploads']) expect(existsSync(join(dir, d))).toBe(true);
+		for (const d of ['releases', 'shared']) expect(existsSync(join(dir, d))).toBe(true);
 		await secureAppDir(dir, me);
 		expect(mode(dir)).toBe(0o1770);
 	});

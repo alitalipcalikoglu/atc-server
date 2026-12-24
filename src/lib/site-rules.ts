@@ -11,6 +11,8 @@ export function canonicalHost(domain: string, canonical: Canonical): string {
 }
 
 export type SiteRulesView = {
+	/** What is stored cannot be read: the site is closed, and the fields below are empty. */
+	unreadable: boolean;
 	canonical: Canonical;
 	/** Plain HTTP to HTTPS (sites with automatic HTTPS). */
 	https: boolean;

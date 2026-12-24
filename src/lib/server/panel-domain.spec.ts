@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
+import { session, user } from './db/schema.js';
+import { createSession } from './auth/sessions.js';
 import { createSite, siteInput, SiteError } from './sites.js';
 import {
+	addressOf,
+	currentPanelDomain,
 	forgetWrittenAddress,
+	hostOf,
 	nextOrigin,
 	panelDomainInput,
 	setPanelDomain
@@ -10,12 +15,24 @@ import {
 import { panelRouting, panelTwin } from './panel-routing.js';
 import type { AgentLike } from './deploy.js';
 
+const env = vi.hoisted(() => ({ origin: 'http://10.0.0.5' }));
 vi.mock('./config.js', async (importActual) => {
 	const actual = await importActual<typeof import('./config.js')>();
-	return { config: { ...actual.config, ORIGIN: 'http://10.0.0.5', PORT: 3900 } };
+	return {
+		config: {
+			...actual.config,
+			PORT: 3900,
+			get ORIGIN() {
+				return env.origin;
+			}
+		}
+	};
 });
 
-beforeEach(forgetWrittenAddress);
+beforeEach(() => {
+	forgetWrittenAddress();
+	env.origin = 'http://10.0.0.5';
+});
 
 const ON = { tls: true, https: true, canonical: 'none' } as const;
 const OFF = { tls: false, https: true, canonical: 'none' } as const;
@@ -27,6 +44,10 @@ function fresh() {
 	const agent: AgentLike = {
 		call: ((op: string, params: unknown) => {
 			calls.push({ op, params });
+			if (op === 'system.settings')
+				return Promise.resolve({
+					network: [{ name: 'eth0', state: 'up', mac: null, ipv4: ['192.168.4.9/24'], ipv6: [] }]
+				});
 			return Promise.resolve(op === 'panel.config.set' ? { ok: true, origin: 'x' } : { ok: true });
 		}) as AgentLike['call']
 	};
@@ -42,7 +63,36 @@ describe('panel domain change', () => {
 		expect(nextOrigin({ domain: 'panel.example.com', tls: true }, '10.0.0.5')).toBe(
 			'https://panel.example.com'
 		);
-		expect(nextOrigin({ domain: '', tls: true }, '10.0.0.5')).toBe('http://10.0.0.5');
+		expect(nextOrigin({ domain: '', tls: false }, '10.0.0.5')).toBe('http://10.0.0.5');
+		// audit 2026-12-23: without a domain the panel could only be plain http
+		expect(nextOrigin({ domain: '', tls: true }, '10.0.0.5')).toBe('https://10.0.0.5');
+		expect(nextOrigin({ domain: '', tls: true }, hostOf('2001:db8::7'))).toBe(
+			'https://[2001:db8::7]'
+		);
+	});
+
+	it('reads an address out of what a request was sent to, never a name', () => {
+		expect(addressOf('203.0.113.7')).toBe('203.0.113.7');
+		expect(addressOf('203.0.113.7:8080')).toBe('203.0.113.7');
+		expect(addressOf('[2001:DB8::7]:443')).toBe('2001:db8::7');
+		expect(addressOf('[2001:db8::7]')).toBe('2001:db8::7');
+		for (const none of [
+			'panel.example.com',
+			'localhost:3900',
+			'127.0.0.1:3900',
+			'[::1]',
+			'0.0.0.0',
+			'999.1.1.1',
+			'1.2.3',
+			'203.0.113.7:x',
+			'203.0.113.7 evil',
+			'',
+			null,
+			undefined
+		])
+			expect(addressOf(none), String(none)).toBeNull();
+		expect(hostOf('203.0.113.7')).toBe('203.0.113.7');
+		expect(hostOf('2001:db8::7')).toBe('[2001:db8::7]');
 	});
 
 	it('loads Caddy with the new panel host, rewrites the env and schedules the restart', async () => {
@@ -54,7 +104,8 @@ describe('panel domain change', () => {
 			port: 3900,
 			tls: true,
 			twin: null,
-			https: true
+			https: true,
+			address: null
 		});
 		expect(calls.map((c) => c.op)).toEqual(['panel.config.set', 'panel.restart']);
 		expect(calls[0].params).toEqual({
@@ -165,12 +216,164 @@ describe('panel domain change', () => {
 			port: 3900,
 			tls: true,
 			twin: 'example.com',
-			https: true
+			https: true,
+			address: null
 		});
 		createSite(siteInput.parse({ name: 'Shop', domains: 'www.shop.test', kind: 'static' }), db);
 		await expect(
 			setPanelDomain({ domain: 'shop.test', ...ON, canonical: 'apex' }, { db, agent, apply })
 		).rejects.toBeInstanceOf(SiteError);
+	});
+
+	// audit 2026-12-23: a panel without a domain had plain http and nothing else, where its session
+	// cookie reaches every port of the address
+	describe('HTTPS without a domain', () => {
+		/** What Caddy was loaded with (the database beside it is too large to compare). */
+		const sentTo = (call: unknown): unknown => (call as [unknown, unknown])[1];
+		function signedIn(db: ReturnType<typeof createDb>) {
+			const at = '2026-01-01T00:00:00.000Z';
+			const { id } = db
+				.insert(user)
+				.values({ username: 'admin', passwordHash: 'x', createdAt: at, updatedAt: at })
+				.returning({ id: user.id })
+				.get();
+			createSession(id, { ip: '198.51.100.4' }, db);
+			return () => db.select().from(session).all().length;
+		}
+
+		it('moves the panel to HTTPS at the address it is opened at and ends what plain http opened', async () => {
+			const { db, agent, calls, apply } = fresh();
+			const sessions = signedIn(db);
+			expect(sessions()).toBe(1);
+			const out = await setPanelDomain({ domain: '', ...ON }, { db, agent, apply });
+			expect(out).toEqual({ origin: 'https://10.0.0.5', changed: true, saved: true });
+			expect(apply).toHaveBeenCalledWith(db, {
+				domain: null,
+				port: 3900,
+				tls: true,
+				twin: null,
+				https: true,
+				address: '10.0.0.5'
+			});
+			expect(calls).toEqual([
+				{ op: 'panel.config.set', params: { domain: null, tls: true, fallbackHost: '10.0.0.5' } },
+				{ op: 'panel.restart', params: { delayMs: 1500 } }
+			]);
+			// what crossed the network in the clear does not go on over HTTPS
+			expect(sessions()).toBe(0);
+		});
+
+		it('keeps the sessions when nothing moved to HTTPS, and when the move failed', async () => {
+			const { db, agent, apply } = fresh();
+			const sessions = signedIn(db);
+			await setPanelDomain({ domain: 'panel.example.com', ...OFF }, { db, agent, apply });
+			expect(sessions()).toBe(1);
+			forgetWrittenAddress();
+			const refusing: AgentLike = {
+				call: ((op: string) =>
+					op === 'panel.restart'
+						? Promise.reject(new Error('refused'))
+						: Promise.resolve({ ok: true, origin: 'x' })) as AgentLike['call']
+			};
+			await expect(
+				setPanelDomain({ domain: '', ...ON }, { db, agent: refusing, apply })
+			).rejects.toThrow('refused');
+			expect(sessions()).toBe(1);
+		});
+
+		// behind a cloud NAT no network card has the address the browser uses: the certificate is
+		// made for the one the request was sent to
+		it('takes the address the request was sent to', async () => {
+			const { db, agent, calls, apply } = fresh();
+			const out = await setPanelDomain(
+				{ domain: '', ...ON },
+				{ db, agent, apply, host: '203.0.113.7' }
+			);
+			expect(out.origin).toBe('https://203.0.113.7');
+			expect(sentTo(apply.mock.calls[0])).toMatchObject({ tls: true, address: '203.0.113.7' });
+			expect(calls[0].params).toEqual({ domain: null, tls: true, fallbackHost: '203.0.113.7' });
+			// a name, or the machine's own address through a tunnel, says nothing: the one it has
+			for (const host of ['panel.example.com', '127.0.0.1:8080', 'localhost']) {
+				forgetWrittenAddress();
+				const kept = await setPanelDomain({ domain: '', ...ON }, { db, agent, apply, host });
+				expect(kept.origin, host).toBe('https://10.0.0.5');
+			}
+			// IPv6 goes into the address in brackets, into the certificate without
+			forgetWrittenAddress();
+			const six = await setPanelDomain(
+				{ domain: '', ...ON },
+				{ db, agent, apply, host: '[2001:db8::7]' }
+			);
+			expect(six.origin).toBe('https://[2001:db8::7]');
+			expect(sentTo(apply.mock.calls.at(-1))).toMatchObject({ address: '2001:db8::7' });
+			expect(calls.filter((c) => c.op === 'panel.config.set').at(-1)?.params).toMatchObject({
+				fallbackHost: '[2001:db8::7]'
+			});
+		});
+
+		// the server's address changed, or it has several: the certificate names one of them
+		it('moves to the address it is opened at when the certificate names another', async () => {
+			env.origin = 'https://10.0.0.5';
+			const { db, agent, calls, apply } = fresh();
+			const same = { db, agent, apply, host: '10.0.0.5' };
+			expect((await setPanelDomain({ domain: '', ...ON }, same)).changed).toBe(false);
+			expect(currentPanelDomain(db, '203.0.113.7')).toMatchObject({
+				domain: '',
+				tls: true,
+				address: '10.0.0.5',
+				here: '203.0.113.7'
+			});
+			const out = await setPanelDomain(
+				{ domain: '', ...ON },
+				{ db, agent, apply, host: '203.0.113.7' }
+			);
+			expect(out).toEqual({ origin: 'https://203.0.113.7', changed: true, saved: true });
+			expect(calls.map((c) => c.op)).toEqual(['panel.config.set', 'panel.restart']);
+			// over plain http an address is no certificate's: nothing moves for it
+			env.origin = 'http://10.0.0.5';
+			forgetWrittenAddress();
+			const plain = await setPanelDomain(
+				{ domain: '', ...OFF },
+				{ db, agent, apply, host: '203.0.113.7' }
+			);
+			expect(plain.changed).toBe(false);
+			expect(currentPanelDomain(db, '203.0.113.7').address).toBeNull();
+		});
+
+		// review: an emptied domain kept the old name as the address (`http://panel.example.com` with
+		// no domain), so a domain once given could never be taken off
+		it('goes back to an address of the server when the domain is taken off', async () => {
+			env.origin = 'https://panel.example.com';
+			const { db, agent, calls, apply } = fresh();
+			const out = await setPanelDomain(
+				{ domain: '', ...OFF },
+				{ db, agent, apply, host: 'panel.example.com' }
+			);
+			expect(out).toEqual({ origin: 'http://192.168.4.9', changed: true, saved: true });
+			expect(calls.map((c) => c.op)).toEqual([
+				'system.settings',
+				'panel.config.set',
+				'panel.restart'
+			]);
+			expect(calls[1].params).toEqual({ domain: null, tls: false, fallbackHost: '192.168.4.9' });
+			// a failed step takes the domain back, not the address
+			forgetWrittenAddress();
+			const refusing: AgentLike = {
+				call: (op: string, params: unknown) => {
+					calls.push({ op, params });
+					if (op === 'panel.restart') return Promise.reject(new Error('refused'));
+					return agent.call(op as never, params as never);
+				}
+			};
+			calls.length = 0;
+			await expect(
+				setPanelDomain({ domain: '', ...OFF }, { db, agent: refusing, apply })
+			).rejects.toThrow('refused');
+			expect(calls.at(-1)).toMatchObject({
+				op: 'panel.config.set',
+				params: { domain: 'panel.example.com', tls: true }
+			});
+		});
 	});
 
 	it('names the twin of the panel address by the choice', () => {

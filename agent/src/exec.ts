@@ -5,6 +5,8 @@ import type { Readable, Writable } from 'node:stream';
 import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { currentSignal } from './cancel.ts';
+import { Lines } from './lines.ts';
+import { holdBack, type Flow } from './output-flow.ts';
 
 export type ExecOptions = {
 	timeoutMs?: number;
@@ -149,6 +151,10 @@ export function execLines(
 		separator?: '\n' | '\0';
 		/** Written to the command's standard input, which is closed after it. */
 		input?: string;
+		/** Whom the lines go to: the command waits in its write while they have not read them. */
+		flow?: Flow;
+		/** The longest line in one piece (LINE_MAX): LINE_PIECE where the lines go on as they are. */
+		lineMax?: number;
 	}
 ): Promise<number> {
 	const sep = opts.separator ?? '\n';
@@ -211,37 +217,25 @@ export function execLines(
 		let enough = false;
 		const line = (text: string) => {
 			if (enough) return;
-			if (opts.onLine(sep === '\n' ? text.replace(/\r$/, '') : text) === false) {
+			if (opts.onLine(text) === false) {
 				enough = true;
 				kill();
 			}
 		};
-		const read = (
-			s: NodeJS.ReadableStream & { setEncoding: (e: BufferEncoding) => void },
-			each: (t: string) => void,
-			by: string
-		) => {
-			let buf = '';
-			s.setEncoding('utf8');
-			s.on('data', (c: string) => {
-				buf += c;
-				let nl: number;
-				while ((nl = buf.indexOf(by)) >= 0) {
-					each(buf.slice(0, nl));
-					buf = buf.slice(nl + 1);
-				}
-				// a program that never ends its line would fill the memory: handed on in pieces
-				if (buf.length > LINE_MAX) {
-					each(buf);
-					buf = '';
-				}
+		// a program that never ends its line would fill the memory: handed on in pieces (lines.ts)
+		const read = (s: NodeJS.ReadableStream, each: (t: string) => void, by: string) => {
+			const lines = new Lines(each, { max: opts.lineMax ?? LINE_MAX, sep: by });
+			const wait = opts.flow && holdBack(opts.flow, s);
+			s.on('data', (c: Buffer) => {
+				lines.pushBytes(c);
+				wait?.();
 			});
-			s.on('end', () => buf && each(buf));
+			s.on('end', () => lines.end());
 		};
 		read(child.stdout, line, sep);
 		if (opts.onError) {
 			const onError = opts.onError;
-			read(child.stderr, (t) => t && onError(t.replace(/\r$/, '')), '\n');
+			read(child.stderr, (t) => t && onError(t), '\n');
 		} else read(child.stderr, line, sep);
 		child.on('error', (e) => {
 			if (settled) return;

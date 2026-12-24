@@ -9,8 +9,19 @@ import {
 	localizeHref
 } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
-import { SESSION_COOKIE, sessionOpen, validateSession } from '#lib/server/auth/sessions.js';
-import { clearSessionCookie, setSessionCookie } from '#lib/server/auth/cookies.js';
+import {
+	knewOldName,
+	openedElsewhere,
+	sessionOpen,
+	sessionsFollowScheme,
+	validateSession
+} from '#lib/server/auth/sessions.js';
+import {
+	clearSessionCookie,
+	readSessionCookie,
+	setReadableCookie,
+	setSessionCookie
+} from '#lib/server/auth/cookies.js';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
 import { ensureSetupToken } from '#lib/server/auth/setup.js';
 import { isSetupDone } from '#lib/server/auth/users.js';
@@ -28,6 +39,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
 import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
+import { fixedHeaders, pageCaching } from '#lib/server/security/headers.js';
 import { whileOpen } from '#lib/server/sse.js';
 import { busyError, handleBusy } from '#lib/server/busy.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
@@ -54,6 +66,9 @@ import { startUpdateChecks } from '#lib/server/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
+import { flushGuests } from '#lib/server/audit-guest.js';
+import { answerSiteAuth } from '#lib/server/site-password.js';
+import { SITE_AUTH_PATH } from '../server/site-rule.mjs';
 import { setJobStore, untilDone } from '#lib/server/jobs.js';
 import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
 import { onDisk } from '#lib/server/db/durable.js';
@@ -92,6 +107,8 @@ if (!building && !preflight) {
 	deployHooks.finished.push((target, _name, outcome, id) => {
 		if (target === 'app') deployEnded(id, outcome);
 	});
+	const ended = sessionsFollowScheme(config.SESSION_SECURE);
+	if (ended) log.info({ ended }, 'the panel moved to HTTPS: sessions of plain http ended');
 	interruptOnBoot();
 	setJobStore(dbJobStore());
 	resumeQueueOnBoot();
@@ -100,6 +117,14 @@ if (!building && !preflight) {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
+	// what was only counted for requests without a session is written before the panel stops
+	process.once('SIGTERM', () => {
+		try {
+			flushGuests(Date.now(), getDb(), true);
+		} catch (err) {
+			log.warn({ err }, 'the counts of refused sign-ins were not written');
+		}
+	});
 	const tick = getSetting('scheduler_tick');
 	tellDowntime(tick ? new Date(tick) : null);
 	startScheduler(
@@ -150,13 +175,7 @@ if (!building && !preflight) {
 const handleParaglide: Handle = ({ event, resolve }) =>
 	paraglideMiddleware(event.request, ({ request, locale }) => {
 		if (event.cookies.get(cookieName) !== locale) {
-			event.cookies.set(cookieName, locale, {
-				path: '/',
-				httpOnly: false,
-				sameSite: 'lax',
-				secure: config.SESSION_SECURE,
-				maxAge: cookieMaxAge
-			});
+			setReadableCookie(event.cookies, cookieName, locale, cookieMaxAge);
 		}
 		return resolve(
 			{ ...event, request },
@@ -188,12 +207,15 @@ const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 		'Content-Security-Policy',
 		mergeKitScriptSrc(cspFor(event.url.host, nonce), headers.get('Content-Security-Policy'))
 	);
-	if (event.url.protocol === 'https:')
-		headers.set('Strict-Transport-Security', `max-age=${leavingHttps() ? 0 : HSTS_SECONDS}`);
-	headers.set('X-Content-Type-Options', 'nosniff');
-	headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-	headers.set('X-Frame-Options', 'DENY');
-	headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+	const hsts = event.url.protocol === 'https:' ? (leavingHttps() ? 0 : HSTS_SECONDS) : null;
+	for (const [name, value] of Object.entries(fixedHeaders(hsts))) headers.set(name, value);
+	// `locals.user` was settled by handleAuth, which ran inside `resolve`
+	const caching = pageCaching({
+		signedIn: Boolean(event.locals.user),
+		contentType: headers.get('content-type'),
+		cacheControl: headers.get('cache-control')
+	});
+	if (caching) headers.set('Cache-Control', caching);
 	return response;
 };
 
@@ -209,15 +231,21 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 			status: 403,
 			headers: { 'content-type': 'application/json' }
 		});
-	const token = event.cookies.get(SESSION_COOKIE);
+	const { token, old } = readSessionCookie(event.cookies);
 	const { pathname } = event.url;
 	// what server/index.mjs asks for an open terminal; its answer does not reach the browser's cookies
 	const own = normalizePath(pathname).startsWith('/api/terminal/');
-	const found = building ? null : validateSession(token, undefined, undefined, !own);
+	// over plain http a session counts only where it was opened (sessions.ts)
+	const boundTo = config.SESSION_SECURE || building ? undefined : event.getClientAddress();
+	const valid = building ? null : validateSession(token, undefined, undefined, !own, boundTo);
+	// under the name of before the `__Host-` prefix only a session of before then is taken
+	const found = valid && old && !knewOldName(valid.session.createdAt) ? null : valid;
 	event.locals.user = found?.user ?? null;
 	event.locals.session = found?.session ?? null;
-	if (token && !found) clearSessionCookie(event.cookies);
-	if (token && found?.touched)
+	// the session is open, only not from here: its cookie stays, for the address it was opened at
+	const elsewhere = !found && boundTo !== undefined && openedElsewhere(token, boundTo);
+	if (token && !found && !elsewhere) clearSessionCookie(event.cookies);
+	if (token && found && (found.touched || old))
 		setSessionCookie(event.cookies, token, new Date(found.session.expiresAt));
 
 	if (!found && !isPublicPath(pathname)) {
@@ -230,7 +258,7 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		// Before the first user exists everything leads to the wizard.
 		if (!isSetupDone()) return redirectTo(localizeHref('/setup'));
 		const next = event.request.method === 'GET' ? pathname + event.url.search : '/';
-		return redirectTo(loginPath(next));
+		return redirectTo(loginPath(next, elsewhere));
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
 	// page data the browser asks for while moving between pages: given up, its work stops too
@@ -247,6 +275,16 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		response
 	);
 };
+
+/**
+ * Caddy asks here before it serves anything of a site that has a password (site-password.ts). It
+ * is no page of the panel and takes no part in anything of it: no session, no language or theme
+ * cookie (the answer goes to the visitor of the site as it is), no timing among the panel's pages.
+ */
+const handleSiteAuth: Handle = ({ event, resolve }) =>
+	event.url.pathname === SITE_AUTH_PATH
+		? answerSiteAuth(event.request, event.getClientAddress())
+		: resolve(event);
 
 /** Times every page and REST API answer for the Server page (streams are left out). */
 const handleTiming: Handle = async ({ event, resolve }) => {
@@ -266,6 +304,7 @@ const handleDurable: Handle = async ({ event, resolve }) => {
 };
 
 export const handle: Handle = sequence(
+	handleSiteAuth,
 	handleTiming,
 	handleDurable,
 	handleBusy,

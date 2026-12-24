@@ -2,7 +2,9 @@
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { z } from 'zod';
 import { isIPv4, isLocalAddress } from '#lib/sites.js';
+import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
+import { SITE_AUTH_URI, SITE_RULE_HEADER, signSiteRule } from '../../../../server/site-rule.mjs';
 
 export const domainSchema = z
 	.string()
@@ -72,6 +74,8 @@ export const siteSchema = z.object({
 	/** static: serve index.html for unknown paths (single-page apps). */
 	spa: z.boolean().default(false),
 	enabled: z.boolean().default(true),
+	/** Its rules cannot be read: it answers 503 to everybody until they are set again. */
+	closed: z.boolean().optional(),
 	rules: siteRulesSchema.optional(),
 	/** The path rules with their targets looked up; without an upstream the path answers 503. */
 	paths: z
@@ -100,10 +104,17 @@ export type PanelSite = {
 	vpn?: string[] | null;
 	/** Sent to the panel so it believes the forwarded address (server/client-address.mjs). */
 	proxyToken?: string | null;
+	/** Signs what Caddy sends when it asks for the password of a site (server/site-rule.mjs). */
+	passwordKey?: string | null;
 	/** The www (or bare) twin of the domain, sent on to it; null = only the domain answers. */
 	twin?: string | null;
 	/** Plain-HTTP visitors of the domain are sent to HTTPS (with `tls`); absent = yes. */
 	https?: boolean;
+	/**
+	 * The address the panel is opened at when it has no domain. With `tls` Caddy serves HTTPS there
+	 * with a certificate of its own authority: no public one is given for an address.
+	 */
+	address?: string | null;
 };
 
 /**
@@ -213,14 +224,33 @@ const ENCODE: Route = {
 	encodings: { gzip: {}, zstd: {} },
 	prefer: ['zstd', 'gzip']
 };
-/** Never served from a static site. */
-export const HIDE = ['.git', '.env'];
+/**
+ * Never served from a static site: names with a dot in front (site-hidden.ts). Asked of the path of
+ * the request, before anything looks at a file: the file server's own `hide` goes by the names of
+ * the whole path on the disk, the folder of the site included.
+ */
+const HIDDEN: Route = {
+	handler: 'subroute',
+	routes: [
+		{
+			match: [
+				{ path_regexp: { pattern: HIDDEN_PATTERNS.below } },
+				{
+					path_regexp: { pattern: HIDDEN_PATTERNS.top },
+					not: [{ path_regexp: { pattern: HIDDEN_PATTERNS.wellKnown } }]
+				}
+			],
+			handle: [{ handler: 'static_response', status_code: 404 }]
+		}
+	]
+};
 
 function staticHandlers(root: string, spa: boolean): Route[] {
-	const fileServer: Route = { handler: 'file_server', root, hide: HIDE };
-	if (!spa) return [ENCODE, fileServer];
+	const fileServer: Route = { handler: 'file_server', root };
+	if (!spa) return [HIDDEN, ENCODE, fileServer];
 	// try_files {path} /index.html
 	return [
+		HIDDEN,
 		ENCODE,
 		{
 			handler: 'subroute',
@@ -332,8 +362,54 @@ const redirect = (location: string, status: number): Route => ({
 	headers: { Location: [location] }
 });
 
+/** How long Caddy goes on asking a panel that does not answer: a restart of it takes a few seconds. */
+const PASSWORD_TRY = '10s';
+
+/**
+ * The password of a site is checked by the panel (site-password.ts): Caddy asks it before anything
+ * of the site is served, and goes on only after a 2xx; any other answer is the visitor's. The
+ * question carries nothing of the visitor but the name and password and the address: no cookie of
+ * the site, no query, no body, and no `Upgrade`, which the panel would take for a terminal. A site
+ * whose password nobody can check is closed, never open.
+ */
+function passwordRoute(
+	id: string,
+	auth: NonNullable<SiteRules['auth']>,
+	panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'>
+): Route {
+	if (!panel.passwordKey) return { handle: [UNAVAILABLE] };
+	return {
+		handle: [
+			{
+				handler: 'reverse_proxy',
+				upstreams: [{ dial: `127.0.0.1:${panel.port}` }],
+				// GET: the body stays with the request, for the site
+				rewrite: { method: 'GET', uri: SITE_AUTH_URI },
+				headers: {
+					request: {
+						delete: ['*'],
+						set: {
+							Authorization: ['{http.request.header.Authorization}'],
+							'X-Forwarded-For': ['{http.vars.client_ip}'],
+							...(panel.proxyToken ? { [PROXY_HEADER]: [panel.proxyToken] } : {}),
+							[SITE_RULE_HEADER]: [
+								signSiteRule({ site: id, user: auth.user, hash: auth.hash }, panel.passwordKey)
+							]
+						}
+					}
+				},
+				load_balancing: { try_duration: PASSWORD_TRY, try_interval: '250ms' },
+				transport: { protocol: 'http', dial_timeout: '2s', response_header_timeout: '20s' },
+				handle_response: [{ match: { status_code: [2] }, routes: [] }]
+			}
+		]
+	};
+}
+
+type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
+
 /** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
-function ruleRoutes(rules: SiteRules): Route[] {
+function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 	const out: Route[] = [];
 	if (rules.headers.length)
 		out.push({
@@ -368,27 +444,19 @@ function ruleRoutes(rules: SiteRules): Route[] {
 		});
 	for (const r of rules.redirects)
 		out.push({ match: [{ path: [r.from] }], handle: [redirect(r.to, r.status)] });
-	if (rules.auth)
-		out.push({
-			handle: [
-				{
-					handler: 'authentication',
-					providers: {
-						http_basic: {
-							accounts: [{ username: rules.auth.user, password: rules.auth.hash }],
-							hash: { algorithm: 'argon2id' },
-							// Caddy remembers verified passwords, so a page with many files is not hashed per request
-							hash_cache: {},
-							realm: 'restricted'
-						}
-					}
-				}
-			]
-		});
+	if (rules.auth) out.push(passwordRoute(id, rules.auth, panel));
 	return out;
 }
 
-function siteRoute(site: Site): Route {
+function siteRoute(site: Site, panel: RuleContext['panel']): Route {
+	// nothing of it is served: what kept visitors out is not known (see readSiteRules)
+	if (site.closed)
+		return {
+			'@id': `site-${site.id}`,
+			match: [{ host: site.domains }],
+			handle: [UNAVAILABLE],
+			terminal: true
+		};
 	const opts: ProxyOpts = {
 		websocketFriendly: true,
 		...(site.verify === undefined ? {} : { verify: site.verify })
@@ -401,7 +469,7 @@ function siteRoute(site: Site): Route {
 				: [UNAVAILABLE];
 	const rules = [
 		...vpnRoutes(site.vpn),
-		...(site.rules ? ruleRoutes(site.rules) : []),
+		...(site.rules ? ruleRoutes(site.rules, { id: site.id, panel }) : []),
 		...pathRoutes(site.paths ?? [], opts)
 	];
 	const handle = rules.length
@@ -425,7 +493,8 @@ export function httpsRoute(
 		'@id': id,
 		match: [
 			{
-				host: [...hosts],
+				// no host: whatever no other route took (the panel without a domain)
+				...(hosts.length ? { host: [...hosts] } : {}),
 				protocol: 'http',
 				// a proxy in front that took HTTPS says so; only one of the trusted proxies is believed, a
 				// visitor who sends the header himself is sent to HTTPS like any other
@@ -467,21 +536,29 @@ export function generateCaddyConfig(
 	loaded: readonly LoadedCert[] = [],
 	{
 		trusted = [],
+		proven = null,
 		uploaded = () => false
 	}: {
 		/** Addresses of the proxies in front of this server. */
 		trusted?: readonly string[];
+		/**
+		 * Addresses whose connections must show a certificate one of these authorities signed
+		 * (base64 DER): Cloudflare's, with its "Authenticated Origin Pulls".
+		 */
+		proven?: { ranges: readonly string[]; cas: readonly string[] } | null;
 		/** Whether one of the loaded certificates is the owner's for this name. */
 		uploaded?: (domain: string) => boolean;
 	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
+	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
+	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;
 	const routes: Route[] = active.flatMap((s) => [
 		...canonicalRoutes(s),
 		...(s.tls === 'auto' && (s.rules?.https ?? true)
 			? [httpsRoute(`site-${s.id}-https`, s.domains, trusted)]
 			: []),
-		siteRoute(s)
+		siteRoute(s, panel)
 	]);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
 	const panelHandle = (): Route[] => {
@@ -519,13 +596,30 @@ export function generateCaddyConfig(
 			}
 		);
 	else
-		routes.push({
-			'@id': 'panel',
-			handle: panelHandle(),
+		routes.push(
+			// over HTTPS without a domain: the sign-in travels over TLS only, so plain http has no page
+			...(ownTls ? [httpsRoute('panel-https', [], trusted)] : []),
+			{
+				'@id': 'panel',
+				handle: panelHandle(),
+				terminal: true
+			}
+		);
+
+	const prove = proven && proven.ranges.length > 0 && proven.cas.length > 0 ? proven : null;
+	// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
+	// any site, its address list or the panel sees it (a certificate order is answered by Caddy
+	// ahead of every route, so a name behind Cloudflare still gets its certificate)
+	if (prove)
+		routes.unshift({
+			'@id': 'proven-plain',
+			match: [{ remote_ip: { ranges: [...prove.ranges] }, protocol: 'http' }],
+			handle: [redirect('https://{http.request.host}{http.request.uri}', 308)],
 			terminal: true
 		});
 
-	const anyTls = (panel.domain && panel.tls) || active.some((s) => s.tls === 'auto');
+	const anyTls =
+		(panel.domain && panel.tls) || ownTls !== null || active.some((s) => s.tls === 'auto');
 	const skip = [
 		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
 		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains)
@@ -541,6 +635,34 @@ export function generateCaddyConfig(
 					trusted_proxies: { source: 'static', ranges: trusted },
 					client_ip_headers: ['X-Forwarded-For'],
 					trusted_proxies_strict: 1
+				}
+			: {}),
+		// a connection from those addresses that shows no certificate of the authorities ends in the
+		// handshake; every other connection goes on as it always did
+		...(prove || ownTls
+			? {
+					// Caddy turns this on by itself beside a client certificate, and then answers 421
+					// to every request whose host is not the name of the handshake: a browser that
+					// opens an address names none, so the panel was gone (review, tried on Caddy
+					// 2.11.9). The certificate is asked for by address, never by name, so a name of
+					// the handshake that differs from the host gets around nothing
+					...(prove ? { strict_sni_host: false } : {}),
+					tls_connection_policies: [
+						...(prove
+							? [
+									{
+										match: { remote_ip: { ranges: [...prove.ranges] } },
+										client_authentication: {
+											ca: { provider: 'inline', trusted_ca_certs: [...prove.cas] },
+											mode: 'require_and_verify'
+										}
+									}
+								]
+							: []),
+						// a browser names no host when it opens an address: the panel's certificate then,
+						// whichever address of the server the connection came to
+						ownTls ? { default_sni: ownTls } : {}
+					]
 				}
 			: {}),
 		routes,
@@ -563,9 +685,21 @@ export function generateCaddyConfig(
 			...(loadedNames.length ? { skip_certificates: loadedNames } : {})
 		};
 	const apps: Record<string, unknown> = { http: { servers: { atc: server } } };
-	if (loaded.length)
+	if (loaded.length || ownTls)
 		apps.tls = {
-			certificates: { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
+			certificates: {
+				...(loaded.length
+					? { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
+					: {}),
+				...(ownTls ? { automate: [ownTls] } : {})
+			},
+			...(ownTls
+				? {
+						automation: {
+							policies: [{ subjects: [ownTls], issuers: [{ module: 'internal' }] }]
+						}
+					}
+				: {})
 		};
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },

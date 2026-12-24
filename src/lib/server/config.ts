@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { building } from '$app/env';
-
-const bool = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+import { sessionSecure } from '../../../scripts/lib/env.mjs';
 
 const appKey = z
 	.string()
@@ -17,7 +16,8 @@ const schema = z.object({
 	DATA_DIR: z.string().min(1).default('/var/lib/atc-server'),
 	DATABASE_URL: z.string().min(1).optional(),
 	APP_KEY: appKey.optional(),
-	SESSION_SECURE: bool.optional(),
+	/** Read by `sessionSecure`, as the panel's own server, the agent and the setup read it. */
+	SESSION_SECURE: z.string().optional(),
 	AGENT_SOCKET: z.string().min(1).default('/run/atc-server/agent.sock'),
 	/** Where wildcard certificates are ordered (Let's Encrypt; its staging one for trials). */
 	ACME_DIRECTORY: z.url().default('https://acme-v02.api.letsencrypt.org/directory'),
@@ -68,6 +68,14 @@ export function parseConfig(
 		throw new Error(
 			'Invalid configuration: ATC_E2E_FAKE_STATS: test data is refused in production; remove it'
 		);
+	let secure: boolean;
+	try {
+		secure = sessionSecure(p.SESSION_SECURE, production);
+	} catch (e) {
+		throw new Error(`Invalid configuration: ${e instanceof Error ? e.message : String(e)}`, {
+			cause: e
+		});
+	}
 	let appKeyValue = p.APP_KEY;
 	if (!appKeyValue) {
 		if (production) throw new Error('Invalid configuration: APP_KEY: required in production');
@@ -81,7 +89,7 @@ export function parseConfig(
 		DATA_DIR: p.DATA_DIR,
 		DATABASE_URL: p.DATABASE_URL ?? `${p.DATA_DIR}/panel.db`,
 		APP_KEY: appKeyValue,
-		SESSION_SECURE: p.SESSION_SECURE ?? production,
+		SESSION_SECURE: secure,
 		AGENT_SOCKET: p.AGENT_SOCKET,
 		ACME_DIRECTORY: p.ACME_DIRECTORY,
 		BACKUP_CRON: p.BACKUP_CRON,

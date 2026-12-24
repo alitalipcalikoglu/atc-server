@@ -78,6 +78,11 @@
 		{#if s.unreachable && s.enabled}
 			<StatusBadge tone="err" text={m.sites_container_unreachable()} />
 		{/if}
+		{#if s.closed && s.enabled}
+			<span data-testid="site-closed">
+				<StatusBadge tone="err" text={m.sites_rules_closed()} />
+			</span>
+		{/if}
 		{#if s.down && s.enabled}
 			<span data-testid="site-down"><StatusBadge tone="err" text={m.uptime_state_down()} /></span>
 		{/if}

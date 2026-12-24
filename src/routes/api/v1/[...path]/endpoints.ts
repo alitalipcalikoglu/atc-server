@@ -53,7 +53,16 @@ export class ApiFailure extends Error {
 	}
 }
 
-const id = z.object({ id: z.string().min(1).max(200) });
+/** A name in the address: of an app, a site, a container (id or name) or a job. */
+const id = z
+	.object({
+		id: z
+			.string()
+			.min(1)
+			.max(200)
+			.regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/)
+	})
+	.strict();
 /** The page of a list endpoint; the answer says the total in X-Total-Count. */
 export const pageQuery = z
 	.object({
@@ -178,6 +187,17 @@ const notFound = (what: string): never => {
 	throw new ApiFailure(404, `${what} not found`);
 };
 
+/**
+ * A write names its record first. The page's own action sends a browser back to the list when the
+ * record is not there, which told a program "forbidden" for a name it had only misspelled.
+ */
+const knownApp = (name: string): void => void (getApp(name) ?? notFound('app'));
+const staticSite = (name: string): void => {
+	const row = getSite(name) ?? notFound('site');
+	// only a static site has releases of its own; any other one is deployed as its app
+	if (row.kind !== 'static') throw new ApiFailure(409, 'not_a_static_site');
+};
+
 const appAction = (action: 'start' | 'stop' | 'restart' | 'reload'): Endpoint => ({
 	method: 'POST',
 	path: `/apps/{id}/${action}`,
@@ -185,11 +205,13 @@ const appAction = (action: 'start' | 'stop' | 'restart' | 'reload'): Endpoint =>
 	summary: `${action[0].toUpperCase()}${action.slice(1)} the app's processes`,
 	params: id,
 	response: actionResult,
-	handle: ({ event, params }) =>
-		runFormAction(event, processAction, `/apps/${params.id}`, params, {
+	handle: ({ event, params }) => {
+		knownApp(params.id);
+		return runFormAction(event, processAction, `/apps/${params.id}`, params, {
 			id: params.id,
 			action
-		})
+		});
+	}
 });
 const containerAction = (action: 'start' | 'stop' | 'restart'): Endpoint => ({
 	method: 'POST',
@@ -257,8 +279,10 @@ export const ENDPOINTS: Endpoint[] = [
 		summary: 'Deploy a static site from its Git source; answers with the job id',
 		params: id,
 		response: actionResult,
-		handle: ({ event, params }) =>
-			runFormAction(event, siteActions.deploy as Action, `/sites/${params.id}`, params, {})
+		handle: ({ event, params }) => {
+			staticSite(params.id);
+			return runFormAction(event, siteActions.deploy as Action, `/sites/${params.id}`, params, {});
+		}
 	},
 	{
 		method: 'GET',
@@ -293,8 +317,10 @@ export const ENDPOINTS: Endpoint[] = [
 		summary: 'Deploy an app from its Git source; answers with the job id',
 		params: id,
 		response: actionResult,
-		handle: ({ event, params }) =>
-			runFormAction(event, deployAction, `/apps/${params.id}`, params, {})
+		handle: ({ event, params }) => {
+			knownApp(params.id);
+			return runFormAction(event, deployAction, `/apps/${params.id}`, params, {});
+		}
 	},
 	appAction('start'),
 	appAction('stop'),
@@ -375,7 +401,7 @@ export const ENDPOINTS: Endpoint[] = [
 		scope: 'jobs:read',
 		summary: 'A job: its state and its log lines from `after` on',
 		params: id,
-		query: z.object({ after: z.coerce.number().int().min(0).max(1e9).optional() }),
+		query: z.object({ after: z.coerce.number().int().min(0).max(1e9).optional() }).strict(),
 		response: z.object({
 			id: z.string(),
 			kind: z.string(),

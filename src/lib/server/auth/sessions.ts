@@ -2,11 +2,30 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, lt, ne } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
+import { sameNetwork } from '../security/network.js';
 import { getSetting, setSetting } from '../settings.js';
 import { DEFAULT_SESSION_DAYS, SESSION_MAX, type SessionDays } from '#lib/session-lifetime.js';
 
 export const SESSION_COOKIE = 'atc_session';
+/**
+ * Its name where the panel is opened over HTTPS. A browser takes a `__Host-` cookie only from the
+ * HTTPS address itself, for that host alone and for all of it: no plain-http page of the same host
+ * (a hosted app on another port, somebody on the network between) and no neighbouring subdomain
+ * can put one in its place.
+ */
+export const HOST_SESSION_COOKIE = '__Host-atc_session';
+export const sessionCookieName = (secure: boolean): string =>
+	secure ? HOST_SESSION_COOKIE : SESSION_COOKIE;
 export const SESSION_TOUCH_MS = 5 * 60 * 1000;
+
+/**
+ * A session opened before the panel learned the `__Host-` name still comes under the old one, once:
+ * the answer moves it. One opened later never does (0059_host_cookie.sql keeps the moment).
+ */
+export function knewOldName(createdAt: string, database: Db = getDb()): boolean {
+	const since = getSetting('host_cookie_since', database);
+	return since !== undefined && createdAt < since;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NEVER = new Date('9999-12-31T00:00:00.000Z');
@@ -111,7 +130,15 @@ export function validateSession(
 	database: Db = getDb(),
 	now = Date.now(),
 	/** False for a check that is no use of the panel. */
-	touch = true
+	touch = true,
+	/**
+	 * The address the request came from, on a panel that is opened over plain http: there the
+	 * session counts only where it was opened. A browser sends a cookie to every port of a host,
+	 * so an app hosted on the same address sees the cookie of an administrator who opens that app
+	 * (audit 2026-12-23); from the app's own address, or from anybody it passed the cookie to, it
+	 * opens nothing.
+	 */
+	boundTo?: string
 ): { user: SessionUser; session: SessionInfo; touched: boolean } | null {
 	if (!token) return null;
 	const id = hashToken(token);
@@ -129,6 +156,8 @@ export function validateSession(
 		database.delete(session).where(eq(session.id, id)).run();
 		return null;
 	}
+	// kept, not removed: whoever shows the cookie from elsewhere must not be able to end the session
+	if (boundTo !== undefined && row.s.ip && !sameNetwork(row.s.ip, boundTo)) return null;
 	let info: SessionInfo = row.s;
 	const touched = touch && now - Date.parse(row.s.lastSeenAt) >= SESSION_TOUCH_MS;
 	if (touched) {
@@ -144,6 +173,43 @@ export function validateSession(
 			.run();
 	}
 	return { user: row.u, session: info, touched };
+}
+
+/**
+ * Whether `token` is an open session that was opened somewhere else than `address`: the sign-in
+ * page then says why it is asked for again.
+ */
+export function openedElsewhere(
+	token: string | undefined,
+	address: string,
+	database: Db = getDb(),
+	now = Date.now()
+): boolean {
+	if (!token) return false;
+	const row = database
+		.select({ ip: session.ip, expiresAt: session.expiresAt })
+		.from(session)
+		.where(eq(session.id, hashToken(token)))
+		.get();
+	return !!row?.ip && Date.parse(row.expiresAt) > now && !sameNetwork(row.ip, address);
+}
+
+/** Every session ends: the panel moved from plain http to HTTPS, where none of them was opened. */
+export function endAllSessions(database: Db = getDb()): number {
+	return database.delete(session).run().changes;
+}
+
+/**
+ * At every start: a session opened over plain http does not go on over HTTPS. Its cookie travelled
+ * in the clear and to every port of the address, and over HTTPS nothing binds it to an address
+ * any more. Whichever way the panel got to HTTPS: its own page, the setup at the command line
+ * (review 2026-12-24: only the page ended them), a restored configuration. Answers how many ended.
+ */
+export function sessionsFollowScheme(secure: boolean, database: Db = getDb()): number {
+	const before = getSetting('sessions_secure', database);
+	if (before === secure) return 0;
+	setSetting('sessions_secure', secure, database);
+	return before === false && secure ? endAllSessions(database) : 0;
 }
 
 export function deleteSession(id: string, database: Db = getDb()): void {

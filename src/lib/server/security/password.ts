@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { MIN_PASSWORD_LENGTH } from '#lib/security.js';
 import { BusyError } from '#lib/server/busy.js';
+import { HashLine } from './hash-line.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const PASSWORD_MIN = MIN_PASSWORD_LENGTH;
@@ -59,62 +60,28 @@ export const HASH_WAIT_MS = 10_000;
 
 export class HashBusyError extends BusyError {}
 
-let running = 0;
-const waiting: { go: () => void; timer: NodeJS.Timeout; first: boolean }[] = [];
+const line = new HashLine({
+	slots: HASH_SLOTS,
+	queue: HASH_QUEUE,
+	firstQueue: HASH_FIRST_QUEUE,
+	waitMs: HASH_WAIT_MS,
+	busy: () => new HashBusyError(m.auth_busy())
+});
 
-function release(): void {
-	const next = waiting.shift();
-	if (next) {
-		clearTimeout(next.timer);
-		next.go();
-	} else running--;
-}
-
-/** Runs `work` in a hash slot, waiting in line when they are all taken. */
-export async function withHashSlot<T>(
+/**
+ * Runs `work` in a hash slot, waiting in line when they are all taken. `first`: ahead of the
+ * others, in a line of their own: a sign-in from an address the account has signed in from. Review:
+ * a flood of sign-ins from many addresses kept the line full, and the administrator was answered
+ * "busy" with them. That line has an end too (review: a burst from one known address waited without
+ * a limit).
+ */
+export const withHashSlot = <T>(
 	work: () => Promise<T>,
-	{
-		waitMs = HASH_WAIT_MS,
-		first = false
-	}: {
-		waitMs?: number;
-		/**
-		 * Ahead of the others, in a line of their own: a sign-in from an address the account has signed
-		 * in from. Review: a flood of sign-ins from many addresses kept the line full, and the
-		 * administrator was answered "busy" with them. That line has an end too (review: a burst from
-		 * one known address waited without a limit).
-		 */
-		first?: boolean;
-	} = {}
-): Promise<T> {
-	if (running < HASH_SLOTS) running++;
-	else {
-		const ahead = waiting.filter((w) => w.first === first).length;
-		if (ahead >= (first ? HASH_FIRST_QUEUE : HASH_QUEUE)) throw new HashBusyError(m.auth_busy());
-		await new Promise<void>((resolve, reject) => {
-			const entry = {
-				first,
-				go: resolve,
-				timer: setTimeout(() => {
-					waiting.splice(waiting.indexOf(entry), 1);
-					reject(new HashBusyError(m.auth_busy()));
-				}, waitMs)
-			};
-			// behind those that came first with the same right
-			const at = first ? waiting.findIndex((w) => !w.first) : -1;
-			if (at >= 0) waiting.splice(at, 0, entry);
-			else waiting.push(entry);
-		});
-	}
-	try {
-		return await work();
-	} finally {
-		release();
-	}
-}
+	opts: { waitMs?: number; first?: boolean } = {}
+): Promise<T> => line.run(work, opts);
 
 /** How many hashes run and wait now (tests, health). */
-export const hashLoad = () => ({ running, waiting: waiting.length });
+export const hashLoad = () => line.load;
 
 export function hashPassword(password: string): Promise<string> {
 	return withHashSlot(() => argon2.hash(password, HASH_OPTIONS));

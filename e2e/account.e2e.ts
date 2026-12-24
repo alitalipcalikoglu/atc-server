@@ -1,5 +1,6 @@
 import {
 	deleteSessionRow,
+	elsewhere,
 	injectSession,
 	ownAccount,
 	readAdmin,
@@ -152,15 +153,18 @@ ownTest(
 	'the sessions tab lists sessions, marks this one and revokes another after a confirm',
 	async ({ own }) => {
 		const { page, session } = own;
-		const other = injectSession('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1.15');
+		const other = injectSession(
+			'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Safari/605.1.15',
+			elsewhere()
+		);
 		try {
 			await page.goto('/settings?tab=security');
 			await expect(page.getByRole('heading', { name: 'Açık oturumlar' })).toBeVisible();
 			await expect(page.getByText('Bu oturum')).toHaveCount(1);
 			const row = page.getByRole('row').filter({ hasText: other.ip });
 			await expect(row).toContainText('Safari · macOS');
-			await expect(page.getByRole('row').filter({ hasText: session.ip })).toContainText(
-				'Bu oturum'
+			await expect(page.getByRole('row').filter({ hasText: 'Bu oturum' })).toContainText(
+				session.ip
 			);
 
 			// Revoking is a confirm away: no second code after sign-in.

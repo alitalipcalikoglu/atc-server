@@ -13,8 +13,8 @@ import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
-import { needsStartConfig, panelOnlyConfig } from './lib/caddy-start.mjs';
-import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { needsStartConfig, panelOnlyConfig, panelOrigin } from './lib/caddy-start.mjs';
+import { CONF_DIR, readEnv, sessionSecure } from './lib/env.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -69,15 +69,21 @@ function hostFromUrl(v) {
 }
 
 // ---- answers -----------------------------------------------------------------------------------
+/** What the file says so far; a value that means nothing is asked again, with the usual default. */
+function savedSsl(value, otherwise) {
+	try {
+		return sessionSecure(value, otherwise);
+	} catch {
+		return otherwise;
+	}
+}
 let port = Number(flag('--port') ?? panel.PORT ?? 3900);
 let domain = flag('--domain') !== undefined ? hostFromUrl(flag('--domain')) : (panel.DOMAIN ?? '');
 let ssl = has('--ssl')
 	? true
 	: has('--no-ssl')
 		? false
-		: panel.SESSION_SECURE !== undefined
-			? panel.SESSION_SECURE === 'true'
-			: Boolean(domain);
+		: savedSsl(panel.SESSION_SECURE, Boolean(domain));
 let backupCron = flag('--backup-cron') ?? panel.BACKUP_CRON ?? '0 3 * * *';
 
 if (!YES) {
@@ -88,10 +94,15 @@ if (!YES) {
 	};
 	console.log('\nATC Server kurulum ayarları. Enter mevcut değeri korur.\n');
 	port = Number(await ask('Panel portu (yalnız 127.0.0.1, dışarıya Caddy açar)', port));
-	domain = hostFromUrl(await ask('Alan adı (boşsa IP ile HTTP)', domain));
-	if (domain)
-		ssl = /^e/i.test(await ask('SSL (HTTPS) var mı? (evet/hayır)', ssl ? 'evet' : 'hayır'));
-	else ssl = false;
+	domain = hostFromUrl(await ask('Alan adı (boşsa panel sunucunun IP adresinden açılır)', domain));
+	ssl = /^e/i.test(
+		await ask(
+			domain
+				? 'SSL (HTTPS) var mı? (evet/hayır)'
+				: 'Alan adı olmadan HTTPS açılsın mı? Sertifikayı Caddy kendisi imzalar, tarayıcı ilk açılışta uyarır (evet/hayır)',
+			ssl ? 'evet' : 'hayır'
+		)
+	);
 	backupCron = await ask('Yedek zamanı (cron)', backupCron);
 	rl.close();
 }
@@ -100,7 +111,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 	console.error(`Geçersiz port: ${port}`);
 	process.exit(1);
 }
-const origin = domain ? `${ssl ? 'https' : 'http'}://${domain}` : `http://${primaryIp()}`;
+const origin = panelOrigin({ domain, ssl, saved: panel.ORIGIN, primary: primaryIp() });
 const appKey = panel.APP_KEY ?? randomBytes(32).toString('base64');
 
 // ---- write env files ---------------------------------------------------------------------------
@@ -161,7 +172,7 @@ try {
 }
 if (needsStartConfig(caddyFile, { port, domain, ssl }, panel)) {
 	mkdirSync('/etc/caddy', { recursive: true });
-	const caddy = panelOnlyConfig({ port, domain, ssl });
+	const caddy = panelOnlyConfig({ port, domain, ssl, address: new URL(origin).hostname });
 	writeFileSync(`${CADDY_FILE}.tmp`, JSON.stringify(caddy, null, 2) + '\n', { mode: 0o644 });
 	renameSync(`${CADDY_FILE}.tmp`, CADDY_FILE);
 }
@@ -177,11 +188,15 @@ if (!INSTALL) {
 }
 
 console.log(
-	`\nÖzet: ${origin} → 127.0.0.1:${port} (Caddy${domain && ssl ? ', otomatik SSL' : domain ? ', HTTP' : ', IP üzerinden HTTP'}), yedek: ${backupCron}`
+	`\nÖzet: ${origin} → 127.0.0.1:${port} (Caddy${domain && ssl ? ', otomatik SSL' : domain ? ', HTTP' : ssl ? ", IP üzerinden HTTPS, Caddy'nin kendi sertifikası" : ', IP üzerinden HTTP'}), yedek: ${backupCron}`
 );
-if (!domain)
+if (!domain && !ssl)
 	console.log(
-		'Uyarı: alan adı yok; çerezler HTTP ile taşınır. İnternete açmadan önce alan adı + SSL verin.'
+		"Uyarı: alan adı yok ve HTTPS kapalı; parola ve oturum çerezi düz metin gider, çerez bu adresin bütün portlarına gönderilir. İnternete açmadan önce alan adı verin ya da panelde Siteler › Panel adresi sekmesinden alan adı olmadan HTTPS'i açın."
+	);
+if (!domain && ssl)
+	console.log(
+		'Not: sertifikayı Caddy kendisi imzalar; tarayıcı ilk açılışta uyarır. Kök sertifikayı panelde Siteler › Panel adresi sekmesinden indirip cihazınıza güvenilir olarak ekleyebilirsiniz.'
 	);
 if (domain && !ssl)
 	console.log('Uyarı: alan adı var ama SSL kapalı; oturum çerezleri düz metin gider.');

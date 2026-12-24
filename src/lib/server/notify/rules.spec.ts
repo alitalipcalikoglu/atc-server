@@ -7,6 +7,7 @@ import {
 	evaluateCerts,
 	evaluateDisks,
 	evaluateLogins,
+	evaluateSitePasswords,
 	evaluateRemoteDisks,
 	evaluateAppDisks,
 	evaluateServices,
@@ -181,6 +182,39 @@ describe('notification rules', () => {
 		expect(open()).toContain('login.failed:panel:warning');
 		const ev = openEvents(db).find((e) => e.kind === 'login.failed')!;
 		expect(ev.body).toContain('203.0.113.5: 6');
+	});
+
+	// audit 2026-12-23: nobody heard of guesses at the password of a site
+	it('tells of wrong passwords at a site, and of the quiet after them', () => {
+		const deps = { db, now: () => t0 };
+		const tries = (count: number) => [
+			{
+				site: 'shop',
+				count,
+				top: [
+					['203.0.113.5', count - 1],
+					['198.51.100.7', 1]
+				] as [string, number][]
+			}
+		];
+		// a few typos are nothing to tell
+		evaluateSitePasswords(tries(3), DEFAULT_RULES, deps);
+		expect(open()).toEqual([]);
+		evaluateSitePasswords(tries(DEFAULT_RULES.failedLogins), DEFAULT_RULES, deps);
+		expect(open()).toEqual(['site.password:shop:warning']);
+		const ev = openEvents(db).find((e) => e.kind === 'site.password')!;
+		expect(ev.title).toBe('shop sitesinin parolası son 15 dakikada 10 kez yanlış girildi');
+		expect(ev.body).toBe('203.0.113.5: 9, 198.51.100.7: 1');
+		// fewer, but not none: still open; the sign-ins of the panel are another matter
+		evaluateSitePasswords(tries(2), DEFAULT_RULES, deps);
+		expect(open()).toEqual(['site.password:shop:warning']);
+		evaluateSitePasswords([], DEFAULT_RULES, deps);
+		expect(open()).toEqual([]);
+		const sent = db.select().from(notificationOutbox).all();
+		expect(sent.map((o) => (JSON.parse(o.payload) as { state: string }).state)).toEqual([
+			'firing',
+			'resolved'
+		]);
 	});
 
 	it('announces deploy and backup results as one-shots', () => {

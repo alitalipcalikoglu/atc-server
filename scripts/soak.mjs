@@ -129,7 +129,11 @@ process.on('SIGINT', () => {
 });
 
 // ---- load ---------------------------------------------------------------------------------------
-const cookie = { cookie: `atc_session=${sessionToken}`, 'user-agent': 'atc-soak' };
+// under both names: a panel on HTTPS reads the `__Host-` one, a panel on plain http the other
+const cookie = {
+	cookie: `atc_session=${sessionToken}; __Host-atc_session=${sessionToken}`,
+	'user-agent': 'atc-soak'
+};
 /** Where the abuse comes from: another client address than the valid traffic's (like the proxy says). */
 // the panel believes a forwarded address only with Caddy's token (server/client-address.mjs)
 const VOUCH = (() => {

@@ -52,6 +52,12 @@
 		</Notice>
 	{/if}
 
+	{#if firewall.active && firewall.dockerUnread}
+		<Notice tone="warn" title={m.security_finding_docker_unread()} testid="docker-unread">
+			<p>{m.security_finding_docker_unread_desc()}</p>
+		</Notice>
+	{/if}
+
 	{#if firewall.active && firewall.dockerOpen.length > 0}
 		<Notice tone="warn" title={m.security_finding_docker_ports()} testid="docker-open">
 			<p>{m.security_docker_open_desc()}</p>

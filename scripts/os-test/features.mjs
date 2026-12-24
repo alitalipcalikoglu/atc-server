@@ -3,11 +3,29 @@
 // again after a restart of the whole system.
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { call, guardPorts } from './agent.mjs';
 import { fromHere, fromOutside } from './outside.mjs';
-import { action, job, must, page, run, sh, shows, until, upload, visit } from './panel.mjs';
+import {
+	action,
+	hasCookie,
+	job,
+	must,
+	origin,
+	page,
+	read,
+	run,
+	sh,
+	shows,
+	until,
+	upload,
+	visit
+} from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
+const SITE_PASSWORD = 'Open-sesame-26';
+const basic = (password, user = 'guest') =>
+	`Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
 const node = '/opt/atc-server/runtime/node/bin/node';
 
 /** The form fields the "Depoyu incele" suggestions fill in, as the create dialog posts them. */
@@ -82,7 +100,10 @@ function zip(name, files) {
 	const dir = `/root/os-test/${name}`;
 	rmSync(dir, { recursive: true, force: true });
 	mkdirSync(dir, { recursive: true });
-	for (const [file, text] of Object.entries(files)) writeFileSync(`${dir}/${file}`, text);
+	for (const [file, text] of Object.entries(files)) {
+		mkdirSync(dirname(`${dir}/${file}`), { recursive: true });
+		writeFileSync(`${dir}/${file}`, text);
+	}
 	rmSync(`${dir}.zip`, { force: true });
 	sh(`cd ${dir} && zip -qr ../${name}.zip .`);
 	return `${dir}.zip`;
@@ -165,9 +186,34 @@ const before = {
 		for (const v of ['first', 'second'])
 			await upload(
 				`/api/sites/${id}/archive?name=s.zip`,
-				zip(`site-${v}`, { 'index.html': `<h1>${v}</h1>` })
+				zip(`site-${v}`, {
+					'index.html': `<h1>${v}</h1>`,
+					// what comes along with a project folder
+					'.env.local': 'KEY=secret',
+					'.npmrc': '//registry.npmjs.org/:_authToken=secret',
+					'a/.htpasswd': 'admin:secret',
+					'a/page.html': 'a page',
+					'.well-known/security.txt': 'Contact: mailto:security@example.test',
+					'.well-known/.key': 'secret'
+				})
 			);
 		await shows('zip-site.test', 'second');
+		// audit 2026-12-23: only `.git` and `.env` were hidden; asked of the real Caddy
+		for (const path of [
+			'/.env.local',
+			'/.npmrc',
+			'/a/.htpasswd',
+			'/%2eenv.local',
+			'/a/../.npmrc',
+			'//.npmrc',
+			'/a/%2Ehtpasswd',
+			'/.well-known/.key'
+		]) {
+			const got = await visit('zip-site.test', path);
+			must(got.status === 404 && !got.body.includes('secret'), `${path} is given out`);
+		}
+		await shows('zip-site.test', 'a page', '/a/page.html');
+		await shows('zip-site.test', 'Contact:', '/.well-known/security.txt');
 		const old = (await releases(`/sites/${id}`)).at(-1);
 		await job((await action(`/sites/${id}?/rollback`, { releaseDir: old.releaseDir })).jobId);
 		await shows('zip-site.test', 'first');
@@ -179,6 +225,124 @@ const before = {
 		await action('/sites?/toggle', { id, enabled: '1' });
 		await shows('zip-site.test', 'first');
 	},
+	// audit 2026-12-23: Caddy checked the password of a site itself: a hash of up to 46 MiB for every
+	// guess, as many at once as came, and nothing ever locked. A few hundred guesses took the memory
+	// of the server, and with Caddy went every site. The panel checks it now; asked of the real ones.
+	'a site with a password': async () => {
+		const { id } = await site('locked-site', { kind: 'static' });
+		await upload(
+			`/api/sites/${id}/archive?name=s.zip`,
+			zip('locked', { 'index.html': 'behind the password' })
+		);
+		await shows('locked-site.test', 'behind the password');
+		await action(`/sites/${id}?/rulesAuth`, { user: 'guest', password: SITE_PASSWORD });
+		const ask = (password, headers = {}) =>
+			visit('locked-site.test', '/?page=2', {
+				...(password === null ? {} : { authorization: basic(password) }),
+				...headers
+			});
+		const none = await until(async () => {
+			const r = await ask(null);
+			return r.status === 401 && r;
+		}, 'the site is still open to everybody');
+		must(
+			/^Basic realm=/.test(none.headers['www-authenticate'] ?? ''),
+			'the browser is not asked for a name and password'
+		);
+		must(!none.headers['set-cookie'], 'a cookie of the panel went to the visitor of a site');
+		const open = await ask(SITE_PASSWORD);
+		must(
+			open.status === 200 && open.body.includes('behind the password'),
+			`the right password: HTTP ${open.status}`
+		);
+		must(
+			(await ask(SITE_PASSWORD, { authorization: basic(SITE_PASSWORD, 'other') })).status === 401,
+			'another name got in'
+		);
+		must(
+			!/http_basic|"authentication"/.test(sh('cat /etc/caddy/atc.json')),
+			'Caddy still checks passwords itself'
+		);
+
+		// the way in to everything comes back after a crash, and has a ceiling
+		must(sh('systemctl show caddy -p Restart --value') === 'on-failure', 'Caddy is started once');
+		must(sh('systemctl show caddy -p MemoryMax --value') !== 'infinity', 'Caddy has no ceiling');
+		sh('systemctl kill -s KILL caddy');
+		await shows('zip-site.test', 'second', '/', 30_000);
+		must(Number(sh('systemctl show caddy -p NRestarts --value')) >= 1, 'not started again');
+
+		// guesses from two hundred addresses at once (the server behind a proxy that names them):
+		// one hash at a time, the rest is told to come back; Caddy stays small and the neighbour quick
+		const caddyMb = () => Number(sh('systemctl show caddy -p MemoryCurrent --value')) / 2 ** 20;
+		await action('/sites?/proxyRanges', { ranges: '127.0.0.1' });
+		try {
+			await until(
+				async () =>
+					(await ask(SITE_PASSWORD, { 'x-forwarded-for': '198.51.100.250' })).status === 200,
+				'the proxy in front is not believed'
+			);
+			const before = caddyMb();
+			let slowest = 0;
+			let peak = before;
+			let flooding = true;
+			const neighbour = (async () => {
+				while (flooding) {
+					const t = Date.now();
+					const r = await visit('zip-site.test');
+					must(r.status === 200, `the neighbour answers HTTP ${r.status} during the flood`);
+					slowest = Math.max(slowest, Date.now() - t);
+					peak = Math.max(peak, caddyMb());
+					await new Promise((done) => setTimeout(done, 50));
+				}
+			})();
+			const flood = await Promise.all(
+				Array.from({ length: 200 }, (_, i) =>
+					ask(`guess-${i}`, { 'x-forwarded-for': `198.51.100.${i}` })
+				)
+			);
+			flooding = false;
+			await neighbour;
+			const count = (status) => flood.filter((r) => r.status === status).length;
+			const said = `401: ${count(401)}, 503: ${count(503)}, of ${flood.length}`;
+			must(count(200) === 0, 'a guess got in');
+			must(count(401) + count(503) === flood.length, `other answers than 401 and 503 (${said})`);
+			must(count(401) >= 1 && count(401) <= 60, `guesses that were hashed: ${said}`);
+			must(count(503) >= 100, `guesses that were told to come back: ${said}`);
+			must(
+				flood.filter((r) => r.status === 503).every((r) => r.headers['retry-after']),
+				'not told when to come back'
+			);
+			must(peak - before < 150, `Caddy grew by ${Math.round(peak - before)} MB`);
+			must(slowest < 1000, `the neighbour took ${slowest} ms during the flood`);
+			// whoever is in already is not held up, and the right password still opens
+			must(
+				(await ask(SITE_PASSWORD, { 'x-forwarded-for': '198.51.100.251' })).status === 200,
+				'the right password after the flood'
+			);
+
+			// one address that goes on guessing is refused unseen, the right password included
+			let last;
+			for (let i = 0; i < 10; i++)
+				last = await ask(`again-${i}`, { 'x-forwarded-for': '203.0.113.9' });
+			must(last.status === 429 && Number(last.headers['retry-after']) > 800, `HTTP ${last.status}`);
+			must(
+				(await ask(SITE_PASSWORD, { 'x-forwarded-for': '203.0.113.9' })).status === 429,
+				'a locked address got in'
+			);
+			must(
+				(await ask(SITE_PASSWORD, { 'x-forwarded-for': '203.0.113.10' })).status === 200,
+				'the lock of one address keeps another out'
+			);
+			// an address written by the visitor in front of the proxy's is not believed
+			must(
+				(await ask(SITE_PASSWORD, { 'x-forwarded-for': '198.51.100.99, 203.0.113.9' })).status ===
+					429,
+				'a visitor chose their own address'
+			);
+		} finally {
+			await action('/sites?/proxyRanges', { ranges: '' });
+		}
+	},
 	'static site (GitHub)': async () => {
 		const { id } = await site('git-site', { kind: 'static' });
 		await action(`/sites/${id}?/source`, { url: STATIC.repo, branch: STATIC.branch });
@@ -189,6 +353,15 @@ const before = {
 		const { id } = await action('/apps?/create', { name: 'zip-app', sourceKind: 'archive' });
 		await action(`/apps/${id}?/env`, { env: 'GREETING=merhaba' });
 		for (const v of ['v1', 'v2']) await upload(`/api/apps/${id}/archive?name=a.zip`, appZip(v));
+		// audit 2026-12-23: the archive waited in a folder of the app's own, where the app's account
+		// could change it for a link before root opened it
+		const waits = '/var/cache/atc-server/deploy-uploads';
+		must(
+			sh(`stat -c '%a %U' ${waits} ${waits}/app-${id} | sort -u`) === '700 root',
+			"the folder uploaded archives wait in is not root's alone"
+		);
+		must(sh(`ls -A ${waits}/app-${id}`) === '', 'an archive stayed behind after its deploy');
+		must(sh(`ls -d /srv/apps/${id}/uploads 2>/dev/null`) === '', 'the app has an uploads folder');
 		await site('zip-app', { kind: 'app', appId: id });
 		await shows('zip-app.test', 'v2 merhaba true true');
 		const old = (await releases(`/apps/${id}`)).at(-1);
@@ -435,6 +608,13 @@ const after = {
 	'sites after a restart': async () => {
 		await shows('zip-site.test', 'first', '/', 180_000);
 		await shows('git-site.test', STATIC.text);
+		// Caddy is up before the panel it asks: closed until then, never open
+		const none = await visit('locked-site.test');
+		must([401, 502].includes(none.status), `without the password: HTTP ${none.status}`);
+		await shows('locked-site.test', 'behind the password', '/', 60_000, {
+			authorization: basic(SITE_PASSWORD)
+		});
+		must((await visit('locked-site.test')).status === 401, 'open without its password');
 	},
 	'apps after a restart': async () => {
 		await shows('zip-app.test', 'v1 merhaba true true', '/', 180_000);
@@ -462,6 +642,87 @@ const after = {
 		);
 		await shows('zip-app.test', 'v1 merhaba true true');
 		for (const project of PROJECTS) await shows(`${project.id}.test`, project.text);
+	},
+	// audit 2026-12-23: a panel without a domain had plain http and nothing else, where its session
+	// cookie reaches every port of the address. Caddy's own authority signs for the address
+	'HTTPS without a domain': async () => {
+		const address = new URL(origin()).hostname;
+		const pid = () => sh('systemctl show -P MainPID atc-panel');
+		/** The panel restarts a moment after it was told to move: the next question is for the new one. */
+		const restarted = async (from) => {
+			await until(() => pid() !== from && pid() !== '0', 'the panel did not restart');
+			await until(
+				async () => (await read('/api/health')).status === 200,
+				'the panel does not answer after it moved'
+			);
+		};
+		const move = async (tls) => {
+			const from = pid();
+			const out = await action('/sites?/panel', { domain: '', tls });
+			must(out.changed === true, `nothing moved: ${JSON.stringify(out)}`);
+			await restarted(from);
+			return out.origin;
+		};
+		const signIn = async () => {
+			await action('/login', { username: 'ostest', password: PASSWORD });
+			must((await page('/')).username === 'ostest', 'not signed in');
+		};
+		const plain = (path) =>
+			sh(`curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://${address}${path}`);
+		const setup = (flags) =>
+			sh(`cd /opt/atc-server/current && ${node} scripts/setup.mjs ${flags} 2>&1`);
+
+		must((await move('1')) === `https://${address}`, 'not at HTTPS under the address');
+		must(origin() === `https://${address}`, `the configuration says ${origin()}`);
+		// what was opened over plain http does not go on
+		must((await read('/api/jobs')).status === 401, 'a session of plain http is still open');
+		await signIn();
+		must(hasCookie('__Host-atc_session'), 'the session cookie is not bound to the host');
+		// the certificate is of Caddy's own authority, whose root the panel hands out
+		const root = '/root/os-test-root.crt';
+		const cert = await until(async () => {
+			const r = await read('/api/caddy/root-cert');
+			return r.status === 200 && r.text;
+		}, 'no root certificate to download');
+		must(cert.startsWith('-----BEGIN CERTIFICATE-----'), 'the download is no certificate');
+		writeFileSync(root, cert);
+		const secure = () =>
+			sh(`curl -fsS --cacert ${root} https://${address}/api/health`).includes('"ok":true');
+		await until(secure, 'no HTTPS under the address with a certificate of the own authority');
+		// nothing of the panel is left on plain http, and the sites keep theirs
+		must(
+			plain('/login') === `308 https://${address}/login`,
+			`plain http still has a page: ${plain('/login')}`
+		);
+		await shows('zip-site.test', 'first');
+		// its certificate is nothing to renew, to warn about or to delete among those of the domains
+		const { certs } = await page('/sites?tab=certificates');
+		must(
+			!(certs ?? []).some((c) => c.domain === address),
+			'the own certificate is among the domains'
+		);
+		// review: every update writes the configuration again; it wrote `http://` for the address
+		// while the cookies stayed marked for HTTPS, and nobody could sign in after an update
+		setup('--install --yes');
+		must(origin() === `https://${address}`, `an update wrote ${origin()}`);
+
+		// and back by the panel, as it was installed
+		must((await move('0')) === `http://${address}`, 'not back at plain http');
+		await signIn();
+		must(plain('/login').startsWith('200'), `not back on plain http: ${plain('/login')}`);
+
+		// whoever cannot reach port 443 from outside is locked out of the panel: the way back that
+		// the documentation names, from the server itself
+		await move('1');
+		await until(secure, 'no HTTPS under the address the second time');
+		const from = pid();
+		setup('--no-ssl --yes');
+		await restarted(from);
+		must(origin() === `http://${address}`, `the setup left ${origin()}`);
+		await signIn();
+		await until(() => plain('/login').startsWith('200'), 'the panel is not back on plain http');
+		// the panel loads Caddy with the sites again when it starts
+		await shows('zip-site.test', 'first');
 	},
 	'removing everything': async () => {
 		// a quick one is over with the answer, a longer one goes on as a job
@@ -571,6 +832,16 @@ const after = {
 		await until(closed, 'open after Docker started again', 120_000);
 		sh('docker rm -f os-guarded');
 		await shows('zip-site.test', 'first');
+		// audit 2026-12-23: the panel checked the password of a site; with the panel gone Caddy does
+		must(/Caddy kendisi denetler: locked-site/.test(said), `not said: ${said}`);
+		await shows('locked-site.test', 'behind the password', '/', 60_000, {
+			authorization: basic(SITE_PASSWORD)
+		});
+		must((await visit('locked-site.test')).status === 401, 'open without its password');
+		must(
+			(await visit('locked-site.test', '/', { authorization: basic('a guess') })).status === 401,
+			'a wrong password got in'
+		);
 		await shows('zip-app.test', 'v1 merhaba true true');
 		sh(`${uninstall} --stop-hosting`);
 		must(sh('systemctl is-active pm2-root || true') !== 'active', 'the apps still run');

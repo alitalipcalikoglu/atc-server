@@ -11,9 +11,12 @@ export async function nextPage(value: string | null | undefined): Promise<string
 }
 
 /** The sign-in page; it remembers where to return, except for the home page, where everyone lands. */
-export function loginPath(next: string): string {
+export function loginPath(next: string, moved = false): string {
 	const login = localizeHref('/login');
-	return next === localizeHref('/') || next === '/'
-		? login
-		: `${login}?next=${encodeURIComponent(next)}`;
+	const query = [
+		...(next === localizeHref('/') || next === '/' ? [] : [`next=${encodeURIComponent(next)}`]),
+		// the session was opened at another address (a panel on plain http keeps it there)
+		...(moved ? ['moved=1'] : [])
+	];
+	return query.length ? `${login}?${query.join('&')}` : login;
 }

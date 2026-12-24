@@ -5,7 +5,12 @@ import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
-import { AgentError, MAX_FRAME_BYTES, serverFrame } from '#lib/shared/agent/protocol.js';
+import {
+	AgentError,
+	FrameReader,
+	MAX_FRAME_BYTES,
+	serverFrame
+} from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -71,7 +76,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 class AgentClient {
 	private socket: Socket | null = null;
 	private connecting: Promise<Socket> | null = null;
-	private buffer = '';
+	private frames = new FrameReader();
 	private readonly pending = new Map<string, Pending>();
 
 	private connect(): Promise<Socket> {
@@ -99,19 +104,9 @@ class AgentClient {
 	}
 
 	private onData(chunk: string) {
-		this.buffer += chunk;
-		if (this.buffer.length > MAX_FRAME_BYTES) {
-			log.error('agent frame too large, dropping connection');
-			this.socket?.destroy();
-			return;
-		}
-		let nl: number;
-		while ((nl = this.buffer.indexOf('\n')) >= 0) {
-			const line = this.buffer.slice(0, nl);
-			this.buffer = this.buffer.slice(nl + 1);
-			if (!line.trim()) continue;
-			this.onFrame(line);
-		}
+		if (this.frames.push(chunk, (line) => this.onFrame(line))) return;
+		log.error('agent frame too large, dropping connection');
+		this.socket?.destroy();
 	}
 
 	private onFrame(line: string) {
@@ -154,7 +149,7 @@ class AgentClient {
 
 	private onClose() {
 		this.socket = null;
-		this.buffer = '';
+		this.frames = new FrameReader();
 		for (const [id, p] of this.pending) {
 			clearTimeout(p.timer);
 			p.reject(new AgentError('internal', 'agent connection closed'));

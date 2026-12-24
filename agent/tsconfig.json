@@ -9,6 +9,8 @@
 		"noUnusedParameters": true,
 		"noEmit": true,
 		"skipLibCheck": true,
+		"allowJs": true,
+		"checkJs": true,
 		"types": ["node"],
 		"allowImportingTsExtensions": true,
 		"rewriteRelativeImportExtensions": true,

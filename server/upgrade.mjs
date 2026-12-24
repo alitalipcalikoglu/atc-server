@@ -2,6 +2,7 @@
 // when this runs, so nothing a client sends may end the process: there is no handler for an uncaught
 // exception here, and a restart of the panel cuts every job that is running.
 import { isOwnOrigin } from './origin.mjs';
+import { withClientAddress } from './client-address.mjs';
 
 export const TERMINAL_PATH = '/ws/terminal';
 
@@ -23,14 +24,20 @@ export function upgradeTarget(target) {
 /**
  * The listener for the server's `upgrade` event.
  * @param {{
+ *   token: string | null,
  *   own: (req: import('node:http').IncomingMessage) => { origin?: string, host?: string | null, secure?: boolean },
  *   authorize: (req: import('node:http').IncomingMessage, signal: AbortSignal) => Promise<unknown>,
  *   accept: (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer, session: string | null) => void
- * }} o `authorize` is given up (its signal) when the client leaves before it answers; `accept` takes
+ * }} o `token` is what Caddy vouches for the forwarded address with (null in development);
+ *   `authorize` is given up (its signal) when the client leaves before it answers; `accept` takes
  *   the socket over (the WebSocket handshake)
  */
-export function terminalUpgrade({ own, authorize, accept }) {
+export function terminalUpgrade({ token, own, authorize, accept }) {
 	return (req, socket, head) => {
+		// an upgrade never passes the server's request listener: the address it names is settled
+		// here, or any local process named the one it liked (review: a session bound to its address
+		// opened a terminal from elsewhere, and the audit log said the administrator's own)
+		withClientAddress(req.headers, socket.remoteAddress, token);
 		// Node takes its own listener off the socket before it emits `upgrade`: a connection reset while
 		// the session is asked for was an 'error' event nobody listened to, which ends the process
 		const gone = () => socket.destroy();

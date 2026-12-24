@@ -569,6 +569,78 @@ export function checkNoticeText(path, text) {
 	);
 }
 
+// cookie-options: every cookie is written and removed through src/lib/server/auth/cookies.ts, where
+// its Secure flag follows SESSION_SECURE. A call anywhere else names its own options or none, and
+// SvelteKit then marks the cookie Secure: on a panel that runs on plain http the browser ignores the
+// line, a removal too. A cookie the browser's own script writes cannot follow the setting at all.
+export function checkCookies(path, text) {
+	const p = norm(path);
+	if (!p.startsWith('src/') || p === 'src/lib/server/auth/cookies.ts' || /\.spec\.ts$/.test(p))
+		return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		/\bcookies\.(?:set|delete)\(|\bdocument\.cookie\s*=/.test(line) &&
+		!isComment(line.trim()) &&
+		!allowed(lines, i, 'cookie-options')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'cookie-options',
+						message:
+							'write and remove cookies with setCookie/setReadableCookie/dropCookie (auth/cookies.ts)'
+					}
+				]
+			: []
+	);
+}
+
+/**
+ * The index after the bracket that closes the one at `open`. Text in quotes and patterns between
+ * slashes are passed over: a bracket in `'a)'` or in `/\)/` closes nothing.
+ */
+function closing(text, open) {
+	let depth = 0;
+	let quote = null;
+	for (let i = open; i < text.length; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === '\\') i++;
+			else if (quote === '/' && c === '[') i = text.indexOf(']', i + 1);
+			else if (c === quote) quote = null;
+			if (i < 0) return -1;
+		} else if (c === "'" || c === '"' || c === '`') quote = c;
+		// a slash where a value begins opens a pattern; anywhere else it divides
+		else if (c === '/' && /[(,=:[!&|?{};]\s*$/.test(text.slice(Math.max(0, i - 40), i)))
+			quote = '/';
+		else if (c === '(') depth++;
+		else if (c === ')' && --depth === 0) return i + 1;
+	}
+	return -1;
+}
+
+// strict-input: what a request brings to an API route (its query, its body) is read through a schema
+// that refuses a field it does not know (§6); `z.object({…})` alone passes it over in silence.
+export function checkLooseSchemas(path, text) {
+	const p = norm(path);
+	if (!/^src\/routes\/api\/.*\+server\.ts$/.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	const out = [];
+	for (const m of text.matchAll(/\bz\s*\.object\(/g)) {
+		const end = closing(text, m.index + m[0].length - 1);
+		if (end > 0 && /^\s*\.strict\(\)/.test(text.slice(end))) continue;
+		const i = text.slice(0, m.index).split('\n').length - 1;
+		if (isComment(lines[i].trim()) || allowed(lines, i, 'strict-input')) continue;
+		out.push({
+			path,
+			line: i + 1,
+			rule: 'strict-input',
+			message: 'a schema for what a request brings ends in .strict(): unknown fields are refused'
+		});
+	}
+	return out;
+}
+
 export function run(rootDir) {
 	const files = [];
 	walk(rootDir, join(rootDir, 'src'), files);
@@ -585,8 +657,11 @@ export function run(rootDir) {
 		out.push(...checkOsWords(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8')));
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
-		out.push(...checkSource(rel, readFileSync(abs, 'utf8')));
-		out.push(...checkNoticeText(rel, readFileSync(abs, 'utf8')));
+		const text = readFileSync(abs, 'utf8');
+		out.push(...checkSource(rel, text));
+		out.push(...checkNoticeText(rel, text));
+		out.push(...checkCookies(rel, text));
+		out.push(...checkLooseSchemas(rel, text));
 	}
 	return out;
 }

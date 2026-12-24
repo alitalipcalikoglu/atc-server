@@ -49,6 +49,41 @@ const steps = {
 		});
 		must(logs.includes('got:cd:default'), `the script was changed: ${logs.join(' | ')}`);
 	},
+	// audit 2026-12-23: every line a step wrote was a frame to the panel, however fast they came and
+	// whether or not the panel read them: the root agent's memory held what waited
+	'a step that writes faster than it is read': async () => {
+		logs = [];
+		const rss = () => Number(sh('ps -o rss= -p "$(systemctl show -p MainPID --value atc-agent)"'));
+		const before = rss();
+		const r = await call('job.runSteps', {
+			lockKey: 'os-test-flood',
+			user: 'root',
+			cwd: '/',
+			env: {},
+			path: [],
+			steps: [
+				{
+					name: 'flood',
+					cmd: 'bash',
+					args: ['-c', 'yes "a line that says nothing new" | head -n 4000000; echo the-end'],
+					timeoutMs: 120_000,
+					okCodes: [0]
+				}
+			],
+			stopOnError: true,
+			output: 'log'
+		});
+		must(r.ok, 'the step did not end well');
+		must(logs.at(-1) === 'the-end', `the last line is missing: ${logs.at(-1)}`);
+		must(
+			logs.some((l) => / lines left out: /.test(l)),
+			'nothing says how many lines were left out'
+		);
+		must(logs.length < 200_000, `${logs.length} of 4000000 lines were sent`);
+		// kilobytes: the agent holds a bounded part of what was written (130 MB)
+		must(rss() - before < 60_000, `the agent grew by ${rss() - before} kB`);
+		await call('agent.ping');
+	},
 	// audit 2026-12-23: the programs of root in front of a step had the application's variables;
 	// the loader obeyed LD_PRELOAD in each of them. It complains once in every program that has it.
 	'variables of an account in a job': async () => {
@@ -390,6 +425,28 @@ const steps = {
 			if ((await call('ssh.config')).port !== 22) await call('ssh.config.set', { port: 22 });
 			if (!(await call('firewall.status')).active) await call('firewall.set', { active: true });
 		}
+	},
+	// audit 2026-12-23: an agent ended in the middle of a backup left the password of the
+	// repository in its run folder, where nothing removed it until the server restarted
+	'what an ended agent left behind': async () => {
+		const run = '/run/atc-server';
+		const left = ['restic-0123456789ab', 'disk-0123456789ab', 'disk-old-0123456789ab'];
+		const lock = `${run}/restic-init-0123456789abcdef.lock`;
+		for (const name of left)
+			sh(`mkdir -m 700 ${run}/${name} && echo secret > ${run}/${name}/password`);
+		sh(`touch ${lock}`);
+		sh('systemctl restart atc-agent');
+		await until('the agent does not answer', () =>
+			call('agent.ping').then(
+				() => true,
+				() => false
+			)
+		);
+		await until('the folders of the agent before are still there', () =>
+			left.every((name) => sh(`ls -d ${run}/${name} 2>/dev/null || true`) === '')
+		);
+		must(sh(`ls ${lock}`) === lock, 'a lock file was taken for a work folder');
+		sh(`rm -f ${lock}`);
 	},
 	// a second port beside the panel's, and a setting that an earlier file decides
 	'ssh on two ports': async () => {

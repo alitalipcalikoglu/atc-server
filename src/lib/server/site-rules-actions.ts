@@ -8,21 +8,23 @@ import { parseForm } from '#lib/server/forms.js';
 import {
 	basicAuthInput,
 	canonicalMissing,
-	hashSitePassword,
 	maintenanceMessage,
 	parseAllow,
 	parseHeaders,
 	parsePaths,
 	parseRedirects,
+	putRulesBack,
+	readSiteRules,
 	saveSiteRules,
-	siteRules,
 	type LineProblem,
 	type Parsed,
 	type SiteRules
 } from '#lib/server/site-rules.js';
 import { listApps } from '#lib/server/apps.js';
 import { applyCaddy, getSite, parseDomains } from '#lib/server/sites.js';
+import { hashSitePassword } from '#lib/server/site-password.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
+import { EMPTY_RULES } from '#lib/server/caddy/config.js';
 import * as m from '#lib/paraglide/messages.js';
 
 type Outcome =
@@ -34,6 +36,7 @@ const problems: Record<LineProblem, () => string> = {
 	path: m.siterules_problem_path,
 	path_prefix: m.siterules_problem_path_prefix,
 	upstream: m.siterules_problem_upstream,
+	panel: m.siterules_problem_panel,
 	app: m.siterules_problem_app,
 	duplicate: m.siterules_problem_duplicate,
 	target: m.siterules_problem_target,
@@ -65,7 +68,9 @@ async function apply(
 	requireSudo(event);
 	const row = getSite(event.params.id ?? '');
 	if (!row) return fail(kind);
-	const before = siteRules(row);
+	const before = readSiteRules(row);
+	// nothing is written over rules that cannot be read: what they were would be lost for good
+	if (!before) return { kind, ok: false, error: m.siterules_unreadable_save() };
 	const actor = event.locals.user!.username;
 	saveSiteRules(row.id, change(before));
 	try {
@@ -82,6 +87,33 @@ async function apply(
 
 export function siteRulesActions() {
 	return {
+		/**
+		 * The way out for rules that cannot be read: all of them go, the site opens as one without
+		 * rules. Only for such a site; readable rules are changed one by one.
+		 */
+		rulesReset: async (event: RequestEvent): Promise<Outcome> => {
+			requireSudo(event);
+			const parsed = await parseForm(event.request, z.object({}).strict());
+			const row = getSite(event.params.id ?? '');
+			if (!parsed.data || !row) return fail('reset');
+			if (readSiteRules(row) !== null)
+				return { kind: 'reset', ok: false, error: m.siterules_reset_readable() };
+			const actor = event.locals.user!.username;
+			const kept = row.rules;
+			saveSiteRules(row.id, EMPTY_RULES);
+			try {
+				await applyCaddy();
+			} catch (err) {
+				// as it was: still closed, and still there to be looked at
+				putRulesBack(row.id, kept);
+				const error = err instanceof Error ? err.message : String(err);
+				audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
+				return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };
+			}
+			audit(actor, 'sites.rules.reset', row.id, undefined, event.getClientAddress());
+			return { kind: 'reset', ok: true };
+		},
+
 		rulesRedirects: async (event: RequestEvent): Promise<Outcome> => {
 			const parsed = await parseForm(
 				event.request,

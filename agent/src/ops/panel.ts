@@ -20,6 +20,7 @@ import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { sessionSecure } from '../../../scripts/lib/env.mjs';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
 export const PANEL_ENV_FILE = process.env.PANEL_ENV_FILE ?? '/etc/atc-server/panel.env';
@@ -61,14 +62,19 @@ export function primaryIp(): string {
 	return '127.0.0.1';
 }
 
+/**
+ * Where the panel is opened. Without a domain that is the server's address; over HTTPS there too
+ * when asked (Caddy serves it with a certificate of its own authority, which a browser has to be
+ * told to trust).
+ */
 export function originFor(domain: string | null, tls: boolean, fallbackHost: string): string {
-	return domain ? `${tls ? 'https' : 'http'}://${domain}` : `http://${fallbackHost}`;
+	return `${tls ? 'https' : 'http'}://${domain || fallbackHost}`;
 }
 
 export function describeOrigin(env: Record<string, string>) {
 	const origin = env.ORIGIN ?? '';
 	const domain = env.DOMAIN?.trim() || null;
-	return { origin, domain, tls: env.SESSION_SECURE === 'true' };
+	return { origin, domain, tls: sessionSecure(env.SESSION_SECURE) };
 }
 
 defineOp('panel.config.get', async () => {
@@ -82,12 +88,11 @@ defineOp('panel.config.set', async ({ domain, tls, fallbackHost }) => {
 	const text = await readFile(PANEL_ENV_FILE, 'utf8').catch(() => {
 		throw new AgentError('not_found', `${PANEL_ENV_FILE} missing`);
 	});
-	const secure = Boolean(domain) && tls;
-	const origin = originFor(domain, secure, fallbackHost ?? primaryIp());
+	const origin = originFor(domain, tls, fallbackHost ?? primaryIp());
 	const next = patchEnvText(text, {
 		ORIGIN: origin,
 		DOMAIN: domain ?? '',
-		SESSION_SECURE: String(secure)
+		SESSION_SECURE: String(tls)
 	});
 	const st = await stat(PANEL_ENV_FILE);
 	const tmp = `${PANEL_ENV_FILE}.tmp`;

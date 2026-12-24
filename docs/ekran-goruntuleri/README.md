@@ -62,6 +62,18 @@
 
 ![Siteler › Ön vekil](siteler-on-vekil.webp)
 
+## Siteler › Cloudflare'e güven
+
+![Siteler › Cloudflare'e güven](siteler-cloudflare-guveni.webp)
+
+## Siteler › Cloudflare istemci sertifikası
+
+![Siteler › Cloudflare istemci sertifikası](siteler-cloudflare-sertifikasi.webp)
+
+## Siteler › Panel adresi
+
+![Siteler › Panel adresi](siteler-panel-adresi.webp)
+
 ## Uygulamalar
 
 ![Uygulamalar](uygulamalar.webp)

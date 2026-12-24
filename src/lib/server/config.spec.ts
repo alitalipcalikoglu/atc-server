@@ -39,6 +39,22 @@ describe('parseConfig', () => {
 		expect(c.PORT).toBe(4000);
 	});
 
+	// audit 2026-12-23: the panel took `1`, its own server, the agent and the setup only `true`
+	it('reads SESSION_SECURE as every other part does, and refuses what means nothing', () => {
+		const at = (value: string | undefined) =>
+			parseConfig({ NODE_ENV: 'production', APP_KEY: KEY, SESSION_SECURE: value }).SESSION_SECURE;
+		expect([at('true'), at('1'), at('false'), at('0'), at(''), at(undefined)]).toEqual([
+			true,
+			true,
+			false,
+			false,
+			true,
+			true
+		]);
+		expect(() => at('yes')).toThrow(/SESSION_SECURE is "yes"/);
+		expect(parseConfig({ SESSION_SECURE: '' }).SESSION_SECURE).toBe(false);
+	});
+
 	// review (whole-project analysis): one stray variable would have shown made-up data on a live server
 	it('refuses the stand-ins of the E2E runs in production, and only one place asks for them', () => {
 		const env = { NODE_ENV: 'production', APP_KEY: KEY, DATA_DIR: '/data' };

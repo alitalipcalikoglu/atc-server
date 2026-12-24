@@ -93,6 +93,26 @@ show_vpn_rules() {
 	printf '%s\n' "$rules" | sed -e "s/ comment 'atc-vpn'\$//" -e 's/^ufw /    ufw delete /'
 }
 
+# The password of a site was checked by the panel, which Caddy asked before it served anything of
+# the site: with the panel gone such a site would answer nobody. Caddy checks those passwords
+# itself from here on (caddy-standalone.mjs), without the limits the panel kept.
+CADDY_CONFIG="$ROOT/etc/caddy/atc.json"
+keep_site_passwords() {
+	local node sites
+	[ -s "$CADDY_CONFIG" ] || return 0
+	node="$ROOT/opt/atc-server/runtime/node/bin/node"
+	[ -x "$node" ] || node="$(command -v node || true)"
+	if [ -z "$node" ] || ! sites=$("$node" "$(dirname "$(readlink -f "$0")")/caddy-standalone.mjs" "$CADDY_CONFIG"); then
+		echo "Parola korumalı siteler panel olmadan açılmaz: parolayı panel denetliyordu ve Caddy yapılandırması çevrilemedi."
+		return 0
+	fi
+	[ -n "$sites" ] || return 0
+	systemctl reload caddy >/dev/null 2>&1 || systemctl restart caddy >/dev/null 2>&1 ||
+		log "Caddy yeni yapılandırmayı almadı: journalctl -u caddy"
+	echo "Parola korumalı sitelerin parolasını bundan sonra Caddy kendisi denetler: $sites"
+	echo "  Yanlış denemeleri sınırlayan ve adresi kilitleyen panel artık yok."
+}
+
 hosting="" yes=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -126,6 +146,7 @@ log "Panel ve ajan"
 for name in atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
 keep_pending_changes
 keep_vpn_guards
+[ -n "$hosting" ] || keep_site_passwords
 
 if [ -n "$hosting" ]; then
 	log "Zamanlanmış görevler"

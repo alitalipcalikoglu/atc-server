@@ -97,14 +97,23 @@ export interface InjectedSession {
 	ip: string;
 }
 
-/** Insert a session row directly (no second factor needed) and return its cookie token. */
+/** An address no browser of these tests comes from: for a session that is only looked at. */
+export function elsewhere(): string {
+	const [a, b, c] = randomBytes(3);
+	return `10.${a}.${b}.${c}`;
+}
+
+/**
+ * Insert a session row directly (no second factor needed) and return its cookie token. Its address
+ * is the one the browser comes from: on plain http, which these tests run on, a session is bound to
+ * the address it was opened at.
+ */
 export function injectSession(
-	userAgent = 'Mozilla/5.0 (Windows NT 10.0) Firefox/120.0'
+	userAgent = 'Mozilla/5.0 (Windows NT 10.0) Firefox/120.0',
+	ip = '127.0.0.1'
 ): InjectedSession {
 	const token = randomBytes(32).toString('base64url');
 	const id = createHash('sha256').update(token).digest('hex');
-	const [a, b, c] = randomBytes(3);
-	const ip = `10.${a}.${b}.${c}`;
 	const now = new Date().toISOString();
 	withDb((db) =>
 		db

@@ -90,5 +90,11 @@ export const caddyOps = {
 			.strict(),
 		result: z.object({ ok: z.literal(true), dir: z.string() })
 	},
-	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) }
+	'caddy.reload': { params: z.object({}).strict(), result: z.object({ ok: z.literal(true) }) },
+	'caddy.authority': {
+		// The root certificate of Caddy's own authority (it signs what no public authority does: the
+		// panel under an address); null while Caddy has not made one.
+		params: z.object({}).strict(),
+		result: z.object({ pem: z.string().max(16_384).nullable() })
+	}
 } as const;

@@ -36,6 +36,10 @@ import type {
 	ResticRepo,
 	ResticSnapshot
 } from '../../../src/lib/shared/agent/ops.ts';
+import { LINE_PARSED, Lines } from '../lines.ts';
+
+/** The most of restic's output that is kept, and with it the longest line of it. */
+const OUTPUT_MAX = 16 * 1024 * 1024;
 
 export const RESTIC_VERSION = '0.20.0';
 export const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
@@ -305,28 +309,15 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			};
 			const timer = setTimeout(term, o.timeoutMs);
 			o.signal?.addEventListener('abort', term, { once: true });
-			let outBuf = '';
 			let readFailed: Error | null = null;
-			child.stdout.setEncoding('utf8');
-			child.stdout.on('data', (c: string) => {
-				if (o.onStdout) {
-					if (readFailed) return;
-					try {
-						o.onStdout(c);
-					} catch (e) {
-						readFailed = e instanceof Error ? e : new Error('reading the output failed');
-						term();
-					}
-					return;
-				}
-				outBuf += c;
-				let nl: number;
-				while ((nl = outBuf.indexOf('\n')) >= 0) {
-					const line = outBuf.slice(0, nl).trim();
-					outBuf = outBuf.slice(nl + 1);
-					if (!line) continue;
+			// one line of restic can be a whole list (every snapshot): the bound of a line is the
+			// bound of the output itself, and a longer one arrives in pieces that parse as nothing
+			const outLines = new Lines(
+				(raw) => {
+					const line = raw.trim();
+					if (!line) return;
 					// progress arrives every second, for days if need be
-					if (!line.startsWith('{"message_type":"status"') && stdout.length < 16 * 1024 * 1024)
+					if (!line.startsWith('{"message_type":"status"') && stdout.length < OUTPUT_MAX)
 						stdout += line + '\n';
 					if (o.onJson && line.startsWith('{')) {
 						try {
@@ -335,17 +326,24 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 							/* not json */
 						}
 					}
+				},
+				{ max: OUTPUT_MAX }
+			);
+			if (o.onStdout) child.stdout.setEncoding('utf8');
+			child.stdout.on('data', (c: string | Buffer) => {
+				if (typeof c !== 'string') return void outLines.pushBytes(c);
+				if (readFailed) return;
+				try {
+					o.onStdout?.(c);
+				} catch (e) {
+					readFailed = e instanceof Error ? e : new Error('reading the output failed');
+					term();
 				}
 			});
-			let errBuf = '';
-			child.stderr.setEncoding('utf8');
-			child.stderr.on('data', (c: string) => {
-				errBuf += c;
-				let nl: number;
-				while ((nl = errBuf.indexOf('\n')) >= 0) {
-					const line = errBuf.slice(0, nl).trim();
-					errBuf = errBuf.slice(nl + 1);
-					if (!line) continue;
+			const errLines = new Lines(
+				(raw) => {
+					const line = raw.trim();
+					if (!line) return;
 					stderr = (stderr + line + '\n').slice(-64 * 1024);
 					if (line.startsWith('{')) {
 						try {
@@ -356,14 +354,16 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 							};
 							if (j.message_type === 'exit_error') exitError = { code: j.code, message: j.message };
 							else if (j.message_type === 'error') o.onStderr?.(j.message ?? line);
-							continue;
+							return;
 						} catch {
 							/* fall through */
 						}
 					}
 					o.onStderr?.(line);
-				}
-			});
+				},
+				{ max: LINE_PARSED }
+			);
+			child.stderr.on('data', (c: Buffer) => errLines.pushBytes(c));
 			child.on('error', (e: NodeJS.ErrnoException) => {
 				clearTimeout(timer);
 				reject(
@@ -374,7 +374,9 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 				clearTimeout(timer);
 				o.signal?.removeEventListener('abort', term);
 				if (readFailed) return reject(readFailed);
-				if (outBuf.trim()) stdout += outBuf;
+				// what came without a line end
+				outLines.end();
+				errLines.end();
 				resolve({ code: code ?? 1, stdout, stderr, exitError });
 			});
 		});

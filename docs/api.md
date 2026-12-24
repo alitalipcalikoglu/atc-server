@@ -32,9 +32,11 @@ Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzin
 
 - Taban yol `/api/v1`. Örnek: `https://panel.example.com/api/v1/sites`.
 - Anahtar her istekte `Authorization: Bearer atc_...` başlığında gider. Tarayıcı oturumu çerezi kabul edilmez; CSRF gerekmez.
-- İstek ve yanıt gövdesi JSON'dur. Gövde en çok 64 KB; fazlası 413 alır. Gövdedeki bilinmeyen alanlar reddedilir (400).
+- İstek ve yanıt gövdesi JSON'dur. Gövde en çok 64 KB; fazlası 413 alır. Gövdedeki ve adresteki (`?limit=`, `?after=`) bilinmeyen alanlar reddedilir (400); sorgu alanı tanımlamayan bir uç noktaya sorgu alanı gönderilmez.
 - Dağıtma ve yedek gibi uzun işler bir `jobId` döndürür; `GET /api/v1/jobs/{id}` ile durumu ve günlüğü okunur (`?after=` kaçıncı satırdan itibaren okunacağını verir).
-- Hata yanıtı `{"error": "..."}` biçimindedir. Başlıca kodlar: 401 (anahtar yok, geçersiz ya da süresi dolmuş), 403 (izin ya da adres), 404, 405, 429.
+- Hata yanıtı `{"error": "..."}` biçimindedir. Başlıca kodlar: 400 (geçersiz ya da bilinmeyen alan), 401 (anahtar yok, geçersiz ya da süresi dolmuş), 403 (izin ya da adres), 404 (olmayan yol ya da kayıt), 405, 409, 429.
+- Olmayan bir uygulama ya da site kimliğine yapılan istek, okuma da yazma da olsa 404 döner (izin varsa). Statik olmayan bir sitenin dağıtımı 409 ve `not_a_static_site` alır: öyle bir site kendi uygulaması olarak dağıtılır.
+- Adresteki kimlik harf ya da rakamla başlar ve yalnız harf, rakam, `_`, `.`, `:`, `-` içerir; başka bir karakter 400 alır.
 
 ## Liste sayfalama
 

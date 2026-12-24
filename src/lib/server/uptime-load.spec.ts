@@ -4,8 +4,6 @@
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 
@@ -31,10 +29,7 @@ import {
 	uptimeSettled,
 	type Prober
 } from './uptime.js';
-
-// a full collection before each reading, so the numbers show what is kept, not garbage not yet freed
-setFlagsFromString('--expose-gc');
-const gc = runInNewContext('gc') as () => void;
+import { fullGc } from '#lib/shared/node/full-gc.js';
 
 const TARGETS = 500;
 // now, as the results carry the real time: a fixed date would pass one day and nothing would be due
@@ -124,11 +119,11 @@ describe(`uptime with ${TARGETS} targets`, () => {
 	it('checks every target each round with bounded concurrency and flat memory', async () => {
 		addChecks(TARGETS, 5_000);
 		const rounds: { queued: number; ms: number; peak: number; rss: number; heap: number }[] = [];
-		gc();
+		fullGc();
 		const before = process.memoryUsage();
 		for (let i = 0; i < 5; i++) {
 			const r = await round(new Date(t0.getTime() + i * 60_000));
-			gc();
+			fullGc();
 			const mem = process.memoryUsage();
 			rounds.push({
 				...r,

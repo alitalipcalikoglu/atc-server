@@ -21,6 +21,8 @@ import { makeStepRunner, type AgentLike, type JobStep } from '#lib/server/deploy
 import { sharedSteps, unmovedStep } from '#lib/server/shared-paths.js';
 
 const MAX_FILES = 2000;
+/** Lines of one step that are kept: the files that are looked at and the answers of the other step. */
+const MAX_LINES = MAX_FILES + 1000;
 /** Anywhere in a release: what package managers, frameworks and build tools keep there on purpose. */
 const SKIP_NAMES = [
 	'node_modules',
@@ -125,14 +127,18 @@ async function ask(
 			env: {},
 			path: [],
 			steps,
-			stopOnError: true
+			stopOnError: true,
+			output: 'all'
 		},
 		{
 			timeoutMs: steps.reduce((sum, s) => sum + s.timeoutMs, 10_000),
 			onEvent: (event, data) => {
 				const l = data as LogLine;
 				if (event !== 'log' || l.stream !== 'out') return;
-				out.set(l.step, [...(out.get(l.step) ?? []), l.line]);
+				const lines = out.get(l.step);
+				// more than is looked at is not kept (a release with a million new files)
+				if (!lines) out.set(l.step, [l.line]);
+				else if (lines.length < MAX_LINES) lines.push(l.line);
 			}
 		}
 	);

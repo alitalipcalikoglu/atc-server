@@ -12,7 +12,8 @@ import { runInWorker, WORKER_OPS } from './worker-process.ts';
 import { isOpName } from '../../src/lib/shared/agent/ops.ts';
 import {
 	AgentError,
-	MAX_FRAME_BYTES,
+	FrameReader,
+	frameLine,
 	requestFrame,
 	type ServerFrame
 } from '../../src/lib/shared/agent/protocol.ts';
@@ -25,8 +26,18 @@ export type ServerOptions = {
 	gid?: number;
 };
 
+/** When a frame that was too long was last written down: one line a minute says enough. */
+let tooLongAt = 0;
+
 function send(sock: Socket, frame: ServerFrame) {
-	if (!sock.destroyed && sock.writable) sock.write(JSON.stringify(frame) + '\n');
+	if (sock.destroyed || !sock.writable) return;
+	const line = frameLine(frame, () => {
+		const now = Date.now();
+		if (now - tooLongAt < 60_000) return;
+		tooLongAt = now;
+		log.warn({ id: frame.id, kind: 'event' in frame ? frame.event : 'answer' }, 'frame too long');
+	});
+	if (line !== null) sock.write(line);
 }
 
 function toAgentError(err: unknown): AgentError {
@@ -202,21 +213,14 @@ export const MAX_INFLIGHT = 1024;
 
 function attach(sock: Socket) {
 	sock.setEncoding('utf8');
-	let buffer = '';
+	// every operation that waits for the panel to read listens for it (output-flow.ts)
+	sock.setMaxListeners(0);
+	const frames = new FrameReader();
 	const inflight = new Map<string, AbortController>();
 	sock.on('data', (chunk: string) => {
-		buffer += chunk;
-		if (buffer.length > MAX_FRAME_BYTES) {
-			log.warn('client frame too large, closing');
-			sock.destroy();
-			return;
-		}
-		let nl: number;
-		while ((nl = buffer.indexOf('\n')) >= 0) {
-			const line = buffer.slice(0, nl);
-			buffer = buffer.slice(nl + 1);
-			if (line.trim()) void handleLine(sock, line, inflight);
-		}
+		if (frames.push(chunk, (line) => void handleLine(sock, line, inflight))) return;
+		log.warn('client frame too large, closing');
+		sock.destroy();
 	});
 	sock.on('close', () => {
 		for (const ac of inflight.values()) ac.abort();

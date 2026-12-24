@@ -7,6 +7,10 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import type { OpContext } from './ops/registry.ts';
+import { textBounded } from './bounded-body.ts';
+
+/** A list of checksums is a line for each file of a release. */
+const SUMS_MAX = 1024 * 1024;
 
 /** `amd64` / `arm64`, as Go projects name their assets. */
 export function goArch(machine: string): 'amd64' | 'arm64' {
@@ -40,7 +44,7 @@ export async function downloadVerified(
 	if (!expected) {
 		const sums = await fetch(`${base}/SHA256SUMS`, { signal: ctx.signal });
 		if (!sums.ok) throw new AgentError('exec_failed', `SHA256SUMS: HTTP ${sums.status}`);
-		expected = findSum(await sums.text(), file);
+		expected = findSum(await textBounded(sums, SUMS_MAX, 'SHA256SUMS'), file);
 	}
 	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
 	const res = await fetch(`${base}/${file}`, { signal: ctx.signal });

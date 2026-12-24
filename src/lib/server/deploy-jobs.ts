@@ -1,15 +1,16 @@
 // Deploys as panel jobs: one running deploy per target, log lines streamed through the job registry
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
-// receive the upload under <dir>/uploads, then run like any other deploy.
+// receive the upload in a folder only root enters, then run like any other deploy.
 import { fake } from '#lib/server/fake.js';
 import { fakeProcessNames, fakeSetProcess } from '#lib/server/app-runtime.js';
-import { getApp, appDir, type AppRow } from '#lib/server/apps.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { getApp, type AppRow } from '#lib/server/apps.js';
 import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/deploy.js';
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
 import { invalidateListings } from '#lib/server/files-view.js';
 import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
-import { runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
+import { runSiteDeploy } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
@@ -30,8 +31,18 @@ export const archiveName = z
 	.max(120)
 	.regex(/^[A-Za-z0-9._-]+\.(zip|tar\.gz|tgz|tar)$/, 'archive name');
 
-export const uploadsDir = (target: DeployTarget, id: string) =>
-	`${target === 'app' ? appDir(id) : siteDir(id)}/uploads`;
+/**
+ * Where an uploaded archive waits for its deploy: a folder only root enters.
+ *
+ * audit 2026-12-23: it waited in `uploads` of the app's own folder, which the app's account writes
+ * to. Between the upload and the moment root opened it, that account could put a link to an archive
+ * only root reads in its place (or make the whole folder one), and was handed the content as its
+ * next release.
+ */
+export const DEPLOY_UPLOADS = '/var/cache/atc-server/deploy-uploads';
+export const uploadsDir = (target: DeployTarget, id: string) => `${DEPLOY_UPLOADS}/${target}-${id}`;
+/** An archive nobody deployed (the panel was restarted in between) is removed after this long. */
+export const UPLOAD_KEPT_MS = 24 * 3_600_000;
 
 /** Unique path for an uploaded archive, keeping the extension the agent sniffs on. */
 export function archivePath(
@@ -113,7 +124,8 @@ export function startDeploy(
 	target: DeployTarget,
 	id: string,
 	opts: DeployJobOptions,
-	runners: Runners = defaultRunners
+	runners: Runners = defaultRunners,
+	a: AgentLike = agent
 ): Job {
 	const row = target === 'app' ? getApp(id) : getSite(id);
 	if (!row) throw new Error(`${target} not found`);
@@ -123,17 +135,28 @@ export function startDeploy(
 		deployJobKind(target, id),
 		async (emit, signal) => {
 			const run = { ...opts, signal };
-			const outcome =
-				target === 'app'
-					? await runners.app(row as AppRow, run, emit)
-					: await runners.site(row as SiteRow, run, emit);
-			if (opts.recovery) invalidateListings();
-			else announce(target, row.name, outcome, id);
-			if (outcome.status !== 'ok') throw new DeployFailed(outcome);
-			return outcome;
+			try {
+				const outcome =
+					target === 'app'
+						? await runners.app(row as AppRow, run, emit)
+						: await runners.site(row as SiteRow, run, emit);
+				if (opts.recovery) invalidateListings();
+				else announce(target, row.name, outcome, id);
+				if (outcome.status !== 'ok') throw new DeployFailed(outcome);
+				return outcome;
+			} finally {
+				// the archive has done its part, whatever became of the deploy
+				if (opts.archivePath) await dropArchive(opts.archivePath, a);
+			}
 		},
 		{ exclusive: true, cancellable: !opts.recovery }
 	);
+}
+
+/** Removes an uploaded archive; only ever a file in the folder they wait in. */
+async function dropArchive(path: string, a: AgentLike): Promise<void> {
+	if (fake() || !path.startsWith(`${DEPLOY_UPLOADS}/`)) return;
+	await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
 }
 
 export class DeployFailed extends Error {
@@ -143,19 +166,42 @@ export class DeployFailed extends Error {
 	}
 }
 
-/** Streams an uploaded archive to <dir>/uploads and starts the archive deploy. */
+/** Streams an uploaded archive to the folder they wait in and starts the archive deploy. */
 export async function uploadAndDeploy(
 	target: DeployTarget,
 	id: string,
 	body: ReadableStream<Uint8Array>,
 	meta: { name: string; size: number; actor: string },
-	deps: { upload?: typeof uploadFromBody; start?: typeof startDeploy } = {}
+	deps: { upload?: typeof uploadFromBody; start?: typeof startDeploy; agent?: AgentLike } = {}
 ): Promise<Job> {
+	const a = deps.agent ?? agent;
 	const path = archivePath(target, id, archiveName.parse(meta.name));
+	const dir = uploadsDir(target, id);
+	// made by root for root alone; a folder that is already there keeps what it is
+	await a.call('fs.mkdir', { path: dir, mode: 0o700 });
+	await a.call('fs.chmod', { path: DEPLOY_UPLOADS, mode: 0o700, recursive: false });
+	await a.call('fs.chmod', { path: dir, mode: 0o700, recursive: false });
+	await sweepUploads(dir, a);
 	await (deps.upload ?? uploadFromBody)(body, { path, size: meta.size, overwrite: false });
-	return (deps.start ?? startDeploy)(target, id, {
-		kind: 'archive',
-		actor: meta.actor,
-		archivePath: path
-	});
+	try {
+		return (deps.start ?? startDeploy)(target, id, {
+			kind: 'archive',
+			actor: meta.actor,
+			archivePath: path
+		});
+	} catch (e) {
+		// no deploy began (one is running): nothing would ever remove it
+		await dropArchive(path, a);
+		throw e;
+	}
+}
+
+/** Archives of this target that no deploy took: the panel ended between the upload and its job. */
+async function sweepUploads(dir: string, a: AgentLike, now = Date.now()): Promise<void> {
+	const listed = await a.call('fs.list', { path: dir, hidden: true }).catch(() => null);
+	const old = (listed?.entries ?? [])
+		.filter((e) => e.type === 'file' && now - Date.parse(e.mtime) > UPLOAD_KEPT_MS)
+		.map((e) => `${dir}/${e.name}`);
+	if (old.length > 0)
+		await a.call('fs.delete', { paths: old, recursive: false }).catch(() => undefined);
 }

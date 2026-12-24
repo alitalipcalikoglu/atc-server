@@ -1,0 +1,99 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({
+	rules: null as string | null,
+	caddy: (): Promise<string[]> => Promise.resolve([]),
+	applied: 0,
+	audits: [] as string[]
+}));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/audit.js', () => ({
+	audit: (_actor: string, action: string) => state.audits.push(action)
+}));
+vi.mock('#lib/server/apps.js', () => ({ listApps: () => [] }));
+vi.mock('#lib/server/sites.js', () => ({
+	getSite: (id: string) =>
+		id === 'shop' ? { id, rules: state.rules, domains: '["shop.test"]' } : undefined,
+	parseDomains: () => ['shop.test'],
+	applyCaddy: () => {
+		state.applied++;
+		return state.caddy();
+	}
+}));
+vi.mock('#lib/server/site-rules.js', async (orig) => ({
+	...(await orig<typeof import('#lib/server/site-rules.js')>()),
+	saveSiteRules: (_id: string, rules: unknown) => {
+		state.rules = JSON.stringify(rules);
+	},
+	putRulesBack: (_id: string, stored: string | null) => {
+		state.rules = stored;
+	}
+}));
+
+const { siteRulesActions } = await import('./site-rules-actions.js');
+const { EMPTY_RULES } = await import('./caddy/config.js');
+const actions = siteRulesActions();
+
+const post = (fields: Record<string, string>) =>
+	({
+		params: { id: 'shop' },
+		request: new Request('https://panel.test/sites/shop', {
+			method: 'POST',
+			body: new URLSearchParams(fields)
+		}),
+		locals: { user: { username: 'admin' } },
+		getClientAddress: () => '203.0.113.9'
+	}) as unknown as Parameters<typeof actions.rulesReset>[0];
+
+const DAMAGED = JSON.stringify({ auth: { user: 'bob', hash: 'x' }, allow: 'everyone' });
+
+beforeEach(() => {
+	state.rules = DAMAGED;
+	state.caddy = () => Promise.resolve([]);
+	state.applied = 0;
+	state.audits = [];
+});
+
+// audit 2026-12-23: a rule saved for a site whose rules could not be read began from "no rules" and
+// wrote over what was stored: the password and the address list were gone for good
+describe('the rules of a site that cannot be read', () => {
+	it('are never written over by a rule that is saved', async () => {
+		for (const save of [
+			() => actions.rulesAllow(post({ allow: '10.0.0.0/8' })),
+			() => actions.rulesAuthClear(post({})),
+			() => actions.rulesPaths(post({ paths: '/api 10.0.0.5:80' })),
+			() => actions.rulesHeaders(post({ headers: 'X-A: b' }))
+		]) {
+			const answer = await save();
+			expect(answer).toMatchObject({ ok: false });
+			expect((answer as { error: string }).error).toMatch(/okunamıyor|cannot be read/);
+		}
+		expect(state.rules).toBe(DAMAGED);
+		expect(state.applied).toBe(0);
+		expect(state.audits).toEqual([]);
+	});
+
+	it('are removed only when asked to, and the site opens without rules', async () => {
+		expect(await actions.rulesReset(post({}))).toEqual({ kind: 'reset', ok: true });
+		expect(state.rules).toBe(JSON.stringify(EMPTY_RULES));
+		expect(state.applied).toBe(1);
+		expect(state.audits).toEqual(['sites.rules.reset']);
+		// rules that can be read are changed one by one, never thrown away at once
+		state.rules = JSON.stringify({ ...EMPTY_RULES, allow: ['10.0.0.0/8'] });
+		expect(await actions.rulesReset(post({}))).toMatchObject({ kind: 'reset', ok: false });
+		expect((JSON.parse(state.rules) as { allow: string[] }).allow).toEqual(['10.0.0.0/8']);
+		expect(state.applied).toBe(1);
+	});
+
+	it('stay as they were when Caddy refuses the reset', async () => {
+		state.caddy = () => Promise.reject(new Error('caddy says no'));
+		const answer = await actions.rulesReset(post({}));
+		expect(answer).toMatchObject({ kind: 'reset', ok: false });
+		expect(state.rules).toBe(DAMAGED);
+		expect(state.audits).toEqual(['sites.rules.reset.failed']);
+		// no stray field starts it
+		state.caddy = () => Promise.resolve([]);
+		expect(await actions.rulesReset(post({ extra: '1' }))).toMatchObject({ ok: false });
+		expect(state.rules).toBe(DAMAGED);
+	});
+});

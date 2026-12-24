@@ -2,6 +2,60 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.4] - 2026-12-24
+
+Bu sürüm panelin web yüzündeki, sitelerin önündeki vekildeki ve dışarıdan gelen girdilerdeki güvenlik açıklarını kapatır; alan adı olmayan paneller için HTTPS seçeneği getirir.
+
+### Güvenlik
+
+- Parola korumalı bir siteye art arda gönderilen yanlış parolalar sunucunun belleğini tüketip Caddy'yi, onunla birlikte bütün siteleri ve panele giden yolu durdurabiliyordu. Artık site parolasını panel denetliyor: aynı anda tek parola hesaplanıyor, bir adres 15 dakikada 10 yanlış denemeden sonra 15 dakika reddediliyor ve denemeler “Site parolası denemeleri” bildirimiyle haber veriliyor. Caddy beklenmedik biçimde durursa kendiliğinden yeniden başlıyor ve sunucu belleğinin yarısından fazlasını kullanamıyor.
+- Statik sitelerde `.env.local`, `.env.production`, `.npmrc` gibi adı noktayla başlayan dosyalar yayınlanıyordu. Artık noktayla başlayan her dosya ve klasör gizli; yalnız en üstteki `.well-known` klasörü açık.
+- Cloudflare'in adreslerine her kurulumda güveniliyordu: Cloudflare kullanmayan bir sunucuda bile, Cloudflare üzerinden istek gönderebilen biri ziyaretçi adresini dilediği gibi yazabiliyor; sitelerin izin listelerini, giriş sınırlarını ve API anahtarlarının adres kısıtını aşabiliyor, denetim günlüğüne sahte adres yazdırabiliyordu. Artık Cloudflare'e yalnız alan adlarınız gerçekten Cloudflare'in adresine çıkıyorsa güveniliyor. Cloudflare arkasındaki sunucular için Cloudflare'in istemci sertifikası (Authenticated Origin Pulls) zorunlu kılınabiliyor; kılınmadıysa Siteler › Ön vekil sekmesi uyarıyor.
+- Alan adı olmadan (`http://IP`) çalışan panelde oturum çerezi aynı adresin bütün portlarına gidiyordu; sunucuda barındırılan bir uygulama, yönetici o uygulamayı açtığında panel oturumunu ele geçirebiliyordu. Artık düz http'de oturum açıldığı adrese bağlı, Güvenlik sayfası “Panel düz http ile çalışıyor” bulgusunu yüksek önemde gösteriyor ve alan adı olmadan HTTPS açılabiliyor (aşağıda). HTTPS'te oturum çerezi `__Host-` önekiyle veriliyor.
+- Kilitli bir adresten gelen her giriş isteği denetim günlüğüne satır yazıyordu; durmadan deneyen biri günlüğü ve diski doldurabiliyordu. Artık oturumsuz isteklerin yazdığı satırlar adres başına sınırlı; fazlası sayılıp tek satırda özetleniyor. Bu satırların günlükte ayrı bir üst sınırı var: yöneticilerin kayıtlarını günlükten itemezler.
+- Giriş, API anahtarı, kurulum anahtarı ve site parolası sınırları IPv6'da tek adrese göre sayılıyordu; tek bir cihazın elindeki adresleri değiştirerek deneyen biri hiç kilitlenmiyordu. Artık /64 ağına göre sayılıyor.
+- Terminal bağlantısı, ziyaretçinin adresini Caddy'nin onayı aranmadan istekte yazdığı gibi kabul ediyordu; sunucudaki bir program denetim günlüğüne dilediği adresi yazdırabiliyordu. Artık adres yalnız Caddy bildirdiğinde kabul ediliyor.
+- Yüklenen dağıtım arşivi, uygulamanın yazabildiği bir klasörde bekliyor ve oradan root yetkisiyle açılıyordu; uygulama bu yolla root'a başka bir dosyayı okutabiliyordu. Artık arşivler yalnız root'un yazabildiği bir klasörde bekliyor.
+- Bir site panelin kendi portuna yönlendirilebiliyor; panelin giriş sayfası böylece “Yalnız VPN” kısıtını aşarak herkese açılabiliyordu. Artık böyle hedefler kaydedilmiyor.
+- Kayıtlı erişim kuralı okunamayan bir site korumasız açılıyordu: parolası ve adres kısıtı sessizce kalkıyordu. Artık böyle bir site 503 ile kapanıyor; Siteler listesi ve sitenin sayfası bunu yazıyor.
+- Oturum açmamış biri, büyük gövdeli çok sayıda isteği aynı anda göndererek panelin belleğini tüketebiliyordu. Artık oturum açılmadan okunan formlar 64 KB ile sınırlı, dağıtım webhook'unda kilit ve kimlik gövde okunmadan denetleniyor ve her gövdenin gelmesi için süre sınırı var.
+- Barındırılan bir uygulamanın satır sonu içermeyen ya da çok hızlı akan çıktısı root ajanının belleğinde birikiyor, çok büyük bir arşivin dosya listesi ajanı kilitliyordu. Artık çıktı satır ve bayt sınırıyla aktarılıyor, arşiv listesi satır satır okunuyor.
+- Ajan yarıda kesilirse, içinde parola dosyası bulunan geçici çalışma klasörleri silinmeden kalıyordu. Artık ajan açılışta bunları temizliyor.
+- Dosya indirme adresine `inline=1` eklenince dosyalar denetim günlüğüne yazılmadan indirilebiliyordu. Artık yalnız gerçekten sayfada gösterilen dosyalar kayıt dışı.
+- Güvenilen bir vekil ziyaretçiyi `127.0.0.1` diye bildirirse `/api/health` ayrıntılı yanıtını veriyordu. Artık ayrıntı yalnız sunucunun kendisinden ve panelin kendi portundan sorulduğunda veriliyor.
+- Giriş denemeleri kaydı, hesabı olmayan kullanıcı adlarını yazıldığı gibi saklıyordu (yanlış alana yazılmış bir parola dahil). Artık böyle adlar saklanmıyor; var olan kayıtlar güncellemede temizlenir.
+- Oturum açılarak görülen sayfalar tarayıcının önbelleğinde kalabiliyordu. Artık saklanmıyorlar (`Cache-Control: no-store`).
+- Panel arama motorlarına kapalı değildi. Artık `robots.txt` ve `X-Robots-Tag` ile kapalı.
+- Düz http panelde giriş ve kurulum sırasında yazılan geçici çerezler silinmiyordu. Artık siliniyor.
+- Cloudflare adres listesi ve Git sunucularının yanıtları, iç ağ adreslerine gitmeyi engelleyen korumalı istemcinin dışında alınıyordu. Artık onun içinden alınıyor.
+- Güncelleyin.
+
+### Eklenenler
+
+- **Alan adı olmadan HTTPS.** Siteler › Panel adresi sekmesinde alan adını boş bırakıp Otomatik HTTPS'i açınca panel `https://<sunucu-ip>` adresine taşınır. Sertifikayı Caddy'nin sunucudaki kendi yetkilisi imzalar; tarayıcı bu yetkiliyi tanımadığı için ilk açılışta uyarır. Aynı sekmedeki “Kök sertifika › İndir” ile sertifikayı cihazınıza güvenilir olarak eklerseniz uyarı kalkar. Düz http üzerinden açılmış bütün oturumlar kapanır (HTTPS'e komut satırından geçildiğinde de); 443 numaralı port dışarıdan erişilebilir olmalıdır. Panele ulaşamaz olursanız geri dönüş komutu belgede: `docs/guvenlik.md`.
+- **Cloudflare'e güven: Otomatik, Her zaman, Hiçbir zaman** (Siteler › Ön vekil). Otomatik seçenekte panelin ve sitelerin alan adları yarım saatte bir çözülür; biri Cloudflare'e çıkıyorsa güvenilir.
+- **Cloudflare istemci sertifikası.** Yetkili sertifikası yapıştırılınca Cloudflare'in adreslerinden gelen ve o yetkilinin imzaladığı sertifikayı göstermeyen bağlantılar reddedilir.
+- Ana sayfadaki “Kurulum durumu” kartı alan adı olmadan açılan HTTPS'i de tanır.
+
+### Düzeltilenler
+
+- Beş dakikadan uzun süren dosya, arşiv ve döküm yüklemeleri kesiliyordu. Artık toplam süre sınırı yok; yalnız 120 saniye boyunca hiç veri gelmezse kesiliyor.
+- Docker yanıt vermediğinde güvenlik özeti dışarı açık kapsayıcıları atlayıp “Her şey yolunda” diyordu. Artık “Docker'ın açık portları okunamadı” bulgusu çıkıyor.
+- Panelin alan adı boşaltılınca panel IP adresine dönmüyor, eski alan adında düz http ile kalıyordu; alan adı bir kez verildikten sonra kaldırılamıyordu. Artık panel sunucunun adresine dönüyor.
+- `SESSION_SECURE` değeri `1` yazılmış kurulumlarda ajan ve panelin sunucusu HTTPS'i kapalı sayıyordu. Artık her yerde aynı okunuyor.
+- Adresinde `%25` geçen dosya ve API istekleri 500 döndürüyordu.
+- API: olmayan bir uygulama ya da site kimliğine yapılan yazma isteği 404 yerine 403 `forbidden` döndürüyordu.
+
+### Değişenler
+
+- Güncellemeden sonra Cloudflare güveni **Otomatik** olur. Kullanılmakta olan bir sunucu, alan adları ilk kez çözülene kadar eskisi gibi güvenmeye devam eder; Cloudflare arkasında olmayan sunucularda güven kalkar. Cloudflare'i yalnız IP adresiyle ya da panelin bilmediği bir alan adıyla kullanıyorsanız seçeneği “Her zaman” yapın.
+- Düz http panelde oturum açıldığı adrese bağlıdır: bağlantınızın adresi değişince yeniden giriş istenir. Güncellemeden sonra, oturumu açtığınız adresten farklı bir adresteyseniz bir kez yeniden giriş yaparsınız.
+- Parola korumalı siteler panel çalışmıyorken açılmaz (parolayı panel denetler); panel kaldırılırken siteler bırakılırsa parolaları Caddy'nin kendisi denetlemeye başlar.
+- Güncellemede Caddy bir kez yeniden başlar (yeni bellek sınırı ve kendiliğinden yeniden başlama ayarı için); siteler bir iki saniye yanıt vermez.
+- API: adresteki bilinmeyen sorgu alanları 400 alır; adresteki kimlik yalnız harf, rakam, `_`, `.`, `:`, `-` içerebilir. Mağaza kurulum formu şablonun alanlarına göre doğrulanır.
+- Dağıtım webhook'u kilitliyken ya da sırası doluyken 429 ve `Retry-After` döndürür.
+- Sertifikalar sekmesi ve bitiş uyarıları Caddy'nin kendi yetkilisinin imzaladığı kısa ömürlü sertifikaları saymaz.
+
 ## [1.62.3] - 2026-12-24
 
 Bu sürüm sunucu, ajan ve ağ tarafındaki güvenlik açıklarını kapatır; sizi sunucunun dışında bırakabilecek SSH ve güvenlik duvarı değişikliklerine deneme süresi getirir.

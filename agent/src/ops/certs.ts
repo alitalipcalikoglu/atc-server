@@ -168,10 +168,20 @@ async function journalError(domain: string, since: number): Promise<CertFailure 
 	return r && certError(r.stdout, domain);
 }
 
-defineOp('caddy.certs', async () => {
-	const root = join(CADDY_DATA_DIR, 'certificates');
+/**
+ * Where Caddy keeps what its own authority signed (HTTPS of the panel under an address): made for
+ * hours and renewed by Caddy alone. They are no certificates of a domain: nothing to wait for,
+ * to renew by hand, to warn about before their end, or to delete as unused.
+ */
+export const OWN_AUTHORITY = 'local';
+
+/** Every certificate of a domain in Caddy's storage, with the id it is kept under. */
+export async function storedCerts(
+	root: string
+): Promise<(ReturnType<typeof parseCert> & { id: string })[]> {
 	const certs: (ReturnType<typeof parseCert> & { id: string })[] = [];
 	for (const issuer of await list(root)) {
+		if (issuer === OWN_AUTHORITY) continue;
 		for (const name of await list(join(root, issuer))) {
 			const file = join(root, issuer, name, `${name}.crt`);
 			const pem = await readFile(file, 'utf8').catch(() => null);
@@ -189,8 +199,12 @@ defineOp('caddy.certs', async () => {
 			}
 		}
 	}
-	return { certs };
-});
+	return certs;
+}
+
+defineOp('caddy.certs', async () => ({
+	certs: await storedCerts(join(CADDY_DATA_DIR, 'certificates'))
+}));
 
 let renewing = false;
 defineOp('caddy.cert.renew', async ({ domain }, ctx) => {
@@ -212,6 +226,8 @@ defineOp('caddy.cert.renew', async ({ domain }, ctx) => {
 });
 
 defineOp('caddy.cert.remove', async ({ id }) => {
+	if (id.split('/')[0] === OWN_AUTHORITY)
+		throw new AgentError('bad_request', `${id}: a certificate of the own authority`);
 	const path = join(CADDY_DATA_DIR, 'certificates', id);
 	if ((await list(path)).length === 0) throw new AgentError('not_found', `${id}: no certificate`);
 	await rm(path, { recursive: true, force: true });

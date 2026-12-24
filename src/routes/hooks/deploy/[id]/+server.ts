@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { readCapped, receiveHook } from '#lib/server/deploy-hooks.js';
+import { answerHook } from '#lib/server/deploy-hooks.js';
 import type { RequestHandler } from './$types';
 
 // Push notifications from GitHub, Gitea/Forgejo or GitLab; authenticated by the signature, not a
@@ -7,8 +7,10 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ params, request, getClientAddress }) => {
 	if (!/^[A-Za-z0-9_-]{16,64}$/.test(params.id))
 		return json({ error: 'invalid signature' }, { status: 401 });
-	const body = await readCapped(request);
-	if (body === null) return json({ error: 'payload too large' }, { status: 413 });
-	const reply = receiveHook(params.id, request.headers, body, getClientAddress());
-	return json(reply.body, { status: reply.status });
+	const reply = await answerHook(params.id, request, getClientAddress());
+	const wait = reply.status === 429 ? reply.body.retryAfter : undefined;
+	return json(reply.body, {
+		status: reply.status,
+		headers: typeof wait === 'number' ? { 'retry-after': String(Math.ceil(wait)) } : undefined
+	});
 };

@@ -2,7 +2,8 @@
 // wires them to the sampler (cpu/memory/agent), the minute scheduler (disks, services, certs,
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
 import { fake } from '#lib/server/fake.js';
-import { applyCaddy } from '#lib/server/sites.js';
+import { applyCaddy, lookForProxies } from '#lib/server/sites.js';
+import { siteTries, type SiteTries } from '#lib/server/site-password.js';
 import { ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
 import { refreshCloudflareRanges } from '#lib/server/trusted-proxies.js';
@@ -343,6 +344,38 @@ export function evaluateLogins(db: Db, rules: NotifyRules, now: Date): void {
 		resolve('login.failed', 'panel', { title: say('logins_quiet') }, { db, now: () => now });
 }
 
+// ---- site passwords ------------------------------------------------------------------------------
+/**
+ * Wrong passwords at a site that has one, as site-password.ts counted them: told like the failed
+ * sign-ins of the panel, by the same number, and quiet again after a quarter of an hour without one.
+ */
+export function evaluateSitePasswords(
+	tries: readonly SiteTries[],
+	rules: NotifyRules,
+	deps: Deps = {}
+): void {
+	for (const t of tries) {
+		if (t.count < rules.failedLogins) continue;
+		fire(
+			'site.password',
+			t.site,
+			{
+				severity: 'warning',
+				title: say('site_password_tries', { site: t.site, count: t.count }),
+				body: t.top.map(([ip, n]) => `${ip}: ${n}`).join(', '),
+				data: { count: t.count, ips: Object.fromEntries(t.top) }
+			},
+			deps
+		);
+	}
+	resolveMissing(
+		'site.password',
+		tries.map((t) => t.site),
+		(site) => say('site_password_quiet', { site }),
+		deps
+	);
+}
+
 // ---- updates -------------------------------------------------------------------------------------
 export function evaluateUpdates(
 	summary: { count: number; security: number } | null,
@@ -552,6 +585,8 @@ function startTimedRules(): void {
 	schedule('caddy.cloudflare', '41 4 * * 1', async () => {
 		if (await refreshCloudflareRanges()) await applyCaddy();
 	});
+	// a name moved behind Cloudflare, or away from it, at its DNS: nothing here was changed
+	schedule('caddy.cloudflare-names', '11,41 * * * *', () => lookForProxies(), LIGHT);
 	// WireGuard forgets handshakes and traffic on a reboot; the totals are kept with the devices
 	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn());
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()), LIGHT);
@@ -615,6 +650,7 @@ function startTimedRules(): void {
 		if (disks) evaluateDisks([...disks, ...sized], rules);
 		evaluateServices(await listServices().catch(() => null));
 		evaluateLogins(getDb(), rules, new Date());
+		evaluateSitePasswords(siteTries(), rules);
 	});
 	// on its own, slower turn: it starts five to eight programs (ufw, sshd, fail2ban per jail), and
 	// ran every five minutes past its cache on a server where nothing had changed (review). What

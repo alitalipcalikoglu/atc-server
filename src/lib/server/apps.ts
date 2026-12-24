@@ -615,7 +615,7 @@ export async function provisionApp(
 			{ timeoutMs: 60_000 }
 		);
 	}
-	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/logs', '/uploads']) {
+	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/logs']) {
 		await a.call('fs.mkdir', { path: `${row.dir}${sub}` }).catch(() => undefined);
 	}
 	await a.call('fs.chown', { path: row.dir, user: row.user, group: row.user, recursive: true });

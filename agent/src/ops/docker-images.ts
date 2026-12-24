@@ -6,6 +6,7 @@ import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-ac
 import { existsSync } from 'node:fs';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
 import { throwIfCancelled } from '../cancel.ts';
+import { jsonBounded } from '../bounded-body.ts';
 import {
 	version,
 	rawRequest,
@@ -17,6 +18,7 @@ import {
 	type RawContainer,
 	withTimeout
 } from './docker-engine.ts';
+import { LINE_PARSED, Lines } from '../lines.ts';
 
 /** What the engine's pull takes: the repository, and the tag or the digest. */
 export function pullRef(image: string): { fromImage: string; tag: string } {
@@ -39,16 +41,11 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 		throw new AgentError('exec_failed', dockerMessage(await readAll(res)) ?? 'pull failed');
 	const abort = () => res.destroy();
 	ctx.signal.addEventListener('abort', abort, { once: true });
-	let buf = '';
 	let error: string | null = null;
-	res.setEncoding('utf8');
-	for await (const chunk of res) {
-		buf += chunk as string;
-		let nl: number;
-		while ((nl = buf.indexOf('\n')) >= 0) {
-			const line = buf.slice(0, nl).trim();
-			buf = buf.slice(nl + 1);
-			if (!line) continue;
+	const lines = new Lines(
+		(raw) => {
+			const line = raw.trim();
+			if (!line) return;
 			try {
 				const j = JSON.parse(line) as {
 					status?: string;
@@ -65,10 +62,13 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 						total: j.progressDetail?.total
 					});
 			} catch {
-				/* partial */
+				/* not a line of the engine */
 			}
-		}
-	}
+		},
+		{ max: LINE_PARSED }
+	);
+	for await (const chunk of res) lines.pushBytes(chunk as Buffer);
+	lines.end();
 	ctx.signal.removeEventListener('abort', abort);
 	if (ctx.signal.aborted) throw new AgentError('cancelled', 'pull cancelled');
 	if (error) throw new AgentError('exec_failed', error);
@@ -151,6 +151,8 @@ defineOp('docker.volume.create', async ({ name }) => {
 });
 
 type HubTagRow = { name: string; last_updated?: string | null };
+/** A page of a hundred tags with every platform of each is a few hundred kilobytes. */
+export const HUB_ANSWER_MAX = 4 * 1024 * 1024;
 
 /** One page of a repository's tags, newest first. A busy repository pushes `latest` off the page
  * (nginx has it around 84th), so it is looked up on its own and added at the end. */
@@ -166,11 +168,18 @@ export async function hubTags(
 			r.status === 404 ? 'not_found' : 'exec_failed',
 			`Docker Hub tags: HTTP ${r.status}`
 		);
-	const rows = ((await r.json()) as { results?: HubTagRow[] }).results ?? [];
+	const rows =
+		(await jsonBounded<{ results?: HubTagRow[] }>(r, HUB_ANSWER_MAX, 'Docker Hub tags')).results ??
+		[];
 	if (rows.length >= limit && !rows.some((t) => t.name === 'latest')) {
 		// optional: a repository may have no `latest`, and the list is useful without it
 		const one = await get(`${base}/latest`).catch(() => null);
-		if (one?.ok) rows.push((await one.json()) as HubTagRow);
+		if (one?.ok) {
+			const latest = await jsonBounded<HubTagRow>(one, HUB_ANSWER_MAX, 'Docker Hub tag').catch(
+				() => null
+			);
+			if (latest) rows.push(latest);
+		}
 	}
 	return rows.map((t) => ({ name: t.name, updatedAt: t.last_updated ?? null }));
 }

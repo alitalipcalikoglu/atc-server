@@ -1,4 +1,9 @@
 // Cloudflare's proxy addresses: a fixed list (cloudflare.com/ips), no request needed.
+/** When Cloudflare's word on the visitor's address is believed (Sites › Proxy). */
+export const CLOUDFLARE_MODES = ['auto', 'on', 'off'] as const;
+export type CloudflareMode = (typeof CLOUDFLARE_MODES)[number];
+/** What is wrong with a pasted certificate authority (Sites › Proxy). */
+export type ClientCaProblem = 'none' | 'key' | 'invalid' | 'not_ca' | 'expired' | 'many';
 /** Cloudflare's published proxy ranges. */
 export const CLOUDFLARE_RANGES = [
 	'173.245.48.0/20',

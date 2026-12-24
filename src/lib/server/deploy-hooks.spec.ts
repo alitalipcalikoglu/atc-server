@@ -41,9 +41,11 @@ vi.mock('#lib/server/jobs.js', () => ({
 import { deploy, site } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
+	answerHook,
 	disableHook,
 	enableHook,
 	getHookFor,
+	HOOK_BODIES_MAX,
 	hookSecret,
 	parseEvent,
 	readCapped,
@@ -287,5 +289,106 @@ describe('readCapped', () => {
 		const req = (body: string) => new Request('http://x/', { method: 'POST', body });
 		expect((await readCapped(req('hello'), 10))?.toString()).toBe('hello');
 		expect(await readCapped(req('x'.repeat(11)), 10)).toBeNull();
+		// thrown away as it comes: the same answers, nothing held
+		expect((await readCapped(req('hello'), 10, false))?.length).toBe(0);
+		expect(await readCapped(req('x'.repeat(11)), 10, false)).toBeNull();
+	});
+});
+
+// audit 2026-12-23: the body (up to 2 MB) was read into memory before the lock of the address and
+// the id were looked at, for as many calls at once as there were connections
+describe('a call before its body is read', () => {
+	/** A body that says how much of it was asked for, and ends when told to. */
+	function slow(text: string) {
+		const state = { pulled: 0, end: () => undefined as void };
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(c) {
+					state.pulled++;
+					if (state.pulled === 1) return c.enqueue(new TextEncoder().encode(text));
+					return new Promise<void>((done) => {
+						state.end = () => {
+							c.close();
+							done();
+						};
+					});
+				}
+			},
+			{ highWaterMark: 0 }
+		);
+		return { state, body };
+	}
+	const request = (body: BodyInit, headers: Record<string, string> = {}) =>
+		new Request('http://panel.test/hooks/deploy/x', {
+			method: 'POST',
+			body,
+			headers,
+			duplex: 'half'
+		} as RequestInit);
+	const bad = (body: string) => ({
+		'x-github-event': 'push',
+		'x-hub-signature-256': sign(body, 'wrong')
+	});
+
+	it('answers a locked address without reading a byte', async () => {
+		const { row } = enableHook('site', 'blog');
+		const text = push('main');
+		for (let i = 0; i < 10; i++) await answerHook(row.id, request(text, bad(text)), '10.7.7.7');
+		const { state, body } = slow(text);
+		const answer = await answerHook(row.id, request(body, bad(text)), '10.7.7.7');
+		expect(answer).toMatchObject({ status: 429, body: { error: 'too many failed attempts' } });
+		expect(answer.body.retryAfter).toBeGreaterThan(0);
+		expect(state.pulled).toBe(0);
+	});
+
+	it('keeps nothing of a call to a hook that is not there, and answers it like a bad signature', async () => {
+		const { row } = enableHook('site', 'blog');
+		const text = push('main');
+		const known = await answerHook(row.id, request(text, bad(text)), '10.7.8.1');
+		const { state, body } = slow(text);
+		const pending = answerHook('unknown-id-0000000000', request(body, bad(text)), '10.7.8.2');
+		// not before the body ended: an early answer would tell which ids exist
+		const first = await Promise.race([pending, new Promise((r) => setTimeout(r, 30, 'waiting'))]);
+		expect(first).toBe('waiting');
+		state.end();
+		expect(await pending).toEqual(known);
+		expect(known).toEqual({ status: 401, body: { error: 'invalid signature' } });
+		// as large as a known one may be, and no larger
+		const large = 'x'.repeat(2 * 1024 * 1024 + 1);
+		expect((await answerHook('unknown-id-0000000000', request(large), '10.7.8.3')).status).toBe(
+			413
+		);
+		expect((await answerHook(row.id, request(large), '10.7.8.4')).status).toBe(413);
+		// and it counts against the address like a bad signature
+		for (let i = 0; i < 10; i++)
+			await answerHook('unknown-id-0000000000', request(text, bad(text)), '10.7.8.5');
+		expect((await answerHook(row.id, request(text, bad(text)), '10.7.8.5')).status).toBe(429);
+	});
+
+	it('holds no more bodies at once than its bound, and takes the next when one ended', async () => {
+		const { row, secret } = enableHook('site', 'blog');
+		const text = push('main');
+		const good = { 'x-github-event': 'push', 'x-hub-signature-256': sign(text, secret) };
+		const open = Array.from({ length: HOOK_BODIES_MAX }, (_, i) => {
+			const { state, body } = slow(text);
+			return { state, answer: answerHook(row.id, request(body, good), `10.7.9.${i}`) };
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		const over = slow(text);
+		expect(await answerHook(row.id, request(over.body, good), '10.7.9.100')).toEqual({
+			status: 429,
+			body: { error: 'too many requests', retryAfter: 5 }
+		});
+		expect(over.state.pulled).toBe(0);
+		// a hook that is not there waits in no line: its body is not held
+		const stranger = slow(text);
+		const strange = answerHook('unknown-id-0000000000', request(stranger.body), '10.7.9.101');
+		await new Promise((r) => setTimeout(r, 20));
+		expect(stranger.state.pulled).toBeGreaterThan(0);
+		stranger.state.end();
+		expect((await strange).status).toBe(401);
+		for (const o of open) o.state.end();
+		expect((await Promise.all(open.map((o) => o.answer))).map((a) => a.status)).toContain(202);
+		expect((await answerHook(row.id, request(text, good), '10.7.9.102')).status).not.toBe(429);
 	});
 });

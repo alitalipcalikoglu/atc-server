@@ -168,7 +168,8 @@ export async function saveDatabases(
 					okCodes: [0]
 				}
 			],
-			stopOnError: true
+			stopOnError: true,
+			output: 'all'
 		},
 		{
 			timeoutMs: 1_860_000,

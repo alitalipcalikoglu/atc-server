@@ -113,7 +113,8 @@ describe('row helpers', () => {
 			tls: 'none',
 			spa: true,
 			upstreamVerify: null,
-			enabled: true
+			enabled: true,
+			closed: false
 		};
 		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nb.test', tls: false, spa: true });
 	});

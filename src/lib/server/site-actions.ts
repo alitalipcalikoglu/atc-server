@@ -27,6 +27,7 @@ import {
 	deleteSite,
 	putSiteBack,
 	getSite,
+	PANEL_TARGET,
 	parseDomains,
 	setSiteEnabled,
 	setSiteTls,
@@ -77,7 +78,9 @@ function fieldFailure(kind: string, err: SiteError): SiteOutcome {
 	const message =
 		err.field === 'domains'
 			? m.sites_error_domain_taken({ domains: err.message })
-			: (fieldMessage[err.field]?.() ?? err.message);
+			: err.message === PANEL_TARGET
+				? m.sites_error_panel()
+				: (fieldMessage[err.field]?.() ?? err.message);
 	return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
 }
 
@@ -98,7 +101,10 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of result.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
-			fieldErrors[key] ??= fieldMessage[key]?.() ?? m.sites_error_invalid();
+			fieldErrors[key] ??=
+				issue.message === PANEL_TARGET
+					? m.sites_error_panel()
+					: (fieldMessage[key]?.() ?? m.sites_error_invalid());
 		}
 		return { ok: false as const, outcome: invalid(kind, fieldErrors) };
 	}
@@ -153,7 +159,7 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 	const input = read.input;
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
-		if (input.kind === 'container') await checkContainer(input.container);
+		if (input.kind === 'container') await checkContainer(input.container, input.containerPort);
 		const row = createSite(input);
 		id = row.id;
 		try {
@@ -215,8 +221,12 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 	const previous = getSite(id.data);
 	return guarded(event, 'update', id.data, async () => {
 		// a container that is gone for now may stay chosen
-		if (input.kind === 'container' && input.container !== previous?.container)
-			await checkContainer(input.container);
+		if (input.kind === 'container')
+			await checkContainer(
+				input.container,
+				input.containerPort,
+				input.container === previous?.container
+			);
 		const row = updateSite(id.data, input);
 		try {
 			if (row.kind === 'static' && previous?.kind !== 'static') await provisionSite(row);
@@ -365,7 +375,7 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 	}
 	const actor = event.locals.user!.username;
 	try {
-		const r = await setPanelDomain(input.data);
+		const r = await setPanelDomain(input.data, { host: event.request.headers.get('host') });
 		audit(
 			actor,
 			'sites.panel_domain',

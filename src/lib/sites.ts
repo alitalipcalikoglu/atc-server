@@ -106,6 +106,8 @@ export type SiteView = {
 	enabled: boolean;
 	/** The container is not running: visitors get "unavailable". */
 	unreachable: boolean;
+	/** Its stored rules cannot be read: it answers 503 to everybody until they are set again. */
+	closed: boolean;
 };
 
 /** Form state of the site dialog and the settings tab (domains stay one text block). */

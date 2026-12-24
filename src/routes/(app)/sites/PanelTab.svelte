@@ -3,7 +3,9 @@
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import { href } from '#lib/href.js';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -22,7 +24,17 @@
 	let {
 		panel
 	}: {
-		panel: { domain: string; tls: boolean; https: boolean; canonical: Canonical; origin: string };
+		panel: {
+			domain: string;
+			tls: boolean;
+			https: boolean;
+			canonical: Canonical;
+			origin: string;
+			/** Without a domain: the address the certificate is made for (HTTPS only). */
+			address: string | null;
+			/** The address this page was opened at, when it was opened by one. */
+			here: string | null;
+		};
 	} = $props();
 
 	let domain = $state(untrack(() => panel.domain));
@@ -31,8 +43,28 @@
 	let canonical = $state(untrack(() => panel.canonical));
 	// the address the panel would answer at: www in front or taken away by the choice
 	const host = $derived(canonicalHost(domain.trim().toLowerCase(), canonical));
+	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
+	const ownTls = $derived(!domain.trim() && tls);
+	/**
+	 * The certificate names another address than the one this page was opened at (the server's
+	 * address changed, or it has several): a save moves the panel here and has a new one made.
+	 */
+	const elsewhere = $derived(
+		!panel.domain && panel.tls && panel.here !== null && panel.here !== panel.address
+	);
 	/** Only the redirects change: Caddy is reloaded, the panel keeps running at its address. */
-	const onlyRedirects = $derived(host === panel.domain && tls === panel.tls);
+	const onlyRedirects = $derived(
+		host === panel.domain && tls === panel.tls && !(ownTls && elsewhere)
+	);
+	/** What the confirm says: the redirects alone, the address, or the address with what HTTPS brings. */
+	const impact = $derived(
+		onlyRedirects
+			? m.sites_panel_confirm_routing_desc()
+			: [
+					ownTls ? m.sites_panel_confirm_own_desc() : m.sites_panel_confirm_desc(),
+					...(tls && !panel.tls ? [m.sites_panel_confirm_sessions()] : [])
+				].join(' ')
+	);
 	const send = new FormSubmit({
 		refresh: 'never',
 		onok: (data) => {
@@ -107,9 +139,30 @@
 			name="tls"
 			values={['1', '0']}
 			label={m.sites_field_tls()}
-			description={m.sites_panel_tls_desc()}
+			description={domain.trim() ? m.sites_panel_tls_desc() : m.sites_panel_tls_own_desc()}
 			bind:checked={tls}
 		/>
+		{#if elsewhere}
+			<Notice tone="warn" title={m.sites_panel_elsewhere_title()} testid="panel-elsewhere">
+				{m.sites_panel_elsewhere({ address: panel.address ?? '', here: panel.here ?? '' })}
+			</Notice>
+		{/if}
+		{#if panel.tls && !panel.domain}
+			<!-- the certificate the panel shows now is signed by this authority -->
+			<SettingRow label={m.sites_panel_root()} description={m.sites_panel_root_desc()}>
+				{#snippet control()}
+					<Button
+						href={href('/api/caddy/root-cert')}
+						variant="secondary"
+						class="tap"
+						download="atc-server-root.crt"
+						data-testid="panel-root-cert"
+					>
+						{m.sites_panel_root_download()}
+					</Button>
+				{/snippet}
+			</SettingRow>
+		{/if}
 		{#if domain.trim()}
 			<RedirectFields
 				idPrefix="panel"
@@ -140,9 +193,7 @@
 			<AlertDialog.Title>
 				{onlyRedirects ? m.sites_panel_confirm_routing_title() : m.sites_panel_confirm_title()}
 			</AlertDialog.Title>
-			<AlertDialog.Description>
-				{onlyRedirects ? m.sites_panel_confirm_routing_desc() : m.sites_panel_confirm_desc()}
-			</AlertDialog.Description>
+			<AlertDialog.Description>{impact}</AlertDialog.Description>
 		</AlertDialog.Header>
 		<AlertDialog.Footer>
 			<AlertDialog.Cancel>{m.action_cancel()}</AlertDialog.Cancel>

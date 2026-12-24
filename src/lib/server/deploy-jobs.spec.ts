@@ -10,7 +10,7 @@ import {
 	startDeploy,
 	uploadAndDeploy
 } from './deploy-jobs.js';
-import type { DeployOutcome } from './deploy.js';
+import type { AgentLike, DeployOutcome } from './deploy.js';
 
 const db = createDb(':memory:');
 runMigrations(db);
@@ -91,28 +91,129 @@ describe('deploy jobs', () => {
 		);
 	});
 
-	it('uploads the archive under uploads/ with a timestamp and starts an archive deploy', async () => {
-		expect(archivePath('site', 'blog', 'v1.zip', new Date('2026-12-14T16:00:00Z'))).toBe(
-			'/srv/sites/blog/uploads/20261214T160000-v1.zip'
-		);
-		expect(() => archiveName.parse('../x.zip')).toThrow();
-		expect(() => archiveName.parse('x.exe')).toThrow();
-		const upload = vi.fn(() => Promise.resolve(3));
-		const start = vi.fn<typeof startDeploy>(() => ({ id: 'j1' }) as unknown as Job);
-		await uploadAndDeploy(
-			'site',
-			'blog',
-			new ReadableStream(),
-			{ name: 'v1.zip', size: 3, actor: 'admin' },
-			{ upload, start }
-		);
-		expect(upload).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ size: 3, overwrite: false })
-		);
-		const [target, id, opts] = start.mock.calls[0];
-		expect([target, id, opts.kind]).toEqual(['site', 'blog', 'archive']);
-		expect(opts.archivePath).toMatch(/^\/srv\/sites\/blog\/uploads\/\d{8}T\d{6}-v1\.zip$/);
+	// audit 2026-12-23: the archive waited in `uploads` of the app's own folder, where the app's
+	// account could change it for a link before root opened it
+	describe('an uploaded archive', () => {
+		const DIR = '/var/cache/atc-server/deploy-uploads/site-blog';
+		type Call = { op: string; params: Record<string, unknown> };
+		function fakeAgent(listed: { name: string; type: string; mtime: string }[] = []) {
+			const calls: Call[] = [];
+			const agent = {
+				call: vi.fn((op: string, params: Record<string, unknown>) => {
+					calls.push({ op, params });
+					return Promise.resolve(op === 'fs.list' ? { entries: listed } : { ok: true });
+				})
+			} as unknown as AgentLike;
+			return { agent, calls };
+		}
+
+		it('waits in a folder only root enters, made before the first byte arrives', async () => {
+			expect(archivePath('site', 'blog', 'v1.zip', new Date('2026-12-14T16:00:00Z'))).toBe(
+				`${DIR}/20261214T160000-v1.zip`
+			);
+			expect(archivePath('app', 'shop', 'a.tgz', new Date('2026-12-14T16:00:00Z'))).toBe(
+				'/var/cache/atc-server/deploy-uploads/app-shop/20261214T160000-a.tgz'
+			);
+			expect(() => archiveName.parse('../x.zip')).toThrow();
+			expect(() => archiveName.parse('x.exe')).toThrow();
+			const { agent, calls } = fakeAgent();
+			const upload = vi.fn(() => {
+				calls.push({ op: 'upload', params: {} });
+				return Promise.resolve(3);
+			});
+			const start = vi.fn<typeof startDeploy>(() => ({ id: 'j1' }) as unknown as Job);
+			await uploadAndDeploy(
+				'site',
+				'blog',
+				new ReadableStream(),
+				{ name: 'v1.zip', size: 3, actor: 'admin' },
+				{ upload, start, agent }
+			);
+			expect(calls.map((c) => c.op)).toEqual([
+				'fs.mkdir',
+				'fs.chmod',
+				'fs.chmod',
+				'fs.list',
+				'upload'
+			]);
+			expect(calls[0]?.params).toEqual({ path: DIR, mode: 0o700 });
+			expect(calls.slice(1, 3).map((c) => c.params)).toEqual([
+				{ path: '/var/cache/atc-server/deploy-uploads', mode: 0o700, recursive: false },
+				{ path: DIR, mode: 0o700, recursive: false }
+			]);
+			expect(upload).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ size: 3, overwrite: false })
+			);
+			const [target, id, opts] = start.mock.calls[0];
+			expect([target, id, opts.kind]).toEqual(['site', 'blog', 'archive']);
+			expect(opts.archivePath).toMatch(
+				/^\/var\/cache\/atc-server\/deploy-uploads\/site-blog\/\d{8}T\d{6}-v1\.zip$/
+			);
+		});
+
+		it('is removed when no deploy takes it, and with it what an earlier one left', async () => {
+			const day = 24 * 3_600_000;
+			const { agent, calls } = fakeAgent([
+				{ name: 'old.zip', type: 'file', mtime: new Date(Date.now() - 2 * day).toISOString() },
+				{ name: 'new.zip', type: 'file', mtime: new Date().toISOString() },
+				{ name: 'folder', type: 'dir', mtime: new Date(0).toISOString() }
+			]);
+			const start = vi.fn<typeof startDeploy>(() => {
+				throw new JobConflictError('deploy:site:blog', 'j0');
+			});
+			await expect(
+				uploadAndDeploy(
+					'site',
+					'blog',
+					new ReadableStream(),
+					{ name: 'v2.zip', size: 3, actor: 'admin' },
+					{ upload: () => Promise.resolve(3), start, agent }
+				)
+			).rejects.toBeInstanceOf(JobConflictError);
+			const deleted = calls.filter((c) => c.op === 'fs.delete').map((c) => c.params);
+			expect(deleted[0]).toEqual({ paths: [`${DIR}/old.zip`], recursive: false });
+			expect(deleted[1]).toEqual({
+				paths: [expect.stringMatching(/site-blog\/\d{8}T\d{6}-v2\.zip$/)],
+				recursive: false
+			});
+			expect(deleted).toHaveLength(2);
+		});
+
+		it('is removed when its deploy is over, whatever became of it', async () => {
+			for (const status of ['ok', 'failed'] as const) {
+				const { agent, calls } = fakeAgent();
+				const runners = {
+					app: vi.fn(),
+					site: vi.fn(() => Promise.resolve({ ...okOutcome, status }))
+				};
+				const archive = `${DIR}/20261214T160000-v1.zip`;
+				startDeploy(
+					'site',
+					'blog',
+					{ kind: 'archive', actor: 'admin', archivePath: archive },
+					runners,
+					agent
+				);
+				await settle();
+				expect(calls).toEqual([
+					{ op: 'fs.delete', params: { paths: [archive], recursive: false } }
+				]);
+				resetJobs();
+			}
+			// only ever a file of that folder
+			const { agent, calls } = fakeAgent();
+			const runners = { app: vi.fn(), site: vi.fn(() => Promise.resolve(okOutcome)) };
+			startDeploy(
+				'site',
+				'blog',
+				{ kind: 'archive', actor: 'admin', archivePath: '/srv/sites/blog/site.zip' },
+				runners,
+				agent
+			);
+			await settle();
+			expect(calls).toEqual([]);
+		});
 	});
 });
 

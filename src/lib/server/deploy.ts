@@ -75,7 +75,7 @@ export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore' | 'resume';
 export type DeployOptions = {
 	kind: DeployKind;
 	actor: string;
-	/** archive: an archive already uploaded under <dir>/uploads. */
+	/** archive: an archive already uploaded (deploy-jobs.ts says where they wait). */
 	archivePath?: string;
 	/** rollback, restore: the release directory to start. */
 	releaseDir?: string;
@@ -275,7 +275,9 @@ export function makeStepRunner(ctx: {
 				env: { ...(ctx.env ?? {}), ...env },
 				path: ctx.path ?? [],
 				steps,
-				stopOnError: true
+				stopOnError: true,
+				// a log for people: what a step writes faster than it is kept is left out and counted
+				output: 'log'
 			},
 			{
 				timeoutMs: steps.reduce((a, s) => a + s.timeoutMs, 60_000),
@@ -426,7 +428,8 @@ export async function remoteHead(
 					okCodes: [0]
 				}
 			],
-			stopOnError: true
+			stopOnError: true,
+			output: 'all'
 		},
 		{
 			timeoutMs: 45_000,
@@ -529,7 +532,8 @@ export async function generateDeployKey(
 					timeoutMs: 30_000
 				}
 			],
-			stopOnError: true
+			stopOnError: true,
+			output: 'all'
 		},
 		{ timeoutMs: 60_000 }
 	);

@@ -78,7 +78,7 @@ export async function setupStatus(userId: number, agentUp: boolean): Promise<Set
 			enabledChannels: channels
 		}),
 		domain: panel.domain,
-		httpsOn: panel.domain !== null && panel.tls,
+		httpsOn: panel.tls,
 		certNotAfter: cert.notAfter,
 		enabledChannels: channels
 	};

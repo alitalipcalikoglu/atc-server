@@ -2,8 +2,9 @@ import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { attemptPassword, completeLogin, setPendingLogin } from '#lib/server/auth/login.js';
 import { getUserByUsername, isSetupDone } from '#lib/server/auth/users.js';
-import { audit } from '#lib/server/audit.js';
+import { auditGuest, countGuest } from '#lib/server/audit-guest.js';
 import { isBusy } from '#lib/server/busy.js';
+import { config } from '#lib/server/config.js';
 import { parseForm } from '#lib/server/forms.js';
 import { nextPage } from '#lib/server/auth/next-page.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -12,7 +13,11 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
 	if (!isSetupDone()) redirect(303, localizeHref('/setup'));
-	return { next: await nextPage(url.searchParams.get('next')) };
+	return {
+		next: await nextPage(url.searchParams.get('next')),
+		// sent here although signed in: the session was opened at another address (hooks.server.ts)
+		moved: url.searchParams.get('moved') === '1' && !config.SESSION_SECURE
+	};
 };
 
 const schema = z
@@ -42,16 +47,22 @@ export const actions: Actions = {
 			throw err;
 		}
 		if (!result.ok) {
-			// a name that is no account is not written down: a password typed into the wrong field
-			// would stay readable in the log (review)
-			const known = getUserByUsername(username) !== undefined;
-			audit(
-				known ? username : 'unknown',
-				'auth.login.fail',
-				undefined,
-				{ locked: !!result.lockedFor, known },
-				ip
-			);
+			if (result.refused) {
+				// locked already: nothing was looked at and nothing is written, only counted. One line
+				// of failed sign-ins says how many there were (audit 2026-12-23: each wrote a line, a
+				// bot filled the disk)
+				countGuest('auth.login.fail', ip);
+			} else {
+				// a name that is no account is not written down: a password typed into the wrong field
+				// would stay readable in the log (review)
+				const known = getUserByUsername(username) !== undefined;
+				auditGuest(
+					known ? username : 'unknown',
+					'auth.login.fail',
+					{ locked: !!result.lockedFor, known },
+					ip
+				);
+			}
 			if (result.lockedFor) {
 				return {
 					error: m.auth_login_locked({ minutes: Math.ceil(result.lockedFor / 60) }),

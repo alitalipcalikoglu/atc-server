@@ -31,6 +31,14 @@ beforeAll(async () => {
 	writeFileSync(join(dir, 'dist/blog/index.html'), 'blog');
 	writeFileSync(join(dir, 'dist/app.js'), '0123456789');
 	writeFileSync(join(dir, 'dist/.env'), 'secret');
+	writeFileSync(join(dir, 'dist/.env.local'), 'secret');
+	mkdirSync(join(dir, 'dist/assets'));
+	writeFileSync(join(dir, 'dist/assets/.npmrc'), 'secret');
+	mkdirSync(join(dir, 'dist/.well-known'));
+	writeFileSync(join(dir, 'dist/.well-known/security.txt'), 'contact');
+	writeFileSync(join(dir, 'dist/.well-known/.hidden'), 'secret');
+	mkdirSync(join(dir, 'dist/blog/.well-known'));
+	writeFileSync(join(dir, 'dist/blog/.well-known/security.txt'), 'secret');
 	symlinkSync(join(dir, 'secret.txt'), join(dir, 'dist/link.txt'));
 	port = await new Promise<number>((done) => {
 		const s = createServer().listen(0, '127.0.0.1', () => {
@@ -63,9 +71,15 @@ describe('static-server.mjs', () => {
 			'/%2e%2e/secret.txt',
 			'/..%2fsecret.txt',
 			'/link.txt',
-			'/.env'
+			'/.env',
+			'/.env.local',
+			'/assets/.npmrc',
+			'/.well-known/.hidden'
 		])
 			expect(await get(path), path).toMatchObject({ status: 404 });
+		// the folder of well-known addresses, at the top only
+		expect(await get('/.well-known/security.txt')).toMatchObject({ status: 200, body: 'contact' });
+		expect((await get('/blog/.well-known/security.txt')).status).toBe(404);
 	});
 	it('answers parts, repeats and other methods', async () => {
 		const part = await get('/app.js', { range: 'bytes=2-4' });

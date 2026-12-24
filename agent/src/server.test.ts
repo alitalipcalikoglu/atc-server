@@ -12,7 +12,7 @@ const parse = (line: string | undefined): ResponseFrame =>
 import './ops/system.ts';
 import './ops/fs.ts';
 import { readFile, rm } from 'node:fs/promises';
-import { UPLOAD_CHUNK_BYTES } from '../../src/lib/shared/agent/protocol.ts';
+import { MAX_FRAME_BYTES, UPLOAD_CHUNK_BYTES } from '../../src/lib/shared/agent/protocol.ts';
 
 const sock = join(tmpdir(), `atc-agent-test-${process.pid}.sock`);
 let server: Server;
@@ -134,6 +134,62 @@ describe('agent server', () => {
 			.map((f) => (f.ok ? 'ok' : f.error.code))
 			.sort();
 		expect(codes).toEqual(['bad_request', 'bad_request', 'unknown_op']);
+	});
+});
+
+describe('frames at the limit', () => {
+	// audit 2026-12-23: a request near the limit that arrived together with the next one was taken
+	// for one frame too long; the agent closed the connection, and with it all the panel had running
+	it('answers a request near the limit and the one right behind it', async () => {
+		const pad = (chars: number) =>
+			JSON.stringify({ id: `p${chars}`, op: 'agent.ping', params: { pad: 'x'.repeat(chars) } });
+		const big = pad(MAX_FRAME_BYTES - 200);
+		expect(big.length).toBeLessThan(MAX_FRAME_BYTES);
+		const answers = await roundtrip([big, pad(20_000)]);
+		expect(answers.map((a) => parse(a))).toEqual([
+			expect.objectContaining({
+				ok: false,
+				error: expect.objectContaining({ code: 'bad_request' }) as unknown
+			}),
+			expect.objectContaining({
+				ok: false,
+				error: expect.objectContaining({ code: 'bad_request' }) as unknown
+			})
+		]);
+	});
+
+	it('sends no event the panel would close the connection over, and still answers', async () => {
+		const { defineOp } = await import('./ops/registry.ts');
+		const { Socket } = await import('node:net');
+		defineOp(
+			'pm2.follow' as never,
+			((_p: unknown, ctx: { emit: (event: 'log', data: unknown) => void }) => {
+				ctx.emit('log', { stream: 'out', line: 'before', at: '' });
+				// a megabyte of bytes that each take six characters on the way
+				ctx.emit('log', { stream: 'out', line: '\u0000'.repeat(MAX_FRAME_BYTES), at: '' });
+				ctx.emit('log', { stream: 'out', line: 'after', at: '' });
+				return Promise.resolve({ ended: true });
+			}) as never
+		);
+		const sock = new Socket();
+		const written: string[] = [];
+		sock.write = (chunk: string) => {
+			written.push(String(chunk));
+			return true;
+		};
+		Object.defineProperty(sock, 'writable', { value: true });
+		await handleLine(
+			sock,
+			JSON.stringify({
+				id: 'l1',
+				op: 'pm2.follow',
+				params: { name: 'shop' }
+			}),
+			new Map()
+		);
+		expect(written.every((w) => w.length <= MAX_FRAME_BYTES)).toBe(true);
+		const frames = written.map((w) => JSON.parse(w) as { data?: { line: string }; ok?: boolean });
+		expect(frames.map((f) => f.data?.line ?? f.ok)).toEqual(['before', 'after', true]);
 	});
 });
 

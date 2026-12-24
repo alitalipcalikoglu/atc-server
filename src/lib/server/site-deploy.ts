@@ -25,7 +25,6 @@ import {
 } from '#lib/server/deploy.js';
 import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git-access.js';
 import { fetchExtras } from '#lib/server/git-fetch.js';
-import { HIDE } from '#lib/server/caddy/config.js';
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -75,7 +74,7 @@ function releaseFolder(id: string, releaseDir: string, db: Db): string {
 
 export async function provisionSite(row: SiteRow, agent: AgentLike = realAgent): Promise<void> {
 	const dir = siteDir(row.id);
-	for (const sub of ['', '/releases', '/shared', '/shared/.ssh', '/uploads']) {
+	for (const sub of ['', '/releases', '/shared', '/shared/.ssh']) {
 		await agent.call('fs.mkdir', { path: `${dir}${sub}` }).catch(() => undefined);
 	}
 	await agent.call('fs.chown', { path: dir, user: SITE_USER, group: SITE_USER, recursive: true });
@@ -106,12 +105,13 @@ export type SiteDeployOptions = {
 
 /**
  * The web server follows links: one in the repository or archive that leads out of the release would
- * put other files of the server on the site.
+ * put other files of the server on the site, and one that ends at a name the site does not serve
+ * (`page.txt -> .env`) would serve it under another name.
  */
 async function assertOwnFiles(agent: AgentLike, releaseDir: string): Promise<void> {
 	const { links } = await agent.call(
 		'fs.strayLinks',
-		{ path: releaseDir, hidden: HIDE },
+		{ path: releaseDir, site: true },
 		{ timeoutMs: 120_000 }
 	);
 	if (links.length > 0)

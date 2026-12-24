@@ -23,6 +23,7 @@ import {
 import { clearAccountEnvs } from './account-env.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
+import { sweepRunFolders } from './run-sweep.ts';
 
 /** Operations that move data inside Node instead of a child command. */
 export const WORKER_OPS: ReadonlySet<OpName> = new Set<OpName>([
@@ -231,6 +232,13 @@ export async function prepareWorkers(): Promise<void> {
 	markWorkers(await workerMark());
 	await clearAccountEnvs();
 	const free = endLeftovers(leftoverSteps(await knownMarks()))
+		// nobody reads a password from them any more (run-sweep.ts)
+		.then(() => sweepRunFolders())
+		.then(
+			(folders) =>
+				folders.length > 0 && log.info({ folders }, 'work folders of the previous agent removed'),
+			(err: unknown) => log.error({ err }, 'work folders of the previous agent not removed')
+		)
 		.then(() => startWorkers())
 		.then(() => holdWorkers(false));
 	// light requests are not kept waiting for a worker that will not end

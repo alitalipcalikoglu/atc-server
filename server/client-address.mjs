@@ -10,6 +10,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const ADDRESS_HEADER = 'x-forwarded-for';
 export const PROXY_HEADER = 'x-atc-proxy';
+/**
+ * Put on a request that reached the panel's own port without Caddy's token, so the app can tell
+ * "asked on this machine" from "a proxy said the visitor is 127.0.0.1". Never taken from a request.
+ */
+export const DIRECT_HEADER = 'x-atc-direct';
 
 /**
  * The token Caddy sends to the panel, made from APP_KEY so no other secret has to be kept.
@@ -45,9 +50,11 @@ function sameToken(sent, token) {
 export function withClientAddress(headers, socketAddress, token = null) {
 	const trusted = token !== null && sameToken(headers[PROXY_HEADER], token);
 	delete headers[PROXY_HEADER];
+	delete headers[DIRECT_HEADER];
 	if (token !== null && !trusted) {
 		if (socketAddress) headers[ADDRESS_HEADER] = socketAddress;
 		else delete headers[ADDRESS_HEADER];
+		headers[DIRECT_HEADER] = '1';
 		return headers;
 	}
 	if (!headers[ADDRESS_HEADER] && socketAddress) headers[ADDRESS_HEADER] = socketAddress;

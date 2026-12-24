@@ -177,7 +177,13 @@ export const appsOps = {
 					)
 					.min(1)
 					.max(30),
-				stopOnError: z.boolean().default(true)
+				stopOnError: z.boolean().default(true),
+				/**
+				 * `log`: the output is shown to people. Of what comes faster than a log keeps, the
+				 * first lines of each second and the newest go on and a `sys` line says how many did
+				 * not. `all`: every line, for a caller that reads them.
+				 */
+				output: z.enum(['all', 'log']).default('all')
 			})
 			.strict(),
 		result: z.object({

@@ -6,19 +6,22 @@ import { test } from 'node:test';
 import { TERMINAL_PATH, terminalUpgrade, upgradeTarget } from '../server/upgrade.mjs';
 
 const ORIGIN = 'https://panel.example';
+const TOKEN = 'what-only-caddy-knows';
 
 /** A server with the panel's upgrade listener; `auth` decides who is signed in. */
 async function panel(auth = () => Promise.resolve({ user: 'root' })) {
-	const seen = { asked: 0, accepted: [], sockets: [], signals: [] };
+	const seen = { asked: 0, accepted: [], sockets: [], signals: [], headers: [] };
 	const server = http.createServer((_req, res) => res.end('alive'));
 	server.on('upgrade', (_req, socket) => seen.sockets.push(socket));
 	server.on(
 		'upgrade',
 		terminalUpgrade({
+			token: TOKEN,
 			own: (req) => ({ origin: ORIGIN, host: req.headers.host, secure: false }),
 			authorize: (req, signal) => {
 				seen.asked++;
 				seen.signals.push(signal);
+				seen.headers.push({ ...req.headers });
 				return auth(req);
 			},
 			accept: (_req, socket, _head, session) => {
@@ -45,12 +48,12 @@ const closed = (socket) =>
 	socket.destroyed ? Promise.resolve() : new Promise((resolve) => socket.once('close', resolve));
 
 /** Sends an upgrade request as written (no client would let these targets through) and reads the answer. */
-function upgrade(port, target, { origin = ORIGIN, then } = {}) {
+function upgrade(port, target, { origin = ORIGIN, then, extra = '' } = {}) {
 	return new Promise((resolve) => {
 		let answer = '';
 		const c = net.connect(port, '127.0.0.1', () => {
 			c.write(
-				`GET ${target} HTTP/1.1\r\nHost: panel.example\r\nOrigin: ${origin}\r\n` +
+				`GET ${target} HTTP/1.1\r\nHost: panel.example\r\nOrigin: ${origin}\r\n${extra}` +
 					'Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n' +
 					'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n'
 			);
@@ -140,6 +143,32 @@ test('a connection reset while the session is asked for ends nothing', async () 
 		await new Promise((resolve) => setImmediate(resolve));
 		assert.deepEqual(p.seen.accepted, []);
 		assert.equal(await p.alive(), 'alive');
+	} finally {
+		await p.close();
+	}
+});
+
+// review 2026-12-24: an upgrade does not pass the request listener, so the address it named was
+// believed from anybody: a program on the server opened a terminal with a session bound to the
+// administrator's address by naming that address
+test('the address an upgrade names counts only with the token of the proxy', async () => {
+	const p = await panel();
+	try {
+		await upgrade(p.port, TERMINAL_PATH, { extra: 'X-Forwarded-For: 203.0.113.9\r\n' });
+		await upgrade(p.port, TERMINAL_PATH, {
+			extra: 'X-Forwarded-For: 203.0.113.9\r\nX-Atc-Proxy: guessed\r\nX-Atc-Direct: 0\r\n'
+		});
+		await upgrade(p.port, TERMINAL_PATH, {
+			extra: `X-Forwarded-For: 203.0.113.9\r\nX-Atc-Proxy: ${TOKEN}\r\n`
+		});
+		const [bare, guessed, vouched] = p.seen.headers;
+		for (const h of [bare, guessed]) {
+			assert.equal(h['x-forwarded-for'], '127.0.0.1');
+			assert.equal(h['x-atc-direct'], '1');
+		}
+		assert.equal(vouched['x-forwarded-for'], '203.0.113.9');
+		assert.equal(vouched['x-atc-direct'], undefined);
+		for (const h of p.seen.headers) assert.equal(h['x-atc-proxy'], undefined);
 	} finally {
 		await p.close();
 	}

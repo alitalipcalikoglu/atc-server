@@ -3,6 +3,7 @@
 // Only well-known public registries and those with an account are contacted, so an image name can
 // never make the agent (root) call an address nobody entered.
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
+import { jsonBounded } from './bounded-body.ts';
 
 export type ImageConfig = {
 	/** False when the image has no build for this server's architecture. */
@@ -95,11 +96,8 @@ export function readConfig(
 	return { shellOnly, ports, volumes: Object.keys(c?.Volumes ?? {}) };
 }
 
-async function body<T>(r: Response): Promise<T> {
-	const text = await r.text();
-	if (text.length > MAX_JSON) throw new AgentError('exec_failed', 'registry answer too large');
-	return JSON.parse(text) as T;
-}
+/** Stops at the bound: the registry is whatever the account's owner wrote (audit 2026-12-23). */
+const body = <T>(r: Response): Promise<T> => jsonBounded<T>(r, MAX_JSON, 'registry answer');
 
 /** A registry on this server answers without TLS, as Docker itself expects of one there. */
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+)(:\d+)?$/;

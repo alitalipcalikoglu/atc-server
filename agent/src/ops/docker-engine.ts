@@ -4,6 +4,7 @@ import type { DockerContainer, OpParams } from '../../../src/lib/shared/agent/op
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { access, constants } from 'node:fs';
 import { currentSignal } from '../cancel.ts';
+import { Lines } from '../lines.ts';
 
 /** A fetch signal that ends at the timeout or when the op is cancelled. */
 export const withTimeout = (ms: number): AbortSignal => {
@@ -54,20 +55,25 @@ export function parseMultiplexed(buf: Buffer): { frames: Frame[]; rest: Buffer }
 	return { frames, rest: buf.subarray(off) };
 }
 
-/** Turns frames into complete lines per stream; keeps partial tails between calls. */
+type OnLine = (stream: 'out' | 'err', line: string) => void;
+/**
+ * Turns frames into lines per stream, as a terminal would draw them: a progress bar that only
+ * returns the carriage is a line for each of its states, and a line that never ends comes in pieces
+ * (see lines.ts).
+ */
 export class LineSplitter {
-	private tails = { out: '', err: '' };
-	push(frame: Frame, onLine: (stream: 'out' | 'err', line: string) => void): void {
-		const text = this.tails[frame.stream] + frame.data.toString('utf8');
-		const parts = text.split('\n');
-		this.tails[frame.stream] = parts.pop() ?? '';
-		for (const p of parts) onLine(frame.stream, p.replace(/\r$/, ''));
+	private readers: Partial<Record<'out' | 'err', Lines>> = {};
+	private onLine: OnLine = () => undefined;
+	private reader(stream: 'out' | 'err'): Lines {
+		return (this.readers[stream] ??= new Lines((line) => this.onLine(stream, line), { cr: true }));
 	}
-	flush(onLine: (stream: 'out' | 'err', line: string) => void): void {
-		for (const s of ['out', 'err'] as const) {
-			if (this.tails[s]) onLine(s, this.tails[s]);
-			this.tails[s] = '';
-		}
+	push(frame: Frame, onLine: OnLine): void {
+		this.onLine = onLine;
+		this.reader(frame.stream).pushBytes(frame.data);
+	}
+	flush(onLine: OnLine): void {
+		this.onLine = onLine;
+		for (const s of ['out', 'err'] as const) this.readers[s]?.end();
 	}
 }
 

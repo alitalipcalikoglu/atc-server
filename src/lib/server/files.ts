@@ -43,12 +43,16 @@ const DRAWN = /^image\/(?!svg)/;
  * How a file of the server is handed to the browser. The panel's own address serves it, so nothing
  * in it may ever run there: only pictures keep their type, and the sandbox holds for whatever opens.
  */
+/** Asked for `inline` and a picture the page draws; anything else leaves the server as a file. */
+export const drawnInline = (path: string, inline: boolean): boolean =>
+	inline && DRAWN.test(mimeFor(path));
+
 export function fileHeaders(path: string, inline: boolean): Record<string, string> {
 	const type = mimeFor(path);
 	const picture = type.startsWith('image/');
 	return {
 		'content-type': inline && picture ? type : 'application/octet-stream',
-		'content-disposition': contentDisposition(path, inline && DRAWN.test(type)),
+		'content-disposition': contentDisposition(path, drawnInline(path, inline)),
 		'content-security-policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
 		'cache-control': 'no-store',
 		'x-content-type-options': 'nosniff'
@@ -62,13 +66,20 @@ export function contentDisposition(path: string, inline = false): string {
 	return `${inline ? 'inline' : 'attachment'}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
-export const uploadQuery = z.object({
-	path: absPath,
-	overwrite: z
-		.enum(['0', '1'])
-		.default('0')
-		.transform((v) => v === '1')
-});
+export const uploadQuery = z
+	.object({
+		path: absPath,
+		overwrite: z
+			.enum(['0', '1'])
+			.default('0')
+			.transform((v) => v === '1'),
+		// a page loaded before 1.62.4 names the size here too; the Content-Length header says it
+		size: z
+			.string()
+			.regex(/^\d{1,16}$/)
+			.optional()
+	})
+	.strict();
 
 /** How much of a file is asked from the agent at a time, and so waits here for the browser. */
 export const DOWNLOAD_PIECE = 1024 * 1024;

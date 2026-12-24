@@ -26,3 +26,16 @@ export async function deleteInChunks(
 		await nextTurn();
 	}
 }
+
+/**
+ * Keeps the newest `max` rows of a table whose ids only grow (`id` AUTOINCREMENT) and whose rows go
+ * from the old end only; answers how many went. It asks for the span of the ids and counts no row,
+ * so it costs nothing while the table is within its bound.
+ */
+export async function keepNewest(db: Db, table: SQLiteTable, max: number): Promise<number> {
+	const span = db.get<{ lo: number | null; hi: number | null }>(
+		sql`SELECT min(id) AS lo, max(id) AS hi FROM ${table}`
+	);
+	if (span?.lo == null || span.hi == null || span.hi - span.lo < max) return 0;
+	return deleteInChunks(db, table, sql`id <= ${span.hi - max}`);
+}

@@ -93,6 +93,39 @@ describe('registryConfig', () => {
 			registryConfig('postgres:18', 'arm64', registry('https://10.0.0.1/token'))
 		).rejects.toMatchObject({ code: 'forbidden' });
 	});
+
+	// audit 2026-12-23: the bound of 4 MB was looked at after the whole answer was in memory
+	it('reads no more of an answer than its bound, and fails', async () => {
+		const state = { sent: 0, cancelled: false };
+		const piece = new Uint8Array(64 * 1024).fill(32);
+		const endless = () =>
+			new Response(
+				new ReadableStream<Uint8Array>(
+					{
+						pull(c) {
+							// five megabytes of blanks before any JSON
+							if (state.sent >= 80) return c.close();
+							state.sent++;
+							c.enqueue(piece);
+						},
+						cancel() {
+							state.cancelled = true;
+						}
+					},
+					{ highWaterMark: 0 }
+				)
+			);
+		const fat = (url: string, headers: Record<string, string>) =>
+			url.endsWith('/manifests/18') && headers.authorization === 'Bearer t'
+				? Promise.resolve(endless())
+				: registry()(url, headers);
+		await expect(registryConfig('postgres:18', 'arm64', fat)).rejects.toMatchObject({
+			code: 'exec_failed',
+			message: 'registry answer: larger than 4194304 bytes'
+		});
+		expect(state.cancelled).toBe(true);
+		expect(state.sent).toBeLessThanOrEqual(66);
+	});
 });
 
 describe('readConfig', () => {

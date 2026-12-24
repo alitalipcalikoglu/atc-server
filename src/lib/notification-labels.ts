@@ -38,6 +38,8 @@ export const channelKindOptions = (): { value: ChannelKind; label: string }[] =>
 export const eventKindLabels: Record<EventKind, () => string> = {
 	'agent.workers': m.notif_event_agent_workers,
 	'app.folder': m.notif_event_app_folder,
+	'site.rules': m.notif_event_site_rules,
+	'site.password': m.notif_event_site_password,
 	'security.undone': m.notif_event_security_undone,
 	'agent.down': m.notif_event_agent_down,
 	'disk.high': m.notif_event_disk_high,

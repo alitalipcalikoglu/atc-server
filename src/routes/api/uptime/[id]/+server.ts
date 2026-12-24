@@ -12,7 +12,8 @@ export const GET: RequestHandler = (event) => {
 		.enum(UPTIME_HISTORY_RANGES)
 		.catch('24h')
 		.parse(event.url.searchParams.get('range') ?? undefined);
-	const id = decodeURIComponent(event.params.id);
+	// decoded by SvelteKit already: a second time made an error of `%25`
+	const { id } = event.params;
 	if (!getCheck(id)) error(404, 'unknown check');
 	return json(uptimeRange(id, range));
 };

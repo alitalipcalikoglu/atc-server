@@ -4,6 +4,7 @@ import { exec, execLines } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import { osRelease } from './release.ts';
 import type { PackageManager, PackageUpdate, Platform, Step } from './types.ts';
+import { LINE_PIECE } from '../lines.ts';
 
 /** debconf must not ask: nobody is there to answer. */
 const env = { DEBIAN_FRONTEND: 'noninteractive' };
@@ -112,6 +113,7 @@ export const apt: PackageManager = {
 				signal,
 				env,
 				worker: { quiet: false },
+				lineMax: LINE_PIECE,
 				onLine: (line) => {
 					if (/^Unpacking /.test(line)) upgraded++;
 					tail = (tail + line + '\n').slice(-4000);

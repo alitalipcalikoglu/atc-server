@@ -1,5 +1,6 @@
 // Dispatches /api/v1/* to the endpoint table; the hook has already checked the key.
 import { json, type RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
 import { scopeAllows } from '#lib/api.js';
 import { apiError } from '#lib/server/api/auth.js';
 import { Paged, pageOf, readLimited } from '#lib/server/api/http.js';
@@ -10,6 +11,8 @@ import { appName } from '#lib/brand.js';
 import { getSetting } from '#lib/server/settings.js';
 
 const BODY_MAX = 64 * 1024;
+/** An endpoint that names no parameters of the address takes none. */
+const NO_QUERY = z.object({}).strict();
 
 const patterns = ENDPOINTS.map((e) => ({
 	e,
@@ -28,10 +31,9 @@ function find(
 			other = true;
 			continue;
 		}
-		const params = Object.fromEntries(
-			Object.entries(m.groups ?? {}).map(([k, v]) => [k, decodeURIComponent(v)])
-		);
-		return { e, params };
+		// SvelteKit has decoded the path already: a second time turns `%25` into an error and `%252F`
+		// into a slash inside a name
+		return { e, params: { ...m.groups } };
 	}
 	return other ? 'method' : null;
 }
@@ -64,9 +66,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 	try {
 		const p = e.params ? e.params.safeParse(params) : { success: true as const, data: {} };
 		if (!p.success) return apiError(400, 'invalid_path');
-		const q = e.query
-			? e.query.safeParse(Object.fromEntries(event.url.searchParams))
-			: { success: true as const, data: {} };
+		const q = (e.query ?? NO_QUERY).safeParse(Object.fromEntries(event.url.searchParams));
 		if (!q.success) return apiError(400, 'invalid_query');
 		let body: Record<string, unknown> = {};
 		if (e.method === 'POST') {
@@ -87,7 +87,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 			body
 		});
 		if (e.paged && (Array.isArray(out) || out instanceof Paged)) {
-			const page = pageOf(out, q.data as { limit: number; offset: number }, event.url);
+			const page = pageOf(out, q.data as unknown as { limit: number; offset: number }, event.url);
 			return json(page.items, { headers: { 'cache-control': 'no-store', ...page.headers } });
 		}
 		return json(out, { headers: { 'cache-control': 'no-store' } });

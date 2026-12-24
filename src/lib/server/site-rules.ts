@@ -1,7 +1,6 @@
 // Access and redirect rules of a site: parsed from the form's text blocks, stored as JSON in
 // `site.rules` and turned into Caddy routes by src/lib/server/caddy/config.ts.
 import { isIP } from 'node:net';
-import argon2 from 'argon2';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -12,19 +11,25 @@ import {
 	type SiteRules
 } from '#lib/server/caddy/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { site } from '#lib/server/db/schema.js';
 import type { SiteRulesView } from '#lib/site-rules.js';
 
 export type { SiteRules };
 type Row = Pick<typeof site.$inferSelect, 'rules'>;
 
-/** The stored rules of a site; a damaged value reads as "no rules". */
-export function siteRules(row: Row): SiteRules {
+/**
+ * The stored rules of a site; `null` when what is stored cannot be read. That is never "no rules":
+ * a site with a password and an address list would open to everybody without a word (audit
+ * 2026-12-23). A site with unreadable rules stays closed (503) until its rules are set again, its
+ * page says so, and no rule is saved over what is there.
+ */
+export function readSiteRules(row: Row): SiteRules | null {
 	if (!row.rules) return EMPTY_RULES;
 	try {
 		return siteRulesSchema.parse(JSON.parse(row.rules));
 	} catch {
-		return EMPTY_RULES;
+		return null;
 	}
 }
 
@@ -36,10 +41,17 @@ export function saveSiteRules(id: string, rules: SiteRules, db: Db = getDb()): v
 		.run();
 }
 
+/** Puts back what was stored, as it was, readable or not (a reset that Caddy refused). */
+export function putRulesBack(id: string, stored: string | null, db: Db = getDb()): void {
+	db.update(site).set({ rules: stored }).where(eq(site.id, id)).run();
+}
+
 /** What the page shows: the password hash never leaves the server. */
 export function rulesView(row: Row): SiteRulesView {
-	const r = siteRules(row);
+	const read = readSiteRules(row);
+	const r = read ?? EMPTY_RULES;
 	return {
+		unreadable: read === null,
 		canonical: r.canonical,
 		https: r.https,
 		redirects: r.redirects.map((x) => `${x.from} ${x.to} ${x.status}`).join('\n'),
@@ -64,6 +76,7 @@ export type LineProblem =
 	| 'header_value'
 	| 'header_reserved'
 	| 'upstream'
+	| 'panel'
 	| 'app'
 	| 'duplicate'
 	| 'too_many';
@@ -157,7 +170,8 @@ export const APP_TARGET = /^app:([a-z0-9][a-z0-9-]{0,62})$/;
 export function parsePaths(
 	text: string,
 	apps: readonly string[],
-	max = 50
+	max = 50,
+	panel: Panel = thisPanel()
 ): Parsed<SiteRules['paths']> {
 	const out: SiteRules['paths'] = [];
 	for (const [n, l] of lines(text)) {
@@ -179,6 +193,8 @@ export function parsePaths(
 		const port = Number(to.slice(to.lastIndexOf(':') + 1));
 		if (!id && (!UPSTREAM.test(to) || port < 1 || port > 65_535))
 			return { ok: false, line: n, problem: 'upstream' };
+		// the panel is no path of a site (see panel-target.ts)
+		if (!id && leadsToPanel(to, panel)) return { ok: false, line: n, problem: 'panel' };
 		if (out.some((p) => p.path === path)) return { ok: false, line: n, problem: 'duplicate' };
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ path, to, strip });
@@ -199,9 +215,5 @@ export const basicAuthInput = z.object({
 		.regex(/^[^:\s{}]+$/),
 	password: z.string().min(8).max(128)
 });
-
-/** argon2id at a cost Caddy can check for each visitor without stalling (it caches the result). */
-export const hashSitePassword = (password: string): Promise<string> =>
-	argon2.hash(password, { type: argon2.argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
 
 export const maintenanceMessage = z.string().trim().max(2000);

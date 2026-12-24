@@ -25,6 +25,9 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | alan adı | `panel.example.com` gibi ad. | domain |
 | sertifika | HTTPS için TLS sertifikası. | cert |
 | joker sertifika | `*.example.com` kapsayan sertifika; DNS sağlayıcısı üzerinden alınır. | wildcard sertifika |
+| kök sertifika | Caddy'nin sunucudaki kendi yetkilisinin sertifikası; alan adı olmadan HTTPS'te panelin sertifikasını imzalar ve cihaza güvenilir olarak eklenir (**Siteler › Panel adresi**). | root CA, ana sertifika, CA sertifikası |
+| Cloudflare istemci sertifikası | Cloudflare'in sunucuya bağlanırken gösterdiği sertifika (Authenticated Origin Pulls); **Siteler › Ön vekil** sekmesinde zorunlu kılınır. | origin pull sertifikası, mTLS sertifikası |
+| site parolası | Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen, tarayıcının sorduğu kullanıcı adı ve parola. | basic auth, şifre koruması |
 | DNS sağlayıcısı | Alan adının DNS kayıtlarını tutan hizmet (Cloudflare). | DNS provider |
 | görev | **Zamanlanmış görev**: belli zamanlarda çalışan komut (cron). | cron işi |
 | iş | Panelin arka planda yürüttüğü işlem (kurulum, yedek, dağıtım); iş penceresinde izlenir. | job |

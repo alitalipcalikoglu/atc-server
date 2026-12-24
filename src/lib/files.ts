@@ -187,5 +187,5 @@ export function relativeTime(iso: string, now: number): string {
 	);
 }
 
-export const uploadHref = (path: string, size: number, overwrite: boolean): string =>
-	`/api/files/upload?path=${encodeURIComponent(path)}&size=${size}${overwrite ? '&overwrite=1' : ''}`;
+export const uploadHref = (path: string, overwrite: boolean): string =>
+	`/api/files/upload?path=${encodeURIComponent(path)}${overwrite ? '&overwrite=1' : ''}`;
