@@ -97,3 +97,31 @@ describe('the rules of a site that cannot be read', () => {
 		expect(state.rules).toBe(DAMAGED);
 	});
 });
+
+// audit 2026-12-23: a second rule saved while the first waited for Caddy was lost when the first
+// was refused, or kept the refused rule inside what it had read
+describe('two rules of a site saved one after the other', () => {
+	it('wait for each other: a refused one takes nothing of the next with it', async () => {
+		state.rules = JSON.stringify(EMPTY_RULES);
+		let refuse: (e: Error) => void = () => undefined;
+		let first = true;
+		state.caddy = () =>
+			first
+				? new Promise<string[]>((_done, no) => {
+						first = false;
+						refuse = no;
+					})
+				: Promise.resolve([]);
+		const one = actions.rulesAllow(post({ allow: '10.0.0.0/8' }));
+		const two = actions.rulesHeaders(post({ headers: 'X-A: b' }));
+		await new Promise((r) => setTimeout(r, 10));
+		// the second has not read or written anything yet
+		expect(state.applied).toBe(1);
+		refuse(new Error('caddy says no'));
+		expect(await one).toMatchObject({ ok: false });
+		expect(await two).toMatchObject({ ok: true });
+		const stored = JSON.parse(state.rules!) as { allow: string[]; headers: unknown[] };
+		expect(stored.allow).toEqual([]);
+		expect(stored.headers).toEqual([{ name: 'X-A', value: 'b' }]);
+	});
+});

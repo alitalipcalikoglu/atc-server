@@ -1,5 +1,6 @@
 // Form actions of a site's "Access and redirects" tab. Every change is loaded into Caddy at once;
 // when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
@@ -59,14 +60,36 @@ const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
 	fieldErrors
 });
 
+/**
+ * The saves of a site's rules, one at a time. A second save used to read the rules while the first
+ * still waited for Caddy: when the first was refused it wrote back the whole set it had read and
+ * the second's change was gone, or the refused rule stayed inside what the second had read
+ * (audit 2026-12-23).
+ */
+const ruleTurns = new Map<string, ReturnType<typeof oneAtATime>>();
+function ruleTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+	const turn = ruleTurns.get(id) ?? oneAtATime();
+	ruleTurns.set(id, turn);
+	return turn(work);
+}
+
 /** Saves the changed rules, loads Caddy, puts the old rules back when Caddy refuses. */
-async function apply(
+function apply(
 	event: RequestEvent,
 	kind: string,
 	change: (rules: SiteRules) => SiteRules,
 	detail?: Record<string, unknown>
 ): Promise<Outcome> {
 	requireSudo(event);
+	return ruleTurn(event.params.id ?? '', () => applyNow(event, kind, change, detail));
+}
+
+async function applyNow(
+	event: RequestEvent,
+	kind: string,
+	change: (rules: SiteRules) => SiteRules,
+	detail?: Record<string, unknown>
+): Promise<Outcome> {
 	const row = getSite(event.params.id ?? '');
 	if (!row) return fail(kind);
 	const before = readSiteRules(row);
@@ -74,10 +97,12 @@ async function apply(
 	if (!before) return { kind, ok: false, error: m.siterules_unreadable_save() };
 	const actor = event.locals.user!.username;
 	saveSiteRules(row.id, change(before));
+	const written = getSite(row.id)?.rules;
 	try {
 		await applyCaddy();
 	} catch (err) {
-		saveSiteRules(row.id, before);
+		// only what this save wrote is taken back, never what somebody wrote after it
+		if (getSite(row.id)?.rules === written) saveSiteRules(row.id, before);
 		const error = err instanceof Error ? err.message : String(err);
 		audit(actor, `sites.rules.${kind}.failed`, row.id, { error }, event.getClientAddress());
 		return { kind, ok: false, error: m.sites_error_caddy({ error }) };
