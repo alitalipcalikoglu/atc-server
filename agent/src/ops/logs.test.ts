@@ -90,7 +90,8 @@ describe('log files of the apps', () => {
 			skipped: ['loose']
 		});
 		expect(read('shop', 'out.log')).toBe('');
-		expect(read('shop', 'out.log.1')).toHaveLength(300);
+		// the copy is the end of the file, no longer than the limit: the copies are bounded too
+		expect(read('shop', 'out.log.1')).toHaveLength(100);
 		expect(read('shop', 'out.log.2')).toBe('old');
 		writeFileSync(join(logs('shop'), 'out.log'), 'z'.repeat(200));
 		await callOp('logs.trimApps', { maxBytes: 100, keep: 2 });
@@ -101,8 +102,58 @@ describe('log files of the apps', () => {
 			'out.log.1',
 			'out.log.2'
 		]);
-		expect(read('shop', 'out.log.2')).toHaveLength(300);
+		expect(read('shop', 'out.log.2')).toHaveLength(100);
 		expect(read('loose', 'out.log')).toHaveLength(900);
+	});
+
+	// audit 2026-12-23: the copy was the whole file, however far above the limit
+	it('keeps the end of a log in its copy, the newest lines', async () => {
+		writeFileSync(join(logs('shop'), 'out.log'), `${'a'.repeat(500)}the last line`);
+		await callOp('logs.trimApps', { maxBytes: 13, keep: 2 });
+		expect(read('shop', 'out.log.1')).toBe('the last line');
+	});
+
+	// audit 2026-12-23: with 7 copies kept and the setting lowered to 3, .4 to .7 stayed for good,
+	// and a log below its limit never had the setting applied at all
+	it('removes the copies above the number kept, also of a log that needs no rotation', async () => {
+		for (let i = 1; i <= 7; i++) writeFileSync(join(logs('shop'), `error.log.${i}`), 'c');
+		expect((await callOp('logs.trimApps', { maxBytes: 100_000, keep: 3 })).rotated).toBe(0);
+		expect(
+			readdirSync(logs('shop'))
+				.filter((f) => f.startsWith('error.log'))
+				.sort()
+		).toEqual(['error.log', 'error.log.1', 'error.log.2', 'error.log.3']);
+	});
+
+	// audit 2026-12-23: pm2's own log was never limited and never counted
+	it('limits and counts the log of pm2 itself, emptied in place', async () => {
+		const own = join(at.apps, 'pm2.log');
+		process.env.ATC_PM2_LOG = own;
+		try {
+			writeFileSync(own, 'p'.repeat(1000));
+			expect((await callOp('logs.usage', { parts: ['apps'] })).appsBytes).toBe(1313);
+			expect((await callOp('logs.trimApps', { maxBytes: 400, keep: 2 })).rotated).toBe(1);
+			expect(readFileSync(own, 'utf8')).toBe('');
+			expect(readFileSync(`${own}.1`, 'utf8')).toHaveLength(400);
+		} finally {
+			delete process.env.ATC_PM2_LOG;
+		}
+	});
+
+	// audit 2026-12-23: one file that could not be rotated ended the run for every app after it
+	it('goes on with the other files when one cannot be limited', async () => {
+		mkdirSync(logs('zebra'), { recursive: true });
+		writeFileSync(join(logs('zebra'), 'out.log'), 'z'.repeat(300));
+		// a folder where the first copy belongs: this file cannot be rotated
+		mkdirSync(join(logs('shop'), 'out.log.1x'));
+		rmSync(join(logs('shop'), 'out.log.1'));
+		mkdirSync(join(logs('shop'), 'out.log.1'));
+		writeFileSync(join(logs('shop'), 'out.log.1', 'in'), '');
+		const r = await callOp('logs.trimApps', { maxBytes: 100, keep: 1 });
+		expect(r.failed).toHaveLength(1);
+		expect(r.failed![0]).toContain('shop/logs/out.log');
+		expect(r.rotated).toBe(1);
+		expect(read('zebra', 'out.log')).toBe('');
 	});
 
 	it('clears without following a link out of the folder', async () => {

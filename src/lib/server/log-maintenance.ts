@@ -17,16 +17,38 @@ export function logUsage(parts?: LogKind[], a: Agent = realAgent): Promise<LogUs
 	return a.call('logs.usage', parts ? { parts } : {}, { timeoutMs: 30_000 });
 }
 
+export type LogTrim = {
+	rotated: number;
+	truncated: number;
+	/** Rotated without a copy: the disk had no room for one. */
+	emptied?: number;
+	/** Files that could not be limited, each with its reason. */
+	failed?: string[];
+	skipped?: string[];
+};
+
 /** Journald drop-in, app log rotation and container log truncation to the configured limits. */
 export async function applyLogLimits(
 	s: MaintenanceSettings = getMaintenance(),
 	a: Agent = realAgent
-): Promise<{ rotated: number; truncated: number; skipped?: string[] }> {
+): Promise<LogTrim> {
 	await a.call(
 		'logs.configure',
 		{ journalDays: s.journalDays, journalMaxMb: s.journalMaxMb },
 		{ timeoutMs: 120_000 }
 	);
+	return trimLogs(s, a);
+}
+
+/**
+ * The size limits of app and container logs alone: a look at the sizes, work only for a file
+ * above its limit. Runs every five minutes, because an app that writes a lot fills the disk
+ * long before the night comes (audit 2026-12-23); journald keeps its own limit by itself.
+ */
+export async function trimLogs(
+	s: MaintenanceSettings = getMaintenance(),
+	a: Agent = realAgent
+): Promise<LogTrim> {
 	const [apps, docker] = await Promise.all([
 		a.call(
 			'logs.trimApps',
@@ -35,9 +57,12 @@ export async function applyLogLimits(
 		),
 		a.call('logs.trimDocker', { maxBytes: s.dockerLogsMaxMb * MB }, { timeoutMs: 300_000 })
 	]);
+	const failed = [...(apps.failed ?? []), ...(docker.failed ?? [])];
 	return {
 		rotated: apps.rotated,
 		truncated: docker.truncated,
+		...(apps.emptied ? { emptied: apps.emptied } : {}),
+		...(failed.length ? { failed } : {}),
 		...(apps.skipped?.length ? { skipped: apps.skipped } : {})
 	};
 }

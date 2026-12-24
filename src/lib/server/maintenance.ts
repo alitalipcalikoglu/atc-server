@@ -33,7 +33,7 @@ import {
 import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneSelf } from '#lib/server/self.js';
-import { applyLogLimits } from '#lib/server/log-maintenance.js';
+import { applyLogLimits, trimLogs, type LogTrim } from '#lib/server/log-maintenance.js';
 import {
 	getMaintenance,
 	getNightly,
@@ -460,11 +460,26 @@ export function registerMaintenance(db: Db = getDb()): void {
 		);
 		try {
 			const l = await applyLogLimits();
-			if (l.rotated > 0 || l.truncated > 0) log.info(l, 'maintenance logs');
+			sayTrim(l);
 			if (l.skipped)
 				log.warn({ apps: l.skipped }, 'maintenance: logs of apps left alone, unsafe log folder');
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'maintenance logs skipped');
 		}
 	});
+	// between two nights too: sizes only, and nothing is said while the agent is away
+	schedule(
+		'logs.size',
+		'*/5 * * * *',
+		() =>
+			trimLogs().then(sayTrim, (err: unknown) =>
+				log.debug({ err: (err as Error).message }, 'log sizes not looked at')
+			),
+		{ light: true }
+	);
+}
+function sayTrim(l: LogTrim): void {
+	if (l.rotated > 0 || l.truncated > 0) log.info(l, 'logs above their limit were cut');
+	if (l.emptied) log.warn({ files: l.emptied }, 'logs emptied without a copy: no room for one');
+	if (l.failed) log.warn({ files: l.failed }, 'logs that could not be limited');
 }

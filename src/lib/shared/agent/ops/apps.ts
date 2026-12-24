@@ -152,12 +152,21 @@ export const appsOps = {
 	'logs.trimApps': {
 		// Rotates every app log above maxBytes (copy + truncate so pm2 keeps writing), keeping `keep` copies.
 		params: z.object({ maxBytes: nonNeg, keep: z.number().int().min(1).max(52) }).strict(),
-		result: z.object({ rotated: nonNeg, skipped: skippedApps })
+		// `emptied`: of the rotated, how many without a copy (no room for one); `failed`: file and reason.
+		result: z.object({
+			rotated: nonNeg,
+			emptied: nonNeg.optional(),
+			failed: z.array(z.string().max(500)).max(100).optional(),
+			skipped: skippedApps
+		})
 	},
 	'logs.trimDocker': {
 		// Truncates container json logs above maxBytes.
 		params: z.object({ maxBytes: nonNeg }).strict(),
-		result: z.object({ truncated: nonNeg })
+		result: z.object({
+			truncated: nonNeg,
+			failed: z.array(z.string().max(500)).max(100).optional()
+		})
 	},
 	'logs.clear': {
 		// journal: rotate + vacuum everything; docker: one container's log; apps: every app log file.

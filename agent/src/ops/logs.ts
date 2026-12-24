@@ -3,8 +3,8 @@
 import { within } from '../disk-alive.ts';
 import { APPS_DIR } from '../../../src/lib/shared/paths.ts';
 import {
-	copyFile,
 	mkdir,
+	open,
 	readdir,
 	rename,
 	rm,
@@ -14,7 +14,7 @@ import {
 	writeFile,
 	chown
 } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { defineOp } from './registry.ts';
 import { logsHeld } from '../app-dir.ts';
 import { diskSize, emptyJsonLog } from '../json-log.ts';
@@ -108,8 +108,9 @@ async function journalUsage(): Promise<number> {
 defineOp('logs.usage', async ({ parts }) => {
 	const want = (p: 'apps' | 'docker' | 'journal') => !parts || parts.includes(p);
 	const apps = want('apps') ? await appLogFiles() : { files: [], skipped: [] };
+	const own = want('apps') ? await ownLogs() : [];
 	const [appsBytes, dockerBytes, journalBytes] = await Promise.all([
-		totalSize(apps.files),
+		totalSize([...apps.files, ...own]),
 		want('docker')
 			? containerLogFiles().then((l) =>
 					Promise.all(l.map((c) => diskSize(c.path))).then((x) => x.reduce((a, b) => a + b, 0))
@@ -140,38 +141,122 @@ defineOp('logs.configure', async ({ journalDays, journalMaxMb }) => {
 	return { ok: true as const };
 });
 
-/** copy + truncate rotation of one file: f -> f.1 -> f.2 ... up to `keep` copies. */
-async function rotate(path: string, keep: number): Promise<void> {
+/**
+ * pm2's own log: a line for every start, exit and error of every app. pm2 never rotates it; it is
+ * limited with the logs of the apps and emptied in place, so the agent's reader goes on reading.
+ */
+const pm2Log = (): string => process.env.ATC_PM2_LOG ?? '/root/.pm2/pm2.log';
+async function ownLogs(): Promise<string[]> {
+	const s = await lstat(pm2Log()).catch(() => null);
+	return s?.isFile() && s.nlink === 1 ? [pm2Log()] : [];
+}
+
+/** Removes the copies of a log numbered above `keep`: a lowered setting frees the room at once. */
+export async function pruneCopies(path: string, keep: number): Promise<number> {
+	const name = basename(path);
+	let gone = 0;
+	for (const f of await readdir(dirname(path)).catch(() => [] as string[])) {
+		if (!f.startsWith(`${name}.`)) continue;
+		const n = f.slice(name.length + 1);
+		if (!/^\d+$/.test(n) || Number(n) <= keep) continue;
+		await rm(join(dirname(path), f), { force: true });
+		gone++;
+	}
+	return gone;
+}
+
+/** Copies the last `bytes` of a file to `to`; the reads are small, the file may be huge. */
+async function copyEnd(from: string, to: string, bytes: number, size: number): Promise<void> {
+	const source = await open(from, 'r');
+	try {
+		const target = await open(to, 'w', 0o640);
+		try {
+			const chunk = Buffer.allocUnsafe(1024 * 1024);
+			let at = Math.max(0, size - bytes);
+			while (at < size) {
+				const { bytesRead } = await source.read(chunk, 0, Math.min(chunk.length, size - at), at);
+				if (bytesRead === 0) break;
+				let done = 0;
+				while (done < bytesRead)
+					done += (await target.write(chunk, done, bytesRead - done)).bytesWritten;
+				at += bytesRead;
+			}
+		} finally {
+			await target.close();
+		}
+	} finally {
+		await source.close();
+	}
+}
+
+/**
+ * Rotation of one file by copy and truncate (the writer keeps its handle): f -> f.1 -> f.2 … up
+ * to `keep` copies. The copy holds at most the last `maxBytes`, so the copies together are bounded
+ * too, and a disk without room for the copy still gets the file emptied: that is the moment the
+ * limit exists for (audit 2026-12-23: the whole file was copied first, and a full disk kept it).
+ */
+export async function rotate(
+	path: string,
+	keep: number,
+	maxBytes: number
+): Promise<'copied' | 'emptied'> {
 	const s = await stat(path);
-	await rm(`${path}.${keep}`, { force: true });
+	await pruneCopies(path, keep - 1);
 	for (let i = keep - 1; i >= 1; i--) {
 		await rename(`${path}.${i}`, `${path}.${i + 1}`).catch(() => undefined);
 	}
-	await copyFile(path, `${path}.1`);
-	await chown(`${path}.1`, s.uid, s.gid).catch(() => undefined);
+	let how: 'copied' | 'emptied' = 'copied';
+	try {
+		await copyEnd(path, `${path}.1`, maxBytes, s.size);
+		await chown(`${path}.1`, s.uid, s.gid).catch(() => undefined);
+	} catch (err) {
+		const code = (err as NodeJS.ErrnoException).code;
+		if (code !== 'ENOSPC' && code !== 'EDQUOT') throw err;
+		await rm(`${path}.1`, { force: true });
+		how = 'emptied';
+	}
 	await truncate(path, 0);
+	return how;
 }
 
 defineOp('logs.trimApps', async ({ maxBytes, keep }) => {
 	let rotated = 0;
+	let emptied = 0;
+	const failed: string[] = [];
 	const { files, skipped } = await appLogFiles();
-	for (const f of files) {
+	for (const f of [...files, ...(await ownLogs())]) {
 		if (!f.endsWith('.log')) continue;
-		if ((await sizeOf(f)) <= maxBytes) continue;
-		await rotate(f, keep);
-		rotated++;
+		// one file's trouble is its own: the logs of the other apps are still limited
+		try {
+			await pruneCopies(f, keep);
+			if ((await sizeOf(f)) <= maxBytes) continue;
+			if ((await rotate(f, keep, maxBytes)) === 'emptied') emptied++;
+			rotated++;
+		} catch (err) {
+			failed.push(`${f}: ${(err as Error).message}`.slice(0, 500));
+		}
 	}
-	return { rotated, ...named(skipped) };
+	return {
+		rotated,
+		...(emptied ? { emptied } : {}),
+		...(failed.length ? { failed: failed.slice(0, 100) } : {}),
+		...named(skipped)
+	};
 });
 
 defineOp('logs.trimDocker', async ({ maxBytes }) => {
 	let truncated = 0;
+	const failed: string[] = [];
 	for (const c of await containerLogFiles()) {
-		if ((await diskSize(c.path)) <= maxBytes) continue;
-		await emptyJsonLog(c.path);
-		truncated++;
+		try {
+			if ((await diskSize(c.path)) <= maxBytes) continue;
+			await emptyJsonLog(c.path);
+			truncated++;
+		} catch (err) {
+			failed.push(`${c.path}: ${(err as Error).message}`.slice(0, 500));
+		}
 	}
-	return { truncated };
+	return { truncated, ...(failed.length ? { failed: failed.slice(0, 100) } : {}) };
 });
 
 defineOp('logs.clear', async ({ target, id }) => {
