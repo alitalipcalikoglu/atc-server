@@ -2,6 +2,44 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.10] - 2026-12-24
+
+Bu sürüm siteleri sunan Caddy'yi, alan adlarını ve sertifikaları ele alır: adlar doğru siteye gider, kapalı site ve bilinmeyen ad panele düşmez, sertifika dosyaları ile yapılandırma hiçbir anda birbirini tutmaz duruma gelmez ve tek bir sorunlu site öteki sitelerin kaydedilmesini engellemez.
+
+### Eklenenler
+
+- Siteler › Ön vekil sekmesine **“Caddy ayarları”** bölümü eklendi. **Sertifika e-postası** yazıldığında adres sertifika kuruluşlarına bildirilir ve Let's Encrypt sertifika veremediğinde ZeroSSL denenir; adres verilmediğinde yalnızca Let's Encrypt kullanılır. **Özel istek başlıkları** listesine yazılan, adında alt çizgi ya da nokta bulunan başlıklar (`x_api_key` gibi) uygulamalara iletilir; Caddy bunları listede yoksa sessizce atıyordu.
+- `çiçek.com` ya da `пример.рф` gibi adlar yazıldığı biçimde girilebilir. Panel adı DNS'in kullandığı biçimde saklar, listede ve formda okunur biçimiyle gösterir. `.рф` gibi uluslararası uzantılar da artık kabul edilir.
+- Hedef uygulama ya da sunucu yanıt vermediğinde ziyaretçi boş bir 502 yerine Türkçe ve İngilizce kısa bir sayfa görür.
+- Panel açılışta Caddy yapılandırmasını yükleyemezse denemeyi sürdürür ve **“Caddy yapılandırması yüklenemiyor”** bildirimini verir; önceden beş denemeden sonra sessizce vazgeçiyordu.
+- Kullanılmayan, panelin kendi aldığı sertifikalar Sertifikalar sekmesinden kaldırılabilir.
+- Yeni belge: [Siteler ve sertifikalar](docs/siteler.md).
+
+### Değiştirilenler
+
+- Tam yazılmış alan adı her zaman joker addan önce gelir. Bir sitede `*.ornek.com`, ötekinde `api.ornek.com` varsa hangisinin yanıt vereceği sitelerin eklenme sırasına bağlıydı.
+- Kapatılan site 503, hiçbir siteye ait olmayan ad 404 yanıtı alır. Önceden ikisi de panelin giriş sayfasını açabiliyordu. Kapalı site için sertifika da istenmez.
+- Bir sitenin yanıt başlıkları uygulamanın gönderdiği aynı adlı başlığın yerine geçer; aynı ad birden çok satıra yazıldıysa değerler birleştirilir. Önceden son satır geçerli oluyor, ötekiler söylenmeden kayboluyordu. Tek değer alan başlıklar (`Content-Security-Policy` gibi) ikinci kez yazılamaz.
+- Silinen ya da adı değişen bir sitenin, panelin aldığı sertifikası süresi dolana kadar saklanır. Önceden hemen siliniyor, ad geri geldiğinde yeniden isteniyordu.
+- Siteler HTTP/1.1 ve HTTP/2 ile sunulur; HTTP/3 kapatıldı (güvenlik duvarında 443/udp hiç açılmıyordu, tarayıcılar boşuna deniyordu).
+- Bir site kaydedildikten sonra eski bağlantılara 10 dakika tanınır. Önceden açık kalan tek bir bağlantı eski yapılandırmayı süresiz bellekte tutuyordu. 10 dakikadan uzun süren indirme ve bağlantılar, o sırada bir site kaydedilirse kesilir.
+- Hedefi bu sunucudaki bir uygulama olan sitelerde Caddy yanıtı 5 saniyeye kadar bekler; uygulama yeniden başlarken istekler hata almaz.
+
+### Düzeltilenler
+
+- Yalnız VPN'den erişilen bir sitede HTTPS açıldığında iş iki dakika bekleyip HTTPS'i geri kapatıyordu; “Sertifikayı yenile” de aynı yanlış yola giriyordu. Bu adların sertifikasını panel DNS üzerinden alır.
+- İki sitede art arda HTTPS açıldığında ikincisinin HTTPS'i, sertifika kuruluşu hiçbir şey reddetmediği hâlde geri kapanıyordu. İstekler artık sıraya girer.
+- Bir sertifikanın yenilenmesi, adı o adı içeren başka bir alan adının hatası yüzünden başarısız sayılabiliyordu.
+- Yenileme sırasında kaydedilen bir site değişikliği kaybolabiliyordu; yenileme ve kayıt artık aynı sırada bekler. Ajan yenilemenin ortasında yeniden başlarsa kenara alınan sertifika açılışta geri konur.
+- Sertifika dosyaları yapılandırmadan önce siliniyordu; arada Caddy yeniden başlarsa olmayan dosyayı gösteren yapılandırma yüzünden hiç açılamıyordu. Dosyalar artık önce yazılır, yapılandırma yüklenir, kullanılmayanlar en son silinir.
+- Caddy çalışmıyorken yapılan kayıt reddediliyordu. Yapılandırma artık doğrulanır, dosyaya yazılır ve Caddy başlatılır.
+- Çok sayıda site ya da uzun kurallar yapılandırmayı 1 MiB'ın üzerine çıkardığında hiçbir site kaydedilemiyor, kapatılamıyor ve silinemiyordu. Yapılandırma ve sertifikalar artık parçalar hâlinde gönderilir.
+- Caddy'nin daha önce kabul ettiği bir siteyi artık reddetmesi (Caddy güncellemesi ya da geri yükleme sonrası) bütün sitelerin kaydını engelliyor, hata da kaydedilen siteye aitmiş gibi görünüyordu. Panel sorunlu siteyi bulur, 503 yanıtına alır ve adını veren bir uyarı açar; öteki siteler kaydedilir.
+- Bir sitenin iki kuralı art arda kaydedildiğinde, birincisi reddedilirse ikincinin değişikliği de siliniyordu.
+- Site formu `127.0.0.1:0` ya da `:99999` gibi var olmayan kapıları kabul ediyordu.
+- Statik site sunucusu, yarıda bırakılan her indirmede ve videoda her ileri sarmada bir dosyayı süreç kapanana dek açık bırakıyordu.
+- Caddy hedefe olan boşta bağlantıları hedeften önce kapatır; hedefin tam o anda kapattığı bağlantıya giden istek 502 alıyordu.
+
 ## [1.62.9] - 2026-12-24
 
 Bu sürüm barındırılan uygulamaların dağıtımını, zamanlanmış görevlerini ve günlüklerini ele alır: yarıda kalan dağıtım ve geri dönüş sağlam sürümü korur, görevler uygulamanın kendi Node sürümü ve değişkenleriyle çalışır, günlükler dolu diskte de sınırlanır.

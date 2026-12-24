@@ -26,7 +26,9 @@ const echo = (name: string) => (req: http.IncomingMessage, res: http.ServerRespo
 			url: req.url,
 			host: req.headers.host,
 			xff: req.headers['x-forwarded-for'],
-			proto: req.headers['x-forwarded-proto']
+			proto: req.headers['x-forwarded-proto'],
+			key: req.headers['x_api_key'],
+			other: req.headers['x_other']
 		})
 	);
 };
@@ -233,4 +235,24 @@ describe('the generated Caddy configuration', () => {
 		expect(cert.subject).toBe('own');
 		expect(JSON.parse(cert.body)).toMatchObject({ name: 'main', proto: 'https' });
 	});
+
+	// audit 2026-12-23
+	it('answers a whole name before a wildcard, 503 for a site that is off, an error for a target that is away, and passes a named header on', async () => {
+		await serve(
+			[
+				site({ id: 'wild', domains: ['*.w.test'] }),
+				site({ id: 'whole', domains: ['api.w.test'], upstream: `127.0.0.1:${api}` }),
+				site({ id: 'off', domains: ['off.test'], enabled: false }),
+				site({ id: 'gone', domains: ['gone.test'], upstream: '10.255.255.1:9' })
+			],
+			{ port: main, headers: ['x_api_key'] }
+		);
+		expect((await ask('api.w.test', '/')).body.name).toBe('api');
+		expect((await ask('other.w.test', '/')).body.name).toBe('main');
+		expect((await ask('off.test', '/')).status).toBe(503);
+		const named = await ask('api.w.test', '/', { x_api_key: 'k', x_other: 'o' });
+		expect(named.body.key).toBe('k');
+		expect(named.body.other).toBeUndefined();
+		expect([502, 504]).toContain((await ask('gone.test', '/')).status);
+	}, 60_000);
 });
