@@ -25,6 +25,7 @@ import {
 	neverGood,
 	nodeBinFor,
 	pruneStep,
+	needRelease,
 	nextReleaseName,
 	latest,
 	recipeToSteps,
@@ -301,6 +302,34 @@ describe('runDeploy', () => {
 	// a failed build is tried again after a pause; here without waiting
 	buildRetry.ms = 0;
 	const now = () => new Date('2026-12-14T15:00:00Z');
+	// audit 2026-12-23: the deploy started its process with the row it was queued with; a variable
+	// saved while it built was passed over, and its start brought the old value back
+	it('starts the process with what is saved when the start comes, not when the deploy began', async () => {
+		const db = freshDb();
+		const input = {
+			name: 'Shop',
+			source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+			script: 'index.js'
+		};
+		const row = createApp(appInput.parse({ ...input, env: { TOKEN: 'old' } }), db);
+		const { agent, calls } = fakeAgent();
+		await runDeploy(
+			row,
+			{
+				kind: 'git',
+				actor: 'admin',
+				// saved while the deploy is at its first steps
+				emit: (l) => {
+					if (l.includes('clone'))
+						updateApp(row.id, appInput.parse({ ...input, env: { TOKEN: 'new' } }), db);
+				}
+			},
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		const start = calls.find((c) => c.op === 'pm2.start')!.params as { env: { TOKEN: string } };
+		expect(start.env.TOKEN).toBe('new');
+	});
+
 	it('clones, runs the recipe, switches, starts and records the deploy', async () => {
 		const db = freshDb();
 		const row = createApp(
@@ -1066,6 +1095,24 @@ describe('an app in a folder of its repository', () => {
 		);
 		expect(out).toMatchObject({ status: 'rolled_back' });
 		expect(out.error).toContain('"docs/out"');
+	});
+});
+
+// audit 2026-12-23: going back to a release whose folder the pruning had removed made the folder
+// anew, switched to it and replaced the running process before anything failed
+describe('a release that is no longer on the disk', () => {
+	it('is refused before anything is touched', async () => {
+		const gone = '/srv/apps/shop/releases/20261201-000000';
+		const { agent, calls } = fakeAgent({ missing: gone });
+		await expect(needRelease({ kind: 'rollback', releaseDir: gone }, agent)).rejects.toThrow(
+			'no longer on the disk'
+		);
+		expect(calls.map((c) => c.op)).toEqual(['fs.stat']);
+		// a new release has no folder yet, and one that is there passes
+		await expect(needRelease({ kind: 'git' }, agent)).resolves.toBeUndefined();
+		await expect(
+			needRelease({ kind: 'rollback', releaseDir: `${gone}-other` }, agent)
+		).resolves.toBeUndefined();
 	});
 });
 

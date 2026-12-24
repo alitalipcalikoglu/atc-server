@@ -44,6 +44,7 @@ import {
 	pm2Name,
 	releaseRoot,
 	removeProcesses,
+	getApp,
 	setCurrentRelease,
 	setProcessExpected,
 	startsWithNpm,
@@ -766,6 +767,24 @@ export async function restartCurrent(
 	return names;
 }
 
+/**
+ * A deploy that works in a release that is there already (going back, a restore, the putting right
+ * of a cut deploy) needs that folder: a release the pruning removed kept its "ok" record, the
+ * shared step made the folder anew, `current` went to an empty folder and the running process was
+ * replaced before anything failed (audit 2026-12-23). Nothing is touched when it is missing.
+ */
+export async function needRelease(
+	opts: Pick<DeployOptions, 'kind' | 'releaseDir'>,
+	agent: AgentLike
+): Promise<void> {
+	if (opts.kind === 'git' || opts.kind === 'archive' || !opts.releaseDir) return;
+	const st = (await agent.call('fs.stat', { path: opts.releaseDir }).catch(() => null)) as {
+		type?: string;
+	} | null;
+	if (st === null || (st.type !== undefined && st.type !== 'dir'))
+		throw new Error(`the release folder ${opts.releaseDir} is no longer on the disk`);
+}
+
 export async function runDeploy(
 	row: AppRow,
 	opts: DeployOptions,
@@ -783,6 +802,17 @@ export async function runDeploy(
 	};
 	// before the record and the pause of the app: a rollback needs no room and is never refused
 	if (opts.kind !== 'rollback') await needRoom(row.dir);
+	await needRelease(opts, d.agent);
+	/**
+	 * The app as it is saved now. The row a deploy was started with may be minutes old by the time
+	 * the kept paths are linked and the process is started (the queue, the build): what was saved
+	 * meanwhile was passed over, and the start at the end brought the old variables back (audit
+	 * 2026-12-23). Who, where and with which Node the release is built stays as it began.
+	 */
+	const saved = (): AppRow => {
+		const now = getApp(row.id, d.db);
+		return now ? { ...now, user: row.user, dir: row.dir, nodeVersion: row.nodeVersion } : row;
+	};
 	const source = appSource(row);
 	const log: string[] = [];
 	let logBytes = 0;
@@ -841,7 +871,8 @@ export async function runDeploy(
 		await unbroken('switch', switchSteps(row.dir, dir));
 		linked = dir;
 	};
-	const startFor = makeStarter(row, d.agent, nodeBin, unbroken, emit, rootOf, d.db);
+	const startFor = (dir: string): Promise<string[]> =>
+		makeStarter(saved(), d.agent, nodeBin, unbroken, emit, rootOf, d.db)(dir);
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
@@ -977,7 +1008,7 @@ export async function runDeploy(
 			signal: opts.signal
 		})(
 			'shared',
-			sharedSteps(row.dir, work, appSharedPaths(row), {
+			sharedSteps(row.dir, work, appSharedPaths(saved()), {
 				mode: fetched ? 'fresh' : 'back',
 				release: basename(releaseDir),
 				// a restore puts back what the backup held: what is there now goes on purpose

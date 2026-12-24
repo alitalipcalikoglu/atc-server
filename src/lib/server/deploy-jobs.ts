@@ -136,10 +136,12 @@ export function startDeploy(
 		async (emit, signal) => {
 			const run = { ...opts, signal };
 			try {
+				// read again now that its turn has come: what was saved while it waited counts
+				const now = (target === 'app' ? getApp(id) : getSite(id)) ?? row;
 				const outcome =
 					target === 'app'
-						? await runners.app(row as AppRow, run, emit)
-						: await runners.site(row as SiteRow, run, emit);
+						? await runners.app(now as AppRow, run, emit)
+						: await runners.site(now as SiteRow, run, emit);
 				if (opts.recovery) invalidateListings();
 				else announce(target, row.name, outcome, id);
 				if (outcome.status !== 'ok') throw new DeployFailed(outcome);

@@ -44,6 +44,7 @@ import {
 	RESERVED_ENV,
 	setAppSource,
 	setBackupBeforeDeploy,
+	setProcessExpected,
 	type AppInput,
 	type AppRow,
 	setStartAfterDeploy,

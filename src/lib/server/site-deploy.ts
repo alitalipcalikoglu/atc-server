@@ -18,6 +18,7 @@ import {
 	failedReleases,
 	pruneStep,
 	latest,
+	needRelease,
 	newestRelease,
 	nextReleaseName,
 	switchSteps,
@@ -132,6 +133,7 @@ export async function runSiteDeploy(
 	const now = deps.now ?? (() => new Date());
 	const dir = siteDir(row.id);
 	if (opts.kind !== 'rollback') await needRoom(dir);
+	await needRelease(opts, agent);
 	const source = siteSource(row);
 	const log: string[] = [];
 	let logBytes = 0;
