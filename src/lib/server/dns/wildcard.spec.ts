@@ -25,7 +25,10 @@ vi.mock('#lib/server/notify/events.js', () => ({
 import { getJob, runningJob, settled } from '../jobs.js';
 import { buildCaddyConfig, createSite, deleteSite, sendCaddy, siteInput } from '../sites.js';
 import { fakeDns, fakeRecords } from './fake.js';
-import { saveToken } from './provider.js';
+import { currentProvider, saveToken } from './provider.js';
+import { issueWildcard, sweepChallenges } from './acme.js';
+import { getSetting } from '../settings.js';
+import type { DnsProvider } from './types.js';
 import {
 	certFilesForCaddy,
 	ensureWildcards,
@@ -160,5 +163,71 @@ describe('wildcard certificates', () => {
 		expect(calls).toEqual(['caddy.certs.sync prune=false', 'caddy.config.load']);
 		// files that could not be removed are no failure of the load
 		expect(await sendCaddy({}, [], agent('caddy.certs.prune'))).toEqual(['w']);
+	});
+});
+
+// audit 2026-12-23: the id of the validation record was in memory alone and forgotten before its
+// removal was tried, so a record that outlived its order stayed for good
+describe('a validation record that outlives its order', () => {
+	const RECORD = '_acme-challenge.example.test';
+	const txt = () => fakeRecords().filter((r) => r.type === 'TXT' && r.name === RECORD);
+	/** An order whose record is not removed: the provider refuses, as when the panel ends first. */
+	async function orderThatLeavesItsRecord(): Promise<string> {
+		await saveToken('t');
+		const real = currentProvider()!;
+		const refusing: DnsProvider = {
+			...real,
+			remove: () => Promise.reject(new Error('provider is away'))
+		};
+		const lines: string[] = [];
+		await issueWildcard(NAME, { provider: refusing, emit: (l) => lines.push(l) });
+		expect(lines.join('\n')).toContain('could not be removed: provider is away');
+		expect(txt()).toHaveLength(1);
+		return txt()[0].id;
+	}
+	const foreign = () =>
+		fakeDns('t').create(ZONE, { type: 'TXT', name: RECORD, content: 'somebody-else' });
+
+	it('is written down and removed at the start of the panel; a record of somebody else stays', async () => {
+		const own = await orderThatLeavesItsRecord();
+		const other = await foreign();
+		expect(getSetting('acme_challenges')).toEqual([
+			{ name: NAME, record: RECORD, zone: ZONE, id: own }
+		]);
+		expect(await sweepChallenges(currentProvider())).toBe(1);
+		expect(txt().map((r) => r.id)).toEqual([other.id]);
+		expect(getSetting('acme_challenges')).toEqual([]);
+		// nothing more to do the next time, and nothing without a provider
+		expect(await sweepChallenges(currentProvider())).toBe(0);
+		expect(await sweepChallenges(null)).toBe(0);
+	});
+
+	it('is removed before the next order of the name opens its own', async () => {
+		const own = await orderThatLeavesItsRecord();
+		const other = await foreign();
+		const lines: string[] = [];
+		const seen: string[][] = [];
+		const real = currentProvider()!;
+		const watching: DnsProvider = {
+			...real,
+			create: async (zone, record) => {
+				// the old one is gone by the time the new one comes
+				seen.push(txt().map((r) => r.id));
+				return real.create(zone, record);
+			}
+		};
+		await issueWildcard(NAME, { provider: watching, emit: (l) => lines.push(l) });
+		expect(seen).toEqual([[other.id]]);
+		expect(lines.join('\n')).toContain('Removed 1 TXT record(s) an earlier order left');
+		expect(txt().map((r) => r.id)).toEqual([other.id]);
+		expect(txt().some((r) => r.id === own)).toBe(false);
+		expect(getSetting('acme_challenges')).toEqual([]);
+	});
+
+	it('is forgotten when somebody removed it by hand', async () => {
+		const own = await orderThatLeavesItsRecord();
+		await fakeDns('t').remove(ZONE, own);
+		expect(await sweepChallenges(currentProvider())).toBe(0);
+		expect(getSetting('acme_challenges')).toEqual([]);
 	});
 });

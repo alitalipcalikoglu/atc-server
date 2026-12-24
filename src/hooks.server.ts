@@ -80,6 +80,8 @@ import { onDisk } from '#lib/server/db/durable.js';
 import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup-pause.js';
 import { endInterruptedRestoreOnBoot } from '#lib/server/restore-journal.js';
 import { recoverSwaps } from '#lib/server/container-swap.js';
+import { sweepChallenges } from '#lib/server/dns/acme.js';
+import { currentProvider } from '#lib/server/dns/provider.js';
 import { finishUpgrade } from '#lib/server/database-upgrade.js';
 import {
 	answers,
@@ -230,6 +232,13 @@ if (!building && !preflight) {
 			void tendRecoveries().catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);
+			// no order runs yet: every validation record still written down outlived its order
+			void Promise.resolve()
+				.then(() => sweepChallenges(currentProvider()))
+				.then(
+					(n) => n > 0 && log.warn({ records: n }, 'dns: validation records of cut orders removed'),
+					(err: unknown) => log.warn({ err }, 'dns: validation records of cut orders not removed')
+				);
 		}
 		// not only after the setup: the first container site may come before the panel starts again
 		startContainerSites();

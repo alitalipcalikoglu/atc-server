@@ -142,13 +142,61 @@ export async function issueWildcard(name: string, o: IssueOptions): Promise<Issu
 // acme-client opens and removes the record in two callbacks; the record's id is kept in between
 const opened = new Map<string, { zone: DnsZone; id: string }>();
 
+// The id is written down as well. It was in memory alone, and forgotten before the removal was
+// tried: a panel that ended during an order, or a provider that refused the removal, left the
+// record for good, and every later order added one more (audit 2026-12-23).
+type Challenge = { name: string; record: string; zone: DnsZone; id: string };
+const challenges = (db: Db): Challenge[] => getSetting('acme_challenges', db) ?? [];
+const forget = (id: string, db: Db): void =>
+	setSetting(
+		'acme_challenges',
+		challenges(db).filter((c) => c.id !== id),
+		db
+	);
+
+/**
+ * Removes the validation records the panel opened and never saw removed; with `name`, those of one
+ * name (before its next order), otherwise all but the ones of an order that runs (at the panel's
+ * start). Only a record that still carries the id the panel was given is touched: one somebody
+ * else put under the same name stays. Returns how many were removed.
+ */
+export async function sweepChallenges(
+	provider: DnsProvider | null,
+	db: Db = getDb(),
+	name?: string
+): Promise<number> {
+	if (!provider) return 0;
+	const running = new Set([...opened.values()].map((o) => o.id));
+	let removed = 0;
+	for (const c of challenges(db)) {
+		if (name === undefined ? running.has(c.id) : c.name !== name) continue;
+		const there = (await provider.records(c.zone, c.record)).some((r) => r.id === c.id);
+		if (there) {
+			await provider.remove(c.zone, c.id);
+			removed += 1;
+		}
+		forget(c.id, db);
+	}
+	return removed;
+}
+
 async function openRecord(name: string, value: string, o: IssueOptions): Promise<void> {
+	const db = o.db ?? getDb();
 	const zone = zoneOf(name, await o.provider.zones());
 	if (!zone) throw new DnsError(m.dns_error_no_zone({ domain: name }));
 	const record = `_acme-challenge.${name.replace(/^\*\./, '')}`;
+	// what an earlier order of this name left: the CA would be shown the old value beside the new
+	await sweepChallenges(o.provider, db, name).then(
+		(n) => n > 0 && o.emit(`Removed ${n} TXT record(s) an earlier order left at ${record}`),
+		(err: unknown) =>
+			o.emit(
+				`A TXT record of an earlier order could not be removed: ${err instanceof Error ? err.message : String(err)}`
+			)
+	);
 	o.emit(`Opening the TXT record ${record}`);
 	const txt = await o.provider.create(zone, { type: 'TXT', name: record, content: value });
 	opened.set(name, { zone, id: txt.id });
+	setSetting('acme_challenges', [...challenges(db), { name, record, zone, id: txt.id }], db);
 	o.emit('Waiting until the record can be seen');
 }
 
@@ -157,9 +205,13 @@ async function closeRecord(name: string, o: IssueOptions): Promise<void> {
 	opened.delete(name);
 	if (!txt) return;
 	o.emit(`Removing the TXT record _acme-challenge.${name.replace(/^\*\./, '')}`);
-	await o.provider.remove(txt.zone, txt.id).catch((err: unknown) => {
-		o.emit(
-			`The TXT record could not be removed: ${err instanceof Error ? err.message : String(err)}`
-		);
-	});
+	await o.provider.remove(txt.zone, txt.id).then(
+		() => forget(txt.id, o.db ?? getDb()),
+		// it stays written down: removed before the next order of the name, or at the panel's start
+		(err: unknown) => {
+			o.emit(
+				`The TXT record could not be removed: ${err instanceof Error ? err.message : String(err)}`
+			);
+		}
+	);
 }

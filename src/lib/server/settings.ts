@@ -44,6 +44,20 @@ export const settingSchemas = {
 		keyEnc: z.string(),
 		url: z.string().nullable().default(null)
 	}),
+	/**
+	 * The validation records the panel opened at the DNS provider and has not seen removed: one that
+	 * outlives its order (the panel ended meanwhile, the provider refused) is removed by this list.
+	 */
+	acme_challenges: z
+		.array(
+			z.object({
+				name: z.string().max(260),
+				record: z.string().max(260),
+				zone: z.object({ id: z.string().max(200), name: z.string().max(260) }),
+				id: z.string().max(200)
+			})
+		)
+		.max(1000),
 	/** What the owner sets for Caddy as a whole (caddy/options.ts). */
 	caddy_options: z.object({
 		email: z.string().max(254).optional(),
