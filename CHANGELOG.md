@@ -2,6 +2,35 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.15] - 2026-12-24
+
+Bu sürüm panelin sessizce yuttuğu hataları ele alır: sunucudan yanıt alınamadığında sayfalar artık “yok”, “kurulu değil” ya da boş liste göstermez, neyin okunamadığını söyler; başarısız bir adımı olan iş “başarılı” diye bitmez.
+
+### Değiştirilenler
+
+- **Okunamayan durum “yok” diye gösterilmez.** Docker, yedek deposu, süreç yöneticisi ya da zamanlanmış görevler yanıt vermediğinde Veritabanları, Docker, Yedekler, Geri yükleme, Uygulamalar ve Sunucu sayfaları nedeni içeren bir “Okunamadı” uyarısı ve **Yeniden dene** düğmesi gösterir. Önceden çalışan bir veritabanı “kapsayıcısı silinmiş” diye, çalışan Docker “kurulu değil” diye (kurulum düğmesiyle birlikte), dolu listeler boş görünebiliyordu. Durumu bilinmeyen kayıtta başlat, durdur ve yeniden oluştur seçenekleri sunulmaz.
+- Docker temizliği onayı, silinecek miktar okunamadığında “0 imaj, 0 B” yazmaz; etkinin okunamadığını söyler ve onay düğmesi kapalı kalır.
+- Bir işlemin ön okuması başarısız olursa sonuç “bulunamadı” ya da “kurulu değil” olmaz: “durum okunamadı, hiçbir şey değiştirilmedi” iletisi nedeniyle birlikte gösterilir. Docker ve Güvenlik sayfalarındaki bütün işlemler için geçerlidir.
+- Dağıtımdan sonra süreç durumu okunamazsa dağıtım denetlenmeden “başarılı” sayılmaz: soru kısa aralıklarla yinelenir, yanıt yine gelmezse ya da süreç listede yoksa dağıtım başarısız olur. Eski süreçler kaldırılamazsa da dağıtım bunu söyleyerek başarısız olur.
+- Uygulama silinirken süreç kaldırılamazsa iş hata ile biter ve kayıt silinmez; Caddy ya da zamanlanmış görev eşitlemesi başarısız olursa iş, uygulamanın kaldırıldığını ama hangi adımın kaldığını söyleyerek hata ile biter.
+- Geri yüklemede durdurulamayan ya da kaldırılamayan kapsayıcı, silinemeyen döküm ve birim iş günlüğüne nedeniyle yazılır ve iş orada durur. Önceden bu hatalar yutuluyor, bir sonraki adım “ad kullanımda” gibi yanıltıcı bir hatayla düşüyordu.
+- Yedek deposuna ulaşılamadığında geri yükleme sayfası “veritabanı görüntüsü bulunamadı” demez; deponun okunamadığını nedeniyle söyler.
+- Yedekteki sunucu ayarları kopyası: o an okunamayan güvenlik duvarı, SSH, fail2ban ya da kullanıcı bölümü boş yazılmaz; son okunan hâli okunma zamanıyla saklanır ve yedek “N bölüm şimdi okunamadı” uyarısıyla biter.
+- Zamanlanmış görevin çıktısı bir kez okunamazsa çalışma boş çıktıyla kaydedilmez; birkaç kez yeniden denenir, yine okunamazsa kayıtta çıktının okunamadığı nedeniyle yazar.
+- Bu sürümün okuyamadığı kayıtlı bir ayar artık iz bırakmadan varsayılana dönmez: panel açılışta günlüğe yazar, ana sayfadaki uyarılarda ve `npm run doctor` çıktısında ayarın adı görünür; ayar yeniden kaydedilirken eski değeri bir kenara alınır.
+- Disk kotasının durumu okunamazken bir uygulamanın disk sınırı kaldırılmaz ya da değiştirilmez; önceden sınır panelde kalkmış görünüyor, sunucuda yürürlükte kalıyordu.
+- Kaynak deposu değiştirildiğinde eski depodaki webhook silinemezse kayıt sonucu bunu depo adresiyle birlikte uyarı olarak gösterir; eski webhook numarası yeni depoya taşınmaz.
+- Dağıtım ve yedek günlüğü pencereleri, günlük getirilemediğinde “günlük kaydı bırakmadı” demez ya da boş kalmaz: nedeni ve **Yeniden dene** düğmesini gösterir. Birden çok süreçli bir uygulamada günlüğü okunamayan süreç, kendi satırıyla belirtilir.
+- İş kaydı veritabanına yazılamazsa günlüğe yazılır ve işin sonucu yazılana kadar yeniden denenir; iş sonu kancalarının hataları günlüğe yazılır.
+
+### Düzeltilenler
+
+- Mağaza güncellemesinin geri dönüşü, okunamayan `.env` dosyasını boş dosyayla değiştirebiliyordu; artık yalnızca gerçekten olmayan dosya boş sayılır, okunamayan dosyada güncelleme başlamadan durur.
+
+### API
+
+- `GET /api/v1/apps` ve `GET /api/v1/apps/{id}` yanıtlarına `processKnown` alanı eklendi. Süreç yöneticisi yanıt vermediğinde `false` olur; `process: null` o durumda “süreç yok” anlamına gelmez. Var olan alanlar değişmedi.
+
 ## [1.62.14] - 2026-12-24
 
 Bu sürüm mağazayı, yığınları ve Compose dosyalarının denetimini ele alır: açılır açılmaz çöken bir sürüm artık başarılı sayılmaz, yarıda kalan güncelleme geri alınır, uzun süren imaj indirme durdurulabilir ve bir Compose dosyasının sunucudan isteyebilecekleri daha sıkı sınırlanır.
