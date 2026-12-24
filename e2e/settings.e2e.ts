@@ -203,8 +203,9 @@ test(
 		await expect(rows).toHaveCount(10);
 		// everything the installer adds is listed too
 		const system = page.getByTestId('system-packages');
-		await expect(system.getByTestId('dependency-row')).toHaveCount(14);
+		await expect(system.getByTestId('dependency-row')).toHaveCount(15);
 		await expect(system).toContainText('build-essential');
+		await expect(system).toContainText('gpgv');
 		// regression: a record whose name is a link had a taller row than one without
 		const height = async (id: string) =>
 			(await page.locator(`[data-testid="dependency-row"][data-id="${id}"]`).boundingBox())!.height;
