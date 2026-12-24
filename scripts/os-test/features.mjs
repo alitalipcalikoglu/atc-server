@@ -268,7 +268,8 @@ const before = {
 		must(sh('systemctl show caddy -p Restart --value') === 'on-failure', 'Caddy is started once');
 		must(sh('systemctl show caddy -p MemoryMax --value') !== 'infinity', 'Caddy has no ceiling');
 		sh('systemctl kill -s KILL caddy');
-		await shows('zip-site.test', 'second', '/', 30_000);
+		// (the first run of this case asked for a text no site has)
+		await shows('zip-site.test', 'first', '/', 30_000);
 		must(Number(sh('systemctl show caddy -p NRestarts --value')) >= 1, 'not started again');
 
 		// guesses from two hundred addresses at once (the server behind a proxy that names them):
@@ -361,7 +362,11 @@ const before = {
 			"the folder uploaded archives wait in is not root's alone"
 		);
 		must(sh(`ls -A ${waits}/app-${id}`) === '', 'an archive stayed behind after its deploy');
-		must(sh(`ls -d /srv/apps/${id}/uploads 2>/dev/null`) === '', 'the app has an uploads folder');
+		// `|| true`: without the folder `ls` fails, which is what is wanted here
+		must(
+			sh(`ls -d /srv/apps/${id}/uploads 2>/dev/null || true`) === '',
+			'the app has an uploads folder'
+		);
 		await site('zip-app', { kind: 'app', appId: id });
 		await shows('zip-app.test', 'v2 merhaba true true');
 		const old = (await releases(`/apps/${id}`)).at(-1);
@@ -709,7 +714,8 @@ const after = {
 		// and back by the panel, as it was installed
 		must((await move('0')) === `http://${address}`, 'not back at plain http');
 		await signIn();
-		must(plain('/login').startsWith('200'), `not back on plain http: ${plain('/login')}`);
+		// Caddy is loaded a moment after the panel answers again
+		await until(() => plain('/login').startsWith('200'), 'the panel is not back on plain http');
 
 		// whoever cannot reach port 443 from outside is locked out of the panel: the way back that
 		// the documentation names, from the server itself
