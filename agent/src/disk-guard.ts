@@ -18,6 +18,7 @@ import {
 import type { DiskAsk } from '../../src/lib/shared/node/disk-ask.ts';
 import { log } from './log.ts';
 import { readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { REMOTE_DISKS_DIR } from '../../src/lib/shared/sensitive-paths.ts';
 import { REMOTE_DISK_CACHE } from './mounts.ts';
 
@@ -68,6 +69,13 @@ const sizeOf = (path: string): Promise<number> =>
 		(s) => s.size,
 		() => 0
 	);
+/** Bytes of the plain files below a folder; 0 when it cannot be read. */
+async function treeSize(dir: string): Promise<number> {
+	const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+	let bytes = 0;
+	for (const e of entries) if (e.isFile()) bytes += await sizeOf(join(e.parentPath, e.name));
+	return bytes;
+}
 const system = (): Target => ({ paths: ['/', '/usr', '/var'] });
 const PROGRAM = '/opt/atc-server';
 /** Building a release beside the running one, at its peak; the same as in install/update.sh. */
@@ -84,6 +92,9 @@ export const GROWING: Targets = {
 	// (only trying tells: a bind mount or a subvolume may need a copy on the same disk too)
 	'fs.transfer': (p) => ({ paths: [p.to], left: transferLeft, asks: p.move }),
 	'sqlite.copies': (p) => ({ paths: [p.target] }),
+	// a second copy of every database beside the first, until it takes its place. Part of taking a
+	// backup back: not refused, but watched and stopped at the floor like the rest
+	'sqlite.putBack': async (p) => ({ paths: [p.to], bytes: await treeSize(p.from), soft: true }),
 	'restic.backup': (p) => ({ paths: repoPaths(p.repo) }),
 	'restic.restore': (p) => ({ paths: [p.target, CACHE] }),
 	'restic.dump': (p) => ({ paths: [p.outFile, CACHE] }),

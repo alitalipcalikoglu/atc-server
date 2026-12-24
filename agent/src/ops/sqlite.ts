@@ -1,6 +1,7 @@
 // Copies of SQLite files for a backup. A file that is written to while it is read gives a copy that
 // may not open; SQLite's own backup gives the database as it was at one moment, its log included.
 // Runs in a worker process (worker-process.ts): the copies must not hold up other requests.
+import { noteHalf } from '../half-work.ts';
 import { constants } from 'node:fs';
 import {
 	chmod,
@@ -198,6 +199,29 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 	return { files };
 });
 
+type Reads = Pick<FileHandle, 'read'>;
+type Writes = Pick<FileHandle, 'write'>;
+/**
+ * Copies all of `source` into `out` and returns the bytes written. A write may take fewer bytes
+ * than it was given without failing (a disk close to full): what is left of the block is written
+ * again until it is in. Audit 2026-12-23: the rest was passed over, and a database put back that
+ * way was short and damaged while the work said it went well.
+ */
+export async function copyWhole(source: Reads, out: Writes): Promise<number> {
+	const block = Buffer.alloc(1024 * 1024);
+	let total = 0;
+	for (;;) {
+		const { bytesRead } = await source.read(block, 0, block.length);
+		if (bytesRead === 0) return total;
+		for (let at = 0; at < bytesRead;) {
+			const { bytesWritten } = await out.write(block, at, bytesRead - at);
+			if (bytesWritten <= 0) throw new Error('the disk took no more of the file');
+			at += bytesWritten;
+		}
+		total += bytesRead;
+	}
+}
+
 defineOp('sqlite.putBack', async ({ from, to }) => {
 	const files: string[] = [];
 	if (!(await lstat(from).catch(() => null))?.isDirectory()) return { files };
@@ -220,27 +244,36 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 			await rm(held(dir, fresh), { force: true });
 			const source = await open(copy, constants.O_RDONLY | constants.O_NOFOLLOW);
 			let out: FileHandle | null = null;
+			let whole = false;
+			let noted: () => Promise<void> = () => Promise.resolve();
 			try {
 				const st = await source.stat();
 				out = await createIn(dir, fresh, 0o600);
-				const block = Buffer.alloc(1024 * 1024);
-				for (let n = 1; n > 0;) {
-					n = (await source.read(block, 0, block.length)).bytesRead;
-					if (n > 0) await out.write(block, 0, n);
-				}
+				noted = await noteHalf(join(dirname(path), fresh), 'database put back');
+				const written = await copyWhole(source, out);
+				// what goes into the place of the database is as long as the copy it was made from
+				if (written !== st.size || (await out.stat()).size !== st.size)
+					throw new AgentError(
+						'exec_failed',
+						`${path}: ${written} of ${st.size} bytes were written; the database was left as it is`
+					);
 				// the owner the rest of the folder was restored with; set on the open file, not by its
 				// name: the folder is the app's, and a link put under that name would be followed
 				const like = live ?? st;
 				await out.chown(like.uid, like.gid).catch(() => undefined);
 				await out.chmod(like.mode & 0o777);
 				await out.sync();
+				whole = true;
 			} finally {
 				await source.close();
 				await out?.close();
+				// half a copy beside the database is of no use to anybody
+				if (!whole) await rm(held(dir, fresh), { force: true }).then(noted, () => undefined);
 			}
 			// the old log belongs to the old file: with the copy it would damage it
 			for (const s of BESIDE) await rm(held(dir, e.name + s), { force: true });
 			await rename(held(dir, fresh), held(dir, e.name));
+			await noted();
 			files.push(path);
 		} finally {
 			await dir.close();

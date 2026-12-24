@@ -3,6 +3,7 @@
 // root writes to. So the app's folder belongs to root and is sticky: the app's account creates and
 // changes its own files there, but cannot rename or replace what is not its own, and `logs` is not.
 // Nobody else gets in, so apps cannot read each other either.
+import { within } from './disk-alive.ts';
 import { constants } from 'node:fs';
 import {
 	lchown,
@@ -130,6 +131,8 @@ export async function logsHeld(dir: string): Promise<boolean> {
 	return s !== null && s.uid === OWNER && (s.mode & 0o022) === 0;
 }
 
+/** How long bringing one app folder to its layout may take. */
+const APP_DIR_MS = 10_000;
 /**
  * Agent start: the folders of apps made by older versions. Their account is the one that owns the
  * folder, or whose own group does.
@@ -149,7 +152,13 @@ export async function secureAllApps(root = APPS_DIR, passwd = '/etc/passwd'): Pr
 		// not a folder of an app the panel made: somebody else's, left alone
 		if (!account) continue;
 		try {
-			await secureAppDir(dir, account);
+			// one app whose log folder lies on a disk that does not answer does not keep the rest
+			await within(
+				APP_DIR_MS,
+				secureAppDir(dir, account),
+				() =>
+					new Error(`${dir}: not secured in ${APP_DIR_MS / 1000} s (a disk that does not answer?)`)
+			);
 			done++;
 		} catch (err) {
 			log.error({ err, dir }, 'app folder could not be secured');

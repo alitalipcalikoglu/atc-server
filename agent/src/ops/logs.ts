@@ -1,5 +1,6 @@
 // Log files the panel keeps in check: pm2 logs of hosted apps under /srv/apps/*/logs, container json
 // logs and the systemd journal. Sizes, limits (rotation / truncation / journald drop-in) and clearing.
+import { within } from '../disk-alive.ts';
 import { APPS_DIR } from '../../../src/lib/shared/paths.ts';
 import {
 	copyFile,
@@ -25,6 +26,8 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 const JOURNALD_DROPIN = '/etc/systemd/journald.conf.d/atc-server.conf';
 const SYSTEMCTL_ENV = { SYSTEMD_COLORS: '0', SYSTEMD_PAGER: '' };
 const LOG_FILE = /\.log(\.\d+)?$/;
+/** How long the look at one app's log folder may take. */
+const LOGS_HELD_MS = 10_000;
 
 /**
  * Every log file of every hosted app: <dir>/logs/*.log and its rotated copies. They are emptied and
@@ -41,7 +44,17 @@ export async function appLogFiles(
 	for (const a of apps) {
 		if (!a.isDirectory()) continue;
 		const dir = join(root, a.name, 'logs');
-		if (!(await logsHeld(join(root, a.name)))) {
+		// a log folder on a disk that does not answer: this app is left out, the others are not
+		const held = await within(
+			LOGS_HELD_MS,
+			logsHeld(join(root, a.name)),
+			() => new Error('late')
+		).catch(() => null);
+		if (held === null) {
+			skipped.push(a.name);
+			continue;
+		}
+		if (!held) {
 			// no logs folder: nothing to leave out
 			if (await lstat(dir).catch(() => null)) skipped.push(a.name);
 			continue;

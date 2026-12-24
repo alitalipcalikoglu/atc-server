@@ -1,6 +1,16 @@
 // The parts of the main disk the home page names, and where each is cleaned up.
 export type DiskPart =
-	'docker' | 'backups' | 'restores' | 'dumps' | 'apps' | 'sites' | 'stacks' | 'logs' | 'caches';
+	| 'docker'
+	| 'backups'
+	| 'restores'
+	| 'dumps'
+	| 'apps'
+	| 'sites'
+	| 'stacks'
+	| 'logs'
+	| 'caches'
+	| 'panel'
+	| 'mirrors';
 
 export type DiskUse = {
 	used: number;
@@ -22,5 +32,7 @@ export const DISK_PAGES: Record<DiskPart, string> = {
 	sites: '/sites',
 	stacks: '/docker?tab=stacks',
 	logs: '/settings?tab=maintenance',
-	caches: '/settings?tab=maintenance'
+	caches: '/settings?tab=maintenance',
+	panel: '/settings?tab=updates',
+	mirrors: '/apps'
 };

@@ -1,3 +1,6 @@
+import { sweepHalf } from './half-work.ts';
+import { sweepRuntimeLeftovers } from './ops/runtime.ts';
+import { within } from './disk-alive.ts';
 import { releaseHeldVolumes } from './volume-hold.ts';
 import { opsRunning, startServer } from './server.ts';
 import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
@@ -94,7 +97,17 @@ await ownRuntimes().then(
 await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git could not be made'));
 await restoreDockerGuards();
 await resumeUndo().catch((err: unknown) => log.error({ err }, 'changes on trial were not resumed'));
-await secureAllApps().catch((err) => log.error({ err }, 'app folders could not be secured'));
+// Before the first request, but not for ever: a log folder kept on a disk that does not answer
+// held the start here, and the agent never listened (audit 2026-12-23). What is not done by the
+// limit goes on behind the requests.
+await within(
+	15_000,
+	secureAllApps(),
+	() =>
+		new Error(
+			'not all app folders were looked at in 15 s; the rest goes on while requests are answered'
+		)
+).catch((err: unknown) => log.error({ err }, 'app folders could not be secured'));
 void syncJailPorts().catch(jailNotSynced);
 void watchRemoteDisks().catch((err: unknown) => log.error({ err }, 'remote disks not watched'));
 void releaseHeldVolumes().then(
@@ -102,6 +115,15 @@ void releaseHeldVolumes().then(
 	(err: unknown) => log.warn({ err }, 'volumes a cut backup had mounted not taken off')
 );
 void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uploads removed'));
+// what an agent that ended was in the middle of writing: half copies, half installations
+void sweepHalf().then(
+	(paths) => paths.length > 0 && log.warn({ paths }, 'unfinished work of before removed'),
+	(err: unknown) => log.warn({ err }, 'unfinished work not looked at')
+);
+void sweepRuntimeLeftovers().then(
+	(names) => names.length > 0 && log.warn({ names }, 'unfinished Node installations removed'),
+	(err: unknown) => log.warn({ err }, 'unfinished Node installations not looked at')
+);
 void sweepCheckCaches()
 	.then(
 		(n) => n > 0 && log.info({ folders: n }, 'what a killed check of a repository left removed')

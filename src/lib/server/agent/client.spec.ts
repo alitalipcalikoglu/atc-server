@@ -14,7 +14,7 @@ vi.mock('#lib/server/config.js', () => ({
 	}
 }));
 
-import { agent, resourceBusyText, signatureText } from './client.js';
+import { agent, deadDiskText, resourceBusyText, signatureText } from './client.js';
 import { asPageRead } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -155,6 +155,10 @@ describe('agent client', () => {
 		expect(said({ ...refusal, why: 'something new' })).toContain('imzası geçerli değil');
 		expect(signatureText({ reason: 'ssh_lockout' })).toBeNull();
 		expect(signatureText(null)).toBeNull();
+		// audit 2026-12-23: a read on a disk that does not answer names the path, not "no answer"
+		expect(deadDiskText({ deadDisk: '/mnt/nfs/a' })).toContain('/mnt/nfs/a');
+		expect(deadDiskText({ resource: 'x' })).toBeNull();
+		expect(deadDiskText(null)).toBeNull();
 		// and it is what the caller gets, in place of the agent's own line
 		frames.length = 0;
 		const call = agent.call('runtime.install', { version: 'v26.1.0' });

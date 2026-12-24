@@ -46,6 +46,12 @@ function spaceText(detail: unknown): string | null {
 	});
 }
 
+/** The agent did not read a path because the disk it is on does not answer. */
+export function deadDiskText(detail: unknown): string | null {
+	const path = (detail as { deadDisk?: unknown } | null)?.deadDisk;
+	return typeof path === 'string' ? m.agent_error_dead_disk({ path }) : null;
+}
+
 /** The agent did not take a Node release because of the signature on its list of sums. */
 export function signatureText(detail: unknown): string | null {
 	const d = detail as { reason?: unknown; why?: unknown; version?: unknown; key?: unknown } | null;
@@ -166,6 +172,7 @@ class AgentClient {
 						: frame.data.error.code === 'no_space'
 							? (spaceText(frame.data.error.detail) ?? frame.data.error.message)
 							: (resourceBusyText(frame.data.error.detail) ??
+								deadDiskText(frame.data.error.detail) ??
 								signatureText(frame.data.error.detail) ??
 								frame.data.error.message),
 					frame.data.error.detail

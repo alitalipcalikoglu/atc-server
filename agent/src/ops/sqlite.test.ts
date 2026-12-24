@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { callOp } from './op-call.ts';
-import { holdsWrites, ONE_GO_MAX_MS } from './sqlite.ts';
+import { copyWhole, holdsWrites, ONE_GO_MAX_MS } from './sqlite.ts';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-sqlite-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -211,5 +211,38 @@ describe('a copy in one go of a database that is written to all the time', () =>
 	});
 	it('is made when nothing could be measured: the file is that small', () => {
 		expect(holdsWrites('delete', 3, 0, 0)).toBeNull();
+	});
+});
+
+// audit 2026-12-23: a write that took fewer bytes than it was given (a disk close to full) was not
+// noticed; the database put back was short, and the work said it went well
+describe('a write that takes only part of what it is given', () => {
+	const reader = (data: Buffer) => {
+		let at = 0;
+		return {
+			read: (block: Buffer, _o: number, length: number) => {
+				const n = data.copy(block, 0, at, Math.min(data.length, at + length));
+				at += n;
+				return Promise.resolve({ bytesRead: n, buffer: block });
+			}
+		} as never;
+	};
+	it('is gone on with until the whole file is in', async () => {
+		const data = Buffer.from(Array.from({ length: 5000 }, (_, i) => i % 251));
+		const got: Buffer[] = [];
+		const out = {
+			// never more than 700 bytes at a time
+			write: (block: Buffer, offset: number, length: number) => {
+				const n = Math.min(700, length);
+				got.push(Buffer.from(block.subarray(offset, offset + n)));
+				return Promise.resolve({ bytesWritten: n, buffer: block });
+			}
+		} as never;
+		expect(await copyWhole(reader(data), out)).toBe(5000);
+		expect(Buffer.concat(got).equals(data)).toBe(true);
+	});
+	it('ends as a failure when the disk takes nothing more', async () => {
+		const out = { write: () => Promise.resolve({ bytesWritten: 0 }) } as never;
+		await expect(copyWhole(reader(Buffer.alloc(10)), out)).rejects.toThrow('took no more');
 	});
 });

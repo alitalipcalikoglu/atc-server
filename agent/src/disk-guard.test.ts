@@ -215,7 +215,7 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 	const NOT = [
 		...['fs.write', 'fs.mkdir', 'fs.rename', 'fs.delete', 'fs.chmod', 'fs.chmodTree', 'fs.chown'],
 		'fs.uploadEnd',
-		...['sqlite.putBack', 'users.delete', 'apps.secure', 'runtime.remove', 'pm2.start'],
+		...['users.delete', 'apps.secure', 'runtime.remove', 'pm2.start'],
 		...['docker.container.create', 'docker.container.rename', 'docker.image.remove'],
 		...['docker.network.remove', 'docker.network.update', 'docker.volume.remove', 'docker.prune'],
 		'docker.volume.hold',

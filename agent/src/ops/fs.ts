@@ -13,6 +13,7 @@ import {
 	chmod,
 	chown,
 	lchown,
+	link,
 	lstat,
 	mkdir,
 	open,
@@ -24,6 +25,7 @@ import {
 	rename,
 	rm,
 	stat,
+	unlink,
 	writeFile
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -305,6 +307,44 @@ defineOp('fs.read', async ({ path, maxBytes }) => {
 	}
 });
 
+/** Disks without hard links (FAT, some network ones) and folders, which have none anywhere. */
+const NO_LINKS = new Set([
+	'EPERM',
+	'ENOTSUP',
+	'EOPNOTSUPP',
+	'ENOSYS',
+	'EMLINK',
+	'EACCES',
+	'EISDIR'
+]);
+/**
+ * Gives `from` the name `to` only if nothing has that name: in one step where the disk can (a second
+ * name for the file, then the first one goes; the disk refuses the second name when it is taken).
+ * Audit 2026-12-23: the name was looked at first and the file renamed over it later, for an upload
+ * minutes or hours later; whatever got that name in between was replaced without the question
+ * "overwrite?" ever being asked. Where the disk has no second names, and for a folder, the look
+ * comes right before the rename: the gap is one call wide, not as long as the upload.
+ */
+export async function placeNew(
+	from: string,
+	to: string,
+	says: string = to,
+	hooks: { link?: typeof link } = {}
+): Promise<void> {
+	try {
+		await (hooks.link ?? link)(from, to);
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code ?? '';
+		if (code === 'EEXIST') throw new AgentError('conflict', `${says}: already exists`);
+		if (!NO_LINKS.has(code)) throw e;
+		if (await lstat(to).catch(() => null))
+			throw new AgentError('conflict', `${says}: already exists`);
+		await rename(from, to);
+		return;
+	}
+	await unlink(from);
+}
+
 type WriteOpts = {
 	mode?: number;
 	createOnly: boolean;
@@ -386,7 +426,8 @@ export async function writeChecked(
 					`${path}: the folder was changed while the file was saved`
 				);
 			stillAsRead(path, await lstat(held(dir, name), { bigint: true }).catch(() => null), opts);
-			await rename(held(dir, tmp), held(dir, name));
+			if (opts.createOnly) await placeNew(held(dir, tmp), held(dir, name), path);
+			else await rename(held(dir, tmp), held(dir, name));
 			await dir.sync().catch(() => undefined);
 		} catch (e) {
 			if (made) await rm(held(dir, tmp), { force: true }).catch(() => undefined);
@@ -441,10 +482,8 @@ defineOp('fs.sync', async ({ paths }) => {
 defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	for (const p of [from, to])
 		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
-	if (!overwrite && (await lstat(to).catch(() => null)))
-		throw new AgentError('conflict', `${to}: already exists`);
-	await rename(from, to).catch((e) => {
-		throw fsError(e, from);
+	await (overwrite ? rename(from, to) : placeNew(from, to)).catch((e) => {
+		throw e instanceof AgentError ? e : fsError(e, from);
 	});
 	return { ok: true as const };
 });
@@ -658,6 +697,8 @@ type Upload = {
 	received: number;
 	stream: WriteStream;
 	mode?: number;
+	/** Whether the one who uploads agreed to replace what has the name. */
+	overwrite: boolean;
 	/** The room promised to it: what has not arrived yet. */
 	hold: Hold;
 	/** When its last piece came. */
@@ -761,7 +802,19 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 	}
 	// a write that fails is told to the piece that wrote
 	stream.on('error', () => undefined);
-	const u = { id, path, tmp, size, received: 0, stream, mode, hold, at: Date.now(), looked: 0 };
+	const u = {
+		id,
+		path,
+		tmp,
+		size,
+		received: 0,
+		stream,
+		mode,
+		overwrite: overwrite === true,
+		hold,
+		at: Date.now(),
+		looked: 0
+	};
 	uploads.set(id, u);
 	try {
 		await mkdir(uploadNotes(), { recursive: true, mode: 0o700 });
@@ -817,10 +870,12 @@ defineOp('fs.uploadEnd', async ({ uploadId, abort }) => {
 	}
 	try {
 		await new Promise<void>((res, rej) => u.stream.end((e?: Error | null) => (e ? rej(e) : res())));
-		await rename(u.tmp, u.path);
+		// asked again now, not when the upload began: the name may have been taken meanwhile
+		if (u.overwrite) await rename(u.tmp, u.path);
+		else await placeNew(u.tmp, u.path);
 	} catch (e) {
 		await letGo(u);
-		throw fsError(e, u.path);
+		throw e instanceof AgentError ? e : fsError(e, u.path);
 	}
 	uploads.delete(uploadId);
 	u.hold.end();

@@ -5,6 +5,8 @@ import { RESTORE_DIR } from '#lib/server/backups.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { Cached } from '#lib/server/cache.js';
 import { DUMPS_DIR } from '#lib/server/databases.js';
+import { MIRRORS_DIR } from '#lib/server/git-access.js';
+import { INSTALL_DIR } from '#lib/server/self-usage.js';
 import { rootDisk } from '#lib/server/monitor.js';
 import { SITES_DIR } from '#lib/server/sites.js';
 import { STACKS_DIR } from '#lib/server/stacks.js';
@@ -12,7 +14,8 @@ import { reserveOf } from '#lib/shared/disk-room.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import type { DiskPart, DiskUse } from '#lib/disk-use.js';
 
-const parts = (): Record<DiskPart, string[]> => ({
+/** The folders of each part. Audit 2026-12-23: what the panel itself keeps was all in "other". */
+export const diskParts = (): Record<DiskPart, string[]> => ({
 	// and Docker's own folder, which the agent asks Docker for
 	docker: ['/var/lib/containerd'],
 	backups: listRepos().flatMap(({ spec }) => (spec.kind === 'local' ? [spec.path] : [])),
@@ -23,13 +26,17 @@ const parts = (): Record<DiskPart, string[]> => ({
 	stacks: [STACKS_DIR()],
 	logs: ['/var/log'],
 	// of restic, and what waits to be uploaded to the remote disks
-	caches: ['/var/cache/atc-server']
+	caches: ['/var/cache/atc-server'],
+	// the releases of the panel with the Node versions of the apps, and the copies an update keeps
+	panel: [INSTALL_DIR, '/var/backups/atc-server'],
+	// copies of the repositories of connected accounts, which deploys clone from
+	mirrors: [MIRRORS_DIR]
 });
 
 const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () => {
 	const r = await agent.call(
 		'disk.parts',
-		{ parts: parts(), docker: 'docker' satisfies DiskPart },
+		{ parts: diskParts(), docker: 'docker' satisfies DiskPart },
 		{ timeoutMs: 600_000 }
 	);
 	return Object.entries(r.parts).map(([part, bytes]) => ({

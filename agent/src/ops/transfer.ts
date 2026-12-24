@@ -1,6 +1,7 @@
 // Copy or move a file or folder to any mounted disk. Within one disk a move is a rename; to another
 // disk (USB, SMB, S3…) everything is copied, checked and only then removed from the source. What was
 // written is removed again when anything fails, so a failed transfer changes nothing.
+import { noteHalf } from '../half-work.ts';
 import {
 	lchown,
 	link,
@@ -287,6 +288,8 @@ export async function copyInto(
 	let bytes = 0;
 	let files = 0;
 	let created = false;
+	/** Takes back the note that the copy is not whole yet (half-work.ts). */
+	let whole: () => Promise<void> = () => Promise.resolve();
 	let at = target;
 	const block = Buffer.allocUnsafe(1024 * 1024);
 	/** The copy when it is a folder, and the folders open along the way into it. */
@@ -332,6 +335,7 @@ export async function copyInto(
 			if (st.isDirectory()) {
 				const made = await makeDirIn(dir, entry);
 				created = true;
+				if (rel === '') whole = await noteHalf(target, 'copy');
 				if (rel !== '') await made.close();
 				else tree = new HeldTree((top = made));
 			} else if (st.isSymbolicLink()) {
@@ -372,6 +376,7 @@ export async function copyInto(
 				try {
 					output = await createIn(dir, entry, 0o600);
 					created = true;
+					if (rel === '') whole = await noteHalf(target, 'copy');
 					// read and written through the two handles: a stream made from a handle keeps it open
 					// until the stream is gone
 					let size = 0;
@@ -414,11 +419,13 @@ export async function copyInto(
 	} catch (e) {
 		await tree?.close();
 		await top?.close();
-		if (created) await removeIn(into, name).catch(() => undefined);
+		// the note stays when the half copy could not be removed: the next start tries again
+		if (created) await removeIn(into, name).then(whole, () => undefined);
 		throw e instanceof AgentError ? e : fsError(e, at);
 	}
 	await tree?.close();
 	await top?.close();
+	await whole();
 	return { bytes, files, ...(skipped.count > 0 ? { skipped } : {}) };
 }
 

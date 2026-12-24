@@ -1,4 +1,5 @@
 // Unix-socket server: NDJSON framing, per-request validation, dispatch to ops.
+import { onLiveDisk } from './disk-alive.ts';
 import { guardDisk, type Guard } from './disk-guard.ts';
 import { dockerRoot } from './ops/docker-engine.ts';
 import { createServer, type Server, type Socket } from 'node:net';
@@ -176,7 +177,9 @@ export async function handleLine(
 					? runInWorker(op, p.data, ctx)
 					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx)
 			);
-		const result: unknown = await inLine(op, run, ac.signal);
+		// a read of a path the user named: not begun on a disk that does not answer, and given up
+		// at its limit, so that its place in the line is free again
+		const result: unknown = await inLine(op, () => onLiveDisk(op, p.data as never, run), ac.signal);
 		// stopped for the disk: a job that says "not ok" was not at fault itself
 		const full = guard.end();
 		if ((result as { ok?: unknown } | null)?.ok === false) {

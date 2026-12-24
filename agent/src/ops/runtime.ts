@@ -57,6 +57,18 @@ export function findSum(shasums: string, file: string): string | null {
 	return null;
 }
 
+/**
+ * Agent start: archives and folders of an installation the agent ended in. Their names are the
+ * agent's own, in a folder only root writes to, and no installation runs yet.
+ */
+export async function sweepRuntimeLeftovers(dir = RUNTIMES_DIR): Promise<string[]> {
+	const left = (await readdir(dir).catch(() => [] as string[])).filter(
+		(n) => /^\.node-.+\.tar\.xz\.part$/.test(n) || /^node-.+\.staging$/.test(n)
+	);
+	for (const name of left) await rm(join(dir, name), { recursive: true, force: true });
+	return left;
+}
+
 defineOp('runtime.install', ({ version }, ctx: OpContext) =>
 	inTurn(version, () => install(version, ctx))
 );
