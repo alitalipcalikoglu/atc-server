@@ -4,7 +4,7 @@ import { workerState } from '../worker.ts';
 import { unsecuredApps } from '../app-dir.ts';
 import { undoneNow } from '../undo.ts';
 import os from 'node:os';
-import { readFile, statfs, writeFile } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { hostSettings } from './host-settings.ts';
 import { autoUpdates, platform } from '../os/index.ts';

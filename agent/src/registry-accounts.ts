@@ -3,7 +3,7 @@
 // engine's pulls (X-Registry-Auth), `docker compose` (a DOCKER_CONFIG of its own) and the checks for
 // new versions. A login never appears in an argument or an environment variable.
 import { writeDurable } from './os/system-file.ts';
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
 	REGISTRY_ACCOUNTS_FILE,

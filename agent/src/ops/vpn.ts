@@ -4,7 +4,7 @@
 // docs/research/wireguard.md.
 import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
-import { access, mkdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { hasProgram } from '../os/files.ts';

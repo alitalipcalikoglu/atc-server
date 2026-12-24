@@ -4,7 +4,7 @@
 // up: one that crashed, hangs or is being updated does not leave the server shut. After a restart
 // of the server the timer is gone and the agent, as it starts, does what is due or sets it again.
 import { writeDurable } from './os/system-file.ts';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { exec } from './exec.ts';

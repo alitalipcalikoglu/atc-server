@@ -3,17 +3,7 @@
 import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
-import {
-	chmod,
-	chown,
-	mkdir,
-	readdir,
-	readFile,
-	rename,
-	rm,
-	stat,
-	writeFile
-} from 'node:fs/promises';
+import { chmod, chown, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';

@@ -136,7 +136,7 @@ it('watches the disk where the uploads of a remote disk wait, without holding th
 	const stop = vi.fn();
 	const copy = await guardDisk(
 		'fs.transfer',
-		{ from: '/a', to: '/mnt/nas/a', move: false } as never,
+		{ from: '/a', to: '/mnt/nas/a', move: false },
 		stop,
 		own
 	);

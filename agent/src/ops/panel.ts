@@ -5,9 +5,7 @@ import { replaceSystemFile } from '../os/system-file.ts';
 import {
 	readFile,
 	writeFile,
-	rename,
 	stat,
-	chown,
 	chmod,
 	copyFile,
 	mkdir,

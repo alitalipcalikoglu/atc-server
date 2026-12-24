@@ -215,7 +215,7 @@ describe('files of a remote disk that wait for their upload', () => {
 			refuseWaitingUploads('media', () => Promise.reject(new Error('Permission denied')))
 		).rejects.toMatchObject({
 			code: 'conflict',
-			message: expect.stringContaining('nothing was changed')
+			message: expect.stringContaining('nothing was changed') as string
 		});
 	});
 });

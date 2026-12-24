@@ -43,15 +43,13 @@ it('gives up a short read that hangs, and its place among the heavy requests wit
 	expect(await heavy.run(docker, new AbortController().signal)).toBe('containers');
 	// a stat ends at the limit too; a count of a tree may take as long as it takes
 	await expect(
-		onLiveDisk('fs.stat', { path: '/mnt/nfs/a' } as never, never, { ask: alive, deadlineMs: 20 })
+		onLiveDisk('fs.stat', { path: '/mnt/nfs/a' }, never, { ask: alive, deadlineMs: 20 })
 	).rejects.toMatchObject({ code: 'timeout' });
 	let done: ((v: string) => void) | undefined;
-	const slow = onLiveDisk(
-		'fs.du',
-		{ path: '/srv' } as never,
-		() => new Promise<string>((r) => (done = r)),
-		{ ask: alive, deadlineMs: 5 }
-	);
+	const slow = onLiveDisk('fs.du', { path: '/srv' }, () => new Promise<string>((r) => (done = r)), {
+		ask: alive,
+		deadlineMs: 5
+	});
 	await new Promise((r) => setTimeout(r, 25));
 	done!('counted');
 	expect(await slow).toBe('counted');

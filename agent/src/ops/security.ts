@@ -3,7 +3,7 @@
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
 import { writeDurable } from '../os/system-file.ts';
-import { mkdir, readdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';

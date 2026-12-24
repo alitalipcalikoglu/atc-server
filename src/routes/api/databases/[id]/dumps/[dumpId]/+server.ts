@@ -12,10 +12,7 @@ export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	const row = getDatabase(event.params.id);
 	const dumpId = Number(event.params.dumpId);
-	const dump =
-		row && Number.isInteger(dumpId)
-			? getDump(row.id, dumpId)
-			: undefined;
+	const dump = row && Number.isInteger(dumpId) ? getDump(row.id, dumpId) : undefined;
 	if (!row || !dump || dump.status !== 'ok') error(404, 'not found');
 	const headers = {
 		'content-type': 'application/octet-stream',
