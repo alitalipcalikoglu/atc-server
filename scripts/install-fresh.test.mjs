@@ -391,3 +391,33 @@ test('a build the kernel ended for memory is said to be that, with the swap file
 	const counted = spawnSync('bash', ['-c', `${fn('oom_kills')}\noom_kills`], { encoding: 'utf8' });
 	assert.match(counted.stdout.trim(), /^\d+$/);
 });
+
+// found by the first real run of the updater in CI's form: a release that failed once live was
+// taken back by the installer itself, and the update ended as "failed, previous release still
+// live" as if nothing had been switched
+test('the updater is told when the installer switched and went back by itself', () => {
+	assert.match(
+		fn('switch_back'),
+		/\[ -z "\$\{ATC_SWITCHED_BACK:-\}" \] \|\| : > "\$ATC_SWITCHED_BACK"/
+	);
+	const update = readFileSync(
+		join(dirname(fileURLToPath(import.meta.url)), '../install/update.sh'),
+		'utf8'
+	);
+	const order = [
+		'export ATC_SWITCHED_BACK="$RUN_DIR/update-$ID.switched-back"',
+		'rm -f "$ATC_SWITCHED_BACK"\n',
+		'bash "$FROM/install.sh" --from "$FROM" --yes',
+		'elif [ -e "$ATC_SWITCHED_BACK" ]; then',
+		'state rolled_back "$PHASE" "new release failed after the switch; previous release restored"'
+	];
+	const at = order.map((word) => update.indexOf(word));
+	assert.ok(
+		at.every((i) => i >= 0),
+		order.filter((_, i) => at[i] < 0).join(' | ')
+	);
+	assert.deepEqual(
+		[...at].sort((a, b) => a - b),
+		at
+	);
+});

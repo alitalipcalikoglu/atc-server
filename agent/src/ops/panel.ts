@@ -1,7 +1,7 @@
 // The panel's own configuration lives in /etc/atc-server/panel.env, owned by root. Changing the
 // domain or TLS mode from the UI therefore goes through the agent: rewrite the three keys in place
 // (atomic temp + rename, other keys and comments untouched) and restart the panel a moment later.
-import { replaceSystemFile } from '../os/system-file.ts';
+import { replaceSystemFile, writeDurable } from '../os/system-file.ts';
 import {
 	readFile,
 	writeFile,
@@ -10,8 +10,7 @@ import {
 	copyFile,
 	mkdir,
 	readdir,
-	realpath,
-	rename
+	realpath
 } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { defineOp } from './registry.ts';
@@ -216,8 +215,7 @@ export async function updateState(
 			: 'the update was stopped before it ended; the release in use did not change',
 		at: new Date().toISOString()
 	};
-	await writeFile(`${file}.tmp`, JSON.stringify(ended));
-	await rename(`${file}.tmp`, file);
+	await writeDurable(file, JSON.stringify(ended), { mode: 0o600 });
 	log.error({ id, phase: again.phase, cut }, 'the update runner is gone without a last word');
 	if (cut) await d.recover().catch((e: unknown) => log.error({ err: e }, 'recovery not started'));
 	return ended;

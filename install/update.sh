@@ -569,6 +569,9 @@ install_from() { # install_from <dir>
 	PHASE=build; state running "$PHASE"
 	# (the installer is told that its disks are watched here: run alone it watches them itself)
 	export ATC_DISK_WATCHED=1
+	# (and where it says that it switched and went back by itself)
+	export ATC_SWITCHED_BACK="$RUN_DIR/update-$ID.switched-back"
+	rm -f "$ATC_SWITCHED_BACK"
 	if ! disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh" --from "$FROM" --yes; then
 		# the installer swaps only after a successful build, so a failure here leaves the old release live
 		CUR="$(readlink -f "$APP_DIR/current" || true)"
@@ -581,6 +584,10 @@ install_from() { # install_from <dir>
 			rm -rf "$APP_DIR"/releases/.staging.* "$APP_DIR"/.preflight.*
 			# shellcheck disable=SC2086
 			no_room $DISK_FULL
+		elif [ -e "$ATC_SWITCHED_BACK" ]; then
+			# the installer had switched and went back by itself: the services restarted twice
+			rm -f "$ATC_SWITCHED_BACK"
+			state rolled_back "$PHASE" "new release failed after the switch; previous release restored"
 		else
 			state failed "$PHASE" "installer failed; previous release still live"
 		fi

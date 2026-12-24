@@ -461,6 +461,8 @@ switch_back() {
 	fi
 	prev_version="$(node -p "require('$PREV/package.json').version" 2>/dev/null || echo ?)"
 	log "$version kurulamadı; $prev_version sürümüne dönülüyor"
+	# said to the updater that runs this installer: the release was live and was taken back
+	[ -z "${ATC_SWITCHED_BACK:-}" ] || : > "$ATC_SWITCHED_BACK"
 	journalctl -u atc-panel -n 30 --no-pager >&2
 	txn_phase rolling_back
 	point_current "$PREV" "$APP_DIR"

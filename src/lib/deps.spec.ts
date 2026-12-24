@@ -6,7 +6,8 @@ describe('dependencies', () => {
 	it('lists every apt package the installer adds, and nothing it does not', () => {
 		// apt_extras: parts of the operating system that only a minimal image lacks
 		const script = readFileSync('install.sh', 'utf8').replace(/^apt_extras\(\) \{.*?^\}/ms, '');
-		const installs = script.matchAll(/^\s*apt-get install (.+?)\s*>/gm);
+		// (apt_install asks apt only for those of its list that are missing)
+		const installs = script.matchAll(/^\s*apt_install (.+)$/gm);
 		const packages = [...installs].flatMap((i) =>
 			i[1].split(/\s+/).filter((w) => !w.startsWith('-'))
 		);
