@@ -60,3 +60,7 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | uzak disk | Panelden bağlanan SMB, NFS, SFTP, S3 uyumlu ya da WebDAV depolama. | ağ diski, mount |
 | yeniden başlat | Servisi ya da süreci durdurup başlatmak. | restart |
 | yeniden yükle | Servisi durdurmadan yapılandırmayı yeniden okutmak. | reload |
+| dosya düğümü | Dosya sisteminin her dosya için tuttuğu kayıt (inode). Sayısı disk hazırlanırken belirlenir; bitince boş alan olsa da dosya oluşturulamaz. | inode (kendi başına), indeks düğümü |
+| derleme önbelleği | Docker'ın imaj derlerken ara katmanları tuttuğu yer. | build cache, yapı önbelleği |
+| paket önbelleği | npm, pnpm, yarn ve bun'un indirdiği paketleri uygulama klasöründe tuttuğu yer. | cache klasörü |
+| depo kopyası | Bağlı bir Git hesabındaki deponun sunucudaki kopyası; dağıtımlar ondan klonlar. | ayna, mirror |

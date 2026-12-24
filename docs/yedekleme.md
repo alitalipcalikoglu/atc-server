@@ -177,6 +177,12 @@ restic çalışırken depoya bir kilit dosyası koyar. Yedekleme, temizlik ya da
 
 Panel her yedekten, temizlikten, doğrulamadan ve geri yüklemeden önce sahibi kalmamış kilitleri kendisi kaldırır; çalışmakta olan bir işin kilidine dokunmaz. Aynı işlem elle de yapılabilir: Yedekler › Depolar sekmesinde deponun menüsünden **Bayat kilitleri kaldır**. Komut satırındaki karşılığı `restic unlock` komutudur; `--remove-all` seçeneği çalışan işlerin kilitlerini de sildiği için kullanılmaz.
 
+## Açılmış yedekler ve kendiliğinden alınan veritabanı yedekleri
+
+**Açılmış yedekler** (Yedekler › Yedekler'de bir yedeğin dosyalarını açtığınızda oluşan klasörler) siz silene kadar listede kalır; çalıştırma geçmişi ne kadar uzarsa uzasın kayıtları silinmez. Panel açılırken ve her gece klasör ile kayıtlar karşılaştırılır: yarıda kalmış bir açma silinir, kaydı kalmamış bütün bir klasör yeniden listeye alınır.
+
+Panelin **kendiliğinden aldığı veritabanı yedeklerinden** veritabanı başına son 5 tanesi saklanır: dağıtımdan önce alınanlar (`deploy-…`) ve geri alınamayan bir yüklemeden önce alınanlar (`load-…`) ayrı ayrı sayılır. Elle aldığınız, yüklediğiniz ve bir yedekten çıkardığınız dosyalar bu sayıma girmez ve silinmez.
+
 ## Diskte yer azaldığında
 
 Boş yer, diskin %5'inin (en az 512 MB, en çok 3 GB) altındaysa o diske yedek alınmaz; süren bir yedek bu payın yarısına gelince durdurulur. Eski yedekler, geri yükleme klasörleri ve dökümler bu durumda da silinebilir. Yarıda kalan bir yedeğin yazdıkları, ilk temizlikte silinir.
@@ -184,5 +190,9 @@ Boş yer, diskin %5'inin (en az 512 MB, en çok 3 GB) altındaysa o diske yedek 
 Aynı kural yüklemeler, dağıtımlar, imaj indirmeleri, başka diske kopyalama ve taşımalar ile panel güncellemesi için de geçerlidir. Boyutu baştan bilinen işlerin (yükleme, kopyalama, güncelleme) yeri başlarken ayrılır; boyutu bilinmeyenler (yedek, derleme, imaj indirme) çalışırken izlenir. Bu bir kota değildir: panelin dışındaki programlar diski yine doldurabilir, çok hızlı yazan bir iş de durana kadar payın bir bölümünü kullanabilir.
 
 Temizlik (budama) ve depo doğrulaması bu durumda da başlar, çünkü dolu bir depodan çıkış yolu onlardır; ama çalışırken izlenir ve disk payın yarısına inerse durdurulur. Budama, yarı dolu paketlerin kullanılan kısmını eskileri silmeden önce yeniden yazar; panel ona her seferinde boş yerle pay arasındaki fark kadar yeniden yazma izni verir, pay kalmamışsa yalnızca hiç kullanılmayan paketleri sildirir.
+
+Koruma baytların yanında **dosya düğümlerine (inode)** de bakar: düğümleri bitmek üzere olan disk, boş alanı olsa da dolu sayılır, çünkü yeni dosya oluşturulamaz. Sunucu › Diskler tablosu düğüm doluluğunu gösterir; disk uyarısı hangisi daha doluysa onu bildirir.
+
+Panelin uzak disklerine (SFTP, S3, WebDAV) yazılan dosyalar yüklenene kadar sunucunun kendi diskinde bekler (`/var/cache/atc-server/disks`). Bu yüzden uzak diske yapılan kopya, arşivleme ve arşiv açmada sunucunun diski de izlenir; kopya, bağlantı yavaşsa yüklemeleri bekleyerek ilerler.
 
 restic, uzak depoların dizin bilgisinin bir kopyasını sunucunun diskinde tutar (`/var/cache/atc-server/restic`). Sunucunun kendi diskindeki depo için bu kopya tutulmaz. Bir hafta kullanılmayan önbellek ve yarıda ölen bir doğrulamanın bıraktığı geçici önbellek, ajan açılırken silinir; önbellek Ayarlar › Bakım sekmesinden elle de silinebilir.

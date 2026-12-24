@@ -2,6 +2,43 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.8] - 2026-12-24
+
+Bu sürüm diski sessizce dolduran birikimleri ve yarıda kalan yazmaları ele alır: sınırsız büyüyen klasörler artık ölçülür ve temizlenir, bir dosya ya tam yazılır ya da eskisi yerinde kalır.
+
+### Eklenenler
+
+- Disk koruması ve disk uyarısı artık **dosya düğümlerini (inode)** de ölçer. Düğümleri biten diskte boş alan olsa da yeni dosya oluşturulamaz; panel bunu ayrı bir bildirimle söyler, Sunucu › Diskler tablosunda doluluk oranını gösterir ve düğümler bitmek üzereyken disk dolduran işleri başlatmaz.
+- Uygulama › Sürümler'de **paket yöneticisi önbelleğinin** (npm, pnpm, yarn, bun) boyutu ve **“Önbelleği temizle…”** düğmesi. Ayarlar › Bakım'daki yeni **“Paket önbelleği sınırı”** (varsayılan 1024 MB) aşılınca gece bakımı o uygulamanın önbelleğini boşaltır.
+- Docker › Ayarlar'daki temizlikte **“Derleme önbelleği”** seçeneği; “Tümü” de artık onu kapsar.
+- Ana sayfadaki “Ne yer kaplıyor…” penceresinde iki yeni satır: **Panel** (sürümleri, Node sürümleri, güncelleme kopyaları) ve **Depo kopyaları**. Bunlar önceden “Sistem ve diğer dosyalar” içinde görünüyordu.
+- Ayarlar › Bakım'da kayıt türlerinin üst sınırı yazar: en çok 200.000 olay, 200.000 gönderim, 500.000 denetim satırı ve 100.000 giriş denemesi tutulur; aşılırsa en eskiler silinir.
+
+### Değiştirilenler
+
+- Panelin kendiliğinden aldığı veritabanı yedeklerinden (her dağıtımdan önce ve geri alınamayan bir yüklemeden önce) veritabanı başına **son 5 tanesi** saklanır. Elle aldığınız, yüklediğiniz ve yedekten çıkardığınız dosyalara dokunulmaz.
+- Her uygulama ve sitenin son 5 dağıtım günlüğü bütün, daha eskilerin yalnızca son 16 KB'ı saklanır.
+- Başka diske taşınan ya da kopyalanan klasörde içi boş bölgeleri olan dosyalar (disk imajları) ve birden çok adı olan dosyalar artık kapladıkları kadar yer tutar; önceden tam boyutlarıyla yazılıyor, yeri yeten bir kopya “yer yok” diye reddedilebiliyordu.
+
+### Düzeltilenler
+
+- Başka diske taşınan bir klasöre taşıma sürerken yazılanlar kayboluyordu: kopya bittikten sonra kaynak yeniden denetlenmeden siliniyordu. Artık kaynak değiştiyse hiçbir şey taşınmaz ve neyin değiştiği söylenir; kopya diske (uzak diskte sunucusuna) ulaşmadan kaynak silinmez.
+- Taşıma sırasında hedef disk hata verirse (G/Ç hatası) dosyanın sahibi ve izinleri “bu disk desteklemiyor” sayılıp geçiliyor, kaynak yine de siliniyordu. Artık taşıma durur. Sahip ve izinleri gerçekten taşıyamayan disklerde kaç dosyanın bunları yitirdiği iş günlüğüne yazılır.
+- Açılmış yedeklerin klasörleri, çalıştırma kayıtları silindikçe listeden düşüyor ve onlarca GB hiçbir sayfada görünmeden diskte kalıyordu. Kayıtları artık silinmez; önceden sahipsiz kalmış klasörler panel açılışında yeniden listeye alınır, yarıda kalmış olanlar silinir.
+- Uzak diske (SFTP, S3, WebDAV) yapılan kopya, bağlantı yavaşsa yüklenmeyi bekleyen dosyalarla sunucunun kendi diskini doldurabiliyordu. Artık kopya yükleme hızına göre bekler ve sunucunun diski de izlenir.
+- Uzak diskin sunucusu ya da yolu değiştirilirken, deneme bağlantısı sürerken diske yazılıp henüz yüklenmemiş dosyalar önbellekle birlikte siliniyordu. Artık bekleyen dosya varsa ya da sayılamıyorsa değişiklik reddedilir ve önceki ayarlar geri gelir.
+- Dağıtım arşivi, hedefte çalışan bir dağıtım olduğu ya da hedef artık olmadığı hâlde sonuna kadar yükleniyor, ancak ondan sonra reddediliyordu. Denetim artık yükleme başlamadan yapılır; sahipsiz kalan arşivler panel açılışında ve her gece silinir.
+- Bir veritabanına yedek yüklenirken Docker'ın diski sıfıra kadar dolabiliyor, aynı diskteki bütün veritabanları yazamaz hâle geliyordu. Yükleme artık disk korumasındadır.
+- Uygulama, site ya da veritabanı yedeği silinirken dosyalar silinemese de (disk hatası, salt okunur disk, zaman aşımı) kayıt siliniyor, dosyalar hiçbir sayfada görünmeden diskte kalıyordu. Artık kayıt yerinde kalır ve neden gösterilir; silme yeniden denenebilir.
+- Silinen sitenin dağıtım kayıtları veritabanında kalıyor, aynı adla açılan yeni sitenin geçmişinde, artık olmayan bir sürüme dönme düğmesiyle görünüyordu.
+- Takas alanı ya da disk kotası değiştirilirken `/etc/fstab` yerinde yazılıyordu; o anda disk dolarsa ya da elektrik kesilirse dosya boş kalıp sunucu açılmayabilirdi. Dosya artık ya tam yazılır ya da eskisi kalır; okunamayan bir dosyanın üzerine hiç yazılmaz.
+- Panel ayarları, SSH ve VPN ayarları, sertifikalar ve Dosyalar sayfasından kaydedilen dosyalar artık diske işlenmeden yerine konmaz; elektrik kesintisinde boş kalmazlar.
+- Yanıt vermeyen bir diskteki (kopmuş ağ diski, takılan bağlama) klasöre Dosyalar sayfasından birkaç kez tıklamak, ajan yeniden başlatılana kadar Docker listelerini, yedek listelerini ve diğer ağır okumaları durduruyordu. Artık böyle bir diskte okuma başlatılmaz, başlamış olan süre sınırında bırakılır ve hangi yolun yanıt vermediği söylenir. Günlük klasörü böyle bir diskte olan uygulama ajanın açılışını da engellemez.
+- Ajan bir kopyanın, bir veritabanı geri koymasının ya da bir Node kurulumunun ortasında kapanırsa geride kalan yarım dosyalar bir sonraki açılışta silinir; yarım kopya artık tam klasör gibi görünmez.
+- Disk dolmak üzereyken SQLite veritabanı geri konurken eksik yazılabiliyor, iş yine de “başarılı” bitiyordu. Artık yazılan boyut denetlenir; eksikse veritabanına dokunulmaz.
+- Dosya yüklenirken “üzerine yazılsın mı?” sorusu yalnızca yükleme başında soruluyordu; yükleme sürerken aynı adla oluşan bir dosya sormadan eziliyordu. Denetim artık yüklemenin sonunda, adın verildiği anda yapılır.
+- Veritabanı yedekleri listesinde ilk 200 kaydın dışında kalan bir yedek geri yüklenemiyor, indirilemiyor ve silinemiyordu.
+
 ## [1.62.7] - 2026-12-24
 
 Bu sürüm geri yüklemenin ve yedeğin yarıda kaldığı durumları ele alır: kesilen bir işten sonra veritabanı, uygulama ve disk önceki hâlinde kalır, panel ne kaldığını söyler.

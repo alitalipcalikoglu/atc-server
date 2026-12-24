@@ -267,7 +267,10 @@ const before = {
 		// the way in to everything comes back after a crash, and has a ceiling
 		must(sh('systemctl show caddy -p Restart --value') === 'on-failure', 'Caddy is started once');
 		must(sh('systemctl show caddy -p MemoryMax --value') !== 'infinity', 'Caddy has no ceiling');
-		sh('systemctl kill -s KILL caddy');
+		// the main process alone, by its number: `systemctl kill` also signals the unit's other
+		// processes and failed on one system ("Failed to send signal SIGKILL to auxiliary processes:
+		// Input/output error", tag run of v1.62.7), which left the cases after it without Caddy
+		sh('kill -KILL "$(systemctl show caddy -p MainPID --value)"');
 		// (the first run of this case asked for a text no site has)
 		await shows('zip-site.test', 'first', '/', 30_000);
 		must(Number(sh('systemctl show caddy -p NRestarts --value')) >= 1, 'not started again');

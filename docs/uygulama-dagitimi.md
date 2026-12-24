@@ -105,6 +105,18 @@ Uygulama › Dağıtım sekmesindeki **"Dağıtımdan önce veritabanını yedek
 
 Yedek alınamazsa dağıtım hiçbir şeyi değiştirmeden durur. Panel veritabanını kendiliğinden geri yüklemez; bunu yapıp yapmamak sizin kararınızdır.
 
+Dağıtımdan önce alınan veritabanı yedeklerinden veritabanı başına son 5 tanesi saklanır, daha eskileri panel kendisi siler. Dosya adları `deploy-` ile başlar. Kendi aldığınız ve yüklediğiniz yedeklere dokunulmaz.
+
+## Paket yöneticisi önbelleği
+
+Dağıtım derlenirken uygulamanın klasörü hesabın ev klasörüdür; npm, pnpm, yarn ve bun indirdikleri paketleri orada tutar (`.npm`, `.cache`, `.local/share/pnpm`, `.bun`, `.yarn`). Önbellek sonraki dağıtımları hızlandırır, ama eski paket sürümleri kendiliğinden silinmez ve yer uygulamanın disk sınırından düşer.
+
+- Uygulama › Sürümler sekmesi önbelleğin boyutunu gösterir; **"Önbelleği temizle…"** onu siler. Sürümlere, uygulamanın dosyalarına ve ayarlarına dokunulmaz; uygulama yeniden başlatılmaz.
+- Ayarlar › Bakım'daki **"Paket önbelleği sınırı"** (varsayılan 1024 MB) aşılınca gece bakımı o uygulamanın önbelleğini boşaltır. Dağıtımı süren uygulama bir sonraki geceye kalır.
+- Temizlik uygulamanın kendi hesabıyla ve yalnızca bilinen önbellek klasörlerinde yapılır.
+
+Temizlikten sonraki ilk dağıtım paketleri yeniden indirdiği için daha uzun sürer.
+
 ## Kalıcı yollar
 
 Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörüne yazdığı dosyalar (yüklemeler, SQLite veritabanı) yeni sürümde yoktur; eski sürümler silinirken de onlarla birlikte gider. Dağıtımlar arasında kalması gereken her klasör ya da dosya kalıcı yol yapılır: `shared/` altında durur ve her sürüme bağlantı olarak eklenir.
