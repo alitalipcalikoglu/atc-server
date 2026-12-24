@@ -4,7 +4,7 @@
 import { fake } from '#lib/server/fake.js';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
-import { count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
@@ -457,6 +457,55 @@ export function listDumps(databaseId: string, limit = 20, db: Db = getDb()): Dum
 		.orderBy(desc(dbDump.id))
 		.limit(limit)
 		.all();
+}
+
+/** One dump of a database by its id, however many newer ones there are. */
+export const getDump = (databaseId: string, id: number, db: Db = getDb()): DumpRow | undefined =>
+	db
+		.select()
+		.from(dbDump)
+		.where(and(eq(dbDump.databaseId, databaseId), eq(dbDump.id, id)))
+		.get();
+
+/** Why the panel took a dump by itself; such a dump has it in front of its file name. */
+export type AutoDump = 'deploy' | 'load';
+/** Dumps the panel took by itself that are kept, for each database and reason. */
+export const AUTO_DUMPS_KEPT = 5;
+const autoOf = (d: Pick<DumpRow, 'path'>): AutoDump | null =>
+	(/\/(deploy|load)-[^/]+$/.exec(d.path)?.[1] as AutoDump | undefined) ?? null;
+
+/**
+ * Removes the dumps the panel took by itself beyond the newest few: one before every deploy of an
+ * app that asks for it, one before every load that cannot be taken back. Dumps an admin took, put
+ * there or pulled out of a backup are theirs and stay. Audit 2026-12-23: nothing ever removed any,
+ * and an app deployed often filled the disk with dumps of its database.
+ */
+export async function pruneAutoDumps(
+	databaseId: string,
+	kind: AutoDump,
+	deps: { db?: Db; agent?: AgentLike; keep?: number } = {}
+): Promise<number> {
+	const db = deps.db ?? getDb();
+	const old = db
+		.select()
+		.from(dbDump)
+		.where(and(eq(dbDump.databaseId, databaseId), ne(dbDump.status, 'running')))
+		.orderBy(desc(dbDump.id))
+		.all()
+		.filter((d) => autoOf(d) === kind)
+		// one that failed left no file: it does not take the place of a good one
+		.filter(
+			(d, i, all) =>
+				all.slice(0, i + 1).filter((x) => x.status === 'ok').length >
+					(deps.keep ?? AUTO_DUMPS_KEPT) || d.status !== 'ok'
+		);
+	let gone = 0;
+	for (const d of old)
+		await deleteDump(d, db, deps.agent ?? agent).then(
+			() => gone++,
+			(err: unknown) => log.warn({ err, path: d.path }, 'database: an old dump is not removed')
+		);
+	return gone;
 }
 
 // ---- containers --------------------------------------------------------------------------------
@@ -1116,18 +1165,20 @@ export async function destroyDatabase(
 export function dumpPath(
 	row: Pick<DatabaseRow, 'id' | 'engine' | 'dbName' | 'dbUser'>,
 	ext: string,
-	now = new Date()
+	now = new Date(),
+	auto?: AutoDump
 ): string {
 	const stamp = now
 		.toISOString()
 		.replace(/[-:]/g, '')
 		.replace(/\.\d+Z$/, 'Z');
-	return `${DUMPS_DIR()}/${row.id}/${stamp}.${ext}`;
+	return `${DUMPS_DIR()}/${row.id}/${auto ? `${auto}-` : ''}${stamp}.${ext}`;
 }
 
 export function dumpDatabase(
 	row: DatabaseRow,
-	deps: { db?: Db; agent?: AgentLike; now?: () => Date } = {}
+	/** `auto`: taken by the panel itself; only the newest few of each reason are kept. */
+	deps: { db?: Db; agent?: AgentLike; now?: () => Date; auto?: AutoDump } = {}
 ): Job {
 	return startJob(dumpJobKind(row.id), (emit) => takeDump(row, deps, emit), { exclusive: true });
 }
@@ -1135,7 +1186,7 @@ export function dumpDatabase(
 /** One dump of a database, written down from its start; the file of one that fails is removed. */
 async function takeDump(
 	row: DatabaseRow,
-	deps: { db?: Db; agent?: AgentLike; now?: () => Date },
+	deps: { db?: Db; agent?: AgentLike; now?: () => Date; auto?: AutoDump },
 	emit: (line: string) => void
 ): Promise<{ id: number; path: string; bytes: number }> {
 	const db = deps.db ?? getDb();
@@ -1153,7 +1204,7 @@ async function takeDump(
 			.all()
 			.map((d) => d.path)
 	);
-	const first = dumpPath(row, ext, now());
+	const first = dumpPath(row, ext, now(), deps.auto);
 	let path = first;
 	for (let n = 2; taken.has(path); n++) path = first.replace(/(\.[^./]+)$/, `-${n}$1`);
 	const [inserted] = db
@@ -1186,6 +1237,10 @@ async function takeDump(
 			.where(eq(dbDump.id, dumpId))
 			.run();
 		emit(`== done (${bytes} bytes)`);
+		if (deps.auto) {
+			const gone = await pruneAutoDumps(row.id, deps.auto, { db, agent: a });
+			if (gone > 0) emit(`== ${gone} older dumps the panel took by itself removed`);
+		}
 		return { id: dumpId, path, bytes };
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
@@ -1257,7 +1312,7 @@ export function restoreDatabase(
 			if (!deps.scratch && deps.safety !== false && !fake() && !(await loadsWhole(a, row, dump))) {
 				emit('== this dump does not load all or nothing: saving the database as it is first');
 				try {
-					const kept = await takeDump(row, deps, emit);
+					const kept = await takeDump(row, { ...deps, auto: 'load' }, emit);
 					emit(`== saved as ${kept.path}`);
 				} catch (e) {
 					throw new Error(
@@ -1268,21 +1323,30 @@ export function restoreDatabase(
 			}
 			emit(`$ docker exec -i ${row.containerName} ${rc.cmd.join(' ')} < ${dump.path}`);
 			if (fake()) return { ok: true };
-			const r = await a.call(
-				'docker.exec',
-				{
-					id: row.containerName,
-					cmd: rc.cmd,
-					env: rc.env,
-					stdinFile: dump.path,
-					gunzip: true,
-					timeoutMs: UNLIMITED_MS
-				},
-				{
-					timeoutMs: UNLIMITED_MS,
-					onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
-				}
-			);
+			const r = await a
+				.call(
+					'docker.exec',
+					{
+						id: row.containerName,
+						cmd: rc.cmd,
+						env: rc.env,
+						stdinFile: dump.path,
+						gunzip: true,
+						timeoutMs: UNLIMITED_MS
+					},
+					{
+						timeoutMs: UNLIMITED_MS,
+						onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
+					}
+				)
+				.catch((e: unknown) => {
+					// the disk guard refused it or stopped it: say what state the database is in
+					if (e instanceof AgentError && e.code === 'no_space')
+						emit(
+							'== no room on the disk: a load that had begun was stopped in the middle, and the database may hold only part of the dump. Make room, then load the dump again.'
+						);
+					throw e;
+				});
 			if (r.exitCode !== 0) throw new Error(`restore exited with ${r.exitCode}`);
 			emit('== done');
 			return { ok: true };

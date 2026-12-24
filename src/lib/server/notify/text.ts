@@ -6,6 +6,8 @@ import { log } from '#lib/server/log.js';
 const TEXTS = {
 	disk_high: m.event_disk_high,
 	disk_free: m.event_disk_free,
+	disk_inodes_high: m.event_disk_inodes_high,
+	disk_inodes_free: m.event_disk_inodes_free,
 	disk_ok: m.event_disk_ok,
 	disk_gone: m.event_disk_gone,
 	app_disk_high: m.event_app_disk_high,

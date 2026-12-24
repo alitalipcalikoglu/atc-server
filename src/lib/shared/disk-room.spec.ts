@@ -3,6 +3,7 @@ import {
 	floorOf,
 	Holds,
 	isShort,
+	freeOf,
 	lacking,
 	reserveOf,
 	roomAt,
@@ -30,6 +31,35 @@ it('leaves 5 % alone, within bounds, and a tenth of a small disk at most', () =>
 	expect(reserveOf(10 * GB)).toBe(GB / 2);
 	expect(reserveOf(GB)).toBeCloseTo(GB / 10);
 	expect(floorOf(40 * GB)).toBe(GB);
+});
+
+// audit 2026-12-23: file entries (inodes) run out with gigabytes to spare; every write then fails
+// with "No space left on device", and the guard saw a disk with room
+it('goes by the file entries of a disk where they run out before its bytes', async () => {
+	const disk = (files: number, ffree: number) =>
+		(() =>
+			Promise.resolve({
+				blocks: 40 * GB,
+				bavail: 30 * GB,
+				bfree: 30 * GB,
+				bsize: 1,
+				files,
+				ffree
+			})) as never;
+	// 1 % of the entries left: as if 1 % of the disk were
+	const tight = await roomAt('/srv/x', disk(1_000_000, 10_000));
+	expect(tight).toMatchObject({ free: Math.floor(0.4 * GB), tight: 'inodes' });
+	expect(await lacking(['/srv/x'], disk(1_000_000, 10_000))).toMatchObject({ tight: 'inodes' });
+	// plenty of entries, or a file system that counts none: the bytes say it
+	expect(await roomAt('/srv/x', disk(1_000_000, 900_000))).toEqual({
+		path: '/srv/x',
+		disk: '/srv/x',
+		total: 40 * GB,
+		free: 30 * GB
+	});
+	expect(await roomAt('/srv/x', disk(0, 0))).toMatchObject({ free: 30 * GB });
+	expect(await lacking(['/srv/x'], disk(0, 0))).toBeNull();
+	expect(freeOf({ blocks: 100, bavail: 50, bsize: 1 })).toEqual({ free: 50 });
 });
 
 it('asks the disk a path will lie on, and counts what is to be written', async () => {

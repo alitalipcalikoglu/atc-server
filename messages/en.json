@@ -657,6 +657,9 @@
 	"disk_col_type": "File system",
 	"disk_col_used": "Usage",
 	"disk_col_available": "Free",
+	"disk_col_inodes": "File entries",
+	"disk_inodes_used": "{percent}% in use",
+	"disk_inodes_none": "Not counted",
 	"disk_usage": "{used} / {total}",
 	"disk_usage_aria": "{mount} usage",
 	"disk_empty_title": "No disk information",
@@ -2510,6 +2513,8 @@
 	"docker_prune_what": "What to clean up",
 	"docker_prune_images": "Untagged images",
 	"docker_prune_unused_images": "Unused images",
+	"docker_prune_build_cache": "Build cache",
+	"docker_prune_build_cache_impact": "The cache that image builds left behind and none is using now is deleted, freeing about {bytes}. Images, containers and volumes are kept; the next build takes longer because of it.",
 	"docker_prune_containers": "Stopped containers",
 	"docker_prune_volumes": "Unused volumes",
 	"docker_prune_all": "Everything",
@@ -2519,16 +2524,17 @@
 				"input containers",
 				"input images",
 				"input bytes",
+				"input cache",
 				"input volumes",
 				"local containersPlural = containers: plural",
 				"local volumesPlural = volumes: plural"
 			],
 			"selectors": ["containersPlural", "volumesPlural"],
 			"match": {
-				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} dangling images (about {bytes}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} dangling images (about {bytes}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} dangling images (about {bytes}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
-				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} dangling images (about {bytes}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept."
+				"containersPlural=one, volumesPlural=one": "{containers} stopped container, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=one, volumesPlural=*": "{containers} stopped container, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=*, volumesPlural=one": "{containers} stopped containers, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volume are removed. Data in those volumes is gone for good; running containers and tagged images are kept.",
+				"containersPlural=*, volumesPlural=*": "{containers} stopped containers, {images} dangling images (about {bytes}), the build cache (about {cache}) and {volumes} unused volumes are removed. Data in those volumes is gone for good; running containers and tagged images are kept."
 			}
 		}
 	],
@@ -5647,6 +5653,7 @@
 	"server_self_care_bad": "problems found",
 	"agent_error_busy": "Too many heavy operations are waiting on the server. Try again in a few seconds.",
 	"agent_error_no_space": "The disk has no room for this work ({path}): {free} free, at least {need} needed. It was not started, or was stopped, so that the server does not lock up. See what takes the space in the Disk box on the home page and free some.",
+	"agent_error_no_inodes": "The disk has almost no file entries (inodes) left ({path}): no new file can be made even with free space. The work was not started, or was stopped, so that the server does not lock up. Make room by deleting folders with many small files (old releases, node_modules, caches); Server › Disks shows the share in use.",
 	"disk_use_open": "What takes the space…",
 	"disk_use_title": "What takes the disk",
 	"disk_use_desc": "The server's main disk. Each row leads to the page where that part can be cleaned up.",
@@ -5700,6 +5707,17 @@
 	"store_review_project_path": "{service}: mounts a path from the app's own folder: {detail}.",
 	"event_disk_high": "Disk {mount} is {percent}% full",
 	"event_disk_free": "{free} GiB free",
+	"event_disk_inodes_high": "Disk {mount}: {percent}% of its file entries (inodes) are in use",
+	"event_disk_inodes_free": [
+		{
+			"declarations": ["input free", "local freePlural = free: plural"],
+			"selectors": ["freePlural"],
+			"match": {
+				"freePlural=one": "{free} file entry is free. With none left no new file can be made, even with free space; delete folders that hold many small files.",
+				"freePlural=*": "{free} file entries are free. With none left no new file can be made, even with free space; delete folders that hold many small files."
+			}
+		}
+	],
 	"event_disk_ok": "Disk {mount} back to {percent}%",
 	"event_disk_gone": "Disk {mount} no longer mounted",
 	"event_app_disk_high": "App {name} has used {percent}% of its disk limit",

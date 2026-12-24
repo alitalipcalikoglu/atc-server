@@ -651,7 +651,7 @@ export function cutBackupParts(repoId: string, filesId: string, db: Db = getDb()
 }
 
 /** A dump file the panel named itself: one taken on the Databases page, or pulled out of a backup. */
-const OWN_DUMP = /^(restic-.+|\d{8}T\d{6}Z(-\d+)?)\.[a-z0-9]+$/;
+const OWN_DUMP = /^(restic-.+|((deploy|load)-)?\d{8}T\d{6}Z(-\d+)?)\.[a-z0-9]+$/;
 
 /**
  * Panel start, when no backup runs: what a panel that ended during a backup left on the disk with

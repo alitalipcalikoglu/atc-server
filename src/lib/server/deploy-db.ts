@@ -145,7 +145,9 @@ export async function saveDatabases(
 	const dumps: DbChange['dumps'] = [];
 	for (const d of appDatabases(row, ctx.db)) {
 		emit(`-- backup of the database ${d.id}`);
-		await follow(dumpDatabase(d, { db: ctx.db, agent: ctx.agent }), (l) => emit(`[backup] ${l}`));
+		await follow(dumpDatabase(d, { db: ctx.db, agent: ctx.agent, auto: 'deploy' }), (l) =>
+			emit(`[backup] ${l}`)
+		);
 		dumps.push({ database: d.id, name: d.name });
 		if (ctx.signal?.aborted) throw new Error('stopped');
 	}

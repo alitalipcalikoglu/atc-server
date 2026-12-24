@@ -33,6 +33,7 @@ const limitsOf = (i: ContainerCreateInput) => ({
 
 // ---- fake state --------------------------------------------------------------------------------
 const fakeState = {
+	buildCache: { count: 3, bytes: 420_000_000 },
 	installed: true,
 	containers: new Map<string, DockerContainer>([
 		[
@@ -609,13 +610,20 @@ export async function removeVolume(name: string): Promise<void> {
 	await agent.call('docker.volume.remove', { name }, { timeoutMs: 120_000 });
 }
 
+/** Build cache no build is using: what cleaning it up would free. */
+export async function buildCacheUsage(): Promise<{ count: number; bytes: number }> {
+	if (fake()) return fakeState.buildCache;
+	return agent.call('docker.buildCache', {}, { timeoutMs: 130_000 });
+}
+
 export async function prune(
 	what: PruneWhat | 'all'
 ): Promise<{ reclaimedBytes: number; deleted: number; kept: number }> {
 	if (what === 'all') {
 		// stopped containers first so their images and volumes count as unused
 		const parts = [];
-		for (const w of ['containers', 'images', 'volumes'] as const) parts.push(await prune(w));
+		for (const w of ['containers', 'images', 'buildCache', 'volumes'] as const)
+			parts.push(await prune(w));
 		return {
 			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),
 			deleted: parts.reduce((n, p) => n + p.deleted, 0),
@@ -623,6 +631,11 @@ export async function prune(
 		};
 	}
 	if (fake()) {
+		if (what === 'buildCache') {
+			const was = fakeState.buildCache;
+			fakeState.buildCache = { count: 0, bytes: 0 };
+			return { reclaimedBytes: was.bytes, deleted: was.count, kept: 0 };
+		}
 		if (what === 'images') {
 			const n = fakeState.images.filter((i) => i.dangling).length;
 			fakeState.images = fakeState.images.filter((i) => !i.dangling);

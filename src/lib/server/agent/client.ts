@@ -31,10 +31,19 @@ const busyText = (detail: unknown): string =>
 		: m.agent_error_busy();
 
 function spaceText(detail: unknown): string | null {
-	const d = (detail as { disk?: { path?: unknown; free?: unknown; need?: unknown } } | null)?.disk;
+	const d = (
+		detail as {
+			disk?: { path?: unknown; free?: unknown; need?: unknown; tight?: unknown };
+		} | null
+	)?.disk;
 	if (typeof d?.path !== 'string' || typeof d.free !== 'number' || typeof d.need !== 'number')
 		return null;
-	return noSpaceText({ path: d.path, free: d.free, need: d.need });
+	return noSpaceText({
+		path: d.path,
+		free: d.free,
+		need: d.need,
+		...(d.tight === 'inodes' ? { tight: 'inodes' as const } : {})
+	});
 }
 
 /** The agent did not take a Node release because of the signature on its list of sums. */

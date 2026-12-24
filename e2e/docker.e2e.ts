@@ -345,6 +345,11 @@ ownTest(
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Tümü' }).click();
 		await expect(confirm).toContainText('Durmuş 1 kapsayıcı, etiketsiz 1 imaj');
+		await expect(confirm).toContainText('derleme önbelleği (yaklaşık 401 MB)');
+		// audit 2026-12-23: the agent could clean the build cache, and nothing in the panel asked it to
+		await confirm.getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Derleme önbelleği' }).click();
+		await expect(confirm).toContainText('yaklaşık 401 MB yer açılır');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Kullanılmayan imajlar' }).click();
 		await expect(confirm).toContainText('Hiçbir kapsayıcının kullanmadığı 2 imaj');

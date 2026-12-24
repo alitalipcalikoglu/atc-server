@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { transfer } from './transfer.ts';
+import { transfer, uploadPace } from './transfer.ts';
 
 let root: string;
 const at = (...p: string[]) => join(root, ...p);
@@ -178,5 +178,45 @@ describe('transfer', () => {
 		).rejects.toThrow();
 		expect(await readdir(at('disk'))).toEqual([]);
 		expect(await readFile(at('src', 'deep', 'a.txt'), 'utf8')).toBe('hello');
+	});
+});
+
+// audit 2026-12-23: a copy to a remote disk wrote as fast as the local disk; what the link had not
+// uploaded yet filled the system disk
+describe('a copy to a remote disk that uploads slower than it is written', () => {
+	const GB = 1024 ** 3;
+	const disk = (free: number) => ({ path: '/c', disk: 'sys', total: 40 * GB, free });
+	it('waits before a file while the uploads are behind and the system disk is tight', async () => {
+		const frees = [3 * GB, 3 * GB, 3 * GB, 5 * GB];
+		const pending = vi.fn(() => Promise.resolve(4));
+		const pace = await uploadPace('/mnt/nas/a/b', {
+			names: () => Promise.resolve(['nas']),
+			pending,
+			room: () => Promise.resolve(disk(frees.shift() ?? 5 * GB)),
+			waitMs: 1
+		});
+		await pace!();
+		// asked while the disk was tight, went on once it had room again
+		expect(pending).toHaveBeenCalledTimes(3);
+		expect(frees).toEqual([]);
+		// room enough: no question about uploads at all
+		await pace!();
+		expect(pending).toHaveBeenCalledTimes(3);
+	});
+	it('goes on when nothing waits or uploads stand still, and is none for other targets', async () => {
+		const names = () => Promise.resolve(['nas']);
+		const room = () => Promise.resolve(disk(GB));
+		const none = await uploadPace('/mnt/nas/a', { names, room, pending: () => Promise.resolve(0) });
+		await none!();
+		const stuck = await uploadPace('/mnt/nas/a', {
+			names,
+			room,
+			pending: () => Promise.resolve(9),
+			waitMs: 1,
+			stallMs: 20
+		});
+		await stuck!();
+		expect(await uploadPace('/mnt/nasty/a', { names })).toBeNull();
+		expect(await uploadPace('/srv/a', { names })).toBeNull();
 	});
 });

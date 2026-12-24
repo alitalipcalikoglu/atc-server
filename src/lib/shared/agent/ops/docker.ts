@@ -293,6 +293,11 @@ export const dockerOps = {
 			)
 		})
 	},
+	/** What a cleanup of the build cache would free now: records no build is using. */
+	'docker.buildCache': {
+		params: z.object({}).strict(),
+		result: z.object({ count: nonNeg, bytes: nonNeg })
+	},
 	'docker.prune': {
 		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
 		params: z

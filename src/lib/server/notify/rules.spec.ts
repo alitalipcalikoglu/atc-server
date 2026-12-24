@@ -110,6 +110,30 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
+	// audit 2026-12-23: file entries (inodes) run out with gigabytes to spare, every write then
+	// fails, and nothing measured them
+	it('tells a disk whose file entries run out though its bytes do not', () => {
+		const disk = {
+			mount: '/',
+			totalBytes: 100e9,
+			usedBytes: 20e9,
+			availableBytes: 80e9,
+			inodesTotal: 1_000_000,
+			inodesFree: 20_000
+		};
+		evaluateDisks([disk], DEFAULT_RULES, { db });
+		const [event] = openEvents(db);
+		expect(`${event.kind}:${event.key}`).toBe('disk.high:/');
+		expect(JSON.stringify(event)).toContain('disk_inodes_high');
+		expect(JSON.stringify(event)).toContain('98');
+		// entries freed: closed, with the share of the bytes
+		evaluateDisks([{ ...disk, inodesFree: 900_000 }], DEFAULT_RULES, { db });
+		expect(openEvents(db)).toEqual([]);
+		// a file system that counts none goes by its bytes alone
+		evaluateDisks([{ ...disk, inodesTotal: 0, inodesFree: 0 }], DEFAULT_RULES, { db });
+		expect(openEvents(db)).toEqual([]);
+	});
+
 	it('fires and clears disk alerts with hysteresis and forgets unmounted disks', () => {
 		const G = 2 ** 30;
 		const deps = { db, now: () => t0 };

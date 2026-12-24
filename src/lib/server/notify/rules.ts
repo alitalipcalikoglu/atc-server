@@ -51,7 +51,14 @@ const pct = (used: number, total: number) => (total > 0 ? Math.round((used / tot
 
 // ---- disks -------------------------------------------------------------------------------------
 export function evaluateDisks(
-	disks: { mount: string; usedBytes: number; totalBytes: number; availableBytes: number }[],
+	disks: {
+		mount: string;
+		usedBytes: number;
+		totalBytes: number;
+		availableBytes: number;
+		inodesTotal?: number;
+		inodesFree?: number;
+	}[],
 	rules: NotifyRules,
 	deps: Deps = {}
 ): void {
@@ -59,12 +66,20 @@ export function evaluateDisks(
 	for (const d of disks) {
 		if (d.totalBytes < 1_000_000_000 && d.mount !== '/') continue; // tmpfs & friends
 		live.push(d.mount);
-		const p = pct(d.usedBytes, d.totalBytes);
+		const bytes = pct(d.usedBytes, d.totalBytes);
+		// file entries (inodes) run out with gigabytes to spare: whichever is fuller counts
+		const entries =
+			d.inodesTotal && d.inodesFree !== undefined
+				? pct(d.inodesTotal - d.inodesFree, d.inodesTotal)
+				: 0;
+		const byEntries = entries > bytes;
+		const p = Math.max(bytes, entries);
 		const data = {
 			mount: d.mount,
 			percent: p,
 			availableBytes: d.availableBytes,
-			totalBytes: d.totalBytes
+			totalBytes: d.totalBytes,
+			...(byEntries ? { inodesFree: d.inodesFree } : {})
 		};
 		if (p >= rules.diskPercent) {
 			fire(
@@ -72,8 +87,12 @@ export function evaluateDisks(
 				d.mount,
 				{
 					severity: p >= 97 ? 'critical' : 'warning',
-					title: say('disk_high', { mount: d.mount, percent: p }),
-					body: say('disk_free', { free: (d.availableBytes / 2 ** 30).toFixed(1) }),
+					title: byEntries
+						? say('disk_inodes_high', { mount: d.mount, percent: p })
+						: say('disk_high', { mount: d.mount, percent: p }),
+					body: byEntries
+						? say('disk_inodes_free', { free: d.inodesFree ?? 0 })
+						: say('disk_free', { free: (d.availableBytes / 2 ** 30).toFixed(1) }),
 					data
 				},
 				deps

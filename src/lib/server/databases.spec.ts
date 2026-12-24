@@ -14,6 +14,8 @@ import {
 	databaseInput,
 	dumpCommand,
 	dumpDatabase,
+	getDump,
+	pruneAutoDumps,
 	listDumps,
 	provisionDatabase,
 	upgradeDatabase,
@@ -179,6 +181,40 @@ describe('managed databases', () => {
 		const rows = listDumps(row.id, 10, db);
 		expect(rows[0]).toMatchObject({ status: 'ok', size: 777 });
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
+	});
+
+	// audit 2026-12-23: a dump before every deploy and nothing that ever removed one; an app
+	// deployed often filled the disk with dumps of its database
+	it('keeps the newest few of the dumps the panel takes by itself, and all of the admin', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		const deleted: string[] = [];
+		const agent = {
+			call: vi.fn((op: OpName, params: { paths?: string[] }) => {
+				if (op === 'fs.delete') deleted.push(...params.paths!.map((x) => x.split('/').pop()!));
+				return Promise.resolve({ ok: true, exitCode: 0, bytes: 5 });
+			})
+		} as never;
+		const take = async (minute: number, auto?: 'deploy' | 'load') => {
+			const now = () => new Date(Date.UTC(2026, 11, 14, 18, minute));
+			const job = dumpDatabase(row, { db, agent, now, auto });
+			await vi.waitFor(() => expect(getJob(job.id)?.status).toBe('ok'));
+		};
+		await take(0);
+		await take(1, 'load');
+		for (let i = 2; i < 9; i++) await take(i, 'deploy');
+		// seven before deploys: the two oldest went; the admin's and the one before a load stay
+		expect(deleted).toEqual(['deploy-20261214T180200Z.dump', 'deploy-20261214T180300Z.dump']);
+		const names = listDumps(row.id, 50, db).map((d) => d.path.split('/').pop());
+		expect(names).toHaveLength(7);
+		expect(names).toContain('20261214T180000Z.dump');
+		expect(names).toContain('load-20261214T180100Z.dump');
+		expect(await pruneAutoDumps(row.id, 'deploy', { db, agent })).toBe(0);
+		// found by its id however many newer ones there are
+		const oldest = listDumps(row.id, 50, db).at(-1)!;
+		expect(getDump(row.id, oldest.id, db)?.path).toBe(oldest.path);
+		expect(getDump('other', oldest.id, db)).toBeUndefined();
 	});
 });
 

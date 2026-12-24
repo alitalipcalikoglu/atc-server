@@ -14,6 +14,12 @@ export type DiskAnswer = {
 	/** With what is kept for root. */
 	bfree: number;
 	bsize: number;
+	/**
+	 * File entries (inodes) of the file system and how many are free; zero or missing where it
+	 * counts none (btrfs, most network disks).
+	 */
+	files?: number;
+	ffree?: number;
 	disk?: string;
 };
 /**
@@ -64,11 +70,14 @@ const byProcess = (path: string, ms: number): Promise<DiskAnswer> =>
 	new Promise((done, fail) => {
 		execFile(
 			'stat',
-			['-f', '-c', '%b %a %f %S', '--', path],
+			['-f', '-c', '%b %a %f %S %c %d', '--', path],
 			{ timeout: ms, killSignal: 'SIGKILL', env: { ...process.env, LC_ALL: 'C' } },
 			(e, out, err) => {
-				const [blocks = 0, bavail = 0, bfree = 0, bsize = 0] = out.trim().split(' ').map(Number);
-				if (!e && bsize) done({ blocks: blocks, bavail, bfree, bsize });
+				const [blocks = 0, bavail = 0, bfree = 0, bsize = 0, files = 0, ffree = 0] = out
+					.trim()
+					.split(' ')
+					.map(Number);
+				if (!e && bsize) done({ blocks: blocks, bavail, bfree, bsize, files, ffree });
 				else fail(new Error(err || 'stat failed'));
 			}
 		);

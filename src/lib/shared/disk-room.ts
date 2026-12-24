@@ -13,8 +13,33 @@ export type Room = {
 	/** The same for every path on one disk. */
 	disk: string;
 	total: number;
+	/**
+	 * Bytes that can still be written. Where the file entries (inodes) of the disk are closer to
+	 * their end than its bytes, their free share of the disk: the guard, the holds and the floor
+	 * then go by whichever runs out first.
+	 */
 	free: number;
+	/** Set when `free` was lowered for the file entries: the bytes alone would have allowed more. */
+	tight?: 'inodes';
 };
+
+/**
+ * Free bytes as the worse of bytes and file entries. ext4 fixes the number of entries when the
+ * disk is made; five kept releases with their `node_modules` use them up with gigabytes to spare,
+ * and then every write fails with "No space left on device" (audit 2026-12-23: nothing measured it).
+ */
+export function freeOf(s: {
+	blocks: number;
+	bavail: number;
+	bsize: number;
+	files?: number;
+	ffree?: number;
+}): { free: number; tight?: 'inodes' } {
+	const bytes = s.bavail * s.bsize;
+	if (!s.files || s.ffree === undefined) return { free: bytes };
+	const byEntries = Math.floor(s.blocks * s.bsize * (s.ffree / s.files));
+	return byEntries < bytes ? { free: byEntries, tight: 'inodes' } : { free: bytes };
+}
 
 /** 5 % of the disk, 512 MB to 3 GB, but never more than a tenth of a small one. */
 export const reserveOf = (total: number): number =>
@@ -34,7 +59,7 @@ export async function roomAt(
 		// a pseudo file system counts no blocks
 		if (s !== 'gone')
 			return s.blocks > 0
-				? { path, disk: s.disk ?? at, total: s.blocks * s.bsize, free: s.bavail * s.bsize }
+				? { path, disk: s.disk ?? at, total: s.blocks * s.bsize, ...freeOf(s) }
 				: null;
 		if (at === dirname(at)) return null;
 	}

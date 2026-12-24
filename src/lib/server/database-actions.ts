@@ -17,6 +17,7 @@ import {
 	dumpJobKind,
 	getDatabase,
 	listDatabases,
+	getDump,
 	listDumps,
 	passwordJobKind,
 	provisionDatabase,
@@ -208,7 +209,7 @@ export async function restoreAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('restore', m.db_error_invalid());
 	const safety = parsed.data.unsaved !== 'yes';
 	const row = ownDatabase(parsed.data.id);
-	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
+	const dump = getDump(row.id, parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restore', m.db_error_dump_missing());
 	return startAudited(
 		event,
@@ -233,7 +234,7 @@ export async function restoreNewAction(event: RequestEvent): Promise<Outcome> {
 			...(parsed.fieldErrors.version ? { version: m.db_error_version() } : {})
 		});
 	const row = ownDatabase(parsed.data.id);
-	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
+	const dump = getDump(row.id, parsed.data.dumpId);
 	if (!dump || dump.status !== 'ok') return invalid('restoreNew', m.db_error_dump_missing());
 	if (!(await dockerStatus().catch(() => null))?.running)
 		return invalid('restoreNew', m.db_error_no_docker());
@@ -256,7 +257,7 @@ export async function deleteDumpAction(event: RequestEvent): Promise<Outcome> {
 	const parsed = await parseForm(event.request, dumpRef);
 	if (!parsed.data) return invalid('deleteDump', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
-	const dump = listDumps(row.id, 200).find((d) => d.id === parsed.data.dumpId);
+	const dump = getDump(row.id, parsed.data.dumpId);
 	if (!dump) return invalid('deleteDump', m.db_error_dump_missing());
 	if (dump.status === 'running') return invalid('deleteDump', m.db_error_dump_running());
 	return guarded(event, AREA, 'dump.delete', row.id, async () => {

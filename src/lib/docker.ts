@@ -61,7 +61,14 @@ export async function requestVolume(
 	}
 }
 
-export const PRUNE_KINDS = ['images', 'unusedImages', 'containers', 'volumes', 'all'] as const;
+export const PRUNE_KINDS = [
+	'images',
+	'unusedImages',
+	'buildCache',
+	'containers',
+	'volumes',
+	'all'
+] as const;
 export type PruneKind = (typeof PRUNE_KINDS)[number];
 
 export type ContainerSummary = {
@@ -373,6 +380,8 @@ export const envNames = (env: readonly string[]): string[] =>
 export type PruneImpact = {
 	images: { count: number; bytes: number };
 	unusedImages: { count: number; bytes: number };
+	/** What builds left behind and none is using now. */
+	buildCache: { count: number; bytes: number };
 	containers: { count: number };
 	volumes: { count: number };
 };

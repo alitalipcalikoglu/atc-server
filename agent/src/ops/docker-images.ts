@@ -368,6 +368,14 @@ async function pruneVolumesBut(kept: readonly string[]) {
 	return { ok: true as const, reclaimedBytes, deleted };
 }
 
+defineOp('docker.buildCache', async () => {
+	const usage = json<{ BuildCache?: { Size?: number; InUse?: boolean }[] | null }>(
+		await api('GET', '/system/df?type=build-cache', undefined, 120_000)
+	);
+	const free = (usage.BuildCache ?? []).filter((c) => !c.InUse);
+	return { count: free.length, bytes: free.reduce((n, c) => n + Math.max(0, c.Size ?? 0), 0) };
+});
+
 defineOp('docker.prune', async ({ what }) => {
 	if (what === 'volumes') {
 		const kept = await forgottenClusters();

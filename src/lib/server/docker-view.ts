@@ -6,6 +6,7 @@ import {
 	listContainers,
 	listImages,
 	listNetworks,
+	buildCacheUsage,
 	listVolumes,
 	type DockerStatus
 } from '#lib/server/docker.js';
@@ -134,10 +135,12 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 
 /** What each prune would remove right now; shown in the confirm so the impact is concrete. */
 export async function pruneImpact(): Promise<PruneImpact> {
-	const [images, containers, volumes] = await Promise.all([
+	const [images, containers, volumes, buildCache] = await Promise.all([
 		listImages(),
 		listContainers(true),
-		listVolumes()
+		listVolumes(),
+		// an engine too old to tell, or one that takes long: the cleanup is still offered
+		buildCacheUsage().catch(() => ({ count: 0, bytes: 0 }))
 	]);
 	const dangling = images.filter((i) => i.dangling);
 	const unused = images.filter((i) => !imageInUse(i, containers));
@@ -145,6 +148,7 @@ export async function pruneImpact(): Promise<PruneImpact> {
 	return {
 		images: { count: dangling.length, bytes: dangling.reduce((n, i) => n + i.size, 0) },
 		unusedImages: { count: unused.length, bytes: unused.reduce((n, i) => n + i.size, 0) },
+		buildCache,
 		containers: { count: stopped.filter((c) => !c.labels['atc.database']).length },
 		volumes: { count: volumes.filter((v) => !v.inUse).length }
 	};

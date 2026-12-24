@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types';
 import { auditRead } from '#lib/server/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { getDatabase, listDumps } from '#lib/server/databases.js';
+import { getDatabase, getDump } from '#lib/server/databases.js';
 import { contentDisposition, downloadStream } from '#lib/server/files.js';
 
 export const GET: RequestHandler = async (event) => {
@@ -14,7 +14,7 @@ export const GET: RequestHandler = async (event) => {
 	const dumpId = Number(event.params.dumpId);
 	const dump =
 		row && Number.isInteger(dumpId)
-			? listDumps(row.id, 10_000).find((d) => d.id === dumpId)
+			? getDump(row.id, dumpId)
 			: undefined;
 	if (!row || !dump || dump.status !== 'ok') error(404, 'not found');
 	const headers = {

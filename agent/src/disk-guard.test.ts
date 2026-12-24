@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
-import { GROWING, guardDisk, HOLD_THEMSELVES, RELEASE_BYTES } from './disk-guard.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { GROWING, guardDisk, HOLD_THEMSELVES, RELEASE_BYTES, uploadCaches } from './disk-guard.ts';
 import { Holds } from '../../src/lib/shared/disk-room.ts';
 import { LEFTOVER_CONFLICTS } from './limiter.ts';
 import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
@@ -8,7 +11,7 @@ const GB = 1024 ** 3;
 const disk = { free: 10 * GB };
 const ask = () =>
 	Promise.resolve({ blocks: 40 * GB, bavail: disk.free, bfree: disk.free, bsize: 1, disk: '8:1' });
-const watch = { ask, lookMs: 5, held: new Holds() };
+const watch = { ask, lookMs: 5, held: new Holds(), remote: () => Promise.resolve([]) };
 const backup = { repo: { kind: 'local', path: '/srv/b' } } as never;
 
 // a test container filled a server's disk; the same could have come from a backup or a build
@@ -112,6 +115,90 @@ it('gives a copy its room before it begins, and a move once it turns out to be o
 	await new Promise((r) => setTimeout(r, 30));
 	expect(rename.end()).toBeNull();
 	expect(first).toHaveBeenCalledTimes(1);
+});
+
+// audit 2026-12-23: what is written to one of the panel's remote disks waits on the system disk
+// until it is uploaded; a link slower than the writer filled that disk, and only the remote one
+// was looked at
+it('watches the disk where the uploads of a remote disk wait, without holding the copy on it', async () => {
+	const free = { remote: 500 * GB, system: 10 * GB };
+	const two = (path: string) => {
+		const on = path.startsWith('/mnt/') ? 'remote' : 'system';
+		const blocks = on === 'remote' ? 1000 * GB : 40 * GB;
+		return Promise.resolve({ blocks, bavail: free[on], bfree: free[on], bsize: 1, disk: on });
+	};
+	const held = new Holds();
+	const own = { ask: two, lookMs: 5, held, remote: () => Promise.resolve(['nas']) };
+	expect(await uploadCaches(['/mnt/nas/a'], own.remote)).toEqual(['/var/cache/atc-server/disks']);
+	expect(await uploadCaches(['/mnt/nasty/a', '/srv/x'], own.remote)).toEqual([]);
+
+	// 100 GB to a disk with room: the 10 GB of the system disk do not have to take them
+	const stop = vi.fn();
+	const copy = await guardDisk(
+		'fs.transfer',
+		{ from: '/a', to: '/mnt/nas/a', move: false } as never,
+		stop,
+		own
+	);
+	await copy.room(100 * GB);
+	expect(held.on('remote')).toBe(100 * GB);
+	expect(held.on('system')).toBe(0);
+	// the link is slower than the copy: the system disk gets to its floor, and the copy is stopped
+	free.system = 0.9 * GB;
+	await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+	expect(copy.end()).toMatchObject({
+		code: 'no_space',
+		detail: { disk: { path: '/var/cache/atc-server/disks' } }
+	});
+	expect(held.on('remote')).toBe(0);
+
+	// and none begins while the system disk is below its reserve
+	free.system = 1.5 * GB;
+	const params = { archive: '/mnt/nas/a.zip', paths: ['/srv/x'], format: 'zip' } as never;
+	await expect(guardDisk('fs.compress', params, vi.fn(), own)).rejects.toMatchObject({
+		code: 'no_space',
+		detail: { disk: { path: '/var/cache/atc-server/disks' } }
+	});
+	expect(held.on('remote')).toBe(0);
+	// a disk that is not the panel's is asked about alone
+	const usb = await guardDisk(
+		'fs.compress',
+		{ ...(params as object), archive: '/mnt/usb/a.zip' } as never,
+		vi.fn(),
+		own
+	);
+	expect(usb.end()).toBeNull();
+});
+
+// audit 2026-12-23: a dump loaded into a database was no work that fills a disk; a large one took
+// Docker's disk to zero, and every database on it with it
+it('holds the size of a dump on the disk of Docker while it is loaded into a database', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-guard-'));
+	const dump = join(dir, 'a.dump');
+	writeFileSync(dump, Buffer.alloc(4096));
+	try {
+		const held = new Holds();
+		const own = { ...watch, held };
+		const load = { id: 'db', cmd: ['psql'], env: [], stdinFile: dump, timeoutMs: 1000 } as never;
+		disk.free = 10 * GB;
+		const stop = vi.fn();
+		const guard = await guardDisk('docker.exec', load, stop, own);
+		expect(held.on('8:1')).toBe(4096);
+		disk.free = 0.9 * GB;
+		await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+		expect(guard.end()).toMatchObject({ code: 'no_space' });
+		// and it does not begin below the reserve
+		disk.free = 1.5 * GB;
+		await expect(guardDisk('docker.exec', load, vi.fn(), own)).rejects.toMatchObject({
+			code: 'no_space',
+			detail: { disk: { path: '/var/lib/docker' } }
+		});
+		// a command that reads and writes no file is not looked at
+		const plain = { id: 'db', cmd: ['true'], env: [], timeoutMs: 1000 } as never;
+		expect((await guardDisk('docker.exec', plain, vi.fn(), own)).end()).toBeNull();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 it('asks for the room a whole update takes on the disks it is made on', async () => {

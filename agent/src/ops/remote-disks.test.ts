@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 import { mountsWithin, parseMountPoints } from '../mounts.ts';
 import {
@@ -7,6 +10,8 @@ import {
 	locationOf,
 	mountArgs,
 	parseStatfs,
+	pendingUploads,
+	refuseWaitingUploads,
 	rcloneConf,
 	rcloneMountArgs,
 	unitArg,
@@ -175,5 +180,42 @@ describe('a disk that does not come up', () => {
 		expect(withStartLimit(old)).toBe(
 			'[Unit]\nDescription=x\nStartLimitIntervalSec=900\nStartLimitBurst=4\n\n[Service]\nRestartSec=30\n'
 		);
+	});
+});
+
+// audit 2026-12-23: a cache that could not be read counted as "nothing waits", and what was
+// written while the new server was tried was never counted; both went with the cache
+describe('files of a remote disk that wait for their upload', () => {
+	it('counts them, takes a missing cache for none and an unreadable one for unknown', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-vfs-'));
+		try {
+			expect(await pendingUploads('media', join(dir, 'none'))).toBe(0);
+			mkdirSync(join(dir, 'a/b'), { recursive: true });
+			writeFileSync(join(dir, 'a/one'), '{"Dirty": true}');
+			writeFileSync(join(dir, 'a/b/two'), '{"Dirty":true}');
+			writeFileSync(join(dir, 'a/b/done'), '{"Dirty": false}');
+			expect(await pendingUploads('media', dir)).toBe(2);
+			// root reads everything: nothing is unreadable for it
+			if (process.getuid?.() !== 0) {
+				chmodSync(join(dir, 'a/b'), 0);
+				await expect(pendingUploads('media', dir)).rejects.toThrow('cannot be read');
+				chmodSync(join(dir, 'a/b'), 0o700);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it('refuses to go on while some wait or nobody can tell', async () => {
+		await expect(refuseWaitingUploads('media', () => Promise.resolve(0))).resolves.toBeUndefined();
+		await expect(refuseWaitingUploads('media', () => Promise.resolve(3))).rejects.toMatchObject({
+			code: 'conflict',
+			message: '3 files still wait for their upload to the current server'
+		});
+		await expect(
+			refuseWaitingUploads('media', () => Promise.reject(new Error('Permission denied')))
+		).rejects.toMatchObject({
+			code: 'conflict',
+			message: expect.stringContaining('nothing was changed')
+		});
 	});
 });

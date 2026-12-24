@@ -66,7 +66,10 @@ export const systemOps = {
 					fstype: z.string(),
 					totalBytes: nonNeg,
 					usedBytes: nonNeg,
-					availableBytes: nonNeg
+					availableBytes: nonNeg,
+					/** File entries (inodes); left out where the file system counts none. */
+					inodesTotal: nonNeg.optional(),
+					inodesFree: nonNeg.optional()
 				})
 			)
 		})

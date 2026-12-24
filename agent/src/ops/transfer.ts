@@ -15,8 +15,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Stats } from 'node:fs';
 import { defineOp } from './registry.ts';
 import { fsError, isProtected } from './fs.ts';
-import { roomAt } from '../../../src/lib/shared/disk-room.ts';
-import { mountPoints, mountsWithin } from '../mounts.ts';
+import { reserveOf, roomAt, type Room } from '../../../src/lib/shared/disk-room.ts';
+import { mountPoints, mountsWithin, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from '../pinned.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
@@ -39,6 +39,8 @@ type Options = {
 	between?: (src: string) => void | Promise<void>;
 	/** Test hook: runs when everything is copied, before the source of a move is looked at again. */
 	copied?: () => void | Promise<void>;
+	/** Waits before the next file while uploads of a remote disk are behind; tests give their own. */
+	pace?: (signal?: AbortSignal) => Promise<void>;
 	/** Makes the copy last on its disk before the source of a move goes; tests give their own. */
 	settle?: (target: string, signal?: AbortSignal) => Promise<void>;
 };
@@ -76,6 +78,48 @@ export async function settleTarget(target: string, signal = currentSignal()): Pr
 		if (now < left) moved = Date.now();
 		left = now;
 	}
+}
+
+/**
+ * For a copy to one of the panel's remote disks: before each file, waits while the disk that holds
+ * what is still to be uploaded has less than twice its reserve left and uploads are going on. The
+ * copy then runs as fast as the link, not as fast as the local disk, and the disk guard does not
+ * have to stop it at the floor. Waits no longer than uploads make progress; after that the guard
+ * decides. Null for any other target. Audit 2026-12-23.
+ */
+export async function uploadPace(
+	target: string,
+	deps: {
+		names?: () => Promise<string[]>;
+		pending?: (name: string) => Promise<number>;
+		room?: () => Promise<Room | null>;
+		waitMs?: number;
+		stallMs?: number;
+	} = {}
+): Promise<((signal?: AbortSignal) => Promise<void>) | null> {
+	const disk = (await (deps.names ?? remoteDiskNames)()).find((n) =>
+		`${target}/`.startsWith(`${mountPath(n)}/`)
+	);
+	if (!disk) return null;
+	const pending = deps.pending ?? pendingUploads;
+	const room = deps.room ?? (() => roomAt(REMOTE_DISK_CACHE));
+	const tight = async (): Promise<boolean> => {
+		const r = await room().catch(() => null);
+		return r !== null && r.free < 2 * reserveOf(r.total);
+	};
+	return async (signal) => {
+		if (!(await tight())) return;
+		let left = await pending(disk);
+		let moved = Date.now();
+		while (left > 0 && Date.now() - moved <= (deps.stallMs ?? UPLOAD_STALL_MS)) {
+			if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+			await delay(deps.waitMs ?? 2000);
+			if (!(await tight())) return;
+			const now = await pending(disk);
+			if (now < left) moved = Date.now();
+			left = now;
+		}
+	};
 }
 
 /** What differs between the tree as it was listed and as it is now; null when nothing does. */
@@ -209,6 +253,7 @@ export async function copyInto(
 		room,
 		onProgress,
 		between,
+		pace,
 		seen
 	}: Options & { move: boolean; /** Filled with the tree as it was listed. */ seen?: Item[] }
 ): Promise<Transferred> {
@@ -275,9 +320,11 @@ export async function copyInto(
 		kept(owner, mode, await ifSupported(entry.utimes(st.atimeMs / 1000, st.mtimeMs / 1000)));
 	};
 	onProgress?.({ bytes, total });
+	const wait = pace ?? (await uploadPace(target));
 	try {
 		for (const { rel, st } of items) {
 			if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+			if (st.isFile()) await wait?.(signal);
 			const src = join(source, rel);
 			at = join(target, rel);
 			const dir = await folderOf(rel);

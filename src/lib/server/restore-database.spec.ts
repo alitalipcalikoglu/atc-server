@@ -266,9 +266,9 @@ describe('a dump loaded into a database in use', () => {
 			await untilDone(() => restoreDatabase(row, dumpOf(row), { db, agent: a, now }));
 		const paths = dumps().map((d) => d.path.split('/').at(-1));
 		expect(paths).toEqual([
-			'20261224T064451Z.dump',
-			'20261224T064451Z-2.dump',
-			'20261224T064451Z-3.dump'
+			'load-20261224T064451Z.dump',
+			'load-20261224T064451Z-2.dump',
+			'load-20261224T064451Z-3.dump'
 		]);
 	});
 

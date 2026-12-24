@@ -11,12 +11,31 @@ import {
 	Holds,
 	isShort,
 	roomAt,
+	roomsAt,
 	type Hold,
 	type Room
 } from '../../src/lib/shared/disk-room.ts';
 import type { DiskAsk } from '../../src/lib/shared/node/disk-ask.ts';
 import { log } from './log.ts';
+import { readdir, stat } from 'node:fs/promises';
+import { REMOTE_DISKS_DIR } from '../../src/lib/shared/sensitive-paths.ts';
 import { REMOTE_DISK_CACHE } from './mounts.ts';
+
+/**
+ * Where what is written to these paths lies first: the panel's remote disks keep every file in a
+ * folder of the system disk until it is uploaded, and a link slower than the writer fills that disk,
+ * not the remote one. Audit 2026-12-23: only the disk of the path was looked at.
+ */
+export async function uploadCaches(
+	paths: readonly string[],
+	names: () => Promise<string[]> = () => readdir(REMOTE_DISKS_DIR).catch(() => [])
+): Promise<string[]> {
+	if (!paths.some((p) => p.startsWith('/mnt/'))) return [];
+	const disks = await names();
+	return paths.some((p) => disks.some((n) => `${p}/`.startsWith(`/mnt/${n}/`)))
+		? [REMOTE_DISK_CACHE]
+		: [];
+}
 
 type Target = {
 	paths: string[];
@@ -44,6 +63,11 @@ const repoPaths = (repo: { kind: string; path?: string; mount?: string }): strin
 	repo.kind === 'local' && repo.path
 		? [repo.path, CACHE, ...(repo.mount ? [REMOTE_DISK_CACHE] : [])]
 		: [CACHE];
+const sizeOf = (path: string): Promise<number> =>
+	stat(path).then(
+		(s) => s.size,
+		() => 0
+	);
 const system = (): Target => ({ paths: ['/', '/usr', '/var'] });
 const PROGRAM = '/opt/atc-server';
 /** Building a release beside the running one, at its peak; the same as in install/update.sh. */
@@ -71,7 +95,15 @@ export const GROWING: Targets = {
 	'restic.forget-snapshots': (p) => ({ paths: repoPaths(p.repo), soft: true }),
 	'restic.repair': (p) => ({ paths: repoPaths(p.repo), soft: true }),
 	'restic.check': () => ({ paths: [CACHE], soft: true }),
-	'docker.exec': (p) => (p.stdoutFile ? { paths: [p.stdoutFile] } : null),
+	// a file fed to a program in a container is a dump being loaded: the database grows by at least
+	// its size, on Docker's disk. Audit 2026-12-23: only the way out of a container was watched,
+	// and a large load filled the disk of every database of the server.
+	'docker.exec': async (p, docker) =>
+		p.stdoutFile
+			? { paths: [p.stdoutFile] }
+			: p.stdinFile
+				? { paths: await docker(), bytes: await sizeOf(p.stdinFile) }
+				: null,
 	'docker.image.pull': async (_p, docker) => ({ paths: await docker() }),
 	'docker.compose': async (p, docker) =>
 		p.verb === 'pull'
@@ -94,10 +126,14 @@ export const HOLD_THEMSELVES: readonly OpName[] = ['fs.uploadBegin'];
 /** The room promised to work running in this agent. */
 export const holds = new Holds();
 
-export const noSpace = ({ path, free, need }: Room & { need: number }): AgentError =>
-	new AgentError('no_space', `${path}: ${Math.round(free / 1e6)} MB left on the disk`, {
-		disk: { path, free, need: Math.round(need) }
-	});
+export const noSpace = ({ path, free, need, tight }: Room & { need: number }): AgentError =>
+	new AgentError(
+		'no_space',
+		tight === 'inodes'
+			? `${path}: the disk has almost no file entries (inodes) left`
+			: `${path}: ${Math.round(free / 1e6)} MB left on the disk`,
+		{ disk: { path, free, need: Math.round(need), ...(tight ? { tight } : {}) } }
+	);
 
 export type Guard = {
 	/** What the work says about itself while it runs. */
@@ -147,18 +183,29 @@ export async function guardDisk<N extends OpName>(
 		docker = () => Promise.resolve(['/var/lib/docker', '/var/lib/containerd']),
 		ask,
 		lookMs = LOOK_MS,
-		held = holds
+		held = holds,
+		remote
 	}: {
 		docker?: () => Promise<string[]>;
 		ask?: DiskAsk;
 		lookMs?: number;
 		held?: Holds;
+		/** Names of the panel's remote disks; tests give their own. */
+		remote?: () => Promise<string[]>;
 	} = {}
 ): Promise<Guard> {
 	const of = GROWING[op];
 	const target = of && (await of(params, docker));
 	if (!target) return NONE;
 	const { paths } = target;
+	// watched, and refused below its reserve, but the size of the work is not held on it: the
+	// folder is emptied while the work runs, as fast as the link uploads
+	const beside = (await uploadCaches(paths, remote)).filter((c) => !paths.includes(c));
+	const besideShort = async (): Promise<AgentError | null> => {
+		if (beside.length === 0) return null;
+		const short = new Holds().take(await roomsAt(beside, ask, true), 0);
+		return isShort(short) ? noSpace(short) : null;
+	};
 	let hold: Hold | null = null;
 	let full: AgentError | null = null;
 	let ended = false;
@@ -173,7 +220,7 @@ export async function guardDisk<N extends OpName>(
 	const look = async () => {
 		if (looking || full) return;
 		looking = true;
-		const e = await belowFloor(paths, ask).catch(() => null);
+		const e = await belowFloor([...paths, ...beside], ask).catch(() => null);
 		looking = false;
 		if (e) stopFor(e);
 	};
@@ -188,6 +235,12 @@ export async function guardDisk<N extends OpName>(
 			if (target.soft) return NONE;
 			throw noSpace(taken);
 		}
+		const short = await besideShort();
+		if (short) {
+			taken.end();
+			if (target.soft) return NONE;
+			throw short;
+		}
 		hold = taken;
 		watch();
 	}
@@ -200,6 +253,11 @@ export async function guardDisk<N extends OpName>(
 		room: async (bytes) => {
 			const taken = await held.ask(paths, bytes, ask);
 			if (isShort(taken)) throw noSpace(taken);
+			const short = await besideShort();
+			if (short) {
+				taken.end();
+				throw short;
+			}
 			hold?.end();
 			hold = taken;
 			sized = true;
@@ -212,6 +270,6 @@ export async function guardDisk<N extends OpName>(
 			hold?.end();
 			return full;
 		},
-		why: () => (timer ? belowFloor(paths, ask) : Promise.resolve(null))
+		why: () => (timer ? belowFloor([...paths, ...beside], ask) : Promise.resolve(null))
 	};
 }

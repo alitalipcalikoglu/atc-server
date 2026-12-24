@@ -14,6 +14,7 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'fs.search',
 	'docker.containers',
 	'docker.images',
+	'docker.buildCache',
 	'docker.volumes',
 	'docker.networks',
 	'docker.stats',

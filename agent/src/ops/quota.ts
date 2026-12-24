@@ -2,8 +2,9 @@
 // on a live remount (no reboot): `usrjquota=aquota.user,jqfmt=vfsv1` in fstab and on the mount,
 // then quotacheck builds the usage file and quotaon starts enforcing. Other file systems are
 // reported as such instead of half set up (docs/research/app-disk-quota.md).
+import { replaceSystemFile } from '../os/system-file.ts';
 import { APPS_DIR } from '../../../src/lib/shared/paths.ts';
-import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { hasProgram } from '../os/files.ts';
@@ -122,8 +123,7 @@ defineOp('quota.enable', async (_p, ctx) => {
 		// the old file stays beside it, and comes back if the remount refuses the options
 		const backup = `${FSTAB}.atc-${Date.now()}`;
 		await copyFile(FSTAB, backup);
-		await writeFile(`${FSTAB}.tmp`, after, { mode: 0o644 });
-		await rename(`${FSTAB}.tmp`, FSTAB);
+		await replaceSystemFile(FSTAB, after);
 		ctx.emit('log', { line: `added ${QUOTA_OPTIONS.join(',')} to ${m.target} in ${FSTAB}` });
 		ctx.emit('log', { line: `previous file kept as ${backup}` });
 		try {
@@ -132,7 +132,7 @@ defineOp('quota.enable', async (_p, ctx) => {
 				timeoutMs: 60_000
 			});
 		} catch (err) {
-			await copyFile(backup, FSTAB);
+			await replaceSystemFile(FSTAB, before);
 			ctx.emit('log', { line: `restored ${FSTAB}` });
 			throw err;
 		}

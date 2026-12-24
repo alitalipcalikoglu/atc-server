@@ -568,19 +568,45 @@ const savedServer = (name: string): Promise<SavedServer | null> =>
 		() => null
 	);
 
-/** Files in rclone's write cache that still wait for their upload. */
-export async function pendingUploads(name: string): Promise<number> {
-	const r = await exec(
-		'grep',
-		['-rlE', '"Dirty": *true', '--include=*', `${cacheDir(name)}/vfsMeta`],
-		{ okCodes: [0, 1, 2] }
-	);
+/**
+ * Files in rclone's write cache that still wait for their upload. No cache at all is none; a cache
+ * that cannot be read rejects: "unknown" must not pass for "nothing waits" (audit 2026-12-23).
+ */
+export async function pendingUploads(
+	name: string,
+	meta = `${cacheDir(name)}/vfsMeta`
+): Promise<number> {
+	const r = await exec('grep', ['-rlE', '"Dirty": *true', '--include=*', meta], {
+		okCodes: [0, 1, 2]
+	});
+	// no cache yet, or a record rclone removed between the listing and the read: no error of it
+	const errors = r.stderr.split('\n').filter((l) => l && !/No such file or directory/.test(l));
+	if (r.code === 2 && errors.length > 0)
+		throw new Error(`the upload cache of ${name} cannot be read: ${errors[0]}`);
 	return r.stdout.split('\n').filter(Boolean).length;
+}
+
+/** Throws while files of the disk wait for their upload, or while nobody can tell. */
+export async function refuseWaitingUploads(
+	name: string,
+	count: (name: string) => Promise<number> = pendingUploads
+): Promise<void> {
+	const waiting = await count(name).catch((e: unknown) => {
+		throw new AgentError(
+			'conflict',
+			`whether files still wait for their upload to the current server cannot be told, so nothing was changed: ${e instanceof Error ? e.message : String(e)}`
+		);
+	});
+	if (waiting > 0)
+		throw new AgentError(
+			'conflict',
+			`${waiting} files still wait for their upload to the current server`
+		);
 }
 
 async function statusOf(name: string, countPending = true): Promise<RemoteDiskStatus> {
 	const none = { totalBytes: null, usedBytes: null, availableBytes: null };
-	const pending = countPending ? await pendingUploads(name) : 0;
+	const pending = countPending ? await pendingUploads(name).catch(() => 0) : 0;
 	const path = mountPath(name);
 	if (!(await isMounted(path))) {
 		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);
@@ -626,12 +652,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 			throw new AgentError('conflict', `${mountPath(name)}: the folder is in use`);
 	}
 	const moved = known && (await savedServer(name))?.location !== locationOf(disk);
-	const waiting = moved ? await pendingUploads(name) : 0;
-	if (waiting > 0)
-		throw new AgentError(
-			'conflict',
-			`${waiting} files still wait for their upload to the current server`
-		);
+	if (moved) await refuseWaitingUploads(name);
 	const warnings = await prepare(disk, ctx);
 	const hosts = await readFile(`${dir}/known_hosts`, 'utf8').catch(() => null);
 	await trial(disk, ctx.emit, hosts);
@@ -642,6 +663,10 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 	try {
 		ctx.emit('log', { line: `mounting ${mountPath(name)}` });
 		if (known) await systemctl(['stop', unitName(name)]);
+		// counted again now that nothing can write any more: the disk was mounted and written to
+		// while packages were installed and the new server was tried, and what came in then went
+		// with the cache (audit 2026-12-23). Refused here, the settings of before come back below.
+		if (moved) await refuseWaitingUploads(name);
 		await rm(dir, { recursive: true, force: true });
 		await writeSecrets(disk, dir, hosts);
 		if (moved) await rm(cacheDir(name), { recursive: true, force: true });

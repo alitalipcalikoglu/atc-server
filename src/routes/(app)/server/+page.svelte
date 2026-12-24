@@ -332,6 +332,19 @@
 							hideBelow: 'md',
 							right: true,
 							text: (disk: Disk) => formatBytes(disk.availableBytes)
+						},
+						{
+							label: m.disk_col_inodes(),
+							hideBelow: 'md',
+							right: true,
+							text: (disk: Disk) =>
+								disk.inodesTotal && disk.inodesFree !== undefined
+									? m.disk_inodes_used({
+											percent: Math.round(
+												((disk.inodesTotal - disk.inodesFree) / disk.inodesTotal) * 100
+											)
+										})
+									: m.disk_inodes_none()
 						}
 					]}
 				/>

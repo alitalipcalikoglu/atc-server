@@ -18,6 +18,7 @@ import {
 	statusFor
 } from './docker-actions.js';
 import { fakeDocker, listContainers, listImages, listVolumes } from './docker.js';
+import { pruneImpact } from './docker-view.js';
 import { getJob, resetJobs } from './jobs.js';
 
 function event(fields: Record<string, string> = {}, cookies: Record<string, string> = {}) {
@@ -90,6 +91,19 @@ describe('docker actions', () => {
 		const r = await pruneAction(event({ what: 'images' }));
 		expect(r).toMatchObject({ ok: true, deleted: 1, reclaimedBytes: 90_000_000 });
 		expect(audits.map((a) => a.action)).toContain('docker.prune');
+	});
+
+	// audit 2026-12-23: the agent could clean the build cache, but no cleanup of the panel asked
+	// for it: gigabytes that only a command line gave back
+	it('cleans the build cache, alone and with everything else', async () => {
+		expect((await pruneImpact()).buildCache).toEqual({ count: 3, bytes: 420_000_000 });
+		const r = await pruneAction(event({ what: 'buildCache' }));
+		expect(r).toMatchObject({ ok: true, deleted: 3, reclaimedBytes: 420_000_000 });
+		expect((await pruneImpact()).buildCache).toEqual({ count: 0, bytes: 0 });
+		fakeDocker().buildCache = { count: 2, bytes: 1000 };
+		const all = (await pruneAction(event({ what: 'all' }))) as { reclaimedBytes?: number };
+		expect(all.reclaimedBytes).toBeGreaterThanOrEqual(1000);
+		expect(fakeDocker().buildCache.count).toBe(0);
 	});
 
 	it('hides the engine for the E2E cookie and clears it on install', async () => {

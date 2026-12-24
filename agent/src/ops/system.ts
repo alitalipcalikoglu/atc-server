@@ -1,3 +1,4 @@
+import { rewriteSystemFile } from '../os/system-file.ts';
 import { cleanup } from '../cancel.ts';
 import { workerState } from '../worker.ts';
 import { unsecuredApps } from '../app-dir.ts';
@@ -184,7 +185,8 @@ defineOp('system.disks', async () => {
 				...m,
 				totalBytes: total,
 				usedBytes: total - s.bfree * s.bsize,
-				availableBytes: s.bavail * s.bsize
+				availableBytes: s.bavail * s.bsize,
+				...(s.files && s.ffree !== undefined ? { inodesTotal: s.files, inodesFree: s.ffree } : {})
 			};
 		})
 	);
@@ -390,8 +392,17 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			throw e;
 		}
 	}
-	const fstab = await readFile('/etc/fstab', 'utf8').catch(() => '');
-	await writeFile('/etc/fstab', fstabWithSwap(fstab, [old, next], next));
+	// whole or not at all, and never from a file that could not be read (audit 2026-12-23)
+	await rewriteSystemFile(
+		'/etc/fstab',
+		(fstab) => fstabWithSwap(fstab, [old, next], next),
+		(path) =>
+			readFile(path, 'utf8').catch((e: unknown) => {
+				// a server without the file has no line to lose
+				if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
+				throw e;
+			})
+	);
 	if (old) await removeFile(old);
 	return { ok: true as const, totalBytes: sizeBytes };
 });
