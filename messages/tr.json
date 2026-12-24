@@ -3331,7 +3331,7 @@
 	"notif_events_clear_confirm": "Temizle",
 	"notif_events_cleared": "{count} olay silindi",
 	"maintenance_group_records": "Kayıtlar",
-	"maintenance_group_records_desc": "Panel veritabanındaki kayıt türleri; gün ya da adet sınırı.",
+	"maintenance_group_records_desc": "Panel veritabanındaki kayıt türleri; gün ya da adet sınırı. Güne bağlı türlerde ayrıca bir üst sınır vardır: en çok {events} olay, {outbox} gönderim, {audit} denetim satırı ve {logins} giriş denemesi tutulur; aşılırsa en eskiler silinir. Her uygulama ve sitenin son {whole} dağıtım günlüğü bütün, daha eskilerin yalnız sonu saklanır.",
 	"maintenance_group_logs": "Günlükler",
 	"maintenance_group_logs_desc": "Diskteki günlük dosyaları: uygulama günlükleri döndürülür, kapsayıcı günlükleri kırpılır, sistem günlüğü journald sınırlarıyla tutulur.",
 	"maintenance_group_releases": "Sürümler",

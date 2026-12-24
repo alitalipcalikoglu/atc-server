@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { dropDeploys } from '#lib/server/apps.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
@@ -318,6 +319,9 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 						putSiteBack(previous.id, previous, undefined);
 						throw err;
 					}
+					// the site is gone for good now: its deploy records and their logs go with it, or a
+					// site made under the same name later would show them as its own history
+					dropDeploys('site', previous.id);
 					await dropHook('site', previous.id, siteSource(previous));
 					// asked for in the confirm: the records pointing here go; a failure is only reported
 					if (dropDns) dnsDrop = await dropRecords(parseDomains(previous), emit);

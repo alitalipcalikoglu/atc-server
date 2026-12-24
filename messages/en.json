@@ -4155,7 +4155,7 @@
 		}
 	],
 	"maintenance_group_records": "Records",
-	"maintenance_group_records_desc": "Record kinds in the panel database; a limit in days or rows.",
+	"maintenance_group_records_desc": "Record kinds in the panel database; a limit in days or rows. The kinds limited by days also have a ceiling: at most {events} events, {outbox} deliveries, {audit} audit lines and {logins} sign-in attempts are kept; above it the oldest go. The last {whole} deploy logs of each app and site are kept whole, older ones keep only their end.",
 	"maintenance_group_logs": "Logs",
 	"maintenance_group_logs_desc": "Log files on disk: app logs are rotated, container logs trimmed, the system journal kept within journald limits.",
 	"maintenance_group_releases": "Releases",

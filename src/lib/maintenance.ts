@@ -27,6 +27,19 @@ export const RECORD_LIMITS: Record<
 	uptime: { field: 'uptimeDays', unit: 'days', min: 30, max: 365, default: 30 }
 };
 
+/**
+ * Rows kept at most of the kinds that are limited by age: a burst inside the age (a task that
+ * reports every minute, an address that tries passwords for days) is not held by days alone. The
+ * oldest go first. Open alerts and deliveries still to be sent are never counted out.
+ */
+/** Lines of the audit log kept at most (the same bound trims it between two nightly runs). */
+export const AUDIT_ROWS_MAX = 500_000;
+export const ROW_CAPS = { events: 200_000, outbox: 200_000, loginAttempts: 100_000 } as const;
+/** Deploy logs kept whole per app and site; older ones keep only their end. */
+export const DEPLOY_LOGS_WHOLE = 5;
+/** What is kept of an older deploy log: its end, where the outcome is. */
+export const DEPLOY_LOG_TAIL = 16 * 1024;
+
 /** Release folders kept per app and site: the live one and the one before it always stay. */
 export const RELEASE_LIMIT = { field: 'appReleases', min: 2, max: 50, default: 5 } as const;
 /**

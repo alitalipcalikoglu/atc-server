@@ -13,13 +13,16 @@
 		NIGHTLY_JOBS,
 		RELEASE_LIMIT,
 		CACHE_LIMIT,
+		ROW_CAPS,
+		AUDIT_ROWS_MAX,
+		DEPLOY_LOGS_WHOLE,
 		RECORD_KINDS,
 		RECORD_LIMITS,
 		type LogKind,
 		type NightlyJob,
 		type RecordKind
 	} from '#lib/maintenance.js';
-	import { formatBytes, formatDateTime } from '#lib/format.js';
+	import { formatBytes, formatDateTime, formatNumber } from '#lib/format.js';
 	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogUsage } from '#lib/server/log-maintenance.js';
@@ -203,7 +206,13 @@
 		<FieldGroup
 			id="mt-records"
 			title={m.maintenance_group_records()}
-			description={m.maintenance_group_records_desc()}
+			description={m.maintenance_group_records_desc({
+				events: formatNumber(ROW_CAPS.events),
+				outbox: formatNumber(ROW_CAPS.outbox),
+				audit: formatNumber(AUDIT_ROWS_MAX),
+				logins: formatNumber(ROW_CAPS.loginAttempts),
+				whole: DEPLOY_LOGS_WHOLE
+			})}
 		>
 			{#each RECORD_KINDS as kind (kind)}
 				{@const l = RECORD_LIMITS[kind]}

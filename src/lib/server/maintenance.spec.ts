@@ -3,6 +3,7 @@ import { createDb, runMigrations } from './db/index.js';
 import {
 	auditLog,
 	backupRun,
+	deploy,
 	loginAttempt,
 	metricSample,
 	notificationChannel,
@@ -10,8 +11,11 @@ import {
 	notificationOutbox
 } from './db/schema.js';
 import {
+	capRows,
 	DEFAULT_MAINTENANCE,
+	DEPLOY_LOG_CUT,
 	pruneRecords,
+	trimDeployLogs,
 	recordStatus,
 	registerMaintenance,
 	runMaintenance
@@ -19,6 +23,10 @@ import {
 import { DEFAULT_NIGHTLY } from './maintenance-settings.js';
 import { scheduledTasks, unschedule } from './scheduler.js';
 import { setSetting } from './settings.js';
+import { sql } from 'drizzle-orm';
+import { createSite, siteInput } from './sites.js';
+import { dropDeploys } from './apps.js';
+import { DEPLOY_LOG_TAIL, DEPLOY_LOGS_WHOLE } from '#lib/maintenance.js';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
@@ -157,6 +165,105 @@ describe('maintenance', () => {
 				.map((o) => o.status)
 		).toEqual(['pending']);
 	});
+	// audit 2026-12-23: events, deliveries and sign-in attempts were limited by age alone; a burst
+	// inside the age (a task that reports every minute) had no bound
+	it('keeps no more rows than the ceiling of a kind, and never drops an open alert', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const at = (i: number) => new Date(NOW.getTime() - (20 - i) * 60_000).toISOString();
+		for (let i = 0; i < 20; i++)
+			db.insert(notificationEvent)
+				.values({
+					kind: 'task.failed',
+					key: `k${i}`,
+					severity: 'warning',
+					title: 't',
+					body: '',
+					state: i === 0 ? 'firing' : 'oneshot',
+					firedAt: at(i)
+				})
+				.run();
+		// twice the ceiling was written within the age: down to the ceiling, oldest first
+		expect(await capRows(db, notificationEvent, 10, sql`state != 'firing'`, 'events')).toBe(9);
+		const left = db.select().from(notificationEvent).all();
+		expect(left.map((e) => e.key)).toEqual([
+			'k0',
+			...Array.from({ length: 10 }, (_, i) => `k${i + 10}`)
+		]);
+		// within the bound: nothing to do
+		expect(await capRows(db, notificationEvent, 10, sql`state != 'firing'`, 'events')).toBe(0);
+	});
+
+	// audit 2026-12-23: 50 logs of 512 KB for each app and site stayed in the database for good
+	it('keeps the newest deploy logs whole and only the end of the older ones', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const long = `first line\n${'x'.repeat(DEPLOY_LOG_TAIL * 3)}\nthe outcome`;
+		for (let i = 0; i < DEPLOY_LOGS_WHOLE + 3; i++)
+			db.insert(deploy)
+				.values({
+					targetKind: 'app',
+					targetId: 'shop',
+					kind: 'git',
+					status: i === 0 ? 'running' : 'ok',
+					actor: 'admin',
+					startedAt: ago(i),
+					log: i === DEPLOY_LOGS_WHOLE + 1 ? 'short' : long
+				})
+				.run();
+		expect(await trimDeployLogs(db)).toBe(2);
+		const logs = db
+			.select()
+			.from(deploy)
+			.orderBy(deploy.id)
+			.all()
+			.map((d) => d.log);
+		for (const whole of logs.slice(0, DEPLOY_LOGS_WHOLE)) expect(whole).toBe(long);
+		expect(logs[DEPLOY_LOGS_WHOLE + 1]).toBe('short');
+		for (const cut of [logs[DEPLOY_LOGS_WHOLE], logs[DEPLOY_LOGS_WHOLE + 2]]) {
+			expect(cut.startsWith(DEPLOY_LOG_CUT)).toBe(true);
+			expect(cut.endsWith('the outcome')).toBe(true);
+			expect(cut.length).toBe(DEPLOY_LOG_CUT.length + DEPLOY_LOG_TAIL);
+		}
+		// a second night changes nothing
+		expect(await trimDeployLogs(db)).toBe(0);
+	});
+
+	// audit 2026-12-23: the deploys of a deleted site stayed for good, and a site made under the
+	// same name later got them as its history, with a button to go back to a folder that is gone
+	it('removes the deploy records of a site that is gone', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
+		const add = (targetId: string, d: number) =>
+			db
+				.insert(deploy)
+				.values({
+					targetKind: 'site',
+					targetId,
+					kind: 'git',
+					status: 'ok',
+					actor: 'a',
+					startedAt: ago(d)
+				})
+				.run();
+		add('blog', 1);
+		add('gone', 1);
+		add('gone', 2);
+		// the nightly run: what nothing is deployed to any more goes whole
+		expect(await pruneRecords('deploys', db, NOW)).toBe(2);
+		expect(
+			db
+				.select()
+				.from(deploy)
+				.all()
+				.map((d) => d.targetId)
+		).toEqual(['blog']);
+		// and at once when the site is deleted
+		expect(dropDeploys('site', 'blog', db)).toBe(1);
+		expect(db.select().from(deploy).all()).toEqual([]);
+	});
+
 	it('runs at the time the setting says, also after it changed', () => {
 		const db = seeded();
 		const at = () => scheduledTasks().find((t) => t.name === 'maintenance.prune')?.expr;

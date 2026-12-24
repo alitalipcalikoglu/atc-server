@@ -1,3 +1,4 @@
+import { AUDIT_ROWS_MAX } from '#lib/maintenance.js';
 import { sql } from 'drizzle-orm';
 import { getDb, type Db } from './db/index.js';
 import { deleteInChunks, keepNewest } from './db/chunked.js';
@@ -10,7 +11,7 @@ import { log } from './log.js';
  * Lines are written for what people do, and some of them by requests nobody signed in for; without
  * a bound the log is a way to fill the disk (audit 2026-12-23). The oldest lines go first.
  */
-export const AUDIT_ROWS_MAX = 500_000;
+export { AUDIT_ROWS_MAX };
 /**
  * What a request without a session can have written (audit-guest.ts), and the most lines the log
  * keeps of each. Anybody on the network causes these, from as many addresses as they have: under
