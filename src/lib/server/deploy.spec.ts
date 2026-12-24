@@ -1,3 +1,4 @@
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -328,6 +329,64 @@ describe('runDeploy', () => {
 		);
 		const start = calls.find((c) => c.op === 'pm2.start')!.params as { env: { TOKEN: string } };
 		expect(start.env.TOKEN).toBe('new');
+	});
+
+	// audit 2026-12-23: an agent that restarted right after the switch made the start and the going
+	// back fail alike; the deploy closed as failed and nothing put the app right afterwards
+	it('leaves a note when it cannot go back because the agent went away', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const { agent } = fakeAgent();
+		const d = (iso: string, a: AgentLike) => ({
+			agent: a,
+			db,
+			fetch: okFetch,
+			now: () => new Date(iso),
+			arch: 'x64' as const,
+			nodeExec: '/opt/node',
+			settleMs: 0
+		});
+		const first = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'a' },
+			d('2026-12-14T15:00:00Z', agent)
+		);
+		expect(first.status).toBe('ok');
+		// the second deploy: the agent is gone from the moment the link has moved
+		let gone = false;
+		const leaving: AgentLike = {
+			call: ((op: string, params: { steps?: { name: string }[] }, o?: unknown) => {
+				if (gone) return Promise.reject(new AgentError('internal', 'agent connection closed'));
+				const r = (agent.call as (...a: unknown[]) => Promise<unknown>)(op, params, o);
+				if (op === 'job.runSteps' && params.steps?.some((s) => s.name === 'swap')) gone = true;
+				return r;
+			}) as never
+		};
+		const second = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			d('2026-12-14T16:00:00Z', leaving)
+		);
+		expect(second.status).toBe('failed');
+		expect(second.unfinished).toEqual({
+			releaseDir: '/srv/apps/shop/releases/20261214-160000',
+			previous: first.releaseDir,
+			wasRunning: true
+		});
+		// a deploy that fails with the agent there goes back by itself and leaves no note
+		const third = await runDeploy(
+			getApp(row.id, db)!,
+			{ kind: 'git', actor: 'a' },
+			d('2026-12-14T17:00:00Z', fakeAgent({ stepFail: 'build' }).agent)
+		);
+		expect(third.unfinished).toBeUndefined();
 	});
 
 	it('clones, runs the recipe, switches, starts and records the deploy', async () => {

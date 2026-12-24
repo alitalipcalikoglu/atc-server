@@ -88,7 +88,12 @@ import {
 	syncDataVolumes
 } from '#lib/server/databases.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
-import { deployEnded, noteCutDeploys, tendRecoveries } from '#lib/server/deploy-recovery.js';
+import {
+	deployEnded,
+	deployLeftUnfinished,
+	noteCutDeploys,
+	tendRecoveries
+} from '#lib/server/deploy-recovery.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
@@ -115,7 +120,9 @@ if (!building && !preflight) {
 	closeInterruptedRuns();
 	noteCutDeploys();
 	deployHooks.finished.push((target, _name, outcome, id) => {
-		if (target === 'app') deployEnded(id, outcome);
+		if (target !== 'app') return;
+		deployEnded(id, outcome);
+		deployLeftUnfinished(id, outcome);
 	});
 	const ended = sessionsFollowScheme(config.SESSION_SECURE);
 	if (ended) log.info({ ended }, 'the panel moved to HTTPS: sessions of plain http ended');

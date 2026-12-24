@@ -1239,6 +1239,7 @@
 	"sites_release_log_desc": "{date} tarihli dağıtımın çıktısı.",
 	"sites_col_size": "Boyut",
 	"apps_releases_disk_total": "Diskte {count} sürüm klasörü var, toplam {size}.",
+	"apps_release_linked": "Bu sürüm klasörü şu anda yayında (current bağlantısı onu gösteriyor); silinmedi.",
 	"apps_tasks_not_updated": "Ayarlar kaydedildi, ancak uygulamanın zamanlanmış görevleri yeni değerlerle yazılamadı: {error} Görevler eski değerlerle çalışmayı sürdürür; yeniden kaydedin.",
 	"apps_cache_total": "Paket yöneticisi önbelleği {size} yer tutuyor.",
 	"apps_cache_clear": "Önbelleği temizle…",

@@ -4,6 +4,7 @@
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { basename, dirname } from 'node:path';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -85,11 +86,21 @@ export type DeployOptions = {
 	rootDir?: string;
 	/** Puts the release in place without starting it: the app was stopped. */
 	leaveStopped?: boolean;
+	/** The run that puts a cut deploy right: what it cannot do it reports itself. */
+	recovery?: boolean;
 	emit?: (line: string) => void;
 	/** Ends the deploy; what it changed by then is put back first. */
 	signal?: AbortSignal;
 };
+/** What a deploy left for later: it could not go back because the agent was away. */
+export type Unfinished = {
+	releaseDir: string;
+	previous: string | null;
+	wasRunning: boolean;
+};
 export type DeployOutcome = {
+	/** Set when the going back could not be done for want of the agent: put right once it answers. */
+	unfinished?: Unfinished;
 	id: number;
 	/** `failed`: the live release was never touched, or could not be brought back (`error` says). */
 	status: 'ok' | 'failed' | 'rolled_back' | 'cancelled';
@@ -773,6 +784,13 @@ export async function restartCurrent(
  * shared step made the folder anew, `current` went to an empty folder and the running process was
  * replaced before anything failed (audit 2026-12-23). Nothing is touched when it is missing.
  */
+/** Whether the agent answers at all (a folder that is missing is an answer too). */
+const agentThere = (a: AgentLike, dir: string): Promise<boolean> =>
+	a.call('fs.stat', { path: dir }).then(
+		() => true,
+		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
+	);
+
 export async function needRelease(
 	opts: Pick<DeployOptions, 'kind' | 'releaseDir'>,
 	agent: AgentLike
@@ -953,6 +971,7 @@ export async function runDeploy(
 	let started: string[] = [];
 	let switched = false;
 	let wasRunning = true;
+	let unfinished: Unfinished | undefined;
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		// a version picked from the repository may not be on this server yet
@@ -1138,9 +1157,17 @@ export async function runDeploy(
 				status = 'failed';
 				error = `${error}; the previous release did not come back healthy either: ${why}`;
 				emit(`!! rollback failed: ${why}`);
+				// The agent went away in the middle (its own update, a restart): nothing it said
+				// is about the app. The link may point at the new release and the record at the
+				// old one; before, the app stayed like that until someone noticed (audit
+				// 2026-12-23). Left as a note the panel works off when the agent answers again.
+				if (!opts.recovery && !(await agentThere(d.agent, row.dir))) {
+					unfinished = { releaseDir, previous, wasRunning };
+					emit('-- the agent does not answer: the going back is done when it does');
+				}
 			}
 		}
-		if ((opts.kind === 'git' || opts.kind === 'archive') && linked !== releaseDir)
+		if ((opts.kind === 'git' || opts.kind === 'archive') && linked !== releaseDir && !unfinished)
 			await d.agent
 				.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
 				.then(
@@ -1160,6 +1187,7 @@ export async function runDeploy(
 		releaseDir: status === 'ok' ? releaseDir : null,
 		commit,
 		error,
-		processNames: started
+		processNames: started,
+		...(unfinished ? { unfinished } : {})
 	};
 }

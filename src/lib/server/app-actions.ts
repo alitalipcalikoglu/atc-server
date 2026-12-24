@@ -594,6 +594,26 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 
 const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();
 
+/**
+ * The release folder `current` points at on the disk. The record and the link can differ after a
+ * deploy that could not be finished: what the link shows is what runs, and it is never deleted,
+ * whatever the record says (audit 2026-12-23). Throws when it cannot be read: then nothing goes.
+ */
+export async function linkedRelease(
+	row: Pick<AppRow, 'dir' | 'currentRelease'>,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<string | null> {
+	if (fake() && a === agent) return row.currentRelease;
+	const { paths } = await a.call('fs.realpath', { paths: [`${row.dir}/current`] });
+	const real = paths[0] ?? '';
+	return real.startsWith(`${row.dir}/releases/`)
+		? real
+				.split('/')
+				.slice(0, row.dir.split('/').length + 2)
+				.join('/')
+		: null;
+}
+
 /** Removes one release directory and the deploy records that point at it; never the live one. */
 export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
@@ -611,6 +631,7 @@ export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutco
 	)
 		return invalid('deleteRelease');
 	return guarded(event, 'deleteRelease', row.id, async () => {
+		if ((await linkedRelease(row)) === dir) throw new Error(m.apps_release_linked());
 		await removeReleaseDirs([dir]);
 		deleteDeployRows(rows.map((d) => d.id));
 		return { releaseDir: dir, records: rows.length };
@@ -626,12 +647,13 @@ export async function deleteFailedReleasesAction(event: RequestEvent): Promise<A
 		const failed = all.filter((d) => d.status === 'failed');
 		// a directory a later successful deploy reused (a rollback target) stays
 		const keep = new Set(all.filter((d) => d.status !== 'failed').map((d) => d.releaseDir));
+		const linked = await linkedRelease(row);
 		const dirs = [
 			...new Set(
 				failed
 					.map((d) => d.releaseDir)
 					.filter((p): p is string => p !== null && isReleaseDir(row.dir, p))
-					.filter((p) => p !== row.currentRelease && !keep.has(p))
+					.filter((p) => p !== row.currentRelease && p !== linked && !keep.has(p))
 			)
 		];
 		const removed = await removeReleaseDirs(dirs);

@@ -8,6 +8,7 @@ import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './a
 import { resetJobs, startJob } from './jobs.js';
 import {
 	deployEnded,
+	deployLeftUnfinished,
 	noteCutDeploys,
 	recoveryOf,
 	recoveryView,
@@ -101,6 +102,39 @@ describe('deploys cut by a stop of the panel', () => {
 		expect(events()).toHaveLength(1);
 		expect(recoveryWaitMs(0)).toBe(3000);
 		expect(recoveryWaitMs(99)).toBe(300_000);
+	});
+
+	// audit 2026-12-23: the notes were made at panel start only; an agent that restarted in the
+	// middle of a deploy left the link at the new release and the record at the old one
+	it('notes a deploy that could not go back for want of the agent, and goes back when it answers', async () => {
+		const outcome = {
+			id: 1,
+			status: 'failed' as const,
+			releaseDir: null,
+			commit: null,
+			error: 'agent connection closed',
+			unfinished: { releaseDir: fresh, previous: old, wasRunning: true }
+		};
+		const start = job(() => Promise.resolve());
+		expect(deployLeftUnfinished(row.id, outcome, deps(agentWith(down).agent, start))).toBe(true);
+		// it is looked at right away; the agent is still away
+		await vi.waitFor(() => expect(recoveryOf(row.id, db)?.attempts).toBe(1));
+		expect(start).not.toHaveBeenCalled();
+		expect(recoveryOf(row.id, db)).toMatchObject({ switched: true, previous: old });
+		// noted once: the same deploy reported again changes nothing
+		expect(deployLeftUnfinished(row.id, outcome, deps(agentWith(down).agent, start))).toBe(false);
+		now = new Date(now.getTime() + 600_000);
+		await tendRecoveries(deps(agentWith(up).agent, start));
+		expect(start).toHaveBeenCalledWith(
+			'app',
+			row.id,
+			expect.objectContaining({ kind: 'rollback', releaseDir: old, recovery: true })
+		);
+		expect(recoveryOf(row.id, db)).toBeUndefined();
+		// a deploy that ended without such a note leaves none
+		expect(
+			deployLeftUnfinished(row.id, { ...outcome, unfinished: undefined }, deps(agentWith(up).agent))
+		).toBe(false);
 	});
 
 	it('removes only the half-made release when the live one was never touched', async () => {

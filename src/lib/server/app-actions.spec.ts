@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diskLimitProblem, envProblems } from './app-actions.js';
+import { diskLimitProblem, envProblems, linkedRelease } from './app-actions.js';
 import type { QuotaStatus } from './disk-quota.js';
 
 describe('envProblems', () => {
@@ -41,5 +41,29 @@ describe('diskLimitProblem', () => {
 		expect(await diskLimitProblem(1024, null, () => Promise.reject(new Error('down')))).toContain(
 			'Disk sınırlarını aç…'
 		);
+	});
+});
+
+// audit 2026-12-23: the release folders were deleted by the record alone; after a deploy that could
+// not be finished the link may show another folder than the record, and that one is what runs
+describe('linkedRelease', () => {
+	const row = { dir: '/srv/apps/shop', currentRelease: '/srv/apps/shop/releases/20261201-000000' };
+	const at = (real: string) => ({
+		call: (() => Promise.resolve({ paths: [real] })) as never
+	});
+	it('names the release folder the link really points at', async () => {
+		expect(await linkedRelease(row, at('/srv/apps/shop/releases/20261202-000000'))).toBe(
+			'/srv/apps/shop/releases/20261202-000000'
+		);
+		// an app in a folder of its repository: the release is the folder under releases/
+		expect(await linkedRelease(row, at('/srv/apps/shop/releases/20261202-000000/apps/web'))).toBe(
+			'/srv/apps/shop/releases/20261202-000000'
+		);
+		// no link yet: it resolves to itself
+		expect(await linkedRelease(row, at('/srv/apps/shop/current'))).toBeNull();
+	});
+	it('does not answer when the link cannot be read, so nothing is deleted', async () => {
+		const down = { call: (() => Promise.reject(new Error('agent down'))) as never };
+		await expect(linkedRelease(row, down)).rejects.toThrow('agent down');
 	});
 });

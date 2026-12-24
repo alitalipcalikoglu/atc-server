@@ -230,6 +230,39 @@ export async function tendRecoveries(deps: Deps = {}): Promise<void> {
 	timer.unref();
 }
 
+/**
+ * A deploy that could not go back because the agent was away: noted like a deploy the panel's own
+ * stop cut, and worked off from now on. The notes used to be made at panel start only, so an agent
+ * that restarted in the middle of a deploy left the app as it was (audit 2026-12-23).
+ */
+export function deployLeftUnfinished(
+	appId: string,
+	outcome: DeployOutcome,
+	deps: Deps = {}
+): boolean {
+	const u = outcome.unfinished;
+	const db = deps.db ?? getDb();
+	if (!u || !getApp(appId, db)) return false;
+	const known = recoveryOf(appId, db);
+	if (known && known.state !== 'failed') return false;
+	if (known) dropRecovery(appId, db);
+	const at = (deps.now ?? (() => new Date()))().toISOString();
+	db.insert(deployRecovery)
+		.values({
+			appId,
+			releaseDir: u.releaseDir,
+			previous: u.previous,
+			switched: true,
+			wasRunning: u.wasRunning,
+			state: 'waiting',
+			nextAt: at,
+			createdAt: at
+		})
+		.run();
+	void tendRecoveries(deps);
+	return true;
+}
+
 /** A deploy that ended well leaves nothing to put right, whoever started it. */
 export function deployEnded(appId: string, outcome: DeployOutcome, db: Db = getDb()): void {
 	if (outcome.status !== 'ok' && outcome.status !== 'rolled_back') return;
