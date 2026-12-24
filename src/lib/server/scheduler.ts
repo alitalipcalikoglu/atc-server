@@ -6,7 +6,7 @@
 // Every run's start and end is written down (a `Ledger`): a run the panel's end cut short is found
 // on the next start; a task that is safe to repeat runs again at once, any other is reported.
 import { log } from '#lib/server/log.js';
-import { cronMatches, minuteKey, parseCron, type Cron } from '#lib/server/cron.js';
+import { cronMatches, minuteKey, parseCron, skippedMatch, type Cron } from '#lib/server/cron.js';
 
 type Task = {
 	name: string;
@@ -118,7 +118,7 @@ export function tick(now = new Date(), since: Date | null = null): string[] {
 	for (const t of tasks.values()) {
 		if (!t.cron || t.lastKey === key) continue;
 		const cron = t.cron;
-		if (!minutes.some((m) => cronMatches(cron, m))) continue;
+		if (!minutes.some((m) => cronMatches(cron, m) || skippedMatch(cron, m))) continue;
 		t.lastKey = key;
 		if (active.has(t.name)) {
 			log.warn({ task: t.name }, 'scheduled task still running, skipped');

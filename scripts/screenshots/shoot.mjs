@@ -104,6 +104,13 @@ const SHOTS = [
 	['yedekler', 'Yedekler', '/backups'],
 	['yedekler-anlik-goruntuler', 'Yedekler › Anlık görüntüler', '/backups?tab=snapshots'],
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
+	['yedekler-depolar', 'Yedekler › Depolar', '/backups?tab=repository'],
+	[
+		'yedekler-depo-onar',
+		'Yedekler › Depoyu onar',
+		'/backups?tab=repository',
+		['işlemleri', 'menuitem:Depoyu onar…']
+	],
 	['yedekler-durdurulacak-ekle', 'Yedekler › Durdurulacakları ekle', '/backups?tab=plan', 'Ekle…'],
 	['yedekler-icindekiler', 'Yedeğin içindekiler', 'contents?tab=site'],
 	['yedekler-butun-sunucu', 'Yedekten bütün sunucuyu geri yükleme', 'contents'],

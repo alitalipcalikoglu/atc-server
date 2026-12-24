@@ -229,6 +229,11 @@ export const netHost = z
 	.max(253)
 	.regex(/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/);
 export const tcpPort = z.number().int().min(1).max(65535);
+/**
+ * The most a disk mounted through rclone uploads, in MiB a second; 0 for no limit. Without one a
+ * backup to the disk takes the whole line of the server.
+ */
+const uploadLimit = z.number().int().min(0).max(10_000).default(0);
 export const diskBase = {
 	name: remoteDiskName,
 	readOnly: z.boolean().default(false),
@@ -263,7 +268,8 @@ export const remoteDisk = z.discriminatedUnion('kind', [
 		user: plain(256).min(1),
 		path: plain(1000).default(''),
 		password: plain(512).default(''),
-		privateKey: z.string().max(20_000).default('')
+		privateKey: z.string().max(20_000).default(''),
+		uploadLimit
 	}),
 	z.object({
 		...diskBase,
@@ -273,14 +279,16 @@ export const remoteDisk = z.discriminatedUnion('kind', [
 		bucket: plain(200).regex(/^[A-Za-z0-9][A-Za-z0-9._-]+$/),
 		prefix: plain(500).default(''),
 		accessKey: plain(256).min(1),
-		secretKey: plain(512).min(1)
+		secretKey: plain(512).min(1),
+		uploadLimit
 	}),
 	z.object({
 		...diskBase,
 		kind: z.literal('webdav'),
 		url: plain(1000).regex(/^https?:\/\/\S+$/),
 		user: plain(256).default(''),
-		password: plain(512).default('')
+		password: plain(512).default(''),
+		uploadLimit
 	})
 ]);
 export type RemoteDisk = z.infer<typeof remoteDisk>;

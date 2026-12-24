@@ -31,6 +31,10 @@ import {
 	findSnapshot,
 	listSnapshots,
 	openRepo,
+	unlockRepo,
+	rememberHostname,
+	repairRepo,
+	REPAIRS,
 	removeRepo,
 	wipeRepo,
 	RepoExistsError,
@@ -155,6 +159,46 @@ export const testAction = (event: RequestEvent): Promise<Outcome> =>
 		return outcome.ok || !WRONG_PASSWORD.test(outcome.error)
 			? outcome
 			: invalid('test', m.backup_error_wrong_password());
+	});
+
+/** Removes the locks a killed restic left in the repository; those of a running one stay. */
+export const unlockAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'unlock', {}, (repo) =>
+		guarded(event, AREA, 'repo.unlock', describeRepo(repo.spec).target, async () => {
+			await unlockRepo(repo);
+			return { name: repo.name };
+		})
+	);
+
+/** Counts a name the repository has backups under as one this server had before. */
+export async function adoptHostAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ host: z.string().trim().min(1).max(253) }).strict()
+	);
+	if (!parsed.data) return invalid('adoptHost', m.backup_error_invalid());
+	const { host } = parsed.data;
+	return guarded(event, AREA, 'host.adopt', host, () => {
+		rememberHostname(host);
+		invalidateBackupCaches();
+		return { host };
+	});
+}
+
+/** Mends what a check of the repository found, as a job. */
+export const repairAction = (event: RequestEvent): Promise<Outcome> =>
+	withRepo(event, 'repair', { what: z.enum(REPAIRS) }, async (repo, { what }) => {
+		const blocked = await notReady('check');
+		if (blocked) return blocked;
+		return startAudited(
+			event,
+			AREA,
+			`repo.repair.${what}`,
+			describeRepo(repo.spec).target,
+			() => repairRepo(repo, what),
+			m.backup_error_job_running()
+		);
 	});
 
 /** Lets go of a repository; `wipe` deletes its files first, as a job. */

@@ -45,7 +45,7 @@ import {
 } from '#lib/server/maintenance-settings.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { clearLogsAction } from '#lib/server/log-actions.js';
-import { restoresUsage } from '#lib/server/backups.js';
+import { resticCacheBytes, restoresUsage } from '#lib/server/backups.js';
 import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
 import {
 	DAY_TIME,
@@ -124,9 +124,13 @@ export const load: PageServerLoad = async (event) => {
 	if (onUpdates || onMaintenance || onDependencies || onAudit || onDns || onApi) requireSudo(event);
 	const auditFilter = onAudit ? parseAuditFilter(event.url.searchParams) : null;
 	// the two disk walks of the maintenance tab run side by side
-	const [logs, restores] = onMaintenance
-		? await Promise.all([logUsage().catch(() => null), restoresUsage().catch(() => null)])
-		: [null, null];
+	const [logs, restores, cacheBytes] = onMaintenance
+		? await Promise.all([
+				logUsage().catch(() => null),
+				restoresUsage().catch(() => null),
+				resticCacheBytes()
+			])
+		: [null, null, null];
 	return {
 		updates: onUpdates ? await loadUpdates() : null,
 		dns: onDns ? { provider: dnsSettings() } : null,
@@ -144,7 +148,14 @@ export const load: PageServerLoad = async (event) => {
 			: null,
 		dependencies: onDependencies ? await loadDependencies().catch(() => null) : null,
 		maintenance: onMaintenance
-			? { values: getMaintenance(), times: getNightly(), status: recordStatus(), logs, restores }
+			? {
+					values: getMaintenance(),
+					times: getNightly(),
+					status: recordStatus(),
+					logs,
+					restores,
+					cacheBytes
+				}
 			: null,
 		audit: auditFilter
 			? {

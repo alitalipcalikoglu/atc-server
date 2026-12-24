@@ -2,6 +2,46 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.6] - 2026-12-24
+
+Bu sürüm yedeklerin gerçekten alındığını, depoda durduğunu ve geri yüklenebildiğini doğrulayan yolları tamamlar: uzak diske ulaşmayan yedek, kilitli kalan depo, okunamayan döküm ve bozulan depo artık fark edilir ve panelden giderilir.
+
+### Güvenlik
+
+- Uzak disklerin parola ve anahtarlarının sunucudaki açık dosyaları (`/etc/atc-server/disks`) yedeğe giriyordu; yedek deposunu okuyabilen biri bu bilgileri de okuyabiliyordu. Artık bu klasör yedeğe girmez (panel bilgileri veritabanında şifreli tutar ve dosyaları kendisi yeniden yazar). Uzak disk kullanıyorsanız ve depoyu sizden başkası okuyabiliyorsa uzak disklerinizin parolalarını ve anahtarlarını değiştirin; eski yedeklerde bu dosyalar durmaktadır.
+- Güncelleyin.
+
+### Eklenenler
+
+- **Geri yükleme provası.** Haftalık depo doğrulamasının sonunda sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır: parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır, boş kalmış veritabanı dökümü aranır. Bir şey bulunursa doğrulama başarısız kapanır ve neyin geri gelmeyeceğini yazar.
+- **“Depoyu onar…”** (Yedekler › Depolar, deponun menüsü): dizini yeniden oluşturur, kullanılmayan veriyi temizler ya da bozuk anlık görüntüleri onarır. Doğrulama hata bulduğunda günlüğü hangisinin gerektiğini söyler.
+- **“Bayat kilitleri kaldır”** (aynı menü). Yarıda öldürülen bir yedeğin depoda bıraktığı kilit, sonraki temizliği ve doğrulamayı durduruyordu; panel artık her işten önce sahibi kalmamış kilitleri kendisi kaldırır.
+- **Uzak diske yükleme takibi.** SFTP, S3 ya da WebDAV diskindeki depoya alınan yedek, dosyaları karşıya ulaşınca tamamlanmış sayılır. Yükleme takılırsa yedek uyarıyla kapanır, o gece eski yedekler silinmez ve bir saat sonra “Uzak diske yükleme bekliyor” bildirimi gider. Eskiden yedek “Başarılı” görünürken dosyalar yalnızca sunucunun önbelleğinde durabiliyordu.
+- Uzak disk formunda **En çok yükleme hızı** alanı: yedek, sunucunun bütün çıkış hattını kullanmaz.
+- Genel bakış, sunucu dışındaki hiçbir depoda yakın tarihli başarılı yedek yoksa bunu söyler.
+- Plan sekmesi, son yedekte çalışırken dosya olarak kopyalanan (dökümü alınamayan) veritabanlarını adlarıyla sayar.
+- Tam sunucu yedeği artık sistem kullanıcılarını (SSH anahtarları, sudo, kota), saat dilimini, takas alanını ve otomatik güncelleme ayarını da taşır; geri yükleme yalnızca eksik olanı ekler.
+- Sunucunun adı değiştiğinde eski adla alınmış yedekler saklama kuralının içinde kalır; başka adla alınmış yedekler Anlık görüntüler sekmesinde sayılır ve “Eski ad olarak kaydet…” ile kurala alınabilir.
+- Ayarlar › Bakım'da restic önbelleğinin boyutu ve silme düğmesi; Disk kutusunda “Önbellekler” satırı.
+
+### Düzeltilenler
+
+- Başarısız bir yedekten sonra saklama kuralı çalışmıyor, depo dolu olduğu için başarısız olan yedekler depoyu hiç boşaltamıyordu. Artık kural, uyarılı ya da eksik biten yedekten sonra da çalışır; en yeni sağlam yedek her durumda korunur.
+- Adı tanınmayan bir imajla çalışan veritabanı (`bitnami/postgresql`, kendi imajınız) ya da verisini başka yolda tutan bir kapsayıcı, döküm alınmadan çalışırken kopyalanıyordu. Veritabanı artık birimdeki dosyalarından da tanınır; MongoDB, Redis ve benzerleri için yedek ne yapıldığını açıkça yazar.
+- Bir kapsayıcıdan alınan döküm yarıda kesildiğinde eksik dosya sağlam döküm olarak yedeğe girebiliyordu. Artık eksik döküm yedeğe girmez ve yedek bunu bildirir.
+- Depo temizliği ve doğrulaması disk dolmak üzereyken de disk izlenmeden çalışıyor, temizlik kalan yeri de doldurabiliyordu. Artık ikisi de izlenir ve temizliğe boş yer kadar yeniden yazma izni verilir.
+- restic'in bellek ve işlemci sınırı her komuta uygulanır; küçük sunucuda büyük bir deponun temizliği bellek sınırına takılıp öldürülmez. Yedekten dosya okuma (döküm) işi de aynı sınırların ve iptalin içindedir.
+- Yarıda ölen bir doğrulamanın bıraktığı geçici önbellek ve bir haftadır kullanılmayan depo önbelleği ajan açılırken silinir; sunucunun kendi diskindeki depo için önbellek hiç tutulmaz.
+- Saatin ileri alındığı gecede atlanan saate denk gelen yedek hiç çalışmıyordu; artık saat ileri alınır alınmaz çalışır. Saat dilimi panelden değiştirildiğinde zamanlamalar yeni dilimi yeniden başlatma beklemeden kullanır.
+- `npm run backup` arşivini sunucunun geçici klasöründe hazırlıyor, yer bitince yarım arşiv bırakabiliyordu. Artık hedef klasörde hazırlar, yarım kalanı siler ve arşiv ancak tamamlanınca adını alır.
+- `npm run restore`, daha yeni bir sürümün veritabanı kopyasını eski sürüme geri yüklemeyi reddeder ve nedenini yazar.
+- Sürekli yazılan ve günlüğü WAL olmayan büyük bir SQLite veritabanının tek seferlik kopyası, uygulamanın yazmalarını kopya bitene kadar bekletiyordu. Artık süre ölçülür; iki saniyeyi aşacaksa kopya yapılmaz, yedek uyarıyla kapanır ve WAL önerilir.
+- Depo boyutu hesabı depoyu iki kez aynı anda taramaz.
+
+### Değişenler
+
+- Başka bir sunucuya taşıma belgesi, Caddy'nin aldığı sertifikaların yedekte olmadığını ve yeni sunucuda yeniden alındığını açıkça söyler; tam geri yükleme sonrası yapılacaklar listesine eklendi.
+
 ## [1.62.5] - 2026-12-24
 
 Bu sürüm tek bir hatanın paneli, ajanı ya da bütün uygulamaları durdurduğu ve süren işleri kestiği yolları kapatır; çöken ya da takılan panel ve ajan artık fark edilir, yeniden başlatılır ve bildirilir.

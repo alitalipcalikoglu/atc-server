@@ -15,7 +15,7 @@ import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { endMarked, EXEC_MARK } from '../marked.ts';
-import { stat } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { type LogRecord, tailJsonLog } from '../json-log.ts';
 import {
 	type RawContainer,
@@ -424,6 +424,28 @@ const damaged = (e: Error) =>
 	new AgentError('bad_request', `the compressed file is damaged: ${e.message}`);
 
 // ---- exec (dumps / restores) -------------------------------------------------------------------
+/**
+ * Writes `from` to `out` and resolves when every byte of it is in the file and the file is on the
+ * disk: the stream has finished, the file is synced and is as long as what was read.
+ */
+export async function savedWhole(
+	from: Readable,
+	out: Writable,
+	file: string,
+	read: () => number
+): Promise<void> {
+	await pipeline(from, out);
+	const handle = await open(file, 'r');
+	try {
+		await handle.sync();
+		const { size } = await handle.stat();
+		if (size !== read())
+			throw new Error(`${size} bytes are in the file, ${read()} were written to it`);
+	} finally {
+		await handle.close();
+	}
+}
+
 defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
 	const layers = stdinFile && gunzip ? await gzipLayers(stdinFile) : 0;
 	// the command carries a mark of its own: ending the docker client does not end what runs inside
@@ -491,13 +513,18 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 					finish(() => reject(new AgentError('exec_failed', `stdin: ${e.message}`)));
 			});
 		}
+		/** The file is whole and on the disk; rejects with what stands in the way of that. */
+		let written: Promise<void> = Promise.resolve();
 		if (stdoutFile) {
 			const out = createWriteStream(stdoutFile, { mode: 0o600 });
-			out.on('error', (e) =>
-				finish(() => reject(new AgentError('exec_failed', `stdout: ${e.message}`)))
-			);
 			stdout.on('data', (c: Buffer) => (bytes += c.length));
-			stdout.pipe(out);
+			// A dump counted as taken when the command had ended, with its last pieces still on
+			// their way to the disk: one that failed there (a full or broken disk) left a dump cut
+			// short that was trusted, and one that failed earlier left the command waiting in its
+			// write for good, with its transaction open in the database (audit 2026-12-23).
+			written = savedWhole(stdout, out, stdoutFile, () => bytes);
+			// nobody reads the command any more: it is ended, in the container too
+			written.catch((e: Error) => end(new AgentError('exec_failed', `stdout: ${e.message}`)));
 		} else {
 			// What waits for its line end has a bound (lines.ts): a command may never write one. The
 			// panel reads these lines (a list of databases), so every one goes on, and the command
@@ -530,9 +557,10 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 				const why = ending;
 				return void inside.then(() => finish(() => reject(why)));
 			}
-			const done = () => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes }));
-			if (stdoutFile) void stat(stdoutFile).then(done, done);
-			else done();
+			void written.then(
+				() => finish(() => resolve({ ok: true as const, exitCode: code ?? -1, bytes })),
+				(e: Error) => finish(() => reject(new AgentError('exec_failed', `stdout: ${e.message}`)))
+			);
 		});
 	});
 });

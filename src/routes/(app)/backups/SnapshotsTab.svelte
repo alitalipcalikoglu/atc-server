@@ -3,6 +3,7 @@
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -127,6 +128,29 @@
 			</div>
 		{/each}
 	</SectionCard>
+{/if}
+
+{#if data.otherHosts.length > 0}
+	<Notice tone="info" title={m.backup_other_hosts_title()} testid="backups-other-hosts">
+		{m.backup_other_hosts_desc()}
+		<ul class="mt-2 flex flex-col gap-2">
+			{#each data.otherHosts as o (o.host)}
+				<li class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+					<span class="min-w-0 break-all">
+						{m.backup_other_hosts_item({ host: o.host, count: o.count })}
+					</span>
+					<Button
+						variant="outline"
+						size="sm"
+						class="tap"
+						onclick={() => (active = { kind: 'adoptHost', host: o.host, count: o.count })}
+					>
+						{m.backup_other_host_adopt()}
+					</Button>
+				</li>
+			{/each}
+		</ul>
+	</Notice>
 {/if}
 
 <SectionCard

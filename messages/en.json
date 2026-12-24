@@ -752,6 +752,9 @@
 	"rdisk_field_domain_help": "Only for Windows domain (Active Directory) accounts.",
 	"rdisk_field_uid": "File owner",
 	"rdisk_field_uid_help": "User number on this server (UID). 0 means root.",
+	"rdisk_field_upload_limit": "Maximum upload speed",
+	"rdisk_field_upload_limit_help": "(optional) Uploads to this disk do not exceed this many megabytes per second. 0 means no limit; a large backup can then use the whole line of the server.",
+	"rdisk_upload_limit_unit": "MB/s",
 	"rdisk_field_gid": "File group",
 	"rdisk_error_invalid": "Correct the errors in the form",
 	"rdisk_error_field": "Check this field",
@@ -769,6 +772,7 @@
 	"jobkind_rclone_install": "rclone installation",
 	"notif_event_app_disk": "App disk limit nearly full",
 	"notif_event_disk_disconnected": "Remote disk disconnected",
+	"notif_event_disk_uploads": "Remote disk upload waiting",
 	"deps_name_rclone": "rclone",
 	"deps_role_rclone": "Mounts SFTP, S3 and WebDAV disks.",
 	"deps_role_cifs_utils": "Mounts SMB disks.",
@@ -1257,6 +1261,7 @@
 	"jobkind_backup_pull_dump": "Database backup from the repository",
 	"jobkind_backup_forget": "Snapshot deletion",
 	"jobkind_backup_wipe": "Backup repository deletion",
+	"jobkind_backup_repair": "Repository repair",
 	"jobkind_db_dump": "Database backup",
 	"jobkind_db_restore": "Database restore",
 	"jobkind_db_provision": "Database creation",
@@ -3264,6 +3269,39 @@
 	"backup_all_here_title": "All backups are on this server",
 	"backup_all_here_desc": "If the server or its disk is lost, so are the backups. Add a second repository on another server, in the cloud or on a connected remote disk.",
 	"backup_all_here_link": "Go to the repositories",
+	"backup_away_stale_title": "The backups outside this server are out of date",
+	"backup_away_stale_desc": "No repository outside this server has a recent successful backup; new backups are on this server only. Check that the repository is included in the automatic backup and that it is connected.",
+	"backup_away_stale_item": "{name}: last successful backup {time}",
+	"backup_away_stale_never": "{name}: no successful backup yet",
+	"backup_live_title": "Some databases are copied as files while they run",
+	"backup_live_desc": "No dump could be taken of these databases in the last backup; their files were copied while the database was running. Such a copy may not be consistent. For a consistent copy, add them to the list below: they are stopped briefly while the backup is taken.",
+	"backup_live_item": "{name}: {services}",
+	"backup_other_hosts_title": "This repository holds backups taken under other server names",
+	"backup_other_hosts_desc": "The retention policy applies to the backups of this server only; those taken under another name are never removed by it. If the name is one this server had before, or the repository came from your old server, save it as a former name.",
+	"backup_other_hosts_item": [
+		{
+			"declarations": ["input count", "input host", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{host}: {count} snapshot",
+				"countPlural=*": "{host}: {count} snapshots"
+			}
+		}
+	],
+	"backup_other_host_adopt": "Save as former name…",
+	"backup_other_host_title": "Is {host} a former name of this server?",
+	"backup_other_host_confirm": [
+		{
+			"declarations": ["input count", "input host", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The {count} snapshot taken under the name {host} counts as a backup of this server. The retention policy applies to it after the next backup and removes what it does not keep. Do not confirm if the name belongs to another server that still takes backups.",
+				"countPlural=*": "The {count} snapshots taken under the name {host} count as backups of this server. The retention policy applies to them after the next backup and removes what it does not keep. Do not confirm if the name belongs to another server that still takes backups."
+			}
+		}
+	],
+	"backup_other_host_submit": "Save as former name",
+	"backup_other_host_done": "{host} saved as a former name of this server",
 	"backup_runs_table": "Backup runs",
 	"backup_runs_empty_title": "No runs yet",
 	"backup_runs_empty_desc": "Use Back up now to take the first backup.",
@@ -3313,7 +3351,7 @@
 	"backup_run_submit": "Start backup",
 	"backup_job_run": "Backup",
 	"backup_check_confirm_title": "Verify the repository?",
-	"backup_check_confirm_desc": "The repository structure and part of its data packs are read and checked. It can take long on a large repository; no data changes.",
+	"backup_check_confirm_desc": "The repository structure and a twelfth of its data packs are read and checked. It can take long on a large repository; no data changes. On a remote repository the part that is read is downloaded: where downloads are billed, every check means downloading a twelfth of the repository.",
 	"backup_check_submit": "Start verification",
 	"backup_job_check": "Repository verification",
 	"backup_snapshots_title": "Snapshots",
@@ -3475,7 +3513,7 @@
 	"backup_cron_invalid_preview": "This cron expression is not valid: it needs five fields (minute hour day month weekday), for example 30 3 * * *.",
 	"backup_cron_next": "Next runs: {times}",
 	"backup_check_cron_label": "Verification time (cron)",
-	"backup_check_cron_help": "Leave empty to skip scheduled repository checks.",
+	"backup_check_cron_help": "Leave empty to skip scheduled repository checks. Every check reads a twelfth of the repository; on a remote repository that much is downloaded. Where downloads are billed, choose the monthly check.",
 	"backup_check_cron_next": "Next verification: {time}",
 	"backup_extra_label": "Extra paths",
 	"backup_extra_help": "One absolute path per line (up to 50).",
@@ -3570,6 +3608,29 @@
 	"backup_repo_s3": "S3-compatible",
 	"backup_repo_test": "Test connection",
 	"backup_repo_test_ok": "{name} opened, the connection works",
+	"backup_repo_unlock": "Remove stale locks",
+	"backup_repo_unlock_ok": "{name}: stale locks removed",
+	"backup_repair": "Repair repository…",
+	"backup_repair_title": "Repair {name}?",
+	"backup_repair_desc": "Use this when a repository check reports errors or a suggestion. No backup is taken to this repository while the job runs. Check the repository again when it is done.",
+	"backup_repair_what_label": "What to do",
+	"backup_repair_what_help": "Rebuilding the index and cleaning up do not change your backups. Repairing damaged snapshots takes the files that cannot be read out of those backups; the rest stays usable.",
+	"backup_repair_index": "Rebuild the index",
+	"backup_repair_prune": "Clean up unused data",
+	"backup_repair_snapshots": "Repair damaged snapshots",
+	"backup_repair_submit": "Start repair",
+	"backup_check_hint_index": "The check suggests repairing the index: Backups › Repositories › repository menu › Repair repository › Rebuild the index",
+	"backup_check_hint_prune": "The check suggests a cleanup: Backups › Repositories › repository menu › Repair repository › Clean up unused data",
+	"backup_check_hint_errors": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} error was found in the repository. Rebuild the index first, then repair the damaged snapshots and check the repository again. If errors remain, connect another repository and take a backup right away.",
+				"countPlural=*": "{count} errors were found in the repository. Rebuild the index first, then repair the damaged snapshots and check the repository again. If errors remain, connect another repository and take a backup right away."
+			}
+		}
+	],
 	"backup_repo_remove": "Remove the connection…",
 	"backup_remove_title": "Remove the connection to {name}?",
 	"backup_remove_desc": "The panel forgets the repository {target} and its password; nothing is backed up to it any more. The snapshots in it are not deleted; without the password you cannot open them again.",
@@ -4103,6 +4164,11 @@
 	"maintenance_restores_clear_desc": "The folders of {count} opened backups ({size}) are permanently deleted and leave the list. Snapshots in the repository are not touched; the same backup can be opened again.",
 	"maintenance_restores_cleared": "{count} opened backups deleted",
 	"maintenance_restores_clear_failed": "{deleted} opened backups deleted ({size}); {failed} could not be deleted and remain on the disk: {error}",
+	"maintenance_cache": "restic cache",
+	"maintenance_cache_limit": "No limit; what is unused for a week is removed by itself",
+	"maintenance_cache_clear_title": "Delete the restic cache?",
+	"maintenance_cache_clear_desc": "The copy on this server of the index and folder data of the remote repositories ({size}) is deleted. Your backups are not; a remote repository downloads this data again at its next backup, which takes a little longer.",
+	"maintenance_cache_cleared": "restic cache deleted",
 	"maintenance_field_app_logs_max": "App log size",
 	"maintenance_help_app_logs_max": "out.log / err.log files above this size are rotated nightly (copied, then emptied).",
 	"maintenance_field_app_logs_keep": "Copies kept",
@@ -4366,6 +4432,12 @@
 	"restore_server_ssh_desc": "Port, root login and password login; a setting with which nobody could sign in is not applied",
 	"restore_server_fail2ban": "fail2ban settings",
 	"restore_server_fail2ban_desc": "Number of attempts, durations and addresses that are never banned",
+	"restore_server_users": "Linux users and SSH keys",
+	"restore_server_users_desc": "Users missing here are created without a password; sudo rights, missing public keys and disk quotas are added. No user, key or right is removed",
+	"restore_server_system": "Time zone, swap and automatic updates",
+	"restore_server_system_desc": "The time zone and the automatic security updates are set as in the backup; swap is created only when there is none here",
+	"restore_note_user_created": "{name} was created without a password. Give it one on the Security page if it is to sign in with a password.",
+	"restore_note_quota_off": "Disk quota is not on on this server; the user quotas were not applied. Switch quota on under Server › Disks first.",
 	"restore_confirm_server": "{name}: the settings from the backup are applied to this server. If the SSH port changes, you connect on the new port from then on; try a new connection before you close the open one.",
 	"restore_error_fail2ban_first": "Install fail2ban first (Security › fail2ban).",
 	"restore_note_rule_skipped": "The panel cannot add this rule, add it by hand: {rule}",
@@ -4390,10 +4462,12 @@
 	"restore_all_blocked": "Cannot be restored right now: {names}. Some become possible in their turn, once the item they depend on is back.",
 	"restore_all_after_title": "To do by hand afterwards",
 	"restore_all_after_dns": "Point the DNS records of the domains to the new server's address; certificates can only be issued after that.",
-	"restore_all_after_server": "Apply the firewall, SSH and fail2ban one by one on the \"Server settings\" tab.",
+	"restore_all_after_server": "Apply the firewall, SSH, fail2ban, the Linux users and the system settings one by one on the \"Server settings\" tab.",
 	"restore_all_after_users": "Panel users and API keys do not come from the backup: add the users again and create new API keys.",
 	"restore_all_after_disks": "Add the remote disks and backup repositories again.",
 	"restore_all_after_hooks": "Correct the server address on the VPN devices and the automatic deploy addresses in the repositories for the new server.",
+	"restore_all_after_certs": "The certificates Caddy obtained by itself are not in the backup; they are obtained again for every domain once DNS points here. With many domains, bring the sites up in batches so as not to hit the weekly limit of the certificate authority. Certificates you uploaded and those obtained through DNS come from the backup.",
+	"restore_all_after_missing": "Not in the backup: the passwords of the Linux users, the server name, the DNS servers and the locale. Set them again on the Security and Server › Settings pages.",
 	"restore_all_summary": [
 		{
 			"declarations": ["input done", "input total", "local totalPlural = total: plural"],
@@ -5566,6 +5640,7 @@
 	"disk_use_docker": "Docker (images, containers, volumes)",
 	"disk_use_backups": "Backup repositories on this server",
 	"disk_use_restores": "Opened backups",
+	"disk_use_caches": "Caches",
 	"disk_use_dumps": "Database dumps",
 	"disk_use_apps": "Apps",
 	"disk_use_sites": "Sites",
@@ -5622,6 +5697,18 @@
 	"event_remote_disk_lost": "Remote disk {mount} is disconnected",
 	"event_no_answer": "{target} does not answer",
 	"event_remote_disk_removed": "Remote disk {name} removed",
+	"event_remote_disk_uploads": [
+		{
+			"declarations": ["input count", "input mount", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Remote disk {mount}: {count} file waits to be uploaded",
+				"countPlural=*": "Remote disk {mount}: {count} files wait to be uploaded"
+			}
+		}
+	],
+	"event_remote_disk_uploads_body": "No file has gone through for {minutes} minutes. These files are on this server only; check the quota, the permissions and the connection of the remote server.",
+	"event_remote_disk_uploaded": "Remote disk {mount}: all waiting files were uploaded",
 	"event_cpu_high": "CPU above {percent}% for {minutes} min",
 	"event_cpu_ok": "CPU back to {percent}%",
 	"event_memory_high": "Memory above {percent}% for {minutes} min",

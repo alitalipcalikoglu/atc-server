@@ -11,6 +11,7 @@ import { PARTIAL_TAG, LISTED_TAG, stackTag, staleHours, STALE_HOURS } from '#lib
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { STACKS_DIR } from '#lib/server/stacks.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import * as m from '#lib/paraglide/messages.js';
 import { appDatabases } from '#lib/server/deploy-db.js';
 import { backupRun, setting } from '#lib/server/db/schema.js';
 import { copyServerSettings } from '#lib/server/server-copy.js';
@@ -34,11 +35,14 @@ import {
 	agentOf
 } from '#lib/server/backup-selection.js';
 import { isValidCron, hoursBetween, parseCron } from '#lib/server/cron.js';
-import { keepWholeBackups } from '#lib/server/backup-snapshots.js';
+import { keepWholeBackups, listSnapshots } from '#lib/server/backup-snapshots.js';
+import { releaseList } from '#lib/server/snapshot-list.js';
 import { listApps } from '#lib/server/apps.js';
 import { log } from '#lib/server/log.js';
 import { manifestText, MANIFEST_TAG, manifestFile } from '#lib/backup-manifest.js';
 import { openRepo, ensureDefaultRepo } from '#lib/server/backup-connect.js';
+import { remoteDiskOf, uploadsLeft } from '#lib/server/backup-uploads.js';
+import { rehearse, type Rehearsal } from '#lib/server/backup-rehearsal.js';
 import { pauseTargets, pause } from '#lib/server/backup-pause.js';
 import { recordSet, setStatus } from '#lib/server/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
@@ -390,15 +394,40 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		for (const source of run.docker)
 			if (!held.docker.includes(source)) await takeSource(source, false);
 		await writeManifest();
-		// Retention runs only after a complete backup: a partial one must not push the last complete
-		// set out of the policy's window
+		// On a remote disk the backup is there only when the disk has taken all of it: until then
+		// it lies in the cache of the mount, on this server.
+		const disk = remoteDiskOf(repo.spec, run.db);
+		const waiting =
+			disk !== null && backupOutcome(parts) !== 'failed'
+				? await uploadsLeft(disk, { a, signal, emit })
+				: 0;
+		if (waiting > 0) {
+			const at = run.now().toISOString();
+			emit(`${waiting} files are not on the remote disk yet: the backup is not whole there`);
+			parts.push({
+				label: `upload to the remote disk (${waiting} files still wait on this server)`,
+				status: 'warning',
+				startedAt: at,
+				finishedAt: at
+			});
+		}
+		// Retention runs after every backup that got this far. One with warnings or with a part
+		// missing counts as such: the policy keeps the whole ones among themselves as well
+		// (keptBackups), so a worse backup never pushes the last whole one out of the window. It
+		// used to be skipped after anything but a whole backup: where every night has a warning,
+		// nothing was ever let go.
 		const outcome = backupOutcome(parts);
-		// a part with warnings (files that could not be read, a database copied while it ran) may be
-		// incomplete: the older backups stay until one is clean
-		const warned = parts.filter((p) => p.status === 'warning').map((p) => p.label);
-		if (outcome === 'ok') {
-			// this backup is whole: it counts as such among the others
-			if (setFiles) setStatus(repo.id, setFiles, 'ok', db);
+		// what this backup is, before it is weighed against the others
+		if (setFiles) setStatus(repo.id, setFiles, outcome, db);
+		if (outcome === 'failed') {
+			// nothing was added: there is nothing to make room for
+			retention = 'retention skipped: nothing was saved, older snapshots are all kept';
+			emit(retention);
+		} else if (waiting > 0) {
+			// the new backup is not there yet: the older ones are what the remote disk has
+			retention = 'retention skipped: the remote disk has not received the backup yet';
+			emit(retention);
+		} else {
 			const prune = pruneDue(run.db, repo.id, run.now());
 			emit(prune ? 'apply retention and prune' : 'apply retention');
 			retention = await recorded(run, repo.id, 'forget', trigger, async () => {
@@ -420,12 +449,6 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				}
 			);
 			signal.throwIfAborted();
-		} else if (outcome === 'warning') {
-			retention = `retention skipped: warnings in ${warned.join(', ')}, older snapshots are all kept`;
-			emit(retention);
-		} else {
-			retention = 'retention skipped: the backup is incomplete, older snapshots are all kept';
-			emit(retention);
 		}
 	} catch (e) {
 		broken = e instanceof Unreachable ? null : message(e);
@@ -650,6 +673,30 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 	);
 }
 
+/** Takes the newest backup of the repository as a restore would: see backup-rehearsal.ts. */
+async function rehearsal(
+	repo: BackupRepo,
+	run: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
+): Promise<Rehearsal> {
+	const list = await listSnapshots(repo, [], { db: run.db, agent: run.a }, run.signal);
+	try {
+		return await rehearse(repo, list, { ...run, includesData: getPlan(run.db).includeData });
+	} finally {
+		releaseList(list);
+	}
+}
+
+/** What to do about what a check found, in the words of the panel and with where to do it. */
+export const checkHints = (r: {
+	errors: number;
+	suggestPrune: boolean;
+	suggestRepairIndex: boolean;
+}): string[] => [
+	...(r.errors ? [m.backup_check_hint_errors({ count: r.errors })] : []),
+	...(r.suggestRepairIndex ? [m.backup_check_hint_index()] : []),
+	...(r.suggestPrune ? [m.backup_check_hint_prune()] : [])
+];
+
 /** Weekly structure check with a rotating read-data subset so every pack is read once in 12 weeks. */
 export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets = {}): Job {
 	const { db, a, now } = depsOf(deps);
@@ -672,21 +719,44 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 							{ repo: repo.spec, readDataSubset: subset },
 							{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 						);
+						// the check says the packs are whole; the rehearsal, that the newest backup can be
+						// put back. A repository that cannot be listed is told by the check itself.
+						const practice = r.errors
+							? null
+							: await rehearsal(repo, { db, a, signal, emit }).catch((e: unknown) => {
+									signal.throwIfAborted();
+									emit(`rehearsal not done: ${message(e)}`);
+									return null;
+								});
+						const bad = practice?.problems ?? [];
 						return {
-							result: r,
+							result: { ...r, rehearsal: bad },
 							record: {
-								status: r.errors
-									? 'failed'
-									: r.suggestPrune || r.suggestRepairIndex
-										? 'warning'
-										: 'ok',
-								log: `errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
-								error: r.errors ? `${r.errors} errors` : null
+								status:
+									r.errors || bad.length
+										? 'failed'
+										: r.suggestPrune || r.suggestRepairIndex
+											? 'warning'
+											: 'ok',
+								log: [
+									`errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
+									...checkHints(r),
+									...(practice
+										? bad.length
+											? bad.map((p) => `rehearsal: ${p}`)
+											: [`rehearsal: ${practice.checked.join(', ') || 'nothing to rehearse'}`]
+										: [])
+								].join('\n'),
+								error: r.errors
+									? `${r.errors} errors`
+									: bad.length
+										? `rehearsal: ${bad.join('; ')}`
+										: null
 							}
 						};
 					}
 				);
-				return result.errors ? [`${result.errors} errors`] : [];
+				return result.errors ? [`${result.errors} errors`] : result.rehearsal;
 			});
 		},
 		{ exclusive: true, cancellable: true }
@@ -746,23 +816,26 @@ export function scheduledRepos(db: Db = getDb()): {
 				id: r.id,
 				name: r.name,
 				since: r.createdAt > planAt ? r.createdAt : planAt,
-				lastGoodAt:
-					db
-						.select({ at: backupRun.startedAt })
-						.from(backupRun)
-						.where(
-							and(
-								eq(backupRun.repoId, r.id),
-								inArray(backupRun.kind, ['backup', 'files']),
-								inArray(backupRun.status, ['ok', 'warning'])
-							)
-						)
-						.orderBy(desc(backupRun.id))
-						.limit(1)
-						.get()?.at ?? null
+				lastGoodAt: lastGoodAt(r.id, db)
 			}))
 	};
 }
+
+/** When the last good backup to a repository began (a warning counts: the copy is there). */
+export const lastGoodAt = (repoId: string, db: Db = getDb()): string | null =>
+	db
+		.select({ at: backupRun.startedAt })
+		.from(backupRun)
+		.where(
+			and(
+				eq(backupRun.repoId, repoId),
+				inArray(backupRun.kind, ['backup', 'files']),
+				inArray(backupRun.status, ['ok', 'warning'])
+			)
+		)
+		.orderBy(desc(backupRun.id))
+		.limit(1)
+		.get()?.at ?? null;
 
 /**
  * A scheduled backup that ends before its run was written down (another one running, the line full,

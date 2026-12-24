@@ -25,6 +25,7 @@ const formSchema = z
 		readOnly: z.enum(['true', 'false']),
 		uid: text(10),
 		gid: text(10),
+		uploadLimit: text(10),
 		host: text(253),
 		port: text(10),
 		share: text(400),

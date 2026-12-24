@@ -74,6 +74,8 @@ export const LEFTOVER_CONFLICTS: ReadonlySet<OpName> = new Set<OpName>([
 	'restic.restore',
 	'restic.dump',
 	'restic.check',
+	'restic.repair',
+	'restic.cache',
 	'remotedisk.remove',
 	'panel.release.remove'
 ]);

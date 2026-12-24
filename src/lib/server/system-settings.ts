@@ -1,5 +1,7 @@
 // Server clock and identity settings (timezone, NTP, hostname) through the root agent; a fake
 // state under ATC_E2E_FAKE_STATS=1 so the E2E suite can change them without a real agent.
+import { hostname as osHostname } from 'node:os';
+import { rememberHostname } from '#lib/server/own-hostnames.js';
 import { fake } from '#lib/server/fake.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -182,6 +184,16 @@ export async function setTimezone(timezone: string): Promise<void> {
 		return;
 	}
 	await agent.call('system.setTimezone', { timezone });
+	followTimezone(timezone);
+}
+
+/**
+ * Node reads the time zone when the process starts and does not see it change: the schedules shown
+ * as "server time", the nightly work and the days and weeks of the retention went on in the old
+ * zone until the panel was started again. Assigning TZ makes Node read the zone anew.
+ */
+export function followTimezone(timezone: string): void {
+	process.env.TZ = timezone;
 }
 
 export async function setNtp(enabled: boolean): Promise<void> {
@@ -243,5 +255,8 @@ export async function setHostname(hostname: string): Promise<void> {
 		fakeState.hostname = hostname;
 		return;
 	}
+	const before = osHostname();
 	await agent.call('system.setHostname', { hostname });
+	// the backups taken under the old name stay this server's own
+	if (before !== hostname) rememberHostname(before);
 }

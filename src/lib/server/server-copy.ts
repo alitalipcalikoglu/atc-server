@@ -1,6 +1,8 @@
-// Firewall, SSH and fail2ban settings in a backup. They are read before the panel's database is
-// copied and travel in it. Putting one back is always a choice of its own, never part of "restore
-// everything": these are the settings that can shut somebody out of a server.
+// What is set on the server itself, in a backup: firewall, SSH and fail2ban settings, the people who
+// sign in (names, sudo, public keys, disk limits; never a password) and the time zone, swap and
+// automatic patches. They are read before the panel's database is copied and travel in it. Putting
+// one back is always a choice of its own, never part of "restore everything": these are the
+// settings that can shut somebody out of a server, or let somebody in.
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import {
@@ -10,10 +12,15 @@ import {
 	setFail2banActive,
 	setFail2banConfig,
 	setFirewall,
+	listShellUsers,
 	setSshConfig,
 	sshConfig,
 	type FirewallRuleInput
 } from '#lib/server/security.js';
+import { agent as liveAgent } from '#lib/server/agent/client.js';
+import { quotaStatus, quotaUsage, setDiskLimit } from '#lib/server/disk-quota.js';
+import { fake } from '#lib/server/fake.js';
+import { followTimezone, loadSystemSettings } from '#lib/server/system-settings.js';
 import { getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
@@ -28,10 +35,12 @@ const VPN_TAG = 'atc-vpn';
 export async function copyServerSettings(db: Db, agent?: AgentLike): Promise<void> {
 	const d = { agent };
 	const soft = <T>(work: Promise<T>) => work.catch(() => null);
-	const [fw, ssh, f2b] = await Promise.all([
+	const [fw, ssh, f2b, users, system] = await Promise.all([
 		soft(firewallStatus(d)),
 		soft(sshConfig(d)),
-		soft(fail2banStatus(d))
+		soft(fail2banStatus(d)),
+		soft(usersNow(d)),
+		soft(systemNow(d))
 	]);
 	setSetting(
 		'server_copy',
@@ -57,10 +66,54 @@ export async function copyServerSettings(db: Db, agent?: AgentLike): Promise<voi
 						passwordAuthentication: ssh.passwordAuthentication
 					}
 				: null,
-			fail2ban: f2b?.installed && f2b.config ? { active: f2b.active, config: f2b.config } : null
+			fail2ban: f2b?.installed && f2b.config ? { active: f2b.active, config: f2b.config } : null,
+			users,
+			system
 		},
 		db
 	);
+}
+
+type Deps = { agent?: AgentLike };
+type SavedUser = NonNullable<ServerCopy['users']>[number];
+
+/** Who signs in to the server now, with the keys as their files have them and the disk limits. */
+async function usersNow(d: Deps): Promise<SavedUser[]> {
+	const a = d.agent ?? (fake() ? undefined : liveAgent);
+	const none: Awaited<ReturnType<typeof quotaUsage>> = {};
+	const [people, limits] = await Promise.all([listShellUsers(d), quotaUsage(d).catch(() => none)]);
+	return Promise.all(
+		people.map(async (u) => {
+			// the list the page shows has fingerprints only: the keys themselves are asked for here
+			const keys = a
+				? await a.call('ssh.keys.list', { user: u.name, lines: true }).then(
+						(r) => r.keys.flatMap((k) => (k.line ? [k.line] : [])),
+						() => []
+					)
+				: [];
+			const limitKb = limits[u.name]?.limitKb ?? 0;
+			return {
+				name: u.name,
+				sudo: u.sudo,
+				keys,
+				limitMb: limitKb > 0 ? Math.round(limitKb / 1024) : null
+			};
+		})
+	);
+}
+
+async function systemNow(d: Deps): Promise<NonNullable<ServerCopy['system']>> {
+	const s = d.agent
+		? await d.agent.call('system.settings', {})
+		: fake()
+			? await loadSystemSettings()
+			: await liveAgent.call('system.settings', {});
+	if (!s) throw new Error('no system settings');
+	return {
+		timezone: s.timezone,
+		swapBytes: s.swap.totalBytes,
+		autoUpdates: s.autoUpdates.installed ? s.autoUpdates.enabled : null
+	};
 }
 
 export const serverCopyOf = (archived: Db): ServerCopy | null =>
@@ -151,9 +204,103 @@ export async function putServerPart(
 		if (set.undo) emit(m.restore_note_trial({ minutes: UNDO_MINUTES.ssh }));
 		return;
 	}
+	if (part === 'users') return putUsers(copy?.users ?? null, emit, d, gone);
+	if (part === 'system') return putSystem(copy?.system ?? null, emit, d, gone);
 	const saved = copy?.fail2ban;
 	if (!saved) throw gone();
 	if (!(await fail2banStatus(d)).installed) throw new Error(m.restore_error_fail2ban_first());
 	await setFail2banConfig(saved.config, d);
 	await setFail2banActive(saved.active, d);
+}
+
+/**
+ * The people of the backup who are missing here, without a password; sudo, the keys and the disk
+ * limits they had. Nobody and nothing is taken away, and nobody who is here loses a right.
+ */
+async function putUsers(
+	saved: SavedUser[] | null,
+	emit: (line: string) => void,
+	d: Deps,
+	gone: () => Error
+): Promise<void> {
+	if (!saved) throw gone();
+	const a = d.agent ?? liveAgent;
+	if (!d.agent && fake()) {
+		emit('-- users: nothing is changed on the stand-in server');
+		return;
+	}
+	const now = await listShellUsers(d);
+	const quota = saved.some((u) => u.limitMb !== null)
+		? await quotaStatus(d).catch(() => null)
+		: null;
+	const limits = quota?.state === 'on' ? await quotaUsage(d).catch(() => null) : null;
+	if (saved.some((u) => u.limitMb !== null) && !limits) emit(m.restore_note_quota_off());
+	for (const u of saved) {
+		const here = now.find((n) => n.name === u.name);
+		if (!here) {
+			emit(`-- useradd ${u.name}`);
+			await a.call('users.create', {
+				name: u.name,
+				home: `/home/${u.name}`,
+				shell: '/bin/bash',
+				system: false
+			});
+			emit(m.restore_note_user_created({ name: u.name }));
+		}
+		if (u.sudo && !here?.sudo && u.name !== 'root') {
+			emit(`-- sudo ${u.name}`);
+			await a.call('users.setSudo', { name: u.name, sudo: true });
+		}
+		for (const key of u.keys) {
+			// one that is there already is refused as a conflict: that is the state wanted
+			const added = await a.call('ssh.keys.add', { user: u.name, key }).then(
+				() => true,
+				(e: unknown) => {
+					if ((e as { code?: string }).code === 'conflict') return false;
+					throw e;
+				}
+			);
+			if (added)
+				emit(
+					`-- ssh key ${u.name}: ${key.split(/\s+/).slice(0, 1).join('')} ${key.split(/\s+/)[2] ?? ''}`
+				);
+		}
+		if (u.limitMb !== null && limits && !(limits[u.name]?.limitKb ?? 0)) {
+			emit(`-- quota ${u.name}: ${u.limitMb} MB`);
+			await setDiskLimit(u.name, u.limitMb, d);
+		}
+	}
+}
+
+/** Time zone and automatic patches as in the backup; swap only where there is none. */
+async function putSystem(
+	saved: NonNullable<ServerCopy['system']> | null,
+	emit: (line: string) => void,
+	d: Deps,
+	gone: () => Error
+): Promise<void> {
+	if (!saved) throw gone();
+	if (!d.agent && fake()) {
+		emit('-- system: nothing is changed on the stand-in server');
+		return;
+	}
+	const a = d.agent ?? liveAgent;
+	const now = await systemNow(d);
+	if (saved.timezone !== now.timezone) {
+		emit(`-- timezone ${saved.timezone}`);
+		await a.call('system.setTimezone', { timezone: saved.timezone });
+		if (!d.agent) followTimezone(saved.timezone);
+	}
+	if (
+		saved.autoUpdates !== null &&
+		now.autoUpdates !== null &&
+		saved.autoUpdates !== now.autoUpdates
+	) {
+		emit(`-- automatic security patches ${saved.autoUpdates ? 'on' : 'off'}`);
+		await a.call('system.setAutoUpdates', { enabled: saved.autoUpdates });
+	}
+	if (saved.swapBytes > 0 && now.swapBytes === 0) {
+		emit(`-- swap ${Math.round(saved.swapBytes / 2 ** 20)} MB`);
+		await a.call('system.setSwap', { sizeBytes: saved.swapBytes }, { timeoutMs: 30 * 60_000 });
+	}
 }

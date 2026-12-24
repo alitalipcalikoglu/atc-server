@@ -462,6 +462,8 @@ defineOp('system.setTimezone', async ({ timezone }) => {
 	if (!(await listTimezones()).includes(timezone))
 		throw new AgentError('bad_request', `unknown timezone ${timezone}`);
 	await exec('timedatectl', ['set-timezone', timezone], { timeoutMs: 10_000 });
+	// Node reads the zone once, at its start: assigning TZ makes this process read it anew
+	process.env.TZ = timezone;
 	return { ok: true as const };
 });
 

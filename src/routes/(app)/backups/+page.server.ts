@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
+	adoptHostAction,
 	checkAction,
+	repairAction,
 	connectAction,
 	installAction,
 	planAction,
@@ -18,7 +20,8 @@ import {
 	deleteSnapshotAction,
 	restoreAction,
 	runAction,
-	testAction
+	testAction,
+	unlockAction
 } from '#lib/server/backup-actions.js';
 import { loadBackups } from '#lib/server/backup-view.js';
 import { BACKUP_TABS, SNAPSHOT_FILTERS } from '#lib/backups.js';
@@ -51,6 +54,9 @@ export const actions: Actions = {
 	install: installAction,
 	connect: connectAction,
 	test: testAction,
+	unlock: unlockAction,
+	repair: repairAction,
+	adoptHost: adoptHostAction,
 	remove: removeAction,
 	repoRename: renameRepoAction,
 	repoSchedule: scheduleRepoAction,

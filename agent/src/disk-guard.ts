@@ -16,6 +16,7 @@ import {
 } from '../../src/lib/shared/disk-room.ts';
 import type { DiskAsk } from '../../src/lib/shared/node/disk-ask.ts';
 import { log } from './log.ts';
+import { REMOTE_DISK_CACHE } from './mounts.ts';
 
 type Target = {
 	paths: string[];
@@ -39,8 +40,10 @@ type Targets = {
 };
 
 const CACHE = '/var/cache/atc-server/restic';
-const repoPaths = (repo: { kind: string; path?: string }): string[] =>
-	repo.kind === 'local' && repo.path ? [repo.path, CACHE] : [CACHE];
+const repoPaths = (repo: { kind: string; path?: string; mount?: string }): string[] =>
+	repo.kind === 'local' && repo.path
+		? [repo.path, CACHE, ...(repo.mount ? [REMOTE_DISK_CACHE] : [])]
+		: [CACHE];
 const system = (): Target => ({ paths: ['/', '/usr', '/var'] });
 const PROGRAM = '/opt/atc-server';
 /** Building a release beside the running one, at its peak; the same as in install/update.sh. */
@@ -60,6 +63,14 @@ export const GROWING: Targets = {
 	'restic.backup': (p) => ({ paths: repoPaths(p.repo) }),
 	'restic.restore': (p) => ({ paths: [p.target, CACHE] }),
 	'restic.dump': (p) => ({ paths: [p.outFile, CACHE] }),
+	// cleaning up and checking are never refused (they are the way out of a full repository), but
+	// they write: a prune what it keeps of half-used packs before it deletes them, a check the
+	// metadata of the repository into a cache of its own. Watched like the rest, and stopped at
+	// the floor (audit 2026-12-23).
+	'restic.forget': (p) => (p.dryRun ? null : { paths: repoPaths(p.repo), soft: true }),
+	'restic.forget-snapshots': (p) => ({ paths: repoPaths(p.repo), soft: true }),
+	'restic.repair': (p) => ({ paths: repoPaths(p.repo), soft: true }),
+	'restic.check': () => ({ paths: [CACHE], soft: true }),
 	'docker.exec': (p) => (p.stdoutFile ? { paths: [p.stdoutFile] } : null),
 	'docker.image.pull': async (_p, docker) => ({ paths: await docker() }),
 	'docker.compose': async (p, docker) =>

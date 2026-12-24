@@ -14,7 +14,7 @@ import { loginAttempt } from '#lib/server/db/schema.js';
 import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
 import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
 import { listCertRows } from '#lib/server/certs.js';
-import { listRemoteDisks } from '#lib/server/remote-disks.js';
+import { listRemoteDisks, remoteDisks } from '#lib/server/remote-disks.js';
 import { quotaUsage } from '#lib/server/disk-quota.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import { listApps } from '#lib/server/apps.js';
@@ -170,6 +170,60 @@ export function evaluateRemoteDisks(
 	const names = disks.map((d) => d.name);
 	for (const name of away.keys()) if (!names.includes(name)) away.delete(name);
 	resolveMissing('disk.disconnected', names, (k) => say('remote_disk_removed', { name: k }), deps);
+}
+
+// ---- uploads to remote disks ----------------------------------------------------------------------
+const stuck = new Map<string, { least: number; since: number }>();
+/** No file fewer for this long: the upload does not go on. */
+export const UPLOADS_STUCK_MS = 60 * 60_000;
+export function resetUploads(): void {
+	stuck.clear();
+}
+
+/**
+ * Files written to a remote disk lie in a cache on this server until they are uploaded. When none
+ * goes through for an hour (the quota is full, the server refuses to write, the line is down) the
+ * backups made there are on this server only, and nobody was told (audit 2026-12-23).
+ */
+export function evaluateUploads(
+	disks: { name: string; mount: string; pending: number }[],
+	deps: Deps = {}
+): void {
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	for (const d of disks) {
+		const known = stuck.get(d.name);
+		if (d.pending === 0) {
+			stuck.delete(d.name);
+			resolve(
+				'disk.uploads',
+				d.name,
+				{ title: say('remote_disk_uploaded', { mount: d.mount }) },
+				deps
+			);
+			continue;
+		}
+		if (!known || d.pending < known.least) {
+			stuck.set(d.name, { least: d.pending, since: now });
+			continue;
+		}
+		if (now - known.since >= UPLOADS_STUCK_MS)
+			fire(
+				'disk.uploads',
+				d.name,
+				{
+					severity: 'warning',
+					title: say('remote_disk_uploads', { mount: d.mount, count: d.pending }),
+					body: say('remote_disk_uploads_body', {
+						minutes: Math.round((now - known.since) / 60_000)
+					}),
+					data: { mount: d.mount, pending: d.pending }
+				},
+				deps
+			);
+	}
+	const names = disks.map((d) => d.name);
+	for (const name of stuck.keys()) if (!names.includes(name)) stuck.delete(name);
+	resolveMissing('disk.uploads', names, (k) => say('remote_disk_removed', { name: k }), deps);
 }
 
 // ---- cpu / memory, sustained ---------------------------------------------------------------------
@@ -635,6 +689,16 @@ function startTimedRules(): void {
 		'* * * * *',
 		async () => {
 			if (agentReady()) evaluateRemoteDisks(await listRemoteDisks({ pending: false }));
+		},
+		LIGHT
+	);
+	// on its own, slower turn: counting what waits searches the cache of every disk
+	schedule(
+		'rules.uploads',
+		'*/10 * * * *',
+		async () => {
+			if (agentReady() && remoteDisks().length > 0)
+				evaluateUploads((await listRemoteDisks()).filter((d) => d.state !== 'unknown'));
 		},
 		LIGHT
 	);

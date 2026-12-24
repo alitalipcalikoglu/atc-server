@@ -129,6 +129,18 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 
 	await repoMenu(page, 'srv', 'Bağlantıyı test et');
 	await expect(page.getByText('srv açıldı, bağlantı çalışıyor')).toBeVisible();
+	// audit 2026-12-23: the locks a killed restic left could only be removed in a shell
+	await repoMenu(page, 'srv', 'Bayat kilitleri kaldır');
+	await expect(page.getByText('srv: bayat kilitler kaldırıldı')).toBeVisible();
+	// audit 2026-12-23: what a check suggests can be done here, without a shell
+	await repoMenu(page, 'srv', 'Depoyu onar…');
+	const repair = page.getByRole('dialog');
+	await expect(repair).toContainText('srv onarılsın mı?');
+	await expect(repair.getByLabel('Yapılacak işlem')).toContainText('Dizini yeniden oluştur');
+	await repair.getByRole('button', { name: 'Onarımı başlat' }).click();
+	const repaired = page.getByRole('dialog').filter({ hasText: 'Depo onarımı' });
+	await expect(repaired).toContainText('check the repository again');
+	await repaired.getByRole('button', { name: 'Kapat' }).first().click();
 
 	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
 	const remove = page.getByRole('alertdialog');
@@ -156,7 +168,13 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await remove.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
 	await expect(card).toHaveCount(0);
 	expect(auditActions()).toEqual(
-		expect.arrayContaining(['backups.repo.connect', 'backups.repo.test', 'backups.repo.remove'])
+		expect.arrayContaining([
+			'backups.repo.connect',
+			'backups.repo.test',
+			'backups.repo.unlock',
+			'backups.repo.repair.index',
+			'backups.repo.remove'
+		])
 	);
 });
 

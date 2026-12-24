@@ -204,7 +204,32 @@ export const settingSchemas = {
 					ignoreip: z.array(z.string())
 				})
 			})
+			.nullable(),
+		/**
+		 * The people who sign in to the server: their names, whether they may use sudo, their public
+		 * keys and their disk limits. No password and no hash of one. Not in a copy of before 1.62.6.
+		 */
+		users: z
+			.array(
+				z.object({
+					name: z.string(),
+					sudo: z.boolean(),
+					keys: z.array(z.string().max(16_384)).max(200),
+					limitMb: z.number().int().nullable()
+				})
+			)
+			.max(500)
 			.nullable()
+			.optional(),
+		/** Time zone, swap and automatic security patches. Not in a copy of before 1.62.6. */
+		system: z
+			.object({
+				timezone: z.string(),
+				swapBytes: z.number().int().min(0),
+				autoUpdates: z.boolean().nullable()
+			})
+			.nullable()
+			.optional()
 	}),
 	/** Containers a replacement set aside and could not remove: taken away at the next start. */
 	container_leftovers: z.array(z.string()),
@@ -215,6 +240,12 @@ export const settingSchemas = {
 	 * a run cut short is finished by the next one before the policy is weighed again.
 	 */
 	retention_pending: z.record(z.string(), z.array(z.string())),
+	/**
+	 * The names this server had before: its backups under those names are its own, and the retention
+	 * goes on thinning them. Written when the name is changed in the panel, or by the administrator
+	 * for a repository that came with the server from another one.
+	 */
+	former_hostnames: z.array(z.string().min(1).max(253)).max(50),
 	/** Repositories snapshots were let go of in since their last prune: their data still waits. */
 	retention_prune_due: z.record(z.string(), z.literal(true)),
 	/**

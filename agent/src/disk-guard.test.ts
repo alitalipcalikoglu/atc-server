@@ -21,7 +21,10 @@ it('refuses work that fills the disk when little is left, and says how much', as
 	});
 	// what frees space, takes back or only starts something goes on
 	for (const [op, params] of [
-		['restic.forget-snapshots', {}],
+		['restic.forget-snapshots', backup],
+		['restic.forget', backup],
+		['restic.repair', backup],
+		['restic.check', backup],
 		['fs.delete', { paths: ['/srv/x'] }],
 		['fs.transfer', { from: '/a', to: '/b', move: true }],
 		// review: going back to a release that is there was refused like an update
@@ -56,6 +59,29 @@ it('stops running work once when the disk gets nearly full, and says why', async
 });
 
 // review: a copy began before its room was given, so a quick one was over before it was refused
+// audit 2026-12-23: a prune writes what it keeps of half-used packs again, a check the metadata of
+// the repository into a cache; neither was watched and either could fill the disk
+it('watches cleaning up, repairing and checking a repository, which are never refused', async () => {
+	for (const op of [
+		'restic.forget',
+		'restic.forget-snapshots',
+		'restic.repair',
+		'restic.check'
+	] as const) {
+		disk.free = 10 * GB;
+		const stop = vi.fn();
+		const guard = await guardDisk(op, backup, stop, watch);
+		disk.free = 0.9 * GB;
+		await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+		expect(guard.end()).toMatchObject({ code: 'no_space' });
+	}
+	// only looking at what a policy would remove writes nothing
+	disk.free = 10 * GB;
+	expect(
+		GROWING['restic.forget']?.({ ...(backup as object), dryRun: true } as never, vi.fn())
+	).toBeNull();
+});
+
 it('gives a copy its room before it begins, and a move once it turns out to be one', async () => {
 	disk.free = 10 * GB;
 	const params = (move: boolean) => ({ from: '/a', to: '/mnt/b', move }) as never;
@@ -105,8 +131,8 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 		...['sqlite.putBack', 'users.delete', 'apps.secure', 'runtime.remove', 'pm2.start'],
 		...['docker.container.create', 'docker.container.rename', 'docker.image.remove'],
 		...['docker.network.remove', 'docker.network.update', 'docker.volume.remove', 'docker.prune'],
-		...['restic.init', 'restic.wipe', 'restic.unlock', 'restic.forget', 'restic.forget-snapshots'],
-		...['restic.check', 'remotedisk.remove', 'panel.release.remove']
+		...['restic.init', 'restic.wipe', 'restic.unlock', 'restic.cache'],
+		...['remotedisk.remove', 'panel.release.remove']
 	];
 	const open = [...LEFTOVER_CONFLICTS].filter(
 		(op) => !(op in GROWING) && !HOLD_THEMSELVES.includes(op)

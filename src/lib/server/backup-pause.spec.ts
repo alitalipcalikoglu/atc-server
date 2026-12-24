@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDb, MIGRATIONS_FOLDER, runMigrations } from './db/index.js';
-import { pause, resetRestartTries } from './backup-pause.js';
-import { getSetting } from './settings.js';
+import { liveCopied, pause, resetRestartTries } from './backup-pause.js';
+import { encryptSecret } from './crypto.js';
+import { getSetting, setSetting } from './settings.js';
 import { notificationEvent } from './db/schema.js';
 import type { AgentLike } from './agent/client.js';
 import { COMPOSE_LABEL } from '#lib/docker.js';
@@ -139,5 +140,40 @@ describe('stopping apps for a backup', () => {
 		expect((await second.end()).failed).toEqual([]);
 		expect(calls).toEqual(['start shop-web']);
 		expect(getSetting('backup_paused', db)).toBeUndefined();
+	});
+});
+
+// audit 2026-12-23: a database known only by its files is copied while it runs; the plan did not
+// say which ones, so nobody knew what to put on the stop list
+describe('databases copied as files while they run', () => {
+	it('are named on the plan until they are stopped for the copy', () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		expect(liveCopied([], db)).toEqual([]);
+		const source = (kind: 'stack' | 'container', name: string, live?: string[]) => ({
+			kind,
+			name,
+			volumes: [],
+			databases: [],
+			...(live ? { live } : {})
+		});
+		setSetting(
+			'docker_sources_enc',
+			encryptSecret(
+				JSON.stringify([
+					source('stack', 'shop', ['mongo']),
+					source('stack', 'blog'),
+					source('container', 'cache', ['cache'])
+				])
+			),
+			db
+		);
+		expect(liveCopied([], db)).toEqual([
+			{ name: 'shop', kind: 'stack', services: ['mongo'] },
+			{ name: 'cache', kind: 'container', services: ['cache'] }
+		]);
+		expect(liveCopied(['stack:shop'], db)).toEqual([
+			{ name: 'cache', kind: 'container', services: ['cache'] }
+		]);
 	});
 });

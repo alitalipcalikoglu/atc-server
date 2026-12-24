@@ -4,6 +4,9 @@ import { exec } from './exec.ts';
 import { isNetwork, mountAt, parseMounts } from '../../src/lib/shared/node/disk-ask.ts';
 
 /** Mount points of `/proc/self/mountinfo`. */
+/** Where the mounts of the remote disks keep what is still to be uploaded (ops/remote-disks.ts). */
+export const REMOTE_DISK_CACHE = '/var/cache/atc-server/disks';
+
 export const parseMountPoints = (text: string): string[] => parseMounts(text).map((m) => m.point);
 export const mountPoints = async (): Promise<string[]> =>
 	parseMountPoints(await readFile('/proc/self/mountinfo', 'utf8'));

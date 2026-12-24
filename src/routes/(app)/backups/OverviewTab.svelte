@@ -107,6 +107,24 @@
 	</Notice>
 {/if}
 
+{#if data.awayStale.length > 0}
+	<Notice tone="warn" title={m.backup_away_stale_title()} testid="backups-away-stale">
+		{m.backup_away_stale_desc()}
+		<ul class="mt-1 list-disc pl-5">
+			{#each data.awayStale as r (r.name)}
+				<li>
+					{r.lastGoodAt
+						? m.backup_away_stale_item({ name: r.name, time: formatDateTime(r.lastGoodAt) })
+						: m.backup_away_stale_never({ name: r.name })}
+				</li>
+			{/each}
+		</ul>
+		<a class="underline underline-offset-4" href={href('/backups?tab=repository')}>
+			{m.backup_all_here_link()}
+		</a>
+	</Notice>
+{/if}
+
 {#if !data.installed}
 	<SectionCard
 		title={m.backup_install_title()}

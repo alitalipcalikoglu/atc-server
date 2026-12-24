@@ -2,7 +2,7 @@
 // the repository password goes to a root-only tmp file (RESTIC_PASSWORD_FILE) and cloud keys into the
 // child's environment. Output is `--json` NDJSON; exit codes follow restic's table (3 = warning).
 // Research: docs/research/restic.md.
-import { lacking } from '../../../src/lib/shared/disk-room.ts';
+import { reserveOf, roomsAt, type Room } from '../../../src/lib/shared/disk-room.ts';
 import { hostname } from 'node:os';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -10,6 +10,7 @@ import {
 	chmod,
 	mkdir,
 	readdir,
+	readFile,
 	rename,
 	rm,
 	rmdir,
@@ -23,8 +24,8 @@ import { defineOp, type OpContext } from './registry.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
 import { isProtected } from './fs.ts';
-import { mountOf, mountPoints } from '../mounts.ts';
-import { asWorker, workerCpus } from '../worker.ts';
+import { mountOf, mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
+import { asWorker, workerCpus, quietMemory } from '../worker.ts';
 import { log } from '../log.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
@@ -182,6 +183,8 @@ type RunOptions = {
 	repo: ResticRepo;
 	/** A page waits for it: run at normal priority. Everything else is a background worker. */
 	foreground?: boolean;
+	/** What restic writes to its standard output goes to this file and not through the agent. */
+	outFile?: string;
 	/** Extra secret file written next to the password file; `{envFile}` in args becomes its path. */
 	envFile?: Record<string, string>;
 	/** Text written to a root-only file in the run dir; `{stdinFile}` in args becomes its path. */
@@ -242,8 +245,80 @@ export const lockedCommand = (
 export const initLock = (repository: string): string =>
 	`${RESTIC_RUN}/restic-init-${createHash('sha256').update(repository).digest('hex').slice(0, 16)}.lock`;
 
+const MIB = 1024 * 1024;
+
+/**
+ * GOMEMLIMIT for restic. Its memory grows with the index of the repository, and `check` and
+ * `prune` hold all of it; Go knows nothing of the limit of the worker's cgroup and lets its heap
+ * grow to twice what is in use before it collects. With the limit a little below the worker's own
+ * (which counts the page cache too) it collects in time, where it used to be throttled and, on a
+ * big repository, killed (audit 2026-12-23).
+ */
+export const goMemoryLimit = (workerBytes = quietMemory()): string =>
+	`${Math.floor((workerBytes * 0.8) / MIB)}MiB`;
+
+/**
+ * The commands that wait for the locks of the repository. A restic that was killed (a power cut,
+ * the memory limit, an agent that ended its leftover workers) leaves its lock behind, and restic
+ * does not take a lock for stale by itself: one left by a backup stopped every clean-up and check,
+ * one left by a clean-up stopped every backup and restore, night after night, until somebody ran
+ * `restic unlock` in a shell with a password the panel never shows (audit 2026-12-23).
+ */
+export const WAITS_FOR_LOCKS: ReadonlySet<string> = new Set([
+	'backup',
+	'forget',
+	'prune',
+	'check',
+	'restore',
+	'dump'
+]);
+
+/**
+ * Removes the locks nobody holds any more. `unlock` without `--remove-all` leaves every lock of a
+ * restic that still runs (they are refreshed while it does), so it is safe beside a running
+ * backup. What it cannot do is no reason to stop: the command after it says what is wrong.
+ */
+async function clearStaleLocks(repo: ResticRepo): Promise<void> {
+	await runRestic(['unlock'], { repo, timeoutMs: 120_000 }).catch(() => undefined);
+}
+
+/**
+ * A repository on the server's own disk needs no cache: the cache is a second copy of all its
+ * indexes and trees, written at every backup beside the first one and read no faster. A disk that
+ * is mounted (a remote one above all) keeps it.
+ */
+export const cacheArgs = (repo: ResticRepo): string[] =>
+	repo.kind === 'local' && !repo.mount ? ['--no-cache'] : [];
+
+/** What holds every restic of the agent to its share of the processors and the memory. */
+export const RESTIC_LIMITS = (): Record<string, string> => ({
+	GOMAXPROCS: String(workerCpus()),
+	GOMEMLIMIT: goMemoryLimit(),
+	RESTIC_READ_CONCURRENCY: '1'
+});
+
+/**
+ * restic with what every run of it has: its answers as JSON and, for what is no page, the wait
+ * for the lock of another run. With `outFile` through a shell that sends the output to `$OUT`.
+ */
+export function resticCommand(
+	args: readonly string[],
+	o: Pick<RunOptions, 'foreground' | 'outFile'>
+): { cmd: string; args: string[] } {
+	const all = [
+		'--json',
+		// a page must not wait for a backup or a cleanup that holds the lock
+		...(o.foreground ? ['--no-lock'] : ['--retry-lock', '5m']),
+		...args
+	];
+	return o.outFile
+		? { cmd: 'sh', args: ['-c', 'exec "$0" "$@" > "$OUT"', RESTIC_BIN, ...all] }
+		: { cmd: RESTIC_BIN, args: all };
+}
+
 async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	await assertReachable(o.repo);
+	if (!o.foreground && WAITS_FOR_LOCKS.has(args[0] ?? '')) await clearStaleLocks(o.repo);
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
 	await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -267,15 +342,11 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	}
 	try {
 		return await new Promise<RunResult>((resolve, reject) => {
-			const all = [
-				'--json',
-				// a page must not wait for a backup or a cleanup that holds the lock
-				...(o.foreground ? ['--no-lock'] : ['--retry-lock', '5m']),
-				...repoArgs,
-				...passwordArgs(o.repo.password),
-				...args
-			];
-			const plain = o.foreground ? { cmd: RESTIC_BIN, args: all } : asWorker(RESTIC_BIN, all);
+			const own = resticCommand(
+				[...cacheArgs(o.repo), ...repoArgs, ...passwordArgs(o.repo.password), ...args],
+				o
+			);
+			const plain = o.foreground ? own : asWorker(own.cmd, own.args);
 			const run = o.lock ? lockedCommand(o.lock, plain) : plain;
 			const child = spawn(run.cmd, run.args, {
 				env: {
@@ -287,8 +358,8 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 					RESTIC_CACHE_DIR: RESTIC_CACHE,
 					RESTIC_PROGRESS_FPS: '1',
 					TMPDIR: '/var/tmp',
-					GOMAXPROCS: String(workerCpus()),
-					RESTIC_READ_CONCURRENCY: '1',
+					...RESTIC_LIMITS(),
+					...(o.outFile ? { OUT: o.outFile } : {}),
 					...env
 				},
 				stdio: ['ignore', 'pipe', 'pipe'],
@@ -702,8 +773,96 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
  * on the repository's own disk it only deletes packs nothing uses: less comes free, but it ends.
  */
 async function tightPrune(repo: ResticRepo): Promise<string[]> {
-	if (repo.kind !== 'local' || !(await lacking([repo.path]))) return [];
-	return ['--max-repack-size', '0'];
+	if (repo.kind !== 'local') return [];
+	// through an rclone mount the packs are written to the cache of the mount first, on this server
+	return repackLimit(await roomsAt([repo.path, ...(repo.mount ? [REMOTE_DISK_CACHE] : [])]));
+}
+
+/**
+ * How much a prune may write again, by the room of the disks it writes to: what is free above the
+ * reserve of the tightest one, nothing below it. It used to be all or nothing by the room at the
+ * start: with room above the reserve but less than there was to repack, the prune filled the disk
+ * (audit 2026-12-23). No limit when nobody can tell the room.
+ */
+export function repackLimit(rooms: readonly Pick<Room, 'free' | 'total'>[]): string[] {
+	if (rooms.length === 0) return [];
+	const spare = Math.min(...rooms.map((r) => r.free - reserveOf(r.total)));
+	return ['--max-repack-size', spare <= 0 ? '0' : `${Math.max(1, Math.floor(spare / MIB))}M`];
+}
+
+/** Whether a process named restic runs on the server (one the agent before this one started, too). */
+async function resticRuns(): Promise<boolean> {
+	for (const pid of await readdir('/proc').catch(() => []))
+		if (/^\d+$/.test(pid)) {
+			const name = await readFile(`/proc/${pid}/comm`, 'utf8').catch(() => '');
+			if (name.trim() === 'restic') return true;
+		}
+	return false;
+}
+
+/** A cache folder nothing used for this long is of a repository that is gone or needs none. */
+export const CACHE_MAX_AGE_MS = 7 * 86_400_000;
+
+/**
+ * Removes the cache of every repository that was not used for a week: restic does it itself when it
+ * uses its cache, which on a server whose repositories are all on its own disks is never (they run
+ * without one), so what was there stayed. Nothing while a restic runs.
+ */
+export async function sweepOldCaches(
+	dir = RESTIC_CACHE,
+	now = Date.now(),
+	running: () => Promise<boolean> = resticRuns
+): Promise<number> {
+	const names = (await readdir(dir).catch(() => [])).filter((n) => /^[0-9a-f]{16,}$/.test(n));
+	if (names.length === 0 || (await running())) return 0;
+	let removed = 0;
+	for (const name of names) {
+		// restic touches the folder of a repository whenever it opens it
+		const used = await stat(`${dir}/${name}`).then(
+			(s) => s.mtimeMs,
+			() => null
+		);
+		if (used === null || now - used < CACHE_MAX_AGE_MS) continue;
+		await rm(`${dir}/${name}`, { recursive: true, force: true });
+		removed++;
+	}
+	return removed;
+}
+
+defineOp('restic.cache', async ({ clear }) => {
+	const size = async () =>
+		Number(
+			(
+				await exec('du', ['-sb', '--', RESTIC_CACHE], { okCodes: [0, 1], timeoutMs: 120_000 })
+			).stdout.split('\t')[0] ?? 0
+		) || 0;
+	const bytes = await size();
+	if (!clear) return { bytes, cleared: false };
+	if (await resticRuns())
+		throw new AgentError(
+			'conflict',
+			'a backup, a check or a restore is running: try again after it'
+		);
+	for (const name of await readdir(RESTIC_CACHE).catch(() => []))
+		await rm(`${RESTIC_CACHE}/${name}`, { recursive: true, force: true });
+	return { bytes, cleared: true };
+});
+
+/**
+ * Removes what a `check` that was killed left behind: it downloads the metadata of the repository
+ * into a cache of its own (`restic-check-cache-…`) and removes it when it ends, which a kill does
+ * not let it. Nothing while a restic runs: one started by the agent before this one may be a check.
+ */
+export async function sweepCheckCaches(
+	dir = RESTIC_CACHE,
+	running: () => Promise<boolean> = resticRuns
+): Promise<number> {
+	const left = (await readdir(dir).catch(() => [])).filter((n) =>
+		n.startsWith('restic-check-cache-')
+	);
+	if (left.length === 0 || (await running())) return 0;
+	for (const name of left) await rm(`${dir}/${name}`, { recursive: true, force: true });
+	return left.length;
 }
 
 defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
@@ -723,6 +882,32 @@ defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
 	const meaning = exitMeaning(r.code);
 	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, 'restic forget');
 	return { ok: true as const, removed: snapshots.length };
+});
+
+/** `restic repair …` for what a check found. */
+export const repairArgs = (what: 'index' | 'snapshots'): string[] =>
+	what === 'index'
+		? ['repair', 'index']
+		: // the damaged snapshots are written again without what cannot be read, the old ones removed
+			['repair', 'snapshots', '--forget'];
+
+defineOp('restic.repair', async ({ repo, what }, ctx) => {
+	const r = await runRestic(repairArgs(what), {
+		repo,
+		timeoutMs: UNLIMITED_MS,
+		signal: ctx.signal,
+		onJson: (j) => {
+			const line = pruneLine(j);
+			if (line) ctx.emit('log', { line });
+		},
+		onStderr: (line) => ctx.emit('log', { line })
+	});
+	const meaning = exitMeaning(r.code);
+	if (meaning !== 'ok' && meaning !== 'warning') throw failFrom(r, `restic repair ${what}`);
+	// repair says what it did in plain lines, with --json too
+	for (const line of r.stdout.split('\n'))
+		if (line && !line.startsWith('{')) ctx.emit('log', { line: line.slice(0, 2000) });
+	return { ok: true as const };
 });
 
 defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
@@ -786,40 +971,19 @@ defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
 });
 
 defineOp('restic.dump', async ({ repo, snapshot, path, outFile }, ctx) => {
-	await assertReachable(repo);
-	// `dump` writes raw bytes to stdout: run it through a shell redirect so nothing is buffered here.
-	const { repository, env, args: repoArgs } = repoEnv(repo);
-	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
-	await mkdir(dir, { recursive: true, mode: 0o700 });
-	const pwEnv = await passwordEnv(dir, repo.password);
-	try {
-		await exec(
-			'sh',
-			[
-				'-c',
-				'exec "$0" "$@" > "$OUT"',
-				RESTIC_BIN,
-				...repoArgs,
-				...passwordArgs(repo.password),
-				'dump',
-				snapshot,
-				path
-			],
-			{
-				timeoutMs: UNLIMITED_MS,
-				signal: ctx.signal,
-				worker: true,
-				env: {
-					RESTIC_REPOSITORY: repository,
-					...pwEnv,
-					RESTIC_CACHE_DIR: RESTIC_CACHE,
-					OUT: outFile,
-					...env
-				}
-			}
-		);
-	} finally {
-		await rm(dir, { recursive: true, force: true });
+	// `dump` writes raw bytes: they go to the file, nothing of them is held here. Through the run
+	// of every other restic, so it waits for a lock, keeps to the worker's share and says what
+	// went wrong in the words of the others (it used to end at once on a locked repository, with
+	// the exit code of a shell for an error).
+	const r = await runRestic(['dump', snapshot, path], {
+		repo,
+		outFile,
+		timeoutMs: UNLIMITED_MS,
+		signal: ctx.signal
+	});
+	if (r.code !== 0) {
+		await rm(outFile, { force: true });
+		throw failFrom(r, 'restic dump');
 	}
 	await chmod(outFile, 0o600);
 	return { ok: true as const, bytes: (await stat(outFile)).size };
@@ -827,11 +991,17 @@ defineOp('restic.dump', async ({ repo, snapshot, path, outFile }, ctx) => {
 
 defineOp('restic.stats', async ({ repo }) => {
 	// raw-data gives the on-disk size and the snapshot count, restore-size the logical size and
-	// file count; the two walks run side by side
-	const [r, files] = await Promise.all([
-		runRestic(['stats', '--no-lock', '--mode', 'raw-data'], { repo, timeoutMs: 600_000 }),
-		runRestic(['stats', '--no-lock', '--mode', 'restore-size'], { repo, timeoutMs: 600_000 })
-	]);
+	// file count. One after the other: each walk loads the index of the repository and reads the
+	// trees of every snapshot, and side by side they took twice the memory for a figure on a card.
+	const r = await runRestic(['stats', '--no-lock', '--mode', 'raw-data'], {
+		repo,
+		timeoutMs: 600_000
+	});
+	if (r.code !== 0) throw failFrom(r, 'restic stats');
+	const files = await runRestic(['stats', '--no-lock', '--mode', 'restore-size'], {
+		repo,
+		timeoutMs: 600_000
+	});
 	if (r.code !== 0) throw failFrom(r, 'restic stats');
 	const j = JSON.parse(r.stdout.split('\n').find((l) => l.startsWith('{')) ?? '{}') as {
 		total_size?: number;

@@ -31,8 +31,30 @@ export function localCopies({ backupDir, dataDir }) {
 		.sort((a, b) => (a.at < b.at ? 1 : -1));
 }
 
-/** Null when the file is a whole database of the panel, else what is wrong with it. */
-export function problemOf(Database, file) {
+/** What a copy written by a newer release than this one is called. */
+export const NEWER_RELEASE = 'daha yeni bir sürümün veritabanı';
+
+/**
+ * The time of the newest change to the schema this release knows (drizzle/meta/_journal.json of
+ * `root`, the folder of the release); null when it cannot be read.
+ */
+export function newestMigration(root) {
+	try {
+		const journal = JSON.parse(readFileSync(join(root, 'drizzle/meta/_journal.json'), 'utf8'));
+		const times = journal.entries.map((e) => Number(e.when)).filter(Number.isFinite);
+		return times.length > 0 ? Math.max(...times) : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Null when the file is a whole database of the panel, else what is wrong with it. With `newest`
+ * (newestMigration) also when its schema is one this release does not know: after an update that
+ * changed the schema was rolled back, the newest copies on the server are of the newer schema, and
+ * one of them under the older release would not start (audit 2026-12-23).
+ */
+export function problemOf(Database, file, newest = null) {
 	let db;
 	try {
 		db = new Database(file, { readonly: true, fileMustExist: true });
@@ -44,7 +66,15 @@ export function problemOf(Database, file) {
 			)
 			.pluck()
 			.get();
-		return own === 2 ? null : 'not a panel database';
+		if (own !== 2) return 'not a panel database';
+		if (newest === null) return null;
+		const tracked = db
+			.prepare("select count(*) from sqlite_master where name = '__drizzle_migrations'")
+			.pluck()
+			.get();
+		if (!tracked) return null;
+		const at = db.prepare('select max(created_at) from __drizzle_migrations').pluck().get();
+		return Number(at ?? 0) > newest ? NEWER_RELEASE : null;
 	} catch (e) {
 		return e instanceof Error ? e.message : String(e);
 	} finally {

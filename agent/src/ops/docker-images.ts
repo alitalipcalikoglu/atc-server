@@ -2,6 +2,8 @@
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
+import { dataKind } from '../data-kinds.ts';
+import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
 import { existsSync } from 'node:fs';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
@@ -108,6 +110,15 @@ defineOp('docker.image.remove', async ({ id }) => {
 		120_000
 	);
 	return { ok: true as const };
+});
+
+defineOp('docker.dataKinds', async ({ paths }) => {
+	// a few at a time: each is some folders read from a disk that other work reads too
+	const kinds = await mapLimit([...new Set(paths)], 4, async (path) => ({
+		path,
+		kind: await dataKind(path)
+	}));
+	return { kinds: kinds.flatMap((k) => (k.kind ? [{ path: k.path, kind: k.kind }] : [])) };
 });
 
 defineOp('docker.volumes', async () => {

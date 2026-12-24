@@ -58,12 +58,16 @@ const partDetails: Record<PanelPart, () => string> = {
 const serverNames: Record<ServerPart, () => string> = {
 	firewall: m.restore_server_firewall,
 	ssh: m.restore_server_ssh,
-	fail2ban: m.restore_server_fail2ban
+	fail2ban: m.restore_server_fail2ban,
+	users: m.restore_server_users,
+	system: m.restore_server_system
 };
 const serverDetails: Record<ServerPart, () => string> = {
 	firewall: m.restore_server_firewall_desc,
 	ssh: m.restore_server_ssh_desc,
-	fail2ban: m.restore_server_fail2ban_desc
+	fail2ban: m.restore_server_fail2ban_desc,
+	users: m.restore_server_users_desc,
+	system: m.restore_server_system_desc
 };
 
 /** An opened backup whose folder is still there. */

@@ -159,6 +159,15 @@ export const dockerOps = {
 		params: z.object({ id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,199}$/) }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	},
+	'docker.dataKinds': {
+		// Which of the folders (volumes and bound folders of containers) hold the files of a
+		// database, told by the files themselves: `postgres` and `mysql` can be dumped, `other`
+		// (MongoDB, LevelDB, RocksDB, LMDB) is only sound while its container is stopped.
+		params: z.object({ paths: z.array(absPath).max(2000) }).strict(),
+		result: z.object({
+			kinds: z.array(z.object({ path: z.string(), kind: z.enum(['postgres', 'mysql', 'other']) }))
+		})
+	},
 	'docker.volumes': {
 		params: z.object({}).strict(),
 		result: z.object({

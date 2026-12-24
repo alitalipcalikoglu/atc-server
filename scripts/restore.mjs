@@ -17,6 +17,7 @@ import {
 	DEFAULT_REPO,
 	localCopies,
 	needsConfig,
+	newestMigration,
 	problemOf,
 	repoSnapshots,
 	unpackCopy,
@@ -109,6 +110,8 @@ const dataDir = panel.DATA_DIR ?? '/var/lib/atc-server';
 mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o750 });
 const work = mkdtempSync(join(BACKUP_DIR, '.restore-'));
 let step = 0;
+// what this release can read: a copy of a newer schema is passed over like a damaged one
+const newest = newestMigration(join(import.meta.dirname, '..'));
 /** Takes a copy apart and checks it; null when it is not whole. */
 function tryCopy(label, unpack) {
 	const dir = join(work, String(step++));
@@ -116,7 +119,7 @@ function tryCopy(label, unpack) {
 	let problem;
 	try {
 		unpack(dir);
-		problem = problemOf(Database, join(dir, 'panel.db'));
+		problem = problemOf(Database, join(dir, 'panel.db'), newest);
 	} catch (e) {
 		problem = e instanceof Error ? e.message : String(e);
 	}

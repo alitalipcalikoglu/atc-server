@@ -1,7 +1,8 @@
 // Five-field cron (minute hour day-of-month month day-of-week) matched against local wall-clock
-// time once a minute. Supports `*`, lists, ranges and steps; no names, no seconds. DST: a skipped
-// hour's minutes never match and a repeated hour matches twice, so the scheduler keys runs by the
-// wall-clock minute it matched to avoid doubles.
+// time once a minute. Supports `*`, lists, ranges and steps; no names, no seconds. DST: a repeated
+// hour matches twice, so the scheduler keys runs by the wall-clock minute it matched to avoid
+// doubles; the minutes of a skipped hour are no time of any day, and `skippedMatch` finds what
+// was due in them so that it runs right after the jump (as cron does).
 export type CronField = Set<number>;
 export type Cron = {
 	minute: CronField;
@@ -64,16 +65,59 @@ export function isValidCron(expr: string): boolean {
 	}
 }
 
+/** A minute as a clock on the wall shows it. */
+type Wall = { minute: number; hour: number; date: number; month: number; day: number };
+
 /** Vixie semantics: when both day fields are restricted, either one matching is enough. */
-export function cronMatches(c: Cron, d: Date): boolean {
-	if (!c.minute.has(d.getMinutes()) || !c.hour.has(d.getHours()) || !c.month.has(d.getMonth() + 1))
-		return false;
-	const domOk = c.dom.has(d.getDate());
-	const dowOk = c.dow.has(d.getDay());
+function wallMatches(c: Cron, w: Wall): boolean {
+	if (!c.minute.has(w.minute) || !c.hour.has(w.hour) || !c.month.has(w.month)) return false;
+	const domOk = c.dom.has(w.date);
+	const dowOk = c.dow.has(w.day);
 	if (c.domAny && c.dowAny) return true;
 	if (c.domAny) return dowOk;
 	if (c.dowAny) return domOk;
 	return domOk || dowOk;
+}
+
+export function cronMatches(c: Cron, d: Date): boolean {
+	return wallMatches(c, {
+		minute: d.getMinutes(),
+		hour: d.getHours(),
+		date: d.getDate(),
+		month: d.getMonth() + 1,
+		day: d.getDay()
+	});
+}
+
+/** The longest jump of the clock taken for summer time; a longer one is another time zone. */
+export const DST_JUMP_MAX_MIN = 120;
+
+/**
+ * Whether the cron names a minute the clock on the wall skipped right before `d`: where the clocks
+ * go forward at 03:00, there is no 03:00 to 03:59 that night, and what was due then never
+ * matched (the nightly backup at 03:00, once a year, in every zone that jumps at three; audit
+ * 2026-12-23). True for the first minute after the jump only.
+ */
+export function skippedMatch(c: Cron, d: Date): boolean {
+	const before = new Date(d.getTime() - 60_000);
+	const jump = before.getTimezoneOffset() - d.getTimezoneOffset();
+	if (jump <= 0 || jump > DST_JUMP_MAX_MIN) return false;
+	// the wall time of `d` as if it were UTC: minutes can be counted back on it without a zone
+	const wall = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes());
+	for (let back = 1; back <= jump; back++) {
+		const w = new Date(wall - back * 60_000);
+		if (
+			wallMatches(c, {
+				minute: w.getUTCMinutes(),
+				hour: w.getUTCHours(),
+				date: w.getUTCDate(),
+				month: w.getUTCMonth() + 1,
+				day: w.getUTCDay()
+			})
+		)
+			return true;
+	}
+	return false;
 }
 
 /** Next wall-clock minute (after `from`) that matches, within a year; null when none. */

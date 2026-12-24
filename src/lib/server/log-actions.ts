@@ -7,7 +7,7 @@ import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import { clearLogs } from '#lib/server/log-maintenance.js';
-import { clearRestores } from '#lib/server/backups.js';
+import { clearRestores, clearResticCache } from '#lib/server/backups.js';
 import { DISK_KINDS } from '#lib/maintenance.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -23,5 +23,7 @@ export async function clearLogsAction(event: RequestEvent): Promise<Outcome> {
 	const { target } = parsed.data;
 	if (target === 'restores')
 		return guarded(event, 'settings', 'restores.clear', 'restores', () => clearRestores());
+	if (target === 'cache')
+		return guarded(event, 'settings', 'cache.clear', 'restic', () => clearResticCache());
 	return guarded(event, 'settings', 'logs.clear', target, () => clearLogs(target));
 }

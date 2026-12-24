@@ -27,7 +27,8 @@ import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js'
 import { type BackupPlan, type BackupRunRow, registerSchedules } from '#lib/server/backups.js';
 import { type DatabaseRow, dumpCommand, secretsOf } from '#lib/server/databases.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { type DockerSource, dockerSources } from '#lib/server/backup-docker.js';
+import { type DataKind, type DockerSource, dockerSources } from '#lib/server/backup-docker.js';
+import { log } from '#lib/server/log.js';
 
 export const DEFAULT_PLAN: BackupPlan = settingSchemas.backup_plan.parse({});
 /** Where whole copies of SQLite files in use lie while a backup reads them, at their own paths. */
@@ -140,6 +141,21 @@ const INSPECT_PARALLEL = 4;
  * The stacks and containers of the panel that hold data; none without a running Docker. With
  * `only`, just that stack and its containers are inspected (a backup before a store update).
  */
+/**
+ * What the files of the folders tell of. An agent that cannot say (one from before this, during
+ * an update) leaves the names of the images to go by, as it was.
+ */
+async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
+	if (paths.length === 0 || fake()) return new Map();
+	const answer = await agent
+		.call('docker.dataKinds', { paths: paths.slice(0, 2000) }, { timeoutMs: 120_000 })
+		.catch((err: unknown) => {
+			log.warn({ err }, 'the kinds of data in the volumes could not be read');
+			return { kinds: [] };
+		});
+	return new Map(answer.kinds.map((k) => [k.path, k.kind]));
+}
+
 export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
 	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
 	const containers = (await listContainers(true)).filter((c) =>
@@ -157,7 +173,18 @@ export async function listDockerSources(db: Db = getDb(), only?: string): Promis
 					.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
 			))
 		);
-	return dockerSources(stacks, containers, await listVolumes(), new Map(details));
+	const volumes = await listVolumes();
+	const folders = [
+		...volumes.map((v) => v.mountpoint),
+		...details.flatMap(([, d]) => d.mounts.filter((x) => x.type === 'bind').map((x) => x.source))
+	].filter((path) => path.startsWith('/'));
+	return dockerSources(
+		stacks,
+		containers,
+		volumes,
+		new Map(details),
+		await dataKinds([...new Set(folders)])
+	);
 }
 
 /** Pruning a repository rewrites its packs: once a week is enough, `forget` runs every time. */

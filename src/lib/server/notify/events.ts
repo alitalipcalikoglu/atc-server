@@ -197,6 +197,7 @@ const LASTING: EventKind[] = [
 	'dns.down',
 	'disk.high',
 	'disk.disconnected',
+	'disk.uploads',
 	'app.disk',
 	'app.memory',
 	'app.crashed',

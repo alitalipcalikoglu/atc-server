@@ -206,6 +206,7 @@ describe('jobs registry', () => {
 			'db.restore:1',
 			'backup.forget',
 			'backup.wipe',
+			'backup.repair',
 			'app.script:7',
 			'runtime.install'
 		])

@@ -69,6 +69,24 @@ export function keptByPolicy<T extends { time: string; rank?: number }>(
 	return keep;
 }
 
+/**
+ * What the policy keeps of whole backups (the sets of one series): what it keeps of all of them,
+ * and what it would keep if only those known to be whole were there. On a server where every
+ * night ends with a warning (a database that can only be copied while it runs, a file that cannot
+ * be read) no backup is whole any more: without the second half the last whole ones would leave
+ * the window, and without retention at all, as it was, nothing was ever let go and the repository
+ * grew until the disk was full (audit 2026-12-23). At most twice what the policy names stays.
+ */
+export function keptBackups<T extends { time: string; rank?: number }>(
+	items: readonly T[],
+	policy: ResticPolicy
+): Set<T> {
+	const kept = keptByPolicy(items, policy);
+	const whole = items.filter((x) => (x.rank ?? 0) === 0);
+	if (whole.length < items.length) for (const x of keptByPolicy(whole, policy)) kept.add(x);
+	return kept;
+}
+
 /** The backup a snapshot belongs to; null for one no backup is known to have. */
 export type SetOf = (
 	snapshot: ResticSnapshot
@@ -122,7 +140,7 @@ export function retentionForget(
 	const series = new Map<string, Entry[]>();
 	for (const e of sets.values()) series.set(e.series, [...(series.get(e.series) ?? []), e]);
 	for (const list of series.values()) {
-		const kept = keptByPolicy(list, policy);
+		const kept = keptBackups(list, policy);
 		for (const e of list) if (!kept.has(e)) forget.push(...e.ids);
 	}
 	for (const list of loose.values()) {

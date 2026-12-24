@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { REMOTE_DISKS_DIR } from '../../../src/lib/shared/sensitive-paths.ts';
 import { cleanup } from '../cancel.ts';
 import { randomBytes } from 'node:crypto';
 import { chmod, cp, mkdir, readdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
@@ -13,14 +14,14 @@ import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
 import type { Step } from '../os/types.ts';
 import type { SystemPackageId } from '../../../src/lib/deps.ts';
-import { mountPoints } from '../mounts.ts';
+import { mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { RemoteDisk, RemoteDiskStatus } from '../../../src/lib/shared/agent/ops.ts';
 
-export const DISKS_DIR = '/etc/atc-server/disks';
-const CACHE_DIR = '/var/cache/atc-server/disks';
+export const DISKS_DIR = REMOTE_DISKS_DIR;
+const CACHE_DIR = REMOTE_DISK_CACHE;
 const UNIT_DIR = '/etc/systemd/system';
 export const mountPath = (name: string): string => `/mnt/${name}`;
 export const unitName = (name: string): string => `atc-disk-${name}.service`;
@@ -148,6 +149,8 @@ export function rcloneMountArgs(d: Rclone, dir: string, target: string, cache: s
 		'--umask',
 		'002',
 		...NET_FLAGS,
+		// up only: reading a backup back is never held
+		...(d.uploadLimit > 0 ? ['--bwlimit', `${d.uploadLimit}M:off`] : []),
 		...(d.readOnly ? ['--read-only'] : [])
 	];
 }

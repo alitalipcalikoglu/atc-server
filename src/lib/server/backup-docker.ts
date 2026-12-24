@@ -77,13 +77,20 @@ export function parseDockerSources(text: string): DockerSource[] {
 const imageName = (image: string): string =>
 	(image.split('@')[0] ?? '').split('/').at(-1)?.replace(/:.*$/, '') ?? '';
 
-/** The engine by what the image is called; variants of the official images keep the name in theirs. */
+/**
+ * The engine by what the image is called: the official images, their variants and those of others
+ * that keep the name in theirs (`bitnami/postgresql`, `tensorchord/pgvecto-rs`). An image with a
+ * name of its own is known by the files of its data (`kinds` of dockerSources).
+ */
 export function engineOf(image: string): DockerEngine | null {
 	const name = imageName(image);
-	if (/^(postgres|postgis|pgvector|timescaledb)([-_].*)?$/.test(name)) return 'postgres';
-	if (/^(mysql|mariadb|percona)([-_].*)?$/.test(name)) return 'mysql';
+	if (LIVE_ONLY.test(name)) return null;
+	if (/^(postgres(ql)?|postgis|pgvecto(r|-rs)|timescaledb)([-_].*)?$/.test(name)) return 'postgres';
+	if (/^(mysql|mariadb|percona(-server)?)([-_].*)?$/.test(name)) return 'mysql';
 	return null;
 }
+/** What the files of a folder tell of (the agent's `docker.dataKinds`). */
+export type DataKind = OpResult<'docker.dataKinds'>['kinds'][number]['kind'];
 /** Databases without a dump of their own here: their live files are copied. */
 const LIVE_ONLY =
 	/^(mongo|mongodb(-.*)?|percona-server-mongodb|elasticsearch|opensearch|influxdb|clickhouse(-server)?|couchdb|cassandra|neo4j|cockroach|etcd|mssql-server|rethinkdb|arangodb|surrealdb|questdb)$/;
@@ -108,7 +115,12 @@ const MYSQL_LOGIN = [
 ];
 /** Shell lines run inside the database's container, so no password ever leaves it. */
 export const DUMP_SCRIPT: Record<DockerEngine, string> = {
-	postgres: 'exec pg_dumpall -U "${POSTGRES_USER:-postgres}" --clean --if-exists',
+	postgres: [
+		// the official image trusts its own socket; others (bitnami) ask for the password there too
+		'PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-${POSTGRESQL_POSTGRES_PASSWORD:-${POSTGRESQL_PASSWORD:-}}}}"',
+		'[ -z "$PGPASSWORD" ] || export PGPASSWORD',
+		'exec pg_dumpall -U "${POSTGRES_USER:-postgres}" --clean --if-exists'
+	].join('\n'),
 	mysql: [
 		...MYSQL_LOGIN,
 		'bin="$(command -v mariadb-dump || command -v mysqldump)"',
@@ -184,21 +196,44 @@ export function dockerSources(
 	stacks: readonly { name: string }[],
 	containers: readonly DockerContainer[],
 	volumes: readonly DockerVolume[],
-	details: ReadonlyMap<string, Detail>
+	details: ReadonlyMap<string, Detail>,
+	/** Folder on the server → the database whose files it holds. */
+	kinds: ReadonlyMap<string, DataKind> = new Map()
 ): DockerSource[] {
 	const pathOf = new Map(volumes.map((v) => [v.name, v.mountpoint]));
 	const projectOf = new Map(volumes.map((v) => [v.name, v.labels[COMPOSE_LABEL]]));
 	const mounted = (c: DockerContainer) =>
 		(details.get(c.name)?.mounts ?? []).filter((x) => x.type === 'volume' && pathOf.has(x.source));
+	/** The folder on the server behind a mount, and what its files tell of. */
+	const kindOf = (x: Detail['mounts'][number]): DataKind | undefined =>
+		kinds.get(x.type === 'volume' ? (pathOf.get(x.source) ?? '') : x.source);
+	const dataMounts = (c: DockerContainer) =>
+		(details.get(c.name)?.mounts ?? []).filter(
+			(x) => (x.type === 'volume' && pathOf.has(x.source)) || x.type === 'bind'
+		);
+	/** The engine of a container: by its name, else by the files it keeps. */
+	const engineFor = (c: DockerContainer): DockerEngine | null => {
+		const named = engineOf(c.image);
+		if (named || LIVE_ONLY.test(imageName(c.image))) return named;
+		const told = dataMounts(c)
+			.map(kindOf)
+			.find((k) => k === 'postgres' || k === 'mysql');
+		return told === 'postgres' || told === 'mysql' ? told : null;
+	};
 	const databasesOf = (list: readonly DockerContainer[]): DockerDatabase[] =>
 		list.flatMap((c) => {
-			const engine = engineOf(c.image);
+			const engine = engineFor(c);
 			// files of a stopped database are complete: they are copied like any other volume
 			if (!engine || c.state !== 'running') return [];
-			const own = mounted(c).filter((x) => DATA_DIRS[engine].test(x.destination));
-			const folders = (details.get(c.name)?.mounts ?? [])
-				.filter((x) => x.type === 'bind' && DATA_DIRS[engine].test(x.destination))
-				.map((x) => x.source);
+			// Its data: where the files of the engine are, wherever the image keeps them; where
+			// the files tell nothing (a database not set up yet, an agent that cannot say), the
+			// path the official image uses. A name alone makes no database: an exporter is none.
+			const all = dataMounts(c);
+			const byFiles = all.filter((x) => kindOf(x) === engine);
+			const data =
+				byFiles.length > 0 ? byFiles : all.filter((x) => DATA_DIRS[engine].test(x.destination));
+			const own = data.filter((x) => x.type === 'volume');
+			const folders = data.filter((x) => x.type === 'bind').map((x) => x.source);
 			return own.length + folders.length === 0
 				? []
 				: [
@@ -212,8 +247,14 @@ export function dockerSources(
 					];
 		});
 	const liveOf = (list: readonly DockerContainer[]): { live?: string[] } => {
+		// by name, and whatever keeps the files of a store that cannot be dumped here
 		const live = list
-			.filter((c) => c.state === 'running' && LIVE_ONLY.test(imageName(c.image)))
+			.filter(
+				(c) =>
+					c.state === 'running' &&
+					(LIVE_ONLY.test(imageName(c.image)) ||
+						(!engineFor(c) && dataMounts(c).some((x) => kindOf(x) === 'other')))
+			)
 			.map((c) => c.labels[SERVICE_LABEL] ?? c.name);
 		return live.length > 0 ? { live } : {};
 	};

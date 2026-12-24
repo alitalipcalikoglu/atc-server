@@ -23,7 +23,7 @@ export type RemoteDiskView = Omit<RemoteDiskStatus, 'state'> & {
 
 export const diskMount = (name: string): string => `/mnt/${name}`;
 
-const NUMBERS = ['port', 'uid', 'gid'];
+const NUMBERS = ['port', 'uid', 'gid', 'uploadLimit'];
 const isSecret = (key: string): key is SecretField =>
 	(SECRET_FIELDS as readonly string[]).includes(key);
 

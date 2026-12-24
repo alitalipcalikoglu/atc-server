@@ -25,6 +25,9 @@ import { ListTooBig, ListTooLong, releaseList, SnapshotList } from '#lib/server/
 import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { hostname } from 'node:os';
+import { ownHostnames } from '#lib/server/own-hostnames.js';
+
+export { ownHostnames, rememberHostname } from '#lib/server/own-hostnames.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { partsOfBackup, PartsLost, sameBackup } from '#lib/server/restore-item.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -350,6 +353,19 @@ async function allSnapshots(
 
 type Keeping = { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void };
 type Kept = { kept: number; removed: number; pruned: boolean };
+/** The other names in a list of snapshots, with how many each has; the most first. */
+export function otherHosts(
+	snapshots: readonly Pick<ResticSnapshot, 'hostname'>[],
+	own: ReadonlySet<string>
+): { host: string; count: number }[] {
+	const counts = new Map<string, number>();
+	for (const s of snapshots)
+		if (!own.has(s.hostname)) counts.set(s.hostname, (counts.get(s.hostname) ?? 0) + 1);
+	return [...counts]
+		.map(([host, count]) => ({ host, count }))
+		.sort((a, b) => b.count - a.count || a.host.localeCompare(b.host));
+}
+
 /** Applies the policy (see keepWhole) to every snapshot of the repository. */
 export async function keepWholeBackups(
 	repo: BackupRepo,
@@ -425,7 +441,12 @@ async function keepWhole(
 		await forgetting(left, false);
 	}
 	const gone = new Set(left);
-	const mine = snapshots.filter((s) => s.hostname === hostname() && !gone.has(s.id));
+	// under a name this server had before they are its own all the same: they used to count as
+	// another server's from the day of the new name, and were never thinned again (audit 2026-12-23)
+	const names = ownHostnames(db);
+	const mine = snapshots
+		.filter((s) => names.has(s.hostname) && !gone.has(s.id))
+		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
 	const byId = new Map(mine.map((s) => [s.id, s]));
 	// the parts of each backup as written down; then the backups' own lists in the repository (read
 	// once, then written down too). A backup without a list (from before 1.45.0) is grouped by tags

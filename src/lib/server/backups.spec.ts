@@ -71,6 +71,12 @@ import {
 	partsOf,
 	filesOfParts,
 	runCheck,
+	checkHints,
+	otherHosts,
+	ownHostnames,
+	rememberHostname,
+	repairRepo,
+	REPAIRS,
 	setPlan,
 	snapshotPanelDb,
 	type AgentLike,
@@ -84,6 +90,8 @@ import {
 	type BackupPart
 } from './backups.js';
 import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
+import { uploadTiming } from './backup-uploads.js';
+import { saveRemoteDisk } from './remote-disks.js';
 
 const repo = { kind: 'local' as const, path: '/srv/backups/restic', password: 'secret-password' };
 const done = (job: Job) =>
@@ -728,10 +736,10 @@ describe('backups', () => {
 		const ids = listRuns(10, db).flatMap((r) => (r.snapshotId ? [r.snapshotId] : []));
 		expect(ids.some((id) => id.startsWith(named.files))).toBe(true);
 		expect(named.parts).toHaveLength(1);
-		// review: a part with warnings may be incomplete; retention would have pushed out older,
-		// sound backups
-		expect(ops).not.toContain('restic.forget');
-		const runs = listRuns(10, db);
+		// audit 2026-12-23: retention runs after a backup with warnings too (skipped, nothing was
+		// ever let go where every night has one); the whole backups are kept among themselves
+		expect(listRuns(10, db).map((r) => `${r.kind}:${r.status}`)).toContain('forget:ok');
+		const runs = listRuns(10, db).filter((r) => r.kind !== 'forget');
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
 			['db:db1', 'warning', 'manual'],
 			['files', 'ok', 'manual'],
@@ -739,9 +747,8 @@ describe('backups', () => {
 			['backup', 'warning', 'manual']
 		]);
 		expect(runs[2].log).toMatch(/parts taken between /);
-		expect(runs[2].log).toMatch(
-			/retention skipped: warnings in db shop, older snapshots are all kept/
-		);
+		expect(runs[2].log).toMatch(/retention: kept \d+, removed 0/);
+		expect(runs[2].log).not.toMatch(/retention skipped/);
 		expect(runs[1].snapshotId?.slice(16).startsWith(snapOf(['files', 'listed']))).toBe(true);
 		expect(runs[1].bytes).toBe(100);
 		// a clean backup applies retention; the first one prunes, the next in the same week only forgets
@@ -984,6 +991,37 @@ describe('backups', () => {
 		const forgets = (calls: { op: string; params: Record<string, unknown> }[]) =>
 			calls.filter((c) => c.op === 'restic.forget-snapshots').map((c) => c.params);
 
+		// audit 2026-12-23: from the day the server got a new name its older backups counted as
+		// another server's, and were never thinned again
+		it("thins the backups taken under a name the server had before, and no other server's", async () => {
+			const list = [
+				s('aaaa', 1, ['files'], 'old-name'),
+				s('bbbb', 3, ['files'], 'old-name'),
+				s('cccc', 5, ['files']),
+				s('dddd', 2, ['files'], 'someone-else'),
+				s('eeee', 4, ['files'], 'someone-else')
+			];
+			const before = world(list);
+			await run(before.agent);
+			// the name is not known yet: only today's count, and there is one of them
+			expect(forgets(before.calls)).toEqual([]);
+			expect(otherHosts(list, ownHostnames(db))).toEqual([
+				{ host: 'old-name', count: 2 },
+				{ host: 'someone-else', count: 2 }
+			]);
+
+			rememberHostname('old-name', db);
+			rememberHostname('old-name', db);
+			rememberHostname(hostname(), db);
+			expect([...ownHostnames(db)]).toEqual([hostname(), 'old-name']);
+			const after = world(list);
+			await run(after.agent);
+			expect(forgets(after.calls)).toMatchObject([
+				{ snapshots: ['aaaa'.padEnd(64, '0'), 'bbbb'.padEnd(64, '0')] }
+			]);
+			expect(otherHosts(list, ownHostnames(db))).toEqual([{ host: 'someone-else', count: 2 }]);
+		});
+
 		// review: what it began to let go of was written, but not waited for on the disk
 		it('puts what it begins to let go of on the disk before the first goes', async () => {
 			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
@@ -1163,7 +1201,8 @@ describe('backups', () => {
 		const job = await done(runBackup('manual', { db, agent: refusing, docker }));
 		expect(backups()).toEqual([['inconsistent', ['/v/shop_db', '/v/shop_html']]]);
 		expect(job.status).toBe('failed');
-		const runs = listRuns(4, db);
+		// retention ran: the backup with a part missing is weighed as such
+		const runs = listRuns(5, db).filter((r) => r.kind !== 'forget');
 		expect(runs.map((r) => [r.kind, r.status])).toEqual([
 			['stack:shop', 'warning'],
 			['stack:shop', 'failed'],
@@ -1375,7 +1414,7 @@ describe('backups', () => {
 				]);
 				const log = lastBackup(db)?.log ?? '';
 				expect(log).toContain('time limit');
-				expect(log).toContain('retention skipped');
+				expect(log).toMatch(/retention: kept \d+, removed \d+/);
 			} finally {
 				vi.useRealTimers();
 			}
@@ -1568,8 +1607,8 @@ describe('backups', () => {
 		expect(job.status).toBe('failed');
 		expect(job.error).toContain('db shop');
 		expect(lastBackup(db)).toMatchObject({ kind: 'backup', status: 'partial', error: 'db shop' });
-		expect(lastBackup(db)?.log).toMatch(/retention skipped/);
-		expect(calls.some((c) => c.op === 'restic.forget')).toBe(false);
+		// a backup with a part missing is weighed as such: nothing whole goes for it
+		expect(lastBackup(db)?.log).toMatch(/retention: kept \d+, removed 0/);
 		expect(finished.at(-1)).toBe('backup:partial');
 	});
 
@@ -1692,6 +1731,126 @@ describe('backups', () => {
 		expect(new Set(listRuns(10, db).map((r) => r.repoId))).toEqual(new Set([second.id]));
 		await done(runCheck('manual', { db, agent, repoIds: [first.id] }));
 		expect(lastRun('check', db)?.repoId).toBe(first.id);
+	});
+
+	// audit 2026-12-23: restic ends when its packs are in the cache of the mount; the backup was
+	// "successful" and the older ones were let go while nothing had reached the remote disk
+	describe('a repository on a remote disk', () => {
+		const timing = { ...uploadTiming };
+		beforeEach(() => {
+			Object.assign(uploadTiming, { lookMs: 1, stallMs: 20, maxMs: 1000 });
+			saveRemoteDisk(
+				{
+					kind: 'sftp',
+					name: 'nas',
+					readOnly: false,
+					uid: 0,
+					gid: 0,
+					host: 'nas.example.com',
+					port: 22,
+					user: 'backup',
+					path: '/srv',
+					password: 'x',
+					privateKey: ''
+				} as never,
+				db
+			);
+		});
+		afterEach(() => void Object.assign(uploadTiming, timing));
+		const onlyFiles = () => ({
+			...getPlan(db),
+			includeData: false,
+			includeDatabases: false,
+			includeDocker: false
+		});
+		const onNas = (calls: { op: string; params: unknown }[], pending: () => number): AgentLike => {
+			const inner = fakeAgent(calls, new Set(), false);
+			return {
+				call: (op, params, options) =>
+					op === 'restic.init'
+						? Promise.resolve({
+								ok: true,
+								id: 'x',
+								existed: false,
+								path: '/mnt/nas/atc-restic',
+								mount: '/mnt/nas'
+							} as never)
+						: op === 'remotedisk.status'
+							? Promise.resolve({
+									disks: [{ name: 'nas', state: 'connected', pending: pending(), error: null }]
+								} as never)
+							: inner.call(op, params, options)
+			};
+		};
+
+		it('counts when the disk has taken all of it, and only then lets older backups go', async () => {
+			const calls: { op: string; params: unknown }[] = [];
+			let waiting = 3;
+			const agent = onNas(calls, () => waiting--);
+			await connectRepo({ ...repo, path: '/mnt/nas' }, '', { db, agent });
+			setPlan(onlyFiles(), db);
+			await done(runBackup('manual', { db, agent }));
+			const run = lastBackup(db);
+			expect(run?.status).toBe('ok');
+			expect(run?.log).toMatch(/retention: kept/);
+			// the retention came after the last file was there
+			expect(waiting).toBeLessThan(0);
+		});
+
+		it('is a backup with a warning while files still wait, and lets nothing go', async () => {
+			const calls: { op: string; params: unknown }[] = [];
+			const agent = onNas(calls, () => 4);
+			await connectRepo({ ...repo, path: '/mnt/nas' }, '', { db, agent });
+			setPlan(onlyFiles(), db);
+			await done(runBackup('manual', { db, agent }));
+			const run = lastBackup(db);
+			expect(run?.status).toBe('warning');
+			expect(run?.log).toContain('upload to the remote disk (4 files still wait on this server)');
+			expect(run?.log).toContain('retention skipped: the remote disk has not received the backup');
+			expect(calls.some((c) => c.op.startsWith('restic.forget'))).toBe(false);
+		});
+	});
+
+	// audit 2026-12-23: a check could only say "repair the index" in its log; the administrator had
+	// to run restic in a shell with a password the panel does not show
+	it('repairs a repository by what the check said, and says in the check what to do', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls);
+		const agent: AgentLike = {
+			call: (op, params, options) => {
+				if (op === 'restic.repair') {
+					calls.push({ op, params });
+					return Promise.resolve({ ok: true } as never);
+				}
+				if (op === 'restic.check')
+					return Promise.resolve({
+						ok: true,
+						errors: 0,
+						suggestPrune: true,
+						suggestRepairIndex: true
+					} as never);
+				return inner.call(op, params, options);
+			}
+		};
+		const { repo: saved } = await connectRepo(repo, '', { db, agent });
+		await done(runCheck('manual', { db, agent, repoIds: [saved.id] }));
+		const check = lastRun('check', db);
+		expect([check?.status, check?.error]).toEqual(['warning', null]);
+		expect(check?.log).toContain('Depoyu onar › Dizini yeniden oluştur');
+		expect(check?.log).toContain('Depoyu onar › Kullanılmayan veriyi temizle');
+		expect(checkHints({ errors: 2, suggestPrune: false, suggestRepairIndex: false })).toEqual([
+			expect.stringContaining('Depoda 2 hata bulundu')
+		]);
+		expect(checkHints({ errors: 0, suggestPrune: false, suggestRepairIndex: false })).toEqual([]);
+
+		calls.length = 0;
+		for (const what of REPAIRS)
+			expect((await done(repairRepo(saved, what, { db, agent }))).status).toBe('ok');
+		expect(calls.filter((c) => c.op.startsWith('restic.')).map((c) => [c.op, c.params])).toEqual([
+			['restic.repair', { repo: saved.spec, what: 'index' }],
+			['restic.forget-snapshots', { repo: saved.spec, snapshots: [], prune: true }],
+			['restic.repair', { repo: saved.spec, what: 'snapshots' }]
+		]);
 	});
 
 	it('refuses the same target twice and tells repositories with one name apart', async () => {

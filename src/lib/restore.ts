@@ -20,7 +20,7 @@ export const PANEL_PARTS = [
 export type PanelPart = (typeof PANEL_PARTS)[number];
 
 /** Settings of the server itself; each is put back only when asked for by itself. */
-export const SERVER_PARTS = ['firewall', 'ssh', 'fail2ban'] as const;
+export const SERVER_PARTS = ['firewall', 'ssh', 'fail2ban', 'users', 'system'] as const;
 export type ServerPart = (typeof SERVER_PARTS)[number];
 
 export type RestoreItem = {

@@ -17,6 +17,7 @@
 	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { act } from '#lib/action-url.js';
 	import { generatePassword, type ActiveBackup, type OpenedCopy } from '#lib/backups.js';
 	import {
@@ -49,6 +50,7 @@
 		() => (active = null)
 	);
 	const jobOf = (d: Record<string, unknown>): string => String(d.jobId);
+	let repairWhat = $state('index');
 
 	// which repositories a backup or check runs on: the one whose menu was used, else the scheduled ones
 	let targets = $state<string[]>([]);
@@ -169,6 +171,30 @@
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_check())}
 	>
 		{@render targetFields()}
+	</FormDialog>
+{:else if active?.kind === 'repair'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.repair.open}
+		title={m.backup_repair_title({ name: a.name })}
+		description={m.backup_repair_desc()}
+		action={act('repair')}
+		fields={{ repo: a.repo }}
+		submitLabel={m.backup_repair_submit()}
+		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.jobkind_backup_repair())}
+	>
+		<SelectField
+			id="repair-what"
+			name="what"
+			label={m.backup_repair_what_label()}
+			help={m.backup_repair_what_help()}
+			options={[
+				{ value: 'index', label: m.backup_repair_index() },
+				{ value: 'prune', label: m.backup_repair_prune() },
+				{ value: 'snapshots', label: m.backup_repair_snapshots() }
+			]}
+			bind:value={repairWhat}
+		/>
 	</FormDialog>
 {:else if active?.kind === 'connect'}
 	<FormDialog
@@ -353,6 +379,17 @@
 		fields={{ repo: a.repo, filter: a.filter }}
 		submitLabel={m.backup_snapshots_delete_all_submit()}
 		onsuccess={(d: Record<string, unknown>) => onjob(jobOf(d), m.backup_job_forget())}
+	/>
+{:else if active?.kind === 'adoptHost'}
+	{@const a = active}
+	<FormDialog
+		bind:open={dialogs.adoptHost.open}
+		title={m.backup_other_host_title({ host: a.host })}
+		description={m.backup_other_host_confirm({ host: a.host, count: a.count })}
+		action={act('adoptHost')}
+		fields={{ host: a.host }}
+		submitLabel={m.backup_other_host_submit()}
+		onsuccess={() => toast.success(m.backup_other_host_done({ host: a.host }))}
 	/>
 {:else if active?.kind === 'pullDump'}
 	{@const a = active}

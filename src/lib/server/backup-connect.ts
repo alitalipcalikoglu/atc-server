@@ -15,7 +15,7 @@ import {
 	updateRepo,
 	getRepo
 } from '#lib/server/backup-repos.js';
-import { type Deps, depsOf, inTurn } from '#lib/server/backup-runs.js';
+import { type Deps, depsOf, inTurn, progressLines } from '#lib/server/backup-runs.js';
 import { type Job, startJob } from '#lib/server/jobs.js';
 import { type ResticRepo, DEFAULT_REPO_PATH } from '#lib/shared/agent/ops.js';
 
@@ -95,6 +95,69 @@ export async function ensureDefaultRepoOnBoot(waitMs = 10_000, tries = 6): Promi
 }
 
 /** Reaches and opens a repository; creates nothing, so a missing disk never gets an empty one. */
+/**
+ * Removes the locks nobody holds any more (a restic that was killed leaves its own). The agent does
+ * so before every backup, clean-up, check and restore; this is the same by hand.
+ */
+export async function unlockRepo(repo: BackupRepo, deps: Deps = {}): Promise<void> {
+	const { a } = depsOf(deps);
+	await a.call('restic.unlock', { repo: repo.spec }, { timeoutMs: 180_000 });
+}
+
+/**
+ * What restic keeps on the system disk of the metadata of the repositories; null when the agent
+ * could not tell. Nothing on the stand-in server.
+ */
+export async function resticCacheBytes(deps: Deps = {}): Promise<number | null> {
+	const { a } = depsOf(deps);
+	return a.call('restic.cache', { clear: false }, { timeoutMs: 150_000 }).then(
+		(r) => r.bytes,
+		() => null
+	);
+}
+
+/** Removes it; a repository elsewhere reads its metadata again at its next backup. */
+export async function clearResticCache(deps: Deps = {}): Promise<{ freedBytes: number }> {
+	const { a } = depsOf(deps);
+	const r = await a.call('restic.cache', { clear: true }, { timeoutMs: 300_000 });
+	return { freedBytes: r.bytes };
+}
+
+export const REPAIRS = ['index', 'prune', 'snapshots'] as const;
+export type Repair = (typeof REPAIRS)[number];
+
+/**
+ * Mends what a check of the repository found, in the repository's turn: the index built anew, what
+ * nothing uses removed, or the snapshots that point at lost data written again without it. The
+ * check could only say so in its log, and the administrator had to run restic in a shell with a
+ * password the panel does not show (audit 2026-12-23).
+ */
+export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job {
+	const { a } = depsOf(deps);
+	return startJob(
+		'backup.repair',
+		async (emit, signal) => {
+			await inTurn(repo, emit, signal, async () => {
+				const opts = { timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) };
+				if (what === 'prune') {
+					emit('restic prune');
+					await a.call(
+						'restic.forget-snapshots',
+						{ repo: repo.spec, snapshots: [], prune: true },
+						opts
+					);
+				} else {
+					emit(`restic repair ${what}`);
+					await a.call('restic.repair', { repo: repo.spec, what }, opts);
+				}
+			});
+			emit('done; check the repository again');
+			return { what };
+		},
+		{ exclusive: true, cancellable: true }
+	);
+}
+
 export async function openRepo(
 	repo: BackupRepo,
 	deps: Deps = {},

@@ -138,6 +138,13 @@ export const fakeAgent: AgentLike = {
 				});
 				return { ok: true, removed: before - store.snapshots.length } as OpResult<typeof op>;
 			}
+			case 'restic.cache':
+				return { bytes: 0, cleared: Boolean((params as { clear?: boolean }).clear) } as OpResult<
+					typeof op
+				>;
+			case 'restic.repair':
+				opts?.onEvent?.('log', { line: 'the repository was repaired' });
+				return { ok: true } as OpResult<typeof op>;
 			case 'restic.check':
 				opts?.onEvent?.('log', { line: 'no errors were found' });
 				return { ok: true, errors: 0, suggestPrune: false, suggestRepairIndex: false } as OpResult<

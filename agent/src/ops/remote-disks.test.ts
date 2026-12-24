@@ -80,6 +80,26 @@ describe('remote disks', () => {
 		expect(args).toContain('--read-only');
 		expect(endpointOf(s3)).toEqual({ host: 'h', port: 9000 });
 	});
+	// audit 2026-12-23: an upload to a remote disk took the whole line of the server
+	it('holds the upload to the speed that was asked for, and never the download', () => {
+		const s3 = disk({
+			kind: 's3',
+			endpoint: 'http://h:9000',
+			bucket: 'b1',
+			accessKey: 'a',
+			secretKey: 's'
+		});
+		expect(rcloneMountArgs(s3, '/d', '/mnt/media', '/c')).not.toContain('--bwlimit');
+		const held = rcloneMountArgs({ ...s3, uploadLimit: 12 }, '/d', '/mnt/media', '/c');
+		expect(held.slice(held.indexOf('--bwlimit'), held.indexOf('--bwlimit') + 2)).toEqual([
+			'--bwlimit',
+			'12M:off'
+		]);
+		// the same place: nothing is connected anew for it
+		expect(locationOf({ ...s3, uploadLimit: 12 })).toBe(locationOf(s3));
+		expect(remoteDisk.safeParse({ ...s3, uploadLimit: -1 }).success).toBe(false);
+		expect(remoteDisk.safeParse({ ...smb, uploadLimit: 5 }).data).not.toHaveProperty('uploadLimit');
+	});
 	it('a new password keeps the location, a new folder changes it', () => {
 		const dav = disk({ kind: 'webdav', url: 'https://h/a', user: 'u', password: 'p' });
 		expect(locationOf({ ...dav, password: 'q', readOnly: true })).toBe(locationOf(dav));

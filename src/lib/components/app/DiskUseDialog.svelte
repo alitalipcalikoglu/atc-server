@@ -23,7 +23,8 @@
 		apps: m.disk_use_apps,
 		sites: m.disk_use_sites,
 		stacks: m.disk_use_stacks,
-		logs: m.disk_use_logs
+		logs: m.disk_use_logs,
+		caches: m.disk_use_caches
 	};
 	type Row = { part: DiskPart | null; bytes: number | null; incomplete: boolean };
 	let use = $state.raw<DiskUse | null>(null);

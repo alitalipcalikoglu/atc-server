@@ -46,6 +46,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'agent.down': m.notif_event_agent_down,
 	'disk.high': m.notif_event_disk_high,
 	'disk.disconnected': m.notif_event_disk_disconnected,
+	'disk.uploads': m.notif_event_disk_uploads,
 	'app.disk': m.notif_event_app_disk,
 	'app.memory': m.notif_event_app_memory,
 	'task.failed': m.notif_event_task_failed,

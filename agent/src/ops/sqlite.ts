@@ -91,6 +91,29 @@ async function openFiles(): Promise<string[]> {
 	return Promise.all(fds.map((fd) => readlink(`/proc/self/fd/${fd}`).catch(() => '')));
 }
 
+/** The longest a copy in one go may hold the writes of an app whose journal is not WAL. */
+export const ONE_GO_MAX_MS = 2000;
+
+/**
+ * A copy in one go reads all pages under one read lock. With a write-ahead log the app goes on
+ * writing meanwhile; with a rollback journal (`delete`, `truncate`, `persist`) no write can end
+ * until the copy has, and the app that writes most is the one that gets here (audit 2026-12-23).
+ * How long that would be, by the speed the copy in steps had, when it is too long to do; null
+ * when the copy in one go may be made.
+ */
+export function holdsWrites(
+	journal: string,
+	pages: number,
+	pagesCopied: number,
+	elapsedMs: number
+): number | null {
+	if (journal.toLowerCase() === 'wal') return null;
+	// nothing measured: a file that small is copied in no time
+	if (pagesCopied <= 0 || elapsedMs <= 0) return null;
+	const ms = (pages / pagesCopied) * elapsedMs;
+	return ms > ONE_GO_MAX_MS ? ms : null;
+}
+
 /** One whole copy at `to`, with the owner, mode and times of the original. */
 export async function copyDatabase(from: string, to: string, signal?: AbortSignal): Promise<void> {
 	const st = await lstat(from);
@@ -101,12 +124,14 @@ export async function copyDatabase(from: string, to: string, signal?: AbortSigna
 	try {
 		// the folder belongs to a hosted app: a link put there meanwhile must not lead elsewhere
 		if (!(await openFiles()).includes(from)) throw new Error('replaced while it was opened');
+		let stepsDone = 0;
 		const copy = async (rate: number, steps: number) => {
 			let left = steps;
 			await backup(db, to, {
 				rate,
 				progress: () => {
 					signal?.throwIfAborted();
+					stepsDone++;
 					if (--left < 0) throw new Error('RESTARTED');
 				}
 			});
@@ -115,12 +140,22 @@ export async function copyDatabase(from: string, to: string, signal?: AbortSigna
 			(db.prepare('PRAGMA page_count').get() as { page_count?: number } | undefined)?.page_count ??
 				0
 		);
+		const journal = String(
+			(db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined)
+				?.journal_mode ?? ''
+		);
 		// in steps the app can write in between, which starts the copy over: after a few rounds it is
 		// taken in one go
 		const steps = Math.ceil(pages / STEP_PAGES) + 1;
+		const began = performance.now();
 		await copy(STEP_PAGES, steps * 3).catch(async (e: unknown) => {
 			if (!(e instanceof Error && e.message === 'RESTARTED')) throw e;
 			await rm(to, { force: true });
+			const held = holdsWrites(journal, pages, stepsDone * STEP_PAGES, performance.now() - began);
+			if (held !== null)
+				throw new Error(
+					`written to without a pause, and its journal is "${journal}", not WAL: a whole copy would hold its writes for about ${Math.ceil(held / 1000)} s. Switch the database to WAL (PRAGMA journal_mode=WAL)`
+				);
 			await copy(Math.max(pages * 2, 1_000_000), 1000);
 		});
 	} catch (e) {

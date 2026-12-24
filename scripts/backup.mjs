@@ -1,7 +1,17 @@
 // Consistent SQLite copy (VACUUM INTO) + config files → /var/backups/atc-server/atc-<ts>.tar.gz. Keeps the last 14.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs';
+import {
+	closeSync,
+	fsyncSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readdirSync,
+	renameSync,
+	rmSync,
+	statSync,
+	unlinkSync
+} from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
@@ -15,7 +25,16 @@ const outDir = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
 const keep = Number(process.env.BACKUP_KEEP ?? 14);
 
 mkdirSync(outDir, { recursive: true, mode: 0o750 });
-const work = mkdtempSync(join(tmpdir(), 'atc-backup-'));
+// What a run that was killed left behind: its work folder (the configuration with the key of the
+// panel in it) and an archive cut short.
+for (const f of readdirSync(outDir))
+	if (/^\.work-/.test(f) || /\.tar\.gz\.part$/.test(f))
+		rmSync(join(outDir, f), { recursive: true, force: true });
+// The work folder lies beside the archive, readable by root alone, never under the temporary
+// folder of the system: on Debian 13 that one is kept in memory, where the copy of the database
+// took its whole size of RAM, and a run that was killed left the key of the panel there until the
+// next boot (audit 2026-12-23).
+const work = mkdtempSync(join(outDir, '.work-'));
 try {
 	const src = new Database(db, { readonly: true });
 	src.exec(`VACUUM INTO '${join(work, 'panel.db').replace(/'/g, "''")}'`);
@@ -30,8 +49,14 @@ try {
 			});
 	const ts = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
 	const out = join(outDir, `atc-${ts}.tar.gz`);
-	execFileSync('tar', ['-czf', out, '-C', work, 'panel.db', 'etc']);
-	execFileSync('chmod', ['0600', out]);
+	// under another name until all of it is on the disk: a file named like an archive is one
+	const part = `${out}.part`;
+	closeSync(openSync(part, 'w', 0o600));
+	execFileSync('tar', ['-czf', part, '-C', work, 'panel.db', 'etc']);
+	const fd = openSync(part, 'r');
+	fsyncSync(fd);
+	closeSync(fd);
+	renameSync(part, out);
 	console.log(`Yedek alındı: ${out} (${Math.round(statSync(out).size / 1024)} KB)`);
 	const old = readdirSync(outDir)
 		.filter((f) => /^atc-\d+T\d+\.tar\.gz$/.test(f))

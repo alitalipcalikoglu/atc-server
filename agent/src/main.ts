@@ -29,7 +29,12 @@ import './ops/panel.ts';
 import './ops/docker.ts';
 import './ops/security.ts';
 import './ops/quota.ts';
-import { installedVersion as resticVersion, installRestic } from './ops/restic.ts';
+import {
+	installedVersion as resticVersion,
+	installRestic,
+	sweepCheckCaches,
+	sweepOldCaches
+} from './ops/restic.ts';
 import './ops/rclone.ts';
 import { watchRemoteDisks } from './ops/remote-disks.ts';
 import './ops/deps.ts';
@@ -92,6 +97,15 @@ await secureAllApps().catch((err) => log.error({ err }, 'app folders could not b
 void syncJailPorts().catch(jailNotSynced);
 void watchRemoteDisks().catch((err: unknown) => log.error({ err }, 'remote disks not watched'));
 void sweepUploads().then((n) => n > 0 && log.info({ files: n }, 'unfinished uploads removed'));
+void sweepCheckCaches()
+	.then(
+		(n) => n > 0 && log.info({ folders: n }, 'what a killed check of a repository left removed')
+	)
+	.then(() => sweepOldCaches())
+	.then(
+		(n) => n > 0 && log.info({ folders: n }, 'restic caches nothing used for a week removed'),
+		(err: unknown) => log.warn({ err }, 'the restic cache was not swept')
+	);
 void sweepExtracts().then(
 	(n) => n > 0 && log.info({ folders: n }, 'what was left of opening archives removed'),
 	(err: unknown) => log.error({ err }, 'what was left of opening archives could not be removed')

@@ -8,6 +8,15 @@ import {
 	exitMeaning,
 	forgetArgs,
 	initLock,
+	cacheArgs,
+	goMemoryLimit,
+	repackLimit,
+	repairArgs,
+	sweepCheckCaches,
+	sweepOldCaches,
+	CACHE_MAX_AGE_MS,
+	RESTIC_LIMITS,
+	resticCommand,
 	lockedCommand,
 	ownForget,
 	passwordArgs,
@@ -247,5 +256,150 @@ describe('backupArgs', () => {
 			'{stdinFile}'
 		]);
 		expect(args.join(' ')).not.toContain('xxx');
+	});
+});
+
+// audit 2026-12-23: Go does not know the memory limit of the worker it runs in
+describe('the memory restic may use', () => {
+	it('is told to Go, a little below the limit of the worker', () => {
+		const MB = 1024 * 1024;
+		expect(goMemoryLimit(512 * MB)).toBe('409MiB');
+		expect(goMemoryLimit(2048 * MB)).toBe('1638MiB');
+		expect(goMemoryLimit()).toMatch(/^\d+MiB$/);
+	});
+});
+
+// audit 2026-12-23: reading a dump out of a backup went past the run of every other restic
+describe('every run of restic', () => {
+	it('waits for the lock of another run, a page excepted', () => {
+		expect(resticCommand(['backup', '/x'], {}).args.slice(0, 3)).toEqual([
+			'--json',
+			'--retry-lock',
+			'5m'
+		]);
+		expect(resticCommand(['snapshots'], { foreground: true }).args).toEqual([
+			'--json',
+			'--no-lock',
+			'snapshots'
+		]);
+	});
+
+	it('of a dump too, with its output sent to the file by a shell', () => {
+		const run = resticCommand(['dump', 'abc', '/db.sql'], { outFile: '/var/x/out.sql' });
+		expect(run.cmd).toBe('sh');
+		expect(run.args.slice(0, 2)).toEqual(['-c', 'exec "$0" "$@" > "$OUT"']);
+		expect(run.args).toContain('--retry-lock');
+		// the path is no part of the program text
+		expect(run.args.join(' ')).not.toContain('/var/x/out.sql');
+	});
+
+	it('is held to its share of the processors and the memory', () => {
+		expect(Object.keys(RESTIC_LIMITS())).toEqual([
+			'GOMAXPROCS',
+			'GOMEMLIMIT',
+			'RESTIC_READ_CONCURRENCY'
+		]);
+	});
+});
+
+// audit 2026-12-23: the limit was all or nothing by the room at the start; with room above the
+// reserve but less than there was to write again, the prune filled the disk
+describe('what a prune may write again', () => {
+	const GB = 1024 ** 3;
+	it('is what is free above the reserve of the disk', () => {
+		// 100 GB: the reserve is 3 GB
+		expect(repackLimit([{ total: 100 * GB, free: 13 * GB }])).toEqual([
+			'--max-repack-size',
+			'10240M'
+		]);
+	});
+	it('is nothing at the reserve and below it: only packs nothing uses go', () => {
+		expect(repackLimit([{ total: 100 * GB, free: 3 * GB }])).toEqual(['--max-repack-size', '0']);
+		expect(repackLimit([{ total: 100 * GB, free: 1 * GB }])).toEqual(['--max-repack-size', '0']);
+	});
+	it('goes by the tightest of the disks it writes to', () => {
+		expect(
+			repackLimit([
+				{ total: 1000 * GB, free: 500 * GB },
+				{ total: 100 * GB, free: 4 * GB }
+			])
+		).toEqual(['--max-repack-size', '1024M']);
+	});
+	it('is not set when nobody can tell the room', () => {
+		expect(repackLimit([])).toEqual([]);
+	});
+});
+
+// audit 2026-12-23: a check that was killed left the metadata of the repository on the system disk
+describe('what a killed check left behind', () => {
+	let dir: string;
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'check-cache-'));
+		await mkdir(join(dir, 'restic-check-cache-123/abc'), { recursive: true });
+		await mkdir(join(dir, '0f0f0f'), { recursive: true });
+	});
+	afterEach(() => rm(dir, { recursive: true, force: true }));
+
+	it('is removed when the agent starts, the cache of the repositories is not', async () => {
+		expect(await sweepCheckCaches(dir, () => Promise.resolve(false))).toBe(1);
+		expect(await readdir(dir)).toEqual(['0f0f0f']);
+	});
+	it('stays while a restic runs: the agent before this one may have started a check', async () => {
+		expect(await sweepCheckCaches(dir, () => Promise.resolve(true))).toBe(0);
+		expect((await readdir(dir)).sort()).toEqual(['0f0f0f', 'restic-check-cache-123']);
+	});
+	it('is nothing on a server without the folder', async () => {
+		expect(await sweepCheckCaches(join(dir, 'none'))).toBe(0);
+	});
+});
+
+// audit 2026-12-23: the cache kept a second copy of the metadata of a repository on the same disk
+describe('the cache of restic', () => {
+	it('is not kept for a repository on the disks of the server itself', () => {
+		expect(cacheArgs({ kind: 'local', path: '/var/backups/atc-restic', password: 'x' })).toEqual([
+			'--no-cache'
+		]);
+	});
+	it('is kept for a disk that is mounted and for a repository elsewhere', () => {
+		expect(
+			cacheArgs({ kind: 'local', path: '/mnt/nas/repo', mount: '/mnt/nas', password: 'x' })
+		).toEqual([]);
+	});
+});
+
+// audit 2026-12-23: restic removes old caches when it uses its cache, which a server whose
+// repositories are all its own never does
+describe('the cache of a repository nothing used for a week', () => {
+	let dir: string;
+	const old = 'a'.repeat(64);
+	const fresh = 'b'.repeat(64);
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), 'restic-cache-'));
+		await mkdir(join(dir, old, 'index'), { recursive: true });
+		await mkdir(join(dir, fresh, 'index'), { recursive: true });
+		await mkdir(join(dir, 'restic-check-cache-9'), { recursive: true });
+		await writeFile(join(dir, 'CACHEDIR.TAG'), 'x');
+	});
+	afterEach(() => rm(dir, { recursive: true, force: true }));
+	const later = () => Date.now() + CACHE_MAX_AGE_MS + 60_000;
+
+	it('is removed, the others and what is no cache of a repository stay', async () => {
+		const { utimes } = await import('node:fs/promises');
+		await utimes(join(dir, fresh), new Date(later()), new Date(later()));
+		expect(await sweepOldCaches(dir, later(), () => Promise.resolve(false))).toBe(1);
+		expect((await readdir(dir)).sort()).toEqual(['CACHEDIR.TAG', fresh, 'restic-check-cache-9']);
+	});
+	it('stays while a restic runs, and while it is in use', async () => {
+		expect(await sweepOldCaches(dir, later(), () => Promise.resolve(true))).toBe(0);
+		expect(await sweepOldCaches(dir, Date.now(), () => Promise.resolve(false))).toBe(0);
+		expect(await readdir(dir)).toHaveLength(4);
+	});
+});
+
+// audit 2026-12-23: a check could say "repair the index" and the panel had nothing to do it with
+describe('repairing a repository', () => {
+	it('builds the index anew, or writes the damaged snapshots again without what is lost', () => {
+		expect(repairArgs('index')).toEqual(['repair', 'index']);
+		expect(repairArgs('snapshots')).toEqual(['repair', 'snapshots', '--forget']);
 	});
 });

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { callOp } from './op-call.ts';
-import './sqlite.ts';
+import { holdsWrites, ONE_GO_MAX_MS } from './sqlite.ts';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-sqlite-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -188,4 +188,28 @@ describe('copies of SQLite files', () => {
 		copy.close();
 		db.close();
 	}, 60_000);
+});
+
+// audit 2026-12-23: a copy in one go holds one read lock over all pages; with a rollback journal
+// no write of the app ends until it is over, however big the file
+describe('a copy in one go of a database that is written to all the time', () => {
+	it('is made whatever its size when the journal is a write-ahead log: the app goes on writing', () => {
+		expect(holdsWrites('wal', 10_000_000, 6000, 60_000)).toBeNull();
+		expect(holdsWrites('WAL', 10_000_000, 6000, 60_000)).toBeNull();
+	});
+	it('is made with a rollback journal when it is over before a write gives up', () => {
+		// 4000 pages, 12000 copied in 300 ms: 100 ms for one pass
+		expect(holdsWrites('delete', 4000, 12_000, 300)).toBeNull();
+		expect(holdsWrites('truncate', 80_000, 240_000, 6000)).toBeNull();
+	});
+	it('is not made when it would hold the writes for longer, and says for how long', () => {
+		// 2.5 million pages (10 GB), 7.5 million copied in 90 s: 30 s for one pass
+		expect(holdsWrites('delete', 2_500_000, 7_500_000, 90_000)).toBe(30_000);
+		expect(holdsWrites('persist', 1000, 3000, 3 * ONE_GO_MAX_MS + 3)).toBeGreaterThan(
+			ONE_GO_MAX_MS
+		);
+	});
+	it('is made when nothing could be measured: the file is that small', () => {
+		expect(holdsWrites('delete', 3, 0, 0)).toBeNull();
+	});
 });

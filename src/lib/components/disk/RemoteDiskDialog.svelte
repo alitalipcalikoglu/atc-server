@@ -54,6 +54,7 @@
 		port: '',
 		uid: '0',
 		gid: '0',
+		uploadLimit: '0',
 		readOnly: 'false'
 	};
 	let f = $state<DiskForm>(untrack(() => ({ ...EMPTY, ...disk?.form })));
@@ -302,6 +303,19 @@
 					bind:value={f.gid}
 				/>
 			</div>
+		{/if}
+		{#if kind === 'sftp' || kind === 's3' || kind === 'webdav'}
+			<NumberField
+				id="rdisk-upload-limit"
+				name="uploadLimit"
+				label={m.rdisk_field_upload_limit()}
+				help={m.rdisk_field_upload_limit_help()}
+				error={errors.uploadLimit}
+				min={0}
+				max={10000}
+				suffix={m.rdisk_upload_limit_unit()}
+				bind:value={f.uploadLimit}
+			/>
 		{/if}
 		<SwitchRow
 			id="rdisk-readonly"

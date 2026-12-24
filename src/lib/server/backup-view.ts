@@ -20,9 +20,10 @@ import { MANIFEST_TAG } from '#lib/backup-manifest.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { storeInstall } from '#lib/server/db/schema.js';
 import { getSetting } from '#lib/server/settings.js';
-import { pauseChoices } from '#lib/server/backup-pause.js';
+import { liveCopied, pauseChoices } from '#lib/server/backup-pause.js';
 import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/stacks.js';
+import { otherHosts, ownHostnames } from '#lib/server/backup-snapshots.js';
 import { Cached } from '#lib/server/cache.js';
 import {
 	describeRepo,
@@ -35,6 +36,7 @@ import {
 	filesSelection,
 	getPlan,
 	lastBackup,
+	lastGoodAt,
 	planStaleHours,
 	listRestores,
 	pulledDumps,
@@ -125,7 +127,11 @@ export type RepoView = {
 };
 function pauseView(chosen: readonly string[]): BackupData['pause'] {
 	const choices = pauseChoices();
-	return { chosen: pauseChosen(choices, chosen), choices: choices.length };
+	return {
+		chosen: pauseChosen(choices, chosen),
+		choices: choices.length,
+		live: liveCopied(chosen)
+	};
 }
 
 export type BackupData = {
@@ -140,7 +146,12 @@ export type BackupData = {
 	stacks: { name: string; store: string | null }[];
 	/** Plan: what can be stopped while it is copied. */
 	/** What stops during a backup: the chosen ones, and how many there are to choose from. */
-	pause: { chosen: PauseChosen[]; choices: number };
+	pause: {
+		chosen: PauseChosen[];
+		choices: number;
+		/** Databases the last backup copied as files while they ran. */
+		live: { name: string; kind: 'stack' | 'container'; services: string[] }[];
+	};
 	/** Plan: how long the last stop was. */
 	downtime: { at: string; seconds: number } | null;
 	selection: { paths: string[]; exclude: string[] };
@@ -155,6 +166,8 @@ export type BackupData = {
 	snapshots: SnapshotView[] | null;
 	/** Snapshots: where the page sits; `total` counts the whole list under the filter. */
 	snapshotPages: { page: number; pages: number; total: number };
+	/** Snapshots: backups in the repository under names that are not this server's. */
+	otherHosts: { host: string; count: number }[];
 	/** Snapshots: why there is no list. */
 	snapshotsError: string | null;
 	restores: RunView[];
@@ -162,6 +175,8 @@ export type BackupData = {
 	runsClearable: number;
 	/** Overview: no copy is kept anywhere but on this server. */
 	allHere: boolean;
+	/** Repositories elsewhere, when none of them has a recent good backup. */
+	awayStale: { name: string; lastGoodAt: string | null }[];
 	/** Snapshots: the filter the list is under, so "delete all" removes all it holds. */
 	snapshotFilter: SnapshotFilter;
 };
@@ -453,7 +468,7 @@ export async function loadBackups(
 		plan: planView(plan),
 		databases: listDatabaseNames(),
 		stacks: tab === 'plan' ? stackNames() : [],
-		pause: tab === 'plan' ? pauseView(plan.pause) : { chosen: [], choices: 0 },
+		pause: tab === 'plan' ? pauseView(plan.pause) : { chosen: [], choices: 0, live: [] },
 		downtime: (tab === 'plan' && getSetting('backup_downtime')) || null,
 		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),
@@ -462,8 +477,10 @@ export async function loadBackups(
 		lastFiles: lastFiles ? runView(lastFiles, names) : null,
 		runsClearable: tab === 'overview' ? countClearableRuns() : 0,
 		allHere: tab === 'overview' && allBackupsHere(),
+		awayStale: tab === 'overview' ? staleAway() : [],
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total },
+		otherHosts: all?.value ? otherHosts(all.value, ownHostnames()) : [],
 		snapshotsError,
 		repoId: current?.id ?? null,
 		snapshots: snapshots
@@ -512,15 +529,37 @@ export function backupAttention(now = new Date()): BackupIssue[] {
  * folder of a connected remote disk is somewhere else.
  */
 export function allBackupsHere(db: Db = getDb()): boolean {
-	const away = remoteDisks(db).map((d) => `${diskMount(d.name)}/`);
 	const repos = listRepos(db);
-	return (
-		repos.length > 0 &&
-		repos.every(
-			({ spec }) =>
-				spec.kind === 'local' && !away.some((mount) => `${spec.path}/`.startsWith(mount))
-		)
+	return repos.length > 0 && awayRepos(db, repos).length === 0;
+}
+
+function awayRepos(db: Db, repos = listRepos(db)): BackupRepo[] {
+	const away = remoteDisks(db).map((d) => `${diskMount(d.name)}/`);
+	return repos.filter(
+		({ spec }) => spec.kind !== 'local' || away.some((mount) => `${spec.path}/`.startsWith(mount))
 	);
+}
+
+/**
+ * The repositories elsewhere, when none of them has a good backup of the last days: one that was
+ * taken out of the scheduled backups, or one the backups to which fail, is no second copy, and the
+ * nightly backups go to this server alone (audit 2026-12-23: the warning looked only at whether
+ * such a repository was connected). Empty when one of them is up to date or there is none; a
+ * repository just connected has the same time for its first backup.
+ */
+export function staleAway(
+	db: Db = getDb(),
+	now = new Date()
+): { name: string; lastGoodAt: string | null }[] {
+	const window = planStaleHours(db) * 3_600_000;
+	const away = awayRepos(db).map((r) => ({
+		name: r.name,
+		lastGoodAt: lastGoodAt(r.id, db),
+		since: r.createdAt
+	}));
+	const fresh = (at: string | null) => at !== null && now.getTime() - Date.parse(at) < window;
+	if (away.some((r) => fresh(r.lastGoodAt) || fresh(r.since))) return [];
+	return away.map(({ name, lastGoodAt: at }) => ({ name, lastGoodAt: at }));
 }
 
 function stackNames(db: Db = getDb()): BackupData['stacks'] {

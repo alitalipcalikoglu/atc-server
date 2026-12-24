@@ -285,6 +285,21 @@ function knownContainers(db: Db): string[] {
 		.map((s) => s.name);
 }
 
+/**
+ * The stacks and containers whose database the last backup copied as files while it ran, and
+ * which are not stopped for the copy: such a copy may not be consistent. Each with its services.
+ */
+export function liveCopied(
+	chosen: readonly string[],
+	db: Db = getDb()
+): { name: string; kind: DockerSource['kind']; services: string[] }[] {
+	const saved = getSetting('docker_sources_enc', db);
+	if (!saved) return [];
+	return parseDockerSources(decryptSecret(saved))
+		.filter((s) => (s.live?.length ?? 0) > 0 && !chosen.includes(sourceTag(s)))
+		.map((s) => ({ name: s.name, kind: s.kind, services: s.live ?? [] }));
+}
+
 /** What can be chosen on the plan page. */
 export const pauseChoices = (
 	db: Db = getDb(),

@@ -193,6 +193,76 @@ describe('what of Docker is backed up', () => {
 		const exporter = service('shop', 'metrics', 'postgres-exporter:1');
 		expect(dockerSources([{ name: 'shop' }], [exporter], [], new Map())[0].databases).toEqual([]);
 	});
+	// audit 2026-12-23: a database with another name or with its data elsewhere was copied file by
+	// file while it wrote, unmarked, and the backup said "ok"
+	it('knows a database by the files it keeps, whatever the image is called and wherever they lie', () => {
+		const bind = (source: string, destination: string) => ({ type: 'bind', source, destination });
+		const list = [
+			service('erp', 'store', 'bitnami/postgresql:17'),
+			service('erp', 'sql', 'lscr.io/linuxserver/mariadb:11'),
+			service('erp', 'own', 'registry.example.com/team/warehouse:3'),
+			service('erp', 'cache', 'registry.example.com/team/index:1'),
+			service('erp', 'web', 'registry.example.com/team/web:1'),
+			service('erp', 'metrics', 'postgres-exporter:1')
+		];
+		const about = new Map([
+			['erp-store-1', detail('erp-store-1', [mount('erp_pg', '/bitnami/postgresql')])],
+			['erp-sql-1', detail('erp-sql-1', [bind('/srv/erp/sql', '/config')])],
+			['erp-own-1', detail('erp-own-1', [mount('erp_own', '/data')])],
+			['erp-cache-1', detail('erp-cache-1', [mount('erp_index', '/index')])],
+			['erp-web-1', detail('erp-web-1', [mount('erp_files', '/files')])],
+			['erp-metrics-1', detail('erp-metrics-1', [mount('erp_files', '/files')])]
+		]);
+		const volumes = ['erp_pg', 'erp_own', 'erp_index', 'erp_files'].map((v) => volume(v, 'erp'));
+		const kinds = new Map([
+			['/v/erp_pg', 'postgres'],
+			['/srv/erp/sql', 'mysql'],
+			['/v/erp_own', 'postgres'],
+			['/v/erp_index', 'other']
+		] as const);
+		const [got] = dockerSources([{ name: 'erp' }], list, volumes, about, kinds);
+		expect(got.databases).toEqual([
+			{ service: 'store', containerName: 'erp-store-1', engine: 'postgres', volumes: ['erp_pg'] },
+			{
+				service: 'sql',
+				containerName: 'erp-sql-1',
+				engine: 'mysql',
+				volumes: [],
+				folders: ['/srv/erp/sql']
+			},
+			// no name to go by at all: the files say what it is
+			{ service: 'own', containerName: 'erp-own-1', engine: 'postgres', volumes: ['erp_own'] }
+		]);
+		// a store with no dump here is named, so that its copy is marked; an application and an
+		// exporter are neither
+		expect(got.live).toEqual(['cache']);
+		// without a word on the files (an agent from before this) it is as it was
+		const before = dockerSources([{ name: 'erp' }], list, volumes, about)[0];
+		expect(before.databases).toEqual([]);
+		expect(before.live).toBeUndefined();
+	});
+	it('knows the images of others that keep the name of the engine in theirs', () => {
+		expect(engineOf('bitnami/postgresql:17')).toBe('postgres');
+		expect(engineOf('tensorchord/pgvecto-rs:pg16')).toBe('postgres');
+		expect(engineOf('percona-server:8')).toBe('mysql');
+		// MongoDB of the same maker is no MySQL
+		expect(engineOf('percona-server-mongodb:7')).toBeNull();
+	});
+	it('gives the password to pg_dumpall where the image asks for one on its own socket', () => {
+		const run = (env: Record<string, string>) =>
+			spawnSync(
+				'sh',
+				['-c', DUMP_SCRIPT.postgres.replace('exec pg_dumpall', 'echo "pw=${PGPASSWORD-unset}" #')],
+				{
+					env: { PATH: '/usr/bin:/bin', ...env },
+					encoding: 'utf8'
+				}
+			).stdout.trim();
+		expect(run({})).toBe('pw=');
+		expect(run({ POSTGRES_PASSWORD: 'a' })).toBe('pw=a');
+		expect(run({ POSTGRESQL_PASSWORD: 'b' })).toBe('pw=b');
+		expect(run({ POSTGRESQL_PASSWORD: 'b', POSTGRESQL_POSTGRES_PASSWORD: 'c' })).toBe('pw=c');
+	});
 	it('reads the password inside the container', () => {
 		const { command } = dumpStdin({
 			service: 'db',

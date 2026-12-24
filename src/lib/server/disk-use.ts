@@ -21,7 +21,9 @@ const parts = (): Record<DiskPart, string[]> => ({
 	apps: [APPS_DIR],
 	sites: [SITES_DIR],
 	stacks: [STACKS_DIR()],
-	logs: ['/var/log']
+	logs: ['/var/log'],
+	// of restic, and what waits to be uploaded to the remote disks
+	caches: ['/var/cache/atc-server']
 });
 
 const cache = new Cached('disk-use', ['home'], 10 * 60_000, async () => {

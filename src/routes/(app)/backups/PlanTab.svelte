@@ -8,6 +8,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import { formatDateTime, formatDuration } from '#lib/format.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
@@ -312,6 +313,20 @@
 				<AddButton label={m.backup_pause_add()} onclick={() => (adding = true)} />
 			{/if}
 		{/snippet}
+		{#if data.pause.live.length > 0}
+			<div class="px-4 pt-3">
+				<Notice tone="warn" title={m.backup_live_title()} testid="backup-live-copies">
+					{m.backup_live_desc()}
+					<ul class="mt-1 list-disc pl-5">
+						{#each data.pause.live as l (`${l.kind}:${l.name}`)}
+							<li class="break-all">
+								{m.backup_live_item({ name: l.name, services: l.services.join(', ') })}
+							</li>
+						{/each}
+					</ul>
+				</Notice>
+			</div>
+		{/if}
 		{#if data.pause.choices === 0 && chosen.length === 0}
 			<EmptyState title={m.backup_pause_none()} description={m.backup_pause_none_desc()} />
 		{:else}

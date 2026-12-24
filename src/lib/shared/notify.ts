@@ -13,6 +13,7 @@ export const EVENT_KINDS = [
 	'dns.down',
 	'disk.high',
 	'disk.disconnected',
+	'disk.uploads',
 	'app.disk',
 	'app.memory',
 	'task.failed',

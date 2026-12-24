@@ -431,6 +431,7 @@
 					status={data.maintenance.status}
 					logs={data.maintenance.logs}
 					restores={data.maintenance.restores}
+					cacheBytes={data.maintenance.cacheBytes}
 					form={maintenanceForm}
 				/>
 			{/if}

@@ -3,9 +3,11 @@
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlayIcon from '@lucide/svelte/icons/play';
+	import LockOpenIcon from '@lucide/svelte/icons/lock-open';
 	import PlugZapIcon from '@lucide/svelte/icons/plug-zap';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import UnplugIcon from '@lucide/svelte/icons/unplug';
+	import WrenchIcon from '@lucide/svelte/icons/wrench';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
@@ -28,6 +30,10 @@
 	const verbs = new RowActions();
 	const test = (r: RepoView) =>
 		verbs.run('test', { repo: r.id }, () => m.backup_repo_test_ok({ name: r.name }), {
+			key: r.id
+		});
+	const unlock = (r: RepoView) =>
+		verbs.run('unlock', { repo: r.id }, () => m.backup_repo_unlock_ok({ name: r.name }), {
 			key: r.id
 		});
 	const toOverview = $derived(href('/backups'));
@@ -123,6 +129,11 @@
 					label={m.backup_repo_test()}
 					onselect={() => void test(r)}
 				/>
+				<RowMenuItem
+					icon={LockOpenIcon}
+					label={m.backup_repo_unlock()}
+					onselect={() => void unlock(r)}
+				/>
 				{#if data.installed}
 					<RowMenuItem
 						icon={PlayIcon}
@@ -133,6 +144,11 @@
 						icon={ShieldCheckIcon}
 						label={m.backup_check()}
 						onselect={() => (active = { kind: 'check', repo: r.id })}
+					/>
+					<RowMenuItem
+						icon={WrenchIcon}
+						label={m.backup_repair()}
+						onselect={() => (active = { kind: 'repair', repo: r.id, name: r.name })}
 					/>
 				{/if}
 				<RowMenuItem

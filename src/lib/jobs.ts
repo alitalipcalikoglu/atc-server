@@ -81,6 +81,7 @@ const FIXED: Record<string, () => string> = {
 	'backup.pull-dump': m.jobkind_backup_pull_dump,
 	'backup.forget': m.jobkind_backup_forget,
 	'backup.wipe': m.jobkind_backup_wipe,
+	'backup.repair': m.jobkind_backup_repair,
 	'system.locale': m.jobkind_system_locale,
 	'deps.check': m.jobkind_deps_check,
 	'vpn.apply': m.jobkind_vpn_apply

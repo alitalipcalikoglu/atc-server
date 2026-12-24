@@ -39,7 +39,9 @@
 		m.restore_all_after_server,
 		m.restore_all_after_users,
 		m.restore_all_after_disks,
-		m.restore_all_after_hooks
+		m.restore_all_after_hooks,
+		m.restore_all_after_certs,
+		m.restore_all_after_missing
 	];
 	let asking = $state(false);
 	const blockedNames = $derived(blocked.map((i) => i.name).join(', '));

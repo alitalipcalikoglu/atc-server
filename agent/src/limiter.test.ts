@@ -151,7 +151,15 @@ describe('changes while old workers run', () => {
 		expect(open.sort()).toEqual(
 			[
 				...['status', 'install', 'containers', 'container.inspect', 'container.action', 'stats'],
-				...['logs', 'logs.follow', 'images', 'image.pull', 'image.tags', 'image.config'],
+				...[
+					'logs',
+					'logs.follow',
+					'images',
+					'image.pull',
+					'image.tags',
+					'image.config',
+					'dataKinds'
+				],
 				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],
 				...['network.create', 'network.ensure', 'registries.set', 'registry.check']
 			].sort()

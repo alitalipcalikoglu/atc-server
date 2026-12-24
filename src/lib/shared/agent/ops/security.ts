@@ -75,8 +75,9 @@ export const securityOps = {
 		result: sshConfig.extend(undoFields)
 	},
 	'ssh.keys.list': {
-		params: z.object({ user: unixName }).strict(),
-		result: z.object({ keys: z.array(sshKey) })
+		// `lines`: with the line of each key as the file has it (a backup needs the key itself)
+		params: z.object({ user: unixName, lines: z.boolean().optional() }).strict(),
+		result: z.object({ keys: z.array(sshKey.extend({ line: z.string().optional() })) })
 	},
 	'ssh.keys.add': {
 		params: z.object({ user: unixName, key: z.string().min(20).max(16_384) }).strict(),

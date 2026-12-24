@@ -38,6 +38,7 @@
 		status,
 		logs,
 		restores,
+		cacheBytes = null,
 		form
 	}: {
 		/** The saved limits, keyed by setting field. */
@@ -49,6 +50,8 @@
 		logs: LogUsage | null;
 		/** Finished backup restores still on disk; null when the agent could not tell. */
 		restores: { count: number; bytes: number; files: number } | null;
+		/** What restic keeps of the repositories on the system disk; null when nobody could tell. */
+		cacheBytes?: number | null;
 		form?: {
 			fieldErrors?: Record<string, string>;
 			values?: Record<string, string>;
@@ -120,7 +123,12 @@
 			: kind === 'docker'
 				? m.maintenance_log_limit_docker({ mb: values.dockerLogsMaxMb })
 				: m.maintenance_log_limit_journal({ days: values.journalDays, mb: values.journalMaxMb });
-	type LogEntry = { kind: LogKind | 'restores'; label: string; bytes: number; limit: string };
+	type LogEntry = {
+		kind: LogKind | 'restores' | 'cache';
+		label: string;
+		bytes: number;
+		limit: string;
+	};
 	/** The log files, and the finished restores that take disk space beside them. */
 	const logEntries = $derived<LogEntry[]>([
 		...LOG_KINDS.map((kind) => ({
@@ -136,6 +144,16 @@
 						label: m.maintenance_restores(),
 						bytes: restores.bytes,
 						limit: m.maintenance_restores_limit({ count: restores.count })
+					}
+				]
+			: []),
+		...(cacheBytes
+			? [
+					{
+						kind: 'cache' as const,
+						label: m.maintenance_cache(),
+						bytes: cacheBytes,
+						limit: m.maintenance_cache_limit()
 					}
 				]
 			: [])
@@ -352,7 +370,9 @@
 			row={(l: LogEntry) =>
 				l.kind === 'restores'
 					? { 'data-testid': 'restores-row', 'data-count': restores?.count }
-					: { 'data-testid': 'log-row', 'data-kind': l.kind }}
+					: l.kind === 'cache'
+						? { 'data-testid': 'cache-row' }
+						: { 'data-testid': 'log-row', 'data-kind': l.kind }}
 			columns={[
 				{ label: m.maintenance_col_kind(), main: true, wrap: true, cell: logKind },
 				{
@@ -364,7 +384,17 @@
 			]}
 		>
 			{#snippet actions(l: LogEntry)}
-				{#if l.kind !== 'restores'}
+				{#if l.kind === 'cache'}
+					<ConfirmForm
+						action="?tab=maintenance&/clearLogs"
+						fields={{ target: 'cache' }}
+						label={m.maintenance_log_clear()}
+						title={m.maintenance_cache_clear_title()}
+						description={m.maintenance_cache_clear_desc({ size: formatBytes(l.bytes) })}
+						confirmLabel={m.maintenance_log_clear_confirm()}
+						done={() => m.maintenance_cache_cleared()}
+					/>
+				{:else if l.kind !== 'restores'}
 					<ConfirmForm
 						action="?tab=maintenance&/clearLogs"
 						fields={{ target: l.kind }}

@@ -245,6 +245,7 @@ export type ActiveBackup =
 	| { kind: 'run'; repo?: string }
 	| { kind: 'check'; repo?: string }
 	| { kind: 'renameRepo'; repo: string; name: string }
+	| { kind: 'repair'; repo: string; name: string }
 	| { kind: 'connect' }
 	| { kind: 'remove'; repo: string; name: string; target: string; local: boolean }
 	| {
@@ -275,7 +276,8 @@ export type ActiveBackup =
 			label: string;
 			time: string;
 	  }
-	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter };
+	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter }
+	| { kind: 'adoptHost'; host: string; count: number };
 
 /** Rows on one page of the snapshot list. */
 export const SNAPSHOT_PAGE_SIZE = 50;

@@ -239,17 +239,17 @@ export async function readKey(line: string): Promise<SshKey | null> {
 	return r.code === 0 ? parseKeygenLine(r.stdout) : null;
 }
 
-async function listKeys(user: string): Promise<OpResult<'ssh.keys.list'>['keys']> {
+async function listKeys(user: string, lines = false): Promise<OpResult<'ssh.keys.list'>['keys']> {
 	const { path } = await authorizedKeysPath(user);
-	return keysIn(await readFile(path, 'utf8').catch(() => ''));
+	return keysIn(await readFile(path, 'utf8').catch(() => ''), lines);
 }
 
-async function keysIn(text: string): Promise<OpResult<'ssh.keys.list'>['keys']> {
+async function keysIn(text: string, lines = false): Promise<OpResult<'ssh.keys.list'>['keys']> {
 	const keys: OpResult<'ssh.keys.list'>['keys'] = [];
 	for (const line of text.split('\n')) {
 		if (!line.trim() || line.startsWith('#')) continue;
 		const parsed = await readKey(line).catch(() => null);
-		if (parsed) keys.push(parsed);
+		if (parsed) keys.push(lines ? { ...parsed, line: line.trim() } : parsed);
 	}
 	return keys;
 }
@@ -582,7 +582,7 @@ defineOp('ssh.config.set', async (p) => {
 	return fullSshConfig();
 });
 
-defineOp('ssh.keys.list', async ({ user }) => ({ keys: await listKeys(user) }));
+defineOp('ssh.keys.list', async ({ user, lines }) => ({ keys: await listKeys(user, lines) }));
 
 defineOp('ssh.keys.add', async ({ user, key }) => {
 	const line = key.trim().split('\n')[0]!.trim();

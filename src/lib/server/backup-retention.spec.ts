@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hostname } from 'node:os';
 import {
+	keptBackups,
 	keptByPolicy,
 	manifestOf,
 	retentionForget,
@@ -68,6 +69,42 @@ describe('the policy over a series', () => {
 	it('keeps everything under a policy that keeps nothing', () => {
 		const items = [at('2026-12-21T10:00'), at('2026-12-20T10:00')];
 		expect(keptByPolicy(items, none).size).toBe(2);
+	});
+});
+
+// audit 2026-12-23: after a backup with warnings retention did not run at all; where every night
+// has a warning nothing was let go and the repository grew until the disk was full
+describe('retention where no backup is whole any more', () => {
+	const policy = { ...none, keepDaily: 7 };
+	const day = (n: number, rank: number) => ({
+		time: new Date(Date.UTC(2026, 11, 1 + n, 3)).toISOString(),
+		rank
+	});
+
+	it('lets go of the old ones and keeps the last whole backups', () => {
+		// ten whole nights, then thirty with a warning
+		const list = [
+			...Array.from({ length: 10 }, (_, n) => day(n, 0)),
+			...Array.from({ length: 30 }, (_, n) => day(10 + n, 2))
+		];
+		const kept = keptBackups(list, policy);
+		// the last seven nights, and the last seven whole ones: no more, however long it goes on
+		expect(kept.size).toBe(14);
+		expect(list.slice(3, 10).every((x) => kept.has(x))).toBe(true);
+		expect(list.slice(33).every((x) => kept.has(x))).toBe(true);
+		expect(list.slice(0, 3).some((x) => kept.has(x))).toBe(false);
+		expect(list.slice(10, 33).some((x) => kept.has(x))).toBe(false);
+	});
+
+	it('is the policy as it was where every backup is whole', () => {
+		const list = Array.from({ length: 20 }, (_, n) => day(n, 0));
+		expect(keptBackups(list, policy)).toEqual(keptByPolicy(list, policy));
+		expect(keptBackups(list, policy).size).toBe(7);
+	});
+
+	it('keeps the newest whole backup however old it is', () => {
+		const list = [day(0, 0), ...Array.from({ length: 60 }, (_, n) => day(1 + n, 2))];
+		expect(keptBackups(list, policy).has(list[0])).toBe(true);
 	});
 });
 

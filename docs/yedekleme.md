@@ -8,10 +8,12 @@ Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
 1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi (veritabanının tutarlı kopyası dahil), uygulamalar, siteler ve plana eklenen klasörler.
 2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
-3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Tanınan bir veritabanı (PostgreSQL, MySQL, MariaDB) varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır.
+3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Çalışan bir PostgreSQL, MySQL ya da MariaDB varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır. Veritabanı imajın adından ve birimdeki dosyalardan tanınır: adı farklı imajlar (`bitnami/postgresql`, kendi imajınız) ve verisini başka bir yolda tutanlar (`/config`) da dökülür. Dökümü olmayan veri depoları (MongoDB, Elasticsearch, LevelDB, RocksDB, LMDB dosyaları tutan her kapsayıcı) çalışırken kopyalanır ve kopya “Tutarsız olabilir” etiketini taşır; tutarlı kopya için kapsayıcıyı plandaki durdurma listesine ekleyin.
 4. **Parça listesi**: bu yedeğin hangi anlık görüntülerden oluştuğunu yazan küçük bir anlık görüntü (`manifest` etiketli). Panel bunu kendi kayıtlarında da tutar; liste, panelin kayıtları olmadığında (başka bir sunucuya taşınma, kaybolan panel) parçaları doğru bir araya getirmek içindir. Anlık görüntüler listesinde görünmez, saklama politikası onu da diğerleri gibi siler.
 
-Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır.
+Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır. Sürekli yazılan bir veritabanı birkaç denemeden sonra tek seferde kopyalanır. Günlüğü WAL olan veritabanında uygulama bu sırada yazmaya devam eder. Günlüğü WAL olmayan (`delete`, `truncate`) veritabanında tek seferlik kopya bitene kadar hiçbir yazma tamamlanamaz; panel bu yüzden kopyanın süresini ölçer ve iki saniyeyi aşacaksa o dosyayı tek seferde kopyalamaz, yedeği uyarıyla kapatır ve nedenini yazar. Böyle bir uygulamada veritabanını WAL kipine alın (`PRAGMA journal_mode=WAL`).
+
+Yedekte olmayan panel dosyaları: imaj depolarının ve uzak disklerin sunucudaki açık parola ve anahtar dosyaları (`/etc/atc-server/registry-accounts.json`, `/etc/atc-server/docker`, `/etc/atc-server/disks`). Panel bunları veritabanında şifreli tutar ve gerektiğinde yeniden yazar.
 
 ## Üç sonuç
 
@@ -23,7 +25,7 @@ Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme y
 
 - Docker okunamazsa (servis kapalı, cevap vermiyor) Docker parçası alınamamış sayılır; yedek eksik biter.
 - Bir veritabanının dökümü alınamazsa birimindeki canlı dosyalar yine de kopyalanır, ama bu kopya **"Tutarsız olabilir"** etiketini taşır: veritabanı yazarken alınmış dosyalar açılmayabilir ya da son işlemleri eksik olabilir. Döküm parçası alınamamış sayılır; yedek eksik biter.
-- Eksik ya da başarısız yedekten sonra **saklama kuralı çalışmaz**: eski anlık görüntüler silinmez. Böylece eksik bir yedek, son tam yedeği saklama penceresinin dışına itemez.
+- Saklama kuralı, en az bir parçası kaydedilen her yedekten sonra çalışır. Uyarılı ya da eksik bir yedek, tam yedeklerin yerini alamaz: kural tam yedeklere kendi aralarında ayrıca uygulanır, böylece son tam yedekler (kuralın saydığı kadar) her zaman durur. Depoda en çok kuralın iki katı kadar yedek kalır. Hiçbir parçası kaydedilemeyen yedekten sonra saklama çalışmaz.
 - Mağaza güncellemesinden önce alınan yedek eksik biterse güncelleme başlamaz.
 
 ## Parçalar aynı anda alınmaz
@@ -58,8 +60,27 @@ Bütün sunucuyu taşımak için:
 1. Yeni sunucuya paneli kur ve Yedekler sayfasında eski sunucunun deposunu ekle.
 2. En yeni yedeğin dosyalarını aç, **İçindekiler**'e gir.
 3. **Bütün sunucu** sekmesinde **Hepsini geri yükle**'yi seç. Öğeler bağlı oldukları sırayla gelir. Yüklenemeyen bir öğe ötekileri durdurmaz; sonunda adı ve nedeni yazar, tek başına yeniden denenebilir.
-4. **Sunucu ayarları** sekmesinden güvenlik duvarını, SSH'yi ve fail2ban'ı tek tek uygula.
+4. **Sunucu ayarları** sekmesinden güvenlik duvarını, SSH'yi, fail2ban'ı, Linux kullanıcılarını ve sistem ayarlarını tek tek uygula. Her biri ayrı onay ister ve yalnızca eksik olanı ekler: hiçbir kural, kullanıcı, anahtar ya da yetki silinmez.
 5. Aynı sayfadaki listeyi tamamla: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
+6. Eski sunucunun adı yenisinden farklıysa **Anlık görüntüler** sekmesi bunu söyler: eski adı **Eski ad olarak kaydet…** ile bu sunucunun eski adı sayın, yoksa saklama kuralı o yedekleri hiç seyreltmez.
+
+### Yedekte ne var, ne yok
+
+| Yedekte var | Nasıl geri gelir |
+| --- | --- |
+| Uygulamalar, siteler, veritabanları, Docker yığınları, panelin kendi kayıtları | **Hepsini geri yükle** ya da tek tek |
+| Güvenlik duvarı kuralları, SSH ayarları, fail2ban ayarları | **Sunucu ayarları**, ayrı onayla |
+| Linux kullanıcıları: ad, sudo yetkisi, açık SSH anahtarları, disk kotası | **Sunucu ayarları**, ayrı onayla; kullanıcılar parolasız oluşturulur |
+| Saat dilimi, takas alanının boyutu, otomatik güvenlik güncellemesi | **Sunucu ayarları**, ayrı onayla; takas yalnızca hiç yoksa oluşturulur |
+| Yüklediğiniz ve DNS ile alınan sertifikalar | Panel kayıtlarıyla birlikte |
+
+| Yedekte yok | Ne yapmalı |
+| --- | --- |
+| Linux kullanıcılarının parolaları (özetleri de alınmaz) | Güvenlik sayfasından yeniden verin |
+| Caddy'nin kendiliğinden aldığı sertifikalar ve sertifika sağlayıcısındaki hesap anahtarı (`/var/lib/caddy`) | DNS çevrilince her alan adı için yeniden alınır. Aynı alan adının çok sayıda alt alanı varsa sağlayıcının haftalık sınırına takılmamak için siteleri parça parça açın |
+| Sunucu adı, DNS sunucuları, dil ayarı | Sunucu › Ayarlar sayfasından yeniden verin |
+| Uzak disklerin ve imaj depolarının sunucudaki açık parola dosyaları | Panel bunları kendi veritabanında şifreli tutar; uzak diski yeniden bağladığınızda dosyalar yeniden yazılır |
+| Panel kullanıcıları ve API anahtarları | Yeniden açın ve oluşturun |
 
 ## Komut satırından geri yükleme (`npm run restore`)
 
@@ -91,8 +112,55 @@ Kopyadan sonra panelde yapılan değişiklikler (yeni uygulama kaydı, ayar, kul
 - Geri yükleme kaydı ve önceki hâlin kopyası, güvenilmeden önce diske yazılır (`fsync`); elektrik kesintisinden sonra `npm run restore -- --undo` yarım kalan işi geri alır.
 - Veritabanı kopyalanmadan önce WAL aktarımının bittiği denetlenir; veritabanını hâlâ kullanan bir süreç varsa geri yükleme hiçbir şey değiştirmeden durur. Yerindeki veritabanı bozuksa bu denetim atlanır ve dosya olduğu gibi kenara alınır.
 
+## Uzak diskteki depo
+
+SFTP, S3 ya da WebDAV ile bağlanan bir uzak diske yazılan dosya önce bu sunucudaki yazma önbelleğine iner, karşıya sonradan yüklenir. Panel bu yüzden uzak diskteki depoya alınan yedeği, o diskin bekleyen yüklemesi sıfırlanınca tamamlanmış sayar:
+
+- Yükleme sürdükçe yedek bekler ve günlüğüne kaç dosyanın kaldığını yazar.
+- On dakika boyunca hiçbir dosya karşıya geçmezse (kota dolmuş, uzak sunucu yazmayı reddediyor, bağlantı kopmuş) yedek **Uyarılı** kapanır ve kaç dosyanın yalnızca bu sunucuda durduğunu yazar. Saklama kuralı o gece çalışmaz: yeni yedek karşıya ulaşmadan eskiler silinmez.
+- Bir saat boyunca hiçbir dosyası yüklenmeyen uzak disk için **Uzak diske yükleme bekliyor** bildirimi açılır; yükleme bitince kapanır.
+
+Uzak disk formundaki **En çok yükleme hızı** alanı yüklemeyi sınırlar (saniyede megabayt; 0 sınırsız). Sınır yoksa büyük bir yedek sunucunun bütün çıkış hattını kullanabilir. İndirme sınırlanmaz.
+
+Genel bakış sekmesi, sunucu dışındaki hiçbir depoda yakın tarihli başarılı yedek yoksa bunu söyler: uzak depo otomatik yedekten çıkarılmışsa ya da o depoya yedekler başarısız oluyorsa yeni yedekler yalnızca bu sunucudadır.
+
+## Depo doğrulaması ve geri yükleme provası
+
+Depo doğrulaması (varsayılan: haftada bir) deponun yapısını ve veri paketlerinin on ikide birini okur; on iki haftada bütün paketler okunmuş olur. Uzak depoda okunan bölüm indirilir: indirme ücreti alan bir depolamada her doğrulama deponun on ikide biri kadar indirme demektir, böyle bir depoda aylık doğrulamayı seçin.
+
+Doğrulama, paketlerin sağlam olduğunu söyler; yedeğin geri yüklenebildiğini söylemez. Bu yüzden her doğrulamanın sonunda bir **prova** yapılır: bu sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır, parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır ve boş kalmış veritabanı dökümü aranır. Prova bir şey bulursa doğrulama **Başarısız** kapanır, neyin geri gelmeyeceğini yazar ve bildirim gider.
+
+### Doğrulama hata verirse
+
+Doğrulamanın günlüğü ne yapılacağını söyler. İşlemlerin hepsi Yedekler › Depolar sekmesinde deponun menüsündeki **Depoyu onar…** penceresindedir; iş sürerken o depoya yedek alınmaz.
+
+| Doğrulama ne diyor | Ne yapmalı |
+| --- | --- |
+| Dizin onarımı öneriyor | **Dizini yeniden oluştur**. Yedekleriniz değişmez. |
+| Temizlik (budama) öneriyor | **Kullanılmayan veriyi temizle**. Yedekleriniz değişmez. |
+| Hata bulundu | Önce **Dizini yeniden oluştur**, sonra **Bozuk anlık görüntüleri onar**: okunamayan dosyalar o yedeklerden çıkarılır, geri kalanı kullanılabilir kalır. Ardından depoyu yeniden doğrulayın. |
+| Hata sürüyor | Başka bir depo bağlayın ve hemen yeni bir yedek alın; bozuk depoyu yeni yedekler birikene kadar silmeyin. |
+
+## Zamanlama, saat dilimi ve yaz saati
+
+Yedek ve doğrulama zamanları sunucunun yerel saatiyledir. Saat dilimi Sunucu › Ayarlar'dan değiştirildiğinde panel yeni dilimi hemen kullanır. Saatin ileri alındığı gecede atlanan saate denk gelen iş (örneğin 03:00'ün 04:00 olduğu gecede 03:00 yedeği) saat ileri alınır alınmaz bir kez çalışır; saatin geri alındığı gecede iki kez gelen saatteki iş bir kez çalışır.
+
+## Sunucunun adı değişirse
+
+restic her anlık görüntüye sunucunun adını yazar; saklama kuralı yalnızca bu sunucunun yedeklerini seyreltir. Ad panelden değiştirildiğinde eski ad kendiliğinden bu sunucunun eski adı olarak kaydedilir ve eski yedekler kuralın içinde kalır. Depo başka adlı bir sunucudan geldiyse (taşıma) Anlık görüntüler sekmesi başka adla alınmış yedekleri sayar; ad sizin eski sunucunuzunsa **Eski ad olarak kaydet…** ile kuralın içine alın. Hâlâ yedek alan başka bir sunucunun adını kaydetmeyin: o sunucunun yedekleri de seyreltilir.
+
+## Depoda kalan kilitler
+
+restic çalışırken depoya bir kilit dosyası koyar. Yedekleme, temizlik ya da doğrulama yarıda öldürülürse (elektrik kesintisi, bellek sınırı, sunucunun yeniden başlaması) bu kilit depoda kalır ve restic onu kendiliğinden yok saymaz: yedekten kalan kilit temizliği ve doğrulamayı, temizlikten kalan kilit yedeği ve geri yüklemeyi durdurur.
+
+Panel her yedekten, temizlikten, doğrulamadan ve geri yüklemeden önce sahibi kalmamış kilitleri kendisi kaldırır; çalışmakta olan bir işin kilidine dokunmaz. Aynı işlem elle de yapılabilir: Yedekler › Depolar sekmesinde deponun menüsünden **Bayat kilitleri kaldır**. Komut satırındaki karşılığı `restic unlock` komutudur; `--remove-all` seçeneği çalışan işlerin kilitlerini de sildiği için kullanılmaz.
+
 ## Diskte yer azaldığında
 
 Boş yer, diskin %5'inin (en az 512 MB, en çok 3 GB) altındaysa o diske yedek alınmaz; süren bir yedek bu payın yarısına gelince durdurulur. Eski yedekler, geri yükleme klasörleri ve dökümler bu durumda da silinebilir. Yarıda kalan bir yedeğin yazdıkları, ilk temizlikte silinir.
 
 Aynı kural yüklemeler, dağıtımlar, imaj indirmeleri, başka diske kopyalama ve taşımalar ile panel güncellemesi için de geçerlidir. Boyutu baştan bilinen işlerin (yükleme, kopyalama, güncelleme) yeri başlarken ayrılır; boyutu bilinmeyenler (yedek, derleme, imaj indirme) çalışırken izlenir. Bu bir kota değildir: panelin dışındaki programlar diski yine doldurabilir, çok hızlı yazan bir iş de durana kadar payın bir bölümünü kullanabilir.
+
+Temizlik (budama) ve depo doğrulaması bu durumda da başlar, çünkü dolu bir depodan çıkış yolu onlardır; ama çalışırken izlenir ve disk payın yarısına inerse durdurulur. Budama, yarı dolu paketlerin kullanılan kısmını eskileri silmeden önce yeniden yazar; panel ona her seferinde boş yerle pay arasındaki fark kadar yeniden yazma izni verir, pay kalmamışsa yalnızca hiç kullanılmayan paketleri sildirir.
+
+restic, uzak depoların dizin bilgisinin bir kopyasını sunucunun diskinde tutar (`/var/cache/atc-server/restic`). Sunucunun kendi diskindeki depo için bu kopya tutulmaz. Bir hafta kullanılmayan önbellek ve yarıda ölen bir doğrulamanın bıraktığı geçici önbellek, ajan açılırken silinir; önbellek Ayarlar › Bakım sekmesinden elle de silinebilir.

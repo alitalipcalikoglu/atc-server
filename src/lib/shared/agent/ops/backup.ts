@@ -155,6 +155,12 @@ export const backupOps = {
 			.refine((p) => p.snapshots.length > 0 || p.prune, 'nothing to do'),
 		result: z.object({ ok: z.literal(true), removed: nonNeg })
 	},
+	'restic.repair': {
+		// Job: mends what a check found. `index` builds the index anew from the packs that are there;
+		// `snapshots` writes the snapshots that point at lost data again without it.
+		params: z.object({ repo: resticRepo, what: z.enum(['index', 'snapshots']) }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	'restic.check': {
 		// Job: structure check plus an optional rotating read-data subset (e.g. "3/12").
 		params: z
@@ -209,5 +215,11 @@ export const backupOps = {
 	'restic.unlock': {
 		params: z.object({ repo: resticRepo }).strict(),
 		result: z.object({ ok: z.literal(true) })
+	},
+	'restic.cache': {
+		// The copies of the metadata of the repositories restic keeps on the system disk. `clear`
+		// removes them (refused while a restic runs); a remote repository reads its own again.
+		params: z.object({ clear: z.boolean().default(false) }).strict(),
+		result: z.object({ bytes: nonNeg, cleared: z.boolean() })
 	}
 } as const;

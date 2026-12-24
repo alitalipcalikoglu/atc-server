@@ -42,11 +42,29 @@ const f2b = {
 	config: { maxretry: 4, findtime: '10m', bantime: '1h', ignoreip: ['10.0.0.1'] },
 	jails: []
 };
+const KEY =
+	'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExampleEx ali@laptop';
+const person = (name: string, uid: number) => ({
+	name,
+	uid,
+	gid: uid,
+	home: `/home/${name}`,
+	shell: '/bin/bash',
+	system: false
+});
+const root = { ...person('root', 0), home: '/root' };
+const daemon = { ...person('www-data', 33), shell: '/usr/sbin/nologin', system: true };
+const system = {
+	timezone: 'Europe/Istanbul',
+	swap: { totalBytes: 2 * 2 ** 30, usedBytes: 0, file: '/swapfile' },
+	autoUpdates: { installed: true, enabled: true }
+};
 let calls: [string, unknown][];
 let answers: Record<string, unknown>;
 const agent: AgentLike = {
 	call: (op: string, params: unknown) => {
-		if (!/status$|^ssh\.config$/.test(op)) calls.push([op, params]);
+		if (!/status$|^ssh\.config$|\.list$|^users\.groups$|^quota\.usage$|^system\.settings$/.test(op))
+			calls.push([op, params]);
 		const a = answers[op];
 		return a instanceof Error ? Promise.reject(a) : Promise.resolve((a ?? { ok: true }) as never);
 	}
@@ -57,7 +75,19 @@ beforeEach(() => {
 	db = createDb(':memory:');
 	runMigrations(db);
 	calls = [];
-	answers = { 'firewall.status': firewall, 'ssh.config': ssh, 'fail2ban.status': f2b };
+	answers = {
+		'firewall.status': firewall,
+		'ssh.config': ssh,
+		'fail2ban.status': f2b,
+		'users.list': { users: [root, person('ali', 1000), person('ayse', 1001), daemon] },
+		'users.groups': { groups: [], sudo: true },
+		'ssh.keys.list': {
+			keys: [{ type: 'ED25519', fingerprint: 'SHA256:x', bits: 256, comment: 'a', line: KEY }]
+		},
+		'quota.status': { mount: '/', fstype: 'ext4', tools: true, state: 'on' },
+		'quota.usage': { users: { ali: { usedKb: 10, limitKb: 2048 * 1024, files: 1 } } },
+		'system.settings': system
+	};
 });
 
 describe('server settings in a backup', () => {
@@ -135,5 +165,108 @@ describe('server settings in a backup', () => {
 		]);
 		expect(ruleInput(rule('22/tcp on eth1'))).toBeNull();
 		expect(ruleInput(rule('22/tcp', 'Anywhere on eth1'))).toBeNull();
+	});
+
+	// audit 2026-12-23: the people who sign in, their keys and limits, the time zone, the swap and
+	// the automatic patches are managed in the panel and were in no backup
+	describe('the people who sign in and the system settings', () => {
+		it('are in the copy: names, sudo, the keys themselves and the limits, never a password', async () => {
+			await copyServerSettings(db, agent);
+			const copy = serverCopyOf(db);
+			expect(copy?.users).toEqual([
+				{ name: 'root', sudo: true, keys: [KEY], limitMb: null },
+				{ name: 'ali', sudo: true, keys: [KEY], limitMb: 2048 },
+				{ name: 'ayse', sudo: true, keys: [KEY], limitMb: null }
+			]);
+			expect(copy?.system).toEqual({
+				timezone: 'Europe/Istanbul',
+				swapBytes: 2 * 2 ** 30,
+				autoUpdates: true
+			});
+			expect(JSON.stringify(copy)).not.toMatch(/password"|\$6\$|\$y\$/);
+		});
+
+		it('are left out when they cannot be read, and the rest is copied', async () => {
+			answers['users.list'] = new Error('agent down');
+			answers['system.settings'] = new Error('agent down');
+			await copyServerSettings(db, agent);
+			expect(serverCopyOf(db)).toMatchObject({ users: null, system: null, ssh: { port: 2222 } });
+		});
+
+		it('add only who and what is missing here, and take nothing away', async () => {
+			await copyServerSettings(db, agent);
+			const copy = serverCopyOf(db);
+			// on the new server: ali is there without sudo and without a limit, ayse is not
+			answers['users.list'] = { users: [root, person('ali', 1000), person('veli', 1002)] };
+			answers['users.groups'] = { groups: [], sudo: false };
+			answers['quota.usage'] = { users: {} };
+			const conflict = Object.assign(new Error('key already present'), { code: 'conflict' });
+			const inner = agent.call.bind(agent);
+			const there: AgentLike = {
+				call: ((op: string, params: { user?: string }) => {
+					if (op === 'ssh.keys.add' && params.user === 'root') {
+						calls.push([op, params]);
+						return Promise.reject(conflict);
+					}
+					return inner(op as never, params as never);
+				}) as AgentLike['call']
+			};
+			const lines: string[] = [];
+			await putServerPart('users', copy, (l) => lines.push(l), there);
+			expect(calls).toEqual([
+				['ssh.keys.add', { user: 'root', key: KEY }],
+				['users.setSudo', { name: 'ali', sudo: true }],
+				['ssh.keys.add', { user: 'ali', key: KEY }],
+				['quota.set', { user: 'ali', limitMb: 2048 }],
+				['users.create', { name: 'ayse', home: '/home/ayse', shell: '/bin/bash', system: false }],
+				['users.setSudo', { name: 'ayse', sudo: true }],
+				['ssh.keys.add', { user: 'ayse', key: KEY }]
+			]);
+			// who is here and not in the backup is not touched; nobody gets a password
+			expect(calls.some(([op]) => /delete|setPassword|keys\.remove/.test(op))).toBe(false);
+			expect(lines.some((l) => l.includes('ayse oluşturuldu; parolası yok'))).toBe(true);
+		});
+
+		it('say so when the limits cannot be set because quota is off here', async () => {
+			await copyServerSettings(db, agent);
+			const copy = serverCopyOf(db);
+			answers['quota.status'] = { mount: '/', fstype: 'ext4', tools: true, state: 'off' };
+			const lines: string[] = [];
+			await putServerPart('users', copy, (l) => lines.push(l), agent);
+			expect(calls.some(([op]) => op === 'quota.set')).toBe(false);
+			expect(lines.some((l) => l.includes('Disk kotası bu sunucuda açık değil'))).toBe(true);
+		});
+
+		it('set the time zone and the patches as in the backup, swap only where there is none', async () => {
+			await copyServerSettings(db, agent);
+			const copy = serverCopyOf(db);
+			await putServerPart('system', copy, () => {}, agent);
+			expect(calls).toEqual([]);
+			answers['system.settings'] = {
+				timezone: 'Etc/UTC',
+				swap: { totalBytes: 512 * 2 ** 20, usedBytes: 0, file: '/swapfile' },
+				autoUpdates: { installed: true, enabled: false }
+			};
+			await putServerPart('system', copy, () => {}, agent);
+			expect(calls).toEqual([
+				['system.setTimezone', { timezone: 'Europe/Istanbul' }],
+				['system.setAutoUpdates', { enabled: true }]
+			]);
+			calls = [];
+			answers['system.settings'] = {
+				timezone: 'Europe/Istanbul',
+				swap: { totalBytes: 0, usedBytes: 0, file: null },
+				autoUpdates: { installed: false, enabled: false }
+			};
+			await putServerPart('system', copy, () => {}, agent);
+			expect(calls).toEqual([['system.setSwap', { sizeBytes: 2 * 2 ** 30 }]]);
+		});
+
+		it('are not offered from a copy of before they were taken', async () => {
+			await copyServerSettings(db, agent);
+			const old = { ...serverCopyOf(db)!, users: undefined, system: undefined };
+			await expect(putServerPart('users', old, () => {}, agent)).rejects.toThrow();
+			await expect(putServerPart('system', old, () => {}, agent)).rejects.toThrow();
+		});
 	});
 });

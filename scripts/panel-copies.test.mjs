@@ -7,7 +7,14 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { localCopies, needsConfig, problemOf, unpackCopy } from './lib/panel-copies.mjs';
+import {
+	localCopies,
+	needsConfig,
+	NEWER_RELEASE,
+	newestMigration,
+	problemOf,
+	unpackCopy
+} from './lib/panel-copies.mjs';
 
 const Database = createRequire(import.meta.url)('better-sqlite3');
 
@@ -65,6 +72,52 @@ test('lists the copies newest first and tells the whole ones from the damaged', 
 		writeFileSync(join(conf, 'panel.env'), 'APP_KEY=two\n');
 		assert.equal(needsConfig(join(root, 'work2'), conf), true);
 		assert.equal(needsConfig(join(root, 'work1'), conf), false);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+// audit 2026-12-23: after an update that changed the schema was rolled back, `--latest` put a copy
+// of the newer schema under the older release
+test('a copy of a newer release is passed over, and the one before it is taken', () => {
+	const root = mkdtempSync(join(tmpdir(), 'atc-copies-'));
+	try {
+		const release = join(root, 'release');
+		mkdirSync(join(release, 'drizzle/meta'), { recursive: true });
+		writeFileSync(
+			join(release, 'drizzle/meta/_journal.json'),
+			JSON.stringify({ entries: [{ when: 1000 }, { when: 2000 }] })
+		);
+		assert.equal(newestMigration(release), 2000);
+		assert.equal(newestMigration(join(root, 'none')), null);
+		const copy = (name, migrations) => {
+			const file = join(root, name);
+			panelDb(file);
+			const db = new Database(file);
+			db.exec('create table __drizzle_migrations (id integer, hash text, created_at numeric)');
+			for (const at of migrations)
+				db.prepare('insert into __drizzle_migrations (hash, created_at) values (?, ?)').run(
+					'h',
+					at
+				);
+			db.close();
+			return file;
+		};
+		const newer = copy('newer.db', [1000, 2000, 3000]);
+		const same = copy('same.db', [1000, 2000]);
+		const older = copy('older.db', [1000]);
+		const newest = newestMigration(release);
+		assert.equal(problemOf(Database, newer, newest), NEWER_RELEASE);
+		assert.equal(problemOf(Database, same, newest), null);
+		// an older one is brought up to date when the panel starts
+		assert.equal(problemOf(Database, older, newest), null);
+		// what `--latest` does: the first whole one, newest first
+		const taken = [newer, same, older].find((f) => problemOf(Database, f, newest) === null);
+		assert.equal(basename(taken), 'same.db');
+		// a caller that does not ask, and a database without the table, are as before
+		assert.equal(problemOf(Database, newer), null);
+		panelDb(join(root, 'plain.db'));
+		assert.equal(problemOf(Database, join(root, 'plain.db'), newest), null);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
