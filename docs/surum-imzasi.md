@@ -98,7 +98,7 @@ Bu özellik, onu getiren sürümden itibaren çalışır. Daha eski bir sunucu b
 
 ## Yayından önce ve sonra çalışan testler
 
-- **Yayından önce, engelleyici:** Tüm CI (birim ve tarayıcı testleri, kurulum, güncelleme, geri dönüş, gerçek yedek ve geri yükleme, yük testi, 1 GB bellekle on dakika yük). Biri kırmızıysa sürüm imzalanmaz.
-- **Yayından sonra, bilgi veren:** Beş işletim sisteminde iki mimaride kurulum ve 1 GB bellekle bir saat yük. Yaklaşık bir buçuk saat sürer; bir güvenlik düzeltmesi bunun için bekletilmez.
+- **Yayından önce, engelleyici:** Tüm CI (birim ve tarayıcı testleri, kurulum, güncelleme, geri dönüş, gerçek yedek ve geri yükleme). Biri kırmızıysa sürüm imzalanmaz. Yayını yapan sunucuda ayrıca kurulum ve boşta kaynak ölçümü yapılır.
+- **Yayından sonra, bilgi veren:** Beş işletim sisteminde iki mimaride kurulum, 1 GB bellekle bir saat yük, arm64 üzerinde gerçek yedek ve geri yükleme testleri, kısa yük testi ve 1 GB bellekle on dakika yük. Yaklaşık bir buçuk saat sürer; bir güvenlik düzeltmesi bunun için bekletilmez. Yük testi ile on dakikalık bellek testi ayrıca her gece çalışır.
 - Sürüm notlarının sonundaki "Uzun testler" satırı sonucu gösterir: önce "sürüyor", sonra "geçti" ya da "başarısız". Yalnızca not değişir, sürümün dosyaları değişmez.
 - Uzun test başarısızsa nedeni bulunur ve sonraki sürümde düzeltilir ya da testin yanıldığı gösterilir. Sunucuyu durduran veya veri kaybettiren bir hata çıkarsa sürüm yukarıdaki yolla geri çekilir.

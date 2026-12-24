@@ -1,10 +1,20 @@
 # Every operating system the installer supports, on both processor kinds: a real install, the features
 # that differ between systems, a restart and the removal (scripts/os-test). The CI of each commit runs
 # on Ubuntu 24.04 amd64 only; this takes longer and runs each week, on a change to the installer or
-# the system code, and by hand.
+# the system code, at a release and by hand: by hand also for one system or a few cases of it.
 name: Operating systems
 on:
   workflow_dispatch:
+    inputs:
+      base:
+        description: The system to test (empty for all five)
+        type: choice
+        default: ''
+        options: ['', 'ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+      cases:
+        description: Only these cases of features.mjs, separated by | (empty for everything)
+        type: string
+        default: ''
   schedule:
     - cron: '17 2 * * 1'
   push:
@@ -30,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+        base: ${{ fromJSON(inputs.base && format('["{0}"]', inputs.base) || '["ubuntu:22.04","ubuntu:24.04","ubuntu:26.04","debian:12","debian:13"]') }}
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -40,9 +50,13 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install, use, restart and remove on ${{ matrix.base }}
-        run: sudo env PATH="$PATH" bash scripts/os-test/run.sh ${{ matrix.base }}
+        env:
+          CASES: ${{ inputs.cases }}
+        run: sudo env PATH="$PATH" CASES="$CASES" bash scripts/os-test/run.sh ${{ matrix.base }}
   # everything heavy at once in 1 GB, again and again for an hour (ci.yml: ten minutes each commit)
   memory:
+    # not for a look at one system or one case
+    if: ${{ !inputs.base && !inputs.cases }}
     name: an hour in 1 GB (${{ matrix.runner == 'ubuntu-24.04' && 'amd64' || 'arm64' }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 100
@@ -53,6 +67,29 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: sudo MINUTES=60 bash scripts/os-test/memory.sh
+  # the real tests (backups, restores, databases and containers on the real engine) on arm64: every
+  # push runs them on amd64 (ci.yml, the `data` job), the servers the panel is tried on are arm64
+  real:
+    if: ${{ !inputs.base && !inputs.cases }}
+    name: real tests (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
+      - name: Every real test
+        run: |
+          npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
+          sudo env PATH="$PATH" npm run test:real 2>&1 | tee "$RUNNER_TEMP/real.log"
+          bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"
   # the release says how its long tests ended, also when they failed
   outcome:
     if: always() && startsWith(github.ref, 'refs/tags/v')

@@ -1,0 +1,57 @@
+# The load test with the idle resource budget and ten minutes of everything heavy in 1 GB. They took
+# the longest of the run of every push (24 and 14 minutes of some 25) and say the same from one
+# commit to the next, so they run each night on main, at a release and by hand (decision
+# 2026-12-24). A release does not wait for them: the local gate measures the idle budget on the
+# release itself, and os-matrix.yml runs an hour in 1 GB for every tag.
+name: nightly
+
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # everything heavy at once on the smallest server the documentation names: 1 GB, no swap
+  memory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: sudo MINUTES=10 bash scripts/os-test/memory.sh
+
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Install this commit
+        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: Health
+        run: bash scripts/wait-health.sh
+      # five and a half minutes: the five-minute tasks are part of what an idle server pays (review).
+      # The idle budget before the load: right after it the panel has not given its memory back yet
+      - name: Resource budget
+        run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 330
+      - name: Short load test
+        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --transfers 2 --temp-user --json soak.json
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: install-results
+          path: soak.json
+          if-no-files-found: ignore
+          retention-days: 14

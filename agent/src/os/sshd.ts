@@ -8,11 +8,27 @@ import { platform } from './index.ts';
 import type { Firewall } from './types.ts';
 import { forgetStarts } from './units.ts';
 
-/** Runs `sshd` to read or test its settings. */
+/** What `sshd` says when the folder it drops its rights in is not there. */
+const NO_RUNTIME_DIR = /Missing privilege separation directory/;
+
+/**
+ * Runs `sshd` to read or test its settings. Its unit makes the folder it needs and takes it away
+ * when the service stops, so with socket activation it is missing until somebody connects, and it
+ * can go between making it here and the start of the program (a restart of SSH at that moment:
+ * seen in the system test of Ubuntu 26.04, 2026-12-24). It is made again and the program asked once
+ * more; any other failure is the answer.
+ */
 export async function sshd(args: string[], options: ExecOptions = {}): Promise<ExecResult> {
-	// its unit makes this folder, so with socket activation it is missing until somebody connects
-	await mkdir(platform().ssh.runtimeDir, { recursive: true, mode: 0o755 });
-	return exec('sshd', args, { timeoutMs: 15_000, ...options });
+	const dir = platform().ssh.runtimeDir;
+	for (let attempt = 1; ; attempt++) {
+		await mkdir(dir, { recursive: true, mode: 0o755 });
+		try {
+			return await exec('sshd', args, { timeoutMs: 15_000, ...options });
+		} catch (e) {
+			const stderr = e instanceof AgentError ? (e.detail as { stderr?: unknown })?.stderr : '';
+			if (attempt >= 3 || typeof stderr !== 'string' || !NO_RUNTIME_DIR.test(stderr)) throw e;
+		}
+	}
 }
 
 /**

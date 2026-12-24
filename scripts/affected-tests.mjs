@@ -5,11 +5,13 @@
 //   node scripts/affected-tests.mjs --base v1.34.0   changes since a release (the local gate)
 //   node scripts/affected-tests.mjs --files a.svelte,b.ts   as if only these changed
 //   add --run to run them (--e2e-only skips the unit tests; --skip-full leaves a whole-panel run
-//   to CI); without it the plan is printed
+//   to CI and runs the tests of the changed parts and of signing in); without it the plan is printed
 //
 // A changed file is followed up its importers (and to the API routes a file fetches) until page
 // routes; the browser tests that open those pages are picked, and the sweep only for those routes.
 // Shared parts (layouts, hooks, test setup, build config, the UI kit) pick every browser test.
+// A helper of the tests picks the tests that use it, the stand-in agent the pages that ask the
+// agent for the operations it changed.
 // Unit tests: `vitest related` on the changed files. The full browser run happens once per
 // release in GitHub CI, which catches what the selection misses: add a rule here when it does.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -29,8 +31,73 @@ export const FULL = [
 	/^src\/routes\/layout\.css$/,
 	/^src\/lib\/components\/ui\//,
 	/^drizzle\//,
-	/^e2e\/(?!.*\.e2e\.ts$)/
+	// what starts and ends the test server; the other helpers are followed to the tests that use them
+	/^e2e\/global-(setup|teardown)\.ts$/
 ];
+
+/** A helper of the browser tests: a file under e2e/ that is no test itself. */
+export const isHelper = (f) => /^e2e\/[^/]+\.ts$/.test(f) && !f.endsWith('.e2e.ts');
+/** The stand-in agent and its file system: every operation the panel asks of the agent in a test. */
+const STAND_IN = /^e2e\/fake-(agent|fs)\.ts$/;
+
+/**
+ * The tests that use a changed helper, through other helpers too (`fixtures.ts` hands on what
+ * `auth.ts` makes). `texts` is the source of every file under e2e/ by its name.
+ */
+export function helperSpecs(changed, texts) {
+	const uses = (file, helper) =>
+		new RegExp(`from '\\./${helper.replace(/^e2e\//, '').replace(/\.ts$/, '')}(\\.js)?'`).test(
+			texts[file] ?? ''
+		);
+	const seen = new Set(changed.filter(isHelper));
+	const todo = [...seen];
+	const specs = new Set();
+	while (todo.length) {
+		const helper = todo.pop();
+		for (const file of Object.keys(texts)) {
+			if (!uses(file, helper)) continue;
+			if (file.endsWith('.e2e.ts')) specs.add(file);
+			else if (!seen.has(file)) {
+				seen.add(file);
+				todo.push(file);
+			}
+		}
+	}
+	return [...specs].sort();
+}
+
+/**
+ * The agent operations a change to the stand-in agent touches: the names on the changed lines and
+ * the `case` each changed line stands under. `changedLines` are line numbers of the new text.
+ */
+export function standInOps(text, changedLines) {
+	const lines = text.split('\n');
+	const ops = new Set();
+	for (const n of changedLines) {
+		for (const m of (lines[n - 1] ?? '').matchAll(/'([a-z][A-Za-z]*\.[A-Za-z.]+)'/g)) ops.add(m[1]);
+		for (let i = n - 1; i >= 0; i--) {
+			const m = /^\s*case '([^']+)':/.exec(lines[i] ?? '');
+			if (m) {
+				ops.add(m[1]);
+				break;
+			}
+			if (/^(export )?(async )?function /.test(lines[i] ?? '')) break;
+		}
+	}
+	return [...ops].sort();
+}
+
+/** Line numbers of the new text that a diff with no context lines names. */
+export function changedLines(diff) {
+	const out = [];
+	for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+		const start = Number(m[1]);
+		const count = m[2] === undefined ? 1 : Number(m[2]);
+		// a hunk that only removes lines names the line before the gap
+		for (let i = 0; i < Math.max(count, 1); i++) out.push(start + i);
+	}
+	return out;
+}
 
 /** The server's hooks and the layout loads: reached from a module they load, only these tests stand for the boot. */
 const HOOKS = /^src\/(hooks(\.server)?\.ts|routes\/(\(app\)\/)?\+layout\.server\.ts)$/;
@@ -207,6 +274,23 @@ export function plan(base, only) {
 	const changed = only ?? changedFiles(base);
 	const files = [...walk('src'), ...walk('agent/src')];
 	const sources = changed.filter((f) => SRC_EXT.test(f) && existsSync(f) && !f.startsWith('e2e/'));
+	// the stand-in agent changed: the code that asks the agent for the operations it changed
+	const ops = changed
+		.filter((f) => STAND_IN.test(f) && existsSync(f))
+		.flatMap((f) => {
+			let diff = '';
+			try {
+				diff = git(['diff', '-U0', base, '--', f]);
+			} catch {
+				/* a new file */
+			}
+			return standInOps(readFileSync(f, 'utf8'), changedLines(diff));
+		});
+	if (ops.length) {
+		const re = new RegExp(`['"\`](${[...new Set(ops)].map(escape).join('|')})['"\`]`);
+		for (const f of files)
+			if (!/\.(spec|test)\.ts$/.test(f) && re.test(readFileSync(f, 'utf8'))) sources.push(f);
+	}
 	// a message changed: the files that show it changed
 	const keys = changed
 		.filter((f) => /^messages\/[a-z]+\.json$/.test(f))
@@ -229,6 +313,19 @@ export function plan(base, only) {
 	);
 	const specs = readdirSync('e2e').filter((f) => f.endsWith('.e2e.ts'));
 	const picked = new Set(changed.filter((f) => /^e2e\/.*\.e2e\.ts$/.test(f) && existsSync(f)));
+	// a helper changed: the tests that use it. One that nearly every test uses (signing in, the
+	// fixtures) is a whole-panel change, with the tests of signing in standing for it here
+	const usingHelper = helperSpecs(
+		changed.filter((f) => existsSync(f)),
+		Object.fromEntries(
+			readdirSync('e2e')
+				.filter((f) => f.endsWith('.ts'))
+				.map((f) => [`e2e/${f}`, readFileSync(join('e2e', f), 'utf8')])
+		)
+	).filter((f) => f !== 'e2e/sweep.e2e.ts');
+	const everyTest = usingHelper.length > specs.length / 2;
+	if (everyTest) for (const s of BOOT_SPECS) picked.add(`e2e/${s}.e2e.ts`);
+	else for (const f of usingHelper) picked.add(f);
 	const pageSections = [...sections].filter((s) => !s.startsWith('spec:'));
 	for (const spec of specs) {
 		const name = spec.replace(/\.e2e\.ts$/, '');
@@ -252,13 +349,18 @@ export function plan(base, only) {
 		sweepAll.push('the English panel has no Turkish text');
 	if (pageSections.some((s) => signIn.includes(s)))
 		sweepAll.push('the sign-in pages are accessible');
+	const full = fromGraph || everyTest;
+	if (full) for (const s of BOOT_SPECS) picked.add(`e2e/${s}.e2e.ts`);
 	return {
 		base,
 		changed,
-		full: fromGraph,
-		e2e: fromGraph ? 'all' : [...picked].sort(),
-		sweep: fromGraph ? 'all' : sweepRoutes,
-		sweepAll: fromGraph ? [] : sweepAll,
+		full,
+		e2e: full ? 'all' : [...picked].sort(),
+		sweep: full ? 'all' : sweepRoutes,
+		sweepAll: full ? [] : sweepAll,
+		// what a whole-panel change still runs here, while CI runs everything: the tests of the
+		// parts that changed themselves and of signing in (decision 2026-12-24)
+		local: { e2e: [...picked].sort(), sweep: sweepRoutes, sweepAll },
 		unit: [...new Set(sources)],
 		scripts: changed.some((f) => f.startsWith('scripts/') && f.endsWith('.mjs'))
 	};
@@ -310,16 +412,18 @@ function main() {
 				]) && ok;
 	}
 	// the release gate: a whole-panel change is left to CI, which runs every browser test anyway
-	if (p.e2e === 'all' && argv.includes('--skip-full'))
-		console.log('\na whole-panel change: every browser test is left to CI');
-	else if (p.e2e === 'all') ok = run('npx', ['playwright', 'test']) && ok;
+	const skipFull = p.e2e === 'all' && argv.includes('--skip-full');
+	if (skipFull)
+		console.log('\na whole-panel change: every browser test is left to CI, these run here');
+	if (p.e2e === 'all' && !skipFull) ok = run('npx', ['playwright', 'test']) && ok;
 	else {
-		if (p.e2e.length) ok = run('npx', ['playwright', 'test', ...p.e2e]) && ok;
-		if (p.sweep.length || p.sweepAll.length) {
-			const grep = sweepGrep(p.sweep, p.sweepAll);
+		const { e2e, sweep, sweepAll } = skipFull ? p.local : p;
+		if (e2e.length) ok = run('npx', ['playwright', 'test', ...e2e]) && ok;
+		if (sweep.length || sweepAll.length) {
+			const grep = sweepGrep(sweep, sweepAll);
 			ok = run('npx', ['playwright', 'test', 'e2e/sweep.e2e.ts', '--grep', grep]) && ok;
 		}
-		if (!p.e2e.length && !p.sweep.length && !p.sweepAll.length)
+		if (!e2e.length && !sweep.length && !sweepAll.length)
 			console.log('\nno browser test is affected');
 	}
 	process.exit(ok ? 0 : 1);

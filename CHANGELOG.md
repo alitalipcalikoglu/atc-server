@@ -45,6 +45,7 @@ Bu sürüm panelin web yüzündeki, sitelerin önündeki vekildeki ve dışarıd
 - `SESSION_SECURE` değeri `1` yazılmış kurulumlarda ajan ve panelin sunucusu HTTPS'i kapalı sayıyordu. Artık her yerde aynı okunuyor.
 - Adresinde `%25` geçen dosya ve API istekleri 500 döndürüyordu.
 - API: olmayan bir uygulama ya da site kimliğine yapılan yazma isteği 404 yerine 403 `forbidden` döndürüyordu.
+- SSH ayarları kaydedilirken, SSH tam o anda yeniden başlıyorsa “Missing privilege separation directory” hatası alınabiliyordu. Artık denetim yeniden yapılıyor.
 
 ### Değişenler
 

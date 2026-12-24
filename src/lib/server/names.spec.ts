@@ -114,19 +114,22 @@ describe('resolving a name', () => {
 		expect((await Promise.all(dead)).every((e) => e?.unanswered)).toBe(true);
 		await vi.waitFor(() => expect(nameLoad().checks).toEqual({ running: 0, waiting: 0 }));
 		const started = Date.now();
-		await resolveName('fine.example', { ms: 2000, lane: 'checks' });
-		expect(Date.now() - started).toBeLessThan(500);
+		await resolveName('fine.example', { ms: 5000, lane: 'checks' });
+		// far from both ends: an answer takes a few milliseconds, a line that is still held the whole
+		// time of the call. A bound near the first failed on a busy test machine
+		expect(Date.now() - started).toBeLessThan(2500);
 	});
 
 	// a notification about dead names waited behind the checks of those names
 	it('keeps a notification out of the line of the checks', async () => {
 		zone = (name) => (name.startsWith('dead') ? 'silent' : '93.184.215.14');
 		const dead = Array.from({ length: 100 }, (_, i) =>
-			reason(resolveName(`dead${i}.example`, { ms: 600, lane: 'checks' }))
+			reason(resolveName(`dead${i}.example`, { ms: 3000, lane: 'checks' }))
 		);
 		const started = Date.now();
-		await expect(resolveName('push.example', { ms: 2000, lane: 'panel' })).resolves.toHaveLength(1);
-		expect(Date.now() - started).toBeLessThan(400);
+		await expect(resolveName('push.example', { ms: 5000, lane: 'panel' })).resolves.toHaveLength(1);
+		// behind the checks it would take their three seconds; half of that leaves a busy machine room
+		expect(Date.now() - started).toBeLessThan(1500);
 		await Promise.all(dead);
 	});
 

@@ -850,4 +850,12 @@ const after = {
 	}
 };
 
-await run({ before, after }[process.argv[2]]);
+// `features.mjs before|after <case>...` runs the named cases only (run.sh: CASES). A name that is in
+// neither list is a mistake, not an empty run that passes
+const unknown = process.argv.slice(3).filter((name) => !(name in before) && !(name in after));
+if (unknown.length > 0) {
+	console.log(`FAIL no such case: ${unknown.join(', ')}`);
+	console.log(`cases: ${[...Object.keys(before), ...Object.keys(after)].join(' | ')}`);
+	process.exit(2);
+}
+await run({ before, after }[process.argv[2]], ['setup', 'panel after a restart']);

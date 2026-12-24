@@ -170,11 +170,14 @@ export const shows = (domain, text, path = '/', ms = 60_000, headers = {}) =>
 		ms
 	);
 
-/** Runs the named steps one after another and says how each went. */
-export async function run(steps) {
+/**
+ * Runs the steps one after another and says how each went. With names on the command line only
+ * those run, and the ones in `always`: what every other step stands on.
+ */
+export async function run(steps, always = []) {
 	const only = process.argv.slice(3);
 	for (const [name, step] of Object.entries(steps)) {
-		if (only.length > 0 && !only.includes(name)) continue;
+		if (only.length > 0 && !only.includes(name) && !always.includes(name)) continue;
 		const started = Date.now();
 		try {
 			const note = await step();

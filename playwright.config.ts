@@ -1,9 +1,22 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { shardOf } from './scripts/lib/e2e-shards.mjs';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
 const PHONE_TESTS = /layout\.e2e|sweep\.e2e|header-standard\.e2e|@phone/;
+
+// E2E_SHARD=2/6 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
+const shard = shardOf(
+	process.env.E2E_SHARD,
+	JSON.parse(readFileSync('e2e/durations.json', 'utf8')) as Record<string, number>,
+	readdirSync('e2e').filter((f) => f.endsWith('.e2e.ts'))
+);
+/** The files a project runs in this part; a project with none of them matches nothing. */
+const filesOf = (project: 'desktop' | 'phone') =>
+	shard
+		? { testMatch: shard[project].length ? shard[project].map((f) => `**/${f}`) : 'no file' }
+		: {};
 
 const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');
@@ -62,11 +75,13 @@ export default defineConfig({
 	projects: [
 		{
 			name: 'desktop',
+			...filesOf('desktop'),
 			use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }
 		},
 		{
 			// Pixel 7 is a Chromium device (390 px wide class); no WebKit needed.
 			name: 'phone',
+			...filesOf('phone'),
 			use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
 			// The phone run checks what differs on a phone: the layout files whole, and every other test
 			// tagged `@phone` (sideways overflow, the menu sheet, phone-only branches). Flows that look the

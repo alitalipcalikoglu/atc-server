@@ -1,8 +1,10 @@
 # Checks every push on amd64 (the demo server is arm64): the code checks and the full E2E run, then
 # a real install on a clean runner, the update from the latest release, a backup and its restore
 # check, and a short load test with the resource budget. Long runs (24 h, 72 h) are done on a server.
-# Every job runs on its own runner at the same time, and the E2E run is split in four, so a push is
-# checked in about ten minutes (decision 2026-12-21); a release waits for all of them.
+# Every job runs on its own runner at the same time, and the E2E run is split in six parts of about
+# the same length, so a push is checked in about ten minutes (decisions 2026-12-21, 2026-12-24); a
+# release waits for all of them. The load test and the ten minutes in 1 GB run each night and by
+# hand (nightly.yml), the hour in 1 GB and every operating system at a release (os-matrix.yml).
 name: ci
 
 on:
@@ -46,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -55,7 +57,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --reporter=line --shard=${{ matrix.shard }}/4
+      # the files are dealt by the time they take, not by their number (scripts/lib/e2e-shards.mjs)
+      - run: npx playwright test --reporter=line
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/6
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -169,15 +174,17 @@ jobs:
 
   # backups and restores, the panel's own and the panel's code against the agent, restic, Docker
   # and a PostgreSQL
-  # the real tests on two machines side by side (about 6 minutes each, 12 on one): `versions` takes
-  # the database versions and the backup scripts, `apps` every other real test, new ones included
+  # the real tests on three machines side by side (about 6 minutes each): `versions` takes the
+  # database versions and the backup scripts, `writes` the tests that write while a backup runs and
+  # the ones about power and memory, `apps` every other real test, new ones included. A real test
+  # that left itself out (its agent or engine was not there) fails the job: skipped is not passed
   data:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [versions, apps]
+        part: [versions, writes, apps]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -202,44 +209,14 @@ jobs:
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-          if [ "${{ matrix.part }}" = versions ]; then
-            sudo env PATH="$PATH" npm run test:real -- e2e-real/database-version e2e-real/backup-restore
-          else
-            sudo env PATH="$PATH" npm run test:real -- --exclude 'e2e-real/database-version*' --exclude 'e2e-real/backup-restore*'
-          fi
-
-  # everything heavy at once on the smallest server the documentation names: 1 GB, no swap
-  memory:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: sudo MINUTES=10 bash scripts/os-test/memory.sh
-
-  load:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 26
-          cache: npm
-      - run: npm ci
-      - name: Install this commit
-        run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
-      - name: Health
-        run: bash scripts/wait-health.sh
-      # five and a half minutes: the five-minute tasks are part of what an idle server pays (review).
-      # The idle budget before the load: right after it the panel has not given its memory back yet
-      - name: Resource budget
-        run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 330
-      - name: Short load test
-        run: sudo "$(command -v node)" scripts/soak.mjs --minutes 5 --workers 10 --streams 5 --transfers 2 --temp-user --json soak.json
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: install-results
-          path: soak.json
-          if-no-files-found: ignore
-          retention-days: 14
+          # the names below are patterns for the test runner, not for the shell
+          set -f
+          versions="database-version backup-restore"
+          writes="live-writes memory-mix stack-rollback power-cut"
+          case "${{ matrix.part }}" in
+            versions) set -- $(printf 'e2e-real/%s ' $versions) ;;
+            writes) set -- $(printf 'e2e-real/%s ' $writes) ;;
+            *) set -- $(printf -- "--exclude e2e-real/%s* " $versions $writes) ;;
+          esac
+          sudo env PATH="$PATH" npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
+          bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"

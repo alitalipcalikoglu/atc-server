@@ -11,6 +11,9 @@
 #   sudo bash scripts/install-rollback-check.sh [source dir]
 # ROLLBACK_CASES="1 2 3" runs only those cases (CI runs them on two machines at once).
 set -euo pipefail
+# a copy that could not be broken ends the check: without this a failure inside `$(broken ...)` went
+# on, and the unbroken copy was installed as if the installer had accepted a broken one
+shopt -s inherit_errexit
 SRC="$(cd "${1:-$(dirname "$0")/..}" && pwd)"
 APP_DIR=/opt/atc-server
 port="$(sed -n 's/^PORT=//p' /etc/atc-server/panel.env | head -1)"
@@ -28,14 +31,7 @@ broken() { # broken <case> <condition under which /api/health fails>
 	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
 		--exclude test-results --exclude playwright-report --exclude .git "$SRC/" "$dir/"
 	node -e 'const f=process.argv[1];const p=JSON.parse(require("fs").readFileSync(f));p.version="99.0.0-"+process.argv[2];require("fs").writeFileSync(f,JSON.stringify(p,null,"\t"))' "$dir/package.json" "$1"
-	node -e '
-		const f = process.argv[1], cond = process.argv[2];
-		const fs = require("fs");
-		const head = "export const GET: RequestHandler = async ({ url, getClientAddress }) => {";
-		const s = fs.readFileSync(f, "utf8");
-		if (!s.includes(head)) throw new Error("the health route changed: " + f);
-		fs.writeFileSync(f, s.replace(head, head + "\n\tif (" + cond + ") return json({ ok: false }, { status: 503 });"));
-		' "$dir/src/routes/api/health/+server.ts" "$2"
+	node "$SRC/scripts/lib/break-health.mjs" "$dir/src/routes/api/health/+server.ts" "$2"
 	printf '%s\n' "$dir"
 }
 want() { [[ " ${ROLLBACK_CASES:-1 2 3 4 5} " == *" $1 "* ]]; }

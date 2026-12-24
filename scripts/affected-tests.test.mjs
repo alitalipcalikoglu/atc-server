@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import {
 	BOOT_SPECS,
 	changedKeys,
+	changedLines,
+	FULL,
+	helperSpecs,
+	standInOps,
 	importers,
 	reach,
 	resolveImport,
@@ -73,7 +77,7 @@ describe('affected tests', () => {
 
 	it('runs everything when the shell itself changes', () => {
 		assert.equal(reach(['src/routes/(app)/+layout.svelte'], new Map()).full, true);
-		assert.equal(reach(['e2e/fixtures.ts'], new Map()).full, true);
+		assert.equal(reach(['e2e/global-setup.ts'], new Map()).full, true);
 		assert.equal(reach(['src/lib/components/ui/button/button.svelte'], new Map()).full, true);
 	});
 
@@ -139,5 +143,48 @@ describe('sweepGrep', () => {
 	it('leaves the other routes out', () => {
 		assert.ok(!grep.test(title('/apps/[id] is accessible and fits the screen on every tab')));
 		assert.ok(!grep.test(title('/server is accessible and fits the screen on every tab')));
+	});
+
+	// regression (2026-12-24): any helper of the browser tests counted as a whole-panel change, which
+	// the local gate leaves to CI: a change to how tests sign in was first tried there
+	it('follows a changed helper to the tests that use it, through other helpers too', () => {
+		const texts = {
+			'e2e/auth.ts': '',
+			'e2e/fixtures.ts': "import { signIn } from './auth.js';",
+			'e2e/fake-fs.ts': '',
+			'e2e/fake-agent.ts': "import { handleFs } from './fake-fs';",
+			'e2e/global-setup.ts': "import { startFakeAgent } from './fake-agent.js';",
+			'e2e/a.e2e.ts': "import { test } from './fixtures.js';",
+			'e2e/b.e2e.ts': "import { fakeUsers } from './fake-agent.js';",
+			'e2e/c.e2e.ts': "import { expect } from '@playwright/test';"
+		};
+		assert.deepEqual(helperSpecs(['e2e/auth.ts'], texts), ['e2e/a.e2e.ts']);
+		assert.deepEqual(helperSpecs(['e2e/fake-fs.ts'], texts), ['e2e/b.e2e.ts']);
+		assert.deepEqual(helperSpecs(['e2e/a.e2e.ts', 'src/x.ts'], texts), []);
+		assert.ok(FULL.some((re) => re.test('e2e/global-setup.ts')));
+		assert.ok(!FULL.some((re) => re.test('e2e/auth.ts')));
+		assert.ok(!FULL.some((re) => re.test('e2e/durations.json')));
+	});
+
+	it('names the agent operations a change to the stand-in agent touches', () => {
+		const text = [
+			'function handle(frame) {',
+			'	switch (frame.op) {',
+			"		case 'panel.config.set':",
+			'			return ok({',
+			'				ok: true',
+			'			});',
+			"		case 'users.list':",
+			'			return ok({ users: [] });',
+			'	}',
+			'}',
+			'export function other() {',
+			'	return 1;',
+			'}'
+		].join('\n');
+		assert.deepEqual(standInOps(text, [5]), ['panel.config.set']);
+		assert.deepEqual(standInOps(text, [7, 8]), ['users.list']);
+		assert.deepEqual(standInOps(text, [12]), []);
+		assert.deepEqual(changedLines('@@ -3,0 +4,2 @@ x\n+a\n+b\n@@ -9 +11 @@\n-a\n+b\n'), [4, 5, 11]);
 	});
 });
