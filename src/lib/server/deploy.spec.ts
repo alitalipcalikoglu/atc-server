@@ -476,7 +476,7 @@ describe('runDeploy', () => {
 			db
 		);
 		const { agent, calls } = fakeAgent();
-		const call = agent.call;
+		const call = agent.call.bind(agent);
 		agent.call = ((op: string, params: { path?: string }, o?: unknown) =>
 			op === 'runtime.install' || (op === 'fs.stat' && params.path?.includes('/runtimes/'))
 				? Promise.reject(new Error('no route to host'))

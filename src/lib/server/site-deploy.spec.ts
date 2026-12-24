@@ -221,7 +221,7 @@ describe('static site deploys', () => {
 		expect(currentSiteRelease('docs', db)).toBe(fresh);
 		// a link that cannot be read: nothing is removed, and the deploy stays failed
 		const blind = fakeAgent('swap');
-		const call = blind.agent.call;
+		const call = blind.agent.call.bind(blind.agent);
 		blind.agent.call = ((op: string, ...rest: unknown[]) =>
 			op === 'fs.realpath'
 				? Promise.reject(new Error('agent connection closed'))

@@ -297,7 +297,7 @@ describe('what the agent is given to write', () => {
 		delete process.env.ATC_E2E_FAKE_STATS;
 		const calls: Sent[] = [];
 		const { agent } = await import('#lib/server/agent/client.js');
-		const before = agent.call;
+		const before = agent.call.bind(agent);
 		agent.call = ((op: string, params: Sent) => {
 			if (op === 'tasks.sync') calls.push(params);
 			return Promise.resolve({ problems: [] });

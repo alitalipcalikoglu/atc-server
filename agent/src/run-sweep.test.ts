@@ -70,6 +70,9 @@ describe('what an ended agent left in its run folder', () => {
 		const stays = left('disk-222222222222', true);
 		mkdirSync(join(stays, 'mnt'));
 		writeFileSync(join(stays, 'mnt', 'a file on the remote disk'), 'x');
+		// making `mnt` touched the folder: it is an old one again (the test passed only while the
+		// clock was before START)
+		utimesSync(stays, new Date(START - 60_000), new Date(START - 60_000));
 		const mounts = new Set([join(comesOff, 'mnt'), join(stays, 'mnt'), '/mnt/disk-111111111111']);
 		const unmount = vi.fn((path: string) => {
 			// one of them does not come off (the server at its other end is gone)

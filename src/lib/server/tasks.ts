@@ -227,11 +227,11 @@ export function pieces<T>(list: readonly T[], max = SYNC_PIECE_BYTES): T[][] {
 	let size = 0;
 	for (const item of list) {
 		const n = Buffer.byteLength(JSON.stringify(item));
-		if (size + n > max && out[out.length - 1]!.length > 0) {
+		if (size + n > max && out[out.length - 1].length > 0) {
 			out.push([]);
 			size = 0;
 		}
-		out[out.length - 1]!.push(item);
+		out[out.length - 1].push(item);
 		size += n;
 	}
 	return out;
