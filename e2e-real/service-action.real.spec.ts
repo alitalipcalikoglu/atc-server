@@ -18,7 +18,8 @@ const systemctl = (...args: string[]): string => {
 	try {
 		return execFileSync('systemctl', args, { encoding: 'utf8' }).trim();
 	} catch (err) {
-		return String((err as { stdout?: unknown }).stdout ?? '').trim();
+		const out = (err as { stdout?: unknown }).stdout;
+		return typeof out === 'string' ? out.trim() : '';
 	}
 };
 
