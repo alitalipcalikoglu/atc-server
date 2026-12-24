@@ -71,6 +71,7 @@ import {
 	pullDatabaseDump,
 	SQLITE_COPIES,
 	sweepBackupLeftovers,
+	sweepRestoreFolders,
 	pulledDumps,
 	restoredSnapshots,
 	restoreFiles,
@@ -265,6 +266,82 @@ describe('backups', () => {
 		expect(pruneRuns(db, 5)).toBe(0);
 	});
 
+	// audit 2026-12-23: with a backup every night the window was full within weeks; the record of
+	// an opened backup went with the rest, and its folder stayed where nothing listed or removed it
+	it('keeps the record of an opened backup and of what still runs, however many came after', () => {
+		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
+		const add = (kind: string, status: 'ok' | 'running' | 'failed', d: number) =>
+			db
+				.insert(backupRun)
+				.values({ kind, trigger: 'manual', status, startedAt: at(d), log: '/r/a' })
+				.run();
+		add('restore', 'ok', 1);
+		add('restore', 'failed', 1);
+		add('backup', 'running', 1);
+		for (let i = 2; i < 12; i++) add('files', 'ok', i);
+		expect(pruneRuns(db, 5)).toBe(6);
+		expect(listRestores(db)).toHaveLength(1);
+		expect(
+			listRuns(50, db)
+				.map((r) => `${r.kind} ${r.status}`)
+				.slice(5)
+				.sort()
+		).toEqual(['backup running', 'restore ok']);
+	});
+
+	// audit 2026-12-23: the folder of a restore the panel ended in, and a whole one whose record
+	// an earlier release had pruned, were on the disk with nothing that showed them
+	it('removes half an opened backup and lists a whole one no record knows', async () => {
+		const day = 24 * 3_600_000;
+		const now = () => new Date('2026-12-24T12:00:00.000Z');
+		const entry = (name: string, type: string, age = 0) => ({
+			name,
+			type,
+			mtime: new Date(now().getTime() - age).toISOString()
+		});
+		const dir = RESTORE_DIR();
+		db.insert(backupRun)
+			.values({
+				kind: 'restore',
+				trigger: 'manual',
+				status: 'ok',
+				startedAt: 'x',
+				log: `${dir}/known`
+			})
+			.run();
+		const deleted: string[] = [];
+		const agent = {
+			call: (op: string, params: { paths?: string[] }) => {
+				if (op === 'fs.delete') deleted.push(...params.paths!);
+				return Promise.resolve(
+					op === 'fs.list'
+						? {
+								entries: [
+									entry('known', 'dir'),
+									entry('abcdef01-1.part', 'dir'),
+									entry('lost', 'dir', 40 * day),
+									entry('manifest-old.json', 'file', 2 * day),
+									entry('manifest-new.json', 'file')
+								]
+							}
+						: {}
+				);
+			}
+		} as unknown as AgentLike;
+		expect(await sweepRestoreFolders({ db, agent, now })).toEqual({
+			removed: [`${dir}/abcdef01-1.part`, `${dir}/manifest-old.json`],
+			adopted: [`${dir}/lost`]
+		});
+		expect(deleted).toEqual([`${dir}/abcdef01-1.part`, `${dir}/manifest-old.json`]);
+		expect(
+			listRestores(db)
+				.map((r) => r.log)
+				.sort()
+		).toEqual([`${dir}/known`, `${dir}/lost`]);
+		// a second look finds nothing to do
+		expect(await sweepRestoreFolders({ db, agent, now })).toMatchObject({ adopted: [] });
+	});
+
 	it('clears the run history but keeps running jobs and restores still on disk', async () => {
 		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
 		const rows: {
@@ -363,8 +440,8 @@ describe('backups', () => {
 		expect(opened().map((r) => r.log)).toEqual([first]);
 		calls.length = 0;
 		await done(restoreFiles(stored, snap, [], { ...deps, now: at(3) }, opened()));
-		expect(calls.map((c) => c.op)).toEqual(['restic.restore', 'fs.delete']);
-		expect(calls[1].params).toEqual({ paths: [first], recursive: true });
+		expect(calls.map((c) => c.op)).toEqual(['restic.restore', 'fs.rename', 'fs.delete']);
+		expect(calls[2].params).toEqual({ paths: [first], recursive: true });
 		expect(opened()).toHaveLength(1);
 		expect(opened()[0].log).not.toBe(first);
 

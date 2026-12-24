@@ -569,7 +569,7 @@ const savedServer = (name: string): Promise<SavedServer | null> =>
 	);
 
 /** Files in rclone's write cache that still wait for their upload. */
-async function pendingUploads(name: string): Promise<number> {
+export async function pendingUploads(name: string): Promise<number> {
 	const r = await exec(
 		'grep',
 		['-rlE', '"Dirty": *true', '--include=*', `${cacheDir(name)}/vfsMeta`],

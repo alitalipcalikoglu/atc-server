@@ -120,7 +120,13 @@ export const filesOps = {
 	'fs.transfer': {
 		// Job: streams `progress` { bytes, total }. Copies or moves to any disk; `to` is the new full path.
 		params: z.object({ from: absPath, to: absPath, move: z.boolean() }).strict(),
-		result: z.object({ ok: z.literal(true), bytes: nonNeg, files: nonNeg })
+		result: z.object({
+			ok: z.literal(true),
+			bytes: nonNeg,
+			files: nonNeg,
+			/** Entries whose owner, mode or times the target disk did not take, with the first reason. */
+			skipped: z.object({ count: nonNeg, reason: z.string() }).optional()
+		})
 	},
 	'fs.delete': {
 		params: z

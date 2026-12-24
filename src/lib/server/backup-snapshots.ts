@@ -57,7 +57,7 @@ import {
 	deleteDump,
 	listDatabases
 } from '#lib/server/databases.js';
-import { type Job, startJob } from '#lib/server/jobs.js';
+import { type Job, runningJob, startJob } from '#lib/server/jobs.js';
 import { type ResticSnapshot, resticSnapshot, type ResticPolicy } from '#lib/shared/agent/ops.js';
 import { type SetOf, manifestOf, seriesOf, retentionForget } from '#lib/server/backup-retention.js';
 import { z } from 'zod';
@@ -156,14 +156,18 @@ export function restoreFiles(
 		'backup.restore',
 		async (emit, signal) => {
 			const target = `${RESTORE_DIR()}/${copyName(snapshot, now())}`;
+			// under another name while it is written: what a panel that ends meanwhile leaves is
+			// known as half a restore by its name, and removed when the panel is back
+			const part = `${target}${PART}`;
 			const { result } = await inTurn(repo, emit, signal, () =>
 				recorded({ db, now, signal }, repo.id, 'restore', 'manual', async () => {
 					emit(`restore ${snapshot.slice(0, 8)} → ${target}`);
 					const r = await a.call(
 						'restic.restore',
-						{ repo: repo.spec, snapshot, target, include },
+						{ repo: repo.spec, snapshot, target: part, include },
 						{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 					);
+					await a.call('fs.rename', { from: part, to: target, overwrite: false });
 					return {
 						result: r,
 						record: {
@@ -177,7 +181,11 @@ export function restoreFiles(
 			).catch(async (e: unknown) => {
 				// half a restore is of no use and nothing would list it
 				await a
-					.call('fs.delete', { paths: [target], recursive: true }, { timeoutMs: UNLIMITED_MS })
+					.call(
+						'fs.delete',
+						{ paths: [part, target], recursive: true },
+						{ timeoutMs: UNLIMITED_MS }
+					)
 					.catch(() => undefined);
 				throw e;
 			});
@@ -210,6 +218,54 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 		db.delete(backupRun).where(eq(backupRun.id, run.id)).run();
 		return dir;
 	});
+}
+
+/** The end of the name of a folder a restore is still writing. */
+const PART = '.part';
+/** How long a list of parts written for a restore of one item may stay when nothing took it away. */
+const MANIFEST_KEPT_MS = 24 * 3_600_000;
+
+/**
+ * Panel start and every night: the folder of opened backups against the records. A folder that was
+ * still being written when the panel ended is removed; a whole one no record knows (the record was
+ * pruned by a release before 1.62.8) gets a record again, so that the list shows it and it can be
+ * deleted; a list of parts left by a restore of one item goes after a day. Nothing is touched while
+ * a backup is being opened. Audit 2026-12-23.
+ */
+export async function sweepRestoreFolders(
+	deps: Deps = {}
+): Promise<{ removed: string[]; adopted: string[] }> {
+	const { db, a, now } = depsOf(deps);
+	const out = { removed: [] as string[], adopted: [] as string[] };
+	if (fake() || runningJob('backup.restore')) return out;
+	const listed = await a.call('fs.list', { path: RESTORE_DIR(), hidden: true }).catch(() => null);
+	const known = new Set(listRestores(db).map((r) => r.log.split('\n')[0]));
+	for (const e of listed?.entries ?? []) {
+		const path = `${RESTORE_DIR()}/${e.name}`;
+		const old = now().getTime() - Date.parse(e.mtime) > MANIFEST_KEPT_MS;
+		const half = e.type === 'dir' && e.name.endsWith(PART);
+		if (half || (e.type === 'file' && e.name.startsWith('manifest-') && old)) {
+			await a
+				.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: UNLIMITED_MS })
+				.then(
+					() => void out.removed.push(path),
+					(err: unknown) => log.warn({ err, path }, 'backup: a leftover of a restore stays')
+				);
+		} else if (e.type === 'dir' && !known.has(path)) {
+			db.insert(backupRun)
+				.values({
+					kind: 'restore',
+					trigger: 'manual',
+					status: 'ok',
+					startedAt: e.mtime,
+					finishedAt: e.mtime,
+					log: path
+				})
+				.run();
+			out.adopted.push(path);
+		}
+	}
+	return out;
 }
 
 /** Finished restores still on disk: how many and the bytes under DATA_DIR/restores. */

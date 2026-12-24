@@ -223,7 +223,7 @@ export async function runTransfer(
 ): Promise<{ ok: true; bytes: number; files: number }> {
 	emit(`${params.from} -> ${params.to}`);
 	let last = -1;
-	return agent.call('fs.transfer', params, {
+	const r = await agent.call('fs.transfer', params, {
 		timeoutMs: UNLIMITED_MS,
 		signal,
 		onEvent: (event, data) => {
@@ -235,6 +235,12 @@ export async function runTransfer(
 			emit(`${pct}% · ${formatBytes(bytes)} / ${formatBytes(total)}`);
 		}
 	});
+	// said in the outcome: a move takes the source, and with it the only place they were kept
+	if (r.skipped)
+		emit(
+			`warning: the target disk did not keep the owner, mode or times of ${r.skipped.count} entries (${r.skipped.reason})`
+		);
+	return r;
 }
 
 export const DELETE_JOB = 'files.delete';

@@ -5,7 +5,7 @@ import type { DockerSource } from '#lib/server/backup-docker.js';
 import { type AgentLike } from '#lib/server/agent/client.js';
 import { backupHooks, PANEL_COPY, agentOf } from '#lib/server/backup-selection.js';
 import { backupRun } from '#lib/server/db/schema.js';
-import { desc, notInArray, and, ne, eq, or, isNull } from 'drizzle-orm';
+import { desc, notInArray, and, ne, eq, or, isNull, not } from 'drizzle-orm';
 import { dirname } from 'node:path';
 import { formatBytes } from '#lib/format.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -18,14 +18,28 @@ import { copyAside } from '#lib/server/db/care.js';
 import { type RunError, PARTIAL_TAG } from '#lib/backups.js';
 
 // ---- runs --------------------------------------------------------------------------------------
-/** Deletes every run record except the newest `keep` (the maintenance setting unless given). */
+/**
+ * Deletes every run record except the newest `keep` (the maintenance setting unless given), what
+ * still runs, and the finished restores: such a record is all that knows the folder of an opened
+ * backup. Audit 2026-12-23: with a backup every night the window was full within weeks, the record
+ * went, and the folder of tens of gigabytes stayed where nothing listed or removed it.
+ */
 export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns): number {
 	const newest = db
 		.select({ id: backupRun.id })
 		.from(backupRun)
 		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
 		.limit(keep);
-	return db.delete(backupRun).where(notInArray(backupRun.id, newest)).run().changes;
+	return db
+		.delete(backupRun)
+		.where(
+			and(
+				notInArray(backupRun.id, newest),
+				ne(backupRun.status, 'running'),
+				not(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok'))!)
+			)
+		)
+		.run().changes;
 }
 /** How many run records "clear history" would remove right now. */
 export function countClearableRuns(db: Db = getDb()): number {

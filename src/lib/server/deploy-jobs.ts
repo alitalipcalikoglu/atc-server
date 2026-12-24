@@ -9,7 +9,7 @@ import { runDeploy, type DeployKind, type DeployOutcome } from '#lib/server/depl
 import { uploadFromBody } from '#lib/server/files.js';
 import { log } from '#lib/server/log.js';
 import { invalidateListings } from '#lib/server/files-view.js';
-import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { JobConflictError, runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { runSiteDeploy } from '#lib/server/site-deploy.js';
 import { getSite, type SiteRow } from '#lib/server/sites.js';
 import { z } from 'zod';
@@ -172,9 +172,18 @@ export async function uploadAndDeploy(
 	id: string,
 	body: ReadableStream<Uint8Array>,
 	meta: { name: string; size: number; actor: string },
-	deps: { upload?: typeof uploadFromBody; start?: typeof startDeploy; agent?: AgentLike } = {}
+	deps: {
+		upload?: typeof uploadFromBody;
+		start?: typeof startDeploy;
+		agent?: AgentLike;
+		/** Throws when no deploy of this target can begin now; tests give their own. */
+		ready?: (target: DeployTarget, id: string) => void;
+	} = {}
 ): Promise<Job> {
 	const a = deps.agent ?? agent;
+	// Before the first byte is read: an archive of gigabytes was received whole and only then told
+	// that a deploy runs or that its target is gone (audit 2026-12-23).
+	(deps.ready ?? deployable)(target, id);
 	const path = archivePath(target, id, archiveName.parse(meta.name));
 	const dir = uploadsDir(target, id);
 	// made by root for root alone; a folder that is already there keeps what it is
@@ -194,6 +203,43 @@ export async function uploadAndDeploy(
 		await dropArchive(path, a);
 		throw e;
 	}
+}
+
+/** Throws when the target is gone, is being deleted, or has a deploy running or waiting. */
+export function deployable(target: DeployTarget, id: string): void {
+	if (!(target === 'app' ? getApp(id) : getSite(id))) throw new Error(`${target} not found`);
+	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
+	const kind = deployJobKind(target, id);
+	const running = runningJob(kind);
+	if (running) throw new JobConflictError(kind, running.id);
+}
+
+/**
+ * Panel start and every night: archives no deploy will take any more. One whose job was cancelled
+ * while it waited in the line, or whose panel ended before the job began, was removed only when the
+ * next archive for the same target came (audit 2026-12-23). Returns how many files went.
+ */
+export async function sweepDeployUploads(a: AgentLike = agent): Promise<number> {
+	if (fake()) return 0;
+	const top = await a.call('fs.list', { path: DEPLOY_UPLOADS, hidden: true }).catch(() => null);
+	let gone = 0;
+	for (const d of top?.entries ?? []) {
+		const named = /^(app|site)-(.+)$/.exec(d.name);
+		if (d.type !== 'dir' || !named) continue;
+		// its deploy runs or waits: the archive is in use
+		if (runningJob(deployJobKind(named[1] as DeployTarget, named[2]))) continue;
+		const dir = `${DEPLOY_UPLOADS}/${d.name}`;
+		const listed = await a.call('fs.list', { path: dir, hidden: true }).catch(() => null);
+		const files = (listed?.entries ?? []).filter((e) => e.type === 'file');
+		for (let i = 0; i < files.length; i += 500) {
+			const paths = files.slice(i, i + 500).map((e) => `${dir}/${e.name}`);
+			await a.call('fs.delete', { paths, recursive: false }).then(
+				() => (gone += paths.length),
+				(err: unknown) => log.warn({ err, dir }, 'deploy: waiting archives not removed')
+			);
+		}
+	}
+	return gone;
 }
 
 /** Archives of this target that no deploy took: the panel ended between the upload and its job. */

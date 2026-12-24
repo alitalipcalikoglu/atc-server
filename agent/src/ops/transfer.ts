@@ -3,6 +3,7 @@
 // written is removed again when anything fails, so a failed transfer changes nothing.
 import {
 	lchown,
+	link,
 	lstat,
 	readdir,
 	readlink,
@@ -18,9 +19,15 @@ import { roomAt } from '../../../src/lib/shared/disk-room.ts';
 import { mountPoints, mountsWithin } from '../mounts.ts';
 import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from '../pinned.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { exec } from '../exec.ts';
+import { currentSignal } from '../cancel.ts';
+import { mountPath, pendingUploads, remoteDiskNames } from './remote-disks.ts';
 
 type Item = { rel: string; st: Stats };
 export type TransferProgress = { bytes: number; total: number };
+/** Owners, modes or times the target disk did not take: how many entries, and the first reason. */
+export type Skipped = { count: number; reason: string };
+export type Transferred = { bytes: number; files: number; skipped?: Skipped };
 type Options = {
 	signal?: AbortSignal;
 	/** Asked before anything is written; a move that is a rename does not ask. */
@@ -30,23 +37,63 @@ type Options = {
 	forceCopy?: boolean;
 	/** Test hook: runs right before a listed file is opened to be read. */
 	between?: (src: string) => void | Promise<void>;
+	/** Test hook: runs when everything is copied, before the source of a move is looked at again. */
+	copied?: () => void | Promise<void>;
+	/** Makes the copy last on its disk before the source of a move goes; tests give their own. */
+	settle?: (target: string, signal?: AbortSignal) => Promise<void>;
 };
 
 const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? '';
-/** Network and FAT disks have no owners, modes or exact times: the content still counts as copied. */
-const UNSUPPORTED = new Set([
-	'EPERM',
-	'EACCES',
-	'ENOTSUP',
-	'EOPNOTSUPP',
-	'EINVAL',
-	'ENOSYS',
-	'EIO'
-]);
-const ifSupported = (p: Promise<void>): Promise<void> =>
-	p.catch((e: unknown) => {
-		if (!UNSUPPORTED.has(codeOf(e))) throw e;
-	});
+/**
+ * Network and FAT disks have no owners, modes or exact times: the content still counts as copied,
+ * and the answer says how many entries lost them. An error of the disk itself (EIO) is none of
+ * these: it ends the transfer (audit 2026-12-23: it was passed over like the rest, and a move then
+ * removed the source).
+ */
+const UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS']);
+
+/** How long uploads of a remote disk may make no progress before a move gives up on them. */
+export const UPLOAD_STALL_MS = 10 * 60_000;
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * The copy is on its disk, not only in the memory of the kernel; and on a disk mounted through
+ * rclone it has left the local cache for the server it belongs to. Audit 2026-12-23: the source of
+ * a move was removed right after the last write, and a power cut then left neither.
+ */
+export async function settleTarget(target: string, signal = currentSignal()): Promise<void> {
+	await exec('sync', ['-f', '--', target], { timeoutMs: 3_600_000, signal });
+	const disk = (await remoteDiskNames()).find((n) => `${target}/`.startsWith(`${mountPath(n)}/`));
+	if (!disk) return;
+	let left = await pendingUploads(disk);
+	let moved = Date.now();
+	while (left > 0) {
+		if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+		if (Date.now() - moved > UPLOAD_STALL_MS)
+			throw new Error(`${left} files still wait for their upload to ${disk}`);
+		await delay(2000);
+		const now = await pendingUploads(disk);
+		if (now < left) moved = Date.now();
+		left = now;
+	}
+}
+
+/** What differs between the tree as it was listed and as it is now; null when nothing does. */
+export function changedSince(before: readonly Item[], now: readonly Item[]): string | null {
+	const was = new Map(before.map((i) => [i.rel, i.st]));
+	for (const { rel, st } of now) {
+		const old = was.get(rel);
+		if (!old) return `${rel || '.'}: new`;
+		was.delete(rel);
+		if (old.isDirectory() !== st.isDirectory() || old.isFile() !== st.isFile())
+			return `${rel || '.'}: replaced`;
+		// writing into a folder changes its time: its entries say what changed
+		if (!st.isDirectory() && (old.size !== st.size || old.mtimeMs !== st.mtimeMs))
+			return `${rel || '.'}: written to`;
+	}
+	const [gone] = was.keys();
+	return gone === undefined ? null : `${gone || '.'}: removed`;
+}
 
 async function listTree(root: string, signal?: AbortSignal): Promise<Item[]> {
 	const items: Item[] = [];
@@ -67,8 +114,8 @@ export async function transfer(
 	from: string,
 	to: string,
 	move: boolean,
-	{ signal, room, onProgress, forceCopy = false, between }: Options = {}
-): Promise<{ bytes: number; files: number }> {
+	{ signal, room, onProgress, forceCopy = false, between, copied, settle }: Options = {}
+): Promise<Transferred> {
 	const source = resolve(from);
 	const target = resolve(to);
 	if (target === source) throw new AgentError('conflict', `${target}: already exists`);
@@ -102,7 +149,35 @@ export async function transfer(
 				if (codeOf(e) !== 'EXDEV') throw fsError(e, source);
 			}
 		}
-		const r = await copyInto(source, target, into, { move, signal, room, onProgress, between });
+		const seen: Item[] = [];
+		const r = await copyInto(source, target, into, {
+			move,
+			signal,
+			room,
+			onProgress,
+			between,
+			seen
+		});
+		if (out) {
+			await copied?.();
+			// What was written to the source since it was listed is not in the copy: a move of
+			// hours beside a running app. Audit 2026-12-23: the source went all the same, with the
+			// files made meanwhile, and the move counted as done.
+			const changed = changedSince(seen, await listTree(source, signal));
+			if (changed !== null) {
+				await removeIn(into, name).catch(() => undefined);
+				throw new AgentError(
+					'conflict',
+					`${source}: written to while it was being moved (${changed}); nothing was moved`
+				);
+			}
+			await (settle ?? settleTarget)(target, signal).catch((e: unknown) => {
+				throw new AgentError(
+					'exec_failed',
+					`copied to ${target}, but the copy is not safely on its disk yet, so the source was kept: ${e instanceof Error ? e.message : String(e)}`
+				);
+			});
+		}
 		if (out)
 			await removeIn(out, basename(source)).catch((e: unknown) => {
 				throw new AgentError(
@@ -128,19 +203,41 @@ export async function copyInto(
 	source: string,
 	target: string,
 	into: FileHandle,
-	{ move, signal, room, onProgress, between }: Options & { move: boolean }
-): Promise<{ bytes: number; files: number }> {
+	{
+		move,
+		signal,
+		room,
+		onProgress,
+		between,
+		seen
+	}: Options & { move: boolean; /** Filled with the tree as it was listed. */ seen?: Item[] }
+): Promise<Transferred> {
 	const name = basename(target);
 	const items = await listTree(source, signal).catch((e: unknown) => {
 		throw e instanceof AgentError ? e : fsError(e, source);
 	});
+	seen?.push(...items);
+	// What the copy takes on the disk: the blocks a file holds, not the size it shows (a disk
+	// image with holes), and a file with several names once. Audit 2026-12-23: both were counted
+	// in full, written in full, and a transfer with room enough was refused.
+	const linked = new Set<string>();
+	const taken = (st: Stats): number => {
+		if (!st.isFile()) return 0;
+		if (st.nlink > 1) {
+			const id = `${st.dev}:${st.ino}`;
+			if (linked.has(id)) return 0;
+			linked.add(id);
+		}
+		return Math.min(st.size, st.blocks * 512);
+	};
+	const needed = items.reduce((n, i) => n + taken(i.st), 0);
 	const total = items.reduce((n, i) => n + (i.st.isFile() ? i.st.size : 0), 0);
 	// some network disks report no size at all, a dead one nothing
 	const space = await roomAt(dirname(target));
-	if (space && space.free < total)
+	if (space && space.free < needed)
 		throw new AgentError('bad_request', `${dirname(target)}: not enough free space`);
 
-	await room?.(total);
+	await room?.(needed);
 
 	let bytes = 0;
 	let files = 0;
@@ -152,12 +249,30 @@ export async function copyInto(
 	let tree: HeldTree | null = null;
 	const folderOf = async (rel: string): Promise<FileHandle> =>
 		rel === '' ? into : tree!.folder(dirname(rel) === '.' ? '' : dirname(rel));
+	const skipped: Skipped = { count: 0, reason: '' };
+	const ifSupported = async (p: Promise<void>): Promise<boolean> => {
+		try {
+			await p;
+			return true;
+		} catch (e) {
+			if (!UNSUPPORTED.has(codeOf(e))) throw e;
+			skipped.reason ||= e instanceof Error ? e.message : String(e);
+			return false;
+		}
+	};
+	/** One entry counts once, whichever of owner, mode and time its disk did not take. */
+	const kept = (...taken: boolean[]): void => {
+		if (taken.includes(false)) skipped.count++;
+	};
+	/** The first name of each file that has several: the later ones are made as links to it. */
+	const firstOf = new Map<string, string>();
+	const zeros = Buffer.alloc(1024 * 1024);
 	const meta = async (entry: FileHandle, st: Stats): Promise<void> => {
 		// chown clears setuid bits, so the mode comes after it
-		await ifSupported(entry.chown(st.uid, st.gid));
-		await ifSupported(entry.chmod(st.mode & 0o7777));
+		const owner = await ifSupported(entry.chown(st.uid, st.gid));
+		const mode = await ifSupported(entry.chmod(st.mode & 0o7777));
 		// as seconds with their fraction: a Date holds whole milliseconds only
-		await ifSupported(entry.utimes(st.atimeMs / 1000, st.mtimeMs / 1000));
+		kept(owner, mode, await ifSupported(entry.utimes(st.atimeMs / 1000, st.mtimeMs / 1000)));
 	};
 	onProgress?.({ bytes, total });
 	try {
@@ -179,8 +294,29 @@ export async function copyInto(
 						: e;
 				});
 				created = true;
-				await ifSupported(lchown(held(dir, entry), st.uid, st.gid));
+				kept(await ifSupported(lchown(held(dir, entry), st.uid, st.gid)));
 			} else {
+				// a second name of a file that is copied already: a link to it, not the content again
+				const id = st.nlink > 1 && rel !== '' ? `${st.dev}:${st.ino}` : null;
+				const first = id === null ? undefined : firstOf.get(id);
+				if (first !== undefined) {
+					const made = await link(
+						held(await folderOf(first), basename(first)),
+						held(dir, entry)
+					).then(
+						() => true,
+						(e: unknown) => {
+							// a disk without links gets the content once more
+							if (!UNSUPPORTED.has(codeOf(e)) && codeOf(e) !== 'EMLINK') throw e;
+							return false;
+						}
+					);
+					if (made) {
+						files++;
+						continue;
+					}
+				}
+				if (id !== null && first === undefined) firstOf.set(id, rel);
 				await between?.(src);
 				// the file that was listed, itself: not what a link put there since points at
 				const input = await openSeen(src, st);
@@ -192,16 +328,22 @@ export async function copyInto(
 					// read and written through the two handles: a stream made from a handle keeps it open
 					// until the stream is gone
 					let size = 0;
+					let holes = false;
 					for (;;) {
 						if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
 						const { bytesRead } = await input.read(block, 0, block.length, null);
 						if (bytesRead === 0) break;
-						for (let off = 0; off < bytesRead;)
-							off += (await output.write(block, off, bytesRead - off)).bytesWritten;
+						// a stretch of nothing is left out and stays a hole in the copy
+						if (block.subarray(0, bytesRead).equals(zeros.subarray(0, bytesRead))) holes = true;
+						else
+							for (let off = 0; off < bytesRead;)
+								off += (await output.write(block, off, bytesRead - off, size + off)).bytesWritten;
 						size += bytesRead;
 						bytes += bytesRead;
 						onProgress?.({ bytes, total });
 					}
+					// a hole at the end is made by the length
+					if (holes) await output.truncate(size);
 					const [now, written] = [await input.stat(), await output.stat()];
 					if (move && (now.size !== size || now.mtimeMs !== st.mtimeMs))
 						throw new AgentError('conflict', `${src}: changed while it was being moved`);
@@ -230,7 +372,7 @@ export async function copyInto(
 	}
 	await tree?.close();
 	await top?.close();
-	return { bytes, files };
+	return { bytes, files, ...(skipped.count > 0 ? { skipped } : {}) };
 }
 
 defineOp('fs.transfer', async ({ from, to, move }, ctx) => {

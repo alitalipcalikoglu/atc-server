@@ -1,3 +1,4 @@
+import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
 import { building } from '$app/env';
 import { sequence, type Handle, type HandleServerError } from '@sveltejs/kit/hooks';
 import { asOrigin, asPageRead } from '#lib/server/page-read.js';
@@ -60,7 +61,8 @@ import {
 	closeInterruptedRuns,
 	ensureDefaultRepoOnBoot,
 	registerSchedules,
-	sweepBackupLeftovers
+	sweepBackupLeftovers,
+	sweepRestoreFolders
 } from '#lib/server/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
@@ -159,6 +161,16 @@ if (!building && !preflight) {
 			);
 			void endInterruptedStarts().catch((err: unknown) =>
 				log.error({ err }, 'backup: databases started for their dump not stopped')
+			);
+			void sweepRestoreFolders().then(
+				(r) =>
+					r.removed.length + r.adopted.length > 0 && log.warn(r, 'opened backups put in order'),
+				(err: unknown) => log.warn({ err }, 'opened backups not looked at')
+			);
+			// archives uploaded for a deploy that never began: no job of before this start is left
+			void sweepDeployUploads().then(
+				(n) => n > 0 && log.warn({ files: n }, 'deploy archives nothing waits for removed'),
+				(err: unknown) => log.warn({ err }, 'deploy archives not swept')
 			);
 			// half dumps and whole copies of SQLite files of a backup the panel ended in
 			void sweepBackupLeftovers().then(

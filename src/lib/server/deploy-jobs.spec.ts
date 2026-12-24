@@ -8,6 +8,7 @@ import {
 	archivePath,
 	deleteJobKind,
 	startDeploy,
+	sweepDeployUploads,
 	uploadAndDeploy
 } from './deploy-jobs.js';
 import type { AgentLike, DeployOutcome } from './deploy.js';
@@ -127,7 +128,7 @@ describe('deploy jobs', () => {
 				'blog',
 				new ReadableStream(),
 				{ name: 'v1.zip', size: 3, actor: 'admin' },
-				{ upload, start, agent }
+				{ upload, start, agent, ready: () => undefined }
 			);
 			expect(calls.map((c) => c.op)).toEqual([
 				'fs.mkdir',
@@ -168,7 +169,7 @@ describe('deploy jobs', () => {
 					'blog',
 					new ReadableStream(),
 					{ name: 'v2.zip', size: 3, actor: 'admin' },
-					{ upload: () => Promise.resolve(3), start, agent }
+					{ upload: () => Promise.resolve(3), start, agent, ready: () => undefined }
 				)
 			).rejects.toBeInstanceOf(JobConflictError);
 			const deleted = calls.filter((c) => c.op === 'fs.delete').map((c) => c.params);
@@ -178,6 +179,82 @@ describe('deploy jobs', () => {
 				recursive: false
 			});
 			expect(deleted).toHaveLength(2);
+		});
+
+		// audit 2026-12-23: the whole archive was received, and only then was it told that a
+		// deploy runs or that the target is gone
+		it('is not read at all when no deploy can begin', async () => {
+			const { agent, calls } = fakeAgent();
+			const upload = vi.fn(() => Promise.resolve(3));
+			const send = (id: string) =>
+				uploadAndDeploy(
+					'site',
+					id,
+					new ReadableStream(),
+					{ name: 'v1.zip', size: 3, actor: 'admin' },
+					{ upload, agent }
+				);
+			await expect(send('nobody')).rejects.toThrow('site not found');
+			let release: (() => void) | undefined;
+			const runners = {
+				app: vi.fn(),
+				site: vi.fn(async () => {
+					await new Promise<void>((r) => (release = r));
+					return okOutcome;
+				})
+			};
+			startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
+			await settle();
+			await expect(send('blog')).rejects.toBeInstanceOf(JobConflictError);
+			expect(upload).not.toHaveBeenCalled();
+			expect(calls).toEqual([]);
+			release!();
+			await settle();
+		});
+
+		// audit 2026-12-23: an archive whose job was cancelled in the line, or whose panel ended
+		// before the job began, stayed until the next upload for the same target
+		it('goes at the start of the panel and every night when no deploy waits for it', async () => {
+			const file = (name: string) => ({ name, type: 'file', mtime: new Date().toISOString() });
+			const dirs = ['site-blog', 'app-shop', 'notes'].map((name) => ({ name, type: 'dir' }));
+			const calls: Call[] = [];
+			const agent = {
+				call: (op: string, params: { path?: string }) => {
+					calls.push({ op, params });
+					if (op !== 'fs.list') return Promise.resolve({ ok: true });
+					return Promise.resolve({
+						entries:
+							params.path === '/var/cache/atc-server/deploy-uploads'
+								? [...dirs, file('stray.zip')]
+								: [file('a.zip'), file('b.tgz'), { name: 'sub', type: 'dir' }]
+					});
+				}
+			} as unknown as AgentLike;
+			// the deploy of the site waits or runs: its archive is in use
+			let release: (() => void) | undefined;
+			const runners = {
+				app: vi.fn(),
+				site: vi.fn(async () => {
+					await new Promise<void>((r) => (release = r));
+					return okOutcome;
+				})
+			};
+			startDeploy('site', 'blog', { kind: 'git', actor: 'admin' }, runners);
+			await settle();
+			expect(await sweepDeployUploads(agent)).toBe(2);
+			const deleted = () => calls.filter((c) => c.op === 'fs.delete').map((c) => c.params);
+			expect(deleted()).toEqual([
+				{
+					paths: ['a.zip', 'b.tgz'].map(
+						(n) => `/var/cache/atc-server/deploy-uploads/app-shop/${n}`
+					),
+					recursive: false
+				}
+			]);
+			release!();
+			await settle();
+			calls.length = 0;
+			expect(await sweepDeployUploads(agent)).toBe(4);
 		});
 
 		it('is removed when its deploy is over, whatever became of it', async () => {

@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
 import { keepReserve } from '#lib/server/db/reserve.js';
 import { trimAudit } from '#lib/server/audit.js';
 import { flushGuests } from '#lib/server/audit-guest.js';
@@ -12,7 +13,7 @@ import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { and, count, eq, inArray, lt, min, ne } from 'drizzle-orm';
 import { pruneLoginAttempts } from '#lib/server/auth/login.js';
-import { pruneRuns } from '#lib/server/backups.js';
+import { pruneRuns, sweepRestoreFolders } from '#lib/server/backups.js';
 import { sweepViews } from '#lib/server/archive.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
@@ -314,6 +315,16 @@ export function registerMaintenance(db: Db = getDb()): void {
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'prepared backup copies not swept');
 		}
+		// opened backups: half ones go, whole ones no record knows are listed again
+		await sweepRestoreFolders().then(
+			(r) => r.removed.length + r.adopted.length > 0 && log.info(r, 'opened backups put in order'),
+			(err: unknown) => log.warn({ err: (err as Error).message }, 'opened backups not looked at')
+		);
+		// archives that were uploaded for a deploy that never took them
+		await sweepDeployUploads().then(
+			(n) => n > 0 && log.info({ files: n }, 'deploy archives nothing waits for removed'),
+			(err: unknown) => log.warn({ err: (err as Error).message }, 'deploy archives not swept')
+		);
 		// the panel's own minute rows: a week is kept
 		await pruneSelf().catch((err: unknown) =>
 			log.warn({ err: (err as Error).message }, 'self samples not pruned')
