@@ -1105,7 +1105,7 @@ ownTest(
 		await expect(unproven).toHaveCount(0);
 		expect(stored().clientCa).toContain('-----BEGIN CERTIFICATE-----');
 
-		await page.getByRole('button', { name: 'Düzenle…' }).click();
+		await page.getByTestId('proxy-ranges').getByRole('button', { name: 'Düzenle…' }).click();
 		await dialog.getByRole('textbox').fill('0.0.0.0/0');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('Bu kadar geniş bir ağa güvenilemez');
@@ -1132,7 +1132,7 @@ ownTest(
 		await choose('Hiçbir zaman');
 		await expect(cloudflare).toContainText("Cloudflare'e güvenilmiyor");
 		await expect(unproven).toHaveCount(0);
-		await page.getByRole('button', { name: 'Düzenle…' }).click();
+		await page.getByTestId('proxy-ranges').getByRole('button', { name: 'Düzenle…' }).click();
 		await dialog.getByRole('textbox').fill('');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toBeHidden();

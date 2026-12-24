@@ -130,25 +130,27 @@
 			{/snippet}
 		</SettingRow>
 	</div>
-	<SettingRow
-		label={m.sites_proxy_ranges()}
-		description={proxies.ranges.length
-			? m.sites_proxy_ranges_count({ count: proxies.ranges.length })
-			: m.sites_proxy_ranges_none()}
-	>
-		{#snippet control()}
-			<Button
-				variant="secondary"
-				class="tap"
-				onclick={() => {
-					ranges = proxies.ranges.join('\n');
-					editing = true;
-				}}
-			>
-				{m.siterules_edit()}
-			</Button>
-		{/snippet}
-	</SettingRow>
+	<div data-testid="proxy-ranges">
+		<SettingRow
+			label={m.sites_proxy_ranges()}
+			description={proxies.ranges.length
+				? m.sites_proxy_ranges_count({ count: proxies.ranges.length })
+				: m.sites_proxy_ranges_none()}
+		>
+			{#snippet control()}
+				<Button
+					variant="secondary"
+					class="tap"
+					onclick={() => {
+						ranges = proxies.ranges.join('\n');
+						editing = true;
+					}}
+				>
+					{m.siterules_edit()}
+				</Button>
+			{/snippet}
+		</SettingRow>
+	</div>
 </SectionCard>
 
 <SectionCard title={m.sites_caddy_title()} description={m.sites_caddy_desc()}>
