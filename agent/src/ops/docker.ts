@@ -30,14 +30,19 @@ defineOp('docker.status', async () => {
 			ContainersRunning: number;
 			Images: number;
 			ServerVersion: string;
+			DockerRootDir?: string;
 		}>(await api('GET', '/info'));
+		const dataRoot = info.DockerRootDir?.startsWith('/')
+			? info.DockerRootDir.replace(/\/+$/, '') || undefined
+			: undefined;
 		return {
 			installed: true,
 			running: true,
 			version: info.ServerVersion,
 			apiVersion: v,
 			containers: { total: info.Containers, running: info.ContainersRunning },
-			images: info.Images
+			images: info.Images,
+			...(dataRoot ? { dataRoot } : {})
 		};
 	} catch {
 		return { installed: true, running: false, version: null, apiVersion: null, ...empty };

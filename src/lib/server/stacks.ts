@@ -92,13 +92,18 @@ export async function readCompose(row: StackRow): Promise<string> {
 	return r.content;
 }
 
-async function writeCompose(dir: string, yaml: string, env?: string): Promise<void> {
+async function writeCompose(
+	dir: string,
+	yaml: string,
+	env?: string,
+	via: AgentLike = agent
+): Promise<void> {
 	if (fake()) return;
-	await agent
+	await via
 		.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 })
 		.catch(() => undefined);
 	if (env !== undefined)
-		await agent.call(
+		await via.call(
 			'fs.write',
 			{
 				path: `${dir}/${STACK_ENV}`,
@@ -109,7 +114,7 @@ async function writeCompose(dir: string, yaml: string, env?: string): Promise<vo
 			},
 			{ timeoutMs: 20_000 }
 		);
-	await agent.call(
+	await via.call(
 		'fs.write',
 		{
 			path: `${dir}/${STACK_FILE}`,
@@ -138,7 +143,9 @@ export async function stackImages(
 
 export async function validateCompose(
 	row: Pick<StackRow, 'name' | 'dir'>,
-	yaml: string
+	yaml: string,
+	/** `file`, `envFile`: the files in the folder to judge, when not the ones in use. */
+	opts: { via?: AgentLike; file?: string; envFile?: string } = {}
 ): Promise<void> {
 	if (composeServices(yaml).length === 0)
 		throw new StackError('invalid', 'the file defines no services');
@@ -148,9 +155,16 @@ export async function validateCompose(
 		return;
 	}
 	try {
-		await agent.call(
+		await (opts.via ?? agent).call(
 			'docker.compose',
-			{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'config', removeVolumes: false },
+			{
+				project: row.name,
+				dir: row.dir,
+				file: opts.file ?? STACK_FILE,
+				verb: 'config',
+				removeVolumes: false,
+				...(opts.envFile ? { envFile: opts.envFile } : {})
+			},
 			{ timeoutMs: 60_000 }
 		);
 	} catch (e) {
@@ -166,16 +180,30 @@ export async function validateCompose(
  * Creates the directory and file (and the `.env` when given); the caller starts `up` as a job
  * afterwards. A file the agent refuses leaves no directory behind.
  */
-export async function createStack(name: string, yaml: string, env?: string): Promise<StackRow> {
+export async function createStack(
+	name: string,
+	yaml: string,
+	env?: string,
+	via: AgentLike = agent
+): Promise<StackRow> {
 	if (getDb().select().from(stack).where(eq(stack.name, name)).get())
 		throw new StackError('exists', `stack ${name} exists`);
 	const dir = `${STACKS_DIR()}/${name}`;
-	await writeCompose(dir, yaml, env);
+	// a folder that was there before this call is somebody's: it is not removed with a refused file
+	const made =
+		!fake() &&
+		(await via.call('fs.stat', { path: dir }, { timeoutMs: 20_000 }).then(
+			() => false,
+			(e: unknown) => (e as { code?: string }).code === 'not_found'
+		));
 	try {
-		await validateCompose({ name, dir }, yaml);
+		await writeCompose(dir, yaml, env, via);
+		await validateCompose({ name, dir }, yaml, { via });
 	} catch (e) {
-		if (!fake() && env !== undefined)
-			await agent
+		// with or without an `.env`: the panel's own form gives none, and every refused stack left
+		// its folder behind (audit 2026-12-23)
+		if (made)
+			await via
 				.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 60_000 })
 				.catch(() => undefined);
 		throw e;
@@ -188,44 +216,44 @@ export async function createStack(name: string, yaml: string, env?: string): Pro
 }
 
 /** Rewrites the file (and the `.env` when given) after validating it; the caller starts `up`. */
-export async function updateStack(row: StackRow, yaml: string, env?: string): Promise<void> {
+export async function updateStack(
+	row: StackRow,
+	yaml: string,
+	env?: string,
+	via: AgentLike = agent
+): Promise<void> {
 	if (fake()) {
 		await validateCompose(row, yaml);
 		fakeCompose().set(row.name, yaml);
 	} else {
 		// validate against a temp copy so a broken edit never replaces the running file
 		// a name of its own: a file of the user's is never written over
-		const file = `.compose-new-${randomBytes(6).toString('hex')}.yaml`;
-		const tmp = `${row.dir}/${file}`;
-		await agent.call(
-			'fs.write',
-			{ path: tmp, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
-			{ timeoutMs: 20_000 }
-		);
+		const mark = randomBytes(6).toString('hex');
+		const file = `.compose-new-${mark}.yaml`;
+		// The new file is judged with the new values, not with those of the `.env` in use: a file
+		// that needs a variable the update brings was refused, and one that only passed with the old
+		// values replaced the running file (audit 2026-12-23).
+		const envFile = env === undefined ? undefined : `.env-new-${mark}`;
+		const temps = [file, ...(envFile ? [envFile] : [])].map((f) => `${row.dir}/${f}`);
 		try {
-			await agent.call(
-				'docker.compose',
-				{
-					project: row.name,
-					dir: row.dir,
-					file,
-					verb: 'config',
-					removeVolumes: false
-				},
-				{ timeoutMs: 60_000 }
+			await via.call(
+				'fs.write',
+				{ path: temps[0]!, content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
+				{ timeoutMs: 20_000 }
 			);
-		} catch (e) {
-			const err = e as { code?: string; message?: string };
-			throw new StackError(
-				err.code === 'forbidden' ? 'forbidden' : 'invalid',
-				err.message ?? 'compose file rejected'
-			);
+			if (envFile && env !== undefined)
+				await via.call(
+					'fs.write',
+					{ path: temps[1]!, content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
+					{ timeoutMs: 20_000 }
+				);
+			await validateCompose(row, yaml, { via, file, envFile });
 		} finally {
-			await agent
-				.call('fs.delete', { paths: [tmp], recursive: false }, { timeoutMs: 20_000 })
+			await via
+				.call('fs.delete', { paths: temps, recursive: false }, { timeoutMs: 20_000 })
 				.catch(() => undefined);
 		}
-		await writeCompose(row.dir, yaml, env);
+		await writeCompose(row.dir, yaml, env, via);
 	}
 	getDb()
 		.update(stack)
@@ -234,11 +262,29 @@ export async function updateStack(row: StackRow, yaml: string, env?: string): Pr
 		.run();
 }
 
+/**
+ * The folders images and containers fill. Docker's own is asked from Docker: with `data-root` on
+ * another disk the room was looked for on the wrong one, so a stack was refused for a full system
+ * disk it does not write to, or started without a word on a full data disk (audit 2026-12-23).
+ */
+export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
+	const root = await via.call('docker.status', {}, { timeoutMs: 20_000 }).then(
+		(s) => s.dataRoot,
+		() => undefined
+	);
+	return [root ?? '/var/lib/docker', '/var/lib/containerd'];
+}
+
 /** Runs one compose verb as a job whose lines are the compose output. */
-export function stackJob(row: StackRow, verb: StackVerb, removeVolumes = false): Job {
+export function stackJob(
+	row: StackRow,
+	verb: StackVerb,
+	removeVolumes = false,
+	via: AgentLike = agent
+): Job {
 	return startJob(
 		`${STACK_JOB}:${row.name}`,
-		(emit) => runStack(row, verb, removeVolumes, emit).finally(followContainers),
+		(emit) => runStack(row, verb, removeVolumes, emit, via).finally(followContainers),
 		{ exclusive: true }
 	);
 }
@@ -247,16 +293,18 @@ async function runStack(
 	row: StackRow,
 	verb: StackVerb,
 	removeVolumes: boolean,
-	emit: (line: string) => void
+	emit: (line: string) => void,
+	via: AgentLike
 ): Promise<{ ok: true }> {
 	// new images only take effect once the containers are recreated; `up` touches just the changed ones
 	const steps = verb === 'update' ? (['pull', 'up'] as const) : ([verb] as const);
 	// `up` brings and builds images too
-	if (verb === 'update' || verb === 'up') await needRoom('/var/lib/docker', '/var/lib/containerd');
+	if ((verb === 'update' || verb === 'up') && !fake())
+		await needRoom(...(await dockerFolders(via)));
 	for (const step of steps) {
 		emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
 		if (!fake())
-			await agent.call(
+			await via.call(
 				'docker.compose',
 				{ project: row.name, dir: row.dir, file: STACK_FILE, verb: step, removeVolumes },
 				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }

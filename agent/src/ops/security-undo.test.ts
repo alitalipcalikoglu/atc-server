@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
 	restarts: [] as boolean[],
 	restartFails: false,
 	opened: [] as number[],
+	/** What `fail2ban-client -t` and `reload` say, and what was asked of it. */
+	jail: { refuses: '', reloadFails: false, asked: [] as string[] },
 	firewall: {
 		active: true,
 		rules: [] as {
@@ -29,6 +31,28 @@ const host = vi.hoisted(() => ({
 		tagged: [] as { action: 'allow' | 'deny'; port: number; proto: 'tcp'; iface?: string }[]
 	}
 }));
+// fail2ban is not on the machine of the test: its client answers from here
+vi.mock('../exec.ts', async (actual) => {
+	const real = await actual<typeof import('../exec.ts')>();
+	const said = (code: number, stderr = '') => Promise.resolve({ code, stdout: '', stderr });
+	return {
+		...real,
+		exec: ((cmd: string, args: string[], opts?: object) => {
+			if (cmd === 'systemctl') {
+				host.jail.asked.push(`systemctl ${args.join(' ')}`);
+				return host.jail.reloadFails && args[0] === 'restart'
+					? Promise.reject(new Error('fail2ban.service failed'))
+					: said(0);
+			}
+			if (cmd !== 'fail2ban-client') return real.exec(cmd, args, opts);
+			host.jail.asked.push(args.join(' '));
+			if (args[0] === '-t') return host.jail.refuses ? said(255, host.jail.refuses) : said(0);
+			if (args[0] === 'reload' && host.jail.reloadFails)
+				return Promise.reject(new Error('reload failed'));
+			return said(0);
+		}) as typeof real.exec
+	};
+});
 // the files of the system are somewhere else here: written through the stand-in below
 vi.mock('../os/system-file.ts', () => import('../os/system-file.fake.ts'));
 vi.mock('node:fs/promises', async (actual) => {
@@ -179,6 +203,7 @@ beforeEach(async () => {
 		readFileSync(join(host.root, 'key.pub'))
 	);
 	Object.assign(host, { restarts: [], restartFails: false, opened: [] });
+	host.jail = { refuses: '', reloadFails: false, asked: [] };
 	host.firewall = {
 		active: true,
 		rules: [],
@@ -334,5 +359,41 @@ describe('firewall changes on trial', () => {
 		host.firewall.addFails = true;
 		await expect(callOp('firewall.rule.add', deny)).rejects.toThrow('ufw: bad rule');
 		expect((await status()).undo).toBeUndefined();
+	});
+});
+
+// audit 2026-12-23: SSH put its file back when it was refused, fail2ban did not
+describe('fail2ban settings that are refused', () => {
+	const jail = () => {
+		const file = join(host.root, 'etc/fail2ban/jail.d/atc.local');
+		return existsSync(file) ? readFileSync(file, 'utf8') : null;
+	};
+	const settings = { maxretry: 5, findtime: '10m', bantime: '1h', ignoreip: [] };
+
+	it('leave the file as it was: the one of before, or none', async () => {
+		host.jail.refuses = 'ERROR: bad value';
+		await expect(callOp('fail2ban.config.set', settings)).rejects.toThrow('bad value');
+		expect(jail()).toBeNull();
+		expect(host.jail.asked).not.toContain('reload');
+
+		host.jail.refuses = '';
+		await callOp('fail2ban.config.set', settings);
+		const kept = jail();
+		expect(kept).toContain('maxretry = 5');
+		expect(host.jail.asked).toContain('reload');
+
+		host.jail.refuses = 'ERROR: bad value';
+		await expect(callOp('fail2ban.config.set', { ...settings, maxretry: 9 })).rejects.toThrow();
+		expect(jail()).toBe(kept);
+	});
+
+	it('are taken back too when the service does not come up with them', async () => {
+		await callOp('fail2ban.config.set', settings);
+		const kept = jail();
+		host.jail.reloadFails = true;
+		await expect(callOp('fail2ban.config.set', { ...settings, maxretry: 9 })).rejects.toThrow(
+			'fail2ban.service failed'
+		);
+		expect(jail()).toBe(kept);
 	});
 });

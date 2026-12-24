@@ -7,6 +7,8 @@ const host = vi.hoisted(() => ({
 	config: {},
 	/** Whether the Compose at hand knows `!override` in a second file. */
 	overrides: true,
+	/** The file of the stack does not parse. */
+	broken: false,
 	asked: [] as { args: string[]; input?: string }[],
 	ran: [] as { args: string[]; input?: string }[]
 }));
@@ -39,6 +41,8 @@ function together(config: Stack, second: string): Stack {
 vi.mock('../exec.ts', () => ({
 	exec: (_cmd: string, args: string[], opts: { input?: string } = {}) => {
 		host.asked.push({ args, input: opts.input });
+		if (host.broken && args.includes('config'))
+			return Promise.reject(new Error('yaml: line 4: did not find expected key'));
 		const config =
 			opts.input === undefined ? host.config : together(host.config as Stack, opts.input);
 		return Promise.resolve({
@@ -97,6 +101,7 @@ const call = {
 beforeEach(() => {
 	host.config = STACK;
 	host.overrides = true;
+	host.broken = false;
 	host.asked = [];
 	host.ran = [];
 });
@@ -174,7 +179,7 @@ describe('published ports that name no address', () => {
 		const r = await callOp('docker.compose', { ...call, verb: 'config' });
 		expect(r.loopback).toHaveLength(4);
 		expect(host.ran).toEqual([]);
-		for (const verb of ['pull', 'restart', 'down'] as const) {
+		for (const verb of ['pull'] as const) {
 			host.ran = [];
 			const quiet = await callOp('docker.compose', { ...call, verb });
 			expect(quiet.loopback).toBeUndefined();
@@ -214,5 +219,68 @@ describe('published ports that name no address', () => {
 		const probe = host.asked.find((a) => a.input !== undefined);
 		expect(probe!.args).toEqual(expect.arrayContaining(['-f', '-', 'config', '--format', 'json']));
 		expect(probe!.input).toBe(bindLoopback(STACK).override);
+	});
+});
+
+// audit 2026-12-23: every verb read and judged the file first, so a stack whose file had come to be
+// refused, or no longer parsed, could not be stopped or removed
+describe('a stack whose file is refused or broken', () => {
+	const refused = { services: { a: { image: 'x', privileged: true } } };
+	const byName = ['compose', '-p', 'shop', '--progress', 'plain'];
+
+	it('is judged with the values of another file when one is named', async () => {
+		await callOp('docker.compose', { ...call, verb: 'config', envFile: '.env-new-0a1b' });
+		expect(host.asked[0]!.args.slice(0, 9)).toEqual([
+			'compose',
+			'-p',
+			'shop',
+			'--project-directory',
+			'/srv/stacks/shop',
+			'--env-file',
+			'/srv/stacks/shop/.env-new-0a1b',
+			'-f',
+			'/srv/stacks/shop/compose.yaml'
+		]);
+		await expect(
+			callOp('docker.compose', { ...call, verb: 'config', envFile: '../x' })
+		).rejects.toThrow();
+	});
+
+	it('is not made or started, and its images are not brought', async () => {
+		host.config = refused;
+		for (const verb of ['up', 'create', 'pull', 'config'] as const)
+			await expect(callOp('docker.compose', { ...call, verb })).rejects.toMatchObject({
+				code: 'forbidden'
+			});
+		host.broken = true;
+		await expect(callOp('docker.compose', { ...call, verb: 'up' })).rejects.toMatchObject({
+			code: 'bad_request'
+		});
+		expect(host.ran).toEqual([]);
+	});
+
+	it('is still stopped, removed, started again and listed: by the name of its project', async () => {
+		for (const state of [
+			{ config: refused, broken: false },
+			{ config: STACK, broken: true }
+		]) {
+			host.config = state.config;
+			host.broken = state.broken;
+			host.ran = [];
+			host.asked = [];
+			await callOp('docker.compose', { ...call, verb: 'down', removeVolumes: true });
+			await callOp('docker.compose', { ...call, verb: 'down' });
+			await callOp('docker.compose', { ...call, verb: 'restart' });
+			expect(host.ran.map((r) => r.args)).toEqual([
+				[...byName, 'down', '-v'],
+				[...byName, 'down'],
+				[...byName, 'restart']
+			]);
+			await callOp('docker.compose', { ...call, verb: 'ps' });
+			// the file was not read for any of them
+			expect(host.asked.map((a) => a.args)).toEqual([
+				[...byName, 'ps', '--all', '--format', 'json']
+			]);
+		}
 	});
 });

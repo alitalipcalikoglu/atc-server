@@ -342,6 +342,24 @@ export async function keepSomebodyIn(change: SshChange): Promise<void> {
 		});
 }
 
+/**
+ * Puts a settings file of the system in place to be tried, and gives the way back to what was there
+ * before (no file, when there was none). Whoever tries it calls that when the service refuses the
+ * file or does not come up with it: the service runs on with the old settings then, and a file on
+ * disk that says otherwise would be what its next start reads.
+ */
+async function writeOnTrial(
+	path: string,
+	content: string
+): Promise<{ previous: string | null; restore: () => Promise<void> }> {
+	const previous = await readFile(path, 'utf8').catch(() => null);
+	await writeRootFile(path, content);
+	return {
+		previous,
+		restore: () => (previous === null ? rm(path, { force: true }) : writeRootFile(path, previous))
+	};
+}
+
 async function writeRootFile(path: string, content: string, mode = 0o644): Promise<void> {
 	await writeDurable(path, content, { mode });
 }
@@ -539,10 +557,7 @@ defineOp('ssh.config.set', async (p) => {
 			reason: 'ssh_lockout'
 		});
 	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
-	const previous = await readFile(SSHD_DROPIN, 'utf8').catch(() => null);
-	await writeRootFile(SSHD_DROPIN, sshdDropin(next));
-	const restore = () =>
-		previous === null ? rm(SSHD_DROPIN, { force: true }) : writeRootFile(SSHD_DROPIN, previous);
+	const { previous, restore } = await writeOnTrial(SSHD_DROPIN, sshdDropin(next));
 	const test = await sshd(['-t'], { okCodes: [0, 255] });
 	if (test.code !== 0) {
 		await restore();
@@ -724,11 +739,24 @@ defineOp('fail2ban.set', async ({ active }) => {
 defineOp('fail2ban.config.set', async (c) => {
 	const { ports } = await sshdConfig();
 	await mkdir('/etc/fail2ban/jail.d', { recursive: true });
-	await writeRootFile(JAIL_FILE, jailLocal(c, ports));
+	// audit 2026-12-23: a refused file stayed on disk while the service ran on with the old one, and
+	// its next start would not have come up
+	const { restore } = await writeOnTrial(JAIL_FILE, jailLocal(c, ports));
 	const test = await exec('fail2ban-client', ['-t'], { timeoutMs: 30_000, okCodes: [0, 255] });
-	if (test.code !== 0)
+	if (test.code !== 0) {
+		await restore();
 		throw new AgentError('bad_request', `fail2ban rejected the config: ${test.stderr.trim()}`);
-	await reloadFail2ban();
+	}
+	try {
+		await reloadFail2ban();
+	} catch (e) {
+		// it did not come up with the new file: back to the one it ran with, and up again
+		await restore();
+		await reloadFail2ban().catch((err: unknown) =>
+			log.error({ err }, 'fail2ban: not running after its settings were put back')
+		);
+		throw e;
+	}
 	// an address put on the list is let in now, not only from its next ban on
 	for (const ip of c.ignoreip.filter((a) => !a.includes('/')))
 		await exec('fail2ban-client', ['unban', ip], { timeoutMs: 15_000, okCodes: [0, 255] });

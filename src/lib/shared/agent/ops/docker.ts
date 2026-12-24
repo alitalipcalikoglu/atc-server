@@ -22,7 +22,9 @@ export const dockerOps = {
 			version: z.string().nullable(),
 			apiVersion: z.string().nullable(),
 			containers: z.object({ total: nonNeg, running: nonNeg }),
-			images: nonNeg
+			images: nonNeg,
+			/** Docker's data folder (`data-root`) as Docker says it; absent while it does not answer. */
+			dataRoot: absPath.optional()
 		})
 	},
 	'docker.install': {
@@ -385,7 +387,15 @@ export const dockerOps = {
 					.default('compose.yaml'),
 				/** `create`: the containers and volumes are made but nothing starts. */
 				verb: z.enum(['up', 'create', 'down', 'pull', 'restart', 'ps', 'config']),
-				removeVolumes: z.boolean().default(false)
+				removeVolumes: z.boolean().default(false),
+				/**
+				 * A file in `dir` whose variables are used in place of those of `.env`: a file is judged
+				 * together with the values it is about to get.
+				 */
+				envFile: z
+					.string()
+					.regex(/^[A-Za-z0-9._-]{1,80}$/)
+					.optional()
 			})
 			.strict(),
 		// `loopback`: published ports that name no address ("<service> <port>/<protocol>"); `up` and

@@ -187,7 +187,7 @@ export function composeStates(
 	});
 }
 
-defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, ctx) => {
+defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, envFile }, ctx) => {
 	/** `more`: a second file follows on the standard input. */
 	const files = (more: boolean) => [
 		'compose',
@@ -195,6 +195,7 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		project,
 		'--project-directory',
 		dir,
+		...(envFile ? ['--env-file', `${dir}/${envFile}`] : []),
 		'-f',
 		`${dir}/${file}`,
 		...(more ? ['-f', '-'] : []),
@@ -202,6 +203,34 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 		'plain'
 	];
 	const base = files(false);
+	// What makes no container reads no file: Compose finds the containers, networks and volumes of
+	// the project by their labels. The file was read and judged before these too, so a stack whose
+	// file had come to be refused (rules made stricter by an update, an edit by hand, a file that no
+	// longer parses) could not be stopped or removed any more (audit 2026-12-23). Away from the
+	// folder: a file found there would be read after all.
+	if (verb === 'down' || verb === 'restart' || verb === 'ps') {
+		const named = ['compose', '-p', project, '--progress', 'plain'];
+		if (verb === 'ps') {
+			const r = await exec(DOCKER_BIN, [...named, 'ps', '--all', '--format', 'json'], {
+				timeoutMs: 60_000,
+				cwd: '/'
+			});
+			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
+		}
+		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
+		const code = await stream(
+			DOCKER_BIN,
+			[...named, ...args],
+			ctx,
+			30 * 60_000,
+			undefined,
+			undefined,
+			'/'
+		);
+		if (code !== 0)
+			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
+		return { ok: true as const, output: '' };
+	}
 	const env = await composeEnv();
 	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
 	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
@@ -274,18 +303,7 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes }, c
 				});
 		}
 	}
-	const args =
-		verb === 'up'
-			? ['up', '-d', '--remove-orphans']
-			: verb === 'down'
-				? ['down', ...(removeVolumes ? ['-v'] : [])]
-				: verb === 'ps'
-					? ['ps', '--all', '--format', 'json']
-					: [verb];
-	if (verb === 'ps') {
-		const r = await exec(DOCKER_BIN, [...base, ...args], { timeoutMs: 60_000, cwd: dir });
-		return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
-	}
+	const args = verb === 'up' ? ['up', '-d', '--remove-orphans'] : [verb];
 	const code = await stream(
 		DOCKER_BIN,
 		[...files(override !== undefined), ...args],

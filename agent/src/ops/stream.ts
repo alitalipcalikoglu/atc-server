@@ -14,7 +14,8 @@ export function stream(
 	timeoutMs: number,
 	env?: Record<string, string>,
 	/** Written to the command's standard input. */
-	input?: string
+	input?: string,
+	cwd?: string
 ): Promise<number> {
 	ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
 	const meter = jobLines(ctx);
@@ -22,6 +23,7 @@ export function stream(
 		timeoutMs,
 		env,
 		input,
+		cwd,
 		signal: ctx.signal,
 		worker: { quiet: false },
 		flow: ctx,
