@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
-const state = vi.hoisted(() => ({
-	call: () => Promise.resolve({})
-}));
+type Call = (op: string, params: unknown) => Promise<unknown>;
+const state = vi.hoisted((): { call: Call } => ({ call: () => Promise.resolve({}) }));
 vi.mock('#lib/server/config.js', async (importActual) => ({
 	config: {
 		...(await importActual<typeof import('./config.js')>()).config,
