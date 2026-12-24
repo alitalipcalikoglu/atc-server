@@ -226,6 +226,10 @@ function uniqueId(base: string, rows: SiteRow[]): string {
 	for (let i = 2; ; i++) if (!ids.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
+/** The id a site of this name would get now. */
+export const siteIdFor = (name: string, db: Db = getDb()): string =>
+	uniqueId(slugify(name) || 'site', listSites(db));
+
 export function createSite(input: SiteInput, db: Db = getDb()): SiteRow {
 	const rows = listSites(db);
 	const conflicts = domainConflicts(input.domains, rows, undefined, panelSite(), db);

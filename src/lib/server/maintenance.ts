@@ -33,6 +33,7 @@ import {
 import { log } from '#lib/server/log.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { pruneSelf } from '#lib/server/self.js';
+import { sweepSiteLeftovers } from '#lib/server/site-leftovers.js';
 import { applyLogLimits, trimLogs, type LogTrim } from '#lib/server/log-maintenance.js';
 import {
 	getMaintenance,
@@ -428,6 +429,11 @@ export function registerMaintenance(db: Db = getDb()): void {
 		await sweepRestoreFolders().then(
 			(r) => r.removed.length + r.adopted.length > 0 && log.info(r, 'opened backups put in order'),
 			(err: unknown) => log.warn({ err: (err as Error).message }, 'opened backups not looked at')
+		);
+		await sweepSiteLeftovers().then(
+			(r) => r.removed.length + r.failed.length > 0 && log.info(r, 'files of deleted sites'),
+			(err: unknown) =>
+				log.warn({ err: (err as Error).message }, 'files of deleted sites not looked at')
 		);
 		// archives that were uploaded for a deploy that never took them
 		await sweepDeployUploads().then(

@@ -1,3 +1,4 @@
+import { sweepSiteLeftovers } from '#lib/server/site-leftovers.js';
 import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
 import { building } from '$app/env';
 import { sequence, type Handle, type HandleServerError } from '@sveltejs/kit/hooks';
@@ -166,6 +167,11 @@ if (!building && !preflight) {
 				(r) =>
 					r.removed.length + r.adopted.length > 0 && log.warn(r, 'opened backups put in order'),
 				(err: unknown) => log.warn({ err }, 'opened backups not looked at')
+			);
+			// files of sites whose delete was cut: no delete of before this start is still going
+			void sweepSiteLeftovers().then(
+				(r) => r.removed.length + r.failed.length > 0 && log.warn(r, 'files of deleted sites'),
+				(err: unknown) => log.warn({ err }, 'files of deleted sites not looked at')
 			);
 			// archives uploaded for a deploy that never began: no job of before this start is left
 			void sweepDeployUploads().then(

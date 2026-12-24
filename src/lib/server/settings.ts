@@ -82,6 +82,8 @@ export const settingSchemas = {
 	}),
 	/** Cloudflare's address list as it was read last; without it the built-in one counts. */
 	cloudflare_ranges: z.object({ ranges: z.array(z.string().max(64)).max(200) }),
+	/** Deleted sites whose files may still be on the disk (site-leftovers.ts). */
+	site_leftovers: z.object({ ids: z.array(z.string().max(80)).max(2000).default([]) }),
 	/** How the panel's own address redirects (Sites › Panel address); absent: HTTPS on, no twin. */
 	panel_routing: z.object({
 		https: z.boolean(),

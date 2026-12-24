@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/site-leftovers.js';
 import { dropDeploys } from '#lib/server/apps.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
@@ -26,6 +27,7 @@ import { dropHook } from '#lib/server/deploy-hooks.js';
 import {
 	applyCaddy,
 	createSite,
+	siteIdFor,
 	deleteSite,
 	putSiteBack,
 	getSite,
@@ -162,6 +164,13 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
 		if (input.kind === 'container') await checkContainer(input.container, input.containerPort);
+		// files a deleted site of this name left behind go before the new site takes the name
+		const next = siteIdFor(input.name);
+		await freeSiteName(next).catch((err: unknown) => {
+			throw new Error(m.sites_error_leftover({ path: siteDir(next), error: errText(err) }), {
+				cause: err
+			});
+		});
 		const row = createSite(input);
 		id = row.id;
 		try {
@@ -311,12 +320,16 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 				deleteJobKind('site', previous.id),
 				async (emit, signal) => {
 					emit(`removing ${previous.id} from Caddy`);
+					// written down before the record goes: a stop or a restart from here on leaves
+					// files that the next start of the panel removes
+					noteLeftover(previous.id);
 					deleteSite(previous.id);
 					try {
 						await applyCaddy();
 					} catch (err) {
 						// put back unless a site of that name was made meanwhile
 						putSiteBack(previous.id, previous, undefined);
+						clearLeftover(previous.id);
 						throw err;
 					}
 					// the site is gone for good now: its deploy records and their logs go with it, or a
@@ -349,6 +362,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 							signal
 						})
 					);
+					clearLeftover(previous.id);
 				},
 				{ exclusive: true, cancellable: true }
 			)

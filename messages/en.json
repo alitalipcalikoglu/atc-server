@@ -1543,6 +1543,7 @@
 	"sites_deploy_archive": "Upload archive and deploy…",
 	"sites_deploy_no_source": "Save a repository address first to deploy from git.",
 	"sites_deploy_running": "A deploy is already running for this site; wait for it to finish.",
+	"sites_error_leftover": "Files of a site of this name that was deleted earlier ({path}) are still on the disk and could not be removed: {error} The new site is not made on top of them; delete the folder on the Files page and try again.",
 	"sites_delete_busy": "A deploy is running for this site; wait for it to end, then delete.",
 	"sites_deploy_confirm_title": "Deploy {name} from git?",
 	"sites_deploy_confirm_desc": "A new release is fetched from the repository and the site switches to it. The previous release is kept for rollback; the site keeps answering.",

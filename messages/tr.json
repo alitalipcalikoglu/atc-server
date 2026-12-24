@@ -1201,6 +1201,7 @@
 	"sites_deploy_archive": "Arşiv yükle ve dağıt…",
 	"sites_deploy_no_source": "Git'ten dağıtmak için önce bir depo adresi kaydedin.",
 	"sites_deploy_running": "Bu site için bir dağıtım zaten çalışıyor; bitmesini bekleyin.",
+	"sites_error_leftover": "Bu adla daha önce silinen bir sitenin dosyaları ({path}) hâlâ diskte ve silinemedi: {error} Yeni site onların üzerine kurulmaz; klasörü Dosyalar sayfasından silip yeniden deneyin.",
 	"sites_delete_busy": "Bu site için bir dağıtım çalışıyor; bitmesini bekleyin, sonra silin.",
 	"sites_deploy_confirm_title": "{name} depodan dağıtılsın mı?",
 	"sites_deploy_confirm_desc": "Depodan yeni bir sürüm indirilir ve site ona geçirilir. Önceki sürüm geri alma için saklanır; site kesintisiz yanıt verir.",
