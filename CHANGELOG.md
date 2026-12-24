@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.18] - 2026-12-24
+
+Bu sürüm ajanın yaptığı işlemlerin ve REST API'nin doğruluğunu düzeltir: uzun süren işler başarısız görünmez, iptal edilen işler durur, API hataları nedenine göre ayrı durum kodlarıyla döner.
+
+### Değiştirilenler
+
+- **REST API hata kodları.** Aynı hedefte başka bir iş sürüyorsa 409, sunucu meşgulse 503 (`Retry-After` ile), ajana ulaşılamıyorsa 502, ajan zamanında yanıt vermediyse 504 döner; yanıtta `reason` alanı da bulunur. Önceden bu durumların çoğu 400 ya da 500 olarak dönüyordu. API kullanan betiklerinizde bu kodları ele alın.
+- **REST API istek gövdesi.** Gövde almayan bir uca gönderilen her alan 400 ile reddedilir. `POST /backups/run` bilinmeyen bir depo adını sessizce atlamak yerine 400 ile reddeder ve adı söyler.
+- **Paket güncellemeleri.** Sistem güncellemesi yeni bağımlılık gerektiren paketleri de kurar; yine de bekletilen paketler iş günlüğünde nedeniyle (sabitlenmiş, paket kaldırmayı gerektiriyor, aşamalı dağıtım) listelenir.
+- **Otomatik güvenlik güncellemeleri.** Açma, kapama ve durum okuma panelin kendi ayar dosyası üzerinden yapılır; başka bir aracın aynı ayarı yazdığı sunucularda panelin gösterdiği durum gerçekte geçerli olanla aynıdır.
+- **Kullanıcı silme.** Hesap önce kilitlenir ve süreçleri sonlandırılır, sonra silinir; ev klasörü ayrı ve iptal edilebilir bir adımda kaldırılır. Büyük ev klasörleri zaman aşımına uğramaz; klasör kaldırılamazsa hesap yine silinir ve neyin kaldığı söylenir.
+
+### Düzeltilenler
+
+- **Servis işlemleri.** Durması ya da başlaması uzun süren bir servis (verisini diske yazan bir veritabanı gibi) panelde "başarısız" görünmez: işlem sürüyorsa bu söylenir ve servis hazır olduğunda durumu kendiliğinden güncellenir. Başlatılamayan servis, nedeniyle birlikte hata olarak bildirilir.
+- **Kapsayıcı terminali.** Terminal penceresi kapatıldığında kapsayıcının içindeki kabuk ve onda çalışan komutlar da sonlandırılır; önceden kapsayıcıda çalışmayı sürdürüyorlardı.
+- **Docker sonradan kurulduğunda.** Docker panel açıkken kurulursa kapsayıcı değişiklikleri hemen canlı akışa girer; önceden yarım dakikaya kadar gecikebiliyordu.
+- **Sunucu adı.** Sunucu adı değiştirildiğinde `/etc/hosts` içindeki eski ad da yenisiyle değiştirilir; `sudo` her komutta "ad çözülemiyor" uyarısı vermez. Dosya yazılamazsa ad yine değişir ve uyarı gösterilir.
+- **İptal edilen işler.** İptal edilmiş bir yedekleme adımı yeni bir restic süreci başlatmaz. Kapsayıcıya dosya gönderme ve imaj dışa aktarma iptal edildiğinde "dosya bozuk" yerine iptal edildiği söylenir; kapsayıcı içinde çalıştırılan komut süresi dolduğunda sonlandırılır.
+- **Dış bağlantı hataları.** İndirme, imaj etiketi ve çalışma ortamı sürümü sorgularında ağ hatası "fetch failed" yerine gerçek nedeniyle (ad çözülemedi, bağlantı reddedildi, zaman aşımı) bildirilir.
+- **Türkçe ve diğer çok baytlı karakterler.** Komut çıktısı parçalar halinde geldiğinde iki parçaya bölünen harfler bozuk görünmez.
+- **Kurulu sürümler listesi.** Yarım yazılmış bir sürüm klasörü (dolu disk, güç kesintisi) bütün listeyi ve güncelleme sayfasını bozmaz; "Okunamıyor" olarak listelenir, kaldırılabilir, ona dönülemez.
+- **SQLite kopyaları.** Yedek öncesi kopya klasörü temizlenmeden önce gerçekten panelin kopya klasörü olduğu doğrulanır.
+- **Denetim kaydı.** Dosya yükleme, döküm yükleme, birim oluşturma ve bildirim aboneliği başarısız olduğunda da denetim kaydına yazılır.
+
 ## [1.62.17] - 2026-12-24
 
 Bu sürüm panelin ve ajanın boşta harcadığı işlemciyi, belleği ve diski azaltır: kimse bakmazken yapılan ölçümler seyrekleşir, sürekli çalışan yardımcı süreçler kalkar, hiçbir uygulama barındırmayan sunucuda pm2 çalışmaz.
