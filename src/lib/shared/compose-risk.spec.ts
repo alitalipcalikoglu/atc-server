@@ -6,7 +6,7 @@ import {
 	isPanelVolume,
 	resolveIn,
 	SERVICE_KEYS
-} from './compose-risk.js';
+} from './compose-risk.ts';
 
 const DIR = '/srv/stacks/shop';
 const of = (svc: Record<string, unknown>, more: Record<string, unknown> = {}) =>

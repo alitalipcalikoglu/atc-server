@@ -74,6 +74,7 @@ export type AgentLike = {
 		params: OpParams<N>,
 		opts?: {
 			timeoutMs?: number;
+			idleMs?: number;
 			onEvent?: (event: string, data: unknown) => void;
 			signal?: AbortSignal;
 		}
@@ -85,6 +86,8 @@ type Pending = {
 	reject: (e: Error) => void;
 	onEvent?: (event: string, data: unknown) => void;
 	timer: NodeJS.Timeout;
+	/** Something came from the agent for this request (`idleMs`). */
+	heard?: () => void;
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -157,6 +160,7 @@ class AgentClient {
 		const p = this.pending.get(frame.data.id);
 		if (!p) return;
 		if ('event' in frame.data) {
+			p.heard?.();
 			p.onEvent?.(frame.data.event, frame.data.data);
 			return;
 		}
@@ -195,6 +199,12 @@ class AgentClient {
 		params: OpParams<N>,
 		opts: {
 			timeoutMs?: number;
+			/**
+			 * Gives up when the agent sent nothing for this request for this long, instead of after
+			 * `timeoutMs` in all: for work that has no fair limit on its whole time but says how it is
+			 * getting on (a stack that brings big images over a slow line).
+			 */
+			idleMs?: number;
 			onEvent?: (event: string, data: unknown) => void;
 			/** Aborting sends agent.cancel for this op and rejects with code 'cancelled'. */
 			signal?: AbortSignal;
@@ -223,7 +233,7 @@ class AgentClient {
 		if (opts.signal?.aborted) throw new AgentError('cancelled', `agent op ${op} cancelled`);
 		opts.signal?.addEventListener('abort', onAbort, { once: true });
 		const raw = await new Promise<unknown>((resolve, reject) => {
-			const timer = setTimeout(() => {
+			const giveUp = (): void => {
 				this.pending.delete(id);
 				reject(new AgentError('timeout', `agent op ${op} timed out`));
 				// the agent stops the work too, instead of finishing it for nobody
@@ -231,8 +241,20 @@ class AgentClient {
 					sock.write(
 						JSON.stringify({ id: randomUUID(), op: 'agent.cancel', params: { id } }) + '\n'
 					);
-			}, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-			this.pending.set(id, { resolve, reject, onEvent: opts.onEvent, timer });
+			};
+			const waiting: Pending = {
+				resolve,
+				reject,
+				onEvent: opts.onEvent,
+				timer: setTimeout(giveUp, opts.idleMs ?? opts.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+			};
+			const { idleMs } = opts;
+			if (idleMs !== undefined)
+				waiting.heard = () => {
+					clearTimeout(waiting.timer);
+					waiting.timer = setTimeout(giveUp, idleMs);
+				};
+			this.pending.set(id, waiting);
 			sock.write(line);
 		}).finally(() => opts.signal?.removeEventListener('abort', onAbort));
 		const result = def.result.parse(raw) as OpResult<N>;

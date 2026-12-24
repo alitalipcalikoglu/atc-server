@@ -4,7 +4,16 @@ import { composeEnv } from '../registry-accounts.ts';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
-import { DOCKER_BIN } from './docker-engine.ts';
+import {
+	composeRefs,
+	parseCompose,
+	RAW_MAX_BYTES,
+	standsAlone
+} from '../../../src/lib/shared/compose-raw.ts';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { stream } from './stream.ts';
 
 export { composeDangers };
@@ -71,11 +80,179 @@ export function bindLoopback(config: unknown): {
 	};
 }
 
+// ---- the file as it is written ---------------------------------------------------------------------
+/** The most files one stack may be put together from. */
+const RAW_MAX_FILES = 50;
+
+/**
+ * What a stack's file, and every file of the project it takes in, may not do: read before Compose
+ * resolves anything, because resolving is what fetches a remote file and reads the values of
+ * another one. A file that is a link out of the project is one outside it.
+ */
+export async function rawDangers(dir: string, files: string[]): Promise<string[]> {
+	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
+	const at = (path: string): string => `${root}/${path}`;
+	const shown = (path: string): string =>
+		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+	/** The real place of a file of the project; null: it is not there. A string: why it is refused. */
+	const place = async (path: string): Promise<{ real: string } | { why: string } | null> => {
+		const real = await realpath(path).catch(() => null);
+		if (real === null) return null;
+		return real === root || real.startsWith(`${root}/`)
+			? { real }
+			: { why: `${shown(path)}: a link out of the project` };
+	};
+	const dangers: string[] = [];
+	const [first, ...values] = files.map(at);
+	// what Compose fills the variables of the file from
+	for (const path of values) {
+		const p = await place(path);
+		if (p && 'why' in p) dangers.push(p.why);
+	}
+	const seen = new Set<string>();
+	const queue = first ? [first] : [];
+	for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+		if (seen.has(path)) continue;
+		seen.add(path);
+		if (seen.size > RAW_MAX_FILES) {
+			dangers.push(`takes in more than ${RAW_MAX_FILES} files`);
+			break;
+		}
+		const p = await place(path);
+		// a file that is not there: Compose says so itself
+		if (p === null) continue;
+		if ('why' in p) {
+			dangers.push(p.why);
+			continue;
+		}
+		const size = await stat(p.real).then(
+			(s) => (s.isFile() ? s.size : -1),
+			() => -1
+		);
+		if (size < 0 || size > RAW_MAX_BYTES) {
+			dangers.push(`${shown(path)}: not a file that can be read`);
+			continue;
+		}
+		const { docs, error } = parseCompose(await readFile(p.real, 'utf8'));
+		if (error !== null) {
+			dangers.push(`${shown(path)}: could not be read (${error})`);
+			continue;
+		}
+		for (const doc of docs) {
+			const refs = composeRefs(doc, dirname(path), root);
+			dangers.push(...refs.dangers.map((d) => (path === first ? d : `${shown(path)}: ${d}`)));
+			queue.push(...refs.files);
+			for (const env of refs.envFiles) {
+				const e = await place(env);
+				if (e && 'why' in e) dangers.push(e.why);
+			}
+		}
+	}
+	return dangers;
+}
+
+/** The files of the resolved file whose values go into a container: links out of the project. */
+async function strayEnvFiles(config: unknown, dir: string): Promise<string[]> {
+	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
+	const out: string[] = [];
+	const top = config as { services?: Record<string, unknown>; jobs?: Record<string, unknown> };
+	for (const [name, raw] of [
+		...Object.entries(top.services ?? {}),
+		...Object.entries(top.jobs ?? {})
+	]) {
+		const svc = (raw ?? {}) as Record<string, unknown>;
+		for (const key of ['env_file', 'label_file']) {
+			const v = svc[key];
+			for (const f of Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v]) {
+				const path = typeof f === 'string' ? f : (f as { path?: unknown } | null)?.path;
+				if (typeof path !== 'string' || !path.startsWith('/')) continue;
+				const real = await realpath(path).catch(() => null);
+				if (real !== null && !real.startsWith(`${root}/`))
+					out.push(`${name}: ${key} is a link out of the project (${path})`);
+			}
+		}
+	}
+	return out;
+}
+
+const refuse = (dangers: string[]): never => {
+	throw new AgentError('forbidden', `compose file not allowed: ${dangers.join('; ')}`, {
+		dangers
+	});
+};
+
+/** `docker compose config` as JSON, with the `env_file` entries left as they are where it can. */
+async function resolvedConfig(
+	args: string[],
+	dir: string,
+	env?: Record<string, string>
+): Promise<{ stdout: string }> {
+	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
+	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
+	const read = (flags: string[]) =>
+		exec(DOCKER_BIN, [...args, 'config', '--format', 'json', ...flags], {
+			timeoutMs: 60_000,
+			cwd: dir,
+			...(env ? { env } : {})
+		});
+	return read(['--no-env-resolution'])
+		.catch((e: unknown) => {
+			const said =
+				e instanceof AgentError ? (e.detail as { stderr?: string } | undefined) : undefined;
+			if (/unknown flag/i.test(said?.stderr ?? '')) return read([]);
+			throw e;
+		})
+		.catch((e: unknown) => {
+			throw new AgentError(
+				'bad_request',
+				`compose config: ${e instanceof Error ? e.message : String(e)}`
+			);
+		});
+}
+
+/**
+ * A Compose file that is not installed yet, as Compose resolves it: what the panel shows before an
+ * app of the store is installed. Read in a folder of its own that is removed again; nothing is
+ * started, brought or built. A file that takes in other files is not resolved at all: a template is
+ * one file, and resolving is what would fetch the others.
+ */
+defineOp('docker.compose.review', async ({ yaml, env }) => {
+	const raw: string[] = [];
+	const { docs, error } = parseCompose(yaml);
+	if (error !== null) return { resolved: null, dir: '', raw, error };
+	for (const doc of docs)
+		if (!standsAlone(doc)) raw.push('takes in other files (include, or extends with a file)');
+	if (raw.length) return { resolved: null, dir: '', raw, error: null };
+	const dir = await mkdtemp(join(tmpdir(), 'atc-review-'));
+	try {
+		await writeFile(join(dir, 'compose.yaml'), yaml, { mode: 0o600 });
+		await writeFile(join(dir, '.env'), env, { mode: 0o600 });
+		const cfg = await resolvedConfig(
+			['compose', '-p', 'atc-review', '--project-directory', dir, '-f', join(dir, 'compose.yaml')],
+			dir
+		).then(
+			(r) => ({ resolved: r.stdout.slice(0, 1024 * 1024), error: null }),
+			(e: unknown) => ({
+				resolved: null,
+				error: (e instanceof Error ? e.message : String(e)).slice(0, 2000)
+			})
+		);
+		return { ...cfg, dir, raw };
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 // ---- compose -----------------------------------------------------------------------------------
 /** `docker compose ps --format json` (one object per line, or one array on older versions). */
-export function composeStates(
-	text: string
-): { service: string; state: string; exitCode: number }[] {
+export function composeStates(text: string): {
+	service: string;
+	name: string;
+	state: string;
+	exitCode: number;
+	id: string;
+	health: string | null;
+}[] {
 	const rows: unknown[] = [];
 	const t = text.trim();
 	if (!t) return [];
@@ -91,13 +268,23 @@ export function composeStates(
 			}
 	}
 	return rows.flatMap((r) => {
-		const o = r as { Service?: unknown; State?: unknown; ExitCode?: unknown };
+		const o = r as {
+			Service?: unknown;
+			State?: unknown;
+			ExitCode?: unknown;
+			ID?: unknown;
+			Health?: unknown;
+			Name?: unknown;
+		};
 		return typeof o.Service === 'string'
 			? [
 					{
 						service: o.Service,
+						name: typeof o.Name === 'string' ? o.Name : o.Service,
 						state: typeof o.State === 'string' ? o.State : 'unknown',
-						exitCode: typeof o.ExitCode === 'number' ? o.ExitCode : 0
+						exitCode: typeof o.ExitCode === 'number' ? o.ExitCode : 0,
+						id: typeof o.ID === 'string' ? o.ID : '',
+						health: typeof o.Health === 'string' && o.Health ? o.Health : null
 					}
 				]
 			: [];
@@ -133,7 +320,22 @@ defineOp('docker.compose', async (params, ctx) => {
 				timeoutMs: 60_000,
 				cwd: '/'
 			});
-			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
+			// how often the engine started each one again: a service that ends and is started over
+			// and over is "running" most of the times it is looked at
+			const services = await Promise.all(
+				composeStates(r.stdout)
+					.slice(0, 500)
+					.map(async ({ id, ...sv }) => ({
+						...sv,
+						restarts: !id
+							? 0
+							: await api('GET', `/containers/${id}/json`, undefined, 20_000).then(
+									(res) => json<{ RestartCount?: number }>(res).RestartCount ?? 0,
+									() => 0
+								)
+					}))
+			);
+			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024), services };
 		}
 		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
 		const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);
@@ -142,38 +344,18 @@ defineOp('docker.compose', async (params, ctx) => {
 		return { ok: true as const, output: '' };
 	}
 	const env = await composeEnv();
-	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
-	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
-	const read = (flags: string[]) =>
-		exec(DOCKER_BIN, [...base, 'config', '--format', 'json', ...flags], {
-			timeoutMs: 60_000,
-			cwd: dir,
-			env
-		});
-	const cfg = await read(['--no-env-resolution'])
-		.catch((e: unknown) => {
-			const said =
-				e instanceof AgentError ? (e.detail as { stderr?: string } | undefined) : undefined;
-			if (/unknown flag/i.test(said?.stderr ?? '')) return read([]);
-			throw e;
-		})
-		.catch((e: unknown) => {
-			throw new AgentError(
-				'bad_request',
-				`compose config: ${e instanceof Error ? e.message : String(e)}`
-			);
-		});
+	// before Compose resolves anything: what the file takes in, and from where
+	const raw = await rawDangers(dir, [file, envFile ?? '.env']);
+	if (raw.length) refuse(raw);
+	const cfg = await resolvedConfig(base, dir, env);
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(cfg.stdout);
 	} catch {
 		throw new AgentError('bad_request', 'compose config is not JSON');
 	}
-	const dangers = composeDangers(parsed, dir);
-	if (dangers.length)
-		throw new AgentError('forbidden', `compose file not allowed: ${dangers.join('; ')}`, {
-			dangers
-		});
+	const dangers = [...composeDangers(parsed, dir), ...(await strayEnvFiles(parsed, dir))];
+	if (dangers.length) refuse(dangers);
 	const bind = bindLoopback(parsed);
 	const named = bind.ports.map((p) => `${p.service} ${p.port}`).slice(0, 2000);
 	if (verb === 'config')
@@ -287,7 +469,11 @@ defineOp('docker.compose', async (params, ctx) => {
 					okCodes: [0, 1]
 				}).catch(() => null)
 			: null;
-		const services = composeStates(ps?.stdout ?? '');
+		const services = composeStates(ps?.stdout ?? '').map(({ service, state, exitCode }) => ({
+			service,
+			state,
+			exitCode
+		}));
 		for (const sv of services)
 			ctx.emit('log', {
 				line: `after the failure: ${sv.service} ${sv.state}${sv.exitCode ? ` (exit ${sv.exitCode})` : ''}`

@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { stack } from './db/schema.js';
-import { follow, resetJobs } from './jobs.js';
+import { cancelJob, follow, resetJobs } from './jobs.js';
 import type { AgentLike } from './agent/client.js';
 import {
 	composeServices,
 	createStack,
 	deleteStack,
 	groupByProject,
+	serviceFailure,
 	stackJob,
+	stackWatch,
 	updateStack
 } from './stacks.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
@@ -227,5 +229,202 @@ describe('the room a stack needs', () => {
 		const usual = [['/var/lib/docker', '/var/lib/containerd']];
 		expect(await run('up', () => Promise.resolve({}))).toEqual(usual);
 		expect(await run('up', () => Promise.reject(new Error('agent is away')))).toEqual(usual);
+	});
+});
+
+// audit 2026-12-23: a start that had to bring images could not be given up, and was cut half way
+describe('the steps of a stack that is started', () => {
+	const row = { name: 'shop', dir: '/srv/stacks/shop', createdAt: '', updatedAt: '' };
+	type Call = { verb: string; missing?: boolean; idleMs?: number; timeoutMs?: number };
+	const host = (on: Partial<Record<string, (signal?: AbortSignal) => Promise<object>>> = {}) => {
+		const calls: Call[] = [];
+		const via: AgentLike = {
+			call: ((
+				op: string,
+				params: { verb: string; missing?: boolean },
+				opts: { idleMs?: number; timeoutMs?: number; signal?: AbortSignal } = {}
+			) => {
+				if (op !== 'docker.compose') return Promise.resolve({});
+				calls.push({
+					verb: params.verb,
+					...(params.missing === undefined ? {} : { missing: params.missing }),
+					...(opts.idleMs === undefined ? {} : { idleMs: opts.idleMs })
+				});
+				return on[params.verb]?.(opts.signal) ?? Promise.resolve({ ok: true, output: '' });
+			}) as never
+		};
+		return { via, calls };
+	};
+
+	it('brings and builds the images first, each as a step of its own, then starts and looks', async () => {
+		resetJobs();
+		const up = host();
+		await follow(stackJob(row, 'up', false, up.via), () => undefined);
+		expect(up.calls.map((c) => [c.verb, c.missing])).toEqual([
+			['pull', true],
+			['build', undefined],
+			['up', undefined],
+			['ps', undefined]
+		]);
+		// no limit on the whole time of a step that says how it is getting on
+		expect(up.calls.slice(0, 3).every((c) => c.idleMs === 16 * 60_000)).toBe(true);
+		const update = host();
+		await follow(stackJob(row, 'update', false, update.via), () => undefined);
+		expect(update.calls.map((c) => [c.verb, c.missing])).toEqual([
+			['pull', false],
+			['build', undefined],
+			['up', undefined],
+			['ps', undefined]
+		]);
+	});
+
+	it('can be given up while the images come: the agent is told, and nothing is started', async () => {
+		resetJobs();
+		let told = false;
+		const slow = host({
+			pull: (signal) =>
+				new Promise((_done, fail) =>
+					signal?.addEventListener('abort', () => {
+						told = true;
+						fail(new Error('cancelled'));
+					})
+				)
+		});
+		const job = stackJob(row, 'update', false, slow.via);
+		expect(job.cancellable).toBe(true);
+		await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
+		expect(cancelJob(job.id)).toBe(true);
+		await expect(follow(job, () => undefined)).rejects.toThrow();
+		expect(told).toBe(true);
+		expect(slow.calls.map((c) => c.verb)).toEqual(['pull']);
+	});
+
+	it('cannot be stopped any more once the containers change', async () => {
+		resetJobs();
+		let release: (v: object) => void = () => undefined;
+		const started = host({ up: () => new Promise((done) => (release = done)) });
+		const job = stackJob(row, 'up', false, started.via);
+		await vi.waitFor(() => expect(started.calls.map((c) => c.verb)).toContain('up'));
+		expect(job.cancellable).toBe(false);
+		expect(cancelJob(job.id)).toBe(false);
+		release({ ok: true, output: '' });
+		await follow(job, () => undefined);
+		// what starts nothing is given up while it waits in the line, or not at all
+		const down = stackJob(row, 'down', false, host().via);
+		await follow(down, () => undefined);
+		expect(down.cancellable).toBe(false);
+	});
+
+	it('is stopped with the job it is a step of, and makes that one unstoppable in its turn', async () => {
+		resetJobs();
+		const outer = new AbortController();
+		let release: (v: object) => void = () => undefined;
+		const slow = host({
+			pull: (signal) =>
+				new Promise((done, fail) => {
+					release = done;
+					signal?.addEventListener('abort', () => fail(new Error('cancelled')));
+				})
+		});
+		const job = stackJob(row, 'up', false, slow.via, outer.signal);
+		await vi.waitFor(() => expect(slow.calls).toHaveLength(1));
+		outer.abort();
+		await expect(follow(job, () => undefined)).rejects.toThrow();
+		expect(slow.calls.map((c) => c.verb)).toEqual(['pull']);
+		void release;
+	});
+});
+
+// audit 2026-12-23: `up -d` ends when the containers are started, not when their programs run
+describe('the services of a stack after a start', () => {
+	const row = { name: 'shop', dir: '/srv/stacks/shop', createdAt: '', updatedAt: '' };
+	type State = { state: string; exitCode?: number; health?: string | null; restarts?: number };
+	const sv = (service: string, s: State) => ({
+		service,
+		name: `shop-${service}-1`,
+		state: s.state,
+		exitCode: s.exitCode ?? 0,
+		health: s.health ?? null,
+		restarts: s.restarts ?? 0
+	});
+	const start = async (looks: Record<string, State>[]) => {
+		resetJobs();
+		let n = 0;
+		const logs: string[] = [];
+		const via: AgentLike = {
+			call: ((op: string, params: { verb?: string; id?: string }) => {
+				if (op === 'docker.logs') {
+					logs.push(params.id ?? '');
+					return Promise.resolve({ lines: [{ line: 'Error: no such table' }] });
+				}
+				if (op !== 'docker.compose' || params.verb !== 'ps')
+					return Promise.resolve({ ok: true, output: '' });
+				const look = looks[Math.min(n++, looks.length - 1)]!;
+				return Promise.resolve({
+					ok: true,
+					output: '',
+					services: Object.entries(look).map(([k, v]) => sv(k, v))
+				});
+			}) as never
+		};
+		const lines: string[] = [];
+		const done = follow(stackJob(row, 'up', false, via), (l) => lines.push(l));
+		return { done, lines, logs, looks: () => n };
+	};
+	const fast = () => Object.assign(stackWatch, { ms: 40, healthMs: 200, everyMs: 10 });
+
+	it('passes when they stay up, and when one has done its work and ended', async () => {
+		fast();
+		const r = await start([
+			{
+				web: { state: 'running' },
+				db: { state: 'running', health: 'healthy' },
+				migrate: { state: 'exited' }
+			}
+		]);
+		await r.done;
+		expect(r.looks()).toBeGreaterThan(1);
+	});
+
+	it.each([
+		[
+			'is started over and over',
+			[{ web: { state: 'running' } }, { web: { state: 'restarting' } }],
+			'web'
+		],
+		[
+			'was started again between two looks',
+			[{ web: { state: 'running', restarts: 0 } }, { web: { state: 'running', restarts: 2 } }],
+			'web'
+		],
+		[
+			'ends with an error',
+			[{ web: { state: 'running' }, job: { state: 'exited', exitCode: 3 } }],
+			'job'
+		],
+		[
+			'is found unhealthy',
+			[
+				{ db: { state: 'running', health: 'starting' } },
+				{ db: { state: 'running', health: 'unhealthy' } }
+			],
+			'db'
+		]
+	])('fails the job when a service %s, with its last lines', async (_what, looks, service) => {
+		fast();
+		const r = await start(looks as Record<string, State>[]);
+		await expect(r.done).rejects.toThrow(service);
+		expect(r.logs).toEqual([`shop-${service}-1`]);
+		expect(r.lines).toContain('Error: no such table');
+	});
+
+	it('waits for a health check to settle, but not for ever', async () => {
+		fast();
+		const r = await start([{ db: { state: 'running', health: 'starting' } }]);
+		await r.done;
+		expect(r.lines.join('\n')).toContain('db: its health check has not said yet');
+		// a container that was started again long ago is not one that fails now
+		expect(serviceFailure(sv('web', { state: 'running', restarts: 7 }), 7)).toBeNull();
+		expect(serviceFailure(sv('web', { state: 'exited', exitCode: 0 }), 0)).toBeNull();
 	});
 });

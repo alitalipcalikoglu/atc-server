@@ -378,6 +378,25 @@ export const dockerOps = {
 		params: z.object({ name: dockerName }).strict(),
 		result: z.object({ ok: z.literal(true), id: z.string(), created: z.boolean() })
 	},
+	'docker.compose.review': {
+		// A Compose file that is not installed, resolved in a folder of its own: nothing is started.
+		params: z
+			.object({
+				yaml: z.string().max(256 * 1024),
+				/** The values its variables are filled with (`.env`). */
+				env: z.string().max(256 * 1024)
+			})
+			.strict(),
+		result: z.object({
+			/** `docker compose config --format json`; null: it was not resolved (`raw`, `error`). */
+			resolved: z.string().nullable(),
+			/** The folder it was resolved in: what its relative paths start at. */
+			dir: z.string(),
+			/** What the file as written is refused for. */
+			raw: z.array(z.string()),
+			error: z.string().nullable()
+		})
+	},
 	'docker.compose': {
 		// Job: `docker compose -p <project> --project-directory <dir> -f <file> <verb>` as root with the
 		// file validated first (no privileged, host pid/network, docker.sock or binds outside dir).
@@ -393,7 +412,7 @@ export const dockerOps = {
 				/** `build`: the images the file builds, as a step of its own before the start. */
 				verb: z.enum(['up', 'create', 'down', 'pull', 'build', 'restart', 'ps', 'config']),
 				/** With `pull`: only the images that are not here yet. */
-				missing: z.boolean().default(false),
+				missing: z.boolean().optional(),
 				removeVolumes: z.boolean().default(false),
 				/**
 				 * A file in `dir` whose variables are used in place of those of `.env`: a file is judged
@@ -411,6 +430,21 @@ export const dockerOps = {
 		result: z.object({
 			ok: z.literal(true),
 			output: z.string(),
+			/** With `ps`: what each container of the project is in. */
+			services: z
+				.array(
+					z.object({
+						service: z.string(),
+						/** The container: a service may have several. */
+						name: z.string(),
+						state: z.string(),
+						exitCode: z.number(),
+						health: z.string().nullable(),
+						/** How often the engine started it again by itself. */
+						restarts: z.number()
+					})
+				)
+				.optional(),
 			loopback: z.array(z.string().max(400)).max(2000).optional(),
 			open: z.array(z.string().max(400)).max(2000).optional()
 		})

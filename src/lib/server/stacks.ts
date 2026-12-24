@@ -17,7 +17,9 @@ import {
 } from '#lib/server/docker.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { cancelJob, noStopFromHere, startJob, type Job } from '#lib/server/jobs.js';
+import { JOB_STOPPED } from '#lib/jobs.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
@@ -275,18 +277,33 @@ export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
 	return [root ?? '/var/lib/docker', '/var/lib/containerd'];
 }
 
-/** Runs one compose verb as a job whose lines are the compose output. */
+/**
+ * How long the panel waits for a word from a Compose command. The agent ends one that wrote nothing
+ * for a quarter of an hour and says so; this is for an agent that does not answer at all.
+ */
+const STACK_IDLE_MS = 16 * 60_000;
+
+/**
+ * Runs one compose verb as a job whose lines are the compose output. The job can be stopped while
+ * it waits in the line and while it brings and builds images; from the moment containers change it
+ * cannot (audit 2026-12-23: a slow pull held its place for half an hour and nobody could end it).
+ * `within`: the signal of the job this one is a step of; stopping that one stops this one.
+ */
 export function stackJob(
 	row: StackRow,
 	verb: StackVerb,
 	removeVolumes = false,
-	via: AgentLike = agent
+	via: AgentLike = agent,
+	within?: AbortSignal
 ): Job {
-	return startJob(
+	const job = startJob(
 		`${STACK_JOB}:${row.name}`,
-		(emit) => runStack(row, verb, removeVolumes, emit, via).finally(followContainers),
-		{ exclusive: true }
+		(emit, signal) =>
+			runStack(row, verb, removeVolumes, emit, via, signal, within).finally(followContainers),
+		{ exclusive: true, cancellable: true }
 	);
+	within?.addEventListener('abort', () => cancelJob(job.id), { once: true });
+	return job;
 }
 
 async function runStack(
@@ -294,24 +311,117 @@ async function runStack(
 	verb: StackVerb,
 	removeVolumes: boolean,
 	emit: (line: string) => void,
-	via: AgentLike
+	via: AgentLike,
+	signal: AbortSignal,
+	within?: AbortSignal
 ): Promise<{ ok: true }> {
-	// new images only take effect once the containers are recreated; `up` touches just the changed ones
-	const steps = verb === 'update' ? (['pull', 'up'] as const) : ([verb] as const);
-	// `up` brings and builds images too
-	if ((verb === 'update' || verb === 'up') && !fake())
-		await needRoom(...(await dockerFolders(via)));
-	for (const step of steps) {
+	const noStop = (): void => {
+		noStopFromHere(signal);
+		if (within) noStopFromHere(within);
+	};
+	const compose = async (
+		step: 'pull' | 'build' | 'up' | 'down' | 'restart',
+		more: { missing?: boolean } = {}
+	): Promise<void> => {
 		emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
-		if (!fake())
-			await via.call(
-				'docker.compose',
-				{ project: row.name, dir: row.dir, file: STACK_FILE, verb: step, removeVolumes },
-				{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
-			);
+		await via.call(
+			'docker.compose',
+			{ project: row.name, dir: row.dir, file: STACK_FILE, verb: step, removeVolumes, ...more },
+			{ idleMs: STACK_IDLE_MS, signal, onEvent: (_event, data) => emit(lineOf(data)) }
+		);
+	};
+	const starts = verb === 'update' || verb === 'up';
+	if (fake() || !starts) noStop();
+	if (fake()) {
+		emit(`docker compose -p ${row.name} ${verb}${removeVolumes ? ' -v' : ''}`);
+		fakeStack(row.name, verb, emit);
+		return { ok: true };
 	}
-	if (fake()) fakeStack(row.name, verb, emit);
+	if (!starts) {
+		await compose(verb);
+		return { ok: true };
+	}
+	await needRoom(...(await dockerFolders(via)));
+	// The images first, as steps of their own: they take the time, they can be given up, and a start
+	// that had to bring them was cut half way with some services new and some old. An update brings
+	// every image again; a start only those that are not here.
+	await compose('pull', { missing: verb === 'up' });
+	await compose('build');
+	if (signal.aborted) throw new Error(JOB_STOPPED);
+	noStop();
+	// new images only take effect once the containers are recreated; `up` touches just the changed ones
+	await compose('up');
+	await watchServices(row, emit, via);
 	return { ok: true };
+}
+
+/** How long the services are watched after a start, and how long a health check may take to settle. */
+export const stackWatch = { ms: 10_000, healthMs: 120_000, everyMs: 1000 };
+
+type ServiceState = NonNullable<
+	Awaited<ReturnType<typeof agent.call<'docker.compose'>>>['services']
+>[number];
+/** Why a container of a stack did not come up; null: it runs, or has done its work. */
+export function serviceFailure(now: ServiceState, restartsAtFirst: number): string | null {
+	const { service } = now;
+	if (now.state === 'restarting' || now.restarts > restartsAtFirst)
+		return m.stacks_error_service_restarts({ service });
+	if ((now.state === 'exited' || now.state === 'dead') && now.exitCode !== 0)
+		return m.stacks_error_service_exit({ service, code: now.exitCode });
+	if (now.health === 'unhealthy') return m.stacks_error_service_unhealthy({ service });
+	return null;
+}
+
+/**
+ * `up -d` ends when the containers are started, not when their programs run: a new version that
+ * ends a moment later left the job "done", the update recorded and the way back unused (audit
+ * 2026-12-23). The services are watched for a while: one that is started over and over, ends with
+ * an error or is found unhealthy fails the job. One that ends with success has done its work.
+ */
+async function watchServices(
+	row: StackRow,
+	emit: (line: string) => void,
+	via: AgentLike
+): Promise<void> {
+	const first = new Map<string, number>();
+	const began = Date.now();
+	for (;;) {
+		const services = await via
+			.call(
+				'docker.compose',
+				{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'ps', removeVolumes: false },
+				{ timeoutMs: 60_000 }
+			)
+			.then(
+				(r) => r.services ?? null,
+				(e: unknown) => {
+					emit(
+						`-- the state of the services could not be read: ${e instanceof Error ? e.message : String(e)}`
+					);
+					return null;
+				}
+			);
+		// nothing to watch: no container, or nothing known about them
+		if (services === null || services.length === 0) return;
+		for (const s of services) {
+			if (!first.has(s.name)) first.set(s.name, s.restarts);
+			const why = serviceFailure(s, first.get(s.name) ?? s.restarts);
+			if (!why) continue;
+			const { lines } = await via
+				.call('docker.logs', { id: s.name, tail: 20 }, { timeoutMs: 20_000 })
+				.catch(() => ({ lines: [] }));
+			for (const l of lines) emit(l.line);
+			throw new Error(why);
+		}
+		const waited = Date.now() - began;
+		const settling = services.filter((s) => s.state === 'running' && s.health === 'starting');
+		if (waited >= stackWatch.ms && (settling.length === 0 || waited >= stackWatch.healthMs)) {
+			for (const s of settling)
+				emit(`-- ${s.service}: its health check has not said yet whether it is well`);
+			return;
+		}
+		await sleep(stackWatch.everyMs);
+	}
 }
 
 function fakeStack(name: string, verb: StackVerb, emit: (line: string) => void): void {
@@ -336,7 +446,9 @@ export function deleteStack(
 	const via = opts.via ?? agent;
 	return startJob(
 		`${STACK_JOB}:${row.name}`,
-		async (emit) => {
+		async (emit, signal) => {
+			// given up while it waited in the line, or not at all
+			noStopFromHere(signal);
 			emit(`docker compose -p ${row.name} down${removeVolumes ? ' -v' : ''}`);
 			if (fake()) {
 				fakeComposeDown(row.name);
@@ -361,6 +473,6 @@ export function deleteStack(
 			await followContainers();
 			return { ok: true };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }

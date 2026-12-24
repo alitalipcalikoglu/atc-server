@@ -229,6 +229,7 @@ export function startJob(
 	stored((s) => s.insert(job));
 	const controller = new AbortController();
 	if (job.cancellable) stops.set(job.id, controller);
+	bySignal.set(controller.signal, job);
 	// lines not written yet, and the sequence number of the first of them
 	let pending: string[] = [];
 	let written = 0;
@@ -304,6 +305,19 @@ export function startJob(
 	);
 	return job;
 }
+
+/**
+ * Called from inside a job with the signal it was given: from here on it cannot be stopped. Work
+ * that waits and prepares (a place in the line, images on their way) can be given up; once what
+ * runs is being changed, stopping half way would leave some of it new and some of it old.
+ */
+export function noStopFromHere(signal: AbortSignal): void {
+	const job = bySignal.get(signal);
+	if (!job || job.status !== 'running') return;
+	job.cancellable = false;
+	stops.delete(job.id);
+}
+const bySignal = new WeakMap<AbortSignal, Job>();
 
 /** Asks a running job to stop; false when it has ended or cannot be stopped. */
 export function cancelJob(id: string): boolean {
