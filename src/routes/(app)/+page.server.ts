@@ -7,29 +7,26 @@ import { getPlan } from '#lib/server/backups.js';
 import { getUserById, twoFactorSummary } from '#lib/server/auth/users.js';
 import { brokenChannels, openAlertCount } from '#lib/server/notification-view.js';
 import { cachedFindings } from '#lib/server/security-view.js';
-import { getService, summarize } from '#lib/server/system.js';
+import { summarize } from '#lib/server/system.js';
 import { systemUpdatesView } from '#lib/server/system-updates-view.js';
-import { loadUpdates, updateAttention } from '#lib/server/update-view.js';
+import { updateAttention } from '#lib/server/update-view.js';
 import { setupStatus } from '#lib/server/setup-status.js';
 import { selfUsage } from '#lib/server/self-usage.js';
 import type { PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-
-const CADDY_UNIT = 'caddy.service';
 
 export const load: PageServerLoad = async ({ depends, locals }) => {
 	depends(REFRESH.home);
 	const agentUp = agentReady();
 	const stats = agentUp ? latestStats() : null;
 	// the agent reads are independent and mostly cached: in parallel, the slowest one sets the pace
-	const [disk, updates, findings, usage, setup, caddy] = await Promise.all([
+	// (what only a window shows is not read here: the window asks, see server/home-parts.ts)
+	const [disk, updates, findings, usage, setup] = await Promise.all([
 		rootDisk(),
 		agentUp ? systemUpdatesView() : null,
 		agentUp ? cachedFindings().catch(() => null) : null,
 		agentUp ? selfUsage() : null,
-		setupStatus(locals.user!.id, agentUp),
-		// the setup card's Caddy dialog shows it the way its service page does
-		agentUp ? getService(CADDY_UNIT).catch(() => null) : null
+		setupStatus(locals.user!.id, agentUp)
 	]);
 
 	const panelUpdate = updateAttention();
@@ -39,20 +36,17 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		cores: stats ? stats.cpu.cores.length : os.availableParallelism(),
 		disk,
 		updates: updates ? summarize(updates.updates) : null,
-		// the updates dialog shows the Services › Updates part with this
-		updatesView: updates,
 		backupIssues: backupAttention(),
 		openAlerts: openAlertCount(),
 		brokenChannels: brokenChannels(),
 		panelUpdate,
-		// the version update dialog shows the Settings › Updates status part with this
-		panelUpdates: panelUpdate ? await loadUpdates() : null,
 		securityFindings: findings?.length ?? null,
 		unreadableSettings: unreadableSettings(),
 		selfUsage: usage,
 		setup,
 		backupPlan: planSummary(),
-		caddy: caddy ? { name: CADDY_UNIT, service: caddy } : null,
+		// whether the setup card can open Caddy's window: the agent is there to ask
+		caddy: agentUp,
 		security: twoFactorSummary(getUserById(locals.user!.id)!),
 		install: {
 			agentUp,

@@ -35,69 +35,72 @@
 
 <PageTitle section={`${data.name} · ${m.nav_services()}`} />
 
-<ServiceActionRunner>
-	{#snippet children(run, busy)}
-		<PageHeader back={backHref} title={data.name}>
-			{#snippet badges()}
-				{#if service}
-					<StatusBadge tone={activeTone(service.active)} text={stateLabel(service.active)} />
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key data.name}
+	<ServiceActionRunner>
+		{#snippet children(run, busy)}
+			<PageHeader back={backHref} title={data.name}>
+				{#snippet badges()}
+					{#if service}
+						<StatusBadge tone={activeTone(service.active)} text={stateLabel(service.active)} />
+					{/if}
+				{/snippet}
+			</PageHeader>
+
+			{#if !data.agentUp}
+				<AgentDownAlert path={data.socketPath} />
+			{:else if service}
+				{#if isProtectedUnit(data.name)}
+					<Muted>{m.services_protected_hint()}</Muted>
 				{/if}
-			{/snippet}
-		</PageHeader>
+				<SectionCard title={m.services_detail_title()}>
+					{#snippet tools()}
+						<RefreshButton scope="service" />
+						<ServiceActionMenu
+							name={data.name}
+							active={service.active}
+							enabled={service.enabled}
+							primary="restart"
+							compact
+							{busy}
+							{run}
+						/>
+					{/snippet}
+					<ServiceDetails {service} />
+				</SectionCard>
+				<SectionCard
+					title={m.services_detail_journal_title()}
+					description={m.services_detail_journal_description({ count: data.journal.length })}
+					layout="stack"
+				>
+					{#snippet tools()}
+						<RefreshButton scope="service" />
+						<ConfirmForm
+							action="?/journalClear"
+							iconComponent={EraserIcon}
+							label={m.journal_clear()}
+							title={m.journal_clear_title()}
+							description={m.journal_clear_desc({
+								size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
+							})}
+							confirmLabel={m.journal_clear_confirm()}
+							done={clearedText}
+						/>
+					{/snippet}
 
-		{#if !data.agentUp}
-			<AgentDownAlert path={data.socketPath} />
-		{:else if service}
-			{#if isProtectedUnit(data.name)}
-				<Muted>{m.services_protected_hint()}</Muted>
+					<JournalLog
+						entries={data.journal}
+						unit={data.name}
+						id="service-journal-live"
+						logClass="h-96 max-h-[60vh]"
+					/>
+					<div>
+						<Button href={journalHref} variant="secondary" class="tap">
+							{m.services_detail_journal_open()}
+						</Button>
+					</div>
+				</SectionCard>
 			{/if}
-			<SectionCard title={m.services_detail_title()}>
-				{#snippet tools()}
-					<RefreshButton scope="service" />
-					<ServiceActionMenu
-						name={data.name}
-						active={service.active}
-						enabled={service.enabled}
-						primary="restart"
-						compact
-						{busy}
-						{run}
-					/>
-				{/snippet}
-				<ServiceDetails {service} />
-			</SectionCard>
-			<SectionCard
-				title={m.services_detail_journal_title()}
-				description={m.services_detail_journal_description({ count: data.journal.length })}
-				layout="stack"
-			>
-				{#snippet tools()}
-					<RefreshButton scope="service" />
-					<ConfirmForm
-						action="?/journalClear"
-						iconComponent={EraserIcon}
-						label={m.journal_clear()}
-						title={m.journal_clear_title()}
-						description={m.journal_clear_desc({
-							size: data.journalBytes === null ? '?' : formatBytes(data.journalBytes)
-						})}
-						confirmLabel={m.journal_clear_confirm()}
-						done={clearedText}
-					/>
-				{/snippet}
-
-				<JournalLog
-					entries={data.journal}
-					unit={data.name}
-					id="service-journal-live"
-					logClass="h-96 max-h-[60vh]"
-				/>
-				<div>
-					<Button href={journalHref} variant="secondary" class="tap">
-						{m.services_detail_journal_open()}
-					</Button>
-				</div>
-			</SectionCard>
-		{/if}
-	{/snippet}
-</ServiceActionRunner>
+		{/snippet}
+	</ServiceActionRunner>
+{/key}

@@ -14,6 +14,8 @@
 	import { jobsTray } from '#lib/jobs-tray.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
+	import { live } from '#lib/live.svelte.js';
+	import { LiveLines } from '#lib/live-lines.svelte.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 
 	const MAX_LINES = 2000;
@@ -31,20 +33,14 @@
 		logClass?: string;
 	} = $props();
 
-	let lines = $state.raw<LogRow[]>([]);
+	// the lines of the job or connection before stay until the first line of the new one
+	const log = new LiveLines<LogRow>(MAX_LINES);
 	let end = $state<JobEnd | null>(null);
 	let stopping = $state(false);
 	let counter = 0;
-	/** The rows belong to the job or connection before; the first line of the new one replaces them. */
-	let stale = false;
 	let waiting = $state(false);
 	/** Output comes within a moment; only a later one is worth saying that it is awaited. */
 	const PATIENCE_MS = 400;
-	function fresh(): LogRow[] {
-		const kept = stale ? [] : lines;
-		stale = false;
-		return kept;
-	}
 	const sse = createSseClient();
 	const listed = $derived(jobsTray.jobs.find((j) => j.id === jobId));
 	// an ended job shows its state at once, not "running" until the stream says so
@@ -65,30 +61,29 @@
 		const id = current;
 		untrack(() => {
 			end = null;
-			stale = true;
+			log.live = true;
+			log.renew();
 			waiting = false;
 			stopping = false;
 		});
 		const patience = setTimeout(() => {
-			lines = fresh();
+			log.flush();
 			waiting = true;
 		}, PATIENCE_MS);
 		// the tray shows the new job at once and its final state when it ends
 		void jobsTray.refresh();
 		const close = sse.start(() => `/api/jobs/${id}/stream`, {
 			// the server replays every retained line on (re)connect
-			onopen: () => (stale = true),
+			onopen: () => log.renew(),
 			events: {
-				line: (data) => {
-					const next = [...fresh(), { id: counter++, text: JSON.parse(data) as string }];
-					lines = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
-				},
+				line: (data) => log.add({ id: counter++, text: JSON.parse(data) as string }),
 				end: (data, close) => {
-					lines = fresh();
+					log.flush();
 					end = JSON.parse(data) as JobEnd;
 					onend?.(end.status === 'ok');
 					close();
-					// the tray sees the end and has the page load again
+					// the page loads its data again, once (`live.jobsEnded`); the tray shows the end
+					live.jobsEnded([id]);
 					void jobsTray.refresh();
 				}
 			}
@@ -123,12 +118,12 @@
 	</div>
 	{#if jobFailed(job)}
 		<FormError message={m.job_error({ error: job.error ?? '' })} />
-		<DeployDiagnosis log={lines.map((l) => l.text).join('\n')} error={job.error} />
+		<DeployDiagnosis log={log.rows.map((l) => l.text).join('\n')} error={job.error} />
 	{:else if job.status === 'failed' && job.error === JOB_INTERRUPTED}
 		<Notice tone="warn" title={m.job_interrupted_desc()} testid="job-interrupted" />
 	{/if}
 	<LogView
-		rows={lines}
+		rows={log.rows}
 		follow
 		label={m.job_log()}
 		empty={waiting && job.status === 'running' ? m.job_waiting() : undefined}

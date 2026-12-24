@@ -1,4 +1,5 @@
 import { agentFailure } from '#lib/server/failure.js';
+import { errText } from '#lib/server/error-text.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -38,10 +39,7 @@ export const POST: RequestHandler = async (event) => {
 			return { answer: null };
 		});
 	} catch (e) {
-		agentFailure(
-			e,
-			m.docker_error_volume_create({ error: e instanceof Error ? e.message : String(e) })
-		);
+		agentFailure(e, m.docker_error_volume_create({ error: errText(e) }));
 	}
 	return json({ ok: true, name });
 };

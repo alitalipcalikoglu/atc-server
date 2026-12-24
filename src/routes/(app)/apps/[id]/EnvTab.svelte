@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { guardUnsaved } from '#lib/unsaved.js';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
 	import InfoIcon from '@lucide/svelte/icons/info';
@@ -27,6 +28,8 @@
 	}: { text: string; nodeEnv: string; canRestart: boolean; onrestart: () => void } = $props();
 
 	let value = $state(untrack(() => text));
+	// the text as it was saved last: leaving with another one asks first
+	onMount(() => guardUnsaved(() => value !== text));
 	const presets: readonly string[] = NODE_ENV_PRESETS;
 	let mode = $state(untrack(() => (presets.includes(nodeEnv) ? nodeEnv : 'custom')));
 	let custom = $state(untrack(() => (presets.includes(nodeEnv) ? '' : nodeEnv)));

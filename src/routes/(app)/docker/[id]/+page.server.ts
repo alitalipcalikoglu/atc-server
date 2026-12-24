@@ -38,9 +38,13 @@ export const load: PageServerLoad = async (event) => {
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const id = event.params.id;
 	const reads = pageReads('container');
+	// The network names are for the edit window only: read with the page when it opens on arrival
+	// (`?edit=1`), otherwise by the window itself (GET /api/docker/networks). The row still comes
+	// from the list: only that says whether a newer image waits and who made the container.
+	const editOpen = event.url.searchParams.get('edit') === '1';
 	const [detail, networks, all] = await Promise.all([
 		inspectContainer(id),
-		reads.or(networkNames(), [], 'docker.networks'),
+		editOpen ? reads.or(networkNames(), [], 'docker.networks') : null,
 		listContainers(true)
 	]).catch((err: unknown) => {
 		// only a container Docker says it does not have sends back to the list; an answer that did
@@ -57,7 +61,7 @@ export const load: PageServerLoad = async (event) => {
 		tab,
 		unread: reads.error,
 		// `?edit=1` (from the list menu) opens the edit dialog on arrival
-		editOpen: event.url.searchParams.get('edit') === '1',
+		editOpen,
 		networks,
 		form: containerForm(detail),
 		container: summarizeContainer(row, listSites()),

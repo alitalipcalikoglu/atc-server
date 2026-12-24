@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	// Docker Hub hits for a search an ImageSearchField asks for (Enter in the field or "İmaj bul"):
 	// the repository part only, a tag stays local; a hit fills the field.
@@ -42,21 +43,25 @@
 		if (q !== lastTerm) void search(q);
 	});
 
+	const asked = new Latest();
 	async function search(q: string): Promise<void> {
 		searching = true;
 		failed = false;
 		try {
-			const res = await track(fetch(`/api/docker/search?q=${encodeURIComponent(q)}`));
-			if (!res.ok) throw new Error(String(res.status));
-			const data = (await res.json()) as { images: ImageHit[] };
-			if (q !== query) return;
-			hits = data.images;
+			const got = await asked.run(async (signal) => {
+				const res = await track(fetch(`/api/docker/search?q=${encodeURIComponent(q)}`, { signal }));
+				if (!res.ok) throw new Error(String(res.status));
+				return (await res.json()) as { images: ImageHit[] };
+			});
+			if (!got || q !== query) return;
+			hits = got.value.images;
 			lastTerm = q;
 		} catch {
+			// the newest search failed: an earlier one's error never empties newer hits
 			failed = true;
 			hits = [];
 		} finally {
-			searching = false;
+			if (!asked.busy) searching = false;
 		}
 	}
 	const stars = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));

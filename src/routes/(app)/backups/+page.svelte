@@ -6,7 +6,7 @@
 	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
-	import { BACKUP_TABS, type ActiveBackup } from '#lib/backups.js';
+	import { BACKUP_TABS, pendingRetryMs, type ActiveBackup } from '#lib/backups.js';
 	import { tabLabels } from '#lib/backup-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import BackupDialogs from './BackupDialogs.svelte';
@@ -21,10 +21,14 @@
 	let { data }: PageProps = $props();
 
 	// a slow repository does not hold up the page: what is still being read is asked for again
-	const PENDING_RETRY_MS = 3000;
+	// (not from a tab nobody looks at, and less often the longer it takes)
+	let asked = 0;
 	$effect(() => {
-		if (!data.pending) return;
-		return laterVisible(() => void invalidate(REFRESH.backups), PENDING_RETRY_MS);
+		if (!data.pending) {
+			asked = 0;
+			return;
+		}
+		return laterVisible(() => void invalidate(REFRESH.backups), pendingRetryMs(asked++));
 	});
 
 	let active = $state<ActiveBackup>(null);

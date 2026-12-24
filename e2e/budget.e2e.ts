@@ -76,6 +76,14 @@ test('the chart library loads only with a chart', async ({ page }, t) => {
 	expect(await loadsCharts(page, '/server')).toBe(true);
 });
 
+// audit 2026-12-23: the agent's op table (and the schema library with it) came with the app,
+// backups and server pages, about 50 KB compressed that no page uses
+test('the agent’s op table stays on the server', async ({ page }, t) => {
+	test.skip(t.project.name !== 'desktop', 'measured once');
+	for (const path of ['/server', '/backups', '/?open=files', '/docker'])
+		expect(await fetches(page, path, 'script', 'docker.container.create'), path).toBe(false);
+});
+
 // regression (user report): the terminal's stylesheet came with every page that can open one
 test('the terminal stylesheet loads only with a terminal', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');

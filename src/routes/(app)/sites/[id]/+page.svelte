@@ -46,54 +46,57 @@
 	{/snippet}
 </PageHeader>
 
-<PageTabs tabs={data.tabs} labels={tabLabels} value={data.tab}>
-	{#snippet buttons()}
-		{#if visitUrl}
-			<HeaderIconButton
-				icon={ExternalLinkIcon}
-				href={visitUrl}
-				external
-				label={m.sites_visit({ name: data.site.name })}
-				title={visitUrl}
-				testid="site-visit"
-			/>
-		{/if}
-	{/snippet}
-	{#snippet children(t: keyof typeof tabLabels)}
-		{#if t === 'deploy'}
-			<DeployTab
-				siteName={data.site.name}
-				source={data.source}
-				accounts={data.accounts}
-				hook={data.hook}
-				onjob={(id: string) => (jobId = id)}
-				onarchive={() => (archiving = true)}
-			/>
-		{:else if t === 'releases'}
-			<ReleaseHistory
-				refreshScope="site"
-				releases={data.releases}
-				current={data.current}
-				rollbackTitle={m.sites_rollback_title({ name: data.site.name })}
-				rollbackDescription={(release: string) => m.sites_rollback_desc({ release })}
-				onjob={(id: string) => (jobId = id)}
-			/>
-		{:else if t === 'access'}
-			{#if data.rules}
-				<AccessTab site={data.site} rules={data.rules} vpn={data.vpn} apps={data.appIds} />
-			{:else}
-				<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key data.site.id}
+	<PageTabs tabs={data.tabs} labels={tabLabels} value={data.tab}>
+		{#snippet buttons()}
+			{#if visitUrl}
+				<HeaderIconButton
+					icon={ExternalLinkIcon}
+					href={visitUrl}
+					external
+					label={m.sites_visit({ name: data.site.name })}
+					title={visitUrl}
+					testid="site-visit"
+				/>
 			{/if}
-		{:else}
-			<SettingsTab
-				site={data.site}
-				apps={data.apps}
-				targets={data.targets}
-				dnsReady={data.dnsReady}
-			/>
-		{/if}
-	{/snippet}
-</PageTabs>
+		{/snippet}
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'deploy'}
+				<DeployTab
+					siteName={data.site.name}
+					source={data.source}
+					accounts={data.accounts}
+					hook={data.hook}
+					onjob={(id: string) => (jobId = id)}
+					onarchive={() => (archiving = true)}
+				/>
+			{:else if t === 'releases'}
+				<ReleaseHistory
+					refreshScope="site"
+					releases={data.releases}
+					current={data.current}
+					rollbackTitle={m.sites_rollback_title({ name: data.site.name })}
+					rollbackDescription={(release: string) => m.sites_rollback_desc({ release })}
+					onjob={(id: string) => (jobId = id)}
+				/>
+			{:else if t === 'access'}
+				{#if data.rules}
+					<AccessTab site={data.site} rules={data.rules} vpn={data.vpn} apps={data.appIds} />
+				{:else}
+					<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
+				{/if}
+			{:else}
+				<SettingsTab
+					site={data.site}
+					apps={data.apps}
+					targets={data.targets}
+					dnsReady={data.dnsReady}
+				/>
+			{/if}
+		{/snippet}
+	</PageTabs>
+{/key}
 
 <ArchiveDialog
 	bind:open={archiving}

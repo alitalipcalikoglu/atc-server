@@ -6,7 +6,11 @@
 	import { viewLabels } from './service-views.js';
 	import VpnTab from './VpnTab.svelte';
 	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { Latest } from '#lib/latest.js';
+	import { HIDDEN_GRACE_MS } from '#lib/sse-client.svelte.js';
+	import { whenVisible } from '#lib/visible.js';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -87,21 +91,35 @@
 		return stream.start(onStats);
 	});
 
+	// The charts of the chosen range. Read again by the cards' refresh buttons and once when a tab
+	// that was away is looked at again: nothing was added to them meanwhile.
+	const historyAsked = new Latest();
+	async function loadHistory(wanted: RangeValue = range): Promise<void> {
+		historyFailed = false;
+		try {
+			const got = await historyAsked.run(async (signal) => {
+				const res = await fetch(`/api/stats/history?range=${wanted}`, { signal });
+				if (!res.ok) throw new Error(String(res.status));
+				return (await res.json()) as { points: MetricPoint[] };
+			});
+			if (got) points = got.value.points;
+		} catch {
+			historyFailed = true;
+		}
+	}
 	$effect(() => {
 		if (!data.agentUp || data.tab !== 'overview') return;
 		const wanted = range;
-		const ctrl = new AbortController();
-		historyFailed = false;
-		fetch(`/api/stats/history?range=${wanted}`, { signal: ctrl.signal })
-			.then(async (res) => {
-				if (!res.ok) throw new Error(String(res.status));
-				const body = (await res.json()) as { points: MetricPoint[] };
-				points = body.points;
-			})
-			.catch((err: Error) => {
-				if (err.name !== 'AbortError') historyFailed = true;
-			});
-		return () => ctrl.abort();
+		untrack(() => void loadHistory(wanted));
+		const stopVisible = whenVisible(
+			() => undefined,
+			() => void loadHistory(wanted),
+			HIDDEN_GRACE_MS
+		);
+		return () => {
+			stopVisible();
+			historyAsked.cancel();
+		};
 	});
 
 	// the memory chart reaches to the server's RAM, not to the highest use in the range: after a RAM
@@ -246,8 +264,11 @@
 					{/if}
 				</div>
 
+				{#snippet chartTools()}
+					<RefreshButton onrefresh={() => loadHistory()} />
+				{/snippet}
 				<CardGrid>
-					<SectionCard title={m.chart_cpu()} class="min-w-0">
+					<SectionCard title={m.chart_cpu()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_cpu()}
 							data={chartRows}
@@ -257,7 +278,7 @@
 							series={[{ key: 'cpu', label: m.chart_series_cpu(), color: 'var(--chart-1)' }]}
 						/>
 					</SectionCard>
-					<SectionCard title={m.chart_memory()} class="min-w-0">
+					<SectionCard title={m.chart_memory()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_memory()}
 							data={chartRows}
@@ -270,7 +291,7 @@
 							]}
 						/>
 					</SectionCard>
-					<SectionCard title={m.chart_network()} class="min-w-0">
+					<SectionCard title={m.chart_network()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_network()}
 							data={chartRows}
@@ -282,7 +303,7 @@
 							]}
 						/>
 					</SectionCard>
-					<SectionCard title={m.chart_disk_io()} class="min-w-0">
+					<SectionCard title={m.chart_disk_io()} class="min-w-0" tools={chartTools}>
 						<MetricChart
 							title={m.chart_disk_io()}
 							data={chartRows}

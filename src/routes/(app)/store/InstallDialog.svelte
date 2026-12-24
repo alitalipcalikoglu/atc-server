@@ -4,7 +4,6 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
-	import { invalidateAll } from '$app/navigation';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
@@ -121,11 +120,7 @@
 	</FormDialog>
 {/if}
 
-<JobDialog
-	bind:jobId
-	title={m.store_install_job({ name: result?.name ?? '' })}
-	onend={() => void invalidateAll()}
-/>
+<JobDialog bind:jobId title={m.store_install_job({ name: result?.name ?? '' })} />
 
 {#if result && jobId === null}
 	{@const r = result}

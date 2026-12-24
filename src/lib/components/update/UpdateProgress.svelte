@@ -2,6 +2,7 @@
 	// Progress of one panel update run: status, phase, outcome and the live log. Polls the run every
 	// UPDATE_POLL_MS; while the panel restarts the request fails, which is shown as "restarting" and
 	// the polling goes on until the new panel answers. Shown in the update window and in the job tray.
+	import { invalidateAll } from '$app/navigation';
 	import { laterVisible } from '#lib/visible.js';
 	import { untrack, type Snippet } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -57,6 +58,11 @@
 				outcome = { kind: 'restarting' };
 			}
 			if (stopped) return;
+			// the session ended: the page's own data is asked for once, which leads to the sign-in
+			if (outcome.kind === 'refused') {
+				void invalidateAll();
+				return;
+			}
 			if (outcome.kind === 'restarting') {
 				restarting = true;
 			} else {

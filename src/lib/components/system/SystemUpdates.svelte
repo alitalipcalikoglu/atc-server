@@ -7,7 +7,6 @@
 	import { routeAction } from '#lib/action-url.js';
 	import { cameBack, readHealth } from '#lib/restart-wait.js';
 	import { enhance } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
@@ -19,6 +18,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Updates } from '#lib/server/system.js';
 	import type { LogRow } from '#lib/services.js';
+	import { live } from '#lib/live.svelte.js';
+	import { LiveLines } from '#lib/live-lines.svelte.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import CircleArrowUpIcon from '@lucide/svelte/icons/circle-arrow-up';
@@ -48,7 +49,7 @@
 	const refresh = new FormSubmit({ refresh: 'always' });
 	let rebooting = $state(false);
 	let jobId = $state<string | null>(untrack(() => upgradeJobId));
-	let jobLines = $state.raw<LogRow[]>([]);
+	const log = new LiveLines<LogRow>(MAX_LINES);
 	let jobEnd = $state<JobEnd | null>(null);
 	let counter = 0;
 	const sse = createSseClient();
@@ -66,16 +67,14 @@
 		});
 		return sse.start(() => `/api/jobs/${id}/stream`, {
 			// the server replays every retained line on (re)connect
-			onopen: () => (jobLines = []),
+			onopen: () => log.renew(),
 			events: {
-				line: (data) => {
-					const next = [...jobLines, { id: counter++, text: JSON.parse(data) as string }];
-					jobLines = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
-				},
+				line: (data) => log.add({ id: counter++, text: JSON.parse(data) as string }),
 				end: (data, close) => {
 					jobEnd = JSON.parse(data) as JobEnd;
+					log.flush();
 					close();
-					void invalidateAll();
+					live.jobsEnded([id]);
 				}
 			}
 		});
@@ -166,7 +165,7 @@
 				<FormError message={m.updates_job_error({ error: jobEnd.error ?? '' })} />
 			{/if}
 			<LogView
-				rows={jobLines}
+				rows={log.rows}
 				follow
 				label={m.updates_job_log()}
 				empty={running ? m.job_waiting() : undefined}

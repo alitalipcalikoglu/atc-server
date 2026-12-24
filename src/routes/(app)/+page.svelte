@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { untrack } from 'svelte';
+	import { OnOpen } from '#lib/on-open.svelte.js';
+	import type { HomeParts } from '#lib/server/home-parts.js';
+	import DialogLoading from '#lib/components/app/DialogLoading.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -97,6 +101,22 @@
 	let caddyOpen = $state(false);
 	let updatesOpen = $state(false);
 	let panelUpdateOpen = $state(false);
+	// What only these windows show is asked for when one opens, and again when the page's own
+	// data is new while it is open (an action in the window, a change on the server).
+	const caddy = new OnOpen<HomeParts['caddy']>('/api/home/caddy');
+	const updatesView = new OnOpen<HomeParts['updates']>('/api/home/updates');
+	const panelUpdates = new OnOpen<HomeParts['panel']>('/api/home/panel');
+	$effect(() => {
+		void data;
+		const wanted = [
+			caddyOpen && caddy,
+			updatesOpen && updatesView,
+			panelUpdateOpen && panelUpdates
+		];
+		untrack(() => {
+			for (const part of wanted) if (part) void part.load();
+		});
+	});
 	const verbs = new RowActions();
 	// a channel added here can be tried at once, from the toast that names it
 	function channelSaved(d: Record<string, unknown>): void {
@@ -133,7 +153,7 @@
 				{#if i > 0}{item.text}.{/if}
 				{#if item.link}
 					<a class="underline underline-offset-4" href={href(item.link.to)}>{item.link.label}</a>
-				{:else if data.panelUpdates}
+				{:else if data.panelUpdate}
 					<Button variant="secondary" class="tap mt-2" onclick={() => (panelUpdateOpen = true)}>
 						{m.home_update_link()}
 					</Button>
@@ -200,11 +220,9 @@
 								? m.home_updates_badge_ok()
 								: m.home_updates_badge_pending({ count: updates.count })}
 						/>
-						{#if data.updatesView}
-							<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
-								{m.home_updates_link()}
-							</Button>
-						{/if}
+						<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
+							{m.home_updates_link()}
+						</Button>
 					{/snippet}
 				</SettingRow>
 			</div>
@@ -278,12 +296,21 @@
 </ViewDialog>
 <ChannelFormDialog bind:open={channelOpen} onsaved={channelSaved} />
 {#if data.caddy}
-	<ServiceDialog bind:open={caddyOpen} name={data.caddy.name} service={data.caddy.service} />
+	<ServiceDialog
+		bind:open={caddyOpen}
+		name="caddy.service"
+		service={caddy.value?.service ?? null}
+		failed={caddy.failed}
+	/>
 {/if}
-{#if data.updatesView}
-	<SystemUpdatesDialog bind:open={updatesOpen} view={data.updatesView} />
+{#if data.updates}
+	<SystemUpdatesDialog
+		bind:open={updatesOpen}
+		view={updatesView.value}
+		failed={updatesView.failed}
+	/>
 {/if}
-{#if data.panelUpdates}
+{#if data.panelUpdate}
 	<ViewDialog
 		bind:open={panelUpdateOpen}
 		title={m.settings_tab_updates()}
@@ -291,7 +318,11 @@
 		testid="panel-update-dialog"
 	>
 		<div class="flex min-w-0 flex-col gap-section">
-			<PanelUpdates data={data.panelUpdates} full={false} refreshScope="home" />
+			{#if panelUpdates.value}
+				<PanelUpdates data={panelUpdates.value} full={false} refreshScope="home" />
+			{:else}
+				<DialogLoading failed={panelUpdates.failed} />
+			{/if}
 		</div>
 	</ViewDialog>
 {/if}

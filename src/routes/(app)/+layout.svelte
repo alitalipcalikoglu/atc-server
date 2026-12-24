@@ -33,6 +33,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ToolButton from '#lib/components/app/ToolButton.svelte';
 	import ToolWindows from '#lib/components/app/ToolWindows.svelte';
+	import UnsavedGuard from '#lib/components/app/UnsavedGuard.svelte';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import { deLocalizeHref } from '#lib/paraglide/runtime.js';
@@ -195,4 +196,5 @@
 	<ViewportProbe bind:on={probing} />
 	<JobTray />
 	<ToolWindows />
+	<UnsavedGuard />
 </Sidebar.Provider>

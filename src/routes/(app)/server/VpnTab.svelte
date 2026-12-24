@@ -38,7 +38,7 @@
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { VPN_DEFAULT_PORT, VPN_DEFAULT_SUBNET } from '#lib/shared/vpn.js';
+	import { VPN_DEFAULT_PORT, VPN_DEFAULT_SUBNET } from '#lib/shared/vpn-net.js';
 	import {
 		VPN_RULE_KINDS,
 		endpointProblemText,

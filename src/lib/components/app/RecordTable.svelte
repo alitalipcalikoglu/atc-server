@@ -1,9 +1,12 @@
 <script lang="ts" generics="T">
 	// The one table of the panel: every list of records is drawn here, so row height, paddings,
-	// hidden phone columns and the actions column are the same on all pages.
+	// hidden phone columns and the actions column are the same on all pages. A long list is shown a
+	// page at a time (`pageSize`); the search looks through all of it.
 	import type { Snippet } from 'svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
+	import ListPagination from '#lib/components/app/ListPagination.svelte';
+	import { PAGE_SIZE, pageOf, pageWanted } from '#lib/paging.js';
 	import SortHead from '#lib/components/app/SortHead.svelte';
 	import { matchesQuery } from '#lib/filter.js';
 	import * as m from '#lib/paraglide/messages.js';
@@ -20,7 +23,8 @@
 		empty,
 		query = '',
 		match,
-		headless = false
+		headless = false,
+		pageSize = PAGE_SIZE
 	}: {
 		/** Accessible name of the table. */
 		label: string;
@@ -39,9 +43,13 @@
 		match?: (row: T) => readonly (string | number | null | undefined)[];
 		/** Leave the header out (a short list in a dialog). */
 		headless?: boolean;
+		/** Rows drawn at once; the rest is a page further. */
+		pageSize?: number;
 	} = $props();
 
 	const visible = $derived(match ? items.filter((i) => matchesQuery(query, ...match(i))) : items);
+	let chosen = $state({ page: 1, query: '' });
+	const paged = $derived(pageOf(visible, pageWanted(chosen, query), pageSize));
 
 	const hidden: Record<HideBelow, string> = {
 		sm: 'max-sm:hidden',
@@ -61,63 +69,71 @@
 {:else if visible.length === 0 && items.length > 0}
 	<EmptyState title={m.filter_empty_title()} description={m.filter_empty_desc()} />
 {:else}
-	<Table.Root aria-label={label} data-testid={testid}>
-		{#if !headless}
-			<Table.Header>
-				<Table.Row>
-					{#each columns as c (c.label)}
-						{#if c.sort}
-							<SortHead label={c.label} {...c.sort} class={headClass(c)} />
-						{:else}
-							<Table.Head class={headClass(c)}>
-								{#if c.head}{@render c.head()}{:else}{c.label}{/if}
+	<div class="flex min-w-0 flex-col gap-3">
+		<Table.Root aria-label={label} data-testid={testid}>
+			{#if !headless}
+				<Table.Header>
+					<Table.Row>
+						{#each columns as c (c.label)}
+							{#if c.sort}
+								<SortHead label={c.label} {...c.sort} class={headClass(c)} />
+							{:else}
+								<Table.Head class={headClass(c)}>
+									{#if c.head}{@render c.head()}{:else}{c.label}{/if}
+								</Table.Head>
+							{/if}
+						{/each}
+						{#if actions}
+							<Table.Head class="text-right">
+								<span class="sr-only">{m.table_actions()}</span>
 							</Table.Head>
 						{/if}
-					{/each}
-					{#if actions}
-						<Table.Head class="text-right">
-							<span class="sr-only">{m.table_actions()}</span>
-						</Table.Head>
-					{/if}
-				</Table.Row>
-			</Table.Header>
-		{/if}
-		<Table.Body>
-			{#each visible as item (rowKey(item))}
-				<Table.Row {...row?.(item)}>
-					{#each columns as c (c.label)}
-						<Table.Cell
-							class={[
-								...headClass(c),
-								(c.right || c.sort) && 'tabular-nums',
-								// never narrower than a name with its badge: the table scrolls instead
-								// (on a phone too: below this a name breaks letter by letter)
-								c.main && 'w-full max-w-0 min-w-28 pr-4 sm:min-w-56',
-								c.wrap && 'whitespace-normal',
-								// a wide cell breaks between words; a part that must break anywhere (an address) says so itself
-								c.wrap && (c.main || c.wide ? 'break-words' : 'break-all'),
-								c.truncate && 'max-w-xs truncate',
-								c.mono && 'font-mono',
-								c.muted && 'text-muted-foreground'
-							]}
-							title={c.title?.(item)}
-						>
-							{#if c.main}
-								<div class="flex min-w-0 flex-col gap-1.5">{@render content(c, item)}</div>
-							{:else}
-								{@render content(c, item)}
-							{/if}
-						</Table.Cell>
-					{/each}
-					{#if actions}
-						<Table.Cell class="text-right whitespace-nowrap">
-							<div class="flex items-center justify-end gap-1">{@render actions(item)}</div>
-						</Table.Cell>
-					{/if}
-				</Table.Row>
-			{/each}
-		</Table.Body>
-	</Table.Root>
+					</Table.Row>
+				</Table.Header>
+			{/if}
+			<Table.Body>
+				{#each paged.rows as item (rowKey(item))}
+					<Table.Row {...row?.(item)}>
+						{#each columns as c (c.label)}
+							<Table.Cell
+								class={[
+									...headClass(c),
+									(c.right || c.sort) && 'tabular-nums',
+									// never narrower than a name with its badge: the table scrolls instead
+									// (on a phone too: below this a name breaks letter by letter)
+									c.main && 'w-full max-w-0 min-w-28 pr-4 sm:min-w-56',
+									c.wrap && 'whitespace-normal',
+									// a wide cell breaks between words; a part that must break anywhere (an address) says so itself
+									c.wrap && (c.main || c.wide ? 'break-words' : 'break-all'),
+									c.truncate && 'max-w-xs truncate',
+									c.mono && 'font-mono',
+									c.muted && 'text-muted-foreground'
+								]}
+								title={c.title?.(item)}
+							>
+								{#if c.main}
+									<div class="flex min-w-0 flex-col gap-1.5">{@render content(c, item)}</div>
+								{:else}
+									{@render content(c, item)}
+								{/if}
+							</Table.Cell>
+						{/each}
+						{#if actions}
+							<Table.Cell class="text-right whitespace-nowrap">
+								<div class="flex items-center justify-end gap-1">{@render actions(item)}</div>
+							</Table.Cell>
+						{/if}
+					</Table.Row>
+				{/each}
+			</Table.Body>
+		</Table.Root>
+		<ListPagination
+			page={paged.page}
+			pages={paged.pages}
+			total={paged.total}
+			onpage={(page: number) => (chosen = { page, query })}
+		/>
+	</div>
 {/if}
 
 {#snippet content(c: RecordColumn<T>, item: T)}

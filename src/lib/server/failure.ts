@@ -5,6 +5,7 @@ import { error } from '@sveltejs/kit';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { BUSY_RETRY_SECONDS, isBusy } from '#lib/server/busy.js';
 import { JobConflictError } from '#lib/server/jobs.js';
+import { errText } from '#lib/server/error-text.js';
 
 export type FailureReason = 'busy' | 'conflict' | 'unreachable' | 'timeout' | 'not_found';
 
@@ -45,7 +46,7 @@ export const failureHeaders = (reason: FailureReason | null): Record<string, str
 export function agentFailure(err: unknown, message?: string, fallback = 502): never {
 	if (isBusy(err)) throw err;
 	const reason = failureReason(err);
-	error(reason ? FAILURE_STATUS[reason] : fallback, {
-		message: message ?? (err instanceof Error ? err.message : 'failed')
-	});
+	// said in the reader's language: these answers are shown in the page as they are, and the
+	// agent's own English words were what the page showed (audit 2026-12-23)
+	error(reason ? FAILURE_STATUS[reason] : fallback, { message: message ?? errText(err) });
 }

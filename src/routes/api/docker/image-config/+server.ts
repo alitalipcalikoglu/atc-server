@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { IMAGE_REF } from '#lib/docker.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { imageInfo } from '#lib/server/image-info.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
+import { agentFailure } from '#lib/server/failure.js';
 import type { RequestHandler } from './$types';
 
 const ref = z.string().trim().regex(IMAGE_REF);
@@ -16,7 +16,7 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		return json(await imageInfo(parsed.data));
 	} catch (e) {
-		const missing = e instanceof AgentError && e.code === 'not_found';
-		error(missing ? 404 : 502, { message: e instanceof Error ? e.message : 'image config failed' });
+		// not there 404, the rest by its kind, said in the reader's language
+		agentFailure(e);
 	}
 };

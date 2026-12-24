@@ -29,7 +29,7 @@
 	import { dialogsOf } from '#lib/dialogs.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import TimerResetIcon from '@lucide/svelte/icons/timer-reset';
-	import { ruleLetsIn, ruleRefuses, UNDO_MINUTES, type UndoArea } from '#lib/shared/undo.js';
+	import { ruleLetsIn, ruleRefuses, UNDO_MINUTES, type UndoArea } from '#lib/shared/undo-rules.js';
 
 	let {
 		active = $bindable(null),

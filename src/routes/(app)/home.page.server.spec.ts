@@ -9,7 +9,7 @@ const monitor = vi.hoisted(() => ({
 vi.mock('#lib/server/monitor.js', () => monitor);
 vi.mock('#lib/server/system.js', () => ({
 	summarize: () => ({ count: 3, security: 1 }),
-	getService: () => Promise.resolve({ active: 'active' })
+	getService: () => Promise.reject(new Error('the page does not read a service'))
 }));
 vi.mock('#lib/server/backups.js', () => ({
 	getPlan: () => ({ enabled: true, cron: '0 3 * * *', checkCron: '0 5 * * 0' })
@@ -87,14 +87,20 @@ describe('home load', () => {
 		const dialogs = data as unknown as {
 			backupPlan: { enabled: boolean; nextRuns: string[] };
 			security: { totpEnabled: boolean };
-			caddy: { name: string } | null;
+			caddy: boolean;
+			updates: { count: number; security: number } | null;
 		};
 		expect(dialogs.backupPlan).toMatchObject({
 			enabled: true,
 			nextRuns: ['2026-12-19T03:00:00.000Z']
 		});
 		expect(dialogs.security.totpEnabled).toBe(false);
-		expect(dialogs.caddy?.name).toBe('caddy.service');
+		// audit 2026-12-23: what only a closed window shows (Caddy's details, every waiting
+		// package, the release list) was prepared and sent with every visit of the page
+		expect(dialogs.caddy).toBe(true);
+		expect(dialogs.updates).toEqual({ count: 3, security: 1 });
+		for (const part of ['updatesView', 'panelUpdates']) expect(data).not.toHaveProperty(part);
+		expect(JSON.stringify(data)).not.toContain('packages');
 		expect(data.openAlerts).toBe(0);
 		expect(data.uptimeSeconds).toBe(stats.uptimeSec);
 		expect(data.cores).toBe(stats.cpu.cores.length);

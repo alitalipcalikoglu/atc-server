@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { diskFromForm, diskTarget, diskToForm } from './remote-disks.js';
+import { diskTarget, diskToForm } from './remote-disks.js';
+import { diskFromForm } from './server/remote-disk-form.js';
 
 const dav = { kind: 'webdav', name: 'bulut', url: 'https://h/dav', user: 'u', password: 'p' };
 const ok = (form: Record<string, string>, stored = null as never) => {

@@ -2,7 +2,8 @@
 	// The file editor in a window, over the list it was opened from: a text file to change and save,
 	// an image to look at, anything else to download. Closing with unsaved text asks first.
 	import { enhance } from '$app/forms';
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { guardUnsaved } from '#lib/unsaved.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -91,6 +92,7 @@
 
 	const lines = $derived(content === '' ? 0 : content.split('\n').length);
 	const dirty = $derived(content !== saved);
+	onMount(() => guardUnsaved(() => path !== null && dirty));
 	let leaving = $state(false);
 
 	function close(): void {

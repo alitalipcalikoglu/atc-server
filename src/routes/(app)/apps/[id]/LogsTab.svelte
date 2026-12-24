@@ -8,6 +8,7 @@
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
+	import { LiveLines } from '#lib/live-lines.svelte.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -27,39 +28,42 @@
 	}: { appId: string; appName: string; logs: { out: string[]; err: string[] } | null } = $props();
 
 	let counter = 0;
-	let lines = $state.raw<Line[]>([]);
+	const log = new LiveLines<Line>(MAX_LINES * 2);
 	let stream = $state<Stream>('out');
-	let live = $state(false);
 	const sse = createSseClient();
 
-	// a new server result (first load, after clearing) replaces the lines and stops the live stream
+	// The lines loaded with the page: the first load, another app, the log after it was cleared. A
+	// reload of the page's data for something else leaves a log that is followed as it is.
 	$effect(() => {
 		const l = logs;
-		untrack(() => {
-			lines = [
-				...(l?.out ?? []).map((text) => ({ id: counter++, stream: 'out' as const, text })),
-				...(l?.err ?? []).map((text) => ({ id: counter++, stream: 'err' as const, text }))
-			];
-			live = false;
-		});
+		const key = appId;
+		// only what was loaded starts this, never the switch it sets
+		untrack(() =>
+			log.load(
+				key,
+				l && [
+					...l.out.map((text) => ({ id: counter++, stream: 'out' as const, text })),
+					...l.err.map((text) => ({ id: counter++, stream: 'err' as const, text }))
+				]
+			)
+		);
 	});
 
 	$effect(() => {
-		if (!live) return;
+		if (!log.live) return;
 		return sse.start(() => `/api/apps/${appId}/logs/stream`, {
+			// the stream sends the recent lines again on every (re)connect: nothing written while
+			// the connection was away is missing, and nothing is shown twice
+			onopen: () => log.renew(),
 			events: {
 				log: (data) => {
 					try {
 						const l = JSON.parse(data) as { stream: string; line: string };
-						const next = [
-							...lines,
-							{
-								id: counter++,
-								stream: l.stream === 'err' ? ('err' as const) : ('out' as const),
-								text: l.line
-							}
-						];
-						lines = next.length > MAX_LINES * 2 ? next.slice(next.length - MAX_LINES * 2) : next;
+						log.add({
+							id: counter++,
+							stream: l.stream === 'err' ? ('err' as const) : ('out' as const),
+							text: l.line
+						});
 					} catch {
 						// a malformed frame is skipped
 					}
@@ -69,7 +73,7 @@
 	});
 
 	const rows = $derived<LogRow[]>(
-		lines
+		log.rows
 			.filter((l) => l.stream === stream)
 			.map((l) => ({ id: l.id, text: l.text, tone: l.stream === 'err' ? 'err' : null }))
 	);
@@ -107,12 +111,12 @@
 			label={m.apps_logs_stream()}
 			onchange={(v: Stream) => (stream = v)}
 		/>
-		<LiveLogSwitch id="app-logs-live" bind:live connected={sse.connected} />
+		<LiveLogSwitch id="app-logs-live" bind:live={log.live} connected={sse.connected} />
 	</div>
 	<Muted as="span" data-testid="logs-count">
 		{m.journal_count({ count: rows.length })}
 	</Muted>
-	{#if rows.length === 0 && !live}
+	{#if rows.length === 0 && !log.live}
 		<EmptyState title={m.apps_logs_empty_title()} description={m.apps_logs_empty_desc()} />
 	{:else}
 		<LogView {rows} follow label={m.apps_logs_label()} class="h-[60vh] min-h-64" />

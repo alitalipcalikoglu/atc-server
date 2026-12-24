@@ -36,7 +36,7 @@ import {
 	summarizeProcess
 } from '#lib/server/app-runtime.js';
 import {
-	ALL_DEPLOYS,
+	deployCounts,
 	appEnv,
 	appRecipe,
 	appSharedPaths,
@@ -115,17 +115,16 @@ export const load: PageServerLoad = async (event) => {
 	]);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
-	// the releases tab needs every record for the cleanup counts, but never the logs
-	const allDeploys =
-		tab === 'releases' ? listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app') : [];
-	const deploys = allDeploys.slice(0, RELEASES_SHOWN);
+	// the releases tab shows the newest records and counts the rest in the database
+	const deploys =
+		tab === 'releases' ? listDeploySummaries(row.id, RELEASES_SHOWN, undefined, 'app') : [];
 	const dirOf = (path: string | null) => releaseDirs.find((d) => d.path === path);
-	const failed = allDeploys.filter((d) => d.status === 'failed');
-	const failedDirs = new Set(
-		failed
-			.map((d) => d.releaseDir)
-			.filter((p): p is string => p !== null && p !== row.currentRelease)
+	const counts = deployCounts(
+		row.id,
+		'app',
+		tab === 'releases' ? releaseDirs.map((d) => d.path) : []
 	);
+	const failedDirs = new Set([...counts.failedDirs].filter((p) => p !== row.currentRelease));
 	// `?release=<name>` opens that release directory in the file manager dialog
 	const releaseParam = event.url.searchParams.get('release');
 	const openDir =
@@ -204,9 +203,13 @@ export const load: PageServerLoad = async (event) => {
 				? {
 						dirCount: releaseDirs.length,
 						dirBytes: totalBytes(releaseDirs),
-						failed: { records: failed.length, bytes: totalBytes(releaseDirs, failedDirs) },
+						failed: { records: counts.failed, bytes: totalBytes(releaseDirs, failedDirs) },
 						cacheBytes,
-						orphans: orphanDirs(releaseDirs, allDeploys, row.currentRelease)
+						orphans: orphanDirs(
+							releaseDirs,
+							[...counts.knownDirs].map((releaseDir) => ({ releaseDir })),
+							row.currentRelease
+						)
 					}
 				: null,
 		releaseOpen: openDir?.name ?? null,

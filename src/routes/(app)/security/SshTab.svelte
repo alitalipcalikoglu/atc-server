@@ -8,7 +8,7 @@
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
-	import { sshTightens } from '#lib/shared/undo.js';
+	import { sshTightens } from '#lib/shared/undo-rules.js';
 	import UndoNotice from './UndoNotice.svelte';
 
 	let { ssh, active = $bindable(null) }: { ssh: SshView; active: ActiveSecurity } = $props();

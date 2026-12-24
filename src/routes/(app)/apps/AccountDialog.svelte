@@ -1,6 +1,7 @@
 <script lang="ts">
 	// "Add account" (GitHub, GitLab, Gitea/Forgejo): paste a personal access token, or run the OAuth device flow with the
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
+	import { Latest } from '#lib/latest.js';
 	import { laterVisible } from '#lib/visible.js';
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
@@ -56,7 +57,11 @@
 		{ value: 'device' as const, label: m.git_accounts_mode_device() }
 	];
 
+	// One attempt's questions. A question on its way when the window closed went on: its answer
+	// was taken and the next one planned, for an attempt nobody watched (audit 2026-12-23).
+	const asking = new Latest();
 	function stopPolling(): void {
+		asking.cancel();
 		cancelPoll?.();
 		cancelPoll = null;
 	}
@@ -81,9 +86,14 @@
 
 	async function poll(id: string): Promise<void> {
 		try {
-			const res = await fetch(`/api/git/device/${id}`);
-			if (!res.ok) throw new Error(String(res.status));
-			const state = (await res.json()) as DeviceState;
+			const got = await asking.run(async (signal) => {
+				const res = await fetch(`/api/git/device/${id}`, { signal });
+				if (!res.ok) throw new Error(String(res.status));
+				return (await res.json()) as DeviceState;
+			});
+			// the attempt was given up meanwhile
+			if (!got) return;
+			const state = got.value;
 			device = state;
 			if (state.status === 'pending') {
 				cancelPoll = laterVisible(() => void poll(id), 2000);

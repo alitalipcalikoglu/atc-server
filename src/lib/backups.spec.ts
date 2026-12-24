@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	pageOf,
+	pendingRetryMs,
 	pauseChosen,
 	pausePage,
 	backupIssues,
@@ -147,5 +148,14 @@ describe('pageOf', () => {
 		expect(pageOf(list, 9, 50).page).toBe(3);
 		expect(pageOf(list, 0, 50).page).toBe(1);
 		expect(pageOf([], 4, 50)).toEqual({ rows: [], page: 1, pages: 1, total: 0 });
+	});
+});
+
+// audit 2026-12-23: a repository that took minutes was asked for every 3 seconds all the while
+describe('asking again for what is still being read', () => {
+	it('waits twice as long each time, half a minute at most', () => {
+		expect([0, 1, 2, 3, 4, 5, 50].map(pendingRetryMs)).toEqual([
+			3000, 6000, 12_000, 24_000, 30_000, 30_000, 30_000
+		]);
 	});
 });

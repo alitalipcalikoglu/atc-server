@@ -11,7 +11,6 @@
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { isIpAddress } from '#lib/security.js';
 	import type { ActiveSecurity, Ban, BansPage, Fail2banView } from '#lib/security.js';
-	import { toast } from '#lib/toast.js';
 	import { page } from '$app/state';
 	import { track } from '#lib/loading.svelte.js';
 	import { UrlSearch } from '#lib/url-search.svelte.js';
@@ -39,19 +38,18 @@
 	let loaded = $state.raw<{ from: BansPage; items: Ban[]; next: number | null } | null>(null);
 	const current = $derived(loaded?.from === fail2ban.bans ? loaded : null);
 	const next = $derived(current ? current.next : fail2ban.bans.next);
-	async function loadMore(): Promise<void> {
-		if (next === null) return;
+	async function loadMore(): Promise<boolean> {
+		if (next === null) return true;
 		const from = fail2ban.bans;
 		const q = page.url.searchParams.get('q') ?? '';
 		const params = new URLSearchParams({ q, offset: String(next) });
 		const res = await track(fetch(`/api/security/bans?${params.toString()}`));
-		if (!res.ok) {
-			toast.error(m.list_load_more_failed());
-			return;
-		}
+		// said at the end of the list, where the rest would have been
+		if (!res.ok) return false;
 		const got = (await res.json()) as BansPage;
-		if (from !== fail2ban.bans) return;
+		if (from !== fail2ban.bans) return true;
 		loaded = { from, items: [...(current?.items ?? []), ...got.items], next: got.next };
+		return true;
 	}
 	const allBanned = $derived(fail2ban.jails.reduce((n, j) => n + j.currentlyBanned, 0));
 

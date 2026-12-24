@@ -15,6 +15,7 @@
 		type BranchOption,
 		type RepoOption
 	} from '#lib/git-accounts.js';
+	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -80,16 +81,32 @@
 		});
 	});
 
+	// the lists belong to the account and the repository chosen last, whichever answer comes last
+	const reposAsked = new Latest();
+	const branchesAsked = new Latest();
 	async function loadRepos(accountId: string): Promise<void> {
 		repos = [];
 		branches = [];
 		accountError = null;
-		if (!accountId) return;
+		branchesAsked.cancel();
+		loadingBranches = false;
+		if (!accountId) {
+			reposAsked.cancel();
+			loadingRepos = false;
+			return;
+		}
 		loadingRepos = true;
 		try {
-			const res = await track(fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`));
-			const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
-			if (!res.ok || !data.repos) accountError = data.error ?? m.apps_error_invalid();
+			const got = await reposAsked.run(async (signal) => {
+				const res = await track(
+					fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`, { signal })
+				);
+				const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
+				return { ok: res.ok, data };
+			});
+			if (!got) return;
+			const { ok, data } = got.value;
+			if (!ok || !data.repos) accountError = data.error ?? m.apps_error_invalid();
 			else {
 				repos = data.repos;
 				if (values.repo) void loadBranches(values.repo, values.branch);
@@ -97,29 +114,39 @@
 		} catch {
 			accountError = m.apps_error_invalid();
 		} finally {
-			loadingRepos = false;
+			if (!reposAsked.busy) loadingRepos = false;
 		}
 	}
 	async function loadBranches(fullName: string, keep = ''): Promise<void> {
 		branches = [];
 		accountError = null;
 		const repo = repos.find((r) => r.fullName === fullName);
-		if (!repo) return;
+		if (!repo) {
+			branchesAsked.cancel();
+			loadingBranches = false;
+			return;
+		}
 		values.branch = keep || repo.defaultBranch;
 		loadingBranches = true;
 		try {
-			const res = await track(
-				fetch(
-					`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`
-				)
-			);
-			const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
-			if (!res.ok || !data.branches) accountError = data.error ?? m.apps_error_invalid();
+			const got = await branchesAsked.run(async (signal) => {
+				const res = await track(
+					fetch(
+						`/api/git/branches?account=${encodeURIComponent(values.accountId)}&repo=${encodeURIComponent(fullName)}`,
+						{ signal }
+					)
+				);
+				const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
+				return { ok: res.ok, data };
+			});
+			if (!got) return;
+			const { ok, data } = got.value;
+			if (!ok || !data.branches) accountError = data.error ?? m.apps_error_invalid();
 			else branches = data.branches;
 		} catch {
 			accountError = m.apps_error_invalid();
 		} finally {
-			loadingBranches = false;
+			if (!branchesAsked.busy) loadingBranches = false;
 		}
 	}
 </script>

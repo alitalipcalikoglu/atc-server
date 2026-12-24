@@ -26,7 +26,7 @@
 	let items = $state.raw<PauseChoice[]>([]);
 	let asked = 0;
 
-	async function fetchPage(offset: number): Promise<PausePage | null> {
+	async function fetchPage(offset: number, quiet = false): Promise<PausePage | null> {
 		const p = new URLSearchParams([
 			['q', query.trim()],
 			['offset', String(offset)],
@@ -34,7 +34,8 @@
 		]);
 		const res = await track(fetch(`/api/backups/pausable?${p.toString()}`));
 		if (!res.ok) {
-			toast.error(m.list_load_more_failed());
+			// the next page says so at the end of the list; a first page has no list to say it in
+			if (!quiet) toast.error(m.list_load_more_failed());
 			return null;
 		}
 		return (await res.json()) as PausePage;
@@ -56,12 +57,15 @@
 		);
 		return () => clearTimeout(timer);
 	});
-	async function more(): Promise<void> {
+	async function more(): Promise<boolean> {
 		const ticket = asked;
-		const page = shown?.next != null ? await fetchPage(shown.next) : null;
-		if (!page || ticket !== asked) return;
+		if (shown?.next == null) return true;
+		const page = await fetchPage(shown.next, true);
+		if (ticket !== asked) return true;
+		if (!page) return false;
 		shown = page;
 		items = [...items, ...page.items];
+		return true;
 	}
 
 	const counts = $derived(shown?.counts ?? { app: 0, stack: 0, container: 0 });

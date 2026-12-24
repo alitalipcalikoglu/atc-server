@@ -14,17 +14,17 @@ export type JobSummary = {
 	cancellable: boolean;
 };
 
-/** Did a job end between two lists? One that came and went unseen, or is gone, counts as well. */
-export function jobsEnded(
+/** The jobs that ended between two lists. One that came and went unseen, or is gone, counts as well. */
+export function endedJobs(
 	before: readonly Pick<JobSummary, 'id' | 'status'>[],
 	after: readonly Pick<JobSummary, 'id' | 'status'>[]
-): boolean {
+): string[] {
 	const now = new Map(after.map((j) => [j.id, j.status]));
 	const known = new Set(before.map((j) => j.id));
-	return (
-		before.some((j) => j.status === 'running' && now.get(j.id) !== 'running') ||
-		after.some((j) => j.status !== 'running' && !known.has(j.id))
-	);
+	return [
+		...before.filter((j) => j.status === 'running' && now.get(j.id) !== 'running'),
+		...after.filter((j) => j.status !== 'running' && !known.has(j.id))
+	].map((j) => j.id);
 }
 
 /**

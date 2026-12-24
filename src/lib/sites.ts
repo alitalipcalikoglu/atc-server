@@ -1,6 +1,6 @@
 // Pure helpers for the sites UI: certificate status, domain summaries and release rows.
 import type { Tone } from '#lib/components/app/tone.js';
-import { ipToInt, ipv4 } from '#lib/shared/vpn.js';
+import { ipToInt, isIpv4 } from '#lib/shared/vpn-net.js';
 
 export type Cert = { domain: string; sans: string[]; notAfter: string };
 export type CertKind = 'valid' | 'renewal_due' | 'expired' | 'none' | 'unknown';
@@ -171,7 +171,7 @@ const LOCAL_V4 = [
 	['100.64.0.0', 10]
 ] as const;
 
-export const isIPv4 = (host: string): boolean => ipv4.safeParse(host).success;
+export const isIPv4 = isIpv4;
 
 /**
  * `localhost` or an IPv4 address of this machine or its local network. Only a real address counts:

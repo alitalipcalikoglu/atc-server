@@ -22,7 +22,8 @@ export type LiveEvent =
 	| { type: 'vpn' }
 	/** Data of these refresh scopes changed: pages that show it load it again. */
 	/** `self`: every change in it came from the listening page's own session. */
-	| { type: 'scopes'; scopes: RefreshScope[]; self: boolean };
+	/** `jobs`: the jobs whose end it tells of, when nothing else is in it. */
+	| { type: 'scopes'; scopes: RefreshScope[]; self: boolean; jobs?: string[] };
 
 const unitEvent = z.object({
 	type: z.literal('unit'),
@@ -128,7 +129,11 @@ export function publishContainer(change: ContainerEvent): void {
 }
 
 let pending = new Set<RefreshScope>();
-/** The sessions behind the pending scopes; '' for a change no request made (a job, a timer). */
+/**
+ * The sessions behind the pending scopes; '' for a change no request made (a timer) and
+ * `job:<id>` for a job that ended.
+ */
+const JOB_ORIGIN = 'job:';
 let origins = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -151,10 +156,15 @@ export function publishScopes(
 		const from = origins;
 		pending = new Set();
 		origins = new Set();
+		// The page that watched a job loads everything again when the job ends: told which jobs
+		// this is about, it does not load the same data a second time for this event.
+		const jobs = [...from].every((o) => o.startsWith(JOB_ORIGIN))
+			? [...from].map((o) => o.slice(JOB_ORIGIN.length))
+			: undefined;
 		for (const [l, session] of listeners) {
 			const self = session !== undefined && from.size === 1 && from.has(session);
 			try {
-				l({ type: 'scopes', scopes: out, self });
+				l({ type: 'scopes', scopes: out, self, ...(jobs ? { jobs } : {}) });
 			} catch (err) {
 				log.warn({ err }, 'live listener failed');
 			}
@@ -203,7 +213,7 @@ export function scopesOfJob(name: string): RefreshScope[] {
 }
 
 // a job that ends changes what it worked on: pages that show it follow
-jobHooks.finished.push((job) => publishScopes(scopesOfJob(job.kind)));
+jobHooks.finished.push((job) => publishScopes(scopesOfJob(job.kind), `job:${job.id}`));
 
 /** Test hook. */
 export function resetLive(): void {

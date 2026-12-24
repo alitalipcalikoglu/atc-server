@@ -12,6 +12,10 @@ import {
 	checkBarePolls,
 	checkDurableWrites,
 	checkEarlyLoads,
+	checkGlossary,
+	checkOpTable,
+	checkRecordKey,
+	foreignTerms,
 	checkOwnLookups,
 	checkSource,
 	run
@@ -591,6 +595,81 @@ describe('checkSource() unit cases', () => {
 		);
 		assert.deepEqual(rules('src/lib/server/a.ts', "const acme = await import('acme-client');"), []);
 		assert.deepEqual(rules('src/lib/server/a.spec.ts', "import acme from 'acme-client';"), []);
+	});
+
+	// audit 2026-12-23: one constant brought the agent's whole op table into the browser
+	test('op-table: a page takes only types from the agent’s op table', () => {
+		const rules = (path, text) => checkOpTable(path, text).map((f) => f.rule);
+		const value = "import { FS_SORT_MAX, type FsEntry } from '#lib/shared/agent/ops.js';";
+		assert.deepEqual(rules('src/lib/components/files/FileManager.svelte', `\t${value}`), [
+			'op-table'
+		]);
+		assert.deepEqual(rules('src/lib/remote-disks.ts', value), ['op-table']);
+		assert.deepEqual(
+			rules('src/lib/remote-disks.ts', "import type { FsEntry } from '#lib/shared/agent/ops.js';"),
+			[]
+		);
+		assert.deepEqual(
+			rules('src/lib/x.ts', "import { type FsEntry, type A } from '#lib/shared/agent/ops.js';"),
+			[]
+		);
+		for (const server of [
+			'src/lib/server/files.ts',
+			'src/routes/(app)/files/+page.server.ts',
+			'src/routes/api/files/list/+server.ts',
+			'src/lib/shared/stats.ts',
+			'src/lib/files.spec.ts'
+		])
+			assert.deepEqual(rules(server, value), []);
+	});
+
+	// audit 2026-12-23: the usage chart stayed on the app that was open before
+	test('record-key: the page of one record starts its parts over for another record', () => {
+		const rules = (path, text) => checkRecordKey(path, text).map((f) => f.rule);
+		const page = 'src/routes/(app)/apps/[id]/+page.svelte';
+		assert.deepEqual(rules(page, '<PageTabs>…</PageTabs>'), ['record-key']);
+		assert.deepEqual(rules(page, '{#key data.app.id}<PageTabs>…</PageTabs>{/key}'), []);
+		assert.deepEqual(rules('src/routes/(app)/apps/+page.svelte', '<PageTabs />'), []);
+		assert.deepEqual(rules('src/routes/(app)/apps/[id]/UsageTab.svelte', '<Chart />'), []);
+	});
+
+	// audit 2026-12-23: an alert said "volume" where the glossary's term is "birim"
+	test('glossary: the foreign words it rules out are not in the Turkish texts', () => {
+		const glossary = [
+			'| Terim | Anlamı | Kullanılmayan |',
+			'| --- | --- | --- |',
+			'| birim | Docker depolaması. | volume, hacim |',
+			'| dosya düğümü | Dosya kaydı. | inode (kendi başına) |',
+			'| mağaza uygulaması | Mağazadan kurulan. | eklenti, paket |'
+		].join('\n');
+		assert.deepEqual(
+			foreignTerms(glossary).map((t) => t.word),
+			['volume', 'hacim', 'inode']
+		);
+		const found = (messages) =>
+			checkGlossary(glossary, JSON.stringify(messages, null, '\t')).map(
+				(f) => `${f.line}:${f.message}`
+			);
+		assert.deepEqual(found({ ok: 'Birim silindi', bad: "Veriler {volume} volume'ünde duruyor" }), [
+			'3:"volume" in bad: the glossary\'s term is "birim"'
+		]);
+		// a placeholder, a path, a gloss in brackets, a quoted command and another concept's word
+		assert.deepEqual(
+			found({
+				a: 'Veriler {volume} biriminde',
+				b: 'Örnek: /volume1/yedek',
+				c: 'Dosya düğümü (inode) kalmadı',
+				d: '“docker volume ls” komutunu çalıştırın',
+				e: '3 paket güncellendi'
+			}),
+			[]
+		);
+		assert.deepEqual(
+			found({
+				many: [{ match: { 'n=one': '{n} hacim', 'n=*': '{n} birim' } }]
+			}),
+			['2:"hacim" in many: the glossary\'s term is "birim"']
+		);
 	});
 
 	test('loose-rename: a file put in place by hand is not on the disk after a power cut', () => {

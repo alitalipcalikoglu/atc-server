@@ -92,82 +92,85 @@
 	</Notice>
 {/if}
 
-<PageTabs {tabs} labels={tabLabels} value={data.tab}>
-	{#snippet buttons()}
-		<ProcessButtons app={data.app} deployed={data.app.currentRelease !== null} bind:active />
-	{/snippet}
-	{#snippet children(t: keyof typeof tabLabels)}
-		{#if t === 'overview'}
-			<OverviewTab
-				app={data.app}
-				processes={data.processes}
-				currentRelease={data.app.currentRelease}
-				sites={data.sites}
-				writes={data.writes}
-				health={data.health}
-				disk={data.disk}
-				memoryWarnPercent={data.memoryWarnPercent}
-			/>
-		{:else if t === 'deploy'}
-			<DeployTab
-				appName={data.app.name}
-				appUser={data.app.user}
-				source={data.source}
-				accounts={data.accounts}
-				hook={data.hook}
-				recipe={data.recipe}
-				startAfterDeploy={data.startAfterDeploy}
-				backupBeforeDeploy={data.backupBeforeDeploy}
-				dbSteps={data.dbSteps}
-				startedWith={data.startedWith}
-				scripts={data.scripts}
-				lastCommit={data.lastCommit}
-				onjob={(id: string, title?: string) => {
-					jobTitle = title ?? m.apps_job_title({ name: data.app.name });
-					jobId = id;
-				}}
-				onarchive={() => (archiving = true)}
-			/>
-		{:else if t === 'releases'}
-			<ReleaseHistory
-				refreshScope="app"
-				releases={data.releases}
-				current={data.app.currentRelease}
-				rollbackTitle={m.apps_rollback_title({ name: data.app.name })}
-				rollbackDescription={(release: string) => m.apps_rollback_desc({ release })}
-				onjob={(id: string) => (jobId = id)}
-				cleanup={data.cleanup}
-				onfiles={openRelease}
-			/>
-		{:else if t === 'logs'}
-			<LogsTab appId={data.app.id} appName={data.app.name} logs={data.logs} />
-		{:else if t === 'files' && data.files}
-			<FilesTab
-				appId={data.app.id}
-				appUser={data.app.user}
-				files={data.files}
-				configFiles={data.configFiles}
-				hasRelease={data.app.currentRelease !== null}
-			/>
-		{:else if t === 'env'}
-			<EnvTab
-				text={data.envText}
-				nodeEnv={data.app.nodeEnv}
-				canRestart={data.app.process !== null && data.app.process !== undefined}
-				onrestart={() => (active = { kind: 'restart', app: data.app })}
-			/>
-		{:else if data.settings}
-			<SettingsTab
-				app={data.app}
-				settings={data.settings}
-				runtimes={data.runtimes}
-				diskUsedBytes={data.disk?.usedBytes ?? null}
-				quota={data.quota}
-				vpn={data.vpn}
-			/>
-		{/if}
-	{/snippet}
-</PageTabs>
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key data.app.id}
+	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
+		{#snippet buttons()}
+			<ProcessButtons app={data.app} deployed={data.app.currentRelease !== null} bind:active />
+		{/snippet}
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'overview'}
+				<OverviewTab
+					app={data.app}
+					processes={data.processes}
+					currentRelease={data.app.currentRelease}
+					sites={data.sites}
+					writes={data.writes}
+					health={data.health}
+					disk={data.disk}
+					memoryWarnPercent={data.memoryWarnPercent}
+				/>
+			{:else if t === 'deploy'}
+				<DeployTab
+					appName={data.app.name}
+					appUser={data.app.user}
+					source={data.source}
+					accounts={data.accounts}
+					hook={data.hook}
+					recipe={data.recipe}
+					startAfterDeploy={data.startAfterDeploy}
+					backupBeforeDeploy={data.backupBeforeDeploy}
+					dbSteps={data.dbSteps}
+					startedWith={data.startedWith}
+					scripts={data.scripts}
+					lastCommit={data.lastCommit}
+					onjob={(id: string, title?: string) => {
+						jobTitle = title ?? m.apps_job_title({ name: data.app.name });
+						jobId = id;
+					}}
+					onarchive={() => (archiving = true)}
+				/>
+			{:else if t === 'releases'}
+				<ReleaseHistory
+					refreshScope="app"
+					releases={data.releases}
+					current={data.app.currentRelease}
+					rollbackTitle={m.apps_rollback_title({ name: data.app.name })}
+					rollbackDescription={(release: string) => m.apps_rollback_desc({ release })}
+					onjob={(id: string) => (jobId = id)}
+					cleanup={data.cleanup}
+					onfiles={openRelease}
+				/>
+			{:else if t === 'logs'}
+				<LogsTab appId={data.app.id} appName={data.app.name} logs={data.logs} />
+			{:else if t === 'files' && data.files}
+				<FilesTab
+					appId={data.app.id}
+					appUser={data.app.user}
+					files={data.files}
+					configFiles={data.configFiles}
+					hasRelease={data.app.currentRelease !== null}
+				/>
+			{:else if t === 'env'}
+				<EnvTab
+					text={data.envText}
+					nodeEnv={data.app.nodeEnv}
+					canRestart={data.app.process !== null && data.app.process !== undefined}
+					onrestart={() => (active = { kind: 'restart', app: data.app })}
+				/>
+			{:else if data.settings}
+				<SettingsTab
+					app={data.app}
+					settings={data.settings}
+					runtimes={data.runtimes}
+					diskUsedBytes={data.disk?.usedBytes ?? null}
+					quota={data.quota}
+					vpn={data.vpn}
+				/>
+			{/if}
+		{/snippet}
+	</PageTabs>
+{/key}
 
 {#if data.releaseFiles && data.releaseOpen}
 	<FilesDialog

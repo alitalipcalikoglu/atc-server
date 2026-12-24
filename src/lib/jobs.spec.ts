@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { jobLabel, jobsEnded, sortJobs } from './jobs.js';
+import { endedJobs, jobLabel, sortJobs } from './jobs.js';
 
 describe('job tray helpers', () => {
 	it('labels known kinds, keeps the image name and falls back to the raw kind', () => {
@@ -15,13 +15,13 @@ describe('job tray helpers', () => {
 	it('notices every job that ended between two lists', () => {
 		const a = { id: 'a', status: 'running' as const };
 		const done = { id: 'a', status: 'ok' as const };
-		expect(jobsEnded([a], [a])).toBe(false);
-		expect(jobsEnded([a], [done])).toBe(true);
-		expect(jobsEnded([done], [done])).toBe(false);
+		expect(endedJobs([a], [a])).toEqual([]);
+		expect(endedJobs([a], [done])).toEqual(['a']);
+		expect(endedJobs([done], [done])).toEqual([]);
 		// started and ended between the two, or forgotten by a restarted panel
-		expect(jobsEnded([], [done])).toBe(true);
-		expect(jobsEnded([a], [])).toBe(true);
-		expect(jobsEnded([], [a])).toBe(false);
+		expect(endedJobs([], [done])).toEqual(['a']);
+		expect(endedJobs([a], [])).toEqual(['a']);
+		expect(endedJobs([], [a])).toEqual([]);
 	});
 	it('puts running jobs first, then the newest finished', () => {
 		const jobs = sortJobs([

@@ -11,6 +11,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { LogRow } from '#lib/services.js';
+	import { LiveLines } from '#lib/live-lines.svelte.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -33,35 +34,32 @@
 	} = $props();
 
 	let counter = 0;
-	let rows = $state.raw<LogRow[]>([]);
-	let live = $state(false);
+	const log = new LiveLines<LogRow>(MAX_LINES);
 	const sse = createSseClient();
-
 	const toRow = (l: { stream: string; line: string }): LogRow => ({
 		id: counter++,
 		text: l.line,
 		tone: l.stream === 'err' ? 'err' : null
 	});
 
-	// a new server result replaces the lines and stops the live stream
+	// The lines loaded with the page: the first load, another container, the log after it was
+	// cleared. A reload of the page's data for something else leaves a followed log as it is.
 	$effect(() => {
 		const l = logs;
-		untrack(() => {
-			rows = (l ?? []).map(toRow);
-			live = l === undefined;
-		});
+		const key = id;
+		// only what was loaded starts this, never the switch it sets
+		untrack(() => log.load(key, l === undefined ? [] : l && l.map(toRow), l === undefined));
 	});
 
 	$effect(() => {
-		if (!live) return;
+		if (!log.live) return;
 		return sse.start(() => `/api/docker/${id}/logs/stream`, {
 			// the stream replays the recent tail on every (re)connect
-			onopen: () => (rows = []),
+			onopen: () => log.renew(),
 			events: {
 				log: (data) => {
 					try {
-						const next = [...rows, toRow(JSON.parse(data) as { stream: string; line: string })];
-						rows = next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
+						log.add(toRow(JSON.parse(data) as { stream: string; line: string }));
 					} catch {
 						// a malformed frame is skipped
 					}
@@ -96,13 +94,13 @@
 	{/if}
 	<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
 		<Muted as="span" data-testid="logs-count">
-			{m.journal_count({ count: rows.length })}
+			{m.journal_count({ count: log.rows.length })}
 		</Muted>
-		<LiveLogSwitch id={`docker-logs-live-${id}`} bind:live connected={sse.connected} />
+		<LiveLogSwitch id={`docker-logs-live-${id}`} bind:live={log.live} connected={sse.connected} />
 	</div>
-	{#if rows.length === 0 && !live}
+	{#if log.rows.length === 0 && !log.live}
 		<EmptyState title={m.docker_logs_empty_title()} description={m.docker_logs_empty_desc()} />
 	{:else}
-		<LogView {rows} follow label={m.docker_logs_label()} class="h-[60vh] min-h-64" />
+		<LogView rows={log.rows} follow label={m.docker_logs_label()} class="h-[60vh] min-h-64" />
 	{/if}
 </SectionCard>

@@ -47,6 +47,13 @@ describe('updates helpers', () => {
 		expect(cleanNotes('x'.repeat(NOTES_MAX + 10))).toHaveLength(NOTES_MAX + 1);
 	});
 
+	// audit 2026-12-23: a session that ended was shown as "the panel is restarting" without end
+	it('tells a panel that refuses from one that restarts', () => {
+		expect(pollOutcome(401, null)).toEqual({ kind: 'refused' });
+		expect(pollOutcome(403, { error: 'forbidden' })).toEqual({ kind: 'refused' });
+		expect(pollOutcome(503, { error: 'agent unavailable' })).toEqual({ kind: 'restarting' });
+	});
+
 	it('treats a failed or malformed poll as a restarting panel', () => {
 		expect(pollOutcome(502, null)).toEqual({ kind: 'restarting' });
 		expect(pollOutcome(200, 'x')).toEqual({ kind: 'restarting' });

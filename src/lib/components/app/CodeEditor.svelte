@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { cspNonce } from '#lib/csp-nonce.js';
+	import { guardUnsaved } from '#lib/unsaved.js';
 	// A code editor field (CodeMirror, loaded on demand): line numbers, highlighting for the given
 	// language, theme colours. The value also sits in a hidden textarea under `name`, so a plain form
 	// post carries it, and the editor content is labelled by the field label for assistive tech.
@@ -31,13 +32,28 @@
 	let host: HTMLDivElement | undefined = $state();
 	let view: EditorView | null = null;
 	let ready = $state(false);
+	// Text the user typed here and did not send yet: leaving the page asks first. Sending the
+	// form it is in counts as saved; its own window closing takes the editor away with it.
+	let typed = false;
+	onMount(() => {
+		const form = host?.closest('form');
+		const sent = (): void => {
+			typed = false;
+		};
+		form?.addEventListener('submit', sent);
+		const remove = guardUnsaved(() => typed);
+		return () => {
+			form?.removeEventListener('submit', sent);
+			remove();
+		};
+	});
 
 	onMount(() => {
 		let cancelled = false;
 		void (async () => {
 			const [
 				{ EditorView, keymap, lineNumbers, highlightActiveLine },
-				{ EditorState },
+				{ EditorState, Transaction },
 				lang,
 				{ defaultKeymap, history, historyKeymap, indentWithTab },
 				{ syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching }
@@ -89,7 +105,10 @@
 							'aria-invalid': error ? 'true' : 'false'
 						}),
 						EditorView.updateListener.of((u) => {
-							if (u.docChanged) value = u.state.doc.toString();
+							if (!u.docChanged) return;
+							value = u.state.doc.toString();
+							// typed, pasted or cut by the user; a document put there from outside is not
+							if (u.transactions.some((t) => t.annotation(Transaction.userEvent))) typed = true;
 						})
 					]
 				})

@@ -12,6 +12,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { breadcrumbsFrom, type Place } from '#lib/files.js';
 	import { formatBytes } from '#lib/format.js';
+	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -46,24 +47,32 @@
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
+	/** The folder clicked last is the one shown, and the one "choose this folder" gives. */
+	const listing = new Latest();
 	async function load(path: string): Promise<void> {
 		loading = true;
 		error = null;
 		try {
-			const res = await track(fetch(`/api/files/list?path=${encodeURIComponent(path)}`));
-			if (!res.ok) throw new Error(m.path_picker_error());
-			const data = (await res.json()) as { path: string; entries: Entry[] };
-			dir = data.path;
-			entries = dirsOnly ? data.entries.filter((e) => e.type === 'dir') : data.entries;
+			const got = await listing.run(async (signal) => {
+				const res = await track(
+					fetch(`/api/files/list?path=${encodeURIComponent(path)}`, { signal })
+				);
+				if (!res.ok) throw new Error(m.path_picker_error());
+				return (await res.json()) as { path: string; entries: Entry[] };
+			});
+			if (!got) return;
+			dir = got.value.path;
+			entries = dirsOnly ? got.value.entries.filter((e) => e.type === 'dir') : got.value.entries;
 		} catch (e) {
 			error = e instanceof Error ? e.message : m.path_picker_error();
 			entries = [];
 		} finally {
-			loading = false;
+			if (!listing.busy) loading = false;
 		}
 	}
 
 	async function begin(): Promise<void> {
+		listing.cancel();
 		place = null;
 		entries = [];
 		error = null;

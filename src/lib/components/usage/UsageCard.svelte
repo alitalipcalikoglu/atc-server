@@ -5,6 +5,7 @@
 	// container; `source` is the history endpoint, asked with `?range=`.
 	import { onMount } from 'svelte';
 	import HistoryCharts from '#lib/components/usage/HistoryCharts.svelte';
+	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import { USAGE_RANGES, type UsageRange } from '#lib/app-usage.js';
@@ -23,11 +24,15 @@
 	} = $props();
 
 	const history = new RangeHistory<UsageRange>('24h');
-	onMount(() => void history.load(source, history.range));
+	onMount(() => {
+		void history.load(source, history.range);
+		return history.watch();
+	});
 </script>
 
 <SectionCard title={m.usage_title()} {description} layout="stack">
 	{#snippet tools()}
+		<RefreshButton onrefresh={() => history.again()} />
 		<SegmentedControl
 			label={m.server_range_label()}
 			value={history.range}

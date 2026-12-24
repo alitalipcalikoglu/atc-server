@@ -78,10 +78,19 @@ export function changelogSection(text: string, version: string): string {
 }
 
 /** Where the progress dialog stands after one poll attempt. */
-export type PollOutcome = { kind: 'status'; run: UpdateRunView } | { kind: 'restarting' };
+export type PollOutcome =
+	| { kind: 'status'; run: UpdateRunView }
+	| { kind: 'restarting' }
+	/** The panel answers and refuses: the session ended. Asking again changes nothing. */
+	| { kind: 'refused' };
 
-/** Maps a fetch result (or its failure) to a poll outcome; any failure means the panel is restarting. */
+/**
+ * Maps a fetch result (or its failure) to a poll outcome. A panel that does not answer, or
+ * answers with anything else than the run, is restarting. One that refuses the question is not:
+ * the window said "restarting" for good and went on asking (audit 2026-12-23).
+ */
 export function pollOutcome(status: number, body: unknown): PollOutcome {
+	if (status === 401 || status === 403) return { kind: 'refused' };
 	if (status !== 200 || typeof body !== 'object' || body === null) return { kind: 'restarting' };
 	const b = body as Partial<UpdateRunView>;
 	if (typeof b.id !== 'string' || !RUN_STATUSES.includes(b.status as RunStatus))

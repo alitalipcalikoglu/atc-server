@@ -11,6 +11,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { JOURNAL_MAX_CLIENT_LINES, type LogRow } from '#lib/services.js';
 	import type { JournalEntry } from '#lib/shared/agent/ops.js';
+	import { LiveLines } from '#lib/live-lines.svelte.js';
 	import { createSseClient } from '#lib/sse-client.svelte.js';
 
 	let {
@@ -19,6 +20,7 @@
 		unit,
 		priority,
 		id,
+		filterKey = '',
 		logClass = 'h-[60vh] min-h-64'
 	}: {
 		entries: readonly JournalEntry[];
@@ -26,30 +28,35 @@
 		cursor?: string | null;
 		unit?: string;
 		priority?: number;
+		/** What else the entries were chosen by (a search, a boot): another one is another list. */
+		filterKey?: string;
 		/** Id of the live switch, unique on the page. */
 		id: string;
 		logClass?: string;
 	} = $props();
 
 	let counter = 0;
-	let rows = $state.raw<LogRow[]>([]);
+	const log = new LiveLines<LogRow>(JOURNAL_MAX_CLIENT_LINES);
 	let lastCursor: string | null = null;
-	let live = $state(false);
 	const sse = createSseClient();
 
-	// a new server result (new filter or reload) replaces the list and stops the live stream
+	// A new filter replaces the list and stops the live stream. A reload of the page's data for
+	// something else leaves a followed journal as it is: it goes on from its own last entry.
 	$effect(() => {
 		const list = entries;
 		const c = cursor ?? list.at(-1)?.cursor ?? null;
+		const key = `${unit ?? ''}|${priority ?? ''}|${filterKey}`;
 		untrack(() => {
-			rows = list.map((e) => toLogRow(e, counter++));
-			lastCursor = c;
-			live = false;
+			const taken = log.load(
+				key,
+				list.map((e) => toLogRow(e, counter++))
+			);
+			if (taken) lastCursor = c;
 		});
 	});
 
 	$effect(() => {
-		if (!live) return;
+		if (!log.live) return;
 		const u = untrack(() => unit);
 		const p = untrack(() => priority);
 		return sse.start(
@@ -66,11 +73,7 @@
 						try {
 							const entry = JSON.parse(data) as JournalEntry;
 							lastCursor = entry.cursor;
-							const next = [...rows, toLogRow(entry, counter++)];
-							rows =
-								next.length > JOURNAL_MAX_CLIENT_LINES
-									? next.slice(next.length - JOURNAL_MAX_CLIENT_LINES)
-									: next;
+							log.add(toLogRow(entry, counter++));
 						} catch {
 							// a malformed frame is skipped
 						}
@@ -82,13 +85,13 @@
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-	<LiveLogSwitch {id} bind:live connected={sse.connected} />
+	<LiveLogSwitch {id} bind:live={log.live} connected={sse.connected} />
 	<Muted as="span" data-testid="journal-count">
-		{m.journal_count({ count: rows.length })}
+		{m.journal_count({ count: log.rows.length })}
 	</Muted>
 </div>
-{#if rows.length === 0 && !live}
+{#if log.rows.length === 0 && !log.live}
 	<EmptyState title={m.journal_empty_title()} description={m.journal_empty_description()} />
 {:else}
-	<LogView {rows} follow label={m.journal_list_label()} class={logClass} />
+	<LogView rows={log.rows} follow label={m.journal_list_label()} class={logClass} />
 {/if}

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { Latest } from '#lib/latest.js';
+	import { track } from '#lib/loading.svelte.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
@@ -37,6 +39,25 @@
 		}
 	});
 
+	// The networks the edit window offers: asked for when it opens. Until they are there it shows
+	// the container's own, so nothing it has is missing from the list.
+	let networks = $state.raw<readonly string[] | null>(null);
+	const networksAsked = new Latest();
+	$effect(() => {
+		if (active?.kind !== 'edit' || data.networks || networks) return;
+		void networksAsked
+			.run(async (signal) => {
+				const res = await track(fetch('/api/docker/networks', { signal }));
+				return res.ok ? ((await res.json()) as { networks: string[] }).networks : null;
+			})
+			.then(
+				(got) => {
+					if (got?.value) networks = got.value;
+				},
+				() => undefined
+			);
+	});
+
 	// Recreating gives the container a new id, so this page's address stops resolving while the
 	// job runs: the list page follows the job instead.
 	function followOnList(jobId: string): void {
@@ -63,21 +84,24 @@
 
 <UnreadNotice reason={data.unread} scope="container" />
 
-<PageTabs {tabs} labels={tabLabels} value={data.tab}>
-	{#snippet children(t: keyof typeof tabLabels)}
-		{#if t === 'overview'}
-			<OverviewTab container={c} detail={data.detail} {editable} form={data.form} bind:active />
-		{:else if t === 'logs'}
-			<ContainerLogs id={c.id} name={c.name} logs={data.logs} />
-		{:else}
-			<ConsoleTab id={c.id} running={isRunning(c.state)} />
-		{/if}
-	{/snippet}
-</PageTabs>
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key c.id}
+	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'overview'}
+				<OverviewTab container={c} detail={data.detail} {editable} form={data.form} bind:active />
+			{:else if t === 'logs'}
+				<ContainerLogs id={c.id} name={c.name} logs={data.logs} />
+			{:else}
+				<ConsoleTab id={c.id} running={isRunning(c.state)} />
+			{/if}
+		{/snippet}
+	</PageTabs>
+{/key}
 
 <DockerDialogs
 	bind:active
-	networks={data.networks}
+	networks={data.networks ?? networks ?? data.form.networks}
 	dnsReady={data.dnsReady}
 	onjob={(id: string) => followOnList(id)}
 />

@@ -381,6 +381,25 @@ ownTest(
 		await page.goto(`/apps/${id}?tab=env`);
 		await expect(page.getByRole('combobox', { name: 'Çalışma modu' })).toContainText('Özel değer');
 		await expect(page.getByLabel('Özel NODE_ENV')).toHaveValue('staging');
+
+		// audit 2026-12-23: text that was typed and not saved was lost without a question when
+		// the page was left (another tab of it, the back gesture)
+		const text = page.getByRole('textbox', { name: 'Değişkenler' });
+		await text.fill('FOO=not saved yet');
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
+		const ask = page.getByRole('alertdialog');
+		await expect(ask).toContainText('Kaydedilmemiş değişiklikler var');
+		await ask.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(page).toHaveURL(/tab=env/);
+		await expect(text).toHaveValue('FOO=not saved yet');
+		await page.goBack();
+		await expect(ask).toContainText('Kaydedilmemiş değişiklikler var');
+		await ask.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(text).toHaveValue('FOO=not saved yet');
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
+		await ask.getByRole('button', { name: 'Kaydetmeden ayrıl' }).click();
+		await expect(page).not.toHaveURL(/tab=env/);
+		await expect(ask).toHaveCount(0);
 	}
 );
 

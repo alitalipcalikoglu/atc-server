@@ -65,6 +65,27 @@ describe('what kind of failure an error is', () => {
 	});
 });
 
+// audit 2026-12-23: the Docker, version and file endpoints answered with the agent's own words
+describe('what a failed endpoint says', () => {
+	const said = (err: unknown, message?: string): string => {
+		try {
+			agentFailure(err, message);
+		} catch (thrown) {
+			return isHttpError(thrown) ? thrown.body.message : '';
+		}
+		return '';
+	};
+
+	it('is a sentence in the reader’s language, not the words meant for the log', () => {
+		const text = said(new AgentError('timeout', 'op fs.list timed out after 15000 ms'));
+		expect(text).not.toContain('timed out');
+		expect(text.length).toBeGreaterThan(10);
+		expect(said(down)).not.toBe('agent connection closed');
+		// a reason the endpoint worded itself is said as it is
+		expect(said(down, 'Birim oluşturulamadı')).toBe('Birim oluşturulamadı');
+	});
+});
+
 // audit 2026-12-23: a change through an endpoint that failed left no line in the audit log
 describe('a change made through an endpoint', () => {
 	const event = {

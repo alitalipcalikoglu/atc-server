@@ -11,7 +11,8 @@ import {
 	removeRemoteDisk
 } from '#lib/server/remote-disks.js';
 import { reposOnDisk } from '#lib/server/backup-repos.js';
-import { DISK_KINDS, diskFromForm, diskMount } from '#lib/remote-disks.js';
+import { DISK_KINDS, diskMount } from '#lib/remote-disks.js';
+import { diskFromForm } from '#lib/server/remote-disk-form.js';
 import { remoteDiskName } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 

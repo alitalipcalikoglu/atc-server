@@ -525,7 +525,42 @@ export function listDeploySummaries(
 		.limit(limit)
 		.all();
 }
-/** The commit of the newest successful deploy, or null. */
+/**
+ * What the releases tab counts about the deploys of one target, asked of the database: how many
+ * failed, and which of the folders that are on the disk have a record (and a failed one). The tab
+ * read every record for this, up to 10 000 of them on each visit and each live reload (audit
+ * 2026-12-23); the folders on the disk are a handful.
+ */
+export function deployCounts(
+	targetId: string,
+	targetKind: DeployRow['targetKind'],
+	dirsOnDisk: readonly string[],
+	db: Db = getDb()
+): { failed: number; knownDirs: Set<string>; failedDirs: Set<string> } {
+	const mine = and(eq(deploy.targetId, targetId), eq(deploy.targetKind, targetKind));
+	const failed =
+		db
+			.select({ n: sql<number>`count(*)` })
+			.from(deploy)
+			.where(and(mine, eq(deploy.status, 'failed')))
+			.get()?.n ?? 0;
+	const knownDirs = new Set<string>();
+	const failedDirs = new Set<string>();
+	// in pieces: a statement takes a limited number of values
+	for (let i = 0; i < dirsOnDisk.length; i += 500) {
+		const rows = db
+			.selectDistinct({ dir: deploy.releaseDir, status: deploy.status })
+			.from(deploy)
+			.where(and(mine, inArray(deploy.releaseDir, dirsOnDisk.slice(i, i + 500))))
+			.all();
+		for (const r of rows) {
+			if (r.dir === null) continue;
+			knownDirs.add(r.dir);
+			if (r.status === 'failed') failedDirs.add(r.dir);
+		}
+	}
+	return { failed, knownDirs, failedDirs };
+}
 /** A script that pulled moved the live release to another commit: the deploy that made it says so. */
 export function setReleaseCommit(releaseDir: string, commit: string, db: Db = getDb()): void {
 	db.update(deploy)

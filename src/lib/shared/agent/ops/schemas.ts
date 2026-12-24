@@ -366,12 +366,7 @@ export type Pm2Process = z.infer<typeof pm2Process>;
 
 /** Most entries one listing returns. */
 export const FS_LIST_MAX = 2000;
-/**
- * Most entries a listing keeps in memory to put them in order. A bigger directory is read as a
- * stream (`opendir`) and paged in the order it is stored on disk: memory stays at one page, however
- * many entries it has; the panel says the listing is not sorted.
- */
-export const FS_SORT_MAX = 20_000;
+export { FS_SORT_MAX } from '../../fs-limits.js';
 /** Paths one fs.realpath call resolves (a compress of many files sends them all). */
 export const FS_REALPATH_MAX = 1100;
 

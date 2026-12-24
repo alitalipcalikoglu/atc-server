@@ -62,6 +62,8 @@
 	};
 	let viewing = $state<UptimeView | null>(null);
 	const history = new RangeHistory<UptimeHistoryRange>('24h');
+	// while the history window is open, a tab that was away reads its range again
+	$effect(() => (viewing ? history.watch() : undefined));
 	const source = (c: UptimeView): string => `/api/uptime/${encodeURIComponent(c.id)}`;
 	/** Time in the range shown that the monitor was on but measured nothing. */
 	const unmeasured = $derived(history.shown?.unmeasuredMs ?? 0);

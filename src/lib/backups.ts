@@ -280,20 +280,7 @@ export type ActiveBackup =
 	| { kind: 'adoptHost'; host: string; count: number }
 	| { kind: 'dropRestore'; steps: string[] };
 
-/** Rows on one page of the snapshot list. */
-export const SNAPSHOT_PAGE_SIZE = 50;
-
-/** One page of `list`: the wanted one, or the nearest that exists; `total` counts them all. */
-export function pageOf<T>(
-	list: readonly T[],
-	wanted: number,
-	size = SNAPSHOT_PAGE_SIZE
-): { rows: T[]; page: number; pages: number; total: number } {
-	const total = list.length;
-	const pages = Math.max(1, Math.ceil(total / size));
-	const page = Math.min(Math.max(1, Math.floor(wanted) || 1), pages);
-	return { rows: list.slice((page - 1) * size, page * size), page, pages, total };
-}
+export { pageOf } from '#lib/paging.js';
 
 /** The log of a run (GET /api/backups/runs/:id/log), or why it did not come. */
 export const fetchRunLog = (runId: number): Promise<FetchedLog> =>
@@ -352,3 +339,11 @@ export function pausePage(
 	const end = offset + items.length;
 	return { items, total: all.length, next: end < all.length ? end : null, counts };
 }
+
+/**
+ * How long the backups page waits before it asks again for what a slow repository is still
+ * reading: 3 seconds at first, twice as long each time it is still not there, half a minute at
+ * most. It asked every 3 seconds for as long as it took (audit 2026-12-23).
+ */
+export const pendingRetryMs = (asked: number): number =>
+	Math.min(3000 * 2 ** Math.min(asked, 10), 30_000);

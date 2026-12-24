@@ -118,13 +118,15 @@ function checkHeaderActions(lines, openRe, closeRe, container, add) {
 	}
 }
 
-// card-refresh: a card that lists records (RecordTable, DataTable, ListRows) shows data the server
-// changes, so its header offers RefreshButton (in the tools snippet, or `refresh` on the card).
+// card-refresh: a card that lists records (RecordTable, DataTable, ListRows) or draws measurements
+// (MetricChart, HistoryCharts) shows data the server changes, so its header offers RefreshButton
+// (in the tools snippet, or `refresh` on the card).
 function checkCardRefresh(lines, add) {
 	for (const [s, e] of blockRanges(lines, /<SectionCard(?=[\s>]|$)/, /<\/SectionCard\s*>/)) {
 		if (/\/>\s*$/.test(lines[s]) || allowed(lines, s, 'card-refresh')) continue;
 		const text = lines.slice(s, e + 1).join('\n');
-		if (!/<(RecordTable|DataTable|ListRows)(?=[\s>/])/.test(text)) continue;
+		if (!/<(RecordTable|DataTable|ListRows|MetricChart|HistoryCharts)(?=[\s>/])/.test(text))
+			continue;
 		if (/<RefreshButton(?=[\s>/])/.test(text)) continue;
 		// tools={name}: the card's header is a snippet defined elsewhere in the file
 		const named = /\btools=\{(\w+)\}/.exec(text)?.[1];
@@ -135,7 +137,7 @@ function checkCardRefresh(lines, add) {
 		add(
 			s,
 			'card-refresh',
-			'card with a record list but no RefreshButton in its header; add <RefreshButton scope=… /> to its tools'
+			'card with a record list or a chart but no RefreshButton in its header; add <RefreshButton scope=… /> to its tools'
 		);
 	}
 }
@@ -648,6 +650,110 @@ export function checkEarlyLoads(path, text) {
 	);
 }
 
+// op-table: what a page imports is sent to the browser. The agent's op table (and the schema
+// library with it) is the server's: a page takes types from it, never a value. One constant taken
+// from there brought the whole table into three pages (audit 2026-12-23).
+const OP_TABLE_IMPORT = /^\s*import\s+(?!type\b)[^;]*from\s+['"]#lib\/shared\/agent\/[^'"]*['"]/;
+export function checkOpTable(path, text) {
+	const p = norm(path);
+	if (!/^src\//.test(p) || /\.spec\.ts$/.test(p)) return [];
+	if (/^src\/lib\/(server|shared)\//.test(p) || /(\.server\.ts|\/\+server\.ts)$/.test(p)) return [];
+	if (/^src\/(hooks\.server\.ts|routes\/api\/)/.test(p)) return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		// `import { type A, type B }` loads nothing either
+		OP_TABLE_IMPORT.test(line) &&
+		!/^\s*import\s+\{(\s*type\s+\w+\s*,?)+\}/.test(line) &&
+		!allowed(lines, i, 'op-table')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'op-table',
+						message:
+							"a value from the agent's op table goes to the browser with the whole table; import only types, keep constants in a module of their own"
+					}
+				]
+			: []
+	);
+}
+
+// record-key: the page of one record (a route with a [parameter]) wraps its parts in {#key}. Going
+// from one record to another on the same route keeps the components: a chart went on showing the
+// app before, a form its text (audit 2026-12-23). With the key they start over.
+export function checkRecordKey(path, text) {
+	const p = norm(path);
+	if (!/^src\/routes\/.*\[[^\]/]+\]\/\+page\.svelte$/.test(p)) return [];
+	if (/\{#key\s/.test(text) || /dup-check-allow record-key/.test(text)) return [];
+	return [
+		{
+			path,
+			line: 1,
+			rule: 'record-key',
+			message: "a record's page keeps the parts of the record before; wrap them in {#key id}"
+		}
+	];
+}
+
+// glossary: the foreign words the glossary's last column rules out do not appear in the Turkish
+// texts. Only its words in Latin letters without Turkish ones that stand alone are looked for
+// ("volume", "container"): a Turkish word of that column ("paket", "proje") is right for another
+// concept elsewhere, which no pattern can tell. Not prose, and passed over: what stands in quotes
+// or in brackets as the gloss of the Turkish term, and what is part of a path, a command or an
+// address (`app:blog`, `/volume1/x`). A text that has to name another product's own word is
+// listed in GLOSSARY_NAMED with what it names.
+const GLOSSARY_NAMED = {
+	apps_reload_desc: 'the pm2 command "pm2 reload"',
+	docker_field_compose_help: 'the `image` key of a compose file',
+	git_accounts_token_help: "GitHub's own scope name `repo`",
+	git_accounts_token_help_gitea: "Gitea's own scope name `repository`"
+};
+/** Words of that column that are Turkish and right for another concept elsewhere. */
+const GLOSSARY_TURKISH = new Set(['paket', 'makine', 'proje', 'hizmet', 'istemci', 'eklenti']);
+export function foreignTerms(glossary) {
+	const out = [];
+	for (const row of glossary.split(/\r?\n/)) {
+		if (!row.startsWith('| ') || /^\| (Terim|---)/.test(row)) continue;
+		const cells = row.split('|').map((c) => c.trim());
+		for (const raw of (cells[3] ?? '').split(',')) {
+			const word = raw.replace(/\(.*?\)/g, '').trim();
+			if (/^[a-z]{3,}$/.test(word) && word !== cells[1] && !GLOSSARY_TURKISH.has(word))
+				out.push({ word, term: cells[1] });
+		}
+	}
+	return out;
+}
+const proseOf = (value) =>
+	(typeof value === 'string'
+		? [value]
+		: (Array.isArray(value) ? value : []).flatMap((v) => Object.values(v?.match ?? {}))
+	).map((text) =>
+		String(text)
+			.replace(/\{[^}]*\}/g, ' ')
+			.replace(/[“"'‘`][^”"'’`]*[”"'’`]/g, ' ')
+			.replace(/\([a-z ]+\)/g, ' ')
+	);
+export function checkGlossary(glossary, messages) {
+	const terms = foreignTerms(glossary);
+	const lines = messages.split(/\r?\n/);
+	const lineOf = (key) => lines.findIndex((l) => l.startsWith(`\t"${key}":`)) + 1;
+	const out = [];
+	for (const [key, value] of Object.entries(JSON.parse(messages))) {
+		if (key in GLOSSARY_NAMED) continue;
+		for (const { word, term } of terms) {
+			const alone = new RegExp(`(?<![\\p{L}\\d/.:_-])${word}(?![\\p{L}\\d/.:_-])`, 'u');
+			if (proseOf(value).some((text) => alone.test(text)))
+				out.push({
+					path: 'messages/tr.json',
+					line: lineOf(key),
+					rule: 'glossary',
+					message: `"${word}" in ${key}: the glossary's term is "${term}"`
+				});
+		}
+	}
+	return out;
+}
+
 // notice-literal: what a notification or a channel's reason says is a message (say('id')), shown in
 // the reader's language; a sentence written there stays in one language.
 const NOTICE_LITERAL = /\b(?:title|body|error):\s*(['"`])((?:(?!\1).)*)\1/g;
@@ -751,6 +857,10 @@ export function run(rootDir) {
 		if (existsSync(join(rootDir, rel)))
 			out.push(...checkMessageKeys(rel, readFileSync(join(rootDir, rel), 'utf8')));
 	}
+	const glossary = join(rootDir, 'docs/GLOSSARY.md');
+	const turkish = join(rootDir, 'messages/tr.json');
+	if (existsSync(glossary) && existsSync(turkish))
+		out.push(...checkGlossary(readFileSync(glossary, 'utf8'), readFileSync(turkish, 'utf8')));
 	const agentFiles = [];
 	walk(rootDir, join(rootDir, 'agent/src'), agentFiles);
 	for (const abs of agentFiles.sort()) {
@@ -767,6 +877,8 @@ export function run(rootDir) {
 		out.push(...checkCookies(rel, text));
 		out.push(...checkOwnLookups(rel, text));
 		out.push(...checkEarlyLoads(rel, text));
+		out.push(...checkRecordKey(rel, text));
+		out.push(...checkOpTable(rel, text));
 		out.push(...checkBarePolls(rel, text));
 		out.push(...checkLooseSchemas(rel, text));
 	}

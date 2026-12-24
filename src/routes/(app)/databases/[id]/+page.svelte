@@ -47,16 +47,24 @@
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="database" />
-<PageTabs {tabs} labels={tabLabels} value={data.tab}>
-	{#snippet children(t: keyof typeof tabLabels)}
-		{#if t === 'overview'}
-			<OverviewTab database={d} overview={data.overview} connection={data.connection} bind:active />
-		{:else if t === 'dumps'}
-			<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
-		{:else}
-			<SettingsTab database={d} memorySuggestMb={data.memorySuggestMb} bind:active />
-		{/if}
-	{/snippet}
-</PageTabs>
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key d.id}
+	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'overview'}
+				<OverviewTab
+					database={d}
+					overview={data.overview}
+					connection={data.connection}
+					bind:active
+				/>
+			{:else if t === 'dumps'}
+				<DumpsTab database={d} dumps={data.dumps} total={data.dumpsTotal} />
+			{:else}
+				<SettingsTab database={d} memorySuggestMb={data.memorySuggestMb} bind:active />
+			{/if}
+		{/snippet}
+	</PageTabs>
+{/key}
 
 <DatabaseDialogs bind:active />

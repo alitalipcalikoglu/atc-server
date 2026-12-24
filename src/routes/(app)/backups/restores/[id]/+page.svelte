@@ -93,78 +93,81 @@
 	{/if}
 {/snippet}
 
-<PageTabs tabs={RESTORE_TABS} labels={tabLabels} value={data.tab}>
-	{#snippet children(t: keyof typeof tabLabels)}
-		{#if t === 'all'}
-			<RestoreAllTab
-				items={data.items}
-				labels={kindLabels}
-				failed={data.failed}
-				onjob={(id: string) => (jobId = id)}
-			/>
-		{:else}
-			<SectionCard title={tabLabels[t]()} description={descriptions[t]()} layout="stack">
-				{#snippet tools()}
-					<SearchField
-						id="restore-search"
-						label={m.restore_search()}
-						count={items.length}
-						bind:value={query}
-					/>
-					<RefreshButton scope="backups" />
-				{/snippet}
-				{#if data.failed}
-					<FormError title={m.restore_load_error()} message={data.failed} />
-				{:else}
-					<RecordTable
-						label={tabLabels[t]()}
-						testid="restore-items"
-						{items}
-						{query}
-						match={(i: RestoreItem) => [i.name, i.id, i.detail]}
-						rowKey={(i: RestoreItem) => i.id}
-						row={(i: RestoreItem) => ({
-							'data-testid': 'restore-item',
-							'data-id': i.id,
-							'data-blocked': i.blocked !== null
-						})}
-						empty={{
-							icon: ArchiveIcon,
-							title: m.restore_empty_title(),
-							description: m.restore_empty_desc()
-						}}
-						columns={[
-							{ label: m.restore_col_name(), wrap: true, cell: nameCell },
-							{
-								label: m.restore_col_detail(),
-								hideBelow: 'md',
-								wrap: true,
-								muted: true,
-								text: (i: RestoreItem) => i.detail
-							},
-							{ label: m.restore_col_state(), hideBelow: 'sm', cell: stateCell }
-						]}
-					>
-						{#snippet actions(i: RestoreItem)}
-							<Button
-								variant="outline"
-								class="tap"
-								disabled={i.blocked !== null}
-								onclick={() => {
-									chosen = i;
-									newerImages = false;
-									asking = true;
-								}}
-							>
-								{m.restore_button()}
-							</Button>
-						{/snippet}
-					</RecordTable>
-				{/if}
-			</SectionCard>
-		{/if}
-	{/snippet}
-</PageTabs>
+<!-- another record on the same route starts its parts over: nothing of the one before stays -->
+{#key data.runId}
+	<PageTabs tabs={RESTORE_TABS} labels={tabLabels} value={data.tab}>
+		{#snippet children(t: keyof typeof tabLabels)}
+			{#if t === 'all'}
+				<RestoreAllTab
+					items={data.items}
+					labels={kindLabels}
+					failed={data.failed}
+					onjob={(id: string) => (jobId = id)}
+				/>
+			{:else}
+				<SectionCard title={tabLabels[t]()} description={descriptions[t]()} layout="stack">
+					{#snippet tools()}
+						<SearchField
+							id="restore-search"
+							label={m.restore_search()}
+							count={items.length}
+							bind:value={query}
+						/>
+						<RefreshButton scope="backups" />
+					{/snippet}
+					{#if data.failed}
+						<FormError title={m.restore_load_error()} message={data.failed} />
+					{:else}
+						<RecordTable
+							label={tabLabels[t]()}
+							testid="restore-items"
+							{items}
+							{query}
+							match={(i: RestoreItem) => [i.name, i.id, i.detail]}
+							rowKey={(i: RestoreItem) => i.id}
+							row={(i: RestoreItem) => ({
+								'data-testid': 'restore-item',
+								'data-id': i.id,
+								'data-blocked': i.blocked !== null
+							})}
+							empty={{
+								icon: ArchiveIcon,
+								title: m.restore_empty_title(),
+								description: m.restore_empty_desc()
+							}}
+							columns={[
+								{ label: m.restore_col_name(), wrap: true, cell: nameCell },
+								{
+									label: m.restore_col_detail(),
+									hideBelow: 'md',
+									wrap: true,
+									muted: true,
+									text: (i: RestoreItem) => i.detail
+								},
+								{ label: m.restore_col_state(), hideBelow: 'sm', cell: stateCell }
+							]}
+						>
+							{#snippet actions(i: RestoreItem)}
+								<Button
+									variant="outline"
+									class="tap"
+									disabled={i.blocked !== null}
+									onclick={() => {
+										chosen = i;
+										newerImages = false;
+										asking = true;
+									}}
+								>
+									{m.restore_button()}
+								</Button>
+							{/snippet}
+						</RecordTable>
+					{/if}
+				</SectionCard>
+			{/if}
+		{/snippet}
+	</PageTabs>
+{/key}
 
 {#if chosen}
 	<FormDialog

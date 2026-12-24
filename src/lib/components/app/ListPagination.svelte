@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Muted from '#lib/components/app/Muted.svelte';
-	// Page links of a long list whose page lives in the URL (`?page=`): previous, where we are, next.
+	// Pages of a long list: previous, where we are, next. With `href` the page lives in the URL
+	// (`?page=`); with `onpage` in the table that shows it (`RecordTable`).
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -10,13 +11,15 @@
 		page,
 		pages,
 		total,
-		href
+		href,
+		onpage
 	}: {
 		page: number;
 		pages: number;
 		/** Records over all pages. */
 		total: number;
-		href: (page: number) => string;
+		href?: (page: number) => string;
+		onpage?: (page: number) => void;
 	} = $props();
 </script>
 
@@ -29,7 +32,8 @@
 		<Button
 			variant="secondary"
 			class="tap"
-			href={page > 1 ? href(page - 1) : undefined}
+			href={href && page > 1 ? href(page - 1) : undefined}
+			onclick={onpage && (() => onpage(page - 1))}
 			disabled={page <= 1}
 			data-sveltekit-noscroll
 		>
@@ -41,7 +45,8 @@
 		<Button
 			variant="secondary"
 			class="tap"
-			href={page < pages ? href(page + 1) : undefined}
+			href={href && page < pages ? href(page + 1) : undefined}
+			onclick={onpage && (() => onpage(page + 1))}
 			disabled={page >= pages}
 			data-sveltekit-noscroll
 		>

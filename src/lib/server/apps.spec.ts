@@ -24,6 +24,7 @@ import {
 	deployLog,
 	lastOkCommit,
 	listDeploySummaries,
+	deployCounts,
 	appUser,
 	uniqueId
 } from './apps.js';
@@ -146,6 +147,39 @@ describe('apps', () => {
 		expect(lastOkCommit('a1', 'site', db)).toBeNull();
 		expect(deployLog(list[2].id, db)?.log.startsWith('log 1')).toBe(true);
 		expect(deployLog(999, db)).toBeUndefined();
+	});
+});
+
+// audit 2026-12-23: the releases tab read up to 10 000 records to count a few of them
+describe('what the releases tab counts', () => {
+	it('counts the failed deploys and knows the folders on the disk, without reading every record', () => {
+		const db = freshDb();
+		const row = (n: number, status: 'ok' | 'failed', targetId = 'a1') => ({
+			targetKind: 'app' as const,
+			targetId,
+			kind: 'git' as const,
+			status,
+			actor: 'admin',
+			startedAt: new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(),
+			releaseDir: `/srv/${targetId}/releases/r${n}`
+		});
+		const many = Array.from({ length: 1200 }, (_, i) => row(i, i % 3 === 0 ? 'failed' : 'ok'));
+		for (let i = 0; i < many.length; i += 200)
+			db.insert(deploy)
+				.values(many.slice(i, i + 200))
+				.run();
+		db.insert(deploy)
+			.values([row(3, 'failed', 'a2')])
+			.run();
+		const onDisk = ['/srv/a1/releases/r0', '/srv/a1/releases/r1', '/srv/a1/releases/left-over'];
+		const counts = deployCounts('a1', 'app', onDisk, db);
+		expect(counts.failed).toBe(400);
+		expect([...counts.knownDirs].sort()).toEqual(onDisk.slice(0, 2));
+		expect([...counts.failedDirs]).toEqual(['/srv/a1/releases/r0']);
+		// the tab itself shows the newest twenty
+		expect(listDeploySummaries('a1', 20, db, 'app')).toHaveLength(20);
+		expect(deployCounts('a1', 'app', [], db)).toMatchObject({ failed: 400 });
+		expect(deployCounts('a1', 'site', onDisk, db).failed).toBe(0);
 	});
 });
 

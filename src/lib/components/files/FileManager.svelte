@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	// The file manager: breadcrumb, toolbar, listing and the dialogs. The menu's window shows it from
 	// "/"; an app's Files tab shows it confined to the app directory (`data.root`) under its own
@@ -46,7 +47,8 @@
 	} from '#lib/files.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { FS_SORT_MAX, type FsEntry } from '#lib/shared/agent/ops.js';
+	import { FS_SORT_MAX } from '#lib/shared/fs-limits.js';
+	import type { FsEntry } from '#lib/shared/agent/ops.js';
 	import type { FileListData } from '#lib/server/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
@@ -119,19 +121,22 @@
 	let search = '';
 	const data = $derived(embedded ? (view ?? placeholder(start ?? '/')) : given!);
 
+	/** The folder asked for last is the one shown (`Latest`), the same folder asked twice too. */
+	const listing = new Latest();
 	async function load(nextSearch: string): Promise<void> {
 		search = nextSearch;
 		loading = true;
 		try {
-			const res = await track(fetch(`/api/files/view${nextSearch}`));
-			if (!res.ok) throw new Error(String(res.status));
-			const got = (await res.json()) as FileListData;
-			if (search === nextSearch) view = got;
+			const got = await listing.run(async (signal) => {
+				const res = await track(fetch(`/api/files/view${nextSearch}`, { signal }));
+				if (!res.ok) throw new Error(String(res.status));
+				return (await res.json()) as FileListData;
+			});
+			if (got) view = got.value;
 		} catch {
-			if (search === nextSearch)
-				view = { ...placeholder(start ?? '/'), loadError: { code: 'fetch', message: '' } };
+			view = { ...placeholder(start ?? '/'), loadError: { code: 'fetch', message: '' } };
 		} finally {
-			if (search === nextSearch) loading = false;
+			if (!listing.busy) loading = false;
 		}
 	}
 	const reload = () => load(search);

@@ -136,5 +136,12 @@
 		</div>
 	</form>
 
-	<JournalLog {entries} {cursor} unit={filter.unit} priority={filter.priority} id="journal-live" />
+	<JournalLog
+		{entries}
+		{cursor}
+		unit={filter.unit}
+		priority={filter.priority}
+		filterKey={`${filter.grep ?? ''}|${filter.lines}|${filter.boot}`}
+		id="journal-live"
+	/>
 </SectionCard>

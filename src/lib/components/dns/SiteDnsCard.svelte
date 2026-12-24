@@ -15,6 +15,7 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
+	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	import { href } from '#lib/href.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
@@ -34,11 +35,21 @@
 
 	let dns = $state<SiteDns | null>(null);
 	const address = $derived(dns?.kind === 'ok' ? dns.address : '');
+	/** The answer for the site and the domains as they are now, whichever comes last. */
+	const asked = new Latest();
 	async function load(id: string): Promise<void> {
-		const res = await track(fetch(`/api/sites/${encodeURIComponent(id)}/dns`));
-		dns = res.ok
-			? ((await res.json()) as SiteDns)
-			: { kind: 'error', error: m.sitedns_error_status({ status: res.status }) };
+		const got = await asked
+			.run(async (signal): Promise<SiteDns> => {
+				const res = await track(fetch(`/api/sites/${encodeURIComponent(id)}/dns`, { signal }));
+				return res.ok
+					? ((await res.json()) as SiteDns)
+					: { kind: 'error', error: m.sitedns_error_status({ status: res.status }) };
+			})
+			// no answer at all (the connection): said in the card, not left as an unhandled error
+			.catch((): { value: SiteDns } => ({
+				value: { kind: 'error', error: m.sitedns_error_status({ status: 0 }) }
+			}));
+		if (got) dns = got.value;
 	}
 	// again whenever the site or its domains change (a save, a pointed record reloads the page data)
 	$effect(() => {
