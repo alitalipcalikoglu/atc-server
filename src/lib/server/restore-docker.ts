@@ -29,6 +29,7 @@ import {
 	getDatabase,
 	listDatabases,
 	provisionDatabase,
+	withDatabase,
 	pullWithProgress,
 	restoreDatabase,
 	volumeFor,
@@ -132,7 +133,11 @@ async function stopAside(a: RestoreContext['a'], name: string, aside: string): P
 		await a.call('docker.container.rename', { id: name, name: aside }, { timeoutMs: 60_000 });
 }
 
-export async function restoreDatabaseItem(ctx: RestoreContext, id: string): Promise<void> {
+/** A database out of a backup; held alone throughout, so no dump, update or removal runs under it. */
+export const restoreDatabaseItem = (ctx: RestoreContext, id: string): Promise<void> =>
+	withDatabase(id, () => restoreDatabaseHeld(ctx, id));
+
+async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<void> {
 	const { archive, db, a, undo, emit, stamp } = ctx;
 	const saved = getDatabase(id, archive.db);
 	if (!saved) throw new Error(m.restore_error_gone());

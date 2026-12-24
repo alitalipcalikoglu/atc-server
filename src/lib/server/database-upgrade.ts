@@ -17,6 +17,7 @@ import {
 	createContainerOf,
 	createDatabase,
 	dataPathIn,
+	databaseJob,
 	dataVolume,
 	dumpDatabase,
 	getDatabase,
@@ -32,7 +33,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
-import { follow, startJob, type Job } from '#lib/server/jobs.js';
+import { follow, type Job } from '#lib/server/jobs.js';
 import { dataPathOf, engineRepo, ENGINES, imageVersion, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { log } from '#lib/server/log.js';
@@ -96,7 +97,9 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 	const next: DatabaseRow = { ...row, image: `${engineRepo(row.engine)}:${version}`, volume };
 	const save = (oldVolume: string): DatabaseRow =>
 		saveUpgrade(row, { database: row.id, image: next.image, volume, oldVolume }, db);
-	return startJob(
+	return databaseJob(
+		row.id,
+		'alone',
 		updateJobKind(row.id),
 		async (emit) => {
 			if (fake()) {

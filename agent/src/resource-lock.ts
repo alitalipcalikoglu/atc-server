@@ -95,6 +95,30 @@ async function container(ref: string): Promise<Lock[]> {
 	return locks;
 }
 
+/**
+ * A command run inside a container (a dump, a restore, a change of password): the container is held
+ * shared, so commands run side by side, while a stop, a removal or a rename, which hold it alone,
+ * are refused until they end. A restore was cut in the middle by a stop of its container (audit
+ * 2026-12-23).
+ */
+async function containerShared(ref: string): Promise<Lock[]> {
+	let who: ContainerIdentity | null;
+	try {
+		who = await lockResolvers.container(ref);
+	} catch {
+		// the command fails on its own when Docker does not answer
+		return [dockerShared];
+	}
+	const bare = ref.replace(/^\//, '');
+	if (!who) return [{ key: `container:${bare}`, label: bare, shared: true }, dockerShared];
+	const locks: Lock[] = [
+		{ key: `container:${who.id}`, label: who.name, shared: true },
+		dockerShared
+	];
+	if (who.project) locks.push({ key: `stack:${who.project}`, label: who.project, shared: true });
+	return locks;
+}
+
 async function image(ref: string): Promise<Lock[]> {
 	let it: ImageIdentity | null;
 	try {
@@ -116,6 +140,10 @@ export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> 
 		case 'docker.container.action': {
 			const id = str(p.id);
 			return id ? container(id) : [];
+		}
+		case 'docker.exec': {
+			const id = str(p.id);
+			return id ? containerShared(id) : [];
 		}
 		case 'docker.container.create': {
 			const name = str(p.name);
@@ -191,6 +219,48 @@ export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> 
 
 const free = (l: Lock): boolean => !alone.has(l.key) && (l.shared || !sharedBy.get(l.key));
 
+// Work that was told to stop lets go of what it holds a moment later (its child process has to
+// end first). What the panel does next on the same resource (stop the container a restore that ran
+// out of time was loading into) arrives within that moment and would be refused for nothing.
+let ending = 0;
+const letGo = new Set<() => void>();
+
+/** Says that work holding resources was told to stop; call the returned function when it let go. */
+export function endingWork(): () => void {
+	ending++;
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		ending--;
+	};
+}
+
+/**
+ * `claimResources`, but while work that was told to stop still holds something, a refusal is tried
+ * again as soon as anything is let go, for `waitMs` at most. With nothing ending it answers at once.
+ */
+export async function claimAfterEnding(
+	locks: readonly Lock[],
+	waitMs = 3000
+): Promise<(() => void) | { busy: string }> {
+	const until = Date.now() + waitMs;
+	for (;;) {
+		const claim = claimResources(locks);
+		const left = until - Date.now();
+		if (typeof claim === 'function' || ending === 0 || left <= 0) return claim;
+		await new Promise<void>((resolve) => {
+			const go = (): void => {
+				clearTimeout(timer);
+				letGo.delete(go);
+				resolve();
+			};
+			const timer = setTimeout(go, Math.min(left, 250));
+			letGo.add(go);
+		});
+	}
+}
+
 /** Holds the resources until the returned release is called; the one held otherwise. */
 export function claimResources(locks: readonly Lock[]): (() => void) | { busy: string } {
 	const busy = locks.find((l) => !free(l));
@@ -211,5 +281,6 @@ export function claimResources(locks: readonly Lock[]): (() => void) | { busy: s
 			if (n > 0) sharedBy.set(l.key, n);
 			else sharedBy.delete(l.key);
 		}
+		for (const go of [...letGo]) go();
 	};
 }

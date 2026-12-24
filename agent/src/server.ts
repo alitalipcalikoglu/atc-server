@@ -6,7 +6,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { getOp } from './ops/registry.ts';
-import { claimResources, resourcesOf } from './resource-lock.ts';
+import { claimAfterEnding, endingWork, resourcesOf } from './resource-lock.ts';
 import { conflictsWithLeftovers, inLine } from './limiter.ts';
 import { assertNoLeftovers } from './worker.ts';
 import { runInWorker, WORKER_OPS } from './worker-process.ts';
@@ -140,7 +140,7 @@ export async function handleLine(
 		});
 		return;
 	}
-	const claim = claimResources(resources);
+	const claim = await claimAfterEnding(resources);
 	if (typeof claim !== 'function') {
 		inflight.delete(id);
 		send(sock, {
@@ -154,6 +154,11 @@ export async function handleLine(
 		});
 		return;
 	}
+	// told to stop, it still holds its resources until its work has really ended
+	let ended: (() => void) | null = null;
+	const stopping = (): void => void (ended ??= endingWork());
+	if (ac.signal.aborted) stopping();
+	else ac.signal.addEventListener('abort', stopping, { once: true });
 	const started = process.hrtime.bigint();
 	let guard: Guard | null = null;
 	try {
@@ -203,6 +208,7 @@ export async function handleLine(
 		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
 	} finally {
 		guard?.end();
+		(ended as (() => void) | null)?.();
 		claim();
 		inflight.delete(id);
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;

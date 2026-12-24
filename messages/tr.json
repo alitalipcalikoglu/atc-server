@@ -2114,6 +2114,7 @@
 	"db_error_engine": "Geçerli bir motor seçin.",
 	"db_error_ident": "Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.",
 	"db_error_no_docker": "Docker çalışmıyor; önce Docker sayfasından kurun veya başlatın.",
+	"db_error_busy": "Bu veritabanında başka bir işlem sürüyor. Bitince yeniden deneyin.",
 	"db_error_dump_running": "Bu veritabanının yedeği zaten alınıyor.",
 	"db_error_dump_missing": "Yedek bulunamadı.",
 	"db_error_restore_running": "Bu veritabanı zaten geri yükleniyor.",

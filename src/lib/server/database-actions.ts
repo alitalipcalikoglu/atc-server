@@ -13,6 +13,7 @@ import {
 	deleteDatabaseRow,
 	deleteDump,
 	destroyDatabase,
+	withDatabase,
 	dumpDatabase,
 	dumpJobKind,
 	getDatabase,
@@ -115,9 +116,12 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data) return invalid('control', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
 	const { action } = parsed.data;
-	return guarded(event, AREA, action, row.id, async () => {
-		await containerAction(row.containerName, action);
-	}).then((o) => ({ ...o, kind: action }));
+	// not under a restore, an update or a new password: they stop and start the container themselves
+	return guarded(event, AREA, action, row.id, () =>
+		withDatabase(row.id, async () => {
+			await containerAction(row.containerName, action);
+		})
+	).then((o) => ({ ...o, kind: action }));
 }
 
 export async function upgradeAction(event: RequestEvent): Promise<Outcome> {
@@ -270,11 +274,14 @@ export async function deleteDatabaseAction(event: RequestEvent): Promise<Outcome
 	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
 	if (!parsed.data) return invalid('delete', m.db_error_invalid());
 	const row = ownDatabase(parsed.data.id);
-	return guarded(event, AREA, 'delete', row.id, async () => {
-		for (const dump of listDumps(row.id, 10_000)) await deleteDump(dump);
-		await destroyDatabase(row, { removeVolume: true });
-		return { name: row.name };
-	});
+	// a job under way would go on after it and leave a container the panel no longer knows
+	return guarded(event, AREA, 'delete', row.id, () =>
+		withDatabase(row.id, async () => {
+			for (const dump of listDumps(row.id, 10_000)) await deleteDump(dump);
+			await destroyDatabase(row, { removeVolume: true });
+			return { name: row.name };
+		})
+	);
 }
 
 const identField = z

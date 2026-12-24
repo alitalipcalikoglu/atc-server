@@ -21,11 +21,24 @@ import {
 	deleteDatabaseAction,
 	deleteDumpAction,
 	dumpAction,
-	restoreAction
+	passwordAction,
+	restoreAction,
+	updateDatabaseAction,
+	upgradeAction
 } from './database-actions.js';
-import { getDatabase, listDatabases, listDumps } from './databases.js';
+import {
+	claimDatabase,
+	databaseBusy,
+	DatabaseBusyError,
+	databaseJob,
+	getDatabase,
+	listDatabases,
+	listDumps,
+	withDatabase
+} from './databases.js';
 import { listContainers } from './docker.js';
-import { getJob, resetJobs } from './jobs.js';
+import { follow, getJob, resetJobs } from './jobs.js';
+import * as m from '#lib/paraglide/messages.js';
 
 function event(fields: Record<string, string>) {
 	return {
@@ -115,5 +128,92 @@ describe('database actions', () => {
 		expect(lines).toContain('disable appendonly');
 		expect(lines).toContain('re-enable appendonly');
 		expect(lines).toContain('== done');
+	});
+
+	// audit 2026-12-23: the kinds of the jobs differ, so a change of port recreated the container
+	// under a running restore, and a database with a job under way could be removed
+	it('while a restore holds the database, nothing else touches it', async () => {
+		await createDatabaseAction(event({ name: 'Held', engine: 'postgres', expose: 'false' }));
+		await settle();
+		await dumpAction(event({ id: 'held' }));
+		await settle();
+		const [dump] = listDumps('held');
+		const before = JSON.stringify(await listContainers(true));
+		const busy = { ok: false, error: m.db_error_busy() };
+		const all = {
+			stop: () => controlAction(event({ id: 'held', action: 'stop' })),
+			restart: () => controlAction(event({ id: 'held', action: 'restart' })),
+			settings: () => updateDatabaseAction(event({ id: 'held', name: 'Held', expose: 'true' })),
+			password: () => passwordAction(event({ id: 'held' })),
+			upgrade: () => upgradeAction(event({ id: 'held' })),
+			restore: () => restoreAction(event({ id: 'held', dumpId: String(dump.id) })),
+			dump: () => dumpAction(event({ id: 'held' })),
+			remove: () => deleteDatabaseAction(event({ id: 'held' }))
+		};
+		// what holds it alone (a restore, an update, a new password, a removal)
+		let release = claimDatabase('held', 'alone');
+		expect(databaseBusy('held')).toBe(true);
+		for (const [name, act] of Object.entries(all)) expect(await act(), name).toMatchObject(busy);
+		release();
+		// a dump only reads: everything that changes the database waits for it too
+		release = claimDatabase('held', 'shared');
+		for (const [name, act] of Object.entries(all))
+			if (name !== 'dump') expect(await act(), name).toMatchObject(busy);
+		release();
+		release();
+		expect(databaseBusy('held')).toBe(false);
+		// nothing was stopped, made again or removed meanwhile
+		expect(JSON.stringify(await listContainers(true))).toBe(before);
+		expect(getDatabase('held')).toBeDefined();
+		expect(listDumps('held')).toHaveLength(1);
+		// another database is not held up
+		await createDatabaseAction(event({ name: 'Other', engine: 'postgres', expose: 'false' }));
+		await settle();
+		release = claimDatabase('held', 'alone');
+		expect(await controlAction(event({ id: 'other', action: 'restart' }))).toMatchObject({
+			ok: true
+		});
+		release();
+		// and once it is free the work runs
+		expect(await all.restore()).toMatchObject({ ok: true });
+		await settle();
+		expect(await all.password()).toMatchObject({ ok: true });
+		await settle();
+		expect(await all.remove()).toMatchObject({ ok: true });
+	});
+
+	it('holds are counted, a job inside a job shares its hold, and a failed job lets go', async () => {
+		const a = claimDatabase('x', 'shared');
+		const b = claimDatabase('x', 'shared');
+		expect(() => claimDatabase('x', 'alone')).toThrow(DatabaseBusyError);
+		a();
+		a();
+		expect(() => claimDatabase('x', 'alone')).toThrow(DatabaseBusyError);
+		b();
+		claimDatabase('x', 'alone')();
+		expect(databaseBusy('x')).toBe(false);
+
+		const seen: string[] = [];
+		const outer = databaseJob('x', 'alone', 'test.outer:x', async (emit) => {
+			// the dump an update takes first: part of the work that holds the database
+			await follow(
+				databaseJob('x', 'shared', 'test.inner:x', () => {
+					seen.push('inner');
+					return Promise.resolve(null);
+				}),
+				emit
+			);
+			// still held by the outer job after the inner one ended
+			seen.push(String(databaseBusy('x')));
+			await withDatabase('x', () => Promise.resolve(seen.push('step')));
+			throw new Error('fails');
+		});
+		expect(() => databaseJob('x', 'shared', 'test.other:x', () => Promise.resolve(null))).toThrow(
+			DatabaseBusyError
+		);
+		await settle();
+		expect(getJob(outer.id)?.status).toBe('failed');
+		expect(seen).toEqual(['inner', 'true', 'step']);
+		expect(databaseBusy('x')).toBe(false);
 	});
 });

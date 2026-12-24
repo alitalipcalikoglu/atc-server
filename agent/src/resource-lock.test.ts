@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+	claimAfterEnding,
 	claimResources,
+	endingWork,
 	imageRef,
 	lockResolvers,
 	resourcesOf,
@@ -66,6 +68,61 @@ describe('resource lock', () => {
 		first();
 		held([{ key: 'service:nginx', label: 'nginx' }])();
 		other();
+	});
+
+	// audit 2026-12-23: a stop of its container cut a restore in the middle; the agent held nothing
+	// for a command run inside a container
+	it('a command inside a container keeps it from being stopped, and commands run side by side', async () => {
+		docker();
+		const restore = held(await resourcesOf('docker.exec', { id: 'web' }));
+		const dump = held(await resourcesOf('docker.exec', { id: FULL }));
+		for (const op of ['docker.container.action', 'docker.container.rename'])
+			expect(claimResources(await resourcesOf(op, { id: 'f3a9c0d1e2b4' }))).toEqual({
+				busy: 'web'
+			});
+		// the stack it belongs to is not brought down under it either
+		expect(claimResources(await resourcesOf('docker.compose', { project: 'blog' }))).toEqual({
+			busy: 'blog'
+		});
+		// another container goes on
+		held(await resourcesOf('docker.container.action', { id: 'lone' }))();
+		restore();
+		expect(claimResources(await resourcesOf('docker.container.action', { id: 'web' }))).toEqual({
+			busy: 'web'
+		});
+		dump();
+		const stop = held(await resourcesOf('docker.container.action', { id: 'web' }));
+		// and the other way round: no command begins in a container that is being stopped
+		expect(claimResources(await resourcesOf('docker.exec', { id: 'web' }))).toEqual({
+			busy: 'web'
+		});
+		stop();
+	});
+
+	it('what was told to stop is waited for a moment, anything else is refused at once', async () => {
+		const lock: Lock[] = [{ key: 'service:nginx', label: 'nginx' }];
+		const first = held(lock);
+		// nothing is ending: refused without a wait
+		const at = Date.now();
+		expect(await claimAfterEnding(lock, 2000)).toEqual({ busy: 'nginx' });
+		expect(Date.now() - at).toBeLessThan(200);
+		// told to stop, it lets go a moment later: the next one gets the resource then
+		const ended = endingWork();
+		setTimeout(() => {
+			ended();
+			first();
+		}, 60);
+		const second = await claimAfterEnding(lock, 2000);
+		expect(typeof second).toBe('function');
+		(second as () => void)();
+		// work that never lets go is not waited for longer than the limit
+		const stuck = held(lock);
+		const never = endingWork();
+		const from = Date.now();
+		expect(await claimAfterEnding(lock, 300)).toEqual({ busy: 'nginx' });
+		expect(Date.now() - from).toBeGreaterThanOrEqual(280);
+		never();
+		stuck();
 	});
 
 	// the name, the short id and the full id of one container were three locks
