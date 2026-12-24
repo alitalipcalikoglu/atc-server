@@ -264,7 +264,8 @@ defineOp('docker.image.config', async ({ image, local: here }) => {
 			supported: true,
 			architectures: local.Architecture ? [local.Architecture] : [],
 			...readConfig(local.Config),
-			env: local.Config?.Env ?? []
+			env: local.Config?.Env ?? [],
+			id: local.Id
 		};
 	}
 	const arch = process.arch === 'x64' ? 'amd64' : process.arch;

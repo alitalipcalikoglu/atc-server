@@ -270,6 +270,8 @@ export const dockerOps = {
 		result: z.object({
 			/** Environment defaults of the image; only with `local`. */
 			env: z.array(z.string()).optional(),
+			/** Id of the copy that is here; only with `local`. */
+			id: z.string().optional(),
 			supported: z.boolean(),
 			architectures: z.array(z.string()),
 			shellOnly: z.boolean(),

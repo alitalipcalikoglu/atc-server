@@ -14,6 +14,7 @@ import { log } from '#lib/server/log.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import * as m from '#lib/paraglide/messages.js';
 import { swapContainer } from '#lib/server/container-swap.js';
+import { portListening } from '#lib/server/host-ports.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { follow, settled, startJob, type Job } from '#lib/server/jobs.js';
@@ -162,6 +163,33 @@ export function allocateDbPort(
 	for (let p = range.min; p <= range.max; p++) if (!taken.has(p)) return p;
 	throw new DatabaseError('port', 'no free port');
 }
+
+/**
+ * Ports of the database range that something else on the server listens on, as far as the first free
+ * one: what a new database skips. The port came from the panel's own records alone, so with 5000
+ * taken by another program the first database could never be made (audit 2026-12-23).
+ */
+export async function busyDbPorts(
+	taken: readonly number[],
+	listening: (port: number) => Promise<boolean> = portListening
+): Promise<number[]> {
+	const busy: number[] = [];
+	if (fake()) return busy;
+	for (;;) {
+		let port: number;
+		try {
+			port = allocateDbPort([...taken, ...busy]);
+		} catch {
+			return busy;
+		}
+		if (!(await listening(port))) return busy;
+		busy.push(port);
+	}
+}
+const recordedPorts = (db: Db): number[] =>
+	listDatabases(db)
+		.map((r) => r.port)
+		.filter((p): p is number => p !== null);
 
 /** Container environment / command for the engine's official image (init vars apply once). */
 export function containerSpec(
@@ -439,7 +467,12 @@ export function secretsOf(row: Pick<DatabaseRow, 'passwordEnc' | 'rootPasswordEn
 	};
 }
 
-export function createDatabase(input: DatabaseInput, db: Db = getDb()): DatabaseRow {
+export function createDatabase(
+	input: DatabaseInput,
+	db: Db = getDb(),
+	/** Ports something else on the server listens on (`busyDbPorts`). */
+	busy: readonly number[] = []
+): DatabaseRow {
 	const base = slugify(input.name) || 'db';
 	const existing = new Set(listDatabases(db).map((r) => r.id));
 	let id = base;
@@ -448,7 +481,7 @@ export function createDatabase(input: DatabaseInput, db: Db = getDb()): Database
 	const now = new Date().toISOString();
 	const rows = listDatabases(db);
 	const port = input.expose
-		? allocateDbPort(rows.map((r) => r.port).filter((p): p is number => p !== null))
+		? allocateDbPort([...rows.map((r) => r.port).filter((p): p is number => p !== null), ...busy])
 		: null;
 	const password = generatePassword();
 	const rootPassword = input.engine === 'mariadb' ? generatePassword() : null;
@@ -615,18 +648,28 @@ export function createContainerOf(
 	row: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
 	path: string,
-	opts: { appendonly?: boolean; start?: boolean; labels?: Record<string, string> } = {}
+	/** `image`: the id of the image to make it from, when that is not the one the tag names now. */
+	opts: {
+		appendonly?: boolean;
+		start?: boolean;
+		labels?: Record<string, string>;
+		image?: string;
+	} = {}
 ): Promise<{ id: string }> {
 	const spec = containerSpec(row, secrets, opts);
 	return a.call(
 		'docker.container.create',
 		{
 			name: row.containerName,
-			image: row.image,
+			image: opts.image ?? row.image,
 			env: spec.env,
 			restartPolicy: 'unless-stopped',
 			cmd: spec.cmd,
-			labels: opts.labels ?? { 'atc.database': row.id, 'atc.engine': row.engine },
+			labels: {
+				...(opts.labels ?? { 'atc.database': row.id, 'atc.engine': row.engine }),
+				// the name the id stands for: the list shows it, and its newer copy as an update
+				...(opts.image ? { 'atc.image': row.image } : {})
+			},
 			ports: row.port
 				? [{ container: ENGINES[row.engine].port, host: row.port, proto: 'tcp' }]
 				: [],
@@ -640,10 +683,36 @@ export function createContainerOf(
 	);
 }
 
+const PORT_TAKEN = /port is already allocated|address already in use|failed to bind/i;
+/**
+ * Makes the container of a new database. When its port turns out to be somebody else's (taken since
+ * it was chosen, or by something that listens on another address), once more on the next free one:
+ * making it again by hand chose the same port every time.
+ */
+async function createOnFreePort(
+	theDb: () => Db,
+	a: AgentLike,
+	row: DatabaseRow,
+	path: string,
+	emit: (line: string) => void
+): Promise<{ id: string }> {
+	try {
+		return await createContainerOf(a, row, secretsOf(row), path);
+	} catch (e) {
+		if (row.port === null || !PORT_TAKEN.test(e instanceof Error ? e.message : String(e))) throw e;
+		const db = theDb();
+		const used = [...recordedPorts(db), row.port];
+		const port = allocateDbPort([...used, ...(await busyDbPorts(used))]);
+		db.update(database).set({ port }).where(eq(database.id, row.id)).run();
+		emit(`-- port ${row.port} is in use by something else on this server; ${port} instead`);
+		return createContainerOf(a, { ...row, port }, secretsOf(row), path);
+	}
+}
+
 export function provisionDatabase(
 	row: DatabaseRow,
 	/** `pulled`: the image is here already (a restore gets it before it stops anything). */
-	deps: { agent?: AgentLike; waitMs?: number; pulled?: boolean } = {}
+	deps: { db?: Db; agent?: AgentLike; waitMs?: number; pulled?: boolean } = {}
 ): Job {
 	const a = deps.agent ?? agent;
 	return databaseJob(
@@ -666,7 +735,13 @@ export function provisionDatabase(
 			}
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			if (!deps.pulled) await pullWithProgress(a, row.image, emit);
-			const r = await createContainerOf(a, row, secretsOf(row), await dataPathIn(a, row));
+			const r = await createOnFreePort(
+				() => deps.db ?? getDb(),
+				a,
+				row,
+				await dataPathIn(a, row),
+				emit
+			);
 			emit(`started ${row.containerName} (${r.id})`);
 			// the first start sets the data directory up; a dump or an app would fail until then
 			emit('== waiting until it answers');
@@ -775,37 +850,65 @@ export function applyPatch(
 	};
 }
 
-/** SQL steps that rename the database and/or the user inside the running container, in order. */
+/** One command run inside the container of a database; `or` is tried when it fails. */
+export type DbStep = {
+	cmd: string[];
+	env: string[];
+	label: string;
+	or?: { cmd: string[]; env: string[] };
+};
+
+/**
+ * SQL steps that rename the database and/or the user inside the running container, in order. Each
+ * can be run again: a step whose work is done already does nothing. A run that failed half way left
+ * the temporary role behind and the user renamed, and the second try stopped at both (audit
+ * 2026-12-23).
+ */
 export function renameCommands(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
 	next: Pick<DatabaseRow, 'dbName' | 'dbUser'>,
 	secrets: { password: string; rootPassword: string | null },
 	tempPassword: string
-): { cmd: string[]; env: string[]; label: string }[] {
-	const out: { cmd: string[]; env: string[]; label: string }[] = [];
+): DbStep[] {
+	const out: DbStep[] = [];
 	if (row.engine === 'postgres') {
 		const oldUser = row.dbUser ?? 'postgres';
 		const newUser = next.dbUser ?? oldUser;
-		const psql = (user: string, password: string, sql: string) => ({
-			cmd: ['psql', '-v', 'ON_ERROR_STOP=1', '-U', user, '-d', 'postgres', '-c', sql],
+		const psql = (user: string, password: string, ...sql: string[]) => ({
+			cmd: [
+				'psql',
+				'-v',
+				'ON_ERROR_STOP=1',
+				'-U',
+				user,
+				'-d',
+				'postgres',
+				...sql.flatMap((q) => ['-c', q])
+			],
 			env: [`PGPASSWORD=${password}`]
 		});
 		if (newUser !== oldUser) {
 			// a role cannot rename itself: a throwaway superuser does it and is dropped afterwards
+			const temp = [
+				'DROP ROLE IF EXISTS atc_rename',
+				`CREATE ROLE atc_rename SUPERUSER LOGIN PASSWORD '${tempPassword}'`
+			];
 			out.push({
-				...psql(
-					oldUser,
-					secrets.password,
-					`CREATE ROLE atc_rename SUPERUSER LOGIN PASSWORD '${tempPassword}'`
-				),
+				...psql(oldUser, secrets.password, ...temp),
+				// run again after the role was renamed: only the new name can sign in
+				or: psql(newUser, secrets.password, ...temp),
 				label: 'create temporary role'
 			});
 			out.push({
-				...psql('atc_rename', tempPassword, `ALTER ROLE "${oldUser}" RENAME TO "${newUser}"`),
+				...psql(
+					'atc_rename',
+					tempPassword,
+					`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${oldUser}') THEN ALTER ROLE "${oldUser}" RENAME TO "${newUser}"; END IF; END $$`
+				),
 				label: `rename role ${oldUser} → ${newUser}`
 			});
 			out.push({
-				...psql(newUser, secrets.password, 'DROP ROLE atc_rename'),
+				...psql(newUser, secrets.password, 'DROP ROLE IF EXISTS atc_rename'),
 				label: 'drop temporary role'
 			});
 		}
@@ -821,7 +924,11 @@ export function renameCommands(
 				label: `disconnect sessions of ${oldDb}`
 			});
 			out.push({
-				...psql(newUser, secrets.password, `ALTER DATABASE "${oldDb}" RENAME TO "${newDb}"`),
+				...psql(
+					newUser,
+					secrets.password,
+					`DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_database WHERE datname = '${oldDb}') THEN ALTER DATABASE "${oldDb}" RENAME TO "${newDb}"; END IF; END $$`
+				),
 				label: `rename database ${oldDb} → ${newDb}`
 			});
 		}
@@ -830,12 +937,137 @@ export function renameCommands(
 		const newUser = next.dbUser ?? oldUser;
 		if (newUser !== oldUser)
 			out.push({
-				cmd: ['mariadb', '-uroot', '-e', `RENAME USER '${oldUser}'@'%' TO '${newUser}'@'%'`],
+				// only while the old name is there: run again, it has nothing left to rename
+				cmd: [
+					'sh',
+					'-c',
+					`n=$(mariadb -uroot -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE User='${oldUser}' AND Host='%'") || exit 1; [ "$n" = 0 ] || mariadb -uroot -e "RENAME USER '${oldUser}'@'%' TO '${newUser}'@'%'"`
+				],
 				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`],
 				label: `rename user ${oldUser} → ${newUser}`
 			});
 	}
 	return out;
+}
+
+/** Runs the steps inside the container of the database, in order; the first that fails ends them. */
+async function runSteps(
+	a: AgentLike,
+	row: Pick<DatabaseRow, 'containerName'>,
+	steps: readonly DbStep[],
+	emit: (line: string) => void
+): Promise<void> {
+	const run = (c: { cmd: string[]; env: string[] }) =>
+		a.call(
+			'docker.exec',
+			{ id: row.containerName, cmd: c.cmd, env: c.env, timeoutMs: 120_000 },
+			{
+				timeoutMs: 180_000,
+				onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
+			}
+		);
+	for (const step of steps) {
+		emit(`== ${step.label}`);
+		if (fake()) continue;
+		let r = await run(step);
+		if (r.exitCode !== 0 && step.or) r = await run(step.or);
+		if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
+	}
+}
+
+// ---- a change that was cut -------------------------------------------------------------------------
+// The names and the password of a database change on the server first and in the panel's record
+// after. Between the two the record said the old ones: the connection details, the dumps and the
+// health check used names or a password the server no longer took, and for a password nobody knew
+// the new one (audit 2026-12-23). What a change turns the database into is written to its record
+// before the first step (`pending`) and cleared with the last. One that was cut is settled by asking
+// the database which of the two it takes.
+export type PendingChange = {
+	passwordEnc?: string;
+	dbName?: string | null;
+	dbUser?: string | null;
+};
+export function pendingOf(row: Pick<DatabaseRow, 'pending'>): PendingChange | null {
+	if (!row.pending) return null;
+	try {
+		return JSON.parse(row.pending) as PendingChange;
+	} catch {
+		return null;
+	}
+}
+function setPending(db: Db, id: string, change: PendingChange | null): void {
+	db.update(database)
+		.set({ pending: change ? JSON.stringify(change) : null })
+		.where(eq(database.id, id))
+		.run();
+}
+
+/** Whether the database takes a sign-in with these names and this password. */
+async function takes(
+	a: AgentLike,
+	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser' | 'containerName'>,
+	password: string
+): Promise<boolean> {
+	if (fake()) return true;
+	const { cmd, env } = connectionTestCommand(row, { password });
+	const r = await a
+		.call(
+			'docker.exec',
+			{ id: row.containerName, cmd, env, timeoutMs: 15_000 },
+			{ timeoutMs: 30_000 }
+		)
+		.catch(() => null);
+	return r?.exitCode === 0;
+}
+
+/**
+ * Settles a change that was cut: the record gets what the database takes (the names and password
+ * of before, or those the change was turning it into). With a database that answers to neither (it
+ * is down) the question stays open until it is asked again. Returns the record as it is afterwards.
+ */
+export async function settlePending(
+	row: DatabaseRow,
+	deps: { db?: Db; agent?: AgentLike } = {}
+): Promise<DatabaseRow> {
+	const db = deps.db ?? getDb();
+	const a = deps.agent ?? agent;
+	const change = pendingOf(row);
+	if (!change) return row;
+	const before = secretsOf(row).password;
+	const after = change.passwordEnc ? decryptSecret(change.passwordEnc) : before;
+	const turned = {
+		...row,
+		...('dbName' in change ? { dbName: change.dbName ?? null } : {}),
+		...('dbUser' in change ? { dbUser: change.dbUser ?? null } : {})
+	};
+	let set: Partial<DatabaseRow> | null = null;
+	if (await takes(a, turned, after))
+		set = {
+			dbName: turned.dbName,
+			dbUser: turned.dbUser,
+			...(change.passwordEnc ? { passwordEnc: change.passwordEnc } : {})
+		};
+	else if (await takes(a, row, before)) set = {};
+	if (!set) return row;
+	db.update(database)
+		.set({ ...set, pending: null, updatedAt: new Date().toISOString() })
+		.where(eq(database.id, row.id))
+		.run();
+	log.info({ database: row.id, kept: Object.keys(set).length === 0 }, 'database change settled');
+	return getDatabase(row.id, db) ?? row;
+}
+
+/** At the panel's start: the changes a stop of the panel cut. */
+export async function settlePendingDatabases(
+	deps: { db?: Db; agent?: AgentLike } = {}
+): Promise<number> {
+	let n = 0;
+	for (const row of listDatabases(deps.db ?? getDb())) {
+		if (!row.pending) continue;
+		const now = await withDatabase(row.id, () => settlePending(row, deps)).catch(() => row);
+		if (!now.pending) n++;
+	}
+	return n;
 }
 
 /**
@@ -846,37 +1078,87 @@ export function renameCommands(
 export function updateDatabase(
 	row: DatabaseRow,
 	patch: DatabasePatch,
-	deps: { db?: Db; agent?: AgentLike } = {}
+	/** `busy`: ports something else on the server listens on (`busyDbPorts`). */
+	deps: { db?: Db; agent?: AgentLike; busy?: readonly number[] } = {}
 ): Job {
 	const db = deps.db ?? getDb();
 	const a = deps.agent ?? agent;
-	const used = listDatabases(db)
-		.map((r) => r.port)
-		.filter((p): p is number => p !== null);
-	const { next, renames, rebuild } = applyPatch(row, patch, used);
+	const { next, renames, rebuild } = applyPatch(row, patch, [
+		...recordedPorts(db),
+		...(deps.busy ?? [])
+	]);
+	// A port it is about to be given is the record's from now on, not from the end of the job: a
+	// database made meanwhile got the same one, and one of the two stopped half way.
+	const reserved = next.port !== null && next.port !== row.port;
+	const giveBack = (): void => {
+		if (reserved) db.update(database).set({ port: row.port }).where(eq(database.id, row.id)).run();
+	};
+	if (reserved) db.update(database).set({ port: next.port }).where(eq(database.id, row.id)).run();
+	return guardedStart(giveBack, () => updateJob(db, a, row, next, renames, rebuild, giveBack));
+}
+
+/** Starts a job; when it cannot even start, what was set aside for it is given back. */
+function guardedStart(giveBack: () => void, start: () => Job): Job {
+	try {
+		return start();
+	} catch (e) {
+		giveBack();
+		throw e;
+	}
+}
+
+function updateJob(
+	db: Db,
+	a: AgentLike,
+	row: DatabaseRow,
+	next: DatabaseRow,
+	renames: boolean,
+	rebuild: boolean,
+	giveBack: () => void
+): Job {
 	return databaseJob(
 		row.id,
 		'alone',
 		updateJobKind(row.id),
 		async (emit) => {
 			const secrets = secretsOf(row);
+			let named = row;
 			if (renames) {
 				const temp = generatePassword();
-				for (const step of renameCommands(row, next, secrets, temp)) {
-					emit(`== ${step.label}`);
-					if (fake()) continue;
-					const r = await a.call(
-						'docker.exec',
-						{ id: row.containerName, cmd: step.cmd, env: step.env, timeoutMs: 120_000 },
-						{
-							timeoutMs: 180_000,
-							onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
-						}
+				setPending(db, row.id, { dbName: next.dbName, dbUser: next.dbUser });
+				try {
+					await runSteps(a, row, renameCommands(row, next, secrets, temp), emit);
+				} catch (e) {
+					// back to the names of before, as far as it got; what could not be told is asked
+					// of the database itself
+					giveBack();
+					emit('== back to the names of before');
+					await runSteps(a, row, renameCommands(next, row, secrets, temp), emit).then(
+						() => setPending(db, row.id, null),
+						() =>
+							settlePending(
+								{
+									...row,
+									pending: JSON.stringify({ dbName: next.dbName, dbUser: next.dbUser })
+								},
+								{ db, agent: a }
+							)
 					);
-					if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
+					throw e;
 				}
+				// the server has the new names: the record follows at once, whatever comes after
+				named = { ...row, dbName: next.dbName, dbUser: next.dbUser };
+				db.update(database)
+					.set({ dbName: next.dbName, dbUser: next.dbUser, pending: null })
+					.where(eq(database.id, row.id))
+					.run();
 			}
-			if (rebuild) await recreateContainer(db, a, row, next, secrets, emit);
+			if (rebuild)
+				await recreateContainer(db, a, named, next, secrets, emit).catch((e: unknown) => {
+					// the container of before is back on the port of before
+					giveBack();
+					throw e;
+				});
 			db.update(database)
 				.set({
 					name: next.name,
@@ -968,8 +1250,12 @@ async function recreateContainer(
 	next: DatabaseRow,
 	secrets: { password: string; rootPassword: string | null },
 	emit: (line: string) => void,
-	/** `volume`: the data is put on this one, which is written to the record once it runs there. */
-	opts: { appendonly?: boolean; volume?: string } = {}
+	/**
+	 * `volume`: the data is put on this one, which is written to the record once it runs there.
+	 * `newImage`: the image the tag names now is wanted (an update); otherwise the container is made
+	 * from the very image it runs.
+	 */
+	opts: { appendonly?: boolean; volume?: string; newImage?: boolean } = {}
 ): Promise<string> {
 	emit(`== recreating ${row.containerName}`);
 	if (fake()) {
@@ -996,7 +1282,28 @@ async function recreateContainer(
 		emit(`-- the data is in the volume ${volume}; it stays there`);
 		db.update(database).set({ volume }).where(eq(database.id, row.id)).run();
 	}
-	const create = () => createContainerOf(a, { ...next, volume }, secrets, path, opts);
+	// A change of port, of names or of the password is no update. The tag may name a newer image by
+	// now (pulled for another stack, or by an update that failed at its dump): made from the tag, the
+	// database would start on that one without a dump, and MariaDB upgrades its files by itself
+	// (audit 2026-12-23).
+	let image: string | undefined;
+	if (!opts.newImage && current.imageId) {
+		const tagged = await a
+			.call('docker.image.config', { image: next.image, local: true }, { timeoutMs: 20_000 })
+			.then(
+				(c) => c.id ?? null,
+				() => null
+			);
+		if (tagged !== current.imageId) {
+			image = current.imageId;
+			emit(`-- ${next.image} names another image by now; the one in use stays`);
+		}
+	}
+	const create = () =>
+		createContainerOf(a, { ...next, volume }, secrets, path, {
+			appendonly: opts.appendonly,
+			image
+		});
 	const r = await swapContainer(
 		a,
 		{ name: row.containerName, state: current.state },
@@ -1118,7 +1425,9 @@ export function upgradeDatabase(
 				throw new Error(`nothing was changed, the dump failed: ${dump.error}`);
 			const { path } = dump.result as { path: string };
 			emit(path);
-			await recreateContainer(deps.db ?? getDb(), a, row, row, secretsOf(row), emit);
+			await recreateContainer(deps.db ?? getDb(), a, row, row, secretsOf(row), emit, {
+				newImage: true
+			});
 			if (fake()) return { ok: true, changed: true };
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
@@ -1135,7 +1444,7 @@ export function passwordCommands(
 	row: Pick<DatabaseRow, 'engine' | 'dbUser'>,
 	secrets: { password: string; rootPassword: string | null },
 	newPassword: string
-): { cmd: string[]; env: string[]; label: string }[] {
+): DbStep[] {
 	if (row.engine === 'postgres') {
 		const user = row.dbUser ?? 'postgres';
 		return [
@@ -1185,24 +1494,22 @@ export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentL
 			const secrets = secretsOf(row);
 			const password = generatePassword();
 			const steps = passwordCommands(row, secrets, password);
-			for (const step of steps) {
-				emit(`== ${step.label}`);
-				if (fake()) continue;
-				const r = await a.call(
-					'docker.exec',
-					{ id: row.containerName, cmd: step.cmd, env: step.env, timeoutMs: 120_000 },
-					{
-						timeoutMs: 180_000,
-						onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
-					}
-				);
-				if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
+			const passwordEnc = encryptSecret(password);
+			// kept before the database has it: a panel that stops right after still knows it
+			setPending(db, row.id, { passwordEnc });
+			try {
+				await runSteps(a, row, steps, emit);
+				if (steps.length === 0)
+					await recreateContainer(db, a, row, row, { ...secrets, password }, emit);
+			} catch (e) {
+				// a step that ran out of time may have changed it all the same: the database is asked
+				await settlePending({ ...row, pending: JSON.stringify({ passwordEnc }) }, { db, agent: a });
+				throw e;
 			}
-			if (steps.length === 0)
-				await recreateContainer(db, a, row, row, { ...secrets, password }, emit);
 			db.update(database)
 				.set({
-					passwordEnc: encryptSecret(password),
+					passwordEnc,
+					pending: null,
 					updatedAt: new Date().toISOString()
 				})
 				.where(eq(database.id, row.id))

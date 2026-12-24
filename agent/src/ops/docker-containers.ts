@@ -43,14 +43,19 @@ import { LINE_READ, Lines } from '../lines.ts';
 import { caughtUp, gapLine, holdBack, LineMeter, type Flow } from '../output-flow.ts';
 
 // ---- containers --------------------------------------------------------------------------------
+/** On a container made from an image id: the name of the image, whose newer copy is an update. */
+export const IMAGE_LABEL = 'atc.image';
 /** The engine lists a bare image id once the name moved to a newer image: show the name again. */
 async function withImage(raw: RawContainer): Promise<DockerContainer> {
 	const c = toContainer(raw);
 	if (!isImageId(raw.Image)) return c;
-	const image = await inspect(raw.Id).then(
+	const made = await inspect(raw.Id).then(
 		(d) => d.Config.Image,
 		() => raw.Image
 	);
+	// made from an image by its id on purpose (a database keeps the image it runs when its
+	// container is made again): the name it stands for is in a label
+	const image = isImageId(made) ? (raw.Labels?.[IMAGE_LABEL] ?? made) : made;
 	if (isImageId(image)) return c;
 	const now = await localImage(image).catch(() => null);
 	if (!now || now.Id === raw.ImageID) return { ...c, image };

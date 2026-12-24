@@ -30,9 +30,14 @@ import {
 	renameCommands,
 	passwordCommands,
 	rdbRestoreScript,
-	restoreToNewDatabase
+	restoreToNewDatabase,
+	busyDbPorts,
+	rotatePassword,
+	settlePendingDatabases
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
+import { database as databaseTable } from './db/schema.js';
+import { encryptSecret } from './crypto.js';
 
 describe('managed databases', () => {
 	afterEach(() => {
@@ -389,10 +394,22 @@ describe('database settings patch', () => {
 			'disconnect sessions of shop',
 			'rename database shop → store'
 		]);
-		expect(steps[1].cmd).toContain('ALTER ROLE "shop" RENAME TO "owner"');
+		expect(steps[1].cmd.join(' ')).toContain('ALTER ROLE "shop" RENAME TO "owner"');
 		expect(steps[1].env).toEqual(['PGPASSWORD=tmp']);
-		expect(steps[4].cmd).toContain('ALTER DATABASE "shop" RENAME TO "store"');
+		expect(steps[4].cmd.join(' ')).toContain('ALTER DATABASE "shop" RENAME TO "store"');
 		expect(steps[4].cmd).toContain('owner');
+		// audit 2026-12-23: a second try stopped at the role the first had left and at the user
+		// that was renamed already. Every step can be run again.
+		expect(steps[0].cmd.join(' ')).toContain('DROP ROLE IF EXISTS atc_rename');
+		expect(steps[0].cmd).toContain('shop');
+		expect(steps[0].or?.cmd).toContain('owner');
+		expect(steps[1].cmd.join(' ')).toContain(
+			"IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'shop')"
+		);
+		expect(steps[2].cmd).toContain('DROP ROLE IF EXISTS atc_rename');
+		expect(steps[4].cmd.join(' ')).toContain(
+			"IF EXISTS (SELECT 1 FROM pg_database WHERE datname = 'shop')"
+		);
 		const maria = renameCommands(
 			{ engine: 'mariadb', dbName: 'app', dbUser: 'app' },
 			{ dbName: 'app', dbUser: 'owner' },
@@ -400,7 +417,8 @@ describe('database settings patch', () => {
 			'tmp'
 		);
 		expect(maria).toHaveLength(1);
-		expect(maria[0].cmd).toContain("RENAME USER 'app'@'%' TO 'owner'@'%'");
+		expect(maria[0].cmd.join(' ')).toContain("RENAME USER 'app'@'%' TO 'owner'@'%'");
+		expect(maria[0].cmd.join(' ')).toContain("WHERE User='app' AND Host='%'");
 		expect(maria[0].env).toEqual(['MYSQL_PWD=root']);
 	});
 });
@@ -499,7 +517,10 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 		expect(dataPathOf('mariadb', of(16))).toBe('/var/lib/mysql');
 	});
 
-	async function update(image: string[], o: { refuse?: boolean } = {}) {
+	async function update(
+		image: string[],
+		o: { refuse?: boolean; runs?: string; tagged?: string } = {}
+	) {
 		const db = createDb(':memory:');
 		runMigrations(db);
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
@@ -507,10 +528,11 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 		const agent = {
 			call: (op: string, params: Record<string, unknown>) => {
 				calls.push({ op, params });
-				if (op === 'docker.image.config') return Promise.resolve({ env: image });
+				if (op === 'docker.image.config') return Promise.resolve({ env: image, id: o.tagged });
 				if (op === 'docker.container.inspect')
 					return Promise.resolve({
 						state: 'running',
+						imageId: o.runs,
 						imageEnv: of(16),
 						mounts: [
 							{ type: 'volume', source: row.volume, destination: '/var/lib/postgresql' },
@@ -540,6 +562,22 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 		]);
 		expect(volume).toBe(ANONYMOUS);
 	});
+	// audit 2026-12-23: made again from the tag, a database started on whatever image the tag had
+	// come to name, without a dump
+	it('is made again from the image it runs, not from the one its tag names by now', async () => {
+		const moved = await update(of(16), { runs: 'sha256:old', tagged: 'sha256:new' });
+		expect(moved.job.error).toBeNull();
+		const made = moved.calls.find((c) => c.op === 'docker.container.create')!.params;
+		expect(made.image).toBe('sha256:old');
+		// the name stays known: the list shows it, and its newer copy as an update
+		expect(made.labels).toMatchObject({ 'atc.image': moved.row.image, 'atc.database': 'shop' });
+		expect(moved.job.lines.join('\n')).toContain('the one in use stays');
+		resetJobs();
+		const same = await update(of(16), { runs: 'sha256:old', tagged: 'sha256:old' });
+		const again = same.calls.find((c) => c.op === 'docker.container.create')!.params;
+		expect(again.image).toBe(same.row.image);
+		expect(again.labels).not.toHaveProperty('atc.image');
+	});
 	it('touches nothing when the image is of another major version', async () => {
 		const { job, calls } = await update(of(18));
 		expect(job.status).toBe('failed');
@@ -555,5 +593,230 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 			params: { name: row.containerName }
 		});
 		expect(last[1].params).toMatchObject({ id: row.containerName, action: 'start' });
+	});
+});
+
+// audit 2026-12-23: the names and the password changed on the server first and in the record after;
+// a failure between the two left the record with what the server no longer took, a temporary
+// superuser behind, and a second try that could not sign in
+describe('a change of names or of the password that is cut', () => {
+	/** A PostgreSQL that keeps what the commands do to it; the `fail`-th command is refused. */
+	function server(row: { dbUser: string | null; dbName: string | null }, password: string) {
+		const state = { user: row.dbUser!, name: row.dbName!, password, temp: false, runs: 0 };
+		const control = { fail: 0, after: false };
+		const arg = (cmd: string[], flag: string) => cmd[cmd.indexOf(flag) + 1];
+		const exec = (cmd: string[], env: string[]): number => {
+			const sql = cmd.filter((_, i) => cmd[i - 1] === '-c' || cmd[i - 1] === '-tAc').join('; ');
+			const as = arg(cmd, '-U');
+			const given = env.find((e) => e.startsWith('PGPASSWORD='))?.slice(11);
+			// over TCP the password counts; on the local socket any role that exists gets in
+			if (cmd.includes('-h'))
+				return as === state.user && arg(cmd, '-d') === state.name && given === state.password
+					? 0
+					: 2;
+			if (as !== state.user && !(as === 'atc_rename' && state.temp)) return 2;
+			if (sql.includes('CREATE ROLE atc_rename')) state.temp = true;
+			const role = /rolname = '(\w+)'\) THEN ALTER ROLE "\w+" RENAME TO "(\w+)"/.exec(sql);
+			if (role && state.user === role[1]) state.user = role[2];
+			const base = /datname = '(\w+)'\) THEN ALTER DATABASE "\w+" RENAME TO "(\w+)"/.exec(sql);
+			if (base && state.name === base[1]) state.name = base[2];
+			if (/^DROP ROLE IF EXISTS atc_rename$/.test(sql)) state.temp = false;
+			const pw = /ALTER ROLE "\w+" PASSWORD '([^']+)'/.exec(sql);
+			if (pw) state.password = pw[1];
+			return 0;
+		};
+		const agent = {
+			call: (op: string, params: { cmd: string[]; env: string[] }) => {
+				const env = ['PG_MAJOR=16', 'PGDATA=/var/lib/postgresql/data'];
+				if (op === 'docker.image.config') return Promise.resolve({ env });
+				// a container that ended with success is not watched for three seconds
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ state: 'exited', exitCode: 0, imageEnv: env, mounts: [] });
+				if (op !== 'docker.exec') return Promise.resolve({ id: 'x' });
+				// asking whether a sign-in works is no step of the change
+				if (!params.cmd.includes('-h') && ++state.runs === control.fail) {
+					// refused, or done and the answer lost (the command ran out of time)
+					if (control.after) exec(params.cmd, params.env);
+					return control.after
+						? Promise.reject(new Error('timed out'))
+						: Promise.resolve({ exitCode: 1 });
+				}
+				return Promise.resolve({ exitCode: exec(params.cmd, params.env) });
+			}
+		} as never;
+		return { state, control, agent };
+	}
+	const done = (job: { status: string }) =>
+		vi.waitFor(() => expect(job.status).not.toBe('running'), { timeout: 10_000 });
+
+	it('whichever step of a rename fails, the record says what the server has and a second try works', async () => {
+		for (const after of [false, true])
+			for (let fail = 1; fail <= 5; fail++) {
+				const db = createDb(':memory:');
+				runMigrations(db);
+				const row = createDatabase(
+					databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
+					db
+				);
+				const pg = server(row, secretsOf(row).password);
+				Object.assign(pg.control, { fail, after });
+				const patch = { name: 'Shop', dbName: 'store', dbUser: 'owner', expose: false };
+				const first = updateDatabase(row, patch, { db, agent: pg.agent });
+				await done(first);
+				const where = `step ${fail}${after ? ', answer lost' : ''}`;
+				expect(first.status, where).toBe('failed');
+				const now = getDatabase(row.id, db)!;
+				expect([now.dbUser, now.dbName], where).toEqual([pg.state.user, pg.state.name]);
+				expect(now.pending, where).toBeNull();
+				expect(pg.state.temp, where).toBe(false);
+				resetJobs();
+
+				pg.control.fail = 0;
+				const second = updateDatabase(now, patch, { db, agent: pg.agent });
+				await done(second);
+				expect(second.error, where).toBeNull();
+				expect(pg.state, where).toMatchObject({ user: 'owner', name: 'store', temp: false });
+				expect(getDatabase(row.id, db), where).toMatchObject({
+					dbUser: 'owner',
+					dbName: 'store',
+					pending: null
+				});
+				resetJobs();
+			}
+	});
+
+	it('a new password is in the record before the database has it, and the one that works stays', async () => {
+		for (const after of [false, true]) {
+			const db = createDb(':memory:');
+			runMigrations(db);
+			const row = createDatabase(
+				databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
+				db
+			);
+			const old = secretsOf(row).password;
+			const pg = server(row, old);
+			Object.assign(pg.control, { fail: 1, after });
+			const job = rotatePassword(row, { db, agent: pg.agent });
+			await done(job);
+			expect(job.status).toBe('failed');
+			const now = getDatabase(row.id, db)!;
+			// refused: the old one; done with the answer lost: the new one, which nobody else knew
+			expect(secretsOf(now).password).toBe(pg.state.password);
+			expect(pg.state.password === old).toBe(!after);
+			expect(now.pending).toBeNull();
+			resetJobs();
+		}
+	});
+
+	it('the start of the panel settles a change its end had cut', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(
+			databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
+			db
+		);
+		const pg = server(row, secretsOf(row).password);
+		// the panel ended right after the database took the new password: the record still has the
+		// old one, and the new one only as what the change was turning it into
+		pg.state.password = 'the-new-one';
+		const cut = { pending: JSON.stringify({ passwordEnc: encryptSecret('the-new-one') }) };
+		db.update(databaseTable).set(cut).run();
+		expect(secretsOf(getDatabase(row.id, db)!).password).not.toBe(pg.state.password);
+		expect(await settlePendingDatabases({ db, agent: pg.agent })).toBe(1);
+		const now = getDatabase(row.id, db)!;
+		expect(secretsOf(now).password).toBe(pg.state.password);
+		expect(now.pending).toBeNull();
+		// a database that answers to neither keeps the question open
+		db.update(databaseTable).set({ pending: cut.pending }).run();
+		pg.state.user = 'somebody_else';
+		expect(await settlePendingDatabases({ db, agent: pg.agent })).toBe(0);
+		expect(getDatabase(row.id, db)!.pending).toBe(cut.pending);
+	});
+});
+
+// audit 2026-12-23: the port came from the panel's own records alone
+describe('the port of a database', () => {
+	it('skips the ports something else on the server listens on', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const listening = (port: number) => Promise.resolve(port === 5000 || port === 5001);
+		const busy = await busyDbPorts([], listening);
+		expect(busy).toEqual([5000, 5001]);
+		const first = createDatabase(
+			databaseInput.parse({ name: 'One', engine: 'postgres' }),
+			db,
+			busy
+		);
+		expect(first.port).toBe(5002);
+		// with 5002 recorded the look goes on from there
+		expect(await busyDbPorts([5002], (p) => Promise.resolve(p <= 5001))).toEqual([5000, 5001]);
+		expect(await busyDbPorts([5002], () => Promise.resolve(false))).toEqual([]);
+	});
+
+	it("is the record's from the start of the change that gives it, and is given back when that fails", async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const hidden = createDatabase(
+			databaseInput.parse({ name: 'Hidden', engine: 'postgres', expose: false }),
+			db
+		);
+		let refuse = true;
+		const agent = {
+			call: (op: string) => {
+				const env = ['PG_MAJOR=16', 'PGDATA=/var/lib/postgresql/data'];
+				if (op === 'docker.image.config') return Promise.resolve({ env });
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ state: 'exited', exitCode: 0, imageEnv: env, mounts: [] });
+				if (op === 'docker.container.create' && refuse)
+					return Promise.reject(new Error('port is already allocated'));
+				return Promise.resolve({ id: 'x' });
+			}
+		} as never;
+		const patch = { name: 'Hidden', expose: true };
+		const job = updateDatabase(hidden, patch, { db, agent, busy: [5000] });
+		// at once, before the job has done anything: a database made now gets another port
+		expect(getDatabase(hidden.id, db)!.port).toBe(5001);
+		const other = createDatabase(
+			databaseInput.parse({ name: 'Other', engine: 'postgres' }),
+			db,
+			[5000]
+		);
+		expect(other.port).toBe(5002);
+		await vi.waitFor(() => expect(job.status).toBe('failed'), { timeout: 10_000 });
+		expect(getDatabase(hidden.id, db)!.port).toBeNull();
+		resetJobs();
+		refuse = false;
+		const again = updateDatabase(getDatabase(hidden.id, db)!, patch, { db, agent, busy: [5000] });
+		await vi.waitFor(() => expect(again.status).toBe('ok'), { timeout: 10_000 });
+		expect(getDatabase(hidden.id, db)!.port).toBe(5001);
+	});
+
+	it("a new database whose port is somebody else's after all is made on the next one", async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
+		expect(row.port).toBe(5000);
+		const ports: unknown[] = [];
+		const agent = {
+			call: (op: string, params: { ports?: { host: number }[] }) => {
+				if (op === 'docker.image.config')
+					return Promise.resolve({ env: ['PG_MAJOR=18', 'PGDATA=/var/lib/postgresql/18/docker'] });
+				if (op === 'docker.container.inspect')
+					return Promise.resolve({ state: 'running', health: 'healthy' });
+				if (op !== 'docker.container.create') return Promise.resolve({ id: 'x' });
+				ports.push(params.ports?.[0]?.host);
+				return ports.length === 1
+					? Promise.reject(new Error('Bind for 127.0.0.1:5000 failed: port is already allocated'))
+					: Promise.resolve({ id: 'c1' });
+			}
+		} as never;
+		const job = provisionDatabase(row, { db, agent, pulled: true, waitMs: 1 });
+		await vi.waitFor(() => expect(job.status).not.toBe('running'), { timeout: 10_000 });
+		expect(job.error).toBeNull();
+		// the next one nothing on this machine listens on
+		expect(ports).toEqual([5000, expect.any(Number)]);
+		expect(ports[1]).toBeGreaterThan(5000);
+		expect(getDatabase(row.id, db)!.port).toBe(ports[1]);
+		expect(job.lines.join('\n')).toContain('port 5000 is in use');
 	});
 });

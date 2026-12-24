@@ -85,6 +85,7 @@ import {
 	answers,
 	getDatabase,
 	rebuildDatabase,
+	settlePendingDatabases,
 	sweepRdbRestores,
 	syncDataVolumes
 } from '#lib/server/databases.js';
@@ -215,9 +216,17 @@ if (!building && !preflight) {
 					if (!row) throw new Error(`database ${u.database} has no record`);
 					await untilDone(() => rebuildDatabase(row));
 				}
-			}).catch((err: unknown) =>
-				log.warn({ err }, 'docker: interrupted container replacements not checked')
-			);
+			})
+				.catch((err: unknown) =>
+					log.warn({ err }, 'docker: interrupted container replacements not checked')
+				)
+				// once the containers are the ones that stay: a change of names or of the password
+				// that the panel's end cut gets the record the database itself takes
+				.then(() => settlePendingDatabases())
+				.then(
+					(n) => n > 0 && log.warn({ databases: n }, 'databases: cut changes settled'),
+					(err: unknown) => log.warn({ err }, 'databases: cut changes not settled')
+				);
 			void tendRecoveries().catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);

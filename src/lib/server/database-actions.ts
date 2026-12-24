@@ -12,6 +12,7 @@ import {
 	type DatabaseRow,
 	deleteDatabaseRow,
 	deleteDump,
+	busyDbPorts,
 	destroyDatabase,
 	withDatabase,
 	dumpDatabase,
@@ -88,8 +89,9 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	if (!(await dockerStatus().catch(() => null))?.running)
 		return invalid('create', m.db_error_no_docker());
+	const busy = result.data.expose ? await busyDbPorts(listDatabasesPorts()) : [];
 	return guarded(event, AREA, 'create', result.data.name, () => {
-		const row = createDatabase(result.data);
+		const row = createDatabase(result.data, undefined, busy);
 		const info = connectionInfo(row, secretsOf(row));
 		let job;
 		try {
@@ -321,7 +323,10 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		dbUser: hasUsers ? f.dbUser : undefined,
 		expose: f.expose === 'true'
 	};
-	const ports = listDatabasesPorts();
+	const recorded = listDatabasesPorts();
+	// only a database that is about to get a port needs to know which ones are somebody else's
+	const busy = patch.expose && row.port === null ? await busyDbPorts(recorded) : [];
+	const ports = [...recorded, ...busy];
 	const { rebuild } = applyPatch(row, patch, ports);
 	if (!rebuild) {
 		if (f.name === row.name) return { kind: 'update', ok: true, unchanged: true };
@@ -336,7 +341,7 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		AREA,
 		'update',
 		row.id,
-		() => updateDatabase(row, patch),
+		() => updateDatabase(row, patch, { busy }),
 		m.db_error_update_running(),
 		{
 			name: f.name,

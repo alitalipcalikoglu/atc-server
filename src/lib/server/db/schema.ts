@@ -552,6 +552,14 @@ export const database = sqliteTable('database', {
 	passwordEnc: text('password_enc').notNull(),
 	/** Encrypted root password (mariadb) when it differs from the user password. */
 	rootPasswordEnc: text('root_password_enc'),
+	/**
+	 * What a change under way turns the database into, written before the first step and cleared
+	 * with the last: `{ passwordEnc?, dbName?, dbUser? }` as JSON. A panel that stopped in between
+	 * finds here the password or the names the server may already have (databases.ts).
+	 */
+	pending: text('pending'),
+	/** Memory limit of the container in MiB; null = none. */
+	memoryMb: integer('memory_mb'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
