@@ -148,7 +148,7 @@
 					{/if}
 					<RowMenuItem
 						icon={PencilIcon}
-						label={m.notif_channel_edit()}
+						label={m.action_edit()}
 						onselect={() => (active = { kind: 'edit', id: c.id })}
 					/>
 					<RowMenuItem

@@ -147,7 +147,7 @@
 					label={m.rdisk_reconnect()}
 					onselect={() => void reconnect(d)}
 				/>
-				<RowMenuItem icon={PencilIcon} label={m.rdisk_edit()} onselect={() => openForm(d)} />
+				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => openForm(d)} />
 				<RowMenuItem
 					icon={UnplugIcon}
 					label={m.rdisk_remove()}

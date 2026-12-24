@@ -120,7 +120,7 @@
 			<RefreshButton scope="container" />
 			{#if editable}
 				<HeaderIconButton
-					label={m.docker_edit()}
+					label={m.action_edit()}
 					icon={PencilIcon}
 					onclick={() => (active = { kind: 'edit', container, form })}
 				/>

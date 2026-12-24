@@ -37,12 +37,22 @@
 	</TabList>
 {/snippet}
 
+<!--
+	The bar shows the tab of the loaded data and nothing else: the choice is only asked for. Given as
+	a plain value the bar switched by itself, so a navigation that was refused (text not saved) left
+	the chosen tab marked over an empty panel, and the focus coming back from the question chose it
+	again. For the same reason a tab is chosen with a click, Enter or Space and not by the focus
+	landing on it: a tab here loads a page.
+-->
 <Tabs.Root
-	{value}
-	onValueChange={(v: string) => {
-		const tab = tabs.find((t) => t === v);
-		if (tab) onselect(tab);
-	}}
+	activationMode="manual"
+	bind:value={
+		() => value,
+		(v: string) => {
+			const tab = tabs.find((t) => t === v);
+			if (tab && tab !== value) onselect(tab);
+		}
+	}
 >
 	{#if buttons}
 		<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">

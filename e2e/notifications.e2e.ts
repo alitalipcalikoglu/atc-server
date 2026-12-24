@@ -252,7 +252,7 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 	ownTest.skip(isPhone(t), 'shared event state');
 	const { page } = own;
 	await page.goto('/notifications?tab=events');
-	await expect(page.getByTestId('no-open-events')).toBeVisible();
+	await expect(page.getByText('Açık uyarı yok')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Test bildirimi gönder…' }).click();
 	const dialog = page.getByRole('dialog');
@@ -282,7 +282,7 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 	await expect(open).toContainText('Uyarı');
 	await page.getByRole('radio', { name: 'Kritik' }).click();
 	await expect(page).toHaveURL(/tab=events&severity=critical$/);
-	await expect(page.getByTestId('no-open-events')).toBeVisible();
+	await expect(page.getByText('Açık uyarı yok')).toBeVisible();
 	await page.getByRole('radio', { name: 'Tümü' }).click();
 	await expect(page.getByTestId('open-event')).toHaveCount(1);
 
@@ -296,7 +296,7 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 	await expect(
 		page.getByText('Uyarı çözüldü olarak işaretlendi: Disk /e2e is 91% full')
 	).toBeVisible();
-	await expect(page.getByTestId('no-open-events')).toBeVisible();
+	await expect(page.getByText('Açık uyarı yok')).toBeVisible();
 	await expect(
 		page.getByTestId('recent-event').filter({ hasText: 'Elle çözüldü' }).first()
 	).toContainText('Çözüldü');
@@ -307,7 +307,7 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared subscription state');
 	const { page } = own;
 	await page.goto('/notifications?tab=browser');
-	await expect(page.getByTestId('no-subscriptions')).toBeVisible();
+	await expect(page.getByText('Abone tarayıcı yok')).toBeVisible();
 	await expect(page.getByRole('switch', { name: 'Bu tarayıcıda bildirimleri aç' })).toBeVisible();
 	await expect(page.getByTestId('vapid-key')).toBeVisible();
 	await expect(
@@ -342,9 +342,18 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	await expect(sub).not.toContainText('e2e-subscription-endpoint');
 	await expectNoOverflow(page);
 
+	// audit 2026-12-23: the subscription was removed by the click itself, without a question
 	await page.getByRole('button', { name: 'fcm.googleapis.com aboneliğini kaldır' }).click();
+	const ask = page.getByRole('alertdialog');
+	await expect(ask).toContainText('Tarayıcı aboneliği kaldırılsın mı?');
+	await expect(ask).toContainText('artık bildirim almaz');
+	await ask.getByRole('button', { name: 'Vazgeç' }).click();
+	await expect(sub).toHaveCount(1);
+	expect(auditActions()).not.toContain('notify.push.remove');
+	await page.getByRole('button', { name: 'fcm.googleapis.com aboneliğini kaldır' }).click();
+	await ask.getByRole('button', { name: 'Kaldır', exact: true }).click();
 	await expect(page.getByText('fcm.googleapis.com aboneliği kaldırıldı')).toBeVisible();
-	await expect(page.getByTestId('no-subscriptions')).toBeVisible();
+	await expect(page.getByText('Abone tarayıcı yok')).toBeVisible();
 	expect(auditActions()).toContain('notify.push.remove');
 });
 

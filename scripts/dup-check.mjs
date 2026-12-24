@@ -50,13 +50,19 @@ function blockRanges(lines, openRe, closeRe) {
 	return ranges;
 }
 
-// multi-primary: more than one variant="primary|default" <Button> inside one <form> or <PageHeader>.
+// multi-primary: more than one primary button inside one <form> or <PageHeader>. A Button or a
+// LoadingButton without `variant` is the primary one too: the check counted only a variant that
+// was written out, so two plain buttons in one form passed (audit 2026-12-23).
 function checkPrimaryBlocks(lines, openRe, closeRe, container, add) {
 	for (const [s, e] of blockRanges(lines, openRe, closeRe)) {
 		const text = lines.slice(s, e + 1).join('\n');
 		let count = 0;
-		for (const m of text.matchAll(/<Button(?=[\s>/])/g)) {
-			if (!/\bvariant="(primary|default)"/.test(tagAt(text, m.index))) continue;
+		for (const m of text.matchAll(/<(?:Loading)?Button(?=[\s>/])/g)) {
+			const tag = tagAt(text, m.index);
+			if (/\bvariant=/.test(tag) && !/\bvariant="(primary|default)"/.test(tag)) continue;
+			const at = s + (text.slice(0, m.index).match(/\n/g) || []).length;
+			// one of two branches of which a single one is drawn
+			if (allowed(lines, at, 'multi-primary')) continue;
 			count++;
 			if (count === 2) {
 				const lineNo = s + 1 + (text.slice(0, m.index).match(/\n/g) || []).length;
@@ -381,6 +387,20 @@ export function checkSource(path, text) {
 			);
 		}
 
+		// record-table: a list of records drawn by hand as rows of a `div.divide-y` (the next thing
+		// in it is an `{#each}`). A scrolling box of choices in a dialog is not a record list, and
+		// neither are the rows of a settings group.
+		for (const m of line.matchAll(/<div(?=[\s>])/g)) {
+			const tag = tagAt(line, m.index);
+			if (!/\bdivide-y\b/.test(tag) || /\boverflow-y-auto\b/.test(tag)) continue;
+			let next = i + 1;
+			while (next < lines.length && lines[next].trim() === '') next++;
+			if (!/^\s*\{#each\b/.test(lines[next] ?? '')) continue;
+			// a group of settings, one switch or row each, is not a list of records
+			if (/^\s*<(SwitchRow|SettingRow)\b/.test(lines[next + 1] ?? '')) continue;
+			if (allowed(lines, i, 'record-table')) continue;
+			add(i, 'record-table', 'hand-built record list (div divide-y + each); use RecordTable');
+		}
 		// record-table: hand-built record list (ul with divide-y)
 		for (const m of line.matchAll(RECORD_LIST)) {
 			if (/\bdivide-y\b/.test(tagAt(line, m.index)) && !allowed(lines, i, 'record-table')) {
@@ -695,6 +715,72 @@ export function checkRecordKey(path, text) {
 	];
 }
 
+// danger-direct: the click of a DangerIconButton only opens the confirm (it sets a state). The
+// component leaves the question to its caller, and one caller sent the removal from the click
+// itself (audit 2026-12-23). An action that asks by itself is a ConfirmButton with an icon.
+export function checkDangerDirect(path, text) {
+	if (!path.endsWith('.svelte')) return [];
+	const out = [];
+	for (const m of text.matchAll(/<DangerIconButton(?=[\s>/])/g)) {
+		const tag = tagAt(text, m.index);
+		const at = tag.indexOf('onclick={');
+		if (at < 0) continue;
+		const handler = tag.slice(at + 'onclick='.length);
+		// `() => (state = …)` or `() => { state = …; }` with nothing called
+		if (/^\{\s*\(\)\s*=>\s*[({]\s*[\w.]+\s*=(?!=)/.test(handler)) continue;
+		const line = text.slice(0, m.index + at).split('\n').length;
+		out.push({
+			path,
+			line,
+			rule: 'danger-direct',
+			message:
+				'a DangerIconButton acts from the click itself; open a confirm (set a state) or use ConfirmButton with an icon'
+		});
+	}
+	return out;
+}
+
+// search-address: the search of a list is kept in the address. `SearchField` writes what is typed
+// as `q`; the list has to start from it (`addressQuery()`), or a reload shows a filtered address
+// over an unfiltered list. `address={false}`: a dialog, or a search the server runs (UrlSearch).
+export function checkSearchAddress(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.endsWith('components/app/SearchField.svelte')) return [];
+	const out = [];
+	for (const m of text.matchAll(/<SearchField(?=[\s>/])/g)) {
+		if (/\baddress=\{false\}/.test(tagAt(text, m.index))) continue;
+		if (/\baddressQuery\(\)/.test(text)) continue;
+		out.push({
+			path,
+			line: text.slice(0, m.index).split('\n').length,
+			rule: 'search-address',
+			message:
+				'the search box writes `q` into the address but the list does not start from it; use $state(addressQuery()), or address={false} in a dialog'
+		});
+	}
+	return out;
+}
+
+// tab-cards: a tab shows one category. Its groups of settings may be several cards, but more than
+// TAB_CARDS_MAX in one view is a long scroll of unrelated things (Server › Settings was seven):
+// such a tab is split into views (`PageTabs` with `?view=`), which this check then leaves alone.
+export const TAB_CARDS_MAX = 6;
+export function checkTabCards(path, text) {
+	const p = norm(path);
+	if (!/^src\/routes\/.*Tab\.svelte$/.test(p) || /<PageTabs(?=[\s>])/.test(text)) return [];
+	const cards = [...text.matchAll(/^\s*<(?:[A-Z][A-Za-z]*Card)(?=[\s>/])/gm)];
+	if (cards.length <= TAB_CARDS_MAX) return [];
+	const over = cards[TAB_CARDS_MAX];
+	return [
+		{
+			path,
+			line: text.slice(0, over.index).split('\n').length,
+			rule: 'tab-cards',
+			message: `more than ${TAB_CARDS_MAX} cards in one tab; split the tab into views (PageTabs with ?view=)`
+		}
+	];
+}
+
 // glossary: the foreign words the glossary's last column rules out do not appear in the Turkish
 // texts. Only its words in Latin letters without Turkish ones that stand alone are looked for
 // ("volume", "container"): a Turkish word of that column ("paket", "proje") is right for another
@@ -878,6 +964,9 @@ export function run(rootDir) {
 		out.push(...checkOwnLookups(rel, text));
 		out.push(...checkEarlyLoads(rel, text));
 		out.push(...checkRecordKey(rel, text));
+		out.push(...checkDangerDirect(rel, text));
+		out.push(...checkTabCards(rel, text));
+		out.push(...checkSearchAddress(rel, text));
 		out.push(...checkOpTable(rel, text));
 		out.push(...checkBarePolls(rel, text));
 		out.push(...checkLooseSchemas(rel, text));

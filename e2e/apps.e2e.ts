@@ -384,6 +384,11 @@ ownTest(
 
 		// audit 2026-12-23: text that was typed and not saved was lost without a question when
 		// the page was left (another tab of it, the back gesture)
+		// reached inside the app, so the step back is one the panel can ask about (a step back
+		// out of the document is the browser's own question)
+		await page.getByRole('tab', { name: 'Genel bakış' }).click();
+		await expect(page).not.toHaveURL(/tab=env/);
+		await page.getByRole('tab', { name: 'Ortam değişkenleri' }).click();
 		const text = page.getByRole('textbox', { name: 'Değişkenler' });
 		await text.fill('FOO=not saved yet');
 		await page.getByRole('tab', { name: 'Genel bakış' }).click();
@@ -391,6 +396,12 @@ ownTest(
 		await expect(ask).toContainText('Kaydedilmemiş değişiklikler var');
 		await ask.getByRole('button', { name: 'Vazgeç' }).click();
 		await expect(page).toHaveURL(/tab=env/);
+		// the refused tab is not the marked one, and the text is still on the screen
+		await expect(page.getByRole('tab', { name: 'Ortam değişkenleri' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(text).toBeVisible();
 		await expect(text).toHaveValue('FOO=not saved yet');
 		await page.goBack();
 		await expect(ask).toContainText('Kaydedilmemiş değişiklikler var');

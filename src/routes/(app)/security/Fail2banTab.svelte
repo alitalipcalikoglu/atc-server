@@ -229,6 +229,7 @@
 				}}
 			>
 				<SearchField
+					address={false}
 					id="banned-search"
 					label={m.security_f2b_search()}
 					count={allBanned}
@@ -245,6 +246,7 @@
 			label={m.security_f2b_banned_table()}
 			testid="banned-table"
 			items={bans}
+			pageSize={Infinity}
 			empty={{
 				title: m.security_f2b_banned_empty_title(),
 				description: m.security_f2b_banned_empty_desc()

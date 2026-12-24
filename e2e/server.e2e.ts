@@ -211,6 +211,7 @@ test('settings tab changes DNS, the patch time, use of swap and the system langu
 		await page.getByLabel(field, { exact: true }).click();
 		await page.getByRole('option', { name: option }).click();
 	};
+	await page.getByRole('tab', { name: 'Güncellemeler', exact: true }).click();
 	await expect(page.getByLabel('Yeniden başlatma saati')).toHaveCount(0);
 	await pick('Yamaların saati', '03:30');
 	await page.getByRole('switch', { name: 'Gerekirse sunucuyu yeniden başlat' }).click();
@@ -226,6 +227,7 @@ test('settings tab changes DNS, the patch time, use of swap and the system langu
 	await page.getByRole('button', { name: 'Saatleri kaydet' }).click();
 	await expect(page.getByTestId('auto-updates')).toContainText('kendiliğinden yeniden başlamaz');
 
+	await page.getByRole('tab', { name: 'Bellek ve güç' }).click();
 	const save = page.getByRole('button', { name: 'Kullanımı kaydet' });
 	await expect(save).toBeDisabled();
 	await pick('Takas kullanımı', 'Az: yalnızca bellek dolmaya yaklaşınca (10)');
@@ -233,6 +235,7 @@ test('settings tab changes DNS, the patch time, use of swap and the system langu
 	await expect(page.getByText('Takas kullanımı değiştirildi')).toBeVisible();
 	await expect(save).toBeDisabled();
 
+	await page.getByRole('tab', { name: 'Genel', exact: true }).click();
 	await page.getByRole('combobox', { name: 'Sistem dili' }).click();
 	await page.getByRole('textbox', { name: 'Dil ara…' }).fill('türk');
 	await page.getByRole('option', { name: /tr_TR/ }).click();
@@ -253,6 +256,10 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(net.locator('tr[data-iface="enp0s5"]')).toContainText('Etkin');
 	await expect(net.locator('tr[data-iface="docker0"]')).toContainText('Pasif');
 
+	// one category of settings per view (audit 2026-12-23: seven unrelated cards in one tab)
+	await page.getByRole('tab', { name: 'Bellek ve güç' }).click();
+	await expect(page).toHaveURL(/tab=settings&view=power$/);
+	await expect(net).toBeHidden();
 	await expect(page.getByTestId('server-swap')).toHaveText('4.0 GB');
 	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
 	const dialog = page.getByRole('dialog');
@@ -273,6 +280,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(page.getByTestId('server-swap')).toHaveText('0 B');
 	await expect(page.getByText('Takas alanı yok')).toBeVisible();
 
+	await page.getByRole('tab', { name: 'Güncellemeler', exact: true }).click();
 	const autoCard = page.getByTestId('auto-updates');
 	await expect(autoCard.getByTestId('auto-next')).toContainText('2026');
 	await expect(autoCard).toContainText('Sunucu kendiliğinden yeniden başlamaz');
@@ -285,6 +293,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(page.getByText('Otomatik güvenlik güncellemeleri açıldı')).toBeVisible();
 
 	// restore the shared fake swap for the other suites
+	await page.getByRole('tab', { name: 'Bellek ve güç' }).click();
 	await page.getByRole('button', { name: 'Boyutu değiştir…' }).click();
 	await page.getByRole('dialog').getByLabel('Boyut', { exact: true }).fill('4');
 	await page.getByRole('dialog').getByRole('button', { name: 'Takas alanını ayarla' }).click();
@@ -332,12 +341,12 @@ test('the settings tab does not flash the agent warning while its data loads', a
 		await page.waitForTimeout(50);
 	}
 	await expect(page).toHaveURL(/tab=settings$/);
-	await expect(page.getByRole('tabpanel')).toBeVisible();
+	await expect(page.getByRole('tabpanel').first()).toBeVisible();
 	await page.unroute('**/server/__data.json*');
 });
 
 test('settings tab proves the security patching run by run', async ({ page }) => {
-	await page.goto('/server?tab=settings');
+	await page.goto('/server?tab=settings&view=updates');
 	const card = page.getByTestId('patch-runs');
 	await expect(card).toContainText('1 yama bekliyor');
 	await expect(card.getByTestId('patches-pending')).toContainText('openssl');

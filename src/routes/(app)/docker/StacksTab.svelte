@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
@@ -44,7 +45,7 @@
 			? m.docker_stack_down()
 			: m.docker_stack_running({ running: running(s), total: s.containers.length });
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet stackCell(s: StackSummary)}
@@ -115,7 +116,7 @@
 			<RowMenu label={m.docker_row_menu({ name: s.name })}>
 				<RowMenuItem
 					icon={PencilIcon}
-					label={m.docker_stack_edit()}
+					label={m.action_edit()}
 					onselect={() => (active = { kind: 'editStack', stack: s })}
 				/>
 				<RowMenuItem

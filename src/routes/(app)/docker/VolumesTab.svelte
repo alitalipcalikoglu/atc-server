@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -17,7 +18,7 @@
 		active = $bindable(null)
 	}: { volumes: readonly VolumeSummary[]; active: ActiveDocker } = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet volumeCell(v: VolumeSummary)}

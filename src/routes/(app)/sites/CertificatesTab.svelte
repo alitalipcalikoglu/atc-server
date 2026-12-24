@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	// Every certificate Caddy holds, with its dates and what uses it; a domain that still waits for
 	// its first one is listed too. Used ones can be replaced, unused ones removed.
-	import { page } from '$app/state';
 	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
@@ -42,7 +42,7 @@
 	const plain = $derived(sites.some((s) => s.enabled && s.tls === 'none'));
 
 	// the row menu of a site opens the page with its name in the search box
-	let query = $state(page.url.searchParams.get('q') ?? '');
+	let query = $state(addressQuery());
 	const rows = $derived(certs ?? []);
 	const unused = $derived(rows.filter((c) => !c.used && !c.uploaded));
 

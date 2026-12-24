@@ -12,6 +12,9 @@ describe('pages of a list', () => {
 		expect(pageOf(units, 10).rows.at(-1)).toBe('unit-500.service');
 		// a list that got shorter while a late page was open: the nearest page there is
 		expect(pageOf(units.slice(0, 60), 7)).toMatchObject({ page: 2, pages: 2 });
+		// a list that pages itself is drawn whole
+		expect(pageOf(units, 3, Infinity)).toMatchObject({ page: 1, pages: 1, total: 500 });
+		expect(pageOf(units, 3, Infinity).rows).toHaveLength(500);
 	});
 
 	it('finds a record of a later page with the search, which starts on the first page', () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import DownloadIcon from '@lucide/svelte/icons/download';
@@ -36,7 +37,7 @@
 		active = $bindable(null)
 	}: { containers: readonly ContainerSummary[]; active: ActiveDocker } = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet containerCell(c: ContainerSummary)}
@@ -170,7 +171,7 @@
 					{#if c.own && !c.stack}
 						<RowMenuItem
 							icon={PencilIcon}
-							label={m.docker_edit()}
+							label={m.action_edit()}
 							href={href(`/docker/${c.id}?edit=1`)}
 						/>
 					{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -17,7 +18,7 @@
 		active = $bindable(null)
 	}: { images: readonly ImageSummary[]; active: ActiveDocker } = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet imageCell(i: ImageSummary)}

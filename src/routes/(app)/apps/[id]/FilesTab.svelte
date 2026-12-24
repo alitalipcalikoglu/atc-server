@@ -77,7 +77,7 @@
 	>
 		{#snippet actions(f: ConfigFile)}
 			<Button onclick={() => (editing = f.path)} variant="secondary" class="tap">
-				<PencilIcon />{m.apps_config_files_edit()}
+				<PencilIcon />{m.action_edit()}
 			</Button>
 		{/snippet}
 	</RecordTable>

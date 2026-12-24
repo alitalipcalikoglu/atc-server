@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import NetworkIcon from '@lucide/svelte/icons/network';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
@@ -23,7 +24,7 @@
 		!n.builtin && n.name !== 'atc' && n.containers.length === 0;
 	const protectedNetwork = (n: NetworkSummary) => n.builtin || n.name === 'atc';
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet networkCell(n: NetworkSummary)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
@@ -25,7 +26,7 @@
 		limit: number;
 	} = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 
 	let error = $state<string | null>(null);
 	/** The row whose full command line is open in the dialog. */

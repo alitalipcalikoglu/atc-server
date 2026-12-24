@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import { act } from '#lib/action-url.js';
 	import { toast } from '#lib/toast.js';
 	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
@@ -21,7 +22,7 @@
 
 	let { accounts, onadd }: { accounts: readonly GitAccountView[]; onadd: () => void } = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 	const verbs = new RowActions();
 	let removing = $state<GitAccountView | null>(null);
 

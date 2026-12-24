@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import { RangeHistory } from '#lib/range-history.svelte.js';
 	import { rangeLabels, rangeOptions } from '#lib/ranges.js';
 	// The uptime monitors the user added (a site on its domain, an app on its port, or any public
@@ -51,7 +52,7 @@
 		keepDays: number;
 	} = $props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 	let editing = $state<UptimeView | null>(null);
 	let adding = $state(false);
 	let deleting = $state<UptimeView | null>(null);
@@ -284,6 +285,7 @@
 			<HistoryCharts
 				shown={history.shown}
 				loading={history.loading}
+				failed={history.failed}
 				empty={m.uptime_no_samples()}
 				charts={[
 					{

@@ -381,6 +381,7 @@
 						label={m.files_table_label()}
 						testid="files-table"
 						items={data.entries}
+						pageSize={Infinity}
 						rowKey={(e: Entry) => e.path}
 						row={(e: Entry) => ({
 							'data-testid': 'file-row',

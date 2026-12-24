@@ -14,6 +14,8 @@ export class RangeHistory<R extends string> {
 	/** What is on the screen, with the range it belongs to; null before the first answer. */
 	shown = $state.raw<(Answer & { range: R }) | null>(null);
 	loading = $state(false);
+	/** The last question got no answer; `shown` is still what came before it. */
+	failed = $state(false);
 	#asked = new Latest();
 	/** What was asked for last, for `again()`. */
 	#source: string | null = null;
@@ -26,18 +28,30 @@ export class RangeHistory<R extends string> {
 	async load(source: string, range: R, fresh = false): Promise<void> {
 		this.#source = source;
 		this.range = range;
-		if (fresh) this.shown = null;
+		if (fresh) {
+			this.shown = null;
+			this.failed = false;
+		}
 		this.loading = true;
 		// another range or record chosen meanwhile: its own answer counts (`Latest`)
-		const got = await this.#asked
-			.run((signal) =>
-				track(fetch(`${source}?range=${range}`, { signal })).then(async (res): Promise<Answer> =>
-					res.ok ? ((await res.json()) as Answer) : { points: [] }
-				)
-			)
-			.catch((): { value: Answer } => ({ value: { points: [] } }));
+		let got: { value: Answer } | null;
+		try {
+			got = await this.#asked.run(async (signal) => {
+				const res = await track(fetch(`${source}?range=${range}`, { signal }));
+				if (!res.ok) throw new Error(String(res.status));
+				return (await res.json()) as Answer;
+			});
+		} catch {
+			// Not read is not "nothing measured": what is shown stays, and the card says that the
+			// range could not be read. It became an empty chart that said there was no data
+			// (audit 2026-12-23).
+			this.failed = true;
+			this.loading = false;
+			return;
+		}
 		if (!got) return;
 		this.shown = { ...got.value, range };
+		this.failed = false;
 		this.loading = false;
 	}
 

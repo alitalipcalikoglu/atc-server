@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import { act } from '#lib/action-url.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -42,7 +43,7 @@
 		panel: m.restore_desc_panel,
 		server: m.restore_desc_server
 	};
-	let query = $state('');
+	let query = $state(addressQuery());
 	let jobId = $state<string | null>(null);
 	let chosen = $state<RestoreItem | null>(null);
 	let asking = $state(false);

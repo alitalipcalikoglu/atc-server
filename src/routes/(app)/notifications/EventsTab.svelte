@@ -2,7 +2,6 @@
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import {
 		SEVERITY_FILTERS,
@@ -61,6 +60,16 @@
 	</Muted>
 {/snippet}
 
+{#snippet openCell(e: EventView)}
+	<span class="font-medium break-words">{e.title}</span>
+	{#if e.body}
+		<span class="text-sm break-words text-muted-foreground">{e.body}</span>
+	{/if}
+	<Muted as="span">
+		{eventKindLabels[e.kind]()} · {m.notif_since({ time: formatDateTime(e.firedAt) })}
+	</Muted>
+{/snippet}
+
 {#snippet severityShortCell(e: EventView)}
 	<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
 {/snippet}
@@ -73,43 +82,31 @@
 />
 
 <SectionCard title={m.notif_open_title()} description={m.notif_open_desc()}>
-	{#if events.open.length === 0}
-		<div data-testid="no-open-events">
-			<EmptyState icon={BellIcon} title={m.notif_open_empty()} />
-		</div>
-	{:else}
-		<div class="divide-y" data-testid="open-events">
-			{#each events.open as e (e.id)}
-				<div
-					class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3"
-					data-testid="open-event"
-					data-severity={e.severity}
-				>
-					<div class="flex min-w-0 flex-1 basis-64 flex-col gap-1">
-						<div class="flex flex-wrap items-center gap-2">
-							<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
-							<Muted as="span">{eventKindLabels[e.kind]()}</Muted>
-						</div>
-						<div class="font-medium break-words">{e.title}</div>
-						{#if e.body}
-							<div class="text-sm break-words text-muted-foreground">{e.body}</div>
-						{/if}
-						<Muted as="div">
-							{m.notif_since({ time: formatDateTime(e.firedAt) })}
-						</Muted>
-					</div>
-					<Button
-						variant="outline"
-						class="tap"
-						disabled={verbs.busy(String(e.id))}
-						onclick={() => void markResolved(e)}
-					>
-						{m.notif_event_resolve()}
-					</Button>
-				</div>
-			{/each}
-		</div>
-	{/if}
+	{#snippet tools()}
+		<RefreshButton scope="notifications" />
+	{/snippet}
+	<RecordTable
+		label={m.notif_open_title()}
+		testid="open-events"
+		items={events.open}
+		empty={{ icon: BellIcon, title: m.notif_open_empty() }}
+		rowKey={(e: EventView) => e.id}
+		row={(e: EventView) => ({ 'data-testid': 'open-event', 'data-severity': e.severity })}
+		columns={[
+			{ label: m.notif_col_event(), main: true, wrap: true, cell: openCell },
+			{ label: m.notif_col_severity_short(), cell: severityShortCell }
+		]}
+	>
+		{#snippet actions(e: EventView)}
+			<Button
+				variant="outline"
+				disabled={verbs.busy(String(e.id))}
+				onclick={() => void markResolved(e)}
+			>
+				{m.notif_event_resolve()}
+			</Button>
+		{/snippet}
+	</RecordTable>
 </SectionCard>
 
 <SectionCard title={m.notif_recent_title()} description={m.notif_recent_desc({ count: 50 })}>

@@ -15,6 +15,10 @@ import {
 	checkGlossary,
 	checkOpTable,
 	checkRecordKey,
+	checkDangerDirect,
+	checkTabCards,
+	TAB_CARDS_MAX,
+	checkSearchAddress,
 	foreignTerms,
 	checkOwnLookups,
 	checkSource,
@@ -439,6 +443,131 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(
 			checkSource('src/a.svelte', lines.join('\n')).map((f) => [f.rule, f.line]),
 			[['multi-primary', 3]]
+		);
+	});
+
+	// audit 2026-12-23: two buttons without a variant in one form passed the check
+	test('multi-primary: a button without a variant is the primary one too', () => {
+		const rules = (body) =>
+			checkSource('src/routes/a/+page.svelte', body.join('\n')).map((f) => f.rule);
+		assert.deepEqual(
+			rules([
+				'<form method="POST">',
+				'  <LoadingButton type="submit">{m.save()}</LoadingButton>',
+				'  <Button>{m.apply()}</Button>',
+				'</form>'
+			]).filter((r) => r === 'multi-primary'),
+			['multi-primary']
+		);
+		assert.deepEqual(
+			rules([
+				'<form method="POST">',
+				'  <Button variant="secondary">{m.cancel()}</Button>',
+				'  <LoadingButton type="submit">{m.save()}</LoadingButton>',
+				'</form>'
+			]).filter((r) => r === 'multi-primary'),
+			[]
+		);
+	});
+
+	// audit 2026-12-23: a browser subscription was removed by the click, without a question
+	test('danger-direct: a DangerIconButton only opens the confirm', () => {
+		const rules = (body) =>
+			checkDangerDirect('src/routes/a/ListTab.svelte', body.join('\n')).map((f) => f.rule);
+		assert.deepEqual(
+			rules([
+				'<DangerIconButton',
+				'  label={m.x()}',
+				'  onclick={() => void removeRow(s.id)}',
+				'/>'
+			]),
+			['danger-direct']
+		);
+		assert.deepEqual(rules(['<DangerIconButton label={m.x()} onclick={remove} />']), [
+			'danger-direct'
+		]);
+		assert.deepEqual(
+			rules([
+				'<DangerIconButton',
+				'  label={m.x()}',
+				'  onclick={() =>',
+				"    (active = { kind: 'remove', row })}",
+				'/>',
+				'<DangerIconButton label={m.x()} onclick={() => (removing = r)} />'
+			]),
+			[]
+		);
+	});
+
+	// audit 2026-12-23: a tab of seven unrelated cards passed, the check looked at pages only
+	test('tab-cards: a tab with too many cards is split into views', () => {
+		const cards = (n) => Array.from({ length: n }, () => '<SectionCard title={m.x()} />');
+		const rules = (path, body) => checkTabCards(path, body.join('\n')).map((f) => f.rule);
+		const tab = 'src/routes/(app)/server/SettingsTab.svelte';
+		assert.deepEqual(rules(tab, cards(TAB_CARDS_MAX + 1)), ['tab-cards']);
+		assert.deepEqual(rules(tab, cards(TAB_CARDS_MAX)), []);
+		assert.deepEqual(rules(tab, ['<PageTabs tabs={VIEWS}>', ...cards(9), '</PageTabs>']), []);
+		assert.deepEqual(rules('src/routes/(app)/server/+page.svelte', cards(9)), []);
+	});
+
+	// audit 2026-12-23: most list searches were not kept in the address
+	test('search-address: a list starts from the query in the address', () => {
+		const rules = (body) =>
+			checkSearchAddress('src/routes/a/ListTab.svelte', body.join('\n')).map((f) => f.rule);
+		assert.deepEqual(
+			rules(["let query = $state('');", '<SearchField id="f" label={m.x()} bind:value={query} />']),
+			['search-address']
+		);
+		assert.deepEqual(
+			rules([
+				'let query = $state(addressQuery());',
+				'<SearchField id="f" label={m.x()} bind:value={query} />'
+			]),
+			[]
+		);
+		assert.deepEqual(
+			rules([
+				"let query = $state('');",
+				'<SearchField',
+				'  address={false}',
+				'  id="f"',
+				'  bind:value={query}',
+				'/>'
+			]),
+			[]
+		);
+	});
+
+	// audit 2026-12-23: two record lists were rows of a div, outside the shared table
+	test('record-table: rows of a div.divide-y drawn in an each', () => {
+		const rules = (body) =>
+			checkSource('src/routes/a/ListTab.svelte', body.join('\n'))
+				.map((f) => f.rule)
+				.filter((r) => r === 'record-table');
+		assert.deepEqual(
+			rules(['<div class="divide-y">', '  {#each items as i (i.id)}', '  {/each}', '</div>']),
+			['record-table']
+		);
+		// a scrolling box of choices, and rows that are not a loop
+		assert.deepEqual(
+			rules([
+				'<div class="h-56 divide-y overflow-y-auto">',
+				'  {#each items as i (i.id)}',
+				'  {/each}',
+				'</div>'
+			]),
+			[]
+		);
+		assert.deepEqual(rules(['<div class="divide-y">', '  <SettingRow />', '</div>']), []);
+		assert.deepEqual(
+			rules([
+				'<div class="divide-y">',
+				'  {#each flags as f (f.id)}',
+				'    <SwitchRow />',
+				'  {/each}',
+				'</div>'
+			]),
+			[]
 		);
 	});
 

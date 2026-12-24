@@ -146,7 +146,7 @@
 						editing = true;
 					}}
 				>
-					{m.siterules_edit()}
+					{m.action_edit()}
 				</Button>
 			{/snippet}
 		</SettingRow>
@@ -170,7 +170,7 @@
 						mailing = true;
 					}}
 				>
-					{m.siterules_edit()}
+					{m.action_edit()}
 				</Button>
 			{/snippet}
 		</SettingRow>
@@ -191,7 +191,7 @@
 						naming = true;
 					}}
 				>
-					{m.siterules_edit()}
+					{m.action_edit()}
 				</Button>
 			{/snippet}
 		</SettingRow>

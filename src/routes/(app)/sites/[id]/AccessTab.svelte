@@ -137,7 +137,7 @@
 			>
 				{#snippet control()}
 					<Button variant="secondary" class="tap" onclick={() => edit('redirects')}>
-						{m.siterules_edit()}
+						{m.action_edit()}
 					</Button>
 				{/snippet}
 			</SettingRow>
@@ -147,7 +147,7 @@
 			>
 				{#snippet control()}
 					<Button variant="secondary" class="tap" onclick={() => edit('paths')}>
-						{m.siterules_edit()}
+						{m.action_edit()}
 					</Button>
 				{/snippet}
 			</SettingRow>
@@ -157,7 +157,7 @@
 			>
 				{#snippet control()}
 					<Button variant="secondary" class="tap" onclick={() => edit('headers')}>
-						{m.siterules_edit()}
+						{m.action_edit()}
 					</Button>
 				{/snippet}
 			</SettingRow>
@@ -201,7 +201,7 @@
 			>
 				{#snippet control()}
 					<Button variant="secondary" class="tap" onclick={() => edit('allow')}>
-						{m.siterules_edit()}
+						{m.action_edit()}
 					</Button>
 				{/snippet}
 			</SettingRow>
@@ -227,7 +227,7 @@
 			>
 				{#snippet control()}
 					<Button variant="secondary" class="tap" onclick={() => edit('message')}>
-						{m.siterules_edit()}
+						{m.action_edit()}
 					</Button>
 				{/snippet}
 			</SettingRow>

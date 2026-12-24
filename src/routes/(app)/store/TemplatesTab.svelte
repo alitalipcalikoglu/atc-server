@@ -214,7 +214,7 @@
 						onselect={() => check(t)}
 					/>
 				{/if}
-				<RowMenuItem icon={PencilIcon} label={m.store_template_edit()} onselect={() => edit(t)} />
+				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => edit(t)} />
 				<RowMenuItem
 					icon={Trash2Icon}
 					label={m.store_template_remove()}

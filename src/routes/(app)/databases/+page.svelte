@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import DockerSetup from '#lib/components/docker/DockerSetup.svelte';
 	import DatabaseIcon from '@lucide/svelte/icons/database';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -22,7 +23,7 @@
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
-	let query = $state('');
+	let query = $state(addressQuery());
 
 	type Database = PageProps['data']['databases'][number];
 </script>

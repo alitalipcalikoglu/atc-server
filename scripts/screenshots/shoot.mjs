@@ -16,6 +16,12 @@ const SHOTS = [
 	['sunucu-gorevler', 'Sunucu › Zamanlanmış görevler', '/server?tab=tasks'],
 	['sunucu-vpn', 'Sunucu › VPN', '/server?tab=vpn'],
 	['sunucu-ayarlar', 'Sunucu › Ayarlar', '/server?tab=settings'],
+	[
+		'sunucu-ayarlar-guncellemeler',
+		'Sunucu › Ayarlar › Güncellemeler',
+		'/server?tab=settings&view=updates'
+	],
+	['sunucu-ayarlar-guc', 'Sunucu › Ayarlar › Bellek ve güç', '/server?tab=settings&view=power'],
 	['servisler', 'Sunucu › Servisler', '/server?tab=services'],
 	['sunucu-gunluk', 'Sunucu › Günlük', '/server?tab=journal'],
 	['terminal', 'Terminal', '/?open=terminal'],

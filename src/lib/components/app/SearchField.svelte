@@ -1,5 +1,10 @@
 <script lang="ts">
 	// Compact search box for a card header: visually hidden label, search icon, clears with Escape.
+	// What is typed goes into the address as `q` after a short pause (the list starts from
+	// `addressQuery()`), without a navigation: nothing is loaded again.
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { withQuery } from '#lib/address-query.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -9,7 +14,8 @@
 		name = 'q',
 		label,
 		count = 1,
-		value = $bindable('')
+		value = $bindable(''),
+		address = true
 	}: {
 		id: string;
 		name?: string;
@@ -17,7 +23,19 @@
 		/** Records in the list: an empty list has no search box. */
 		count?: number;
 		value?: string;
+		/** False in a dialog and where the list is searched on the server (`UrlSearch`). */
+		address?: boolean;
 	} = $props();
+
+	$effect(() => {
+		if (!address) return;
+		const typed = value;
+		const timer = setTimeout(() => {
+			const next = withQuery(location.href, typed);
+			if (next !== null) void replaceState(next, page.state);
+		}, 300);
+		return () => clearTimeout(timer);
+	});
 </script>
 
 {#if count > 0}

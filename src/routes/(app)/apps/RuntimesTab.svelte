@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import NodeLtsNote from '#lib/components/apps/NodeLtsNote.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
@@ -24,7 +25,7 @@
 	let { runtimes, onjob }: { runtimes: readonly Runtime[]; onjob: (jobId: string) => void } =
 		$props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 	let range = $state('');
 	const search = new FormSubmit({
 		refresh: 'never',

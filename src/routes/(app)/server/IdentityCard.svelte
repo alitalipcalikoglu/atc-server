@@ -69,7 +69,7 @@
 					noteOpen = true;
 				}}
 			>
-				{settings.note ? m.identity_note_edit() : m.identity_note_add()}
+				{settings.note ? m.action_edit() : m.identity_note_add()}
 			</Button>
 		{/snippet}
 	</SettingRow>

@@ -103,6 +103,7 @@
 					{/snippet}
 				</Dialog.Close>
 				{#if extraActions}{@render extraActions()}{/if}
+				<!-- the other branch's submit: one of the two is drawn; dup-check: allow multi-primary -->
 				<LoadingButton type="submit" loading={send.busy} {disabled} class="tap">
 					{submitLabel}
 				</LoadingButton>

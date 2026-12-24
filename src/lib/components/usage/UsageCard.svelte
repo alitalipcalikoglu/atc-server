@@ -44,6 +44,7 @@
 		<HistoryCharts
 			shown={history.shown}
 			loading={history.loading}
+			failed={history.failed}
 			{empty}
 			charts={[
 				{ key: 'cpu', label: m.apps_kv_cpu(), format: 'percent', color: 'var(--chart-1)' },

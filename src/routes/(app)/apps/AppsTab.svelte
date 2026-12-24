@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -24,7 +25,7 @@
 	let { apps, active = $bindable(null) }: { apps: readonly AppSummary[]; active: ActiveApp } =
 		$props();
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet appCell(a: AppSummary)}

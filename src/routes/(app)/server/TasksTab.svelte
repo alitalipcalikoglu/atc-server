@@ -243,7 +243,7 @@
 						onselect={() => (stopping = t)}
 					/>
 				{/if}
-				<RowMenuItem icon={PencilIcon} label={m.tasks_edit()} onselect={() => open(t)} />
+				<RowMenuItem icon={PencilIcon} label={m.action_edit()} onselect={() => open(t)} />
 				<RowMenuItem
 					icon={t.enabled ? PauseIcon : PlayIcon}
 					label={t.enabled ? m.tasks_pause() : m.tasks_resume()}

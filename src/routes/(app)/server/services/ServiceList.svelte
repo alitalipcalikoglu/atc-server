@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import ServiceActionMenu from '#lib/components/app/ServiceActionMenu.svelte';
@@ -20,7 +21,7 @@
 	const services = $derived(listed.map((s) => live.unit(s.name, s)));
 
 	type Scope = 'all' | 'active' | 'inactive';
-	let query = $state('');
+	let query = $state(addressQuery());
 	let scope = $state<Scope>('all');
 
 	const scopeOptions = [

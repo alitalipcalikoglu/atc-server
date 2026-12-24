@@ -43,7 +43,10 @@
 		match?: (row: T) => readonly (string | number | null | undefined)[];
 		/** Leave the header out (a short list in a dialog). */
 		headless?: boolean;
-		/** Rows drawn at once; the rest is a page further. */
+		/**
+		 * Rows drawn at once; the rest is a page further. `Infinity` where the list pages itself
+		 * (`LoadMore`) or scrolls in a box of its own (the file manager).
+		 */
 		pageSize?: number;
 	} = $props();
 

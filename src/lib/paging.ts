@@ -12,6 +12,8 @@ export function pageOf<T>(
 	size = PAGE_SIZE
 ): { rows: T[]; page: number; pages: number; total: number } {
 	const total = list.length;
+	// a list that pages itself (more rows asked from the server) or scrolls in its own box
+	if (!Number.isFinite(size)) return { rows: [...list], page: 1, pages: 1, total };
 	const pages = Math.max(1, Math.ceil(total / size));
 	const page = Math.min(Math.max(1, Math.floor(wanted) || 1), pages);
 	return { rows: list.slice((page - 1) * size, page * size), page, pages, total };

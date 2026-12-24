@@ -115,7 +115,13 @@
 	}}
 >
 	<div class="flex flex-wrap items-center gap-2">
-		<SearchField id="pause-search" label={m.backup_pause_search()} count={1} bind:value={query} />
+		<SearchField
+			id="pause-search"
+			address={false}
+			label={m.backup_pause_search()}
+			count={1}
+			bind:value={query}
+		/>
 		<SegmentedControl
 			value={kind}
 			options={kinds}

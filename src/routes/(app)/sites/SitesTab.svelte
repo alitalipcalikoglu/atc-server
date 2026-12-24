@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
@@ -59,7 +60,7 @@
 		return labels[c.kind]();
 	};
 
-	let query = $state('');
+	let query = $state(addressQuery());
 </script>
 
 {#snippet siteCell(s: Row)}
@@ -171,7 +172,7 @@
 				<RowMenu label={m.sites_row_menu({ name: s.name })}>
 					<RowMenuItem
 						icon={PencilIcon}
-						label={m.sites_edit()}
+						label={m.action_edit()}
 						onselect={() => (active = { kind: 'edit', site: s })}
 					/>
 					{#if s.kind === 'static'}

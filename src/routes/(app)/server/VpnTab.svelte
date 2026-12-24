@@ -360,7 +360,7 @@
 				<RowMenu label={m.vpn_rule_menu({ name: ruleTargetText(r) })}>
 					<RowMenuItem
 						icon={PencilIcon}
-						label={m.vpn_rule_edit()}
+						label={m.action_edit()}
 						onselect={() => show({ kind: 'rule', rule: r })}
 					/>
 					<RowMenuItem

@@ -68,6 +68,7 @@
 				<input type="hidden" name="category" value={filter} />
 			{/if}
 			<SearchField
+				address={false}
 				id="store-search"
 				label={m.store_search_label()}
 				count={catalog.all}

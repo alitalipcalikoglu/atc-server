@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { addressQuery } from '#lib/address-query.js';
 	import BackupPlanSwitch from '#lib/components/backup/BackupPlanSwitch.svelte';
 	import BackupTimeForm from '#lib/components/backup/BackupTimeForm.svelte';
 	import FolderSearchIcon from '@lucide/svelte/icons/folder-search';
@@ -129,7 +130,7 @@
 	const flagValue = (p: PlanView, f: (typeof flags)[number]['flag']): boolean => p[f];
 	// what stops during a backup: the chosen ones only; the add window searches the rest
 	let adding = $state(false);
-	let pauseQuery = $state('');
+	let pauseQuery = $state(addressQuery());
 	let pauseShown = $state(PAUSE_LIST_STEP);
 	const verbs = new RowActions();
 	const chosen = $derived(data.pause.chosen);
@@ -335,6 +336,7 @@
 				label={m.backup_pause_title()}
 				testid="pause-chosen"
 				items={chosenMatch.slice(0, pauseShown)}
+				pageSize={Infinity}
 				empty={{
 					title: m.backup_pause_chosen_empty(),
 					description: m.backup_pause_chosen_empty_desc()

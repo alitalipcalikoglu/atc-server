@@ -62,7 +62,12 @@
 		<Muted>{m.apps_runtime_env_none()}</Muted>
 	{:else}
 		<div class="flex flex-wrap items-end gap-4">
-			<SearchField id="runtime-env-filter" label={m.apps_runtime_env_filter()} bind:value={query} />
+			<SearchField
+				id="runtime-env-filter"
+				address={false}
+				label={m.apps_runtime_env_filter()}
+				bind:value={query}
+			/>
 			<SwitchField id="runtime-env-pm2" label={m.apps_runtime_env_pm2()} bind:checked={pm2Own} />
 			{#if anySecret}
 				<SwitchField id="runtime-env-reveal" label={m.docker_env_reveal()} bind:checked={reveal} />

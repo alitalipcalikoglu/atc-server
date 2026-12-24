@@ -14,7 +14,9 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	// what a few such releases add, not more
 	'/?open=files': { total: 295 * KB, files: 160 },
 	'/server': { total: 450 * KB, files: 185 },
-	'/?open=terminal': { total: 315 * KB, files: 150 }
+	// 2026-12-24 (1.62.20): the layout gained the gate on live reloads, the question about unsaved
+	// text and the windows that load on opening: 317.2 KB measured
+	'/?open=terminal': { total: 322 * KB, files: 150 }
 };
 /** No single file may grow past this: a new heavy dependency shows up here first. */
 const LARGEST = 80 * KB;

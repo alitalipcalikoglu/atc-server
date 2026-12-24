@@ -4,10 +4,11 @@
 	import { onMount } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
-	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
+	import Muted from '#lib/components/app/Muted.svelte';
+	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import CopyButton from '#lib/components/app/CopyButton.svelte';
-	import EmptyState from '#lib/components/app/EmptyState.svelte';
-	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import { shortUserAgent } from '#lib/notifications.js';
 	import {
@@ -31,7 +32,7 @@
 	type PushState = 'checking' | 'unsupported' | 'denied' | 'off' | 'on';
 	let pushState = $state<PushState>('checking');
 	let busy = $state(false);
-	let busyId = $state<string | null>(null);
+	type Subscription = PushView['subscriptions'][number];
 
 	async function currentSubscription(): Promise<PushSubscription | null> {
 		const reg = await navigator.serviceWorker.ready;
@@ -136,6 +137,13 @@
 	</SettingRow>
 </SectionCard>
 
+<!-- the browser and the date are columns on a wide screen and lines under the name on a phone -->
+{#snippet hostCell(s: Subscription)}
+	<span class="font-mono text-sm break-all">{s.host}</span>
+	<span class="sm:hidden"><Muted as="span">{shortUserAgent(s.userAgent)}</Muted></span>
+	<span class="md:hidden"><Muted as="span">{formatDateTime(s.createdAt)}</Muted></span>
+{/snippet}
+
 <SectionCard
 	title={m.notif_subs_title()}
 	description={m.notif_subs_desc({ count: push.subscriptions.length })}
@@ -144,36 +152,41 @@
 		<RefreshButton scope="notifications" />
 	{/snippet}
 
-	{#if push.subscriptions.length === 0}
-		<div data-testid="no-subscriptions">
-			<EmptyState
-				icon={BellOffIcon}
-				title={m.notif_subs_empty_title()}
-				description={m.notif_subs_empty_desc()}
-			/>
-		</div>
-	{:else}
-		<div class="divide-y" data-testid="subscriptions">
-			{#each push.subscriptions as s (s.id)}
-				<div class="flex min-w-0 flex-col gap-2 py-3" data-testid="subscription" data-host={s.host}>
-					<div class="min-w-0">
-						<KeyValue
-							items={[
-								{ label: m.notif_subs_host(), value: s.host, mono: true },
-								{ label: m.notif_subs_agent(), value: shortUserAgent(s.userAgent) },
-								{ label: m.notif_subs_created(), value: formatDateTime(s.createdAt) }
-							]}
-						/>
-					</div>
-					<div class="self-end">
-						<DangerIconButton
-							label={m.notif_subs_remove_label({ host: s.host })}
-							disabled={busyId === s.id}
-							onclick={() => void removeRow(s.id, s.host)}
-						/>
-					</div>
-				</div>
-			{/each}
-		</div>
-	{/if}
+	<RecordTable
+		label={m.notif_subs_title()}
+		testid="subscriptions"
+		items={push.subscriptions}
+		empty={{
+			icon: BellOffIcon,
+			title: m.notif_subs_empty_title(),
+			description: m.notif_subs_empty_desc()
+		}}
+		rowKey={(s: Subscription) => s.id}
+		row={(s: Subscription) => ({ 'data-testid': 'subscription', 'data-host': s.host })}
+		columns={[
+			{ label: m.notif_subs_host(), main: true, cell: hostCell },
+			{
+				label: m.notif_subs_agent(),
+				hideBelow: 'sm',
+				text: (s: Subscription) => shortUserAgent(s.userAgent)
+			},
+			{
+				label: m.notif_subs_created(),
+				hideBelow: 'md',
+				text: (s: Subscription) => formatDateTime(s.createdAt)
+			}
+		]}
+	>
+		{#snippet actions(s: Subscription)}
+			<ConfirmButton
+				label={m.notif_subs_remove_label({ host: s.host })}
+				title={m.notif_subs_remove_title()}
+				description={m.notif_subs_remove_desc({ host: s.host })}
+				confirmLabel={m.notif_subs_remove()}
+				onconfirm={() => removeRow(s.id, s.host)}
+			>
+				{#snippet icon()}<Trash2Icon />{/snippet}
+			</ConfirmButton>
+		{/snippet}
+	</RecordTable>
 </SectionCard>
