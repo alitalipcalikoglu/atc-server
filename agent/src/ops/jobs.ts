@@ -2,7 +2,7 @@
 // two deploys of the same checkout never overlap. Output streams line by line to the caller.
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -86,6 +86,11 @@ export async function endScope(unit: string, root = CGROUPS): Promise<boolean> {
 			() => false
 		);
 	if (!(await there())) return false;
+	// systemd takes an empty scope away a moment after its last program ended: the folder alone
+	// says nothing. Found by the system test on two of ten servers: a step that ended well was
+	// told to have left programs running.
+	const programs = await readFile(`${dir}/cgroup.procs`, 'utf8').catch(() => '');
+	if (programs.trim() === '') return false;
 	// under a signal of its own: a cancelled job is where this matters most
 	await cleanup(async () => {
 		const kill = (signal: string) =>

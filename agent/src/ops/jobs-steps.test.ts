@@ -1,11 +1,12 @@
 // The steps of a job: how one ends, and what holds the lock of its key.
 import { userInfo } from 'node:os';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { endScope, lockHeld, runStep } from './jobs.ts';
 import { getOp } from './registry.ts';
+import { WORKER_SLICE } from '../worker.ts';
 
 const me = userInfo();
 let dir: string;
@@ -89,6 +90,18 @@ describe('a step whose script leaves a program running', () => {
 
 	it('has nothing to end where the scope went with the step', async () => {
 		expect(await endScope('atc-step-none.scope', dir)).toBe(false);
+	});
+
+	// found by the system test (two of ten servers): systemd removes the scope of a step a moment
+	// after its last program ended, and the folder that was still there counted as "left running"
+	it('has nothing to end in a scope that is empty and about to go', async () => {
+		const scope = join(dir, 'system.slice', WORKER_SLICE, 'atc-step-done.scope');
+		await mkdir(scope, { recursive: true });
+		await writeFile(join(scope, 'cgroup.procs'), '');
+		expect(await endScope('atc-step-done.scope', dir)).toBe(false);
+		// no list of programs to read: nothing can be said to run
+		await rm(join(scope, 'cgroup.procs'));
+		expect(await endScope('atc-step-done.scope', dir)).toBe(false);
 	});
 });
 

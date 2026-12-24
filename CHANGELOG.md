@@ -26,6 +26,7 @@ Bu sürüm geri yüklemenin ve yedeğin yarıda kaldığı durumları ele alır:
 - Verisi dışarıdan bağlanan bir Docker birimini panel yerine geri yüklemez ve bunu en başta söyler; önceden geri yükleme “tamamlandı” deyip eski veriyi yerinde bırakıyordu.
 - Panel yedek sırasında kapanırsa geride kalan yarım dökümler ve SQLite kopyaları açılışta temizlenir; yedek için başlatılmış durdurulmuş veritabanı açık kalmaz, yeniden durdurulur.
 - Aynı saniyede alınan iki veritabanı yedeği aynı dosyaya yazılmaz.
+- Sorunsuz biten bir dağıtım ya da görev adımının günlüğüne, geride program kalmadığı hâlde bazen “programs the step left running were ended” satırı düşüyordu.
 
 ## [1.62.6] - 2026-12-24
 
