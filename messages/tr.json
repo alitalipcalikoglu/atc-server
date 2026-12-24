@@ -4646,6 +4646,8 @@
 	"agent_error_leftover": "Sunucuda yeniden başlatmadan önce süren bir işlem henüz sona ermedi. Çakışma olmaması için ağır işlemler o bitince başlayacak. Birkaç dakika sonra yeniden deneyin; uzun sürerse sunucuyu yeniden başlatın.",
 	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
 	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz.",
+	"selfupdate_error_rate_limit": "GitHub'ın saatlik istek sınırı doldu; sınır {time} itibarıyla kalkar. Beklemek istemiyorsanız kaynak kartında bir erişim anahtarı tanımlayın.",
+	"selfupdate_error_busy": "Sunucuda başka bir kurulum, güncelleme ya da geri yükleme sürüyor. Bitmesini bekleyip yeniden deneyin.",
 	"selfupdate_error_upgrading": "Sunucuda bir paket yükseltmesi sürüyor. Bitmesini bekleyip yeniden deneyin.",
 	"backup_status_partial": "Eksik",
 	"backup_kind_backup": "Yedek",

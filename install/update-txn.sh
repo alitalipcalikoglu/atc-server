@@ -42,7 +42,7 @@ txn_get() { # txn_get <key>
 
 # Records a switch about to happen, with copies of what it changes. Everything written before is
 # flushed to disk first (the new release, the configuration copy), then the record itself.
-txn_begin() { # txn_begin <previous release> <new release> <new version> <snapshot or ""> <schema changed 0|1>
+txn_begin() { # txn_begin <previous release> <new release> <new version> <snapshot or ""> <schema changed 0|1> [the Node the previous release runs on]
 	rm -rf "$TXN_DIR"
 	install -d -m 0700 "$TXN_DIR" "$TXN_DIR/conf" || return 1
 	cp -a "$TXN_CONF/." "$TXN_DIR/conf/" || return 1
@@ -54,6 +54,7 @@ release=$2
 version=$3
 snapshot=$4
 schema_changed=$5
+node=${6:-}
 " && sync -- "$TXN_DATA"
 }
 
@@ -122,11 +123,22 @@ txn_systemctl() { ${ATC_SYSTEMCTL:-systemctl} "$@"; }
 
 # Back to the release that ran: current, units, Caddy override, configuration, database.
 txn_roll_back() {
-	local prev="$1" restore_db="$2" snapshot schema db owner group stamp s u
+	local prev="$1" restore_db="$2" snapshot schema db owner group stamp s u node
 	snapshot="$(txn_get snapshot)"
 	schema="$(txn_get schema_changed)"
 	txn_phase rolling_back
 	txn_point_current "$prev" || return 1
+	# and the Node it ran on: the link moves with the release (the release names it; a release from
+	# before that is in the record). Only a Node folder of the installation, and only one that runs.
+	node="$(head -1 "$prev/.node-dir" 2>/dev/null || true)"
+	[ -n "$node" ] || node="$(txn_get node)"
+	case "$node" in
+		"$TXN_APP"/runtime/node-*)
+			if [ -x "$node/bin/node" ] && [ ! -L "$node" ]; then
+				ln -sfn "$node" "$TXN_APP/runtime/node.new" && mv -Tf "$TXN_APP/runtime/node.new" "$TXN_APP/runtime/node"
+			fi
+			;;
+	esac
 	for u in atc-agent atc-panel pm2-root; do
 		[ -f "$prev/install/$u.service" ] && install -m 0644 "$prev/install/$u.service" "$TXN_UNITS/$u.service"
 	done
@@ -168,7 +180,7 @@ txn_roll_back() {
 # Releases half made when the power went (never a release in use: those have no dot).
 txn_clean_leftovers() {
 	rm -rf "$TXN_APP"/releases/.staging.* "$TXN_APP"/releases/.download.* "$TXN_DATA"/.preflight.* "$TXN_APP"/.preflight.* \
-		"$TXN_APP/current.new" 2>/dev/null
+		"$TXN_APP/current.new" "$TXN_APP/runtime/node.new" "$TXN_APP"/runtime/.node.* "$TXN_APP"/releases/.token.* 2>/dev/null
 	return 0
 }
 

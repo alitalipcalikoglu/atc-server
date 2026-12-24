@@ -11,7 +11,7 @@ import {
 	mkdir,
 	readdir,
 	realpath,
-	rm
+	rename
 } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { defineOp } from './registry.ts';
@@ -130,10 +130,108 @@ export function updateArgs(id: string, source: UpdateSource, tokenFile?: string)
 	return args;
 }
 
+/** The lock of installations, updates and restores (install.sh, install/update.sh, restore.mjs). */
+export const ADMIN_LOCK = '/run/lock/atc-server-admin.lock';
+export const RECOVER_UNIT = 'atc-update-recover.service';
+export const UPDATE_RECORD = '/var/lib/atc-server/.update/state';
+
+export type UpdateDeps = {
+	/** Whether one of them holds the lock now. */
+	locked: () => Promise<boolean>;
+	/** Whether the unit of this update still runs. */
+	unitRuns: (id: string) => Promise<boolean>;
+	/** Starts the recovery of a switch that was cut off. */
+	recover: () => Promise<void>;
+	runDir: string;
+	logDir: string;
+	record: string;
+};
+export const updateDeps: UpdateDeps = {
+	// (`flock -n -E 75` ends with 75 when somebody holds it; the file is made when it is not there)
+	locked: async () =>
+		(
+			await exec('flock', ['-n', '-E', '75', ADMIN_LOCK, 'true'], {
+				timeoutMs: 10_000,
+				okCodes: [0, 75]
+			})
+		).code === 1,
+	unitRuns: async (id) =>
+		(
+			await exec('systemctl', ['is-active', '--quiet', `atc-update-${id}.service`], {
+				timeoutMs: 10_000,
+				okCodes: [0, 1, 2, 3, 4]
+			})
+		).code === 0,
+	recover: async () => {
+		await exec('systemctl', ['reset-failed', RECOVER_UNIT], { timeoutMs: 10_000 }).catch(
+			() => undefined
+		);
+		await exec('systemctl', ['start', '--no-block', RECOVER_UNIT], { timeoutMs: 30_000 });
+	},
+	runDir: UPDATE_RUN_DIR,
+	logDir: UPDATE_LOG_DIR,
+	record: UPDATE_RECORD
+};
+
+type UpdateState = {
+	status: string;
+	phase: string;
+	previous?: string;
+	release?: string;
+	error: string | null;
+	at: string;
+};
+const readState = (file: string): Promise<UpdateState | null> =>
+	readFile(file, 'utf8').then(
+		(t) => JSON.parse(t) as UpdateState,
+		() => null
+	);
+
+/**
+ * The state of an update as its runner last wrote it. A runner that was killed (out of memory, a
+ * stop by hand) wrote nothing after "running": the page went on asking and the update button stayed
+ * off until the server was restarted (audit 2026-12-23). While the state says running the unit is
+ * asked; when it is gone the update has failed, and a switch it left half done is set right by the
+ * recovery that otherwise waits for the next boot.
+ */
+export async function updateState(
+	id: string,
+	d: UpdateDeps = updateDeps
+): Promise<UpdateState | null> {
+	const file = `${d.runDir}/update-${id}.json`;
+	const state = await readState(file);
+	if (state?.status !== 'running' || (await d.unitRuns(id))) return state;
+	// the runner may have written its last word and ended between the two questions
+	const again = await readState(file);
+	if (again?.status !== 'running') return again;
+	const cut = await stat(d.record).then(
+		() => true,
+		() => false
+	);
+	const ended: UpdateState = {
+		...again,
+		status: 'failed',
+		error: cut
+			? 'the update was stopped in the middle of the switch; the server goes back to the release that ran'
+			: 'the update was stopped before it ended; the release in use did not change',
+		at: new Date().toISOString()
+	};
+	await writeFile(`${file}.tmp`, JSON.stringify(ended));
+	await rename(`${file}.tmp`, file);
+	log.error({ id, phase: again.phase, cut }, 'the update runner is gone without a last word');
+	if (cut) await d.recover().catch((e: unknown) => log.error({ err: e }, 'recovery not started'));
+	return ended;
+}
+
 defineOp('panel.update.start', async ({ source }) => {
 	// the update installs packages and restarts the agent; apt has one lock
 	if (await platform().packages.upgrading())
 		throw new AgentError('conflict', 'a package upgrade is running; the update waits for its end');
+	// A second update started while one runs got an id of its own, failed at the lock a moment
+	// later, and the panel followed that one instead of the update that was running (audit
+	// 2026-12-23). Refused here, before anything is written.
+	if (await updateDeps.locked())
+		throw new AgentError('busy', 'an installation, update or restore is running');
 	const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 	await mkdir(UPDATE_RUN_DIR, { recursive: true });
 	// Copy the runner out of the release tree: bash reads scripts incrementally and the tree is swapped.
@@ -180,10 +278,10 @@ defineOp('panel.update.start', async ({ source }) => {
 });
 
 defineOp('panel.update.status', async ({ id }) => {
-	const text = await readFile(`${UPDATE_RUN_DIR}/update-${id}.json`, 'utf8').catch(() => null);
+	const j = await updateState(id);
 	const logText = await readFile(`${UPDATE_LOG_DIR}/update-${id}.log`, 'utf8').catch(() => '');
 	const lines = logText.split('\n').filter(Boolean).slice(-80);
-	if (!text)
+	if (!j)
 		return {
 			id,
 			status: 'unknown' as const,
@@ -194,14 +292,6 @@ defineOp('panel.update.status', async ({ id }) => {
 			at: null,
 			log: lines
 		};
-	const j = JSON.parse(text) as {
-		status: string;
-		phase: string;
-		previous?: string;
-		release?: string;
-		error: string | null;
-		at: string;
-	};
 	const status =
 		(['running', 'done', 'failed', 'rolled_back'] as const).find((s) => s === j.status) ??
 		'unknown';
@@ -245,7 +335,17 @@ defineOp('panel.release.remove', async ({ path }) => {
 		throw new AgentError('bad_request', 'not a release path');
 	const used = await releaseInUse(path);
 	if (used) throw new AgentError('conflict', used);
-	await rm(path, { recursive: true, force: true });
+	// under the lock of installations and updates: an update that runs may still go back to this
+	// very folder, and removing it took its way back away (audit 2026-12-23)
+	const r = await exec('flock', ['-n', '-E', '75', ADMIN_LOCK, 'rm', '-rf', '--', path], {
+		timeoutMs: 120_000,
+		okCodes: [0, 75]
+	});
+	if (r.code === 75)
+		throw new AgentError(
+			'conflict',
+			'an installation or update is running; releases can be removed when it has ended'
+		);
 	return { ok: true as const };
 });
 

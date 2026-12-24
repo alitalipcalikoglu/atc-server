@@ -1,3 +1,4 @@
+import { formatDateTime } from '#lib/format.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import type { RunStatus } from '#lib/updates.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -30,6 +31,8 @@ export const runStatusTones: Record<RunStatus, Tone> = {
 /** The GitHub error of a check in the UI language; unknown messages are passed through. */
 export function checkErrorText(message: string): string {
 	if (/not found/i.test(message)) return m.selfupdate_error_not_found();
+	const limited = /rate limit reached until (\S+)/i.exec(message);
+	if (limited) return m.selfupdate_error_rate_limit({ time: formatDateTime(limited[1] ?? '') });
 	const refused = /refused the request \((\d+)\)/i.exec(message);
 	if (refused) return m.selfupdate_error_refused({ status: refused[1] ?? '' });
 	return m.selfupdate_error_generic({ error: message });

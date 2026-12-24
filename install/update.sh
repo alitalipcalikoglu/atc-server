@@ -38,14 +38,31 @@ db_snapshot() { # db_snapshot <release dir> <db> <out>
 }
 
 # Puts a snapshot back in place of the database; the current one is kept as <db>.failed-<stamp>.
+# The copy is whole and on disk before the database in use moves: it used to move first, and a copy
+# the full disk cut short left the panel with no database, which it then made anew, empty (audit
+# 2026-12-23). When the copy cannot be written nothing has changed. The same steps as the recovery
+# at boot (install/update-txn.sh, which has to stand alone).
 db_restore() { # db_restore <snapshot> <db> <stamp>
 	local owner group s
-	owner="$(stat -c %U "$2" 2>/dev/null || echo root)"
-	group="$(stat -c %G "$2" 2>/dev/null || echo root)"
+	owner="$(stat -c %U "$2" 2>/dev/null || stat -c %U "$(dirname "$2")" 2>/dev/null || echo root)"
+	group="$(stat -c %G "$2" 2>/dev/null || stat -c %G "$(dirname "$2")" 2>/dev/null || echo root)"
+	if ! install -m 0644 -o "$owner" -g "$group" "$1" "$2.restoring" || ! sync -- "$2.restoring"; then
+		rm -f "$2.restoring"
+		return 1
+	fi
 	for s in "" -wal -shm; do
 		if [ -e "$2$s" ]; then mv "$2$s" "$2.failed-$3$s" || return 1; fi
 	done
-	install -m 0644 -o "$owner" -g "$group" "$1" "$2"
+	mv -f "$2.restoring" "$2" && sync -- "$(dirname "$2")"
+}
+
+# Of the databases a way back set aside (<db>.failed-<stamp>, with their -wal and -shm) only the
+# newest stays: they were never removed, each the size of the database.
+prune_failed_dbs() { # prune_failed_dbs <db>
+	local keep
+	keep="$(ls -1t "$1".failed-* 2>/dev/null | grep -Ev -- '-(wal|shm)$' | head -1)"
+	[ -n "$keep" ] || return 0
+	ls -1 "$1".failed-* 2>/dev/null | grep -Fv -- "$keep" | xargs -r -d '\n' rm -f --
 }
 
 # The tables and columns a release's code expects (its newest drizzle snapshot) that the database
@@ -89,6 +106,17 @@ prune_snapshots() { # prune_snapshots <dir> <n>
 # between the two leaves no current release at all.
 point_current() { # point_current <release dir> <app dir>
 	ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"
+}
+
+# The Node a release was built with (install.sh writes it into the release); nothing for a release
+# from before that, or when the folder is gone.
+node_of() { # node_of <release dir>
+	local dir; dir="$(head -1 "$1/.node-dir" 2>/dev/null || true)"
+	[ -n "$dir" ] && [ -x "$dir/bin/node" ] && printf '%s\n' "$dir"
+}
+# Points the shared Node link (the units start from it) at a folder, in one rename.
+point_node() { # point_node <node dir> <app dir>
+	ln -sfn "$1" "$2/runtime/node.new" && mv -Tf "$2/runtime/node.new" "$2/runtime/node"
 }
 
 # ---- the disks an update fills --------------------------------------------------------------------
@@ -188,7 +216,7 @@ signer_trusted() { # signer_trusted <signature> <allowed signers file>
 # <version> <archive url> <sha256 url> <signature url>. Reads GitHub's release list (a JSON array)
 # on stdin; a release without its archive, checksum and signature, a draft, a prerelease (unless
 # asked for) or an asset outside https is no step.
-release_steps() { # release_steps <current version> <target version> <prereleases 0|1>
+release_steps() { # release_steps <current version> <target version> <prereleases 0|1> [public addresses 0|1]
 	python3 -I -c '
 import json, re, sys
 def key(v):
@@ -197,6 +225,8 @@ def key(v):
         return None
     return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, m[4] or "")
 cur, target, pre = key(sys.argv[1]), key(sys.argv[2]), sys.argv[3] == "1"
+# without a token the files come from their public addresses, which the hourly limit of the API does not count
+where = "browser_download_url" if len(sys.argv) > 4 and sys.argv[4] == "1" else "url"
 if cur is None or target is None:
     sys.exit(2)
 steps = []
@@ -206,7 +236,7 @@ for r in json.load(sys.stdin):
     k = key(str(r.get("tag_name", "")))
     if k is None or not (cur < k < target):
         continue
-    assets = {a.get("name"): a.get("url", "") for a in r.get("assets") or [] if isinstance(a, dict)}
+    assets = {a.get("name"): a.get(where) or a.get("url", "") for a in r.get("assets") or [] if isinstance(a, dict)}
     tar = next((n for n in assets if re.fullmatch(r"atc-server-[0-9A-Za-z.-]+\.tar\.gz", n or "")), None)
     if not tar:
         continue
@@ -217,6 +247,17 @@ for r in json.load(sys.stdin):
 for k, v, urls in sorted(steps, reverse=True):
     print(v, *urls)
 ' "$@"
+}
+
+# Succeeds when <a> is an older release than <b> (a prerelease is older than its release).
+version_older() { # version_older <a> <b>
+	python3 -I -c '
+import re, sys
+def key(v):
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v.strip())
+    return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, m[4] or "") if m else None
+a, b = key(sys.argv[1]), key(sys.argv[2])
+sys.exit(0 if a and b and a < b else 1)' "$1" "$2"
 }
 
 # Downloads a release asset (with the token when the repository is private).
@@ -253,7 +294,7 @@ walk_to_target() { # walk_to_target <dir>
 	# at most 10 steps: a rotation is rare, and every step moves to a newer release
 	for step in $(seq 1 11); do
 		if signer_trusted "$1/target.sig" "$PREV/install/release-signing.pub"; then
-			install_url "$URL" "$SHA" "$1/target.sig"
+			install_url "$URL" "$SHA" "$1/target.sig" "$TARGET_VERSION"
 			return 0
 		fi
 		[ "$step" -le 10 ] || fail "arada çok fazla imza anahtarı değişikliği var"
@@ -267,7 +308,7 @@ walk_to_target() { # walk_to_target <dir>
 				-o "$1/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
 				fail "sürüm listesi okunamadı"
 		fi
-		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" <"$1/releases.json" |
+		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" "$([ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ] && echo 0 || echo 1)" <"$1/releases.json" |
 			next_step "$PREV/install/release-signing.pub" "$1")" ||
 			fail "$(version_of "$PREV") ile $TARGET_VERSION arasında bu sunucunun güvendiği anahtarla imzalanmış sürüm yok; en yeni install.sh ile elle kurun (docs/surum-imzasi.md)"
 		read -r step_version step_tar step_sha _ <<<"$line"
@@ -275,7 +316,7 @@ walk_to_target() { # walk_to_target <dir>
 		fetch_to "$step_sha" "$1/step.sha256" 60 || fail "SHA-256 dosyası indirilemedi"
 		step_hex="$(grep -oE '[0-9a-f]{64}' "$1/step.sha256" | head -1)"
 		log "$step. adım: $(version_of "$PREV") -> $step_version, güvenilen anahtarla imzalı; sonraki anahtarı bu sürüm tanıyor"
-		install_url "$step_tar" "$step_hex" "$1/step.sig"
+		install_url "$step_tar" "$step_hex" "$1/step.sig" "$step_version"
 		PREV="$(readlink -f "$APP_DIR/current")"
 	done
 }
@@ -311,6 +352,8 @@ LOG="$LOG_DIR/update-$ID.log"
 find "$LOG_DIR" -maxdepth 1 -name 'update-*.log' -printf '%T@ %p\n' 2>/dev/null | sort -rn | tail -n +20 | cut -d' ' -f2- | xargs -r -d '\n' rm -f -- || true
 exec >>"$LOG" 2>&1
 PREV="$(readlink -f "$APP_DIR/current" || true)"
+# the Node the release in use runs on: a way back puts the link there again
+NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
 PHASE=start
 # what this run was handed and made is gone with it: the token (review: it stayed until the next
 # restart of the server), the downloaded steps, and the copy of this script the agent made
@@ -370,7 +413,11 @@ SCHEMA_CHANGED=0
 # rolls the code back to $PREV and, when the new release changed the schema, the database too;
 # echoes what was done for the state message
 roll_back() {
+	local node
 	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
+	node="$(node_of "$PREV" || true)"
+	node="${node:-$NODE_BEFORE}"
+	if [ -n "$node" ] && [ -x "$node/bin/node" ]; then point_node "$node" "$APP_DIR"; fi
 	if [ "$SCHEMA_CHANGED" = 1 ] && [ -n "$SNAPSHOT" ] && [ -s "$SNAPSHOT" ]; then
 		systemctl stop atc-panel
 		local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -403,17 +450,48 @@ if [ -n "$SWITCH" ]; then
 		fi
 		log "veritabanında $(version_of "$RELEASE") sürümünün bilmediği değişiklikler var; yalnızca tablo ya da sütun eklemişler, sürüm okuyabiliyor"
 	fi
+	# The switch by hand is recorded like an update's (install/update-txn.sh): the settings and the
+	# Caddy override as they were are copied, and a power cut between the switch and its check is
+	# set right at the next boot. It used to have neither, and a switch that went back left the
+	# settings as the other release had written them (audit 2026-12-23).
+	RECORDED=0
+	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] && [ -f "$APP_DIR/bin/atc-update-recover" ]; then
+		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
+		txn_begin "$PREV" "$RELEASE" "$(version_of "$RELEASE")" "" 0 "$NODE_BEFORE" || fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi"
+		RECORDED=1
+	fi
+	switched=1
 	units_from "$RELEASE"
+	node="$(node_of "$RELEASE" || true)"
+	[ -z "$node" ] || point_node "$node" "$APP_DIR"
 	point_current "$RELEASE" "$APP_DIR"
-	(cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1) || log "yapılandırma yenilenemedi, atlandı"
-	systemctl restart atc-agent atc-panel
-	PHASE=verify; state running "$PHASE"
-	if health "$(version_of "$RELEASE")"; then state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi"; exit 0; fi
-	# the release did not come up: back to the one that ran (the database was not touched)
+	if ! (cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1); then
+		log "$(version_of "$RELEASE") yapılandırmayı yazamadı"
+		switched=0
+	fi
+	if [ "$switched" = 1 ]; then
+		systemctl restart atc-agent atc-panel
+		PHASE=verify; state running "$PHASE"
+		if health "$(version_of "$RELEASE")" deep; then
+			[ "$RECORDED" = 0 ] || { sync; txn_phase healthy; txn_end; }
+			state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi"; exit 0
+		fi
+	fi
+	# the release did not come up: back to the one that ran, with its settings (the database was not
+	# touched)
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ]; then
 		log "panel $RELEASE ile sağlıklı açılmadı; $PREV sürümüne dönülüyor"
+		if [ "$RECORDED" = 1 ]; then
+			txn_phase rolling_back
+			cp -a "$TXN_DIR/conf/." "$CONF_DIR/" || log "önceki ayarlar geri konamadı; kopyası: $TXN_DIR/conf"
+			[ ! -f "$TXN_DIR/caddy.conf" ] || install -m 0644 "$TXN_DIR/caddy.conf" /etc/systemd/system/caddy.service.d/atc.conf
+		fi
 		roll_back
-		if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "$(version_of "$RELEASE") did not start; switched back to $(version_of "$PREV")"; exit 1; fi
+		if health "$(version_of "$PREV")"; then
+			[ "$RECORDED" = 0 ] || txn_end
+			state rolled_back "$PHASE" "$(version_of "$RELEASE") did not start; switched back to $(version_of "$PREV")"; exit 1
+		fi
+		[ "$RECORDED" = 0 ] || txn_phase rolled_back
 	fi
 	fail "panel $RELEASE ile sağlıklı açılmadı"
 fi
@@ -487,6 +565,8 @@ install_from() { # install_from <dir>
 	log "güncelleniyor: $(version_of "$PREV") -> $NEW_VERSION"
 
 	PHASE=build; state running "$PHASE"
+	# (the installer is told that its disks are watched here: run alone it watches them itself)
+	export ATC_DISK_WATCHED=1
 	if ! disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh" --from "$FROM" --yes; then
 		# the installer swaps only after a successful build, so a failure here leaves the old release live
 		CUR="$(readlink -f "$APP_DIR/current" || true)"
@@ -523,7 +603,7 @@ install_from() { # install_from <dir>
 
 # Downloads an archive, checks its checksum and its signature against the running release's keys,
 # then installs it.
-install_url() { # install_url <archive url> <sha256 hex> <signature file>
+install_url() { # install_url <archive url> <sha256 hex> <signature file> [version it must be]
 	PHASE=download; state running "$PHASE"
 	local dir tar
 	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
@@ -537,6 +617,14 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file>
 	log "imza doğrulandı"
 	watched "arşiv açılamadı" unpack "$tar" "$dir"
 	rm -f "$tar"
+	# the archive is the release that was asked for, said before anything of it is run
+	local got; got="$(version_of "$dir")"
+	if [ -n "${4:-}" ] && [ "$got" != "$4" ]; then
+		fail "arşivdeki sürüm ($got) istenen sürüm ($4) değil; kurulmadı"
+	fi
+	if version_older "$got" "$(version_of "$PREV")"; then
+		fail "arşivdeki sürüm ($got) çalışan sürümden ($(version_of "$PREV")) eski; eski bir sürüme Ayarlar › Güncelleme'deki sürüm listesinden dönülür"
+	fi
 	install_from "$dir"
 }
 
@@ -550,5 +638,6 @@ else
 	fetch_to "$SIG_URL" "$STEPS/target.sig" 60 || fail "imza indirilemedi"
 	walk_to_target "$STEPS"
 fi
+prune_failed_dbs "$DB" || true
 state done "$PHASE"
 exit 0

@@ -5721,6 +5721,8 @@
 	"agent_error_leftover": "Work that was running on the server before a restart has not ended yet. Heavy operations start once it has, so that the two do not collide. Try again in a few minutes; if it lasts, restart the server.",
 	"cache_busy": "Too many reads are running at once. Try again in a few seconds.",
 	"selfupdate_error_unsigned": "This release is not signed or has no SHA-256 file; it is not installed.",
+	"selfupdate_error_rate_limit": "GitHub's hourly request limit is used up; it is lifted at {time}. To go on without waiting, set an access token in the source card.",
+	"selfupdate_error_busy": "Another installation, update or restore is running on the server. Wait for it to end and try again.",
 	"selfupdate_error_upgrading": "A package upgrade is running on the server. Wait for it to end and try again.",
 	"backup_status_partial": "Incomplete",
 	"backup_kind_backup": "Backup",

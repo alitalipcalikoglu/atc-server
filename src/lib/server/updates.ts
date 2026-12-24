@@ -1,6 +1,7 @@
 // Self-update: check GitHub releases, start the agent's update runner (install/update.sh as a
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
 // Under ATC_E2E_FAKE_STATS=1 the agent is replaced by an in-memory fake.
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { dailyCron } from '#lib/maintenance.js';
@@ -121,8 +122,18 @@ export function pickRelease(list: GhRelease[], includePrerelease: boolean): GhRe
 	candidates.sort((a, b) => compareVersions(b.tag_name, a.tag_name));
 	return candidates[0] ?? null;
 }
-export function toReleaseInfo(r: GhRelease): ReleaseInfo {
+/**
+ * Where a release file is fetched from. With a token through the API (a private repository answers
+ * nowhere else); without one at its public address: the API answers an address without a token 60
+ * times an hour, shared by everybody behind it, and an update took several of those (audit
+ * 2026-12-23).
+ */
+export const assetUrl = (a: GhRelease['assets'][number], withToken: boolean): string =>
+	withToken || !a.browser_download_url ? a.url : a.browser_download_url;
+
+export function toReleaseInfo(r: GhRelease, withToken = true): ReleaseInfo {
 	const asset = r.assets.find((a) => /\.tar\.gz$/.test(a.name));
+	const sig = asset && r.assets.find((a) => a.name === `${asset.name}.sig`);
 	return {
 		version: r.tag_name.replace(/^v/, ''),
 		tag: r.tag_name,
@@ -130,9 +141,9 @@ export function toReleaseInfo(r: GhRelease): ReleaseInfo {
 		notes: r.body ?? '',
 		publishedAt: r.published_at,
 		prerelease: r.prerelease,
-		downloadUrl: asset ? asset.url : r.tarball_url,
+		downloadUrl: asset ? assetUrl(asset, withToken) : r.tarball_url,
 		sha256: null,
-		signatureUrl: (asset && r.assets.find((a) => a.name === `${asset.name}.sig`)?.url) ?? null,
+		signatureUrl: sig ? assetUrl(sig, withToken) : null,
 		htmlUrl: r.html_url
 	};
 }
@@ -162,7 +173,8 @@ async function assetText(url: string, headers: Record<string, string>): Promise<
 			timeoutMs: 15_000,
 			redirects: 'return'
 		},
-		{ hostSuffixes: ['api.github.com'] }
+		// (a file's public address is on github.com and leads to the same storage)
+		{ hostSuffixes: ['api.github.com', 'github.com'] }
 	);
 	const to = first.status >= 300 && first.status < 400 ? first.headers.get('location') : null;
 	const res = to
@@ -257,18 +269,28 @@ export async function checkForUpdate(
 		);
 		if (res.status === 404)
 			throw new Error(t ? 'repository not found' : 'repository not found or private (set a token)');
+		// the hourly limit of the address (or of the token): said with the time it ends
+		const reset = Number(res.headers.get('x-ratelimit-reset'));
+		if (
+			(res.status === 403 || res.status === 429) &&
+			res.headers.get('x-ratelimit-remaining') === '0' &&
+			Number.isFinite(reset) &&
+			reset > 0
+		)
+			throw new Error(`GitHub rate limit reached until ${new Date(reset * 1000).toISOString()}`);
 		if (res.status === 401 || res.status === 403)
 			throw new Error(`GitHub refused the request (${res.status})`);
 		if (res.status !== 200) throw new Error(`GitHub API ${res.status}`);
 		const picked = pickRelease(jsonBody<GhRelease[]>(res), source.includePrerelease);
-		const info = picked ? toReleaseInfo(picked) : null;
+		const info = picked ? toReleaseInfo(picked, Boolean(t)) : null;
 		// optional "<asset>.sha256" sidecar
 		if (info && picked) {
 			const side = checksumAsset(picked);
 			if (side) {
 				// a checksum that could not be fetched fails the check: kept as "none", it made a signed
 				// release look unsigned
-				info.sha256 = /[0-9a-f]{64}/.exec(await assetText(side.url, headers))?.[0] ?? null;
+				info.sha256 =
+					/[0-9a-f]{64}/.exec(await assetText(assetUrl(side, Boolean(t)), headers))?.[0] ?? null;
 			}
 		}
 		const at = Date.now();
@@ -472,6 +494,20 @@ async function refuseWhileUpgrading(deps: { agent?: AgentLike }): Promise<void> 
 	if (upgrading) throw new Error(m.selfupdate_error_upgrading());
 }
 
+/**
+ * The agent's refusal while an installation, update or restore runs, in the language of the page.
+ * The record of the update that runs is not touched: it is written only for a run the agent took.
+ */
+function notWhileBusy(e: unknown): never {
+	if (
+		e instanceof AgentError &&
+		(e.code === 'busy' ||
+			(e.code === 'conflict' && /installation or update is running/.test(e.message)))
+	)
+		throw new Error(m.selfupdate_error_busy(), { cause: e });
+	throw e;
+}
+
 export async function startUpdate(
 	target: ReleaseInfo,
 	deps: { agent?: AgentLike; db?: Db } = {}
@@ -483,25 +519,27 @@ export async function startUpdate(
 	await refuseWhileUpgrading(deps);
 	if (fake() && source.repo === 'e2e/failing') fakeState.failNext = true;
 	if (fake() && source.repo === 'e2e/slow') fakeState.slowNext = true;
-	const r = await agentOf(deps).call(
-		'panel.update.start',
-		{
-			source: {
-				kind: 'url',
-				url: target.downloadUrl,
-				sha256: target.sha256,
-				signatureUrl: target.signatureUrl,
-				token: token(source) ?? undefined,
-				// a server that missed signing-key rotations walks through the releases in between
-				chain: {
-					repo: source.repo,
-					version: target.version,
-					includePrerelease: source.includePrerelease
+	const r = await agentOf(deps)
+		.call(
+			'panel.update.start',
+			{
+				source: {
+					kind: 'url',
+					url: target.downloadUrl,
+					sha256: target.sha256,
+					signatureUrl: target.signatureUrl,
+					token: token(source) ?? undefined,
+					// a server that missed signing-key rotations walks through the releases in between
+					chain: {
+						repo: source.repo,
+						version: target.version,
+						includePrerelease: source.includePrerelease
+					}
 				}
-			}
-		},
-		{ timeoutMs: 60_000 }
-	);
+			},
+			{ timeoutMs: 60_000 }
+		)
+		.catch(notWhileBusy);
 	setSetting(
 		'update_state',
 		{ id: r.id, version: target.version, startedAt: new Date().toISOString() },
@@ -515,11 +553,9 @@ export async function switchRelease(
 ): Promise<{ id: string }> {
 	const db = deps.db ?? getDb();
 	await refuseWhileUpgrading(deps);
-	const r = await agentOf(deps).call(
-		'panel.update.start',
-		{ source: { kind: 'release', path } },
-		{ timeoutMs: 60_000 }
-	);
+	const r = await agentOf(deps)
+		.call('panel.update.start', { source: { kind: 'release', path } }, { timeoutMs: 60_000 })
+		.catch(notWhileBusy);
 	setSetting(
 		'update_state',
 		{
@@ -534,7 +570,7 @@ export async function switchRelease(
 export const updateStatus = (id: string, deps: { agent?: AgentLike } = {}) =>
 	agentOf(deps).call('panel.update.status', { id }, { timeoutMs: 10_000 });
 export const removeRelease = (path: string, deps: { agent?: AgentLike } = {}) =>
-	agentOf(deps).call('panel.release.remove', { path }, { timeoutMs: 60_000 });
+	agentOf(deps).call('panel.release.remove', { path }, { timeoutMs: 150_000 }).catch(notWhileBusy);
 export const listReleases = (deps: { agent?: AgentLike } = {}) =>
 	agentOf(deps).call('panel.releases', {}, { timeoutMs: 10_000 });
 export const lastUpdate = (db: Db = getDb()) => getSetting('update_state', db) ?? null;

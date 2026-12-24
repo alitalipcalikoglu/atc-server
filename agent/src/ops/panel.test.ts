@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	updateState,
+	type UpdateDeps,
 	describeOrigin,
 	originFor,
 	parseEnvFile,
@@ -157,5 +159,67 @@ describe('self-update arguments', () => {
 			'--switch',
 			'/opt/atc-server/releases/a'
 		]);
+	});
+});
+
+// audit 2026-12-23: a runner that was killed left "running" behind until the server was restarted
+describe('the state of an update whose runner is gone', () => {
+	const setup = (status: string, record: boolean) => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-update-state-'));
+		writeFileSync(
+			join(dir, 'update-u1.json'),
+			JSON.stringify({ id: 'u1', status, phase: 'build', previous: '/p', error: null, at: 'then' })
+		);
+		if (record) writeFileSync(join(dir, 'state'), 'phase=switching\n');
+		const calls = { recovered: 0 };
+		const deps = (runs: boolean): UpdateDeps => ({
+			locked: () => Promise.resolve(false),
+			unitRuns: () => Promise.resolve(runs),
+			recover: () => Promise.resolve(void calls.recovered++),
+			runDir: dir,
+			logDir: dir,
+			record: join(dir, 'state')
+		});
+		const stored = () =>
+			JSON.parse(readFileSync(join(dir, 'update-u1.json'), 'utf8')) as { status: string };
+		return { dir, calls, deps, stored };
+	};
+
+	it('stays running while the unit runs, and is failed once it is gone', async () => {
+		const t = setup('running', false);
+		try {
+			expect((await updateState('u1', t.deps(true)))?.status).toBe('running');
+			const ended = await updateState('u1', t.deps(false));
+			expect(ended).toMatchObject({ status: 'failed', phase: 'build' });
+			expect(ended?.error).toContain('did not change');
+			// written down: the next question needs no unit
+			expect(t.stored().status).toBe('failed');
+			expect(t.calls.recovered).toBe(0);
+		} finally {
+			rmSync(t.dir, { recursive: true, force: true });
+		}
+	});
+
+	it('starts the recovery when the switch was cut off, once', async () => {
+		const t = setup('running', true);
+		try {
+			expect((await updateState('u1', t.deps(false)))?.error).toContain('goes back');
+			expect(t.calls.recovered).toBe(1);
+			await updateState('u1', t.deps(false));
+			expect(t.calls.recovered).toBe(1);
+		} finally {
+			rmSync(t.dir, { recursive: true, force: true });
+		}
+	});
+
+	it('leaves an update that said its last word as it is, and knows none without a state', async () => {
+		const t = setup('done', true);
+		try {
+			expect((await updateState('u1', t.deps(false)))?.status).toBe('done');
+			expect(await updateState('other', t.deps(false))).toBeNull();
+			expect(t.calls.recovered).toBe(0);
+		} finally {
+			rmSync(t.dir, { recursive: true, force: true });
+		}
 	});
 });

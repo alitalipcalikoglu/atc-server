@@ -8,6 +8,10 @@
 # Idempotent: re-running updates the app and keeps /etc/atc-server.
 set -euo pipefail
 
+# The whole installer is one function that the last line calls: `curl … | bash` runs what it has
+# read so far, and a transfer cut in the middle ran the first half of this file (audit 2026-12-23).
+# Nothing runs before the file is whole. (The body is not indented, so that a change stays readable.)
+main() {
 NODE_VERSION="${ATC_NODE_VERSION:-v26.15.0}"
 APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
@@ -29,6 +33,14 @@ FROM=""
 SETUP_ARGS=()
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+# What this run made and nobody needs after it: gone however the run ends (a run that is killed
+# leaves them; install/prune-releases.sh clears those of earlier runs under the lock).
+SCRATCH=()
+cleanup() { [ "${#SCRATCH[@]}" -eq 0 ] || rm -rf "${SCRATCH[@]}"; }
+trap cleanup EXIT
+# Every download: an answer that does not begin in 20 seconds or crawls below 1 KB/s for a minute is
+# given up and tried again, so a host that hangs cannot hold the installation (and the lock) for ever.
+fetch() { curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 --retry-delay 2 "$@"; }
 die() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -61,21 +73,36 @@ fi
 # ---- operating system ---------------------------------------------------------------------------
 # All this script knows about a distribution. The agent's half is agent/src/os/<id>.ts; a test keeps
 # the two lists of versions equal. Adding a system: docs/YENI-ISLETIM-SISTEMI.md.
-apt_packages() {
+# As long as the agent waits for the package lock (agent/src/os/apt.ts): the nightly patches of a
+# new server hold it for minutes.
+APT_WAIT=(-o DPkg::Lock::Timeout=120)
+# Installs what is missing of the packages named, and nothing when all are there: apt is not
+# touched then, so an update of the panel does not depend on the lock or on every repository of the
+# server answering. A list that cannot be refreshed is a warning; what counts is the installation.
+apt_install() { # apt_install <package>...
+	local p need=()
+	for p in "$@"; do
+		[ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || need+=("$p")
+	done
+	[ "${#need[@]}" -gt 0 ] || return 0
 	export DEBIAN_FRONTEND=noninteractive
-	apt-get update -qq
-	apt-get install -y -qq --no-install-recommends ca-certificates curl gnupg gpgv libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https >/dev/null
+	apt-get "${APT_WAIT[@]}" update -qq || log "uyarı: paket listelerinin tamamı yenilenemedi; eldeki listelerle sürülüyor"
+	apt-get "${APT_WAIT[@]}" install -y -qq --no-install-recommends "${need[@]}" >/dev/null \
+		|| die "şu paketler kurulamadı: ${need[*]} (apt-get install çıktısına bakın; başka bir paket işlemi sürüyorsa bitince yeniden deneyin)."
+}
+apt_packages() {
+	apt_install ca-certificates curl gnupg gpgv libatomic1 rsync xz-utils build-essential python3 unzip zip git openssh-client debian-keyring debian-archive-keyring apt-transport-https
 }
 # What the panel manages but a minimal system may lack. Only on the first installation: later the
 # administrator may have removed one on purpose.
 apt_extras() {
-	apt-get install -y -qq --no-install-recommends sudo ufw locales unattended-upgrades distro-info-data iproute2 dbus openssh-server >/dev/null
+	apt_install sudo ufw locales unattended-upgrades distro-info-data iproute2 dbus openssh-server
 }
 apt_caddy() {
-	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-	curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
-	apt-get update -qq
-	apt-get install -y -qq caddy >/dev/null
+	fetch --tlsv1.2 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+	fetch --tlsv1.2 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+	apt-get "${APT_WAIT[@]}" update -qq || log "uyarı: paket listelerinin tamamı yenilenemedi; eldeki listelerle sürülüyor"
+	apt-get "${APT_WAIT[@]}" install -y -qq caddy >/dev/null || die "Caddy kurulamadı."
 }
 
 case "${ID:-}" in
@@ -115,11 +142,19 @@ install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$DATA_DIR"
 install -d -m 0750 -o root -g root /var/backups/atc-server
 
 NODE_DIR="$APP_DIR/runtime/node-$NODE_VERSION-linux-$NODE_ARCH"
-if [ ! -x "$NODE_DIR/bin/node" ]; then
+# A Node folder is whole when node says the version and npm runs: `bin/node` alone was taken for
+# it, and an archive whose unpacking the disk or the power cut left a folder every later run
+# believed and no build could use (audit 2026-12-23).
+node_whole() { # node_whole <dir>
+	[ "$("$1/bin/node" -v 2>/dev/null)" = "$NODE_VERSION" ] && PATH="$1/bin:$PATH" "$1/bin/npm" --version >/dev/null 2>&1
+}
+if ! node_whole "$NODE_DIR"; then
 	log "Node $NODE_VERSION ($NODE_ARCH), SHA-256 doğrulamalı"
-	tmp=$(mktemp -d)
+	# on the disk the folder ends up on: unpacked beside it, checked, then put in place in one step
+	tmp=$(mktemp -d "$APP_DIR/runtime/.node.XXXXXX")
+	SCRATCH+=("$tmp")
 	tarball="node-$NODE_VERSION-linux-$NODE_ARCH.tar.xz"
-	curl -fsSL -o "$tmp/$tarball" "https://nodejs.org/dist/$NODE_VERSION/$tarball"
+	fetch -m 900 -o "$tmp/$tarball" "https://nodejs.org/dist/$NODE_VERSION/$tarball"
 	# the sum of the version this installer names is written here: a list fetched from where the
 	# archive comes from proves only that both came from there. Another version (ATC_NODE_VERSION)
 	# has no sum here and is checked against the published list.
@@ -131,34 +166,53 @@ if [ ! -x "$NODE_DIR/bin/node" ]; then
 	if [ -n "$node_sum" ]; then
 		printf '%s  %s\n' "$node_sum" "$tarball" > "$tmp/sums"
 	else
-		curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
+		fetch -m 60 "https://nodejs.org/dist/$NODE_VERSION/SHASUMS256.txt" | grep " $tarball\$" > "$tmp/sums"
 	fi
 	(cd "$tmp" && sha256sum -c sums >/dev/null) || die "Node arşivi SHA-256 doğrulaması başarısız."
-	tar -xJf "$tmp/$tarball" -C "$APP_DIR/runtime" --no-same-owner
+	tar -xJf "$tmp/$tarball" -C "$tmp" --no-same-owner || die "Node arşivi açılamadı (disk dolu olabilir)."
+	unpacked="$tmp/node-$NODE_VERSION-linux-$NODE_ARCH"
+	node_whole "$unpacked" || die "açılan Node çalışmıyor; kurulmadı."
+	chown -hR root:root "$unpacked"
+	sync -f "$unpacked" 2>/dev/null || sync
+	# a folder that is there is a half one: aside first (a process started from it keeps its files)
+	if [ -e "$NODE_DIR" ]; then mv -T "$NODE_DIR" "$tmp/half"; fi
+	mv -T "$unpacked" "$NODE_DIR"
 	rm -rf "$tmp"
 fi
 # Node's archives name an ordinary account (1001) as the owner of their files, and tar run by root
 # keeps what the archive says: an installation made before 1.62.2 has them so, and whoever has that
 # number on the server could replace the program root runs. Root's, on every run.
 chown -hR root:root "$APP_DIR/runtime"
-ln -sfn "$NODE_DIR" "$APP_DIR/runtime/node"
-export PATH="$APP_DIR/runtime/node/bin:$PATH"
+# The Node the release in use runs on, before this run changes anything. The shared link
+# (runtime/node, which the units start from) moves with `current`, not here: it used to move before
+# the build, and a build that failed or a way back left the old release on a Node it was never
+# tried with (audit 2026-12-23).
+NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
+point_node() { # point_node <node dir>: in one rename, as point_current
+	ln -sfn "$1" "$APP_DIR/runtime/node.new" && mv -Tf "$APP_DIR/runtime/node.new" "$APP_DIR/runtime/node"
+}
+# what belongs to the release that runs (its database driver is built for its Node) is run with it
+with_node_before() { if [ -n "$NODE_BEFORE" ] && [ -x "$NODE_BEFORE/bin/node" ]; then PATH="$NODE_BEFORE/bin:$PATH" "$@"; else "$@"; fi; }
+export PATH="$NODE_DIR/bin:$PATH"
 node -v >/dev/null || die "Node çalışmıyor."
 
 # ---- stage the release ------------------------------------------------------------------------
 stage=$(mktemp -d "$APP_DIR/releases/.staging.XXXXXX")
+SCRATCH+=("$stage")
 if [ -n "$FROM" ]; then
 	[ -f "$FROM/package.json" ] || die "--from dizininde package.json yok: $FROM"
 	log "Kaynak kopyalanıyor: $FROM"
 	rsync -a --exclude node_modules --exclude .runtime --exclude .svelte-kit --exclude build --exclude build-agent \
 		--exclude test-results --exclude playwright-report --exclude .git "$FROM/" "$stage/"
 else
-	hdr=$(mktemp); chmod 600 "$hdr"
+	# beside the releases, where the clearing of earlier runs finds it (a token is in it)
+	hdr=$(mktemp "$APP_DIR/releases/.token.XXXXXX"); chmod 600 "$hdr"
+	SCRATCH+=("$hdr")
 	[ -n "$TOKEN" ] && printf 'Authorization: Bearer %s\n' "$TOKEN" > "$hdr"
 	if [ "$RELEASE" = latest ]; then api="https://api.github.com/repos/$REPO/releases/latest"
 	else api="https://api.github.com/repos/$REPO/releases/tags/$RELEASE"; fi
 	log "Sürüm aranıyor: $REPO ($RELEASE)"
-	meta=$(curl -fsSL -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
+	meta=$(fetch -m 60 -H "@$hdr" -H "Accept: application/vnd.github+json" "$api") \
 		|| die "sürüm bilgisi alınamadı: $api (özel depo ya da GitHub istek sınırı (403) için --token-file verin)."
 	# without a token the files come from their public address: the API answers an address without one
 	# 60 times an hour, shared by everybody behind it. A private repository needs the API and a token.
@@ -176,7 +230,7 @@ else
 	log "Sürüm: $(printf '%s' "$urls" | sed -n 4p)"
 	[ -n "$sha_url" ] || die "sürümün SHA-256 dosyası yok; kurulmaz."
 	[ -n "$sig_url" ] || die "sürüm imzalı değil (.sig yok); kurulmaz."
-	get() { curl -fsSL --retry 3 -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
+	get() { fetch -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
 	log "Sürüm indiriliyor"
 	get -m 600 -o "$stage/release.tar.gz" "$tar_url" || die "indirme başarısız."
 	want=$(get -m 60 "$sha_url" | awk '{print $1}') || die "SHA-256 dosyası indirilemedi."
@@ -193,9 +247,59 @@ else
 fi
 version=$(node -p "require('$stage/package.json').version")
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
+# The functions an update shares with this script (install/update.sh): the database side of the way
+# back and the room on the disks. One copy of that logic; a release before 1.31 has none of the disk
+# functions, and then nothing is asked.
+# (the release's own, if it has one, replaces this: 1.31 and older have none)
+point_current() { ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"; }
+ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
+DB="$(db_path "$CONF_DIR")"
+# The room a build takes, asked here when no update asks it (the updater watches the disks around
+# this whole script and says so): run by hand, or by `npm run update`, the build and the copy of
+# the database could fill the disk (audit 2026-12-23).
+DISKS="$APP_DIR
+/var/backups/atc-server
+$(dirname "$DB")
+/root"
+watch_disks=0
+if [ "${ATC_DISK_WATCHED:-}" != 1 ] && declare -F disk_short >/dev/null && declare -F disk_watched >/dev/null && declare -F db_bytes >/dev/null; then
+	watch_disks=1
+	if short="$(disk_short reserve "${RELEASE_BYTES:-943718400}" "$APP_DIR")" ||
+		short="$(disk_short reserve "$(($(db_bytes "$DB") * 2))" /var/backups/atc-server "$APP_DIR")"; then
+		read -r short_path short_free short_need <<<"$short"
+		die "diskte yer yok ($short_path): $short_free MB boş, $short_need MB gerekiyor; etkin sürüm değişmedi."
+	fi
+fi
+# The build is the heavy part and nothing waits for it: it yields the processor and the disk to the
+# sites, databases and apps of the server, its memory is pressed back before theirs, the kernel ends
+# it first when memory runs out, and it has an hour (ATC_BUILD_SECONDS). The switch after it runs
+# outside all of this. (No `$` in what systemd-run is handed: newer versions fill such in.)
+BUILD_SECONDS="${ATC_BUILD_SECONDS:-3600}"
+build_release() {
+	local quiet=()
+	local scope=(systemd-run --scope --quiet -p CPUWeight=10 -p IOWeight=10 -p MemoryHigh=75%)
+	# (asked with the very limits: a system that cannot set one of them builds without the scope)
+	if [ -d /run/systemd/system ] && "${scope[@]}" true >/dev/null 2>&1; then quiet=("${scope[@]}"); fi
+	if command -v choom >/dev/null 2>&1; then quiet+=(choom -n 500 --); fi
+	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" bash -c \
+		'npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
+}
 log "Derleme ($version)"
-(cd "$stage" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error) \
-	|| { rm -rf "$stage"; die "derleme başarısız; etkin sürüm değişmedi."; }
+built=0
+if [ "$watch_disks" = 1 ]; then
+	DISK_FULL=""
+	disk_watched "" "$DISKS" build_release || built=$?
+	if [ -n "$DISK_FULL" ]; then
+		read -r short_path short_free short_need <<<"$DISK_FULL"
+		die "derleme durduruldu, diskte yer kalmadı ($short_path): $short_free MB boş; etkin sürüm değişmedi."
+	fi
+else
+	(build_release) || built=$?
+fi
+[ "$built" != 124 ] || die "derleme $((BUILD_SECONDS / 60)) dakikada bitmedi ve durduruldu; etkin sürüm değişmedi."
+[ "$built" = 0 ] || die "derleme başarısız; etkin sürüm değişmedi."
+# the Node this release was built with: it is started with it, and goes back to it
+printf '%s\n' "$NODE_DIR" > "$stage/.node-dir"
 chown -R root:root "$stage"
 chmod -R a+rX "$stage"
 
@@ -203,10 +307,6 @@ chmod -R a+rX "$stage"
 # The release in use (empty on a first installation) and the database it runs on. The database
 # functions are the self-update's (install/update.sh): one copy of that logic.
 PREV="$(readlink -f "$APP_DIR/current" 2>/dev/null || true)"
-# (the release's own, if it has one, replaces this: 1.31 and older have none)
-point_current() { ln -sfn "$1" "$2/current.new" && mv -Tf "$2/current.new" "$2/current"; }
-ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
-DB="$(db_path "$CONF_DIR")"
 SNAPSHOT=""
 # The panel's /api/health on <port> answers ok with <version>, and the sign-in page renders. With
 # `deep` the agent (same version, a management operation) and Caddy must answer too; a release before
@@ -225,12 +325,13 @@ preflight() { # preflight <release dir>
 	# account could put a link under the name before root wrote the copy there (review). The log
 	# stays beside it, root's, for the same reason.
 	dir="$(mktemp -d "$APP_DIR/.preflight.XXXXXX")"
-	db_snapshot "$PREV" "$DB" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
+	SCRATCH+=("$dir" "$dir.log")
+	with_node_before db_snapshot "$PREV" "$DB" "$dir/panel.db" || { rm -rf "$dir"; return 1; }
 	chown -R "$PANEL_USER:$PANEL_USER" "$dir"
 	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
 	(cd "$1" && exec runuser -u "$PANEL_USER" -- env "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" \
-		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$APP_DIR/runtime/node/bin/node" --max-old-space-size=256 --use-system-ca \
+		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$NODE_DIR/bin/node" --max-old-space-size=256 --use-system-ca \
 		server/index.mjs) >"$dir.log" 2>&1 &
 	pid=$!
 	for _ in $(seq 1 60); do
@@ -246,11 +347,11 @@ preflight() { # preflight <release dir>
 }
 if [ -n "$PREV" ] && [ -f "$DB" ]; then
 	log "Ön deneme: $version, veritabanının bir kopyasıyla ayrı bir portta açılıyor"
-	preflight "$stage" || { rm -rf "$stage"; die "$version ön denemede açılmadı; etkin sürüm değişmedi ($(basename "$PREV"))."; }
+	preflight "$stage" || die "$version ön denemede açılmadı; etkin sürüm değişmedi ($(basename "$PREV"))."
 	log "Ön deneme geçti"
 	install -d -m 0750 /var/backups/atc-server
 	SNAPSHOT="/var/backups/atc-server/pre-update-cli-$(date -u +%Y%m%dT%H%M%SZ).db"
-	db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi."
+	with_node_before db_snapshot "$PREV" "$DB" "$SNAPSHOT" || die "geri alma için veritabanı kopyası alınamadı; etkin sürüm değişmedi."
 	prune_snapshots /var/backups/atc-server 3
 fi
 # From the switch on, any failure (units, configuration, services, Caddy, health) goes back to the
@@ -285,7 +386,7 @@ load_record "$stage"
 CONF_BEFORE=""
 CADDY_BEFORE=""
 if [ -n "$PREV" ]; then
-	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$(schema_changed "$PREV" "$stage" && echo 1 || echo 0)" \
+	txn_begin "$PREV" "$release" "$version" "$SNAPSHOT" "$(schema_changed "$PREV" "$stage" && echo 1 || echo 0)" "$NODE_BEFORE" \
 		|| die "güncelleme kaydı diske yazılamadı; etkin sürüm değişmedi."
 	CONF_BEFORE="$TXN_DIR/conf"
 	CADDY_BEFORE="$TXN_DIR/caddy.conf"
@@ -295,6 +396,7 @@ switch_back() {
 	local rc=$? prev_version
 	trap - EXIT
 	set +e
+	cleanup
 	[ "$rc" = 0 ] && { [ -n "$CONF_BEFORE" ] && txn_end; return 0; }
 	if [ -z "$PREV" ] || [ ! -d "$PREV" ]; then
 		journalctl -u atc-panel -n 30 --no-pager >&2
@@ -305,6 +407,9 @@ switch_back() {
 	journalctl -u atc-panel -n 30 --no-pager >&2
 	txn_phase rolling_back
 	point_current "$PREV" "$APP_DIR"
+	# and its Node with it: the release before is started with what it ran on
+	[ -z "$NODE_BEFORE" ] || [ ! -x "$NODE_BEFORE/bin/node" ] || point_node "$NODE_BEFORE"
+	export PATH="${NODE_BEFORE:-$NODE_DIR}/bin:$PATH"
 	install -m 0644 "$PREV/install/atc-agent.service" /etc/systemd/system/atc-agent.service
 	install -m 0644 "$PREV/install/atc-panel.service" /etc/systemd/system/atc-panel.service
 	install -m 0644 "$PREV/install/pm2-root.service" /etc/systemd/system/pm2-root.service 2>/dev/null
@@ -345,6 +450,7 @@ fail_point() {
 }
 trap switch_back EXIT
 mv "$stage" "$release"
+point_node "$NODE_DIR"
 point_current "$release" "$APP_DIR"
 
 
@@ -395,7 +501,7 @@ fail_point services
 panel_port="$(sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" | head -1)"
 panel_port="${panel_port:-3900}"
 healthy "$version" deep || die "panel $version sağlıklı açılmadı (journalctl -u atc-panel)."
-trap - EXIT
+trap cleanup EXIT
 # the new release on disk before the record says it answered; a cut from here on keeps it
 sync
 txn_phase healthy
@@ -406,3 +512,5 @@ txn_end
 log "Panel $version sağlıklı"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)
+}
+main "$@"

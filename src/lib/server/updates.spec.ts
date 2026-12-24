@@ -144,6 +144,24 @@ describe('updates', () => {
 				})
 			).signatureUrl
 		).toBe('https://api.github.com/repos/x/y/releases/assets/3');
+		// audit 2026-12-23: without a token the files come from their public addresses, which the
+		// hourly limit of the API does not count
+		const open = toReleaseInfo(
+			rel('v1.0.6', {
+				assets: [
+					asset('atc-server-1.0.6.tar.gz', 1),
+					asset('atc-server-1.0.6.tar.gz.sha256', 2),
+					asset('atc-server-1.0.6.tar.gz.sig', 3)
+				]
+			}),
+			false
+		);
+		expect(open.downloadUrl).toBe(
+			'https://github.com/x/y/releases/download/v1.0.6/atc-server-1.0.6.tar.gz'
+		);
+		expect(open.signatureUrl).toBe(
+			'https://github.com/x/y/releases/download/v1.0.6/atc-server-1.0.6.tar.gz.sig'
+		);
 		// regression: a release also carries install.sh and its checksum; the first ".sha256" listed
 		// was taken for the archive's, and the update refused the archive as changed
 		expect(
