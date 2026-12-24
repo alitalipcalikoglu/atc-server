@@ -54,20 +54,21 @@ Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve 
 - Servisi olmayan dosya.
 - Kaynağa ulaşılamaması, deponun herkese açık olmaması ya da adresin bir Git deposu olmaması.
 
-Başkasının yazdığı şablon kurulmadan önce bir **güvenlik incelemesi** gösterilir: root kullanıcısı, `privileged`, ana makine ağı, `pid`/`ipc: host`, ek yetkiler, aygıtlar, güvenlik seçenekleri, Docker soketi ve sunucudaki klasör bağlamaları listelenir. Bunların bir kısmı **Reddedilir** olarak işaretlenir (kapsayıcıya sunucuda root yetkisi verenler); panel o dosyayı çalıştırmaz. Diğerleri **Dikkat** olarak gösterilir.
+Başkasının yazdığı şablon kurulmadan önce bir **güvenlik incelemesi** gösterilir: root kullanıcısı, `privileged`, ana makine ağı, `pid`/`ipc: host`, ek yetkiler, aygıtlar, güvenlik seçenekleri, Docker soketi ve sunucudaki klasör bağlamaları listelenir. Bunların bir kısmı **Reddedilir** olarak işaretlenir (kapsayıcıya sunucuda root yetkisi verenler); panel o dosyayı çalıştırmaz. Diğerleri **Dikkat** olarak gösterilir: başka bir uygulamanın birimini ya da ağını kullanmak ve özetle (digest) sabitlenmemiş imajlar da bunlardandır. İnceleme, dosyanın Compose tarafından çözülmüş hâli üzerinden ve kurulumda uygulanan kurallarla yapılır; kurulumdan önce okunamayan bir bölüm **okunamadı** diye belirtilir ve kurulum sırasında yeniden denetlenir. Panelin tanımadığı ayarlar ile kendi klasörü dışından dosya alan (`include`, `extends`) dosyalar reddedilir.
 
 ## Güncelleme
 
 - Panel her gün 04:41'de kurulu uygulamaların imajlarına ve kaynaklı şablonların kaynağına bakar. Etiketler için imaj depolarına yalnız HEAD isteği gider. Bir kurulumun imajlarından biri yeniyse satırda **Yeni imaj var** etiketi çıkar ve kurulum ilk kez yeni imaj bulduğunda bir kez **Mağaza uygulamasına yeni imaj** bildirimi gönderilir (bkz. [Bildirimler](bildirimler.md)). **Kaynağı şimdi denetle** ile elle de bakılır.
 - Kaynakta yeni sürüm bulunca şablon kendiliğinden değişmez. **Yeni sürümü incele…** compose dosyasındaki **farkı** gösterir; yeni değişkenler soru olarak eklenir. **Yeni sürümü al** der ve onaylarsan şablon yeni sürüme geçer. Kurulu uygulamalara güncelleme önerilir, sen güncelleyene kadar değişmezler.
-- **Kurulu › Güncelle…**: yığının dosyası şablonun yeni sürümüyle yazılır, imajlar çekilir, değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevapların ve verilerin korunur; yeni sorular varsayılanlarını alır.
+- **Kurulu › Güncelle…**: yeni sürümün imajları uygulama çalışırken çekilir; ardından yığının dosyası şablonun yeni sürümüyle yazılır ve değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevapların ve verilerin korunur; yeni sorular varsayılanlarını alır. İmajlar çekilirken iş **Durdur** ile bırakılabilir; o ana kadar hiçbir şey değişmemiştir.
+- Yığının dosyasını kurulumdan sonra elle düzenlediysen pencere bunu söyler ve farkı gösterir; onaylarsan şimdiki dosya ve `.env`, yığının klasöründe `.previous` uzantısıyla saklanır. Aynı sürümün yalnızca imajlarını yenileyen güncelleme dosyaya dokunmaz.
 - **Önce yedek al (bütün depolara)** seçeneği işaretliyse güncellemeden önce yedek alınır. Yedek eksik ya da başarısız biterse güncelleme başlamaz. Hiç yedek deposu yoksa güncelleme yedeksiz yapılır ve pencere bunu söyler.
-- Güncelleme başarısız olursa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır ([Yedekleme](yedekleme.md)).
+- Güncelleme başarısız olursa (yeni sürüm açılır açılmaz kapanıyorsa da) ya da panel güncellemenin ortasında kapanırsa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır ([Yedekleme](yedekleme.md)).
 - Şablonu kaynağında ya da panelde silinmiş bir uygulama çalışmaya devam eder ama güncelleme almaz ("Şablon kaynağında yok").
 
 ## Uygulamayı kaldırma
 
-**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler kalır; aynı adla yeniden kurarsan kaldığı yerden devam eder. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
+**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler kalır; parolaları panelde saklanır ve aynı şablonu aynı adla yeniden kurarsan uygulama o parolalarla kurulup kaldığı yerden devam eder. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler: parolaları yaz, başka bir ad seç ya da önce birimleri sil. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
 
 ## Kendi şablonların
 

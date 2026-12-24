@@ -2,6 +2,39 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.14] - 2026-12-24
+
+Bu sürüm mağazayı, yığınları ve Compose dosyalarının denetimini ele alır: açılır açılmaz çöken bir sürüm artık başarılı sayılmaz, yarıda kalan güncelleme geri alınır, uzun süren imaj indirme durdurulabilir ve bir Compose dosyasının sunucudan isteyebilecekleri daha sıkı sınırlanır.
+
+### Güvenlik
+
+- Yığın ve mağaza şablonu dosyalarında izin verilen ayarlar artık tek tek sayılır; panelin tanımadığı bir ayar, adıyla reddedilir. Önceden yalnızca bilinen tehlikeli ayarlar reddediliyor, Compose'un yeni sürümleriyle gelen ayarlar denetlenmeden geçiyordu; bunların bir bölümü kapsayıcıya ya da derlemeye sunucuda root yetkisine denk izinler verebiliyordu. Derleme ayarları, başlangıç kancaları ve görevler de servislerle aynı kurallardan geçer.
+- Bir yığın dosyası başka dosyaları (`include`, `extends`) yalnızca kendi klasöründen alabilir; uzak adresler, klasör dışındaki yollar ve klasör dışını gösteren bağlantılar reddedilir. Yığın, denetlenen dosyanın kendisinden başlatılır; denetim ile başlatma arasında değişen bir dosya artık çalıştırılmaz.
+- Sunucunun ağını bir ağ tanımı üzerinden isteyen, sunucudaki bir klasörü ya da diski birim tanımı üzerinden bağlayan ve panelin yönettiği bir veritabanının birimini kullanan dosyalar reddedilir.
+- Mağazadaki güvenlik incelemesi artık ajanın kurulumda uyguladığı kurallarla ve dosyanın Compose tarafından çözülmüş hâli üzerinden yapılır. Önceden satır satır okunuyor, tek satırda ya da çapa ile yazılmış bir ayar hiç gösterilmiyordu. Okunamayan bölüm “okunamadı” diye belirtilir; başka bir uygulamanın birimini ya da ağını kullanan ve imajı özetle sabitlenmemiş şablonlar da listelenir.
+
+Başkasının yazdığı şablonları ya da Compose dosyalarını kuran herkesin güncellemesi önerilir. Güncelleyin.
+
+### Eklenenler
+
+- **Yığın ve mağaza işleri durdurulabilir.** Yığın başlatma ve güncelleme, mağaza kurulumu ve güncellemesi, kapsayıcı oluşturma ve imaj indirme işleri sırada beklerken ve imajlar inerken **Durdur** ile bırakılabilir. Kapsayıcılar değişmeye başladıktan sonra iş durdurulamaz; böylece yığın yarı yeni yarı eski kalmaz.
+- **Elle düzenlenmiş dosya uyarısı.** Mağazadan kurulan bir uygulamanın Compose dosyası sonradan düzenlenmişse, sürüm güncellemesi penceresi bunu söyler ve şimdiki dosya ile şablonun yeni dosyası arasındaki farkı gösterir. Güncellenen dosya ve `.env`, yığının klasöründe `.previous` uzantısıyla saklanır.
+
+### Değiştirilenler
+
+- Bir yığın başlatıldıktan sonra servisleri kısa süre izlenir: açılıp kapanan, hatayla çıkan ya da sağlık denetiminden geçemeyen servis işi başarısız yapar ve son satırları iş günlüğüne yazılır. Önceden kapsayıcılar başlatılır başlatılmaz iş “tamamlandı” oluyordu; birkaç saniye sonra çöken yeni sürüm başarılı görünüyor, mağaza güncellemesinin geri dönüşü de devreye girmiyordu. İşini bitirip kapanan servis başarılı sayılır.
+- Mağaza güncellemesi yeni sürümün imajlarını uygulama çalışırken indirir; dosyalar ancak imajlar hazır olunca yazılır. Kesinti kısalır ve indirme sırasında vazgeçilirse hiçbir şey değişmemiş olur.
+- Aynı sürümün yalnızca imajlarını yenileyen güncelleme, yığının dosyasına dokunmaz. Önceden dosya her güncellemede şablondan baştan yazılıyor, elle eklenen port, birim ya da sınırlar uyarısız siliniyordu.
+- İmaj indirme ve derleme, başlatmadan önce ayrı adımlar olarak çalışır ve toplam süre yerine hareketsizlikle sınırlanır: çıktı geldikçe iş sürer, 15 dakika hiç çıktı gelmezse durdurulur. Önceden 30 dakikayı aşan indirme ya da derleme, yığını yarım bırakarak kesiliyordu.
+- Verisi bırakılarak kaldırılan bir mağaza uygulamasının parolaları panelde saklanır; aynı şablon aynı adla yeniden kurulduğunda uygulama eski parolalarıyla kurulur ve verisine erişir. Önceden yeni parolalar üretiliyor, uygulama eski veritabanına bağlanamıyordu. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler ve parolaları sorar.
+- Docker › Yığınlar sekmesinden silinen bir mağaza uygulamasının sitesi ve mağaza kaydı da birlikte kaldırılır. Mağaza kurulumu ya da güncellemesi sürerken aynı yığına başka bir iş verilemez.
+
+### Düzeltilenler
+
+- Panel bir mağaza güncellemesinin ortasında kapanırsa yığın yarım kalıyor, sonraki denemede bu yarım hâl “önceki sürüm” sayılıyordu. Geri dönüş bilgisi artık hiçbir şey değişmeden önce kaydedilir; panel açılışta yarıda kalan güncellemeyi önceki sürüme ve önceki imajlara döndürür ve bunu bildirir.
+- Ağır işler sırası doluyken başlatılan mağaza kurulumu ya da yığın oluşturma, çalışmayan bir yığın, boş bir site ve kimseye gösterilmemiş parolalar bırakıyordu. Sıra doluysa artık hiçbir şey oluşturulmaz; başlatılamayan işin oluşturdukları geri alınır.
+- Aynı adla aynı anda gönderilen iki kurulumdan ikincisi, ilkinin parola dosyasını kendi parolalarıyla değiştirip hata veriyordu; kapsayıcılar panelin kaydetmediği parolalarla kuruluyordu. Ad artık dosyalar yazılmadan önce ayrılır ve var olan dosyanın üzerine yazılmaz.
+
 ## [1.62.13] - 2026-12-24
 
 Bu sürüm Docker'ı, panelin yönettiği veritabanlarını ve ağ ayarlarını ele alır: yarıda kalan ya da iptal edilen bir işlemden sonra panel kaydı ile sunucu aynı kalır, aynı veritabanında iki iş birbirini bozmaz, veritabanlarına ve uzak disklere bellek sınırı gelir.

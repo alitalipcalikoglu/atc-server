@@ -441,7 +441,9 @@ async function runStack(
 	const starts = verb === 'update' || verb === 'up';
 	if (fake() || !starts) noStop();
 	if (fake()) {
-		emit(`docker compose -p ${row.name} ${verb}${removeVolumes ? ' -v' : ''}`);
+		// the same steps the real run writes down
+		for (const step of starts ? ['pull', 'build', 'up'] : [verb])
+			emit(`docker compose -p ${row.name} ${step}${removeVolumes ? ' -v' : ''}`);
 		fakeStack(row.name, verb, emit, removeVolumes);
 		return { ok: true };
 	}

@@ -25,6 +25,7 @@ async function setCode(dialog: Locator, name: string, text: string): Promise<voi
 function cleanUp(): void {
 	withDb((db) => {
 		db.prepare(`delete from store_install`).run();
+		db.prepare(`delete from store_kept`).run();
 		db.prepare(`delete from store_template`).run();
 		db.prepare(`delete from stack where name like 'e2e-store%'`).run();
 		db.prepare(`delete from site where domains like '%store.e2e.test%'`).run();
@@ -205,6 +206,108 @@ ownTest(
 				.filter((a) => a.startsWith('store.'))
 				.slice(-2)
 		).toEqual(['store.install', 'store.remove']);
+	}
+);
+
+// audit 2026-12-23: an app removed with its data kept came back with new passwords its data did
+// not know, and an update replaced a file edited by hand without a word
+ownTest(
+	'an app removed with its data kept comes back with its passwords, and an edited file is shown before an update',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake engine state');
+		const { page } = own;
+		cleanUp();
+		const dialog = page.getByRole('dialog');
+		const job = page.getByTestId('job-dialog');
+		const result = page.getByTestId('store-result');
+		const install = async () => {
+			await page.goto('/store');
+			await page
+				.getByTestId('store-item')
+				.filter({ hasText: 'Grafana' })
+				.getByRole('button', { name: 'Kur…' })
+				.click();
+			await dialog.getByLabel('Yığın adı').fill('e2e-store-kept');
+			await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+			await expect(job).toContainText('Tamamlandı');
+			await job.getByRole('button', { name: 'Kapat' }).click();
+			await expect(result).toContainText('Grafana kuruldu');
+		};
+		const answers = () =>
+			withDb(
+				(db) =>
+					db
+						.prepare(`select values_enc v from store_install where stack = 'e2e-store-kept'`)
+						.get() as {
+						v: string;
+					}
+			).v;
+		const installed = row(page, 'store-install-row', 'stack', 'e2e-store-kept');
+		const remove = async (data: boolean) => {
+			await page.goto('/store?tab=installed');
+			await rowMenu(installed, 'Kaldır…');
+			const confirm = page.getByRole('alertdialog');
+			await expect(confirm).toContainText('parolaları panelde saklanır');
+			if (data) await confirm.getByRole('switch', { name: 'Verileri de sil' }).click();
+			await confirm.getByRole('button', { name: 'Kaldır', exact: true }).click();
+			await expect(job).toContainText('Tamamlandı');
+			await job.getByRole('button', { name: 'Kapat' }).click();
+			await expect(installed).toHaveCount(0);
+		};
+
+		await install();
+		await expect(result.getByTestId('store-result-kept')).toHaveCount(0);
+		await expect(result).toContainText('Üretilen parolalar bir daha gösterilmez');
+		await result.getByRole('button', { name: 'Parolaları aldım, kapat' }).click();
+		const first = answers();
+		await remove(false);
+		expect(withDb((db) => db.prepare(`select stack, values_enc v from store_kept`).all())).toEqual([
+			{ stack: 'e2e-store-kept', v: first }
+		]);
+
+		// the same template under the same name: the passwords of the data that stayed
+		await install();
+		await expect(result.getByTestId('store-result-kept')).toContainText(
+			'o verinin parolalarıyla kuruldu'
+		);
+		await expect(result).not.toContainText('Üretilen parolalar bir daha gösterilmez');
+		await result.getByRole('button', { name: 'Kapat', exact: true }).click();
+		expect(withDb((db) => db.prepare(`select count(*) n from store_kept`).get())).toEqual({ n: 0 });
+
+		// an older version whose file is not the one the panel wrote
+		withDb((db) =>
+			db
+				.prepare(
+					`update store_install set version = '0.0.1', file_hash = 'edited' where stack = 'e2e-store-kept'`
+				)
+				.run()
+		);
+		await page.goto('/store?tab=installed');
+		await rowMenu(installed, 'Güncelle…');
+		await expect(dialog.getByTestId('store-update-edited')).toContainText(
+			'Dosya elle değiştirilmiş'
+		);
+		await expect(dialog.getByTestId('store-update-edited')).toContainText('.previous');
+		await expect(dialog.getByTestId('diff-view')).toBeVisible();
+		await noHorizontalOverflow(page);
+		await dialog.getByRole('button', { name: 'Güncelle', exact: true }).click();
+		await expect(job).toContainText('docker compose -p e2e-store-kept up');
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		// the file is the panel's own again: the next update asks nothing
+		expect(
+			withDb(
+				(db) =>
+					db
+						.prepare(
+							`select file_hash h, pending_update p from store_install where stack = 'e2e-store-kept'`
+						)
+						.get() as { h: string; p: string | null }
+			)
+		).toMatchObject({ h: expect.stringMatching(/^[0-9a-f]{64}$/), p: null });
+
+		await remove(true);
+		expect(withDb((db) => db.prepare(`select count(*) n from store_kept`).get())).toEqual({ n: 0 });
 	}
 );
 

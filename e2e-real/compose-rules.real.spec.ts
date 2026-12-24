@@ -39,7 +39,7 @@ const compose = (
 		{ project: PROJECT, dir, file: 'compose.yaml', verb, removeVolumes: true, ...more },
 		{
 			timeoutMs: 300_000,
-			onEvent: (_e, data) => onLine?.(String((data as { line?: unknown }).line ?? ''))
+			onEvent: (_e, data) => onLine?.((data as { line?: string }).line ?? '')
 		}
 	);
 const refused = async (files: Record<string, string>): Promise<string> => {
@@ -107,7 +107,7 @@ describe('a stack on the real Docker Compose', () => {
 		await new Promise((r) => setTimeout(r, 4000));
 		const { services = [] } = await compose(dir, 'ps');
 		const by = Object.fromEntries(services.map((s) => [s.service, s]));
-		expect(by.loop!.restarts).toBeGreaterThan(0);
+		expect(by.loop?.restarts).toBeGreaterThan(0);
 		expect(by.once).toMatchObject({ state: 'exited', exitCode: 4, restarts: 0 });
 		expect(by.done).toMatchObject({ state: 'exited', exitCode: 0 });
 		await compose(dir, 'down');
