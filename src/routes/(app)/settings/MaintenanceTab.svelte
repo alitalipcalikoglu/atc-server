@@ -12,6 +12,7 @@
 		LOG_LIMITS,
 		NIGHTLY_JOBS,
 		RELEASE_LIMIT,
+		CACHE_LIMIT,
 		RECORD_KINDS,
 		RECORD_LIMITS,
 		type LogKind,
@@ -255,6 +256,17 @@
 				max={RELEASE_LIMIT.max}
 				value={fieldValue(RELEASE_LIMIT.field)}
 				error={form?.fieldErrors?.[RELEASE_LIMIT.field]}
+			/>
+			<NumberField
+				id="mt-appCacheMb"
+				name={CACHE_LIMIT.field}
+				label={m.maintenance_field_app_cache()}
+				help={m.maintenance_help_app_cache()}
+				suffix="MB"
+				min={CACHE_LIMIT.min}
+				max={CACHE_LIMIT.max}
+				value={fieldValue(CACHE_LIMIT.field)}
+				error={form?.fieldErrors?.[CACHE_LIMIT.field]}
 			/>
 		</FieldGroup>
 		<FieldGroup

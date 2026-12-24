@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { settingSchemas } from '#lib/server/settings.js';
-import { DAY_TIME, dailyCron, LOG_LIMITS, RECORD_LIMITS, RELEASE_LIMIT } from './maintenance.js';
+import {
+	CACHE_LIMIT,
+	DAY_TIME,
+	dailyCron,
+	LOG_LIMITS,
+	RECORD_LIMITS,
+	RELEASE_LIMIT
+} from './maintenance.js';
 
 describe('maintenance settings', () => {
 	it('keeps the form limits and the setting schema the same', () => {
@@ -9,7 +16,8 @@ describe('maintenance settings', () => {
 		for (const l of [
 			...Object.values(RECORD_LIMITS),
 			...Object.values(LOG_LIMITS).flat(),
-			RELEASE_LIMIT
+			RELEASE_LIMIT,
+			CACHE_LIMIT
 		]) {
 			const ok = (v: number) => schema.safeParse({ [l.field]: v }).success;
 			expect([l.min - 1, l.min, l.max, l.max + 1].map(ok), l.field).toEqual([

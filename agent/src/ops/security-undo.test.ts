@@ -29,6 +29,8 @@ const host = vi.hoisted(() => ({
 		tagged: [] as { action: 'allow' | 'deny'; port: number; proto: 'tcp'; iface?: string }[]
 	}
 }));
+// the files of the system are somewhere else here: written through the stand-in below
+vi.mock('../os/system-file.ts', () => import('../os/system-file.fake.ts'));
 vi.mock('node:fs/promises', async (actual) => {
 	const real = await actual<typeof import('node:fs/promises')>();
 	// what belongs to the system is in the folder of the test

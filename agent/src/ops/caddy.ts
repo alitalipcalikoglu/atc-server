@@ -1,5 +1,6 @@
 // Caddy admin API over its root-only Unix socket. The panel generates the whole JSON config; the agent
 // loads it (atomic) and persists it to /etc/caddy/atc.json so a Caddy restart comes back with the same config.
+import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
 import { X509Certificate } from 'node:crypto';
 import {
@@ -172,11 +173,7 @@ async function caddyGid(): Promise<number> {
 
 /** Writes a file readable by root and Caddy only, atomically. */
 async function writePrivate(path: string, body: string, gid: number): Promise<void> {
-	const tmp = `${path}.tmp`;
-	await writeFile(tmp, body, { mode: 0o640 });
-	await chown(tmp, 0, gid);
-	await chmod(tmp, 0o640);
-	await rename(tmp, path);
+	await writeDurable(path, body, { mode: 0o640, uid: 0, gid });
 }
 
 defineOp('caddy.certs.sync', async ({ files }) => {

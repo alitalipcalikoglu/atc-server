@@ -2,6 +2,7 @@
 // through execFile with argv arrays; the lockout guards (SSH allowed before the firewall starts, no
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
+import { writeDurable } from '../os/system-file.ts';
 import { mkdir, readdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
@@ -342,10 +343,7 @@ export async function keepSomebodyIn(change: SshChange): Promise<void> {
 }
 
 async function writeRootFile(path: string, content: string, mode = 0o644): Promise<void> {
-	const tmp = `${path}.tmp`;
-	await writeFile(tmp, content, { mode });
-	await chmod(tmp, mode);
-	await rename(tmp, path);
+	await writeDurable(path, content, { mode });
 }
 
 // ---- users (extra) -----------------------------------------------------------------------------

@@ -1,9 +1,9 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { replaceSystemFile, rewriteSystemFile } from './system-file.ts';
+import { replaceSystemFile, rewriteSystemFile, writeDurable } from './system-file.ts';
 
 let dir: string;
 beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-sysfile-'))));
@@ -41,4 +41,29 @@ it('does not write at all when what is there cannot be read', async () => {
 		(p) => readFile(p, 'utf8')
 	);
 	expect(readFileSync(path, 'utf8')).toBe('UUID=1 / ext4 defaults 0 1\nmore\n');
+});
+
+// audit 2026-12-23: settings, keys and certificates were renamed into place without being forced
+// to the disk; a power cut could leave the name on an empty file
+it('forces the content to the disk before the name, and the folder after it', async () => {
+	const path = join(dir, 'panel.env');
+	writeFileSync(path, 'APP_KEY=old\n', { mode: 0o600 });
+	const order: string[] = [];
+	const probe = await open(path, 'r');
+	const proto = Object.getPrototypeOf(probe) as { sync: () => Promise<void> };
+	await probe.close();
+	const sync = proto.sync;
+	proto.sync = function (this: unknown) {
+		order.push(readdirSync(dir).length === 2 ? 'file' : 'folder');
+		return sync.call(this);
+	};
+	try {
+		await writeDurable(path, 'APP_KEY=new\n', { mode: 0o600 });
+	} finally {
+		proto.sync = sync;
+	}
+	// first with the new file still beside the old one, then with only the file in the folder
+	expect(order).toEqual(['file', 'folder']);
+	expect(readFileSync(path, 'utf8')).toBe('APP_KEY=new\n');
+	expect(statSync(path).mode & 0o7777).toBe(0o600);
 });

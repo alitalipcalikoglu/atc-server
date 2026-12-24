@@ -3,6 +3,7 @@
 // back. The timer runs this program a second time (`--undo <area>`), so it needs no agent that is
 // up: one that crashed, hangs or is being updated does not leave the server shut. After a restart
 // of the server the timer is gone and the agent, as it starts, does what is due or sets it again.
+import { writeDurable } from './os/system-file.ts';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -44,8 +45,7 @@ async function read<T>(path: string): Promise<T | null> {
 async function write(path: string, value: unknown): Promise<void> {
 	await mkdir(dir(), { recursive: true, mode: 0o700 });
 	// the state from before may hold what only root reads (the rules of the firewall)
-	await writeFile(`${path}.tmp`, JSON.stringify(value), { mode: 0o600 });
-	await rename(`${path}.tmp`, path);
+	await writeDurable(path, JSON.stringify(value), { mode: 0o600 });
 }
 
 /** How the earlier state of an area is put back; each area says so where its changes are made. */

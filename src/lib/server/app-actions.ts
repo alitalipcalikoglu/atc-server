@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { cacheInUse, clearCaches } from '#lib/server/app-caches.js';
 import { retryPausedNow } from '#lib/server/backup-pause.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
@@ -633,6 +634,17 @@ export async function deleteFailedReleasesAction(event: RequestEvent): Promise<A
 	});
 }
 
+/** Empties what the package managers keep in the folder of the app between deploys. */
+export async function clearCacheAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	return guarded(event, 'clearCache', row.id, async () => {
+		// a build reads the caches while it fills them
+		if (cacheInUse(row)) throw new Error(m.apps_deploy_running());
+		return { bytes: await clearCaches(row) };
+	});
+}
+
 /** Removes the release directories no deploy record points at (interrupted runs' leftovers). */
 export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
@@ -715,9 +727,10 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 				async (emit, signal) => {
 					await dropDeployKey(row);
 					await dropHook('app', row.id, appSource(row));
+					// before the record goes: a mirror that stays is deleted with the next try
+					await removeMirror(row.id, agent);
 					await destroyApp(row, undefined, undefined, { emit, signal });
 					void retryPausedNow();
-					await removeMirror(row.id, agent);
 					fakeSetProcess(pm2Name(row.id), null);
 					// the app's scheduled tasks went with its row; their timers go too
 					await syncTasks().catch(() => undefined);

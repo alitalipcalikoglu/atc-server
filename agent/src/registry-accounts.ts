@@ -2,6 +2,7 @@
 // the agent, which keeps it in a file only root reads; what needs a login takes it from here: the
 // engine's pulls (X-Registry-Auth), `docker compose` (a DOCKER_CONFIG of its own) and the checks for
 // new versions. A login never appears in an argument or an environment variable.
+import { writeDurable } from './os/system-file.ts';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -38,10 +39,7 @@ export function registryOf(image: string): string {
 
 async function writePrivate(path: string, text: string): Promise<void> {
 	await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-	const tmp = `${path}.new`;
-	await writeFile(tmp, text, { mode: 0o600 });
-	await chmod(tmp, 0o600);
-	await rename(tmp, path);
+	await writeDurable(path, text, { mode: 0o600 });
 }
 
 export async function saveAccounts(

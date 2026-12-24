@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { removeGone } from '#lib/server/remove-files.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { removeRule } from '#lib/server/vpn/store.js';
 import { removeUsage } from '#lib/server/usage.js';
@@ -663,16 +664,10 @@ export async function destroyApp(
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
 		.catch(() => undefined);
 	emit(`deleting ${row.dir}`);
-	// stopped here, the record stays: deleting the app again finishes the work
-	await a
-		.call(
-			'fs.delete',
-			{ paths: [row.dir], recursive: true },
-			{ timeoutMs: UNLIMITED_MS, ...(signal ? { signal } : {}) }
-		)
-		.catch((err: unknown) => {
-			if (signal?.aborted) throw err;
-		});
+	// stopped or failed here, the record stays: deleting the app again finishes the work. Only a
+	// folder that is gone counts as deleted; one the disk or the agent kept would otherwise stay
+	// where no page shows it.
+	await removeGone(a, row.dir, { recursive: true, timeoutMs: UNLIMITED_MS, signal });
 	signal?.throwIfAborted();
 	deleteAppRow(row.id, db);
 	emit('removed the record');

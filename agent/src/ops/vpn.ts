@@ -2,6 +2,7 @@
 // only) and the guards that keep VPN-only ports closed to everything but the devices let in. Keys arrive in the
 // request frame and go only into root-only files or stdin: never argv, never the log. Research:
 // docs/research/wireguard.md.
+import { writeDurable } from '../os/system-file.ts';
 import http from 'node:http';
 import { access, mkdir, readFile, rm, writeFile, chmod, rename } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
@@ -46,10 +47,7 @@ export const VPN_TAG = 'atc-vpn';
 type Guard = OpParams<'vpn.apply'>['guards'][number];
 
 async function writeSecretFile(path: string, content: string, mode: number): Promise<void> {
-	const tmp = `${path}.tmp`;
-	await writeFile(tmp, content, { mode });
-	await chmod(tmp, mode);
-	await rename(tmp, path);
+	await writeDurable(path, content, { mode });
 }
 
 const systemctl = (args: string[], okCodes: number[] = [0]) =>
@@ -293,8 +291,7 @@ export const applyDockerGuards = (guards: readonly Guard[]): Promise<void> =>
 async function writeDockerGuards(guards: readonly Guard[]): Promise<void> {
 	const all = portGuards(guards);
 	await mkdir('/var/lib/atc-server', { recursive: true });
-	await writeFile(`${GUARD_STATE}.tmp`, JSON.stringify(all));
-	await rename(`${GUARD_STATE}.tmp`, GUARD_STATE);
+	await writeDurable(GUARD_STATE, JSON.stringify(all));
 	for (const [i, file] of GUARD_RULES.entries())
 		await writeFile(
 			file,

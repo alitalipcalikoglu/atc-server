@@ -29,6 +29,11 @@ export const RECORD_LIMITS: Record<
 
 /** Release folders kept per app and site: the live one and the one before it always stay. */
 export const RELEASE_LIMIT = { field: 'appReleases', min: 2, max: 50, default: 5 } as const;
+/**
+ * What the package managers may keep in the folder of one app; above it the nightly run empties
+ * the caches of that app.
+ */
+export const CACHE_LIMIT = { field: 'appCacheMb', min: 100, max: 102_400, default: 1024 } as const;
 
 /** Log files outside the database: pm2 logs of hosted apps, container logs and the systemd journal. */
 export const LOG_KINDS = ['apps', 'docker', 'journal'] as const;

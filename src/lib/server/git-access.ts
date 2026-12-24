@@ -3,6 +3,7 @@
 // key. The token opens every repository of the account, so it never comes near the app: a user
 // of its own (GIT_USER) fetches into a mirror under /srv/atc-git that the app account can only read, with no git
 // configuration but its own, and the app clones and pulls from that mirror.
+import { removeGone } from '#lib/server/remove-files.js';
 import { appSource, setAppSource, type AppRow, type AppSource } from '#lib/server/apps.js';
 import type { Db } from '#lib/server/db/index.js';
 import type { AgentLike, StepRunner } from '#lib/server/deploy.js';
@@ -16,7 +17,7 @@ import { GIT_USER } from '#lib/shared/agent/ops.js';
 export const MIRRORS_DIR = '/srv/atc-git';
 /** The mirror of a site; a dot never occurs in an app's id. */
 export const siteMirrorId = (id: string) => `site.${id}`;
-const mirrorDir = (id: string) => `${MIRRORS_DIR}/${id}`;
+export const mirrorDir = (id: string) => `${MIRRORS_DIR}/${id}`;
 
 export type GitAccess = {
 	repo: string;
@@ -190,8 +191,9 @@ export async function syncMirror(
 	};
 }
 
+/** Throws when the mirror is there and could not be deleted. */
 export async function removeMirror(id: string, agent: AgentLike): Promise<void> {
-	await agent.call('fs.delete', { paths: [mirrorDir(id)], recursive: true }).catch(() => undefined);
+	await removeGone(agent, mirrorDir(id), { recursive: true });
 }
 
 /** Removes the read-only key older versions added to the app's GitHub repository (best effort). */

@@ -17,6 +17,8 @@ const host = vi.hoisted(() => ({
 const OURS =
 	/^\/(etc\/wireguard|etc\/atc-server|etc\/atc-vpn-guards|etc\/systemd\/system|var\/lib\/atc-server)(\/|$)/;
 
+// the files of the system are somewhere else here: written through the stand-in below
+vi.mock('../os/system-file.ts', () => import('../os/system-file.fake.ts'));
 vi.mock('../exec.ts', () => ({
 	exec: (cmd: string, args: string[], opts: { okCodes?: number[] } = {}) => {
 		const line = [cmd, ...args].join(' ');

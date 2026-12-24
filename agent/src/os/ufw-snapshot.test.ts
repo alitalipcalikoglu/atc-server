@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
 	ran: [] as string[],
 	added: [] as string[]
 }));
+// the files of the system are somewhere else here: written through the stand-in below
+vi.mock('./system-file.ts', () => import('./system-file.fake.ts'));
 vi.mock('node:fs/promises', async (actual) => {
 	const real = await actual<typeof import('node:fs/promises')>();
 	const at = <P>(path: P): P =>

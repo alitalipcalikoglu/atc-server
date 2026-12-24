@@ -140,6 +140,8 @@ export const settingSchemas = {
 		uptimeDays: z.number().int().min(30).max(365).default(30),
 		/** Release folders kept per app and site: the live one and the ones to go back to. */
 		appReleases: z.number().int().min(2).max(50).default(5),
+		/** Caches of the package managers of one app: emptied by the nightly run above this. */
+		appCacheMb: z.number().int().min(100).max(102_400).default(1024),
 		appLogsMaxMb: z.number().int().min(1).max(2048).default(50),
 		appLogsKeep: z.number().int().min(1).max(52).default(7),
 		dockerLogsMaxMb: z.number().int().min(1).max(10_240).default(100),

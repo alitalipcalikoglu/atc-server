@@ -19,7 +19,8 @@ import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
 import { panelRouting } from '#lib/server/panel-routing.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
 import { provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
-import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import { removeGone } from '#lib/server/remove-files.js';
 import { dropHook } from '#lib/server/deploy-hooks.js';
 import {
 	applyCaddy,
@@ -322,17 +323,28 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					if (dropDns) dnsDrop = await dropRecords(parseDomains(previous), emit);
 					// The files go last: a refused config keeps the site and its releases. A proxy or app site
 					// may have been static before, so this does not depend on the kind; most have no directory.
-					await removeMirror(siteMirrorId(previous.id), agent);
-					emit(`deleting ${siteDir(previous.id)}`);
-					await agent
-						.call(
-							'fs.delete',
-							{ paths: [siteDir(previous.id)], recursive: true },
-							{ timeoutMs: UNLIMITED_MS, signal }
-						)
-						.catch((err: unknown) => {
+					// The record is gone by now, so what cannot be deleted is said by name: the job ends
+					// as failed, and the folder can be deleted from the Files page.
+					const left = async (path: string, work: Promise<void>) =>
+						work.catch((err: unknown) => {
 							if (signal.aborted) throw err;
+							throw new Error(
+								`the site is removed, but ${path} could not be deleted and is still on the disk: ${err instanceof Error ? err.message : String(err)}`
+							);
 						});
+					await left(
+						mirrorDir(siteMirrorId(previous.id)),
+						removeMirror(siteMirrorId(previous.id), agent)
+					);
+					emit(`deleting ${siteDir(previous.id)}`);
+					await left(
+						siteDir(previous.id),
+						removeGone(agent, siteDir(previous.id), {
+							recursive: true,
+							timeoutMs: UNLIMITED_MS,
+							signal
+						})
+					);
 				},
 				{ exclusive: true, cancellable: true }
 			)

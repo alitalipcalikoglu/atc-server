@@ -852,6 +852,16 @@ ownTest(
 		await expect(page.getByText('1 klasör silindi')).toBeVisible();
 		await expect(orphans).toHaveCount(0);
 		await expect(page.getByTestId('releases-disk')).toContainText('1 sürüm klasörü');
+		// audit 2026-12-23: what the package managers keep between deploys was neither shown nor
+		// could it be removed from the panel
+		await expect(page.getByTestId('releases-cache')).toContainText('296 MB');
+		await page.getByRole('button', { name: 'Önbelleği temizle…' }).click();
+		await expect(confirm).toContainText('yaklaşık 296 MB yer açılır');
+		await confirm.getByRole('button', { name: 'Temizle', exact: true }).click();
+		await expect(page.getByText('Önbellek temizlendi: 296 MB yer açıldı')).toBeVisible();
+		await expect(page.getByTestId('releases-cache')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Önbelleği temizle…' })).toHaveCount(0);
+		expect(auditActions()).toContain('apps.clearCache');
 		expect(auditActions()).toContain('apps.deleteFailedReleases');
 		expect(auditActions()).toContain('apps.deleteOrphanDirs');
 	}

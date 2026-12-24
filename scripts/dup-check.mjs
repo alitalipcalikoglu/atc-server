@@ -548,6 +548,30 @@ export function checkOsWords(path, text) {
 	);
 }
 
+// loose-rename: a file of the server written beside itself and renamed into place by hand is whole
+// after a crash of the agent, not after a power cut; writeDurable (agent/src/os/system-file.ts)
+// forces the content and the folder to the disk as well.
+const LOOSE_RENAME = /\brename\(\s*(?:tmp\b|`[^`]*\.(?:tmp|new)`)/;
+export function checkDurableWrites(path, text) {
+	const p = norm(path);
+	if (!p.startsWith('agent/src/') || p === 'agent/src/os/system-file.ts' || /\.test\.ts$/.test(p))
+		return [];
+	const lines = text.split(/\r?\n/);
+	return lines.flatMap((line, i) =>
+		LOOSE_RENAME.test(line) && !isComment(line.trim()) && !allowed(lines, i, 'loose-rename')
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'loose-rename',
+						message:
+							'a temporary file renamed into place by hand; use writeDurable (os/system-file.ts)'
+					}
+				]
+			: []
+	);
+}
+
 // notice-literal: what a notification or a channel's reason says is a message (say('id')), shown in
 // the reader's language; a sentence written there stays in one language.
 const NOTICE_LITERAL = /\b(?:title|body|error):\s*(['"`])((?:(?!\1).)*)\1/g;
@@ -653,8 +677,12 @@ export function run(rootDir) {
 	}
 	const agentFiles = [];
 	walk(rootDir, join(rootDir, 'agent/src'), agentFiles);
-	for (const abs of agentFiles.sort())
-		out.push(...checkOsWords(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8')));
+	for (const abs of agentFiles.sort()) {
+		const rel = norm(relative(rootDir, abs));
+		const text = readFileSync(abs, 'utf8');
+		out.push(...checkOsWords(rel, text));
+		out.push(...checkDurableWrites(rel, text));
+	}
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
 		const text = readFileSync(abs, 'utf8');

@@ -3,26 +3,28 @@
 // comes up in emergency mode, with nobody at its console (audit 2026-12-23). So: the whole new text
 // beside the file, forced to the disk, then put in its place in one step.
 import { randomBytes } from 'node:crypto';
-import { open, rename, rm } from 'node:fs/promises';
+import { open, rename, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-/** Replaces `path` with `text` whole or not at all; the mode and owner of the file are kept. */
-export async function replaceSystemFile(path: string, text: string): Promise<void> {
-	const old = await open(path, 'r').then(
-		async (f) => {
-			try {
-				return await f.stat();
-			} finally {
-				await f.close();
-			}
-		},
-		() => null
-	);
+/**
+ * Writes `path` whole or not at all, and so that it is still whole after a power cut: the new text
+ * beside the file, forced to the disk, put in its place in one step, and the folder forced to the
+ * disk too. A rename alone survives a crash of the program, not of the machine: on XFS, or on ext4
+ * mounted with `noauto_da_alloc`, the new name can be on the disk before the content is, and the
+ * file is then empty (audit 2026-12-23: settings, keys and certificates were written that way).
+ */
+export async function writeDurable(
+	path: string,
+	text: string | Buffer,
+	{ mode = 0o644, uid, gid }: { mode?: number; uid?: number; gid?: number } = {}
+): Promise<void> {
 	const fresh = `${path}.atc-${randomBytes(6).toString('hex')}`;
-	const out = await open(fresh, 'wx', old ? old.mode & 0o7777 : 0o644);
+	const out = await open(fresh, 'wx', mode);
 	try {
 		await out.writeFile(text);
-		if (old) await out.chown(old.uid, old.gid);
+		// the mode asked for, whatever the umask of the agent made of it
+		await out.chmod(mode);
+		if (uid !== undefined && gid !== undefined) await out.chown(uid, gid);
 		await out.sync();
 		await out.close();
 		await rename(fresh, path);
@@ -34,6 +36,16 @@ export async function replaceSystemFile(path: string, text: string): Promise<voi
 	// the new name of the file is on the disk too
 	const dir = await open(dirname(path), 'r');
 	await dir.sync().finally(() => dir.close());
+}
+
+/** Replaces `path` with `text` whole or not at all; the mode and owner of the file are kept. */
+export async function replaceSystemFile(path: string, text: string): Promise<void> {
+	const old = await stat(path).catch(() => null);
+	await writeDurable(
+		path,
+		text,
+		old ? { mode: old.mode & 0o7777, uid: old.uid, gid: old.gid } : {}
+	);
 }
 
 /**

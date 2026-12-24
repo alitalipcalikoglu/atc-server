@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { sweepAppCaches } from '#lib/server/app-caches.js';
 import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
 import { keepReserve } from '#lib/server/db/reserve.js';
 import { trimAudit } from '#lib/server/audit.js';
@@ -315,6 +316,11 @@ export function registerMaintenance(db: Db = getDb()): void {
 		} catch (err) {
 			log.warn({ err: (err as Error).message }, 'prepared backup copies not swept');
 		}
+		// what the package managers keep in the folders of the apps, above the limit
+		await sweepAppCaches().then(
+			(r) => r.cleared > 0 && log.info(r, 'caches of package managers emptied'),
+			(err: unknown) => log.warn({ err: (err as Error).message }, 'app caches not looked at')
+		);
 		// opened backups: half ones go, whole ones no record knows are listed again
 		await sweepRestoreFolders().then(
 			(r) => r.removed.length + r.adopted.length > 0 && log.info(r, 'opened backups put in order'),

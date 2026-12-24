@@ -8,6 +8,7 @@
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HistoryIcon from '@lucide/svelte/icons/history';
+	import BrushCleaningIcon from '@lucide/svelte/icons/brush-cleaning';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -57,6 +58,8 @@
 		dirCount: number;
 		dirBytes: number;
 		failed: { records: number; bytes: number };
+		/** What the package managers keep between deploys (apps only). */
+		cacheBytes?: number;
 		orphans: OrphanDir[];
 	};
 
@@ -109,6 +112,10 @@
 	const removeFailed = () =>
 		verbs.run('deleteFailedReleases', {}, (data) =>
 			m.apps_release_failed_deleted({ count: Number(data.records) })
+		);
+	const clearCache = () =>
+		verbs.run('clearCache', {}, (data) =>
+			m.apps_cache_cleared({ size: formatBytes(Number(data.bytes)) })
 		);
 	const removeOrphans = () =>
 		verbs.run('deleteOrphanDirs', {}, (data) =>
@@ -195,6 +202,11 @@
 				size: formatBytes(cleanup.dirBytes)
 			})}
 		</span>
+		{#if cleanup.cacheBytes}
+			<span data-testid="releases-cache">
+				{m.apps_cache_total({ size: formatBytes(cleanup.cacheBytes) })}
+			</span>
+		{/if}
 	{/if}
 {/snippet}
 {#snippet releaseTools()}
@@ -210,6 +222,16 @@
 			})}
 			confirmLabel={m.apps_release_delete_confirm()}
 			onconfirm={() => removeFailed()}
+		/>
+	{/if}
+	{#if cleanup?.cacheBytes}
+		<ConfirmButton
+			iconComponent={BrushCleaningIcon}
+			label={m.apps_cache_clear()}
+			title={m.apps_cache_clear_title()}
+			description={m.apps_cache_clear_desc({ size: formatBytes(cleanup.cacheBytes) })}
+			confirmLabel={m.apps_cache_clear_confirm()}
+			onconfirm={() => clearCache()}
 		/>
 	{/if}{/snippet}
 <SectionCard title={m.sites_releases_title()} description={releasesDesc} tools={releaseTools}>

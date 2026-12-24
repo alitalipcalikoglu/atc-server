@@ -1,5 +1,6 @@
 // ufw, the firewall of Ubuntu and Debian. `--force` skips its question; rule numbers shift after
 // every change, so they are read again right before a deletion.
+import { writeDurable } from './system-file.ts';
 import { chmod, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { exec } from '../exec.ts';
@@ -271,8 +272,7 @@ async function readTagged(tag: string): Promise<TaggedRule[] | null> {
 async function writeTagged(tag: string, rules: readonly TaggedRule[]): Promise<void> {
 	const path = taggedState(tag);
 	await mkdir(dirname(path), { recursive: true });
-	await writeFile(`${path}.tmp`, JSON.stringify(rules));
-	await rename(`${path}.tmp`, path);
+	await writeDurable(path, JSON.stringify(rules));
 }
 
 const run = (args: readonly string[], timeoutMs = 30_000) => exec('ufw', args, { timeoutMs });

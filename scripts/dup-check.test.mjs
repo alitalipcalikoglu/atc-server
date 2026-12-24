@@ -9,6 +9,7 @@ import {
 	checkMessageKeys,
 	checkNoticeText,
 	checkOsWords,
+	checkDurableWrites,
 	checkSource,
 	run
 } from './dup-check.mjs';
@@ -534,6 +535,18 @@ describe('checkSource() unit cases', () => {
 		const text = (value) => checkMessageKeys('messages/tr.json', `\t"a": "${value}"`).length;
 		assert.equal(text("Ubuntu'nun yamaları"), 1);
 		assert.equal(text('Sistemin yamaları'), 0);
+	});
+
+	test('loose-rename: a file put in place by hand is not on the disk after a power cut', () => {
+		const rules = (path, text) => checkDurableWrites(path, text).map((f) => f.rule);
+		assert.deepEqual(rules('agent/src/ops/a.ts', 'await rename(tmp, path);'), ['loose-rename']);
+		assert.deepEqual(rules('agent/src/a.ts', 'await rename(`${path}.tmp`, path);'), [
+			'loose-rename'
+		]);
+		assert.deepEqual(rules('agent/src/os/system-file.ts', 'await rename(tmp, path);'), []);
+		assert.deepEqual(rules('agent/src/ops/a.test.ts', 'await rename(tmp, path);'), []);
+		assert.deepEqual(rules('agent/src/ops/a.ts', 'await rename(from, to);'), []);
+		assert.deepEqual(rules('src/lib/a.ts', 'await rename(tmp, path);'), []);
 	});
 
 	test('notice-literal: notifications and their reasons come from messages', () => {

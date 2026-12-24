@@ -1,6 +1,7 @@
 // Scheduled tasks: each is a systemd service (the command, as its user, in the background-work
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
+import { writeDurable } from '../os/system-file.ts';
 import {
 	chmod,
 	chown,
@@ -403,10 +404,10 @@ defineOp('tasks.crontabDisable', async (p) => {
 	lines[p.line - 1] = `# moved to ATC Server (Server > Scheduled tasks): ${p.text}`;
 	const st = await stat(p.file);
 	// a new file renamed over the old one: cron sees the directory change and reads it again
-	const tmp = `${p.file}.atc-tmp`;
-	await writeFile(tmp, lines.join('\n'));
-	await chmod(tmp, st.mode & 0o7777);
-	await chown(tmp, st.uid, st.gid);
-	await rename(tmp, p.file);
+	await writeDurable(p.file, lines.join('\n'), {
+		mode: st.mode & 0o7777,
+		uid: st.uid,
+		gid: st.gid
+	});
 	return {};
 });

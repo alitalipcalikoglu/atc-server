@@ -1,3 +1,4 @@
+import { cacheUsage } from '#lib/server/app-caches.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { releaseWrites } from '#lib/server/release-writes.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
@@ -8,6 +9,7 @@ import {
 	checkAction,
 	deleteAppAction,
 	deleteFailedReleasesAction,
+	clearCacheAction,
 	deleteOrphanDirsAction,
 	deleteReleaseAction,
 	deployAction,
@@ -85,7 +87,7 @@ export const load: PageServerLoad = async (event) => {
 	const none = Promise.resolve(null);
 	const work = currentRoot(row);
 	const listing = appProcessList(row).catch(() => undefined);
-	const [list, releaseDirs, files, config, scripts, writes, disk] = await Promise.all([
+	const [list, releaseDirs, files, config, scripts, writes, disk, cacheBytes] = await Promise.all([
 		listing,
 		// what the deploys left on disk: sizes per release, leftovers without a record, failed attempts
 		tab === 'releases' ? listReleaseDirs(row.dir).catch(() => []) : Promise.resolve([]),
@@ -95,7 +97,9 @@ export const load: PageServerLoad = async (event) => {
 		// the Deploy tab lists the release's package.json scripts with a run button each
 		tab === 'deploy' && work ? listPackageScripts(work) : Promise.resolve([]),
 		tab === 'overview' ? releaseWrites(row).catch(() => []) : Promise.resolve([]),
-		(tab === 'overview' || tab === 'settings') && row.diskLimitMb ? userDiskUse(row.user) : none
+		(tab === 'overview' || tab === 'settings') && row.diskLimitMb ? userDiskUse(row.user) : none,
+		// what the package managers keep between deploys; unknown is shown as nothing to clear
+		tab === 'releases' ? cacheUsage(row).catch(() => 0) : Promise.resolve(0)
 	]);
 	const p = list === undefined ? undefined : aggregateProcesses(list);
 	const source = appSource(row);
@@ -186,6 +190,7 @@ export const load: PageServerLoad = async (event) => {
 						dirCount: releaseDirs.length,
 						dirBytes: totalBytes(releaseDirs),
 						failed: { records: failed.length, bytes: totalBytes(releaseDirs, failedDirs) },
+						cacheBytes,
 						orphans: orphanDirs(releaseDirs, allDeploys, row.currentRelease)
 					}
 				: null,
@@ -232,6 +237,7 @@ export const actions: Actions = {
 	rollback: rollbackAction,
 	deleteRelease: deleteReleaseAction,
 	deleteFailedReleases: deleteFailedReleasesAction,
+	clearCache: clearCacheAction,
 	deleteOrphanDirs: deleteOrphanDirsAction,
 	process: processAction,
 	flush: flushAction,

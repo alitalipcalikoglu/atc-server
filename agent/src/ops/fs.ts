@@ -371,6 +371,9 @@ export async function writeChecked(
 				await file.writeFile(data);
 				await between?.(join(dirname(path), tmp));
 				if (existing) await file.chown(Number(existing.uid), Number(existing.gid));
+				// on the disk before it gets the name: a power cut must not leave the name on an
+				// empty file (audit 2026-12-23)
+				await file.sync();
 				ours = await file.stat({ bigint: true });
 			} finally {
 				await file.close();
@@ -384,6 +387,7 @@ export async function writeChecked(
 				);
 			stillAsRead(path, await lstat(held(dir, name), { bigint: true }).catch(() => null), opts);
 			await rename(held(dir, tmp), held(dir, name));
+			await dir.sync().catch(() => undefined);
 		} catch (e) {
 			if (made) await rm(held(dir, tmp), { force: true }).catch(() => undefined);
 			throw e instanceof AgentError ? e : fsError(e, path);

@@ -1,6 +1,7 @@
 // The panel's own configuration lives in /etc/atc-server/panel.env, owned by root. Changing the
 // domain or TLS mode from the UI therefore goes through the agent: rewrite the three keys in place
 // (atomic temp + rename, other keys and comments untouched) and restart the panel a moment later.
+import { replaceSystemFile } from '../os/system-file.ts';
 import {
 	readFile,
 	writeFile,
@@ -95,12 +96,8 @@ defineOp('panel.config.set', async ({ domain, tls, fallbackHost }) => {
 		DOMAIN: domain ?? '',
 		SESSION_SECURE: String(tls)
 	});
-	const st = await stat(PANEL_ENV_FILE);
-	const tmp = `${PANEL_ENV_FILE}.tmp`;
-	await writeFile(tmp, next, { mode: st.mode & 0o777 });
-	await chown(tmp, st.uid, st.gid).catch(() => undefined);
-	await chmod(tmp, st.mode & 0o777);
-	await rename(tmp, PANEL_ENV_FILE);
+	// the file holds the key every stored secret is encrypted with: whole on the disk, or as before
+	await replaceSystemFile(PANEL_ENV_FILE, next);
 	log.info({ origin }, 'panel origin changed');
 	return { ok: true as const, origin };
 });

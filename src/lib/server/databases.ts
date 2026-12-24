@@ -1,6 +1,7 @@
 // Panel-managed databases: one container per instance on the `atc` bridge network, data in a named
 // volume, credentials generated here and kept encrypted. Host (pm2) apps reach an instance through a
 // loopback port; docker apps by container name. Research and image notes: docs/research/docker.md.
+import { removeGone } from '#lib/server/remove-files.js';
 import { fake } from '#lib/server/fake.js';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
@@ -1643,8 +1644,8 @@ export async function deleteDump(
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
-	if (!fake())
-		await a.call('fs.delete', { paths: [dump.path], recursive: false }).catch(() => undefined);
+	// the record goes only with its file: a dump the disk or the agent kept stays listed
+	if (!fake()) await removeGone(a, dump.path, { recursive: false });
 	db.delete(dbDump).where(eq(dbDump.id, dump.id)).run();
 }
 

@@ -54,7 +54,8 @@ import {
 	NIGHTLY_JOBS,
 	RECORD_KINDS,
 	RECORD_LIMITS,
-	RELEASE_LIMIT
+	RELEASE_LIMIT,
+	CACHE_LIMIT
 } from '#lib/maintenance.js';
 import { DEPENDENCY_IDS } from '#lib/deps.js';
 import {
@@ -313,7 +314,8 @@ export const actions: Actions = {
 		const limits = [
 			...RECORD_KINDS.map((k) => RECORD_LIMITS[k]),
 			...LOG_KINDS.flatMap((k) => LOG_LIMITS[k]),
-			RELEASE_LIMIT
+			RELEASE_LIMIT,
+			CACHE_LIMIT
 		];
 		for (const l of limits) {
 			const msg = m.maintenance_range({ min: l.min, max: l.max });
