@@ -161,7 +161,7 @@ describe('a stack on the real Docker Compose', () => {
 		);
 		const env = project({ 'compose.yaml': sleeper('    env_file: [app.env]\n') });
 		symlinkSync(join(base, 'outside.env'), join(env, 'app.env'));
-		await expect(compose(env, 'config')).rejects.toThrow('env_file is a link out of the project');
+		await expect(compose(env, 'config')).rejects.toThrow('app.env: a link out of the project');
 		const dot = project({ 'compose.yaml': sleeper() });
 		symlinkSync(join(base, 'outside.env'), join(dot, '.env'));
 		await expect(compose(dot, 'config')).rejects.toThrow('.env: a link out of the project');

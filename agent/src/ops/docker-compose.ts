@@ -3,7 +3,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
+import { composeDangers, resolveIn } from '../../../src/lib/shared/compose-risk.ts';
 import {
 	composeRefs,
 	parseCompose,
@@ -89,7 +89,12 @@ const RAW_MAX_FILES = 50;
  * resolves anything, because resolving is what fetches a remote file and reads the values of
  * another one. A file that is a link out of the project is one outside it.
  */
-export async function rawDangers(dir: string, files: string[]): Promise<string[]> {
+export async function rawDangers(
+	dir: string,
+	files: string[],
+	/** Filled with the `env_file` entries only the resolved file can place (see `RawRefs.vague`). */
+	vague: string[] = []
+): Promise<string[]> {
 	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
 	const at = (path: string): string => `${root}/${path}`;
 	const shown = (path: string): string =>
@@ -142,6 +147,7 @@ export async function rawDangers(dir: string, files: string[]): Promise<string[]
 			const refs = composeRefs(doc, dirname(path), root);
 			dangers.push(...refs.dangers.map((d) => (path === first ? d : `${shown(path)}: ${d}`)));
 			queue.push(...refs.files);
+			vague.push(...refs.vague);
 			for (const env of refs.envFiles) {
 				const e = await place(env);
 				if (e && 'why' in e) dangers.push(e.why);
@@ -165,8 +171,8 @@ async function strayEnvFiles(config: unknown, dir: string): Promise<string[]> {
 			const v = svc[key];
 			for (const f of Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v]) {
 				const path = typeof f === 'string' ? f : (f as { path?: unknown } | null)?.path;
-				if (typeof path !== 'string' || !path.startsWith('/')) continue;
-				const real = await realpath(path).catch(() => null);
+				if (typeof path !== 'string') continue;
+				const real = await realpath(resolveIn(root, path)).catch(() => null);
 				if (real !== null && !real.startsWith(`${root}/`))
 					out.push(`${name}: ${key} is a link out of the project (${path})`);
 			}
@@ -186,15 +192,16 @@ async function resolvedConfig(
 	args: string[],
 	dir: string,
 	env?: Record<string, string>
-): Promise<{ stdout: string }> {
+): Promise<{ stdout: string; kept: boolean }> {
 	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
-	// nothing says which file it came from. A Compose that does not know the flag reads them as before.
+	// nothing says which file it came from. A Compose that does not know the flag reads them as
+	// before; `kept` says which it was.
 	const read = (flags: string[]) =>
 		exec(DOCKER_BIN, [...args, 'config', '--format', 'json', ...flags], {
 			timeoutMs: 60_000,
 			cwd: dir,
 			...(env ? { env } : {})
-		});
+		}).then((r) => ({ stdout: r.stdout, kept: flags.length > 0 }));
 	return read(['--no-env-resolution'])
 		.catch((e: unknown) => {
 			const said =
@@ -220,8 +227,12 @@ defineOp('docker.compose.review', async ({ yaml, env }) => {
 	const raw: string[] = [];
 	const { docs, error } = parseCompose(yaml);
 	if (error !== null) return { resolved: null, dir: '', raw, error };
-	for (const doc of docs)
+	for (const doc of docs) {
 		if (!standsAlone(doc)) raw.push('takes in other files (include, or extends with a file)');
+		// the files a service is given its values from: named in the file itself, whatever Compose
+		// leaves of them when it resolves it
+		else raw.push(...composeRefs(doc, '/project', '/project').dangers);
+	}
 	if (raw.length) return { resolved: null, dir: '', raw, error: null };
 	const dir = await mkdtemp(join(tmpdir(), 'atc-review-'));
 	try {
@@ -345,9 +356,19 @@ defineOp('docker.compose', async (params, ctx) => {
 	}
 	const env = await composeEnv();
 	// before Compose resolves anything: what the file takes in, and from where
-	const raw = await rawDangers(dir, [file, envFile ?? '.env']);
+	const vague: string[] = [];
+	const raw = await rawDangers(dir, [file, envFile ?? '.env'], vague);
 	if (raw.length) refuse(raw);
 	const cfg = await resolvedConfig(base, dir, env);
+	// this Compose resolved the `env_file` entries away: where a variable names the file, nothing
+	// is left that says which file was read as root
+	if (!cfg.kept && vague.length)
+		refuse(
+			[...new Set(vague)].map(
+				(v) =>
+					`${v}: has a variable in it, and this Docker Compose does not say which file it reads`
+			)
+		);
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(cfg.stdout);

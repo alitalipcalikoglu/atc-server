@@ -61,6 +61,11 @@ export type RawRefs = {
 	files: string[];
 	/** Files whose values are put into the file, resolved: they must be files of the project too. */
 	envFiles: string[];
+	/**
+	 * `env_file` and `label_file` of a service whose path has a variable in it: which file that is,
+	 * only the resolved file says, and only a Compose that leaves these entries in it.
+	 */
+	vague: string[];
 };
 
 /**
@@ -69,7 +74,7 @@ export type RawRefs = {
  */
 export function composeRefs(doc: unknown, fileDir: string, projectDir: string): RawRefs {
 	const root = projectDir.replace(/\/+$/, '') + '/';
-	const out: RawRefs = { dangers: [], files: [], envFiles: [] };
+	const out: RawRefs = { dangers: [], files: [], envFiles: [], vague: [] };
 	const top = dict(doc);
 	const take = (what: string, path: unknown, from: string, kind: 'yaml' | 'env' | 'dir'): void => {
 		const why = strayPath(path, from, root, kind === 'yaml');
@@ -89,6 +94,14 @@ export function composeRefs(doc: unknown, fileDir: string, projectDir: string): 
 	}
 	for (const section of ['services', 'jobs'])
 		for (const [name, raw] of Object.entries(dict(top[section]))) {
+			// Files Compose reads as root and hands to the container. Judged here as well as in the
+			// resolved file: a Compose that resolves them away leaves nothing there to judge.
+			for (const key of ['env_file', 'label_file'])
+				for (const entry of list(dict(raw)[key])) {
+					const path = typeof entry === 'object' && entry !== null ? dict(entry).path : entry;
+					if (typeof path === 'string' && path.includes('$')) out.vague.push(`${name}: ${key}`);
+					else take(`${name}: ${key}`, path, fileDir, 'env');
+				}
 			const ext = dict(raw).extends;
 			// a service of the same file, by its name
 			if (ext === undefined || ext === null || typeof ext === 'string') continue;

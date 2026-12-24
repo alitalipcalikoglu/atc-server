@@ -61,10 +61,34 @@ describe('a Compose file as it is written', () => {
 				`${DIR}/more.yaml`,
 				`${DIR}/base/common.yaml`
 			],
-			envFiles: [`${DIR}/parts/.env`]
+			envFiles: [`${DIR}/parts/.env`],
+			vague: []
 		});
 		// from a file in a folder of the project: its own folder is where its paths start
 		expect(refs('include: [../db.yaml]\n', `${DIR}/parts`).files).toEqual([`${DIR}/db.yaml`]);
+	});
+
+	// found on the CI runner's Compose (1.62.14): one that resolves `env_file` away leaves nothing
+	// in the resolved file to judge, so a file outside the project went into the container
+	it('names the files a service takes its values from', () => {
+		const r = refs(
+			'services:\n  web:\n    env_file: [app.env, { path: conf/web.env, required: false }]\n    label_file: labels.txt\n  db:\n    env_file: ${DB_ENV}\njobs:\n  seed:\n    env_file: seed.env\n'
+		);
+		expect(r.dangers).toEqual([]);
+		expect(r.envFiles).toEqual([
+			`${DIR}/app.env`,
+			`${DIR}/conf/web.env`,
+			`${DIR}/labels.txt`,
+			`${DIR}/seed.env`
+		]);
+		expect(r.vague).toEqual(['db: env_file']);
+		expect(
+			refs('services:\n  web:\n    env_file: /etc/atc-server/panel.env\n    label_file: ../x\n')
+				.dangers
+		).toEqual([
+			'web: env_file: outside the project (/etc/atc-server/panel.env)',
+			'web: label_file: outside the project (../x)'
+		]);
 	});
 
 	it.each([

@@ -1,7 +1,7 @@
 // audit 2026-12-23: a stack's `ports: "8080:80"` was open on every address of the server, past the
 // firewall, while the installation said published ports stay inside. The daemon's `ip` covers its
 // own bridge only; every Compose project has a network of its own.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
 	config: {},
@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
 	readsBack: true,
 	/** What `docker compose pull --help` names. */
 	pullHelp: '--ignore-buildable --policy string',
+	/** Whether the Compose at hand can leave the `env_file` entries in the resolved file. */
+	keepsEnvFiles: true,
 	asked: [] as { args: string[]; input?: string }[],
 	ran: [] as { args: string[]; input?: string }[]
 }));
@@ -45,6 +47,12 @@ function together(config: Stack, second: string): Stack {
 vi.mock('../exec.ts', () => ({
 	exec: (_cmd: string, args: string[], opts: { input?: string } = {}) => {
 		host.asked.push({ args, input: opts.input });
+		if (!host.keepsEnvFiles && args.includes('--no-env-resolution'))
+			return Promise.reject(
+				new AgentError('exec_failed', 'docker exited with 1', {
+					stderr: 'unknown flag: --no-env-resolution'
+				})
+			);
 		if (host.broken && args.includes('config'))
 			return Promise.reject(new Error('yaml: line 4: did not find expected key'));
 		if (args.includes('--help'))
@@ -85,6 +93,11 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
+import { rawDangers } from './docker-compose.ts';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { callOp } from './op-call.ts';
 
 const port = (o: Record<string, unknown>) => ({ mode: 'ingress', protocol: 'tcp', ...o });
@@ -116,6 +129,7 @@ beforeEach(() => {
 	host.overrides = true;
 	host.broken = false;
 	host.readsBack = true;
+	host.keepsEnvFiles = true;
 	host.pullHelp = '--ignore-buildable --policy string';
 	host.asked = [];
 	host.ran = [];
@@ -386,5 +400,48 @@ describe('what is started', () => {
 		host.config = { services: { app: { build: { context: '/srv/stacks/shop/app' } } } };
 		await callOp('docker.compose', { ...call, verb: 'build' });
 		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([['build']]);
+	});
+});
+
+// Found by the real-Docker test on the CI runner (1.62.14): its Compose resolves `env_file` away,
+// so the resolved file had nothing left to judge and a link out of the project was read as root.
+describe('the files a service takes its values from', () => {
+	const made: string[] = [];
+	const project = (compose: string): string => {
+		const base = mkdtempSync(join(tmpdir(), 'atc-compose-test-'));
+		made.push(base);
+		mkdirSync(join(base, 'p'));
+		writeFileSync(join(base, 'p', 'compose.yaml'), compose);
+		writeFileSync(join(base, 'outside.env'), 'SECRET=1\n');
+		return join(base, 'p');
+	};
+	const stack = (dir: string) => ({ ...call, dir, verb: 'config' as const });
+	afterEach(() => {
+		for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+	});
+
+	it('are judged in the file itself: outside the project, or a link out of it', async () => {
+		const out = project('services:\n  web:\n    image: a\n    env_file: ../outside.env\n');
+		expect(await rawDangers(out, ['compose.yaml', '.env'])).toEqual([
+			'web: env_file: outside the project (../outside.env)'
+		]);
+		const linked = project('services:\n  web:\n    image: a\n    env_file: [app.env]\n');
+		symlinkSync(join(linked, '..', 'outside.env'), join(linked, 'app.env'));
+		expect(await rawDangers(linked, ['compose.yaml', '.env'])).toEqual([
+			'app.env: a link out of the project'
+		]);
+		host.keepsEnvFiles = false;
+		await expect(callOp('docker.compose', stack(linked))).rejects.toThrow(
+			'app.env: a link out of the project'
+		);
+	});
+
+	it('named by a variable, only for a Compose that says which file it read', async () => {
+		const dir = project('services:\n  web:\n    image: a\n    env_file: ${ENV_FILE}\n');
+		await expect(callOp('docker.compose', stack(dir))).resolves.toMatchObject({ ok: true });
+		host.keepsEnvFiles = false;
+		await expect(callOp('docker.compose', stack(dir))).rejects.toThrow(
+			'web: env_file: has a variable in it, and this Docker Compose does not say which file it reads'
+		);
 	});
 });
