@@ -20,7 +20,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 type Json = Record<string, unknown>;
 type Server = Json & {
 	routes?: { match?: { host?: string[] }[] }[];
-	automatic_https?: Json & { skip?: string[] };
+	automatic_https?: Json & { skip?: string[]; skip_certificates?: string[] };
 };
 
 /** Caddy's directory name for a domain (`*.example.com` is stored as `wildcard_.example.com`). */
@@ -37,6 +37,8 @@ export function wantsCertificate(config: unknown, domain: string): boolean {
 	return servers(config).some(
 		(s) =>
 			!s.automatic_https?.skip?.includes(domain) &&
+			// a name whose certificate somebody else brings: Caddy makes none, waiting for one is in vain
+			!s.automatic_https?.skip_certificates?.includes(domain) &&
 			(s.routes ?? []).some((r) => (r.match ?? []).some((h) => h.host?.includes(domain)))
 	);
 }

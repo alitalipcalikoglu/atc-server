@@ -39,6 +39,15 @@ describe('caddy configuration helpers', () => {
 		expect(wantsCertificate(config, HOST)).toBe(true);
 		expect(wantsCertificate(null, HOST)).toBe(false);
 	});
+	// audit 2026-12-23: only `skip` was read; a name whose certificate the panel brings was waited for
+	it('knows that Caddy makes no certificate for a name it was told to skip', () => {
+		const skipped = structuredClone(config) as typeof config & {
+			apps: { http: { servers: { atc: { automatic_https: { skip_certificates?: string[] } } } } };
+		};
+		skipped.apps.http.servers.atc.automatic_https.skip_certificates = [HOST];
+		expect(wantsCertificate(config, HOST)).toBe(true);
+		expect(wantsCertificate(skipped, HOST)).toBe(false);
+	});
 	it('names wildcard directories as Caddy does', () => {
 		expect(certDirName('*.a.test')).toBe('wildcard_.a.test');
 	});

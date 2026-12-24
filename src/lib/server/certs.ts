@@ -5,7 +5,9 @@ import { getRules } from '#lib/server/notify/events.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { getJob, runningJob, settled, startJob, type Job } from '#lib/server/jobs.js';
+import { oneAtATime } from '#lib/server/one-at-a-time.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import {
 	applyCaddy,
 	listSites,
@@ -16,7 +18,7 @@ import {
 } from '#lib/server/sites.js';
 import { removeUploadedCert, UPLOADED_ID, uploadedFor } from '#lib/server/uploaded-certs.js';
 import { certStatus } from '#lib/sites.js';
-import { certRows, type CertRow, type TlsDomain } from '#lib/certs.js';
+import { certRows, type CertFile, type CertRow, type TlsDomain } from '#lib/certs.js';
 import type { PanelSite } from '#lib/server/caddy/config.js';
 import {
 	isWildcard,
@@ -24,7 +26,9 @@ import {
 	removeDnsCert,
 	RENEW_DAYS,
 	startWildcardJob,
-	WILDCARD_ID
+	wantedWildcards,
+	WILDCARD_ID,
+	WILDCARD_JOB
 } from '#lib/server/dns/wildcard.js';
 
 export const CERT_JOB = 'caddy.cert';
@@ -62,12 +66,18 @@ export async function listCertRows(): Promise<CertRow[] | null> {
 	});
 }
 
+/**
+ * The agent replaces one certificate at a time and refuses a second call: the calls wait here for
+ * their turn. HTTPS switched on at two sites one after the other ended with the second one's
+ * HTTPS off again, for a refusal no issuer had given (audit 2026-12-23).
+ */
+const certTurn = oneAtATime();
+let certsWaiting = 0;
+
+type Ask = (domain: string, emit: (line: string) => void) => Promise<{ notAfter: string }>;
 /** Asks for a certificate of `domain` and waits for it; rejects with the issuer's reason. */
-async function askCert(
-	domain: string,
-	emit: (line: string) => void
-): Promise<{ notAfter: string }> {
-	return agent.call(
+const askAgent: Ask = (domain, emit) =>
+	agent.call(
 		'caddy.cert.renew',
 		{ domain },
 		{
@@ -77,11 +87,27 @@ async function askCert(
 			}
 		}
 	);
+export function askCert(domain: string, emit: (line: string) => void, ask: Ask = askAgent) {
+	if (certsWaiting > 0) emit(`${domain}: waiting for another certificate to be finished`);
+	certsWaiting++;
+	return certTurn(() => ask(domain, emit)).finally(() => certsWaiting--);
 }
+
+/**
+ * Whether the panel gets the certificate of this name itself (through the DNS provider) instead
+ * of Caddy: the one condition for it, the same the config is made by. A VPN-only site's names are
+ * among them, not only wildcards: asking Caddy for one waited two minutes for a file Caddy was
+ * told not to make, and then switched the site's HTTPS off (audit 2026-12-23).
+ */
+export const panelGets = (domain: string, db: Db = getDb()): boolean =>
+	isWildcard(domain) || wantedWildcards(db).includes(domain);
+
+/** A refusal that says nothing about the certificate: the agent was busy, not the issuer unwilling. */
+const notAboutTheCert = (e: unknown): boolean => e instanceof AgentError && e.code === 'conflict';
 
 export function renewCert(domain: string): Job {
 	if (uploadedFor()(domain)) throw new Error(`${domain} is served with an uploaded certificate`);
-	if (isWildcard(domain)) return startWildcardJob(domain, () => applyCaddy());
+	if (panelGets(domain)) return startWildcardJob(domain, () => applyCaddy());
 	return startJob(
 		`${CERT_JOB}:${domain}`,
 		async (emit) => ({ ok: true, notAfter: (await askCert(domain, emit)).notAfter }),
@@ -93,12 +119,15 @@ export function renewCert(domain: string): Job {
  * Follows the certificates of a site whose HTTPS was just switched on. When one is refused, HTTPS is
  * switched off again: Caddy sends visitors to https, so without a certificate the site would be gone.
  */
-export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
+export function firstCerts(
+	row: Pick<SiteRow, 'id' | 'domains'>,
+	deps: { ask?: Ask; certs?: () => Promise<CertFile[] | null> } = {}
+): Job {
 	const domains = parseDomains(row);
 	return startJob(
 		`${CERT_JOB}:${domains[0]}`,
 		async (emit) => {
-			const { certs } = await getCaddyInfo();
+			const certs = deps.certs ? await deps.certs() : (await getCaddyInfo()).certs;
 			try {
 				for (const domain of domains) {
 					const state = certStatus({
@@ -109,12 +138,24 @@ export function firstCerts(row: Pick<SiteRow, 'id' | 'domains'>): Job {
 						warnDays: getRules().certDays
 					});
 					if (uploadedFor()(domain)) emit(`${domain}: your own certificate is used`);
-					else if (isWildcard(domain))
+					else if (panelGets(domain)) {
 						emit(`${domain}: the certificate is obtained through the DNS provider`);
-					else if (state.kind === 'valid') emit(`${domain} already has a certificate`);
-					else await askCert(domain, emit);
+						// its own job got it started when the site was saved: its result is said here
+						const own = runningJob(`${WILDCARD_JOB}:${domain}`);
+						if (own) {
+							await settled(own.id, 5 * 60_000);
+							emit(
+								getJob(own.id)?.status === 'ok'
+									? `${domain}: the certificate is there`
+									: `${domain}: no certificate yet; the panel tries again by itself`
+							);
+						}
+					} else if (state.kind === 'valid') emit(`${domain} already has a certificate`);
+					else await askCert(domain, emit, deps.ask);
 				}
 			} catch (e) {
+				// the issuer said nothing: HTTPS stays as it was chosen
+				if (notAboutTheCert(e)) throw e;
 				// only for the names it was asked for: domains changed meanwhile keep what was chosen
 				if (setSiteTls(row.id, 'none', undefined, row.domains)) {
 					await applyCaddy();

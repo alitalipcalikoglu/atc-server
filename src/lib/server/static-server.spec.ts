@@ -1,5 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readlinkSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { request } from 'node:http';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -40,6 +48,9 @@ beforeAll(async () => {
 	mkdirSync(join(dir, 'dist/blog/.well-known'));
 	writeFileSync(join(dir, 'dist/blog/.well-known/security.txt'), 'secret');
 	symlinkSync(join(dir, 'secret.txt'), join(dir, 'dist/link.txt'));
+	// larger than what the socket and the stream hold at once: its reading is still going on when
+	// the visitor leaves
+	writeFileSync(join(dir, 'dist/big.bin'), Buffer.alloc(64 * 1024 * 1024));
 	port = await new Promise<number>((done) => {
 		const s = createServer().listen(0, '127.0.0.1', () => {
 			const { port: free } = s.address() as AddressInfo;
@@ -65,6 +76,29 @@ describe('static-server.mjs', () => {
 		expect((await get('/blog?a=1')).headers.location).toBe('/blog/?a=1');
 		expect(String((await get('//blog')).headers.location)).not.toMatch(/^\/\//);
 	});
+	// audit 2026-12-23: a download given up half way left its file open until the process ended
+	it('closes the file of a download the visitor gave up', async () => {
+		const open = () =>
+			readdirSync(`/proc/${server.pid}/fd`).filter((fd) => {
+				try {
+					return readlinkSync(`/proc/${server.pid}/fd/${fd}`).endsWith('/big.bin');
+				} catch {
+					return false;
+				}
+			}).length;
+		for (let i = 0; i < 5; i++)
+			await new Promise<void>((done) => {
+				const req = request({ host: '127.0.0.1', port, path: '/big.bin' }, (res) => {
+					res.once('data', () => {
+						req.destroy();
+						done();
+					});
+				});
+				req.end();
+			});
+		await vi.waitFor(() => expect(open()).toBe(0), { timeout: 5000, interval: 50 });
+	});
+
 	it('never leaves the folder and never shows hidden files', async () => {
 		for (const path of [
 			'/../secret.txt',

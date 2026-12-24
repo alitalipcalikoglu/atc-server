@@ -75,9 +75,11 @@ function send(req, res, status, { file, info }) {
 	}
 	res.writeHead(status, { ...headers, 'content-length': end - start + 1 });
 	if (req.method === 'HEAD' || info.size === 0) return res.end();
-	createReadStream(file, { start, end })
-		.on('error', () => res.destroy())
-		.pipe(res);
+	const body = createReadStream(file, { start, end }).on('error', () => res.destroy());
+	// `pipe` only lets go of the file when the visitor leaves; it stayed open until the process
+	// ended, one for every download given up and every jump in a video
+	res.on('close', () => body.destroy());
+	body.pipe(res);
 }
 
 /**
