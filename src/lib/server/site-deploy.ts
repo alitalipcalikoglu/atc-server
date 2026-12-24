@@ -229,11 +229,28 @@ export async function runSiteDeploy(
 		error = stopped ? 'stopped by the user' : e instanceof Error ? e.message : String(e);
 		emit(`!! ${error}`);
 		status = stopped ? 'cancelled' : 'failed';
-		// the switch is the last thing that can fail: what is served was not touched
-		if (opts.kind !== 'rollback')
-			await agent
-				.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
-				.catch(() => undefined);
+		// The switch is the last thing that can fail, and it can fail after it was made: the
+		// answer lost with the connection. The folder `current` shows is what is served, so the
+		// link is read before the new release is removed (audit 2026-12-23: it was removed
+		// unread, and the site was left without files).
+		if (opts.kind !== 'rollback') {
+			const live = await agent.call('fs.realpath', { paths: [`${dir}/current`] }).then(
+				(r) => r.paths[0] ?? null,
+				() => null
+			);
+			if (live === null)
+				emit('-- the link could not be read: the new release stays, a later deploy removes it');
+			else if (live === releaseDir || live.startsWith(`${releaseDir}/`)) {
+				emit('-- the new release is what is served: the switch had been made');
+				if (!stopped) {
+					status = 'ok';
+					error = null;
+				}
+			} else
+				await agent
+					.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
+					.catch(() => undefined);
+		}
 	}
 	db.update(deploy)
 		.set({ status, finishedAt: now().toISOString(), commit, log: log.join('\n'), error })

@@ -1,3 +1,4 @@
+import { endInterruptedPersists } from '#lib/server/release-writes.js';
 import { sweepSiteLeftovers } from '#lib/server/site-leftovers.js';
 import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
 import { building } from '$app/env';
@@ -174,6 +175,11 @@ if (!building && !preflight) {
 				(r) =>
 					r.removed.length + r.adopted.length > 0 && log.warn(r, 'opened backups put in order'),
 				(err: unknown) => log.warn({ err }, 'opened backups not looked at')
+			);
+			void endInterruptedPersists().then(
+				(apps) =>
+					apps.length > 0 && log.warn({ apps }, 'apps stopped for a kept path started again'),
+				(err: unknown) => log.error({ err }, 'apps stopped for a kept path not started again')
 			);
 			// files of sites whose delete was cut: no delete of before this start is still going
 			void sweepSiteLeftovers().then(

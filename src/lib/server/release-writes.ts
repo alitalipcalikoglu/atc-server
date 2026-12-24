@@ -6,7 +6,9 @@ import { basename } from 'node:path';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
-import { appAction } from '#lib/server/app-runtime.js';
+import { appAction, appProcesses } from '#lib/server/app-runtime.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
+import { log } from '#lib/server/log.js';
 import {
 	appSharedPaths,
 	currentRoot,
@@ -107,7 +109,44 @@ export function groupWrites(files: readonly string[]): ReleaseWrite[] {
 	return [...out].map(([path, n]) => ({ path, files: n }));
 }
 
-type Deps = { agent?: AgentLike; db?: Db };
+type Deps = {
+	agent?: AgentLike;
+	db?: Db;
+	/** pm2's stop and restart of the app. */
+	action?: (row: AppRow, action: 'stop' | 'restart') => Promise<unknown>;
+	/** Whether the app runs now. */
+	running?: (row: AppRow) => Promise<boolean>;
+};
+const runsNow = (row: AppRow): Promise<boolean> =>
+	appProcesses([row.id]).then((m) => m.get(row.id)?.status === 'online');
+
+/** Apps "keep this path" stopped and still owes a start, by id. */
+const owed = (db: Db): string[] => getSetting('persist_restart', db) ?? [];
+const setOwed = (ids: string[], db: Db): void => void setSetting('persist_restart', ids, db);
+
+/**
+ * Starts the apps a "keep this path" stopped and did not start again because the panel ended in
+ * between: the app stayed down until someone noticed (audit 2026-12-23). Called at panel start.
+ */
+export async function endInterruptedPersists(deps: Deps = {}): Promise<string[]> {
+	const db = deps.db ?? getDb();
+	const started: string[] = [];
+	for (const id of owed(db)) {
+		const row = getApp(id, db);
+		try {
+			if (row) await (deps.action ?? appAction)(row, 'restart');
+			setOwed(
+				owed(db).filter((x) => x !== id),
+				db
+			);
+			if (row) started.push(id);
+		} catch (err) {
+			// kept: the next start of the panel tries again
+			log.warn({ err, app: id }, 'an app stopped for a kept path could not be started again');
+		}
+	}
+	return started;
+}
 type LogLine = { step: string; stream: string; line: string };
 
 /** Runs read-only steps in the running release as the app's user; the lines each step wrote. */
@@ -209,7 +248,12 @@ export async function persistWrite(row: AppRow, path: string, deps: Deps = {}): 
 	const cwd = currentRoot(row, db);
 	if (!fake() && cwd) {
 		const a = deps.agent ?? defaultAgent;
-		await appAction(row, 'stop');
+		const act = deps.action ?? appAction;
+		// an app that was stopped before stays stopped; one that ran is owed a start from here on,
+		// written down before the stop so that an end of the panel in between does not lose it
+		const ran = await (deps.running ?? runsNow)(row);
+		if (ran) setOwed([...new Set([...owed(db), row.id])], db);
+		await act(row, 'stop');
 		try {
 			const run = makeStepRunner({ agent: a, user: row.user, dir: row.dir, emit: () => undefined });
 			await run(
@@ -220,7 +264,13 @@ export async function persistWrite(row: AppRow, path: string, deps: Deps = {}): 
 				})
 			);
 		} finally {
-			await appAction(row, 'restart');
+			if (ran) {
+				await act(row, 'restart');
+				setOwed(
+					owed(db).filter((x) => x !== row.id),
+					db
+				);
+			}
 		}
 	}
 	db.update(app)

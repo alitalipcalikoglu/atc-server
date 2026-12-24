@@ -7,7 +7,15 @@ import type { AgentLike } from './agent/client.js';
 import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 import { app, deploy } from './db/schema.js';
-import { groupWrites, releaseWrites, unmovedPaths, writesFindArgs } from './release-writes.js';
+import {
+	endInterruptedPersists,
+	groupWrites,
+	persistWrite,
+	releaseWrites,
+	unmovedPaths,
+	writesFindArgs
+} from './release-writes.js';
+import { getSetting } from './settings.js';
 
 const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
 vi.mock('./db/index.js', async (importActual) => ({
@@ -209,5 +217,62 @@ describe('what the running release holds', () => {
 		await expect(unmovedPaths(row, ['uploads'], { agent: never, db })).rejects.toThrow('not asked');
 		setCurrentRelease(row.id, null, db);
 		expect(await unmovedPaths(getApp(row.id, db)!, ['uploads'], { agent: never, db })).toEqual([]);
+	});
+	// audit 2026-12-23: "keep this path" stopped the app and started it in a `finally`: a panel that
+	// ended in between left it down, and an app that had been stopped before was started
+	describe('keeping a path of a running release', () => {
+		const quiet: AgentLike = {
+			call: (() => Promise.resolve({ ok: true, steps: [] })) as never
+		};
+		const acts = () => {
+			const done: string[] = [];
+			const action = (_r: AppRow, a: 'stop' | 'restart') => {
+				done.push(a);
+				return Promise.resolve();
+			};
+			return { done, action };
+		};
+		const owed = () => getSetting('persist_restart', db) ?? [];
+
+		it('starts an app that ran again, and leaves one that was stopped as it was', async () => {
+			const ran = acts();
+			await persistWrite(row, 'uploads', {
+				db,
+				agent: quiet,
+				action: ran.action,
+				running: () => Promise.resolve(true)
+			});
+			expect(ran.done).toEqual(['stop', 'restart']);
+			expect(owed()).toEqual([]);
+			const still = acts();
+			await persistWrite(getApp(row.id, db)!, 'data', {
+				db,
+				agent: quiet,
+				action: still.action,
+				running: () => Promise.resolve(false)
+			});
+			expect(still.done).toEqual(['stop']);
+			expect(owed()).toEqual([]);
+		});
+
+		it('starts the app at the next panel start when the start after the move did not happen', async () => {
+			const cut = (_r: AppRow, a: 'stop' | 'restart') =>
+				a === 'restart' ? Promise.reject(new Error('the panel is ending')) : Promise.resolve();
+			await expect(
+				persistWrite(row, 'uploads', {
+					db,
+					agent: quiet,
+					action: cut,
+					running: () => Promise.resolve(true)
+				})
+			).rejects.toThrow('the panel is ending');
+			expect(owed()).toEqual([row.id]);
+			const later = acts();
+			expect(await endInterruptedPersists({ db, action: later.action })).toEqual([row.id]);
+			expect(later.done).toEqual(['restart']);
+			expect(owed()).toEqual([]);
+			// nothing owed: nothing is started
+			expect(await endInterruptedPersists({ db, action: later.action })).toEqual([]);
+		});
 	});
 });

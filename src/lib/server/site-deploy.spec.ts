@@ -195,6 +195,45 @@ describe('static site deploys', () => {
 		expect(failed.error).toBe('step "swap" failed');
 		expect(currentSiteRelease('docs', db)).toBe('/srv/sites/docs/releases/20261214-160000');
 	});
+
+	// audit 2026-12-23: the switch was made and its answer lost with the connection: the deploy
+	// counted as failed and removed the folder the site was being served from
+	it('never removes the release the link shows, and counts the deploy as done', async () => {
+		const db = freshDb();
+		const row = createSite(
+			siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }),
+			db
+		);
+		const fresh = '/srv/sites/docs/releases/20261214-170000';
+		const { agent, calls } = fakeAgent('swap', [], { current: fresh });
+		const out = await runSiteDeploy(
+			row,
+			{ kind: 'archive', actor: 'admin', archivePath: '/srv/sites/docs/uploads/b.zip' },
+			{ agent, db, now: () => new Date('2026-12-14T17:00:00Z') }
+		);
+		const removed = (list: typeof calls) =>
+			list
+				.filter((c) => c.op === 'fs.delete')
+				.flatMap((c) => c.params.paths as string[])
+				.filter((p) => p.includes('/releases/'));
+		expect(removed(calls)).toEqual([]);
+		expect(out).toMatchObject({ status: 'ok', releaseDir: fresh });
+		expect(currentSiteRelease('docs', db)).toBe(fresh);
+		// a link that cannot be read: nothing is removed, and the deploy stays failed
+		const blind = fakeAgent('swap');
+		const call = blind.agent.call;
+		blind.agent.call = ((op: string, ...rest: unknown[]) =>
+			op === 'fs.realpath'
+				? Promise.reject(new Error('agent connection closed'))
+				: (call as (...a: unknown[]) => Promise<unknown>)(op, ...rest)) as never;
+		const second = await runSiteDeploy(
+			row,
+			{ kind: 'archive', actor: 'admin', archivePath: '/srv/sites/docs/uploads/c.zip' },
+			{ agent: blind.agent, db, now: () => new Date('2026-12-14T18:00:00Z') }
+		);
+		expect(second.status).toBe('failed');
+		expect(removed(blind.calls)).toEqual([]);
+	});
 });
 
 describe('deploy history', () => {

@@ -56,7 +56,7 @@ import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { startAudited } from '#lib/server/action-kit.js';
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
-import { deleteJobKind, startDeploy } from '#lib/server/deploy-jobs.js';
+import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/deploy-jobs.js';
 import { appPorts, busyPorts } from '#lib/server/host-ports.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncAppTasks, syncTasks, TaskError } from '#lib/server/tasks.js';
@@ -727,6 +727,9 @@ export async function persistAction(event: RequestEvent): Promise<AppOutcome> {
 	if (!parsed.data) return invalid('persist');
 	const row = ownApp(event.params.id);
 	const { path } = parsed.data;
+	// it stops the app, moves a folder and starts it: not under a deploy that does the same
+	if (deployRunning('app', row.id))
+		return { kind: 'persist', ok: false, error: m.apps_persist_busy() };
 	return guarded(event, 'persist', `${row.id}:${path}`, () => persistWrite(row, path));
 }
 
