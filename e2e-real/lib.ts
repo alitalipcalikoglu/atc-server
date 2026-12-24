@@ -59,13 +59,17 @@ export async function checkoutAgent(): Promise<AgentLike> {
 	await import('../agent/src/ops/transfer.js');
 	await import('../agent/src/ops/sqlite.js');
 	await import('../agent/src/ops/restic.js');
-	const call = (async (op: OpName, params: unknown, opts: { onEvent?: OnEvent } = {}) => {
+	const call = (async (
+		op: OpName,
+		params: unknown,
+		opts: { onEvent?: OnEvent; signal?: AbortSignal } = {}
+	) => {
 		const def = getOp(op);
 		if (!def) throw new Error(`no operation ${op} here`);
 		const ctx = {
 			id: op,
 			emit: (event: string, data: unknown) => opts.onEvent?.(event, data),
-			signal: new AbortController().signal
+			signal: opts.signal ?? new AbortController().signal
 		};
 		return def.result.parse(await def.handler(def.params.parse(params) as never, ctx));
 	}) as AgentLike['call'];

@@ -6,8 +6,7 @@
 // changes: `container_name:` goes (two installs would clash), a `./data` folder mount becomes a
 // named volume (kept with the stack and in Docker backups), and the web port is no longer published
 // on the host (the site proxies it) but listed under `expose:`.
-import { isRootCap } from '#lib/shared/compose-risk.js';
-import { PANEL_KEYS, type ComposeFinding, type StoreField } from '#lib/store.js';
+import { PANEL_KEYS, type StoreField } from '#lib/store.js';
 
 export type ComposeProblem =
 	| { code: 'no_services' }

@@ -63,7 +63,10 @@ export function findingsOf(config: unknown, dir: string): ComposeFinding[] {
 		cap_add: (svc) => texts(svc.cap_add).join(', '),
 		devices: (svc) =>
 			[...list(svc.devices), ...list(svc.device_cgroup_rules)]
-				.map((d) => (typeof d === 'string' ? d : String(dict(d).source ?? JSON.stringify(d))))
+				.map((d) => {
+					const source = typeof d === 'string' ? d : dict(d).source;
+					return typeof source === 'string' ? source : JSON.stringify(d);
+				})
 				.join(', '),
 		security_opt: (svc) => texts(svc.security_opt).join(', ')
 	};

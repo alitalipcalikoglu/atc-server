@@ -162,6 +162,8 @@ describe('changes while old workers run', () => {
 					'dataKinds'
 				],
 				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],
+				// resolves a file in a folder of its own: nothing of Docker's is touched
+				'compose.review',
 				...['network.create', 'network.ensure', 'registries.set', 'registry.check']
 			].sort()
 		);

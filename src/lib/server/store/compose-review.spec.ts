@@ -235,7 +235,7 @@ describe('the review the agent makes', () => {
 	});
 
 	it('leaves the reading of the text when the agent cannot be asked', async () => {
-		const via: AgentLike = { call: (() => Promise.reject(new Error('agent is away'))) as never };
+		const via: AgentLike = { call: () => Promise.reject(new Error('agent is away')) };
 		await expect(learnReview(YAML, '', via)).rejects.toThrow('agent is away');
 		expect(reviewOf(YAML).map((f) => f.code)).toContain('unreadable');
 	});

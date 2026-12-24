@@ -172,9 +172,8 @@ describe('an install that cannot go on', () => {
 		const failed = both.filter((r) => r.status === 'rejected');
 		expect(ok).toHaveLength(1);
 		expect(failed).toHaveLength(1);
-		expect((failed[0] as PromiseRejectedResult).reason).toMatchObject({ code: 'exists' });
-		const won = (ok[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof installTemplate>>>)
-			.value;
+		expect(failed[0].reason).toMatchObject({ code: 'exists' });
+		const won = ok[0].value;
 		await done(won.job);
 		// the passwords that were shown are the ones on record
 		expect(won.secrets[0]?.value).toBe(password('twin'));

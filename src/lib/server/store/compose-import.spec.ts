@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { composeServices } from '#lib/server/stacks.js';
 import { addExpose, composeFields, containerPort, importCompose } from './compose-import.js';
-import { builtinTemplates } from './store.js';
 
 const ok = (yaml: string) => {
 	const r = importCompose(yaml);

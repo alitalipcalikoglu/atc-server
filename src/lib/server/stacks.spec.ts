@@ -157,7 +157,10 @@ describe('a stack file the agent refuses', () => {
 		}
 		const mine = host({ refuse: true, there: true });
 		await expect(createStack('shop', YAML, undefined, mine.via)).rejects.toThrow();
-		expect(mine.deleted()).toEqual([]);
+		// the folder stays; the file this call put into it does not
+		expect(mine.deleted().map((c) => c.params)).toEqual([
+			{ paths: [expect.stringMatching(/\/shop\/compose\.yaml$/)], recursive: false }
+		]);
 		expect(db.select().from(stack).all()).toEqual([]);
 		// one that is accepted keeps its folder and gets its record
 		const ok = host();
@@ -347,7 +350,7 @@ describe('the services of a stack after a start', () => {
 		health: s.health ?? null,
 		restarts: s.restarts ?? 0
 	});
-	const start = async (looks: Record<string, State>[]) => {
+	const start = (looks: Record<string, State>[]) => {
 		resetJobs();
 		let n = 0;
 		const logs: string[] = [];
@@ -359,7 +362,7 @@ describe('the services of a stack after a start', () => {
 				}
 				if (op !== 'docker.compose' || params.verb !== 'ps')
 					return Promise.resolve({ ok: true, output: '' });
-				const look = looks[Math.min(n++, looks.length - 1)]!;
+				const look = looks[Math.min(n++, looks.length - 1)];
 				return Promise.resolve({
 					ok: true,
 					output: '',
@@ -375,7 +378,7 @@ describe('the services of a stack after a start', () => {
 
 	it('passes when they stay up, and when one has done its work and ended', async () => {
 		fast();
-		const r = await start([
+		const r = start([
 			{
 				web: { state: 'running' },
 				db: { state: 'running', health: 'healthy' },
@@ -412,7 +415,7 @@ describe('the services of a stack after a start', () => {
 		]
 	])('fails the job when a service %s, with its last lines', async (_what, looks, service) => {
 		fast();
-		const r = await start(looks as Record<string, State>[]);
+		const r = start(looks);
 		await expect(r.done).rejects.toThrow(service);
 		expect(r.logs).toEqual([`shop-${service}-1`]);
 		expect(r.lines).toContain('Error: no such table');
@@ -420,7 +423,7 @@ describe('the services of a stack after a start', () => {
 
 	it('waits for a health check to settle, but not for ever', async () => {
 		fast();
-		const r = await start([{ db: { state: 'running', health: 'starting' } }]);
+		const r = start([{ db: { state: 'running', health: 'starting' } }]);
 		await r.done;
 		expect(r.lines.join('\n')).toContain('db: its health check has not said yet');
 		// a container that was started again long ago is not one that fails now

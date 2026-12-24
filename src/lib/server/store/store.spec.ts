@@ -563,7 +563,7 @@ describe('image updates', () => {
 			const { s, did } = steps();
 			const jobs = recoverStoreUpdates(db, () => s);
 			expect(jobs).toHaveLength(1);
-			await end(jobs[0]!);
+			await end(jobs[0]);
 			expect(did).toEqual([`write ghost@${D} A='1'`, 'up']);
 			expect(saved().pendingUpdate).toBeNull();
 			expect(saved().version).toBe('0.1.0');
@@ -579,7 +579,7 @@ describe('image updates', () => {
 			const journal = { version: '0.1.0', compose: NOW, env: '', pins: {}, at: '' };
 			install({ pendingUpdate: encryptSecret(JSON.stringify(journal)) });
 			const { s } = steps({}, ['engine gone']);
-			await expect(end(recoverStoreUpdates(db, () => s)[0]!)).rejects.toThrow('engine gone');
+			await expect(end(recoverStoreUpdates(db, () => s)[0])).rejects.toThrow('engine gone');
 			expect(saved().pendingUpdate).not.toBeNull();
 			expect(db.select().from(notificationEvent).all()[0]?.severity).toBe('critical');
 		});

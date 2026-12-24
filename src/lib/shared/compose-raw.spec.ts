@@ -26,8 +26,8 @@ describe('a Compose file as it is written', () => {
 		}
 		// YAML 1.2, as Compose reads it: `yes` is a word
 		expect(
-			(parseCompose(ways[3]!).docs[0] as { services: { web: { privileged: unknown } } }).services
-				.web.privileged
+			(parseCompose(ways.at(3) ?? '').docs[0] as { services: { web: { privileged: unknown } } })
+				.services.web.privileged
 		).toBe('yes');
 	});
 
