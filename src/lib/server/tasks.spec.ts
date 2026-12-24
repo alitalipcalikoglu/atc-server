@@ -47,8 +47,12 @@ import {
 	entryCommand,
 	RUNS_KEPT,
 	startTask,
+	syncAppTasks,
+	syncTasks,
+	taskProblem,
 	taskRuns
 } from './tasks.js';
+import { appInput, createApp, updateApp } from './apps.js';
 import { nextRuns } from './task-actions.js';
 
 const input = {
@@ -234,5 +238,80 @@ describe('task list', () => {
 		expect([...last.keys()].sort()).toEqual([a.id, b.id].sort());
 		expect(last.get(b.id)).toMatchObject({ ok: false, result: 'exit-code' });
 		expect(Object.keys(last.get(a.id)!)).not.toContain('output');
+	});
+});
+
+describe('what the agent is given to write', () => {
+	type Sent = { tasks: { id: string; env: Record<string, string> }[] };
+	const agentOf = (problems: { id: string; error: string }[] = []) => {
+		const sent: Sent[] = [];
+		const call = ((_op: string, params: Sent) => {
+			sent.push(params);
+			return Promise.resolve({ problems });
+		}) as never;
+		return { sent, deps: { call } };
+	};
+	const shop = () =>
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'archive' },
+				nodeVersion: 'v22.11.0',
+				env: { TOKEN: 'one' }
+			}),
+			state.db!
+		);
+
+	// audit 2026-12-23: a task of an app ran with the PATH of systemd: `node` and `npm` were the
+	// system's, or were not found
+	it('gives a task of an app the Node, the PATH, the port and the variables of the app', async () => {
+		const row = shop();
+		const t = createTask({ ...input, appId: row.id, user: row.user, cwd: `${row.dir}/current` });
+		const { sent, deps } = agentOf();
+		await syncTasks(state.db!, [], deps);
+		const env = sent[0].tasks.find((x) => x.id === t.id)!.env;
+		const path = env.PATH.split(':');
+		expect(path[0]).toBe(`${row.dir}/current/node_modules/.bin`);
+		expect(path[1]).toMatch(/\/node-v22\.11\.0-linux-(arm64|x64)\/bin$/);
+		expect(path).toContain('/usr/bin');
+		expect(env).toMatchObject({ PORT: String(row.port), NODE_ENV: row.nodeEnv, TOKEN: 'one' });
+	});
+
+	// audit 2026-12-23: one task the agent refused kept every other task from being saved
+	it('fails only for the task being saved and keeps the reason of the others', async () => {
+		const a = createTask(input);
+		const b = createTask({ ...input, name: 'Other' });
+		const { deps } = agentOf([{ id: a.id, error: 'user alice not found' }]);
+		await expect(syncTasks(state.db!, [b.id], deps)).resolves.toHaveLength(1);
+		expect(taskProblem(a.id)).toBe('user alice not found');
+		expect(taskProblem(b.id)).toBeNull();
+		await expect(syncTasks(state.db!, [a.id], deps)).rejects.toThrow('user alice not found');
+	});
+
+	// audit 2026-12-23: a saved variable reached the tasks of the app only when some task was saved
+	it('writes the tasks again when the app they belong to changed, and only then', async () => {
+		delete process.env.ATC_E2E_FAKE_STATS;
+		const calls: Sent[] = [];
+		const { agent } = await import('#lib/server/agent/client.js');
+		const before = agent.call;
+		agent.call = ((op: string, params: Sent) => {
+			if (op === 'tasks.sync') calls.push(params);
+			return Promise.resolve({ problems: [] });
+		}) as never;
+		try {
+			const row = shop();
+			await syncAppTasks(row.id, state.db!);
+			expect(calls).toHaveLength(0);
+			const t = createTask({ ...input, appId: row.id, user: row.user, cwd: row.dir });
+			updateApp(
+				row.id,
+				appInput.parse({ name: 'Shop', source: { kind: 'archive' }, env: { TOKEN: 'two' } }),
+				state.db!
+			);
+			await syncAppTasks(row.id, state.db!);
+			expect(calls[0].tasks.find((x) => x.id === t.id)!.env.TOKEN).toBe('two');
+		} finally {
+			agent.call = before;
+		}
 	});
 });

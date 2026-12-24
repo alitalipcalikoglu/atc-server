@@ -58,7 +58,7 @@ import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app
 import { deleteJobKind, startDeploy } from '#lib/server/deploy-jobs.js';
 import { appPorts, busyPorts } from '#lib/server/host-ports.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
-import { syncTasks } from '#lib/server/tasks.js';
+import { syncAppTasks, syncTasks, TaskError } from '#lib/server/tasks.js';
 import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
@@ -191,6 +191,9 @@ async function guarded(
 			{ error: errMessage(err) },
 			event.getClientAddress()
 		);
+		// the app is saved; what did not follow is said, not passed over
+		if (err instanceof TaskError)
+			return { kind, ok: false, error: m.apps_tasks_not_updated({ error: err.message }) };
 		if (err instanceof AppError) {
 			const message = fieldMessage[err.field]?.() ?? err.message;
 			return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
@@ -363,6 +366,7 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 		// the limit first: a refused limit leaves the saved settings as they were
 		await applyDiskLimit(row.user, next, row.diskLimitMb);
 		updateApp(row.id, result.data);
+		await syncAppTasks(row.id);
 	});
 }
 
@@ -404,8 +408,9 @@ export async function envAction(event: RequestEvent): Promise<AppOutcome> {
 	}
 	const env = envSchema.safeParse(parseEnv(parsed.data.env).env);
 	if (!env.success) return invalid('env', { env: m.apps_error_env() });
-	return guarded(event, 'env', row.id, () => {
+	return guarded(event, 'env', row.id, async () => {
 		updateApp(row.id, { ...inputOf(row), env: env.data, nodeEnv: mode.data });
+		await syncAppTasks(row.id);
 	});
 }
 

@@ -289,6 +289,7 @@ defineOp('pm2.start', async (p) => {
 		merge_logs: true,
 		kill_timeout: p.killTimeoutMs,
 		autorestart: p.autorestart,
+		...restartOptions(p.restart),
 		...(p.cronRestart ? { cron_restart: p.cronRestart } : {})
 	};
 	if (p.replace) {
@@ -306,6 +307,24 @@ defineOp('pm2.start', async (p) => {
 	if (p.maxMemoryRestart) watchLimits();
 	log.info({ name: p.name, user: p.user }, 'pm2 app started');
 	return { ok: true as const, processes: procs.map(toProcess) };
+});
+
+/** First wait before a crashed process is started again; pm2 grows it by half each time, to 15 s. */
+export const BACKOFF_MS = 100;
+/**
+ * pm2's options for starting a process again. Its own default has no wait at all and gives up
+ * only on a process that lives less than a second: an app that runs a few seconds and crashes
+ * (no database to connect to) was started again for ever, at once (audit 2026-12-23). Every app
+ * gets a growing wait unless its ecosystem file asked for a fixed one.
+ */
+export const restartOptions = (
+	r: { backoffMs?: number; delayMs?: number; maxRestarts?: number; minUptimeMs?: number } = {}
+): Record<string, number> => ({
+	...(r.delayMs !== undefined && r.backoffMs === undefined
+		? { restart_delay: r.delayMs }
+		: { exp_backoff_restart_delay: r.backoffMs ?? BACKOFF_MS }),
+	...(r.maxRestarts !== undefined ? { max_restarts: r.maxRestarts } : {}),
+	...(r.minUptimeMs !== undefined ? { min_uptime: r.minUptimeMs } : {})
 });
 
 const WATCH_MS = 30_000;

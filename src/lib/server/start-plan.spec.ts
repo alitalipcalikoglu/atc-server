@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	restartWish,
 	inspectStep,
 	parsePackageScripts,
 	entryFromStart,
@@ -261,5 +262,23 @@ describe('a persistent ecosystem file', () => {
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
+	});
+});
+
+// audit 2026-12-23: the restart keys of an ecosystem file were passed over without a word, and no
+// app had a wait between a crash and the next start
+describe('restart wishes of an ecosystem file', () => {
+	it('keeps values within the bounds and says what it moved or could not read', () => {
+		expect(restartWish({})).toEqual({ restart: {}, notes: [] });
+		expect(
+			restartWish({ exp_backoff_restart_delay: 200, max_restarts: 10, min_uptime: '5s' })
+		).toEqual({ restart: { backoffMs: 200, maxRestarts: 10, minUptimeMs: 5000 }, notes: [] });
+		// a repository cannot ask for no wait at all
+		const none = restartWish({ restart_delay: 0, min_uptime: 'soon' });
+		expect(none.restart).toEqual({ delayMs: 100 });
+		expect(none.notes).toEqual([
+			'restart_delay: 0 is outside 100-60000, 100 is used',
+			'min_uptime: "soon" is not a number, not applied'
+		]);
 	});
 });

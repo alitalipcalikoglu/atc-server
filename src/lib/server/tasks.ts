@@ -2,6 +2,8 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { errText } from '#lib/server/error-text.js';
+import { appTaskEnv } from '#lib/server/app-scripts.js';
 import { fake } from '#lib/server/fake.js';
 import { say } from '#lib/server/notify/text.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
@@ -9,7 +11,6 @@ import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, inArray, lt, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { appEnv } from '#lib/server/apps.js';
 import { parseCron, type Cron, type CronField } from '#lib/server/cron.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, task, taskRun } from '#lib/server/db/schema.js';
@@ -161,9 +162,22 @@ export function restoreTask(id: string, previous: TaskRow | undefined, db: Db = 
 
 export class TaskError extends Error {}
 
-/** Writes every task's units; throws the agent's word for the first task it refused. */
-export async function syncTasks(db: Db = getDb()): Promise<void> {
-	if (fake()) return;
+export type TaskProblem = { id: string; error: string };
+/** What the agent refused at the last write, by task: shown on the task's own row. */
+const refused = new Map<string, string>();
+export const taskProblem = (id: string): string | null => refused.get(id) ?? null;
+
+/**
+ * Writes every task's units. A task the agent refuses is left out and the others are written:
+ * the answer lists the refused ones. Only a problem of `changed` (the tasks being saved) throws,
+ * so a task whose user was removed does not keep every other task from being saved.
+ */
+export async function syncTasks(
+	db: Db = getDb(),
+	changed: readonly string[] = [],
+	deps: { call: typeof agent.call } = agent
+): Promise<TaskProblem[]> {
+	if (fake() && deps === agent) return [];
 	const rows = listTasks(db);
 	const apps = new Map(
 		db
@@ -179,15 +193,37 @@ export async function syncTasks(db: Db = getDb()): Promise<void> {
 			user: t.user,
 			cwd: t.cwd,
 			script: t.command,
-			env: owner ? appEnv(owner) : {},
+			env: owner ? appTaskEnv(owner, t.cwd) : {},
 			calendars: cronToCalendars(t.schedule),
 			timeoutSec: t.timeoutMin * 60,
 			persistent: t.persistent,
 			enabled: t.enabled
 		};
 	});
-	const { problems } = await agent.call('tasks.sync', { tasks }, { timeoutMs: 120_000 });
-	if (problems.length) throw new TaskError(problems.map((p) => `${p.id}: ${p.error}`).join('; '));
+	const { problems } = await deps.call('tasks.sync', { tasks }, { timeoutMs: 120_000 });
+	refused.clear();
+	for (const p of problems) refused.set(p.id, p.error);
+	const own = problems.filter((p) => changed.includes(p.id));
+	if (own.length) throw new TaskError(own.map((p) => p.error).join('; '));
+	if (problems.length) log.warn({ problems }, 'scheduled tasks the agent did not write');
+	return problems;
+}
+
+/**
+ * After a change of an app that its tasks carry a copy of (variables, Node version, folder,
+ * account): the scripts are written again, or a task went on with the old password until some
+ * task was saved or the panel started (audit 2026-12-23). Nothing to do for an app without tasks.
+ */
+export async function syncAppTasks(appId: string, db: Db = getDb()): Promise<void> {
+	const ids = listTasks(db)
+		.filter((t) => t.appId === appId)
+		.map((t) => t.id);
+	if (ids.length === 0) return;
+	try {
+		await syncTasks(db, ids);
+	} catch (err) {
+		throw err instanceof TaskError ? err : new TaskError(errText(err));
+	}
 }
 
 const BOOT_RETRY_MS = [3_000, 10_000, 30_000, 60_000];

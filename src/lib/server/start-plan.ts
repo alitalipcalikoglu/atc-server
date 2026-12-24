@@ -33,6 +33,55 @@ export type StartEntry = {
 	autorestart: boolean;
 	/** Cron pattern that starts the process again. */
 	cron: string | null;
+	/** How the file wants a process that ended to be started again; absent: the panel's own way. */
+	restart?: RestartWish;
+	/** What of the file was not applied as written, for the deploy log. */
+	notes?: string[];
+};
+/** Wishes of an ecosystem file about restarts, already within the bounds the server keeps. */
+export type RestartWish = {
+	/** First wait of a wait that grows with every crash (`exp_backoff_restart_delay`). */
+	backoffMs?: number;
+	/** A wait of one length (`restart_delay`). */
+	delayMs?: number;
+	maxRestarts?: number;
+	minUptimeMs?: number;
+};
+/** [key in the file, field, least, most]: outside the bounds a value is moved to the nearer one. */
+const RESTART_KEYS = [
+	['exp_backoff_restart_delay', 'backoffMs', 100, 15_000],
+	['restart_delay', 'delayMs', 100, 60_000],
+	['max_restarts', 'maxRestarts', 1, 1000],
+	['min_uptime', 'minUptimeMs', 1000, 3_600_000]
+] as const;
+
+/**
+ * Reads the restart wishes of one entry. A repository may ask for a wait, never for none: a
+ * process that crashes every few seconds and is started again at once keeps a core busy and
+ * fills its log (audit 2026-12-23).
+ */
+export function restartWish(e: Record<string, unknown>): { restart: RestartWish; notes: string[] } {
+	const restart: RestartWish = {};
+	const notes: string[] = [];
+	for (const [key, field, least, most] of RESTART_KEYS) {
+		const raw = e[key];
+		if (raw === undefined || raw === null) continue;
+		const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? durationMs(raw) : NaN;
+		if (!Number.isFinite(n)) {
+			notes.push(`${key}: ${JSON.stringify(raw)} is not a number, not applied`);
+			continue;
+		}
+		const kept = Math.min(most, Math.max(least, Math.round(n)));
+		if (kept !== n) notes.push(`${key}: ${n} is outside ${least}-${most}, ${kept} is used`);
+		restart[field] = kept;
+	}
+	return { restart, notes };
+}
+/** "3000", "5s", "2m", "1h" as pm2 writes durations; NaN for anything else. */
+const durationMs = (text: string): number => {
+	const m = /^(\d+)(ms|s|m|h)?$/.exec(text.trim());
+	if (!m) return NaN;
+	return Number(m[1]) * { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[m[2] ?? 'ms']!;
 };
 export type StartPlan = {
 	kind: 'script' | 'command' | 'static' | 'ecosystem' | 'package' | 'build';
@@ -174,7 +223,8 @@ export function parseEcosystem(
 			env: { ...dropReserved(e.env), ...dropReserved(e.env_production) },
 			maxMemory: mem && /^\d+[KMG]$/.test(mem) ? mem : null,
 			autorestart: e.autorestart ?? true,
-			cron: e.cron_restart || e.cron || null
+			cron: e.cron_restart || e.cron || null,
+			...restartWish(e)
 		};
 	});
 }

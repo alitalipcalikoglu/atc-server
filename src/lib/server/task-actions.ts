@@ -24,6 +24,7 @@ import {
 	setTaskEnabled,
 	startTask,
 	syncTasks,
+	taskProblem,
 	waitForRun,
 	taskInput,
 	updateTask,
@@ -63,6 +64,7 @@ export function taskView(t: TaskRow, appName: string, last: ReturnType<typeof la
 		notify: t.notify,
 		enabled: t.enabled,
 		nextRuns: t.enabled ? nextRuns(t.schedule) : [],
+		problem: taskProblem(t.id),
 		last: run ? { at: run.startedAt, ok: run.ok, code: run.code, result: run.result } : null
 	};
 }
@@ -128,7 +130,7 @@ async function change(
 	try {
 		if (detail?.user === TASK_USER) await ensureTaskUser();
 		row = work();
-		await syncTasks();
+		await syncTasks(undefined, [row?.id ?? id]);
 	} catch (err) {
 		restoreTask(row?.id ?? id, before);
 		await syncTasks().catch(() => undefined);

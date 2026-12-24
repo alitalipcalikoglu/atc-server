@@ -28,6 +28,8 @@ export type TaskView = {
 	notify: TaskNotify;
 	enabled: boolean;
 	nextRuns: string[];
+	/** Why the server did not take this task at the last write (its account is gone…); else null. */
+	problem: string | null;
 	last: { at: string | null; ok: boolean; code: number | null; result: string } | null;
 };
 

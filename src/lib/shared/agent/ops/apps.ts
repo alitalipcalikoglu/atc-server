@@ -75,6 +75,19 @@ export const appsOps = {
 				/** false: a one-shot process, not started again when it exits. */
 				autorestart: z.boolean().default(true),
 				cronRestart: z.string().max(100).optional(),
+				/**
+				 * The wait before a process that ended is started again. Without any of these the
+				 * agent gives a wait that grows from 100 ms to 15 s and starts over after a calm run.
+				 */
+				restart: z
+					.object({
+						backoffMs: z.number().int().min(100).max(15_000).optional(),
+						delayMs: z.number().int().min(100).max(60_000).optional(),
+						maxRestarts: z.number().int().min(1).max(1000).optional(),
+						minUptimeMs: z.number().int().min(1000).max(3_600_000).optional()
+					})
+					.strict()
+					.optional(),
 				replace: z.boolean().default(true)
 			})
 			.strict(),

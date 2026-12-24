@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { limited, notBack, parseEnviron, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
@@ -45,4 +45,20 @@ test('holds the limit of a process that has one, unless the runner of its instan
 	];
 	expect(limited(list).map((p) => p.name)).toEqual(['plain']);
 	expect(limited([])).toEqual([]);
+});
+
+// audit 2026-12-23: an app that crashed after a few seconds was started again at once, for ever
+describe('how a process that ended is started again', () => {
+	it('gives every app a growing wait unless its file asked for a fixed one', async () => {
+		const { restartOptions, BACKOFF_MS } = await import('./pm2.js');
+		expect(restartOptions()).toEqual({ exp_backoff_restart_delay: BACKOFF_MS });
+		expect(restartOptions({ delayMs: 3000, maxRestarts: 5 })).toEqual({
+			restart_delay: 3000,
+			max_restarts: 5
+		});
+		expect(restartOptions({ backoffMs: 500, delayMs: 3000, minUptimeMs: 2000 })).toEqual({
+			exp_backoff_restart_delay: 500,
+			min_uptime: 2000
+		});
+	});
 });

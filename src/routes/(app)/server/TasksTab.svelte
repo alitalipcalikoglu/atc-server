@@ -163,10 +163,18 @@
 		{#if t.appName}
 			<StatusBadge tone="info" icon={false} text={t.appName} />
 		{/if}
+		{#if t.problem}
+			<StatusBadge tone="warn" text={m.tasks_state_not_written()} />
+		{/if}
 	</RowTitle>
 	<div class="min-w-0 truncate font-mono text-sm text-muted-foreground">
 		{t.command.split('\n')[0]}
 	</div>
+	{#if t.problem}
+		<Muted as="div" data-testid="task-problem">
+			{m.tasks_not_written_reason({ error: t.problem })}
+		</Muted>
+	{/if}
 {/snippet}
 {#snippet scheduleCell(t: TaskView)}
 	{@const text = cronText(t.schedule)}

@@ -633,6 +633,8 @@ export function makeStarter(
 			[userEnv, ...plan.entries.map((e) => e.env)].flatMap((e) => withoutPm2Names(e).dropped)
 		);
 		if (taken.size) emit(`-- not passed on, pm2 uses these names: ${[...taken].join(', ')}`);
+		for (const entry of plan.entries)
+			for (const note of entry.notes ?? []) emit(`-- ${entry.name}: ${note}`);
 		for (const [i, entry] of plan.entries.entries()) {
 			const home = inRoot(`${row.dir}/current`, root);
 			const cwd = entry.cwd ? `${home}/${entry.cwd}` : home;
@@ -665,6 +667,7 @@ export function makeStarter(
 					...(plan.kind === 'ecosystem' ? { logName: entry.name } : {}),
 					killTimeoutMs: 5000,
 					autorestart: entry.autorestart,
+					...(entry.restart && Object.keys(entry.restart).length ? { restart: entry.restart } : {}),
 					...(entry.cron ? { cronRestart: entry.cron } : {}),
 					replace: true
 				},

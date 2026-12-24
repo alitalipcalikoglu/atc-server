@@ -106,6 +106,20 @@ export const appShell = (row: AppRow): { env: Record<string, string>; path: stri
 	path: [...appPath(nodeBinFor(row)), `${INSTALL_DIR}/script-bin`]
 });
 
+/**
+ * What a scheduled task of the app runs with: the PATH its process and its scripts have (its own
+ * Node first, the tools of the folder it runs in by their name), PORT, NODE_ENV and its variables.
+ * Without it `node` and `npm` were whatever the system had, or nothing (audit 2026-12-23).
+ */
+export const appTaskEnv = (row: AppRow, cwd: string): Record<string, string> => {
+	const shell = appShell(row);
+	return {
+		PATH: [`${cwd}/node_modules/.bin`, ...shell.path, SYSTEM_PATH].join(':'),
+		...shell.env
+	};
+};
+const SYSTEM_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
 /** Runs `npm run <script>` in the current release as a job; one script per app at a time. */
 export function startScript(row: AppRow, releaseDir: string, script: string): Job {
 	const shell = appShell(row);
