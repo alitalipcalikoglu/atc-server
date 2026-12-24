@@ -214,6 +214,14 @@
 
 ![Yedekler › Plan](yedekler-plan.webp)
 
+## Yedekler › Depolar
+
+![Yedekler › Depolar](yedekler-depolar.webp)
+
+## Yedekler › Depoyu onar
+
+![Yedekler › Depoyu onar](yedekler-depo-onar.webp)
+
 ## Yedekler › Durdurulacakları ekle
 
 ![Yedekler › Durdurulacakları ekle](yedekler-durdurulacak-ekle.webp)
