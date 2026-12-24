@@ -34,6 +34,16 @@ test('a run that left tests out fails, and so does one without a summary', () =>
 	assert.equal(verdict('npm error code 1\n'), 1);
 });
 
+// regression (2026-12-24): in CI the summary comes coloured; it was not found and every part failed
+// with all its tests passed
+test('a coloured summary is read like a plain one', () => {
+	const esc = '\u001b';
+	const passed = `${esc}[2m Test Files ${esc}[22m ${esc}[1m${esc}[32m2 passed${esc}[39m${esc}[22m${esc}[90m (2)${esc}[39m\n${esc}[2m      Tests ${esc}[22m ${esc}[1m${esc}[32m9 passed${esc}[39m${esc}[22m${esc}[90m (9)${esc}[39m\n`;
+	assert.equal(verdict(passed), 0);
+	const left = `${esc}[2m      Tests ${esc}[22m ${esc}[1m${esc}[32m9 passed${esc}[39m${esc}[22m${esc}[2m | ${esc}[22m${esc}[33m3 skipped${esc}[39m${esc}[90m (12)${esc}[39m\n`;
+	assert.equal(verdict(left), 1);
+});
+
 test('the real tests of CI are read by it, in every part', () => {
 	const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
 	assert.match(ci, /npm run test:real -- "\$@" 2>&1 \| tee "\$RUNNER_TEMP\/real\.log"/);

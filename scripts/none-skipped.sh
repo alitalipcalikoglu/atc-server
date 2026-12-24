@@ -5,8 +5,10 @@
 # Usage: none-skipped.sh <output of a vitest run>
 set -euo pipefail
 log=${1:?the output of the run}
-grep -qE '^\s*Tests\s+[0-9]+ passed' "$log" || { echo "no test summary in $log"; exit 1; }
-if grep -E '^\s*(Test Files|Tests)\s.*\b(skipped|todo)\b' "$log"; then
+# the runner colours its summary where it is told to (CI sets FORCE_COLOR): read it without
+plain() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' "$log"; }
+plain | grep -qE '^\s*Tests\s+[0-9]+ passed' || { echo "no test summary in $log"; exit 1; }
+if plain | grep -E '^\s*(Test Files|Tests)\s.*\b(skipped|todo)\b'; then
 	echo "tests were left out: see the lines marked ↓ above"
 	exit 1
 fi
