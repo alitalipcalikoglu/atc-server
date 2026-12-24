@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CLOUDFLARE_RANGES } from '#lib/cloudflare.js';
-import { domainSchema, generateCaddyConfig, siteSchema, type Site } from './config.js';
+import {
+	domainSchema,
+	generateCaddyConfig,
+	headerValues,
+	siteRulesSchema,
+	siteSchema,
+	type Site
+} from './config.js';
 
 const site = (o: Partial<Site> & Pick<Site, 'id' | 'domains' | 'kind'>): Site =>
 	siteSchema.parse(o);
@@ -50,9 +57,23 @@ describe('caddy config generator', () => {
 		const json = JSON.stringify(c);
 		expect(json).toContain('":443"');
 		expect(json).toContain('"stream_close_delay":"10m"');
-		expect(json).not.toContain('off.test');
+		expect(json).not.toContain('/srv/off');
 		expect(json).toContain('"host":["panel.test"]');
-		expect(json).not.toContain('automatic_https');
+		// audit 2026-12-23: a site that is off had no route: its name showed the panel's sign-in
+		// page or an empty 200. It answers 503, orders no certificate, and a name nobody has gets 404
+		const routes = (
+			c as { apps: { http: { servers: { atc: { routes: Record<string, unknown>[] } } } } }
+		).apps.http.servers.atc.routes;
+		expect(routes.find((r) => r['@id'] === 'site-off')).toMatchObject({
+			match: [{ host: ['off.test'] }],
+			handle: [{ handler: 'static_response', status_code: 503 }],
+			terminal: true
+		});
+		expect(routes.at(-1)).toMatchObject({
+			'@id': 'no-site',
+			handle: [{ handler: 'static_response', status_code: 404 }]
+		});
+		expect(json).toContain('"automatic_https":{"skip":["off.test"]}');
 		expect(c).toMatchObject({ admin: { listen: 'unix//run/caddy/admin.sock|0600' } });
 	});
 	it('a wildcard name loads the certificate the panel got and Caddy orders none for it', () => {
@@ -398,7 +419,119 @@ describe('what stands in front of and behind a site', () => {
 			const none = parts(generateCaddyConfig(other, [proxy({ tls: 'none' })]));
 			expect(none.tls, JSON.stringify(other)).toBeUndefined();
 			expect(none.server.tls_connection_policies).toBeUndefined();
-			expect(none.server.routes.filter((r) => !r.match && r['@id'] !== 'panel')).toEqual([]);
+			expect(
+				none.server.routes.filter((r) => !r.match && !['panel', 'no-site'].includes(r['@id']))
+			).toEqual([]);
 		}
+	});
+});
+
+// audit 2026-12-23
+describe('what the generated routes promise', () => {
+	type Handler = Record<string, unknown> & { handler: string; routes?: { handle?: Handler[] }[] };
+	type Made = Record<string, unknown> & { handle: Handler[] };
+	const routesOf = (c: Record<string, unknown>) =>
+		(c as { apps: { http: { servers: { atc: { routes: Made[] } } } } }).apps.http.servers.atc
+			.routes;
+	const proxies = (hs: Handler[]): Handler[] =>
+		hs.flatMap((h) =>
+			h.handler === 'reverse_proxy' ? [h] : proxies((h.routes ?? []).flatMap((r) => r.handle ?? []))
+		);
+	const wildFirst = (wild: string, whole: string) =>
+		generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
+			site({ id: wild, domains: ['*.example.com'], kind: 'proxy', upstream: '127.0.0.1:4001' }),
+			site({ id: whole, domains: ['blog.example.com'], kind: 'proxy', upstream: '127.0.0.1:4002' })
+		]);
+
+	it('tries a whole name before the wildcard that covers it, whatever the sites are called', () => {
+		for (const [wild, whole] of [
+			['a', 'b'],
+			['b', 'a']
+		]) {
+			const ids = routesOf(wildFirst(wild, whole)).map((r) => r['@id'] as string);
+			expect(ids.indexOf(`site-${whole}`), ids.join()).toBeLessThan(ids.indexOf(`site-${wild}`));
+			expect(ids.indexOf(`site-${whole}-https`)).toBeLessThan(ids.indexOf(`site-${wild}-https`));
+			expect(ids[0]).toBe('panel-https');
+		}
+	});
+
+	it('gives a site with a whole and a wildcard name a route for each', () => {
+		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, [
+			site({
+				id: 'both',
+				domains: ['example.com', '*.example.com'],
+				kind: 'proxy',
+				upstream: '127.0.0.1:4001',
+				tls: 'none'
+			}),
+			site({
+				id: 'one',
+				domains: ['shop.example.com'],
+				kind: 'proxy',
+				upstream: '127.0.0.1:4002',
+				tls: 'none'
+			})
+		]);
+		expect(routesOf(c).map((r) => r['@id'])).toEqual([
+			'site-both',
+			'site-one',
+			'site-both-wild',
+			'panel'
+		]);
+		expect(routesOf(c)[2].match).toEqual([{ host: ['*.example.com'] }]);
+	});
+
+	it('closes idle connections to a target before the target does, and waits for a local one', () => {
+		const c = generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
+			site({ id: 'local', domains: ['a.test'], kind: 'proxy', upstream: '127.0.0.1:4001' }),
+			site({ id: 'far', domains: ['b.test'], kind: 'proxy', upstream: '203.0.113.9:8080' }),
+			site({ id: 'tls', domains: ['c.test'], kind: 'proxy', upstream: 'https://203.0.113.9:443' })
+		]);
+		const all = routesOf(c).flatMap((r) => proxies(r.handle));
+		expect(all).toHaveLength(4);
+		const of = (dial: string) => all.find((h) => JSON.stringify(h.upstreams).includes(dial))!;
+		for (const dial of ['127.0.0.1:4001', '127.0.0.1:3900', '203.0.113.9:8080']) {
+			const t = of(dial).transport as { keep_alive: { idle_timeout: string } };
+			expect(parseInt(t.keep_alive.idle_timeout), dial).toBeLessThan(5);
+		}
+		expect(of('127.0.0.1:4001').load_balancing).toEqual({
+			try_duration: '5s',
+			try_interval: '250ms'
+		});
+		expect(of('127.0.0.1:3900').load_balancing).toBeDefined();
+		expect(of('203.0.113.9:8080').load_balancing).toBeUndefined();
+	});
+
+	it('lets no old server wait for ever after a load, and announces no HTTP/3', () => {
+		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, []) as unknown as {
+			apps: { http: { grace_period: string; servers: { atc: { protocols: string[] } } } };
+		};
+		expect(c.apps.http.grace_period).toBe('10m');
+		expect(c.apps.http.servers.atc.protocols).toEqual(['h1', 'h2']);
+	});
+
+	it('writes header lines of one name as one header, when the answer is written', () => {
+		expect(
+			headerValues([
+				{ name: 'Link', value: '<a>; rel=preload' },
+				{ name: 'X-Frame-Options', value: 'DENY' },
+				{ name: 'link', value: '<b>; rel=preload' }
+			])
+		).toEqual({ Link: ['<a>; rel=preload', '<b>; rel=preload'], 'X-Frame-Options': ['DENY'] });
+		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, [
+			site({
+				id: 'h',
+				domains: ['h.test'],
+				kind: 'proxy',
+				upstream: '127.0.0.1:4001',
+				tls: 'none',
+				rules: siteRulesSchema.parse({
+					headers: [{ name: 'X-Frame-Options', value: 'SAMEORIGIN' }]
+				})
+			})
+		]);
+		expect(JSON.stringify(c)).toContain(
+			'"response":{"deferred":true,"set":{"X-Frame-Options":["SAMEORIGIN"]}}'
+		);
 	});
 });

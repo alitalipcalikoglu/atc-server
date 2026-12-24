@@ -161,6 +161,17 @@ function tlsUpstream(address: string, verify?: boolean): { transport: Route; hos
 	};
 }
 
+/**
+ * How long Caddy keeps an idle connection to a plain-HTTP target. Node closes its side after five
+ * seconds and Caddy kept its own for two minutes: a request sent into a connection the target was
+ * just closing came back as 502, a form post among them (audit 2026-12-23). Shorter than what
+ * the common servers keep, so Caddy is always the one that closes.
+ */
+export const UPSTREAM_IDLE = '4s';
+const PLAIN_TRANSPORT: Route = { protocol: 'http', keep_alive: { idle_timeout: UPSTREAM_IDLE } };
+/** How long a request waits for a target on this server that takes no connection yet. */
+export const START_WAIT = '5s';
+
 type ProxyOpts = {
 	websocketFriendly?: boolean;
 	/** `https://` upstreams: the site's word on checking their certificate. */
@@ -172,10 +183,15 @@ function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 	const secure = upstream.startsWith('https://');
 	const address = secure ? upstream.slice('https://'.length) : upstream;
 	const tls = secure ? tlsUpstream(address, opts.verify) : null;
+	const local = /^(localhost|127\.\d+\.\d+\.\d+):/.test(address);
 	return {
 		handler: 'reverse_proxy',
 		upstreams: [{ dial: address }],
-		...(tls ? { transport: tls.transport } : {}),
+		transport: tls ? tls.transport : PLAIN_TRANSPORT,
+		// A target on this server that does not take the connection is starting (a deploy, a
+		// restart, an update of the panel): the request waits for it instead of answering 502. No
+		// connection means nothing of the request reached the target, so a POST waits as safely.
+		...(local ? { load_balancing: { try_duration: START_WAIT, try_interval: '250ms' } } : {}),
 		...(opts.websocketFriendly ? { stream_close_delay: STREAM_CLOSE_DELAY } : {}),
 		headers: {
 			request: {
@@ -219,6 +235,7 @@ const UNAVAILABLE: Route = {
 	status_code: 503,
 	headers: { 'Retry-After': ['10'] }
 };
+const NOT_FOUND: Route = { handler: 'static_response', status_code: 404 };
 const ENCODE: Route = {
 	handler: 'encode',
 	encodings: { gzip: {}, zstd: {} },
@@ -406,6 +423,24 @@ function passwordRoute(
 	};
 }
 
+/**
+ * The header lines of a site by name: lines with one name become one header with several values
+ * (`Link`, `Set-Cookie`), in the order written. Names differ in nothing but case are one name;
+ * the first spelling is kept. The last line used to win and the others were lost unsaid.
+ */
+export function headerValues(
+	lines: readonly { name: string; value: string }[]
+): Record<string, string[]> {
+	const byName = new Map<string, { name: string; values: string[] }>();
+	for (const h of lines) {
+		const key = h.name.toLowerCase();
+		const known = byName.get(key);
+		if (known) known.values.push(h.value);
+		else byName.set(key, { name: h.name, values: [h.value] });
+	}
+	return Object.fromEntries([...byName.values()].map((h) => [h.name, h.values]));
+}
+
 type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
 
 /** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
@@ -417,7 +452,10 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 				{
 					handler: 'headers',
 					response: {
-						set: Object.fromEntries(rules.headers.map((h) => [h.name, [h.value]]))
+						// when the answer is written: the rule replaces a header of the same name the
+						// app sends, it used to be added beside it as a second value
+						deferred: true,
+						set: headerValues(rules.headers)
 					}
 				}
 			]
@@ -448,12 +486,18 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 	return out;
 }
 
-function siteRoute(site: Site, panel: RuleContext['panel']): Route {
-	// nothing of it is served: what kept visitors out is not known (see readSiteRules)
-	if (site.closed)
+function siteRoute(
+	site: Site,
+	panel: RuleContext['panel'],
+	hosts: readonly string[] = site.domains,
+	id = `site-${site.id}`
+): Route {
+	// nothing of it is served: what kept visitors out is not known (see readSiteRules); or its
+	// owner took it offline, and its names must not fall through to another route
+	if (site.closed || !site.enabled)
 		return {
-			'@id': `site-${site.id}`,
-			match: [{ host: site.domains }],
+			'@id': id,
+			match: [{ host: [...hosts] }],
 			handle: [UNAVAILABLE],
 			terminal: true
 		};
@@ -475,7 +519,38 @@ function siteRoute(site: Site, panel: RuleContext['panel']): Route {
 	const handle = rules.length
 		? [{ handler: 'subroute', routes: [...rules, { handle: own }] }]
 		: own;
-	return { '@id': `site-${site.id}`, match: [{ host: site.domains }], handle, terminal: true };
+	return { '@id': id, match: [{ host: [...hosts] }], handle, terminal: true };
+}
+
+const isWild = (domain: string): boolean => domain.startsWith('*.');
+
+/**
+ * The routes of every site, in the order Caddy must try them. Caddy takes the first route whose
+ * hosts match and does not look for the closest name as a Caddyfile does: a site with
+ * `*.example.com` written before the site of `blog.example.com` took all of its requests (audit
+ * 2026-12-23). Whole names come first, wildcard names after them; a site with both gets a route
+ * for each. A wildcard stands for one label, so two wildcards of different depth never meet.
+ * A site that is switched off answers 503 under its names: without a route they fell through to
+ * the panel, or to an empty 200.
+ */
+function siteRoutes(sites: readonly Site[], panel: PanelSite, trusted: readonly string[]): Route[] {
+	const whole: Route[] = [];
+	const wild: Route[] = [];
+	for (const s of sites) {
+		const names = { whole: s.domains.filter((d) => !isWild(d)), wild: s.domains.filter(isWild) };
+		const https = s.enabled && s.tls === 'auto' && (s.rules?.https ?? true);
+		if (s.enabled) whole.push(...canonicalRoutes(s));
+		for (const kind of ['whole', 'wild'] as const) {
+			const hosts = names[kind];
+			if (hosts.length === 0) continue;
+			// the names of one kind keep the plain id; a site with both has a second route
+			const id = kind === 'wild' && names.whole.length > 0 ? `site-${s.id}-wild` : `site-${s.id}`;
+			const into = kind === 'whole' ? whole : wild;
+			if (https) into.push(httpsRoute(`${id}-https`, hosts, trusted));
+			into.push(siteRoute(s, panel, hosts, id));
+		}
+	}
+	return [...whole, ...wild];
 }
 
 /**
@@ -553,13 +628,7 @@ export function generateCaddyConfig(
 	const active = sites.filter((s) => s.enabled);
 	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
 	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;
-	const routes: Route[] = active.flatMap((s) => [
-		...canonicalRoutes(s),
-		...(s.tls === 'auto' && (s.rules?.https ?? true)
-			? [httpsRoute(`site-${s.id}-https`, s.domains, trusted)]
-			: []),
-		siteRoute(s, panel)
-	]);
+	const routes: Route[] = siteRoutes(sites, panel, trusted);
 	const panelUpstream = `127.0.0.1:${panel.port}`;
 	const panelHandle = (): Route[] => {
 		const proxy = proxyHandler(panelUpstream, {
@@ -622,8 +691,12 @@ export function generateCaddyConfig(
 		(panel.domain && panel.tls) || ownTls !== null || active.some((s) => s.tls === 'auto');
 	const skip = [
 		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
-		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains)
+		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains),
+		// a site that is off answers 503 and orders no certificate
+		...sites.filter((s) => !s.enabled).flatMap((s) => s.domains)
 	];
+	// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
+	if (panel.domain) routes.push({ '@id': 'no-site', handle: [NOT_FOUND], terminal: true });
 	const server: Record<string, unknown> = {
 		listen: anyTls ? [':80', ':443'] : [':80'],
 		// behind Cloudflare's proxy or a load balancer the connecting address is the proxy's; the
@@ -665,6 +738,9 @@ export function generateCaddyConfig(
 					]
 				}
 			: {}),
+		// HTTP/3 runs over UDP 443, which the firewall the panel sets up keeps closed: announcing it
+		// made browsers try and fall back
+		protocols: ['h1', 'h2'],
 		routes,
 		logs: { default_logger_name: 'access' }
 	};
@@ -684,7 +760,12 @@ export function generateCaddyConfig(
 			...(skip.length ? { skip } : {}),
 			...(loadedNames.length ? { skip_certificates: loadedNames } : {})
 		};
-	const apps: Record<string, unknown> = { http: { servers: { atc: server } } };
+	const apps: Record<string, unknown> = {
+		// After a load Caddy lets the old server finish what is open, without end by default: every
+		// load left a server behind for as long as one stream stayed open. Streams get the time
+		// proxied WebSockets are given; a download or upload longer than that is cut by a load.
+		http: { grace_period: STREAM_CLOSE_DELAY, servers: { atc: server } }
+	};
 	if (loaded.length || ownTls)
 		apps.tls = {
 			certificates: {

@@ -91,6 +91,9 @@ export function tooLarge(req, res, limit = BODY_MAX) {
 export const SERVER_OPTIONS = {
 	requestTimeout: 0,
 	headersTimeout: 20_000,
+	// longer than any proxy in front keeps an idle connection: the proxy is the one that closes,
+	// so no request is sent into a connection this side is just closing
+	keepAliveTimeout: 65_000,
 	connectionsCheckingInterval: 5_000
 };
 /**

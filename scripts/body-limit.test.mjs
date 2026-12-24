@@ -142,6 +142,8 @@ function trickle(port, path, { pieces, gap, declared = pieces * 10 }) {
 test('a body has the time of what it is, and an upload has all the time it needs', async () => {
 	assert.equal(SERVER_OPTIONS.requestTimeout, 0);
 	assert.ok(SERVER_OPTIONS.headersTimeout > 0 && SERVER_OPTIONS.headersTimeout <= 30_000);
+	// audit 2026-12-23: Node's five seconds were shorter than what the proxy in front keeps
+	assert.ok(SERVER_OPTIONS.keepAliveTimeout >= 60_000);
 	assert.ok(BODY_TIMES.guest < BODY_TIMES.form);
 	const times = { guest: 300, form: 600, idle: 400, afterAnswer: 300 };
 	const slow = http.createServer(SERVER_OPTIONS, async (req, res) => {
