@@ -2,6 +2,44 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.9] - 2026-12-24
+
+Bu sürüm barındırılan uygulamaların dağıtımını, zamanlanmış görevlerini ve günlüklerini ele alır: yarıda kalan dağıtım ve geri dönüş sağlam sürümü korur, görevler uygulamanın kendi Node sürümü ve değişkenleriyle çalışır, günlükler dolu diskte de sınırlanır.
+
+### Eklenenler
+
+- Sunucu › Zamanlanmış görevler'de çalışmakta olan görev **“Çalışıyor”** rozetiyle görünür ve satır menüsündeki **“Çalışmayı durdur…”** ile durdurulabilir. Durdurulan çalışma geçmişte “Yarıda kesildi” olarak yer alır. Silinen bir görevin süren çalışması da artık durdurulur; önceden arka planda sürüyordu.
+- Uygulamalar › Node sürümleri tablosunda **“Yeni yama”** sütunu: kurulu sürümün aynı ana sürümde daha yeni bir yaması çıktıysa yazar. Bilgi gecede bir kez alınır.
+- Sürekli çöken uygulama artık **giderek uzayan aralıklarla** yeniden başlatılır (100 ms'den başlar, en çok 15 saniye). Önceden ara vermeden yeniden başlatılıyor, işlemciyi ve günlükleri dolduruyordu. Ecosystem dosyasında yazan yeniden başlatma ayarları geçerliliğini korur; dağıtım günlüğü hangisinin uygulandığını söyler.
+- Dağıtılmış bir uygulamanın süreci pm2 listesinden kaybolursa (elle `pm2 delete`, bozulan kayıt dosyası) panel bunu **“Uygulama süreci kayboldu”** bildirimiyle söyler. Önceden “elle durdurulmuş” sayılıyor ve açık uyarı kapatılıyordu.
+
+### Değiştirilenler
+
+- **Node sürümü seçilmemiş uygulama**, ilk dağıtımında panelin o andaki Node sürümüne sabitlenir ve o sürümün kendi kopyasıyla çalışır. Önceden panelin kendi Node dosyasını kullanıyordu; panel güncellemesi Node'u yükselttiğinde uygulama bir sonraki başlatmada haber verilmeden başka bir ana sürüme geçebiliyor, eski sürüme göre derlenmiş modüller açılmıyordu. Sürüm indirilemezse (dışarıya çıkışı olmayan sunucu) dağıtım eskisi gibi sürer.
+- Uygulama, kapsayıcı ve pm2 günlüklerinin boyutu artık **beş dakikada bir** denetlenir (önceden gecede bir). Sınırı aşan dosyanın yalnızca son bölümü kopya olarak saklanır; disk doluysa kopya alınmadan dosya boşaltılır. pm2'nin kendi günlüğü (`/root/.pm2/pm2.log`) de sınırlanır. Saklanan kopya sayısı azaltıldığında eski kopyalar silinir.
+- Başarısız derleme yalnızca çıktısında ağ hatası izi varsa ya da nedeni tanınmıyorsa yeniden denenir. Tür hatası, eksik modül, bellek yetersizliği gibi her seferinde aynı sonucu verecek hatalarda derleme artık **bir kez** çalışır; önceden üç kez çalışıp küçük sunucuyu üç kat uzun süre yüklüyordu.
+- Sunucu açılışında barındırılan uygulamalar Docker ve veritabanı servislerinden (PostgreSQL, MariaDB/MySQL, Redis/Valkey, MongoDB) **sonra** başlar.
+- Her zamanlanmış görevin kendi bellek tavanı vardır (belleğin yarısı, en az 512 MB) ve bellek dolduğunda yedekten önce o sonlandırılır.
+- Barındırılan uygulamalar artık çekirdek dökümü (core dump) bırakmaz. Bu sınır pm2'nin bir sonraki yeniden başlatılışında (sunucu yeniden başlatması ya da güncelleme) geçerli olur.
+- Otomatik dağıtım kancasının dakikada 30 sınırı yalnızca dağıtım başlatacak gönderimleri sayar. Önceden ping'ler ve başka dallara yapılan gönderimler de sayılıyor, yoğun bir depoda asıl dalın gönderimi 429 alıp kayboluyordu. Sınırı aşan gönderim de artık kuyruğa yazılır ve sınır açılınca dağıtılır.
+
+### Düzeltilenler
+
+- Uygulamanın zamanlanmış görevi uygulamanın Node sürümünü ve `node_modules/.bin` altındaki komutlarını bulamıyordu; kaydedilen ortam değişkenleri de görevlere ulaşmıyordu. Görevler artık uygulamanın Node sürümü, portu ve güncel değişkenleriyle çalışır; değişkenler ya da ayarlar kaydedildiğinde görevler de güncellenir.
+- Tek bir görevin sorunu (silinmiş klasör, hatalı zaman) bütün görevlerin kaydedilmesini engelliyordu. Artık yalnızca o görev “Yazılamadı” rozeti ve nedeniyle işaretlenir. Görevlerin toplamı 1 MiB'ı aştığında hiçbiri kaydedilemiyordu; artık parçalar hâlinde gönderilir.
+- Zamanı gelen görev çalışmadıysa ya da kaydı yazılamadıysa (disk tam doluyken) bu artık “görev başarısız” bildirimiyle söylenir.
+- Sürüm budaması yalnızca klasör adına göre sıralıyor; saat geri alınmışsa ya da eski bir sürüme dönülmüşse **yayındaki sürümü** ya da ondan bir önceki sağlam sürümü silebiliyordu. Bu ikisi artık hiçbir koşulda budanmaz.
+- Dağıtım, geçişten sonra uygulamayı başlatamadığında geri dönüşü de ajan yeniden başladığı için yapamazsa uygulama yarım kalıyordu: bağlantı yeni sürümü, kayıt eskisini gösteriyordu. Bu durum artık kayda geçer ve ajan yanıt verince önceki sürüme dönülür. Sürüm klasörü silme işlemleri de artık kayda değil diskteki `current` bağlantısına bakar; bağlantının gösterdiği klasör silinmez.
+- Statik sitede geçiş yapılıp yanıtı bağlantı kopması yüzünden alınamadığında dağıtım başarısız sayılıyor ve **yayındaki klasör siliniyordu**. Artık önce bağlantı okunur: yeni sürümü gösteriyorsa dağıtım tamamlanmış sayılır, okunamıyorsa hiçbir şey silinmez.
+- Klasörü artık diskte olmayan bir sürüme geri dönüş reddedilir; önceden uygulama boş bir klasöre geçiriliyordu.
+- Dağıtım sırada beklerken kaydedilen ayarlar ve değişkenler artık o dağıtımda geçerli olur; önceden sıraya girdiği andaki değerler kullanılıyordu.
+- “Kalıcı yap” işlemi uygulamayı durdurup klasörü taşırken panel kapanırsa uygulama kapalı kalıyordu; artık panel açılınca yeniden başlatılır. Önceden durmuş olan uygulama da bu işlemden sonra durmuş kalır; çalışan bir dağıtım varken işlem reddedilir.
+- Durdurulan ya da yarıda kesilen site silme işi dosyaları kayıtsız bırakıyor, aynı adla açılan yeni site onları devralıyordu. Kalan dosyalar artık kayda geçer, ad yeniden kullanılmadan önce ve her gece silinir.
+- Kaydı değiştirilip henüz yeniden başlatılmamış bir uygulamanın hâlâ çalıştığı Node sürümü kaldırılabiliyor, uygulama bir sonraki çökmede açılamıyordu. Kaldırma artık çalışan süreçlere de bakar.
+- Silinen uygulamanın disk sınırı kullanıcı numarasında kalıyor, numara sonradan başka bir hesaba verildiğinde o hesap nedeni görünmeyen bir sınırla karşılaşıyordu. Sınır artık hesap silinirken kaldırılır, yeni hesap açılırken de sıfırlanır.
+- Git LFS dosyaları her sürüm klasöründe iki kez duruyordu (bir kez `.git` altında, bir kez çalışma dosyası olarak). Dosyalar yerine yazıldıktan sonra `.git` altındaki kopya artık silinir.
+- Ajan hazır değilken uygulama disk sınırı uyarıları “sınır kalktı” diye kapatılıyordu; ajan dönene kadar artık oldukları gibi kalır.
+
 ## [1.62.8] - 2026-12-24
 
 Bu sürüm diski sessizce dolduran birikimleri ve yarıda kalan yazmaları ele alır: sınırsız büyüyen klasörler artık ölçülür ve temizlenir, bir dosya ya tam yazılır ya da eskisi yerinde kalır.

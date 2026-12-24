@@ -26,7 +26,7 @@ Uygulama deponun bir alt klasöründeyse (ör. `apps/web`) Uygulama › Ayarlar 
 
 - Alt modüller (submodule) her dağıtımda indirilir. SSH adresiyle yazılmış herkese açık olanlar https ile okunur.
 - Aynı hesaptaki **özel** alt modüller için "Özel alt modülleri bu hesapla indir" anahtarını açın. Kapalı gelir: depoya yazabilen biri, hesabın okuyabildiği başka bir depoyu alt modül olarak ekleyip içeriğini görebilir.
-- Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur.
+- Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur. Dosyalar yerine yazıldıktan sonra sürüm klasöründeki `.git/lfs/objects` silinir; her sürümde büyük dosyaların tek kopyası durur.
 - Biri indirilemezse dağıtım sürer; günlükte `!!` ile başlayan satır nedenini söyler.
 
 ## Başlatma biçimi
@@ -74,8 +74,10 @@ Panel açılırken yarıda kalmış dağıtımları bulur ve yapılacak işi ver
 - **Kapanış geçişten önceyse** çalışan sürüm değişmemiştir. Panel yalnızca yarım hazırlanmış klasörü siler.
 - **İlk dağıtım geçişten sonra kesildiyse** panel o sürümü başlatıp denetleyerek dağıtımı tamamlar.
 - Ajan geç açılırsa panel bekler ve giderek seyrelen aralıklarla (en çok 5 dakika) yeniden dener.
+- **Panel açıkken ajan yeniden başlarsa** ve dağıtım bu yüzden önceki sürüme dönemezse aynı kayıt o anda yazılır; ajan yanıt verince dönüş yapılır.
+- Sürüm klasörü silinirken kayda değil diskteki `current` bağlantısına bakılır: bağlantının gösterdiği klasör silinmez, bağlantı okunamıyorsa hiçbir klasör silinmez.
 - Sonuç bildirilir. Uygulama çalışır hale getirilemezse sayfasında kırmızı bir uyarı çıkar ve bir sonraki başarılı dağıtımda kalkar.
-- Statik sitelerde geçiş dağıtımın son adımıdır: `current` neyi gösteriyorsa site odur. Kurtarılacak bir şey yoktur.
+- Statik sitelerde geçiş dağıtımın son adımıdır: `current` neyi gösteriyorsa site odur. Geçiş adımı hata verirse bağlantı okunur: yeni sürümü gösteriyorsa dağıtım tamamlanmış sayılır; okunamıyorsa yeni klasör yerinde bırakılır.
 
 ## Otomatik dağıtım (push) kuyruğu
 
@@ -85,6 +87,7 @@ Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başla
 - Dağıtım sırasında panel kapanırsa kuyruktaki kayıt kalır ve panel açılınca dağıtım yeniden başlar.
 - Kuyruk **en az bir kez** çalışır: kapanışa denk gelen bir dağıtım ikinci kez yapılabilir. Push dağıtımı her seferinde en yeni commit'i dağıttığı için tekrarı zararsızdır.
 - Elle başlatılan dağıtımlar kuyruğa girmez. Kapanışta yarıda kalırlarsa "yarıda kaldı" olarak işaretlenir ve kendiliğinden yeniden başlamaz.
+- Bir kanca dakikada en çok 30 dağıtım başlatır. Ping'ler, başka olaylar ve başka dallara yapılan gönderimler sayılmaz. Sınırı aşan gönderim kaybolmaz: kuyruğa yazılır ve sınır açılınca dağıtılır.
 - Webhook çağrısının gövdesi en çok 2 MB olabilir ve 30 saniye içinde gelmelidir; aynı anda en çok 8 çağrının gövdesi bellekte tutulur. İmzası yanlış çağrılar yüzünden kilitlenen bir adres ve sırası dolu bir çağrı 429 ve `Retry-After` alır; depo sunucuları böyle bir çağrıyı kendiliğinden yeniden dener.
 
 ## Veritabanı değişiklikleri (migration) geri alınmaz
@@ -142,6 +145,35 @@ Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörün
 | Birden çok süreçli ecosystem dosyası | dosyadaki geçerlidir | dosyada yazmayan süreçlere uygulanır |
 
 Bellek, sürecin başlattığı alt süreçlerle birlikte ölçülür. Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<süreç>.out.log`, `logs/<süreç>.err.log`).
+
+### Node sürümü
+
+- Sürüm seçilmemiş uygulama ilk dağıtımında panelin o andaki Node sürümüne **sabitlenir** ve `/opt/atc-server/runtimes` altındaki kendi kopyasıyla çalışır. Panel güncellemeleri bu sürümü değiştirmez; değiştirmek için Ayarlar'dan başka bir sürüm seçin.
+- Sürüm indirilemezse (dışarıya çıkışı olmayan sunucu) hiçbir şey yazılmaz; dağıtım panelin kendi Node'uyla sürer ve günlük bunu söyler.
+- Bir Node sürümü, onu seçmiş uygulama varken ya da bir süreç hâlâ onunla çalışırken kaldırılamaz. Uygulamanın sürümünü değiştirdiyseniz eski sürümü kaldırmadan önce uygulamayı yeniden başlatın.
+- Node sürümleri tablosundaki “Yeni yama” sütunu aynı ana sürümün daha yeni yamasını gösterir; gecede bir kez bakılır.
+
+### Çöken uygulama
+
+Çöken süreç giderek uzayan aralıklarla yeniden başlatılır: ilk bekleme 100 ms'dir, her çöküşte uzar ve 15 saniyede durur; süreç 30 saniye ayakta kalınca bekleme sıfırlanır. Ecosystem dosyasında `exp_backoff_restart_delay`, `restart_delay`, `max_restarts` ya da `min_uptime` yazıyorsa dosyadaki geçerlidir; dağıtım günlüğü hangisinin uygulandığını söyler.
+
+### Derlemenin yeniden denenmesi
+
+Başarısız derleme en çok üç kez çalışır, ama yalnızca yeniden denemenin sonucu değiştirebileceği durumda: çıktıda ağ hatası izi varsa (`ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, 5xx) ya da neden tanınmıyorsa. Tür hatası, sözdizimi hatası, eksik modül, eksik ortam değişkeni, kilit dosyası uyuşmazlığı, bellek ya da disk yetersizliğinde derleme bir kez çalışır.
+
+### Günlükler ve çekirdek dökümleri
+
+- Uygulama günlükleri (`logs/*.log`), kapsayıcı günlükleri ve pm2'nin kendi günlüğü beş dakikada bir denetlenir. Sınırı (Ayarlar › Bakım) aşan dosyanın son bölümü kopya olarak saklanır ve dosya boşaltılır; diskte kopyaya yer yoksa kopya alınmadan boşaltılır.
+- Barındırılan uygulamalar çekirdek dökümü bırakmaz (`LimitCORE=0`). Güncellemeden önce başlamış pm2, yeniden başlatılana kadar eski sınırla çalışır.
+- Sunucu açılışında uygulamalar Docker ve veritabanı servislerinden sonra başlar.
+
+## Zamanlanmış görevler
+
+- Bir uygulamanın görevi, uygulamanın çalıştığı sürüm klasöründe, uygulamanın Node sürümü, `node_modules/.bin` yolu, portu, `NODE_ENV` değeri ve ortam değişkenleriyle çalışır. Değişkenler ya da ayarlar kaydedildiğinde görevler de güncellenir.
+- Çalışan görev listede “Çalışıyor” rozetiyle görünür; satır menüsündeki “Çalışmayı durdur…” onu sonlandırır. Silinen görevin süren çalışması da durdurulur.
+- Her görevin bellek tavanı belleğin yarısıdır (en az 512 MB). Bellek dolduğunda görev, yedekten ve panelden önce sonlandırılır.
+- Bir görev yazılamazsa (klasörü yok, zamanı geçersiz) yalnızca o görev “Yazılamadı” olarak işaretlenir; ötekiler çalışmayı sürdürür.
+- Zamanı geldiği hâlde çalışmayan ya da kaydı yazılamayan görev “görev başarısız” bildirimiyle söylenir.
 
 ## Birden çok örnek
 

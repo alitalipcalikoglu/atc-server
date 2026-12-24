@@ -420,7 +420,8 @@ export async function waitForRun(
 		await collectRuns(db).catch(() => 0);
 		const r = lastRuns(db).get(id);
 		if (r?.startedAt && r.startedAt >= since) return r;
-		if (Date.now() + stepMs > end) return null;
+		// E2E: a run that is going there never ends by itself
+		if (Date.now() + stepMs > end || (fake() && activeTasks.has(id))) return null;
 		await new Promise((res) => setTimeout(res, stepMs));
 	}
 }
