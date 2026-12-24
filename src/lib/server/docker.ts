@@ -288,7 +288,9 @@ export async function dockerStatus(): Promise<DockerStatus> {
 			version: fakeState.installed ? '29.10.2' : null,
 			apiVersion: fakeState.installed ? '1.57' : null,
 			containers: { total: all.length, running: all.filter((c) => c.state === 'running').length },
-			images: fakeState.images.length
+			images: fakeState.images.length,
+			keepsRunning: true,
+			swarm: false
 		};
 	}
 	return agent.call('docker.status', {}, { timeoutMs: 20_000 });

@@ -435,3 +435,16 @@ export async function fetchStackCompose(name: string): Promise<string | null> {
 		return null;
 	}
 }
+
+/**
+ * Whether to say how the containers can be kept running while Docker restarts: Docker runs, says
+ * the setting is off, and is not part of a swarm (where it cannot be used). The file of a Docker
+ * that was there before the panel is not changed, so this is a suggestion.
+ */
+export const suggestsKeepRunning = (status: {
+	running: boolean;
+	keepsRunning?: boolean;
+	swarm?: boolean;
+}): boolean => status.running && status.keepsRunning === false && status.swarm !== true;
+/** The line of `/etc/docker/daemon.json` that keeps them running. */
+export const KEEP_RUNNING_SETTING = '"live-restore": true';

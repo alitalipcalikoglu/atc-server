@@ -13,7 +13,9 @@ import {
 	parseMultiplexed,
 	isImageId,
 	sameImage,
-	toContainer
+	toContainer,
+	DAEMON_SETTINGS,
+	engineFacts
 } from './docker.ts';
 import { dockerSources } from '../os/apt.ts';
 import { LINE_PIECE } from '../lines.ts';
@@ -383,5 +385,30 @@ describe('a dump file fed into a container', () => {
 		expect(await layers(packed)).toBe(1);
 		expect(await layers(gzipSync(packed))).toBe(2);
 		await expect(layers(packed.subarray(0, packed.length - 20))).rejects.toThrow('damaged');
+	});
+});
+
+// audit 2026-12-23
+describe('what Docker says of itself', () => {
+	it('is where its data is and whether its containers run on while it restarts', () => {
+		expect(
+			engineFacts({
+				DockerRootDir: '/mnt/big/docker/',
+				LiveRestoreEnabled: false,
+				Swarm: { LocalNodeState: 'inactive' }
+			})
+		).toEqual({ dataRoot: '/mnt/big/docker', keepsRunning: false, swarm: false });
+		expect(engineFacts({ LiveRestoreEnabled: true, Swarm: { LocalNodeState: 'active' } })).toEqual({
+			keepsRunning: true,
+			swarm: true
+		});
+		// an engine that does not say: nothing is made up
+		expect(engineFacts({})).toEqual({ swarm: false });
+		expect(engineFacts({ DockerRootDir: 'relative' })).toEqual({ swarm: false });
+	});
+	it('a Docker the panel installs keeps its containers running while it restarts', () => {
+		expect(DAEMON_SETTINGS['live-restore']).toBe(true);
+		expect(DAEMON_SETTINGS.ip).toBe('127.0.0.1');
+		expect(DAEMON_SETTINGS['log-opts']).toEqual({ 'max-size': '10m', 'max-file': '3' });
 	});
 });

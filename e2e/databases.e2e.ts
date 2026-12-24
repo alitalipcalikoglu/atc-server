@@ -262,6 +262,19 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	await expect(page.getByTestId('connection-info')).toContainText(`owner_${project(t)}`);
 	await expect(page.getByTestId('connection-info')).toContainText('/store');
 	expect(auditActions()).toContain('databases.update');
+	// a memory limit is one more reason to make the container again, and is kept
+	await page.getByRole('tab', { name: 'Ayarlar' }).click();
+	const memory = form.getByLabel('Bellek sınırı');
+	await expect(memory).toHaveValue('');
+	await expect(form.getByText(/Bu sunucu için öneri: \d+ MB/)).toBeVisible();
+	await memory.fill('512');
+	await expect(form.getByText('Kapsayıcı yeniden oluşturulur')).toBeVisible();
+	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(memory).toHaveValue('512');
+	await page.reload();
+	await expect(page.getByTestId('db-settings-form').getByLabel('Bellek sınırı')).toHaveValue('512');
 });
 
 ownTest(

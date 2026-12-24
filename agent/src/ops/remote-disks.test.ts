@@ -17,8 +17,10 @@ import {
 	unitArg,
 	isLasting,
 	retryWait,
+	rcloneMemory,
 	unitFile,
 	unitRepair,
+	withMemoryCare,
 	withStartLimit
 } from './remote-disks.ts';
 
@@ -190,6 +192,38 @@ describe('a disk that does not come up', () => {
 		expect(unitRepair(old, null)).toEqual({ unit, copy: unit });
 		expect(unitRepair(unit, unit)).toEqual({});
 		expect(unitRepair(null, null)).toEqual({ lost: true });
+	});
+	// audit 2026-12-23: an rclone mount had no bound on its memory and no place in the order in
+	// which the system ends processes
+	it('an rclone mount is bounded by the memory of the server and ended before the apps', () => {
+		const GIB = 1024 ** 3;
+		expect(rcloneMemory(1 * GIB)).toEqual({ goMb: 256, highMb: 512 });
+		expect(rcloneMemory(4 * GIB)).toEqual({ goMb: 256, highMb: 512 });
+		expect(rcloneMemory(8 * GIB)).toEqual({ goMb: 512, highMb: 1024 });
+		expect(rcloneMemory(64 * GIB)).toEqual({ goMb: 1024, highMb: 2048 });
+		const s3 = remoteDisk.parse({
+			name: 'bucket',
+			kind: 's3',
+			endpoint: 'https://s3.example.com',
+			bucket: 'data',
+			accessKey: 'AK',
+			secretKey: 'TOPSECRET'
+		});
+		const unit = unitFile(s3, 8 * GIB);
+		expect(unit).toContain(
+			'Restart=always\nEnvironment=GOMEMLIMIT=512MiB\nMemoryHigh=1024M\nOOMScoreAdjust=500\nRestartSec=30\n'
+		);
+		// a mount of the kernel is no process of its own
+		expect(unitFile(smb, 8 * GIB)).not.toContain('MemoryHigh');
+		expect(withMemoryCare(unitFile(smb), 8 * GIB)).toBeNull();
+		// a unit of an earlier version gets them at the agent's start, once
+		const old = unit.replace(/Environment=GOMEMLIMIT[^]*OOMScoreAdjust=500\n/, '');
+		expect(old).not.toContain('MemoryHigh');
+		expect(withMemoryCare(old, 8 * GIB)).toBe(unit);
+		expect(withMemoryCare(unit, 8 * GIB)).toBeNull();
+		const fixed = unitRepair(old, old);
+		expect(fixed.unit).toContain('OOMScoreAdjust=500');
+		expect(fixed.copy).toBe(fixed.unit);
 	});
 	it('units of earlier versions get the limit', () => {
 		const old = '[Unit]\nDescription=x\nStartLimitIntervalSec=0\n\n[Service]\nRestartSec=30\n';

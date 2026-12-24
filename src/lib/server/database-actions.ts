@@ -308,7 +308,8 @@ const updateForm = z
 				z.literal('').transform(() => null),
 				z.coerce.number().int().min(DB_MEMORY_MIN_MB).max(DB_MEMORY_MAX_MB)
 			])
-			.default(null)
+			// not sent: the limit it has stays
+			.optional()
 	})
 	.strict();
 

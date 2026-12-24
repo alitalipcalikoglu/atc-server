@@ -2,6 +2,7 @@ import { splitArgs } from './server/argv.js';
 import { describe, expect, it } from 'vitest';
 import {
 	networksCombine,
+	suggestsKeepRunning,
 	toggleNetwork,
 	envNames,
 	formatPorts,
@@ -169,4 +170,17 @@ it('finds the running containers whose ports are open on every address', () => {
 		{ name: 'c-0.0.0.0', ports: ['8080→80'] },
 		{ name: 'c-::', ports: ['8080→80'] }
 	]);
+});
+
+// audit 2026-12-23: a Docker that was there before the panel stops every container when it restarts
+describe('the suggestion to keep containers running while Docker restarts', () => {
+	it('is made only where it can be followed', () => {
+		expect(suggestsKeepRunning({ running: true, keepsRunning: false, swarm: false })).toBe(true);
+		expect(suggestsKeepRunning({ running: true, keepsRunning: false })).toBe(true);
+		// on already, in a swarm (where it cannot be used), stopped, or an agent that does not say
+		expect(suggestsKeepRunning({ running: true, keepsRunning: true })).toBe(false);
+		expect(suggestsKeepRunning({ running: true, keepsRunning: false, swarm: true })).toBe(false);
+		expect(suggestsKeepRunning({ running: false, keepsRunning: false })).toBe(false);
+		expect(suggestsKeepRunning({ running: true })).toBe(false);
+	});
 });

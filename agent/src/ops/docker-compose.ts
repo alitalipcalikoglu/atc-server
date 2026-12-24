@@ -206,8 +206,8 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, env
 	// What makes no container reads no file: Compose finds the containers, networks and volumes of
 	// the project by their labels. The file was read and judged before these too, so a stack whose
 	// file had come to be refused (rules made stricter by an update, an edit by hand, a file that no
-	// longer parses) could not be stopped or removed any more (audit 2026-12-23). Away from the
-	// folder: a file found there would be read after all.
+	// longer parses) could not be stopped or removed any more (audit 2026-12-23). With the project
+	// named and no file given, Compose reads none, not even one in the folder it is started in.
 	if (verb === 'down' || verb === 'restart' || verb === 'ps') {
 		const named = ['compose', '-p', project, '--progress', 'plain'];
 		if (verb === 'ps') {
@@ -218,15 +218,7 @@ defineOp('docker.compose', async ({ project, dir, file, verb, removeVolumes, env
 			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024) };
 		}
 		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
-		const code = await stream(
-			DOCKER_BIN,
-			[...named, ...args],
-			ctx,
-			30 * 60_000,
-			undefined,
-			undefined,
-			'/'
-		);
+		const code = await stream(DOCKER_BIN, [...named, ...args], ctx, 30 * 60_000);
 		if (code !== 0)
 			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
 		return { ok: true as const, output: '' };

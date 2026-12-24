@@ -193,7 +193,7 @@ describe('docker ops that are cancelled half way', () => {
 	it('a network deleted for a change that was cancelled comes back as it was', async () => {
 		calls.length = 0;
 		const ac = new AbortController();
-		const [get, del] = network(tuned);
+		const [get, del] = network(tuned) as [Route, Route];
 		routes = [
 			get,
 			(req, b, res) => {
@@ -217,7 +217,7 @@ describe('docker ops that are cancelled half way', () => {
 		).rejects.toMatchObject({ code: 'cancelled' });
 		const made = calls.filter((c) => c.startsWith('POST /networks/create'));
 		expect(made).toHaveLength(1);
-		expect(bodyOf(made[0])).toMatchObject({
+		expect(bodyOf(made[0]!)).toMatchObject({
 			Name: 'backend',
 			EnableIPv6: true,
 			Options: { 'com.docker.network.driver.mtu': '1400' },

@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { totalmem } from 'node:os';
 import { REMOTE_DISKS_DIR } from '../../../src/lib/shared/sensitive-paths.ts';
 import { cleanup } from '../cancel.ts';
 import { randomBytes } from 'node:crypto';
@@ -166,7 +167,49 @@ export const withStartLimit = (unit: string): string | null =>
 		? unit.replace('StartLimitIntervalSec=0', START_LIMIT)
 		: null;
 
-export function unitFile(d: RemoteDisk): string {
+const MIB = 1024 * 1024;
+/**
+ * What the rclone of one mount may hold. Go lets its heap grow to twice what is in use before it
+ * collects, and the files on their way up count as the unit's memory too. Measured with rclone
+ * 1.76.1 over WebDAV (2026-12-24, 100 000 files walked, 1 GiB written and read back): without a
+ * limit it stood at 611 MB of its own and 1163 MB with the page cache; with GOMEMLIMIT 256 MiB and
+ * MemoryHigh 512 MB at 274 MB and 507 MB, no slower (write 10.4 s against 11.3 s, read 2.1 s
+ * against 1.9 s). With 96 MiB and 192 MB the write took half as long again and the read five times
+ * as long, so the floor is the pair that cost nothing. A sixteenth of the server's memory above
+ * that, up to 1 GiB.
+ */
+export function rcloneMemory(totalBytes = totalmem()): { goMb: number; highMb: number } {
+	const goMb = Math.min(1024, Math.max(256, Math.floor(totalBytes / MIB / 16)));
+	return { goMb, highMb: goMb * 2 };
+}
+/**
+ * Ended before the apps and the databases when the server runs out of memory (they are at 0, a
+ * scheduled task at 900): the mount comes back by itself, what it had not sent yet waits in its
+ * cache on the disk.
+ */
+const RCLONE_OOM_SCORE = 500;
+const memoryCare = (totalBytes?: number): string[] => {
+	const { goMb, highMb } = rcloneMemory(totalBytes);
+	return [
+		`Environment=GOMEMLIMIT=${goMb}MiB`,
+		`MemoryHigh=${highMb}M`,
+		`OOMScoreAdjust=${RCLONE_OOM_SCORE}`
+	];
+};
+/** The unit of an rclone mount written before it had these, brought up to date; null when it is. */
+export const withMemoryCare = (unit: string, totalBytes?: number): string | null =>
+	unit.includes('\nType=notify\n') &&
+	!unit.includes('\nOOMScoreAdjust=') &&
+	unit.includes('\nRestartSec=30\n')
+		? unit.replace('\nRestartSec=30\n', `\n${memoryCare(totalBytes).join('\n')}\nRestartSec=30\n`)
+		: null;
+/** A unit of an earlier version as this one writes it. */
+const upToDate = (unit: string): string => {
+	const limited = withStartLimit(unit) ?? unit;
+	return withMemoryCare(limited) ?? limited;
+};
+
+export function unitFile(d: RemoteDisk, totalBytes?: number): string {
 	const dir = confDir(d.name);
 	const target = mountPath(d.name);
 	const line = (cmd: string, args: readonly string[]) => [cmd, ...args.map(unitArg)].join(' ');
@@ -184,7 +227,8 @@ export function unitFile(d: RemoteDisk): string {
 				`ExecStartPre=-${line('/usr/bin/umount', ['-l', target])}`,
 				`ExecStart=${line(RCLONE_BIN, rcloneMountArgs(d, dir, target, cacheDir(d.name)))}`,
 				`ExecStopPost=-${line('/usr/bin/umount', ['-l', target])}`,
-				'Restart=always'
+				'Restart=always',
+				...memoryCare(totalBytes)
 			];
 	return `# Written by ATC Server; changes are overwritten.
 [Unit]
@@ -559,9 +603,9 @@ export function unitRepair(
 ): { unit?: string; copy?: string; lost?: true } {
 	if (unit === null) {
 		if (copy === null) return { lost: true };
-		return { unit: withStartLimit(copy) ?? copy };
+		return { unit: upToDate(copy) };
 	}
-	const text = withStartLimit(unit) ?? unit;
+	const text = upToDate(unit);
 	return { ...(text !== unit ? { unit: text } : {}), ...(copy !== text ? { copy: text } : {}) };
 }
 

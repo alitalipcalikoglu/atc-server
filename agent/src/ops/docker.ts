@@ -17,6 +17,47 @@ export * from './docker-images.ts';
 export * from './docker-networks.ts';
 
 // ---- status / install --------------------------------------------------------------------------
+type EngineInfo = {
+	DockerRootDir?: string;
+	LiveRestoreEnabled?: boolean;
+	Swarm?: { LocalNodeState?: string };
+};
+/** What Docker says of itself that the panel plans with: where its data is, how it restarts. */
+export function engineFacts(info: EngineInfo): {
+	dataRoot?: string;
+	keepsRunning?: boolean;
+	swarm: boolean;
+} {
+	const dataRoot = info.DockerRootDir?.startsWith('/')
+		? info.DockerRootDir.replace(/\/+$/, '') || undefined
+		: undefined;
+	return {
+		...(dataRoot ? { dataRoot } : {}),
+		...(typeof info.LiveRestoreEnabled === 'boolean'
+			? { keepsRunning: info.LiveRestoreEnabled }
+			: {}),
+		swarm: (info.Swarm?.LocalNodeState ?? 'inactive') !== 'inactive'
+	};
+}
+
+/** The settings of a Docker the panel installs; a file that is there already is left alone. */
+export const DAEMON_SETTINGS = {
+	// default bind address: published ports stay on loopback unless Caddy fronts them
+	ip: '127.0.0.1',
+	// `ip` is for Docker's own bridge; every Compose project and every network made
+	// later is a bridge of its own and takes its default from here
+	'default-network-opts': {
+		bridge: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' }
+	},
+	'log-driver': 'json-file',
+	'log-opts': { 'max-size': '10m', 'max-file': '3' },
+	// The containers run on while Docker itself is restarted, as an upgrade of its package does:
+	// without it every one of them was stopped and started again. Tried on Docker 29.10
+	// (2026-12-24): the containers keep their start time, the rules of DOCKER-USER stay, and
+	// published ports and names answer again as soon as Docker is back.
+	'live-restore': true
+} as const;
+
 defineOp('docker.status', async () => {
 	const isInstalled = await installed();
 	const empty = { containers: { total: 0, running: 0 }, images: 0 };
@@ -25,16 +66,14 @@ defineOp('docker.status', async () => {
 	try {
 		forgetVersion();
 		const v = await version();
-		const info = json<{
-			Containers: number;
-			ContainersRunning: number;
-			Images: number;
-			ServerVersion: string;
-			DockerRootDir?: string;
-		}>(await api('GET', '/info'));
-		const dataRoot = info.DockerRootDir?.startsWith('/')
-			? info.DockerRootDir.replace(/\/+$/, '') || undefined
-			: undefined;
+		const info = json<
+			{
+				Containers: number;
+				ContainersRunning: number;
+				Images: number;
+				ServerVersion: string;
+			} & EngineInfo
+		>(await api('GET', '/info'));
 		return {
 			installed: true,
 			running: true,
@@ -42,7 +81,7 @@ defineOp('docker.status', async () => {
 			apiVersion: v,
 			containers: { total: info.Containers, running: info.ContainersRunning },
 			images: info.Images,
-			...(dataRoot ? { dataRoot } : {})
+			...engineFacts(info)
 		};
 	} catch {
 		return { installed: true, running: false, version: null, apiVersion: null, ...empty };
@@ -55,24 +94,9 @@ defineOp('docker.install', async (_p, ctx) => {
 	// default bind address: published ports stay on loopback unless Caddy fronts them
 	if (!existsSync('/etc/docker/daemon.json')) {
 		await mkdir('/etc/docker', { recursive: true });
-		await writeFile(
-			'/etc/docker/daemon.json',
-			JSON.stringify(
-				{
-					ip: '127.0.0.1',
-					// `ip` is for Docker's own bridge; every Compose project and every network made
-					// later is a bridge of its own and takes its default from here
-					'default-network-opts': {
-						bridge: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' }
-					},
-					'log-driver': 'json-file',
-					'log-opts': { 'max-size': '10m', 'max-file': '3' }
-				},
-				null,
-				2
-			) + '\n',
-			{ mode: 0o644 }
-		);
+		await writeFile('/etc/docker/daemon.json', JSON.stringify(DAEMON_SETTINGS, null, 2) + '\n', {
+			mode: 0o644
+		});
 		await forgetStarts('docker');
 		await step('systemctl', ['restart', 'docker'], { timeoutMs: 120_000 });
 	}

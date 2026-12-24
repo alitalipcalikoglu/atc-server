@@ -24,7 +24,11 @@ export const dockerOps = {
 			containers: z.object({ total: nonNeg, running: nonNeg }),
 			images: nonNeg,
 			/** Docker's data folder (`data-root`) as Docker says it; absent while it does not answer. */
-			dataRoot: absPath.optional()
+			dataRoot: absPath.optional(),
+			/** `live-restore`: the containers run on while Docker itself is restarted or upgraded. */
+			keepsRunning: z.boolean().optional(),
+			/** The server is part of a swarm, where `live-restore` cannot be used. */
+			swarm: z.boolean().optional()
 		})
 	},
 	'docker.install': {

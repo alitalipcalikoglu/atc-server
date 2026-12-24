@@ -4,7 +4,14 @@
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import type { ActiveDocker, RegistryAccountView } from '#lib/docker.js';
+	import {
+		KEEP_RUNNING_SETTING,
+		suggestsKeepRunning,
+		type ActiveDocker,
+		type RegistryAccountView
+	} from '#lib/docker.js';
+	import CommandBlock from '#lib/components/app/CommandBlock.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import RegistriesCard from './RegistriesCard.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -15,6 +22,8 @@
 		apiVersion: string | null;
 		containers: { total: number; running: number };
 		images: number;
+		keepsRunning?: boolean;
+		swarm?: boolean;
 	};
 	let {
 		status,
@@ -38,6 +47,14 @@
 			})
 		},
 		{ label: m.docker_kv_images(), value: String(status.images) },
+		...(status.keepsRunning === undefined
+			? []
+			: [
+					{
+						label: m.docker_kv_restart(),
+						value: status.keepsRunning ? m.docker_kv_restart_kept() : m.docker_kv_restart_stopped()
+					}
+				]),
 		{ label: m.docker_kv_bind(), value: '127.0.0.1', mono: true },
 		{ label: m.docker_kv_network(), value: 'atc', mono: true }
 	]);
@@ -52,6 +69,12 @@
 			/>
 		</div>
 		<KeyValue {items} />
+		{#if suggestsKeepRunning(status)}
+			<Notice title={m.docker_keep_running_title()} testid="docker-keep-running">
+				{m.docker_keep_running_desc()}
+			</Notice>
+			<CommandBlock command={KEEP_RUNNING_SETTING} label={m.docker_keep_running_copy()} />
+		{/if}
 	</SectionCard>
 
 	<SectionCard title={m.docker_cleanup_title()} description={m.docker_cleanup_desc()}>
