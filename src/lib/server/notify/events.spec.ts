@@ -50,6 +50,33 @@ describe('notification events', () => {
 		channel(db, 'off', { enabled: false });
 	});
 
+	// audit 2026-12-23: the event was written, then its deliveries; an error between the two left
+	// an alert in the list that no channel was ever told of, and the rule did not fire it again
+	it('writes an event and its deliveries together, or neither', () => {
+		channel(db, 'hook');
+		db.$client.exec(
+			`create trigger outbox_down before insert on notification_outbox
+			 begin select raise(abort, 'disk I/O error'); end`
+		);
+		const input = { severity: 'warning' as const, title: 'the disk is full' };
+		expect(() => fire('disk.high', '/', input, { db })).toThrow(/disk I\/O error/);
+		expect(() => notify('deploy.finished', input, { db })).toThrow(/disk I\/O error/);
+		expect(openEvents(db)).toEqual([]);
+		expect(db.$client.prepare('select count(*) as n from notification_event').get()).toEqual({
+			n: 0
+		});
+		db.$client.exec('drop trigger outbox_down');
+		// the next look of the rule opens it, and this time it is sent
+		expect(fire('disk.high', '/', input, { db }).announced).toBe(true);
+		db.$client.exec(
+			`create trigger outbox_down before insert on notification_outbox
+			 begin select raise(abort, 'disk I/O error'); end`
+		);
+		// a recovery that cannot be sent leaves the alert open, to be closed at the next look
+		expect(() => resolve('disk.high', '/', { title: 'room again' }, { db })).toThrow();
+		expect(openEvents(db).map((e) => e.kind)).toEqual(['disk.high']);
+	});
+
 	it('clearing the history takes the waiting deliveries of settled events too', () => {
 		fire(
 			'disk.high',
@@ -190,6 +217,63 @@ describe('notification events', () => {
 				.filter((o) => o.eventId === e.id)
 				.map((o) => o.channelId)
 		).toEqual(['all', 'deploys']);
+	});
+
+	// audit 2026-12-23: messages a channel could not deliver died after seven hours of retries and
+	// whoever relied on that channel alone heard nothing
+	it('tells the other channels of one that cannot deliver, and sends what it missed when it is back', async () => {
+		channel(db, 'mail');
+		const got: Record<string, string[]> = {};
+		let mailWorks = false;
+		const send: Sender = (c, m) => {
+			if (c.id === 'mail' && !mailWorks)
+				return Promise.resolve({ ok: false, error: 'mailbox unavailable', permanent: true });
+			(got[c.id] ??= []).push(...(m.digest ?? [m]).map((x) => `${x.kind}:${x.state}`));
+			return Promise.resolve({ ok: true });
+		};
+		const input = { severity: 'warning' as const, title: 'the disk is full' };
+		fire('disk.high', '/', input, { db, now: () => at(0) });
+		expect((await processOutbox(send, { db, now: () => at(1) })).dead).toBe(1);
+		const alert = openEvents(db).find((e) => e.kind === 'notify.undelivered')!;
+		expect(alert.key).toBe('mail');
+		expect(JSON.parse(alert.data)).toMatchObject({ name: 'mail', dead: 1 });
+		// told to the others, not to the channel that cannot deliver: it would only die there too
+		const told = outbox(db).filter((r) => r.eventId === alert.id);
+		expect(told.map((r) => r.channelId).sort()).toEqual(['all']);
+		await processOutbox(send, { db, now: () => at(2) });
+		expect(got.all).toEqual(['disk.high:firing', 'notify.undelivered:firing']);
+		expect(got.mail).toBeUndefined();
+		// a second message dies: the same alert, not a second one
+		fire('service.failed', 'nginx', { ...input, title: 'nginx failed' }, { db, now: () => at(3) });
+		await processOutbox(send, { db, now: () => at(4) });
+		expect(openEvents(db).filter((e) => e.kind === 'notify.undelivered')).toHaveLength(1);
+		// the channel is mended: its next message goes through, the alert closes and what it
+		// missed within the day is sent after all
+		mailWorks = true;
+		fire('cpu.high', 'cpu', { ...input, title: 'the processor is busy' }, { db, now: () => at(5) });
+		await processOutbox(send, { db, now: () => at(6) });
+		expect(openEvents(db).some((e) => e.kind === 'notify.undelivered')).toBe(false);
+		await processOutbox(send, { db, now: () => at(7) });
+		expect(got.mail.sort()).toEqual([
+			'cpu.high:firing',
+			'disk.high:firing',
+			'notify.undelivered:resolved',
+			'service.failed:firing'
+		]);
+		expect(outbox(db).filter((r) => r.status === 'dead')).toEqual([]);
+	});
+
+	it('says nothing of a test that failed, of a channel that is off or of one that was removed', async () => {
+		channel(db, 'mail');
+		const broken: Sender = () => Promise.resolve({ ok: false, error: 'boom', permanent: true });
+		notify('test', { severity: 'info', title: 'a test' }, { db, now: () => at(0) });
+		await processOutbox(broken, { db, now: () => at(1) });
+		expect(openEvents(db)).toEqual([]);
+		// the rows of a channel that is switched off die by themselves: nobody waits for them
+		fire('disk.high', '/', { severity: 'warning', title: 'full' }, { db, now: () => at(2) });
+		db.update(notificationChannel).set({ enabled: false }).run();
+		await processOutbox(broken, { db, now: () => at(3) });
+		expect(openEvents(db).map((e) => e.kind)).toEqual(['disk.high']);
 	});
 
 	it('delivers the outbox with retries, digests and dead letters', async () => {

@@ -1,10 +1,11 @@
 // Prints the health of an installation; exit 1 when something is wrong. Safe to run as any user.
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statfsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
 import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
+import { deepProblems, failedUnits, pinnedNode, spaceProblem } from './lib/doctor-checks.mjs';
 
 const panelEnv = readEnv('panel');
 const agentEnv = readEnv('agent');
@@ -23,7 +24,17 @@ const unitActive = (u) => {
 	}
 };
 
-ok('Node sürümü', process.version.startsWith('v26'), process.version);
+// the version the installer of this release pins, not only its major: a release tested with one
+// Node and run with another is how a native module stops loading
+const installSh = `${APP_DIR}/current/install.sh`;
+const pinned = existsSync(installSh) ? pinnedNode(readFileSync(installSh, 'utf8')) : null;
+ok(
+	'Node sürümü',
+	pinned ? process.version === pinned : process.version.startsWith('v26'),
+	pinned && process.version !== pinned
+		? `${process.version}; kurucunun sürümü ${pinned}`
+		: process.version
+);
 ok(
 	`yapılandırma dizini ${CONF_DIR}`,
 	existsSync(`${CONF_DIR}/panel.env`) && existsSync(`${CONF_DIR}/agent.env`)
@@ -84,6 +95,42 @@ ok(
 	nodeDirs.length > 0 && strangers.status === 0 && stranger === '',
 	stranger ? `${stranger}: "sudo systemctl restart atc-agent" düzeltir` : ''
 );
+// room for the next update, backup and the database's own writes: by bytes and by file entries
+for (const dir of [...new Set(['/', APP_DIR, '/var/lib/atc-server', '/var/backups/atc-server'])]) {
+	if (!existsSync(dir)) continue;
+	try {
+		const problem = spaceProblem(statfsSync(dir));
+		ok(`boş yer ${dir}`, problem === null, problem ?? '');
+	} catch {
+		// not readable for this user
+	}
+}
+// an update whose switch was cut off: the recovery unit puts the earlier release back
+const cut = existsSync('/var/lib/atc-server/.update/state');
+ok(
+	'yarım kalan güncelleme yok',
+	!cut,
+	cut ? 'sudo systemctl start atc-update-recover.service geri alır' : ''
+);
+const failed = failedUnits(
+	spawnSync(
+		'systemctl',
+		['list-units', '--failed', '--plain', '--no-legend', 'atc-*', 'pm2-root*'],
+		{
+			encoding: 'utf8',
+			timeout: 30_000
+		}
+	).stdout ?? ''
+);
+ok(
+	'panelin birimlerinden başarısız olan yok',
+	failed.length === 0,
+	failed.length ? `${failed.join(', ')}: journalctl -u <birim> ile bakın` : ''
+);
+ok('caddy.service çalışıyor', unitActive('caddy'));
+// only where Docker is installed: a server without containers has none to run
+if (spawnSync('systemctl', ['cat', 'docker.service'], { stdio: 'ignore' }).status === 0)
+	ok('docker.service çalışıyor', unitActive('docker'));
 ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
 ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
 // with no app under it pm2 rests: the agent stopped it and starts it with the first app
@@ -99,11 +146,17 @@ if (!pm2Rests)
 	ok('pm2 sürümü diskte', pm2Release !== '' && existsSync(pm2Release), pm2Release || 'bilinmiyor');
 ok(`ajan soketi ${socket}`, existsSync(socket) && statSync(socket).isSocket());
 try {
-	const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
-		signal: AbortSignal.timeout(3000)
+	// deep: the agent of the same version answers and carries out an operation, Caddy runs
+	const res = await fetch(`http://127.0.0.1:${port}/api/health?deep=1`, {
+		signal: AbortSignal.timeout(15_000)
 	});
 	const body = await res.json();
-	ok(`panel sağlığı :${port}`, res.ok && body.ok === true, JSON.stringify(body));
+	const problems = deepProblems(body);
+	ok(
+		`panel sağlığı :${port}`,
+		res.ok && body.ok === true && problems.length === 0,
+		problems.length ? problems.join(', ') : JSON.stringify(body)
+	);
 } catch (e) {
 	ok(`panel sağlığı :${port}`, false, e.message);
 }

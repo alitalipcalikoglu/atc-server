@@ -18,7 +18,8 @@ import {
 	trimDeployLogs,
 	recordStatus,
 	registerMaintenance,
-	runMaintenance
+	runMaintenance,
+	nightlySteps
 } from './maintenance.js';
 import { DEFAULT_NIGHTLY } from './maintenance-settings.js';
 import { scheduledTasks, unschedule } from './scheduler.js';
@@ -303,5 +304,37 @@ describe('maintenance', () => {
 		});
 		const after = recordStatus(db, NOW);
 		expect(after.every((s) => s.stale === 0)).toBe(true);
+	});
+
+	// audit 2026-12-23: a kind that could not be pruned was a line in the log, night after night
+	it('names the kinds that could not be pruned and still prunes the others', async () => {
+		const db = seeded();
+		setSetting('maintenance', { ...DEFAULT_MAINTENANCE, backupRuns: 50 }, db);
+		db.$client.exec('drop table login_attempt');
+		const failed: string[] = [];
+		const r = await runMaintenance(db, NOW, failed);
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toMatch(/^loginAttempts: .*login_attempt/);
+		expect(r.loginAttempts).toBe(0);
+		// the kinds after it in the list were still pruned
+		expect(r.backupRuns).toBe(2);
+	});
+
+	it('runs the night as steps that fail by name, none of them left out', () => {
+		expect(Object.keys(nightlySteps())).toEqual([
+			'records',
+			'backup-views',
+			'app-caches',
+			'runtimes',
+			'opened-backups',
+			'site-leftovers',
+			'deploy-uploads',
+			'self-samples',
+			'database',
+			'reserve',
+			'old-containers',
+			'registry-accounts',
+			'logs'
+		]);
 	});
 });

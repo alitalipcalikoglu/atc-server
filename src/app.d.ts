@@ -3,6 +3,10 @@ import type { SessionInfo, SessionUser } from '#lib/server/auth/sessions.js';
 
 declare global {
 	namespace App {
+		interface Error {
+			/** An unexpected failure: the id its line in the panel's log carries. */
+			id?: string;
+		}
 		interface PageData {
 			appName: string;
 			theme: 'light' | 'dark';

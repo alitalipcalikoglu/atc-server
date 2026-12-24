@@ -14,11 +14,12 @@ Kullanım: atc <komut> [seçenekler]
   restore    bir yedeği geri yükler (--list, --latest, <dosya>, --repo, --undo)
   recover    panele yeniden girme: password, disable-2fa, unlock, open-access, new-key
   setup      kurulum ayarlarını yeniden sorar (port, alan adı, SSL)
+  update     en yeni imzalı sürümü kurar (--from <dizin>: o kaynaktan)
   uninstall  paneli kaldırır (--stop-hosting, --yes)
 USAGE
 }
 case "${1:-}" in
-	doctor | logs | backup | restore | recover | setup) script="$1"; shift ;;
+	doctor | logs | backup | restore | recover | setup | update) script="$1"; shift ;;
 	uninstall) shift; exec bash "$APP/current/install/uninstall.sh" "$@" ;;
 	-h | --help | help) usage; exit 0 ;;
 	'') usage >&2; exit 1 ;;

@@ -384,7 +384,13 @@ export const settingSchemas = {
 		autoCheck: z.boolean().default(true)
 	}),
 	/** The last self-update job, so the UI can show it after the panel restarted. */
-	update_state: z.object({ id: z.string(), version: z.string(), startedAt: z.string() }),
+	update_state: z.object({
+		id: z.string(),
+		version: z.string(),
+		startedAt: z.string(),
+		/** Its failure or its good end was looked at and, when it failed, announced. */
+		told: z.boolean().optional()
+	}),
 	/** The last GitHub release check, so a restart does not hide a known update until the next daily check. */
 	update_check: z
 		.object({

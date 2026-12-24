@@ -4,7 +4,7 @@
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
 import { renderText, say, storeReason, type EventText } from './text.js';
-import { getRules } from './events.js';
+import { fire, getRules, resolve } from './events.js';
 import * as msg from '#lib/paraglide/messages.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
@@ -277,6 +277,14 @@ function record(
 			.where(eq(notificationChannel.id, channel.id))
 			.run();
 		stats.sent += rows.length;
+		// the channel is back: said, and what it missed lately is sent after all, as one summary
+		const back = resolve(
+			'notify.undelivered',
+			channel.id,
+			{ title: say('channel_back', { name: channel.name }) },
+			{ db, now: () => now }
+		);
+		if (back) requeueMissed(db, channel.id, now);
 		return;
 	}
 	for (const r of rows) {
@@ -294,6 +302,7 @@ function record(
 		if (retry) stats.failed++;
 		else stats.dead++;
 	}
+	tellUndelivered(db, channel, rows, result, now);
 	db.update(notificationChannel)
 		.set({ lastError: storeReason(result.error) })
 		.where(eq(notificationChannel.id, channel.id))
@@ -302,6 +311,74 @@ function record(
 		{ channel: channel.name, kind: channel.kind, err: renderText(result.error, 'en') },
 		'notification delivery failed'
 	);
+}
+
+/** A message that died is sent again when its channel is back within this time. */
+export const MISSED_HOURS = 24;
+/** Kinds whose loss is not told: the test of a channel shows its own result, and this alert itself. */
+const UNTOLD = new Set<Message['kind']>(['test', 'notify.undelivered']);
+
+/**
+ * Messages that will not be tried again. They died after about seven hours of retries and nobody
+ * was told: the channel's own page showed a count, and whoever relied on that channel alone heard
+ * nothing (audit 2026-12-23). The other channels are told; the alert's own row for the channel
+ * that cannot deliver is taken out again, it would only die there too.
+ */
+function tellUndelivered(
+	db: Db,
+	channel: ChannelRow,
+	rows: OutboxRow[],
+	result: Extract<SendResult, { ok: false }>,
+	now: Date
+): void {
+	// switched off by the administrator: nothing of it is expected
+	if (!channel.enabled) return;
+	const dead = rows.filter(
+		(r) =>
+			(result.permanent || nextRetry(r.attempts + 1, now) === null) &&
+			!UNTOLD.has((JSON.parse(r.payload) as Message).kind)
+	);
+	if (dead.length === 0) return;
+	const total = (
+		db.$client
+			.prepare(
+				`select count(*) as n from notification_outbox where channel_id = ? and status = 'dead'`
+			)
+			.get(channel.id) as { n: number }
+	).n;
+	const { event } = fire(
+		'notify.undelivered',
+		channel.id,
+		{
+			severity: 'warning',
+			title: say('channel_dead', { name: channel.name }),
+			body: say('channel_dead_body', { count: total, error: result.error }),
+			data: { channel: channel.id, name: channel.name, dead: total }
+		},
+		{ db, now: () => now }
+	);
+	db.delete(notificationOutbox)
+		.where(
+			and(
+				eq(notificationOutbox.eventId, event.id),
+				eq(notificationOutbox.channelId, channel.id),
+				eq(notificationOutbox.status, 'pending')
+			)
+		)
+		.run();
+}
+
+/** Puts what a channel missed lately back in its queue, as new rows that are folded into one. */
+export function requeueMissed(db: Db, channelId: string, now: Date): number {
+	const since = new Date(now.getTime() - MISSED_HOURS * 3600_000).toISOString();
+	return db.$client
+		.prepare(
+			`update notification_outbox
+			 set status = 'pending', attempts = 0, delivery_id = null, next_at = ?
+			 where channel_id = ? and status = 'dead' and created_at >= ?
+			   and json_extract(payload, '$.kind') not in ('test', 'notify.undelivered')`
+		)
+		.run(now.toISOString(), channelId, since).changes;
 }
 
 export function outboxSummary(db: Db = getDb()): { pending: number; dead: number } {

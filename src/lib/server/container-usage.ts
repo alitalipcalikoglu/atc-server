@@ -9,7 +9,7 @@ import {
 	inspectContainer,
 	listContainers
 } from '#lib/server/docker.js';
-import { evaluateContainerCrashes } from '#lib/server/notify/crashes.js';
+import { evaluateContainerCrashes, evaluateContainerHealth } from '#lib/server/notify/crashes.js';
 import { storeSamples, type Sample } from '#lib/server/usage.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 
@@ -32,6 +32,7 @@ export async function sampleContainers(
 				),
 			{ db, now: () => now }
 		);
+	if (!fake()) evaluateContainerHealth(containers, { db, now: () => now });
 	if (!containers.some((c) => c.state === 'running')) return 0;
 	const stats = await containerStats();
 	const names = new Map(containers.map((c) => [c.id, c.name]));

@@ -18,6 +18,7 @@ const running = new Set<string>();
 const counters = new Map<string, number>();
 export function forgetCrashes(): void {
 	missing.clear();
+	unhealthy.clear();
 	restarts.clear();
 	running.clear();
 	counters.clear();
@@ -108,6 +109,64 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 
 // ---- containers (Docker) -------------------------------------------------------------------------
 export type ContainerState = { name: string; state: string; status: string };
+
+/** Looks in a row (one a minute) a container's own health check has to fail before it is told. */
+export const UNHEALTHY_LOOKS = 5;
+const unhealthy = new Map<string, number>();
+/**
+ * Containers whose own health check fails. Docker goes on running them and says so only in the
+ * status text ("Up 3 hours (unhealthy)"): the panel showed the word and told nobody (audit
+ * 2026-12-23). A few failed checks in a row are a slow start or a busy minute.
+ */
+export function evaluateContainerHealth(
+	containers: readonly ContainerState[],
+	deps: Deps = {}
+): void {
+	if (!getRules(deps.db).notifyCrashes) {
+		unhealthy.clear();
+		resolveMissing('container.unhealthy', [], () => say('crash_rule_off'), deps);
+		return;
+	}
+	const known = { ...deps, open: openKeys('container.unhealthy', deps.db) };
+	const seen = new Set<string>();
+	for (const c of containers) {
+		seen.add(c.name);
+		if (c.state !== 'running' || !/\(unhealthy\)/.test(c.status)) {
+			unhealthy.delete(c.name);
+			// "health: starting" after a restart says nothing yet: the alert waits for an answer
+			if (c.state === 'running' && /\(healthy\)/.test(c.status))
+				resolve(
+					'container.unhealthy',
+					c.name,
+					{ title: say('container_healthy', { name: c.name }) },
+					known
+				);
+			continue;
+		}
+		const looks = (unhealthy.get(c.name) ?? 0) + 1;
+		unhealthy.set(c.name, looks);
+		if (looks >= UNHEALTHY_LOOKS)
+			fire(
+				'container.unhealthy',
+				c.name,
+				{
+					severity: 'warning',
+					title: say('container_unhealthy', { name: c.name }),
+					body: say('container_unhealthy_body'),
+					data: { name: c.name }
+				},
+				deps
+			);
+	}
+	for (const name of unhealthy.keys()) if (!seen.has(name)) unhealthy.delete(name);
+	// stopped or removed: what its check said is no state of anything any more
+	resolveMissing(
+		'container.unhealthy',
+		containers.filter((c) => c.state === 'running').map((c) => c.name),
+		(k) => say('container_not_running', { name: k }),
+		deps
+	);
+}
 
 /** The exit code in Docker's own words: "Exited (1) 3 minutes ago". */
 export function exitCode(status: string): number | null {

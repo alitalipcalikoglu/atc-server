@@ -16,6 +16,7 @@ import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { tellUndone } from '#lib/server/security-undone.js';
+import { tellLastUpdate } from '#lib/server/notify/panel-update.js';
 import { resumeUpgrade } from '#lib/server/system.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
@@ -207,6 +208,12 @@ export async function sampleSelf(
 	if (ping?.workers) tellWorkers(ping.workers, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
 	if (ping?.undone?.length) await tellUndone(ping.undone, { db });
+	// the panel's own update, once it has ended: asked until there is an answer (one read of a
+	// setting when there is nothing to ask)
+	if (ping)
+		await tellLastUpdate({ db, now }).catch((err: unknown) =>
+			log.warn({ err }, 'the end of the last update was not read')
+		);
 	const panel = selfUsage();
 	tellUnhandled('panel', panel.unhandled, db);
 	tellUnhandled('agent', ping?.usage?.unhandled, db);

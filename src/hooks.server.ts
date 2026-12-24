@@ -45,6 +45,7 @@ import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
 import { fixedHeaders, pageCaching } from '#lib/server/security/headers.js';
 import { sessionRounds, whileWatched } from '#lib/server/sse.js';
 import { busyError, handleBusy } from '#lib/server/busy.js';
+import { reportFailure } from '#lib/server/request-error.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
 import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
@@ -409,5 +410,5 @@ export const handleError: HandleServerError = (caught) => {
 	// not a crash: the user is told to try again in a moment, the answer becomes a 503 (handleBusy)
 	const busy = busyError(caught.error, caught.event);
 	if (busy) return busy;
-	log.error({ err: caught.error, path: caught.event.url.pathname }, 'request failed');
+	return reportFailure(caught.error, caught.event, log);
 };

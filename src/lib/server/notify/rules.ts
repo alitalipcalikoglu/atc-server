@@ -4,7 +4,7 @@
 import { fake } from '#lib/server/fake.js';
 import { applyCaddy, lookForProxies } from '#lib/server/sites.js';
 import { siteTries, type SiteTries } from '#lib/server/site-password.js';
-import { ensureWildcards } from '#lib/server/dns/wildcard.js';
+import { ensureWildcards, isWildcard } from '#lib/server/dns/wildcard.js';
 import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
 import { refreshCloudflareRanges } from '#lib/server/trusted-proxies.js';
 import { retryQueued } from '#lib/server/job-queue.js';
@@ -16,6 +16,7 @@ import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js
 import { listCertRows } from '#lib/server/certs.js';
 import { listRemoteDisks, remoteDisks, watchedRemoteDisks } from '#lib/server/remote-disks.js';
 import { quotaUsage } from '#lib/server/disk-quota.js';
+import { diskMount } from '#lib/remote-disks.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
 import { listApps } from '#lib/server/apps.js';
 import { backupHooks, scheduledRepos } from '#lib/server/backups.js';
@@ -41,6 +42,8 @@ import {
 	type NotifyRules
 } from '#lib/server/notify/events.js';
 import { log } from '#lib/server/log.js';
+import { agent } from '#lib/server/agent/client.js';
+import { readOr, runSteps } from '#lib/server/steps.js';
 import type { Stats } from '#lib/shared/stats.js';
 import { say } from './text.js';
 import { beat } from './heartbeat.js';
@@ -60,9 +63,16 @@ export function evaluateDisks(
 		inodesFree?: number;
 	}[],
 	rules: NotifyRules,
-	deps: Deps = {}
+	deps: Deps & {
+		/**
+		 * Disks that are defined but could not be measured at this look (a remote disk whose
+		 * connection is gone): nothing is known of them, so their alerts stay as they are. They
+		 * were closed as "the disk was removed" (audit 2026-12-23).
+		 */
+		unmeasured?: readonly string[];
+	} = {}
 ): void {
-	const live: string[] = [];
+	const live: string[] = [...(deps.unmeasured ?? [])];
 	for (const d of disks) {
 		if (d.totalBytes < 1_000_000_000 && d.mount !== '/') continue; // tmpfs & friends
 		live.push(d.mount);
@@ -449,6 +459,107 @@ export function evaluateSitePasswords(
 	);
 }
 
+/** A name that is served with HTTPS and has had no certificate for this many looks (one an hour). */
+export const CERT_MISSING_LOOKS = 2;
+const certless = new Map<string, number>();
+export function forgetCertless(): void {
+	certless.clear();
+}
+/**
+ * Names that never got a certificate. The rule above looks at the end of a certificate that is
+ * there: a name whose first one cannot be had (its DNS points elsewhere, the issuer refuses) was
+ * served without one for as long as nobody opened the page (audit 2026-12-23). One look without
+ * is the time a new site takes to get its first.
+ */
+export function evaluateMissingCerts(
+	rows: { domain: string; used: boolean; id: string | null; problem?: string | null }[] | null,
+	deps: Deps = {}
+): void {
+	if (!rows) return;
+	const without = rows.filter((r) => r.used && r.id === null).map((r) => r.domain);
+	for (const domain of certless.keys()) if (!without.includes(domain)) certless.delete(domain);
+	const late: string[] = [];
+	for (const domain of without) {
+		const looks = (certless.get(domain) ?? 0) + 1;
+		certless.set(domain, looks);
+		if (looks < CERT_MISSING_LOOKS) continue;
+		late.push(domain);
+		fire(
+			'cert.missing',
+			domain,
+			{
+				severity: 'warning',
+				title: say('cert_missing', { domain }),
+				body: say('cert_missing_body'),
+				data: { domain }
+			},
+			deps
+		);
+	}
+	resolveMissing('cert.missing', late, (k) => say('cert_there', { domain: k }), deps);
+}
+
+// ---- clock ---------------------------------------------------------------------------------------
+let clockMisses = 0;
+export function forgetClock(): void {
+	clockMisses = 0;
+}
+/**
+ * The clock is meant to follow a time server and does not. One look may fall right after a start,
+ * before the first answer of the time server; two in a row (an hour apart) do not. With the
+ * following switched off by the administrator nothing is expected of it.
+ */
+export function evaluateClock(
+	clock: { ntp: boolean; ntpSynchronized: boolean } | null,
+	deps: Deps = {}
+): void {
+	if (!clock) return;
+	const off = clock.ntp && !clock.ntpSynchronized;
+	clockMisses = off ? clockMisses + 1 : 0;
+	if (clockMisses >= 2)
+		fire(
+			'clock.unsynced',
+			'server',
+			{ severity: 'warning', title: say('clock_unsynced'), body: say('clock_unsynced_body') },
+			deps
+		);
+	else if (!off) resolve('clock.unsynced', 'server', { title: say('clock_synced') }, deps);
+}
+
+// ---- automatic security patches ------------------------------------------------------------------
+type PatchRunSeen = { startedAt: string; result: string };
+/**
+ * The last run of the daily security patches that installs something (`download` only fetches).
+ * A failed one stays open until a later run ends well: nobody looked at its log, and a server
+ * went without patches for weeks (audit 2026-12-23).
+ */
+export function evaluatePatches(
+	patches: { enabled: boolean; runs: readonly PatchRunSeen[] } | null,
+	deps: Deps = {}
+): void {
+	if (!patches) return;
+	const last = patches.runs.find((r) => r.result !== 'download' && r.result !== 'unknown');
+	if (patches.enabled && last?.result === 'failed')
+		fire(
+			'patch.failed',
+			'server',
+			{
+				severity: 'warning',
+				title: say('patch_failed'),
+				body: say('patch_failed_body'),
+				data: { startedAt: last.startedAt }
+			},
+			deps
+		);
+	else if (!patches.enabled || last)
+		resolve(
+			'patch.failed',
+			'server',
+			{ title: say(patches.enabled ? 'patch_ok' : 'patch_off') },
+			deps
+		);
+}
+
 // ---- updates -------------------------------------------------------------------------------------
 export function evaluateUpdates(
 	summary: { count: number; security: number } | null,
@@ -672,8 +783,13 @@ export function startRules(): void {
 		'apps.usage',
 		'* * * * *',
 		async () => {
-			await Promise.allSettled([sampleApps(), sampleContainers()]);
-			rollup();
+			// one failing source (Docker down, pm2 not answering) does not stop the other or the
+			// rollup; the task still fails, so that a source that stays broken is told
+			try {
+				await runSteps({ apps: sampleApps, containers: sampleContainers }, { together: true });
+			} finally {
+				rollup();
+			}
 		},
 		LIGHT
 	);
@@ -752,19 +868,34 @@ function startTimedRules(): void {
 	schedule(
 		'rules.disks-services',
 		'*/5 * * * *',
-		async () => {
+		() => {
 			const rules = getRules();
-			const disks = await loadDisks();
-			const remote = agentReady() ? await watchedRemoteDisks() : [];
-			const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
-				usedBytes !== null && totalBytes !== null && availableBytes !== null
-					? [{ mount, usedBytes, totalBytes, availableBytes }]
-					: []
-			);
-			if (disks) evaluateDisks([...disks, ...sized], rules);
-			evaluateServices(await listServices({ enabled: false }).catch(() => null));
-			evaluateLogins(getDb(), rules, new Date());
-			evaluateSitePasswords(siteTries(), rules);
+			// without the agent nothing of the server can be read: that is told by its own alert,
+			// not by every task that asks it
+			const up = agentReady();
+			return runSteps({
+				disks: async () => {
+					const disks = await loadDisks();
+					if (!up && !disks) return;
+					const remote = up ? await watchedRemoteDisks() : [];
+					const sized = remote.flatMap(({ mount, usedBytes, totalBytes, availableBytes }) =>
+						usedBytes !== null && totalBytes !== null && availableBytes !== null
+							? [{ mount, usedBytes, totalBytes, availableBytes }]
+							: []
+					);
+					// a remote disk that is defined and cannot be measured now keeps its alert
+					const unmeasured = [
+						...remoteDisks().map((d) => diskMount(d.name)),
+						...remote.map((d) => d.mount)
+					].filter((mount) => !sized.some((s) => s.mount === mount));
+					evaluateDisks([...readOr(disks, 'the disks'), ...sized], rules, { unmeasured });
+				},
+				services: async () => {
+					if (up) evaluateServices(await listServices({ enabled: false }));
+				},
+				logins: () => evaluateLogins(getDb(), rules, new Date()),
+				sitePasswords: () => evaluateSitePasswords(siteTries(), rules)
+			});
 		},
 		LIGHT
 	);
@@ -772,22 +903,43 @@ function startTimedRules(): void {
 	// ran every five minutes past its cache on a server where nothing had changed (review). What
 	// the panel itself changes drops the cache at once; this finds what was changed by hand.
 	schedule('rules.security', '7,37 * * * *', async () => {
-		if (agentReady()) await refreshFindings().catch(() => null);
+		if (agentReady()) await refreshFindings();
 	});
-	schedule('rules.certs-updates', '15 * * * *', async () => {
+	schedule('rules.certs-updates', '15 * * * *', () => {
 		const rules = getRules();
-		// only certificates that serve a domain: one of a removed site may expire in peace
-		const certs = await listCertRows();
-		evaluateCerts(
-			certs?.flatMap((c) =>
-				c.used && c.notAfter ? [{ domain: c.domain, notAfter: c.notAfter }] : []
-			) ?? null,
-			rules
-		);
-		const updates = await updatesSummary().catch(() => null);
-		evaluateUpdates(updates, rules);
-		evaluateReboot(updates?.rebootRequired ?? null, rules);
-		const plan = scheduledRepos();
-		evaluateBackups(plan.repos, plan.staleHours);
+		const up = agentReady();
+		return runSteps({
+			certs: async () => {
+				if (!up) return;
+				// only certificates that serve a domain: one of a removed site may expire in peace
+				const certs = readOr(await listCertRows(), 'the certificates');
+				evaluateCerts(
+					certs.flatMap((c) =>
+						c.used && c.notAfter ? [{ domain: c.domain, notAfter: c.notAfter }] : []
+					),
+					rules
+				);
+				// the wildcard ones the panel gets itself tell their own failed tries (cert.failed)
+				evaluateMissingCerts(certs.filter((c) => !isWildcard(c.domain)));
+			},
+			updates: async () => {
+				if (!up) return;
+				const updates = readOr(await updatesSummary(), 'the waiting updates');
+				evaluateUpdates(updates, rules);
+				evaluateReboot(updates.rebootRequired, rules);
+			},
+			backups: () => {
+				const plan = scheduledRepos();
+				evaluateBackups(plan.repos, plan.staleHours);
+			},
+			clock: async () => {
+				if (!up) return;
+				const settings = await agent.call('system.settings', {}, { timeoutMs: 30_000 });
+				evaluateClock(settings);
+				if (!settings.autoUpdates.installed) return;
+				const { runs } = await agent.call('system.patchRuns', {}, { timeoutMs: 30_000 });
+				evaluatePatches({ enabled: settings.autoUpdates.enabled, runs });
+			}
+		});
 	});
 }

@@ -45,6 +45,11 @@
 	<h1 class="text-2xl font-semibold tracking-tight">{kind.title()}</h1>
 	<p class="max-w-md text-sm text-muted-foreground">{kind.text()}</p>
 	<p class="text-xs text-muted-foreground">{m.error_page_code({ status: page.status })}</p>
+	{#if page.error?.id}
+		<p class="text-xs text-muted-foreground select-all" data-testid="error-id">
+			{m.error_page_id({ id: page.error.id })}
+		</p>
+	{/if}
 	<div class="mt-2 flex flex-wrap justify-center gap-2">
 		<Button href={href('/')}>{m.error_page_home()}</Button>
 		{#if page.status !== 404 && page.status !== 403}

@@ -164,7 +164,7 @@ Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` o
 
 ## 9. Güncelleme ve yeniden kurulum
 
-Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir.
+Aynı kurulum komutunu tekrar çalıştırmak güvenlidir: uygulama son sürüme güncellenir, `/etc/atc-server` ve `/var/lib/atc-server` korunur. Normal güncellemeyi panelden yapmak yeterlidir. Panele girilemiyorsa `sudo atc update` aynı işi komut satırından yapar: en yeni sürümü indirir, imzasını doğrular ve kurar.
 
 Kurulum ve güncelleme, çalışan sürümü korur:
 
@@ -198,7 +198,7 @@ Kurulum, güncelleme ve `atc restore` aynı anda yalnızca bir tane çalışır.
 | `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |
 | `/var/backups/atc-server` | Panelin kendi kopyaları: `atc backup` çıktıları ve geri yüklemeden önceki durum |
 | `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
-| `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
+| `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `update`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
 | `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
 ## 11. Sorun giderme
@@ -222,7 +222,7 @@ sudo journalctl -u caddy -n 50 --no-pager
 
 Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 
-1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler.
+1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler. Denetledikleri: panel ve ajan servisleri, Caddy, kuruluysa Docker, panelin başarısız birimleri, disklerde boş yer ve boş dosya girdisi (inode), yarım kalmış güncelleme ya da geri yükleme, veritabanının sağlamlığı, Node sürümü ve panelin ajanla birlikte gerçekten çalışıp çalışmadığı.
 2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
 3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
 4. `df -h` ile diske bak. Panel, disk dolsa da açılmaya, girişe ve temizliğe yetecek yeri önceden ayırır (`panel.db-room` dosyası bunun içindir, silme); o da bittiyse yer açıp paneli yeniden başlat. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.

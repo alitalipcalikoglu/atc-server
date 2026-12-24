@@ -5651,6 +5651,12 @@
 	"notif_event_dns_down": "The server's DNS does not work",
 	"notif_event_app_crashed": "An app stopped or keeps restarting",
 	"notif_event_container_crashed": "A container stopped or keeps restarting",
+	"notif_event_container_unhealthy": "Container fails its health check",
+	"notif_event_cert_missing": "Certificate could not be obtained",
+	"notif_event_clock_unsynced": "Server clock is not synchronized",
+	"notif_event_patch_failed": "Automatic security patch failed",
+	"notif_event_notify_undelivered": "Notification channel cannot deliver",
+	"notif_event_panel_update": "Panel update failed",
 	"notif_event_uptime_late": "Monitoring falls behind",
 	"notif_event_backup_missed": "The scheduled backup is late",
 	"notif_event_reboot_required": "A restart is needed",
@@ -5941,6 +5947,10 @@
 	"event_app_by_hand": "App {name} is not being run any more",
 	"event_app_steady": "App {name} runs steadily again",
 	"event_container_stopped": "Container {name} stopped",
+	"event_container_unhealthy": "The health check of container {name} fails",
+	"event_container_unhealthy_body": "The container is running, but its own health check has been failing for five minutes. Look at the log of the container.",
+	"event_container_healthy": "Container {name} is healthy again",
+	"event_container_not_running": "Container {name} is not running any more",
 	"event_container_stopped_body": "The container ended on its own with code {code}. Its log shows why.",
 	"event_container_memory_body": "The system ended the container because memory ran out.",
 	"event_container_loops": "Container {name} keeps restarting",
@@ -6031,6 +6041,9 @@
 			}
 		}
 	],
+	"event_panel_update_failed": "The update of the panel to {version} failed",
+	"event_panel_update_rolled_back": "The update of the panel to {version} was rolled back",
+	"event_panel_update_body": "Phase: {phase}. {error}",
 	"event_schedule_ok": "Scheduled task {task} ran again",
 	"event_db_log_busy": "The log file of the panel's database cannot be shrunk",
 	"event_db_log_busy_body": [
@@ -6049,6 +6062,16 @@
 	"event_db_broken_body": "{problems}. Restore the panel from a backup (Backups › Restore).",
 	"event_wildcard_ok": "Certificate for {name} obtained",
 	"event_wildcard_failed": "Certificate for {name} could not be obtained",
+	"event_cert_missing": "No certificate could be obtained for {domain}",
+	"event_cert_missing_body": "The domain has been served without an HTTPS certificate for more than an hour. Check that its DNS record points to this server and that ports 80 and 443 can be reached from outside; the details are in the Caddy log.",
+	"event_cert_there": "The certificate for {domain} was obtained",
+	"event_clock_unsynced": "The server clock is not synchronized with a time server",
+	"event_clock_unsynced_body": "Time synchronization is on, but the clock has not been synchronized for two hours. A drifting clock breaks certificate checks, two-factor codes and scheduled tasks. Check the connection to the time server (UDP 123).",
+	"event_clock_synced": "The server clock is synchronized again",
+	"event_patch_failed": "The automatic security patches could not be installed",
+	"event_patch_failed_body": "The last automatic patch run ended with an error; the server is not getting its security updates. The details are in the patch history in the server settings and in /var/log/unattended-upgrades.",
+	"event_patch_ok": "The automatic security patches are installed again",
+	"event_patch_off": "The automatic security patches were switched off",
 	"event_wildcard_failed_body": [
 		{
 			"declarations": ["input error", "input hours", "local hoursPlural = hours: plural"],
@@ -6112,6 +6135,19 @@
 		}
 	],
 	"event_channel_off": "the channel is off",
+	"event_channel_dead": "Notifications cannot be delivered to the channel {name}",
+	"event_channel_dead_body": [
+		{
+			"declarations": ["input count", "input error", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} notification sent to the channel could not be delivered after the retries. Last error: {error}",
+				"countPlural=*": "{count} notifications sent to the channel could not be delivered after the retries. Last error: {error}"
+			}
+		}
+	],
+	"event_channel_back": "The channel {name} delivers again",
+	"event_channel_gone": "The channel {name} was removed or switched off",
 	"event_no_browser": "no browser is subscribed to notifications",
 	"event_receiver_gone": "the receiver unsubscribed (HTTP 410)",
 	"event_subscription_gone": "the browser's subscription had ended (HTTP {status}) and was removed",
@@ -6129,8 +6165,9 @@
 	"error_page_busy": "The panel is busy",
 	"error_page_busy_desc": "Try again in a few seconds.",
 	"error_page_failed": "The page could not be opened",
-	"error_page_failed_desc": "Something unexpected went wrong. The details are in the panel's log (atc-panel).",
+	"error_page_failed_desc": "Something unexpected went wrong. The details are in the panel's log (atc-panel), under the error id below.",
 	"error_page_code": "Error code: {status}",
+	"error_page_id": "Error id: {id}",
 	"error_page_home": "Back to the panel",
 	"error_page_retry": "Try again",
 	"unread_title": "The information could not be read",

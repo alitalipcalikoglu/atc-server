@@ -44,6 +44,7 @@ import {
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
 import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
 import { schedule } from '#lib/server/scheduler.js';
+import { runSteps } from '#lib/server/steps.js';
 import {
 	dailyCron,
 	DEPLOY_LOG_TAIL,
@@ -379,10 +380,11 @@ export async function pruneRecords(
 	}
 }
 
-/** Every kind in turn; a failing one does not stop the others. */
+/** Every kind in turn; a failing one does not stop the others and is named in `failed`. */
 export async function runMaintenance(
 	db: Db = getDb(),
-	now = new Date()
+	now = new Date(),
+	failed: string[] = []
 ): Promise<Record<RecordKind, number>> {
 	const out = {} as Record<RecordKind, number>;
 	for (const kind of RECORD_KINDS) {
@@ -390,6 +392,7 @@ export async function runMaintenance(
 			out[kind] = await pruneRecords(kind, db, now);
 		} catch (err) {
 			out[kind] = 0;
+			failed.push(`${kind}: ${(err as Error).message}`);
 			log.warn({ kind, err: (err as Error).message }, 'maintenance prune failed');
 		}
 	}
@@ -411,73 +414,13 @@ export async function reserveNow(): Promise<void> {
  */
 export function registerMaintenance(db: Db = getDb()): void {
 	schedule('panel.reserve', '*/5 * * * *', reserveNow, { light: true });
-	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), async () => {
-		const r = await runMaintenance();
-		if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
-		// copies of the panel database made to look into a backup: a week is kept
-		try {
-			const views = sweepViews();
-			if (views > 0) log.info({ views }, 'prepared backup copies dropped');
-		} catch (err) {
-			log.warn({ err: (err as Error).message }, 'prepared backup copies not swept');
-		}
-		// what the package managers keep in the folders of the apps, above the limit
-		await sweepAppCaches().then(
-			(r) => r.cleared > 0 && log.info(r, 'caches of package managers emptied'),
-			(err: unknown) => log.warn({ err: (err as Error).message }, 'app caches not looked at')
-		);
-		// newer releases of the installed Node versions, for the list of versions
-		await noteNewerRuntimes().catch((err: unknown) =>
-			log.warn({ err: (err as Error).message }, 'newer Node releases not looked up')
-		);
-		// opened backups: half ones go, whole ones no record knows are listed again
-		await sweepRestoreFolders().then(
-			(r) => r.removed.length + r.adopted.length > 0 && log.info(r, 'opened backups put in order'),
-			(err: unknown) => log.warn({ err: (err as Error).message }, 'opened backups not looked at')
-		);
-		await sweepSiteLeftovers().then(
-			(r) => r.removed.length + r.failed.length > 0 && log.info(r, 'files of deleted sites'),
-			(err: unknown) =>
-				log.warn({ err: (err as Error).message }, 'files of deleted sites not looked at')
-		);
-		// archives that were uploaded for a deploy that never took them
-		await sweepDeployUploads().then(
-			(n) => n > 0 && log.info({ files: n }, 'deploy archives nothing waits for removed'),
-			(err: unknown) => log.warn({ err: (err as Error).message }, 'deploy archives not swept')
-		);
-		// the panel's own minute rows: a week is kept
-		await pruneSelf().catch((err: unknown) =>
-			log.warn({ err: (err as Error).message }, 'self samples not pruned')
-		);
-		try {
-			const care = await careForDb(getDb(), new Date(), {
-				busyNights: getSetting('db_care')?.busyNights ?? 0
-			});
-			// the times are kept for the Server page: a step that held the event loop long is seen
-			setSetting('db_care', { at: new Date().toISOString(), ...care });
-			log.info(care, 'maintenance database');
-		} catch (err) {
-			log.warn({ err: (err as Error).message }, 'maintenance database skipped');
-		}
-		// the care emptied the write-ahead log
-		await reserveNow();
-		// old containers a replacement left behind; the panel's start does the same
-		await removeLeftovers().catch((err: unknown) =>
-			log.warn({ err: (err as Error).message }, 'maintenance old containers skipped')
-		);
-		// registry accounts a failed change may have left different on the agent; the start does too
-		await syncRegistriesIfDue().catch((err: unknown) =>
-			log.warn({ err: (err as Error).message }, 'maintenance registry accounts skipped')
-		);
-		try {
-			const l = await applyLogLimits();
-			sayTrim(l);
-			if (l.skipped)
-				log.warn({ apps: l.skipped }, 'maintenance: logs of apps left alone, unsafe log folder');
-		} catch (err) {
-			log.warn({ err: (err as Error).message }, 'maintenance logs skipped');
-		}
-	});
+	// Each step caught its own error and wrote a line: a step that failed every night (records
+	// that are never pruned, logs that are never cut) was told to nobody (audit 2026-12-23). Every
+	// step still runs; the run fails at its end with the names of those that did, and the
+	// scheduler tells after a few nights in a row.
+	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), () =>
+		runSteps(nightlySteps())
+	);
 	// between two nights too: sizes only, and nothing is said while the agent is away
 	schedule(
 		'logs.size',
@@ -488,6 +431,65 @@ export function registerMaintenance(db: Db = getDb()): void {
 			),
 		{ light: true }
 	);
+}
+/** The steps of the nightly run, in their order. */
+export function nightlySteps(): Record<string, () => unknown> {
+	return {
+		records: async () => {
+			const failed: string[] = [];
+			const r = await runMaintenance(getDb(), new Date(), failed);
+			if (Object.values(r).some((n) => n > 0)) log.info(r, 'maintenance prune');
+			if (failed.length) throw new Error(failed.join('; '));
+		},
+		// copies of the panel database made to look into a backup: a week is kept
+		'backup-views': () => {
+			const views = sweepViews();
+			if (views > 0) log.info({ views }, 'prepared backup copies dropped');
+		},
+		// what the package managers keep in the folders of the apps, above the limit
+		'app-caches': async () => {
+			const r = await sweepAppCaches();
+			if (r.cleared > 0) log.info(r, 'caches of package managers emptied');
+		},
+		// newer releases of the installed Node versions, for the list of versions
+		runtimes: () => noteNewerRuntimes(),
+		// opened backups: half ones go, whole ones no record knows are listed again
+		'opened-backups': async () => {
+			const r = await sweepRestoreFolders();
+			if (r.removed.length + r.adopted.length > 0) log.info(r, 'opened backups put in order');
+		},
+		'site-leftovers': async () => {
+			const r = await sweepSiteLeftovers();
+			if (r.removed.length + r.failed.length > 0) log.info(r, 'files of deleted sites');
+		},
+		// archives that were uploaded for a deploy that never took them
+		'deploy-uploads': async () => {
+			const n = await sweepDeployUploads();
+			if (n > 0) log.info({ files: n }, 'deploy archives nothing waits for removed');
+		},
+		// the panel's own minute rows: a week is kept
+		'self-samples': () => pruneSelf(),
+		database: async () => {
+			const care = await careForDb(getDb(), new Date(), {
+				busyNights: getSetting('db_care')?.busyNights ?? 0
+			});
+			// the times are kept for the Server page: a step that held the event loop long is seen
+			setSetting('db_care', { at: new Date().toISOString(), ...care });
+			log.info(care, 'maintenance database');
+		},
+		// the care emptied the write-ahead log
+		reserve: () => reserveNow(),
+		// old containers a replacement left behind; the panel's start does the same
+		'old-containers': () => removeLeftovers(),
+		// registry accounts a failed change may have left different on the agent; the start does too
+		'registry-accounts': () => syncRegistriesIfDue(),
+		logs: async () => {
+			const l = await applyLogLimits();
+			sayTrim(l);
+			if (l.skipped)
+				log.warn({ apps: l.skipped }, 'maintenance: logs of apps left alone, unsafe log folder');
+		}
+	};
 }
 function sayTrim(l: LogTrim): void {
 	if (l.rotated > 0 || l.truncated > 0) log.info(l, 'logs above their limit were cut');

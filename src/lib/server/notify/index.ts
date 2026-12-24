@@ -17,7 +17,7 @@ import {
 import { type ChannelRow } from './events.js';
 import { processOutbox, type SendResult } from './outbox.js';
 import { startRules } from './rules.js';
-import { getRules } from './events.js';
+import { getRules, resolve } from './events.js';
 import { renderText, say, storeReason, type EventLanguage } from './text.js';
 import {
 	EVENT_KINDS,
@@ -94,17 +94,32 @@ export function updateChannel(
 	if (patch.events !== undefined) set.events = JSON.stringify(patch.events);
 	if (patch.minSeverity !== undefined) set.minSeverity = patch.minSeverity;
 	if (patch.enabled !== undefined) set.enabled = patch.enabled;
-	return db
+	const saved = db
 		.update(notificationChannel)
 		.set(set)
 		.where(eq(notificationChannel.id, id))
 		.returning()
 		.get();
+	// switched off: that it could not deliver is nobody's trouble any more
+	if (patch.enabled === false) undeliveredOver(saved.id, saved.name, db, now);
+	return saved;
 }
 
-export function deleteChannel(id: string, db: Db = getDb()): void {
+/** Closes the alert about a channel that could not deliver, when the channel is off or gone. */
+function undeliveredOver(id: string, name: string, db: Db, now: Date): void {
+	resolve(
+		'notify.undelivered',
+		id,
+		{ title: say('channel_gone', { name }) },
+		{ db, now: () => now }
+	);
+}
+
+export function deleteChannel(id: string, db: Db = getDb(), now = new Date()): void {
+	const row = getChannel(id, db);
 	db.delete(notificationOutbox).where(eq(notificationOutbox.channelId, id)).run();
 	db.delete(notificationChannel).where(eq(notificationChannel.id, id)).run();
+	if (row) undeliveredOver(id, row.name, db, now);
 }
 
 export const testMessage = (locale: EventLanguage, now = new Date()): Message => ({

@@ -144,6 +144,22 @@ export function fire(
 	const db = deps.db ?? getDb();
 	const now = (deps.now ?? (() => new Date()))();
 	const rules = getRules(db);
+	// The event and what is sent of it are written together: written apart, an error between the
+	// two left an alert in the list that no channel was ever told of (audit 2026-12-23). The line
+	// in the log comes after, when both are there.
+	const done = db.transaction(() => fireRows(db, kind, key, input, rules, now));
+	if (done.opened) log.warn({ kind, key, severity: input.severity }, renderText(input.title, 'en'));
+	return { event: done.event, announced: done.announced };
+}
+
+function fireRows(
+	db: Db,
+	kind: EventKind,
+	key: string,
+	input: EventInput,
+	rules: NotifyRules,
+	now: Date
+): { event: EventRow; announced: boolean; opened: boolean } {
 	const existing = openEvent(db, kind, key);
 	if (existing) {
 		const last = existing.lastNotifiedAt ? Date.parse(existing.lastNotifiedAt) : 0;
@@ -167,7 +183,7 @@ export function fire(
 			.returning()
 			.get();
 		if (repeat || escalated) enqueue(db, toMessage(event, 'firing', now), event.id, now);
-		return { event, announced: repeat || escalated };
+		return { event, announced: repeat || escalated, opened: false };
 	}
 	const event = db
 		.insert(notificationEvent)
@@ -184,8 +200,7 @@ export function fire(
 		.returning()
 		.get();
 	enqueue(db, toMessage(event, 'firing', now), event.id, now);
-	log.warn({ kind, key, severity: input.severity }, renderText(input.title, 'en'));
-	return { event, announced: true };
+	return { event, announced: true, opened: true };
 }
 
 /**
@@ -209,6 +224,11 @@ const LASTING: EventKind[] = [
 	'uptime.late',
 	'cert.late',
 	'cert.failed',
+	'cert.missing',
+	'clock.unsynced',
+	'patch.failed',
+	'container.unhealthy',
+	'notify.undelivered',
 	'backup.missed',
 	'backup.restart',
 	'deploy.recovery',
@@ -240,13 +260,14 @@ export function repeatOpen(deps: { db?: Db; now?: Clock } = {}): number {
 			)
 		)
 		.all();
-	for (const e of due) {
-		db.update(notificationEvent)
-			.set({ lastNotifiedAt: now.toISOString() })
-			.where(eq(notificationEvent.id, e.id))
-			.run();
-		enqueue(db, toMessage(e, 'firing', now), e.id, now);
-	}
+	for (const e of due)
+		db.transaction(() => {
+			db.update(notificationEvent)
+				.set({ lastNotifiedAt: now.toISOString() })
+				.where(eq(notificationEvent.id, e.id))
+				.run();
+			enqueue(db, toMessage(e, 'firing', now), e.id, now);
+		});
 	return due.length;
 }
 
@@ -275,21 +296,24 @@ export function resolve(
 	if (deps.open && !deps.open.has(key)) return null;
 	const db = deps.db ?? getDb();
 	const now = (deps.now ?? (() => new Date()))();
-	const existing = openEvent(db, kind, key);
-	if (!existing) return null;
-	const event = db
-		.update(notificationEvent)
-		.set({
-			state: 'resolved',
-			resolvedAt: now.toISOString(),
-			...textColumns(input.title, input.body ?? '', getRules(db).language),
-			data: JSON.stringify(input.data ?? {})
-		})
-		.where(eq(notificationEvent.id, existing.id))
-		.returning()
-		.get();
-	enqueue(db, { ...toMessage(event, 'resolved', now), severity: 'info' }, event.id, now);
-	log.info({ kind, key }, renderText(input.title, 'en'));
+	const event = db.transaction(() => {
+		const existing = openEvent(db, kind, key);
+		if (!existing) return null;
+		const row = db
+			.update(notificationEvent)
+			.set({
+				state: 'resolved',
+				resolvedAt: now.toISOString(),
+				...textColumns(input.title, input.body ?? '', getRules(db).language),
+				data: JSON.stringify(input.data ?? {})
+			})
+			.where(eq(notificationEvent.id, existing.id))
+			.returning()
+			.get();
+		enqueue(db, { ...toMessage(row, 'resolved', now), severity: 'info' }, row.id, now);
+		return row;
+	});
+	if (event) log.info({ kind, key }, renderText(input.title, 'en'));
 	return event;
 }
 
@@ -301,23 +325,25 @@ export function notify(
 ): EventRow {
 	const db = deps.db ?? getDb();
 	const now = (deps.now ?? (() => new Date()))();
-	const event = db
-		.insert(notificationEvent)
-		.values({
-			kind,
-			key: input.key ?? '',
-			severity: input.severity,
-			...textColumns(input.title, input.body ?? '', getRules(db).language),
-			data: JSON.stringify(input.data ?? {}),
-			state: 'oneshot',
-			firedAt: now.toISOString(),
-			resolvedAt: now.toISOString(),
-			lastNotifiedAt: now.toISOString()
-		})
-		.returning()
-		.get();
-	enqueue(db, toMessage(event, 'oneshot', now), event.id, now);
-	return event;
+	return db.transaction(() => {
+		const event = db
+			.insert(notificationEvent)
+			.values({
+				kind,
+				key: input.key ?? '',
+				severity: input.severity,
+				...textColumns(input.title, input.body ?? '', getRules(db).language),
+				data: JSON.stringify(input.data ?? {}),
+				state: 'oneshot',
+				firedAt: now.toISOString(),
+				resolvedAt: now.toISOString(),
+				lastNotifiedAt: now.toISOString()
+			})
+			.returning()
+			.get();
+		enqueue(db, toMessage(event, 'oneshot', now), event.id, now);
+		return event;
+	});
 }
 
 export const isOpen = (kind: EventKind, key: string, db: Db = getDb()): boolean =>

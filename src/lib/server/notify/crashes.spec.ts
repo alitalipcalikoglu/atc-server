@@ -5,6 +5,8 @@ import { openEvents } from './events.js';
 import {
 	evaluateAppCrashes,
 	evaluateContainerCrashes,
+	evaluateContainerHealth,
+	UNHEALTHY_LOOKS,
 	exitCode,
 	forgetCrashes,
 	type AppState,
@@ -193,5 +195,49 @@ describe('what a look costs', () => {
 		const many = prepare.mock.calls.length - one;
 		prepare.mockRestore();
 		expect(many).toBe(one);
+	});
+});
+
+// audit 2026-12-23: a container whose own health check failed went on "running" and nobody was told
+describe('containers whose health check fails', () => {
+	const c = (status: string, state = 'running', name = 'api'): ContainerState => ({
+		name,
+		state,
+		status
+	});
+	const look = (...list: ContainerState[]) => evaluateContainerHealth(list, deps());
+
+	it('are told after a few looks in a row, and closed when healthy again', () => {
+		for (let i = 1; i < UNHEALTHY_LOOKS; i++) look(c('Up 3 minutes (unhealthy)'));
+		expect(open()).toEqual([]);
+		look(c('Up 5 minutes (unhealthy)'), c('Up 2 hours (healthy)', 'running', 'db'));
+		expect(openEvents(db).map((e) => `${e.kind} ${e.key} ${e.severity}`)).toEqual([
+			'container.unhealthy api warning'
+		]);
+		// after a restart its check has no answer yet: the alert waits for one
+		look(c('Up 4 seconds (health: starting)'));
+		expect(open()).toHaveLength(1);
+		look(c('Up 2 minutes (healthy)'));
+		expect(open()).toEqual([]);
+	});
+
+	it('start counting again after one good look, and end with the container', () => {
+		for (let i = 1; i < UNHEALTHY_LOOKS; i++) look(c('Up 3 minutes (unhealthy)'));
+		look(c('Up 4 minutes (healthy)'));
+		look(c('Up 5 minutes (unhealthy)'));
+		expect(open()).toEqual([]);
+		for (let i = 1; i < UNHEALTHY_LOOKS; i++) look(c('Up 9 minutes (unhealthy)'));
+		expect(open()).toHaveLength(1);
+		// stopped by hand: what its check said is no state of anything
+		look(c('Exited (0) 3 seconds ago', 'exited'));
+		expect(open()).toEqual([]);
+	});
+
+	it('say nothing where the crash notifications are switched off', () => {
+		for (let i = 0; i < UNHEALTHY_LOOKS; i++) look(c('Up 3 minutes (unhealthy)'));
+		expect(open()).toHaveLength(1);
+		setSetting('notify_rules', settingSchemas.notify_rules.parse({ notifyCrashes: false }), db);
+		look(c('Up 9 minutes (unhealthy)'));
+		expect(open()).toEqual([]);
 	});
 });

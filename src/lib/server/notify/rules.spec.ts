@@ -5,6 +5,11 @@ import { loginAttempt, notificationChannel, notificationOutbox } from '../db/sch
 import { DEFAULT_RULES, openEvents } from './events.js';
 import {
 	evaluateCerts,
+	evaluateClock,
+	evaluateMissingCerts,
+	evaluatePatches,
+	forgetCertless,
+	forgetClock,
 	evaluateDisks,
 	evaluateLogins,
 	evaluateSitePasswords,
@@ -54,6 +59,8 @@ describe('notification rules', () => {
 			})
 			.run();
 		resetWindows();
+		forgetCertless();
+		forgetClock();
 	});
 	const open = () =>
 		openEvents(db)
@@ -184,6 +191,91 @@ describe('notification rules', () => {
 			DEFAULT_RULES,
 			deps
 		);
+		expect(open()).toEqual([]);
+	});
+
+	// audit 2026-12-23: a remote disk whose connection fell had its "disk is full" alert closed as
+	// "the disk was removed", and opened again when it came back
+	it('keeps the alert of a disk that is defined and cannot be measured now', () => {
+		const G = 2 ** 30;
+		const deps = { db, now: () => t0 };
+		const root = { mount: '/', usedBytes: 10 * G, totalBytes: 100 * G, availableBytes: 90 * G };
+		const offsite = {
+			mount: '/mnt/offsite',
+			usedBytes: 95 * G,
+			totalBytes: 100 * G,
+			availableBytes: 5 * G
+		};
+		evaluateDisks([root, offsite], DEFAULT_RULES, deps);
+		expect(open()).toEqual(['disk.high:/mnt/offsite:warning']);
+		// its connection is gone: no size, but the disk is still one of the panel's
+		evaluateDisks([root], DEFAULT_RULES, { ...deps, unmeasured: ['/mnt/offsite'] });
+		expect(open()).toEqual(['disk.high:/mnt/offsite:warning']);
+		// its definition was removed
+		evaluateDisks([root], DEFAULT_RULES, deps);
+		expect(open()).toEqual([]);
+	});
+
+	// audit 2026-12-23: a name that never got its first certificate was told nowhere
+	it('tells a name that is served with HTTPS and has had no certificate for an hour', () => {
+		const deps = { db, now: () => t0 };
+		const rows = (ids: Record<string, string | null>) =>
+			Object.entries(ids).map(([domain, id]) => ({ domain, id, used: true }));
+		// the first look may be a site added a minute ago
+		evaluateMissingCerts(rows({ 'shop.test': null, 'blog.test': 'c1' }), deps);
+		expect(open()).toEqual([]);
+		evaluateMissingCerts(rows({ 'shop.test': null, 'blog.test': 'c1' }), deps);
+		expect(open()).toEqual(['cert.missing:shop.test:warning']);
+		// certificates that could not be read say nothing: the alert stays
+		evaluateMissingCerts(null, deps);
+		expect(open()).toEqual(['cert.missing:shop.test:warning']);
+		evaluateMissingCerts(rows({ 'shop.test': 'c2', 'blog.test': 'c1' }), deps);
+		expect(open()).toEqual([]);
+		// a certificate nothing uses, and a site that was removed while it waited
+		evaluateMissingCerts([{ domain: 'old.test', id: null, used: false }], deps);
+		evaluateMissingCerts([{ domain: 'old.test', id: null, used: false }], deps);
+		expect(open()).toEqual([]);
+		evaluateMissingCerts(rows({ 'gone.test': null }), deps);
+		evaluateMissingCerts(rows({ 'gone.test': null }), deps);
+		evaluateMissingCerts([], deps);
+		expect(open()).toEqual([]);
+	});
+
+	// audit 2026-12-23: a clock that stopped following its time server was told nowhere
+	it('tells a clock that does not follow its time server at two looks in a row', () => {
+		const deps = { db, now: () => t0 };
+		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
+		expect(open()).toEqual([]);
+		evaluateClock(null, deps);
+		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
+		expect(open()).toEqual(['clock.unsynced:server:warning']);
+		evaluateClock({ ntp: true, ntpSynchronized: true }, deps);
+		expect(open()).toEqual([]);
+		// switched off by the administrator: nothing is expected of it
+		evaluateClock({ ntp: false, ntpSynchronized: false }, deps);
+		evaluateClock({ ntp: false, ntpSynchronized: false }, deps);
+		expect(open()).toEqual([]);
+	});
+
+	// audit 2026-12-23: the daily security patches failed for weeks and nobody was told
+	it('tells a failed run of the automatic patches until a later run ends well', () => {
+		const deps = { db, now: () => t0 };
+		const run = (result: string, day: number) => ({
+			startedAt: `2026-12-${day}T06:00:00Z`,
+			result
+		});
+		evaluatePatches({ enabled: true, runs: [run('installed', 20)] }, deps);
+		expect(open()).toEqual([]);
+		// the step that only fetches the packages says nothing of the installation before it
+		evaluatePatches({ enabled: true, runs: [run('download', 22), run('failed', 21)] }, deps);
+		expect(open()).toEqual(['patch.failed:server:warning']);
+		evaluatePatches(null, deps);
+		evaluatePatches({ enabled: true, runs: [] }, deps);
+		expect(open()).toEqual(['patch.failed:server:warning']);
+		evaluatePatches({ enabled: true, runs: [run('nothing', 23), run('failed', 21)] }, deps);
+		expect(open()).toEqual([]);
+		evaluatePatches({ enabled: true, runs: [run('failed', 24)] }, deps);
+		evaluatePatches({ enabled: false, runs: [run('failed', 24)] }, deps);
 		expect(open()).toEqual([]);
 	});
 
