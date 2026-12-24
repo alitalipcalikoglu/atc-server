@@ -331,7 +331,7 @@ export async function listContainers(all = true): Promise<DockerContainer[]> {
 export async function inspectContainer(id: string): Promise<ContainerDetail> {
 	if (fake()) {
 		const c = fakeFind(id);
-		if (!c) throw new Error('not found');
+		if (!c) throw new AgentError('not_found', 'not found');
 		return {
 			id: c.id,
 			name: c.name,

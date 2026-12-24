@@ -174,7 +174,7 @@
 		{/if}
 	{/snippet}
 
-	{#if !data.installed || data.repos.length === 0}
+	{#if (!data.installed && !data.unread) || data.repos.length === 0}
 		<EmptyState
 			icon={ArchiveIcon}
 			title={m.backup_no_repo_title()}

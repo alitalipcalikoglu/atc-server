@@ -49,6 +49,15 @@
 				text: m.home_security_warnings({ count: data.securityFindings }),
 				link: { to: '/security', label: m.home_security_link() }
 			});
+		if (data.unreadableSettings.length)
+			list.push({
+				testid: 'home-settings-unreadable',
+				text: m.home_settings_unreadable({
+					count: data.unreadableSettings.length,
+					keys: data.unreadableSettings.join(', ')
+				}),
+				link: { to: '/settings', label: m.home_settings_link() }
+			});
 		for (const issue of data.backupIssues)
 			list.push({
 				testid: 'home-backup',

@@ -1,5 +1,6 @@
 // Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
 // systemd units at once; when the agent refuses it, the previous row is put back.
+import { pageReads, type Reads } from '#lib/server/reads.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -73,14 +74,15 @@ export function taskView(t: TaskRow, appName: string, last: ReturnType<typeof la
 }
 
 /** Everything the tab shows: the tasks, the users and apps the form offers, the crontab lines. */
-export async function loadTasks() {
+export async function loadTasks(reads: Reads = pageReads('tasks')) {
 	const apps = listApps();
 	const names = new Map(apps.map((a) => [a.id, a.name]));
 	const last = lastRuns();
 	const [logins, homes, crontab] = await Promise.all([
-		listLoginUsers().catch(() => ['root']),
-		userHomes().catch((): Record<string, string> => ({})),
-		listCrontab().catch(() => [] as CrontabEntry[])
+		reads.or(listLoginUsers(), ['root'], 'users'),
+		reads.or(userHomes(), {}, 'homes'),
+		// a crontab that could not be read is not one without lines
+		reads.or(listCrontab(), [] as CrontabEntry[], 'crontab')
 	]);
 	const users = [...new Set([TASK_USER, ...logins, ...apps.map((a) => a.user)])];
 	return {

@@ -52,6 +52,11 @@ export type ArchiveView = {
 	openedAt: string;
 	path: string;
 	items: RestoreItem[];
+	/**
+	 * What could not be asked while the list was made, with the reason: the items that depend on it
+	 * are held back for that reason, never for "not in the backup".
+	 */
+	unread?: { what: 'repo' | 'docker'; reason: string } | null;
 };
 
 /** Part of "restore everything": all but the settings of the server itself. */

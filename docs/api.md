@@ -35,6 +35,7 @@ Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzin
 - İstek ve yanıt gövdesi JSON'dur. Gövde en çok 64 KB; fazlası 413 alır. Gövdedeki ve adresteki (`?limit=`, `?after=`) bilinmeyen alanlar reddedilir (400); sorgu alanı tanımlamayan bir uç noktaya sorgu alanı gönderilmez.
 - Dağıtma ve yedek gibi uzun işler bir `jobId` döndürür; `GET /api/v1/jobs/{id}` ile durumu ve günlüğü okunur (`?after=` kaçıncı satırdan itibaren okunacağını verir).
 - Hata yanıtı `{"error": "..."}` biçimindedir. Başlıca kodlar: 400 (geçersiz ya da bilinmeyen alan), 401 (anahtar yok, geçersiz ya da süresi dolmuş), 403 (izin ya da adres), 404 (olmayan yol ya da kayıt), 405, 409, 429.
+- `/apps` yanıtlarındaki `processKnown` alanı, süreç yöneticisinin (pm2) yanıt verip vermediğini söyler. `false` ise `process` alanı `null` gelir ama bu uygulamanın sürecinin olmadığı anlamına gelmez: durum okunamamıştır, kısa süre sonra yeniden sorun.
 - Olmayan bir uygulama ya da site kimliğine yapılan istek, okuma da yazma da olsa 404 döner (izin varsa). Statik olmayan bir sitenin dağıtımı 409 ve `not_a_static_site` alır: öyle bir site kendi uygulaması olarak dağıtılır.
 - Adresteki kimlik harf ya da rakamla başlar ve yalnız harf, rakam, `_`, `.`, `:`, `-` içerir; başka bir karakter 400 alır.
 

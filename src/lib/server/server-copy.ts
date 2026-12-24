@@ -26,52 +26,93 @@ import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
 import { UNDO_MINUTES } from '#lib/shared/undo.js';
 import * as m from '#lib/paraglide/messages.js';
+import { errMessage } from '#lib/server/error-text.js';
 
 export type ServerCopy = SettingValue<'server_copy'>;
 /** The agent's own mark on the rules the VPN keeps: they come back with the VPN. */
 const VPN_TAG = 'atc-vpn';
 
-/** Notes what is set on the server now; a part that cannot be read is left out, never guessed. */
-export async function copyServerSettings(db: Db, agent?: AgentLike): Promise<void> {
+type Tried<T> = { value: T } | { err: unknown };
+const tried = <T>(work: Promise<T>): Promise<Tried<T>> =>
+	work.then(
+		(value) => ({ value }),
+		(err: unknown) => ({ err })
+	);
+
+/**
+ * Notes what is set on the server now. A part that cannot be read keeps the copy made last, with
+ * the time it was read: one slow answer must not wipe the only good copy (audit 2026-12-23).
+ * Returns a line for every part that was not read, for the log of the backup.
+ */
+export async function copyServerSettings(
+	db: Db,
+	agent?: AgentLike,
+	now = new Date()
+): Promise<string[]> {
 	const d = { agent };
-	const soft = <T>(work: Promise<T>) => work.catch(() => null);
 	const [fw, ssh, f2b, users, system] = await Promise.all([
-		soft(firewallStatus(d)),
-		soft(sshConfig(d)),
-		soft(fail2banStatus(d)),
-		soft(usersNow(d)),
-		soft(systemNow(d))
+		tried(firewallStatus(d)),
+		tried(sshConfig(d)),
+		tried(fail2banStatus(d)),
+		tried(usersNow(d)),
+		tried(systemNow(d))
 	]);
+	const before = getSetting('server_copy', db);
+	const readAt: Record<string, string> = { ...before?.readAt };
+	const notes: string[] = [];
+	const part = <K extends ServerPart, T>(
+		key: K,
+		r: Tried<T>,
+		shape: (value: T) => ServerCopy[K]
+	): ServerCopy[K] => {
+		if ('err' in r) {
+			const kept = before?.[key] ?? null;
+			notes.push(
+				`${key} could not be read (${errMessage(r.err)}); ${
+					kept === null
+						? 'there is no earlier copy of it'
+						: `the copy of ${readAt[key] ?? 'an earlier backup'} stays`
+				}`
+			);
+			return kept;
+		}
+		readAt[key] = now.toISOString();
+		return shape(r.value);
+	};
 	setSetting(
 		'server_copy',
 		{
-			firewall: fw?.installed
-				? {
-						active: fw.active,
-						rules: fw.rules.map(({ to, action, direction, from, v6, comment, ports }) => ({
-							to,
-							action,
-							direction,
-							from,
-							v6,
-							comment,
-							ports
-						}))
-					}
-				: null,
-			ssh: ssh
-				? {
-						port: ssh.port,
-						permitRootLogin: ssh.permitRootLogin,
-						passwordAuthentication: ssh.passwordAuthentication
-					}
-				: null,
-			fail2ban: f2b?.installed && f2b.config ? { active: f2b.active, config: f2b.config } : null,
-			users,
-			system
+			firewall: part('firewall', fw, (v) =>
+				v.installed
+					? {
+							active: v.active,
+							rules: v.rules.map(({ to, action, direction, from, v6, comment, ports }) => ({
+								to,
+								action,
+								direction,
+								from,
+								v6,
+								comment,
+								ports
+							}))
+						}
+					: null
+			),
+			ssh: part('ssh', ssh, (v) => ({
+				port: v.port,
+				permitRootLogin: v.permitRootLogin,
+				passwordAuthentication: v.passwordAuthentication
+			})),
+			fail2ban: part('fail2ban', f2b, (v) =>
+				v.installed && v.config ? { active: v.active, config: v.config } : null
+			),
+			users: part('users', users, (v) => v),
+			system: part('system', system, (v) => v),
+			readAt
 		},
 		db
 	);
+	return notes;
 }
 
 type Deps = { agent?: AgentLike };
@@ -85,10 +126,10 @@ async function usersNow(d: Deps): Promise<SavedUser[]> {
 	return Promise.all(
 		people.map(async (u) => {
 			// the list the page shows has fingerprints only: the keys themselves are asked for here
+			// keys that could not be read are not "no keys": the whole part counts as unread then
 			const keys = a
-				? await a.call('ssh.keys.list', { user: u.name, lines: true }).then(
-						(r) => r.keys.flatMap((k) => (k.line ? [k.line] : [])),
-						() => []
+				? (await a.call('ssh.keys.list', { user: u.name, lines: true })).keys.flatMap((k) =>
+						k.line ? [k.line] : []
 					)
 				: [];
 			const limitKb = limits[u.name]?.limitKb ?? 0;

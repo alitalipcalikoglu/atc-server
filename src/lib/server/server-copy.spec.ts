@@ -91,10 +91,38 @@ beforeEach(() => {
 });
 
 describe('server settings in a backup', () => {
-	it('a part that cannot be read is left out', async () => {
+	it('a part that cannot be read is left out when there is no earlier copy, and said', async () => {
 		answers['ssh.config'] = new Error('agent down');
-		await copyServerSettings(db, agent);
+		const notes = await copyServerSettings(db, agent);
 		expect(serverCopyOf(db)).toMatchObject({ ssh: null, fail2ban: { active: true } });
+		expect(notes).toEqual(['ssh could not be read (agent down); there is no earlier copy of it']);
+	});
+
+	// audit 2026-12-23: one slow answer wrote `null` over the only good copy, and the backup ended
+	// "successful" without a line about it
+	it('a part that cannot be read keeps the copy made last, with the time it was read', async () => {
+		const first = new Date('2026-12-20T03:00:00.000Z');
+		expect(await copyServerSettings(db, agent, first)).toEqual([]);
+		const good = serverCopyOf(db)?.ssh;
+		expect(good).not.toBeNull();
+		answers['ssh.config'] = new Error('timeout');
+		const notes = await copyServerSettings(db, agent, new Date('2026-12-21T03:00:00.000Z'));
+		expect(notes).toEqual([
+			'ssh could not be read (timeout); the copy of 2026-12-20T03:00:00.000Z stays'
+		]);
+		const copy = serverCopyOf(db);
+		expect(copy?.ssh).toEqual(good);
+		expect(copy?.readAt).toMatchObject({
+			ssh: '2026-12-20T03:00:00.000Z',
+			firewall: '2026-12-21T03:00:00.000Z'
+		});
+	});
+
+	it('a tool that is really not installed empties its part', async () => {
+		await copyServerSettings(db, agent);
+		answers['fail2ban.status'] = { installed: false, active: false, config: null, jails: [] };
+		expect(await copyServerSettings(db, agent)).toEqual([]);
+		expect(serverCopyOf(db)?.fail2ban).toBeNull();
 	});
 
 	it('adds the missing firewall rules, blocking ones first, and removes none', async () => {

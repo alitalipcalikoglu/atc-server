@@ -1,6 +1,7 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
+import { errMessage } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import type { ProcessSummary } from '#lib/apps.js';
@@ -255,7 +256,11 @@ export async function appLogs(
 		const tag = `[${entryName(row.id, name) ?? name}] `;
 		const r = await agent
 			.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 })
-			.catch(() => null);
+			.catch((e: unknown) => {
+				// said in its place: lines that are missing are not lines that were never written
+				err.push(`${tag}(the log of this process could not be read: ${errMessage(e)})`);
+				return null;
+			});
 		if (!r) continue;
 		out.push(...r.out.map((l) => tag + l));
 		err.push(...r.err.map((l) => tag + l));

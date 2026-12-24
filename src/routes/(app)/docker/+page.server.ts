@@ -37,6 +37,7 @@ import {
 import { createSiteAction } from '#lib/server/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { pageReads } from '#lib/server/reads.js';
 
 const TABS = ['containers', 'images', 'volumes', 'networks', 'stacks', 'settings'] as const;
 
@@ -47,25 +48,41 @@ export const load: PageServerLoad = async (event) => {
 		.enum(TABS)
 		.catch('containers')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	const status = await statusFor(event).catch(() => null);
+	const reads = pageReads('docker');
+	const status = await reads.or(statusFor(event), null, 'docker.status');
 	const ready = status?.installed === true && status.running;
-	// a stopped or unreachable engine shows its own state instead of failing the page
-	const guard = <T>(work: Promise<T>, fallback: T): Promise<T> => work.catch(() => fallback);
+	// a list that did not come keeps the page up, with the reason beside what is shown
+	let listUnread = false;
+	const guard = <T>(work: Promise<T>, fallback: T): Promise<T> =>
+		reads.or(
+			work.catch((err: unknown) => {
+				listUnread = true;
+				throw err;
+			}),
+			fallback,
+			tab
+		);
 	// the containers tab needs the network names too, for the create dialog: read side by side
 	const [containers, networkNamesList] =
 		ready && tab === 'containers'
 			? await Promise.all([guard(containerSummaries(), []), guard(networkNames(), [])])
 			: [[], []];
-	return {
-		tab,
-		status,
-		containers,
+	const lists = {
 		images: ready && tab === 'images' ? await guard(imageSummaries(), []) : [],
 		volumes: ready && tab === 'volumes' ? await guard(volumeSummaries(), []) : [],
 		networks: ready && tab === 'networks' ? await guard(networkSummaries(), []) : [],
-		networkNames: networkNamesList,
 		stacks: ready && tab === 'stacks' ? await guard(stackSummaries(), []) : [],
-		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null,
+		impact: ready && tab === 'settings' ? await guard(pruneImpact(), null) : null
+	};
+	return {
+		tab,
+		status,
+		unread: reads.error,
+		// the list of the tab did not come: the tab draws no "nothing here"
+		listUnread,
+		containers,
+		...lists,
+		networkNames: networkNamesList,
 		registries: tab === 'settings' ? registryViews() : [],
 		dnsReady: dnsSettings() !== null
 	};

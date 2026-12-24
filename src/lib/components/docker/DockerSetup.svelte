@@ -8,15 +8,22 @@
 	import { routeAction } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { installed, ready }: { installed: boolean; ready: boolean } = $props();
+	let {
+		installed,
+		ready
+	}: {
+		/** null: Docker was not heard from; no card then, the page says what was not read. */
+		installed: boolean | null;
+		ready: boolean;
+	} = $props();
 
 	let confirmOpen = $state(false);
 	let jobId = $state<string | null>(null);
 </script>
 
 <!-- the dialogs stay mounted when Docker becomes ready: the install job is still on screen -->
-{#if ready}
-	<!-- nothing to set up -->
+{#if ready || installed === null}
+	<!-- nothing to set up, or nothing known -->
 {:else if installed}
 	<InstallCard stopped />
 {:else}

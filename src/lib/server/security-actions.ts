@@ -3,7 +3,14 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import {
+	guarded,
+	invalid,
+	preRead,
+	readingFirst,
+	startAudited,
+	type Outcome
+} from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import { generateEd25519 } from '#lib/server/ssh-keygen.js';
 import { keyFileName } from '#lib/security.js';
@@ -107,129 +114,144 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 
 /** Whether nobody could sign in over SSH after a change; unreadable settings leave it to the agent. */
 async function shutsSsh(change: SshChange): Promise<boolean> {
-	const ssh = await sshConfig().catch(() => null);
+	const ssh = await preRead('ssh.config', sshConfig());
 	return ssh !== null && locksOut(ssh, change);
 }
 
-export async function firewallAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
-	if (!parsed.data) return invalid('firewall', m.security_error_invalid());
-	const { active } = parsed.data;
-	const status = await firewallStatus().catch(() => null);
-	if (!status?.installed) return invalid('firewall', m.security_error_firewall_missing());
-	return guarded(
-		event,
-		AREA,
-		active ? 'firewall.enable' : 'firewall.disable',
-		status.tool,
-		async () => {
-			await refusalSaid(setFirewall(active));
-			// a VPN changed while the firewall was off: its port and guards as they are now
-			if (active && getVpn()) await applyVpn();
-			return { active, sshPorts: status.sshPorts };
-		}
-	).then((o) => ({ ...o, kind: 'firewall' }));
-}
+export const firewallAction = readingFirst(
+	'firewall',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
+		if (!parsed.data) return invalid('firewall', m.security_error_invalid());
+		const { active } = parsed.data;
+		const status = await preRead('firewall.status', firewallStatus());
+		if (!status?.installed) return invalid('firewall', m.security_error_firewall_missing());
+		return guarded(
+			event,
+			AREA,
+			active ? 'firewall.enable' : 'firewall.disable',
+			status.tool,
+			async () => {
+				await refusalSaid(setFirewall(active));
+				// a VPN changed while the firewall was off: its port and guards as they are now
+				if (active && getVpn()) await applyVpn();
+				return { active, sshPorts: status.sshPorts };
+			}
+		).then((o) => ({ ...o, kind: 'firewall' }));
+	}
+);
 
 const areaForm = z.object({ area: z.enum(UNDO_AREAS) }).strict();
 
 /** Keeps a change that is on trial (shared/undo.ts): the earlier settings do not come back. */
-export async function keepChangeAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, areaForm);
-	if (!parsed.data) return invalid('keepChange', m.security_error_invalid());
-	const { area } = parsed.data;
-	return guarded(event, AREA, 'undo.keep', area, async () => ({
-		area,
-		kept: (await keepChange(area)).kept
-	})).then((o) => ({ ...o, kind: 'keepChange' }));
-}
+export const keepChangeAction = readingFirst(
+	'keepChange',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, areaForm);
+		if (!parsed.data) return invalid('keepChange', m.security_error_invalid());
+		const { area } = parsed.data;
+		return guarded(event, AREA, 'undo.keep', area, async () => ({
+			area,
+			kept: (await keepChange(area)).kept
+		})).then((o) => ({ ...o, kind: 'keepChange' }));
+	}
+);
 
 /** Puts the settings from before a change on trial back now, without waiting for its time. */
-export async function undoChangeAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, areaForm);
-	if (!parsed.data) return invalid('undoChange', m.security_error_invalid());
-	const { area } = parsed.data;
-	return guarded(event, AREA, 'undo.now', area, async () => {
-		const { undone } = await refusalSaid(undoChange(area));
-		if (undone) {
-			// asked for here: nobody needs to be told that it happened
-			await ackUndone(area).catch(() => undefined);
-			// what the VPN closes follows the port SSH is on again and the rules that came back
-			if (getVpn()) await applyVpn();
-		}
-		return { area, undone };
-	}).then((o) => ({ ...o, kind: 'undoChange' }));
-}
+export const undoChangeAction = readingFirst(
+	'undoChange',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, areaForm);
+		if (!parsed.data) return invalid('undoChange', m.security_error_invalid());
+		const { area } = parsed.data;
+		return guarded(event, AREA, 'undo.now', area, async () => {
+			const { undone } = await refusalSaid(undoChange(area));
+			if (undone) {
+				// asked for here: nobody needs to be told that it happened
+				await ackUndone(area).catch(() => undefined);
+				// what the VPN closes follows the port SSH is on again and the rules that came back
+				if (getVpn()) await applyVpn();
+			}
+			return { area, undone };
+		}).then((o) => ({ ...o, kind: 'undoChange' }));
+	}
+);
 
-export async function addRuleAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({
-				action: z.enum(FIREWALL_ACTIONS),
-				port: z.string().trim().refine(validPortSpec, m.security_error_port()),
-				proto: z.enum(FIREWALL_PROTOS),
-				from: optional(64).refine(
-					(v) => v === undefined || isAddressOrCidr(v),
-					m.security_error_from()
-				),
-				comment: optional(60)
-			})
-			.strict()
-	);
-	if (!parsed.data)
-		return {
-			...invalid('addRule', m.security_error_invalid(), parsed.fieldErrors),
-			values: parsed.values
-		} as Outcome;
-	const rule = parsed.data;
-	const target = `${rule.action} ${rule.port}/${rule.proto}`;
-	return guarded(
-		event,
-		AREA,
-		'firewall.rule.add',
-		target,
-		async () => {
-			await addFirewallRule(rule);
-			return { target };
-		},
-		{ from: rule.from ?? null }
-	);
-}
+export const addRuleAction = readingFirst(
+	'addRule',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z
+				.object({
+					action: z.enum(FIREWALL_ACTIONS),
+					port: z.string().trim().refine(validPortSpec, m.security_error_port()),
+					proto: z.enum(FIREWALL_PROTOS),
+					from: optional(64).refine(
+						(v) => v === undefined || isAddressOrCidr(v),
+						m.security_error_from()
+					),
+					comment: optional(60)
+				})
+				.strict()
+		);
+		if (!parsed.data)
+			return {
+				...invalid('addRule', m.security_error_invalid(), parsed.fieldErrors),
+				values: parsed.values
+			} as Outcome;
+		const rule = parsed.data;
+		const target = `${rule.action} ${rule.port}/${rule.proto}`;
+		return guarded(
+			event,
+			AREA,
+			'firewall.rule.add',
+			target,
+			async () => {
+				await addFirewallRule(rule);
+				return { target };
+			},
+			{ from: rule.from ?? null }
+		);
+	}
+);
 
-export async function deleteRuleAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		// the rule as the page showed it: its number may have moved since (the VPN renumbers rules)
-		z
-			.object({
-				action: z.string().min(1).max(40),
-				to: z.string().min(1).max(200),
-				from: z.string().min(1).max(200)
-			})
-			.strict()
-	);
-	if (!parsed.data) return invalid('deleteRule', m.security_error_invalid());
-	const rule = parsed.data;
-	return guarded(
-		event,
-		AREA,
-		'firewall.rule.delete',
-		`${rule.action} ${rule.to}`,
-		async () => {
-			if (!(await deleteFirewallRule(rule))) throw new Error(m.security_error_rule_gone());
-			return { target: rule.to };
-		},
-		{ from: rule.from }
-	);
-}
+export const deleteRuleAction = readingFirst(
+	'deleteRule',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			// the rule as the page showed it: its number may have moved since (the VPN renumbers rules)
+			z
+				.object({
+					action: z.string().min(1).max(40),
+					to: z.string().min(1).max(200),
+					from: z.string().min(1).max(200)
+				})
+				.strict()
+		);
+		if (!parsed.data) return invalid('deleteRule', m.security_error_invalid());
+		const rule = parsed.data;
+		return guarded(
+			event,
+			AREA,
+			'firewall.rule.delete',
+			`${rule.action} ${rule.to}`,
+			async () => {
+				if (!(await deleteFirewallRule(rule))) throw new Error(m.security_error_rule_gone());
+				return { target: rule.to };
+			},
+			{ from: rule.from }
+		);
+	}
+);
 
-export async function sshAction(event: RequestEvent): Promise<Outcome> {
+export const sshAction = readingFirst('ssh', async (event: RequestEvent): Promise<Outcome> => {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -244,7 +266,7 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 	if (!parsed.data)
 		return badForm('ssh', parsed.fieldErrors?.port ? { port: m.security_error_ssh_port() } : {});
 	const next = parsed.data;
-	const current = await sshConfig().catch(() => null);
+	const current = await preRead('ssh.config', sshConfig());
 	if (!current) return invalid('ssh', m.security_error_load());
 	const patch = {
 		...(next.port !== current.port && { port: next.port }),
@@ -289,43 +311,46 @@ export async function sshAction(event: RequestEvent): Promise<Outcome> {
 			passwordAuthentication: m.security_error_no_key()
 		});
 	return outcome;
-}
+});
 
 async function knownUser(name: string) {
-	return (await listShellUsers().catch(() => [])).find((u) => u.name === name);
+	return (await preRead('users', listShellUsers())).find((u) => u.name === name);
 }
 
-export async function passwordAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({
-				name: unixName,
-				password: linuxPassword(),
-				confirm: z.string()
-			})
-			.strict()
-			.refine((v) => v.password === v.confirm, {
-				path: ['confirm'],
-				message: m.security_error_password_mismatch()
-			})
-	);
-	if (!parsed.data) return invalid('password', m.security_error_invalid(), parsed.fieldErrors);
-	const { name, password } = parsed.data;
-	if (!(await knownUser(name))) return invalid('password', m.security_error_user_gone());
-	return guarded(event, AREA, 'user.password', name, async () => {
-		await setUserPassword(name, password);
-		return { name };
-	});
-}
+export const passwordAction = readingFirst(
+	'password',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z
+				.object({
+					name: unixName,
+					password: linuxPassword(),
+					confirm: z.string()
+				})
+				.strict()
+				.refine((v) => v.password === v.confirm, {
+					path: ['confirm'],
+					message: m.security_error_password_mismatch()
+				})
+		);
+		if (!parsed.data) return invalid('password', m.security_error_invalid(), parsed.fieldErrors);
+		const { name, password } = parsed.data;
+		if (!(await knownUser(name))) return invalid('password', m.security_error_user_gone());
+		return guarded(event, AREA, 'user.password', name, async () => {
+			await setUserPassword(name, password);
+			return { name };
+		});
+	}
+);
 
-export async function sudoAction(event: RequestEvent): Promise<Outcome> {
+export const sudoAction = readingFirst('sudo', async (event: RequestEvent): Promise<Outcome> => {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ name: unixName, sudo: bool }).strict());
 	if (!parsed.data) return invalid('sudo', m.security_error_invalid());
 	const { name, sudo } = parsed.data;
-	const users = await listShellUsers().catch(() => []);
+	const users = await preRead('users', listShellUsers());
 	const user = users.find((u) => u.name === name);
 	if (!user) return invalid('sudo', m.security_error_user_gone());
 	if (!sudo) {
@@ -337,80 +362,89 @@ export async function sudoAction(event: RequestEvent): Promise<Outcome> {
 		await refusalSaid(setUserSudo(name, sudo));
 		return { name, sudo };
 	});
-}
+});
 
-export async function addKeyAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({
-				user: unixName,
-				key: z.string().trim().min(20, m.security_error_key()).max(16_384, m.security_error_key())
-			})
-			.strict()
-	);
-	if (!parsed.data) return invalid('addKey', m.security_error_invalid(), parsed.fieldErrors);
-	const { user, key } = parsed.data;
-	if (!(await knownUser(user))) return invalid('addKey', m.security_error_user_gone());
-	const outcome = await guarded(event, AREA, 'ssh.key.add', user, async () => {
-		const added = await addKey(user, key);
-		return { user, fingerprint: added.fingerprint };
-	});
-	// a rejected key is a problem of the field, not of the request
-	return outcome.ok
-		? outcome
-		: invalid('addKey', m.security_error_invalid(), { key: m.security_error_key() });
-}
+export const addKeyAction = readingFirst(
+	'addKey',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z
+				.object({
+					user: unixName,
+					key: z.string().trim().min(20, m.security_error_key()).max(16_384, m.security_error_key())
+				})
+				.strict()
+		);
+		if (!parsed.data) return invalid('addKey', m.security_error_invalid(), parsed.fieldErrors);
+		const { user, key } = parsed.data;
+		if (!(await knownUser(user))) return invalid('addKey', m.security_error_user_gone());
+		const outcome = await guarded(event, AREA, 'ssh.key.add', user, async () => {
+			const added = await addKey(user, key);
+			return { user, fingerprint: added.fingerprint };
+		});
+		// a rejected key is a problem of the field, not of the request
+		return outcome.ok
+			? outcome
+			: invalid('addKey', m.security_error_invalid(), { key: m.security_error_key() });
+	}
+);
 
 /**
  * Makes a key pair here, adds its public half for the user and hands the private half back once:
  * it is in this response only, never stored, logged or audited (the audit records the fingerprint).
  */
-export async function generateKeyAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ user: unixName }).strict());
-	if (!parsed.data) return invalid('generateKey', m.security_error_invalid());
-	const { user } = parsed.data;
-	if (!(await knownUser(user))) return invalid('generateKey', m.security_error_user_gone());
-	const host = event.url.hostname;
-	const made = generateEd25519(`${user}@${host}`);
-	return guarded(event, AREA, 'ssh.key.generate', user, async () => {
-		const added = await addKey(user, made.publicKey);
-		return {
-			user,
-			fingerprint: added.fingerprint,
-			privateKey: made.privateKey,
-			fileName: keyFileName(host, user)
-		};
-	});
-}
+export const generateKeyAction = readingFirst(
+	'generateKey',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ user: unixName }).strict());
+		if (!parsed.data) return invalid('generateKey', m.security_error_invalid());
+		const { user } = parsed.data;
+		if (!(await knownUser(user))) return invalid('generateKey', m.security_error_user_gone());
+		const host = event.url.hostname;
+		const made = generateEd25519(`${user}@${host}`);
+		return guarded(event, AREA, 'ssh.key.generate', user, async () => {
+			const added = await addKey(user, made.publicKey);
+			return {
+				user,
+				fingerprint: added.fingerprint,
+				privateKey: made.privateKey,
+				fileName: keyFileName(host, user)
+			};
+		});
+	}
+);
 
-export async function removeKeyAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ user: unixName, fingerprint: z.string().min(10).max(200) }).strict()
-	);
-	if (!parsed.data) return invalid('removeKey', m.security_error_invalid());
-	const { user, fingerprint } = parsed.data;
-	const keys = await listKeys(user).catch(() => []);
-	if (!keys.some((k) => k.fingerprint === fingerprint))
-		return invalid('removeKey', m.security_error_key_gone());
-	if (keys.length === 1 && (await shutsSsh({ loseKey: user })))
-		return invalid('removeKey', m.security_error_lockout({ name: user }));
-	return guarded(
-		event,
-		AREA,
-		'ssh.key.remove',
-		user,
-		async () => {
-			await refusalSaid(removeKey(user, fingerprint));
-			return { user, fingerprint };
-		},
-		{ fingerprint }
-	);
-}
+export const removeKeyAction = readingFirst(
+	'removeKey',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ user: unixName, fingerprint: z.string().min(10).max(200) }).strict()
+		);
+		if (!parsed.data) return invalid('removeKey', m.security_error_invalid());
+		const { user, fingerprint } = parsed.data;
+		const keys = await preRead('ssh.keys', listKeys(user));
+		if (!keys.some((k) => k.fingerprint === fingerprint))
+			return invalid('removeKey', m.security_error_key_gone());
+		if (keys.length === 1 && (await shutsSsh({ loseKey: user })))
+			return invalid('removeKey', m.security_error_lockout({ name: user }));
+		return guarded(
+			event,
+			AREA,
+			'ssh.key.remove',
+			user,
+			async () => {
+				await refusalSaid(removeKey(user, fingerprint));
+				return { user, fingerprint };
+			},
+			{ fingerprint }
+		);
+	}
+);
 
 export function installFail2banAction(event: RequestEvent): Outcome {
 	requireSudo(event);
@@ -424,71 +458,80 @@ export function installFail2banAction(event: RequestEvent): Outcome {
 	);
 }
 
-export async function fail2banActiveAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
-	if (!parsed.data) return invalid('f2bActive', m.security_error_invalid());
-	const { active } = parsed.data;
-	const status = await fail2banStatus().catch(() => null);
-	if (!status?.installed) return invalid('f2bActive', m.security_error_f2b_missing());
-	return guarded(
-		event,
-		AREA,
-		active ? 'fail2ban.enable' : 'fail2ban.disable',
-		'fail2ban',
-		async () => {
-			await setFail2banActive(active);
-			return { active };
-		}
-	).then((o) => ({ ...o, kind: 'f2bActive' }));
-}
+export const fail2banActiveAction = readingFirst(
+	'f2bActive',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, z.object({ active: bool }).strict());
+		if (!parsed.data) return invalid('f2bActive', m.security_error_invalid());
+		const { active } = parsed.data;
+		const status = await preRead('fail2ban.status', fail2banStatus());
+		if (!status?.installed) return invalid('f2bActive', m.security_error_f2b_missing());
+		return guarded(
+			event,
+			AREA,
+			active ? 'fail2ban.enable' : 'fail2ban.disable',
+			'fail2ban',
+			async () => {
+				await setFail2banActive(active);
+				return { active };
+			}
+		).then((o) => ({ ...o, kind: 'f2bActive' }));
+	}
+);
 
-export async function fail2banConfigAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z
-			.object({
-				maxretry: z.coerce
-					.number()
-					.int()
-					.min(1, m.security_error_maxretry())
-					.max(20, m.security_error_maxretry()),
-				findtime: z.string().trim().regex(FINDTIME_SPEC, m.security_error_duration()),
-				bantime: z.string().trim().regex(BANTIME_SPEC, m.security_error_duration()),
-				ignoreip: z
-					.string()
-					.max(4000)
-					.default('')
-					.transform((s) => [...new Set(s.split(/[\s,]+/).filter(Boolean))])
-					.superRefine((list, ctx) => {
-						const bad = list.find((ip) => !isAddressOrCidr(ip));
-						if (bad)
-							ctx.addIssue({ code: 'custom', message: m.security_error_ignoreip({ value: bad }) });
-						else if (list.length > 50)
-							ctx.addIssue({ code: 'custom', message: m.security_error_ignoreip_many() });
-					})
-			})
-			.strict()
-	);
-	if (!parsed.data) return badForm('f2bConfig', parsed.fieldErrors);
-	const config = parsed.data;
-	const status = await fail2banStatus().catch(() => null);
-	if (!status?.installed) return invalid('f2bConfig', m.security_error_f2b_missing());
-	return guarded(
-		event,
-		AREA,
-		'fail2ban.config',
-		'fail2ban',
-		async () => {
-			await setFail2banConfig(config);
-			return {};
-		},
-		config
-	);
-}
+export const fail2banConfigAction = readingFirst(
+	'f2bConfig',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z
+				.object({
+					maxretry: z.coerce
+						.number()
+						.int()
+						.min(1, m.security_error_maxretry())
+						.max(20, m.security_error_maxretry()),
+					findtime: z.string().trim().regex(FINDTIME_SPEC, m.security_error_duration()),
+					bantime: z.string().trim().regex(BANTIME_SPEC, m.security_error_duration()),
+					ignoreip: z
+						.string()
+						.max(4000)
+						.default('')
+						.transform((s) => [...new Set(s.split(/[\s,]+/).filter(Boolean))])
+						.superRefine((list, ctx) => {
+							const bad = list.find((ip) => !isAddressOrCidr(ip));
+							if (bad)
+								ctx.addIssue({
+									code: 'custom',
+									message: m.security_error_ignoreip({ value: bad })
+								});
+							else if (list.length > 50)
+								ctx.addIssue({ code: 'custom', message: m.security_error_ignoreip_many() });
+						})
+				})
+				.strict()
+		);
+		if (!parsed.data) return badForm('f2bConfig', parsed.fieldErrors);
+		const config = parsed.data;
+		const status = await preRead('fail2ban.status', fail2banStatus());
+		if (!status?.installed) return invalid('f2bConfig', m.security_error_f2b_missing());
+		return guarded(
+			event,
+			AREA,
+			'fail2ban.config',
+			'fail2ban',
+			async () => {
+				await setFail2banConfig(config);
+				return {};
+			},
+			config
+		);
+	}
+);
 
-export async function banAction(event: RequestEvent): Promise<Outcome> {
+export const banAction = readingFirst('ban', async (event: RequestEvent): Promise<Outcome> => {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
@@ -502,7 +545,7 @@ export async function banAction(event: RequestEvent): Promise<Outcome> {
 	);
 	if (!parsed.data) return invalid('ban', m.security_error_invalid(), parsed.fieldErrors);
 	const { jail, ip, unban } = parsed.data;
-	const status = await fail2banStatus().catch(() => null);
+	const status = await preRead('fail2ban.status', fail2banStatus());
 	if (!status?.jails.some((j) => j.name === jail)) return invalid('ban', m.security_error_jail());
 	return guarded(
 		event,
@@ -515,7 +558,7 @@ export async function banAction(event: RequestEvent): Promise<Outcome> {
 		},
 		{ jail }
 	);
-}
+});
 
 /** Built for each request: its messages are in the language of the request. */
 const userForm = () =>
@@ -532,39 +575,45 @@ const userForm = () =>
 			message: m.security_error_password_mismatch()
 		});
 
-export async function addUserAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, userForm());
-	if (!parsed.data) {
-		const fe = { ...parsed.fieldErrors };
-		if (fe.name) fe.name = m.security_error_user_name();
-		return invalid('addUser', m.security_error_invalid(), fe);
-	}
-	const { name, password, sudo } = parsed.data;
-	if (await knownUser(name))
-		return invalid('addUser', m.security_error_user_exists(), {
-			name: m.security_error_user_exists()
+export const addUserAction = readingFirst(
+	'addUser',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(event.request, userForm());
+		if (!parsed.data) {
+			const fe = { ...parsed.fieldErrors };
+			if (fe.name) fe.name = m.security_error_user_name();
+			return invalid('addUser', m.security_error_invalid(), fe);
+		}
+		const { name, password, sudo } = parsed.data;
+		if (await knownUser(name))
+			return invalid('addUser', m.security_error_user_exists(), {
+				name: m.security_error_user_exists()
+			});
+		return guarded(event, AREA, 'user.create', name, async () => {
+			await createShellUser({ name, password, sudo: sudo === 'true' });
+			return { name };
 		});
-	return guarded(event, AREA, 'user.create', name, async () => {
-		await createShellUser({ name, password, sudo: sudo === 'true' });
-		return { name };
-	});
-}
+	}
+);
 
-export async function deleteUserAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ name: unixName, removeHome: z.enum(['1']).optional() }).strict()
-	);
-	if (!parsed.data) return invalid('deleteUser', m.security_error_invalid());
-	const { name, removeHome } = parsed.data;
-	if (name === 'root') return invalid('deleteUser', m.security_error_user_protected());
-	if (!(await knownUser(name))) return invalid('deleteUser', m.security_error_user_gone());
-	if (await shutsSsh({ removeAdmin: name }))
-		return invalid('deleteUser', m.security_error_lockout({ name }));
-	return guarded(event, AREA, 'user.delete', name, async () => {
-		await refusalSaid(deleteShellUser(name, removeHome === '1'));
-		return { name };
-	});
-}
+export const deleteUserAction = readingFirst(
+	'deleteUser',
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ name: unixName, removeHome: z.enum(['1']).optional() }).strict()
+		);
+		if (!parsed.data) return invalid('deleteUser', m.security_error_invalid());
+		const { name, removeHome } = parsed.data;
+		if (name === 'root') return invalid('deleteUser', m.security_error_user_protected());
+		if (!(await knownUser(name))) return invalid('deleteUser', m.security_error_user_gone());
+		if (await shutsSsh({ removeAdmin: name }))
+			return invalid('deleteUser', m.security_error_lockout({ name }));
+		return guarded(event, AREA, 'user.delete', name, async () => {
+			await refusalSaid(deleteShellUser(name, removeHome === '1'));
+			return { name };
+		});
+	}
+);

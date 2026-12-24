@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
@@ -68,6 +69,8 @@
 		<StatusBadge tone={statusTone(key)} text={statusLabels[key]()} />
 	{/snippet}
 </PageHeader>
+
+<UnreadNotice reason={data.unread} scope="app" />
 
 {#if data.recovery}
 	<Notice

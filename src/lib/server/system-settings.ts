@@ -1,5 +1,6 @@
 // Server clock and identity settings (timezone, NTP, hostname) through the root agent; a fake
 // state under ATC_E2E_FAKE_STATS=1 so the E2E suite can change them without a real agent.
+import { pageReads, type Reads } from '#lib/server/reads.js';
 import { hostname as osHostname } from 'node:os';
 import { rememberHostname } from '#lib/server/own-hostnames.js';
 import { fake } from '#lib/server/fake.js';
@@ -99,7 +100,9 @@ const FAKE_ZONES = [
 	'Asia/Tokyo'
 ];
 
-export async function loadSystemSettings(): Promise<SystemSettings | null> {
+export async function loadSystemSettings(
+	reads: Reads = pageReads('system')
+): Promise<SystemSettings | null> {
 	const pending = listUpdates(false).then(
 		(u) => u.packages.filter((p) => p.security).map((p) => p.name),
 		() => null
@@ -119,7 +122,8 @@ export async function loadSystemSettings(): Promise<SystemSettings | null> {
 	try {
 		const [base, patches] = await Promise.all([
 			agent.call('system.settings', {}),
-			agent.call('system.patchRuns', {}).catch(() => ({ runs: [] }))
+			// a history that could not be read is not an empty one: the page says so
+			reads.or(agent.call('system.patchRuns', {}), { runs: [] }, 'system.patchRuns')
 		]);
 		return await own(base, patches.runs);
 	} catch {

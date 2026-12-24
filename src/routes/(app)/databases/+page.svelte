@@ -17,6 +17,8 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
 	import Notice from '#lib/components/app/Notice.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
+	import { dbStateKey } from '#lib/databases.js';
 
 	let { data }: PageProps = $props();
 	let active = $state<ActiveDatabase>(null);
@@ -30,7 +32,12 @@
 	<div class="md:py-1.5">
 		<RowTitle name={d.name} href={href(`/databases/${d.id}`)}>
 			<StatusBadge tone="info" text={engineTitle(d.engine, d.image)} />
-			<span data-testid="database-state" data-state={d.state ?? 'missing'}>
+			<span
+				data-testid="database-state"
+				data-state={dbStateKey(d.state) === 'running' || dbStateKey(d.state) === 'stopped'
+					? d.state
+					: dbStateKey(d.state)}
+			>
 				<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 				{#if d.imageUpdate}
 					<StatusBadge tone="info" text={m.docker_image_update()} />
@@ -49,7 +56,8 @@
 	{#snippet meta()}{m.db_desc()}{/snippet}
 </PageHeader>
 
-{#if !data.dockerReady}
+<UnreadNotice reason={data.unread} scope="databases" />
+{#if !data.dockerReady && data.dockerInstalled !== null}
 	<Notice title={m.db_no_docker_title()} testid="docker-missing">{m.db_no_docker_desc()}</Notice>
 {/if}
 <!-- databases run in Docker: it is set up right here, with the Docker page's own part -->

@@ -15,6 +15,7 @@
 	import SnapshotsTab from './SnapshotsTab.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -42,6 +43,8 @@
 	{#snippet meta()}{m.backup_desc()}{/snippet}
 	{#snippet actions()}<DocsLink doc="backups" />{/snippet}
 </PageHeader>
+
+<UnreadNotice reason={data.unread} scope="backups" />
 
 <PageTabs tabs={BACKUP_TABS} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}

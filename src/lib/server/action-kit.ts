@@ -5,6 +5,8 @@ import { errMessage, errText } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/audit.js';
 import { JobConflictError, type Job } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export type Outcome =
 	| { kind: string; ok: true; [key: string]: unknown }
@@ -74,3 +76,30 @@ export function startAudited(
 		return { kind, ok: false, error: errText(err) };
 	}
 }
+
+/** A read an action makes before it acts stayed without an answer. */
+export class UnreadError extends Error {}
+
+/**
+ * What an action reads before it acts: the list its target is looked up in, the state it checks.
+ * No answer is not "not there": before, a timeout read "the item was not found", "this user no
+ * longer exists" or "fail2ban is not installed" (audit 2026-12-23). The action ends with the true
+ * reason (`readingFirst`), which is logged here, once.
+ */
+export const preRead = <T>(what: string, work: Promise<T>): Promise<T> =>
+	work.catch((err: unknown) => {
+		log.warn({ what, err: errMessage(err) }, 'an action could not read the state it checks');
+		throw new UnreadError(m.action_unread({ reason: errText(err) }), { cause: err });
+	});
+
+/** An action whose `preRead`s end it, unanswered, with what could not be read. */
+export const readingFirst =
+	<E>(kind: string, act: (event: E) => Promise<Outcome>) =>
+	async (event: E): Promise<Outcome> => {
+		try {
+			return await act(event);
+		} catch (err) {
+			if (err instanceof UnreadError) return invalid(kind, err.message);
+			throw err;
+		}
+	};

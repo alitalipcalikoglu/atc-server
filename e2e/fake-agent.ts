@@ -487,6 +487,10 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					throw e;
 				}
 			}
+			// this agent has no Docker behind it (the panel's own fake holds the containers): what a
+			// restore takes away here is simply not there, which is what a real Docker would answer
+			if (frame.op === 'docker.container.action' || frame.op === 'docker.volume.remove')
+				return fail('not_found', `no such object: ${String(p.id ?? p.name)}`);
 			return fail('unknown_op', `unknown op ${frame.op}`);
 	}
 }

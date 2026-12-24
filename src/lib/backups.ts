@@ -1,8 +1,8 @@
 // Pure helpers for the Backups page: tabs, cron presets, retention summary, the repository
 // password generator, snapshot/run classification and the "needs attention" rule of the home page.
+import { fetchLog, type FetchedLog } from '#lib/fetch-log.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
-import { track } from '#lib/loading.svelte.js';
 import { matchesQuery } from '#lib/filter.js';
 
 export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
@@ -295,17 +295,9 @@ export function pageOf<T>(
 	return { rows: list.slice((page - 1) * size, page * size), page, pages, total };
 }
 
-/** The log of a run (GET /api/backups/runs/:id/log); empty when it cannot be read. */
-export async function fetchRunLog(runId: number): Promise<string> {
-	try {
-		const res = await track(fetch(`/api/backups/runs/${runId}/log`));
-		if (!res.ok) return '';
-		const body = (await res.json()) as { log?: unknown };
-		return typeof body.log === 'string' ? body.log : '';
-	} catch {
-		return '';
-	}
-}
+/** The log of a run (GET /api/backups/runs/:id/log), or why it did not come. */
+export const fetchRunLog = (runId: number): Promise<FetchedLog> =>
+	fetchLog(`/api/backups/runs/${runId}/log`);
 
 /** Longest stop of an app or a stack while a backup copies it. */
 export const PAUSE_LIMIT_MINUTES = 10;

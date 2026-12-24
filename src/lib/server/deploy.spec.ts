@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { retryPause } from './retry.js';
 import { parseStatusList } from '#lib/apps.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -53,6 +54,8 @@ function fakeAgent(
 		missing?: string;
 		/** What a step writes to its error stream. */
 		says?: Record<string, string[]>;
+		/** The pm2 processes there before the deploy; the app's own by default. */
+		running?: string[];
 	} = {}
 ) {
 	const calls: { op: string; params: unknown }[] = [];
@@ -93,6 +96,18 @@ function fakeAgent(
 				return Promise.resolve({ ok, steps: results });
 			}
 			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
+			// what ran before the deploy, and what it started since
+			if (op === 'pm2.list')
+				return Promise.resolve({
+					processes: [
+						...new Set([
+							...(opts.running ?? ['app-shop']),
+							...calls
+								.filter((c) => c.op === 'pm2.start')
+								.map((c) => (c.params as { name: string }).name)
+						])
+					].map((name) => ({ name, status: 'online' }))
+				});
 			if (op === 'pm2.describe')
 				return Promise.resolve({
 					processes:
@@ -109,6 +124,8 @@ function fakeAgent(
 	};
 	return { agent, calls };
 }
+
+retryPause.ms = 0;
 
 const okFetch = (() =>
 	Promise.resolve(new Response('ok', { status: 200 }))) as unknown as typeof fetch;
@@ -841,6 +858,80 @@ describe('runDeploy', () => {
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
 	});
+	// audit 2026-12-23: a question to pm2 that stayed without an answer, and a process pm2 did not
+	// have at all, both passed the check; without a health path the deploy was "ok" on no evidence
+	it.each([
+		[
+			'pm2 does not say',
+			new Error('timeout'),
+			/the state of process app-shop could not be read: timeout/
+		],
+		['pm2 has no such process', { processes: [] }, /process app-shop is not in pm2 after start/]
+	])('does not call a deploy good when %s', async (_case, answer, why) => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'archive' },
+				script: 'index.js',
+				healthPath: null
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const real = agent.call.bind(agent);
+		agent.call = ((op: string, params: unknown, o?: unknown) =>
+			op === 'pm2.describe'
+				? (calls.push({ op, params }),
+					answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer))
+				: (real as (...a: unknown[]) => Promise<unknown>)(op, params, o)) as typeof agent.call;
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'archive', actor: 'admin', archivePath: '/srv/apps/shop/uploads/a.zip' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out.status).toBe('failed');
+		expect(out.error).toMatch(why);
+		// asked again before anything was concluded from the silence
+		if (answer instanceof Error)
+			expect(calls.filter((c) => c.op === 'pm2.describe')).toHaveLength(3);
+	});
+
+	// audit 2026-12-23: a process the new release no longer has stayed in pm2 when its removal
+	// failed, running the old code on, under a log line that said "removing" and a deploy "ok"
+	it('fails when a process the release no longer has cannot be removed', async () => {
+		const db = freshDb();
+		createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'archive' },
+				script: 'index.js',
+				healthPath: null
+			}),
+			db
+		);
+		const { agent } = fakeAgent({ running: ['app-shop', 'app-shop:worker'] });
+		const real = agent.call.bind(agent);
+		agent.call = ((op: string, params: { name?: string }, o?: unknown) =>
+			op === 'pm2.action' && params.name === 'app-shop:worker'
+				? Promise.reject(new Error('pm2 daemon is busy'))
+				: (real as (...a: unknown[]) => Promise<unknown>)(op, params, o)) as typeof agent.call;
+		const lines: string[] = [];
+		const out = await runDeploy(
+			getApp('shop', db)!,
+			{
+				kind: 'archive',
+				actor: 'admin',
+				archivePath: '/srv/apps/shop/uploads/a.zip',
+				emit: (l) => lines.push(l)
+			},
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(lines).toContain('-- removing app-shop:worker');
+		expect(out.status).not.toBe('ok');
+		expect(out.error).toContain('process app-shop:worker was not removed: pm2 daemon is busy');
+	});
+
 	// regression: going back only switched and started the previous release; it counted as rolled
 	// back even when that one did not answer either
 	it('says the deploy failed when the release gone back to does not come back healthy', async () => {

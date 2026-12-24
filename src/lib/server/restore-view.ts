@@ -31,6 +31,8 @@ import {
 	type ServerPart
 } from '#lib/restore.js';
 import * as m from '#lib/paraglide/messages.js';
+import { errMessage, errText } from '#lib/server/error-text.js';
+import { log } from '#lib/server/log.js';
 
 const partNames: Record<PanelPart, () => string> = {
 	settings: m.restore_part_settings,
@@ -80,8 +82,10 @@ export function openedBackup(id: number): BackupRunRow | null {
 async function partsIn(
 	repo: BackupRepo,
 	run: BackupRunRow
-): Promise<{ snapshots: ResticSnapshot[]; takenAt: string | null }> {
+): Promise<{ snapshots: ResticSnapshot[]; takenAt: string | null; error: string | null }> {
+	let error: string | null = null;
 	const find = async (all: ResticSnapshot[]) => ({
+		error,
 		takenAt: all.find((s) => s.id === run.snapshotId)?.time ?? null,
 		snapshots: sameBackup(
 			all,
@@ -101,10 +105,22 @@ async function partsIn(
 		done = useList(all);
 	} catch (e) {
 		// too long for the page's list: the lean one, only for this look
+		let why: unknown = e;
 		all =
 			e instanceof ListTooLong
-				? await listSnapshots(repo, [], {}, undefined, true).catch(() => null)
+				? await listSnapshots(repo, [], {}, undefined, true).catch((again: unknown) => {
+						why = again;
+						return null;
+					})
 				: null;
+		// a list that did not come is not an empty repository: the page says why (audit 2026-12-23)
+		if (all === null) {
+			error = errText(why);
+			log.warn(
+				{ repo: repo.id, err: errMessage(why) },
+				'restore: the snapshots could not be listed'
+			);
+		}
 		done = () => releaseList(all);
 	}
 	try {
@@ -117,10 +133,26 @@ async function partsIn(
 export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 	const a = defaultAgent;
 	const repo = run.repoId ? getRepo(run.repoId) : null;
-	const [{ snapshots, takenAt }, containers] = await Promise.all([
-		repo ? partsIn(repo, run) : { snapshots: [], takenAt: null },
-		listContainers(true).catch(() => [])
+	let dockerError: string | null = null;
+	const [{ snapshots, takenAt, error: repoError }, containers] = await Promise.all([
+		repo ? partsIn(repo, run) : { snapshots: [], takenAt: null, error: null },
+		listContainers(true).catch((e: unknown) => {
+			dockerError = errText(e);
+			log.warn({ err: errMessage(e) }, 'restore: the containers could not be listed');
+			return [];
+		})
 	]);
+	const unread: ArchiveView['unread'] = repoError
+		? { what: 'repo', reason: repoError }
+		: dockerError
+			? { what: 'docker', reason: dockerError }
+			: null;
+	// what hangs on the unread answer is held back for that reason, not for "no snapshot found"
+	const held = unread
+		? unread.what === 'repo'
+			? m.restore_error_repo_unread({ reason: unread.reason })
+			: m.restore_error_docker_unread({ reason: unread.reason })
+		: null;
 	return withArchive(run, async (archive) => {
 		const now = {
 			site: new Set(listSites().map((r) => r.id)),
@@ -163,7 +195,7 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 				name: r.name,
 				detail: engineTitle(r.engine, r.image),
 				exists: now.database.has(r.id),
-				blocked: databaseBlocked(r, snapshots, containers)
+				blocked: held ?? databaseBlocked(r, snapshots, containers)
 			});
 		for (const s of archivedSources(archive)) {
 			const id = sourceTag(s);
@@ -178,7 +210,7 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 							: m.restore_stack_plain()
 						: (s.spec?.image ?? ''),
 				exists: now.docker.has(id),
-				blocked: dockerBlocked(s, snapshots, containers)
+				blocked: held ?? dockerBlocked(s, snapshots, containers)
 			});
 		}
 		for (const part of PANEL_PARTS)
@@ -207,7 +239,8 @@ export async function loadArchive(run: BackupRunRow): Promise<ArchiveView> {
 			takenAt,
 			openedAt: run.startedAt,
 			path: archiveRoot(run),
-			items
+			items,
+			unread
 		};
 	});
 }

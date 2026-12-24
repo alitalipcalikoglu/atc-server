@@ -14,6 +14,8 @@ import {
 	JobConflictError,
 	observeJob,
 	resetJobs,
+	saveUnsavedEnds,
+	setJobStore,
 	jobHooks,
 	runningJob,
 	startJob,
@@ -325,5 +327,68 @@ describe('jobs registry', () => {
 			untilDone(() => startJob('x', () => Promise.resolve(), { exclusive: true }))
 		).rejects.toBeInstanceOf(JobConflictError);
 		expect(blocker.status).toBe('running');
+	});
+});
+
+// audit 2026-12-23: an end that could not be written left the row `running`, so a job that went
+// well showed as interrupted after the next start; a hook that threw kept the next deploy in the
+// line from starting. Neither left a line anywhere.
+describe('the record of a job when the database cannot be written', () => {
+	const settle = () => new Promise((r) => setTimeout(r, 20));
+
+	it('writes the end again until it is taken', async () => {
+		resetJobs();
+		const ends: string[] = [];
+		let refuse = 2;
+		setJobStore({
+			insert: () => undefined,
+			append: () => undefined,
+			finish: (job) => {
+				if (refuse-- > 0) throw new Error('database is locked');
+				ends.push(`${job.id} ${job.status}`);
+			},
+			get: () => undefined,
+			list: () => []
+		});
+		try {
+			const job = startJob('test.end', () => Promise.resolve({ fine: true }));
+			await settle();
+			expect(job.status).toBe('ok');
+			expect(ends).toEqual([]);
+			saveUnsavedEnds();
+			expect(ends).toEqual([]);
+			saveUnsavedEnds();
+			expect(ends).toEqual([`${job.id} ok`]);
+			// taken: nothing is written twice
+			saveUnsavedEnds();
+			expect(ends).toHaveLength(1);
+		} finally {
+			setJobStore(null);
+			resetJobs();
+		}
+	});
+
+	it('goes on when what follows a job throws, also later', async () => {
+		resetJobs();
+		const seen: string[] = [];
+		const later = (() => Promise.reject(new Error('hook broke later'))) as unknown as () => void;
+		const hooks: ((j: { kind: string }) => void)[] = [
+			() => {
+				throw new Error('hook broke');
+			},
+			// one that fails later: what it returns is looked at although nothing waits for it
+			later,
+			(j: { kind: string }) => void seen.push(j.kind)
+		];
+		jobHooks.finished.push(...hooks);
+		try {
+			const job = startJob('test.hooks', () => Promise.resolve());
+			await settle();
+			expect(job.status).toBe('ok');
+			expect(seen).toEqual(['test.hooks']);
+		} finally {
+			for (const h of hooks) jobHooks.finished.splice(jobHooks.finished.indexOf(h), 1);
+			resetJobs();
+		}
 	});
 });

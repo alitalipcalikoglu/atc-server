@@ -26,6 +26,7 @@
 	import SitesDownNotice from '#lib/components/app/SitesDownNotice.svelte';
 	import { restartLabels } from '#lib/docker-labels.js';
 	import { formatBytes } from '#lib/format.js';
+	import { pruneImpactText } from '#lib/docker-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
@@ -131,36 +132,8 @@
 		volumes: m.docker_prune_volumes,
 		all: m.docker_prune_all
 	};
-	// the impact text names what disappears right now
-	const pruneImpact = $derived(
-		what === 'images'
-			? m.docker_prune_images_impact({
-					count: impact?.images.count ?? 0,
-					bytes: formatBytes(impact?.images.bytes ?? 0)
-				})
-			: what === 'unusedImages'
-				? m.docker_prune_unused_images_impact({
-						count: impact?.unusedImages.count ?? 0,
-						bytes: formatBytes(impact?.unusedImages.bytes ?? 0)
-					})
-				: what === 'buildCache'
-					? m.docker_prune_build_cache_impact({
-							bytes: formatBytes(impact?.buildCache.bytes ?? 0)
-						})
-					: what === 'containers'
-						? m.docker_prune_containers_impact({
-								count: impact?.containers.count ?? 0
-							})
-						: what === 'volumes'
-							? m.docker_prune_volumes_impact({ count: impact?.volumes.count ?? 0 })
-							: m.docker_prune_all_impact({
-									containers: impact?.containers.count ?? 0,
-									images: impact?.images.count ?? 0,
-									bytes: formatBytes(impact?.images.bytes ?? 0),
-									cache: formatBytes(impact?.buildCache.bytes ?? 0),
-									volumes: impact?.volumes.count ?? 0
-								})
-	);
+	// the impact text names what disappears right now; unknown when it could not be read
+	const pruneImpact = $derived(pruneImpactText(what, impact));
 
 	// the form starts over when a dialog opens, never when the page data reloads under it
 	// (a live refresh while the dialog is open would otherwise wipe what was typed)
@@ -732,7 +705,8 @@
 		bind:open={dialogs.prune.open}
 		danger
 		title={m.docker_prune_title()}
-		description={pruneImpact}
+		description={pruneImpact ?? m.docker_prune_impact_unknown()}
+		disabled={pruneImpact === null}
 		action={act('prune')}
 		submitLabel={m.docker_prune_submit()}
 		onsuccess={(data: Record<string, unknown>) =>

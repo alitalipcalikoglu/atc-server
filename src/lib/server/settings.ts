@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { journalStep } from '#lib/server/undo-steps.js';
 import { z } from 'zod';
+import { log } from '#lib/server/log.js';
 import { PROJECT_REPO } from '#lib/docs-links.js';
 import { getDb, type Db } from './db/index.js';
 import { setting } from './db/schema.js';
@@ -199,6 +200,14 @@ export const settingSchemas = {
 		})
 	}),
 	/** Firewall, SSH and fail2ban as the last backup found them (server-copy.ts); null: not there. */
+	/**
+	 * The settings whose stored value this release cannot read, and the values that were written
+	 * over while they could not be read, as they were. Kept by `checkSettings` and `setSetting`.
+	 */
+	settings_unreadable: z.object({
+		keys: z.array(z.string().max(100)).max(500),
+		kept: z.record(z.string(), z.object({ value: z.string().max(200_000), at: z.string() }))
+	}),
 	server_copy: z.object({
 		firewall: z
 			.object({
@@ -258,7 +267,9 @@ export const settingSchemas = {
 				autoUpdates: z.boolean().nullable()
 			})
 			.nullable()
-			.optional()
+			.optional(),
+		/** When each part was read from the server; a part that could not be read keeps its older copy. */
+		readAt: z.record(z.string(), z.string()).optional()
 	}),
 	/** Containers a replacement set aside and could not remove: taken away at the next start. */
 	container_leftovers: z.array(z.string()),
@@ -407,14 +418,56 @@ export function getSetting<K extends SettingKey>(
 ): SettingValue<K> | undefined {
 	const row = database.select().from(setting).where(eq(setting.key, key)).get();
 	if (!row) return undefined;
+	const read = readable(key, row.value);
+	if (read.ok) return read.value as SettingValue<K>;
+	// "cannot be read" is not "never set": said once, by the name and never by the value
+	if (!unreadSaid.has(key)) {
+		unreadSaid.add(key);
+		log.warn({ key }, 'settings: a stored setting cannot be read; its default is used');
+	}
+	return undefined;
+}
+
+const unreadSaid = new Set<string>();
+/** The stored text of a setting as its value, when this release can read it. */
+function readable(key: SettingKey, text: string): { ok: true; value: unknown } | { ok: false } {
 	try {
 		const schema: z.ZodType = settingSchemas[key];
-		const parsed = schema.safeParse(JSON.parse(row.value));
-		return parsed.success ? (parsed.data as SettingValue<K>) : undefined;
+		const parsed = schema.safeParse(JSON.parse(text));
+		return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
 	} catch {
-		return undefined;
+		return { ok: false };
 	}
 }
+
+/**
+ * Looks at every stored setting once, at the panel's start: the names of those this release cannot
+ * read (a schema that got narrower, a damaged row). Before, such a setting fell back to its
+ * default without a trace, pages showed the default as the setting, and the next save wrote over
+ * it (audit 2026-12-23). The names are kept for the home page and for `atc doctor`.
+ */
+export function checkSettings(database: Db = getDb()): string[] {
+	const bad = database
+		.select()
+		.from(setting)
+		.all()
+		.filter((r) => r.key in settingSchemas && !readable(r.key as SettingKey, r.value).ok)
+		.map((r) => r.key)
+		.filter((k) => k !== 'settings_unreadable')
+		.sort();
+	const before = getSetting('settings_unreadable', database);
+	if (bad.length || before?.keys.length)
+		setSetting('settings_unreadable', { keys: bad, kept: before?.kept ?? {} }, database);
+	for (const key of bad) {
+		if (unreadSaid.has(key)) continue;
+		unreadSaid.add(key);
+		log.warn({ key }, 'settings: a stored setting cannot be read; its default is used');
+	}
+	return bad;
+}
+/** The names `checkSettings` found, minus those saved again since. */
+export const unreadableSettings = (database: Db = getDb()): string[] =>
+	getSetting('settings_unreadable', database)?.keys ?? [];
 
 export function setSetting<K extends SettingKey>(
 	key: K,
@@ -423,6 +476,7 @@ export function setSetting<K extends SettingKey>(
 ): void {
 	const parsed = settingSchemas[key].parse(value);
 	const row = { key, value: JSON.stringify(parsed), updatedAt: new Date().toISOString() };
+	if (key !== 'settings_unreadable') keepUnreadable(key, row.updatedAt, database);
 	database
 		.insert(setting)
 		.values(row)
@@ -431,6 +485,26 @@ export function setSetting<K extends SettingKey>(
 			set: { value: row.value, updatedAt: row.updatedAt }
 		})
 		.run();
+}
+
+/**
+ * Before a setting is written over: a stored value this release could not read is put aside as it
+ * was, so that what the administrator had chosen is not lost to the save of a page that showed
+ * the default. The setting is readable from here on.
+ */
+function keepUnreadable(key: SettingKey, at: string, database: Db): void {
+	const old = database.select().from(setting).where(eq(setting.key, key)).get();
+	const listed = getSetting('settings_unreadable', database);
+	const wasBad = old !== undefined && !readable(key, old.value).ok;
+	if (!wasBad && !listed?.keys.includes(key)) return;
+	const kept = { ...listed?.kept };
+	if (wasBad && old.value.length <= 200_000) kept[key] = { value: old.value, at };
+	setSetting(
+		'settings_unreadable',
+		{ keys: (listed?.keys ?? []).filter((k) => k !== key), kept },
+		database
+	);
+	unreadSaid.delete(key);
 }
 
 export function deleteSetting(key: SettingKey, database: Db = getDb()): void {

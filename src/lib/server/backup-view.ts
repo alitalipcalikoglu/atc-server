@@ -52,6 +52,7 @@ import {
 	filesOfParts
 } from '#lib/server/backups.js';
 import { nextRun, parseCron } from '#lib/server/cron.js';
+import { pageReads } from '#lib/server/reads.js';
 import {
 	backupIssues,
 	runSeconds,
@@ -64,8 +65,6 @@ import {
 	type OpenedCopy,
 	type SnapshotFilter
 } from '#lib/backups.js';
-
-const soft = <T>(work: Promise<T>): Promise<T | null> => work.catch(() => null);
 
 export type PlanView = {
 	enabled: boolean;
@@ -137,6 +136,8 @@ function pauseView(chosen: readonly string[]): BackupData['pause'] {
 
 export type BackupData = {
 	installed: boolean;
+	/** Why restic could not be asked; it is neither installed nor missing then. */
+	unread: string | null;
 	version: string | null;
 	repos: RepoView[];
 	/** Something is still being read from a repository; the page asks again in a moment. */
@@ -346,7 +347,8 @@ export async function loadBackups(
 	wantedPage = 1
 ): Promise<BackupData> {
 	// the plan tab shows nothing of restic itself
-	const status = tab === 'plan' ? null : await soft(resticStatus());
+	const reads = pageReads('backups');
+	const status = tab === 'plan' ? null : await reads.or(resticStatus(), null, 'restic.status');
 	const installed = status?.installed === true;
 	const repos = listRepos();
 	const names = new Map(repos.map((r) => [r.id, r.name]));
@@ -465,6 +467,7 @@ export async function loadBackups(
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
 	return {
 		installed,
+		unread: reads.error,
 		version: status?.version ?? null,
 		repos: views,
 		pending,

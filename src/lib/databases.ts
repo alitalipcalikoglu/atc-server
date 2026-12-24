@@ -72,8 +72,8 @@ export type DatabaseSummary = {
 	image: string;
 	containerName: string;
 	port: number | null;
-	/** Docker state of the container; null when the container does not exist. */
-	state: string | null;
+	/** Docker state of the container; null when the container does not exist, undefined when Docker did not answer. */
+	state: string | null | undefined;
 	/** A newer image than the one it runs is on disk. */
 	imageUpdate: boolean;
 	/** Database and user names (engines with users); the detail page sends them for the settings form. */
@@ -137,13 +137,19 @@ export function imageVersion(image: string): string {
 	return colon > ref.lastIndexOf('/') ? ref.slice(colon + 1) : 'latest';
 }
 
-export type DbStateKey = 'running' | 'stopped' | 'missing';
-export function dbStateKey(state: string | null): DbStateKey {
+export type DbStateKey = 'running' | 'stopped' | 'missing' | 'unknown';
+export function dbStateKey(state: string | null | undefined): DbStateKey {
+	if (state === undefined) return 'unknown';
 	if (state === null) return 'missing';
 	return state === 'running' || state === 'restarting' ? 'running' : 'stopped';
 }
-const dbTones: Record<DbStateKey, Tone> = { running: 'ok', stopped: 'muted', missing: 'err' };
-export const dbStateTone = (state: string | null): Tone => dbTones[dbStateKey(state)];
+const dbTones: Record<DbStateKey, Tone> = {
+	running: 'ok',
+	stopped: 'muted',
+	missing: 'err',
+	unknown: 'warn'
+};
+export const dbStateTone = (state: string | null | undefined): Tone => dbTones[dbStateKey(state)];
 
 export const dumpTone = (status: string): Tone =>
 	status === 'ok' ? 'ok' : status === 'failed' ? 'err' : 'info';

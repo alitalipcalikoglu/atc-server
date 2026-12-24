@@ -1,4 +1,11 @@
-import { stateKey, type RestartPolicy, type StateKey } from '#lib/docker.js';
+import {
+	stateKey,
+	type PruneImpact,
+	type PruneKind,
+	type RestartPolicy,
+	type StateKey
+} from '#lib/docker.js';
+import { formatBytes } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
 
 /** Badge text per container state; shared by the list and the detail page. */
@@ -28,3 +35,37 @@ export const restartLabels: Record<RestartPolicy, () => string> = {
 	'on-failure': m.docker_restart_on_failure,
 	no: m.docker_restart_no
 };
+
+/**
+ * What a clean-up removes right now, for its confirm. Null when that could not be read: the
+ * confirm then says so and stays closed, instead of promising "0 images" and removing them.
+ */
+export function pruneImpactText(what: PruneKind, impact: PruneImpact | null): string | null {
+	if (!impact) return null;
+	switch (what) {
+		case 'images':
+			return m.docker_prune_images_impact({
+				count: impact.images.count,
+				bytes: formatBytes(impact.images.bytes)
+			});
+		case 'unusedImages':
+			return m.docker_prune_unused_images_impact({
+				count: impact.unusedImages.count,
+				bytes: formatBytes(impact.unusedImages.bytes)
+			});
+		case 'buildCache':
+			return m.docker_prune_build_cache_impact({ bytes: formatBytes(impact.buildCache.bytes) });
+		case 'containers':
+			return m.docker_prune_containers_impact({ count: impact.containers.count });
+		case 'volumes':
+			return m.docker_prune_volumes_impact({ count: impact.volumes.count });
+		case 'all':
+			return m.docker_prune_all_impact({
+				containers: impact.containers.count,
+				images: impact.images.count,
+				bytes: formatBytes(impact.images.bytes),
+				cache: formatBytes(impact.buildCache.bytes),
+				volumes: impact.volumes.count
+			});
+	}
+}

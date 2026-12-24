@@ -1,5 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { retryPause } from './retry.js';
 import { createDb, runMigrations } from './db/index.js';
 import {
 	allocatePort,
@@ -11,6 +13,9 @@ import {
 	createApp,
 	DEFAULT_RECIPE,
 	deleteAppRow,
+	destroyApp,
+	getApp,
+	removeProcesses,
 	gitUrl,
 	listApps,
 	outerPaths,
@@ -193,5 +198,61 @@ describe('kept paths', () => {
 			'apps/web',
 			'web'
 		]);
+	});
+});
+
+// audit 2026-12-23: an app was deleted "ok" while its processes stayed in pm2: the list that could
+// not be read fell back to one name, and a removal that failed was dropped without a word
+describe('taking the processes of an app away', () => {
+	const pm2 = (answers: Record<string, unknown>) => {
+		const calls: [string, unknown][] = [];
+		const a = {
+			call: (op: string, params: { name?: string }) => {
+				calls.push([op, params]);
+				const answer = answers[op === 'pm2.action' ? `delete ${params.name}` : op];
+				return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer ?? {});
+			}
+		} as unknown as Parameters<typeof removeProcesses>[1];
+		return { a, calls };
+	};
+	const list = {
+		processes: [{ name: 'app-shop' }, { name: 'app-shop:worker' }, { name: 'app-x' }]
+	};
+
+	it('removes every process of the app; one pm2 no longer has counts as removed', async () => {
+		retryPause.ms = 0;
+		const { a, calls } = pm2({
+			'pm2.list': list,
+			'delete app-shop:worker': new AgentError('not_found', 'process not found')
+		});
+		await removeProcesses('shop', a);
+		expect(calls.filter(([op]) => op === 'pm2.action').map(([, p]) => p)).toEqual([
+			{ name: 'app-shop', action: 'delete' },
+			{ name: 'app-shop:worker', action: 'delete' }
+		]);
+	});
+
+	it('fails with the name when a process stays, and when pm2 does not list them', async () => {
+		retryPause.ms = 0;
+		const stays = pm2({ 'pm2.list': list, 'delete app-shop': new Error('daemon busy') });
+		await expect(removeProcesses('shop', stays.a)).rejects.toThrow(
+			'process app-shop was not removed: daemon busy'
+		);
+		// asked three times before it is given up
+		expect(stays.calls.filter(([op]) => op === 'pm2.action')).toHaveLength(3);
+		const silent = pm2({ 'pm2.list': new Error('timeout') });
+		await expect(removeProcesses('shop', silent.a)).rejects.toThrow(
+			'the processes could not be listed: timeout'
+		);
+		expect(silent.calls.some(([op]) => op === 'pm2.action')).toBe(false);
+	});
+
+	it('keeps the record of an app whose processes could not be removed', async () => {
+		retryPause.ms = 0;
+		const db = freshDb();
+		const row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
+		const { a } = pm2({ 'pm2.list': new Error('timeout') });
+		await expect(destroyApp(row, db, a)).rejects.toThrow('could not be listed');
+		expect(getApp(row.id, db)).toBeDefined();
 	});
 });

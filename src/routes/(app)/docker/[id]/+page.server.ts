@@ -1,5 +1,5 @@
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import { redirect } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -21,6 +21,10 @@ import { listSites } from '#lib/server/sites.js';
 import { createSiteAction } from '#lib/server/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { pageReads } from '#lib/server/reads.js';
+import { errMessage, errText } from '#lib/server/error-text.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { log } from '#lib/server/log.js';
 
 const TABS = ['overview', 'logs', 'console'] as const;
 const LOG_LINES = 200;
@@ -33,16 +37,25 @@ export const load: PageServerLoad = async (event) => {
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
 	const id = event.params.id;
+	const reads = pageReads('container');
 	const [detail, networks, all] = await Promise.all([
-		inspectContainer(id).catch(() => null),
-		networkNames().catch(() => []),
-		listContainers(true).catch(() => [])
-	]);
-	const row = all.find((c) => c.id === detail?.id);
-	if (!detail || !row) redirect(303, localizeHref('/docker'));
+		inspectContainer(id),
+		reads.or(networkNames(), [], 'docker.networks'),
+		listContainers(true)
+	]).catch((err: unknown) => {
+		// only a container Docker says it does not have sends back to the list; an answer that did
+		// not come is said as that, on a page that can ask again
+		if (err instanceof AgentError && err.code === 'not_found')
+			redirect(303, localizeHref('/docker'));
+		log.warn({ page: 'container', err: errMessage(err) }, 'a page could not read what it shows');
+		error(503, errText(err));
+	});
+	const row = all.find((c) => c.id === detail.id);
+	if (!row) redirect(303, localizeHref('/docker'));
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;
 	return {
 		tab,
+		unread: reads.error,
 		// `?edit=1` (from the list menu) opens the edit dialog on arrival
 		editOpen: event.url.searchParams.get('edit') === '1',
 		networks,

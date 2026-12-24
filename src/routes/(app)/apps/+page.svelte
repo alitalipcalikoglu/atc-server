@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
@@ -31,6 +32,8 @@
 	{#snippet meta()}{m.apps_desc()}{/snippet}
 	{#snippet actions()}<DocsLink doc="apps" />{/snippet}
 </PageHeader>
+
+<UnreadNotice reason={data.unread} scope="apps" />
 
 <PageTabs tabs={['apps', 'accounts', 'runtimes'] as const} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}

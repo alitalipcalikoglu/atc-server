@@ -32,7 +32,7 @@ import {
 import { dbDump } from './db/schema.js';
 import { untilDone } from './jobs.js';
 import { createDb, MIGRATIONS_FOLDER, type Db } from './db/index.js';
-import { restoreDatabaseItem } from './restore-docker.js';
+import { restoreDatabaseItem, takeAway } from './restore-docker.js';
 import type { RestoreContext } from './restore-context.js';
 import { takeBack } from './restore-journal.js';
 import { Undo } from './undo.js';
@@ -387,5 +387,30 @@ describe('the step that brings the container of a database back', () => {
 		containers.get(row.containerName)!.health = 'healthy';
 		await back();
 		expect(getDatabase(row.id, db)?.containerName).toBe(row.containerName);
+	});
+});
+
+// audit 2026-12-23: a container that could not be stopped or removed was passed over; the step
+// after it failed on "the name is in use" and the true reason was nowhere
+describe('taking a container away for a restore', () => {
+	const ctx = (lines: string[]) => ({ a: agent, emit: (l: string) => void lines.push(l) });
+
+	it('is done when the container is gone, and when there was none', async () => {
+		containers.set('atc-db-x', own('v'));
+		const lines: string[] = [];
+		await takeAway(ctx(lines), 'atc-db-x');
+		expect(names()).not.toContain('atc-db-x');
+		await takeAway(ctx(lines), 'atc-db-x');
+		expect(lines).toEqual([]);
+	});
+
+	it('says why a container was not removed, and stops there', async () => {
+		containers.set('atc-db-x', own('v'));
+		fail['docker.container.action'] = new AgentError('exec_failed', 'driver failed to remove');
+		const lines: string[] = [];
+		await expect(takeAway(ctx(lines), 'atc-db-x')).rejects.toThrow(
+			'atc-db-x was not removed: driver failed to remove'
+		);
+		expect(lines).toEqual(['-- atc-db-x was not stopped: driver failed to remove']);
 	});
 });

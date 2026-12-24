@@ -52,7 +52,7 @@ import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/s
 import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { applyVpn } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
-import { getSetting, setSetting } from '#lib/server/settings.js';
+import { checkSettings, getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
 import { startScheduler } from '#lib/server/scheduler.js';
 import { tellDowntime } from '#lib/server/notify/downtime.js';
@@ -230,6 +230,12 @@ if (!building && !preflight) {
 					(n) => n > 0 && log.warn({ databases: n }, 'databases: cut changes settled'),
 					(err: unknown) => log.warn({ err }, 'databases: cut changes not settled')
 				);
+			// a setting this release cannot read is named once, here, and on the home page
+			try {
+				checkSettings();
+			} catch (err) {
+				log.warn({ err }, 'settings: the stored settings could not be checked');
+			}
 			// an update of a store app the panel's end cut: back to the version from before it
 			try {
 				const back = recoverStoreUpdates();

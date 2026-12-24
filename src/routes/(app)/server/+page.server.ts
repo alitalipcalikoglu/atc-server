@@ -1,3 +1,4 @@
+import { pageReads } from '#lib/server/reads.js';
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/monitor.js';
 import { loadSystemSettings } from '#lib/server/system-settings.js';
@@ -46,13 +47,14 @@ export const load: PageServerLoad = async (event) => {
 	if (tab === 'tasks' || tab === 'vpn') requireSudo(event);
 	if (tab === 'services' || tab === 'journal') depends(REFRESH.services);
 	const agentUp = agentReady();
+	const reads = pageReads('server');
 	const [disks, remoteDisks, quota] =
 		agentUp && tab === 'disks'
 			? await Promise.all([loadDisks(), listRemoteDisks(), quotaStatus().catch(() => null)])
 			: [null, [], null];
 	const [settings, updatesView] =
 		agentUp && tab === 'settings'
-			? await Promise.all([loadSystemSettings(), systemUpdatesView()])
+			? await Promise.all([loadSystemSettings(reads), systemUpdatesView()])
 			: [null, null];
 	return {
 		tab,
@@ -64,12 +66,14 @@ export const load: PageServerLoad = async (event) => {
 		disks,
 		remoteDisks,
 		quota,
-		tasks: tab === 'tasks' ? await loadTasks() : null,
+		tasks: tab === 'tasks' ? await loadTasks(reads) : null,
 		settings,
 		updatesView,
 		services: tab === 'services' ? await loadServices(url) : null,
 		journal: tab === 'journal' ? await loadJournal(url) : null,
-		vpn: tab === 'vpn' ? await loadVpn(event.getClientAddress()) : null
+		vpn: tab === 'vpn' ? await loadVpn(event.getClientAddress()) : null,
+		// last: what the reads above could not get
+		unread: reads.error
 	};
 };
 

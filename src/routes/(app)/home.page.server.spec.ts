@@ -39,6 +39,7 @@ vi.mock('#lib/server/backup-view.js', () => ({
 	upcoming: () => ['2026-12-19T03:00:00.000Z']
 }));
 vi.mock('#lib/server/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
+vi.mock('#lib/server/settings.js', () => ({ unreadableSettings: () => ['maintenance'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
 vi.mock('#lib/server/setup-status.js', () => ({
 	setupStatus: () => Promise.resolve({ checks: [] })

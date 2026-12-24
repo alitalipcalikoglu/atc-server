@@ -84,7 +84,7 @@
 	/>
 {/snippet}
 
-{#if !data.installed}
+{#if !data.installed && !data.unread}
 	<Notice tone="warn" title={m.backup_repo_needs_restic()} testid="repo-needs-restic">
 		<a class="underline underline-offset-4" href={toOverview}>
 			{m.backup_repo_needs_restic_link()}

@@ -26,7 +26,7 @@ import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js'
 import { rulesView } from '#lib/server/site-rules.js';
 import { siteRulesActions } from '#lib/server/site-rules-actions.js';
 import { agent } from '#lib/server/agent/client.js';
-import { removeFromGitHub } from '#lib/server/deploy-hooks.js';
+import { leaveRepository } from '#lib/server/deploy-hooks.js';
 import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
 import {
 	accountOptions,
@@ -157,8 +157,9 @@ export const actions: Actions = {
 			const before = siteSource(row);
 			const next = replaceSource(before, read.source, parsed.data?.sourceKind);
 			// a webhook the panel added to the old repository and the old mirror go with it
+			let warning: string | null = null;
 			if (before?.kind === 'git' && before.url !== next.url) {
-				await removeFromGitHub('site', row.id, before).catch(() => undefined);
+				warning = await leaveRepository('site', row.id, before);
 				if (before.accountId) await removeMirror(siteMirrorId(row.id), agent);
 			}
 			const folder = parsed.data?.folder;
@@ -171,7 +172,7 @@ export const actions: Actions = {
 				{ url: next.url, branch: next.branch },
 				event.getClientAddress()
 			);
-			return { kind: 'source', ok: true } satisfies Outcome;
+			return { kind: 'source', ok: true, ...(warning ? { warning } : {}) } satisfies Outcome;
 		} catch (err) {
 			return { kind: 'source', ok: false, error: errText(err) } satisfies Outcome;
 		}

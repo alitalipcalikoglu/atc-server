@@ -6,16 +6,19 @@ import { statusFor } from '#lib/server/docker-actions.js';
 import type { DatabaseSummary } from '#lib/databases.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { pageReads } from '#lib/server/reads.js';
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.databases);
 	requireSudo(event);
+	const reads = pageReads('databases');
 	const [status, containers] = await Promise.all([
 		// the same status as the Docker page (its E2E seam included)
-		statusFor(event).catch(() => null),
-		listContainers(true).catch(() => [])
+		reads.or(statusFor(event), null, 'docker.status'),
+		reads.or(listContainers(true), null, 'docker.containers')
 	]);
-	const byName = new Map(containers.map((c) => [c.name, c]));
+	// a list that did not come is not an empty one: the state of every database is unknown then
+	const byName = containers && new Map(containers.map((c) => [c.name, c]));
 	const databases: DatabaseSummary[] = listDatabases().map((d) => ({
 		id: d.id,
 		name: d.name,
@@ -23,12 +26,14 @@ export const load: PageServerLoad = async (event) => {
 		image: d.image,
 		containerName: d.containerName,
 		port: d.port,
-		state: byName.get(d.containerName)?.state ?? null,
-		imageUpdate: byName.get(d.containerName)?.imageUpdate ?? false
+		state: byName ? (byName.get(d.containerName)?.state ?? null) : undefined,
+		imageUpdate: byName?.get(d.containerName)?.imageUpdate ?? false
 	}));
 	return {
 		databases,
-		dockerInstalled: status?.installed === true,
+		unread: reads.error,
+		// null: Docker was not heard from, which is neither "installed" nor "not installed"
+		dockerInstalled: status ? status.installed : null,
 		dockerReady: status?.installed === true && status.running
 	};
 };

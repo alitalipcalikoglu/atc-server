@@ -3,7 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { APP_DIR, CONF_DIR, readEnv } from './lib/env.mjs';
-import { problemOf } from './lib/panel-copies.mjs';
+import { problemOf, unreadableSettingsOf } from './lib/panel-copies.mjs';
 import { pendingRestore } from './lib/restore-core.mjs';
 
 const panelEnv = readEnv('panel');
@@ -51,11 +51,21 @@ ok(
 const dbFile = panelEnv.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
 try {
 	accessSync(dbFile, constants.R_OK);
-	const problem = problemOf(createRequire(import.meta.url)('better-sqlite3'), dbFile);
+	const Sqlite = createRequire(import.meta.url)('better-sqlite3');
+	const problem = problemOf(Sqlite, dbFile);
 	ok(
 		'panel veritabanı sağlam',
 		problem === null,
 		problem ? `${problem}: sudo atc restore --latest` : ''
+	);
+	// a stored setting this release cannot read falls back to its default: named at the panel's start
+	const unread = problem === null ? unreadableSettingsOf(Sqlite, dbFile) : [];
+	ok(
+		'kayıtlı ayarların hepsi okunuyor',
+		unread.length === 0,
+		unread.length
+			? `${unread.join(', ')}: varsayılan kullanılıyor; panelde Ayarlar sayfasından yeniden kaydedin`
+			: ''
 	);
 } catch {
 	// not readable for this user

@@ -30,6 +30,7 @@ export const load: PageServerLoad = async (event) => {
 			openedAt: run.startedAt,
 			path: run.log.split('\n')[0] ?? '',
 			items: [],
+			unread: null,
 			failed: e instanceof Error ? e.message : String(e)
 		})
 	);

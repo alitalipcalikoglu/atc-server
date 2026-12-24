@@ -452,6 +452,16 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			if (warm) await forgetWarm(repo, run, warm);
 		} else await takeFiles();
 		for (const row of databases) if (!holds || !own.has(row.id)) await takeDatabase(row);
+		// the server's own settings: a part that was not read is in this backup as it was before
+		if (run.unreadSettings?.length) {
+			const at = run.now().toISOString();
+			parts.push({
+				label: `server settings (${run.unreadSettings.length} not read now)`,
+				status: 'warning',
+				startedAt: at,
+				finishedAt: at
+			});
+		}
 		// Docker could not be read: that part is missing, not skipped
 		if (run.dockerError !== undefined) {
 			const at = run.now().toISOString();
@@ -712,10 +722,12 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 			if (dockerError === undefined)
 				setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
 			// a setting that cannot be read is no reason to go without a backup: the last copy stays
-			if (includeData)
-				await copyServerSettings(db, deps.agent).catch((e: unknown) =>
-					emit(`server settings not copied: ${errMessage(e)}`)
-				);
+			const unreadSettings = includeData
+				? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
+						`not copied: ${errMessage(e)}`
+					])
+				: [];
+			for (const note of unreadSettings) emit(`server settings: ${note}`);
 			if (includeData || stack)
 				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
 			const run: Run = {
@@ -728,7 +740,8 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				trigger,
 				docker,
 				stack,
-				dockerError
+				dockerError,
+				unreadSettings
 			};
 			try {
 				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));

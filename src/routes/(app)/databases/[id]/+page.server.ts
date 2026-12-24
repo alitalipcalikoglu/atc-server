@@ -24,6 +24,7 @@ const DUMPS_SHOWN = 50;
 import { listContainers } from '#lib/server/docker.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { pageReads } from '#lib/server/reads.js';
 
 const TABS = ['overview', 'dumps', 'settings'] as const;
 
@@ -35,10 +36,12 @@ export const load: PageServerLoad = async (event) => {
 		.enum(TABS)
 		.catch('overview')
 		.parse(event.url.searchParams.get('tab') ?? undefined);
-	const containers = await listContainers(true).catch(() => []);
-	const container = containers.find((c) => c.name === row.containerName);
+	const reads = pageReads('database');
+	const containers = await reads.or(listContainers(true), null, 'docker.containers');
+	const container = containers?.find((c) => c.name === row.containerName);
 	return {
 		tab,
+		unread: reads.error,
 		database: {
 			id: row.id,
 			name: row.name,
@@ -46,7 +49,8 @@ export const load: PageServerLoad = async (event) => {
 			image: row.image,
 			containerName: row.containerName,
 			port: row.port,
-			state: container?.state ?? null,
+			// undefined: Docker did not answer, so the container is neither there nor gone
+			state: containers ? (container?.state ?? null) : undefined,
 			imageUpdate: container?.imageUpdate ?? false,
 			dbName: row.dbName,
 			dbUser: row.dbUser,

@@ -16,6 +16,7 @@ import { splitArgs } from '#lib/server/argv.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { withoutPm2Names } from '#lib/shared/pm2-env.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
+import { because, retried } from '#lib/server/retry.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
 	accountAccess,
@@ -46,6 +47,8 @@ import {
 	pm2Name,
 	releaseRoot,
 	removeProcesses,
+	deleteProcess,
+	ownProcessNames,
 	getApp,
 	setCurrentRelease,
 	setProcessExpected,
@@ -725,15 +728,11 @@ export function makeStarter(
 			emit(
 				'-- started through npm or a command: instances are not applied; set the start file in the app settings'
 			);
-		const existing = await agent
-			.call('pm2.list', {}, { timeoutMs: 15_000 })
-			.then((r) => r.processes.map((p) => p.name))
-			.catch(() => [] as string[]);
-		for (const stale of existing.filter((n) => ownsProcess(row.id, n) && !names.includes(n))) {
+		// a process the new release no longer has must go: left in pm2 it runs the old code on.
+		// Neither the list nor a removal is taken on trust.
+		for (const stale of (await ownProcessNames(row.id, agent)).filter((n) => !names.includes(n))) {
 			emit(`-- removing ${stale}`);
-			await agent
-				.call('pm2.action', { name: stale, action: 'delete' }, { timeoutMs: 60_000 })
-				.catch(() => undefined);
+			await deleteProcess(stale, agent);
 		}
 		const userEnv = appEnv(row);
 		const taken = new Set(
@@ -970,10 +969,19 @@ export async function runDeploy(
 	const verifyStarted = async (names: string[]): Promise<void> => {
 		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
 		for (const name of names) {
-			const procs = await d.agent
-				.call('pm2.describe', { name }, { timeoutMs: 15_000 })
-				.then((r) => r.processes ?? [])
-				.catch(() => []);
+			// no answer and no process are both failures: a deploy is not called good on no evidence
+			const procs = await retried(() =>
+				d.agent.call('pm2.describe', { name }, { timeoutMs: 15_000 })
+			).then(
+				(r) => r.processes ?? [],
+				(err: unknown) => {
+					throw new Error(because(`the state of process ${name} could not be read`, err));
+				}
+			);
+			if (procs.length === 0) {
+				await showErrors([name]);
+				throw new Error(`process ${name} is not in pm2 after start`);
+			}
 			const bad = procs.find((p) =>
 				p.scheduled
 					? p.status === 'errored'
@@ -1173,7 +1181,7 @@ export async function runDeploy(
 			if (previous) emit(`-- ${previous} was not touched`);
 		} else if (previous === null) {
 			// nothing to go back to: what does not work must not go on restarting itself
-			await removeProcesses(row.id, d.agent);
+			await removeProcesses(row.id, d.agent).catch((re: Error) => emit(`!! ${re.message}`));
 			await unbroken('switch', [
 				{
 					name: 'unlink',

@@ -8,7 +8,9 @@ const system = vi.hoisted(() => ({
 	listUpdates: vi.fn()
 }));
 vi.mock('#lib/server/system.js', () => ({ ...system, APT_JOB: 'apt.upgrade' }));
-vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
+vi.mock('#lib/server/config.js', () => ({
+	config: { AGENT_SOCKET: '/run/atc/agent.sock', LOG_LEVEL: 'silent' }
+}));
 vi.mock('#lib/server/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('#lib/server/auth/sessions.js', () => ({ sudoActive: () => true }));
 vi.mock('#lib/server/service-form.js', () => ({ serviceActionHandler: vi.fn() }));

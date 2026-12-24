@@ -8,6 +8,8 @@ import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 import { BusyError } from '#lib/server/busy.js';
+import { errMessage } from '#lib/server/error-text.js';
+import { log } from '#lib/server/log.js';
 
 export const JOB_MAX_LINES = 2000;
 /** A longer line (a minified bundle, a progress bar without newlines) is cut here. */
@@ -70,15 +72,59 @@ let store: JobStore | null = null;
 export const setJobStore = (s: JobStore | null): void => {
 	store = s;
 };
-const stored = <T>(fn: (s: JobStore) => T): T | undefined => {
+/** The jobs whose record could not be written, said once a job and not once a line. */
+const storeFailed = new Set<string>();
+const storeTrouble = (id: string, err: unknown): void => {
+	if (storeFailed.has(id)) return;
+	if (storeFailed.size > 500) storeFailed.clear();
+	storeFailed.add(id);
+	log.warn({ job: id, err: errMessage(err) }, 'jobs: the record of a job could not be written');
+};
+const stored = <T>(fn: (s: JobStore) => T, id = ''): T | undefined => {
 	if (!store) return undefined;
 	try {
 		return fn(store);
-	} catch {
+	} catch (err) {
 		// the job bookkeeping in memory goes on when the database cannot be written
+		storeTrouble(id, err);
 		return undefined;
 	}
 };
+
+/**
+ * The ends that could not be written. Left alone, the row stays `running` and the next start of
+ * the panel calls a job that went well "interrupted" (audit 2026-12-23): they are tried again.
+ */
+const unsaved = new Map<string, { job: Job; tries: number }>();
+export const endRetry = { ms: 5000, tries: 60 };
+let endTimer: ReturnType<typeof setTimeout> | null = null;
+function saveEnd(job: Job): void {
+	if (!store) return;
+	try {
+		store.finish(job);
+		unsaved.delete(job.id);
+		storeFailed.delete(job.id);
+	} catch (err) {
+		storeTrouble(job.id, err);
+		const tries = (unsaved.get(job.id)?.tries ?? 0) + 1;
+		if (tries > endRetry.tries) {
+			unsaved.delete(job.id);
+			log.error(
+				{ job: job.id, kind: job.kind, status: job.status },
+				'jobs: the end of a job was never written; it will show as interrupted'
+			);
+		} else unsaved.set(job.id, { job, tries });
+	}
+	if (unsaved.size && !endTimer) {
+		endTimer = setTimeout(saveUnsavedEnds, endRetry.ms);
+		endTimer.unref();
+	}
+}
+/** Writes the ends that wait; on a timer, and by name for a test. */
+export function saveUnsavedEnds(): void {
+	endTimer = null;
+	for (const { job } of [...unsaved.values()]) saveEnd(job);
+}
 /** Lines are written in batches, not one statement per line. */
 const FLUSH_MS = 300;
 
@@ -239,7 +285,7 @@ export function startJob(
 		cancellable: opts.cancellable ?? false
 	};
 	jobs.set(job.id, job);
-	stored((s) => s.insert(job));
+	stored((s) => s.insert(job), job.id);
 	const controller = new AbortController();
 	if (job.cancellable) stops.set(job.id, controller);
 	bySignal.set(controller.signal, job);
@@ -256,7 +302,7 @@ export function startJob(
 		const batch = pending;
 		pending = [];
 		// the database keeps what memory keeps: the same tail of lines
-		stored((s) => s.append(job.id, written, batch, Math.max(1, job.lines.length)));
+		stored((s) => s.append(job.id, written, batch, Math.max(1, job.lines.length)), job.id);
 		written += batch.length;
 	};
 	const emit = (raw: string): void => {
@@ -296,13 +342,21 @@ export function startJob(
 		job.cancellable = false;
 		stops.delete(job.id);
 		flush();
-		stored((s) => s.finish(job));
+		saveEnd(job);
 		notify(job.id, { type: 'end', status, result, error });
 		for (const fn of jobHooks.finished) {
+			// a hook must not break the job bookkeeping, and must not fail unseen either: the next
+			// deploy in the line is started by one
+			const failed = (err: unknown): void =>
+				log.warn(
+					{ job: job.id, kind: job.kind, err: errMessage(err) },
+					'jobs: what follows the end of a job failed'
+				);
 			try {
-				fn(job);
-			} catch {
-				// a hook must not break the job bookkeeping
+				const r: unknown = fn(job);
+				if (r instanceof Promise) r.catch(failed);
+			} catch (err) {
+				failed(err);
 			}
 		}
 		prune();
@@ -421,4 +475,8 @@ export function resetJobs(): void {
 	jobs.clear();
 	stops.clear();
 	listeners.clear();
+	unsaved.clear();
+	storeFailed.clear();
+	if (endTimer) clearTimeout(endTimer);
+	endTimer = null;
 }

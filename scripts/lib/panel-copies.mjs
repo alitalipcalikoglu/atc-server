@@ -50,6 +50,27 @@ export function newestMigration(root) {
 }
 
 /**
+ * The names of the stored settings the running panel could not read (it notes them at its start,
+ * src/lib/server/settings.ts). Empty when there are none or the note itself cannot be read.
+ */
+export function unreadableSettingsOf(Database, file) {
+	let db;
+	try {
+		db = new Database(file, { readonly: true, fileMustExist: true });
+		const text = db
+			.prepare("select value from setting where key = 'settings_unreadable'")
+			.pluck()
+			.get();
+		const keys = text ? JSON.parse(text).keys : [];
+		return Array.isArray(keys) ? keys.filter((k) => typeof k === 'string') : [];
+	} catch {
+		return [];
+	} finally {
+		db?.close();
+	}
+}
+
+/**
  * Null when the file is a whole database of the panel, else what is wrong with it. With `newest`
  * (newestMigration) also when its schema is one this release does not know: after an update that
  * changed the schema was rolled back, the newest copies on the server are of the newer schema, and

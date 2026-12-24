@@ -29,6 +29,8 @@ import {
 } from '#lib/server/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { log } from '#lib/server/log.js';
+import { errMessage } from '#lib/server/error-text.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { runBackup } from '#lib/server/backups.js';
 import {
@@ -486,7 +488,10 @@ export async function installTemplate(
 
 /** Writes down the digests the stack's images run with; nothing is lost when they cannot be read. */
 async function recordPins(name: string, db: Db): Promise<void> {
-	const pins = await stackPins(name).catch(() => ({}));
+	const pins = await stackPins(name).catch((err: unknown) => {
+		log.warn({ stack: name, err: errMessage(err) }, 'store: the image digests could not be read');
+		return {};
+	});
 	if (Object.keys(pins).length)
 		db.update(storeInstall)
 			.set({ images: JSON.stringify(pins) })
@@ -589,7 +594,13 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 			runBackup('manual', { repoIds: listRepos(db).map((r) => r.id), stack: row.stack }),
 		current: async () => ({
 			compose: await readCompose(stackRow),
-			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch(() => '')
+			// only a file that is not there is an empty one: one that could not be read stops the
+			// update before anything changes, or the way back would write an empty file over the
+			// passwords (audit 2026-12-23)
+			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch((err: unknown) => {
+				if (err instanceof AgentError && err.code === 'not_found') return '';
+				throw new Error(`${STACK_ENV} could not be read: ${errMessage(err)}`, { cause: err });
+			})
 		}),
 		pins: () => stackPins(row.stack),
 		prepare: (compose, env, emit, signal) => prepareStack(stackRow, compose, env, emit, signal),

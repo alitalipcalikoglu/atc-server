@@ -60,7 +60,9 @@
 	<SectionCard title={m.db_overview_title()} description={m.db_overview_desc()}>
 		{#snippet tools()}
 			<RefreshButton scope="database" />
-			{#if key !== 'missing'}
+			{#if key === 'unknown'}
+				<!-- nothing is offered for a container whose state was not read -->
+			{:else if key !== 'missing'}
 				{#if key === 'running'}
 					<HeaderIconButton
 						label={m.docker_update()}

@@ -18,6 +18,8 @@ import { getGitAccount, hostRef } from '#lib/server/git-accounts.js';
 import { createPushHook, deletePushHook, type HostRef } from '#lib/server/git-host.js';
 import { jobHooks, JobConflictError, runningJob } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
+import { errMessage, errText } from '#lib/server/error-text.js';
+import * as m from '#lib/paraglide/messages.js';
 import { RateLimiter } from '#lib/server/security/ratelimit.js';
 import { siteSource } from '#lib/server/site-deploy.js';
 import { getSite } from '#lib/server/sites.js';
@@ -175,6 +177,36 @@ export async function removeFromGitHub(
 	const gh = hostedRepo(source);
 	if (gh) await deletePushHook(gh.on, gh.repo, row.githubHookId);
 	db.update(deployHook).set({ githubHookId: null }).where(eq(deployHook.id, row.id)).run();
+}
+
+/**
+ * The source of a target moves to another repository: the webhook the panel added to the old one
+ * goes with it. When GitHub does not take it away the old repository goes on calling the panel,
+ * and nobody was told (audit 2026-12-23): returned as a warning that names the repository. The
+ * number of the webhook is forgotten either way: it is one of the old repository and would be
+ * looked for in the new one at the next removal.
+ */
+export async function leaveRepository(
+	kind: DeployTarget,
+	targetId: string,
+	before: AppSource,
+	db: Db = getDb(),
+	remove: typeof removeFromGitHub = removeFromGitHub
+): Promise<string | null> {
+	try {
+		await remove(kind, targetId, before, db);
+		return null;
+	} catch (err) {
+		const url = before.kind === 'git' ? before.url : '';
+		log.warn(
+			{ err: errMessage(err), target: `${kind}:${targetId}`, url },
+			'GitHub webhook of the old repository not removed'
+		);
+		const row = getHookFor(kind, targetId, db);
+		if (row)
+			db.update(deployHook).set({ githubHookId: null }).where(eq(deployHook.id, row.id)).run();
+		return m.sites_source_old_hook({ url, reason: errText(err) });
+	}
 }
 
 // ---- verification (pure) -------------------------------------------------------------------------

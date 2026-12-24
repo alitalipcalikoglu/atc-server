@@ -17,6 +17,7 @@
 	import VolumesTab from './VolumesTab.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 
 	let { data }: PageProps = $props();
 
@@ -33,8 +34,9 @@
 	let jobId = $state<string | null>(null);
 	let jobTitle = $state<string>('');
 
-	const installed = $derived(data.status?.installed === true);
-	const ready = $derived(installed && data.status?.running === true);
+	// null: Docker was not heard from, which is neither "installed" nor "not installed"
+	const installed = $derived(data.status ? data.status.installed : null);
+	const ready = $derived(installed === true && data.status?.running === true);
 
 	function startJob(id: string, title: string): void {
 		jobTitle = title;
@@ -62,11 +64,14 @@
 	{#snippet meta()}{m.docker_desc()}{/snippet}
 </PageHeader>
 
+<UnreadNotice reason={data.unread} scope="docker" />
 <DockerSetup {installed} {ready} />
 {#if ready}
 	<PageTabs {tabs} labels={tabLabels} value={data.tab}>
 		{#snippet children(t: keyof typeof tabLabels)}
-			{#if t === 'containers'}
+			{#if data.listUnread && t !== 'settings'}
+				<!-- the notice above says why; an unread list is not drawn as an empty one -->
+			{:else if t === 'containers'}
 				<ContainersTab containers={data.containers} bind:active />
 			{:else if t === 'images'}
 				<ImagesTab images={data.images} bind:active />

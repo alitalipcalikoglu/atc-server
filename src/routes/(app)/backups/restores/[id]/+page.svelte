@@ -6,6 +6,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -67,6 +68,14 @@
 			: m.restore_opened({ time: formatDateTime(data.openedAt) })}
 	{/snippet}
 </PageHeader>
+
+<UnreadNotice
+	reason={data.unread?.reason}
+	scope="backups"
+	title={data.unread?.what === 'docker'
+		? m.restore_unread_docker_title()
+		: m.restore_unread_repo_title()}
+/>
 
 {#snippet nameCell(i: RestoreItem)}
 	<span class="font-medium">{i.name}</span>

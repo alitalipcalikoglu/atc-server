@@ -7,6 +7,7 @@ import { fake } from '#lib/server/fake.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { because } from '#lib/server/retry.js';
 import {
 	appAction,
 	fakeSetProcess,
@@ -61,7 +62,7 @@ import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/deploy-jo
 import { appPorts, busyPorts } from '#lib/server/host-ports.js';
 import { remoteHead, restartCurrent, splitArgs } from '#lib/server/deploy.js';
 import { syncAppTasks, syncTasks, TaskError } from '#lib/server/tasks.js';
-import { dropHook, removeFromGitHub } from '#lib/server/deploy-hooks.js';
+import { dropHook, leaveRepository } from '#lib/server/deploy-hooks.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
 	isReleaseDir,
@@ -95,9 +96,15 @@ export async function diskLimitProblem(
 	status: () => Promise<QuotaStatus> = quotaStatus
 ): Promise<string | null> {
 	if (next === current || next === null) return null;
-	const s = await status().catch(() => null);
-	if (s?.state === 'on') return null;
-	if (s?.state === 'unsupported')
+	let s: QuotaStatus;
+	try {
+		s = await status();
+	} catch (err) {
+		// not "limits are off": the true reason, so that nobody goes to turn on what is on
+		return m.apps_error_disk_limit_unread({ reason: errText(err) });
+	}
+	if (s.state === 'on') return null;
+	if (s.state === 'unsupported')
 		return s.reason === 'container'
 			? m.apps_error_disk_limit_container()
 			: s.reason === 'xfs'
@@ -106,11 +113,31 @@ export async function diskLimitProblem(
 	return m.apps_error_disk_limit_off();
 }
 
-/** Puts a changed limit on the app user; a limit removed while quota is off needs nothing. */
-async function applyDiskLimit(user: string, next: number | null, current: number | null) {
+/**
+ * Puts a changed limit on the app user. A limit removed needs nothing only when the server says
+ * that quota is off or cannot be had; a state that could not be read fails the save, so that the
+ * panel never shows "no limit" while the kernel goes on holding the old one (audit 2026-12-23).
+ */
+export async function applyDiskLimit(
+	user: string,
+	next: number | null,
+	current: number | null,
+	d: { status: () => Promise<QuotaStatus>; set: typeof setDiskLimit } = {
+		status: quotaStatus,
+		set: setDiskLimit
+	}
+): Promise<void> {
 	if (next === current) return;
-	if (next === null && (await quotaStatus().catch(() => null))?.state !== 'on') return;
-	await setDiskLimit(user, next);
+	if (next === null) {
+		let state: QuotaStatus['state'];
+		try {
+			state = (await d.status()).state;
+		} catch (err) {
+			throw new Error(m.apps_error_disk_limit_unread({ reason: errText(err) }), { cause: err });
+		}
+		if (state !== 'on') return;
+	}
+	await d.set(user, next);
 }
 
 export type AppOutcome =
@@ -475,14 +502,17 @@ export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 	return guarded(event, 'source', row.id, async () => {
 		const before = appSource(row);
 		const next = replaceSource(before, read.source, parsed.data?.sourceKind);
-		// a webhook the panel added to the old repository goes with it
-		if (before.kind === 'git' && before.url !== next.url)
-			await removeFromGitHub('app', row.id, before).catch(() => undefined);
+		// a webhook the panel added to the old repository goes with it; one that stays is told
+		const warning =
+			before.kind === 'git' && before.url !== next.url
+				? await leaveRepository('app', row.id, before)
+				: null;
 		setAppSource(row.id, next);
 		// the mirror of an account's repository is of no use to another address
 		if (before.kind === 'git' && before.accountId && before.url !== next.url)
 			await removeMirror(row.id, agent);
 		if (!next.accountId) await ensureDeployKey(ownApp(row.id));
+		return warning ? { warning } : undefined;
 	});
 }
 
@@ -765,10 +795,19 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 					await destroyApp(row, undefined, undefined, { emit, signal });
 					void retryPausedNow();
 					fakeSetProcess(pm2Name(row.id), null);
+					// The record is gone; what could not follow it is said, and fails the job with its
+					// reason: before, timers and a proxy to the dead port stayed where no page shows them
+					const left: string[] = [];
+					const follow = (what: string, work: Promise<unknown>): Promise<unknown> =>
+						work.catch((err: unknown) => {
+							left.push(because(what, err));
+							emit(`!! ${because(what, err)}`);
+						});
 					// the app's scheduled tasks went with its row; their timers go too
-					await syncTasks().catch(() => undefined);
+					await follow('the timers of its tasks were not removed', syncTasks());
 					// attached sites were disabled by the row delete; Caddy must stop proxying to the dead port
-					if (attached) await applyCaddy().catch(() => undefined);
+					if (attached) await follow('the web server was not reloaded', applyCaddy());
+					if (left.length) throw new Error(`the app is removed, but ${left.join('; ')}`);
 				},
 				{ exclusive: true, cancellable: true }
 			)

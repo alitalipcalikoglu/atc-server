@@ -316,6 +316,8 @@ export type Run = {
 	stack?: string;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
 	dockerError?: string;
+	/** The server settings that could not be read for this backup, one line each. */
+	unreadSettings?: string[];
 };
 /**
  * Snapshots of a one-stack backup carry it, so retention keeps them in a group of their own: a

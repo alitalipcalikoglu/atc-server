@@ -1,3 +1,4 @@
+import { unreadableSettings } from '#lib/server/settings.js';
 import os from 'node:os';
 import { config } from '#lib/server/config.js';
 import { agentReady, latestStats, rootDisk } from '#lib/server/monitor.js';
@@ -47,6 +48,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		// the version update dialog shows the Settings › Updates status part with this
 		panelUpdates: panelUpdate ? await loadUpdates() : null,
 		securityFindings: findings?.length ?? null,
+		unreadableSettings: unreadableSettings(),
 		selfUsage: usage,
 		setup,
 		backupPlan: planSummary(),

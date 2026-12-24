@@ -38,7 +38,7 @@ vi.mock('#lib/server/jobs.js', () => ({
 	jobHooks: { finished: state.finished }
 }));
 
-import { deploy, site } from './db/schema.js';
+import { deploy, deployHook, site } from './db/schema.js';
 import { createSite, siteInput } from './sites.js';
 import {
 	answerHook,
@@ -47,6 +47,7 @@ import {
 	getHookFor,
 	HOOK_BODIES_MAX,
 	hookSecret,
+	leaveRepository,
 	parseEvent,
 	readCapped,
 	receiveHook,
@@ -421,5 +422,29 @@ describe('a call before its body is read', () => {
 		for (const o of open) o.state.end();
 		expect((await Promise.all(open.map((o) => o.answer))).map((a) => a.status)).toContain(202);
 		expect((await answerHook(row.id, request(text, good), '10.7.9.102')).status).not.toBe(429);
+	});
+});
+
+// audit 2026-12-23: when the webhook in the old repository could not be removed nobody was told,
+// and its number stayed on the record, to be looked for in the new repository later
+describe('a source that moves to another repository', () => {
+	const before = { kind: 'git', url: 'https://github.com/acme/old.git', branch: 'main' } as never;
+
+	it('says nothing when the webhook of the old repository went', async () => {
+		enableHook('site', 'blog');
+		expect(
+			await leaveRepository('site', 'blog', before, state.db!, () => Promise.resolve())
+		).toBeNull();
+	});
+
+	it('warns with the repository when it stays, and forgets its number', async () => {
+		const { row } = enableHook('site', 'blog');
+		state.db!.update(deployHook).set({ githubHookId: 77 }).where(eq(deployHook.id, row.id)).run();
+		const warning = await leaveRepository('site', 'blog', before, state.db!, () =>
+			Promise.reject(new Error('GitHub answered 502'))
+		);
+		expect(warning).toContain('https://github.com/acme/old.git');
+		expect(warning).toContain('GitHub answered 502');
+		expect(getHookFor('site', 'blog')?.githubHookId).toBeNull();
 	});
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import TasksTab from './TasksTab.svelte';
 	import ServicesTab from './ServicesTab.svelte';
 	import ServerJournalTab from './ServerJournalTab.svelte';
@@ -179,6 +180,8 @@
 		{#if data.tab === 'vpn'}<DocsLink doc="vpn" />{/if}
 	{/snippet}
 </PageHeader>
+
+<UnreadNotice reason={data.unread} scope="server" />
 
 <PageTabs
 	tabs={['overview', 'disks', 'tasks', 'vpn', 'services', 'journal', 'settings'] as const}

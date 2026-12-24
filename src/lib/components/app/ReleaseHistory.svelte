@@ -3,8 +3,8 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
-	import { untrack } from 'svelte';
 	import { fetchDeployLog } from '#lib/apps.js';
+	import FetchedLog from '#lib/components/app/FetchedLog.svelte';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import HistoryIcon from '@lucide/svelte/icons/history';
@@ -17,7 +17,6 @@
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
-	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
@@ -172,23 +171,8 @@
 			? m.sites_duration_minutes({ minutes: d.minutes, seconds: d.seconds })
 			: m.sites_duration_seconds({ seconds: d.seconds });
 	}
-	// the log is not in the page data: fetched when the dialog opens
-	let logText = $state<{ id: number; text: string } | null>(null);
-	$effect(() => {
-		const r = logOf;
-		if (!r) return;
-		untrack(() => {
-			logText = null;
-			void fetchDeployLog(r.id).then((text) => {
-				if (logOf?.id === r.id) logText = { id: r.id, text };
-			});
-		});
-	});
-	const logRows = $derived(
-		logText && logText.id === logOf?.id
-			? logText.text.split('\n').map((text, id) => ({ id, text }))
-			: []
-	);
+	// the log is not in the page data: `FetchedLog` asks for it when the dialog opens
+	let logText = $state('');
 
 	type Orphan = NonNullable<typeof cleanup>['orphans'][number];
 </script>
@@ -255,7 +239,7 @@
 		{#snippet size(r: Release)}<span data-testid="release-size">
 				{#if r.onDisk}
 					{formatBytes(r.bytes ?? 0)}
-				{:else if r.releaseDir}
+				{:else if r.onDisk === false && r.releaseDir}
 					<span class="text-muted-foreground">{m.apps_release_off_disk()}</span>
 				{/if}
 			</span>{/snippet}
@@ -345,12 +329,14 @@
 		<div class="grid min-w-0 gap-4">
 			{#if logOf?.error}
 				<p class="text-sm text-destructive">{m.job_error({ error: logOf.error })}</p>
-				<DeployDiagnosis log={logText?.text ?? ''} error={logOf.error} />
+				<DeployDiagnosis log={logText} error={logOf.error} />
 			{/if}
-			<LogView
-				rows={logRows}
+			<FetchedLog
+				of={logOf?.id ?? null}
+				load={fetchDeployLog}
 				label={m.job_log()}
-				empty={logText === null ? m.sites_release_log_loading() : undefined}
+				loadingText={m.sites_release_log_loading()}
+				bind:text={logText}
 				class={DIALOG_LOG_CLASS}
 			/>
 			<div class="flex justify-end">

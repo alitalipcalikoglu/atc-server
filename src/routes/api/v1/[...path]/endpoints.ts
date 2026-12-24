@@ -1,6 +1,8 @@
 // The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
 // (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
+import { errMessage } from '#lib/server/error-text.js';
+import { log } from '#lib/server/log.js';
 import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
 import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
@@ -8,7 +10,7 @@ import { z } from 'zod';
 import pkg from '../../../../../package.json' with { type: 'json' };
 import { type ApiScope } from '#lib/api.js';
 import { deployAction, processAction } from '#lib/server/app-actions.js';
-import { appProcesses, type AppProcess } from '#lib/server/app-runtime.js';
+import { appProcesses } from '#lib/server/app-runtime.js';
 import { appsPage, getApp, type listApps } from '#lib/server/apps.js';
 import { runAction } from '#lib/server/backup-actions.js';
 import { describeRepo, listRepos } from '#lib/server/backup-repos.js';
@@ -123,6 +125,8 @@ const appOut = z.object({
 	name: z.string(),
 	port: z.number(),
 	release: nullable(z.string()),
+	/** False when pm2 could not be asked: `process` is null then without saying the app has none. */
+	processKnown: z.boolean(),
 	process: nullable(
 		z.object({
 			status: z.string(),
@@ -160,12 +164,16 @@ function siteJson(r: ReturnType<typeof listSites>[number]): z.infer<typeof siteO
 async function appsOut(
 	rows: readonly ReturnType<typeof listApps>[number][]
 ): Promise<z.infer<typeof appOut>[]> {
-	const procs = await appProcesses(rows.map((a) => a.id)).catch(
-		() => new Map<string, AppProcess | null>()
-	);
+	// pm2 did not answer: said in every row, so that a client does not read "no process" as
+	// "the app is down" (audit 2026-12-23)
+	const procs = await appProcesses(rows.map((a) => a.id)).catch((err: unknown) => {
+		log.warn({ err: errMessage(err) }, 'api: the processes of the apps could not be read');
+		return null;
+	});
 	return rows.map((a) => {
-		const p = procs.get(a.id) ?? null;
+		const p = procs?.get(a.id) ?? null;
 		return {
+			processKnown: procs !== null,
 			id: a.id,
 			name: a.name,
 			port: a.port,

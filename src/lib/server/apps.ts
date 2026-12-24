@@ -14,7 +14,8 @@ import { app, deploy, site } from '#lib/server/db/schema.js';
 import { generateDeployKey } from '#lib/server/deploy.js';
 import * as m from '#lib/paraglide/messages.js';
 import { slugify } from '#lib/server/sites.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { because, retried } from '#lib/server/retry.js';
 
 export type AppRow = typeof app.$inferSelect;
 export type DeployRow = typeof deploy.$inferSelect;
@@ -646,19 +647,51 @@ export async function ensureDeployKey(row: AppRow, db: Db = getDb()): Promise<st
 	return pub;
 }
 
-/** Takes every pm2 process of the app away; its files stay. */
+/** pm2 says it has no such process: for a removal that is the wanted end, not a failure. */
+const noSuchProcess = (err: unknown): boolean =>
+	err instanceof AgentError && err.code === 'not_found';
+
+/**
+ * Takes one pm2 process away. One pm2 does not have counts as taken; any other answer, and no
+ * answer after three tries, is thrown with the name: a process that stays goes on running the old
+ * code while the panel shows it gone (audit 2026-12-23).
+ */
+export async function deleteProcess(
+	name: string,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<void> {
+	try {
+		await retried(() => a.call('pm2.action', { name, action: 'delete' }, { timeoutMs: 60_000 }), {
+			final: noSuchProcess
+		});
+	} catch (err) {
+		if (noSuchProcess(err)) return;
+		throw new Error(because(`process ${name} was not removed`, err), { cause: err });
+	}
+}
+
+/** The names of the app's processes pm2 holds now; throws when pm2 did not say. */
+export async function ownProcessNames(
+	id: string,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<string[]> {
+	try {
+		const r = await retried(() => a.call('pm2.list', {}, { timeoutMs: 15_000 }));
+		return r.processes.map((p) => p.name).filter((n) => ownsProcess(id, n));
+	} catch (err) {
+		throw new Error(because('the processes could not be listed', err), { cause: err });
+	}
+}
+
+/**
+ * Takes every pm2 process of the app away; its files stay. Throws when pm2 did not list them or
+ * one of them stays.
+ */
 export async function removeProcesses(
 	id: string,
 	a: Pick<typeof agent, 'call'> = agent
 ): Promise<void> {
-	const names = await a
-		.call('pm2.list', {}, { timeoutMs: 15_000 })
-		.then((r) => r.processes.map((p) => p.name).filter((n) => ownsProcess(id, n)))
-		.catch(() => [pm2Name(id)]);
-	for (const name of names)
-		await a
-			.call('pm2.action', { name, action: 'delete' }, { timeoutMs: 60_000 })
-			.catch(() => undefined);
+	for (const name of await ownProcessNames(id, a)) await deleteProcess(name, a);
 }
 
 /** Removes the process, the directory and the user. */
@@ -673,7 +706,8 @@ export async function destroyApp(
 	emit(`removing the user ${row.user}`);
 	await a
 		.call('users.delete', { name: row.user, removeHome: false }, { timeoutMs: 60_000 })
-		.catch(() => undefined);
+		// an account that is gone already answers like this too: said, and the work goes on
+		.catch((err: unknown) => emit(`-- ${because(`the user ${row.user} was not removed`, err)}`));
 	emit(`deleting ${row.dir}`);
 	// stopped or failed here, the record stays: deleting the app again finishes the work. Only a
 	// folder that is gone counts as deleted; one the disk or the agent kept would otherwise stay

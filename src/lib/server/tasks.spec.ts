@@ -17,12 +17,17 @@ const state = vi.hoisted(() => ({
 		code: number;
 	}[],
 	agentCursors: Object.fromEntries<{ file: string; offset: number }>([]),
-	sentCursors: [] as Record<string, unknown>[]
+	sentCursors: [] as Record<string, unknown>[],
+	/** Set: the agent does not give the output of a run. */
+	outputError: null as string | null
 }));
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: {
 		call: (op: string, params: { cursors?: Record<string, unknown> }) => {
-			if (op !== 'tasks.runs') return Promise.resolve({ output: '' });
+			if (op !== 'tasks.runs')
+				return state.outputError
+					? Promise.reject(new Error(state.outputError))
+					: Promise.resolve({ output: 'said hello' });
 			state.sentCursors.push(params.cursors ?? {});
 			return Promise.resolve({ runs: state.agentRuns, cursors: state.agentCursors });
 		}
@@ -178,6 +183,45 @@ describe('task runs', () => {
 		state.agentRuns.push(run(RUNS_KEPT + 10));
 		expect(await collectRuns()).toBe(1);
 		expect(state.notified).toHaveLength(RUNS_KEPT + 11);
+	});
+
+	// audit 2026-12-23: one failed read stored the run for good with no output; the run was never
+	// looked at again and its failure was announced without a reason
+	it('does not record a run whose output did not come, and reads it again at the next look', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '0';
+		const t = createTask({ ...input, name: 'Output' });
+		const at = '2026-12-02T00:00:00.000Z';
+		state.agentRuns = [
+			{ id: t.id, inv: 'inv-out', startedAt: at, finishedAt: at, result: 'failed', code: 1 }
+		];
+		state.agentCursors = { [t.id]: { file: '1:1', offset: 10 } };
+		state.sentCursors = [];
+		state.outputError = 'timeout';
+		await expect(collectRuns()).rejects.toThrow('timeout');
+		expect(taskRuns(t.id)).toHaveLength(0);
+		state.outputError = null;
+		expect(await collectRuns()).toBe(1);
+		// the cursor did not move while the output was missing
+		expect(state.sentCursors.at(-1)).toEqual(state.sentCursors.at(0));
+		expect(taskRuns(t.id)[0]?.output).toBe('said hello');
+	});
+
+	it('records the run with the reason once its output failed to come three times', async () => {
+		process.env.ATC_E2E_FAKE_STATS = '0';
+		const t = createTask({ ...input, name: 'Lost output' });
+		const at = '2026-12-03T00:00:00.000Z';
+		state.agentRuns = [
+			{ id: t.id, inv: 'inv-lost', startedAt: at, finishedAt: at, result: 'success', code: 0 }
+		];
+		state.outputError = 'log file gone';
+		try {
+			await expect(collectRuns()).rejects.toThrow();
+			await expect(collectRuns()).rejects.toThrow();
+			expect(await collectRuns()).toBe(1);
+		} finally {
+			state.outputError = null;
+		}
+		expect(taskRuns(t.id)[0]?.output).toContain('could not be read: log file gone');
 	});
 
 	it('asks the agent only for what its run logs gained since the last look', async () => {

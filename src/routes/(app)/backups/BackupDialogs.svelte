@@ -2,6 +2,7 @@
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import RemoteDiskDialog from '#lib/components/disk/RemoteDiskDialog.svelte';
 	import { fetchRunLog } from '#lib/backups.js';
+	import FetchedLog from '#lib/components/app/FetchedLog.svelte';
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
@@ -14,7 +15,6 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import { DIALOG_LOG_CLASS } from '#lib/dialog-size.js';
-	import LogView from '#lib/components/app/LogView.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -94,25 +94,6 @@
 		const a = active;
 		return a?.kind === 'run-log' ? (data.runs.find((r) => r.id === a.runId) ?? null) : null;
 	});
-	// the log text is not in the page data: fetched when the dialog opens for a non-restore run
-	let logText = $state<{ runId: number; text: string } | null>(null);
-	$effect(() => {
-		const a = active;
-		if (a?.kind !== 'run-log' || runOf?.kind === 'restore') return;
-		const runId = a.runId;
-		untrack(() => {
-			logText = null;
-			void fetchRunLog(runId).then((text) => {
-				if (active?.kind === 'run-log' && active.runId === runId) logText = { runId, text };
-			});
-		});
-	});
-	const logRows = $derived(
-		(logText?.text ?? '')
-			.split('\n')
-			.filter((l) => l !== '')
-			.map((text, id) => ({ id, text }))
-	);
 	const again = (opened: OpenedCopy | null): Record<string, string> =>
 		opened ? { replace: '1' } : {};
 	const dumpsHref = (id: string) => href(`/databases/${id}?tab=dumps`);
@@ -468,10 +449,14 @@
 						</Button>
 					</div>
 				{:else}
-					<LogView
-						rows={logRows}
+					<!-- the log text is not in the page data: asked for when the dialog opens -->
+					<FetchedLog
+						of={active?.kind === 'run-log' ? active.runId : null}
+						load={fetchRunLog}
 						label={m.backup_run_log()}
-						empty={logText === null ? m.backup_run_log_loading() : m.backup_run_log_empty()}
+						loadingText={m.backup_run_log_loading()}
+						emptyText={m.backup_run_log_empty()}
+						keepEmptyLines={false}
 						class={DIALOG_LOG_CLASS}
 					/>
 				{/if}

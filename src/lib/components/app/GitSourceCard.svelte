@@ -38,7 +38,13 @@
 	const git = $derived(source?.kind === 'git' ? source : null);
 	let values = $state(untrack(() => sourceValues(source)));
 	let folderValue = $state(untrack(() => git?.folder ?? ''));
-	const send = new FormSubmit({ onok: () => toast.success(m.sites_source_saved()) });
+	const send = new FormSubmit({
+		// saved, but something of the old repository stayed: said in its place, and it stays on screen
+		onok: (data) =>
+			typeof data.warning === 'string'
+				? toast.warning(data.warning, { duration: 30_000 })
+				: toast.success(m.sites_source_saved())
+	});
 
 	async function copyKey(key: string): Promise<void> {
 		try {

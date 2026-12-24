@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { isRunning, stateTone, type ActiveDocker } from '#lib/docker.js';
@@ -59,6 +60,8 @@
 		<span class="break-all">{c.image}</span>
 	{/snippet}
 </PageHeader>
+
+<UnreadNotice reason={data.unread} scope="container" />
 
 <PageTabs {tabs} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}

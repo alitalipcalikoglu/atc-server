@@ -12,6 +12,8 @@
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { href } from '#lib/href.js';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
+	import { dbStateKey } from '#lib/databases.js';
 
 	let { data }: PageProps = $props();
 
@@ -30,7 +32,12 @@
 <PageHeader title={d.name} back={href('/databases')}>
 	{#snippet badges()}
 		{engineTitle(d.engine, d.image)}
-		<span data-testid="database-state" data-state={d.state ?? 'missing'}>
+		<span
+			data-testid="database-state"
+			data-state={dbStateKey(d.state) === 'running' || dbStateKey(d.state) === 'stopped'
+				? d.state
+				: dbStateKey(d.state)}
+		>
 			<StatusBadge tone={dbStateTone(d.state)} text={dbStateLabel(d.state)} />
 		</span>
 		{#if d.imageUpdate}
@@ -39,6 +46,7 @@
 	{/snippet}
 </PageHeader>
 
+<UnreadNotice reason={data.unread} scope="database" />
 <PageTabs {tabs} labels={tabLabels} value={data.tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'overview'}

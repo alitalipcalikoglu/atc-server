@@ -15,6 +15,7 @@ import { parseCron, type Cron, type CronField } from '#lib/server/cron.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, task, taskRun } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
+import { errMessage } from '#lib/server/error-text.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { slugify } from '#lib/server/sites.js';
 import { TASK_NOTIFY } from '#lib/tasks.js';
@@ -397,6 +398,33 @@ function announce(row: TaskRow, ok: boolean, r: Finished, output: string, db: Db
  */
 const runCursors = new Map<string, { file: string; offset: number }>();
 
+/** How many looks a run's output may fail to come before the run is recorded without it. */
+const OUTPUT_TRIES = 3;
+const outputFailed = new Map<string, number>();
+/**
+ * What a run wrote. An answer that did not come is thrown: the cursors stay, so the next look
+ * reads the same run again, instead of storing it for good with no output and telling of a
+ * failure with no reason (audit 2026-12-23). After the third look the run is recorded with the
+ * reason in the place of its output, so that one unreadable log does not hold up the others.
+ */
+async function outputOf(inv: string): Promise<string> {
+	try {
+		const { output } = await agent.call('tasks.output', { inv });
+		outputFailed.delete(inv);
+		return output;
+	} catch (err) {
+		const tries = (outputFailed.get(inv) ?? 0) + 1;
+		if (tries < OUTPUT_TRIES) {
+			if (outputFailed.size > 1000) outputFailed.clear();
+			outputFailed.set(inv, tries);
+			throw err;
+		}
+		outputFailed.delete(inv);
+		log.warn({ inv, err: errMessage(err) }, 'tasks: the output of a run could not be read');
+		return `(the output of this run could not be read: ${errMessage(err)})`;
+	}
+}
+
 /** One look at a time: the minute task and a "run now" that waits for its run share the cursors. */
 const collectTurn = oneAtATime();
 
@@ -479,10 +507,7 @@ async function collectNow(db: Db): Promise<number> {
 	for (const r of done) {
 		const row = byId.get(r.id);
 		if (!row || known.has(r.inv)) continue;
-		const { output } = await agent
-			.call('tasks.output', { inv: r.inv })
-			.catch(() => ({ output: '' }));
-		recordRun(row, r, output, db);
+		recordRun(row, r, await outputOf(r.inv), db);
 		added++;
 	}
 	// only once every run is stored: a failure above reads the same lines again next minute

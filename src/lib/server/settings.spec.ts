@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { audit } from './audit.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 import { auditLog } from './db/schema.js';
-import { getSetting, setSetting, settingSchemas } from './settings.js';
+import {
+	checkSettings,
+	getSetting,
+	setSetting,
+	settingSchemas,
+	unreadableSettings
+} from './settings.js';
+import { setting } from './db/schema.js';
 import { checkPresetFor, presetFor, retentionPresetFor } from '#lib/backups.js';
 
 let db: Db;
@@ -65,5 +72,39 @@ describe('backup plan defaults', () => {
 		expect(presetFor(plan.cron)).toBe('nightly');
 		expect(checkPresetFor(plan.checkCron)).toBe('weekly');
 		expect(retentionPresetFor(plan.policy)).toBe('balanced');
+	});
+});
+
+// audit 2026-12-23: a stored value this release could not read fell back to its default without a
+// trace, and the next save of the page that showed the default wrote over it
+describe('a stored setting that cannot be read', () => {
+	const store = (key: string, value: string) =>
+		db.insert(setting).values({ key, value, updatedAt: '2026-12-24T00:00:00.000Z' }).run();
+
+	it('is named at the start, and the others are left alone', () => {
+		setSetting('app_name', 'Fine', db);
+		store('maintenance', '{"appReleases": "many"}');
+		store('trusted_proxies', 'not json');
+		expect(checkSettings(db)).toEqual(['maintenance', 'trusted_proxies']);
+		expect(unreadableSettings(db)).toEqual(['maintenance', 'trusted_proxies']);
+		expect(getSetting('maintenance', db)).toBeUndefined();
+		expect(getSetting('app_name', db)).toBe('Fine');
+		// nothing to say on a server where all of them read
+		const clean = createDb(':memory:');
+		runMigrations(clean);
+		setSetting('app_name', 'Fine', clean);
+		expect(checkSettings(clean)).toEqual([]);
+		expect(getSetting('settings_unreadable', clean)).toBeUndefined();
+	});
+
+	it('is put aside as it was before a save writes over it, and counts as readable from then on', () => {
+		store('app_name', '{"old": "shape"}');
+		checkSettings(db);
+		setSetting('app_name', 'New', db);
+		expect(getSetting('app_name', db)).toBe('New');
+		const note = getSetting('settings_unreadable', db);
+		expect(note?.keys).toEqual([]);
+		expect(note?.kept.app_name?.value).toBe('{"old": "shape"}');
+		expect(checkSettings(db)).toEqual([]);
 	});
 });

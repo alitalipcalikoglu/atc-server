@@ -75,6 +75,7 @@ import {
 import { pinnedRef, type ImagePins } from '#lib/server/image-pins.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { errMessage } from '#lib/server/error-text.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const withTags = (snapshots: readonly ResticSnapshot[], ...tags: string[]) =>
@@ -89,12 +90,27 @@ async function until(what: string, test: () => Promise<boolean>, ms = 1000): Pro
 	throw new Error(m.restore_error_no_answer({ name: what }));
 }
 
-/** Stops a container before it goes, so that a database closes its files. */
-async function takeAway(ctx: DockerCtx, name: string): Promise<void> {
-	for (const action of ['stop', 'remove'] as const)
-		await ctx.a
-			.call('docker.container.action', { id: name, action, timeoutSec: 60 }, { timeoutMs: 180_000 })
-			.catch(() => undefined);
+const notThere = (e: unknown): boolean => e instanceof AgentError && e.code === 'not_found';
+
+/**
+ * Stops a container before it goes, so that a database closes its files. One that is not there is
+ * gone already. A stop that failed is said and the removal still tried; a removal that failed is
+ * thrown with its own reason: what comes next would only fail on "the name is in use" and hide it
+ * (audit 2026-12-23).
+ */
+export async function takeAway(ctx: DockerCtx, name: string): Promise<void> {
+	const act = (action: 'stop' | 'remove') =>
+		ctx.a.call(
+			'docker.container.action',
+			{ id: name, action, timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		);
+	await act('stop').catch((e: unknown) => {
+		if (!notThere(e)) ctx.emit(`-- ${name} was not stopped: ${errMessage(e)}`);
+	});
+	await act('remove').catch((e: unknown) => {
+		if (!notThere(e)) throw new Error(`${name} was not removed: ${errMessage(e)}`, { cause: e });
+	});
 }
 
 // ---- databases ---------------------------------------------------------------------------------
@@ -158,7 +174,8 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 	const { filename } = databaseStdin(row);
 	const path = `${DUMPS_DIR()}/${id}/restore-${stamp}${filename.slice(filename.lastIndexOf('.'))}`;
 	await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${id}` }).catch(() => undefined);
-	const dropDump = () => remove(a, path).catch(() => undefined);
+	// its failure is the cleanup loop's to say: a dump left behind holds the whole database again
+	const dropDump = () => remove(a, path);
 	await undo.add('temporary dump', { op: 'remove', path });
 	ctx.finish.push(dropDump);
 	const snapshot = withTags(ctx.snapshots, dbTag(id))!.id;
@@ -174,7 +191,9 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 	if (!fake()) await pullWithProgress(a, row.image, emit);
 
 	const dropVolume = (name: string) =>
-		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch(() => undefined);
+		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch((e: unknown) => {
+			if (!notThere(e)) throw new Error(`volume ${name} was not removed: ${errMessage(e)}`);
+		});
 	if (current) {
 		// Set aside under another name, not removed: taking the restore back needs no image and
 		// no registry, and brings back the very container that ran. After the record below is the

@@ -147,7 +147,7 @@
 	</Notice>
 {/if}
 
-{#if !data.installed}
+{#if !data.installed && !data.unread}
 	<SectionCard
 		title={m.backup_install_title()}
 		description={m.backup_install_desc()}
