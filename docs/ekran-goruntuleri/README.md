@@ -182,6 +182,10 @@
 
 ![Veritabanı › Yedekler](veritabani-yedekler.webp)
 
+## Veritabanı › Geri yükle
+
+![Veritabanı › Geri yükle](veritabani-geri-yukle.webp)
+
 ## Veritabanı › Yeni veritabanına geri yükle
 
 ![Veritabanı › Yeni veritabanına geri yükle](veritabani-yeniye-yukle.webp)
