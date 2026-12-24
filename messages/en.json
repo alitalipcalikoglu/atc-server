@@ -2603,7 +2603,7 @@
 			}
 		}
 	],
-	"docker_prune_kept": "{count} unnamed volumes no container uses were kept because they hold PostgreSQL data. Delete them from the volume list if you do not need them.",
+	"docker_prune_kept": "{count} unnamed volumes no container uses were kept because they hold database data (PostgreSQL, MariaDB, MySQL or MongoDB). Delete them from the volume list if you do not need them.",
 	"docker_error_invalid": "The request is invalid.",
 	"docker_error_image": "Enter a valid image name.",
 	"docker_error_not_found": "Item not found; the list may have changed.",

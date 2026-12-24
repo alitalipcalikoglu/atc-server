@@ -7,7 +7,9 @@ import { Writable, type Readable, type Duplex } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { defineOp } from './registry.ts';
-import { ensureNetwork } from './docker-networks.ts';
+import { ensureNetwork, UNDO_MS } from './docker-networks.ts';
+import { cleanup, currentSignal } from '../cancel.ts';
+import { log } from '../log.ts';
 import { localImage, sameImage } from './docker-images.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
@@ -239,19 +241,51 @@ defineOp('docker.container.rename', async ({ id, name }) => {
 	return { ok: true as const };
 });
 
+/**
+ * A step that takes back a container half made. Under a signal of its own: after a cancel (the
+ * panel's patience ended, its connection went) no request was sent any more, so the container
+ * stayed and kept its name (audit 2026-12-23).
+ */
+const undo = (step: () => Promise<unknown>): Promise<void> =>
+	cleanup(step, UNDO_MS).then(
+		() => undefined,
+		(err: unknown) => log.warn({ err }, 'docker: a half-made container could not be removed')
+	);
+
+/** Removes the container of that name when this create made it: never started, made since `began`. */
+async function dropHalfMade(name: string, began: number): Promise<void> {
+	const it = await api('GET', `/containers/${encodeURIComponent(name)}/json`).then(
+		(r) => json<{ Id: string; Created?: string; State?: { Status?: string } }>(r),
+		() => null
+	);
+	if (!it || it.State?.Status !== 'created') return;
+	// one that was there before would have refused the create with its name
+	if (!(Date.parse(it.Created ?? '') >= began - 2000)) return;
+	await api('DELETE', `/containers/${it.Id}?force=true`);
+}
+
 defineOp('docker.container.create', async (p) => {
 	if (p.network === undefined || p.network === DEFAULT_NETWORK)
 		await ensureNetwork(DEFAULT_NETWORK);
-	const r = json<{ Id: string }>(
-		await api('POST', `/containers/create?${q({ name: p.name })}`, createBody(p), 120_000)
-	);
+	const began = Date.now();
+	let r: { Id: string };
+	try {
+		r = json<{ Id: string }>(
+			await api('POST', `/containers/create?${q({ name: p.name })}`, createBody(p), 120_000)
+		);
+	} catch (e) {
+		// cancelled while Docker was making it: the answer never came, the container may be there
+		// and would keep the name
+		if (currentSignal()?.aborted) await undo(() => dropHalfMade(p.name, began));
+		throw e;
+	}
 	// one by one: creating a container on several networks at once needs API 1.44
 	try {
 		for (const name of p.extraNetworks ?? [])
 			await api('POST', `/networks/${encodeURIComponent(name)}/connect`, { Container: r.Id });
 	} catch (e) {
 		// not started yet: leave no half-connected container behind under this name
-		await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+		await undo(() => api('DELETE', `/containers/${r.Id}?force=true`));
 		throw e;
 	}
 	if (p.start)
@@ -260,7 +294,7 @@ defineOp('docker.container.create', async (p) => {
 		} catch (e) {
 			// it never ran (a port taken, a bad mount): no stopped container is left under this name,
 			// so the same create can be tried again; its volumes stay
-			await api('DELETE', `/containers/${r.Id}?force=true`).catch(() => undefined);
+			await undo(() => api('DELETE', `/containers/${r.Id}?force=true`));
 			throw e;
 		}
 	return { ok: true as const, id: r.Id.slice(0, 12) };

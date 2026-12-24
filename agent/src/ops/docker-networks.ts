@@ -4,9 +4,10 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
 import { json, api, MANAGED_LABEL, DEFAULT_NETWORK } from './docker-engine.ts';
 import { log } from '../log.ts';
+import { cleanup } from '../cancel.ts';
 
 // ---- networks ----------------------------------------------------------------------------------
-type RawNetwork = {
+export type RawNetwork = {
 	Id: string;
 	Name: string;
 	Driver: string;
@@ -34,6 +35,21 @@ export const networkAgain = (n: RawNetwork) => ({
 	...(n.IPAM?.Config?.length
 		? { IPAM: { Driver: n.IPAM.Driver ?? 'default', Config: n.IPAM.Config } }
 		: {})
+});
+/** How long putting a network or a container back may take. */
+export const UNDO_MS = 30_000;
+
+/**
+ * The create body of `n` under another name or with another `Internal`: everything else it had (a
+ * subnet chosen by hand, IPv6, the driver's options such as the MTU) stays. A change of the name
+ * made the network again with none of them and said nothing (audit 2026-12-23).
+ */
+export const networkChanged = (n: RawNetwork, name: string, internal: boolean) => ({
+	...networkAgain(n),
+	Name: name,
+	Internal: internal,
+	Options: { ...(n.Options ?? {}), 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
+	Labels: { ...(n.Labels ?? {}), [MANAGED_LABEL]: 'true' }
 });
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none']);
 
@@ -104,23 +120,29 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 		);
 		if (taken) throw new AgentError('conflict', `${target} already exists`);
 	}
-	await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
+	const body = networkChanged(full, target, internal);
 	try {
-		const n = json<{ Id: string }>(
-			await api('POST', '/networks/create', {
-				Name: target,
-				Driver: full.Driver || 'bridge',
-				Internal: internal,
-				CheckDuplicate: true,
-				Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
-				Labels: { ...(full.Labels ?? {}), [MANAGED_LABEL]: 'true' }
-			})
-		);
+		await api('DELETE', `/networks/${encodeURIComponent(name)}`, undefined, 60_000);
+		const n = json<{ Id: string }>(await api('POST', '/networks/create', body));
 		return { ok: true as const, id: n.Id.slice(0, 12) };
 	} catch (e) {
-		// the old network is gone and the new one was refused: the old one comes back as it was,
-		// so a failed change never loses the network
-		await api('POST', '/networks/create', networkAgain(full)).catch((err: unknown) =>
+		// The old network may be gone and the new one not made (refused, or the op was cancelled
+		// between the two): the old one comes back as it was, so a failed change never loses the
+		// network. Under a signal of its own: a cancelled op sends no request any more, and that is
+		// when this is needed (audit 2026-12-23).
+		await cleanup(async () => {
+			const there = async (n: string): Promise<boolean> =>
+				api('GET', `/networks/${encodeURIComponent(n)}`).then(
+					() => true,
+					(err: unknown) => {
+						if (err instanceof AgentError && err.code === 'not_found') return false;
+						throw err;
+					}
+				);
+			if ((await there(target)) || (await there(name))) return;
+			await api('POST', '/networks/create', networkAgain(full));
+			log.warn({ network: name }, 'docker: the network was put back as it was');
+		}, UNDO_MS).catch((err: unknown) =>
 			log.error({ err, network: name }, 'docker: the network could not be made again')
 		);
 		throw e;

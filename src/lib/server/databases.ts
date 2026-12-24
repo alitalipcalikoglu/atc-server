@@ -30,6 +30,7 @@ import {
 	UPLOAD_EXTENSIONS
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
+import { MYSQL_MARK, pgMark } from '#lib/shared/db-data-marks.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 export type DatabaseRow = typeof database.$inferSelect;
@@ -1016,9 +1017,9 @@ function dataMark(
 	path: string,
 	major: string | null
 ): string | null {
-	if (row.engine === 'mariadb') return 'mysql';
+	if (row.engine === 'mariadb') return MYSQL_MARK;
 	if (row.engine !== 'postgres') return null;
-	return path.endsWith('/data') ? 'PG_VERSION' : `${major}/docker/PG_VERSION`;
+	return pgMark(path, major);
 }
 
 /**

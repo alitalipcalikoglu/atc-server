@@ -6,7 +6,8 @@ import { dataKind } from '../data-kinds.ts';
 import { holdVolume, releaseVolume, type VolumeInfo } from '../volume-hold.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
+import { dataEngineOf } from '../../../src/lib/shared/db-data-marks.ts';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { jsonBounded } from '../bounded-body.ts';
@@ -336,14 +337,25 @@ defineOp('docker.image.search', async ({ term, limit }) => {
 	};
 });
 
-/** Unnamed volumes holding a PostgreSQL cluster: what a container left there may be the only copy. */
+/** Whether the folder of a volume holds the data of a database engine. */
+export function holdsDatabase(dir: string): boolean {
+	let names: string[];
+	try {
+		names = readdirSync(dir);
+	} catch {
+		return false;
+	}
+	return dataEngineOf(names, (path) => existsSync(`${dir}/${path}`)) !== null;
+}
+
+/** Unnamed volumes holding a database: what a container left there may be the only copy. */
 async function forgottenClusters(): Promise<string[]> {
 	const list = json<{ Volumes?: { Name: string; Mountpoint: string }[] | null }>(
 		await api('GET', `/volumes?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`)
 	);
 	const out: string[] = [];
 	for (const v of list.Volumes ?? [])
-		if (/^[a-f0-9]{64}$/.test(v.Name) && existsSync(`${v.Mountpoint}/PG_VERSION`)) out.push(v.Name);
+		if (/^[a-f0-9]{64}$/.test(v.Name) && holdsDatabase(v.Mountpoint)) out.push(v.Name);
 	return out;
 }
 

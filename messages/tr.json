@@ -2065,7 +2065,7 @@
 	"docker_prune_volumes_impact": "Hiçbir kapsayıcının kullanmadığı {count} birim ve içindeki veriler kalıcı olarak silinir. Bu işlem geri alınamaz.",
 	"docker_prune_submit": "Temizle",
 	"docker_prune_done": "Temizlendi: {deleted} öğe silindi, {bytes} yer açıldı",
-	"docker_prune_kept": "Hiçbir kapsayıcının kullanmadığı {count} adsız birim PostgreSQL verisi içerdiği için bırakıldı. Gereksizse Birimler listesinden silebilirsiniz.",
+	"docker_prune_kept": "Hiçbir kapsayıcının kullanmadığı {count} adsız birim veritabanı verisi (PostgreSQL, MariaDB, MySQL ya da MongoDB) içerdiği için bırakıldı. Gereksizse Birimler listesinden silebilirsiniz.",
 	"docker_error_invalid": "İstek geçersiz.",
 	"docker_error_image": "Geçerli bir imaj adı girin.",
 	"docker_error_not_found": "Öğe bulunamadı; liste yenilenmiş olabilir.",
