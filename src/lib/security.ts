@@ -1,3 +1,4 @@
+import { PASSWORD_MIN } from '#lib/shared/password-policy.js';
 import { matchesQuery } from '#lib/filter.js';
 // Pure helpers for the Security page: finding metadata, input validation shared by the forms and
 // the actions, the sudo/lockout guards and the dialog states.
@@ -60,7 +61,7 @@ export const ROOT_LOGIN_MODES = ['yes', 'prohibit-password', 'no'] as const;
 export const FINDTIME_SPEC = /^\d+[smhd]?$/;
 export const BANTIME_SPEC = /^-?\d+[smhdw]?$/;
 /** Shortest password of a panel account and of a Linux user. */
-export const MIN_PASSWORD_LENGTH = 12;
+export const MIN_PASSWORD_LENGTH = PASSWORD_MIN;
 
 /** Every number of a port spec is 1-65535 and every range ascends. */
 export function validPortSpec(spec: string): boolean {

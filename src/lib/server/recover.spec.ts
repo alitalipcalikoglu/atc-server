@@ -9,8 +9,9 @@ import {
 	disableTwoFactor,
 	findUser,
 	openAccess,
-	PASSWORD,
-	setPassword
+	panelDoor,
+	setPassword,
+	sshPorts
 } from '../../../scripts/lib/recover-core.mjs';
 import { getUserByUsername } from './auth/users.js';
 import { createSession } from './auth/sessions.js';
@@ -55,8 +56,16 @@ describe('the way back into the panel', () => {
 	it('sets a password the panel takes and ends the sessions', async () => {
 		const row = add('admin');
 		createSession(row.id, {}, db);
-		expect(PASSWORD).toEqual({ min: PASSWORD_MIN, max: PASSWORD_MAX });
-		await expect(setPassword(raw, findUser(raw), 'short')).rejects.toThrow('12');
+		await expect(setPassword(raw, findUser(raw), 'short')).rejects.toThrow(String(PASSWORD_MIN));
+		// audit 2026-12-23: the command line took what the panel's own form refuses
+		await expect(setPassword(raw, findUser(raw), 'x'.repeat(PASSWORD_MAX + 1))).rejects.toThrow(
+			String(PASSWORD_MAX)
+		);
+		await expect(setPassword(raw, findUser(raw), 'password1234')).rejects.toThrow(/yaygın/);
+		await expect(setPassword(raw, findUser(raw), 'my-Admin-secret-9')).rejects.toThrow(
+			/kullanıcı adını/
+		);
+		expect(db.select().from(session).all()).toHaveLength(1);
 		await setPassword(raw, findUser(raw), 'correct horse battery');
 		const after = getUserByUsername('admin', db)!;
 		expect(await verifyHash(after.passwordHash, 'correct horse battery')).toBe(true);
@@ -112,5 +121,35 @@ describe('the way back into the panel', () => {
 		expect(openAccess(raw)).toEqual(['panel', 'ssh']);
 		expect(listRules(db).map((r) => r.kind)).toEqual(['port']);
 		expect(openAccess(raw)).toEqual([]);
+	});
+
+	// audit 2026-12-23: `sshd -T` failing ended the command half way, after the rule had left the
+	// database, and the next run no longer opened the port
+	it('finds the SSH ports from sshd, and from its files when sshd cannot say', () => {
+		expect(sshPorts('port 22\nlistenaddress 0.0.0.0:2222\nport 22\n', '')).toEqual(['22', '2222']);
+		expect(sshPorts(null, '# Port 22\nPort 2200\n  port 2201\n')).toEqual(['2200', '2201']);
+		expect(sshPorts(null, 'PermitRootLogin no\n')).toEqual(['22']);
+		expect(sshPorts('', '')).toEqual(['22']);
+	});
+
+	// audit 2026-12-23: with the agent down Caddy kept its 403 and the command said "removed"
+	it('looks through Caddy after opening the panel, and starts the agent when it is what is missing', async () => {
+		const did: string[] = [];
+		const door = (codes: (number | null)[], agent: boolean) =>
+			panelDoor({
+				status: () => Promise.resolve(codes.length > 1 ? codes.shift()! : codes[0]),
+				agentActive: () => agent,
+				restartAgent: () => void did.push('agent'),
+				restartPanel: () => void did.push('panel'),
+				wait: () => Promise.resolve(),
+				tries: 3
+			});
+		expect(await door([403, 200], true)).toBe('open');
+		expect(await door([403], true)).toBe('closed');
+		expect(did).toEqual([]);
+		// the agent was down: started, the panel loads the configuration again, the door opens
+		expect(await door([403, 403, 403, 403, 302], false)).toBe('open');
+		expect(did).toEqual(['agent', 'panel']);
+		expect(await door([null], false)).toBe('unknown');
 	});
 });

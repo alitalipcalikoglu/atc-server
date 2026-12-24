@@ -5,28 +5,41 @@
 //   open-access         takes the panel and SSH out of "VPN only"
 //   new-key             changes APP_KEY and encrypts every stored secret again with it
 // Each ends with a restart of the panel, which also ends the locks that live in its memory.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { askSecret } from './lib/ask.mjs';
+import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import {
 	clearLocks,
 	disableTwoFactor,
 	findUser,
 	openAccess,
-	setPassword
+	panelDoor,
+	setPassword,
+	sshPorts
 } from './lib/recover-core.mjs';
+import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
 import { changeKey, keyChangePending } from './lib/rekey-core.mjs';
 
 const USAGE = `Kullanım (root olarak):
-  recover.mjs password [kullanıcı]     yeni parola belirler
-  recover.mjs disable-2fa [kullanıcı]  iki adımlı girişi kapatır
-  recover.mjs unlock                   yanlış parola kilitlerini kaldırır
-  recover.mjs open-access              panel ve SSH için "Yalnız VPN" kuralını kaldırır
-  recover.mjs new-key                  şifreleme anahtarını değiştirir`;
-const [command, name] = process.argv.slice(2);
-if (!['password', 'disable-2fa', 'unlock', 'open-access', 'new-key'].includes(command)) {
-	console.error(USAGE);
+  atc recover password [kullanıcı]     yeni parola belirler
+  atc recover disable-2fa [kullanıcı]  iki adımlı girişi kapatır
+  atc recover unlock                   yanlış parola kilitlerini kaldırır
+  atc recover open-access              panel ve SSH için "Yalnız VPN" kuralını kaldırır
+  atc recover new-key                  şifreleme anahtarını değiştirir`;
+let command, name;
+try {
+	const args = parseArgs(process.argv.slice(2), { positionals: 2 });
+	[command, name] = args.rest;
+	if (!['password', 'disable-2fa', 'unlock', 'open-access', 'new-key'].includes(command))
+		throw new CliError(command ? `bilinmeyen komut: ${command}` : 'komut yazılmadı');
+	if (name !== undefined && !['password', 'disable-2fa'].includes(command))
+		throw new CliError(`fazladan argüman: ${name}`);
+} catch (e) {
+	if (!(e instanceof CliError)) throw e;
+	console.error(`${e.message}\n\n${USAGE}`);
 	process.exit(1);
 }
 if (process.getuid?.() !== 0) {
@@ -34,24 +47,58 @@ if (process.getuid?.() !== 0) {
 	process.exit(1);
 }
 
+// One installation, update, restore or recovery at a time: an update taken back while the key was
+// being changed put the old configuration over the new key, for good (audit 2026-12-23).
+underAdminLock();
+
 const panel = readEnv('panel');
 const Database = createRequire(import.meta.url)('better-sqlite3');
-const db = new Database(panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db', {
-	fileMustExist: true
-});
+const dbFile = panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
+// on a full disk the database opens only with the room kept beside it for that
+makeRoomToOpen(dbFile);
+const db = new Database(dbFile, { fileMustExist: true });
 db.pragma('busy_timeout = 10000');
 db.pragma('foreign_keys = ON');
 
-/** The firewall's share of "VPN only" for SSH, at once: the panel may be what does not work. */
+/**
+ * The firewall's share of "VPN only" for SSH, at once: the panel may be what does not work. Every
+ * time, whatever the database says: a run that stopped half way had removed the rule there, and the
+ * next one left the port closed (audit 2026-12-23).
+ */
 function openSshPorts() {
-	const out = execFileSync('sshd', ['-T'], { encoding: 'utf8' });
-	const ports = new Set([...out.matchAll(/^(?:port |listenaddress .*:)(\d+)/gm)].map((m) => m[1]));
-	for (const port of ports)
-		try {
-			execFileSync('ufw', ['--force', 'delete', 'deny', `${port}/tcp`], { stdio: 'ignore' });
-		} catch {
-			// no such rule, or no ufw: the panel takes care of the rest when it starts
-		}
+	const said = spawnSync('sshd', ['-T'], { encoding: 'utf8' });
+	const dir = '/etc/ssh/sshd_config.d';
+	const files = ['/etc/ssh/sshd_config']
+		.concat(existsSync(dir) ? readdirSync(dir).map((f) => `${dir}/${f}`) : [])
+		.map((f) => {
+			try {
+				return readFileSync(f, 'utf8');
+			} catch {
+				return '';
+			}
+		})
+		.join('\n');
+	for (const port of sshPorts(said.status === 0 ? said.stdout : null, files))
+		// no such rule, or no ufw: the panel takes care of the rest when it starts
+		spawnSync('ufw', ['--force', 'delete', 'deny', `${port}/tcp`], { stdio: 'ignore' });
+}
+
+/** The status of the panel's own address, asked through Caddy from this server; null: no answer. */
+function doorStatus() {
+	const domain = panel.DOMAIN ?? '';
+	const secure = /^(true|1)$/.test(panel.SESSION_SECURE ?? (domain ? 'true' : 'false'));
+	const url = `${secure ? 'https' : 'http'}://${domain || '127.0.0.1'}/login`;
+	const r = spawnSync(
+		'curl',
+		[
+			...['-sk', '-o', '/dev/null', '-m', '5', '-w', '%{http_code}'],
+			...(domain ? ['--resolve', `${domain}:${secure ? 443 : 80}:127.0.0.1`] : []),
+			url
+		],
+		{ encoding: 'utf8' }
+	);
+	const code = Number(r.stdout);
+	return Promise.resolve(r.status === 0 && code > 0 ? code : null);
 }
 
 async function healthy() {
@@ -85,8 +132,8 @@ try {
 		disableTwoFactor(db, user);
 		said = `${user.username} için iki adımlı giriş kapatıldı. Girdikten sonra Ayarlar › Giriş güvenliği sekmesinden yeniden kurun.`;
 	} else if (command === 'open-access') {
+		openSshPorts();
 		const kinds = openAccess(db);
-		if (kinds.includes('ssh')) openSshPorts();
 		said = kinds.length
 			? `"Yalnız VPN" kuralı kaldırıldı: ${kinds.map((k) => (k === 'ssh' ? 'SSH' : 'panel')).join(', ')}.`
 			: 'Panel ve SSH için "Yalnız VPN" kuralı yok; panel yeniden başlatılıyor.';
@@ -111,6 +158,23 @@ try {
 	console.log(said);
 	if (!(await healthy()))
 		throw new Error('Panel yeniden başlatıldı ama yanıt vermiyor: journalctl -u atc-panel -n 100');
+	if (command === 'open-access') {
+		const door = await panelDoor({
+			status: doorStatus,
+			agentActive: () => spawnSync('systemctl', ['is-active', '--quiet', 'atc-agent']).status === 0,
+			restartAgent: () => execFileSync('systemctl', ['restart', 'atc-agent']),
+			restartPanel: () => execFileSync('systemctl', ['restart', 'atc-panel']),
+			wait: (ms) => new Promise((r) => setTimeout(r, ms))
+		});
+		if (door === 'closed')
+			throw new Error(
+				'Kural veritabanından kaldırıldı ama panelin adresi hâlâ 403 veriyor: Caddy yeni yapılandırmayı almadı. Bakın: systemctl status atc-agent caddy; journalctl -u atc-panel -n 50'
+			);
+		if (door === 'unknown')
+			console.error(
+				'Uyarı: panelin adresi bu sunucudan denenemedi (Caddy yanıt vermiyor); dışarıdan erişimi siz deneyin.'
+			);
+	}
 } catch (e) {
 	console.error(e.message);
 	process.exitCode = 1;
@@ -118,7 +182,7 @@ try {
 	// secret and would write new ones with the wrong key
 	if (command === 'new-key' && keyChangePending(`${CONF_DIR}/panel.env`))
 		console.error(
-			'Anahtar değişikliği yarıda kaldı; panel başlatılmadı. Aynı komutu (recover.mjs new-key) yeniden çalıştırın: kaldığı yerden tamamlar.'
+			'Anahtar değişikliği yarıda kaldı; panel başlatılmadı. Aynı komutu (atc recover new-key) yeniden çalıştırın: kaldığı yerden tamamlar.'
 		);
 	else if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
 }

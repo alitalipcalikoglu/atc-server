@@ -14,8 +14,19 @@ import {
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
+import { CliError, parseArgs } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { SENSITIVE_PATHS } from '../src/lib/shared/sensitive-paths.ts';
+
+try {
+	parseArgs(process.argv.slice(2));
+} catch (e) {
+	if (!(e instanceof CliError)) throw e;
+	console.error(
+		`${e.message}\n\nKullanım: atc backup   (seçenek almaz; yer: BACKUP_DIR, saklanan sayı: BACKUP_KEEP)`
+	);
+	process.exit(1);
+}
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
@@ -52,11 +63,23 @@ try {
 	// under another name until all of it is on the disk: a file named like an archive is one
 	const part = `${out}.part`;
 	closeSync(openSync(part, 'w', 0o600));
-	execFileSync('tar', ['-czf', part, '-C', work, 'panel.db', 'etc']);
-	const fd = openSync(part, 'r');
-	fsyncSync(fd);
-	closeSync(fd);
-	renameSync(part, out);
+	try {
+		execFileSync('tar', ['-czf', part, '-C', work, 'panel.db', 'etc']);
+		// read back before it gets the name of an archive: one cut short by a full disk is none
+		const names = execFileSync('tar', ['-tzf', part], {
+			encoding: 'utf8',
+			maxBuffer: 64 * 1024 * 1024
+		});
+		if (!names.split('\n').includes('panel.db')) throw new Error('the archive lacks the database');
+		const fd = openSync(part, 'r');
+		fsyncSync(fd);
+		closeSync(fd);
+		renameSync(part, out);
+	} catch (e) {
+		// not left for the next run to find: it would count among the copies until then
+		rmSync(part, { force: true });
+		throw e;
+	}
 	console.log(`Yedek alındı: ${out} (${Math.round(statSync(out).size / 1024)} KB)`);
 	const old = readdirSync(outDir)
 		.filter((f) => /^atc-\d+T\d+\.tar\.gz$/.test(f))

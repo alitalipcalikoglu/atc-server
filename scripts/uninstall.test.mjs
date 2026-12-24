@@ -21,7 +21,12 @@ import {
 } from '../server/site-rule.mjs';
 
 const SCRIPT = resolve(import.meta.dirname, '../install/uninstall.sh');
-const PANEL = ['etc/systemd/system/atc-panel.service', 'etc/systemd/system/atc-agent.service'];
+const PANEL = [
+	'etc/systemd/system/atc-panel.service',
+	'etc/systemd/system/atc-agent.service',
+	// the command of the panel's scripts (audit 2026-12-23)
+	'usr/local/sbin/atc'
+];
 const HOSTING = [
 	'etc/systemd/system/pm2-root.service',
 	'etc/systemd/system/atc-task-night.service',

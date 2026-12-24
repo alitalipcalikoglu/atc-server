@@ -2,12 +2,21 @@
 // written to the panel's database, a backup taken, the marker changed and a row it names deleted;
 // then the backup is restored for real (the panel stops and starts again) and the panel must come
 // back healthy with the marker and the row as they were at backup time.
-//   sudo node scripts/restore-check.mjs
+//   sudo env ATC_RESTORE_CHECK=1 node scripts/restore-check.mjs
 import { execFileSync } from 'node:child_process';
 import { readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readEnv } from './lib/env.mjs';
+
+// It comes with every release and writes to the panel's database and restores over it without a
+// question: it runs only where somebody said that this machine is one to try it on.
+if (process.env.ATC_RESTORE_CHECK !== '1') {
+	console.error(
+		'restore-check bir deneme makinesi içindir: veritabanına yazar ve üzerine geri yükleme yapar. Çalışan bir sunucuda kullanmayın (deneme makinesinde: ATC_RESTORE_CHECK=1).'
+	);
+	process.exit(1);
+}
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');

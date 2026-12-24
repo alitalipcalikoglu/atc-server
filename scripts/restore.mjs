@@ -8,8 +8,8 @@
 //              read from RESTIC_PASSWORD; keys for S3 and the like come from the environment)
 //   --verify   only checks the copy (integrity_check), changes nothing
 //   --undo     finishes the way back from a restore that did not end (a crash, a power cut)
-import { mkdirSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
@@ -24,37 +24,52 @@ import {
 	unpackSnapshot
 } from './lib/panel-copies.mjs';
 import { askSecret } from './lib/ask.mjs';
+import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { pendingRestore, RestoreFailed, restorePanel, undoRestore } from './lib/restore-core.mjs';
 
 const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const BACKUP_DIR = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
-const args = process.argv.slice(2);
-const valueOf = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
-const repo = valueOf('--repo');
-const snapshot = valueOf('--snapshot');
-const [archive] = args.filter((a) => !a.startsWith('--') && a !== repo && a !== snapshot);
-const list = args.includes('--list');
-const latest = args.includes('--latest');
-const verifyOnly = args.includes('--verify');
-const undo = args.includes('--undo');
-
-// One installation, update or restore at a time (install.sh and install/update.sh take the same
-// lock): this one runs again under `flock`, which holds it until it ends. A check only reads.
-const ADMIN_LOCK = '/run/lock/atc-server-admin.lock';
-const BUSY = 75;
-if (!verifyOnly && !list && process.env.ATC_ADMIN_LOCK_HELD !== '1') {
-	const r = spawnSync(
-		'flock',
-		['-n', '-E', String(BUSY), ADMIN_LOCK, process.execPath, ...process.argv.slice(1)],
-		{ stdio: 'inherit', env: { ...process.env, ATC_ADMIN_LOCK_HELD: '1' } }
-	);
-	if (r.status === BUSY)
-		console.error(
-			'Başka bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin.'
-		);
-	process.exit(r.status ?? 1);
+const USAGE = `Kullanım (root olarak):
+  atc restore --list                   bu sunucudaki kopyaları gösterir
+  atc restore --latest                 en yeni sağlam kopyayı geri yükler
+  atc restore <yedek.tar.gz | kopya.db> [--verify]
+  atc restore --repo <depo adresi> [--snapshot <kimlik>] [--verify]
+  atc restore --undo                   yarım kalan geri yüklemeyi geri alır`;
+let args;
+try {
+	args = parseArgs(process.argv.slice(2), {
+		flags: ['--list', '--latest', '--verify', '--undo'],
+		values: ['--repo', '--snapshot'],
+		positionals: 1
+	});
+	const ways = [
+		args.flags.has('--list'),
+		args.flags.has('--latest'),
+		args.flags.has('--undo'),
+		'--repo' in args.values,
+		args.rest.length > 0
+	].filter(Boolean).length;
+	if (ways > 1) throw new CliError('birden çok iş istendi; yalnız birini yazın');
+	if ('--snapshot' in args.values && !('--repo' in args.values))
+		throw new CliError('--snapshot yalnız --repo ile kullanılır');
+	if (args.flags.has('--verify') && (args.flags.has('--list') || args.flags.has('--undo')))
+		throw new CliError('--verify bir kopya ile kullanılır');
+} catch (e) {
+	if (!(e instanceof CliError)) throw e;
+	console.error(`${e.message}\n\n${USAGE}`);
+	process.exit(1);
 }
+const repo = args.values['--repo'];
+const snapshot = args.values['--snapshot'];
+const [archive] = args.rest;
+const list = args.flags.has('--list');
+const latest = args.flags.has('--latest');
+const verifyOnly = args.flags.has('--verify');
+const undo = args.flags.has('--undo');
+
+// One installation, update or restore at a time (lib/cli.mjs). A check only reads.
+if (!verifyOnly && !list) underAdminLock();
 
 const panel = readEnv('panel');
 const base = `http://127.0.0.1:${panel.PORT ?? '3900'}`;
@@ -95,20 +110,25 @@ if (undo) {
 	);
 	process.exit(ok ? 0 : 1);
 }
-const USAGE = `Kullanım (root olarak):
-  npm run restore -- --list                   bu sunucudaki kopyaları gösterir
-  npm run restore -- --latest                 en yeni sağlam kopyayı geri yükler
-  npm run restore -- <yedek.tar.gz | kopya.db> [--verify]
-  npm run restore -- --repo <depo adresi> [--snapshot <kimlik>] [--verify]
-  npm run restore -- --undo                   yarım kalan geri yüklemeyi geri alır`;
-if (args.includes('--repo') ? !repo : !list && !latest && (!archive || !existsSync(archive))) {
+if (!repo && !list && !latest && (!archive || !existsSync(archive))) {
 	console.error(USAGE);
 	process.exit(1);
 }
 const dataDir = panel.DATA_DIR ?? '/var/lib/atc-server';
 // unpacked beside the backups (root only), not in a shared /tmp: the copies hold the secrets
 mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o750 });
+// What a run that was cut left: the copies taken apart, with the key of the panel and the database
+// in them. This run holds the lock (or only reads, and then leaves those of a restore in progress).
+if (!verifyOnly && !list)
+	for (const f of readdirSync(BACKUP_DIR))
+		if (f.startsWith('.restore-')) rmSync(join(BACKUP_DIR, f), { recursive: true, force: true });
 const work = mkdtempSync(join(BACKUP_DIR, '.restore-'));
+// a closed terminal or Ctrl-C ends the run without `finally`: the folder goes all the same
+for (const signal of ['SIGINT', 'SIGHUP', 'SIGTERM'])
+	process.on(signal, () => {
+		rmSync(work, { recursive: true, force: true });
+		process.exit(130);
+	});
 let step = 0;
 // what this release can read: a copy of a newer schema is passed over like a damaged one
 const newest = newestMigration(join(import.meta.dirname, '..'));

@@ -568,6 +568,9 @@ txn_phase healthy
 # this may still switch back to it after its own check, so it stays too)
 bash "$release/install/prune-releases.sh" "$APP_DIR" 3 ${PREV:+"$PREV"}
 txn_end
+# the command the documents name: the scripts of the release in use with the panel's own Node (a
+# release from before it has none)
+if [ -f "$release/install/atc" ]; then install -m 0755 "$release/install/atc" /usr/local/sbin/atc; fi
 log "Panel $version sağlıklı"
 (cd "$release" && node scripts/doctor.mjs) || true
 (cd "$release" && node scripts/setup.mjs --print-setup-token)

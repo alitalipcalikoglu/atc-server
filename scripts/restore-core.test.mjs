@@ -288,6 +288,41 @@ test('keeps the marker while the way back leaves the panel unhealthy', async () 
 	}
 });
 
+// audit 2026-12-23: with the copy of the state before removed (by hand, to make room), `--undo`
+// took "no copy of the database" for "there was no database" and deleted the one that ran
+test('the way back touches nothing when the copy it goes back to is gone', async () => {
+	const m = machine();
+	try {
+		const down = { ...m.deps, healthy: async () => false };
+		await assert.rejects(restorePanel(m.archive, down), RestoreFailed);
+		const pending = pendingRestore(m.deps.backupDir);
+		assert.equal(pending.hadDb, true);
+		// the database of that copy alone, then the whole copy
+		const kept = readFileSync(join(pending.before, 'panel.db'));
+		rmSync(join(pending.before, 'panel.db'));
+		const starts = m.running.starts;
+		const runs = m.state();
+		await assert.rejects(undoRestore(m.deps), /is gone/);
+		rmSync(pending.before, { recursive: true });
+		await assert.rejects(undoRestore(m.deps), /is gone/);
+		assert.equal(m.running.starts, starts);
+		assert.deepEqual(m.state(), runs);
+		assert.ok(pendingRestore(m.deps.backupDir));
+		// a server that had no database before the restore: the marker says so, and it goes
+		mkdirSync(join(pending.before, 'etc'), { recursive: true });
+		writeFileSync(join(pending.before, 'etc/panel.env'), 'APP_KEY=old\n');
+		writeFileSync(
+			join(m.deps.backupDir, 'restore-pending.json'),
+			JSON.stringify({ ...pending, hadDb: false })
+		);
+		assert.equal(await undoRestore(m.deps), true);
+		assert.equal(existsSync(m.deps.db), false);
+		assert.ok(kept.length > 0);
+	} finally {
+		rmSync(m.root, { recursive: true, force: true });
+	}
+});
+
 // the marker and the copy it points to were relied on before they were on the disk: a power cut
 // could leave a marker without content, or no marker at all for a restore half done
 test('the marker and the copy before it are synced before anything changes', async () => {

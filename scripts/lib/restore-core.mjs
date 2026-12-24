@@ -198,6 +198,8 @@ export async function restorePanel(archiveDir, deps) {
 	const stamp = (deps.now?.() ?? new Date()).toISOString().replace(/[-:.]/g, '').slice(0, 15);
 	const before = join(deps.backupDir, `before-restore-${stamp}`);
 	mkdirDurable(before, 0o700);
+	// said in the marker: with no database before the restore, the way back removes the restored one
+	const hadDb = existsSync(deps.db);
 	deps.stop();
 	// 1. the state as it is, aside; nothing changed yet
 	try {
@@ -216,7 +218,7 @@ export async function restorePanel(archiveDir, deps) {
 	// full) means nothing changed yet: the panel starts again as it was
 	try {
 		at(deps, 'marker');
-		writeDurable(marker, JSON.stringify({ before, at: new Date().toISOString() }));
+		writeDurable(marker, JSON.stringify({ before, hadDb, at: new Date().toISOString() }));
 	} catch (e) {
 		if (e instanceof Crash) throw e;
 		rmSync(marker, { force: true });
@@ -256,8 +258,15 @@ export const pendingRestore = (backupDir) => {
 export async function undoRestore(deps) {
 	const pending = pendingRestore(deps.backupDir);
 	if (!pending) return true;
-	deps.stop();
 	const db = join(pending.before, 'panel.db');
+	// audit 2026-12-23: a copy that somebody removed read as "there was no database", and the way
+	// back deleted the database that ran. Only a marker that says so means that; with the copy gone
+	// nothing is touched.
+	if (!existsSync(join(pending.before, 'etc')) || (!existsSync(db) && pending.hadDb !== false))
+		throw new Error(
+			`the state from before the restore is gone (${pending.before}); nothing was changed. Restore a copy, or remove ${join(deps.backupDir, MARKER)} to keep what runs now`
+		);
+	deps.stop();
 	if (existsSync(db)) putDatabase(db, deps.db, deps.owner);
 	else for (const s of ['', '-wal', '-shm']) rmSync(deps.db + s, { force: true });
 	copyTree(join(pending.before, 'etc'), deps.confDir, true);

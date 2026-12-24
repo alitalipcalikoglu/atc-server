@@ -224,7 +224,7 @@ jobs:
       # a real restore: data changed after the backup comes back, the panel restarts healthy
       - name: Real restore
         if: matrix.part == 'versions'
-        run: sudo "$(command -v node)" scripts/restore-check.mjs
+        run: sudo env ATC_RESTORE_CHECK=1 "$(command -v node)" scripts/restore-check.mjs
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide

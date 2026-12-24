@@ -1,0 +1,31 @@
+#!/bin/bash
+# atc <command> [arguments]: the scripts of the installed release, run with the panel's own Node.
+# install.sh puts it at /usr/local/sbin/atc. A server has neither node nor npm on its PATH, so
+# `npm run doctor` and the like, as the documents once wrote them, did not run on the very server
+# they were written for (audit 2026-12-23).
+set -euo pipefail
+APP="${ATC_APP_DIR:-/opt/atc-server}"
+usage() {
+	cat <<'USAGE'
+Kullanım: atc <komut> [seçenekler]
+  doctor     kurulumun sağlığını denetler
+  logs       panel ve ajan günlüklerini izler (--panel, --agent)
+  backup     panelin veritabanını ve ayarlarını yedekler
+  restore    bir yedeği geri yükler (--list, --latest, <dosya>, --repo, --undo)
+  recover    panele yeniden girme: password, disable-2fa, unlock, open-access, new-key
+  setup      kurulum ayarlarını yeniden sorar (port, alan adı, SSL)
+  uninstall  paneli kaldırır (--stop-hosting, --yes)
+USAGE
+}
+case "${1:-}" in
+	doctor | logs | backup | restore | recover | setup) script="$1"; shift ;;
+	uninstall) shift; exec bash "$APP/current/install/uninstall.sh" "$@" ;;
+	-h | --help | help) usage; exit 0 ;;
+	'') usage >&2; exit 1 ;;
+	*) echo "bilinmeyen komut: $1" >&2; usage >&2; exit 1 ;;
+esac
+node="$APP/runtime/node/bin/node"
+[ -x "$node" ] || { echo "ATC Server'ın Node'u bulunamadı ($node); kurulum komutunu yeniden çalıştırın." >&2; exit 1; }
+[ -f "$APP/current/scripts/$script.mjs" ] || { echo "Kurulu sürüm bulunamadı ($APP/current); kurulum komutunu yeniden çalıştırın." >&2; exit 1; }
+cd "$APP/current"
+exec "$node" "scripts/$script.mjs" "$@"

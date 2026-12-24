@@ -81,6 +81,19 @@ function walk(db, each) {
 	}
 }
 
+/**
+ * How many secrets the database holds, whatever key they were written with.
+ * @param {import('better-sqlite3').Database} db
+ */
+export function countSecrets(db) {
+	let n = 0;
+	walk(db, () => {
+		n++;
+		return null;
+	});
+	return n;
+}
+
 /** @param {string} file @param {string} text @param {import('node:fs').Stats} like */
 function writeDurable(file, text, like) {
 	rmSync(file, { force: true });

@@ -168,6 +168,8 @@ if [ -n "$hosting" ]; then
 fi
 systemctl daemon-reload
 systemctl reset-failed 2>/dev/null || true
+# the command of the panel's scripts: there is no panel for it any more
+rm -f -- "$ROOT/usr/local/sbin/atc"
 
 log "ATC Server kaldırıldı. Kurulum komutunu yeniden çalıştırınca aynı yerden devam eder."
 show_vpn_rules

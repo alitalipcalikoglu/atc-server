@@ -2,8 +2,19 @@
 // it can be tested against a real one.
 import argon2 from 'argon2';
 
-/** The same as the panel's own (src/lib/server/security/password.ts). */
-export const PASSWORD = { min: 12, max: 128 };
+import {
+	checkPasswordPolicy,
+	PASSWORD_MAX,
+	PASSWORD_MIN
+} from '../../src/lib/shared/password-policy.ts';
+
+/** What the panel says for each, in the words of a terminal. */
+const PASSWORD_PROBLEMS = {
+	too_short: `Parola en az ${PASSWORD_MIN} karakter olmalı.`,
+	too_long: `Parola en çok ${PASSWORD_MAX} karakter olabilir.`,
+	contains_username: 'Parola kullanıcı adını içeremez.',
+	common: 'Bu parola çok yaygın; başka bir parola seçin.'
+};
 /** @type {import('argon2').HashOptions} */
 const HASH = {
 	type: /** @type {2} */ (argon2.argon2id),
@@ -78,8 +89,9 @@ function newAuthVersion(db, user) {
  * @param {string} password
  */
 export async function setPassword(db, user, password) {
-	if (password.length < PASSWORD.min || password.length > PASSWORD.max)
-		throw new Error(`Parola ${PASSWORD.min}-${PASSWORD.max} karakter olmalı.`);
+	// the rules of the panel's own form, from the same function
+	const problem = checkPasswordPolicy(password, user.username);
+	if (problem) throw new Error(`${PASSWORD_PROBLEMS[problem]} Hiçbir şey değişmedi.`);
 	const hash = await argon2.hash(password, HASH);
 	db.transaction(() => {
 		db.prepare('update user set password_hash = ?, updated_at = ? where id = ?').run(
@@ -128,4 +140,49 @@ export function openAccess(db) {
 		if (kinds.length) note(db, 'account.recover.vpn', kinds.join(', '));
 		return kinds;
 	})();
+}
+
+/**
+ * The ports sshd listens on: what it says itself (`sshd -T`), and when it cannot say (a
+ * configuration it refuses), what its files name, with 22 for one that names none.
+ * @param {string | null} said the output of `sshd -T`, null when it failed
+ * @param {string} files the text of sshd_config and its parts
+ * @returns {string[]}
+ */
+export function sshPorts(said, files) {
+	const from = (text, pattern) => [...text.matchAll(pattern)].map((m) => m[1]);
+	const ports =
+		said !== null
+			? from(said, /^(?:port |listenaddress .*:)(\d+)/gim)
+			: from(files, /^\s*Port\s+(\d+)/gim);
+	return [...new Set(ports.length ? ports : ['22'])];
+}
+
+/**
+ * After "VPN only" was taken off the panel: the rule is in the database, but what closes the door is
+ * Caddy's configuration, which the panel loads through the agent. With the agent down the 403
+ * stayed and the command said "removed" (audit 2026-12-23). Looks through Caddy, starts the agent
+ * when it is what is missing, and says so when the door is still closed.
+ * @param {{ status: () => Promise<number | null>, agentActive: () => boolean,
+ *   restartAgent: () => void, restartPanel: () => void, wait: (ms: number) => Promise<void>,
+ *   tries?: number }} deps `status`: the HTTP status of the panel's address asked from this server
+ * @returns {Promise<'open' | 'closed' | 'unknown'>}
+ */
+export async function panelDoor(deps) {
+	const look = async () => {
+		let code = null;
+		for (let i = 0; i < (deps.tries ?? 30); i++) {
+			code = await deps.status();
+			if (code !== null && code !== 403) return 'open';
+			await deps.wait(1000);
+		}
+		return code === null ? 'unknown' : 'closed';
+	};
+	let door = await look();
+	if (door === 'closed' && !deps.agentActive()) {
+		deps.restartAgent();
+		deps.restartPanel();
+		door = await look();
+	}
+	return door;
 }

@@ -10,20 +10,18 @@
 // removed has to grow again. Beside the database lies a file only for that (`<db>-room`): a start
 // takes what it needs from it. (Found by trying: a panel restarted on a full disk did not open its
 // database at all, SQLITE_IOERR_SHMSIZE.)
-import { closeSync, fsyncSync, ftruncateSync, openSync, statSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import Database from 'better-sqlite3';
 import type { Db } from './index.js';
 import { onOwnThread } from './thread.js';
+import { LOG_BYTES, onFile, roomFile, sizeOf, START_BYTES } from '#lib/shared/node/db-room.js';
+
+export { makeRoomToOpen } from '#lib/shared/node/db-room.js';
 
 const MB = 1024 * 1024;
 export const RESERVE_BYTES = 12 * MB;
 /** Refilled when it falls below this. */
 const LOW_BYTES = 8 * MB;
-/** The log's size on the disk: what writes in between two folds take, and a big one more. */
-const LOG_BYTES = 6 * MB;
-/** What one start takes for the index of the log; a full disk is restarted on more than once. */
-const START_BYTES = 256 * 1024;
 const STARTS = 16;
 const ROOM_BYTES = LOG_BYTES + 2 * MB + STARTS * START_BYTES;
 const PIECE = 64 * 1024;
@@ -33,41 +31,6 @@ const DISK_LEFT = 256 * MB;
 const num = (db: Db, pragma: string): number => Number(db.$client.pragma(pragma, { simple: true }));
 /** Pages the nightly care leaves in the file. */
 export const reservePages = (db: Db): number => Math.ceil(RESERVE_BYTES / num(db, 'page_size'));
-
-const sizeOf = (file: string): number => {
-	try {
-		return statSync(file).size;
-	} catch {
-		return 0;
-	}
-};
-
-const roomFile = (file: string) => `${file}-room`;
-const onFile = (file: string) => file !== ':memory:' && file !== '';
-
-/**
- * Before the database is opened: gives the disk back what opening it takes, from the file kept for
- * that. Always, not only on a full disk: nobody could tell in time. The next look fills it again.
- */
-export function makeRoomToOpen(file: string): void {
-	if (!onFile(file)) return;
-	const size = sizeOf(roomFile(file));
-	if (size === 0) return;
-	// a log that is still there is written over; only one that is gone has to grow again
-	const log = sizeOf(`${file}-wal`) >= LOG_BYTES ? 0 : LOG_BYTES + 2 * MB;
-	try {
-		const fd = openSync(roomFile(file), 'r+');
-		try {
-			ftruncateSync(fd, Math.max(0, size - START_BYTES - log));
-			// the blocks are free for others once the file system has written that down
-			fsyncSync(fd);
-		} finally {
-			closeSync(fd);
-		}
-	} catch {
-		/* not ours to change: the start goes on as it can */
-	}
-}
 
 /**
  * Lets the log grow to its size, with free pages of the file only: right after a start that found no
