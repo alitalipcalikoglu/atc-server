@@ -13,3 +13,30 @@ ls -1dt "$app_dir"/releases/*/ 2>/dev/null | tail -n "+$((keep + 1))" | while re
 	for p in "${protected[@]}"; do [ -n "$p" ] && [ "${dir%/}" = "$p" ] && continue 2; done
 	rm -rf "$dir"
 done
+
+# What a run that was killed left behind (the caller holds the lock of installations and updates, so
+# none of these belongs to a run in progress; a download is its update's to clear): half-made
+# releases, trial folders, token files, a Node that was being unpacked.
+rm -rf "$app_dir"/releases/.staging.* "$app_dir"/releases/.token.* "$app_dir"/.preflight.* \
+	"$app_dir"/runtime/.node.* "$app_dir/runtime/node.new" "$app_dir/current.new" 2>/dev/null || true
+
+# Node folders nothing uses any more: not the one the link names, not the one a release that is
+# kept was built with, not one a process still runs from. They were never removed, 200 MB each.
+# Only when every kept release says which Node it was built with: one from before that may need any.
+node_dirs=("$(readlink -f "$app_dir/runtime/node" 2>/dev/null || true)")
+all_named=1
+for dir in "$app_dir"/releases/*/; do
+	[ -d "$dir" ] || continue
+	named="$(head -1 "$dir.node-dir" 2>/dev/null || true)"
+	if [ -n "$named" ]; then node_dirs+=("$named"); else all_named=0; fi
+done
+if [ "$all_named" = 1 ]; then
+	for dir in "$app_dir"/runtime/node-*/; do
+		[ -d "$dir" ] || continue
+		dir="${dir%/}"
+		for p in "${node_dirs[@]}"; do [ "$dir" = "$p" ] && continue 2; done
+		# (a process started from it: its program file is inside the folder)
+		if find /proc -maxdepth 2 -name exe -lname "$dir/*" 2>/dev/null | grep -q .; then continue; fi
+		rm -rf "$dir"
+	done
+fi
