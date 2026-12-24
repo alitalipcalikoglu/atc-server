@@ -2,6 +2,32 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.17] - 2026-12-24
+
+Bu sürüm panelin ve ajanın boşta harcadığı işlemciyi, belleği ve diski azaltır: kimse bakmazken yapılan ölçümler seyrekleşir, sürekli çalışan yardımcı süreçler kalkar, hiçbir uygulama barındırmayan sunucuda pm2 çalışmaz.
+
+### Değiştirilenler
+
+- **pm2 yalnızca gerektiğinde çalışır.** Altında hiçbir süreç kalmayan pm2 durdurulur ve sunucu yeniden başlasa da kapalı kalır; ilk uygulama başlatıldığında kendiliğinden açılır. Uygulama barındıran sunucularda hiçbir şey değişmez. `doctor` çıktısı bu durumu “dinleniyor” diye gösterir.
+- **Sunucu ölçümleri.** Sunucu sayfasına kimse bakmıyorken ölçüm 5 saniye yerine 15 saniyede bir alınır ve dakikada bir, tek seferde yazılır; sayfa açıldığında eskisi gibi 5 saniyeye döner. Geçmiş grafikleri aynı kalır.
+- **Ziyaretçi günlükleri.** Sitelere gelen her istek artık yalnızca erişim günlüğü dosyasına yazılır; aynı satır ayrıca sistem günlüğüne düşmez. Sistem günlüğü yoğun sitelerde belirgin biçimde daha yavaş büyür.
+- **Kapsayıcıya bağlı siteler.** Panel Docker'ın tam listesini 5 saniyede bir istemek yerine Docker'ın kendi olaylarını dinler; değişiklik yine birkaç saniye içinde siteye yansır, beş dakikada bir de tam liste karşılaştırılır.
+- **Canlı sayfalar.** Canlı durum akışı için ajan artık `docker events` ve `tail -F` süreçleri başlatmaz; aynı bilgi süreç başlatmadan okunur. Kısa ömürlü geçici birimler akışı tetiklemez, VPN aygıtları dakikada bir okunur.
+- **Günlük akışları.** Kapsayıcı durduğunda, uygulama kaldırıldığında ya da ajan yeniden başladığında açık günlük penceresi sessizce beklemez: akış kapanır ve tarayıcı yeniden bağlanır.
+- **Yavaş okuyan bağlantılar.** Panelin okuyabildiğinden hızlı yazan bir günlük ajanın belleğini büyütmez: izleme akışı kesilip yeniden kurulur, iş günlüklerinde atlanan satırların sayısı günlüğe yazılır. Kopan bir indirme ajanda asılı kalmaz.
+- **Oturum denetimi.** Açık canlı akışların oturumları tek sorguyla birlikte denetlenir; çıkış yapıldığında akışın en geç 3 saniyede kesilmesi aynen sürer. Sayfası kapatılmış terminaller 3 saniye yerine 30 saniyede bir denetlenir; açık terminal yokken denetim hiç çalışmaz.
+- **Uyarı kuralları.** Dakikalık ve birkaç dakikalık kurallar sayfalar için yazılmış ağır okumaları kullanmaz: disk sınırı denetimi dosya sistemini diske boşaltmaz, servis denetimi açılışta başlayanların listesini istemez, VPN trafiği yalnızca aygıt sayaçlarını okur, paket güncellemeleri paket listeleri değişmedikçe yeniden hesaplanmaz. Çöken uygulama ve kapsayıcı denetimi öğe sayısıyla büyümeyen tek sorgu kullanır.
+- **Uzak diskler.** Durum, disk başına ayrı süreç yerine tek komutla okunur ve kısa süre saklanır.
+- **Docker örnekleyicisi.** Dakikalık kullanım örneği Docker'ın genel durumunu sormaz; yalnızca kapsayıcı listesini ister. Taşınmış etiketli imajların bilgisi saklanır ve aynı anda en fazla dört istekle okunur.
+- **Arka plandaki sekmeler.** Yedekler sayfası, güncelleme ilerlemesi ve GitHub hesabı ekleme penceresi sekme gizliyken yoklama yapmaz. GitHub hesabı ekleme penceresi kapatıldığında sunucu da GitHub'ı yoklamayı bırakır. Canlı akışı üst üste üç kez kurulamayan sayfa, panele ulaşabildiğinde verisini kendiliğinden yeniler.
+- **Seyrek kullanılan kütüphaneler.** E-posta, tarayıcı bildirimi ve joker sertifika kütüphaneleri panel açılırken değil ilk kullanıldıklarında yüklenir.
+- **Listeler.** Denetim kaydında kişiye göre süzme, giriş denemeleri temizliği ve dağıtım geçmişi artık dizin kullanır.
+- **İzleme sayfası.** Erişilebilirlik yüzdeleri 20 saniye saklanır; çok sayıda denetimi olan sunucularda sayfa her yenilemede yeniden hesap yapmaz.
+- Olay döngüsü gecikmesi saniyede 50 yerine 10 kez ölçülür; panelin ve ajanın boştaki uyanma sayısı düşer.
+- VPN uç noktası adı 3 saniye sınırıyla ve ortak ad çözümleme yoluyla denetlenir; yanıt vermeyen bir DNS kaydı kaydetmeyi bekletmez.
+- Öldürülemeyen eski bir arka plan işi varken ajan artan aralıklarla (en çok dakikada bir) yeniden dener; önceden kesintisiz deniyordu.
+- Kaynak bütçesi ölçümü pm2 ve Caddy'nin belleğini ve işlemcisini de gösterir.
+
 ## [1.62.16] - 2026-12-24
 
 Bu sürüm ajanın sessizce yuttuğu hataları ele alır: ajanın “tamam” dediği işlem sunucuda gerçekten olmuştur; başarısız kalan adım işlemi başarısız kılar ya da uyarı olarak panele döner, geri alma adımının hatası ilk hatayı örtmez.
