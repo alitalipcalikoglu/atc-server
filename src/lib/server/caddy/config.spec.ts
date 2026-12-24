@@ -507,6 +507,10 @@ describe('what the generated routes promise', () => {
 			apps: { http: { grace_period: string; servers: { atc: { protocols: string[] } } } };
 		};
 		expect(c.apps.http.grace_period).toBe('10m');
+		// a target that does not answer: a page instead of an empty 502
+		expect(JSON.stringify(c)).toContain(
+			'"errors":{"routes":[{"match":[{"expression":"{http.error.status_code} in [502, 503, 504]"}]'
+		);
 		expect(c.apps.http.servers.atc.protocols).toEqual(['h1', 'h2']);
 	});
 

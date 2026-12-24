@@ -3471,6 +3471,8 @@
 	"event_caddy_behind": "The Caddy configuration cannot be loaded; the sites run on the old one",
 	"event_caddy_behind_body": "The panel could not load the configuration into Caddy at its start and keeps trying. Last error: {error}. Site changes saved meanwhile may not take effect. Check under Server › Services that Caddy and the agent run.",
 	"event_caddy_caught_up": "The Caddy configuration is loaded; the sites are up to date",
+	"event_site_refused": "Caddy does not accept the configuration of the site {site}; the site is kept closed",
+	"event_site_refused_body": "This site is refused in the form that was accepted before (possible after an update of Caddy or a restore). It answers 503 to visitors so that the other sites can still be saved. Caddy says: {error}. Correct the site's settings or rules and save; it opens again once it is accepted.",
 	"event_site_rules_unreadable": "The rules of the site {site} cannot be read; the site is kept closed",
 	"event_site_rules_unreadable_body": "The stored rules are damaged or in a form this version does not know. Because the password protection and the allowed addresses are not known, the site answers its visitors with 503. Reset the rules on the site's Access and redirects tab and enter them again.",
 	"event_site_rules_readable": "The rules of the site {site} can be read again",

@@ -2,6 +2,11 @@
 import { z } from 'zod';
 import { nonNeg } from './schemas.ts';
 
+const staged = z
+	.string()
+	.regex(/^[a-f0-9]{16}$/)
+	.optional();
+
 export const caddyOps = {
 	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
 	'caddy.status': {
@@ -15,8 +20,29 @@ export const caddyOps = {
 	'caddy.config.get': { params: z.object({}).strict(), result: z.object({ config: z.unknown() }) },
 	'caddy.config.load': {
 		// Whole-config replace: atomic in Caddy, old config kept on error. Also written to /etc/caddy/atc.json.
-		params: z.object({ config: z.record(z.string(), z.unknown()) }).strict(),
+		// `staged`: a config too large for one message, handed over before with `caddy.config.part`.
+		params: z.object({ config: z.record(z.string(), z.unknown()).optional(), staged }).strict(),
 		result: z.object({ ok: z.literal(true), warnings: z.array(z.string()) })
+	},
+	'caddy.config.part': {
+		// One piece of a config's JSON text, in order from `seq` 0. Kept in memory for two minutes,
+		// 32 MiB at most, one config at a time; `caddy.config.load` or `.check` takes it.
+		params: z
+			.object({
+				id: z.string().regex(/^[a-f0-9]{16}$/),
+				seq: z.number().int().min(0).max(1000),
+				text: z
+					.string()
+					.min(1)
+					.max(600 * 1024)
+			})
+			.strict(),
+		result: z.object({ ok: z.literal(true), bytes: nonNeg })
+	},
+	'caddy.config.check': {
+		// Caddy's own `validate` of a config; nothing is loaded or written.
+		params: z.object({ config: z.record(z.string(), z.unknown()).optional(), staged }).strict(),
+		result: z.object({ ok: z.boolean(), error: z.string().optional() })
 	},
 	'caddy.upstreams': {
 		params: z.object({}).strict(),

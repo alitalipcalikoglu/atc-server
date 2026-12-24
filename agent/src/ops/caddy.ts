@@ -156,9 +156,65 @@ export async function loadConfig(config: unknown, d: LoadDeps = loadDeps): Promi
 	return r.body.trim() ? r.body.split('\n').filter(Boolean) : [];
 }
 
-defineOp('caddy.config.load', ({ config }) =>
-	caddyTurn(async () => ({ ok: true as const, warnings: await loadConfig(config) }))
+/**
+ * A config handed over in pieces: all sites are one config, and one message to the agent holds
+ * 1 MiB. Past that no site could be saved or removed any more (audit 2026-12-23).
+ */
+export const STAGED_MAX_BYTES = 32 * 1024 * 1024;
+const STAGED_MS = 120_000;
+let stagedConfig: { id: string; parts: string[]; bytes: number; at: number } | null = null;
+
+export function stagePart(id: string, seq: number, text: string, now = Date.now()): number {
+	if (stagedConfig && now - stagedConfig.at > STAGED_MS) stagedConfig = null;
+	// a new config replaces one that was never taken: there is one at a time
+	if (seq === 0) stagedConfig = { id, parts: [], bytes: 0, at: now };
+	const s = stagedConfig;
+	if (!s || s.id !== id || s.parts.length !== seq)
+		throw new AgentError('conflict', 'the pieces of the config did not come in order');
+	if (s.bytes + text.length > STAGED_MAX_BYTES) {
+		stagedConfig = null;
+		throw new AgentError('bad_request', 'the config is larger than 32 MiB');
+	}
+	s.parts.push(text);
+	s.bytes += text.length;
+	return s.bytes;
+}
+
+/** The config of a call: given whole, or the one handed over in pieces (taken once). */
+export function takeConfig(given: unknown, staged: string | undefined, now = Date.now()): unknown {
+	if (staged === undefined) {
+		if (given === undefined) throw new AgentError('bad_request', 'no config was given');
+		return given;
+	}
+	const s = stagedConfig;
+	stagedConfig = null;
+	if (!s || s.id !== staged || now - s.at > STAGED_MS)
+		throw new AgentError('not_found', 'the config handed over in pieces is no longer kept');
+	try {
+		return JSON.parse(s.parts.join('')) as unknown;
+	} catch {
+		throw new AgentError('bad_request', 'the pieces of the config are no JSON together');
+	}
+}
+
+defineOp('caddy.config.part', ({ id, seq, text }) =>
+	Promise.resolve({ ok: true as const, bytes: stagePart(id, seq, text) })
 );
+
+defineOp('caddy.config.load', ({ config, staged }) => {
+	const whole = takeConfig(config, staged);
+	return caddyTurn(async () => ({ ok: true as const, warnings: await loadConfig(whole) }));
+});
+
+defineOp('caddy.config.check', async ({ config, staged }) => {
+	const json = JSON.stringify(takeConfig(config, staged), null, 2) + '\n';
+	try {
+		await loadDeps.validate(json);
+		return { ok: true };
+	} catch (err) {
+		return { ok: false, error: err instanceof Error ? err.message.slice(0, 1000) : String(err) };
+	}
+});
 
 defineOp('caddy.upstreams', async () => {
 	const r = await adminRequest('GET', '/reverse_proxy/upstreams');

@@ -2802,6 +2802,8 @@
 	"event_caddy_behind": "Caddy yapılandırması yüklenemiyor; siteler eski yapılandırmayla çalışıyor",
 	"event_caddy_behind_body": "Panel açılırken yapılandırmayı Caddy'ye yükleyemedi ve denemeyi sürdürüyor. Son hata: {error}. Bu sırada kaydedilen site değişiklikleri yürürlüğe girmeyebilir. Sunucu › Servisler'de Caddy ve ajanın çalıştığını denetleyin.",
 	"event_caddy_caught_up": "Caddy yapılandırması yüklendi; siteler güncel",
+	"event_site_refused": "Caddy {site} sitesinin yapılandırmasını kabul etmiyor; site kapalı tutuluyor",
+	"event_site_refused_body": "Bu site daha önce kabul edilen hâliyle artık reddediliyor (Caddy güncellemesinden ya da geri yüklemeden sonra olabilir). Öteki sitelerin kaydedilebilmesi için site ziyaretçilere 503 yanıtı veriyor. Caddy'nin yanıtı: {error}. Sitenin ayarlarını ya da kurallarını düzeltip kaydedin; kabul edildiğinde site yeniden açılır.",
 	"event_site_rules_unreadable": "{site} sitesinin kuralları okunamıyor; site kapalı tutuluyor",
 	"event_site_rules_unreadable_body": "Kayıtlı kurallar bozuk ya da bu sürümün tanımadığı bir biçimde. Parola koruması ve izinli adresler bilinmediği için site ziyaretçilere 503 yanıtı veriyor. Sitenin Erişim ve yönlendirme sekmesinden kuralları sıfırlayıp yeniden yazın.",
 	"event_site_rules_readable": "{site} sitesinin kuralları yeniden okunabiliyor",

@@ -117,6 +117,8 @@ const TEXTS = {
 	site_rules_unreadable: m.event_site_rules_unreadable,
 	site_rules_unreadable_body: m.event_site_rules_unreadable_body,
 	site_rules_readable: m.event_site_rules_readable,
+	site_refused: m.event_site_refused,
+	site_refused_body: m.event_site_refused_body,
 	caddy_behind: m.event_caddy_behind,
 	caddy_behind_body: m.event_caddy_behind_body,
 	caddy_caught_up: m.event_caddy_caught_up,

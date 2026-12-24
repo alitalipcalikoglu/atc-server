@@ -9,7 +9,9 @@ import {
 	parseCert,
 	parseLoadError,
 	pruneCerts,
-	readAuthority
+	readAuthority,
+	stagePart,
+	takeConfig
 } from './caddy.ts';
 import { SAMPLE_PEM } from './cert-fixture.ts';
 
@@ -97,6 +99,27 @@ describe('caddy helpers', () => {
 		const deaf = made({ request: () => Promise.reject(new Error('caddy admin timeout')) });
 		await expect(loadConfig({}, deaf.d)).rejects.toThrow('timeout');
 		expect(deaf.did).toEqual([]);
+	});
+
+	// audit 2026-12-23: every site is one config and one message holds 1 MiB
+	it('puts a config handed over in pieces together, once and in order', () => {
+		const id = 'a'.repeat(16);
+		const text = JSON.stringify({ apps: { http: { note: 'x'.repeat(100) } } });
+		expect(stagePart(id, 0, text.slice(0, 40), 1000)).toBe(40);
+		expect(stagePart(id, 1, text.slice(40), 1000)).toBe(text.length);
+		expect(takeConfig(undefined, id, 2000)).toEqual(JSON.parse(text));
+		// taken once
+		expect(() => takeConfig(undefined, id, 2000)).toThrow(/no longer kept/);
+		// a piece out of order, of another config, or of one that waited too long
+		stagePart(id, 0, '{', 1000);
+		expect(() => stagePart(id, 2, '}', 1000)).toThrow(/in order/);
+		expect(() => stagePart('b'.repeat(16), 1, '}', 1000)).toThrow(/in order/);
+		expect(() => takeConfig(undefined, id, 1000 + 121_000)).toThrow(/no longer kept/);
+		stagePart(id, 0, '{"half":', 1000);
+		expect(() => takeConfig(undefined, id, 1000)).toThrow(/no JSON/);
+		// given whole, as before
+		expect(takeConfig({ a: 1 }, undefined)).toEqual({ a: 1 });
+		expect(() => takeConfig(undefined, undefined)).toThrow(/no config/);
 	});
 
 	// the panel under an address is signed by Caddy's own authority; its root is handed out so a

@@ -441,6 +441,41 @@ export function headerValues(
 	return Object.fromEntries([...byName.values()].map((h) => [h.name, h.values]));
 }
 
+/**
+ * What a visitor sees when the server behind a site does not answer (502, 503, 504): a short page
+ * in Turkish and English instead of an empty answer. Self-contained, as the maintenance page is.
+ */
+export const UPSTREAM_ERROR_PAGE =
+	'<!doctype html><html lang="tr"><head><meta charset="utf-8">' +
+	'<meta name="viewport" content="width=device-width,initial-scale=1">' +
+	'<meta name="robots" content="noindex"><title>Şu anda ulaşılamıyor · Temporarily unavailable</title><style>' +
+	':root{color-scheme:dark}html,body{height:100%;margin:0}' +
+	'body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eef2f7;background:#0b1020;' +
+	'display:flex;align-items:center;justify-content:center;padding:2rem 1.25rem;text-align:center}' +
+	'main{max-width:34rem}h1{font-size:clamp(1.6rem,5vw,2.4rem);line-height:1.2;margin:0 0 1rem}' +
+	'p{margin:0 0 .75rem}.en{color:#9aa6b5}' +
+	'</style></head><body><main><h1>Site şu anda yanıt vermiyor</h1>' +
+	'<p>Sunucu kısa süreliğine ulaşılamaz durumda. Lütfen biraz sonra yeniden deneyin.</p>' +
+	'<p lang="en" class="en">The server behind this site does not answer right now. Please try again in a moment.</p>' +
+	'</main></body></html>';
+const ERROR_ROUTES: Route[] = [
+	{
+		match: [{ expression: '{http.error.status_code} in [502, 503, 504]' }],
+		handle: [
+			{
+				handler: 'static_response',
+				status_code: '{http.error.status_code}',
+				headers: {
+					'Content-Type': ['text/html; charset=utf-8'],
+					'Retry-After': ['10'],
+					'Cache-Control': ['no-store']
+				},
+				body: UPSTREAM_ERROR_PAGE
+			}
+		]
+	}
+];
+
 type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
 
 /** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
@@ -742,6 +777,7 @@ export function generateCaddyConfig(
 		// made browsers try and fall back
 		protocols: ['h1', 'h2'],
 		routes,
+		errors: { routes: ERROR_ROUTES },
 		logs: { default_logger_name: 'access' }
 	};
 	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its

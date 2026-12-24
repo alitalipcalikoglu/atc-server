@@ -4,11 +4,17 @@ import { eq } from 'drizzle-orm';
 import { app, site } from './db/schema.js';
 import { openAlertCount } from './notify/events.js';
 import { config } from './config.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { generateCaddyConfig } from './caddy/config.js';
 import { ownAddresses } from './caddy/panel-target.js';
 import { saveProxySettings } from './trusted-proxies.js';
 import {
 	applyCaddyOnBoot,
+	CADDY_PIECE,
+	handOver,
+	loadSites,
+	refusedSiteIds,
+	resetRefusedSites,
 	keepCaddyLoaded,
 	applyVpnOnBoot,
 	buildCaddyConfig,
@@ -331,6 +337,85 @@ describe('sites', () => {
 		expect(await applyCaddyOnBoot(apply, [1, 1, 1, 1])).toBe(true);
 		expect(calls).toBe(3);
 		expect(await applyCaddyOnBoot(() => Promise.reject(new Error('down')), [1, 1])).toBe(false);
+	});
+
+	// audit 2026-12-23: all sites are one config, and one message to the agent holds 1 MiB
+	it('hands a large config over in pieces that are the config again together', async () => {
+		const sent: { op: string; params: Record<string, unknown> }[] = [];
+		const a = {
+			call: ((op: string, params: Record<string, unknown>) => {
+				sent.push({ op, params });
+				return Promise.resolve({ ok: true, bytes: 0 });
+			}) as never
+		};
+		expect(await handOver({ small: true }, a)).toEqual({ config: { small: true } });
+		expect(sent).toEqual([]);
+		const big = { text: 'ş'.repeat(CADDY_PIECE * 2 + 10) };
+		const how = (await handOver(big, a)) as { staged: string };
+		expect(how.staged).toMatch(/^[a-f0-9]{16}$/);
+		expect(sent.map((s) => s.params.seq)).toEqual([0, 1, 2]);
+		expect(JSON.parse(sent.map((s) => s.params.text as string).join(''))).toEqual(big);
+		// every piece fits a message, counted in bytes
+		for (const s of sent)
+			expect(Buffer.byteLength(JSON.stringify(s.params))).toBeLessThan(1024 * 1024);
+	});
+
+	// audit 2026-12-23: one site Caddy no longer took failed every save of every site
+	it('closes a site Caddy refuses as it once took it, and names a site whose change is refused', async () => {
+		resetRefusedSites();
+		const db = freshDb();
+		createSite(siteInput.parse({ name: 'Good', domains: 'good.test', kind: 'static' }), db);
+		createSite(siteInput.parse({ name: 'Old', domains: 'old.test', kind: 'static' }), db);
+		const panel = { domain: null, port: 3900, tls: false };
+		let refuses: string | null = null;
+		const loaded: string[] = [];
+		const a = {
+			call: ((op: string, params: { config?: unknown }) => {
+				const json = JSON.stringify(params.config ?? {});
+				const bad =
+					refuses !== null &&
+					new RegExp(
+						`"@id":"site-${refuses}","match":[^}]*}\\],"handle":\\[\\{"handler":"(?!static_response)`
+					).test(json);
+				if (op === 'caddy.config.load') {
+					if (bad)
+						return Promise.reject(
+							new AgentError('bad_request', 'caddy rejected the config: unknown field')
+						);
+					loaded.push(json);
+					return Promise.resolve({ ok: true, warnings: [] });
+				}
+				if (op === 'caddy.config.check')
+					return Promise.resolve(bad ? { ok: false, error: 'unknown field' } : { ok: true });
+				return Promise.resolve({ ok: true, removed: 0 });
+			}) as never
+		};
+		// everything is taken: remembered as accepted
+		await loadSites(db, panel, [], a);
+		expect(refusedSiteIds()).toEqual([]);
+		// Caddy was updated and no longer takes the site "old" as it is
+		refuses = 'old';
+		const r = await loadSites(db, panel, [], a);
+		expect(refusedSiteIds()).toEqual(['old']);
+		const routes = (
+			r.cfg as { apps: { http: { servers: { atc: { routes: Record<string, unknown>[] } } } } }
+		).apps.http.servers.atc.routes;
+		expect(routes.find((x) => x['@id'] === 'site-old')).toMatchObject({
+			handle: [{ handler: 'static_response', status_code: 503 }]
+		});
+		expect(JSON.stringify(routes.find((x) => x['@id'] === 'site-good'))).toContain('file_server');
+		tellUnreadableRules(db);
+		expect(openAlertCount(db)).toBe(1);
+		// known by now: the next save of another site loads at once, without looking again
+		const before = loaded.length;
+		await loadSites(db, panel, [], a);
+		expect(loaded.length).toBe(before + 1);
+		// a site that is refused after a change is the change: the error names it, nothing is closed
+		createSite(siteInput.parse({ name: 'Fresh', domains: 'fresh.test', kind: 'static' }), db);
+		refuses = 'fresh';
+		resetRefusedSites();
+		await expect(loadSites(db, panel, [], a)).rejects.toThrow('site "fresh": unknown field');
+		expect(refusedSiteIds()).toEqual([]);
 	});
 
 	// audit 2026-12-23: after five tries in two minutes the load was given up and nobody was told

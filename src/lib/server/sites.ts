@@ -10,7 +10,10 @@ import { lookForCloudflare, provenProxies, trustedRanges } from '#lib/server/tru
 import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { createHash, randomBytes } from 'node:crypto';
 import { agent } from '#lib/server/agent/client.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import { APP_TARGET, readSiteRules } from '#lib/server/site-rules.js';
 import {
 	generateCaddyConfig,
@@ -458,12 +461,22 @@ export function toCaddySites(
 	return out;
 }
 
+/** The sites as Caddy's config is made from them. */
+export function caddySites(db: Db = getDb()): CaddySite[] {
+	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
+	return toCaddySites(listSites(db), apps, siteAccess(db));
+}
+
 export function buildCaddyConfig(
 	db: Db = getDb(),
-	panel: PanelSite = panelSite()
+	panel: PanelSite = panelSite(),
+	/** `only`: the panel and this site alone; `closed`: sites that answer 503 instead. */
+	pick: { only?: string; closed?: ReadonlySet<string>; sites?: CaddySite[] } = {}
 ): Record<string, unknown> {
-	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
 	const routing = panelRouting(db);
+	const sites = (pick.sites ?? caddySites(db))
+		.filter((s) => pick.only === undefined || s.id === pick.only)
+		.map((s) => (pick.closed?.has(s.id) ? { ...s, closed: true } : s));
 	return generateCaddyConfig(
 		{
 			...panel,
@@ -473,7 +486,7 @@ export function buildCaddyConfig(
 			twin: panel.twin === undefined ? panelTwin(panel.domain, routing.canonical) : panel.twin,
 			https: panel.https ?? routing.https
 		},
-		toCaddySites(listSites(db), apps, siteAccess(db)),
+		sites,
 		loadedCerts(db),
 		{ trusted: trustedRanges(db), proven: provenProxies(db), uploaded: uploadedFor(db) }
 	);
@@ -508,6 +521,19 @@ export const unreadableRules = (db: Db = getDb()): string[] =>
 export function tellUnreadableRules(db: Db = getDb()): void {
 	const ids = unreadableRules(db);
 	try {
+		for (const [id, r] of refusedSites) {
+			if (ids.includes(id)) continue;
+			fire(
+				'site.rules',
+				id,
+				{
+					severity: 'critical',
+					title: say('site_refused', { site: id }),
+					body: say('site_refused_body', { error: r.error })
+				},
+				{ db }
+			);
+		}
 		for (const id of ids) {
 			log.error({ site: id }, 'the rules of a site cannot be read: it answers 503');
 			fire(
@@ -521,9 +547,134 @@ export function tellUnreadableRules(db: Db = getDb()): void {
 				{ db }
 			);
 		}
-		resolveMissing('site.rules', ids, (id) => say('site_rules_readable', { site: id }), { db });
+		resolveMissing(
+			'site.rules',
+			[...ids, ...refusedSites.keys()],
+			(id) => say('site_rules_readable', { site: id }),
+			{ db }
+		);
 	} catch (err) {
 		log.warn({ err }, 'unreadable site rules not announced');
+	}
+}
+
+/** What one message to the agent may hold of a config or of certificates (it takes 1 MiB). */
+export const CADDY_PIECE = 200 * 1024;
+
+/** `items` in groups whose sizes add up to no more than a piece (always at least one group). */
+function batches<T>(items: readonly T[], size: (item: T) => number): T[][] {
+	const out: T[][] = [];
+	let now: T[] = [];
+	let sum = 0;
+	for (const item of items) {
+		if (sum + size(item) > CADDY_PIECE && now.length > 0) {
+			out.push(now);
+			now = [];
+			sum = 0;
+		}
+		now.push(item);
+		sum += size(item);
+	}
+	return [...out, now];
+}
+
+/**
+ * A config as a call's parameters: whole when it fits one message, else handed over in pieces
+ * first. All sites are one config; past 1 MiB no site could be saved, switched off or removed any
+ * more, and a container whose address changed kept its old one (audit 2026-12-23).
+ */
+export async function handOver(
+	cfg: Record<string, unknown>,
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<{ config: Record<string, unknown> } | { staged: string }> {
+	const json = JSON.stringify(cfg);
+	// characters, not bytes: a character is three bytes at most, and a piece stays under the limit
+	if (json.length <= CADDY_PIECE) return { config: cfg };
+	const id = randomBytes(8).toString('hex');
+	for (let seq = 0; seq * CADDY_PIECE < json.length; seq++)
+		await a.call(
+			'caddy.config.part',
+			{ id, seq, text: json.slice(seq * CADDY_PIECE, (seq + 1) * CADDY_PIECE) },
+			{ timeoutMs: 30_000 }
+		);
+	return { staged: id };
+}
+
+/**
+ * Sites Caddy refuses in the very form it once took (after an update of Caddy, or a restore onto
+ * another version), by id: they answer 503 until they are changed, so that the other sites can
+ * still be saved. One refused site used to fail every save of every site, with an error that read
+ * as if the site being saved were at fault (audit 2026-12-23).
+ */
+const refusedSites = new Map<string, { hash: string; error: string }>();
+export const refusedSiteIds = (): string[] => [...refusedSites.keys()];
+export const resetRefusedSites = (): void => refusedSites.clear();
+const siteHash = (s: CaddySite): string =>
+	createHash('sha256').update(JSON.stringify(s)).digest('hex').slice(0, 24);
+const isRefusal = (e: unknown): boolean =>
+	e instanceof AgentError && e.code === 'bad_request' && e.message.includes('caddy rejected');
+
+/** Each site alone with the panel: the ones Caddy does not take, with its words. */
+async function sitesCaddyRefuses(
+	db: Db,
+	panel: PanelSite,
+	sites: CaddySite[],
+	a: Pick<typeof agent, 'call'>
+): Promise<{ id: string; error: string }[]> {
+	const out: { id: string; error: string }[] = [];
+	for (const s of sites) {
+		if (!s.enabled || s.closed) continue;
+		const cfg = buildCaddyConfig(db, panel, { only: s.id, sites });
+		const r = await a.call('caddy.config.check', await handOver(cfg, a), { timeoutMs: 90_000 });
+		if (!r.ok) out.push({ id: s.id, error: r.error ?? '' });
+	}
+	return out;
+}
+
+/**
+ * Loads the config of all sites. When Caddy refuses it, the sites are tried one by one: a site
+ * that is refused as it was last accepted is closed and told about, and the load goes on without
+ * it; one that changed since is the change being saved, and the error names it.
+ */
+export async function loadSites(
+	db: Db,
+	panel: PanelSite,
+	files: { name: string; cert: string; key: string }[],
+	a: Pick<typeof agent, 'call'> = agent
+): Promise<{ cfg: Record<string, unknown>; warnings: string[] }> {
+	const sites = caddySites(db);
+	const hashes = new Map(sites.map((s) => [s.id, siteHash(s)]));
+	// a site that was changed or removed gets a new try
+	for (const [id, r] of refusedSites) if (hashes.get(id) !== r.hash) refusedSites.delete(id);
+	const accept = (): void => {
+		const now = Object.fromEntries([...hashes].filter(([id]) => !refusedSites.has(id)));
+		const before = getSetting('caddy_accepted', db) ?? {};
+		for (const id of refusedSites.keys()) if (before[id]) now[id] = before[id];
+		if (JSON.stringify(now) !== JSON.stringify(before)) setSetting('caddy_accepted', now, db);
+	};
+	const cfg = buildCaddyConfig(db, panel, { sites, closed: new Set(refusedSites.keys()) });
+	try {
+		const warnings = await sendCaddy(cfg, files, a);
+		accept();
+		return { cfg, warnings };
+	} catch (err) {
+		if (!isRefusal(err)) throw err;
+		const bad = await sitesCaddyRefuses(db, panel, sites, a).catch(() => []);
+		if (bad.length === 0) throw err;
+		const accepted = getSetting('caddy_accepted', db) ?? {};
+		const changed = bad.find((b) => accepted[b.id] !== hashes.get(b.id));
+		if (changed) throw new AgentError('bad_request', `site "${changed.id}": ${changed.error}`);
+		for (const b of bad) {
+			refusedSites.set(b.id, { hash: hashes.get(b.id) ?? '', error: b.error.slice(0, 500) });
+			log.error(
+				{ site: b.id, error: b.error },
+				'caddy refuses a site it took before: it answers 503'
+			);
+		}
+		const without = buildCaddyConfig(db, panel, { sites, closed: new Set(refusedSites.keys()) });
+		const warnings = await sendCaddy(without, files, a);
+		accept();
+		return { cfg: without, warnings };
 	}
 }
 
@@ -539,8 +690,10 @@ export async function sendCaddy(
 	files: { name: string; cert: string; key: string }[],
 	a: Pick<typeof agent, 'call'> = agent
 ): Promise<string[]> {
-	await a.call('caddy.certs.sync', { files, prune: false }, { timeoutMs: 30_000 });
-	const r = await a.call('caddy.config.load', { config: cfg }, { timeoutMs: 60_000 });
+	// several messages where one would be too large: each holds a megabyte
+	for (const batch of batches(files, (f) => f.cert.length + f.key.length + 200))
+		await a.call('caddy.certs.sync', { files: batch, prune: false }, { timeoutMs: 30_000 });
+	const r = await a.call('caddy.config.load', await handOver(cfg, a), { timeoutMs: 60_000 });
 	// left for the next load when it fails: a file too many harms nothing
 	await a
 		.call('caddy.certs.prune', { keep: files.map((f) => f.name) }, { timeoutMs: 30_000 })
@@ -568,11 +721,10 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	// the config is made: the config and the files come from the same certificates then
 	ensureWildcards(() => applyCaddy(db, panel), db);
 	const files = keptCerts(db);
-	const cfg = buildCaddyConfig(db, panel);
-	lastAppliedCaddyConfig = cfg;
+	lastAppliedCaddyConfig = buildCaddyConfig(db, panel);
 	if (fake()) return [];
-	const warnings = await sendCaddy(cfg, files);
-	const r = { warnings };
+	const r = await loadSites(db, panel, files);
+	lastAppliedCaddyConfig = r.cfg;
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	tellUnreadableRules(db);
