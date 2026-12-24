@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diagnose } from './deploy-diagnosis.js';
+import { diagnose, failsAgain } from './deploy-diagnosis.js';
 
 describe('diagnose', () => {
 	it('names the missing variable', () => {
@@ -72,5 +72,18 @@ describe('diagnose', () => {
 
 	it('says nothing when it does not know', () => {
 		expect(diagnose('step "build" failed')).toBeNull();
+	});
+});
+
+// audit 2026-12-23: which failed builds are worth another try
+describe('failsAgain', () => {
+	it('knows an error of the code from a host that did not answer', () => {
+		expect(failsAgain('Type error: Property "id" does not exist')).toBe(true);
+		expect(failsAgain("Module not found: Can't resolve './cart'")).toBe(true);
+		expect(failsAgain('npm error code ECONNRESET')).toBe(false);
+		expect(failsAgain('GET https://registry.example/x 503 Service Unavailable')).toBe(false);
+		// both in one output: the host may be the cause of the rest
+		expect(failsAgain('ETIMEDOUT\nerror TS2307: Cannot find module')).toBe(false);
+		expect(failsAgain('')).toBe(false);
 	});
 });

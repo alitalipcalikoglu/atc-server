@@ -389,6 +389,119 @@ describe('runDeploy', () => {
 		expect(third.unfinished).toBeUndefined();
 	});
 
+	// audit 2026-12-23: every failed build ran three times, a type error as much as a host that
+	// did not answer
+	it('tries a build again for a host that did not answer, not for an error in the code', async () => {
+		const builds = async (line: string) => {
+			const db = freshDb();
+			const row = createApp(
+				appInput.parse({
+					name: 'Shop',
+					source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+					script: 'index.js'
+				}),
+				db
+			);
+			const { agent, calls } = fakeAgent({ stepFail: 'build', says: { build: [line] } });
+			const out = await runDeploy(
+				row,
+				{ kind: 'git', actor: 'admin' },
+				{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+			);
+			expect(out.status).toBe('failed');
+			return calls
+				.filter((c) => c.op === 'job.runSteps')
+				.flatMap((c) => (c.params as { steps: { name: string }[] }).steps)
+				.filter((step) => step.name === 'build').length;
+		};
+		expect(await builds("src/cart.ts(3,1): error TS2322: Type 'string' is not assignable")).toBe(1);
+		expect(await builds("Error: Cannot find module 'left-pad'")).toBe(1);
+		expect(await builds('FATAL ERROR: Reached heap limit - JavaScript heap out of memory')).toBe(1);
+		expect(await builds('request to https://fonts.example/x failed, reason: ETIMEDOUT')).toBe(3);
+		// nothing the panel knows: tried again, as before
+		expect(await builds('the build tool exited')).toBe(3);
+	});
+
+	// audit 2026-12-23: an app without a chosen version ran with the panel's Node file, which a
+	// panel update replaces
+	it("gives an app without a Node version the panel's one of that moment, and keeps it", async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const d = (pinNode: string, agent: AgentLike) => ({
+			agent,
+			db,
+			fetch: okFetch,
+			now,
+			arch: 'x64' as const,
+			nodeExec: '/opt/node',
+			pinNode,
+			settleMs: 0
+		});
+		const first = fakeAgent();
+		expect(
+			(await runDeploy(row, { kind: 'git', actor: 'a' }, d('v22.11.0', first.agent))).status
+		).toBe('ok');
+		expect(getApp('shop', db)!.nodeVersion).toBe('v22.11.0');
+		expect(first.calls.find((c) => c.op === 'pm2.start')?.params).toMatchObject({
+			interpreter: '/opt/atc-server/runtimes/node-v22.11.0-linux-x64/bin/node'
+		});
+		// the panel was updated to another Node: the app stays where it is
+		const later = fakeAgent();
+		await runDeploy(
+			getApp('shop', db)!,
+			{ kind: 'git', actor: 'a' },
+			{ ...d('v24.1.0', later.agent), now: () => new Date('2026-12-14T16:00:00Z') }
+		);
+		expect(getApp('shop', db)!.nodeVersion).toBe('v22.11.0');
+		expect(later.calls.find((c) => c.op === 'pm2.start')?.params).toMatchObject({
+			interpreter: '/opt/atc-server/runtimes/node-v22.11.0-linux-x64/bin/node'
+		});
+	});
+
+	it("goes on with the panel's Node when its version cannot be installed", async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const { agent, calls } = fakeAgent();
+		const call = agent.call;
+		agent.call = ((op: string, params: { path?: string }, o?: unknown) =>
+			op === 'runtime.install' || (op === 'fs.stat' && params.path?.includes('/runtimes/'))
+				? Promise.reject(new Error('no route to host'))
+				: (call as (...a: unknown[]) => Promise<unknown>)(op, params, o)) as never;
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'a' },
+			{
+				agent,
+				db,
+				fetch: okFetch,
+				now,
+				arch: 'x64',
+				nodeExec: '/opt/node',
+				pinNode: 'v22.11.0',
+				settleMs: 0
+			}
+		);
+		expect(out.status).toBe('ok');
+		expect(getApp('shop', db)!.nodeVersion).toBeNull();
+		expect(calls.find((c) => c.op === 'pm2.start')?.params).toMatchObject({
+			interpreter: '/opt/node'
+		});
+	});
+
 	it('clones, runs the recipe, switches, starts and records the deploy', async () => {
 		const db = freshDb();
 		const row = createApp(

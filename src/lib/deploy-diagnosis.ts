@@ -82,3 +82,22 @@ export function diagnose(log: string, error: string | null = null): Diagnosis | 
 	}
 	return null;
 }
+
+/** What a host that did not answer for a moment leaves in a build's output. */
+const NETWORK =
+	/ETIMEDOUT|ECONNRESET|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|ENETUNREACH|socket hang up|fetch failed|network (?:error|timeout)|\b50[0234]\b[^\n]{0,40}(?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)/i;
+/** What the code itself is wrong about: the same at every try. */
+const IN_THE_CODE =
+	/error TS\d+|Type error:|SyntaxError|ReferenceError|TypeError:|ERR_MODULE_NOT_FOUND|Module not found|Can't resolve '|Could not resolve "|Failed to compile|is not exported (?:by|from)|Unexpected token/;
+
+/**
+ * Whether a build that failed with this output would fail the same way at the next try: an error
+ * in the code or a cause the rules above know (a missing variable or module, the lock file, no
+ * memory, no room). A build is tried again for hosts that did not answer; a type error ran the
+ * whole build three times and showed up three times later (audit 2026-12-23). Output that names
+ * a network trouble is tried again whatever else it says, and so is output that says nothing known.
+ */
+export function failsAgain(output: string): boolean {
+	if (NETWORK.test(output)) return false;
+	return IN_THE_CODE.test(output) || diagnose(output) !== null;
+}

@@ -1,7 +1,9 @@
 [Unit]
 Description=PM2 process manager for ATC Server hosted apps
 Documentation=https://pm2.keymetrics.io/
-After=network.target
+# the apps start after what they connect to, where it is installed (a unit that is not there
+# orders nothing): an app that tried its database once at boot stayed down
+After=network.target docker.service postgresql.service mariadb.service mysql.service redis-server.service redis.service valkey-server.service valkey.service mongod.service
 
 [Service]
 Type=forking

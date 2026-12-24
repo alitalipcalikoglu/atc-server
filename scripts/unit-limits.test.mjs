@@ -63,6 +63,13 @@ test('hosted apps write no core dumps unless the admin asks for them', () => {
 	assert.doesNotMatch(unit('pm2-root.service'), /^LimitCORE=infinity$/m);
 });
 
+// audit 2026-12-23: after a reboot every app started before Docker and the databases were up
+test('hosted apps start after Docker and the database services', () => {
+	const after = /^After=(.*)$/m.exec(unit('pm2-root.service'))[1].split(' ');
+	for (const name of ['network.target', 'docker.service', 'postgresql.service', 'mariadb.service'])
+		assert.ok(after.includes(name), name);
+});
+
 // what comes back by itself after a crash: the panel, the agent, pm2 and Caddy
 test('every unit of the product is started again after a failure', () => {
 	assert.match(unit('atc-panel.service'), /^Restart=always$/m);

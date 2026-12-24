@@ -4,6 +4,7 @@
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { basename, dirname } from 'node:path';
+import { failsAgain } from '#lib/deploy-diagnosis.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
@@ -67,11 +68,50 @@ export type DeployDeps = {
 	now: () => Date;
 	arch: string;
 	nodeExec: string;
+	/**
+	 * The Node version an app without a chosen one is given at its deploy (the panel's own at that
+	 * moment); null leaves such an app on the panel's Node file.
+	 */
+	pinNode?: string | null;
 	/** How long a started process must stay online before the deploy counts as started (default 3 s). */
 	settleMs?: number;
 	/** Saves the app's databases before the steps run (deploy-db.ts). */
 	saveDatabases: typeof saveDatabases;
 };
+/**
+ * An app nobody chose a Node version for ran with the panel's own Node file, which a panel update
+ * replaces: the next start or deploy moved the app to another major version unannounced, and
+ * modules built for the old one no longer loaded (audit 2026-12-23). Such an app is given the
+ * panel's version of this moment as its own, from the copies under runtimes/, and keeps it until
+ * someone picks another. Where the copy cannot be had (no way out to the download host) nothing
+ * is written and the deploy goes on as it always did.
+ */
+async function pinnedNode(
+	row: AppRow,
+	d: DeployDeps,
+	emit: (line: string) => void,
+	signal?: AbortSignal
+): Promise<AppRow> {
+	const version = d.pinNode;
+	if (row.nodeVersion || !version || !/^v\d+\.\d+\.\d+$/.test(version)) return row;
+	const pinned = { ...row, nodeVersion: version };
+	try {
+		const bin = nodeBinFor(pinned, d.arch, d.nodeExec);
+		if (!(await d.agent.call('fs.stat', { path: bin }).catch(() => null))) {
+			emit(`-- no Node version is chosen: installing ${version}, the one this app keeps`);
+			await d.agent.call('runtime.install', { version }, { timeoutMs: 15 * 60_000, signal });
+		}
+		d.db.update(app).set({ nodeVersion: version }).where(eq(app.id, row.id)).run();
+		emit(`-- Node ${version} is this app's version from now on; panel updates do not change it`);
+		return pinned;
+	} catch (e) {
+		emit(
+			`-- Node ${version} could not be installed (${e instanceof Error ? e.message : String(e)}): the panel's own Node is used`
+		);
+		return row;
+	}
+}
+
 /** `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy. */
 /** `resume`: the files are ready, only the start was missing (see deploy-recovery.ts). */
 export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore' | 'resume';
@@ -315,6 +355,8 @@ export function makeStepRunner(ctx: {
 	): Promise<string | null> => {
 		if (steps.length === 0) return null;
 		let commitLine: string | null = null;
+		/** The end of what the build wrote: whether another try can end differently is read there. */
+		const built: string[] = [];
 		const r = await ctx.agent.call(
 			'job.runSteps',
 			{
@@ -335,6 +377,10 @@ export function makeStepRunner(ctx: {
 					if (event === 'log') {
 						const l = data as { step: string; stream: string; line: string };
 						ctx.emit(l.stream === 'sys' ? l.line : `[${l.step}] ${l.line}`);
+						if (l.step === 'build' && l.stream !== 'sys') {
+							built.push(l.line);
+							if (built.length > 400) built.shift();
+						}
 						if ((l.step === 'commit' || l.step === INSPECT_STEP) && l.stream === 'out')
 							commitLine = (commitLine ?? '') + l.line.trim();
 					} else if (event === 'progress') {
@@ -356,7 +402,8 @@ export function makeStepRunner(ctx: {
 				failed.status === 'failed' &&
 				tries < BUILD_TRIES &&
 				!ctx.signal?.aborted &&
-				at >= 0
+				at >= 0 &&
+				!failsAgain(built.join('\n'))
 			) {
 				ctx.emit(
 					m.deploy_build_retry({
@@ -815,6 +862,8 @@ export async function runDeploy(
 		now: () => new Date(),
 		arch: process.arch === 'arm64' ? 'arm64' : 'x64',
 		nodeExec: process.execPath,
+		// tests name the Node file themselves and pin nothing unless they say so
+		pinNode: deps.nodeExec ? null : process.version,
 		saveDatabases,
 		...deps
 	};
@@ -868,6 +917,7 @@ export async function runDeploy(
 		.returning({ id: deploy.id })
 		.all();
 	const id = inserted.id;
+	row = await pinnedNode(row, d, emit, opts.signal);
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
 	// the app's own variables are added for the recipe: builds and migrations read them too
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
