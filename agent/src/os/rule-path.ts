@@ -57,7 +57,10 @@ export const chainOf = (table: string, name: string): string =>
 const ENDS = new Set(['ACCEPT', 'DROP', 'REJECT']);
 /** Interfaces nothing from the internet comes in on: the server itself, its containers, other tunnels. */
 const INSIDE = /^(lo$|docker|br-|virbr|veth|tailscale|zt|tun|tap|wg)/;
-export const isInside = (iface: string): boolean => iface !== VPN_INTERFACE && INSIDE.test(iface);
+export const isInside = (iface: string): boolean =>
+	INSIDE.test(iface) &&
+	// `wg+` stands for every interface that begins so, the VPN among them
+	!(iface.endsWith('+') ? VPN_INTERFACE.startsWith(iface.slice(0, -1)) : iface === VPN_INTERFACE);
 const fromInside = (when: readonly string[]): boolean =>
 	when.some((w, i) => w === '-i' && when[i - 1] !== '!' && isInside(when[i + 1] ?? ''));
 

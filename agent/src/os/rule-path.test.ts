@@ -57,7 +57,18 @@ describe('the way to the rules of the firewall', () => {
 		'-p tcp -m tcp --dport 5432 --tcp-flags FIN,SYN,RST,ACK SYN -j ACCEPT',
 		'-p tcp -m tcp --dport 5432 -m limit --limit 5/sec -j ACCEPT',
 		'! -s 192.0.2.7/32 -p tcp -m tcp --dport 5432 -j ACCEPT',
-		'-d 198.51.100.4/32 -p tcp -m tcp --dport 5432 -j ACCEPT'
+		'-d 198.51.100.4/32 -p tcp -m tcp --dport 5432 -j ACCEPT',
+		// options with two values hid the target of the rule
+		'-p tcp -m set ! --match-set blocked src -m tcp --dport 5432 -j ACCEPT',
+		'-p tcp -m set --match-set ports dst -j ACCEPT',
+		'-p tcp -m tcp --tcp-flags RST NONE -j ACCEPT',
+		'-p tcp -m socket --transparent -j ACCEPT',
+		'-p tcp -m comment --comment -j -m tcp --dport 5432 -j ACCEPT',
+		// raw rules can leave a connection untracked: not only a later packet of one let in before
+		'-m conntrack --ctstate RELATED,ESTABLISHED,UNTRACKED -j ACCEPT',
+		'-i wg+ -j ACCEPT',
+		'-i wg+ -m limit --limit 5/sec -j ACCEPT',
+		'-i + -j ACCEPT'
 	])('is open when "%s" comes before it', (rule) => {
 		expect(host(first(rule))).toBe('open');
 		expect(host(first(rule, 'ufw-before-input'))).toBe('open');
@@ -68,6 +79,7 @@ describe('the way to the rules of the firewall', () => {
 		'-s 192.0.2.7/32 -j ACCEPT',
 		'-p tcp -m tcp --dport 22 -j ACCEPT',
 		'-i docker0 -j ACCEPT',
+		'-i docker+ -j ACCEPT',
 		'-i docker0 -m limit --limit 5/sec -j ACCEPT',
 		'-m state --state RELATED,ESTABLISHED -j ACCEPT',
 		'-m conntrack --ctstate INVALID -j DROP',

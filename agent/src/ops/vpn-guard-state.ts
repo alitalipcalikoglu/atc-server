@@ -28,46 +28,79 @@ type Rule = {
 const PASSES = new Set(['ACCEPT', 'RETURN', 'ufw-user-limit-accept']);
 const DROPS = new Set(['DROP', 'REJECT']);
 
-const LATER = new Set(['RELATED', 'ESTABLISHED', 'INVALID', 'UNTRACKED']);
+const LATER = new Set(['RELATED', 'ESTABLISHED', 'INVALID']);
 /** Conditions on who sends: an address range, a hardware address. */
 const SOURCES = new Set(['--src-range', '--mac-source']);
+
+/** The conditions of a rule, each with all its values, and where it sends the packet. */
+function readRule(w: readonly string[]): { when: [not: boolean, string, string[]][]; to: string } {
+	const when: [boolean, string, string[]][] = [];
+	let not = false;
+	for (let i = 2; i < w.length;) {
+		const key = w[i++]!;
+		if (key === '!') {
+			not = true;
+			continue;
+		}
+		if (key === '-j' || key === '-g') return { when, to: w[i] ?? '' };
+		// a comment is one word, whatever it looks like
+		if (key === '--comment') i++;
+		else {
+			const values: string[] = [];
+			while (i < w.length && w[i] !== '!' && !w[i]!.startsWith('-')) values.push(w[i++]!);
+			when.push([not, key, values]);
+		}
+		not = false;
+	}
+	return { when, to: '' };
+}
 
 function parseRule(line: string, path: GuardPath): Rule | null {
 	const w = ruleWords(line);
 	if (w[0] !== '-A') return null;
-	const rule: Rule = { target: '', partial: false, later: false };
-	for (let i = 2; i < w.length; i++) {
-		const not = w[i] === '!';
-		if (not) i++;
-		const key = w[i];
-		const value = w[++i] ?? '';
-		if (key === '-i') rule[not ? 'notIface' : 'iface'] = value;
-		else if (not) rule.partial = true;
-		else if (key === '-j') {
-			rule.target = value;
-			break;
-		} else if (key === '-s') rule.from = value.replace(/\/32$/, '');
+	const { when, to } = readRule(w);
+	const rule: Rule = { target: to, partial: false, later: false };
+	for (const [not, key, values] of when) {
+		const [value = '', second] = values;
+		if (key === '-i') {
+			const iface = widened(value);
+			if (not) rule.notIface = iface ?? value;
+			else if (iface) rule.iface = iface;
+		} else if (not) rule.partial = true;
+		else if (key === '-s') rule.from = value.replace(/\/32$/, '');
 		else if (key === '-p') rule.proto = value;
-		else if (key === '-m' || key === '--comment') continue;
+		else if (key === '-m') continue;
 		// on Docker's path `--dport` is the container's own port, the published one is `--ctorigdstport`
 		else if (path === 'host' && (key === '--dport' || key === '--dports')) rule.ports = value;
 		else if (path === 'docker' && key === '--ctorigdstport') rule.ports = value;
+		else if (path === 'docker' && key === '--ctdir' && value === 'ORIGINAL') continue;
 		else if (key === '--ctstate' || key === '--state') {
 			const states = value.split(',');
 			// every connection begins as a new one; on Docker's path the guarded ones are also DNAT
 			if (states.includes('NEW') || (path === 'docker' && states.includes('DNAT'))) continue;
 			if (states.every((s) => LATER.has(s))) rule.later = true;
 			else rule.partial = true;
-		} else if (key === '--tcp-flags' && w[i + 1] === 'SYN') i++;
+		}
 		// how `--syn` is listed: the first packet of a connection
-		else if (SOURCES.has(key ?? '')) {
-			// chosen senders, as with `-s`
-			rule.from ??= value;
+		else if (key === '--tcp-flags' && second === 'SYN') continue;
+		else {
 			rule.partial = true;
-		} else if (path === 'docker' && key === '--ctdir' && value === 'ORIGINAL') continue;
-		else rule.partial = true;
+			// chosen senders, as with `-s`
+			if (SOURCES.has(key)) rule.from ??= value;
+		}
 	}
 	return rule;
+}
+
+/**
+ * An interface name with a `+` at its end stands for all that begin so. `wg+` holds the VPN and
+ * nothing from the internet; a shorter one that holds the VPN may hold any: no condition then.
+ */
+function widened(iface: string): string | undefined {
+	if (!iface.endsWith('+')) return iface;
+	const start = iface.slice(0, -1);
+	if (!VPN_INTERFACE.startsWith(start)) return iface;
+	return start.startsWith('wg') ? VPN_INTERFACE : undefined;
 }
 
 const covers = (r: Rule, g: PortGuard): boolean =>

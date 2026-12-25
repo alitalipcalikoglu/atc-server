@@ -42,6 +42,8 @@ describe('a guard in the firewall of the host', () => {
 		'-p tcp -m tcp --dport 18091 -j ACCEPT',
 		'-p tcp -m multiport --dports 443,18000:18100 -j ACCEPT',
 		'-j ACCEPT',
+		// `--set` is true for every packet
+		'-p tcp -m tcp --dport 18091 -m conntrack --ctstate NEW -m recent --set -j ACCEPT',
 		'-i wg0 -p tcp -m tcp --dport 18091 -j ACCEPT',
 		// a device the rule does not let in (any more)
 		'-s 10.88.0.9/32 -i wg0 -p tcp -m tcp --dport 18091 -j ACCEPT'
@@ -54,7 +56,8 @@ describe('a guard in the firewall of the host', () => {
 	it.each([
 		'-s 192.0.2.7/32 -p tcp -m tcp --dport 18091 -j ACCEPT',
 		'-p tcp -m tcp --dport 1809 -j ACCEPT',
-		'-p tcp -m tcp --dport 18091 -m conntrack --ctstate NEW -m recent --set -j ACCEPT'
+		// what ufw writes for a limited port before the rule that lets in: it only counts
+		'-p tcp -m tcp --dport 18091 -m conntrack --ctstate NEW -m recent --set --name DEFAULT --mask 255.255.255.255 --rsource'
 	])('is not called open for the administrator\'s own "%s"', (rule) => {
 		expect(guardState(above(HOST, rule), one, 'host')).toBe('set');
 	});
