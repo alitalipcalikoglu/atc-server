@@ -20,6 +20,7 @@ import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
 import { AGENT_VERSION } from '../version.ts';
 import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { serverMemory } from '../os/memory.ts';
 
 const startedAt = Date.now();
 
@@ -38,15 +39,6 @@ defineOp('agent.ping', async () => {
 		...(undone.length ? { undone } : {})
 	};
 });
-
-function parseMeminfo(text: string): Record<string, number> {
-	const out: Record<string, number> = {};
-	for (const line of text.split('\n')) {
-		const m = /^(\w+):\s+(\d+)\s*kB/.exec(line);
-		if (m) out[m[1]!] = Number(m[2]) * 1024;
-	}
-	return out;
-}
 
 const ARM_IMPLEMENTERS: Record<string, string> = {
 	'41': 'ARM',
@@ -93,11 +85,10 @@ export function cpuModel(fromOs: string | undefined, cpuinfo: string): string {
 
 defineOp('system.info', async () => {
 	const release = osRelease();
-	const [meminfo, cpuinfo] = await Promise.all([
-		readFile('/proc/meminfo', 'utf8').catch(() => ''),
+	const [mem, cpuinfo] = await Promise.all([
+		serverMemory(),
 		readFile('/proc/cpuinfo', 'utf8').catch(() => '')
 	]);
-	const mem = parseMeminfo(meminfo);
 	const uptimeSec = Math.floor(os.uptime());
 	const [l1, l5, l15] = os.loadavg();
 	const cpus = os.cpus();
@@ -115,10 +106,10 @@ defineOp('system.info', async () => {
 		loadavg: [l1 ?? 0, l5 ?? 0, l15 ?? 0],
 		cpu: { model: cpuModel(cpus[0]?.model, cpuinfo), cores: cpus.length },
 		memory: {
-			totalBytes: mem.MemTotal ?? os.totalmem(),
-			availableBytes: mem.MemAvailable ?? os.freemem(),
-			swapTotalBytes: mem.SwapTotal ?? 0,
-			swapFreeBytes: mem.SwapFree ?? 0
+			totalBytes: mem.totalBytes,
+			availableBytes: mem.availableBytes,
+			swapTotalBytes: mem.swapTotalBytes,
+			swapFreeBytes: mem.swapFreeBytes
 		}
 	};
 });
@@ -375,7 +366,7 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			throw e;
 		}
 	} else if (old) {
-		const free = parseMeminfo(await readFile('/proc/meminfo', 'utf8')).MemAvailable ?? 0;
+		const free = (await serverMemory()).availableBytes;
 		if (free < current.usedBytes + SWAP_MARGIN)
 			throw new AgentError(
 				'conflict',

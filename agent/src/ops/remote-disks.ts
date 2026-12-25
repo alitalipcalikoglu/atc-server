@@ -6,7 +6,6 @@
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { notUndone } from '../undone.ts';
-import { totalmem } from 'node:os';
 import { REMOTE_DISKS_DIR } from '../../../src/lib/shared/sensitive-paths.ts';
 import { cleanup } from '../cancel.ts';
 import { randomBytes } from 'node:crypto';
@@ -23,6 +22,7 @@ import { defineOp, type OpContext } from './registry.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { RemoteDisk, RemoteDiskStatus } from '../../../src/lib/shared/agent/ops.ts';
+import { totalMemory } from '../os/memory.ts';
 
 export const DISKS_DIR = REMOTE_DISKS_DIR;
 const CACHE_DIR = REMOTE_DISK_CACHE;
@@ -181,7 +181,7 @@ const MIB = 1024 * 1024;
  * as long, so the floor is the pair that cost nothing. A sixteenth of the server's memory above
  * that, up to 1 GiB.
  */
-export function rcloneMemory(totalBytes = totalmem()): { goMb: number; highMb: number } {
+export function rcloneMemory(totalBytes = totalMemory()): { goMb: number; highMb: number } {
 	const goMb = Math.min(1024, Math.max(256, Math.floor(totalBytes / MIB / 16)));
 	return { goMb, highMb: goMb * 2 };
 }

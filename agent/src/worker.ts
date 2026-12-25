@@ -3,9 +3,10 @@
 // however long it takes, the hosted sites, databases, SSH and the panel itself come first.
 // All workers share WORKER_SLICE, so the memory limit holds for their sum. The slice sits inside
 // system.slice because weights only count between neighbours: next to the services, not above them.
-import { availableParallelism, totalmem } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { setAndRun } from './account-env.ts';
+import { totalMemory } from './os/memory.ts';
 
 export const WORKER_SLICE = 'system-atcworker.slice';
 /**
@@ -18,7 +19,7 @@ export const TASK_SLICE = 'system-atctask.slice';
 const MB = 1024 * 1024;
 
 /** Work on files: what it reads must not push the memory of the running services out of the cache. */
-export const quietMemory = (total = totalmem()): number =>
+export const quietMemory = (total = totalMemory()): number =>
 	Math.round(Math.max(512 * MB, total * 0.25));
 /** Half of the processors, at least one. */
 export const workerCpus = (cpus = availableParallelism()): number =>

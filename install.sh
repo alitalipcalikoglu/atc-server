@@ -296,8 +296,22 @@ BUILD_SECONDS="${ATC_BUILD_SECONDS:-3600}"
 # swap it takes 48 seconds). A server that has less than BUILD_MB of memory and swap to give gets a
 # swap file for as long as the build runs. Not in a container: swap is not a container's to manage.
 BUILD_MB=1536
+# below this an update is not begun where no swap can be made (agent/src/memory-guard.ts)
+UPDATE_MIN_MB=1024
 mem_free_mb() { # memory and swap that can be had, in MB
-	awk '/^(MemAvailable|SwapFree):/ { kb += $2 } END { print int(kb / 1024) }' "${ATC_MEMINFO:-/proc/meminfo}"
+	# in a container meminfo is that of the machine it lies on: its own limit is in the control group
+	# (agent/src/os/memory.ts reads it the same way)
+	local cg="${ATC_CGROUP:-/sys/fs/cgroup}"
+	awk -v max="$(cat "$cg/memory.max" 2>/dev/null)" -v used="$(cat "$cg/memory.current" 2>/dev/null)" \
+		-v smax="$(cat "$cg/memory.swap.max" 2>/dev/null)" -v sused="$(cat "$cg/memory.swap.current" 2>/dev/null)" '
+		$1 == "MemAvailable:" { mem = $2 / 1024 }
+		$1 == "SwapFree:" { swap = $2 / 1024 }
+		$1 ~ /^(active_file|inactive_file|slab_reclaimable)$/ { cache += $2 }
+		END {
+			if (smax ~ /^[0-9]+$/ && (smax - sused) / 1048576 < swap) swap = (smax - sused) / 1048576
+			if (max ~ /^[0-9]+$/ && (max - used + cache) / 1048576 < mem) mem = (max - used + cache) / 1048576
+			print int((mem > 0 ? mem : 0) + (swap > 0 ? swap : 0))
+		}' "${ATC_MEMINFO:-/proc/meminfo}" "$([ -r "$cg/memory.stat" ] && echo "$cg/memory.stat" || echo /dev/null)"
 }
 build_swap() { # build_swap <file>
 	local have want file="$1"
@@ -306,6 +320,10 @@ build_swap() { # build_swap <file>
 	have="$(mem_free_mb)"
 	[ "$have" -lt "$BUILD_MB" ] || return 0
 	if systemd-detect-virt --container --quiet 2>/dev/null; then
+		# an update can wait; one that began here left a server that answered nobody
+		if [ -e "$APP_DIR/current" ] && [ "$have" -lt "$UPDATE_MIN_MB" ]; then
+			die "güncelleme başlatılmadı: $have MB bellek boş, en az $UPDATE_MIN_MB MB gerekiyor ve kapsayıcıda takas alanı açılamaz. Başlasaydı sunucu kilitlenebilirdi. Sunucuya bellek ekleyin ya da bir uygulamayı durdurup yeniden deneyin."
+		fi
 		log "uyarı: bellek dar ($have MB boş) ve kapsayıcıda takas alanı açılamaz; derleme belleğe sığmayabilir"
 		return 0
 	fi

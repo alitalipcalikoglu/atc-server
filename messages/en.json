@@ -5825,6 +5825,7 @@
 	"server_self_care_bad": "problems found",
 	"agent_error_busy": "Too many heavy operations are waiting on the server. Try again in a few seconds.",
 	"agent_error_dead_disk": "{path}: the disk this path is on does not answer. A network disk or a mount may have dropped; fix the connection or unmount the disk, then try again. Other work on the server is not affected.",
+	"agent_error_no_memory": "The server has too little memory for this work: {free} free, at least {need} needed ({total} in all). It could have made the server stop answering, so it was not started. Stop an app or a container, or give the server more memory, then try again.",
 	"agent_error_no_space": "The disk has no room for this work ({path}): {free} free, at least {need} needed. It was not started, or was stopped, so that the server does not lock up. See what takes the space in the Disk box on the home page and free some.",
 	"agent_error_no_inodes": "The disk has almost no file entries (inodes) left ({path}): no new file can be made even with free space. The work was not started, or was stopped, so that the server does not lock up. Make room by deleting folders with many small files (old releases, node_modules, caches); Server › Disks shows the share in use.",
 	"disk_use_open": "What takes the space…",

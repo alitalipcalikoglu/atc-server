@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.63.2] - 2026-12-25
+
+### Düzeltilenler
+
+- **Belleği dolu sunucunun kilitlenmesi.** Bellek yetmeyecekken panel güncellemesi yine de başlıyor, sunucu dakikalarca yanıt vermeyebiliyordu. Artık panel güncellemesi, uygulama derlemesi ve yeni kapsayıcı, yeterli bellek yoksa hiç başlamaz; panel ne kadar boş yer olduğunu, ne kadar gerektiğini ve ne yapabileceğinizi söyler. Durdurma, silme ve geri dönme engellenmez.
+- **Yanlış bellek göstergesi.** Bellek sınırı olan bir kapsayıcıda (LXC gibi) panel, sunucunun kendi sınırını değil ana makinenin belleğini gösteriyordu. Bu yüzden bellek uyarısı da zamanında gelmiyordu.
+
 ## [1.63.1] - 2026-12-25
 
 ### Güvenlik

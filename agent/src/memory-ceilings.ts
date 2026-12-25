@@ -10,8 +10,8 @@
 // unit also holds its terminals, and a ceiling there would end somebody's shell; the agent watches
 // itself instead and starts again, while nothing runs if it can wait for that.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { totalmem } from 'node:os';
 import { exec } from './exec.ts';
+import { totalMemory } from './os/memory.ts';
 
 const MB = 1024 * 1024;
 const clamp = (n: number, low: number, high: number): number =>
@@ -54,7 +54,7 @@ export const dropIn = (c: Ceilings['panel'], totalBytes: number): string =>
 export async function writePanelCeiling(
 	o: { totalBytes?: number; dir?: string; reload?: () => Promise<unknown> } = {}
 ): Promise<boolean> {
-	const total = o.totalBytes ?? totalmem();
+	const total = o.totalBytes ?? totalMemory();
 	const file = `${o.dir ?? '/etc/systemd/system'}/${PANEL_DROP_IN}`;
 	const text = dropIn(ceilingsFor(total).panel, total);
 	if ((await readFile(file, 'utf8').catch(() => null)) === text) return false;
@@ -80,7 +80,7 @@ export function watchOwnMemory(o: {
 	rss?: () => number;
 	everyMs?: number;
 }): () => void {
-	const ceilings = o.ceilings ?? ceilingsFor(totalmem()).agent;
+	const ceilings = o.ceilings ?? ceilingsFor(totalMemory()).agent;
 	const rss = o.rss ?? (() => process.memoryUsage.rss());
 	let soft = 0;
 	let hard = 0;

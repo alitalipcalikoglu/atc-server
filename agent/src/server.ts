@@ -1,6 +1,7 @@
 // Unix-socket server: NDJSON framing, per-request validation, dispatch to ops.
 import { onLiveDisk } from './disk-alive.ts';
 import { diskVerdict, guardDisk, type Guard } from './disk-guard.ts';
+import { guardMemory } from './memory-guard.ts';
 import { dockerRoot } from './ops/docker-engine.ts';
 import { createServer, type Server, type Socket } from 'node:net';
 import { chmod, chown, mkdir, rm } from 'node:fs/promises';
@@ -196,6 +197,7 @@ export async function handleLine(
 	const started = process.hrtime.bigint();
 	let guard: Guard | null = null;
 	try {
+		await guardMemory(op, p.data as never);
 		guard = await guardDisk(op, p.data as never, () => ac.abort(), {
 			docker: async () => [await dockerRoot(), '/var/lib/containerd']
 		});

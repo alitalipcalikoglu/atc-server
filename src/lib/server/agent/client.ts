@@ -1,4 +1,5 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
+import { formatBytes } from '#lib/format.js';
 import { noSpaceText } from '#lib/server/room.js';
 import { pageReadSignal } from '#lib/server/page-read.js';
 import { createConnection, type Socket } from 'node:net';
@@ -43,6 +44,19 @@ function spaceText(detail: unknown): string | null {
 		free: d.free,
 		need: d.need,
 		...(d.tight === 'inodes' ? { tight: 'inodes' as const } : {})
+	});
+}
+
+/** The agent did not begin work the server has too little memory for (agent/src/memory-guard.ts). */
+export function memoryText(detail: unknown): string | null {
+	const d = (detail as { memory?: { free?: unknown; need?: unknown; total?: unknown } } | null)
+		?.memory;
+	if (typeof d?.free !== 'number' || typeof d.need !== 'number' || typeof d.total !== 'number')
+		return null;
+	return m.agent_error_no_memory({
+		free: formatBytes(d.free),
+		need: formatBytes(d.need),
+		total: formatBytes(d.total)
 	});
 }
 
@@ -179,7 +193,8 @@ class AgentClient {
 						? busyText(frame.data.error.detail)
 						: frame.data.error.code === 'no_space'
 							? (spaceText(frame.data.error.detail) ?? frame.data.error.message)
-							: (resourceBusyText(frame.data.error.detail) ??
+							: (memoryText(frame.data.error.detail) ??
+								resourceBusyText(frame.data.error.detail) ??
 								deadDiskText(frame.data.error.detail) ??
 								signatureText(frame.data.error.detail) ??
 								frame.data.error.message),

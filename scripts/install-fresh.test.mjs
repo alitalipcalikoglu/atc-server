@@ -317,7 +317,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 				'bash',
 				[
 					'-c',
-					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
+					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\nUPDATE_MIN_MB=1024\nAPP_DIR=${dir}/app\ndie() { echo "DIE $*"; exit 7; }\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
 					file
 				],
 				{
@@ -326,11 +326,12 @@ test('a server short of memory gets a swap file for the build, and only for the 
 						...process.env,
 						...env,
 						ATC_MEMINFO: join(dir, 'meminfo'),
+						ATC_CGROUP: join(dir, 'cgroup'),
 						PATH: `${dir}:${process.env.PATH}`
 					}
 				}
 			);
-			assert.equal(r.status, 0, r.stderr);
+			assert.equal(r.status, r.stdout.includes('DIE ') ? 7 : 0, r.stderr);
 			return {
 				out: r.stdout,
 				calls: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []
@@ -339,6 +340,23 @@ test('a server short of memory gets a swap file for the build, and only for the 
 		// enough to give: nothing is touched
 		meminfo(1000, 600);
 		assert.deepEqual(run().calls, []);
+		// a container at its limit on a machine with room: its own limit counts. An update is not
+		// begun there, a first installation is (it has nothing to hold up)
+		const cgroup = (name, text) => writeFileSync(join(dir, 'cgroup', `memory.${name}`), text);
+		mkdirSync(join(dir, 'cgroup'));
+		meminfo(6000, 16000);
+		cgroup('max', `${8192 * 2 ** 20}\n`);
+		cgroup('current', `${8000 * 2 ** 20}\n`);
+		cgroup('stat', `anon 1\nactive_file ${200 * 2 ** 20}\ninactive_file ${100 * 2 ** 20}\n`);
+		cgroup('swap.max', '0\n');
+		cgroup('swap.current', '0\n');
+		assert.match(run({ IN_CONTAINER: '0' }).out, /LOG uyarı: bellek dar \(492 MB boş\)/);
+		writeFileSync(join(dir, 'app/current'), '');
+		const notBegun = run({ IN_CONTAINER: '0' });
+		assert.match(notBegun.out, /DIE güncelleme başlatılmadı: 492 MB bellek boş, en az 1024 MB/);
+		assert.deepEqual(notBegun.calls, []);
+		rmSync(join(dir, 'app/current'));
+		rmSync(join(dir, 'cgroup'), { recursive: true });
 		// 600 MB to give: 1 GB of swap (in steps of 512 MB) while the build runs, gone after it
 		meminfo(600, 0);
 		const short = run();

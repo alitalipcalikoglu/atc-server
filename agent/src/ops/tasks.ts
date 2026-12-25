@@ -8,10 +8,10 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exists } from '../os/files.ts';
 import { TASK_SLICE } from '../worker.ts';
-import { totalmem } from 'node:os';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 import { dirname } from 'node:path';
+import { totalMemory } from '../os/memory.ts';
 
 const UNIT_DIR = '/etc/systemd/system';
 const SCRIPT_DIR = '/etc/atc-server/tasks';
@@ -92,7 +92,7 @@ OOMScoreAdjust=900
 // ceiling of its own and the task is the first to go when memory runs out: before, a task that
 // leaked could have a backup killed in its place.
 /** What one task may use: half of the memory, at least 512 MB. */
-export const taskMemory = (total = totalmem()): number =>
+export const taskMemory = (total = totalMemory()): number =>
 	Math.round(Math.max(512 * 1024 * 1024, total * 0.5));
 
 export const timerUnit = (

@@ -3,6 +3,7 @@
 import os from 'node:os';
 import { readFile, readdir } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
+import { serverMemory } from '../os/memory.ts';
 
 type CpuTimes = { idle: number; total: number };
 type Snapshot = {
@@ -60,15 +61,6 @@ export function parseDiskstats(text: string): { read: number; write: number } {
 	return { read, write };
 }
 
-function parseMeminfo(text: string): Record<string, number> {
-	const out: Record<string, number> = {};
-	for (const line of text.split('\n')) {
-		const m = /^(\w+):\s+(\d+)\s*kB/.exec(line);
-		if (m) out[m[1]!] = Number(m[2]) * 1024;
-	}
-	return out;
-}
-
 async function countProcesses(): Promise<number> {
 	const names = await readdir('/proc').catch(() => [] as string[]);
 	return names.filter((n) => /^\d+$/.test(n)).length;
@@ -91,9 +83,9 @@ export function cpuUsage(
 }
 
 defineOp('system.stats', async () => {
-	const [stat, meminfo, netdev, diskstats, processes] = await Promise.all([
+	const [stat, mem, netdev, diskstats, processes] = await Promise.all([
 		readFile('/proc/stat', 'utf8'),
-		readFile('/proc/meminfo', 'utf8'),
+		serverMemory(),
 		readFile('/proc/net/dev', 'utf8'),
 		readFile('/proc/diskstats', 'utf8').catch(() => ''),
 		countProcesses()
@@ -108,20 +100,16 @@ defineOp('system.stats', async () => {
 	previous = now;
 	const dt = prev ? Math.max(0.001, (now.at - prev.at) / 1000) : 0;
 	const rate = (a: number, b: number) => (dt > 0 ? Math.max(0, Math.round((a - b) / dt)) : 0);
-	const mem = parseMeminfo(meminfo);
-	const total = mem.MemTotal ?? os.totalmem();
-	const avail = mem.MemAvailable ?? os.freemem();
-	const swapTotal = mem.SwapTotal ?? 0;
 	const [l1, l5, l15] = os.loadavg();
 	return {
 		at: new Date(now.at).toISOString(),
 		cpu: cpuUsage(prev?.cpus, now.cpus),
 		memory: {
-			totalBytes: total,
-			usedBytes: total - avail,
-			availableBytes: avail,
-			swapTotalBytes: swapTotal,
-			swapUsedBytes: swapTotal - (mem.SwapFree ?? 0)
+			totalBytes: mem.totalBytes,
+			usedBytes: mem.totalBytes - mem.availableBytes,
+			availableBytes: mem.availableBytes,
+			swapTotalBytes: mem.swapTotalBytes,
+			swapUsedBytes: mem.swapTotalBytes - mem.swapFreeBytes
 		},
 		loadavg: [l1 ?? 0, l5 ?? 0, l15 ?? 0],
 		net: [...now.net].map(([iface, c]) => {

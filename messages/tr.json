@@ -4678,6 +4678,7 @@
 	"server_self_care_bad": "sorun bulundu",
 	"agent_error_busy": "Sunucuda şu anda bekleyen ağır işlem çok. Birkaç saniye sonra yeniden deneyin.",
 	"agent_error_dead_disk": "{path}: bu yolun bulunduğu disk yanıt vermiyor. Ağ diski ya da bağlama noktası kopmuş olabilir; bağlantıyı düzeltin ya da diski ayırın, sonra yeniden deneyin. Sunucunun diğer işleri bundan etkilenmez.",
+	"agent_error_no_memory": "Sunucuda bu iş için yeterli bellek yok: {free} boş, en az {need} gerekiyor (toplam {total}). Başlasaydı sunucu kilitlenebilirdi, bu yüzden iş başlatılmadı. Bir uygulamayı ya da kapsayıcıyı durdurun ya da sunucuya bellek ekleyin, sonra yeniden deneyin.",
 	"agent_error_no_space": "Diskte bu iş için yeterli yer yok ({path}): {free} boş, en az {need} gerekiyor. Sunucunun kilitlenmemesi için iş başlatılmadı ya da durduruldu. Ana sayfadaki Disk kutusundan neyin yer kapladığına bakıp yer açın.",
 	"agent_error_no_inodes": "Diskte dosya düğümü (inode) kalmamak üzere ({path}): boş alan olsa da yeni dosya oluşturulamaz. Sunucunun kilitlenmemesi için iş başlatılmadı ya da durduruldu. Çok sayıda küçük dosya tutan klasörleri (eski sürümler, node_modules, önbellekler) silerek yer açın; Sunucu › Diskler sayfası kullanım oranını gösterir.",
 	"disk_use_open": "Ne yer kaplıyor…",
