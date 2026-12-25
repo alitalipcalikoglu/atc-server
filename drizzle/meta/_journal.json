@@ -463,6 +463,20 @@
       "when": 1798133774831,
       "tag": "0065_list_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "6",
+      "when": 1798215030867,
+      "tag": "0066_zero_downtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "6",
+      "when": 1798216277163,
+      "tag": "0067_site_build",
+      "breakpoints": true
     }
   ]
 }

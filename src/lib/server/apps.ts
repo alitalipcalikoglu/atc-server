@@ -432,6 +432,13 @@ export function setAppSource(id: string, source: AppSource, db: Db = getDb()): v
 		.run();
 }
 
+export function setZeroDowntime(id: string, on: boolean, db: Db = getDb()): void {
+	db.update(app)
+		.set({ zeroDowntime: on, updatedAt: new Date().toISOString() })
+		.where(eq(app.id, id))
+		.run();
+}
+
 export function setStartAfterDeploy(id: string, on: boolean, db: Db = getDb()): void {
 	db.update(app)
 		.set({ startAfterDeploy: on, updatedAt: new Date().toISOString() })

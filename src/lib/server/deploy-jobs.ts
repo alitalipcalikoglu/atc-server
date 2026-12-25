@@ -86,7 +86,11 @@ export const defaultRunners: Runners = {
 			{ ...opts, emit },
 			// nothing can crash right after the start either, so the settle wait is skipped
 			standIn
-				? { fetch: () => Promise.resolve(new Response(null, { status: 200 })), settleMs: 0 }
+				? {
+						fetch: () => Promise.resolve(new Response(null, { status: 200 })),
+						settleMs: 0,
+						drainMs: 0
+					}
 				: {}
 		);
 		if (standIn && outcome.status === 'ok') {

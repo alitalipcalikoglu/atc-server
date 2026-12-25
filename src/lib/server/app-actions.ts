@@ -47,6 +47,7 @@ import {
 	RESERVED_ENV,
 	setAppSource,
 	setBackupBeforeDeploy,
+	setZeroDowntime,
 	setProcessExpected,
 	type AppInput,
 	type AppRow,
@@ -480,6 +481,19 @@ export async function backupBeforeAction(event: RequestEvent): Promise<AppOutcom
 	if (!parsed.data) return invalid('backupBefore');
 	const on = parsed.data.value === 'true';
 	return guarded(event, 'backupBefore', row.id, () => setBackupBeforeDeploy(row.id, on));
+}
+
+/** Whether a deploy checks the new release beside the live one before the visitors get it. */
+export async function zeroDowntimeAction(event: RequestEvent): Promise<AppOutcome> {
+	requireSudo(event);
+	const row = ownApp(event.params.id);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ value: z.enum(['true', 'false']) }).strict()
+	);
+	if (!parsed.data) return invalid('zeroDowntime');
+	const on = parsed.data.value === 'true';
+	return guarded(event, 'zeroDowntime', row.id, () => setZeroDowntime(row.id, on));
 }
 
 /** The healthy codes of one app go from `200-499` to the default range. */

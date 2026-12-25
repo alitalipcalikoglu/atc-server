@@ -42,7 +42,7 @@ Sınır, uygulamanın kullanıcısına verilen disk kotasıdır; sınıra ulaşa
 
 **Ayarlar › DNS** sekmesine bir Cloudflare API token'ı eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır.
 
-1. Cloudflare'de **My Profile › API Tokens › Create Token** ile şu izinleri verin: **Zone › Zone › Read** ve **Zone › DNS › Edit**; yalnız gereken bölgeleri seçin.
+1. Cloudflare'de **My Profile › API Tokens › Create Token** ile şu izinleri verin: **Zone › Zone › Read** ve **Zone › DNS › Edit**; yalnız gereken bölgeleri seçin. Sitelerin Cloudflare önbelleğini panelden temizlemek isterseniz **Zone › Cache Purge › Purge** iznini de ekleyin.
 2. Token'ı panele yapıştırın. Panel her bölgenin kayıtlarına erişimi dener ve yalnız erişebildiklerini kullanır.
 
 Token kaldırılırsa var olan kayıtlar ve sertifikalar durur, ama joker sertifikalar yenilenemez. Sertifikaların ayrıntıları: [Siteler ve sertifikalar](siteler.md#sertifikalar).

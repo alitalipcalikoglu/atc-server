@@ -59,7 +59,9 @@ export function rulesView(row: Row): SiteRulesView {
 		allow: r.allow.join('\n'),
 		maintenance: r.maintenance,
 		headers: r.headers.map((h) => `${h.name}: ${h.value}`).join('\n'),
-		paths: r.paths.map((p) => `${p.path} ${p.to}${p.strip ? '/' : ''}`).join('\n')
+		paths: r.paths.map((p) => `${p.path} ${p.to}${p.strip ? '/' : ''}`).join('\n'),
+		cache: r.cache.map((c) => `${c.match.join(' ')} ${durationText(c.seconds)}`).join('\n'),
+		purge: r.purge
 	};
 }
 
@@ -77,6 +79,8 @@ export type LineProblem =
 	| 'header_reserved'
 	| 'header_twice'
 	| 'upstream'
+	| 'cache_path'
+	| 'duration'
 	| 'panel'
 	| 'app'
 	| 'duplicate'
@@ -227,6 +231,51 @@ export function parsePaths(
 		if (out.some((p) => p.path === path)) return { ok: false, line: n, problem: 'duplicate' };
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ path, to, strip });
+	}
+	return { ok: true, value: out };
+}
+
+const UNITS = { s: 1, m: 60, h: 3600, d: 86_400, y: 31_536_000 } as const;
+const YEAR = UNITS.y;
+
+/** `off` keeps nothing, `0` asks every time, else a number with s, m, h, d or y; up to a year. */
+function parseDuration(text: string): number | null {
+	const t = text.toLowerCase();
+	if (t === 'off') return -1;
+	if (t === '0') return 0;
+	const found = /^([1-9]\d{0,8})([smhdy])$/.exec(t);
+	if (!found) return null;
+	const seconds = Number(found[1]) * UNITS[found[2] as keyof typeof UNITS];
+	return seconds <= YEAR ? seconds : null;
+}
+
+/** The shortest way to write it: what the form shows of a saved rule. */
+function durationText(seconds: number): string {
+	if (seconds < 0) return 'off';
+	if (seconds === 0) return '0';
+	for (const unit of ['y', 'd', 'h', 'm'] as const)
+		if (seconds % UNITS[unit] === 0) return `${seconds / UNITS[unit]}${unit}`;
+	return `${seconds}s`;
+}
+
+/** Every path, a path with what is under it, or an ending: what Caddy's path matcher takes. */
+const CACHE_PATH = /^(\*|\*\.[A-Za-z0-9._-]+|\/[^\s{}\\\p{Cc}?#*%]*\*?)$/u;
+
+/** `/assets/* 1y`, `*.css *.js 7d`: one or more paths and how long they are kept, per line. */
+export function parseCache(text: string, max = 50): Parsed<SiteRules['cache']> {
+	const out: SiteRules['cache'] = [];
+	for (const [n, l] of lines(text)) {
+		const match = l.split(/\s+/);
+		const seconds = parseDuration(match.pop() ?? '');
+		if (!match.length || match.length > 20) return { ok: false, line: n, problem: 'format' };
+		if (seconds === null) return { ok: false, line: n, problem: 'duration' };
+		if (match.some((p) => p.length > 512 || !CACHE_PATH.test(p)))
+			return { ok: false, line: n, problem: 'cache_path' };
+		// the first line that fits counts: the same path again would never be looked at
+		if (match.some((p, i) => match.indexOf(p) !== i || out.some((c) => c.match.includes(p))))
+			return { ok: false, line: n, problem: 'duplicate' };
+		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
+		out.push({ match, seconds });
 	}
 	return { ok: true, value: out };
 }

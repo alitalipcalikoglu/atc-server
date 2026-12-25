@@ -23,6 +23,7 @@ import { panelRouting } from '#lib/server/panel-routing.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
 import { provisionSite, siteDir, siteSource } from '#lib/server/site-deploy.js';
 import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import { buildHome, removeBuilder } from '#lib/server/site-build.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { dropHook } from '#lib/server/deploy-hooks.js';
 import {
@@ -354,6 +355,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 						mirrorDir(siteMirrorId(previous.id)),
 						removeMirror(siteMirrorId(previous.id), agent)
 					);
+					await left(buildHome(previous.id), removeBuilder(previous.id, agent));
 					emit(`deleting ${siteDir(previous.id)}`);
 					await left(
 						siteDir(previous.id),

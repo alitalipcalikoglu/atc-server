@@ -929,6 +929,14 @@ ownTest(
 		await deployFromGit(page);
 		await expectNoOverflow(page);
 
+		const noGap = page.getByRole('switch', { name: 'Kesintisiz dağıtım' });
+		await expect(noGap).not.toBeChecked();
+		await noGap.click();
+		await expect(page.getByText('Dağıtımlar kesintisiz yapılacak.')).toBeVisible();
+		await page.waitForTimeout(1100);
+		await deployFromGit(page);
+		await expect(noGap).toBeChecked();
+
 		await page.getByRole('tab', { name: 'Sürümler' }).click();
 		await rowMenu(page.getByTestId('release-row').last(), 'Geri al…');
 		const note = page.getByRole('dialog').getByTestId('rollback-db');
@@ -939,6 +947,7 @@ ownTest(
 		await expectNoOverflow(page);
 		await page.keyboard.press('Escape');
 		expect(auditActions()).toContain('apps.backupBefore');
+		expect(auditActions()).toContain('apps.zeroDowntime');
 	}
 );
 

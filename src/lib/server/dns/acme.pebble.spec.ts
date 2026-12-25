@@ -38,7 +38,8 @@ function challtest(): DnsProvider & { live: Map<string, string> } {
 		async remove(_zone, id) {
 			await post('clear-txt', { host: `${id}.` });
 			live.delete(id);
-		}
+		},
+		purge: () => Promise.reject(new Error('not used'))
 	};
 }
 

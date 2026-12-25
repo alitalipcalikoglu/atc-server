@@ -96,19 +96,16 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 	const accept =
 		parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
 	/** The app's health check, the same for a deploy and for the release it goes back to. */
-	const checkHealth = async (names: readonly string[], signal?: AbortSignal): Promise<void> => {
+	const checkHealth = async (
+		names: readonly string[],
+		signal?: AbortSignal,
+		port = row.port
+	): Promise<void> => {
 		if (!row.healthPath) return;
 		emit(
 			`-- health check ${row.healthPath}, healthy: ${row.healthStatuses} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`
 		);
-		const h = await healthCheck(
-			row.port,
-			row.healthPath,
-			row.healthTimeoutMs,
-			d.fetch,
-			signal,
-			accept
-		);
+		const h = await healthCheck(port, row.healthPath, row.healthTimeoutMs, d.fetch, signal, accept);
 		if (h.status !== null)
 			d.db.update(app).set({ healthCode: h.status }).where(eq(app.id, row.id)).run();
 		if (!h.ok) await showErrors(names);

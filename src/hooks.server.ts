@@ -93,6 +93,7 @@ import {
 	syncDataVolumes
 } from '#lib/server/databases.js';
 import { deployHooks } from '#lib/server/deploy-jobs.js';
+import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
 import { recoverStoreUpdates } from '#lib/server/store/store.js';
 import {
 	deployEnded,
@@ -128,6 +129,7 @@ if (!building && !preflight) {
 	closeInterruptedRuns();
 	noteCutDeploys();
 	deployHooks.finished.push((target, _name, outcome, id) => {
+		if (outcome.status === 'ok') void purgeAfterDeploy(target, id);
 		if (target !== 'app') return;
 		deployEnded(id, outcome);
 		deployLeftUnfinished(id, outcome);

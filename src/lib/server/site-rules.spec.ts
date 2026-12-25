@@ -7,6 +7,7 @@ import { standalone } from '../../../install/caddy-standalone.mjs';
 import {
 	canonicalMissing,
 	parseAllow,
+	parseCache,
 	parseHeaders,
 	parsePaths,
 	parseRedirects,
@@ -37,6 +38,30 @@ describe('site rule parsers', () => {
 		expect(parseRedirects('/a /b 307')).toMatchObject({ problem: 'status' });
 		expect(parseRedirects('/a')).toMatchObject({ problem: 'format' });
 		expect(parseRedirects('/a /b\n/c /d', 1)).toMatchObject({ line: 2, problem: 'too_many' });
+	});
+
+	it('reads cache rules and writes them back as they were', () => {
+		const text = '/assets/* 1y\n*.css *.js 7d\n/api/* off\n/feed.xml 90s\n* 0';
+		const read = parseCache(`# kept\n${text}\n`);
+		expect(read).toEqual({
+			ok: true,
+			value: [
+				{ match: ['/assets/*'], seconds: 31_536_000 },
+				{ match: ['*.css', '*.js'], seconds: 604_800 },
+				{ match: ['/api/*'], seconds: -1 },
+				{ match: ['/feed.xml'], seconds: 90 },
+				{ match: ['*'], seconds: 0 }
+			]
+		});
+		if (read.ok)
+			expect(rulesView({ rules: JSON.stringify({ cache: read.value }) }).cache).toBe(text);
+		for (const bad of ['assets/* 1y', '/a*b 1d', '/x{env.APP_KEY} 1d', '/a?b 1d', '**.js 1d'])
+			expect(parseCache(bad)).toMatchObject({ ok: false, problem: 'cache_path' });
+		for (const bad of ['/a 2y', '/a 366d', '/a 7', '/a -1d', '/a /b'])
+			expect(parseCache(bad)).toMatchObject({ ok: false, problem: 'duration' });
+		expect(parseCache('7d')).toMatchObject({ problem: 'format' });
+		expect(parseCache('*.js 1d\n/a *.js 2d')).toMatchObject({ line: 2, problem: 'duplicate' });
+		expect(parseCache('/a 1d\n/b 1d', 1)).toMatchObject({ line: 2, problem: 'too_many' });
 	});
 
 	it('reads addresses and networks', () => {
@@ -271,6 +296,57 @@ describe('site rules in the Caddy config', () => {
 		expect(sub.routes[1].match).toEqual([{ not: [{ client_ip: { ranges: ['10.0.0.0/8'] } }] }]);
 		expect(sub.routes[2].handle[0]).toMatchObject({ status_code: 503 });
 		expect(sub.routes[3]).toMatchObject({ match: [{ path: ['/old'] }] });
+	});
+
+	describe('the cache rules of a site', () => {
+		const cache = [
+			{ match: ['/assets/*'], seconds: 31_536_000 },
+			{ match: ['/api/*'], seconds: -1 },
+			{ match: ['*'], seconds: 0 }
+		];
+		const of = (rules: object, extra: object = {}) => {
+			const site = siteSchema.parse({ ...make({ cache, ...rules }), ...extra });
+			const route = byId(routesOf(generateCaddyConfig(withKey, [site])), 'site-shop');
+			return (route.handle[0] as { routes: (Route & { group?: string })[] }).routes.filter(
+				(r) => r.group === 'cache'
+			);
+		};
+		const sent = (routes: Route[]) =>
+			routes.map(
+				(r) => (r.handle[0].response as { set: Record<string, string[]> }).set['Cache-Control'][0]
+			);
+
+		it('sends the first line that fits, only with good answers that say nothing themselves', () => {
+			const routes = of({});
+			expect(sent(routes)).toEqual(['public, max-age=31536000, immutable', 'no-store', 'no-cache']);
+			expect(routes[0].handle[0].response).toMatchObject({
+				require: { status_code: [2, 304], headers: { 'Cache-Control': null, 'Set-Cookie': null } }
+			});
+		});
+
+		it('keeps what is not for everybody out of shared caches', () => {
+			const auth = { user: 'bob', hash: '$argon2id$v=19$x' };
+			for (const routes of [
+				of({ auth }),
+				of({ allow: ['10.0.0.0/8'] }),
+				of({}, { vpn: ['10.8.0.2'] })
+			])
+				expect(sent(routes)[0]).toBe('private, max-age=31536000, immutable');
+		});
+
+		it('never has the page of a single-page app kept in place of a file that is gone', () => {
+			const [assets, , all] = of(
+				{},
+				{ kind: 'static', root: '/srv/sites/shop/current', spa: true }
+			);
+			expect(assets.match).toEqual([
+				{
+					path: ['/assets/*'],
+					file: { root: '/srv/sites/shop/current', try_files: ['{http.request.uri.path}'] }
+				}
+			]);
+			expect(all.match).toEqual([{ path: ['*'] }]);
+		});
 	});
 
 	// audit 2026-12-23: Caddy hashed every password it was sent itself, as many at once as came

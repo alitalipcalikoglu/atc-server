@@ -20,6 +20,9 @@ beforeEach(() => {
 const agentOf = (stuck?: string) => {
 	const deleted: string[] = [];
 	const call = ((op: string, params: { paths: string[] }) => {
+		if (op === 'users.list')
+			return Promise.resolve({ users: [{ name: 'site-blog', home: '/srv/site-builds/blog' }] });
+		if (op === 'users.delete') deleted.push('account');
 		if (op !== 'fs.delete') return Promise.resolve({});
 		if (stuck && params.paths.some((p) => p.includes(stuck)))
 			return Promise.reject(new AgentError('internal', 'EROFS: read-only file system'));
@@ -41,7 +44,9 @@ describe('files of deleted sites', () => {
 		expect(siteLeftovers(db)).toEqual(['blog']);
 		const { a, deleted } = agentOf();
 		expect(await sweepSiteLeftovers(a, db)).toEqual({ removed: ['blog'], failed: [] });
-		expect(deleted.some((p) => p.endsWith('/blog'))).toBe(true);
+		expect(deleted).toEqual(
+			expect.arrayContaining(['account', '/srv/site-builds/blog', '/srv/sites/blog'])
+		);
 		expect(siteLeftovers(db)).toEqual([]);
 	});
 

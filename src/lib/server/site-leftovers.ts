@@ -5,6 +5,7 @@
 // (audit 2026-12-23). The name is written down before the record goes and crossed out when the
 // files are gone; what is still written down is removed at panel start, every night, and before
 // a new site takes the name.
+import { removeBuilder } from '#lib/server/site-build.js';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { deleteJobKind } from '#lib/server/deploy-jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -36,6 +37,7 @@ export async function removeSiteFiles(
 	opts: { timeoutMs?: number; signal?: AbortSignal } = {}
 ): Promise<void> {
 	await removeMirror(siteMirrorId(id), a);
+	await removeBuilder(id, a);
 	await removeGone(a, siteDir(id), { recursive: true, ...opts });
 }
 

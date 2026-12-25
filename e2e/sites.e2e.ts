@@ -418,6 +418,49 @@ ownTest(
 	}
 );
 
+ownTest(
+	'builds a static site from its source before it is published',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `build-${project(t)}`;
+		await createStatic(page, `Build ${project(t)}`, domain('build', t));
+		await page.goto(`/sites/${id}`);
+		await page.getByLabel('Depo adresi').fill('https://github.com/acme/docs.git');
+		await page.getByLabel('Dal').fill('main');
+		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		await expect(page.getByTestId('deploy-key')).toBeVisible();
+
+		const card = page.getByTestId('site-build');
+		await expect(card.getByLabel('Komutlar')).toHaveCount(0);
+		await card.getByRole('switch', { name: 'Yayımlamadan önce derle' }).click();
+		await expect(card.getByLabel('Komutlar')).toHaveValue(/npm run build/);
+		// the project itself holds its sources and packages: it is never what is published
+		await card.getByLabel('Çıktı klasörü').fill('../dist');
+		await card.getByLabel('Ortam değişkenleri').fill('no value here');
+		await card.getByRole('button', { name: 'Derlemeyi kaydet' }).click();
+		await expect(card.getByText('Şu satırlar AD=değer biçiminde değil: 1')).toBeVisible();
+		await card.getByLabel('Ortam değişkenleri').fill('API_URL=https://api.test');
+		await card.getByRole('button', { name: 'Derlemeyi kaydet' }).click();
+		await expect(card.getByLabel('Çıktı klasörü')).toHaveAttribute('aria-invalid', 'true');
+		await card.getByLabel('Çıktı klasörü').fill('dist');
+		await card.getByRole('button', { name: 'Derlemeyi kaydet' }).click();
+		await expect(page.getByText('Derleme ayarları kaydedildi')).toBeVisible();
+		// the folder of the repository is not asked for beside it
+		await expect(page.getByLabel('Yayımlanacak klasör')).toHaveCount(0);
+		await expectNoOverflow(page);
+		expect(auditActions()).toContain('site.build');
+
+		await page.reload();
+		await expect(card.getByLabel('Ortam değişkenleri')).toHaveValue('API_URL=https://api.test');
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Dağıt', exact: true }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText(`building as site-${id}`);
+		await expect(job).toContainText('Tamamlandı');
+	}
+);
+
 ownTest('deletes a site from the list with a confirm', async ({ own }, t) => {
 	const { page } = own;
 	await createStatic(page, `Remove ${project(t)}`, domain('remove', t));
@@ -982,7 +1025,11 @@ ownTest(
 			.getByRole('link', { name: `Rules proxy ${project(t)}`, exact: true })
 			.click();
 		await expect(page).toHaveURL(new RegExp(`/sites/${proxy}$`));
-		await expect(page.getByRole('tab')).toHaveText(['Erişim ve yönlendirme', 'Ayarlar']);
+		await expect(page.getByRole('tab')).toHaveText([
+			'Erişim ve yönlendirme',
+			'Önbellek',
+			'Ayarlar'
+		]);
 		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');
 	}
 );

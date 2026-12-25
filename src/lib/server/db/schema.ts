@@ -161,6 +161,8 @@ export const site = sqliteTable(
 		source: text('source'),
 		/** Encrypted deploy key (private, OpenSSH) for git sources. */
 		deployKeyEnc: text('deploy_key_enc'),
+		/** static: how a deploy builds the files (site-build.ts), encrypted JSON; null = as they are. */
+		build: text('build'),
 		/** Access and redirect rules (JSON, src/lib/server/caddy/config.ts siteRulesSchema); null = none. */
 		rules: text('rules'),
 		createdAt: text('created_at').notNull(),
@@ -219,6 +221,8 @@ export const app = sqliteTable('app', {
 	startAfterDeploy: integer('start_after_deploy', { mode: 'boolean' }).notNull().default(true),
 	/** Saves the app's databases before the steps of a deploy run. */
 	backupBeforeDeploy: integer('backup_before_deploy', { mode: 'boolean' }).notNull().default(false),
+	/** A deploy checks the new release beside the live one and moves the visitors over (standby.ts). */
+	zeroDowntime: integer('zero_downtime', { mode: 'boolean' }).notNull().default(false),
 	/** Release directory currently linked as `current`. */
 	currentRelease: text('current_release'),
 	/**

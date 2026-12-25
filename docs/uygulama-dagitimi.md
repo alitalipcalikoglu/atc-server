@@ -49,6 +49,28 @@ Süreç başladıktan sonra panel, uygulamanın kendi portuna (`127.0.0.1`) sağ
 - Bu ayar gelmeden önce oluşturulmuş uygulamalar `200-499` ile başlar: o zaman 500'ün altındaki her yanıt sağlıklı sayılıyordu. Bu uygulamalar listede "Sağlık denetimi gevşek" etiketiyle görünür. Uygulamanın genel bakışı son dağıtımda dönen kodu yazar; kod uygunsa aralık tek tıkla `200-399` olur.
 - Sağlık denetimi yolu boşsa denetim yapılmaz. O zaman yalnızca sürecin ayakta kaldığına bakılır.
 
+## Kesintisiz dağıtım
+
+Dağıtım, uygulamayı kendi portunda yeniden başlatır; uygulama açılana kadar gelen istekler bekler, 5 saniyeden uzun süren açılışta ziyaretçiler hata sayfası görür. Uygulama › Dağıtım sekmesindeki **"Kesintisiz dağıtım"** anahtarı bu boşluğu kaldırır. Uygulama başınadır ve kapalı gelir. Açıkken sıra şöyledir:
+
+1. Yeni sürüm hazırlanır, geçici bir portta çalışan sürümün **yanında** açılır ve sağlık denetiminden geçirilir.
+2. Denetim geçmezse yeni kopya kaldırılır ve dağıtım başarısız olur. Çalışan sürüme hiç dokunulmaz.
+3. Geçerse web sunucusu ziyaretçileri yeni kopyaya yönlendirir. Yarım kalan isteklerin bitmesi için 5 saniye beklenir.
+4. Uygulamanın asıl süreci kendi portunda yeni sürümle açılır ve aynı denetimden geçer. Geçmezse önceki sürüm geri açılır; o sırada ziyaretçiler yeni kopyadadır.
+5. Ziyaretçiler uygulamanın kendi portuna döner, geçici kopya kaldırılır.
+
+Aynı yol önceki bir sürüme dönerken de izlenir.
+
+Bilinmesi gerekenler:
+
+- Sağlık denetimi yolu yazılı olmalıdır. Yoksa dağıtım uygulamayı yerinde yeniden başlatır ve bunu günlüğe yazar.
+- Uygulama `PORT` değişkenindeki portu dinlemelidir. Portu komutunda sabit yazan bir uygulamada geçici kopya açılamaz ve dağıtım başarısız olur; böyle bir uygulamada ayarı kapatın.
+- Kısa bir süre **iki kopya birlikte çalışır**: bellek iki katına çıkar, ikisi de aynı veritabanına bağlanır. Aynı anda tek kopyası çalışabilen uygulamalarda (sohbet botu, kendi zamanlanmış işleri olan uygulama) açmayın.
+- Birden çok süreç ya da zamanlanmış süreç başlatan uygulamalar (`ecosystem.config.cjs`) yerinde yeniden başlatılır.
+- Veritabanını değiştiren adımlar yeni kopya açılmadan önce çalışır; o sırada eski sürüm hâlâ hizmet verir. Değişiklik eski sürümü bozmamalıdır (önce sütun ekleyin, eskisini sonraki dağıtımda kaldırın).
+- Açık WebSocket bağlantıları geçişte kopabilir; istemci yeniden bağlanmalıdır.
+- Uygulamaya site üzerinden değil doğrudan kendi portundan bağlananlar için boşluk sürer.
+
 ## Önceki sürüme dönüş
 
 Dağıtım **geçişten önce** başarısız olursa (indirme, kurulum, derleme, migration) çalışan sürüme hiç dokunulmaz: uygulama yeniden başlamaz, durmuşsa durmuş kalır.

@@ -120,6 +120,8 @@
 					recipe={data.recipe}
 					startAfterDeploy={data.startAfterDeploy}
 					backupBeforeDeploy={data.backupBeforeDeploy}
+					zeroDowntime={data.zeroDowntime}
+					healthChecked={data.healthChecked}
 					dbSteps={data.dbSteps}
 					startedWith={data.startedWith}
 					scripts={data.scripts}

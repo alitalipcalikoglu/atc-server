@@ -8,6 +8,8 @@
 	import type { AccountOption } from '#lib/git-accounts.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import BuildCard from './BuildCard.svelte';
+	import type { SiteBuildView } from '#lib/site-build.js';
 	import { act } from '#lib/action-url.js';
 
 	let {
@@ -15,6 +17,8 @@
 		source,
 		accounts,
 		hook,
+		build,
+		runtimes,
 		onjob,
 		onarchive
 	}: {
@@ -22,6 +26,9 @@
 		source: DeploySource;
 		accounts: readonly AccountOption[];
 		hook: HookView | null;
+		build: SiteBuildView | null;
+		/** Installed Node versions. */
+		runtimes: readonly string[];
 		onjob: (jobId: string) => void;
 		onarchive: () => void;
 	} = $props();
@@ -30,7 +37,15 @@
 	let confirming = $state(false);
 </script>
 
-<GitSourceCard {source} {accounts} folder description={m.sites_source_desc()} idPrefix="site" />
+<GitSourceCard
+	{source}
+	{accounts}
+	folder={!build?.on}
+	description={m.sites_source_desc()}
+	idPrefix="site"
+/>
+
+{#if build}<BuildCard {build} {runtimes} />{/if}
 
 {#if hook}<AutoDeployCard {hook} branch={git?.branch ?? null} />{/if}
 

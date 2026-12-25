@@ -1,0 +1,1 @@
+ALTER TABLE `app` ADD `zero_downtime` integer DEFAULT false NOT NULL;

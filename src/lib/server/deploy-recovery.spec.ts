@@ -144,6 +144,15 @@ describe('deploys cut by a stop of the panel', () => {
 		const start = vi.fn();
 		await tendRecoveries(deps(agent, start));
 		expect(start).not.toHaveBeenCalled();
+		// what was tried beside the live release (standby.ts) goes before the folder it runs from
+		expect(calls.map((c) => c.op).filter((op) => op !== 'fs.stat')).toEqual([
+			'pm2.action',
+			'fs.delete'
+		]);
+		expect(calls.find((c) => c.op === 'pm2.action')?.params).toEqual({
+			name: `app-${row.id}:atc-standby`,
+			action: 'delete'
+		});
 		expect(calls.find((c) => c.op === 'fs.delete')?.params).toEqual({
 			paths: [fresh],
 			recursive: true

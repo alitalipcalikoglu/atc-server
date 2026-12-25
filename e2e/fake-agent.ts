@@ -279,7 +279,9 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		case 'runtime.remove':
 			return ok({ ok: true });
 		case 'job.runSteps': {
-			const steps = (p.steps as { name: string; cmd: string; args?: string[] }[]).map((st) => st);
+			const steps = (p.steps as { name: string; cmd: string; args?: string[]; cwd?: string }[]).map(
+				(st) => st
+			);
 			const log = (step: string, line: string) =>
 				send({ id: frame.id, event: 'log', data: { step, stream: 'out', line } });
 			for (const st of steps) {
@@ -340,6 +342,14 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 						{ path: `${dir}/package.json`, content: FAKE_PACKAGE, encoding: 'utf8' },
 						quiet
 					);
+				}
+				// the build of a static site leaves its output (`dist`) beside the sources
+				if (st.name === 'build' && st.cwd) {
+					try {
+						handleFs('fs.mkdir', { path: `${st.cwd}/dist` }, () => undefined);
+					} catch {
+						/* exists */
+					}
 				}
 				// a clone of the "workers" repository brings an ecosystem file with it
 				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/workers'))) {

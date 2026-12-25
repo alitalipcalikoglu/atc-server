@@ -18,6 +18,8 @@ export interface DnsProvider {
 	create(zone: DnsZone, record: NewRecord): Promise<DnsRecord>;
 	update(zone: DnsZone, id: string, record: NewRecord): Promise<DnsRecord>;
 	remove(zone: DnsZone, id: string): Promise<void>;
+	/** Clears what the provider's proxy keeps of these names (no wildcards). */
+	purge(zone: DnsZone, hosts: readonly string[]): Promise<void>;
 }
 
 /** A provider answer that is the user's to fix (bad token, missing permission), in its words. */

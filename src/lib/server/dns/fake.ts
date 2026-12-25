@@ -9,6 +9,9 @@ const store: DnsRecord[] = [];
 /** Every fake record (tests and the ACME stand-in read it). */
 export const fakeRecords = (): readonly DnsRecord[] => store;
 
+/** The names of every purge asked for, in order. */
+export const purged: string[][] = [];
+
 export function fakeDns(token: string): DnsProvider {
 	const check = () => {
 		if (token === 'bad') throw new DnsError('Invalid API Token');
@@ -45,6 +48,11 @@ export function fakeDns(token: string): DnsProvider {
 			check();
 			const i = store.findIndex((x) => x.id === id);
 			if (i >= 0) store.splice(i, 1);
+			return Promise.resolve();
+		},
+		purge(_zone, hosts) {
+			check();
+			purged.push(hosts.map(inZone));
 			return Promise.resolve();
 		}
 	};

@@ -39,6 +39,9 @@ vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
 
 import { getSetting } from '../settings.js';
 import { cloudflare } from './cloudflare.js';
+import { auditLog, site } from '../db/schema.js';
+import { getSite } from '../sites.js';
+import { purgeAfterDeploy, purgeSite } from './purge.js';
 import { DnsError, dnsSettings, recheck, removeToken, saveToken, zoneOf } from './provider.js';
 
 const ok = (result: unknown, info?: unknown) => ({
@@ -51,6 +54,72 @@ beforeEach(() => {
 	runMigrations(state.db);
 	state.calls.length = 0;
 	state.answers.length = 0;
+});
+
+describe('clearing the cache of a site', () => {
+	const add = (id: string, domains: string[], extra: object = {}) =>
+		state
+			.db!.insert(site)
+			.values({
+				id,
+				name: id,
+				domains: JSON.stringify(domains),
+				kind: 'static',
+				createdAt: 'now',
+				updatedAt: 'now',
+				...extra
+			} as typeof site.$inferInsert)
+			.run();
+	const purges = () =>
+		state.calls.filter((c) => c.url.endsWith('/purge_cache')).map((c) => [c.url, c.body]);
+	const zones = () => ok([{ id: 'z1', name: 'example.com' }], { page: 1, total_pages: 1 });
+	const connect = async () => {
+		state.answers.push(zones(), ok([]));
+		await saveToken('t');
+		state.calls.length = 0;
+	};
+
+	it('clears only the names of the site, each in its zone, and leaves wildcards out', async () => {
+		await connect();
+		add('shop', ['shop.example.com', '*.example.com', 'shop.other.org']);
+		state.answers.push(zones(), ok({ id: 'x' }));
+		expect(await purgeSite(getSite('shop', state.db!)!)).toEqual(['shop.example.com']);
+		expect(purges()).toEqual([
+			[
+				'https://api.cloudflare.com/client/v4/zones/z1/purge_cache',
+				JSON.stringify({ hosts: ['shop.example.com'] })
+			]
+		]);
+	});
+
+	it('names the permission that is missing, and says when no name can be cleared', async () => {
+		await connect();
+		add('shop', ['shop.example.com']);
+		add('wild', ['*.example.com']);
+		state.answers.push(zones(), {
+			status: 403,
+			body: { success: false, errors: [{ code: 10000, message: 'Authentication error' }] }
+		});
+		await expect(purgeSite(getSite('shop', state.db!)!)).rejects.toThrow(/Cache Purge/);
+		state.answers.push(zones());
+		await expect(purgeSite(getSite('wild', state.db!)!)).rejects.toThrow(DnsError);
+	});
+
+	it('after a deploy clears the sites that ask for it, and a refusal harms nothing', async () => {
+		await connect();
+		const rules = JSON.stringify({ purge: true });
+		add('asks', ['a.example.com'], { rules });
+		add('quiet', ['b.example.com']);
+		await purgeAfterDeploy('site', 'quiet');
+		expect(state.calls).toEqual([]);
+		state.answers.push(zones(), ok({ id: 'x' }));
+		await purgeAfterDeploy('site', 'asks');
+		expect(purges()).toHaveLength(1);
+		// no answer prepared: the provider answers 500
+		await purgeAfterDeploy('site', 'asks');
+		const seen = state.db!.select().from(auditLog).all();
+		expect(seen.map((r) => r.action)).toEqual(['sites.cache.purge', 'sites.cache.purge.failed']);
+	});
 });
 
 describe('cloudflare', () => {

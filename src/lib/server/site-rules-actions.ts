@@ -13,6 +13,7 @@ import {
 	canonicalMissing,
 	maintenanceMessage,
 	parseAllow,
+	parseCache,
 	parseHeaders,
 	parsePaths,
 	parseRedirects,
@@ -41,6 +42,8 @@ const problems: Record<LineProblem, () => string> = {
 	upstream: m.siterules_problem_upstream,
 	panel: m.siterules_problem_panel,
 	app: m.siterules_problem_app,
+	cache_path: m.siterules_problem_cache_path,
+	duration: m.siterules_problem_duration,
 	duplicate: m.siterules_problem_duplicate,
 	target: m.siterules_problem_target,
 	status: m.siterules_problem_status,
@@ -242,6 +245,26 @@ export function siteRulesActions() {
 			return apply(event, 'paths', (r) => ({ ...r, paths: paths.value }), {
 				paths: paths.value.map((p) => `${p.path} ${p.to}`)
 			});
+		},
+
+		rulesCache: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ cache: z.string().max(40_000) }).strict()
+			);
+			if (!parsed.data) return fail('cache');
+			const cache = parseCache(parsed.data.cache);
+			if (!cache.ok) return fail('cache', { cache: lineError(cache) });
+			return apply(event, 'cache', (r) => ({ ...r, cache: cache.value }), {
+				rules: cache.value.map((c) => `${c.match.join(' ')} ${c.seconds}`)
+			});
+		},
+
+		rulesPurge: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
+			if (!parsed.data) return fail('purge');
+			const on = parsed.data.on === '1';
+			return apply(event, on ? 'purge.on' : 'purge.off', (r) => ({ ...r, purge: on }));
 		},
 
 		rulesHeaders: async (event: RequestEvent): Promise<Outcome> => {

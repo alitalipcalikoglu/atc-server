@@ -30,6 +30,7 @@ import {
 import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git-access.js';
 import { fetchExtras } from '#lib/server/git-fetch.js';
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';
+import { buildRelease, halfBuilt, siteBuild } from '#lib/server/site-build.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const SITE_USER = 'caddy';
@@ -152,8 +153,11 @@ export async function runSiteDeploy(
 			? opts.releaseDir!
 			: `${dir}/releases/${nextReleaseName(now(), latest(before, newestRelease('site', row.id, db)))}`;
 	// an older release publishes the folder it was deployed with, whatever the site uses now
-	const folder =
-		opts.kind === 'rollback'
+	const build = opts.kind === 'git' || opts.kind === 'archive' ? siteBuild(row) : null;
+	// a release that was built holds the output alone
+	const folder = build
+		? ''
+		: opts.kind === 'rollback'
 			? releaseFolder(row.id, releaseDir, db)
 			: opts.kind === 'git' && source?.kind === 'git'
 				? (source.folder ?? '')
@@ -202,6 +206,14 @@ export async function runSiteDeploy(
 		} else {
 			emit(`-- rollback to ${releaseDir}`);
 		}
+		if (build)
+			await buildRelease(row.id, build, releaseDir, {
+				agent,
+				owner: SITE_USER,
+				siteDir: dir,
+				emit,
+				signal: opts.signal
+			});
 		const published = folder ? `${releaseDir}/${folder}` : releaseDir;
 		if (folder) {
 			// a link on the way there would put another folder of the server on the site
@@ -248,9 +260,10 @@ export async function runSiteDeploy(
 					error = null;
 				}
 			} else
-				await agent
-					.call('fs.delete', { paths: [releaseDir], recursive: true }, { timeoutMs: 300_000 })
-					.catch(() => undefined);
+				for (const path of [releaseDir, ...(build ? halfBuilt(releaseDir) : [])])
+					await agent
+						.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: 300_000 })
+						.catch(() => undefined);
 		}
 	}
 	db.update(deploy)

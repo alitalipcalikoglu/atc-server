@@ -19,7 +19,8 @@ function standIn(token: string): DnsProvider {
 		records: async (...a) => (await loaded).records(...a),
 		create: async (...a) => (await loaded).create(...a),
 		update: async (...a) => (await loaded).update(...a),
-		remove: async (...a) => (await loaded).remove(...a)
+		remove: async (...a) => (await loaded).remove(...a),
+		purge: async (...a) => (await loaded).purge(...a)
 	};
 }
 

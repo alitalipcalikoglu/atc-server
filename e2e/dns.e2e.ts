@@ -141,6 +141,28 @@ ownTest(
 		await expect(stateOf(`www.dns-${p}.example.test`)).toHaveAttribute('data-state', 'ok');
 		expect(auditActions()).toContain('dns.record.point');
 
+		// the cache: how long browsers keep the files, and clearing Cloudflare's copies
+		await page.getByRole('tab', { name: 'Önbellek' }).click();
+		const cache = page.getByTestId('site-cache');
+		await cache.getByRole('button', { name: 'Düzenle…' }).click();
+		const rules = page.getByRole('dialog');
+		await rules.getByLabel('Kurallar').fill('/assets/* 2y');
+		await rules.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(rules).toContainText('Satır 1: süre');
+		await rules.getByLabel('Kurallar').fill('/assets/* 1y\n* 0');
+		await rules.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(rules).toBeHidden();
+		await expect(cache).toContainText('2 kural');
+		await cache.getByRole('switch', { name: 'Dağıtımdan sonra temizle' }).click();
+		await expect(page.getByText('Önbellek her dağıtımdan sonra temizlenecek')).toBeVisible();
+		await cache.getByRole('button', { name: 'Önbelleği temizle…' }).click();
+		await expect(confirm).toContainText(`www.dns-${p}.example.test`);
+		await confirm.getByRole('button', { name: 'Önbelleği temizle', exact: true }).click();
+		await expect(page.getByText('Cloudflare önbelleği temizlendi')).toBeVisible();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['sites.rules.cache', 'sites.rules.purge.on', 'sites.cache.purge'])
+		);
+
 		if (!isPhone(t)) {
 			// a wildcard name gets its certificate through the DNS provider (fake ACME: openssl)
 			await page.goto(`/sites/dns-${p}?tab=settings`);

@@ -62,7 +62,14 @@ export const siteRulesSchema = z.object({
 	paths: z
 		.array(z.object({ path: z.string().max(512), to: z.string().max(300), strip: z.boolean() }))
 		.max(50)
-		.default([])
+		.default([]),
+	/** How long browsers and proxies keep an answer, by path; the first line that fits counts. */
+	cache: z
+		.array(z.object({ match: z.array(z.string().max(512)).min(1).max(20), seconds: z.number() }))
+		.max(50)
+		.default([]),
+	/** After a deploy Cloudflare is told to forget what it keeps of the site's names. */
+	purge: z.boolean().default(false)
 });
 export type SiteRules = z.infer<typeof siteRulesSchema>;
 export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
@@ -489,6 +496,54 @@ const ERROR_ROUTES: Route[] = [
 	}
 ];
 
+/** A year: files whose name changes with their content; browsers do not even ask again. */
+const YEAR = 31_536_000;
+
+/** The `Cache-Control` of a cache rule: 0 asks every time, below 0 keeps nothing. */
+export function cacheControl(seconds: number, shared: boolean): string {
+	if (seconds < 0) return 'no-store';
+	if (seconds === 0) return 'no-cache';
+	const who = shared ? 'public' : 'private';
+	return `${who}, max-age=${seconds}${seconds >= YEAR ? ', immutable' : ''}`;
+}
+
+/**
+ * The cache rules: of the lines that fit a path only the first counts (`group`). They speak for
+ * answers that say nothing themselves: an app that sets `Cache-Control`, or gives a cookie, knows
+ * better, and an error is never kept. A site not open to everybody is kept by browsers only, never
+ * by a shared cache. A single-page app answers a file that is gone with its index.html: only files
+ * that are there are kept, or a browser would hold that page in place of a script for a year.
+ */
+function cacheRoutes(site: Site): Route[] {
+	const rules = site.rules;
+	if (!rules) return [];
+	const shared = !rules.auth && !rules.allow.length && !site.vpn;
+	const real = site.kind === 'static' && site.spa;
+	return rules.cache.map((c) => ({
+		group: 'cache',
+		match: [
+			{
+				path: c.match,
+				...(real && c.seconds > 0
+					? { file: { root: site.root ?? '/', try_files: ['{http.request.uri.path}'] } }
+					: {})
+			}
+		],
+		handle: [
+			{
+				handler: 'headers',
+				response: {
+					require: {
+						status_code: [2, 304],
+						headers: { 'Cache-Control': null, 'Set-Cookie': null }
+					},
+					set: { 'Cache-Control': [cacheControl(c.seconds, shared)] }
+				}
+			}
+		]
+	}));
+}
+
 type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
 
 /** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
@@ -562,6 +617,7 @@ function siteRoute(
 	const rules = [
 		...vpnRoutes(site.vpn),
 		...(site.rules ? ruleRoutes(site.rules, { id: site.id, panel }) : []),
+		...cacheRoutes(site),
 		...pathRoutes(site.paths ?? [], opts)
 	];
 	const handle = rules.length

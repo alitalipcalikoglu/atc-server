@@ -77,6 +77,9 @@
 				error={send.fieldErrors.folder}
 				bind:value={folderValue}
 			/>
+		{:else if git?.folder}
+			<!-- not asked for while the site is built, and kept for when it is not -->
+			<input type="hidden" name="folder" value={git.folder} />
 		{/if}
 		<div>
 			<LoadingButton type="submit" variant="secondary" class="tap" loading={send.busy}>

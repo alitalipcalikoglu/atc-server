@@ -43,6 +43,8 @@
 		recipe,
 		startAfterDeploy,
 		backupBeforeDeploy,
+		zeroDowntime,
+		healthChecked,
 		dbSteps,
 		startedWith,
 		scripts,
@@ -60,6 +62,10 @@
 		startAfterDeploy: boolean;
 		/** The app's databases are saved before the steps run. */
 		backupBeforeDeploy: boolean;
+		/** The new release is checked beside the live one before the visitors get it. */
+		zeroDowntime: boolean;
+		/** The app has a health check: without one the switch does nothing. */
+		healthChecked: boolean;
 		/** Steps of this list that change a database. */
 		dbSteps: readonly string[];
 		/** What the last successful deploy started (`package.json`, `ecosystem.config.cjs (web)`…). */
@@ -322,6 +328,16 @@
 				action: 'backupBefore',
 				fields: (on) => ({ value: String(on) }),
 				done: (on) => (on ? m.apps_backup_before_on() : m.apps_backup_before_off())
+			}}
+		/>
+		<SwitchRow
+			label={m.apps_zero_downtime()}
+			description={healthChecked ? m.apps_zero_downtime_desc() : m.apps_zero_downtime_no_health()}
+			checked={zeroDowntime}
+			live={{
+				action: 'zeroDowntime',
+				fields: (on) => ({ value: String(on) }),
+				done: (on) => (on ? m.apps_zero_downtime_on() : m.apps_zero_downtime_off())
 			}}
 		/>
 	</SectionCard>

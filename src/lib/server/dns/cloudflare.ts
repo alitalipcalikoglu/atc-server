@@ -1,5 +1,6 @@
 // Cloudflare's DNS API (v4) with an API token. Requests go only to api.cloudflare.com, through the
-// SSRF-checked fetch. The token needs Zone › Zone › Read and Zone › DNS › Edit.
+// SSRF-checked fetch. The token needs Zone › Zone › Read and Zone › DNS › Edit; clearing
+// the cache also needs Zone › Cache Purge › Purge.
 import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
 import {
 	DnsError,
@@ -103,6 +104,10 @@ export function cloudflare(token: string): DnsProvider {
 				'DELETE',
 				`/zones/${encodeURIComponent(zone.id)}/dns_records/${encodeURIComponent(id)}`
 			);
+		},
+		// by name on every plan: https://developers.cloudflare.com/changelog/post/2025-04-01-purge-for-all/
+		async purge(zone, hosts) {
+			await call('POST', `/zones/${encodeURIComponent(zone.id)}/purge_cache`, { hosts });
 		}
 	};
 }

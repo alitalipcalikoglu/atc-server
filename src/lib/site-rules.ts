@@ -27,4 +27,8 @@ export type SiteRulesView = {
 	headers: string;
 	/** `/path target` per line. */
 	paths: string;
+	/** `/path how-long` per line. */
+	cache: string;
+	/** Cloudflare's cache is cleared after each deploy. */
+	purge: boolean;
 };

@@ -119,12 +119,13 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 101 | Test boşlukları | 32 bulgunun 26'sı bitti (1.62.21–1.62.27); kalan 6'sı kapalı duran beş sistem ve gece testlerini ya da uzun koşuları bekliyor |
 | 102 | Kod temizliği ve mimari | bitti (2026-12-25; 1.62.28, 1.62.29; acik-isler-12 bir sonraki sürümle) |
 | 103 | Belgeler | bitti (2026-12-25, 1.62.29) |
-| 104 | Kesintisiz uygulama dağıtımı | sürüyor |
-| 105 | Derlenen statik siteler | sırada |
-| 106 | Önbellek yönetimi | sırada |
+| 104 | Kesintisiz uygulama dağıtımı | bitti (2026-12-25) |
+| 105 | Derlenen statik siteler | bitti (2026-12-25) |
+| 106 | Önbellek yönetimi | bitti (2026-12-25) |
 
 ## Karar kaydı
 
+- 2026-12-25 — Önbellek kararları: Caddy kopya tutmaz, ek modül kurulmaz; kurallar `Cache-Control` başlığıdır ve yalnız kendi başlığını ya da çerez göndermeyen başarılı yanıtlara eklenir. Temizleme Cloudflare'de site adlarıyla yapılır (bütün planlarda var), bölgenin tamamı temizlenmez.
 - 2026-12-25 — Sahibinin kararı: kesintisiz uygulama dağıtımı (Faz 104), derlenen statik siteler (Faz 105), önbellek yönetimi (Faz 106) ve panelin root yetkisinin belgelenmesi yapılacak. Hazır derlenmiş sürüm arşivi ve Node dışı proje desteği yapılmayacak. GitHub'dan bağımsızlık açık kaldı. Root yetkisi `docs/guvenlik.md` "Panelin yetkisi" bölümünde.
 - 2026-12-25 — Docker kurulu olmayan yeni sunucuda mağaza uygulamaları sunuyor, kurulum 500 ile bitiyordu. Mağaza artık Docker'ın eksik olduğunu söylüyor ve kurduruyor; süren kurulum listede "İşlem sürüyor" görünüyor (canlı deneme sunucusunda bulundu).
 - 2026-12-19 — Kullanıcı kararı (ilke): en önemli optimizasyon hedefi panelin (panel + ajan) yönettiği uygulamalardan olabildiğince az kaynak tüketmesi; arayüz hızı ikinci. Ölçütler: sabit bellek (veri ve süre arttıkça büyümeyen RSS, sınırlı önbellek ve kuyruklar), veri miktarından bağımsız sorgular (her liste/özet sorgusu indeksli ve sınırlı, ham satır taraması yok), kontrollü arka plan işleri (eşzamanlılık sınırı, düşük öncelik, iptal), merkezi metrik toplama (her kaynak bir kez, tek toplayıcıdan; sayfalar ve geçmiş aynı veriyi okur). Yeni her özellik bu ölçütlere uyar.

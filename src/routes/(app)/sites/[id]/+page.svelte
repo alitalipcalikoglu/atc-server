@@ -12,6 +12,8 @@
 	import DeployTab from './DeployTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import AccessTab from './AccessTab.svelte';
+	import CacheCard from './CacheCard.svelte';
+	import Notice from '#lib/components/app/Notice.svelte';
 	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
 	import type { PageProps } from './$types';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
@@ -23,6 +25,7 @@
 		deploy: m.sites_tab_deploy,
 		releases: m.sites_tab_releases,
 		access: m.sites_tab_access,
+		cache: m.sitecache_title,
 		settings: m.sites_tab_settings
 	};
 	let jobId = $state<string | null>(null);
@@ -68,6 +71,8 @@
 					source={data.source}
 					accounts={data.accounts}
 					hook={data.hook}
+					build={data.build}
+					runtimes={data.runtimes}
 					onjob={(id: string) => (jobId = id)}
 					onarchive={() => (archiving = true)}
 				/>
@@ -85,6 +90,19 @@
 					<AccessTab site={data.site} rules={data.rules} vpn={data.vpn} apps={data.appIds} />
 				{:else}
 					<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
+				{/if}
+			{:else if t === 'cache'}
+				{#if data.rules?.unreadable}
+					<Notice tone="err" title={m.siterules_unreadable_title()}>
+						<p>{m.siterules_unreadable_desc()}</p>
+					</Notice>
+				{:else if data.rules}
+					<CacheCard
+						cache={data.rules.cache}
+						purge={data.rules.purge}
+						domains={data.site.domains}
+						dnsReady={data.dnsReady}
+					/>
 				{/if}
 			{:else}
 				<SettingsTab

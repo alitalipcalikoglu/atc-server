@@ -1,5 +1,6 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
+import { standbyPort } from '#lib/server/standby.js';
 import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { listRules, removeRule } from '#lib/server/vpn/store.js';
@@ -372,7 +373,8 @@ export function toCaddySites(
 	access: (r: SiteRow) => SiteAccess = () => ({ vpn: null, ownCert: false }),
 	panel: Panel = thisPanel()
 ): CaddySite[] {
-	const ports = new Map(apps.map((a) => [a.id, a.port]));
+	// during a deploy without a gap the visitors are with the app's stand-in
+	const ports = new Map(apps.map((a) => [a.id, standbyPort(a.id) ?? a.port]));
 	/**
 	 * The forms refuse a target that is the panel's own port; a row from before they did, or one a
 	 * container moved onto that port, gets no upstream here: it answers 503, never the panel.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { retryPause } from './retry.js';
+import { routeApp, standbyPort } from './standby.js';
 import { parseStatusList } from '#lib/apps.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
@@ -19,6 +20,7 @@ import {
 	setBackupBeforeDeploy,
 	setCurrentRelease,
 	setStartAfterDeploy,
+	setZeroDowntime,
 	updateApp
 } from './apps.js';
 import {
@@ -1258,6 +1260,162 @@ describe('runDeploy', () => {
 		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
 		expect(start.replace).toBe(true);
 		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
+	});
+});
+
+describe('a deploy without a gap', () => {
+	const OLD = '/srv/apps/shop/releases/old';
+	const setup = (healthPath: string | null = '/') => {
+		const db = freshDb();
+		const input = { name: 'Shop', source: { kind: 'archive' }, script: 'index.js', healthPath };
+		createApp(appInput.parse({ ...input, healthTimeoutMs: 5000 }), db);
+		setCurrentRelease('shop', OLD, db);
+		setZeroDowntime('shop', true, db);
+		const { agent, calls } = fakeAgent();
+		const order: string[] = [];
+		const lines: string[] = [];
+		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
+		agent.call = ((op: string, p: Record<string, unknown>, o?: unknown) => {
+			if (op === 'pm2.start') order.push(`start ${p.name as string}`);
+			if (op === 'pm2.action') order.push(`${p.action as string} ${p.name as string}`);
+			if (op === 'fs.delete' && JSON.stringify(p).includes('/releases/'))
+				order.push('delete release');
+			return call(op, p, o);
+		}) as typeof agent.call;
+		const run = (over: Record<string, unknown> = {}) =>
+			runDeploy(
+				getApp('shop', db)!,
+				{
+					kind: 'archive',
+					actor: 'admin',
+					archivePath: '/srv/apps/shop/uploads/a.zip',
+					emit: (l) => lines.push(l)
+				},
+				{
+					agent,
+					db,
+					fetch: okFetch,
+					arch: 'x64',
+					nodeExec: '/opt/node',
+					settleMs: 0,
+					drainMs: 0,
+					freePort: () => Promise.resolve(3999),
+					route: (id: string, port: number | null) =>
+						routeApp(id, port, () => Promise.resolve(order.push(`route ${port ?? 'own'}`))),
+					...over
+				}
+			);
+		return { db, calls, order, lines, run };
+	};
+	/** Answers per port. */
+	const byPort = (answers: Record<number, typeof fetch>) =>
+		((url: string | URL, init?: RequestInit) =>
+			answers[Number(new URL(url).port)](url, init)) as typeof fetch;
+
+	it('moves the visitors to the checked release while the process of the app is made anew', async () => {
+		const { db, calls, order, run } = setup();
+		const out = await run();
+		expect(out.status).toBe('ok');
+		expect(order).toEqual([
+			'start app-shop:atc-standby',
+			'route 3999',
+			'start app-shop',
+			'route own',
+			'delete app-shop:atc-standby'
+		]);
+		const [beside, own] = calls
+			.filter((c) => c.op === 'pm2.start')
+			.map((c) => c.params as { cwd: string; env: { PORT: string } });
+		// from the release itself: `current` still leads to the live one
+		expect(beside).toMatchObject({ cwd: out.releaseDir, env: { PORT: '3999' } });
+		expect(own.cwd).toBe('/srv/apps/shop/current');
+		expect(own.env.PORT).toBe(String(getApp('shop', db)!.port));
+		expect(out.processNames).toEqual(['app-shop']);
+		expect(standbyPort('shop')).toBeUndefined();
+	});
+
+	it(
+		'leaves the live release and its visitors alone when the new one is not healthy',
+		{ timeout: 20_000 },
+		async () => {
+			const { db, order, run } = setup();
+			const out = await run({ fetch: byPort({ 3999: downFetch }) });
+			expect(out.status).toBe('failed');
+			expect(out.error).toContain('beside the live one');
+			expect(order).toEqual([
+				'start app-shop:atc-standby',
+				'delete app-shop:atc-standby',
+				'delete release'
+			]);
+			expect(getApp('shop', db)!.currentRelease).toBe(OLD);
+		}
+	);
+
+	it(
+		'keeps the visitors on the checked release until the previous one is back',
+		{ timeout: 20_000 },
+		async () => {
+			const { db, order, run } = setup();
+			const port = getApp('shop', db)!.port;
+			let starts = 0;
+			const out = await run({
+				fetch: byPort({
+					3999: okFetch,
+					[port]: (...a: Parameters<typeof fetch>) => {
+						starts = order.filter((o) => o === 'start app-shop').length;
+						return starts > 1 ? okFetch(...a) : downFetch(...a);
+					}
+				})
+			});
+			expect(out.status).toBe('rolled_back');
+			// the folder goes last: the stand-in runs from it
+			expect(order).toEqual([
+				'start app-shop:atc-standby',
+				'route 3999',
+				'start app-shop',
+				'start app-shop',
+				'route own',
+				'delete app-shop:atc-standby',
+				'delete release'
+			]);
+		}
+	);
+
+	it('goes on in place without a health check, and when Caddy does not take the change', async () => {
+		const bare = setup(null);
+		expect((await bare.run()).status).toBe('ok');
+		expect(bare.order).toEqual(['start app-shop']);
+		const refused = setup();
+		const route = (id: string, port: number | null) =>
+			routeApp(id, port, () => Promise.reject(new Error('caddy says no')));
+		expect((await refused.run({ route })).status).toBe('ok');
+		// the list of the fake pm2 never forgets a name: it is asked to go twice
+		expect([...new Set(refused.order)]).toEqual([
+			'start app-shop:atc-standby',
+			'delete app-shop:atc-standby',
+			'start app-shop'
+		]);
+		expect(standbyPort('shop')).toBeUndefined();
+	});
+
+	it('keeps the stand-in while Caddy does not take the way back; the next deploy ends it', async () => {
+		const { order, lines, run } = setup();
+		const oneWay = (id: string, port: number | null) =>
+			routeApp(id, port, () =>
+				port === null ? Promise.reject(new Error('caddy is away')) : Promise.resolve()
+			);
+		expect((await run({ route: oneWay })).status).toBe('ok');
+		expect(order).toEqual(['start app-shop:atc-standby', 'start app-shop']);
+		expect(lines.some((l) => l.includes('app-shop:atc-standby stays'))).toBe(true);
+		expect(standbyPort('shop')).toBe(3999);
+		order.length = 0;
+		expect((await run()).status).toBe('ok');
+		expect(order.slice(0, 3)).toEqual([
+			'route own',
+			'delete app-shop:atc-standby',
+			'start app-shop:atc-standby'
+		]);
+		expect(standbyPort('shop')).toBeUndefined();
 	});
 });
 
