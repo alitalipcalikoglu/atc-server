@@ -758,7 +758,8 @@ export function generateCaddyConfig(
 		uploaded = () => false,
 		email,
 		headers = [],
-		mail
+		mail,
+		mailWeb = []
 	}: {
 		/** Addresses of the proxies in front of this server. */
 		trusted?: readonly string[];
@@ -775,6 +776,8 @@ export function generateCaddyConfig(
 		headers?: readonly string[];
 		/** The mail server's name: it has no page, Caddy keeps its certificate. */
 		mail?: string;
+		/** One text each under a name of a mail domain. */
+		mailWeb?: readonly { host: string; path: string; type: string; body: string }[];
 	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
@@ -832,13 +835,24 @@ export function generateCaddyConfig(
 			}
 		);
 
+	const mailNames = mail ? [mail, ...mailWeb.map((w) => w.host)] : [];
 	if (mail)
-		routes.unshift({
-			'@id': 'mail',
-			match: [{ host: [mail] }],
-			handle: [NOT_FOUND],
-			terminal: true
-		});
+		routes.unshift(
+			...mailWeb.map((w) => ({
+				'@id': `mail-${w.host}`,
+				match: [{ host: [w.host], path: [w.path] }],
+				handle: [
+					{
+						handler: 'static_response',
+						status_code: 200,
+						headers: { 'Content-Type': [w.type] },
+						body: w.body
+					}
+				],
+				terminal: true
+			})),
+			{ '@id': 'mail', match: [{ host: mailNames }], handle: [NOT_FOUND], terminal: true }
+		);
 
 	const prove = proven && proven.ranges.length > 0 && proven.cas.length > 0 ? proven : null;
 	// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
@@ -925,7 +939,7 @@ export function generateCaddyConfig(
 	const loadedNames = [
 		...new Set([
 			...(panel.domain && panel.tls && uploaded(panel.domain) ? [panel.domain] : []),
-			...(mail && uploaded(mail) ? [mail] : []),
+			...mailNames.filter(uploaded),
 			...active
 				.filter((s) => s.tls === 'auto')
 				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert || uploaded(d)))

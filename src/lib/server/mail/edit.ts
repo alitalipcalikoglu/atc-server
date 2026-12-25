@@ -39,6 +39,14 @@ const change = (db: Db, via: AgentLike, work: () => void): Promise<void> =>
 		}
 	});
 
+let written = false;
+/** Once per run of the panel: a newer version of it may write something else into the files. */
+export async function refreshMailFiles(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	if (written || !getMail(db)?.enabled) return;
+	await change(db, via, () => undefined);
+	written = true;
+}
+
 export const addDomain = (domain: string, db: Db = getDb(), via: AgentLike = agent) =>
 	change(db, via, () => void db.insert(mailDomain).values({ domain, createdAt: now() }).run());
 

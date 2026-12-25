@@ -1027,6 +1027,9 @@ export const mailDomain = sqliteTable('mail_domain', {
 	domain: text('domain').primaryKey(),
 	/** The private key its mail is signed with (DKIM), encrypted; made when it is first needed. */
 	dkimKeyEnc: text('dkim_key_enc'),
+	/** `mta-sts.<domain>` and `autoconfig.<domain>` point here: Caddy answers for them. */
+	mtaSts: integer('mta_sts', { mode: 'boolean' }).notNull().default(false),
+	autoconfig: integer('autoconfig', { mode: 'boolean' }).notNull().default(false),
 	createdAt: text('created_at').notNull()
 });
 

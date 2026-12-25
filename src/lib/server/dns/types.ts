@@ -1,6 +1,6 @@
 // Shared shapes of the DNS provider modules.
 export type DnsZone = { id: string; name: string };
-export type DnsRecordType = 'A' | 'AAAA' | 'TXT' | 'CNAME';
+export type DnsRecordType = 'A' | 'AAAA' | 'TXT' | 'CNAME' | 'MX';
 export type DnsRecord = {
 	id: string;
 	type: string;
@@ -8,8 +8,15 @@ export type DnsRecord = {
 	content: string;
 	/** Cloudflare's proxy: the name answers with Cloudflare's addresses, not the record's. */
 	proxied: boolean;
+	/** Of an MX record: the lowest is asked first. */
+	priority?: number;
 };
-export type NewRecord = { type: DnsRecordType; name: string; content: string };
+export type NewRecord = {
+	type: DnsRecordType;
+	name: string;
+	content: string;
+	priority?: number;
+};
 
 export interface DnsProvider {
 	zones(): Promise<DnsZone[]>;

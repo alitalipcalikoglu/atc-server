@@ -34,7 +34,8 @@ import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-tar
 import { proxyToken } from '../../../server/client-address.mjs';
 import { siteRuleKey } from '../../../server/site-rule.mjs';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { app, site } from '#lib/server/db/schema.js';
+import { app, mailDomain, site } from '#lib/server/db/schema.js';
+import { mailWeb, type WebAnswer } from '#lib/server/mail/web.js';
 import { log } from '#lib/server/log.js';
 import { CONTAINER_REF } from '#lib/docker.js';
 import { upstreamVerifiedByDefault, type SiteView } from '#lib/sites.js';
@@ -191,11 +192,21 @@ export function panelSite(
 }
 
 /** A domain may belong to one site only, and never to the panel. */
-/** The mail server's name; `on`: only while it is switched on. */
-function mailHost(db: Db | undefined, on = false): string | undefined {
+/** The mail server's name and the pages of its domains; `on`: only while it is switched on. */
+function mailNames(db: Db = getDb(), on = false): { mail: string; mailWeb: WebAnswer[] } | null {
 	const s = getSetting('mail', db);
-	return s && (s.enabled || !on) ? s.hostname : undefined;
+	if (!s || (on && !s.enabled)) return null;
+	// a site of the owner's that has such a name already keeps it
+	const taken = new Set(listSites(db).flatMap(parseDomains));
+	return {
+		mail: s.hostname,
+		mailWeb: mailWeb(s, db.select().from(mailDomain).all()).filter((w) => !taken.has(w.host))
+	};
 }
+const mailHosts = (db?: Db, on = false): string[] => {
+	const n = mailNames(db, on);
+	return n ? [n.mail, ...n.mailWeb.map((w) => w.host)] : [];
+};
 
 export function domainConflicts(
 	domains: string[],
@@ -209,8 +220,7 @@ export function domainConflicts(
 	const twin =
 		panel.twin === undefined ? panelTwin(panel.domain, panelRouting(db).canonical) : panel.twin;
 	if (twin) taken.set(twin, 'panel');
-	const mail = mailHost(db);
-	if (mail) taken.set(mail, 'mail');
+	for (const name of mailHosts(db)) taken.set(name, 'mail');
 	for (const r of rows) if (r.id !== exceptId) for (const d of parseDomains(r)) taken.set(d, r.id);
 	return domains.filter((d) => taken.has(d));
 }
@@ -507,7 +517,7 @@ export function buildCaddyConfig(
 			trusted: trustedRanges(db),
 			proven: provenProxies(db),
 			uploaded: uploadedFor(db),
-			mail: mailHost(db, true),
+			...mailNames(db, true),
 			...caddyOptions(db)
 		}
 	);
@@ -768,7 +778,7 @@ export function servedNames(db: Db = getDb(), panel: PanelSite = panelSite()): s
 	return [
 		...(panel.domain ? [panel.domain] : []),
 		...(twin ? [twin] : []),
-		...[mailHost(db, true) ?? []].flat(),
+		...mailHosts(db, true),
 		...listSites(db)
 			.filter((r) => r.enabled)
 			.flatMap(parseDomains)

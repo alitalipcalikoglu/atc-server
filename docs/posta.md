@@ -23,9 +23,26 @@ Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikay
 - **Alan adları**: sunucunun posta aldığı alan adları. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.
 - **Kutular**: adres, parola ve isteğe bağlı boyut sınırı. Dolan kutuya yeni posta girmez. Kutu silinince içindeki postalar da diskten silinir. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
 - **Takma adlar**: kutusu olmayan adresler. Gelen posta en çok 20 adrese iletilir; bunlar başka bir sağlayıcıda da olabilir. Hedef kutunun sahibi takma addan posta gönderebilir.
-- `postmaster@` ve `abuse@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
+- `postmaster@`, `abuse@` ve `mailreports@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
 
 Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek istisna, eklenen ilk alan adını silmektir: sunucunun uyarıları ona gittiği için posta sunucusu yeniden başlar.
+
+## DNS kayıtları
+
+**DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
+
+| Kayıt | Ne işe yarar |
+| --- | --- |
+| Sunucu adresi (A) | Posta adı bu sunucuyu gösterir. Cloudflare vekili (turuncu bulut) kapalı olmalıdır. IPv6 kaydı istenmez, çünkü posta sunucusu yalnız IPv4 dinler. |
+| MX | Gelen postanın teslim edileceği sunucu. |
+| SPF | Bu alan adından kimin gönderebileceği. Var olan izinler korunur; birden çok SPF kaydı tek kayıtta birleştirilir. |
+| DKIM | Gönderilen postanın imzasını doğrulayan açık anahtar. |
+| DMARC | Adınıza gönderilen sahte postaya ne yapılacağı. Var olan kuralınıza dokunulmaz. SPF kaydınızda başka göndericiler varsa kural önce yalnız izler (`p=none`), yoksa sahte posta istenmeyenlere gider (`p=quarantine`). |
+| MTA-STS | Size gelen postanın yalnız şifreli taşınması. Kural sayfasını panel yayımlar; gerçek sertifika gelene kadar deneme kipindedir. |
+| TLS-RPT | Şifreli teslim başarısız olursa gelen raporlar. |
+| Otomatik ayar | Thunderbird gibi uygulamalar bağlantı bilgilerini kendisi bulur. |
+
+Raporlar `mailreports@` adresine, yani alan adının ilk kutusuna gelir. Alan adının postası başka bir sağlayıcıdaysa, MX kaydı değişince yeni posta bu sunucuya gelir; eski postalar taşınmaz.
 
 ## Telefon ve bilgisayardan bağlanma
 

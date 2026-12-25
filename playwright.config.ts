@@ -44,6 +44,8 @@ export default defineConfig({
 	// the installed Node versions): run in parallel, a suite counts another's objects. One worker,
 	// whatever the core count (Playwright's default grew to two on a 4-core machine).
 	workers: 1,
+	// the longest flows take 25 s in WebKit on a CI machine: with 30 s a slow one of those failed them
+	timeout: webkit ? 60_000 : 30_000,
 	outputDir: 'test-results/artifacts',
 	globalSetup: './e2e/global-setup.ts',
 	globalTeardown: './e2e/global-teardown.ts',

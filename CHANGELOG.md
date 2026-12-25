@@ -6,8 +6,9 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
-- **Posta sunucusu (ilk bölüm).** Yeni **Posta** sayfası, isteğe bağlı bir posta sunucusunu (docker-mailserver) kurar, açar, kapatır ve kaldırır. Kurulmayan sunucuda posta için hiçbir şey çalışmaz ve hiçbir port açılmaz. Sertifikayı panel alır ve yeniler; gerçek sertifika gelene kadar sunucu geçici bir sertifikayla çalışır. Kaldırırken posta kutularını saklayabilirsiniz. DNS kayıtları ve teslim puanı sonraki sürümlerde gelecek. Ayrıntı: `docs/posta.md`.
+- **Posta sunucusu (ilk bölüm).** Yeni **Posta** sayfası, isteğe bağlı bir posta sunucusunu (docker-mailserver) kurar, açar, kapatır ve kaldırır. Kurulmayan sunucuda posta için hiçbir şey çalışmaz ve hiçbir port açılmaz. Sertifikayı panel alır ve yeniler; gerçek sertifika gelene kadar sunucu geçici bir sertifikayla çalışır. Kaldırırken posta kutularını saklayabilirsiniz. Teslim puanı ve web posta sonraki sürümlerde gelecek. Ayrıntı: `docs/posta.md`.
 - **Posta alan adları, kutuları ve takma adları.** Birden çok alan adı ekleyebilir; kutu açabilir, parolasını ve boyut sınırını değiştirebilir, gelen postayı takma adlarla başka adreslere iletebilirsiniz. Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Her alan adının postası kendi anahtarıyla imzalanır (DKIM). Her kutu için telefon ve bilgisayarın bağlantı bilgileri gösterilir.
+- **Posta için DNS kayıtları.** **DNS** sekmesi her alan adının MX, SPF, DKIM, DMARC, MTA-STS, TLS-RPT ve otomatik ayar kayıtlarını, durumlarını ve değerlerini gösterir. Alan adınız Cloudflare'deyse panel yapılacak değişiklikleri önce gösterir, onaylayınca yazar; değilse değerleri kopyalarsınız. Var olan SPF izinleri ve DMARC kuralınız korunur.
 
 ### Düzeltilenler
 

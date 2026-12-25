@@ -1,0 +1,248 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { mailDomain, site } from '#lib/server/db/schema.js';
+
+const state = vi.hoisted(() => ({ db: null as Db | null, applied: 0 }));
+vi.mock('#lib/server/db/index.js', async (orig) => ({
+	...(await orig<object>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/sites.js', async (orig) => ({
+	...(await orig<object>()),
+	applyCaddy: () => {
+		state.applied++;
+		return Promise.resolve([]);
+	}
+}));
+vi.mock('#lib/server/server-identity.js', async (orig) => ({
+	...(await orig<object>()),
+	serverAddresses: () => Promise.resolve({ v4: '203.0.113.7', v6: '2001:db8::7' })
+}));
+
+import { fakeDns, fakeRecords } from '#lib/server/dns/fake.js';
+import { saveToken } from '#lib/server/dns/provider.js';
+import type { DnsRecord } from '#lib/server/dns/types.js';
+import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
+import { mailDns, writeMailDns } from './dns.js';
+import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
+import { getMail, setUpMail } from './store.js';
+import { mtaStsId, mtaStsPolicy } from './web.js';
+
+const HERE = '203.0.113.7';
+const HOST = 'mail.example.test';
+const DOMAIN = 'example.test';
+const ZONE = { id: 'zone-example-test', name: DOMAIN };
+const KEY = 'A'.repeat(392);
+
+const rec = (type: string, name: string, content: string, more: Partial<DnsRecord> = {}) => ({
+	id: `${type} ${name} ${content}`,
+	type,
+	name,
+	content,
+	proxied: false,
+	...more
+});
+const plan = (records: DnsRecord[], more: Partial<Parameters<typeof planMailDns>[0]> = {}) => {
+	const judged = planMailDns({
+		domain: DOMAIN,
+		hostname: HOST,
+		v4: HERE,
+		dkimKey: KEY,
+		mtaStsId: 'abc',
+		found: (name) => records.filter((r) => r.name === name),
+		...more
+	});
+	return (id: string) => judged.find((j) => j.view.id === id)!;
+};
+
+describe('the text of a TXT record', () => {
+	it('is quoted in pieces of at most 255 characters and read back as one', () => {
+		const long = `v=DKIM1; k=rsa; p=${KEY}`;
+		const pieces = [...quotedTxt(long).matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+		expect(pieces.map((p) => p.length)).toEqual([255, long.length - 255]);
+		expect(plainTxt(quotedTxt(long))).toBe(long);
+		expect(plainTxt(quotedTxt('a "b" \\c'))).toBe('a "b" \\c');
+		expect(plainTxt('v=spf1 ~all')).toBe('v=spf1 ~all');
+	});
+});
+
+describe('SPF', () => {
+	it('keeps every sender that is there and what ends the text', () => {
+		expect(mergeSpf([], HOST)).toBe(`v=spf1 a:${HOST} ~all`);
+		expect(mergeSpf(['v=spf1 include:_spf.other.test ip4:198.51.100.1 -all'], HOST)).toBe(
+			`v=spf1 a:${HOST} include:_spf.other.test ip4:198.51.100.1 -all`
+		);
+		expect(mergeSpf(['v=spf1 redirect=_spf.other.test'], HOST)).toBe(
+			`v=spf1 a:${HOST} redirect=_spf.other.test`
+		);
+	});
+	it('makes one record of two, which count as none', () => {
+		const spf = plan([
+			rec('TXT', DOMAIN, '"v=spf1 include:a.test ~all"'),
+			rec('TXT', DOMAIN, 'v=spf1 include:b.test -all'),
+			rec('TXT', DOMAIN, 'google-site-verification=x')
+		])('spf');
+		expect(spf.view).toMatchObject({
+			state: 'different',
+			value: `v=spf1 a:${HOST} include:a.test include:b.test ~all`
+		});
+		// the other text of the name is not touched
+		expect(spf.changes.map((c) => c.action)).toEqual(['update', 'remove']);
+	});
+	it('is right in every way that lets this server send', () => {
+		const mx = rec('MX', DOMAIN, HOST, { priority: 5 });
+		for (const t of [`+a:${HOST}`, `ip4:${HERE}`, `ip4:${HERE}/32`, 'mx'])
+			expect(plan([mx, rec('TXT', DOMAIN, `v=spf1 ${t} -all`)])('spf').view.state, t).toBe('ok');
+		// `mx` names another server while the mail still goes there
+		expect(plan([rec('TXT', DOMAIN, 'v=spf1 mx -all')])('spf').view.state).toBe('different');
+	});
+});
+
+describe('the records of a mail domain', () => {
+	it('are all to be made where there are none', () => {
+		const at = plan([]);
+		expect(at('mx')).toMatchObject({
+			view: { state: 'missing', value: `10 ${HOST}` },
+			changes: [{ action: 'create', record: { type: 'MX', name: DOMAIN, priority: 10 } }]
+		});
+		expect(at('dkim').view).toMatchObject({
+			name: `atc._domainkey.${DOMAIN}`,
+			value: `v=DKIM1; k=rsa; p=${KEY}`
+		});
+		expect(at('dmarc').view.value).toBe(`v=DMARC1; p=quarantine; rua=mailto:mailreports@${DOMAIN}`);
+	});
+	it('puts one MX in the place of those of another provider', () => {
+		const mx = plan([
+			rec('MX', DOMAIN, 'mx1.other.test.', { priority: 1 }),
+			rec('MX', DOMAIN, 'mx2.other.test', { priority: 5 })
+		])('mx');
+		expect(mx.view.found).toEqual(['1 mx1.other.test', '5 mx2.other.test']);
+		expect(mx.changes.map((c) => c.action)).toEqual(['update', 'remove']);
+	});
+	it('wants the mail name on IPv4 only and not behind a proxy, a web name may be', () => {
+		const ok = rec('A', HOST, HERE);
+		expect(plan([ok])('address').view.state).toBe('ok');
+		expect(plan([rec('A', HOST, HERE, { proxied: true })])('address').view.state).toBe('different');
+		const both = plan([rec('AAAA', HOST, '2001:db8::7'), ok])('address');
+		expect(both.changes).toMatchObject([
+			{ action: 'update', id: ok.id },
+			{ action: 'remove', from: { type: 'AAAA' } }
+		]);
+		const web = `mta-sts.${DOMAIN}`;
+		expect(plan([rec('A', web, HERE, { proxied: true })])('mtaStsHost').view.state).toBe('ok');
+	});
+	it('leaves a DMARC policy and a key of the owner as they are, and only watches beside others', () => {
+		const own = rec('TXT', `_dmarc.${DOMAIN}`, 'v=DMARC1; p=reject');
+		expect(plan([own])('dmarc')).toMatchObject({ view: { state: 'ok' }, changes: [] });
+		const others = rec('TXT', DOMAIN, 'v=spf1 include:_spf.other.test ~all');
+		expect(plan([others])('dmarc').view.value).toContain('p=none');
+	});
+	it('finds a DKIM key of another server', () => {
+		const name = `atc._domainkey.${DOMAIN}`;
+		expect(plan([rec('TXT', name, 'v=DKIM1; p=other')])('dkim').view.state).toBe('different');
+		expect(plan([rec('TXT', name, quotedTxt(`k=rsa; p=${KEY}`))])('dkim').view.state).toBe('ok');
+	});
+	it('touches no alias and nothing it could not read', () => {
+		const alias = plan([rec('CNAME', `mta-sts.${DOMAIN}`, 'policy.other.test')]);
+		expect(alias('mtaStsHost')).toMatchObject({ view: { state: 'alias' }, changes: [] });
+		expect(alias('mtaSts')).toMatchObject({ view: { state: 'alias' }, changes: [] });
+		const silent = plan([], { found: () => null });
+		for (const id of ['address', 'mx', 'spf', 'dkim', 'dmarc'])
+			expect(silent(id)).toMatchObject({ view: { state: 'unknown' }, changes: [] });
+		expect(plan([], { v4: null })('address')).toMatchObject({
+			view: { state: 'unknown' },
+			changes: []
+		});
+	});
+});
+
+describe('the encryption policy', () => {
+	it("binds other servers only once the certificate is an authority's, and tells of the change", () => {
+		const self = mtaStsPolicy(HOST, { source: 'self', notAfter: '' });
+		const real = mtaStsPolicy(HOST, { source: 'authority', notAfter: '' });
+		expect(self).toContain('mode: testing');
+		expect(real).toBe(`version: STSv1\nmode: enforce\nmx: ${HOST}\nmax_age: 604800\n`);
+		expect(mtaStsId(self)).not.toBe(mtaStsId(real));
+		expect(mtaStsId(real)).toMatch(/^[a-z0-9]{1,32}$/);
+	});
+});
+
+describe('writing the records', () => {
+	beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
+	afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
+	beforeEach(async () => {
+		state.db = createDb(':memory:');
+		runMigrations(state.db);
+		state.applied = 0;
+		for (const r of [...fakeRecords()]) await fakeDns('t').remove(ZONE, r.id);
+		await setUpMail(
+			{ hostname: HOST, first: { address: `a@${DOMAIN}`, password: 'a long enough one' } },
+			state.db
+		);
+	});
+	const panel = { domain: null, port: 3900, tls: false };
+
+	it('lists what to add by hand without a provider', async () => {
+		const v = await mailDns(DOMAIN);
+		expect(v).toMatchObject({ changes: [], byHand: 9, error: null });
+		expect(await writeMailDns(DOMAIN, v.stamp)).toEqual({ written: 0 });
+	});
+
+	it('writes what was shown, once, and Caddy answers for the new names', async () => {
+		await saveToken('t');
+		await fakeDns('t').create(ZONE, { type: 'TXT', name: DOMAIN, content: 'keep=me' });
+		const v = await mailDns(DOMAIN);
+		expect(v.changes).toHaveLength(9);
+		expect(await writeMailDns(DOMAIN, v.stamp)).toEqual({ written: 9 });
+		const after = await mailDns(DOMAIN);
+		expect(after.records.map((r) => r.state)).toEqual(Array(9).fill('ok'));
+		expect(after.changes).toEqual([]);
+		expect(fakeRecords().some((r) => r.content === 'keep=me')).toBe(true);
+		expect(state.applied).toBe(1);
+
+		const config = JSON.stringify(buildCaddyConfig(state.db!, panel));
+		expect(config).toContain('"path":["/.well-known/mta-sts.txt"]');
+		expect(config).toContain(`<username>%EMAILADDRESS%</username>`);
+		const names = [HOST, `mta-sts.${DOMAIN}`, `autoconfig.${DOMAIN}`];
+		expect(servedNames(state.db!, panel)).toEqual(names);
+		expect(domainConflicts(names, [], undefined, panel, state.db!)).toEqual(names);
+	});
+
+	it('writes nothing when the records moved on since they were shown', async () => {
+		await saveToken('t');
+		const v = await mailDns(DOMAIN);
+		await fakeDns('t').create(ZONE, {
+			type: 'MX',
+			name: DOMAIN,
+			content: 'mx.other.test',
+			priority: 1
+		});
+		await expect(writeMailDns(DOMAIN, v.stamp)).rejects.toThrow();
+		expect(fakeRecords()).toHaveLength(1);
+	});
+
+	it('leaves a name to the site of the owner that has it', () => {
+		state
+			.db!.update(mailDomain)
+			.set({ autoconfig: true })
+			.where(eq(mailDomain.domain, DOMAIN))
+			.run();
+		expect(servedNames(state.db!, panel)).toContain(`autoconfig.${DOMAIN}`);
+		const at = new Date().toISOString();
+		state
+			.db!.insert(site)
+			.values({
+				id: 's',
+				name: 's',
+				kind: 'static',
+				domains: JSON.stringify([`autoconfig.${DOMAIN}`]),
+				enabled: false,
+				createdAt: at,
+				updatedAt: at
+			} as typeof site.$inferInsert)
+			.run();
+		expect(servedNames(state.db!, panel)).toEqual([HOST]);
+		expect(getMail(state.db!)?.hostname).toBe(HOST);
+	});
+});

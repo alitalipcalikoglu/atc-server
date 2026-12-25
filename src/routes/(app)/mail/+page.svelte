@@ -18,6 +18,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import AccountsTab from './AccountsTab.svelte';
 	import AliasesTab from './AliasesTab.svelte';
+	import DnsTab from './DnsTab.svelte';
 	import DomainsTab from './DomainsTab.svelte';
 	import ServerTab from './ServerTab.svelte';
 	import type { PageProps } from './$types';
@@ -36,6 +37,7 @@
 		accounts: m.mail_tab_accounts,
 		aliases: m.mail_tab_aliases,
 		domains: m.mail_tab_domains,
+		dns: m.mail_tab_dns,
 		server: m.mail_tab_server
 	};
 </script>
@@ -57,6 +59,8 @@
 				<AliasesTab {mail} />
 			{:else if tab === 'domains'}
 				<DomainsTab {mail} onjob={follow} />
+			{:else if tab === 'dns'}
+				<DnsTab {mail} dns={data.dns} provider={data.dnsReady} />
 			{:else}
 				<ServerTab {mail} {server} onjob={follow} />
 			{/if}

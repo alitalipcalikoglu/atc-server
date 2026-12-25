@@ -173,7 +173,7 @@ describe('the files of the mail server', () => {
 			mode: 0o600
 		});
 		expect(files['postfix-virtual.cf'].content).toBe(
-			'info@x.test a@x.test,out@else.test\npostmaster@x.test a@x.test\nabuse@x.test a@x.test\n'
+			'info@x.test a@x.test,out@else.test\npostmaster@x.test a@x.test\nabuse@x.test a@x.test\nmailreports@x.test a@x.test\n'
 		);
 		expect(files['dovecot-quotas.cf'].content).toBe('a@x.test:500M\n');
 		expect(files['rspamd/dkim/x.test-atc.private'].content).toBe('PEM');
@@ -191,8 +191,10 @@ describe('the files of the mail server', () => {
 		});
 		// a domain without a mailbox of its own: the first one of the server
 		expect(r).toEqual([
+			{ source: 'mailreports@x.test', target: 'a@x.test' },
 			{ source: 'postmaster@y.test', target: 'a@x.test' },
-			{ source: 'abuse@y.test', target: 'a@x.test' }
+			{ source: 'abuse@y.test', target: 'a@x.test' },
+			{ source: 'mailreports@y.test', target: 'a@x.test' }
 		]);
 	});
 });

@@ -20,14 +20,22 @@ type Envelope<T> = {
 	result: T;
 	result_info?: { page: number; total_pages: number };
 };
-type CfRecord = { id: string; type: string; name: string; content: string; proxied?: boolean };
+type CfRecord = {
+	id: string;
+	type: string;
+	name: string;
+	content: string;
+	proxied?: boolean;
+	priority?: number;
+};
 
 const toRecord = (r: CfRecord): DnsRecord => ({
 	id: r.id,
 	type: r.type,
 	name: r.name,
 	content: r.content,
-	proxied: r.proxied === true
+	proxied: r.proxied === true,
+	...(r.priority === undefined ? {} : { priority: r.priority })
 });
 
 export function cloudflare(token: string): DnsProvider {

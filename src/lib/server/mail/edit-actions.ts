@@ -25,6 +25,7 @@ import {
 	setAccountPassword,
 	setAccountQuota
 } from './edit.js';
+import { writeMailDns } from './dns.js';
 import { mailWorkRunning } from './service.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
@@ -195,4 +196,17 @@ export async function mailAliasRemoveAction(event: RequestEvent): Promise<Outcom
 	if (!listAliases().some((a) => a.source === source))
 		return invalid(kind, m.mail_error_alias_unknown());
 	return guarded(event, AREA, kind, source, () => removeAlias(source));
+}
+
+export async function mailDnsWriteAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'dnsWrite';
+	const { data, refused } = await mailForm(event, kind, {
+		domain: name,
+		stamp: z.string().regex(/^[0-9a-f]{32}$/)
+	});
+	if (refused) return refused;
+	const { domain, stamp } = data;
+	if (!listDomains().some((d) => d.domain === domain))
+		return invalid(kind, m.mail_error_domain_unknown());
+	return guarded(event, AREA, kind, domain, () => writeMailDns(domain, stamp));
 }

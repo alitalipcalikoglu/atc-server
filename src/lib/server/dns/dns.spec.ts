@@ -154,6 +154,19 @@ describe('cloudflare', () => {
 		});
 	});
 
+	it('sends and reads the priority of an MX record', async () => {
+		const mx = {
+			type: 'MX',
+			name: 'example.com',
+			content: 'mail.example.com',
+			priority: 10
+		} as const;
+		state.answers.push(ok({ id: 'r1', ...mx }));
+		const rec = await cloudflare('t').create({ id: 'z1', name: 'example.com' }, mx);
+		expect(rec.priority).toBe(10);
+		expect(JSON.parse(state.calls[0].body!)).toMatchObject(mx);
+	});
+
 	it('reports a refused token as the user problem and other failures as errors', async () => {
 		state.answers.push({
 			status: 401,

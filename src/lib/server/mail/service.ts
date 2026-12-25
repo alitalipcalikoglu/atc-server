@@ -103,8 +103,13 @@ export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Pr
 		{ dir: `${STACKS_DIR()}/${MAIL_STACK}`, domain: s.hostname },
 		{ timeoutMs: 60_000 }
 	);
-	if (source !== s.cert?.source || notAfter !== s.cert.notAfter)
-		changeMail({ cert: { source, notAfter } }, db);
+	if (source === s.cert?.source && notAfter === s.cert.notAfter) return;
+	changeMail({ cert: { source, notAfter } }, db);
+	// the encryption policy Caddy publishes asks for more once the certificate is an authority's
+	if (source !== s.cert?.source && listDomains(db).some((d) => d.mtaSts))
+		await applyCaddy(db).catch((err: unknown) =>
+			log.warn({ err }, 'caddy not told of the mail policy')
+		);
 }
 
 async function start(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {

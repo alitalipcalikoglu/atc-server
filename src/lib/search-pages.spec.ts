@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BACKUP_TABS } from './backups.js';
+import { MAIL_TABS } from './mail.js';
 import { NOTIFICATION_TABS } from './notifications.js';
 import { SECURITY_TABS } from './security.js';
 import { STORE_TABS } from './store.js';
@@ -24,6 +25,7 @@ function ownTabs(path: string): string[] | null {
 }
 const SHARED: Record<string, readonly string[]> = {
 	'/backups': BACKUP_TABS,
+	'/mail': MAIL_TABS,
 	'/notifications': NOTIFICATION_TABS,
 	'/security': SECURITY_TABS,
 	'/store': STORE_TABS

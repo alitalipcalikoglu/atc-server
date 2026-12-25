@@ -227,6 +227,55 @@ export async function resolveName(
 	}
 }
 
+// ---- the records of a name ------------------------------------------------------------------------
+export type PublicRecord = { type: string; content: string; priority?: number };
+const RECORDS_MS = 4_000;
+
+export type RecordType = 'A' | 'AAAA' | 'TXT' | 'MX';
+const recordsOf = (r: Resolver, type: RecordType, name: string): Promise<PublicRecord[]> => {
+	const plain = (l: string[]) => l.map((content) => ({ type, content }));
+	if (type === 'TXT')
+		return r.resolveTxt(name).then((l) => plain(l.map((pieces) => pieces.join(''))));
+	if (type === 'MX')
+		return r
+			.resolveMx(name)
+			.then((l) => l.map((x) => ({ type, content: x.exchange, priority: x.priority })));
+	return (type === 'A' ? r.resolve4(name) : r.resolve6(name)).then(plain);
+};
+
+/**
+ * What public DNS says of a name (an alias alone, if it is one); throws when a question got no
+ * answer. Only the types that matter are asked: some name servers fail on the others.
+ */
+export function resolveRecords(
+	name: string,
+	types: readonly RecordType[]
+): Promise<PublicRecord[]> {
+	const signal = AbortSignal.timeout(RECORDS_MS);
+	return inLine(lines.panel, name, signal, async () => {
+		const resolver = new Resolver({ timeout: 1500, tries: 2 });
+		const cancel = () => resolver.cancel();
+		signal.addEventListener('abort', cancel, { once: true });
+		const none = (e: unknown): PublicRecord[] => {
+			if (ANSWERED.has(codeOf(e))) return [];
+			throw new NameError(`no name server answered for ${name}`, true);
+		};
+		try {
+			const [alias, ...rest] = await Promise.all([
+				resolver
+					.resolveCname(name)
+					.then((l) => l.map((content) => ({ type: 'CNAME', content })))
+					.catch(none),
+				...types.map((t) => recordsOf(resolver, t, name).catch(none))
+			]);
+			return alias.length ? alias : rest.flat();
+		} finally {
+			signal.removeEventListener('abort', cancel);
+			cancel();
+		}
+	});
+}
+
 // ---- does this server's DNS work? ----------------------------------------------------------------
 /** Names that exist as long as there is an internet; any answer about one, "no" too, is enough. */
 const KNOWN_NAMES = ['example.com', 'one.one.one.one'];

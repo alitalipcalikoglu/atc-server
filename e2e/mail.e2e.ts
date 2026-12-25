@@ -139,6 +139,37 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
 	await saved('Alan adı silindi');
 
+	// DNS: the values to copy without a provider, then written at the fake one
+	await page.getByRole('tab', { name: 'DNS' }).click();
+	const record = (id: string) =>
+		page.locator(`[data-testid="mail-dns-records"] [data-record="${id}"]`);
+	await expect(page.getByTestId('mail-dns-manual')).toBeVisible();
+	await expect(record('mx')).toContainText('10 mail.example.test');
+	await page.goto('/settings?tab=dns');
+	await page.getByLabel('Cloudflare API token').fill('e2e-mail-token');
+	await page.getByRole('button', { name: "Token'ı kaydet" }).click();
+	await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+	await page.goto('/mail?tab=dns');
+	await expect(record('dkim')).toHaveAttribute('data-state', 'missing');
+	await page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" }).click();
+	await expect(page.getByTestId('mail-dns-changes')).toContainText('MX example.test');
+	await dialog.getByRole('button', { name: 'Kayıtları yaz', exact: true }).click();
+	await saved('DNS kayıtları yazıldı');
+	for (const id of [
+		'address',
+		'mx',
+		'spf',
+		'dkim',
+		'dmarc',
+		'mtaStsHost',
+		'mtaSts',
+		'tlsRpt',
+		'autoconfig'
+	])
+		await expect(record(id)).toHaveAttribute('data-state', 'ok');
+	await expect(page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" })).toHaveCount(0);
+	withDb((db) => db.prepare(`delete from setting where key = 'dns_provider'`).run());
+
 	await page.getByRole('tab', { name: 'Sunucu' }).click();
 	await expect(server).toContainText('Çalışıyor');
 	await expect(server).toContainText('mail.example.test');
