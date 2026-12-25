@@ -39,6 +39,7 @@
 		"test:e2e:remote": "PW_HOST=10.211.55.6 PW_WS=${PW_WS:-ws://10.211.55.2:3901/} playwright test",
 		"test:unit": "vitest run && node --test \"scripts/*.test.mjs\"",
 		"test:affected": "node scripts/affected-tests.mjs --run",
+		"test:coverage": "vitest run --testTimeout=60000 --coverage --coverage.provider=v8 --coverage.reportOnFailure --coverage.reporter=json-summary --coverage.include='src/lib/**/*.ts' --coverage.include='src/routes/**/*.ts' --coverage.include='agent/src/**/*.ts' --coverage.exclude='**/*.{spec,test,perf}.ts' --coverage.exclude='src/lib/paraglide/**'",
 		"test:real": "vitest run --config vitest.real.config.ts",
 		"test:perf": "vitest run --config vitest.perf.config.ts",
 		"update": "node scripts/update.mjs",

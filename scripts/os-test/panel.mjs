@@ -4,8 +4,10 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 
-if (!existsSync('/.dockerenv'))
-	throw new Error('only for the containers of scripts/os-test/run.sh');
+// (a CI runner is thrown away after its job like the containers are; `sudo` passes the name on
+// only when the step names it)
+if (!existsSync('/.dockerenv') && process.env.GITHUB_ACTIONS !== 'true')
+	throw new Error('only for the containers of scripts/os-test/run.sh and for CI runners');
 
 export const sh = (command) =>
 	execSync(command, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();

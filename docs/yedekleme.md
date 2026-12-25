@@ -64,6 +64,22 @@ Bütün sunucuyu taşımak için:
 5. Aynı sayfadaki listeyi tamamla: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
 6. Eski sunucunun adı yenisinden farklıysa **Anlık görüntüler** sekmesi bunu söyler: eski adı **Eski ad olarak kaydet…** ile bu sunucunun eski adı sayın, yoksa saklama kuralı o yedekleri hiç seyreltmez.
 
+### Farklı mimari ve işletim sistemi sürümü
+
+Yeni sunucu eskisinden farklı bir işlemci mimarisinde (arm64 yerine amd64 ya da tersi) ya da farklı bir Ubuntu/Debian sürümünde olabilir. Neyin olduğu gibi geldiği, neyin gelmediği yedeğin nasıl alındığına bağlıdır:
+
+| Öğe | Farklı mimaride / sürümde |
+| --- | --- |
+| Uygulamalar ve siteler | Gelir. Yedekte `node_modules` yoktur; geri yükleme uygulamayı yeni sunucuda yeniden kurar ve derler, yerel eklentiler yeni mimari için derlenir. |
+| Yönetilen veritabanları | Gelir. Döküm (`pg_dump`, `mariadb-dump`) mimariden bağımsızdır. Yeni sunucudaki veritabanı sürümü eskisiyle aynı ya da daha yeni olmalıdır; daha eski bir sürüme yüklenen döküm reddedilebilir. |
+| Docker birimleri: çalışırken dökülen veritabanları | Gelir (döküm). |
+| Docker birimleri: durdurulmuşken olduğu gibi kopyalanan veritabanları, "Tutarsız olabilir" etiketli kopyalar | Aynı mimaride gelir. Farklı mimaride açılacağına güvenme: PostgreSQL veri klasörü mimariler arasında taşınmaz. Taşımadan önce veritabanı çalışırken yedek al. |
+| Docker birimlerindeki öteki dosyalar | Gelir. |
+| İmajlar | Yedek imajı özetiyle (`imaj@sha256:…`) kurar. Çok mimarili imajın özeti her mimaride çalışır. Yalnızca tek mimari için yayımlanmış imaj öteki mimaride çalışmaz: kapsayıcısı başlamaz. O yığını, compose dosyasına imajın yeni mimarideki karşılığını yazarak yeniden kur; birimleri yedekten ayrıca geri yüklenebilir. |
+| Panel kayıtları, sertifikalar, sunucu ayarları | Gelir. |
+
+Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; yukarıdaki tablo yedeğin alınma biçiminden çıkar. Taşıma gününden önce yeni sunucuda bir kez dene, eski sunucuyu her şey çalışana kadar kapatma.
+
 ### Yedekte ne var, ne yok
 
 | Yedekte var | Nasıl geri gelir |

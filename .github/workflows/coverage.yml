@@ -1,0 +1,39 @@
+# Once a week and by hand: which code no unit test runs. The page it leaves (the run's summary and
+# an attachment) says where a test is missing; it sets no limit, fails on nothing but a test that
+# fails, and holds no release. The measuring package is installed here only, in the version of the
+# test runner: nobody needs it to develop or to run the product.
+name: Coverage
+on:
+  schedule:
+    - cron: '23 4 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: The measuring package of the test runner's version
+        run: npm install --no-save --no-audit --no-fund "@vitest/coverage-v8@$(node -p "require('vitest/package.json').version")"
+      # (measured, a test takes several times as long: the limit of a single test is raised)
+      - run: npm run test:coverage
+      - name: The page
+        if: always()
+        run: |
+          node scripts/coverage-report.mjs coverage/coverage-summary.json coverage/coverage.md
+          cat coverage/coverage.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage
+          path: |
+            coverage/coverage.md
+            coverage/coverage-summary.json
+          retention-days: 90

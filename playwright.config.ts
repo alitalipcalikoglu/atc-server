@@ -26,6 +26,7 @@ const dataDir = resolve('test-results/e2e-data');
 // Remote mode: PW_WS=ws://<mac>:3901/ runs the suite in a Playwright browser server on another machine
 // (real macOS Safari/Chrome). The web server then binds all interfaces and PW_HOST is this VM's address.
 const remoteWs = process.env.PW_WS;
+const webkit = !!process.env.PW_WEBKIT && !remoteWs;
 const publicHost = process.env.PW_HOST ?? '127.0.0.1';
 const bindHost = remoteWs ? '0.0.0.0' : '127.0.0.1';
 const baseURL = `http://${publicHost}:${PORT}`;
@@ -81,21 +82,19 @@ export default defineConfig({
 			use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }
 		},
 		{
-			// Pixel 7 is a Chromium device (390 px wide class); no WebKit needed.
+			// Pixel 7 is a Chromium device (390 px wide class). With PW_WEBKIT=1 (`webkit.yml`) the
+			// same project is Playwright's WebKit as an iPhone, the engine every browser on an iPhone
+			// has: every automatic test ran in Chromium only (audit 2026-12-23). It keeps the name:
+			// the tests and the stand-ins know the phone by it. The real Safari on a Mac (PW_WS,
+			// below) stays a check of its own.
 			name: 'phone',
 			...filesOf('phone'),
-			use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+			use: { ...devices[webkit ? 'iPhone 14' : 'Pixel 7'], viewport: { width: 390, height: 844 } },
 			// The phone run checks what differs on a phone: the layout files whole, and every other test
 			// tagged `@phone` (sideways overflow, the menu sheet, phone-only branches). Flows that look the
 			// same at any width run on the desktop only. A new test that asserts phone layout gets the tag.
-			grep: PHONE_TESTS
+			grep: webkit ? WEBKIT_TESTS : PHONE_TESTS
 		},
-		// Playwright's own WebKit as an iPhone (PW_WEBKIT=1, `.github/workflows/webkit.yml`): what the
-		// phone project runs, in the engine iPhones have. Every automatic test ran in Chromium only
-		// (audit 2026-12-23). The real Safari on a Mac (PW_WS, below) stays a check of its own.
-		...(process.env.PW_WEBKIT && !remoteWs
-			? [{ name: 'webkit-phone', use: { ...devices['iPhone 14'] }, grep: WEBKIT_TESTS }]
-			: []),
 		// Real WebKit projects: only meaningful against a remote macOS browser server (PW_WS).
 		...(remoteWs
 			? [

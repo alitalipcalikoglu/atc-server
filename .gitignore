@@ -15,3 +15,4 @@ playwright-report/
 vite.config.ts.timestamp-*
 .DS_Store
 dist/
+coverage/

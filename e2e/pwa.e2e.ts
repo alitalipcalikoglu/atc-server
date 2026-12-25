@@ -90,15 +90,17 @@ test('a new version waits for the Reload banner, then takes over', async ({ page
 	).toBe(false);
 });
 
-test('the settings show how to install the panel as an app', async ({ page }) => {
+test('the settings show how to install the panel as an app', async ({ page, browserName }) => {
 	await page.goto('/settings');
 	const card = page.getByTestId('pwa-install');
 	await expect(card).toBeVisible();
 	await expect(card.getByText('Uygulamayı yükle', { exact: true })).toBeVisible();
 	// 127.0.0.1 counts as secure: no HTTPS warning
 	await expect(card.getByTestId('pwa-https')).toHaveCount(0);
-	// a headless browser offers no install prompt: the browser menu is named instead
-	await expect(card.getByText(/Tarayıcı bir yükleme önerisi sunmadı/)).toBeVisible();
+	// a headless browser offers no install prompt: the browser menu is named instead; an iPhone
+	// never offers one, and is told the two steps of its share menu
+	if (browserName === 'webkit') await expect(card.getByTestId('pwa-ios-steps')).toBeVisible();
+	else await expect(card.getByText(/Tarayıcı bir yükleme önerisi sunmadı/)).toBeVisible();
 
 	const manifest = (await (await page.request.get('/manifest.webmanifest')).json()) as {
 		shortcuts: { name: string; url: string }[];

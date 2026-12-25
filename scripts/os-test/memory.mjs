@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
 import { nodeHeap } from './node-heap.mjs';
 import { restGrowth } from '../lib/heap-floor.mjs';
+import { anonOf, held, unitsGrown } from '../lib/held-memory.mjs';
 import {
 	action,
 	job,
@@ -47,6 +48,12 @@ const REST_EVERY_MS = 30 * 60_000;
 /** What may stay more after the last rounds than after the first ones. */
 const GROWTH = { memoryMb: 40, processes: 20, panelFiles: 20, agentFiles: 20, walMb: 32 };
 const UNITS = ['atc-agent', 'atc-panel', 'pm2-root', 'caddy', 'docker'];
+/**
+ * What a service may hold more of its own memory at the last long rest than at the first. The
+ * panel's and the agent's own work is the same in every round; pm2 and Docker hold what the test
+ * makes them do (the hosted application, the image it builds) and are shown, not judged.
+ */
+const UNIT_GROWTH_MB = { 'atc-panel': 15, 'atc-agent': 15, caddy: 15 };
 const MB = 1024 * 1024;
 
 const cgroup = (file) => readFileSync(`/sys/fs/cgroup/${file}`, 'utf8').trim();
@@ -183,13 +190,21 @@ async function signIns() {
 
 /** Memory that cannot be taken back: the page cache can. */
 function heldNow() {
-	const stat = cgroup('memory.stat');
-	const of = (k) => Number(new RegExp(`^${k} (\\d+)`, 'm').exec(stat)?.[1] ?? 0);
-	// (older kernels name the parts of their own share only)
-	const own = of('kernel') || of('slab_unreclaimable') + of('kernel_stack') + of('pagetables');
 	// not the test's own share: no server runs it
 	const mine = /^RssAnon:\s+(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'));
-	return of('anon') + of('shmem') + own - Number(mine[1]) * 1024;
+	return held(cgroup('memory.stat')) - Number(mine[1]) * 1024;
+}
+/** The memory of its own each service holds now, in MB; one that is not running is left out. */
+function unitsNow() {
+	const out = {};
+	for (const unit of UNITS) {
+		try {
+			out[unit] = anonOf(cgroup(`system.slice/${unit}.service/memory.stat`)) / MB;
+		} catch {
+			// no cgroup: not running
+		}
+	}
+	return out;
 }
 const files = (unit) => readdirSync(`/proc/${sh(`systemctl show -P MainPID ${unit}`)}/fd`).length;
 /** What each group of the system holds itself, the biggest first, and what no process does. */
@@ -229,13 +244,16 @@ function holders() {
 async function afterRest() {
 	await sleep(REST_S * 1000);
 	let least = Infinity;
+	const units = {};
 	for (let i = 0; i < 20; i++) {
 		await sleep(500);
 		least = Math.min(least, heldNow());
+		for (const [unit, mb] of Object.entries(unitsNow()))
+			units[unit] = Math.min(units[unit] ?? Infinity, mb);
 	}
 	const memoryMb = Math.round(least / MB);
 	console.log(`     after a rest: ${memoryMb} MB (${holders()})`);
-	return memoryMb;
+	return { memoryMb, units };
 }
 /** The programs of this system, by what they are, not by their number. */
 function programs() {
@@ -385,7 +403,7 @@ const load = {
 		const grown = Object.keys(GROWTH).map((k) => [
 			k,
 			k === 'memoryMb'
-				? calms.at(-1) - calms[calms.length > 2 ? 1 : 0]
+				? calms.at(-1).memoryMb - calms[calms.length > 2 ? 1 : 0].memoryMb
 				: restGrowth(rests.map((r) => r[k]))
 		]);
 		const grew = grown.map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${Math.round(v)}`).join(', ');
@@ -401,6 +419,14 @@ const load = {
 			);
 		}
 		must(over.length === 0, `kept climbing: ${over.join(', ')}; ${note}`);
+		// each service by itself: the total hid which one grew, and Docker's share is this test's own work
+		if (calms.length > 1) {
+			const grewMost = unitsGrown(calms[0].units, calms.at(-1).units, UNIT_GROWTH_MB);
+			must(
+				grewMost.length === 0,
+				`${grewMost.map(([u, mb, limit]) => `${u} holds ${Math.round(mb)} MB more of its own memory (limit ${limit})`).join('; ')}; ${note}`
+			);
+		}
 		return note;
 	}
 };

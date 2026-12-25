@@ -108,6 +108,19 @@ jobs:
             git worktree add "$RUNNER_TEMP/previous" "$tag"
             sudo "$RUNNER_TEMP/previous/install.sh" --from "$RUNNER_TEMP/previous" --yes
           fi
+      # an account, a site, an application, a task and a channel, made on the release before: the
+      # update must bring every one of them along (scripts/os-test/upgrade-data.mjs). The release
+      # before fills in its own forms when it has the script: this commit may have changed them
+      - name: What the server holds before the update
+        run: |
+          tag=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          [ -n "$tag" ] || { echo "no earlier release: nothing to bring along"; exit 0; }
+          src="$GITHUB_WORKSPACE"
+          if git cat-file -e "$tag:scripts/os-test/upgrade-data.mjs" 2>/dev/null; then
+            git worktree add "$RUNNER_TEMP/before-src" "$tag"
+            src="$RUNNER_TEMP/before-src"
+          fi
+          sudo env GITHUB_ACTIONS=true /opt/atc-server/runtime/node/bin/node "$src/scripts/os-test/upgrade-data.mjs" before
       # what an agent whose systemd-run does not work leaves behind when the update restarts it
       - name: Leave workers of the release before
         run: sudo bash scripts/old-workers-check.sh before
@@ -120,6 +133,10 @@ jobs:
         run: sudo sha256sum /etc/atc-server/panel.env /etc/atc-server/agent.env | diff "$RUNNER_TEMP/conf-before" -
       - name: Health
         run: bash scripts/wait-health.sh
+      - name: The update brought along what the server held
+        run: |
+          sudo test -e /root/upgrade-data.json || { echo "nothing was set up before the update"; exit 0; }
+          sudo env GITHUB_ACTIONS=true /opt/atc-server/runtime/node/bin/node scripts/os-test/upgrade-data.mjs after
       # the check an administrator is told to run first when something is wrong: the installer
       # swallowed its result and nothing else ran it (audit 2026-12-23)
       - name: Doctor finds nothing on a fresh update

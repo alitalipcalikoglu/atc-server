@@ -32,7 +32,7 @@ jobs:
       - run: npm ci
       # the sign-in of the suite (global-setup) uses Chromium
       - run: npx playwright install --with-deps chromium webkit
-      - run: npx playwright test --project=webkit-phone --reporter=line
+      - run: npx playwright test --project=phone --reporter=line
         env:
           PW_WEBKIT: '1'
       - if: failure()
