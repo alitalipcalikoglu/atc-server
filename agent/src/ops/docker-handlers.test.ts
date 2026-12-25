@@ -1,0 +1,268 @@
+// audit 2026-12-23: the handlers of the containers, images, volumes and networks ran in no test of
+// their own; only their helpers did. Here each is called as the panel calls it, against an engine
+// that answers from a script and writes down what it was asked.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+
+type Asked = { method: string; path: string; query: Record<string, string>; body: unknown };
+type Answer = { status?: number; body?: unknown } | Error;
+const engine = vi.hoisted(() => ({
+	asked: [] as Asked[],
+	answers: [] as [string, RegExp, Answer][]
+}));
+vi.mock('./docker-engine.ts', async (actual) => ({
+	...(await actual<typeof import('./docker-engine.ts')>()),
+	// eslint-disable-next-line @typescript-eslint/require-await -- the engine's call is a promise
+	api: async (method: string, path: string, body?: unknown) => {
+		const [plain = '', search = ''] = path.split('?');
+		engine.asked.push({
+			method,
+			path: plain,
+			query: Object.fromEntries(new URLSearchParams(search)),
+			body
+		});
+		const at = engine.answers.findIndex(([m, p]) => m === method && p.test(plain));
+		const hit = at < 0 ? undefined : engine.answers[at]?.[2];
+		// an answer is given once: the next question of the same kind gets the next one
+		if (at >= 0) engine.answers.splice(at, 1);
+		if (hit instanceof Error) throw hit;
+		return { status: hit?.status ?? 200, body: JSON.stringify(hit?.body ?? {}), headers: {} };
+	}
+}));
+
+const { callOp } = await import('./op-call.ts');
+await import('./docker-containers.ts');
+await import('./docker-images.ts');
+await import('./docker-networks.ts');
+
+const answer = (method: string, path: RegExp, a: Answer) => engine.answers.push([method, path, a]);
+const asked = () => engine.asked.map((a) => `${a.method} ${a.path}`);
+const engineSays = (status: number, code: AgentError['code'], message: string) =>
+	new AgentError(code, message, { status });
+const ID = 'a'.repeat(64);
+
+beforeEach(() => {
+	engine.asked = [];
+	engine.answers = [];
+});
+
+describe('container actions', () => {
+	it('removes with force and keeps the volumes', async () => {
+		await expect(
+			callOp('docker.container.action', { id: ID, action: 'remove', timeoutSec: 10 })
+		).resolves.toEqual({ ok: true });
+		expect(engine.asked).toMatchObject([
+			{ method: 'DELETE', path: `/containers/${ID}`, query: { v: 'false', force: 'true' } }
+		]);
+	});
+
+	it('stops with the time it was given, and kills without one', async () => {
+		await callOp('docker.container.action', { id: ID, action: 'stop', timeoutSec: 25 });
+		await callOp('docker.container.action', { id: ID, action: 'kill', timeoutSec: 10 });
+		expect(engine.asked).toMatchObject([
+			{ method: 'POST', path: `/containers/${ID}/stop`, query: { t: '25' } },
+			{ method: 'POST', path: `/containers/${ID}/kill`, query: {} }
+		]);
+	});
+
+	it('takes "already so" for done, and hands every other refusal on', async () => {
+		answer('POST', /\/start$/, engineSays(304, 'exec_failed', 'not modified'));
+		await expect(
+			callOp('docker.container.action', { id: ID, action: 'start', timeoutSec: 10 })
+		).resolves.toEqual({ ok: true });
+		answer('POST', /\/start$/, engineSays(500, 'exec_failed', 'driver failed'));
+		await expect(
+			callOp('docker.container.action', { id: ID, action: 'start', timeoutSec: 10 })
+		).rejects.toMatchObject({ code: 'exec_failed', message: 'driver failed' });
+		answer('DELETE', /./, engineSays(404, 'not_found', 'no such container'));
+		await expect(
+			callOp('docker.container.action', { id: ID, action: 'remove', timeoutSec: 10 })
+		).rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	it('renames under the new name, and a name that is taken is the engine’s refusal', async () => {
+		await callOp('docker.container.rename', { id: ID, name: 'web-2' });
+		expect(engine.asked[0]).toMatchObject({
+			path: `/containers/${ID}/rename`,
+			query: { name: 'web-2' }
+		});
+		answer('POST', /\/rename$/, engineSays(409, 'conflict', 'name is in use'));
+		await expect(
+			callOp('docker.container.rename', { id: ID, name: 'web-2' })
+		).rejects.toMatchObject({ code: 'conflict' });
+	});
+
+	it('refuses an id that could be a path of the engine', async () => {
+		// the table of operations refuses it before any handler runs
+		await expect(
+			callOp('docker.container.action', { id: '../images', action: 'remove', timeoutSec: 10 })
+		).rejects.toThrow();
+		expect(engine.asked).toEqual([]);
+	});
+});
+
+describe('images and volumes', () => {
+	it('removes an image without force: one in use stays, and the panel hears why', async () => {
+		await callOp('docker.image.remove', { id: 'nginx:1' });
+		expect(engine.asked[0]).toMatchObject({
+			method: 'DELETE',
+			path: '/images/nginx%3A1',
+			query: { force: 'false' }
+		});
+		answer('DELETE', /^\/images\//, engineSays(409, 'conflict', 'image is being used'));
+		await expect(callOp('docker.image.remove', { id: 'nginx:1' })).rejects.toMatchObject({
+			code: 'conflict',
+			message: 'image is being used'
+		});
+	});
+
+	it('lists volumes with whether a container holds them, without asking per container', async () => {
+		answer('GET', /^\/volumes$/, {
+			body: {
+				Volumes: [
+					{ Name: 'data', Driver: 'local', Mountpoint: '/v/data', Options: { type: 'nfs' } },
+					{ Name: 'spare', Driver: 'local', Mountpoint: '/v/spare', Labels: null }
+				]
+			}
+		});
+		answer('GET', /^\/containers\/json$/, {
+			body: [{ Id: ID, Names: ['/db'], Mounts: [{ Type: 'volume', Name: 'data' }] }]
+		});
+		const { volumes } = await callOp('docker.volumes', {});
+		expect(volumes).toMatchObject([
+			{ name: 'data', inUse: true, options: { type: 'nfs' } },
+			{ name: 'spare', inUse: false, labels: {} }
+		]);
+		expect(asked()).toEqual(['GET /volumes', 'GET /containers/json']);
+	});
+
+	it('an engine without volumes answers an empty list', async () => {
+		answer('GET', /^\/volumes$/, { body: { Volumes: null } });
+		answer('GET', /^\/containers\/json$/, { body: [] });
+		await expect(callOp('docker.volumes', {})).resolves.toEqual({ volumes: [] });
+	});
+
+	it('makes and removes a volume', async () => {
+		answer('POST', /^\/volumes\/create$/, { body: { Name: 'data' } });
+		await expect(callOp('docker.volume.create', { name: 'data' })).resolves.toEqual({
+			ok: true,
+			name: 'data'
+		});
+		expect(engine.asked[0]?.body).toEqual({ Name: 'data', Driver: 'local' });
+		answer('DELETE', /^\/volumes\//, engineSays(409, 'conflict', 'volume is in use'));
+		await expect(callOp('docker.volume.remove', { name: 'data' })).rejects.toMatchObject({
+			code: 'conflict'
+		});
+	});
+
+	it('cleans up: stopped containers but the panel’s databases, and counts what went', async () => {
+		answer('POST', /^\/containers\/prune$/, {
+			body: { ContainersDeleted: ['a', 'b'], SpaceReclaimed: 2048 }
+		});
+		await expect(callOp('docker.prune', { what: 'containers' })).resolves.toEqual({
+			ok: true,
+			reclaimedBytes: 2048,
+			deleted: 2
+		});
+		expect(JSON.parse(engine.asked[0]?.query.filters ?? '{}')).toEqual({
+			'label!': ['atc.database']
+		});
+		// nothing to remove: the engine says null, not an empty list
+		answer('POST', /^\/images\/prune$/, { body: { ImagesDeleted: null } });
+		await expect(callOp('docker.prune', { what: 'unusedImages' })).resolves.toEqual({
+			ok: true,
+			reclaimedBytes: 0,
+			deleted: 0
+		});
+		expect(JSON.parse(engine.asked[1]?.query.filters ?? '{}')).toEqual({ dangling: ['false'] });
+	});
+
+	it('counts the build cache nothing uses', async () => {
+		answer('GET', /^\/system\/df$/, {
+			body: { BuildCache: [{ Size: 100, InUse: false }, { Size: 50, InUse: true }, { Size: -1 }] }
+		});
+		await expect(callOp('docker.buildCache', {})).resolves.toEqual({ count: 2, bytes: 100 });
+	});
+});
+
+describe('networks', () => {
+	it('makes a network of the panel bound to the server itself', async () => {
+		answer('POST', /^\/networks\/create$/, { body: { Id: 'f'.repeat(64) } });
+		await expect(
+			callOp('docker.network.create', { name: 'shop', internal: true })
+		).resolves.toEqual({ ok: true, id: 'f'.repeat(12) });
+		expect(engine.asked[0]?.body).toMatchObject({
+			Name: 'shop',
+			Internal: true,
+			Options: { 'com.docker.network.bridge.host_binding_ipv4': '127.0.0.1' },
+			Labels: { 'atc.managed': 'true' }
+		});
+	});
+
+	it('never makes, removes or changes Docker’s own networks or the panel’s', async () => {
+		await expect(
+			callOp('docker.network.create', { name: 'bridge', internal: false })
+		).rejects.toMatchObject({ code: 'conflict' });
+		for (const name of ['host', 'atc']) {
+			await expect(callOp('docker.network.remove', { name })).rejects.toMatchObject({
+				code: 'forbidden'
+			});
+			await expect(
+				callOp('docker.network.update', { name, newName: 'x', internal: false })
+			).rejects.toMatchObject({
+				code: 'forbidden'
+			});
+		}
+		expect(engine.asked).toEqual([]);
+	});
+
+	it('finds a network that is there and makes one that is not', async () => {
+		answer('GET', /^\/networks\/shop$/, { body: { Id: 'e'.repeat(64) } });
+		await expect(callOp('docker.network.ensure', { name: 'shop' })).resolves.toEqual({
+			ok: true,
+			id: 'e'.repeat(12),
+			created: false
+		});
+		answer('GET', /^\/networks\/shop$/, engineSays(404, 'not_found', 'no such network'));
+		answer('POST', /^\/networks\/create$/, { body: { Id: 'd'.repeat(64) } });
+		await expect(callOp('docker.network.ensure', { name: 'shop' })).resolves.toMatchObject({
+			created: true
+		});
+		// an engine that does not answer is not "no such network"
+		answer('GET', /^\/networks\/shop$/, engineSays(500, 'exec_failed', 'engine is down'));
+		await expect(callOp('docker.network.ensure', { name: 'shop' })).rejects.toMatchObject({
+			code: 'exec_failed'
+		});
+	});
+
+	it('changes no network that has containers, and takes no name that is in use', async () => {
+		answer('GET', /^\/networks\/shop$/, { body: { Name: 'shop', Containers: { [ID]: {} } } });
+		await expect(
+			callOp('docker.network.update', { name: 'shop', internal: true })
+		).rejects.toMatchObject({ code: 'conflict' });
+		answer('GET', /^\/networks\/shop$/, { body: { Name: 'shop', Containers: {} } });
+		answer('GET', /^\/networks\/store$/, { body: { Name: 'store' } });
+		await expect(
+			callOp('docker.network.update', { name: 'shop', newName: 'store', internal: false })
+		).rejects.toMatchObject({ code: 'conflict', message: 'store already exists' });
+		expect(asked().filter((a) => a.startsWith('DELETE'))).toEqual([]);
+	});
+
+	it('puts the old network back when the new one is refused', async () => {
+		answer('GET', /^\/networks\/shop$/, {
+			body: { Name: 'shop', Driver: 'bridge', Containers: {} }
+		});
+		answer('GET', /^\/networks\/store$/, engineSays(404, 'not_found', 'no such network'));
+		answer('POST', /^\/networks\/create$/, engineSays(500, 'exec_failed', 'pool overlaps'));
+		// afterwards neither name is there
+		answer('GET', /^\/networks\/store$/, engineSays(404, 'not_found', 'no such network'));
+		answer('GET', /^\/networks\/shop$/, engineSays(404, 'not_found', 'no such network'));
+		answer('POST', /^\/networks\/create$/, { body: { Id: 'c'.repeat(64) } });
+		await expect(
+			callOp('docker.network.update', { name: 'shop', newName: 'store', internal: false })
+		).rejects.toMatchObject({ message: 'pool overlaps' });
+		const made = engine.asked.filter((a) => a.path === '/networks/create');
+		expect(made).toHaveLength(2);
+		expect(made[1]?.body).toMatchObject({ Name: 'shop' });
+	});
+});

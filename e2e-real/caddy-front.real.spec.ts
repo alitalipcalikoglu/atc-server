@@ -9,7 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generateCaddyConfig, siteSchema, type Site } from '../src/lib/server/caddy/config.js';
+import {
+	generateCaddyConfig,
+	siteRulesSchema,
+	siteSchema,
+	type Site
+} from '../src/lib/server/caddy/config.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'atc-caddy-'));
 const HTTP = 18_080;
@@ -55,13 +60,35 @@ const ask = (host: string, path: string, headers: Record<string, string> = {}): 
 			.on('error', reject);
 	});
 
+/** The whole answer: status, headers and text. */
+const raw = (
+	host: string,
+	path: string,
+	headers: Record<string, string> = {}
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; text: string }> =>
+	new Promise((resolve, reject) => {
+		http
+			.get({ host: '127.0.0.1', port: HTTP, path, headers: { host, ...headers } }, (res) => {
+				let text = '';
+				res.on('data', (c: Buffer) => (text += c.toString()));
+				res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text }));
+			})
+			.on('error', reject);
+	});
+
 /** Runs Caddy with the sites and waits for its port. */
 async function serve(
 	sites: Partial<Site>[],
-	opts: Parameters<typeof generateCaddyConfig>[3] & { port: number }
+	opts: Parameters<typeof generateCaddyConfig>[3] & { port: number; passwordKey?: string }
 ): Promise<void> {
 	const config = generateCaddyConfig(
-		{ domain: null, port: opts.port, tls: false, proxyToken: 'tok' },
+		{
+			domain: null,
+			port: opts.port,
+			tls: false,
+			proxyToken: 'tok',
+			passwordKey: opts.passwordKey ?? null
+		},
 		sites.map((s) => siteSchema.parse(s)),
 		[{ certificate: join(dir, 'own.crt'), key: join(dir, 'own.key') }],
 		opts
@@ -254,5 +281,124 @@ describe('the generated Caddy configuration', () => {
 		expect(named.body.key).toBe('k');
 		expect(named.body.other).toBeUndefined();
 		expect([502, 504]).toContain((await ask('gone.test', '/')).status);
+	}, 60_000);
+
+	// audit 2026-12-23: these rules were only compared as objects; Caddy was never asked
+	it('every rule of a site at once: header, password, redirect, canonical name, maintenance, VPN only', async () => {
+		// the panel checks the password (site-password.ts); here a stand-in that knows one answer
+		const basic = { authorization: `Basic ${Buffer.from('ziyaret:gizli').toString('base64')}` };
+		const asked: http.IncomingHttpHeaders[] = [];
+		const panel = await listen(
+			http.createServer((req, res) => {
+				asked.push(req.headers);
+				res.statusCode = req.headers.authorization === basic.authorization ? 204 : 401;
+				res.end();
+			})
+		);
+		const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA';
+		const rules = (o: Record<string, unknown>) => siteRulesSchema.parse({ https: false, ...o });
+		await serve(
+			[
+				site({
+					id: 'full',
+					domains: ['r.test', 'www.r.test'],
+					rules: rules({
+						canonical: 'www',
+						headers: [{ name: 'X-Frame-Options', value: 'DENY' }],
+						redirects: [{ from: '/old', to: '/new', status: 301 }],
+						auth: { user: 'ziyaret', hash }
+					})
+				}),
+				site({
+					id: 'shut',
+					domains: ['m.test'],
+					rules: rules({ maintenance: { on: true, message: 'Bakımdayız, birazdan döneriz' } })
+				}),
+				site({ id: 'inner', domains: ['v.test'], vpn: ['10.9.0.2'] })
+			],
+			{ port: panel, passwordKey: 'k'.repeat(44) }
+		);
+		// the bare name goes to the www one before anything else is asked
+		const bare = await raw('r.test', '/x');
+		expect(bare.status).toBeGreaterThanOrEqual(301);
+		expect(bare.headers.location).toMatch(/\/\/www\.r\.test\/x$/);
+		expect((await raw('www.r.test', '/')).status).toBe(401);
+		const wrong = { authorization: `Basic ${Buffer.from('ziyaret:yanlis').toString('base64')}` };
+		expect((await raw('www.r.test', '/', { ...wrong, cookie: 'oturum=1' })).status).toBe(401);
+		// the question to the panel carries the rule and the token, and nothing else of the visitor
+		expect(asked.at(-1)?.cookie).toBeUndefined();
+		expect(Object.keys(asked.at(-1) ?? {}).some((h) => /rule/i.test(h))).toBe(true);
+		const inside = await raw('www.r.test', '/', basic);
+		expect(inside.status).toBe(200);
+		expect(inside.headers['x-frame-options']).toBe('DENY');
+		expect(JSON.parse(inside.text)).toMatchObject({ name: 'main' });
+		const moved = await raw('www.r.test', '/old', basic);
+		expect(moved.status).toBe(301);
+		expect(moved.headers.location).toBe('/new');
+		const shut = await raw('m.test', '/');
+		expect(shut.status).toBe(503);
+		expect(shut.text).toContain('Bakımdayız, birazdan döneriz');
+		// asked from an address that is not one of the VPN's
+		expect((await raw('v.test', '/')).status).toBe(403);
+	}, 60_000);
+
+	// docs/research/caddy.md: a stream is passed on as it is written, and a large body arrives whole
+	it('passes a stream on line by line and a large upload whole', async () => {
+		const slow = await listen(
+			http.createServer((req, res) => {
+				if (req.method === 'POST') {
+					let bytes = 0;
+					req.on('data', (c: Buffer) => (bytes += c.length));
+					req.on('end', () => res.end(JSON.stringify({ bytes })));
+					return;
+				}
+				res.writeHead(200, { 'content-type': 'text/event-stream' });
+				res.write('data: first\n\n');
+				setTimeout(() => res.end('data: last\n\n'), 1500);
+			})
+		);
+		await serve([site({ id: 's', domains: ['s.test'], upstream: `127.0.0.1:${slow}` })], {
+			port: main
+		});
+		const firstAfter = await new Promise<number>((resolve, reject) => {
+			const t0 = Date.now();
+			http
+				.get({ host: '127.0.0.1', port: HTTP, path: '/', headers: { host: 's.test' } }, (res) => {
+					res.once('data', () => resolve(Date.now() - t0));
+					res.resume();
+				})
+				.on('error', reject);
+		});
+		// the first event comes when it is written, not with the end of the answer 1.5 s later
+		expect(firstAfter).toBeLessThan(1000);
+		const size = 64 * 1024 * 1024;
+		const sent = await new Promise<string>((resolve, reject) => {
+			const req = http.request(
+				{
+					host: '127.0.0.1',
+					port: HTTP,
+					path: '/',
+					method: 'POST',
+					headers: { host: 's.test', 'content-length': size }
+				},
+				(res) => {
+					let text = '';
+					res.on('data', (c: Buffer) => (text += c.toString()));
+					res.on('end', () => resolve(text));
+				}
+			);
+			req.on('error', reject);
+			const piece = Buffer.alloc(1024 * 1024, 1);
+			let left = size / piece.length;
+			const more = (): void => {
+				while (left > 0) {
+					left--;
+					if (!req.write(piece)) return void req.once('drain', more);
+				}
+				req.end();
+			};
+			more();
+		});
+		expect(JSON.parse(sent)).toEqual({ bytes: size });
 	}, 60_000);
 });
