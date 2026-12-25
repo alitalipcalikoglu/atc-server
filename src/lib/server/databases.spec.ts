@@ -97,6 +97,9 @@ describe('managed databases', () => {
 		).toBe('root');
 		const redis = containerSpec({ engine: 'redis', dbName: null, dbUser: null }, secrets);
 		expect(redis.cmd).toEqual(['redis-server', '--requirepass', 'pw', '--appendonly', 'yes']);
+		// run every ten seconds: its arguments are read by every account of the server
+		expect(redis.healthcheck.test).toEqual(['redis-cli', 'ping']);
+		expect(redis.env).toEqual({ REDISCLI_AUTH: 'pw' });
 		expect(dumpCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)).toEqual({
 			cmd: ['sh', '-c', PG_DUMP, 'dump', 'shop', 'shop'],
 			env: ['PGPASSWORD=pw'],

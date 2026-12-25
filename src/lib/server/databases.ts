@@ -248,7 +248,9 @@ export function containerSpec(
 		case 'valkey': {
 			const bin = row.engine === 'redis' ? 'redis' : 'valkey';
 			return {
-				env: {},
+				// for the health check: as an argument every account of the server could read the password
+				// in the list of processes, every ten seconds
+				env: { REDISCLI_AUTH: secrets.password },
 				cmd: [
 					`${bin}-server`,
 					'--requirepass',
@@ -266,7 +268,7 @@ export function containerSpec(
 						: [])
 				],
 				healthcheck: {
-					test: [`${bin}-cli`, '-a', secrets.password, '--no-auth-warning', 'ping'],
+					test: [`${bin}-cli`, 'ping'],
 					intervalSec: 10,
 					retries: 5
 				}
