@@ -511,37 +511,52 @@ export function cacheControl(seconds: number, shared: boolean): string {
  * The cache rules: of the lines that fit a path only the first counts (`group`). They speak for
  * answers that say nothing themselves: an app that sets `Cache-Control`, or gives a cookie, knows
  * better, and an error is never kept. A site not open to everybody is kept by browsers only, never
- * by a shared cache. A single-page app answers a file that is gone with its index.html: only files
+ * by a shared cache; so is what an app answers to somebody it may know (a cookie, a sign-in), which
+ * can be that visitor's own page. A single-page app answers a file that is gone with its index.html: only files
  * that are there are kept, or a browser would hold that page in place of a script for a year.
  */
 function cacheRoutes(site: Site): Route[] {
 	const rules = site.rules;
 	if (!rules) return [];
-	const shared = !rules.auth && !rules.allow.length && !site.vpn;
+	const open = !rules.auth && !rules.allow.length && !site.vpn;
+	const files = site.kind === 'static' && !site.paths?.length;
 	const real = site.kind === 'static' && site.spa;
-	return rules.cache.map((c) => ({
-		group: 'cache',
-		match: [
-			{
-				path: c.match,
-				...(real && c.seconds > 0
-					? { file: { root: site.root ?? '/', try_files: ['{http.request.uri.path}'] } }
-					: {})
-			}
-		],
-		handle: [
-			{
-				handler: 'headers',
-				response: {
-					require: {
-						status_code: [2, 304],
-						headers: { 'Cache-Control': null, 'Set-Cookie': null }
-					},
-					set: { 'Cache-Control': [cacheControl(c.seconds, shared)] }
+	const known = [{ header: { Cookie: ['*'] } }, { header: { Authorization: ['*'] } }];
+	return rules.cache.flatMap((c): Route[] => {
+		const match = {
+			path: c.match,
+			...(real && c.seconds > 0
+				? { file: { root: site.root ?? '/', try_files: ['{http.request.uri.path}'] } }
+				: {})
+		};
+		const route = (matches: Route[], shared: boolean): Route => ({
+			group: 'cache',
+			match: matches,
+			handle: [
+				{
+					handler: 'headers',
+					response: {
+						require: {
+							status_code: [2, 304],
+							headers: { 'Cache-Control': null, 'Set-Cookie': null }
+						},
+						set: { 'Cache-Control': [cacheControl(c.seconds, shared)] }
+					}
 				}
-			}
-		]
-	}));
+			]
+		});
+		return [
+			...(open && !files && c.seconds > 0
+				? [
+						route(
+							known.map((k) => ({ ...match, ...k })),
+							false
+						)
+					]
+				: []),
+			route([match], open)
+		];
+	});
 }
 
 type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };

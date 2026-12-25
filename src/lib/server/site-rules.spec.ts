@@ -334,6 +334,24 @@ describe('site rules in the Caddy config', () => {
 				expect(sent(routes)[0]).toBe('private, max-age=31536000, immutable');
 		});
 
+		// review 2026-12-25: an app that says nothing had a signed-in visitor's page kept for all
+		it('keeps what an app answers to a visitor it may know out of shared caches', () => {
+			const app = of({}, { kind: 'proxy', upstream: '127.0.0.1:4000' });
+			expect(sent(app)).toEqual([
+				'private, max-age=31536000, immutable',
+				'public, max-age=31536000, immutable',
+				'no-store',
+				'no-cache'
+			]);
+			expect(app[0].match).toEqual([
+				{ path: ['/assets/*'], header: { Cookie: ['*'] } },
+				{ path: ['/assets/*'], header: { Authorization: ['*'] } }
+			]);
+			// a static site with a path that leads to an app
+			const paths = [{ path: '/api', strip: false, upstream: '127.0.0.1:4000' }];
+			expect(sent(of({}, { paths }))[0]).toContain('private');
+		});
+
 		it('never has the page of a single-page app kept in place of a file that is gone', () => {
 			const [assets, , all] = of(
 				{},

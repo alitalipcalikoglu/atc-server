@@ -44,7 +44,7 @@ Sitenin **Önbellek** sekmesi iki işi yapar.
 
 - Süre `s`, `m`, `h`, `d` ya da `y` ile yazılır, en çok bir yıldır. `0` her seferinde sunucuya sorar (dosya değişmediyse yeniden inmez), `off` hiç saklamaz.
 - Kurallar yalnızca kendi `Cache-Control` başlığını göndermeyen başarılı yanıtlara eklenir. Çerez gönderen yanıtlara ve hata sayfalarına dokunulmaz.
-- Parola, izinli adres listesi ya da VPN ile korunan sitelerde kopyayı yalnızca ziyaretçinin tarayıcısı saklar, aradaki vekil sunucular saklamaz.
+- Parola, izinli adres listesi ya da VPN ile korunan sitelerde kopyayı yalnızca ziyaretçinin tarayıcısı saklar, aradaki vekil sunucular saklamaz. Uygulamaya giden isteklerde çerez ya da oturum bilgisi varsa yanıt için de aynısı geçerlidir.
 - Tek sayfa uygulamalarında süre yalnızca gerçekten var olan dosyalara verilir; silinmiş bir dosyanın yerine dönen `index.html` saklanmaz.
 - Verdiğiniz süre dolmadan bir tarayıcıdaki kopya geri alınamaz. Uzun süreyi yalnızca adı içeriğiyle birlikte değişen dosyalara verin.
 

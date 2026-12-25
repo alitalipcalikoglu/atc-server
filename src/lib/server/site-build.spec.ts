@@ -103,20 +103,27 @@ describe('a static site built from its source', () => {
 			['build', RELEASE]
 		]);
 		// nothing but the commands themselves runs with somebody else's code around
-		for (const r of all) if (r !== build) expect(r.user).toBe('caddy');
+		for (const r of all)
+			if (r !== build) expect(r.user).toBe(r.steps[0].name === 'stop' ? 'site-docs' : 'caddy');
 		const order = calls.flatMap((c) =>
 			c.op === 'fs.chown' && c.params.path === RELEASE
-				? [`own ${c.params.user as string}`]
-				: c.op === 'job.runSteps'
-					? (c.params.steps as Step[]).map((s) => s.name)
-					: c.op === 'fs.realpath' || c.op === 'fs.strayLinks'
-						? [c.op]
-						: []
+				? [`own ${c.params.user as string}${c.params.recursive ? '' : ' (folder)'}`]
+				: c.op === 'fs.chmod' && c.params.path === RELEASE
+					? [`mode ${(c.params.mode as number).toString(8)}`]
+					: c.op === 'job.runSteps'
+						? (c.params.steps as Step[]).map((s) => s.name)
+						: c.op === 'fs.realpath' || c.op === 'fs.strayLinks'
+							? [c.op]
+							: []
 		);
 		expect(order.slice(order.indexOf('own site-docs'))).toEqual([
 			'own site-docs',
 			'install',
 			'build',
+			// review 2026-12-25: a process the build left could put a link in after the look
+			'own caddy (folder)',
+			'mode 700',
+			'stop',
 			'own caddy',
 			'fs.realpath',
 			'collect',
@@ -143,6 +150,8 @@ describe('a static site built from its source', () => {
 		expect(out.status).toBe('failed');
 		const names = runs(calls).flatMap((r) => r.steps.map((s) => s.name));
 		expect(names).not.toContain('collect');
+		// nothing the commands started goes on, however the build ended
+		expect(names).toContain('stop');
 		expect(names).not.toContain('swap');
 		expect(calls.filter((c) => c.op === 'fs.delete').flatMap((c) => c.params.paths)).toEqual([
 			RELEASE,

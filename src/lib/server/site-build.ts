@@ -105,6 +105,23 @@ async function ensureBuilder(id: string, agent: AgentLike): Promise<void> {
 	await agent.call('fs.chmod', { path: buildHome(id), mode: 0o700, recursive: false });
 }
 
+/** Ends every process of the build account: `-1` is all it may signal, except the shell itself. */
+async function stopBuilder(
+	id: string,
+	agent: AgentLike,
+	emit: (line: string) => void
+): Promise<void> {
+	await makeStepRunner({ agent, user: buildUser(id), dir: buildHome(id), emit })('publish', [
+		{
+			name: 'stop',
+			cmd: 'bash',
+			args: ['-c', 'kill -KILL -1 2>/dev/null || true'],
+			timeoutMs: 60_000,
+			okCodes: [0]
+		}
+	]);
+}
+
 /** What a build left in the folder of releases when it was cut. */
 export const halfBuilt = (releaseDir: string): string[] => [
 	`${releaseDir}.site`,
@@ -151,17 +168,27 @@ export async function buildRelease(
 		agent.call('fs.chown', { path: releaseDir, user: who, group: who, recursive: true });
 	await own(user);
 	emit(`-- building as ${user}`);
-	await makeStepRunner({
-		agent,
-		user,
-		dir: buildHome(id),
-		env: { NODE_ENV: 'production', ...build.env },
-		path: appPath(nodeBin),
-		emit,
-		signal
-	})('deploy', buildSteps(build.commands, work));
-	// From here on nothing of the build can change it. The look for links comes after: one on the way
-	// to the output would have `caddy` copy, and publish, what only `caddy` may read.
+	try {
+		await makeStepRunner({
+			agent,
+			user,
+			dir: buildHome(id),
+			env: { NODE_ENV: 'production', ...build.env },
+			path: appPath(nodeBin),
+			emit,
+			signal
+		})('deploy', buildSteps(build.commands, work));
+	} catch (err) {
+		await stopBuilder(id, agent, emit).catch(() => undefined);
+		throw err;
+	}
+	// From here on nothing of the build can change it: the way in is shut first, for what the account
+	// may still start by itself (cron), then what it left running ends, for a process that stands in
+	// a folder of the release needs no way in. Only then is the output looked at: a link put on the
+	// way to it after the look would have `caddy` copy, and publish, what only `caddy` may read.
+	await agent.call('fs.chown', { path: releaseDir, user: owner, group: owner, recursive: false });
+	await agent.call('fs.chmod', { path: releaseDir, mode: 0o700, recursive: false });
+	await stopBuilder(id, agent, emit);
 	await own(owner);
 	const output = `${work}/${build.output}`;
 	const { paths } = await agent
