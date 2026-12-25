@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.27] - 2026-12-25
+
+### Düzeltilenler
+
+- **Arka plan işleri düğmesi.** Sağ alttaki yuvarlak düğme, sayfanın en sonundaki bir düğmenin üstünde kalabiliyor ve sayfa daha fazla kaymadığı için o düğmeye basılamıyordu. Düğme görünürken sayfanın sonuna boşluk eklenir.
+- **Safari ve iPhone konsolu.** Verisi yüklenirken terk edilen her sayfa için tarayıcı konsoluna hata yazılıyordu; bu artık hata sayılmaz.
+
+### Değiştirilenler
+
+- **Testler.** iPhone tarayıcı motorundaki (WebKit) telefon testlerinin ikinci koşusunda 128 testten 116'sı geçti, 3'ü atlandı, 9'u kaldı. Kalanların üçü yukarıdaki iki hatadan geliyordu, dördü teste özgüydü ve uyarlandı; ikisinin nedeni henüz bilinmiyor. Canlı test açtığı kabuğu arkada bırakmaz. Gece koşusunun yük ve boşta kaynak ölçümü, sitesi ve uygulaması olan bir sunucuda yapılacak şekilde hazırlandı (gece koşusu kapalıyken çalışmaz).
+
 ## [1.62.26] - 2026-12-25
 
 ### Düzeltilenler
