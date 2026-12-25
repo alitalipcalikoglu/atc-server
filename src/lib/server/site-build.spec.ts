@@ -29,7 +29,9 @@ type Step = { name: string; cmd: string; args: string[]; cwd?: string };
 type Users = { name: string; home: string }[];
 
 /** `link`: the output folder of the build is a link to somewhere else. */
-function fakeAgent(o: { fail?: string; link?: string; missing?: boolean; users?: Users } = {}) {
+function fakeAgent(
+	o: { fail?: string; link?: string; missing?: boolean; users?: Users; stray?: boolean } = {}
+) {
 	const calls: { op: string; params: Record<string, unknown> }[] = [];
 	const users: Users = o.users ?? [];
 	const agent: AgentLike = {
@@ -55,7 +57,8 @@ function fakeAgent(o: { fail?: string; link?: string; missing?: boolean; users?:
 				return Promise.resolve({
 					paths: (params.paths as string[]).map((p) => (o.link && output(p) ? o.link : p))
 				});
-			if (op === 'fs.strayLinks') return Promise.resolve({ links: [] });
+			if (op === 'fs.strayLinks')
+				return Promise.resolve({ links: o.stray ? [{ path: 'x', target: '/etc/passwd' }] : [] });
 			return Promise.resolve({ ok: true });
 		}) as AgentLike['call']
 	};
@@ -158,6 +161,20 @@ describe('a static site built from its source', () => {
 			`${RELEASE}.site`,
 			`${RELEASE}.build`
 		]);
+	});
+
+	it('publishes nothing when a link in the output leads out of it', async () => {
+		const { run } = setup();
+		const { agent, calls } = fakeAgent({ stray: true });
+		const out = await run(agent);
+		expect(out.status).toBe('failed');
+		expect(out.error).toContain('x → /etc/passwd');
+		// looked at after the copy, when nobody but the web server's account can change it any more
+		const steps = calls.flatMap((c) =>
+			c.op === 'job.runSteps' ? (c.params.steps as Step[]).map((s) => s.name) : [c.op]
+		);
+		expect(steps.indexOf('fs.strayLinks')).toBeGreaterThan(steps.indexOf('collect'));
+		expect(steps).not.toContain('swap');
 	});
 
 	it('builds in the project folder, and never with an account that is somebody else’s', async () => {
