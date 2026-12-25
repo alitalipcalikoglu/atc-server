@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.25] - 2026-12-25
+
+Bu sürüm ölçüm ve test ekler; panelin davranışı değişmez.
+
+### Değiştirilenler
+
+- **Boşta kaynak bütçesi.** Kök ajanının boştayken başlattığı komut sayısı ölçülür ve sınırlanır (dakikada en çok 30; beş uzak diskli sunucuda ölçülen 13).
+- **Testler.** Telefon testleri iPhone'un tarayıcı motoru olan WebKit'te de koşar. Yük testi canlı olay akışını, uygulama ve kapsayıcı günlük akışlarını açar ve ajanın bıraktığı alt süreçleri izler.
+
 ## [1.62.24] - 2026-12-25
 
 ### Düzeltilenler
