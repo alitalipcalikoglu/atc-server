@@ -1,6 +1,6 @@
-# ATC Server — Plan (taslak)
+# ATC Server — Plan
 
-Tarayıcıdan yönetilen Ubuntu sunucu paneli. Tek komutla herhangi bir Ubuntu 22.04/24.04 sunucuya (amd64/arm64) kurulur, internete açık çalışır. İlk test ortamı: Parallels VM `10.211.55.6` (arm64, 2 CPU, 3,8 GB RAM).
+Tarayıcıdan yönetilen Linux sunucu paneli. Tek komutla Ubuntu 22.04, 24.04, 26.04 ya da Debian 12, 13 çalıştıran bir sunucuya (amd64/arm64) kurulur, internete açık çalışır. İlk test ortamı: Parallels VM `10.211.55.6` (arm64, 2 CPU, 3,8 GB RAM).
 
 ## Mimari
 
@@ -21,13 +21,13 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 - **Ajan**: aynı repoda ayrı giriş noktası (TypeScript). Yalnız tanımlı işlemler (`service.restart{name}`, `app.deploy{slug}` …), her istek zod ile doğrulanır, argümanlar dizi olarak `execFile`'a gider, her işlem denetim kaydına yazılır. Uzun işler iş (job) olur, canlı log akar.
 - **Panel ve ajan systemd servisleri** (pm2 kullanıcı uygulamalarına ait; panel pm2'ye bağımlı olursa pm2 sorunu paneli de düşürür). Global §2'nin pm2 kuralı bu projede geçersiz (CLAUDE.md).
 - **Terminal ve canlı akışlar**: SvelteKit'te yerel WebSocket yok → özel `server.js` (adapter-node `handler.js` + `ws`, `noServer`); kimlik ve Origin kontrolü upgrade aşamasında (orada `hooks.server` çalışmaz). Loglar SSE ile.
-- **Node çalışma zamanı**: panel kendi Node'unu (Node 26 LTS) `/opt/atc-server/.runtime` altında tutar (checksum doğrulamalı); sunucunun Node'una dokunmaz. Uygulamalar için `engines`/`.nvmrc` → kurulu sürüm veya uygulamaya özel indirme, pm2 `interpreter` açıkça ayarlanır.
+- **Node çalışma zamanı**: panel kendi Node'unu (Node 26 LTS) `/opt/atc-server/runtime` altında tutar (checksum doğrulamalı); sunucunun Node'una dokunmaz. Uygulamalar için `engines`/`.nvmrc` → kurulu sürüm veya uygulamaya özel indirme, pm2 `interpreter` açıkça ayarlanır.
 
 ## Güvenlik (internete açık)
-- Tek yönetici, argon2, TOTP 2FA zorunlu, kurtarma kodları, oturum sınırı, giriş hız limiti + geçici kilit.
+- Tek yönetici, argon2, TOTP ile iki adımlı doğrulama (isteğe bağlı; 2026-12-14'teki ilk tasarımda zorunluydu), kurtarma kodları, oturum sınırı, giriş hız limiti + geçici kilit.
 - İlk kurulum sihirbazı yalnızca kurulumda konsola basılan tek kullanımlık token ile açılır (kurulum anında paneli başkası sahiplenemez).
 - ~~Hassas işlemler için "sudo modu"~~ 2026-12-14 kararı: doğrulama kodu yalnızca girişte bir kez sorulur, sonrasında hiç sorulmaz (eski metin: son 10 dk içinde 2FA ile yeniden doğrulama.
-- CSP (inline yok; istisnalar açık soru: xterm.js 6 inline `<style>` ekliyor, mode-watcher inline script — nonce veya tema sunucu tarafında), güvenlik başlıkları, CSRF, SSRF izin listesi, sırlar `APP_KEY` ile şifreli, denetim kaydı.
+- CSP (satır içi betik ve stil yok; sayfanın kendi betikleri nonce ile), güvenlik başlıkları, CSRF, SSRF izin listesi, sırlar `APP_KEY` ile şifreli, denetim kaydı.
 - Panel portu yalnızca localhost'ta; dışarı sadece Caddy (80/443) + SSH. ufw varsayılan "reddet". Docker'ın yayınladığı portlar ufw'yu atlar: veritabanlarına yayınlanmış port yok (bridge ağı) ya da yalnız 127.0.0.1; firewall sayfası bunu açıkça söyler.
 
 ## Fazlar
@@ -43,7 +43,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 | 6 | Node uygulamaları (pm2) | Uygulama = unix kullanıcısı + dizin + ecosystem dosyası; git (deploy key, branch, "N commit geride") ve arşiv deploy; tarif adımları (install/build/test/reload), canlı log, kilit, geri alma, sağlık kontrolü + otomatik geri alma, env yönetimi (pm2 ≥ 7.1.4 `filter_env` → env açıkça tanımlı), pm2 logları; ajan pm2 daemon'unu asla kendisi başlatmaz (`pm2-root` systemd birimi), bus sürekli okunur, `pm2 save`/startup |
 | 7 | Statik siteler | git/arşiv deploy, Caddy dosya sunumu, sürüm geçmişi + geri alma |
 | 8 | Docker | Docker kurulumu, uygulama konteynerleri (kullanıcı compose dosyaları `docker compose` CLI ile; panel yönetimindekiler Engine API ile), loglar, imaj/volume temizliği |
-| 9 | Veritabanları | PostgreSQL 19 (volume `/var/lib/postgresql`) / MariaDB `lts` 12.3 / Redis 8 veya Valkey (lisans: açık soru) konteynerleri, Engine API ile; veritabanı + kullanıcı oluştur, bağlantı bilgisi, dump/geri yükle |
+| 9 | Veritabanları | PostgreSQL (birim `/var/lib/postgresql`), MariaDB, Redis ve Valkey kapsayıcıları (sürüm kurulurken seçilir), Engine API ile; veritabanı + kullanıcı oluştur, bağlantı bilgisi, dump/geri yükle |
 | 10 | Güvenlik duvarı ve erişim | ufw kuralları (`--force`, silmeden sonra numaralar kayar → her işlemden önce yeniden oku), SSH ayarları + anahtarlar, fail2ban (`backend = systemd`), Linux kullanıcıları |
 | 11 | Yedekler | restic 0.20 depoları (yerel / S3 / SFTP, panelden ayarlanır), zamanlama (DST güvenli), saklama, DB dump'ları, geri yükleme + doğrulama |
 | 12 | Bildirimler | Kanallar: SMTP, Telegram, web push (PWA), webhook; kurallar (disk, servis, SSL — sabit gün değil "yenileme gecikti", deploy, yedek), outbox + yeniden deneme, olay kimliği (düştü/düzeldi eşleşir), tekrar sınırı + özet |
@@ -331,11 +331,38 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 | 58e yol yönlendirme, HTTPS hedef | `rules.paths`, `proxyHandler` taşıma ayarı |
 | 58f gerçek denemeler | `caddy-front.real.spec.ts`, `registry-accounts.real.spec.ts` |
 
+## Faz 59–80 (2026-12-21 – 2026-12-23)
+
+Kullanıcının yapıştırdığı incelemeler ve proje analizi; her biri bir sürümdür. Kararlar `project_state.md` karar kaydındadır.
+
+- **Faz 59: Arayüz ve belge bağlantıları** (1.41.0)
+- **Faz 60: Dayanıklılık incelemesi** (1.39.0)
+- **Faz 61: Geri yükleme ve kapsayıcı değişiminin kurtarılması** (1.41.1, 1.42.0, 1.44.0)
+- **Faz 62: Gizli dosya yolları, eşzamanlılık raporu E** (1.45.0)
+- **Faz 63: Geri alma adımları** (1.46.0)
+- **Faz 64: Yedek setleri** (1.47.0)
+- **Faz 65: Saklama ve parça listeleri** (1.48.0)
+- **Faz 66: Docker geri alma** (1.49.0)
+- **Faz 67: Büyük yanıtlar, yığın geri alma** (1.50.0)
+- **Faz 68: Anlık görüntü listesinin akışı** (1.51.0)
+- **Faz 69: Compose okuyucu** (1.52.0)
+- **Faz 70: Proje analizi, birinci bölüm** (1.53.0)
+- **Faz 71: Proje analizi, ikinci bölüm** (1.54.0)
+- **Faz 72: Beş işletim sistemi CI'da** (1.55.0)
+- **Faz 73: Sekizinci inceleme: giriş korumaları** (1.56.0)
+- **Faz 74: Dokuzuncu inceleme** (1.57.0)
+- **Faz 75: Onuncu inceleme** (1.58.0)
+- **Faz 76: On birinci inceleme: başıboş işçiler** (1.59.0)
+- **Faz 77: Dolan diske karşı koruma** (1.60.0)
+- **Faz 78: Disk payı, dolu diskte açılış** (1.61.0)
+- **Faz 79: Yanıt vermeyen diskler** (1.62.0)
+- **Faz 80: SSH servisinin başlatma sınırı** (1.62.1)
+
 ## Tarama 2026-12-23: Faz 81 ve sonrası
 
 1.62.1 üzerinde projenin tamamı tarandı (28 alan; her bulgu kodda ikinci bir okumayla doğrulandı). Tekil bulgu: 444 (P0 3 · P1 60 · P2 167 · P3 214); P0 olanlar ilk fazdadır. Madde listesi ve kanıtlar özel iş planındadır; güvenlikle ilgili ayrıntılar düzeltmeyi taşıyan sürümle birlikte CHANGELOG'a yazılır. Her faz bir sürümdür, her düzeltme regresyon testiyle gelir.
 
-Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile; Faz 82, 1.62.3 ile; Faz 83, 1.62.4 ile; Faz 84, 1.62.5 ile; Faz 85, 1.62.6 ile; Faz 86, 1.62.7 ile; Faz 87, 1.62.8 ile; Faz 88, 1.62.9 ile; Faz 89, 1.62.10 ile; Faz 90, 1.62.11 ile; Faz 91, 1.62.12 ile; Faz 92, 1.62.13 ile; Faz 93, 1.62.14 ile; Faz 94, 1.62.15 ile; Faz 95, 1.62.16 ile; Faz 96, 1.62.17 ile; Faz 97, 1.62.18 ile; Faz 98, 1.62.19 ile; Faz 99 ve Faz 100, 1.62.20 ile yayımlandı; Faz 101 parça parça yayımlanıyor (ilk bölümü 1.62.21, ikinci bölümü 1.62.22, üçüncü bölümü 1.62.23, dördüncü bölümü 1.62.24, beşinci bölümü 1.62.25, altıncı bölümü 1.62.26, yedinci bölümü 1.62.27); Faz 102'nin ilk bölümü 1.62.28 ile (kod temizliği; kod-mimari-2 ve acik-isler-12 kaldı).
+Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapılır. Biten fazın sürümü `project_state.md` karar günlüğündedir; Faz 81, 1.62.2 ile; Faz 82, 1.62.3 ile; Faz 83, 1.62.4 ile; Faz 84, 1.62.5 ile; Faz 85, 1.62.6 ile; Faz 86, 1.62.7 ile; Faz 87, 1.62.8 ile; Faz 88, 1.62.9 ile; Faz 89, 1.62.10 ile; Faz 90, 1.62.11 ile; Faz 91, 1.62.12 ile; Faz 92, 1.62.13 ile; Faz 93, 1.62.14 ile; Faz 94, 1.62.15 ile; Faz 95, 1.62.16 ile; Faz 96, 1.62.17 ile; Faz 97, 1.62.18 ile; Faz 98, 1.62.19 ile; Faz 99 ve Faz 100, 1.62.20 ile yayımlandı; Faz 101 parça parça yayımlanıyor (ilk bölümü 1.62.21, ikinci bölümü 1.62.22, üçüncü bölümü 1.62.23, dördüncü bölümü 1.62.24, beşinci bölümü 1.62.25, altıncı bölümü 1.62.26, yedinci bölümü 1.62.27); Faz 102, 1.62.28 ve 1.62.29 ile (yalnız acik-isler-12 kaldı); Faz 103, 1.62.29 ile.
 
 | Faz | Konu | Hedef | Bulgu |
 | --- | --- | --- | --- |

@@ -2,6 +2,23 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.29] - 2026-12-25
+
+### Eklenenler
+
+- **Yeni belgeler.** [Veritabanları](docs/veritabanlari.md), [Sunucu](docs/sunucu.md) (uzak diskler, disk sınırları, DNS sağlayıcısı) ve [İzleme ve zamanlanmış görevler](docs/izleme-ve-gorevler.md). Siteler, Veritabanları, İzleme ve Sunucu sayfalarının başlığından kendi belgelerine gidilir.
+- **Kurtarma adımları.** Kurulum belgesi önceki sürüme dönmeyi, açılmayan ajanı ve alınamayan sertifikayı; yedekleme belgesi tek bir öğeyi geri yüklemeyi ve yedeğe nelerin girmediğini adım adım anlatır. Bildirim kanallarının ve otomatik dağıtımın kurulumu da belgelendi.
+
+### Düzeltilenler
+
+- **Kaldırma.** `atc uninstall --stop-hosting` sonunda listelenen klasörlerde beş klasör eksikti; bunlardan `/root/.pm2` uygulamaların ortam değişkenlerini de tutar.
+- **REST API tanımı.** `/api/v1/openapi.json` artık 405, 413 ve 500 yanıtlarını ve sayfalı listelerin `X-Total-Count` ile `Link` başlıklarını da bildirir.
+- **Belgelerdeki yanlışlar.** Kurulum örneği, artık kurulamayan imzasız bir sürümü gösteriyordu. `curl … | sudo bash` ile kurulumun soru sorduğu yazıyordu; sormaz. API anahtarıyla yapılan işlemlerin denetim günlüğünde anahtarı oluşturan hesapla göründüğü yazıyordu; anahtarın adıyla görünür. Yedeğin "Uyarılı" sonucu belgede yoktu.
+
+### Değiştirilenler
+
+- **Kod düzeni.** Yedekleme ve dağıtım işlerinin yüzlerce satırlık iki işlevi parçalara ayrıldı; davranışları değişmedi.
+
 ## [1.62.28] - 2026-12-25
 
 ### Düzeltilenler
@@ -1432,6 +1449,8 @@ Bu sürüm, sunucunun dışında kalmaya yol açabilen durumları kapatır.
 - Güvenlik duvarını kapatıp açmak, yalnız belirli adreslere açık SSH kuralının yanına herkese açık bir kural eklemiyor.
 - Denetim günlüğü terminal açmayı ve dosya ile veritabanı dökümü indirmeyi de yazıyor.
 
+Güncelleyin.
+
 ### Eklenenler
 
 - Sunucuda root yetkisi olan kişi panele girişi geri alabiliyor: `scripts/recover.mjs` ile yeni parola, iki adımlı girişi kapatma, kilit kaldırma, panel ve SSH'yi "Yalnız VPN"den çıkarma. Anlatımı: `docs/KURULUM.md`, 12. bölüm.
@@ -1492,6 +1511,8 @@ Bu sürüm güvenlik açıklarını ve veri kaybına yol açabilen hataları kap
 - SSH portu okunamazsa VPN kuralı uygulanmıyor ve neden olduğu söyleniyor. Önceden portun 22 olduğu varsayılıyordu; SSH başka bir porttaysa sayfa "yalnız VPN" derken port açık kalabiliyordu.
 - SSH portu panelden değiştirilince VPN koruması da yeni porta taşınıyor. Önceden koruma eski portta kalıyordu.
 
+Güncelleyin.
+
 ### Eklenenler
 
 - Yeni ayarlar; varsayılanlar önceki sabit değerlerle aynı:
@@ -1545,6 +1566,8 @@ Bu sürüm güvenlik açıklarını ve veri kaybına yol açabilen hataları kap
 - İlk kurulum artık çalıştırılmadan önce doğrulanabiliyor. Her sürüm, `install.sh`'i SHA-256 özeti (`install.sh.sha256sum`) ve yayıncı imzasıyla (`install.sh.sig`) birlikte yayınlıyor; yayın iş akışı ikisini de üretip doğruluyor. README ve `docs/KURULUM.md`, betiği indirip özetini ve imzasını denetledikten sonra çalıştırmayı adım adım anlatıyor; yayıncı anahtarlarının listesi de orada. Anahtar değişimi bu listeyi de güncelliyor. Önceden `curl … | bash` ile gelen betik hiçbir şeyle karşılaştırılamıyordu.
 - Panelin güncelleme denetimi, bir sürümdeki ilk `.sha256` dosyasını değil, paketin kendi `<paket>.sha256` dosyasını okuyor. Eski paneller ilk `.sha256` dosyasını okuduğu için `install.sh`'in özeti bilerek başka bir uzantıyla (`.sha256sum`) yayınlanıyor.
 - CI ve yayın iş akışlarındaki her GitHub Action artık sürüm etiketine (`@v4`) değil, tam bir commit SHA'sına sabitlendi; yanında sürümü yorum olarak yazıyor. Bir etiketin başka koda taşınması, imza anahtarını tutan iş akışına kod sokamıyor. Sabitlenmemiş bir `uses:` satırını bir test yakalıyor.
+
+Güncelleyin.
 
 ### Eklenenler
 
@@ -2318,6 +2341,8 @@ Bu sürüm güvenlik açıklarını ve veri kaybına yol açabilen hataları kap
 
 ### Güvenlik
 - Uygulamalar: GitHub hesabının erişim anahtarıyla çalışan git, uygulama dizinindeki `.gitconfig` dosyasını okuyabiliyordu (1.3.0). Anahtar artık yalnızca panelin kendi dizinindeki depo kopyasını (`/srv/atc-git`) güncellerken kullanılır; uygulamalar kodu bu kopyadan, anahtarı görmeden alır.
+
+Güncelleyin.
 
 ### Eklenenler
 - Uygulamalar: pnpm, Yarn ve Bun projeleri. Panel hangisinin kullanıldığını `packageManager` alanından ya da kilit dosyasından anlar, projenin istediği sürümle kurar; sunucuya ayrıca bir şey kurulmaz.
