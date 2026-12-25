@@ -37,6 +37,15 @@
 	};
 	let jobId = $state<string | null>(null);
 	let result = $state<Result | null>(null);
+	/** How the installation ended; null while it runs (its window can be closed before). */
+	let ok = $state<boolean | null>(null);
+	const title = $derived(
+		ok === null
+			? m.store_result_running_title
+			: ok
+				? m.store_result_title
+				: m.store_result_failed_title
+	);
 
 	/** The template id, or the first free `<id>-<n>`. */
 	const freeName = (id: string): string => {
@@ -56,6 +65,7 @@
 			kept: r.kept === true
 		};
 		item = null;
+		ok = null;
 		jobId = typeof r.jobId === 'string' ? r.jobId : null;
 	};
 </script>
@@ -120,7 +130,11 @@
 	</FormDialog>
 {/if}
 
-<JobDialog bind:jobId title={m.store_install_job({ name: result?.name ?? '' })} />
+<JobDialog
+	bind:jobId
+	title={m.store_install_job({ name: result?.name ?? '' })}
+	onend={(good: boolean) => (ok = good)}
+/>
 
 {#if result && jobId === null}
 	{@const r = result}
@@ -134,10 +148,15 @@
 	>
 		<Dialog.Content data-testid="store-result">
 			<Dialog.Header>
-				<Dialog.Title>{m.store_result_title({ name: r.name })}</Dialog.Title>
+				<Dialog.Title>{title({ name: r.name })}</Dialog.Title>
 				<Dialog.Description>{m.store_result_desc()}</Dialog.Description>
 			</Dialog.Header>
 			<div class="flex min-w-0 flex-col gap-4">
+				{#if ok === false}
+					<Notice tone="err" testid="store-result-failed">{m.store_result_failed_desc()}</Notice>
+				{:else if ok === null}
+					<Notice tone="info" testid="store-result-running">{m.store_result_running_desc()}</Notice>
+				{/if}
 				{#if r.kept}
 					<Notice tone="info" testid="store-result-kept">{m.store_result_kept()}</Notice>
 				{/if}
@@ -152,10 +171,10 @@
 						</div>
 					{/each}
 				{/if}
-				{#if r.notes}<p class="text-sm break-words">{r.notes}</p>{/if}
+				{#if r.notes && ok !== false}<p class="text-sm break-words">{r.notes}</p>{/if}
 			</div>
 			<Dialog.Footer>
-				{#if r.site}
+				{#if r.site && ok}
 					<Button
 						variant="secondary"
 						class="tap"

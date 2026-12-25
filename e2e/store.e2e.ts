@@ -497,3 +497,50 @@ ownTest(
 		cleanUp();
 	}
 );
+
+// 2026-12-25: a registry refused an image and the window after the job said "installed"
+ownTest(
+	'an installation that failed is not called installed, and its passwords are still shown',
+	async ({ own }, t) => {
+		ownTest.skip(isPhone(t), 'shared fake engine state');
+		const { page } = own;
+		cleanUp();
+		const job = page.getByTestId('job-dialog');
+		const result = page.getByTestId('store-result');
+		const install = async (stack: string) => {
+			await page.goto('/store');
+			await page
+				.getByTestId('store-item')
+				.filter({ hasText: 'Grafana' })
+				.getByRole('button', { name: 'Kur…' })
+				.click();
+			await page.getByRole('dialog').getByLabel('Yığın adı').fill(stack);
+			await page.getByRole('dialog').getByRole('button', { name: 'Kur', exact: true }).click();
+			await expect(job).toBeVisible();
+		};
+		const stream = '**/api/jobs/*/stream';
+		const answer = (body: string) =>
+			page.route(stream, (r) => r.fulfill({ contentType: 'text/event-stream', body }));
+
+		const error = 'docker compose pull exited with 1';
+		await answer(`event: end\ndata: ${JSON.stringify({ status: 'failed', error })}\n\n`);
+		await install('e2e-store-failed');
+		await expect(job).toContainText(error);
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(result).toContainText('Grafana kurulamadı');
+		await expect(result.getByTestId('store-result-failed')).toContainText('Docker › Yığınlar');
+		await expect(result).not.toContainText('Grafana kuruldu');
+		await expect(result).toContainText('Üretilen parolalar bir daha gösterilmez');
+		await result.getByRole('button', { name: 'Parolaları aldım, kapat' }).click();
+
+		// the job's window closed before its end: neither the one nor the other is known
+		await page.unroute(stream);
+		await answer('event: line\ndata: "pulling"\n\n');
+		await install('e2e-store-running');
+		await job.getByRole('button', { name: 'Kapat' }).click();
+		await expect(result).toContainText('Grafana kuruluyor');
+		await expect(result.getByTestId('store-result-running')).toBeVisible();
+		await page.unroute(stream);
+		cleanUp();
+	}
+);

@@ -13,6 +13,7 @@ import {
 } from '../../../src/lib/shared/compose-raw.ts';
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { dirname, join } from 'node:path';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { stream } from './stream.ts';
@@ -458,8 +459,8 @@ defineOp('docker.compose', async (params, ctx) => {
 			}
 		}
 	}
-	const run = (args: string[]) =>
-		stream(DOCKER_BIN, [...from, ...args], ctx, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
+	const run = (args: string[], to = ctx) =>
+		stream(DOCKER_BIN, [...from, ...args], to, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
 	let code: number;
 	if (verb === 'pull') {
 		// flags an older Compose does not know are left out: it says which ones it has
@@ -470,12 +471,33 @@ defineOp('docker.compose', async (params, ctx) => {
 		// only what is missing, when the stack is merely started; one that cannot be told so brings
 		// nothing here, and the start brings what is missing by itself
 		if (missing && !known.includes('--policy')) return { ok: true as const, output: '' };
-		code = await run([
-			'pull',
-			// what is built here is in no registry
-			...(known.includes('--ignore-buildable') ? ['--ignore-buildable'] : []),
-			...(missing ? ['--policy', 'missing'] : [])
-		]);
+		const said: string[] = [];
+		const heard: typeof ctx = {
+			...ctx,
+			emit: (event, data) => {
+				const line = (data as { line?: unknown } | undefined)?.line;
+				if (typeof line === 'string' && said.push(line) > 20) said.shift();
+				ctx.emit(event, data);
+			}
+		};
+		for (let turn = 0; ; turn++) {
+			said.length = 0;
+			code = await run(
+				[
+					'pull',
+					// what is built here is in no registry
+					...(known.includes('--ignore-buildable') ? ['--ignore-buildable'] : []),
+					...(missing ? ['--policy', 'missing'] : [])
+				],
+				heard
+			);
+			const wait = pullPause.ms[turn];
+			if (code === 0 || wait === undefined || !said.some((l) => PASSING.test(l))) break;
+			ctx.emit('log', {
+				line: `-- the registry did not serve it; tried again in ${wait / 1000} s`
+			});
+			await sleep(wait, undefined, { signal: ctx.signal });
+		}
 	} else if (verb === 'up') code = await run(['up', '-d', '--remove-orphans']);
 	else code = await run([verb]);
 	if (code !== 0) {
@@ -504,6 +526,15 @@ defineOp('docker.compose', async (params, ctx) => {
 	}
 	return { ok: true as const, output: '', ...left };
 });
+
+/**
+ * What a registry or the line to it says of a trouble that passes. One such answer among the
+ * hundreds of a pull ended the installation of an app (2026-12-25); what is there already is not
+ * fetched again.
+ */
+const PASSING =
+	/retry-after|toomanyrequests|too many requests|\b(429|500|502|503|504)\b|timeout|timed out|connection (reset|refused)|unexpected EOF|temporary failure|no route to host/i;
+export const pullPause = { ms: [3_000, 15_000] };
 
 /**
  * A step that brings or builds images has no time limit of its own: a big image on a slow line,

@@ -15,6 +15,8 @@ const host = vi.hoisted(() => ({
 	pullHelp: '--ignore-buildable --policy string',
 	/** Whether the Compose at hand can leave the `env_file` entries in the resolved file. */
 	keepsEnvFiles: true,
+	/** How the commands end, in turn, and what they say; 0 after them. */
+	ends: [] as { code: number; says: string }[],
 	asked: [] as { args: string[]; input?: string }[],
 	ran: [] as { args: string[]; input?: string }[]
 }));
@@ -77,13 +79,15 @@ vi.mock('./stream.ts', () => ({
 	stream: (
 		_cmd: string,
 		args: string[],
-		_ctx: unknown,
+		ctx: { emit: (event: string, data: unknown) => void },
 		_ms: number,
 		_env: unknown,
 		input?: string
 	) => {
 		host.ran.push({ args, input });
-		return Promise.resolve(0);
+		const end = host.ends.shift();
+		if (end) ctx.emit('log', { line: end.says });
+		return Promise.resolve(end?.code ?? 0);
 	},
 	jobStep: () => () => Promise.resolve()
 }));
@@ -93,7 +97,7 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
-import { rawDangers } from './docker-compose.ts';
+import { pullPause, rawDangers } from './docker-compose.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -133,6 +137,7 @@ beforeEach(() => {
 	host.pullHelp = '--ignore-buildable --policy string';
 	host.asked = [];
 	host.ran = [];
+	host.ends = [];
 });
 
 describe('published ports that name no address', () => {
@@ -392,6 +397,28 @@ describe('what is started', () => {
 		await callOp('docker.compose', { ...call, verb: 'pull' });
 		await callOp('docker.compose', { ...call, verb: 'pull', missing: true });
 		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([['pull']]);
+	});
+
+	// 2026-12-25: one "retry-after: 1ms" of a registry ended the installation of an app
+	it('brings images again when the registry had a passing trouble, not when there is no such image', async () => {
+		pullPause.ms = [1, 1];
+		const busy = {
+			code: 1,
+			says: 'error from registry: retry-after: 1.08ms, allowed: 44000/minute'
+		};
+		host.ends = [busy];
+		await callOp('docker.compose', { ...call, verb: 'pull' });
+		expect(host.ran).toHaveLength(2);
+		host.ran = [];
+		host.ends = [busy, busy, busy];
+		await expect(callOp('docker.compose', { ...call, verb: 'pull' })).rejects.toThrow(
+			'docker compose pull exited with 1'
+		);
+		expect(host.ran).toHaveLength(3);
+		host.ran = [];
+		host.ends = [{ code: 1, says: 'manifest for nginx:nope not found: manifest unknown' }];
+		await expect(callOp('docker.compose', { ...call, verb: 'pull' })).rejects.toThrow();
+		expect(host.ran).toHaveLength(1);
 	});
 
 	it('builds as a step of its own, and only a file that builds something', async () => {
