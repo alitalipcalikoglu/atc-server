@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { fstabWithQuota, hasUserQuota, parseRepquotaCsv, userQuotaOn } from './quota.ts';
+import {
+	fstabErrors,
+	fstabWithQuota,
+	hasUserQuota,
+	parseRepquotaCsv,
+	userQuotaOn
+} from './quota.ts';
 
 describe('user quota helpers', () => {
 	it('adds journaled user quota to the line of the mount and leaves the rest alone', () => {
@@ -26,6 +32,23 @@ describe('user quota helpers', () => {
 		expect(fstabWithQuota(fstab, '/srv')).toBeNull();
 		expect(fstabWithQuota('# / ext4 defaults 0 1\n', '/')).toBeNull();
 	});
+	// 2026-12-25: a disk of the server that was not there any more kept limits from being switched on
+	it('takes the errors of an fstab with their mounts, and no warnings', () => {
+		const text = [
+			'/',
+			'   [W] cannot detect on-disk filesystem type',
+			'/mnt/old',
+			'   [E] unreachable on boot required source: LABEL=OLD',
+			'none',
+			'   [W] non-bind mount source /swapfile2 is a directory or regular file',
+			'',
+			'0 parse errors, 1 error, 2 warnings'
+		].join('\n');
+		expect(fstabErrors(text)).toEqual(['/mnt/old: unreachable on boot required source: LABEL=OLD']);
+		expect(fstabErrors('Success, no errors or warnings detected')).toEqual([]);
+		expect(fstabErrors('1 parse error, 0 errors, 0 warnings')).toEqual(['1 lines cannot be read']);
+	});
+
 	it('knows every spelling of user quota in mount options', () => {
 		expect(hasUserQuota('rw,relatime,jqfmt=vfsv1,usrjquota=aquota.user')).toBe(true);
 		expect(hasUserQuota('rw,usrquota')).toBe(true);

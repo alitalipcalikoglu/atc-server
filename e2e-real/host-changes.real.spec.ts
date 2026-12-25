@@ -2,7 +2,7 @@
 // /etc/fstab, the wg0 interface) and cannot be told apart from what a server already has: only on a
 // machine that is thrown away, which CI says with ATC_THROWAWAY=1. Until the audit of 2026-12-23 all
 // three ran against stand-ins only, where a mistake shows first as a server that does not start.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
 	existsSync,
@@ -17,7 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import '../agent/src/ops/quota.js';
+import { fstabErrors } from '../agent/src/ops/quota.js';
 import '../agent/src/ops/system.js';
 import '../agent/src/ops/vpn.js';
 import { needs, quietly, runOp } from './lib.js';
@@ -33,15 +33,22 @@ const FSTAB = '/etc/fstab';
 const run = (cmd: string, ...args: string[]) =>
 	execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
+/** The errors of the server's fstab; the runner's own has one from the start. */
+const fstabProblems = () => {
+	const r = spawnSync('findmnt', ['--verify', '--tab-file', FSTAB], { encoding: 'utf8' });
+	return fstabErrors(`${r.stdout}\n${r.stderr}`);
+};
+
 describe.skipIf(!ready)('the swap file', () => {
 	const swaps = () => run('swapon', '--show=NAME,SIZE', '--bytes', '--noheadings');
 
 	it('is made, replaced by one of another size and taken away, in fstab too', async () => {
+		const before = fstabProblems();
 		await runOp('system.setSwap', { sizeBytes: 256 * MB });
 		expect(swaps()).toMatch(/^\/swapfile2?\s/m);
 		const first = /^(\/swapfile2?)\s/m.exec(swaps())![1];
 		expect(readFileSync(FSTAB, 'utf8')).toContain(`${first} none swap sw 0 0`);
-		run('findmnt', '--verify', '--tab-file', FSTAB);
+		expect(fstabProblems().filter((e) => !before.includes(e))).toEqual([]);
 
 		await runOp('system.setSwap', { sizeBytes: 384 * MB });
 		const second = /^(\/swapfile2?)\s/m.exec(swaps())![1];

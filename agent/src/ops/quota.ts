@@ -69,6 +69,36 @@ export function parseRepquotaCsv(text: string): Record<string, QuotaUse> {
 /** `quotaon -p -u <mount>` prints "user quota on <mount> (<dev>) is on|off". */
 export const userQuotaOn = (text: string): boolean => /user quota on .* is on\s*$/m.test(text);
 
+/**
+ * What `findmnt --verify` calls an error, each with the mount it is about. Warnings are left out: a
+ * swap file or a disk that cannot be read right now gets one on every server.
+ */
+export function fstabErrors(text: string): string[] {
+	const out: string[] = [];
+	let target = '';
+	for (const line of text.split('\n')) {
+		const e = /^\s+\[E\]\s*(.+)$/.exec(line);
+		if (e) out.push(`${target}: ${e[1]}`);
+		else if (/^\S/.test(line)) target = line.trim();
+	}
+	const parse = /^(\d+) parse errors?/m.exec(text);
+	if (parse && parse[1] !== '0') out.push(`${parse[1]} lines cannot be read`);
+	return out;
+}
+
+/**
+ * The errors of the fstab in use. Asked before and after our change: only one that we added is a
+ * reason to take it back. With one the server lived with already (a disk that is not plugged in any
+ * more) disk limits could not be switched on at all (found by their first real test, 2026-12-25).
+ */
+async function verifiedFstab(): Promise<string[]> {
+	const r = await exec('findmnt', ['--verify', '--tab-file', FSTAB], {
+		timeoutMs: 30_000,
+		okCodes: [0, 1]
+	});
+	return fstabErrors(`${r.stdout}\n${r.stderr}`);
+}
+
 type Mount = { target: string; source: string; fstype: string; options: string };
 
 async function mountOf(path: string): Promise<Mount> {
@@ -121,13 +151,15 @@ defineOp('quota.enable', async (_p, ctx) => {
 				`${m.target} is not mounted from /etc/fstab; its options cannot be kept across a reboot`
 			);
 		// the old file stays beside it, and comes back if the remount refuses the options
+		const known = await verifiedFstab();
 		const backup = `${FSTAB}.atc-${Date.now()}`;
 		await copyFile(FSTAB, backup);
 		await replaceSystemFile(FSTAB, after);
 		ctx.emit('log', { line: `added ${QUOTA_OPTIONS.join(',')} to ${m.target} in ${FSTAB}` });
 		ctx.emit('log', { line: `previous file kept as ${backup}` });
 		try {
-			await step('findmnt', ['--verify', '--tab-file', FSTAB], { timeoutMs: 30_000 });
+			const added = (await verifiedFstab()).filter((e) => !known.includes(e));
+			if (added.length > 0) throw new AgentError('exec_failed', `${FSTAB}: ${added.join('; ')}`);
 			await step('mount', ['-o', `remount,${QUOTA_OPTIONS.join(',')}`, m.target], {
 				timeoutMs: 60_000
 			});

@@ -165,20 +165,24 @@ export async function storeUpdateAction(event: RequestEvent): Promise<Outcome> {
 	if (!p.data || !row) return invalid('storeUpdate', m.store_error_install_gone());
 	const overwrite = p.data.overwrite === 'on';
 	const backup = p.data.backup === 'on' && listRepos().length > 0;
-	try {
-		return startAudited(
-			event,
-			AREA,
-			'update',
-			row.stack,
-			() => updateInstall(row, backup, undefined, undefined, { overwrite }),
-			m.store_error_busy(),
-			{ from: row.version, backup }
-		);
-	} catch (e) {
-		if (e instanceof StoreError) return invalid('storeUpdate', m.store_error_template_gone());
-		throw e;
-	}
+	let gone = false;
+	const started = startAudited(
+		event,
+		AREA,
+		'update',
+		row.stack,
+		() => {
+			try {
+				return updateInstall(row, backup, undefined, undefined, { overwrite });
+			} catch (e) {
+				gone = e instanceof StoreError;
+				throw e;
+			}
+		},
+		m.store_error_busy(),
+		{ from: row.version, backup }
+	);
+	return gone ? invalid('storeUpdate', m.store_error_template_gone()) : started;
 }
 
 export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
@@ -203,6 +207,17 @@ export async function storeRemoveAction(event: RequestEvent): Promise<Outcome> {
 }
 
 // ---- own templates -----------------------------------------------------------------------------
+
+/** Why a template was not saved, for the whole form and for its field. */
+function refusalOf(e: SourceError): [string, Record<string, string>] {
+	const text =
+		e.code === 'exists'
+			? m.store_template_error_exists()
+			: e.code === 'limit'
+				? m.store_error_limit()
+				: m.store_template_error_gone();
+	return [text, { app: text }];
+}
 
 export async function templateSaveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
@@ -260,25 +275,26 @@ export async function templateSaveAction(event: RequestEvent): Promise<Outcome> 
 		if (!got.success) return invalid('templateSave', m.error_form_invalid());
 		source = got.data;
 	}
-	try {
-		return await guarded(
-			event,
-			AREA,
-			previous ? 'template.update' : 'template.create',
-			parsed.data.id,
-			() => {
+	// `guarded` answers a failure itself, in the words of the error: the refusals known here are
+	// kept to be told in the panel's language, at their field
+	let refused: SourceError | null = null;
+	const saved = await guarded(
+		event,
+		AREA,
+		previous ? 'template.update' : 'template.create',
+		parsed.data.id,
+		() => {
+			try {
 				saveOwnTemplate(parsed.data, previous, undefined, source);
-				return { id: parsed.data.id };
-			},
-			{ version: parsed.data.version, ...(source ? { source: source.kind } : {}) }
-		);
-	} catch (e) {
-		if (e instanceof SourceError) {
-			const text = e.code === 'exists' ? m.store_template_error_exists() : m.store_error_limit();
-			return invalid('templateSave', text, { app: text });
-		}
-		throw e;
-	}
+			} catch (e) {
+				if (e instanceof SourceError) refused = e;
+				throw e;
+			}
+			return { id: parsed.data.id };
+		},
+		{ version: parsed.data.version, ...(source ? { source: source.kind } : {}) }
+	);
+	return refused ? invalid('templateSave', ...refusalOf(refused)) : saved;
 }
 
 export async function templateRemoveAction(event: RequestEvent): Promise<Outcome> {
