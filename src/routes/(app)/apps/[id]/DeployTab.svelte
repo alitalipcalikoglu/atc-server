@@ -417,7 +417,9 @@
 <FormDialog
 	bind:open={confirming}
 	title={m.apps_deploy_confirm_title({ name: appName })}
-	description={m.apps_deploy_confirm_desc()}
+	description={zeroDowntime && healthChecked
+		? m.apps_deploy_confirm_zero_desc()
+		: m.apps_deploy_confirm_desc()}
 	action={act('deploy')}
 	submitLabel={m.apps_deploy_confirm()}
 	onsuccess={(data: Record<string, unknown>) => {

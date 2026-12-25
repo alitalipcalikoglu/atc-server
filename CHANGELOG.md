@@ -13,6 +13,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Düzeltilenler
 
+- **Kesintisiz dağıtımın onay metni.** Anahtar açıkken de "kısa bir kesinti olabilir" yazıyordu; artık gerçekte olanı söyler.
 - **Durdurulan güncellemenin derlemesi.** Komut satırından durdurulan bir panel güncellemesi (`systemctl stop` ya da Ctrl-C) derlemeyi arkada çalışır bırakıyordu; işlemciyi ve belleği dakikalarca kullanıyordu. Artık derleme de biter ve etkin sürüm değişmez. Disk dolduğu için durdurulan güncellemede de aynı sorun giderildi.
 
 ## [1.66.0] - 2026-12-26

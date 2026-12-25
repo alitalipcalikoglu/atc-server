@@ -2020,6 +2020,7 @@
 	"apps_deploy_running": "A deploy is already running for this app; wait for it to finish.",
 	"apps_delete_busy": "A deploy or a script is running for this app; wait for it to end, then delete.",
 	"apps_deploy_confirm_title": "Deploy {name} from the repository?",
+	"apps_deploy_confirm_zero_desc": "A new release is downloaded and the steps run. It is started beside the current one and gets the visitors once its health check passes, without an outage. The previous release is kept for rollback.",
 	"apps_deploy_confirm_desc": "A new release is downloaded, the steps run and the process restarts; there can be a short outage while it starts. The previous release is kept for rollback.",
 	"apps_deploy_confirm": "Deploy",
 	"apps_archive_desc": "Pick a zip, tar, tar.gz or tgz archive. It is unpacked into a new release, the steps run and the process restarts; the previous release is kept for rollback.",

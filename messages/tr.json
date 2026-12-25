@@ -1576,6 +1576,7 @@
 	"apps_deploy_running": "Bu uygulama için bir dağıtım zaten çalışıyor; bitmesini bekleyin.",
 	"apps_delete_busy": "Bu uygulama için bir dağıtım ya da betik çalışıyor; bitmesini bekleyin, sonra silin.",
 	"apps_deploy_confirm_title": "{name} depodan dağıtılsın mı?",
+	"apps_deploy_confirm_zero_desc": "Depodan yeni bir sürüm indirilir ve adımlar çalışır. Yeni sürüm eskisinin yanında başlatılır; sağlık denetiminden geçince ziyaretçiler ona aktarılır, site kesilmez. Önceki sürüm geri alma için saklanır.",
 	"apps_deploy_confirm_desc": "Depodan yeni bir sürüm indirilir, adımlar çalışır ve süreç yeniden başlar; başlarken kısa bir kesinti olabilir. Önceki sürüm geri alma için saklanır.",
 	"apps_deploy_confirm": "Dağıt",
 	"apps_archive_desc": "zip, tar, tar.gz ya da tgz arşivi seçin. Arşiv yeni bir sürüme açılır, adımlar çalışır ve süreç yeniden başlar; önceki sürüm geri alma için saklanır.",

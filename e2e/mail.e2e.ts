@@ -16,6 +16,8 @@ ownTest('the mail page offers the set-up @phone', async ({ own }) => {
 
 ownTest('a mail server is set up, switched off and on, and removed', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'one mail server per server');
+	// about sixty steps, half a minute of them: the usual limit is for a page or two
+	t.setTimeout(90_000);
 	const { page } = own;
 	withDb((db) => {
 		for (const table of ['mail_alias', 'mail_account', 'mail_domain'])

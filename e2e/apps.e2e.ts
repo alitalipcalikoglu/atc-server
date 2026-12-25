@@ -933,6 +933,11 @@ ownTest(
 		await expect(noGap).not.toBeChecked();
 		await noGap.click();
 		await expect(page.getByText('Dağıtımlar kesintisiz yapılacak.')).toBeVisible();
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await expect(page.getByRole('alertdialog').or(page.getByRole('dialog'))).toContainText(
+			'site kesilmez'
+		);
+		await page.keyboard.press('Escape');
 		await page.waitForTimeout(1100);
 		await deployFromGit(page);
 		await expect(noGap).toBeChecked();
