@@ -24,7 +24,15 @@ import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { mailCompose, mailFiles } from './files.js';
-import { changeMail, forgetMail, getMail, listAccounts, mailRows, setUpMail } from './store.js';
+import {
+	changeMail,
+	forgetMail,
+	getMail,
+	listAccounts,
+	listDomains,
+	mailRows,
+	setUpMail
+} from './store.js';
 
 export const MAIL_JOB = 'mail.server';
 export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
@@ -55,26 +63,33 @@ const stackRow = (db: Db): StackRow | undefined =>
 
 function composeNow(db: Db): string {
 	const s = getMail(db);
-	const first = listAccounts(db)[0];
-	if (!s || !first) throw new Error(m.mail_error_no_account());
+	const main = listDomains(db)[0];
+	if (!s || !main || !listAccounts(db).length) throw new Error(m.mail_error_no_account());
 	return mailCompose({
 		hostname: s.hostname,
-		postmaster: first.address,
+		postmaster: `postmaster@${main.domain}`,
 		timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
 	});
 }
 
+export const configDir = (): string => `${STACKS_DIR()}/${MAIL_STACK}/config`;
+
 /** Writes the files the mail server reads; it takes them up by itself within seconds. */
 export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	const rows = await mailRows(db);
 	if (fake()) return;
-	const dir = `${STACKS_DIR()}/${MAIL_STACK}/config`;
-	await via.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 }).catch(() => {
-		// there already; a folder that is really missing fails the write below
-	});
-	for (const [name, content] of Object.entries(mailFiles(mailRows(db))))
+	const dir = configDir();
+	// `x` for everyone: the services of the container reach their own files through them
+	for (const d of ['', '/rspamd', '/rspamd/dkim', '/rspamd/override.d'])
+		await via
+			.call('fs.mkdir', { path: `${dir}${d}`, mode: 0o751 }, { timeoutMs: 20_000 })
+			.catch(() => {
+				// there already; a folder that is really missing fails the write below
+			});
+	for (const [name, { content, mode }] of Object.entries(mailFiles(rows)))
 		await via.call(
 			'fs.write',
-			{ path: `${dir}/${name}`, content, encoding: 'utf8', mode: 0o600, createOnly: false },
+			{ path: `${dir}/${name}`, content, encoding: 'utf8', mode, createOnly: false },
 			{ timeoutMs: 20_000 }
 		);
 }

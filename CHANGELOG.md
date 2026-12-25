@@ -6,7 +6,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
-- **Posta sunucusu (ilk bölüm).** Yeni **Posta** sayfası, isteğe bağlı bir posta sunucusunu (docker-mailserver) kurar, açar, kapatır ve kaldırır. Kurulmayan sunucuda posta için hiçbir şey çalışmaz ve hiçbir port açılmaz. Sertifikayı panel alır ve yeniler; gerçek sertifika gelene kadar sunucu geçici bir sertifikayla çalışır. Kaldırırken posta kutularını saklayabilirsiniz. Alan adı, kutu ve takma ad yönetimi, DNS kayıtları ve teslim puanı sonraki sürümlerde gelecek. Ayrıntı: `docs/posta.md`.
+- **Posta sunucusu (ilk bölüm).** Yeni **Posta** sayfası, isteğe bağlı bir posta sunucusunu (docker-mailserver) kurar, açar, kapatır ve kaldırır. Kurulmayan sunucuda posta için hiçbir şey çalışmaz ve hiçbir port açılmaz. Sertifikayı panel alır ve yeniler; gerçek sertifika gelene kadar sunucu geçici bir sertifikayla çalışır. Kaldırırken posta kutularını saklayabilirsiniz. DNS kayıtları ve teslim puanı sonraki sürümlerde gelecek. Ayrıntı: `docs/posta.md`.
+- **Posta alan adları, kutuları ve takma adları.** Birden çok alan adı ekleyebilir; kutu açabilir, parolasını ve boyut sınırını değiştirebilir, gelen postayı takma adlarla başka adreslere iletebilirsiniz. Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Her alan adının postası kendi anahtarıyla imzalanır (DKIM). Her kutu için telefon ve bilgisayarın bağlantı bilgileri gösterilir.
+
+### Düzeltilenler
+
+- **Güncelleme sırasında belleğin tükenmesi.** Panelin derlemesi yaklaşık 400 MB daha az bellek kullanır; süresi uzamaz. Takas alanı açılamayan bir sunucuda (LXC gibi) komut satırından başlatılan güncelleme, 1,5–1,75 GB boş bellekte denetimsiz başlıyor ve sunucuyu kilitleyebiliyordu. Artık başlamaz; başlayan derleme de belleğin sonunu alamaz, yetmezse yalnız derleme durur ve etkin sürüm değişmez.
 
 ## [1.63.2] - 2026-12-25
 

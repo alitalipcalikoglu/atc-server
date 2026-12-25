@@ -18,6 +18,25 @@
 
 Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikayla açılır ve sayfa bunu yazar. Panel saatte bir bakar; gerçek sertifika gelince yeniden başlatmadan devreye girer.
 
+## Alan adları, kutular, takma adlar
+
+- **Alan adları**: sunucunun posta aldığı alan adları. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.
+- **Kutular**: adres, parola ve isteğe bağlı boyut sınırı. Dolan kutuya yeni posta girmez. Kutu silinince içindeki postalar da diskten silinir. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
+- **Takma adlar**: kutusu olmayan adresler. Gelen posta en çok 20 adrese iletilir; bunlar başka bir sağlayıcıda da olabilir. Hedef kutunun sahibi takma addan posta gönderebilir.
+- `postmaster@` ve `abuse@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
+
+Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek istisna, eklenen ilk alan adını silmektir: sunucunun uyarıları ona gittiği için posta sunucusu yeniden başlar.
+
+## Telefon ve bilgisayardan bağlanma
+
+Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:
+
+| Alan | Değer |
+| --- | --- |
+| Kullanıcı adı | tam posta adresi |
+| Gelen sunucu (IMAP) | sunucunun posta adı, port 993, SSL/TLS |
+| Giden sunucu (SMTP) | sunucunun posta adı, port 465, SSL/TLS (ya da 587, STARTTLS) |
+
 ## Açma, kapatma, kaldırma
 
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.

@@ -1,0 +1,198 @@
+// Form actions of the mail page for domains, mailboxes and aliases.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { parseForm } from '#lib/server/forms.js';
+import {
+	isMailAddress,
+	MAIL_ALIAS_TARGETS,
+	MAIL_PASSWORD_MAX,
+	MAIL_PASSWORD_MIN,
+	MAIL_QUOTA_MAX_MB,
+	mailDomainOf
+} from '#lib/mail.js';
+import { diskLimitMb } from '#lib/apps.js';
+import { isDomain } from '#lib/store.js';
+import * as m from '#lib/paraglide/messages.js';
+import {
+	addAccount,
+	addDomain,
+	removeAccount,
+	removeAlias,
+	removeDomain,
+	saveAlias,
+	setAccountPassword,
+	setAccountQuota
+} from './edit.js';
+import { mailWorkRunning } from './service.js';
+import { getMail, listAccounts, listAliases, listDomains } from './store.js';
+
+const AREA = 'mail';
+const name = z.string().trim().toLowerCase().max(254);
+const password = z.string().max(1000);
+type Errors = Record<string, string>;
+
+/** Reads the form; refused without a mail server and while it is being set up, switched or removed. */
+async function mailForm<T extends z.ZodRawShape>(event: RequestEvent, kind: string, shape: T) {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object(shape).strict());
+	if (!p.data) return { refused: invalid(kind, m.error_form_invalid(), p.fieldErrors) };
+	if (!getMail()) return { refused: invalid(kind, m.mail_error_none()) };
+	if (mailWorkRunning()) return { refused: invalid(kind, m.mail_error_busy()) };
+	return { data: p.data };
+}
+const badFields = (kind: string, errors: Errors): Outcome | null =>
+	Object.keys(errors).length ? invalid(kind, m.error_form_invalid(), errors) : null;
+
+const passwordError = (v: string): Errors =>
+	v.length < MAIL_PASSWORD_MIN || v.length > MAIL_PASSWORD_MAX
+		? { password: m.mail_error_password({ min: MAIL_PASSWORD_MIN, max: MAIL_PASSWORD_MAX }) }
+		: {};
+const quotaShape = { quota: z.string().max(20), quotaUnit: z.enum(['MB', 'GB']) };
+/** Empty: no limit (null). */
+const readQuota = (d: { quota: string; quotaUnit: string }) => {
+	const quotaMb = diskLimitMb(d.quota, d.quotaUnit);
+	const bad = quotaMb !== null && !(quotaMb >= 1 && quotaMb <= MAIL_QUOTA_MAX_MB);
+	return { quotaMb, errors: (bad ? { quota: m.mail_error_quota() } : {}) as Errors };
+};
+/** What is wrong with a new address: its domain, its form, or that it is taken. */
+function newAddress(address: string): Errors {
+	if (!listDomains().some((d) => d.domain === mailDomainOf(address)))
+		return { domain: m.mail_error_domain_unknown() };
+	if (!isMailAddress(address)) return { name: m.mail_error_name() };
+	if (listAccounts().some((a) => a.address === address))
+		return { name: m.mail_error_address_account({ address }) };
+	if (listAliases().some((a) => a.source === address))
+		return { name: m.mail_error_address_alias({ address }) };
+	return {};
+}
+const accountThere = (address: string): boolean =>
+	listAccounts().some((a) => a.address === address);
+
+export async function mailDomainAddAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'domainAdd';
+	const { data, refused } = await mailForm(event, kind, { domain: name });
+	if (refused) return refused;
+	const { domain } = data;
+	const errors: Errors = {};
+	if (!isDomain(domain)) errors.domain = m.mail_error_domain();
+	else if (domain === getMail()?.hostname) errors.domain = m.mail_error_domain_host();
+	else if (listDomains().some((d) => d.domain === domain))
+		errors.domain = m.mail_error_domain_there();
+	return badFields(kind, errors) ?? guarded(event, AREA, kind, domain, () => addDomain(domain));
+}
+
+export async function mailDomainRemoveAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'domainRemove';
+	const { data, refused } = await mailForm(event, kind, { domain: name });
+	if (refused) return refused;
+	const { domain } = data;
+	if (!listDomains().some((d) => d.domain === domain))
+		return invalid(kind, m.mail_error_domain_unknown());
+	if ([...listAccounts(), ...listAliases()].some((r) => r.domain === domain))
+		return invalid(kind, m.mail_error_domain_used());
+	return guarded(event, AREA, kind, domain, () => removeDomain(domain));
+}
+
+export async function mailAccountAddAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'accountAdd';
+	const { data, refused } = await mailForm(event, kind, {
+		name,
+		domain: name,
+		password,
+		...quotaShape
+	});
+	if (refused) return refused;
+	const address = `${data.name}@${data.domain}`;
+	const quota = readQuota(data);
+	const errors = { ...newAddress(address), ...passwordError(data.password), ...quota.errors };
+	return (
+		badFields(kind, errors) ??
+		guarded(event, AREA, kind, address, () =>
+			addAccount({ address, password: data.password, quotaMb: quota.quotaMb })
+		)
+	);
+}
+
+export async function mailAccountPasswordAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'accountPassword';
+	const { data, refused } = await mailForm(event, kind, { address: name, password });
+	if (refused) return refused;
+	const { address } = data;
+	if (!accountThere(address)) return invalid(kind, m.mail_error_account_unknown());
+	return (
+		badFields(kind, passwordError(data.password)) ??
+		guarded(event, AREA, kind, address, () => setAccountPassword(address, data.password))
+	);
+}
+
+export async function mailAccountQuotaAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'accountQuota';
+	const { data, refused } = await mailForm(event, kind, {
+		address: name,
+		...quotaShape
+	});
+	if (refused) return refused;
+	const { address } = data;
+	if (!accountThere(address)) return invalid(kind, m.mail_error_account_unknown());
+	const { quotaMb, errors } = readQuota(data);
+	return (
+		badFields(kind, errors) ??
+		guarded(event, AREA, kind, address, () => setAccountQuota(address, quotaMb), { quotaMb })
+	);
+}
+
+export async function mailAccountRemoveAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'accountRemove';
+	const { data, refused } = await mailForm(event, kind, { address: name });
+	if (refused) return refused;
+	const { address } = data;
+	if (!accountThere(address)) return invalid(kind, m.mail_error_account_unknown());
+	// without a mailbox the mail server shuts itself down
+	if (listAccounts().length === 1) return invalid(kind, m.mail_error_last_account());
+	const used = listAliases().filter((a) => a.target.split(',').includes(address));
+	if (used.length)
+		return invalid(
+			kind,
+			m.mail_error_account_used({ names: used.map((a) => a.source).join(', ') })
+		);
+	return guarded(event, AREA, kind, address, () => removeAccount(address));
+}
+
+export async function mailAliasSaveAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'aliasSave';
+	const { data, refused } = await mailForm(event, kind, {
+		name,
+		domain: name,
+		targets: z.string().toLowerCase().max(6000),
+		edit: z.enum(['true', 'false'])
+	});
+	if (refused) return refused;
+	const source = `${data.name}@${data.domain}`;
+	const targets = [...new Set(data.targets.split(/[\s,;]+/).filter(Boolean))];
+	let errors: Errors = {};
+	if (data.edit === 'false') errors = newAddress(source);
+	else if (!listAliases().some((a) => a.source === source))
+		return invalid(kind, m.mail_error_alias_unknown());
+	const bad = targets.filter((t) => !isMailAddress(t, true));
+	if (!targets.length) errors.targets = m.mail_error_targets_none();
+	else if (bad.length) errors.targets = m.mail_error_targets({ names: bad.join(', ') });
+	else if (targets.length > MAIL_ALIAS_TARGETS)
+		errors.targets = m.mail_error_targets_many({ max: MAIL_ALIAS_TARGETS });
+	else if (targets.includes(source)) errors.targets = m.mail_error_targets_self();
+	return (
+		badFields(kind, errors) ??
+		guarded(event, AREA, kind, source, () => saveAlias(source, targets), { targets })
+	);
+}
+
+export async function mailAliasRemoveAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'aliasRemove';
+	const { data, refused } = await mailForm(event, kind, { source: name });
+	if (refused) return refused;
+	const { source } = data;
+	if (!listAliases().some((a) => a.source === source))
+		return invalid(kind, m.mail_error_alias_unknown());
+	return guarded(event, AREA, kind, source, () => removeAlias(source));
+}

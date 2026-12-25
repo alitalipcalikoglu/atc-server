@@ -13,7 +13,8 @@ const BUDGETS: Record<string, { total: number; files: number }> = {
 	// the texts and checks of that release (site passwords, the address of the panel); raised by
 	// what a few such releases add, not more
 	'/?open=files': { total: 295 * KB, files: 160 },
-	'/server': { total: 450 * KB, files: 185 },
+	// 2026-12-25 (1.64.0): the mail page shares parts with it, which split into 3 more small files
+	'/server': { total: 450 * KB, files: 195 },
 	// 2026-12-24 (1.62.20): the layout gained the gate on live reloads, the question about unsaved
 	// text and the windows that load on opening: 317.2 KB measured
 	'/?open=terminal': { total: 322 * KB, files: 150 }

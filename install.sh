@@ -296,6 +296,12 @@ BUILD_SECONDS="${ATC_BUILD_SECONDS:-3600}"
 # swap it takes 48 seconds). A server that has less than BUILD_MB of memory and swap to give gets a
 # swap file for as long as the build runs. Not in a container: swap is not a container's to manage.
 BUILD_MB=1536
+# The heap of the build: left to itself Node takes 480 MB more and is no faster for it.
+BUILD_HEAP_MB=768
+# What the build may take at most, set where no swap can be made (build_swap): past it the kernel ends
+# the build. Without it a build that took the last of the memory left a server that answered nobody.
+BUILD_CAP_MB=""
+BUILD_LEAVE_MB=256
 # below this an update is not begun where no swap can be made (agent/src/memory-guard.ts)
 UPDATE_MIN_MB=1792
 mem_free_mb() { # memory and swap that can be had, in MB
@@ -318,15 +324,18 @@ build_swap() { # build_swap <file>
 	# what a run that was cut left: off and away, so that swap never piles up
 	if [ -e "$file" ]; then swapoff "$file" 2>/dev/null || true; rm -f "$file"; fi
 	have="$(mem_free_mb)"
-	[ "$have" -lt "$BUILD_MB" ] || return 0
 	if systemd-detect-virt --container --quiet 2>/dev/null; then
-		# an update can wait; one that began here left a server that answered nobody
-		if [ -e "$APP_DIR/current" ] && [ "$have" -lt "$UPDATE_MIN_MB" ]; then
-			die "güncelleme başlatılmadı: $have MB bellek boş, en az $UPDATE_MIN_MB MB gerekiyor ve kapsayıcıda takas alanı açılamaz. Başlasaydı sunucu kilitlenebilirdi. Sunucuya bellek ekleyin ya da bir uygulamayı durdurup yeniden deneyin."
+		# (a first installation has nothing to hold up: it is tried as it is)
+		if [ -e "$APP_DIR/current" ]; then
+			# an update can wait; one that began here left a server that answered nobody
+			[ "$have" -ge "$UPDATE_MIN_MB" ] || die "güncelleme başlatılmadı: $have MB bellek boş, en az $UPDATE_MIN_MB MB gerekiyor ve kapsayıcıda takas alanı açılamaz. Başlasaydı sunucu kilitlenebilirdi. Sunucuya bellek ekleyin ya da bir uygulamayı durdurup yeniden deneyin."
+			BUILD_CAP_MB=$((have - BUILD_LEAVE_MB))
+		elif [ "$have" -lt "$BUILD_MB" ]; then
+			log "uyarı: bellek dar ($have MB boş) ve kapsayıcıda takas alanı açılamaz; derleme belleğe sığmayabilir"
 		fi
-		log "uyarı: bellek dar ($have MB boş) ve kapsayıcıda takas alanı açılamaz; derleme belleğe sığmayabilir"
 		return 0
 	fi
+	[ "$have" -lt "$BUILD_MB" ] || return 0
 	# in steps of 512 MB, and never the room the disk needs for the release itself
 	want=$(( ( (BUILD_MB - have + 511) / 512 ) * 512 ))
 	if [ "$(( $(df -Pk "$(dirname "$file")" | awk 'NR==2 { print $4 }') / 1024 ))" -lt "$((want + 1024))" ]; then
@@ -350,10 +359,14 @@ oom_kills() {
 build_release() {
 	local quiet=()
 	local scope=(systemd-run --scope --quiet -p CPUWeight=10 -p IOWeight=10 -p MemoryHigh=75%)
+	local capped=("${scope[@]}" -p "MemoryMax=${BUILD_CAP_MB:-0}M")
 	# (asked with the very limits: a system that cannot set one of them builds without the scope)
-	if [ -d /run/systemd/system ] && "${scope[@]}" true >/dev/null 2>&1; then quiet=("${scope[@]}"); fi
+	if [ ! -d /run/systemd/system ]; then :
+	elif [ -n "$BUILD_CAP_MB" ] && "${capped[@]}" true >/dev/null 2>&1; then quiet=("${capped[@]}")
+	elif "${scope[@]}" true >/dev/null 2>&1; then quiet=("${scope[@]}"); fi
 	if command -v choom >/dev/null 2>&1; then quiet+=(choom -n 500 --); fi
-	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" bash -c \
+	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" \
+		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" bash -c \
 		'npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
 }
 log "Derleme ($version)"

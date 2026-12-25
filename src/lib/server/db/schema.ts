@@ -1025,6 +1025,8 @@ export const selfSample = sqliteTable('self_sample', {
 /** The domains the mail server takes mail for. */
 export const mailDomain = sqliteTable('mail_domain', {
 	domain: text('domain').primaryKey(),
+	/** The private key its mail is signed with (DKIM), encrypted; made when it is first needed. */
+	dkimKeyEnc: text('dkim_key_enc'),
 	createdAt: text('created_at').notNull()
 });
 
@@ -1053,6 +1055,7 @@ export const mailAlias = sqliteTable(
 		domain: text('domain')
 			.notNull()
 			.references(() => mailDomain.domain),
+		/** One address or several, with commas. */
 		target: text('target').notNull(),
 		createdAt: text('created_at').notNull()
 	},

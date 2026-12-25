@@ -1,6 +1,9 @@
 // What the panel keeps of the mail server: its setting, the domains, the mailboxes (the hash of the
 // password, never the password) and the aliases. The files of the mail server are made from this.
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
+import { generateKeyPair } from 'node:crypto';
+import { promisify } from 'node:util';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
 import { hashPassword } from '#lib/server/security/password.js';
@@ -28,15 +31,54 @@ export function forgetMail(data: boolean, db: Db = getDb()): void {
 	});
 }
 
+/** The oldest first: the first one gets the mail of `postmaster@`. */
 export const listAccounts = (db: DbOrTx = getDb()) =>
-	db.select().from(mailAccount).orderBy(mailAccount.address).all();
+	db.select().from(mailAccount).orderBy(mailAccount.createdAt, mailAccount.address).all();
+export const listDomains = (db: DbOrTx = getDb()) =>
+	db.select().from(mailDomain).orderBy(mailDomain.createdAt, mailDomain.domain).all();
+export const listAliases = (db: DbOrTx = getDb()) =>
+	db.select().from(mailAlias).orderBy(mailAlias.source).all();
 export const countAccounts = (db: DbOrTx = getDb()): number =>
 	db.select({ n: count() }).from(mailAccount).get()?.n ?? 0;
 
-export const mailRows = (db: DbOrTx = getDb()): MailRows => ({
-	accounts: listAccounts(db),
-	aliases: db.select().from(mailAlias).orderBy(mailAlias.source).all()
-});
+const newKeyPair = promisify(generateKeyPair);
+/** Gives every domain without one its DKIM key. RSA 2048: some receivers cannot check a longer one. */
+async function needDkimKeys(db: Db): Promise<void> {
+	for (const { domain, dkimKeyEnc } of listDomains(db)) {
+		if (dkimKeyEnc !== null) continue;
+		const { privateKey } = await newKeyPair('rsa', { modulusLength: 2048 });
+		const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+		db.update(mailDomain)
+			.set({ dkimKeyEnc: encryptSecret(pem) })
+			.where(eq(mailDomain.domain, domain))
+			.run();
+	}
+}
+
+export async function mailRows(db: Db = getDb()): Promise<MailRows> {
+	await needDkimKeys(db);
+	return {
+		domains: listDomains(db).flatMap((d) =>
+			d.dkimKeyEnc === null ? [] : [{ domain: d.domain, dkimKey: decryptSecret(d.dkimKeyEnc) }]
+		),
+		accounts: listAccounts(db),
+		aliases: listAliases(db)
+	};
+}
+
+/** All domains, mailboxes and aliases as they are now; the answer puts them back. */
+export function keepMailRows(db: Db): () => void {
+	const [domains, accounts, aliases] = [listDomains(db), listAccounts(db), listAliases(db)];
+	return () =>
+		db.transaction((tx) => {
+			tx.delete(mailAlias).run();
+			tx.delete(mailAccount).run();
+			tx.delete(mailDomain).run();
+			if (domains.length) tx.insert(mailDomain).values(domains).run();
+			if (accounts.length) tx.insert(mailAccount).values(accounts).run();
+			if (aliases.length) tx.insert(mailAlias).values(aliases).run();
+		});
+}
 
 /** Keeps the setting of a new mail server and its first mailbox, together or not at all. */
 export async function setUpMail(

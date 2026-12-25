@@ -24,7 +24,7 @@
 		"dev": "vite dev",
 		"doctor": "node scripts/doctor.mjs",
 		"format": "prettier --write .",
-		"lint": "prettier --check . && node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . && node scripts/dup-check.mjs",
+		"lint": "prettier --check . && node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js . && node scripts/dup-check.mjs",
 		"lint:changed": "node scripts/lint-parts.mjs && node scripts/dup-check.mjs",
 		"logs": "node scripts/logs.mjs",
 		"prepare": "svelte-kit sync || echo ''",

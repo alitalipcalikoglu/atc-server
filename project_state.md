@@ -123,7 +123,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 105 | Derlenen statik siteler | bitti (2026-12-25) |
 | 106 | Önbellek yönetimi | bitti (2026-12-25) |
 | 107 | Posta: kurulum, açma ve kapatma | bitti (2026-12-25) |
-| 108 | Posta: alan adları, kutular, takma adlar | sırada |
+| 108 | Posta: alan adları, kutular, takma adlar | bitti (2026-12-25) |
 | 109 | Posta: DNS ve kimlik doğrulama | sırada |
 | 110 | Posta: gönderim | sırada |
 | 111 | Posta: teslim puanı | sırada |
@@ -134,6 +134,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 
 - 2026-12-25 — Faz 104–106 ve canlı denemede bulunanlar 1.63.0 olarak çıkar. Deneme makinesi `atc-canli` (Ubuntu 26.04) her sürümde panelinden güncellenir.
 - 2026-12-25 — Sahibinin kararı: posta sunucusu docker-mailserver ile, panelde kendi sayfasında, isteğe bağlı ve açılıp kapatılabilir (Faz 107–113). Tam posta kutuları; gönderim doğrudan ya da aracı servisle; DNS kayıtlarını Cloudflare'de panel yazar; web posta hazır uygulama; hedef 50 kutuya kadar; teslim puanı 100 üzerinden, her eksik için neden ve çözüm. Araştırma: `docs/research/mail-server.md`.
+- 2026-12-25 — Posta teknik kararları (Faz 108): ayar dosyaları her değişiklikte panelin kayıtlarından yeniden yazılır; yazılamazsa değişiklik geri alınır. DKIM seçicisi `atc`, anahtar RSA 2048, panelde şifreli durur; `use_esld` kapalıdır, yoksa alt alan adının postası imzasız kalır. Silinen kutunun postaları da diskten silinir, aynı adres yeniden açılınca eski postalar görünmez. `postmaster@` ve `abuse@` kendiliğinden ilk kutuya gider.
 - 2026-12-25 — Posta teknik kararları (Faz 107): yığının adı `atc-mail`, yalnız Posta sayfasından yönetilir (Docker sayfası değiştiremez). İlk kutu kurulumda istenir, çünkü yazılım hesapsız 120 saniye sonra kapanır. Parolanın yalnız Argon2id özeti saklanır. Sertifikayı Caddy alır, ajan kopyalar; gelene kadar kendinden imzalı sertifika kullanılır. Kapatmak kapsayıcıyı kaldırır, birimleri bırakır.
 - 2026-12-25 — Önbellek kararları: Caddy kopya tutmaz, ek modül kurulmaz; kurallar `Cache-Control` başlığıdır ve yalnız kendi başlığını ya da çerez göndermeyen başarılı yanıtlara eklenir. Temizleme Cloudflare'de site adlarıyla yapılır (bütün planlarda var), bölgenin tamamı temizlenmez.
 - 2026-12-25 — Sahibinin kararı: kesintisiz uygulama dağıtımı (Faz 104), derlenen statik siteler (Faz 105), önbellek yönetimi (Faz 106) ve panelin root yetkisinin belgelenmesi yapılacak. Hazır derlenmiş sürüm arşivi ve Node dışı proje desteği yapılmayacak. GitHub'dan bağımsızlık açık kaldı. Root yetkisi `docs/guvenlik.md` "Panelin yetkisi" bölümünde.

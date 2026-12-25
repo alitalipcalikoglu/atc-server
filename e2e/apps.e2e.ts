@@ -938,6 +938,8 @@ ownTest(
 		await expect(noGap).toBeChecked();
 
 		await page.getByRole('tab', { name: 'Sürümler' }).click();
+		// on a phone the messages of the deploys lie over the last rows
+		await closeToasts(page);
 		await rowMenu(page.getByTestId('release-row').last(), 'Geri al…');
 		const note = page.getByRole('dialog').getByTestId('rollback-db');
 		await expect(note).toContainText('Veritabanı bu sürüme dönmez');

@@ -1,6 +1,6 @@
 import type { TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { closeToasts, expect, ownTest } from './fixtures';
 
 // The mail server on the fake engine (ATC_E2E_FAKE_STATS=1). There is one per server, so the whole
 // life of it is one flow, on the desktop project.
@@ -34,6 +34,15 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await expect(page.getByTestId('job-dialog')).toHaveCount(0);
 	};
 	const server = page.getByTestId('mail-server');
+	const saved = async (text: string) => {
+		await expect(page.locator('[data-sonner-toast]').filter({ hasText: text })).toBeVisible();
+		await expect(dialog).toHaveCount(0);
+		await closeToasts(page);
+	};
+	const rowAction = async (name: string, item: string) => {
+		await page.getByRole('button', { name: `${name} için işlemler` }).click();
+		await page.getByRole('menuitem', { name: item, exact: true }).click();
+	};
 
 	await page.goto('/mail');
 	await page.getByRole('button', { name: 'Posta sunucusu kur…' }).click();
@@ -47,6 +56,90 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	await dialog.getByLabel('Posta kutusunun parolası').fill('uzunca-bir-parola');
 	await dialog.getByRole('button', { name: 'Kur ve başlat' }).click();
 	await closeJob();
+
+	// the mailboxes first: that is what the page is opened for
+	const account = (name: string) =>
+		page.locator(`[data-testid="mail-account-row"][data-name="${name}"]`);
+	await expect(account('ali@example.test')).toContainText('Sınırsız');
+	await rowAction('ali@example.test', 'Kutuyu sil…');
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await expect(dialog).toContainText('Son kutu silinemez');
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+
+	await page.getByRole('tab', { name: 'Alan adları' }).click();
+	await page.getByRole('button', { name: 'Alan adı ekle…' }).click();
+	await dialog.getByLabel('Alan adı').fill('mail.example.test');
+	await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await expect(dialog).toContainText('Bu, sunucunun posta adı');
+	await dialog.getByLabel('Alan adı').fill('ikinci.test');
+	await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await saved('Alan adı eklendi');
+
+	await page.getByRole('tab', { name: 'Kutular' }).click();
+	await page.getByRole('button', { name: 'Kutu ekle…' }).click();
+	await dialog.getByLabel('Ad', { exact: true }).fill('veli');
+	await dialog.getByLabel('Alan adı').click();
+	await page.getByRole('option', { name: 'ikinci.test' }).click();
+	await dialog.getByLabel('Posta kutusunun parolası').fill('uzunca-bir-parola');
+	await dialog.getByLabel('Boyut sınırı').fill('5');
+	await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await saved('Posta kutusu eklendi');
+	await expect(account('veli@ikinci.test')).toContainText('5.0 GB');
+	await rowAction('veli@ikinci.test', 'Bağlantı bilgileri…');
+	await expect(page.getByTestId('mail-connect')).toContainText('mail.example.test');
+	await page
+		.getByTestId('mail-connect')
+		.getByRole('button', { name: 'Kapat', exact: true })
+		.last()
+		.click();
+	await rowAction('veli@ikinci.test', 'Boyut sınırı…');
+	await dialog.getByLabel('Boyut sınırı').fill('');
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await saved('Boyut sınırı değişti');
+	await expect(account('veli@ikinci.test')).toContainText('Sınırsız');
+	await rowAction('veli@ikinci.test', 'Parolayı değiştir…');
+	await dialog.getByLabel('Posta kutusunun parolası').fill('baska-uzun-parola');
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await saved('Parola değişti');
+
+	await page.getByRole('tab', { name: 'Takma adlar' }).click();
+	const alias = page.locator('[data-testid="mail-alias-row"][data-name="info@example.test"]');
+	await page.getByRole('button', { name: 'Takma ad ekle…' }).click();
+	await dialog.getByLabel('Ad', { exact: true }).fill('ali');
+	await dialog.getByLabel('Gideceği adresler').fill('veli@ikinci');
+	await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await expect(dialog).toContainText('ali@example.test zaten bir posta kutusu');
+	await expect(dialog).toContainText('Geçerli olmayan adres: veli@ikinci');
+	await dialog.getByLabel('Ad', { exact: true }).fill('info');
+	await dialog.getByLabel('Gideceği adresler').fill('veli@ikinci.test');
+	await dialog.getByRole('button', { name: 'Ekle', exact: true }).click();
+	await saved('Takma ad eklendi');
+	await rowAction('info@example.test', 'Düzenle…');
+	await dialog.getByLabel('Gideceği adresler').fill('veli@ikinci.test\nali@example.test');
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await saved('Takma ad kaydedildi');
+	await expect(alias).toContainText('veli@ikinci.test, ali@example.test');
+
+	// a mailbox an alias goes to stays until the alias is changed
+	await page.getByRole('tab', { name: 'Kutular' }).click();
+	await rowAction('veli@ikinci.test', 'Kutuyu sil…');
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await expect(dialog).toContainText('Şu takma adlar bu kutuya gidiyor: info@example.test');
+	await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+	await page.getByRole('tab', { name: 'Takma adlar' }).click();
+	await rowAction('info@example.test', 'Takma adı sil…');
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await saved('Takma ad silindi');
+	await page.getByRole('tab', { name: 'Kutular' }).click();
+	await rowAction('veli@ikinci.test', 'Kutuyu sil…');
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await saved('Posta kutusu silindi');
+	await page.getByRole('tab', { name: 'Alan adları' }).click();
+	await rowAction('ikinci.test', 'Alan adını sil…');
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await saved('Alan adı silindi');
+
+	await page.getByRole('tab', { name: 'Sunucu' }).click();
 	await expect(server).toContainText('Çalışıyor');
 	await expect(server).toContainText('mail.example.test');
 
@@ -64,7 +157,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	});
 	expect(refused).toContain('Posta sayfasından yönetilir');
 
-	await page.goto('/mail');
+	await page.goto('/mail?tab=server');
 	await page.getByRole('switch', { name: 'Posta sunucusu açık' }).click();
 	await dialog.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 	await closeJob();

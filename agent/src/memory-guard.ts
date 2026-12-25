@@ -12,8 +12,8 @@ const share = (total: number, part: number, low: number, high: number): number =
 	Math.min(Math.max(total * part, low * MB), high * MB);
 
 /**
- * The panel's own build, measured on a server of 8 GB without swap: 1.65 GB at its peak (with little
- * memory and swap it makes do with 700 MB). As in install.sh.
+ * The panel's own build, measured at its peak: 1.4 GB, with the heap install.sh gives it. The rest is
+ * what the server keeps while it runs. As in install.sh.
  */
 export const UPDATE_BYTES = 1792 * MB;
 /** Building an app or an image: small servers build small apps, so it goes by their size. */

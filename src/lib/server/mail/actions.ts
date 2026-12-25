@@ -18,7 +18,7 @@ import {
 import { isDomain } from '#lib/store.js';
 import * as m from '#lib/paraglide/messages.js';
 import { busyMailPorts, installMail, mailState, removeMail, switchMail } from './service.js';
-import { countAccounts, getMail } from './store.js';
+import { countAccounts, getMail, listAccounts, listAliases, listDomains } from './store.js';
 
 const AREA = 'mail';
 
@@ -28,6 +28,10 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 	const containers =
 		s?.enabled && docker?.running ? await listContainers(true, false).catch(() => null) : null;
 	const panel = panelSite().domain;
+	const accounts = listAccounts();
+	const aliases = listAliases();
+	const inDomain = (rows: readonly { domain: string }[], d: string) =>
+		rows.filter((r) => r.domain === d).length;
 	return {
 		dockerReady: docker ? docker.installed && docker.running : null,
 		server: s
@@ -38,7 +42,20 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 					cert: s.cert
 				}
 			: null,
-		accounts: countAccounts(),
+		kept: s ? 0 : accounts.length,
+		domains: s
+			? listDomains().map(({ domain }) => ({
+					domain,
+					accounts: inDomain(accounts, domain),
+					aliases: inDomain(aliases, domain)
+				}))
+			: [],
+		accounts: s
+			? accounts
+					.map(({ address, quotaMb }) => ({ address, quotaMb }))
+					.sort((a, b) => a.address.localeCompare(b.address))
+			: [],
+		aliases: s ? aliases.map(({ source, target }) => ({ source, targets: target.split(',') })) : [],
 		busyPorts: s ? [] : await busyMailPorts(),
 		suggestedHost: panel ? `mail.${panel.split('.').slice(-2).join('.')}` : ''
 	};
@@ -65,6 +82,8 @@ export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
 		errors.hostname = m.mail_error_hostname();
 	else if (domainConflicts([hostname], listSites(), undefined, panelSite(), getDb()).length)
 		errors.hostname = m.sites_error_domain_taken({ domains: hostname });
+	else if (listDomains().some((d) => d.domain === hostname))
+		errors.hostname = m.mail_error_hostname_is_domain();
 	// mailboxes an earlier removal kept: the server starts with those
 	const first = countAccounts() === 0;
 	if (first) {

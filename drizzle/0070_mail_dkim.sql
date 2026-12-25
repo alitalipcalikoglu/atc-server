@@ -1,0 +1,1 @@
+ALTER TABLE `mail_domain` ADD `dkim_key_enc` text;

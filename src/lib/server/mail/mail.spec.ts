@@ -31,7 +31,7 @@ vi.mock('#lib/server/sites.js', async (orig) => ({
 
 import { stackWatch } from '#lib/server/stacks.js';
 import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
-import { mailCompose, mailFiles } from './files.js';
+import { mailCompose, mailFiles, roleAliases } from './files.js';
 import {
 	certWait,
 	installMail,
@@ -40,7 +40,24 @@ import {
 	switchMail,
 	syncMailCert
 } from './service.js';
-import { countAccounts, getMail, mailRows } from './store.js';
+import {
+	addAccount,
+	addDomain,
+	removeAccount,
+	removeAlias,
+	removeDomain,
+	saveAlias,
+	setAccountPassword,
+	setAccountQuota
+} from './edit.js';
+import {
+	countAccounts,
+	getMail,
+	listAccounts,
+	listAliases,
+	listDomains,
+	mailRows
+} from './store.js';
 
 const PASSWORD = 'a long enough one';
 const input = {
@@ -50,12 +67,17 @@ const input = {
 
 /** Answers like an agent; `fail`: the operations it refuses. */
 function agentOf(
-	opts: { cert?: 'authority' | 'self'; fail?: (op: string, p: never) => boolean } = {}
+	opts: {
+		cert?: 'authority' | 'self';
+		fail?: (op: string, p: never) => boolean;
+		answer?: Record<string, (p: never) => unknown>;
+	} = {}
 ) {
 	const calls: { op: string; p: Record<string, unknown> }[] = [];
 	const call = (op: string, p: Record<string, unknown>) => {
 		calls.push({ op, p });
 		if (opts.fail?.(op, p as never)) return Promise.reject(new Error(`${op} refused`));
+		if (opts.answer?.[op]) return Promise.resolve(opts.answer[op](p as never));
 		if (op === 'mail.cert.sync')
 			return Promise.resolve({
 				source: opts.cert ?? 'authority',
@@ -135,21 +157,43 @@ describe('the files of the mail server', () => {
 	it('asks for nothing the agent refuses', () => {
 		expect(composeDangers(parse(yaml), '/srv/stacks/atc-mail')).toEqual([]);
 	});
-	it('writes accounts, aliases and quotas, and an empty file instead of none', () => {
+	const account = (address: string, quotaMb: number | null = null) => ({
+		address,
+		passwordHash: '$argon2id$v=19$h',
+		quotaMb
+	});
+	it('writes accounts, aliases, quotas and keys, and an empty file instead of none', () => {
 		const files = mailFiles({
-			accounts: [
-				{ address: 'a@x.test', passwordHash: '$argon2id$v=19$h', quotaMb: 500 },
-				{ address: 'b@x.test', passwordHash: '$argon2id$v=19$i', quotaMb: null }
-			],
-			aliases: [{ source: 'info@x.test', target: 'a@x.test' }]
+			domains: [{ domain: 'x.test', dkimKey: 'PEM' }],
+			accounts: [account('a@x.test', 500), account('b@x.test')],
+			aliases: [{ source: 'info@x.test', target: 'a@x.test,out@else.test' }]
 		});
-		expect(files).toEqual({
-			'postfix-accounts.cf':
-				'a@x.test|{ARGON2ID}$argon2id$v=19$h\nb@x.test|{ARGON2ID}$argon2id$v=19$i\n',
-			'postfix-virtual.cf': 'info@x.test a@x.test\n',
-			'dovecot-quotas.cf': 'a@x.test:500M\n'
+		expect(files['postfix-accounts.cf']).toEqual({
+			content: 'a@x.test|{ARGON2ID}$argon2id$v=19$h\nb@x.test|{ARGON2ID}$argon2id$v=19$h\n',
+			mode: 0o600
 		});
-		expect(mailFiles({ accounts: [], aliases: [] })['postfix-virtual.cf']).toBe('');
+		expect(files['postfix-virtual.cf'].content).toBe(
+			'info@x.test a@x.test,out@else.test\npostmaster@x.test a@x.test\nabuse@x.test a@x.test\n'
+		);
+		expect(files['dovecot-quotas.cf'].content).toBe('a@x.test:500M\n');
+		expect(files['rspamd/dkim/x.test-atc.private'].content).toBe('PEM');
+		// the key of the exact domain: mail of posta.example.com is not signed as example.com
+		expect(files['rspamd/override.d/dkim_signing.conf'].content).toContain('use_esld = false;');
+		expect(
+			mailFiles({ domains: [], accounts: [], aliases: [] })['postfix-virtual.cf'].content
+		).toBe('');
+	});
+	it('leaves postmaster and abuse to the owner once they are an address of theirs', () => {
+		const r = roleAliases({
+			domains: [{ domain: 'x.test' }, { domain: 'y.test' }],
+			accounts: [account('a@x.test'), account('postmaster@x.test')],
+			aliases: [{ source: 'abuse@x.test', target: 'a@x.test' }]
+		});
+		// a domain without a mailbox of its own: the first one of the server
+		expect(r).toEqual([
+			{ source: 'postmaster@y.test', target: 'a@x.test' },
+			{ source: 'abuse@y.test', target: 'a@x.test' }
+		]);
 	});
 });
 
@@ -172,7 +216,7 @@ describe('setting up, switching and removing', () => {
 		expect(getMail(state.db!)).toMatchObject({ enabled: true, cert: { source: 'authority' } });
 		expect(state.applied).toEqual(['mail.example.test']);
 		// the password itself is in nothing that was sent or kept
-		expect(JSON.stringify([a.calls, mailRows(state.db!)])).not.toContain(PASSWORD);
+		expect(JSON.stringify([a.calls, await mailRows(state.db!)])).not.toContain(PASSWORD);
 	});
 
 	it('starts with a certificate of its own when no real one comes', async () => {
@@ -261,5 +305,127 @@ describe('the state that is shown', () => {
 		expect(mailState(true, c('Up 3 seconds (health: starting)'))).toBe('starting');
 		expect(mailState(true, c('Up 2 hours (unhealthy)'))).toBe('unhealthy');
 		expect(mailState(true, c('Up 2 hours (healthy)'))).toBe('running');
+	});
+});
+
+describe('domains, mailboxes and aliases', () => {
+	const BOX = '/var/lib/docker/volumes/atc-mail_mail-data/_data';
+	const volumes = {
+		'docker.volumes': () => ({ volumes: [{ name: 'atc-mail_mail-data', mountpoint: BOX }] })
+	};
+	const same = { 'fs.realpath': (p: { paths: string[] }) => ({ paths: p.paths }) };
+	const setUp = async (a: ReturnType<typeof agentOf>) => {
+		const job = await installMail(input, state.db!, a.via);
+		await settled(job.id, 5000);
+	};
+	const deleted = (a: ReturnType<typeof agentOf>) =>
+		a.calls.filter((c) => c.op === 'fs.delete').flatMap((c) => c.p.paths);
+
+	it('writes each change to the files without starting the mail server again', async () => {
+		const a = agentOf();
+		await setUp(a);
+		const ups = a.verbs().length;
+		await addDomain('posta.test', state.db!, a.via);
+		expect(a.file('posta.test-atc.private')).toContain('BEGIN PRIVATE KEY');
+		await addAccount(
+			{ address: 'b@posta.test', password: PASSWORD, quotaMb: 2048 },
+			state.db!,
+			a.via
+		);
+		expect(a.file('postfix-accounts.cf')).toContain('b@posta.test|{ARGON2ID}');
+		expect(a.file('dovecot-quotas.cf')).toBe('b@posta.test:2048M\n');
+		await setAccountQuota('b@posta.test', null, state.db!, a.via);
+		expect(a.file('dovecot-quotas.cf')).toBe('');
+		const before = a.file('postfix-accounts.cf');
+		await setAccountPassword('b@posta.test', 'another long one', state.db!, a.via);
+		expect(a.file('postfix-accounts.cf')).not.toBe(before);
+		await saveAlias('info@posta.test', ['b@posta.test'], state.db!, a.via);
+		await saveAlias('info@posta.test', ['b@posta.test', 'x@else.test'], state.db!, a.via);
+		expect(a.file('postfix-virtual.cf')).toContain('info@posta.test b@posta.test,x@else.test\n');
+		await removeAlias('info@posta.test', state.db!, a.via);
+		expect(a.file('postfix-virtual.cf')).not.toContain('info@');
+		expect(a.verbs().length).toBe(ups);
+	});
+
+	it('signs with the same key for the life of a domain, kept encrypted', async () => {
+		const a = agentOf();
+		await setUp(a);
+		const key = a.file('example.test-atc.private');
+		await addDomain('posta.test', state.db!, a.via);
+		expect(a.file('example.test-atc.private')).toBe(key);
+		expect(listDomains(state.db!)[0].dkimKeyEnc).toMatch(/^v1:/);
+	});
+
+	it('takes a change back when the files cannot be written', async () => {
+		let refuse = false;
+		const a = agentOf({ fail: (op) => refuse && op === 'fs.write' });
+		await setUp(a);
+		await saveAlias('info@example.test', ['a@example.test'], state.db!, a.via);
+		refuse = true;
+		await expect(addDomain('posta.test', state.db!, a.via)).rejects.toThrow('refused');
+		await expect(removeAlias('info@example.test', state.db!, a.via)).rejects.toThrow('refused');
+		expect(listDomains(state.db!).map((d) => d.domain)).toEqual(['example.test']);
+		expect(listAliases(state.db!)).toHaveLength(1);
+		expect(listAccounts(state.db!)).toHaveLength(1);
+	});
+
+	it('deletes the mail of a removed mailbox and nothing else', async () => {
+		const a = agentOf({ answer: { ...volumes, ...same } });
+		await setUp(a);
+		await addAccount(
+			{ address: 'b.c@example.test', password: PASSWORD, quotaMb: null },
+			state.db!,
+			a.via
+		);
+		expect(await removeAccount('b.c@example.test', state.db!, a.via)).toEqual({});
+		expect(deleted(a)).toEqual([`${BOX}/example.test/b.c`]);
+		expect(a.file('postfix-accounts.cf')).not.toContain('b.c@');
+	});
+
+	it('does not follow a link out of the mailboxes, and says that mail was left', async () => {
+		const a = agentOf({ answer: { ...volumes, 'fs.realpath': () => ({ paths: ['/etc/b'] }) } });
+		await setUp(a);
+		await addAccount(
+			{ address: 'b@example.test', password: PASSWORD, quotaMb: null },
+			state.db!,
+			a.via
+		);
+		expect((await removeAccount('b@example.test', state.db!, a.via)).warning).toContain(
+			'b@example.test'
+		);
+		expect(deleted(a)).toEqual([]);
+		expect(listAccounts(state.db!)).toHaveLength(1);
+	});
+
+	it('starts again only when the domain of its notices goes', async () => {
+		const a = agentOf();
+		await setUp(a);
+		await addDomain('posta.test', state.db!, a.via);
+		await addDomain('gone.test', state.db!, a.via);
+		expect(await removeDomain('gone.test', state.db!, a.via)).toEqual({});
+		expect(deleted(a)).toEqual([
+			expect.stringMatching(/\/config\/rspamd\/dkim\/gone\.test-atc\.private$/)
+		]);
+		await addAccount(
+			{ address: 'b@posta.test', password: PASSWORD, quotaMb: null },
+			state.db!,
+			a.via
+		);
+		await removeAccount('a@example.test', state.db!, a.via);
+		const { jobId } = await removeDomain('example.test', state.db!, a.via);
+		await settled(jobId!, 5000);
+		expect(a.verbs().at(-1)).toBe('up');
+		expect(a.file('compose.yaml')).toContain('postmaster@posta.test');
+	});
+
+	it('writes nothing while switched off, and all of it at the next start', async () => {
+		const a = agentOf();
+		await setUp(a);
+		await settled(switchMail(false, state.db!, a.via).id, 5000);
+		const before = a.calls.length;
+		await addDomain('posta.test', state.db!, a.via);
+		expect(a.calls.length).toBe(before);
+		await settled(switchMail(true, state.db!, a.via).id, 5000);
+		expect(a.file('posta.test-atc.private')).toContain('PRIVATE KEY');
 	});
 });

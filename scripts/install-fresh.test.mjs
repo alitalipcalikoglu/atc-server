@@ -317,7 +317,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 				'bash',
 				[
 					'-c',
-					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\nUPDATE_MIN_MB=1792\nAPP_DIR=${dir}/app\ndie() { echo "DIE $*"; exit 7; }\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
+					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\nUPDATE_MIN_MB=1792\nBUILD_CAP_MB=""\nBUILD_LEAVE_MB=256\nAPP_DIR=${dir}/app\ndie() { echo "DIE $*"; exit 7; }\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\necho "CAP=$BUILD_CAP_MB"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
 					file
 				],
 				{
@@ -355,6 +355,13 @@ test('a server short of memory gets a swap file for the build, and only for the 
 		const notBegun = run({ IN_CONTAINER: '0' });
 		assert.match(notBegun.out, /DIE güncelleme başlatılmadı: 492 MB bellek boş, en az 1792 MB/);
 		assert.deepEqual(notBegun.calls, []);
+		// regression (found on a server of 8 GB): between the two limits the update began all the same,
+		// and the build took what was left, until the server answered nobody
+		cgroup('current', `${6792 * 2 ** 20}\n`);
+		assert.match(run({ IN_CONTAINER: '0' }).out, /DIE güncelleme başlatılmadı: 1700 MB bellek boş/);
+		// enough: it begins, and the kernel ends the build before it takes the last of the memory
+		cgroup('current', `${6492 * 2 ** 20}\n`);
+		assert.match(run({ IN_CONTAINER: '0' }).out, /^SWAP=\nCAP=1744\n/);
 		rmSync(join(dir, 'app/current'));
 		rmSync(join(dir, 'cgroup'), { recursive: true });
 		// 600 MB to give: 1 GB of swap (in steps of 512 MB) while the build runs, gone after it
@@ -366,7 +373,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 			`swapon ${file}`,
 			`swapoff ${file}`
 		]);
-		assert.match(short.out, new RegExp(`SWAP=${file}\\nAFTER=\\n`));
+		assert.match(short.out, new RegExp(`SWAP=${file}\\nCAP=\\nAFTER=\\n`));
 		assert.equal(existsSync(file), false);
 		// a container cannot have swap of its own: a warning, and the build is tried as it is
 		const inside = run({ IN_CONTAINER: '0' });
@@ -404,6 +411,8 @@ test('a build the kernel ended for memory is said to be that, with the swap file
 		[...at].sort((a, b) => a - b),
 		at
 	);
+	assert.match(fn('build_release'), /MemoryMax=\$\{BUILD_CAP_MB:-0\}M/);
+	assert.match(fn('build_release'), /NODE_OPTIONS="--max-old-space-size=\$BUILD_HEAP_MB"/);
 	// every way out of the installer takes the swap file away
 	assert.match(fn('cleanup'), /swap_off/);
 	const counted = spawnSync('bash', ['-c', `${fn('oom_kills')}\noom_kills`], { encoding: 'utf8' });
