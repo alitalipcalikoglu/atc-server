@@ -31,6 +31,8 @@ export const systemOps = {
 			workers: z.enum(['limited', 'unlimited', 'waiting']).optional(),
 			/** Whether the loop that holds the memory limits of hosted apps is running. */
 			limitsWatched: z.boolean().optional(),
+			/** Commands the agent started since its own start (the idle budget reads the difference). */
+			spawned: nonNeg.optional(),
 			/** Apps (folder names) whose folder could not be brought to its safe layout; none: left out. */
 			unsecured: z.array(z.string().max(255)).max(10_000).optional(),
 			/** Changes to SSH or the firewall that nobody kept and that were put back; none: left out. */

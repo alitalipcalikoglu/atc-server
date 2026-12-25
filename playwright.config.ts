@@ -5,6 +5,8 @@ import { shardOf } from './scripts/lib/e2e-shards.mjs';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
 const PHONE_TESTS = /layout\.e2e|sweep\.e2e|header-standard\.e2e|@phone/;
+/** The same, and the installable app, in WebKit. */
+const WEBKIT_TESTS = /layout\.e2e|sweep\.e2e|pwa\.e2e|header-standard\.e2e|@phone/;
 
 // E2E_SHARD=2/6 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
 const shard = shardOf(
@@ -88,6 +90,12 @@ export default defineConfig({
 			// same at any width run on the desktop only. A new test that asserts phone layout gets the tag.
 			grep: PHONE_TESTS
 		},
+		// Playwright's own WebKit as an iPhone (PW_WEBKIT=1, `.github/workflows/webkit.yml`): what the
+		// phone project runs, in the engine iPhones have. Every automatic test ran in Chromium only
+		// (audit 2026-12-23). The real Safari on a Mac (PW_WS, below) stays a check of its own.
+		...(process.env.PW_WEBKIT && !remoteWs
+			? [{ name: 'webkit-phone', use: { ...devices['iPhone 14'] }, grep: WEBKIT_TESTS }]
+			: []),
 		// Real WebKit projects: only meaningful against a remote macOS browser server (PW_WS).
 		...(remoteWs
 			? [

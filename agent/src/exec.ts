@@ -40,6 +40,10 @@ const BASE_ENV: Record<string, string> = {
 	SYSTEMD_URLIFY: '0'
 };
 
+/** Commands started since the agent started: an idle agent that keeps starting them is seen in it. */
+let spawned = 0;
+export const spawnCount = (): number => spawned;
+
 export function exec(
 	cmd: string,
 	args: readonly string[],
@@ -61,6 +65,7 @@ export function exec(
 		throw err;
 	}
 	return new Promise((resolve, reject) => {
+		spawned++;
 		const child = spawn(run.cmd, run.args, {
 			cwd: opts.cwd,
 			env: { ...BASE_ENV, ...opts.env },
@@ -210,6 +215,7 @@ export function execLines(
 		throw err;
 	}
 	return new Promise((resolve, reject) => {
+		spawned++;
 		const child = spawn(run.cmd, run.args, {
 			env: { ...BASE_ENV, ...opts.env },
 			stdio: [opts.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],

@@ -7,6 +7,7 @@
 // than a minute ago is waited for first: its start-up is not idle.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
+import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { settleWait } from './lib/settle.mjs';
@@ -80,6 +81,35 @@ if (wait > 0) {
 const start = Object.fromEntries(Object.entries(UNITS).map(([k, u]) => [k, cpuUsec(u)]));
 const otherStart = Object.fromEntries(OTHERS.map((u) => [u, tryRead(() => cpuUsec(u))]));
 const peak = { panel: 0, agent: 0 };
+// Commands the agent started: an idle agent that starts one every few seconds (a status asked by
+// spawning, a watcher that restarts) shows here and in no unit's memory. The agent counts them
+// itself (`agent.ping`); the server's own count would be that of everything it hosts.
+const AGENT_SOCKET = process.env.AGENT_SOCKET ?? '/run/atc-server/agent.sock';
+const agentSpawned = () =>
+	new Promise((done) => {
+		const sock = createConnection(AGENT_SOCKET);
+		let buf = '';
+		const end = (v) => {
+			clearTimeout(timer);
+			sock.destroy();
+			done(v);
+		};
+		const timer = setTimeout(() => end(null), 5000);
+		sock.on('error', () => end(null));
+		sock.on('data', (d) => {
+			buf += d;
+			if (!buf.includes('\n')) return;
+			try {
+				end(JSON.parse(buf.split('\n')[0])?.result?.spawned ?? null);
+			} catch {
+				end(null);
+			}
+		});
+		sock.on('connect', () =>
+			sock.write(JSON.stringify({ id: 'budget', op: 'agent.ping', params: {} }) + '\n')
+		);
+	});
+const spawnedStart = await agentSpawned();
 const t0 = Date.now();
 while (Date.now() - t0 < seconds * 1000) {
 	for (const [k, u] of Object.entries(UNITS)) peak[k] = Math.max(peak[k], anon(u));
@@ -94,6 +124,11 @@ for (const [k, u] of Object.entries(UNITS))
 		cpuPercent: Math.round(((cpuUsec(u) - start[k]) / elapsed) * 1000) / 10
 	};
 result.databaseMb = Math.round((dbBytes() / MB) * 10) / 10;
+// an agent from before the count says nothing: left out, never zero
+const spawnedEnd = await agentSpawned();
+if (spawnedStart !== null && spawnedEnd !== null)
+	result.agent.spawnsPerMinute =
+		Math.round(((spawnedEnd - spawnedStart) / (elapsed / 6e7)) * 10) / 10;
 // a unit that is not running (no Docker, no apps) has no cgroup: left out
 result.others = {};
 for (const u of OTHERS) {
@@ -122,6 +157,8 @@ else {
 	for (const [u, r] of Object.entries(result.others))
 		console.log(`also   ${u}: memory ${r.memoryMb} MB  cpu ${r.cpuPercent}% (no limit)`);
 	console.log(`db     ${result.databaseMb} MB`);
+	if (result.agent.spawnsPerMinute !== undefined)
+		console.log(`agent  starts ${result.agent.spawnsPerMinute} commands a minute`);
 }
 if (over.length) {
 	console.error(`over budget: ${over.join('; ')}`);

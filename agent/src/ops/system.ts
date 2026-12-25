@@ -12,7 +12,7 @@ import { osRelease } from '../os/release.ts';
 import { mountPath, remoteDiskNames } from './remote-disks.ts';
 import { DEFAULT_DOCKER_ROOT, dockerRoot } from './docker.ts';
 import { LIMITS_LOOP, loopArmed } from '../watch-loop.ts';
-import { exec } from '../exec.ts';
+import { exec, spawnCount } from '../exec.ts';
 import { askDisk } from '../../../src/lib/shared/node/disk-ask.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { PROTOCOL_VERSION } from '../../../src/lib/shared/agent/protocol.ts';
@@ -32,6 +32,7 @@ defineOp('agent.ping', async () => {
 		usage: selfUsage(),
 		workers: workerState(),
 		limitsWatched: loopArmed(LIMITS_LOOP),
+		spawned: spawnCount(),
 		...(unsecured.length ? { unsecured } : {}),
 		...(undone.length ? { undone } : {})
 	};

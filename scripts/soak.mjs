@@ -157,7 +157,10 @@ const PAGES = [
 	'/settings?tab=audit'
 ];
 const API = ['server', 'sites', 'apps', 'containers', 'containers?limit=2&offset=1'];
-const STREAM_PATHS = ['/api/stats/stream', '/api/journal/stream'];
+// The live event centre is on every open page; the logs of the apps and containers there are, are
+// added before the run starts (`logStreams`): each holds a watcher process in the agent, and none
+// of them ran in any memory or load test (audit 2026-12-23).
+const STREAM_PATHS = ['/api/stats/stream', '/api/journal/stream', '/api/live'];
 
 /**
  * Scenarios, one after another in every round:
@@ -513,6 +516,40 @@ const pidOf = (u) =>
 			.trim()
 			.split('\n')[0]
 	);
+/** How many child processes a process has now. */
+function childrenOf(pid) {
+	try {
+		return readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8')
+			.trim()
+			.split(/\s+/)
+			.filter(Boolean).length;
+	} catch {
+		return 0;
+	}
+}
+/** More child processes at the end than after the warm-up: streams come and go, watchers must too. */
+const GROWTH_CHILDREN = 4;
+
+/** The log streams of up to three apps and three containers the server has, asked through the API. */
+async function logStreams() {
+	const ids = async (what) => {
+		try {
+			const r = await fetch(`${BASE}/api/v1/${what}?limit=3`, {
+				headers: { authorization: `Bearer ${await apiKey()}`, ...VALID_FROM }
+			});
+			const body = await r.json();
+			const list = Array.isArray(body) ? body : (body.items ?? body.data ?? []);
+			return list.map((x) => x.id).filter((id) => typeof id === 'string');
+		} catch {
+			return [];
+		}
+	};
+	return [
+		...(await ids('apps')).map((id) => `/api/apps/${encodeURIComponent(id)}/logs/stream`),
+		...(await ids('containers')).map((id) => `/api/docker/${encodeURIComponent(id)}/logs/stream`)
+	];
+}
+
 function sample() {
 	const out = {};
 	for (const [k, u] of Object.entries(UNITS)) {
@@ -522,6 +559,8 @@ function sample() {
 			anonMb: field(readFileSync(`${cg(u)}/memory.stat`, 'utf8'), 'anon') / MB,
 			rssMb: Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? NaN) / 1024,
 			fds: readdirSync(`/proc/${pid}/fd`).length,
+			// the processes it started and has not let go of: a log watcher that outlives its stream
+			children: childrenOf(pid),
 			pid
 		};
 	}
@@ -536,6 +575,7 @@ const pct = (list, p) => {
 const samples = [];
 let hoursWritten = 0;
 const started = startedAt;
+STREAM_PATHS.push(...(await logStreams()));
 const runs = [
 	...Array.from({ length: WORKERS }, (_, i) => worker(i)),
 	...Array.from({ length: STREAMS }, (_, i) => streamer(i)),
@@ -561,6 +601,7 @@ const meter = (async () => {
 					[`${k}Rss`, Math.round(v.rssMb * 10) / 10],
 					[`${k}Anon`, Math.round(v.anonMb * 10) / 10],
 					[`${k}Fds`, v.fds],
+					[`${k}Children`, v.children],
 					[`${k}Pid`, v.pid]
 				])
 			),
@@ -638,6 +679,9 @@ for (const k of ['panel', 'agent']) {
 		problem('budget', 'rss-growth', `${k} RSS grew ${grow.toFixed(1)} MB after the warm-up`);
 	const fds = med(late, `${k}Fds`) - med(early, `${k}Fds`);
 	if (fds > GROWTH_FDS) problem('budget', 'fd-growth', `${k} file descriptors grew by ${fds}`);
+	const children = med(late, `${k}Children`) - med(early, `${k}Children`);
+	if (children > GROWTH_CHILDREN)
+		problem('budget', 'child-growth', `${k} holds ${children} more child processes`);
 }
 // the agent's heap: growth here is a leak whatever the RSS does
 const heapGrow = floorGrowth(samples.map((r) => r.agentHeap));
