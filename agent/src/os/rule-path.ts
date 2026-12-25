@@ -57,14 +57,9 @@ export const chainOf = (table: string, name: string): string =>
 const ENDS = new Set(['ACCEPT', 'DROP', 'REJECT']);
 /** Interfaces nothing from the internet comes in on: the server itself, its containers, other tunnels. */
 const INSIDE = /^(lo$|docker|br-|virbr|veth|tailscale|zt|tun|tap|wg)/;
+export const isInside = (iface: string): boolean => iface !== VPN_INTERFACE && INSIDE.test(iface);
 const fromInside = (when: readonly string[]): boolean =>
-	when.some(
-		(w, i) =>
-			w === '-i' &&
-			when[i - 1] !== '!' &&
-			when[i + 1] !== VPN_INTERFACE &&
-			INSIDE.test(when[i + 1] ?? '')
-	);
+	when.some((w, i) => w === '-i' && when[i - 1] !== '!' && isInside(when[i + 1] ?? ''));
 
 /**
  * The rules a packet passes from `root` (INPUT, FORWARD) through `goal`, as one chain: what lets

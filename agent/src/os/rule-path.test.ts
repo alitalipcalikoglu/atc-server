@@ -50,7 +50,14 @@ describe('the way to the rules of the firewall', () => {
 		'-p tcp -m tcp --dport 5432 -j ACCEPT',
 		'-j ACCEPT',
 		'-i eth0 -j ACCEPT',
-		'-i wg0 -j ACCEPT'
+		'-i wg0 -j ACCEPT',
+		// security review 2026-12-25: a condition nobody read made the rule count for nothing
+		'-p tcp -m state --state NEW -m tcp --dport 5432 -j ACCEPT',
+		'-p tcp -m conntrack --ctstate NEW,ESTABLISHED -m tcp --dport 5432 -j ACCEPT',
+		'-p tcp -m tcp --dport 5432 --tcp-flags FIN,SYN,RST,ACK SYN -j ACCEPT',
+		'-p tcp -m tcp --dport 5432 -m limit --limit 5/sec -j ACCEPT',
+		'! -s 192.0.2.7/32 -p tcp -m tcp --dport 5432 -j ACCEPT',
+		'-d 198.51.100.4/32 -p tcp -m tcp --dport 5432 -j ACCEPT'
 	])('is open when "%s" comes before it', (rule) => {
 		expect(host(first(rule))).toBe('open');
 		expect(host(first(rule, 'ufw-before-input'))).toBe('open');
@@ -61,6 +68,11 @@ describe('the way to the rules of the firewall', () => {
 		'-s 192.0.2.7/32 -j ACCEPT',
 		'-p tcp -m tcp --dport 22 -j ACCEPT',
 		'-i docker0 -j ACCEPT',
+		'-i docker0 -m limit --limit 5/sec -j ACCEPT',
+		'-m state --state RELATED,ESTABLISHED -j ACCEPT',
+		'-m conntrack --ctstate INVALID -j DROP',
+		'-m iprange --src-range 192.0.2.1-192.0.2.9 -j ACCEPT',
+		'-p tcp -m state --state NEW -m tcp --dport 22 -j ACCEPT',
 		'-p tcp -j LOG'
 	])('is not called open for "%s"', (rule) => {
 		expect(host(first(rule))).toBe('set');
@@ -98,5 +110,15 @@ describe('the way to the chain of Docker', () => {
 			`-A FORWARD -j DOCKER-FORWARD\n${jump}`
 		);
 		expect(docker(late)).toBe('open');
+	});
+
+	it.each([
+		['-o docker0 -j ACCEPT', 'open'],
+		['-m state --state NEW -j ACCEPT', 'open'],
+		['-i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT', 'set'],
+		['-i docker0 ! -o docker0 -j ACCEPT', 'set']
+	])('takes "%s" before it for %s', (rule, state) => {
+		const jump = '-A FORWARD -j DOCKER-USER\n';
+		expect(docker(DOCKER.replace(jump, `-A FORWARD ${rule}\n${jump}`))).toBe(state);
 	});
 });
