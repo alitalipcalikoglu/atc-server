@@ -15,6 +15,7 @@ Güncelleyin.
 
 ### Düzeltilenler
 
+- **Kaybolan tıklama.** Sayfa kendini yenilerken bir bağlantıya tıklandığında, açılan sayfanın yerine eski sayfa yeniden yüklenebiliyordu.
 - **Başka diske giden bağlantılar.** Diskler yavaş yanıt verirken sembolik bağlantıyla ulaşılan bir diskin boş yeri, yanlış diskin adına ayrılabiliyordu.
 
 ## [1.62.30] - 2026-12-25
