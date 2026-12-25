@@ -45,6 +45,7 @@ import {
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
 import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
 import { refreshMail } from '#lib/server/mail/edit.js';
+import { measureMailNightly } from '#lib/server/mail/measure.js';
 import { syncMailCert } from '#lib/server/mail/service.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { runSteps } from '#lib/server/steps.js';
@@ -464,6 +465,8 @@ export function nightlySteps(): Record<string, () => unknown> {
 			const r = await sweepAppCaches();
 			if (r.cleared > 0) log.info(r, 'caches of package managers emptied');
 		},
+		// a blocklist or a changed DNS record is noticed without anybody asking
+		'mail-score': () => measureMailNightly(),
 		// newer releases of the installed Node versions, for the list of versions
 		runtimes: () => noteNewerRuntimes(),
 		// opened backups: half ones go, whole ones no record knows are listed again

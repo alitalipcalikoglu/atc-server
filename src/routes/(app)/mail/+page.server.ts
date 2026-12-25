@@ -17,11 +17,14 @@ import {
 	mailDomainRemoveAction,
 	mailQueueAction,
 	mailRelayAction,
+	mailScoreAction,
 	mailTestAction
 } from '#lib/server/mail/edit-actions.js';
 import { MAIL_TABS, type MailTab } from '#lib/mail.js';
 import { mailDns } from '#lib/server/mail/dns.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
+import { mailScore } from '#lib/server/mail/measure.js';
+import { mailReports } from '#lib/server/mail/reports.js';
 import { mailQueue } from '#lib/server/mail/sending.js';
 import { pageReads } from '#lib/server/reads.js';
 import { REFRESH } from '#lib/refresh.js';
@@ -36,6 +39,7 @@ export const load: PageServerLoad = async (event) => {
 	const mail = await mailView(event);
 	const asked = event.url.searchParams.get('domain');
 	const domain = mail.domains.find((d) => d.domain === asked) ?? mail.domains[0];
+	const score = tab === 'score' ? mailScore() : null;
 	return {
 		tab,
 		mail,
@@ -45,6 +49,8 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'sending' && mail.server?.enabled
 				? await reads.or(mailQueue(), null, 'mail.queue')
 				: null,
+		score,
+		reports: score ? mailReports(score.v4) : [],
 		unread: reads.error
 	};
 };
@@ -57,6 +63,7 @@ export const actions: Actions = {
 	relay: mailRelayAction,
 	test: mailTestAction,
 	queue: mailQueueAction,
+	score: mailScoreAction,
 	domainAdd: mailDomainAddAction,
 	domainRemove: mailDomainRemoveAction,
 	accountAdd: mailAccountAddAction,

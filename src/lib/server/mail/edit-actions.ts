@@ -30,6 +30,8 @@ import {
 } from './edit.js';
 import { actOnQueue, testMail } from './sending.js';
 import { writeMailDns } from './dns.js';
+import { measureMail } from './measure.js';
+import { collectReports } from './reports.js';
 import { mailWorkRunning } from './service.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
@@ -277,4 +279,15 @@ export async function mailQueueAction(event: RequestEvent): Promise<Outcome> {
 	if (refused) return refused;
 	const { action, id = null } = data;
 	return guarded(event, AREA, `${kind}.${action}`, id ?? 'all', () => actOnQueue(action, id));
+}
+
+export async function mailScoreAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'score';
+	const { refused } = await mailForm(event, kind, {});
+	if (refused) return refused;
+	if (!getMail()?.enabled) return invalid(kind, m.mail_error_off());
+	return guarded(event, AREA, kind, getMail()!.hostname, async () => {
+		await measureMail();
+		await collectReports();
+	});
 }

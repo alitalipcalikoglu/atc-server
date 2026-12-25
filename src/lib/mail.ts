@@ -13,7 +13,15 @@ export const MAIL_REPORTS_NAME = 'mailreports';
 /** Names every domain has to answer to; without a mailbox or alias of the owner's the first mailbox gets them. */
 export const MAIL_ROLE_NAMES = ['postmaster', 'abuse', MAIL_REPORTS_NAME] as const;
 
-export const MAIL_TABS = ['accounts', 'aliases', 'domains', 'dns', 'sending', 'server'] as const;
+export const MAIL_TABS = [
+	'accounts',
+	'aliases',
+	'domains',
+	'dns',
+	'sending',
+	'score',
+	'server'
+] as const;
 export type MailTab = (typeof MAIL_TABS)[number];
 
 /**
@@ -119,4 +127,59 @@ export type MailDnsView = {
 	byHand: number;
 	/** Why the provider could not be asked; the records are read from public DNS then. */
 	error: string | null;
+};
+
+/** What the delivery score is made of; together 100 points. */
+export const MAIL_SCORE_POINTS = {
+	address: 10,
+	reverse: 15,
+	port25: 15,
+	cert: 10,
+	lists: 10,
+	mx: 5,
+	spf: 10,
+	dkim: 10,
+	dmarc: 10,
+	tls: 5
+} as const;
+export type MailScoreId = keyof typeof MAIL_SCORE_POINTS;
+export const MAIL_SCORE_IDS = Object.keys(MAIL_SCORE_POINTS) as [MailScoreId, ...MailScoreId[]];
+/**
+ * `part`: there, and does not protect yet; `relay`: the sending service answers for it;
+ * `unknown`: nobody answered, which gives no points.
+ */
+export const MAIL_SCORE_STATES = ['ok', 'part', 'bad', 'relay', 'unknown'] as const;
+export type MailScoreState = (typeof MAIL_SCORE_STATES)[number];
+/** `found`: what was found instead: names, domains or blocklists. */
+export type MailScoreCheck = { id: MailScoreId; state: MailScoreState; found: string[] };
+export type MailScoreView = {
+	at: string;
+	/** The server's address it was measured for. */
+	v4: string | null;
+	score: number;
+	checks: (MailScoreCheck & { points: number; of: number })[];
+};
+/** Blocklists that receivers ask, and where an address is looked up and taken off. */
+export const MAIL_LISTS = [
+	{ name: 'Spamhaus', zone: 'zen.spamhaus.org', url: 'https://check.spamhaus.org/' },
+	{ name: 'SpamCop', zone: 'bl.spamcop.net', url: 'https://www.spamcop.net/bl.shtml' },
+	{
+		name: 'Barracuda',
+		zone: 'b.barracudacentral.org',
+		url: 'https://www.barracudacentral.org/lookups'
+	},
+	{ name: 'PSBL', zone: 'psbl.surriel.com', url: 'https://psbl.org/' }
+] as const;
+
+/** Reports of receivers are summed up over these days. */
+export const MAIL_REPORT_DAYS = 30;
+/** What receivers said about the mail of one domain. `failed`: neither SPF nor DKIM proved it. */
+export type MailReportsView = {
+	domain: string;
+	reports: number;
+	orgs: string[];
+	passed: number;
+	failed: number;
+	/** The ones with unproven mail first; `own`: this server. */
+	senders: { ip: string; passed: number; failed: number; own: boolean }[];
 };

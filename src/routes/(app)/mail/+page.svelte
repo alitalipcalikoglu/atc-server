@@ -21,6 +21,7 @@
 	import AliasesTab from './AliasesTab.svelte';
 	import DnsTab from './DnsTab.svelte';
 	import DomainsTab from './DomainsTab.svelte';
+	import ScoreTab from './ScoreTab.svelte';
 	import SendingTab from './SendingTab.svelte';
 	import ServerTab from './ServerTab.svelte';
 	import type { PageProps } from './$types';
@@ -41,6 +42,7 @@
 		domains: m.mail_tab_domains,
 		dns: m.mail_tab_dns,
 		sending: m.mail_tab_sending,
+		score: m.mail_tab_score,
 		server: m.mail_tab_server
 	};
 </script>
@@ -67,6 +69,8 @@
 				<DnsTab {mail} dns={data.dns} provider={data.dnsReady} />
 			{:else if tab === 'sending'}
 				<SendingTab {mail} {server} queue={data.queue} onjob={follow} />
+			{:else if tab === 'score'}
+				<ScoreTab {server} score={data.score} reports={data.reports} />
 			{:else}
 				<ServerTab {mail} {server} onjob={follow} />
 			{/if}

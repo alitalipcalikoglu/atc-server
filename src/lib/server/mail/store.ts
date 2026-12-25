@@ -28,6 +28,7 @@ export function forgetMail(data: boolean, db: Db = getDb()): void {
 			tx.delete(mailDomain).run();
 		}
 		deleteSetting('mail', tx);
+		deleteSetting('mail_score', tx);
 	});
 }
 

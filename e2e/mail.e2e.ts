@@ -168,6 +168,21 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	])
 		await expect(record(id)).toHaveAttribute('data-state', 'ok');
 	await expect(page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" })).toHaveCount(0);
+	// the score: what is right, what is missing and why
+	await page.getByRole('tab', { name: 'Teslim puanı' }).click();
+	const score = page.getByTestId('mail-score');
+	await expect(score).toContainText('Henüz ölçülmedi');
+	await score.getByRole('button', { name: 'Şimdi denetle' }).click();
+	await saved('Teslim puanı ölçüldü');
+	const check = (id: string) =>
+		page.locator(`[data-testid="mail-score-checks"] [data-check="${id}"]`);
+	await expect(check('dkim')).toHaveAttribute('data-state', 'ok');
+	await expect(check('reverse')).toHaveAttribute('data-state', 'bad');
+	await expect(check('reverse')).toContainText('mail.example.test');
+	await expect(check('lists')).toContainText('Spamhaus');
+	await expect(page.getByTestId('mail-reports')).toContainText('Henüz rapor gelmedi');
+	await expect(score.locator('[data-score]')).toHaveText(/^100 üzerinden \d+$/);
+
 	// the address the records were made with is the panel's own setting too: other tests start without it
 	withDb((db) =>
 		db.prepare(`delete from setting where key in ('dns_provider', 'public_ip')`).run()

@@ -28,7 +28,8 @@ async function mailContainer(): Promise<string> {
 	if (r.code !== 0 || !id) throw new AgentError('not_found', 'the mail server is not running');
 	return id;
 }
-async function inMail(): Promise<InMail> {
+/** The running mail server, asked once per call of an op. */
+export async function inMail(): Promise<InMail> {
 	const id = await mailContainer();
 	return async (args, input) => {
 		const flags = input === undefined ? [] : ['-i'];

@@ -62,5 +62,25 @@ export const mailOps = {
 			relay: z.string().nullable(),
 			reply: z.string()
 		})
+	},
+	/** Mail of the last days that was sent to `to`, in any folder of the mailbox; none is opened. */
+	'mail.reports': {
+		params: z.object({ box: address, to: address, days: z.number().int().min(1).max(90) }).strict(),
+		result: z.object({
+			mails: z.array(z.object({ folder: z.string(), uid: z.number().int(), size: z.number() }))
+		})
+	},
+	/** The text of some of them, as it came. */
+	'mail.reports.read': {
+		params: z
+			.object({
+				box: address,
+				folder: z.string().regex(/^[0-9a-f]{32}$/),
+				uids: z.array(z.number().int().positive()).min(1).max(20)
+			})
+			.strict(),
+		result: z.object({
+			mails: z.array(z.object({ uid: z.number().int(), text: z.string() }))
+		})
 	}
 };

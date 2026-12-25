@@ -78,6 +78,7 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 			domains: m.mail_tab_domains,
 			dns: m.mail_tab_dns,
 			sending: m.mail_tab_sending,
+			score: m.mail_tab_score,
 			server: m.mail_tab_server
 		}
 	},

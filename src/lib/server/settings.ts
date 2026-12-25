@@ -9,6 +9,7 @@ import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
 import { DAY_TIME } from '#lib/maintenance.js';
 import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
 import { CHECK_PRESETS, CRON_PRESETS, RETENTION_PRESETS } from '#lib/backups.js';
+import { MAIL_SCORE_IDS, MAIL_SCORE_STATES } from '#lib/mail.js';
 
 // a fresh server starts on presets the plan page names: nightly 03:00, check Sunday 05:00, balanced
 const preset = <T extends { id: string }>(list: readonly T[], id: string): T =>
@@ -397,6 +398,18 @@ export const settingSchemas = {
 			.optional(),
 		/** What the container was started with, of the things it reads only then. */
 		started: z.string().optional()
+	}),
+	/** The delivery score of the mail server as it was measured last. */
+	mail_score: z.object({
+		at: z.string(),
+		v4: z.string().nullable(),
+		checks: z.array(
+			z.object({
+				id: z.enum(MAIL_SCORE_IDS),
+				state: z.enum(MAIL_SCORE_STATES),
+				found: z.array(z.string())
+			})
+		)
 	}),
 	/** Where self-updates come from. */
 	update_source: z.object({

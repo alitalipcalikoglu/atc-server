@@ -57,6 +57,17 @@ Raporlar `mailreports@` adresine, yani alan adının ilk kutusuna gelir. Alan ad
 
 Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri…** penceresinde kopyalanacak ortam değişkenleri vardır.
 
+## Teslim puanı
+
+**Teslim puanı** sekmesi, postanızın karşı tarafta kabul görmesi için gereken ayarları 100 üzerinden puanlar: sunucu adının adresi, ters DNS (PTR), giden 25 numaralı port, sertifika, kara listeler, MX, SPF, DKIM, DMARC ve şifreleme kuralı. Her eksiğin yanında nedeni ve yapılacak iş yazar. Panel her gece yeniden ölçer; **Şimdi denetle** ile hemen ölçebilirsiniz.
+
+- Ters DNS'i yalnız sunucuyu kiraladığınız yer değiştirebilir; panel yazılacak değeri gösterir.
+- Spamhaus, herkese açık DNS sunucularından gelen soruları yanıtlamaz. O durumda panel bunu "listede" saymaz, kendiniz bakmanız için bağlantı verir.
+- Aktarma hizmeti kullanıyorsanız ters DNS, 25 numaralı port ve kara listeler hizmetin sorumluluğundadır ve tam puan alır.
+- 100 puan teknik ayarların tam olduğunu gösterir; IP adresinizin geçmişi, alan adınızın yaşı ve yazdıklarınız da sonucu etkiler.
+
+**Alıcıların raporları** kartı, Gmail gibi alıcıların gönderdiği DMARC raporlarının son 30 gününü özetler: kaç posta doğrulandı, doğrulanmayanlar hangi adresten çıktı. Raporlar `mailreports@` adresine gelir. Bu adresi başka bir sağlayıcıya yönlendirirseniz özet boş kalır.
+
 ## Telefon ve bilgisayardan bağlanma
 
 Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:

@@ -276,6 +276,25 @@ export function resolveRecords(
 	});
 }
 
+/** The names an address leads back to; none is an answer, silence is an error. */
+export function reverseNames(ip: string): Promise<string[]> {
+	const signal = AbortSignal.timeout(RECORDS_MS);
+	return inLine(lines.panel, ip, signal, async () => {
+		const resolver = new Resolver({ timeout: 1500, tries: 2 });
+		const cancel = () => resolver.cancel();
+		signal.addEventListener('abort', cancel, { once: true });
+		try {
+			return await resolver.reverse(ip);
+		} catch (e) {
+			if (ANSWERED.has(codeOf(e))) return [];
+			throw new NameError(`no name server answered for ${ip}`, true);
+		} finally {
+			signal.removeEventListener('abort', cancel);
+			cancel();
+		}
+	});
+}
+
 // ---- does this server's DNS work? ----------------------------------------------------------------
 /** Names that exist as long as there is an internet; any answer about one, "no" too, is enough. */
 const KNOWN_NAMES = ['example.com', 'one.one.one.one'];

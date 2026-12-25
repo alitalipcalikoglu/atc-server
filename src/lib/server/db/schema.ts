@@ -1064,3 +1064,22 @@ export const mailAlias = sqliteTable(
 	},
 	(t) => [index('mail_alias_domain_idx').on(t.domain)]
 );
+
+/** DMARC reports of receivers, read out of the mailbox they came to; kept for a month. */
+export const mailReport = sqliteTable(
+	'mail_report',
+	{
+		/** The mail it came in: mailbox, folder and number. */
+		key: text('key').primaryKey(),
+		domain: text('domain')
+			.notNull()
+			.references(() => mailDomain.domain, { onDelete: 'cascade' }),
+		/** Null, like the end of its time: the mail held no report and is not opened again. */
+		org: text('org'),
+		endedAt: text('ended_at'),
+		/** JSON: the senders the receiver saw. */
+		rows: text('rows').notNull(),
+		readAt: text('read_at').notNull()
+	},
+	(t) => [index('mail_report_domain_idx').on(t.domain)]
+);

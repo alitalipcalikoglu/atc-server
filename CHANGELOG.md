@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.65.0] - 2026-12-26
+
+### Eklenenler
+
+- **Posta teslim puanı.** Yeni **Teslim puanı** sekmesi, postanızın kabul görmesi için gereken ayarları 100 üzerinden puanlar: DNS kayıtları, ters DNS, sertifika, kara listeler ve giden 25 numaralı port. Her eksiğin nedenini ve çözümünü yazar; her gece yeniden ölçer.
+- **DMARC raporlarının özeti.** Gmail gibi alıcıların gönderdiği raporlar posta kutusundan okunur; alan adınızla kimlerin posta gönderdiği ve kaçının doğrulandığı gösterilir.
+
 ## [1.64.0] - 2026-12-25
 
 ### Eklenenler
