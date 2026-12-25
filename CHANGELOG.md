@@ -11,6 +11,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Yanlış parola denemelerine engel.** Posta sunucusuna sürekli yanlış parola deneyen adres bir süre engellenir; yineledikçe süre uzar. Engellenenleri Posta › Sunucu sekmesinde görür, engeli kaldırabilirsiniz. Kurulu posta sunucusu güncellemeden sonraki bir saat içinde kendiliğinden bir kez yeniden başlar.
 - **Kutuların doluluğu.** Posta › Kutular listesi her kutunun ne kadar yer tuttuğunu gösterir.
 
+### Düzeltilenler
+
+- **Durdurulan güncellemenin derlemesi.** Komut satırından durdurulan bir panel güncellemesi (`systemctl stop` ya da Ctrl-C) derlemeyi arkada çalışır bırakıyordu; işlemciyi ve belleği dakikalarca kullanıyordu. Artık derleme de biter ve etkin sürüm değişmez. Disk dolduğu için durdurulan güncellemede de aynı sorun giderildi.
+
 ## [1.66.0] - 2026-12-26
 
 ### Eklenenler

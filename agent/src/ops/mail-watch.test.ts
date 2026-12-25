@@ -28,6 +28,12 @@ describe('what the mail server is watched by', () => {
 			at('22:21:01', queued('AAAAA3', 2)),
 			// came in from outside: nobody signed in
 			at('22:22:01', queued('AAAAA4', 9)),
+			// what a stranger wrote into a mail: neither forges a sender nor hides one
+			at('22:23:00', 'cleanup[9]: AAAAA5: message-id=<x, sasl_username=forged@x.test>'),
+			at('22:23:01', queued('AAAAA5', 900)),
+			at('22:23:02', 'cleanup[9]: AAAAA2: message-id=<x, sasl_username=forged@x.test, nrcpt=0>'),
+			at('22:23:03', 'smtpd[9]: AAAAA6: client=x[192.0.2.9], helo=<sasl_username=forged@x.test>'),
+			at('22:23:04', queued('AAAAA6', 900)),
 			'a line of something else'
 		].join('\n');
 		expect(sentIn(log, Date.parse('2026-12-25T22:00:00+03:00'))).toEqual({

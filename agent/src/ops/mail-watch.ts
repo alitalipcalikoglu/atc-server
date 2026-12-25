@@ -21,18 +21,23 @@ export function parseBoxes(out: string): OpResult<'mail.boxes'> {
 
 /**
  * Recipients per signed-in mailbox. The line of the sign-in names the mailbox, the line of the
- * queue the number of recipients; the queue writes its line again at every new try.
+ * queue the number of recipients; the queue writes its line again at every new try. Other lines
+ * repeat what a stranger wrote into a mail (`message-id=<…>`): only these two are believed, whole.
  */
 export function sentIn(log: string, since: number): OpResult<'mail.sent'> {
 	const owner = new Map<string, string>();
 	const counted = new Map<string, number>();
 	for (const line of log.split('\n')) {
-		const m = /^(\S+) \S+ postfix\/\S+: ([0-9A-Za-z]{5,24}): (.*)$/.exec(line);
-		if (!m?.[1] || !m[2] || !m[3] || !(Date.parse(m[1]) >= since)) continue;
-		const user = /\bsasl_username=([^,\s]+)/.exec(m[3])?.[1];
-		if (user) owner.set(m[2], user.toLowerCase());
-		const recipients = /\bnrcpt=(\d+)/.exec(m[3])?.[1];
-		if (recipients) counted.set(m[2], Number(recipients));
+		const m = /^(\S+) \S+ postfix\/(\S+)\[\d+\]: ([0-9A-Za-z]{5,24}): (.*)$/.exec(line);
+		if (!m || !(Date.parse(m[1] ?? '') >= since)) continue;
+		const [, , service = '', id = '', said = ''] = m;
+		if (/(^|\/)smtpd$/.test(service)) {
+			const user = /^client=[^,\s]+, sasl_method=[^,\s]+, sasl_username=([^,\s]+)/.exec(said)?.[1];
+			if (user && !owner.has(id)) owner.set(id, user.toLowerCase());
+		} else if (service === 'qmgr') {
+			const recipients = /, size=\d+, nrcpt=(\d+) \(queue active\)$/.exec(said)?.[1];
+			if (recipients) counted.set(id, Number(recipients));
+		}
 	}
 	const sums = new Map<string, number>();
 	for (const [id, user] of owner) sums.set(user, (sums.get(user) ?? 0) + (counted.get(id) ?? 0));

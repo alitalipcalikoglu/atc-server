@@ -37,9 +37,21 @@ log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 # leaves them; install/prune-releases.sh clears those of earlier runs under the lock).
 SCRATCH=()
 BUILD_SWAP=""
+BUILD_GROUP=""
 cleanup() {
+	build_off
 	swap_off
 	[ "${#SCRATCH[@]}" -eq 0 ] || rm -rf "${SCRATCH[@]}"
+}
+# A build that is still running when this run ends (stopped, or the disk is full) ends with it:
+# `timeout` gave it a process group of its own, which a signal to this script does not reach.
+build_off() {
+	local group
+	group="$(cat "${BUILD_GROUP:-/dev/null}" 2>/dev/null || true)"
+	[ -n "$group" ] || return 0
+	kill -TERM -- "-$group" 2>/dev/null || true
+	for _ in $(seq 1 12); do kill -0 -- "-$group" 2>/dev/null || break; sleep 0.25; done
+	kill -KILL -- "-$group" 2>/dev/null || true
 }
 # The swap file of the build (build_swap, further down) goes when the build ends, however it ends.
 swap_off() {
@@ -366,13 +378,14 @@ build_release() {
 	elif "${scope[@]}" true >/dev/null 2>&1; then quiet=("${scope[@]}"); fi
 	if command -v choom >/dev/null 2>&1; then quiet+=(choom -n 500 --); fi
 	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" \
-		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" bash -c \
-		'npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
+		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" BUILD_GROUP="$BUILD_GROUP" bash -c \
+		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
 }
 log "Derleme ($version)"
 build_swap "$APP_DIR/.build-swap"
 kills="$(oom_kills)"
 built=0
+BUILD_GROUP="$stage/.build-group"
 if [ "$watch_disks" = 1 ]; then
 	DISK_FULL=""
 	disk_watched "" "$DISKS" build_release || built=$?
@@ -383,6 +396,8 @@ if [ "$watch_disks" = 1 ]; then
 else
 	(build_release) || built=$?
 fi
+if [ -n "${STOPPED:-}" ]; then die "derleme durduruldu; etkin sürüm değişmedi."; fi
+rm -f "$BUILD_GROUP"; BUILD_GROUP=""
 swap_off
 [ "$built" != 124 ] || die "derleme $((BUILD_SECONDS / 60)) dakikada bitmedi ve durduruldu; etkin sürüm değişmedi."
 if [ "$built" != 0 ] && [ "$(oom_kills)" -gt "$kills" ]; then

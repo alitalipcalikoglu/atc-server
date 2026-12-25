@@ -2,7 +2,7 @@
 // it asks for room and watches the disks itself, until the switch to the new release begins.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -146,4 +146,54 @@ test('going back to a release is not refused, everything else asks before it wri
 	const guard = readFileSync(join(root, 'agent/src/disk-guard.ts'), 'utf8');
 	assert.equal(bytes, 900 * 1024 ** 2);
 	assert.match(guard, /RELEASE_BYTES = 900 \* 1024 \*\* 2;/);
+});
+
+// `systemctl stop` ended the runner alone: the installer and its build went on for minutes, with
+// the lock of installations held by nobody
+test(
+	'ends what it watches when the update is stopped, and not once the switch is recorded',
+	inDir((dir) => {
+		const run = (before) =>
+			sh(
+				dir,
+				5 * GB,
+				`touch -d '2 hours ago' "$D/record"
+				(sleep 1; kill -TERM $$) &
+				disk_watched "$D/record" /opt bash -c '${before}; sleep 3; echo went on; exit 3'
+				echo "code $? [$DISK_FULL] [$STOPPED]"`
+			);
+		assert.equal(run('true'), 'code 1 [] [1]');
+		assert.equal(run(`touch ${dir}/record`), 'went on\ncode 3 [] []');
+	})
+);
+
+test('a stopped installer takes its build along, which has a process group of its own', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-build-stop-'));
+	try {
+		const installer = readFileSync(join(root, 'install.sh'), 'utf8');
+		const fn = (name) => {
+			const from = installer.indexOf(`\n${name}() {`);
+			return installer.slice(from, installer.indexOf('\n}\n', from) + 3);
+		};
+		const npm = `npm() { echo began >> "${dir}/log"; sleep 4; echo ended >> "${dir}/log"; }; export -f npm`;
+		const child = spawn('bash', [
+			'-c',
+			`set -euo pipefail
+			SCRATCH=(); BUILD_SWAP=""; BUILD_CAP_MB=""; BUILD_SECONDS=60; BUILD_HEAP_MB=64
+			stage="${dir}"; BUILD_GROUP="${dir}/group"
+			${npm}
+			systemd-run() { return 1; }; choom() { shift 3; "$@"; }
+			${['cleanup', 'build_off', 'swap_off', 'build_release'].map(fn).join('\n')}
+			trap cleanup EXIT
+			(build_release)`
+		]);
+		const over = new Promise((done) => child.on('exit', done));
+		while (!existsSync(join(dir, 'log'))) await new Promise((r) => setTimeout(r, 50));
+		child.kill('SIGTERM');
+		await over;
+		await new Promise((r) => setTimeout(r, 4500));
+		assert.equal(readFileSync(join(dir, 'log'), 'utf8'), 'began\n');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

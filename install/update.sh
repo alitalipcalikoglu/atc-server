@@ -171,6 +171,11 @@ disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 	mapfile -t disks <<<"$2"
 	shift 2
 	DISK_FULL=""
+	STOPPED=""
+	local asked=""
+	# (`systemctl stop` of the update, or Ctrl-C by hand: what runs is in a group of its own and would
+	# go on alone)
+	trap 'asked=1' TERM INT
 	since="$(date +%s)"
 	# a process group of its own (setsid runs no functions)
 	set -m
@@ -179,17 +184,19 @@ disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 	set +m
 	while kill -0 "$pid" 2>/dev/null; do
 		# the record last: the switch may begin while the disks are asked
-		if short="$(disk_short floor 0 "${disks[@]}")" &&
+		if { [ -n "$asked" ] || short="$(disk_short floor 0 "${disks[@]}")"; } &&
 			[ "$(stat -c %Y "$record" 2>/dev/null || echo 0)" -lt "$since" ]; then
-			DISK_FULL="$short"
+			if [ -n "$asked" ]; then STOPPED=1; else DISK_FULL="$short"; fi
 			kill -TERM -- "-$pid" 2>/dev/null
 			for _ in $(seq 1 20); do kill -0 -- "-$pid" 2>/dev/null || break; sleep 0.25; done
 			kill -KILL -- "-$pid" 2>/dev/null
 			wait "$pid" 2>/dev/null
+			trap - TERM INT
 			return 1
 		fi
 		sleep 0.2
 	done
+	trap - TERM INT
 	wait "$pid"
 }
 
@@ -545,6 +552,7 @@ watched() { # watched <text when it fails> <command>...
 	[ -z "$SNAPSHOT" ] || [ "$PHASE" != backup ] || rm -f "$SNAPSHOT"
 	# shellcheck disable=SC2086
 	[ -z "$DISK_FULL" ] || no_room $DISK_FULL
+	[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi"
 	fail "$text"
 }
 room_for_release
@@ -597,9 +605,10 @@ install_from() { # install_from <dir>
 			log "kurulum, sürüm değiştikten sonra başarısız oldu; geri dönülüyor"
 			roll_back
 			state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
-		elif [ -n "$DISK_FULL" ]; then
+		elif [ -n "$DISK_FULL$STOPPED" ]; then
 			# (the lock is this update's: no other installation has a folder of these names)
 			rm -rf "$APP_DIR"/releases/.staging.* "$APP_DIR"/.preflight.*
+			[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi"
 			# shellcheck disable=SC2086
 			no_room $DISK_FULL
 		elif [ -e "$ATC_SWITCHED_BACK" ]; then

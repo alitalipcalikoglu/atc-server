@@ -103,7 +103,8 @@ export function evaluateSending(
 	senders: readonly { address: string; recipients: number }[],
 	deps: Deps = {}
 ): void {
-	const many = senders.filter((s) => s.recipients >= MAIL_BURST);
+	const ours = new Set(listAccounts(deps.db ?? getDb()).map((a) => a.address));
+	const many = senders.filter((s) => s.recipients >= MAIL_BURST && ours.has(s.address));
 	for (const { address, recipients } of many)
 		fire(
 			'mail.burst',
