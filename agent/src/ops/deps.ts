@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { AGENT_VERSION } from '../version.ts';
 import { defineOp } from './registry.ts';
-import { agentRequire, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
+import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic.ts';
 import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
 import { platform } from '../os/index.ts';
@@ -72,6 +72,7 @@ defineOp('deps.status', async ({ refresh }) => {
 	if (refresh) await platform().packages.refresh();
 	const restic = await resticVersion();
 	const rclone = await rcloneVersion();
+	const pm2Active = await pm2UnitActive();
 	const items: Item[] = [
 		{
 			id: 'agent',
@@ -101,7 +102,9 @@ defineOp('deps.status', async ({ refresh }) => {
 			version: await pm2Version(),
 			candidate: null,
 			unit: PM2_UNIT,
-			active: await pm2UnitActive()
+			active: pm2Active,
+			// with no app under it pm2 is stopped until the first one starts: that is not a fault
+			...(!pm2Active && (await atRest()) ? { resting: true } : {})
 		},
 		...(await packageItems()),
 		{

@@ -4061,6 +4061,7 @@
 	"deps_update_available": "Out of date",
 	"deps_state_running": "Running",
 	"deps_state_stopped": "Stopped",
+	"deps_state_resting": "Waiting",
 	"deps_state_installed": "Installed",
 	"deps_state_missing": "Not installed",
 	"deps_source_package": "System package",

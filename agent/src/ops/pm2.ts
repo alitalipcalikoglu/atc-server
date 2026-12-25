@@ -124,6 +124,16 @@ export type RestDeps = {
 	stop: () => Promise<void>;
 	start: () => Promise<void>;
 };
+/** How many processes the list pm2 saved for its next start names; 0 for no list or one unread. */
+export function savedCount(dump: string): number {
+	try {
+		const list: unknown = JSON.parse(dump);
+		return Array.isArray(list) ? list.length : 0;
+	} catch {
+		return 0;
+	}
+}
+
 /** Stops pm2 when it holds nothing. Whether it was stopped. */
 export async function restIfEmpty(d: RestDeps): Promise<boolean> {
 	if (!(await d.active()) || (await d.count()) > 0) return false;
@@ -158,7 +168,13 @@ export const atRest = (): Promise<boolean> =>
 const restDeps: RestDeps = {
 	marked: atRest,
 	active: () => unitActive(),
-	count: async () => (await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).length,
+	// What pm2 holds now, or was to bring back: a daemon that came up without its apps (a start
+	// that failed, a list read too early) holds none, and was put to rest with apps saved for it.
+	count: async () =>
+		Math.max(
+			(await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)))).length,
+			savedCount(await readFile(`${PM2_HOME}/dump.pm2`, 'utf8').catch(() => ''))
+		),
 	mark: () => writeFile(PM2_REST_MARK, '', { mode: 0o644 }),
 	unmark: () => rm(PM2_REST_MARK, { force: true }),
 	stop: async () => {

@@ -260,7 +260,9 @@ export const systemOps = {
 					version: z.string().nullable(),
 					candidate: z.string().nullable(),
 					unit: z.string().nullable(),
-					active: z.boolean().nullable()
+					active: z.boolean().nullable(),
+					/** Stopped on purpose until it is needed (pm2 with no app under it). */
+					resting: z.boolean().optional()
 				})
 			),
 			checkedAt: z.string()

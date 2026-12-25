@@ -65,7 +65,7 @@ export const isSystemPackage = (id: string): id is SystemPackageId =>
 	[...SYSTEM_PACKAGE_IDS, ...ON_DEMAND_PACKAGE_IDS].some((p) => p === id);
 /** package: from the system's package manager; release: a binary pinned to a release; panel: ships with the panel build. */
 export type DependencySource = 'package' | 'release' | 'panel';
-export type DependencyState = 'running' | 'stopped' | 'installed' | 'missing';
+export type DependencyState = 'running' | 'stopped' | 'resting' | 'installed' | 'missing';
 
 export type DependencyView = {
 	id: DependencyId;
@@ -86,8 +86,11 @@ export function dependencyState(d: {
 	installed: boolean;
 	unit: string | null;
 	active: boolean | null;
+	resting?: boolean;
 }): DependencyState {
 	if (!d.installed) return 'missing';
+	// stopped on purpose until it is needed: shown as stopped it read as a fault
+	if (d.unit && d.active === false && d.resting) return 'resting';
 	if (d.unit && d.active !== null) return d.active ? 'running' : 'stopped';
 	return 'installed';
 }

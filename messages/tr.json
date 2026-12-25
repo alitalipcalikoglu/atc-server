@@ -3279,6 +3279,7 @@
 	"deps_update_available": "Güncel değil",
 	"deps_state_running": "Çalışıyor",
 	"deps_state_stopped": "Durdu",
+	"deps_state_resting": "Beklemede",
 	"deps_state_installed": "Kurulu",
 	"deps_state_missing": "Kurulu değil",
 	"deps_source_package": "Sistem paketi",

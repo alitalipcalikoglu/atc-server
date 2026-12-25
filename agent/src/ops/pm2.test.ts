@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, test } from 'vitest';
-import { eachHeld, limited, notBack, parseEnviron, tailLines } from './pm2.ts';
+import { eachHeld, limited, notBack, parseEnviron, savedCount, tailLines } from './pm2.ts';
 
 test('the log of a start leaves out what was there before it', async () => {
 	const dir = await mkdtemp(join(tmpdir(), 'atc-pm2-'));
@@ -16,6 +16,15 @@ test('the log of a start leaves out what was there before it', async () => {
 	expect(await tailLines(file, 10, old.length + 18)).toEqual([]);
 	expect(await tailLines(file, 10, 999)).toEqual(['old error', 'new 1', 'new 2', 'new 3']);
 	await rm(dir, { recursive: true });
+});
+
+// reported 2026-12-25: pm2 must not be put to rest while apps are saved for it
+test('counts the apps pm2 saved for its next start', () => {
+	expect(savedCount('[{"name":"shop"},{"name":"blog"}]')).toBe(2);
+	expect(savedCount('[]')).toBe(0);
+	expect(savedCount('')).toBe(0);
+	expect(savedCount('{"not":"a list"}')).toBe(0);
+	expect(savedCount('[{"name":')).toBe(0);
 });
 
 test('a process environment block becomes KEY=value entries', () => {

@@ -21,6 +21,13 @@ describe('dependencies', () => {
 		expect(dependencyState({ installed: true, unit: 'caddy', active: true })).toBe('running');
 		expect(dependencyState({ installed: true, unit: 'caddy', active: false })).toBe('stopped');
 		expect(dependencyState({ installed: true, unit: null, active: null })).toBe('installed');
+		// reported 2026-12-25: pm2 with no app under it read "Durdu" in red after an update
+		expect(
+			dependencyState({ installed: true, unit: 'pm2-root.service', active: false, resting: true })
+		).toBe('resting');
+		expect(
+			dependencyState({ installed: true, unit: 'pm2-root.service', active: true, resting: true })
+		).toBe('running');
 	});
 	it('flags a candidate that differs from the installed version, ignoring a v prefix', () => {
 		expect(hasNewer('2.10.0', '2.10.2')).toBe(true);

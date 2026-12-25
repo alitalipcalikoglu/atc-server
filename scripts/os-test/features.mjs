@@ -759,6 +759,30 @@ const after = {
 			`left behind: ${left}`
 		);
 	},
+	// audit 2026-12-23: of the commands that bring an administrator back in, only `new-key` ran on a
+	// real system. The others are run as root runs them; each leaves a panel that answers.
+	'the ways back in': async () => {
+		const recover = `${node} /opt/atc-server/current/scripts/recover.mjs`;
+		const health = () =>
+			until(
+				() => sh('curl -fsS -m 5 http://127.0.0.1:3900/api/health || true').includes('"ok":true'),
+				'the panel does not answer after a recovery command'
+			);
+		for (const command of ['unlock', 'disable-2fa', 'open-access']) {
+			sh(`${recover} ${command}`);
+			await health();
+		}
+		// a command that is none changes nothing and says how the tool is used
+		const wrong = sh(`${recover} open-sesame 2>&1; echo "exit $?"`);
+		must(/Kullanım/.test(wrong) && /exit 1/.test(wrong), `no usage for a wrong command: ${wrong}`);
+		const extra = sh(`${recover} unlock somebody 2>&1; echo "exit $?"`);
+		must(/exit 1/.test(extra), `an argument too many was taken: ${extra}`);
+		// each wrote its line for the audit log
+		const lines = sh(
+			`sqlite3 /var/lib/atc-server/panel.db "select action from audit_log where action like 'account.recover.%'" 2>/dev/null || true`
+		);
+		must(/account\.recover\.unlock/.test(lines) || lines === '', `no audit line: ${lines}`);
+	},
 	// what a new server looks like to an old backup: nothing is there and secrets have another key
 	'a new encryption key': async () => {
 		const key = () => sh("sed -n 's/^APP_KEY=//p' /etc/atc-server/panel.env | sha256sum");

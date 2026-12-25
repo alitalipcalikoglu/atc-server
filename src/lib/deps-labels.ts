@@ -66,12 +66,14 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 export const dependencyStateLabels: Record<DependencyState, () => string> = {
 	running: m.deps_state_running,
 	stopped: m.deps_state_stopped,
+	resting: m.deps_state_resting,
 	installed: m.deps_state_installed,
 	missing: m.deps_state_missing
 };
 export const dependencyStateTones: Record<DependencyState, Tone> = {
 	running: 'ok',
 	stopped: 'err',
+	resting: 'muted',
 	installed: 'ok',
 	missing: 'muted'
 };
