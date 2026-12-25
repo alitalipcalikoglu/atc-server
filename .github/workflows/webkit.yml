@@ -13,6 +13,8 @@ on:
       - 'playwright.config.ts'
       # a new version: the release waits for this run
       - 'package.json'
+      # notes put right after the version was raised: the release asks for a run of that very commit
+      - 'CHANGELOG.md'
       - '.github/workflows/webkit.yml'
   schedule:
     - cron: '41 4 * * 1'
