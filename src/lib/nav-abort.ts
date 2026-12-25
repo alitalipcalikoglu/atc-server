@@ -1,7 +1,8 @@
 // When the user moves on to another page before the last one finished loading, the browser
 // stops waiting for that page's data (`__data.json`): the request is cancelled and the server
 // stops its work for it (src/lib/server/page-read.ts). SvelteKit already ignores the old answer;
-// this saves the server producing it. The data of the page being opened is kept, also when it
+// this saves the server producing it. It must not see a failure though: it answers one by loading
+// the page anew from the server, over the one the user went to. The data of the page being opened is kept, also when it
 // was fetched ahead (link preloading).
 
 type Pending = { path: string; controller: AbortController };
@@ -16,6 +17,20 @@ const GIVEN_UP_MS = 2000;
 export function pageOfData(url: URL): string | null {
 	if (!url.pathname.endsWith('/__data.json')) return null;
 	return url.pathname.slice(0, -'/__data.json'.length) || '/';
+}
+
+/**
+ * What a request given up answers: "go to the page you asked about". The navigation or refresh that
+ * waits for it was overtaken and drops it; one that was not (its page fetched ahead and opened
+ * later) asks again.
+ */
+function answerGivenUp(data: URL, path: string): Response {
+	const query = new URLSearchParams(data.search);
+	for (const key of [...query.keys()]) if (key.startsWith('x-sveltekit-')) query.delete(key);
+	const location = path + (query.size ? `?${query}` : '');
+	return new Response(`${JSON.stringify({ type: 'redirect', location })}\n`, {
+		headers: { 'content-type': 'text/sveltekit-data' }
+	});
 }
 
 const samePage = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
@@ -42,7 +57,12 @@ export function trackPageData(win: Window = window): void {
 			: controller.signal;
 		const entry = { path, controller };
 		pending.add(entry);
-		return original(input, { ...init, signal }).finally(() => pending.delete(entry));
+		return original(input, { ...init, signal })
+			.catch((e: unknown) => {
+				if (controller.signal.aborted) return answerGivenUp(url, path);
+				throw e;
+			})
+			.finally(() => pending.delete(entry));
 	};
 }
 

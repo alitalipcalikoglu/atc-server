@@ -52,6 +52,26 @@ describe('page data given up on navigation', () => {
 		expect(signals[1]?.aborted).toBe(false);
 	});
 
+	// found by CI 2026-12-25: SvelteKit loaded the page that had been left over the one gone to
+	it('answers a request given up with its own page, never with a failure', async () => {
+		const { win, fetch } = fakeWindow();
+		fetch.mockImplementation(
+			(_input, init) =>
+				new Promise((_, fail) =>
+					init?.signal?.addEventListener('abort', () => fail(new TypeError('Load failed')))
+				)
+		);
+		trackPageData(win);
+		const left = win.fetch('/backups/__data.json?tab=snapshots&x-sveltekit-invalidated=001');
+		leaveFor('/backups/restores/7');
+		const answer = await left;
+		expect(answer.ok).toBe(true);
+		expect(await answer.text()).toBe('{"type":"redirect","location":"/backups?tab=snapshots"}\n');
+		// one that failed by itself is a failure
+		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+		await expect(win.fetch('/backups/__data.json')).rejects.toThrow('Failed to fetch');
+	});
+
 	it('wraps fetch only once', () => {
 		const { win, fetch } = fakeWindow();
 		trackPageData(win);

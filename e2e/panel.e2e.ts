@@ -180,6 +180,30 @@ test('moving on before a page loaded gives up its data request', async ({ page }
 	expect(errors).toEqual([]);
 });
 
+// found by CI 2026-12-25: the page was reading itself anew when a link was clicked. That request was
+// given up, SvelteKit took it for a failure and loaded the page that had been left once more
+test('a link clicked while the page refreshes leads where it says', async ({ page }) => {
+	await page.goto('/server?tab=services');
+	await page.route('**/server/__data.json*', async (route) => {
+		await new Promise((r) => setTimeout(r, 2000));
+		await route.continue().catch(() => undefined);
+	});
+	const loads: string[] = [];
+	page.on('request', (r) => {
+		if (r.isNavigationRequest()) loads.push(r.url());
+	});
+	const asked = page.waitForRequest('**/server/__data.json*');
+	await page.locator('main').getByRole('button', { name: 'Yenile', exact: true }).first().click();
+	await asked;
+	const nav = await openNav(page);
+	await nav.getByRole('link', { name: 'Docker', exact: true }).click();
+	await expect(page.locator('h1')).toHaveText('Docker');
+	// the old page came back within the time its data takes
+	await page.waitForTimeout(1000);
+	expect(loads).toEqual([]);
+	await expect(page.locator('h1')).toHaveText('Docker');
+});
+
 // a full disk said only "93 %": nothing led to what filled it
 test('the disk tile opens what takes the disk, each part with its page @phone', async ({
 	page
