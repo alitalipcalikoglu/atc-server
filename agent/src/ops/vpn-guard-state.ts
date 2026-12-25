@@ -66,6 +66,8 @@ function parseRule(line: string, path: GuardPath): Rule | null {
 			const iface = widened(value);
 			if (not) rule.notIface = iface ?? value;
 			else if (iface) rule.iface = iface;
+			// it lets the VPN in like one for all, but what it drops is not all
+			else if (value !== '+') rule.partial = true;
 		} else if (not) rule.partial = true;
 		else if (key === '-s') rule.from = value.replace(/\/32$/, '');
 		else if (key === '-p') rule.proto = value;
@@ -94,7 +96,7 @@ function parseRule(line: string, path: GuardPath): Rule | null {
 
 /**
  * An interface name with a `+` at its end stands for all that begin so. `wg+` holds the VPN and
- * nothing from the internet; a shorter one that holds the VPN may hold any: no condition then.
+ * nothing from the internet; a shorter one that holds the VPN may hold any: no name then.
  */
 function widened(iface: string): string | undefined {
 	if (!iface.endsWith('+')) return iface;

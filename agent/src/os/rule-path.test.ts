@@ -90,6 +90,16 @@ describe('the way to the rules of the firewall', () => {
 		expect(host(first(rule))).toBe('set');
 	});
 
+	// security review 2026-12-25: `w+` holds the VPN and a wireless card, not the card to the internet
+	it('does not take a drop for some interfaces for one of all', () => {
+		const bare = UFW.replace('\n-A ufw-user-input -p tcp -m tcp --dport 5432 -j DROP', '');
+		expect(
+			host(`${bare}\n-A ufw-user-input -i w+ -j DROP`.replace('INPUT DROP', 'INPUT ACCEPT'))
+		).toBe('open');
+		expect(host(`${bare}\n-A ufw-user-input -i + -j DROP`)).toBe('set');
+		expect(host(first('-i w+ -j ACCEPT'))).toBe('open');
+	});
+
 	it('takes the condition of the rule that leads to another chain along', () => {
 		const more = (when: string) => `-N mine\n-A mine -p tcp -j ACCEPT\n${first(`${when} -j mine`)}`;
 		expect(host(more('-p tcp -m tcp --dport 5432'))).toBe('open');
