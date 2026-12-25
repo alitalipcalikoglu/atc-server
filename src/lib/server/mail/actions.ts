@@ -1,0 +1,124 @@
+// Form actions and data of the mail page.
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { getDb } from '#lib/server/db/index.js';
+import { listContainers } from '#lib/server/docker.js';
+import { statusFor } from '#lib/server/docker-actions.js';
+import { parseForm } from '#lib/server/forms.js';
+import { domainConflicts, listSites, panelSite } from '#lib/server/sites.js';
+import {
+	isMailAddress,
+	MAIL_PASSWORD_MAX,
+	MAIL_PASSWORD_MIN,
+	mailDomainOf,
+	type MailView
+} from '#lib/mail.js';
+import { isDomain } from '#lib/store.js';
+import * as m from '#lib/paraglide/messages.js';
+import { busyMailPorts, installMail, mailState, removeMail, switchMail } from './service.js';
+import { countAccounts, getMail } from './store.js';
+
+const AREA = 'mail';
+
+export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<MailView> {
+	const s = getMail();
+	const docker = await statusFor(event).catch(() => null);
+	const containers =
+		s?.enabled && docker?.running ? await listContainers(true, false).catch(() => null) : null;
+	const panel = panelSite().domain;
+	return {
+		dockerReady: docker ? docker.installed && docker.running : null,
+		server: s
+			? {
+					hostname: s.hostname,
+					enabled: s.enabled,
+					state: mailState(s.enabled, containers),
+					cert: s.cert
+				}
+			: null,
+		accounts: countAccounts(),
+		busyPorts: s ? [] : await busyMailPorts(),
+		suggestedHost: panel ? `mail.${panel.split('.').slice(-2).join('.')}` : ''
+	};
+}
+
+export async function mailInstallAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const kind = 'mailInstall';
+	const p = await parseForm(
+		event.request,
+		z
+			.object({
+				hostname: z.string().trim().toLowerCase().max(253),
+				address: z.string().trim().toLowerCase().max(254).optional(),
+				password: z.string().max(1000).optional()
+			})
+			.strict()
+	);
+	if (!p.data) return invalid(kind, m.error_form_invalid(), p.fieldErrors);
+	if (getMail()) return invalid(kind, m.mail_error_exists());
+	const { hostname, address = '', password = '' } = p.data;
+	const errors: Record<string, string> = {};
+	if (!isDomain(hostname) || hostname.split('.').length < 3)
+		errors.hostname = m.mail_error_hostname();
+	else if (domainConflicts([hostname], listSites(), undefined, panelSite(), getDb()).length)
+		errors.hostname = m.sites_error_domain_taken({ domains: hostname });
+	// mailboxes an earlier removal kept: the server starts with those
+	const first = countAccounts() === 0;
+	if (first) {
+		if (!isMailAddress(address)) errors.address = m.mail_error_address();
+		else if (mailDomainOf(address) === hostname) errors.address = m.mail_error_address_host();
+		if (password.length < MAIL_PASSWORD_MIN || password.length > MAIL_PASSWORD_MAX)
+			errors.password = m.mail_error_password({ min: MAIL_PASSWORD_MIN, max: MAIL_PASSWORD_MAX });
+	}
+	if (Object.keys(errors).length) return invalid(kind, m.error_form_invalid(), errors);
+	if (!(await statusFor(event).catch(() => null))?.running)
+		return invalid(kind, m.db_error_no_docker());
+	const busy = await busyMailPorts();
+	if (busy.length) return invalid(kind, m.mail_error_ports({ ports: busy.join(', ') }));
+	return guarded(event, AREA, 'install', hostname, async () => ({
+		jobId: (await installMail({ hostname, first: first ? { address, password } : null })).id
+	}));
+}
+
+export async function mailSwitchAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(event.request, z.object({ on: z.enum(['true', 'false']) }).strict());
+	const s = getMail();
+	if (!p.data || !s) return invalid('mailSwitch', m.mail_error_none());
+	const on = p.data.on === 'true';
+	if (on && !s.enabled) {
+		const busy = await busyMailPorts();
+		if (busy.length) return invalid('mailSwitch', m.mail_error_ports({ ports: busy.join(', ') }));
+	}
+	return startAudited(
+		event,
+		AREA,
+		on ? 'start' : 'stop',
+		s.hostname,
+		() => switchMail(on),
+		m.mail_error_busy()
+	);
+}
+
+export async function mailRemoveAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z.object({ removeData: z.enum(['true', 'false']) }).strict()
+	);
+	const s = getMail();
+	if (!p.data || !s) return invalid('mailRemove', m.mail_error_none());
+	const data = p.data.removeData === 'true';
+	return startAudited(
+		event,
+		AREA,
+		'remove',
+		s.hostname,
+		() => removeMail(data),
+		m.mail_error_busy(),
+		{ removeData: data }
+	);
+}

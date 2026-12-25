@@ -1021,3 +1021,40 @@ export const selfSample = sqliteTable('self_sample', {
 	agentCpu: real('agent_cpu'),
 	agentRss: integer('agent_rss')
 });
+
+/** The domains the mail server takes mail for. */
+export const mailDomain = sqliteTable('mail_domain', {
+	domain: text('domain').primaryKey(),
+	createdAt: text('created_at').notNull()
+});
+
+/** The mailboxes. */
+export const mailAccount = sqliteTable(
+	'mail_account',
+	{
+		address: text('address').primaryKey(),
+		domain: text('domain')
+			.notNull()
+			.references(() => mailDomain.domain),
+		/** Argon2id, as the mail server reads it. */
+		passwordHash: text('password_hash').notNull(),
+		/** Null: no limit. */
+		quotaMb: integer('quota_mb'),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [index('mail_account_domain_idx').on(t.domain)]
+);
+
+/** Addresses without a mailbox: their mail goes to `target`. */
+export const mailAlias = sqliteTable(
+	'mail_alias',
+	{
+		source: text('source').primaryKey(),
+		domain: text('domain')
+			.notNull()
+			.references(() => mailDomain.domain),
+		target: text('target').notNull(),
+		createdAt: text('created_at').notNull()
+	},
+	(t) => [index('mail_alias_domain_idx').on(t.domain)]
+);

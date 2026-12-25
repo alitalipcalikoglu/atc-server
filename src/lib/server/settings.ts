@@ -378,6 +378,14 @@ export const settingSchemas = {
 		/** Private DNS on the VPN address. */
 		dns: z.boolean()
 	}),
+	/** The mail server (Posta); absent while there is none. Its mailboxes have tables of their own. */
+	mail: z.object({
+		/** The name other mail servers and mail programs reach it under; its certificate is for it. */
+		hostname: z.string().min(1).max(253),
+		enabled: z.boolean(),
+		/** What the mail server shows; `self`: signed by itself until a real one is there. */
+		cert: z.object({ source: z.enum(['authority', 'self']), notAfter: z.string() }).nullable()
+	}),
 	/** Where self-updates come from. */
 	update_source: z.object({
 		repo: z

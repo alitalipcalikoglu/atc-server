@@ -1,0 +1,167 @@
+// The mail server as a whole: set up, switched on and off, removed. It is one Compose stack of the
+// panel's own (docker-mailserver); without it nothing of this runs, listens or is scheduled.
+import { fake } from '#lib/server/fake.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { stack } from '#lib/server/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { portListening } from '#lib/server/host-ports.js';
+import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { log } from '#lib/server/log.js';
+import { applyCaddy } from '#lib/server/sites.js';
+import {
+	createStack,
+	deleteStack,
+	dropStack,
+	stackJob,
+	STACKS_DIR,
+	updateStack,
+	type StackRow
+} from '#lib/server/stacks.js';
+import { MAIL_STACK } from '#lib/docker.js';
+import { MAIL_PORTS, type MailState } from '#lib/mail.js';
+import * as m from '#lib/paraglide/messages.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { mailCompose, mailFiles } from './files.js';
+import { changeMail, forgetMail, getMail, listAccounts, mailRows, setUpMail } from './store.js';
+
+export const MAIL_JOB = 'mail.server';
+export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
+
+/** How long a start waits for the certificate of a name Caddy was just told of. */
+export const certWait = { ms: 60_000, everyMs: 3000 };
+
+export async function busyMailPorts(): Promise<number[]> {
+	if (fake()) return [];
+	const busy = await Promise.all(MAIL_PORTS.map(portListening));
+	return MAIL_PORTS.filter((_, i) => busy[i]);
+}
+
+export function mailState(
+	enabled: boolean,
+	containers: readonly Pick<DockerContainer, 'composeProject' | 'state' | 'status'>[] | null
+): MailState {
+	if (!enabled) return 'off';
+	if (!containers) return 'unknown';
+	const c = containers.find((x) => x.composeProject === MAIL_STACK);
+	if (c?.state !== 'running') return 'stopped';
+	if (c.status.includes('(unhealthy)')) return 'unhealthy';
+	return c.status.includes('health: starting') ? 'starting' : 'running';
+}
+
+const stackRow = (db: Db): StackRow | undefined =>
+	db.select().from(stack).where(eq(stack.name, MAIL_STACK)).get();
+
+function composeNow(db: Db): string {
+	const s = getMail(db);
+	const first = listAccounts(db)[0];
+	if (!s || !first) throw new Error(m.mail_error_no_account());
+	return mailCompose({
+		hostname: s.hostname,
+		postmaster: first.address,
+		timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+	});
+}
+
+/** Writes the files the mail server reads; it takes them up by itself within seconds. */
+export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	if (fake()) return;
+	const dir = `${STACKS_DIR()}/${MAIL_STACK}/config`;
+	await via.call('fs.mkdir', { path: dir, mode: 0o750 }, { timeoutMs: 20_000 }).catch(() => {
+		// there already; a folder that is really missing fails the write below
+	});
+	for (const [name, content] of Object.entries(mailFiles(mailRows(db))))
+		await via.call(
+			'fs.write',
+			{ path: `${dir}/${name}`, content, encoding: 'utf8', mode: 0o600, createOnly: false },
+			{ timeoutMs: 20_000 }
+		);
+}
+
+/** Brings the certificate Caddy has for the mail server's name; hourly, and at every start. */
+export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	const s = getMail(db);
+	if (!s?.enabled || fake()) return;
+	const { source, notAfter } = await via.call(
+		'mail.cert.sync',
+		{ dir: `${STACKS_DIR()}/${MAIL_STACK}`, domain: s.hostname },
+		{ timeoutMs: 60_000 }
+	);
+	if (source !== s.cert?.source || notAfter !== s.cert.notAfter)
+		changeMail({ cert: { source, notAfter } }, db);
+}
+
+async function start(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
+	await writeMailFiles(db, via);
+	emit(m.mail_step_cert({ host: getMail(db)?.hostname ?? '' }));
+	// a name whose certificate cannot be had must not keep the mail server from starting
+	await applyCaddy(db).catch((err: unknown) =>
+		log.warn({ err }, 'caddy not told of the mail name')
+	);
+	await syncMailCert(db, via);
+	const until = Date.now() + (fake() ? 0 : certWait.ms);
+	while (getMail(db)?.cert?.source === 'self' && Date.now() < until) {
+		await sleep(certWait.everyMs);
+		await syncMailCert(db, via);
+	}
+	if (getMail(db)?.cert?.source === 'self') emit(m.mail_step_cert_self());
+	await follow(stackJob(row, 'up', false, via), emit);
+}
+
+const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job =>
+	startJob(
+		MAIL_JOB,
+		async (emit) => {
+			await run(emit);
+			return { ok: true };
+		},
+		{ exclusive: true }
+	);
+
+/** Makes the mail server and starts it; what could not be made is taken back before this throws. */
+export async function installMail(
+	input: Parameters<typeof setUpMail>[0],
+	db: Db = getDb(),
+	via: AgentLike = agent
+): Promise<Job> {
+	await setUpMail(input, db);
+	let row: StackRow | undefined;
+	try {
+		row = await createStack(MAIL_STACK, composeNow(db), undefined, via);
+		const made = row;
+		return work((emit) => start(made, emit, db, via));
+	} catch (e) {
+		if (row) await dropStack(row, via);
+		// the mailboxes an earlier removal kept stay; the one just made goes with the setting
+		forgetMail(input.first !== null, db);
+		throw e;
+	}
+}
+
+export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent): Job {
+	const row = stackRow(db);
+	if (!row) throw new Error(m.mail_error_none());
+	return work(async (emit) => {
+		if (on) {
+			changeMail({ enabled: true }, db);
+			// the file of this version of the panel: it may bring a newer mail server
+			await updateStack(row, composeNow(db), undefined, via);
+			await start(row, emit, db, via);
+			return;
+		}
+		await follow(stackJob(row, 'down', false, via), emit);
+		changeMail({ enabled: false }, db);
+		await applyCaddy(db);
+	});
+}
+
+/** Removes the mail server; the mailboxes and their mail only with `data`. */
+export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = agent): Job {
+	const row = stackRow(db);
+	return work(async (emit) => {
+		if (row) await follow(deleteStack(row, data, { via }), emit);
+		forgetMail(data, db);
+		await applyCaddy(db);
+	});
+}

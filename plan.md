@@ -399,3 +399,19 @@ Faz dışında, sahibinin kararını bekleyen 8 madde vardır (uzun dayanıklıl
 | 104 | Kesintisiz uygulama dağıtımı | Yeni sürüm geçici bir portta yedek kopya olarak açılıp denetlenir; ziyaretçiler ona geçer, asıl süreç kendi portunda yenilenir, sonra geri dönülür. Bozuk sürüm çalışan uygulamaya hiç dokunmaz. Uygulama başına ayardır. |
 | 105 | Derlenen statik siteler | Statik site kaynağından kurulum ve derleme adımlarıyla üretilir; çıktı klasörünü Caddy sunar, sürekli çalışan süreç kalmaz. |
 | 106 | Önbellek yönetimi | Site başına önbellek kuralları ve önbelleği temizleme. |
+
+## Posta sunucusu: Faz 107–113 (2026-12-25, sahibi onayladı)
+
+Panelde isteğe bağlı bir **Posta** bölümü. Altında docker-mailserver çalışır; panel kurar ve yönetir. Kurulmayan sunucuda hiçbir kapsayıcı, port ya da zamanlanmış iş yoktur. Araştırma: `docs/research/mail-server.md`.
+
+Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da aktarma hizmetiyle; DNS kayıtlarını onayla Cloudflare'e panel yazar, başka DNS'te gösterir; web posta hazır bir uygulamadır ve isteğe bağlıdır; ölçek birkaç alan adı ve 50'ye kadar kutu; virüs taraması varsayılan olarak kapalıdır.
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 107 | Kurulum, açma ve kapatma | Posta sayfası; bellek, disk ve port ön denetimi; sunucu adı ve sertifikası; kur, durdur, başlat, kaldır (kutular saklanır ya da silinir). Kapalıyken sunucuda posta süreci ve açık posta portu yoktur. |
+| 108 | Alan adları, kutular, takma adlar | Alan adı, kutu, parola, kota ve takma ad ekranları; DKIM anahtarı alan adıyla üretilir; telefon ve bilgisayar için bağlantı bilgileri. Değişiklik yeniden başlatmadan uygulanır. |
+| 109 | DNS ve kimlik doğrulama | MX, SPF, DKIM, DMARC, TLS-RPT, MTA-STS ve otomatik kurulum kayıtları; Cloudflare'e onayla yazma, var olan SPF ile birleştirme, her kaydın durumu. |
+| 110 | Gönderim | Doğrudan ya da aktarma hizmeti; deneme postası; kuyruk; uygulamaların posta göndermesi için hazır değerler. |
+| 111 | Teslim puanı | 100 üzerinden puan; PTR, sunucu adı, giden 25, TLS, kara liste, DNS; her eksiğin nedeni ve düzeltme adımı; gelen DMARC raporlarının özeti. |
+| 112 | Web posta | Roundcube, isteğe bağlı, kendi adresinde, tek tıkla açılır ve kapanır. |
+| 113 | İzleme, yedek, gerçek deneme | Kutular yedeğe girer ve geri yüklenir; ani gönderim artışı, dolan kutu, biten sertifika ve duran sunucu bildirimi; kaba kuvvet koruması; sahibinin sunucusunda gerçek alan adıyla uçtan uca deneme; belgeler. |

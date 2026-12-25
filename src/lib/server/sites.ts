@@ -191,6 +191,12 @@ export function panelSite(
 }
 
 /** A domain may belong to one site only, and never to the panel. */
+/** The mail server's name; `on`: only while it is switched on. */
+function mailHost(db: Db | undefined, on = false): string | undefined {
+	const s = getSetting('mail', db);
+	return s && (s.enabled || !on) ? s.hostname : undefined;
+}
+
 export function domainConflicts(
 	domains: string[],
 	rows: SiteRow[],
@@ -203,6 +209,8 @@ export function domainConflicts(
 	const twin =
 		panel.twin === undefined ? panelTwin(panel.domain, panelRouting(db).canonical) : panel.twin;
 	if (twin) taken.set(twin, 'panel');
+	const mail = mailHost(db);
+	if (mail) taken.set(mail, 'mail');
 	for (const r of rows) if (r.id !== exceptId) for (const d of parseDomains(r)) taken.set(d, r.id);
 	return domains.filter((d) => taken.has(d));
 }
@@ -499,6 +507,7 @@ export function buildCaddyConfig(
 			trusted: trustedRanges(db),
 			proven: provenProxies(db),
 			uploaded: uploadedFor(db),
+			mail: mailHost(db, true),
 			...caddyOptions(db)
 		}
 	);
@@ -759,6 +768,7 @@ export function servedNames(db: Db = getDb(), panel: PanelSite = panelSite()): s
 	return [
 		...(panel.domain ? [panel.domain] : []),
 		...(twin ? [twin] : []),
+		...[mailHost(db, true) ?? []].flat(),
 		...listSites(db)
 			.filter((r) => r.enabled)
 			.flatMap(parseDomains)

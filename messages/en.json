@@ -6714,5 +6714,101 @@
 	"sitecache_error_no_zone": "None of the site's names is in a zone the token sees; wildcard names cannot be cleared on their own.",
 	"sitecache_error_refused": "Cloudflare did not accept the clearing: {error}. The token needs the Zone › Cache Purge › Purge permission.",
 	"security_place_any": "Anywhere",
-	"security_place_on": "{place} (interface {iface})"
+	"security_place_on": "{place} (interface {iface})",
+	"nav_mail": "Mail",
+	"docker_stack_error_mail": "This stack belongs to the mail server; it is managed on the Mail page",
+	"mail_page_desc": "Mailboxes at your own domain: sending, receiving, reading on phones and computers",
+	"mail_install_title": "No mail server is set up",
+	"mail_install_desc": "Optional. Until it is set up, nothing runs for mail on this server. Once set up it uses about 160 MB of memory when idle and 1 GB of disk; you can switch it off or remove it at any time.",
+	"mail_install": "Set up a mail server…",
+	"mail_install_dialog_title": "Set up a mail server",
+	"mail_install_dialog_desc": "The panel downloads and starts the docker-mailserver container; ports 25, 465, 587 and 993 open to the internet.",
+	"mail_install_submit": "Set up and start",
+	"mail_install_kept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} mailbox was kept from the earlier set-up; the server starts with it.",
+				"countPlural=*": "{count} mailboxes were kept from the earlier set-up; the server starts with them."
+			}
+		}
+	],
+	"mail_hostname": "Mail name of the server",
+	"mail_hostname_help": "For example mail.yourdomain.com. The name must point at this server and must not be used by a site.",
+	"mail_address": "First mail address",
+	"mail_address_help": "For example name@yourdomain.com. Notices of the server arrive in this mailbox too.",
+	"mail_password": "Password of the mailbox",
+	"mail_password_help": "At least {min} characters. The panel does not keep the password, only its hash.",
+	"mail_busy_ports_title": "The mail ports are in use",
+	"mail_busy_ports": "Another program uses these ports: {ports}. Stop it before the set-up; on Ubuntu this is mostly the Postfix service.",
+	"mail_server_title": "Mail server",
+	"mail_server_desc": "Switching it off removes the container and closes the ports; mailboxes and mail stay.",
+	"mail_enabled": "Mail server on",
+	"mail_enabled_desc": "While it is off no mail is received; sending servers try again for a few days.",
+	"mail_state": "State",
+	"mail_state_off": "Off",
+	"mail_state_running": "Running",
+	"mail_state_starting": "Starting",
+	"mail_state_unhealthy": "Running, but a part of it does not answer",
+	"mail_state_stopped": "Stopped",
+	"mail_state_unknown": "Docker did not answer",
+	"mail_accounts": "Mailboxes",
+	"mail_cert": "Certificate",
+	"mail_cert_authority": "Valid until {date}",
+	"mail_cert_self": "Temporary, self-signed",
+	"mail_cert_none": "None yet",
+	"mail_cert_self_title": "No real certificate yet",
+	"mail_cert_self_desc": "Mail travels encrypted, but phones and computers warn. The name {host} must point at this server and port 80 must be open from the internet. The panel looks again every hour.",
+	"mail_stopped_title": "The mail server is not running",
+	"mail_stopped_desc": "It should be on, but its container has stopped. Start it again; if that fails, look at its log on the Docker page.",
+	"mail_restart": "Start again…",
+	"mail_on_title": "Switch the mail server on?",
+	"mail_on_desc": "The container is started and the mail ports open to the internet.",
+	"mail_on_submit": "Switch on",
+	"mail_off_title": "Switch the mail server off?",
+	"mail_off_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} mailbox can neither receive nor send mail. Mailboxes and mail are not deleted.",
+				"countPlural=*": "{count} mailboxes can neither receive nor send mail. Mailboxes and mail are not deleted."
+			}
+		}
+	],
+	"mail_off_submit": "Switch off",
+	"mail_remove_row": "Remove the mail server",
+	"mail_remove_row_desc": "The container and the settings are deleted; you can choose to keep the mailboxes.",
+	"mail_remove": "Remove…",
+	"mail_remove_title": "Remove the mail server?",
+	"mail_remove_desc": "{host} stops receiving and sending mail; the settings of the server are deleted.",
+	"mail_remove_data": "Delete the mailboxes and all their mail too",
+	"mail_remove_data_on": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} mailbox and all the mail in it are deleted for good.",
+				"countPlural=*": "{count} mailboxes and all the mail in them are deleted for good."
+			}
+		}
+	],
+	"mail_remove_data_off": "Mailboxes and mail are kept; they come back when you set it up again.",
+	"mail_remove_submit": "Remove",
+	"mail_job_install": "Setting up the mail server",
+	"mail_job_start": "Switching the mail server on",
+	"mail_job_stop": "Switching the mail server off",
+	"mail_job_remove": "Removing the mail server",
+	"mail_step_cert": "Getting a certificate for {host}…",
+	"mail_step_cert_self": "No real certificate yet; going on with a temporary one signed by the server itself.",
+	"mail_error_exists": "A mail server is already set up",
+	"mail_error_none": "No mail server is set up",
+	"mail_error_busy": "Work on the mail server is under way; wait for it to end",
+	"mail_error_no_account": "The mail server needs at least one mailbox",
+	"mail_error_hostname": "Enter a full name with a subdomain (e.g. mail.yourdomain.com)",
+	"mail_error_address": "Enter a valid mail address; letters, digits, dots, hyphens and underscores are allowed",
+	"mail_error_address_host": "The mail address must end with your domain, not with the mail name of the server",
+	"mail_error_password": "Enter a password of {min} to {max} characters",
+	"mail_error_ports": "These ports are held by another program: {ports}. Stop it first."
 }

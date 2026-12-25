@@ -18,6 +18,7 @@ export const PAGES: Record<string, (s: Samples) => string> = {
 	'/databases/[id]': (s) => `/databases/${s.database}`,
 	'/docker': () => '/docker',
 	'/docker/[id]': () => '/docker/c0ffee000001',
+	'/mail': () => '/mail',
 	'/notifications': () => '/notifications',
 	'/security': () => '/security',
 	'/server': () => '/server',

@@ -18,6 +18,7 @@
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import MailIcon from '@lucide/svelte/icons/mail';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
@@ -53,6 +54,7 @@
 		{ label: m.nav_docker, icon: ContainerIcon, path: '/docker' },
 		{ label: m.nav_store, icon: StoreIcon, path: '/store' },
 		{ label: m.nav_databases, icon: DatabaseIcon, path: '/databases' },
+		{ label: m.nav_mail, icon: MailIcon, path: '/mail' },
 		{ label: m.nav_security, icon: ShieldIcon, path: '/security' },
 		{ label: m.nav_backups, icon: HardDriveIcon, path: '/backups' },
 		{ label: m.nav_notifications, icon: BellIcon, path: '/notifications' },

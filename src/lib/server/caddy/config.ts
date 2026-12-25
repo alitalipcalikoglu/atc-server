@@ -757,7 +757,8 @@ export function generateCaddyConfig(
 		proven = null,
 		uploaded = () => false,
 		email,
-		headers = []
+		headers = [],
+		mail
 	}: {
 		/** Addresses of the proxies in front of this server. */
 		trusted?: readonly string[];
@@ -772,6 +773,8 @@ export function generateCaddyConfig(
 		email?: string;
 		/** Request header names with `_` or `.` that are passed on. */
 		headers?: readonly string[];
+		/** The mail server's name: it has no page, Caddy keeps its certificate. */
+		mail?: string;
 	} = {}
 ): Record<string, unknown> {
 	const active = sites.filter((s) => s.enabled);
@@ -829,6 +832,14 @@ export function generateCaddyConfig(
 			}
 		);
 
+	if (mail)
+		routes.unshift({
+			'@id': 'mail',
+			match: [{ host: [mail] }],
+			handle: [NOT_FOUND],
+			terminal: true
+		});
+
 	const prove = proven && proven.ranges.length > 0 && proven.cas.length > 0 ? proven : null;
 	// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
 	// any site, its address list or the panel sees it (a certificate order is answered by Caddy
@@ -842,7 +853,10 @@ export function generateCaddyConfig(
 		});
 
 	const anyTls =
-		(panel.domain && panel.tls) || ownTls !== null || active.some((s) => s.tls === 'auto');
+		(panel.domain && panel.tls) ||
+		ownTls !== null ||
+		mail !== undefined ||
+		active.some((s) => s.tls === 'auto');
 	const skip = [
 		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
 		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains),
@@ -911,6 +925,7 @@ export function generateCaddyConfig(
 	const loadedNames = [
 		...new Set([
 			...(panel.domain && panel.tls && uploaded(panel.domain) ? [panel.domain] : []),
+			...(mail && uploaded(mail) ? [mail] : []),
 			...active
 				.filter((s) => s.tls === 'auto')
 				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert || uploaded(d)))

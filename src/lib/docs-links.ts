@@ -12,6 +12,7 @@ export const DOCS = {
 	security: 'guvenlik.md',
 	sites: 'siteler.md',
 	databases: 'veritabanlari.md',
+	mail: 'posta.md',
 	monitoring: 'izleme-ve-gorevler.md',
 	server: 'sunucu.md'
 } as const;

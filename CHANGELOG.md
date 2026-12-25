@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.64.0] - 2026-12-25
+
+### Eklenenler
+
+- **Posta sunucusu (ilk bölüm).** Yeni **Posta** sayfası, isteğe bağlı bir posta sunucusunu (docker-mailserver) kurar, açar, kapatır ve kaldırır. Kurulmayan sunucuda posta için hiçbir şey çalışmaz ve hiçbir port açılmaz. Sertifikayı panel alır ve yeniler; gerçek sertifika gelene kadar sunucu geçici bir sertifikayla çalışır. Kaldırırken posta kutularını saklayabilirsiniz. Alan adı, kutu ve takma ad yönetimi, DNS kayıtları ve teslim puanı sonraki sürümlerde gelecek. Ayrıntı: `docs/posta.md`.
+
 ## [1.63.2] - 2026-12-25
 
 ### Düzeltilenler

@@ -17,7 +17,7 @@ import {
 	StackError,
 	updateStack
 } from '#lib/server/stacks.js';
-import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
+import { MAIL_STACK, STACK_NAME, STACK_VERBS } from '#lib/docker.js';
 import { getInstall, removeInstall, storeWorkRunning } from '#lib/server/store/store.js';
 import { needHeavyPlace } from '#lib/server/jobs.js';
 import { BusyError } from '#lib/server/busy.js';
@@ -55,6 +55,8 @@ export async function createStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name, compose } = parsed.data;
 	if (!nameField.safeParse(name).success)
 		return invalid('createStack', m.docker_error_invalid(), { name: m.docker_stack_error_name() });
+	if (name === MAIL_STACK)
+		return invalid('createStack', m.docker_error_invalid(), { name: m.docker_stack_error_mail() });
 	let row;
 	try {
 		// before anything is written: a job that cannot start would leave a stack that never ran
@@ -89,6 +91,7 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 			compose: m.docker_stack_error_compose_empty()
 		});
 	const { name, compose } = parsed.data;
+	if (name === MAIL_STACK) return invalid('updateStack', m.docker_stack_error_mail());
 	if (storeWorkRunning(name)) return invalid('updateStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
@@ -124,6 +127,7 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	// an install or update of the store that is at work on this stack: a second hand on it made
 	// the update fail after it had written its file, and its way back with it (audit 2026-12-23)
+	if (name === MAIL_STACK) return invalid('stackVerb', m.docker_stack_error_mail());
 	if (storeWorkRunning(name)) return invalid('stackVerb', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
@@ -158,6 +162,7 @@ export async function deleteStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	const forget = parsed.data.forget === '1';
+	if (name === MAIL_STACK) return invalid('deleteStack', m.docker_stack_error_mail());
 	if (storeWorkRunning(name)) return invalid('deleteStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);

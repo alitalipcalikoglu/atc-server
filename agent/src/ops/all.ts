@@ -17,6 +17,7 @@ import './git.ts';
 import './host-settings.ts';
 import './jobs.ts';
 import './logs.ts';
+import './mail.ts';
 import './panel.ts';
 import './pm2.ts';
 import './quota.ts';

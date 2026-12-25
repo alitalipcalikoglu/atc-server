@@ -83,6 +83,7 @@ test('every page of the menu says in a line under its title what it holds', asyn
 		'/server',
 		'/sites',
 		'/uptime',
+		'/mail',
 		'/apps',
 		'/docker',
 		'/store',

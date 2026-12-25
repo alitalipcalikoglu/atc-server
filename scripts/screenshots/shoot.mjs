@@ -101,6 +101,8 @@ const SHOTS = [
 		'/store?tab=templates',
 		['uptime-kuma için işlemler', 'menuitem:Yeni sürümü incele…']
 	],
+	['posta', 'Posta', '/mail'],
+	['posta-kur', 'Posta › Kur', '/mail', 'Posta sunucusu kur…'],
 	['veritabanlari', 'Veritabanları', '/databases'],
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],
 	['veritabani-ayarlar', 'Veritabanı › Ayarlar', '/databases/blog-verisi?tab=settings'],

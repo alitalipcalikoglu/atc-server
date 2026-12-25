@@ -11,6 +11,7 @@ export const REFRESH = {
 	site: 'atc:site',
 	docker: 'atc:docker',
 	store: 'atc:store',
+	mail: 'atc:mail',
 	container: 'atc:container',
 	databases: 'atc:databases',
 	database: 'atc:database',

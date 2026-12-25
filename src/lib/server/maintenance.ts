@@ -44,6 +44,7 @@ import {
 } from '#lib/server/maintenance-settings.js';
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
 import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
+import { syncMailCert } from '#lib/server/mail/service.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { runSteps } from '#lib/server/steps.js';
 import {
@@ -422,6 +423,8 @@ export function registerMaintenance(db: Db = getDb()): void {
 	schedule('maintenance.prune', dailyCron(getNightly(db).maintenance), () =>
 		runSteps(nightlySteps())
 	);
+	// the mail server reads its own copy of the certificate Caddy renews
+	schedule('mail.cert', '17 * * * *', () => syncMailCert(db), { light: true });
 	// between two nights too: sizes only, and nothing is said while the agent is away
 	schedule(
 		'logs.size',

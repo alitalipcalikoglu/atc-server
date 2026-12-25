@@ -69,6 +69,7 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 		}
 	},
 	{ path: '/databases', label: m.nav_databases },
+	{ path: '/mail', label: m.nav_mail },
 	{ path: '/security', label: m.nav_security, tabs: security },
 	{ path: '/backups', label: m.nav_backups, tabs: backups },
 	{ path: '/notifications', label: m.nav_notifications, tabs: notifications },

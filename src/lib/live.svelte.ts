@@ -31,6 +31,7 @@ const CONTAINER_SCOPES: RefreshScope[] = [
 	'docker',
 	'container',
 	'store',
+	'mail',
 	'databases',
 	'database',
 	'home'

@@ -167,11 +167,17 @@ async function changeAddress(
 	if (!moved && !rerouted) return { origin, changed: false, saved: false };
 	if (
 		domain &&
-		domainConflicts([domain, ...(twin ? [twin] : [])], listSites(db), undefined, {
-			...current,
-			domain: null,
-			twin: null
-		}).length
+		domainConflicts(
+			[domain, ...(twin ? [twin] : [])],
+			listSites(db),
+			undefined,
+			{
+				...current,
+				domain: null,
+				twin: null
+			},
+			db
+		).length
 	)
 		throw new SiteError('domain', 'domain belongs to a site');
 	const next: PanelSite = {

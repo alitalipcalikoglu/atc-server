@@ -484,6 +484,13 @@
       "when": 1798217880169,
       "tag": "0068_session_other_ip",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1798225795731,
+      "tag": "0069_mail",
+      "breakpoints": true
     }
   ]
 }

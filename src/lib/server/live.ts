@@ -179,6 +179,7 @@ const AREA_SCOPES: Record<AuditArea, RefreshScope[]> = {
 	apps: ['apps', 'app', 'uptime', 'home'],
 	store: ['store', 'docker', 'container', 'home'],
 	docker: ['docker', 'container', 'store', 'databases', 'database', 'home'],
+	mail: ['mail'],
 	databases: ['databases', 'database', 'home'],
 	security: ['security', 'home'],
 	backups: ['backups', 'home'],
