@@ -297,7 +297,7 @@ BUILD_SECONDS="${ATC_BUILD_SECONDS:-3600}"
 # swap file for as long as the build runs. Not in a container: swap is not a container's to manage.
 BUILD_MB=1536
 # below this an update is not begun where no swap can be made (agent/src/memory-guard.ts)
-UPDATE_MIN_MB=1024
+UPDATE_MIN_MB=1792
 mem_free_mb() { # memory and swap that can be had, in MB
 	# in a container meminfo is that of the machine it lies on: its own limit is in the control group
 	# (agent/src/os/memory.ts reads it the same way)

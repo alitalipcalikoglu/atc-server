@@ -317,7 +317,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 				'bash',
 				[
 					'-c',
-					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\nUPDATE_MIN_MB=1024\nAPP_DIR=${dir}/app\ndie() { echo "DIE $*"; exit 7; }\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
+					`set -euo pipefail\nlog() { echo "LOG $*"; }\nBUILD_SWAP=""\nBUILD_MB=1536\nUPDATE_MIN_MB=1792\nAPP_DIR=${dir}/app\ndie() { echo "DIE $*"; exit 7; }\n${fn('swap_off')}\n${fn('mem_free_mb')}\n${fn('build_swap')}\nbuild_swap "$0"\necho "SWAP=$BUILD_SWAP"\nswap_off\necho "AFTER=$BUILD_SWAP"`,
 					file
 				],
 				{
@@ -353,7 +353,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 		assert.match(run({ IN_CONTAINER: '0' }).out, /LOG uyarı: bellek dar \(492 MB boş\)/);
 		writeFileSync(join(dir, 'app/current'), '');
 		const notBegun = run({ IN_CONTAINER: '0' });
-		assert.match(notBegun.out, /DIE güncelleme başlatılmadı: 492 MB bellek boş, en az 1024 MB/);
+		assert.match(notBegun.out, /DIE güncelleme başlatılmadı: 492 MB bellek boş, en az 1792 MB/);
 		assert.deepEqual(notBegun.calls, []);
 		rmSync(join(dir, 'app/current'));
 		rmSync(join(dir, 'cgroup'), { recursive: true });

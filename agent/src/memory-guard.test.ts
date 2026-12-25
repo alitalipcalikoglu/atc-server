@@ -59,10 +59,10 @@ const update = {
 it('does not begin an update of the panel on a server at its limit', async () => {
 	await expect(guardMemory('panel.update.start', update, server({}))).rejects.toMatchObject({
 		code: 'no_memory',
-		detail: { memory: { free: 500 * MB, need: 1024 * MB, total: 8 * GB } }
+		detail: { memory: { free: 500 * MB, need: 1792 * MB, total: 8 * GB } }
 	});
 	// swap counts; the installer makes some where it may; going back builds nothing
-	await guardMemory('panel.update.start', update, server({ swapFreeBytes: GB }));
+	await guardMemory('panel.update.start', update, server({ swapFreeBytes: 2 * GB }));
 	await guardMemory('panel.update.start', update, server({ limited: false }));
 	const back = { source: { kind: 'release', path: '/opt/atc-server/releases/1' } } as never;
 	await guardMemory('panel.update.start', back, server({ availableBytes: 0 }));

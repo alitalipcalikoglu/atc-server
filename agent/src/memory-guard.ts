@@ -11,8 +11,11 @@ const MB = 1024 ** 2;
 const share = (total: number, part: number, low: number, high: number): number =>
 	Math.min(Math.max(total * part, low * MB), high * MB);
 
-/** The panel's own build takes about 700 MB beside everything that runs; as in install.sh. */
-export const UPDATE_BYTES = 1024 * MB;
+/**
+ * The panel's own build, measured on a server of 8 GB without swap: 1.65 GB at its peak (with little
+ * memory and swap it makes do with 700 MB). As in install.sh.
+ */
+export const UPDATE_BYTES = 1792 * MB;
 /** Building an app or an image: small servers build small apps, so it goes by their size. */
 export const buildBytes = (total: number): number => share(total, 0.08, 96, 640);
 /** Containers that start. */
