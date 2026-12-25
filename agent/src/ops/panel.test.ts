@@ -12,7 +12,8 @@ import {
 	patchEnvText,
 	pm2Release,
 	releaseInUse,
-	updateArgs
+	updateArgs,
+	updateLogLines
 } from './panel.ts';
 
 const sample = `# ATC Server panel. Written by \`npm run setup\`.
@@ -120,6 +121,18 @@ describe('releases in use', () => {
 		} finally {
 			rmSync(app, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('the log of an update', () => {
+	it('is text without the colour codes of the installer, its last 80 lines', () => {
+		expect(updateLogLines('\u001b[1;34m==>\u001b[0m Paketler\n\nok\n')).toEqual([
+			'==> Paketler',
+			'ok'
+		]);
+		expect(updateLogLines(Array.from({ length: 100 }, (_, i) => `l${i}`).join('\n'))).toHaveLength(
+			80
+		);
 	});
 });
 

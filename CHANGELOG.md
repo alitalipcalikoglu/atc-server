@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.67.2] - 2026-12-26
+
+### Düzeltilenler
+
+- **Yığın listesinde eksik servis adları.** Sekizden çok Docker yığını olan sunucuda panel yeniden başladıktan sonra bazı yığınların servisleri boş görünüyordu.
+- **Okunamayan compose dosyası.** Dosya okunamadığında düzenleme penceresi hiçbir uyarı vermeden boş açılıyordu; artık okunamadığını söyler.
+- **Güncelleme günlüğü.** Pencerede renk kodları görünmez; satırların saati sunucunun saat dilimindedir.
+
 ## [1.67.1] - 2026-12-26
 
 ### Düzeltilenler

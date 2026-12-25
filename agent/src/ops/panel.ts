@@ -13,6 +13,7 @@ import {
 	realpath
 } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
+import { stripVTControlCharacters } from 'node:util';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
@@ -275,10 +276,14 @@ defineOp('panel.update.start', async ({ source }) => {
 	return { ok: true as const, id };
 });
 
+/** The last lines of an update's log. The installer colours its headings for a terminal. */
+export const updateLogLines = (text: string): string[] =>
+	stripVTControlCharacters(text).split('\n').filter(Boolean).slice(-80);
+
 defineOp('panel.update.status', async ({ id }) => {
 	const j = await updateState(id);
 	const logText = await readFile(`${UPDATE_LOG_DIR}/update-${id}.log`, 'utf8').catch(() => '');
-	const lines = logText.split('\n').filter(Boolean).slice(-80);
+	const lines = updateLogLines(logText);
 	if (!j)
 		return {
 			id,

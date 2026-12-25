@@ -2322,6 +2322,7 @@
 	"docker_stack_down_submit": "Stop",
 	"docker_stack_restart_submit": "Restart",
 	"docker_stack_verb_desc": "Services: {services}. The output streams in the job dialog.",
+	"docker_stack_verb_desc_plain": "The output is shown in the job window.",
 	"docker_stack_down_desc": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

@@ -550,7 +550,9 @@
 			? m.docker_stack_down_desc({ count: st.containers.length })
 			: verb === 'update'
 				? m.docker_stack_update_desc()
-				: m.docker_stack_verb_desc({ services: st.services.join(', ') })}
+				: st.services.length
+					? m.docker_stack_verb_desc({ services: st.services.join(', ') })
+					: m.docker_stack_verb_desc_plain()}
 		action={act('stackVerb')}
 		fields={{ name: st.name, verb }}
 		submitLabel={verbSubmits[verb]()}

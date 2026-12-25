@@ -1842,6 +1842,7 @@
 	"docker_stack_down_submit": "Durdur",
 	"docker_stack_restart_submit": "Yeniden başlat",
 	"docker_stack_verb_desc": "Servisler: {services}. Çıktı iş penceresinde akar.",
+	"docker_stack_verb_desc_plain": "Çıktı iş penceresinde akar.",
 	"docker_stack_down_desc": "{count} kapsayıcı durdurulup silinir; adlandırılmış birimler ve dosya korunur. Başlat ile geri gelir.",
 	"docker_stack_delete_title": "{name} yığını silinsin mi?",
 	"docker_stack_delete_desc": "{count} kapsayıcı durdurulup silinir, compose dosyası ve dizini kaldırılır.",

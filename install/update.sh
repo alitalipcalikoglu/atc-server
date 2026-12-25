@@ -411,7 +411,7 @@ state() { # state <status> <phase> [error]
 		"$ID" "$1" "$2" "$PREV" "${RELEASE:-}" "$(printf '%s' "${3:-}" | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.dumps(s) if s else "null")')" \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
-log() { printf '%s ==> %s\n' "$(date -u +%H:%M:%S)" "$*"; }
+log() { printf '%s ==> %s\n' "$(date +%H:%M:%S)" "$*"; }
 fail() { log "HATA: $*"; state failed "$PHASE" "$*"; exit 1; }
 port() { sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1; }
 health() { # health <expected version> [deep: the agent of that version and Caddy answer too]
