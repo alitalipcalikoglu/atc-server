@@ -2,6 +2,29 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.63.0] - 2026-12-25
+
+### Eklenenler
+
+- **Kesintisiz dağıtım.** Uygulamanın **Dağıtım** sekmesinden açılır. Yeni sürüm geçici bir kapıda ayağa kalkar ve sağlık denetiminden geçer; ziyaretçiler ancak ondan sonra ona geçer. Bozuk bir sürüm çalışan uygulamaya hiç dokunmaz. Ayar uygulama başınadır, varsayılan olarak kapalıdır ve sağlık denetimi ister.
+- **Derlenen statik siteler.** Astro, Vite, Hugo benzeri bir projeyi panel artık kaynağından derleyip yayımlar. Komutlar siteye özel, yetkisiz bir hesapla çalışır; yalnızca çıktı klasörü sunulur ve geride çalışan bir süreç kalmaz.
+- **Önbellek yönetimi.** Sitenin yeni **Önbellek** sekmesinde dosyaların tarayıcılarda ne kadar saklanacağı yola göre belirlenir. Cloudflare önbelleği yalnızca o sitenin adları için, elle ya da her dağıtımdan sonra kendiliğinden temizlenebilir (token'a **Cache Purge** izni gerekir).
+- **Docker'ı mağazadan kurma.** Docker kurulu değilken uygulama mağazası artık kurulumu kendisi önerir ve yapar.
+- **Panelin yetkisi belgelendi.** Panelin sunucuda root olarak neler yapabildiği ve bunun sınırı `docs/guvenlik.md` belgesinde anlatılır.
+
+### Güvenlik
+
+- **Yalnız VPN'e açık portların denetimi.** Kurallar artık paketin izlediği yolla ve her IP sürümü için ayrı okunur. Koşulu okunamayan bir izin kuralı açık sayılır, okunamayan bir zincir "bilinmiyor" olarak gösterilir.
+
+### Düzeltilenler
+
+- **Giriş sayfasına geri dönme.** Panelin adı hem IPv4 hem IPv6 adresine çıkıyorsa ve panel düz http ile açılıyorsa, tarayıcı adres türünü değiştirdiğinde oturum hemen kapanıyor, giriş yapmak bile yetmeyebiliyordu. İkisinden de birer kez giriş yaptığınızda oturum artık her iki adreste geçerlidir.
+- **Mağazada başarısız kurulum.** Kurulum başarısız olduğunda bile pencere "kuruldu" yazabiliyordu. Artık sonucu söyler.
+- **İmaj indirme.** İmaj deposu geçici olarak meşgul olduğunda indirme hemen başarısız sayılıyordu; artık kısa aralarla yeniden denenir.
+- **"Kaydırma duraklatıldı" yazısı.** Hızlı akan bir günlükte kimse kaydırmadan görünüyordu.
+- **Sayfadan çıkarken hata.** Sayfa kapanırken yarım kalan bir istek hata gibi gösterilebiliyor ya da çıkılan sayfaya geri götürebiliyordu.
+- **Güvenlik duvarı tablosu.** Kaynak ve arayüz adları artık Türkçe yazılır.
+
 ## [1.62.31] - 2026-12-25
 
 ### Güvenlik

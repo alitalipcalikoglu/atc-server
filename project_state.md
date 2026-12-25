@@ -125,6 +125,7 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 
 ## Karar kaydı
 
+- 2026-12-25 — Faz 104–106 ve canlı denemede bulunanlar 1.63.0 olarak çıkar. Deneme makinesi `atc-canli` (Ubuntu 26.04) her sürümde panelinden güncellenir.
 - 2026-12-25 — Önbellek kararları: Caddy kopya tutmaz, ek modül kurulmaz; kurallar `Cache-Control` başlığıdır ve yalnız kendi başlığını ya da çerez göndermeyen başarılı yanıtlara eklenir. Temizleme Cloudflare'de site adlarıyla yapılır (bütün planlarda var), bölgenin tamamı temizlenmez.
 - 2026-12-25 — Sahibinin kararı: kesintisiz uygulama dağıtımı (Faz 104), derlenen statik siteler (Faz 105), önbellek yönetimi (Faz 106) ve panelin root yetkisinin belgelenmesi yapılacak. Hazır derlenmiş sürüm arşivi ve Node dışı proje desteği yapılmayacak. GitHub'dan bağımsızlık açık kaldı. Root yetkisi `docs/guvenlik.md` "Panelin yetkisi" bölümünde.
 - 2026-12-25 — Docker kurulu olmayan yeni sunucuda mağaza uygulamaları sunuyor, kurulum 500 ile bitiyordu. Mağaza artık Docker'ın eksik olduğunu söylüyor ve kurduruyor; süren kurulum listede "İşlem sürüyor" görünüyor (canlı deneme sunucusunda bulundu).
