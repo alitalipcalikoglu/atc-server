@@ -168,7 +168,40 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	])
 		await expect(record(id)).toHaveAttribute('data-state', 'ok');
 	await expect(page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" })).toHaveCount(0);
-	withDb((db) => db.prepare(`delete from setting where key = 'dns_provider'`).run());
+	// the address the records were made with is the panel's own setting too: other tests start without it
+	withDb((db) =>
+		db.prepare(`delete from setting where key in ('dns_provider', 'public_ip')`).run()
+	);
+
+	// the way out: a sending service, one test mail, what waits
+	await page.getByRole('tab', { name: 'Gönderim' }).click();
+	const relay = page.getByTestId('mail-relay');
+	await relay.getByLabel('Gönderim', { exact: true }).click();
+	await page.getByRole('option', { name: 'Aktarma hizmeti' }).click();
+	await relay.getByLabel('Sunucu adresi').fill('smtp');
+	await relay.getByLabel('Kullanıcı adı').fill('iki:nokta');
+	await relay.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(relay).toContainText('Geçerli bir sunucu adresi girin');
+	await expect(relay).toContainText('iki nokta');
+	await expect(relay).toContainText('Hizmetin verdiği parolayı girin');
+	await relay.getByLabel('Sunucu adresi').fill('smtp.relay.test');
+	await relay.getByLabel('Kullanıcı adı').fill('api');
+	await relay.getByLabel('Parola ya da API anahtarı').fill('relay-gizli-1');
+	await relay.getByRole('button', { name: 'Kaydet' }).click();
+	await saved('Gönderim yolu değişti');
+	await page.reload();
+	await expect(relay.getByLabel('Sunucu adresi')).toHaveValue('smtp.relay.test');
+	expect(await page.content()).not.toContain('relay-gizli-1');
+	const tryIt = page.getByTestId('mail-test');
+	await tryIt.getByLabel('Alıcı').fill('b@other.test');
+	await tryIt.getByRole('button', { name: 'Deneme postası gönder' }).click();
+	await expect(page.getByTestId('job-dialog')).toContainText('250 OK');
+	await closeJob();
+	const waiting = page.locator('[data-queued]');
+	await expect(waiting).toContainText('mx.other.test: timed out');
+	await waiting.getByRole('button', { name: 'Postayı sil…' }).click();
+	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
+	await expect(page.getByTestId('mail-queue')).toContainText('Bekleyen posta yok');
 
 	await page.getByRole('tab', { name: 'Sunucu' }).click();
 	await expect(server).toContainText('Çalışıyor');

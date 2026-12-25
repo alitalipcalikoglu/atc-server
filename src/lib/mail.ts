@@ -13,7 +13,7 @@ export const MAIL_REPORTS_NAME = 'mailreports';
 /** Names every domain has to answer to; without a mailbox or alias of the owner's the first mailbox gets them. */
 export const MAIL_ROLE_NAMES = ['postmaster', 'abuse', MAIL_REPORTS_NAME] as const;
 
-export const MAIL_TABS = ['accounts', 'aliases', 'domains', 'dns', 'server'] as const;
+export const MAIL_TABS = ['accounts', 'aliases', 'domains', 'dns', 'sending', 'server'] as const;
 export type MailTab = (typeof MAIL_TABS)[number];
 
 /**
@@ -46,7 +46,13 @@ export type MailView = {
 	/** Null when Docker was not heard from. */
 	dockerReady: boolean | null;
 	/** Null while no mail server is set up. */
-	server: { hostname: string; enabled: boolean; state: MailState; cert: MailCert | null } | null;
+	server: {
+		hostname: string;
+		enabled: boolean;
+		state: MailState;
+		cert: MailCert | null;
+		relay: MailRelayView | null;
+	} | null;
 	/** With no server: the mailboxes a removal kept. */
 	kept: number;
 	/** Empty while no mail server is set up. */
@@ -57,6 +63,19 @@ export type MailView = {
 	busyPorts: number[];
 	suggestedHost: string;
 };
+
+/** Ports of a sending service that start in plain text and turn to TLS: Postfix takes no other here. */
+export const MAIL_RELAY_PORTS = [587, 2525, 25] as const;
+/** The sending service all mail goes out through; its password is never shown. */
+export type MailRelayView = { host: string; port: number; user: string };
+export type MailQueued = {
+	id: string;
+	arrivedAt: string;
+	size: number;
+	sender: string;
+	recipients: { address: string; reason: string | null }[];
+};
+export type MailQueueView = { total: number; messages: MailQueued[] };
 
 /** The DNS records of a mail domain, in the order they matter. */
 export const MAIL_RECORDS = [

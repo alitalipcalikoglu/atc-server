@@ -14,8 +14,15 @@ import { MAIL_STACK } from '#lib/docker.js';
 import { mailDomainOf } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { dkimFile } from './files.js';
-import { configDir, switchMail, writeMailFiles } from './service.js';
-import { getMail, keepMailRows, listDomains } from './store.js';
+import { configDir, mailWorkRunning, runStamp, switchMail, writeMailFiles } from './service.js';
+import {
+	changeMail,
+	getMail,
+	keepMailRows,
+	listAccounts,
+	listDomains,
+	type MailSettings
+} from './store.js';
 
 const inTurn = oneAtATime();
 const now = (): string => new Date().toISOString();
@@ -40,12 +47,32 @@ const change = (db: Db, via: AgentLike, work: () => void): Promise<void> =>
 	});
 
 let written = false;
-/** Once per run of the panel: a newer version of it may write something else into the files. */
-export async function refreshMailFiles(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
-	if (written || !getMail(db)?.enabled) return;
+/**
+ * Once per run of the panel: a newer version of it may write something else into the files. What
+ * the container reads only at its start restarts it; other servers try again meanwhile.
+ */
+export async function refreshMail(
+	db: Db = getDb(),
+	via: AgentLike = agent
+): Promise<{ jobId?: string }> {
+	const s = getMail(db);
+	if (written || !s?.enabled || !listAccounts(db).length || mailWorkRunning()) return {};
+	if (s.started !== runStamp(db)) {
+		const { id } = switchMail(true, db, via);
+		written = true;
+		return { jobId: id };
+	}
 	await change(db, via, () => undefined);
 	written = true;
+	return {};
 }
+
+/** Sends through this service from now on; null: straight to the receiving servers. */
+export const setRelay = (
+	relay: MailSettings['relay'],
+	db: Db = getDb(),
+	via: AgentLike = agent
+): Promise<void> => change(db, via, () => changeMail({ relay }, db));
 
 export const addDomain = (domain: string, db: Db = getDb(), via: AgentLike = agent) =>
 	change(db, via, () => void db.insert(mailDomain).values({ domain, createdAt: now() }).run());

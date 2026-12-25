@@ -11,6 +11,7 @@
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import DockerSetup from '#lib/components/docker/DockerSetup.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { act } from '#lib/action-url.js';
@@ -20,6 +21,7 @@
 	import AliasesTab from './AliasesTab.svelte';
 	import DnsTab from './DnsTab.svelte';
 	import DomainsTab from './DomainsTab.svelte';
+	import SendingTab from './SendingTab.svelte';
 	import ServerTab from './ServerTab.svelte';
 	import type { PageProps } from './$types';
 
@@ -38,6 +40,7 @@
 		aliases: m.mail_tab_aliases,
 		domains: m.mail_tab_domains,
 		dns: m.mail_tab_dns,
+		sending: m.mail_tab_sending,
 		server: m.mail_tab_server
 	};
 </script>
@@ -49,6 +52,7 @@
 	{#snippet actions()}<DocsLink doc="mail" />{/snippet}
 </PageHeader>
 
+<UnreadNotice reason={data.unread} scope="mail" />
 {#if mail.server}
 	{@const server = mail.server}
 	<PageTabs tabs={MAIL_TABS} {labels} value={data.tab}>
@@ -61,6 +65,8 @@
 				<DomainsTab {mail} onjob={follow} />
 			{:else if tab === 'dns'}
 				<DnsTab {mail} dns={data.dns} provider={data.dnsReady} />
+			{:else if tab === 'sending'}
+				<SendingTab {mail} {server} queue={data.queue} onjob={follow} />
 			{:else}
 				<ServerTab {mail} {server} onjob={follow} />
 			{/if}

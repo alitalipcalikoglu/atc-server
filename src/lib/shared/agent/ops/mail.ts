@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { DOMAIN } from '../../domain.ts';
 import { absPath } from './schemas.ts';
 
+const address = z
+	.string()
+	.max(254)
+	.regex(/^[a-z0-9_][a-z0-9._+-]{0,63}@[a-z0-9][a-z0-9.-]+$/);
+const queueId = z.string().regex(/^[0-9A-Za-z]{5,24}$/);
+
 export const mailOps = {
 	/**
 	 * Puts the certificate of the mail server's name into the `certs` folder of its stack: the one
@@ -16,6 +22,45 @@ export const mailOps = {
 			notAfter: z.string(),
 			/** The files were written: they differ from the ones that were there. */
 			changed: z.boolean()
+		})
+	},
+	/** Mail that is waiting to go out, the newest first; `total` counts all of it. */
+	'mail.queue': {
+		params: z.object({}).strict(),
+		result: z.object({
+			total: z.number().int(),
+			messages: z.array(
+				z.object({
+					id: z.string(),
+					arrivedAt: z.string(),
+					size: z.number(),
+					sender: z.string(),
+					recipients: z.array(z.object({ address: z.string(), reason: z.string().nullable() }))
+				})
+			)
+		})
+	},
+	/** `flush`: every waiting mail is tried now; `delete`: one goes, or all without an id. */
+	'mail.queue.act': {
+		params: z.object({ action: z.enum(['flush', 'delete']), id: queueId.nullable() }).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
+	/** Sends one mail as the mail server itself sends it and waits for what the other side said. */
+	'mail.test': {
+		params: z
+			.object({
+				from: address,
+				to: address,
+				subject: z.string().min(1).max(200),
+				text: z.string().max(4000)
+			})
+			.strict(),
+		result: z.object({
+			/** `waiting`: nothing was said within the time; it is still in the queue. */
+			status: z.enum(['sent', 'deferred', 'bounced', 'waiting']),
+			/** The server that answered; null when none was reached. */
+			relay: z.string().nullable(),
+			reply: z.string()
 		})
 	}
 };

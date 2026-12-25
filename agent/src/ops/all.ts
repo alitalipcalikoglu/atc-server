@@ -18,6 +18,7 @@ import './host-settings.ts';
 import './jobs.ts';
 import './logs.ts';
 import './mail.ts';
+import './mail-queue.ts';
 import './panel.ts';
 import './pm2.ts';
 import './quota.ts';

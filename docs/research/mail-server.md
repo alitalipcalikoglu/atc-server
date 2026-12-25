@@ -48,7 +48,7 @@ sertifikasız açılmaz.
 - `DMS_TRUSTED_NETWORKS=none` (varsayılan): kimse oturum açmadan gönderemez. `host` ya da `subnet`,
   köprü ağ geçidinden gelenleri güvenilir sayıp açık aktarıcı yapabilir; panel bunu değiştirmez.
 - `SPOOF_PROTECTION=1`: hesap yalnız kendi adresinden ve takma adlarından gönderir.
-- `ENABLE_SRS=1`: iletilen postanın SPF'i bozulmaz.
+- `ENABLE_SRS=1`: iletilen postanın SPF'i bozulmaz. Varsayılan hâliyle sunucunun kendi postasının göndericisini de değiştirir; panel kendi alan adlarını `user-patches.sh` ile bunun dışında tutar.
 - Dışarıya açılan portlar: 25, 465, 587, 993. 143 (düz IMAP) yayımlanmaz.
 - Docker, adresi belirtilmeyen portu her adreste açar; panel bu yüzden portu bilerek `0.0.0.0` yazar.
 - IPv6: kapsayıcının IPv6 adresi yoksa gelen IPv6 bağlantısı köprünün adresiyle görünür ve SPF bozulur.

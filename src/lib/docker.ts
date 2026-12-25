@@ -199,8 +199,7 @@ export type LinkedSite = {
 };
 
 export const STACK_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
-/** The mail server's stack: made, changed and removed from the mail page alone. */
-export const MAIL_STACK = 'atc-mail';
+export { MAIL_STACK } from '#lib/shared/mail-stack.js';
 
 /** Docker refuses to combine these two with any other network. */
 const SOLO_NETWORKS: readonly string[] = ['host', 'none'];

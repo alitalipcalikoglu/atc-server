@@ -106,6 +106,7 @@ const SHOTS = [
 	['posta-takma-adlar', 'Posta › Takma adlar', '/mail?tab=aliases'],
 	['posta-alan-adlari', 'Posta › Alan adları', '/mail?tab=domains'],
 	['posta-dns', 'Posta › DNS', '/mail?tab=dns'],
+	['posta-gonderim', 'Posta › Gönderim', '/mail?tab=sending'],
 	['posta-sunucu', 'Posta › Sunucu', '/mail?tab=server'],
 	['veritabanlari', 'Veritabanları', '/databases'],
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],

@@ -7,6 +7,7 @@
 	import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import AddButton from '#lib/components/app/AddButton.svelte';
+	import CopyButton from '#lib/components/app/CopyButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -40,6 +41,16 @@
 		| { kind: 'add' }
 		| { kind: 'connect' | 'password' | 'quota' | 'remove'; account: MailAccountView }
 		| null;
+	/** The names most apps read; each app's own guide has the last word. */
+	const appValues = (address: string): string =>
+		[
+			`SMTP_HOST=${server.hostname}`,
+			'SMTP_PORT=587',
+			'SMTP_SECURE=false',
+			`SMTP_USER=${address}`,
+			'SMTP_PASSWORD=',
+			`SMTP_FROM=${address}`
+		].join('\n');
 	let active = $state<Active>(null);
 	const dialogs = dialogsOf(
 		() => active,
@@ -200,6 +211,16 @@
 			]}
 		/>
 		<Muted>{m.mail_connect_note()}</Muted>
+		<div class="flex min-w-0 flex-col gap-1.5">
+			<p class="text-sm font-medium">{m.mail_connect_apps()}</p>
+			<Muted>{m.mail_connect_apps_desc()}</Muted>
+			<div class="flex min-w-0 items-start gap-2">
+				<pre
+					class="min-w-0 flex-1 rounded-md border bg-muted px-3 py-2 text-sm break-all whitespace-pre-wrap"
+					data-testid="mail-app-values">{appValues(active.account.address)}</pre>
+				<CopyButton value={appValues(active.account.address)} label={m.mail_connect_apps()} />
+			</div>
+		</div>
 	</ViewDialog>
 {:else if active?.kind === 'password'}
 	<FormDialog

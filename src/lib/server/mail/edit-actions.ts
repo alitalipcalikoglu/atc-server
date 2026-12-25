@@ -1,7 +1,8 @@
 // Form actions of the mail page for domains, mailboxes and aliases.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
@@ -10,6 +11,7 @@ import {
 	MAIL_PASSWORD_MAX,
 	MAIL_PASSWORD_MIN,
 	MAIL_QUOTA_MAX_MB,
+	MAIL_RELAY_PORTS,
 	mailDomainOf
 } from '#lib/mail.js';
 import { diskLimitMb } from '#lib/apps.js';
@@ -23,8 +25,10 @@ import {
 	removeDomain,
 	saveAlias,
 	setAccountPassword,
-	setAccountQuota
+	setAccountQuota,
+	setRelay
 } from './edit.js';
+import { actOnQueue, testMail } from './sending.js';
 import { writeMailDns } from './dns.js';
 import { mailWorkRunning } from './service.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
@@ -209,4 +213,68 @@ export async function mailDnsWriteAction(event: RequestEvent): Promise<Outcome> 
 	if (!listDomains().some((d) => d.domain === domain))
 		return invalid(kind, m.mail_error_domain_unknown());
 	return guarded(event, AREA, kind, domain, () => writeMailDns(domain, stamp));
+}
+
+/** The password of the sending service stays when it is left empty and the account is the same. */
+export async function mailRelayAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'relay';
+	const { data, refused } = await mailForm(event, kind, {
+		mode: z.enum(['direct', 'relay']),
+		host: name.optional(),
+		port: z.coerce.number().int().optional(),
+		user: z.string().trim().max(256).optional(),
+		password: z.string().max(1000).optional()
+	});
+	if (refused) return refused;
+	if (data.mode === 'direct') return guarded(event, AREA, kind, 'direct', () => setRelay(null));
+	const { host = '', port = 0, user = '', password: secret = '' } = data;
+	const now = getMail()?.relay;
+	const errors: Errors = {};
+	if (!isDomain(host)) errors.host = m.mail_error_relay_host();
+	if (!MAIL_RELAY_PORTS.some((p) => p === port)) errors.port = m.mail_error_relay_port();
+	// written to a file of lines, name and password apart by the first colon
+	if (!/^[!-9;-~]+$/.test(user)) errors.user = m.mail_error_relay_user();
+	const same = now?.host === host && now.user === user;
+	if (secret ? !/^[!-~]([ -~]*[!-~])?$/.test(secret) : !same)
+		errors.password = m.mail_error_relay_password();
+	return (
+		badFields(kind, errors) ??
+		guarded(event, AREA, kind, host, () =>
+			setRelay({
+				host,
+				port,
+				user,
+				passwordEnc: secret ? encryptSecret(secret) : now!.passwordEnc
+			})
+		)
+	);
+}
+
+export async function mailTestAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'test';
+	const { data, refused } = await mailForm(event, kind, { from: name, to: name });
+	if (refused) return refused;
+	const { from, to } = data;
+	const errors: Errors = {};
+	if (!accountThere(from)) errors.from = m.mail_error_test_account();
+	if (!isMailAddress(to, true)) errors.to = m.mail_error_address();
+	if (!getMail()?.enabled) return invalid(kind, m.mail_error_off());
+	return (
+		badFields(kind, errors) ??
+		startAudited(event, AREA, kind, to, () => testMail(from, to), m.mail_error_busy())
+	);
+}
+
+export async function mailQueueAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'queue';
+	const { data, refused } = await mailForm(event, kind, {
+		action: z.enum(['flush', 'delete']),
+		id: z
+			.string()
+			.regex(/^[0-9A-Za-z]{5,24}$/)
+			.optional()
+	});
+	if (refused) return refused;
+	const { action, id = null } = data;
+	return guarded(event, AREA, `${kind}.${action}`, id ?? 'all', () => actOnQueue(action, id));
 }

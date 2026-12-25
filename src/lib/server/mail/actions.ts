@@ -39,7 +39,8 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 					hostname: s.hostname,
 					enabled: s.enabled,
 					state: mailState(s.enabled, containers),
-					cert: s.cert
+					cert: s.cert,
+					relay: s.relay ? { host: s.relay.host, port: s.relay.port, user: s.relay.user } : null
 				}
 			: null,
 		kept: s ? 0 : accounts.length,

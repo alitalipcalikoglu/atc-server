@@ -44,6 +44,19 @@ Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek ist
 
 Raporlar `mailreports@` adresine, yani alan adının ilk kutusuna gelir. Alan adının postası başka bir sağlayıcıdaysa, MX kaydı değişince yeni posta bu sunucuya gelir; eski postalar taşınmaz.
 
+## Gönderim
+
+**Gönderim** sekmesi giden postanın yolunu belirler:
+
+- **Doğrudan**: posta alıcının sunucusuna gider. Sağlayıcınızın giden 25 numaralı portu açmış olması gerekir.
+- **Aktarma hizmeti**: bütün alan adlarının postası bir SMTP hizmetinden (Brevo, Amazon SES, Mailgun ve benzeri) geçer. 587, 2525 ya da 25 numaralı portla ve STARTTLS ile bağlanır; 465 desteklenmez. Parola panelde şifreli durur ve yalnız sertifikası o adrese ait olan sunucuya gönderilir. Hizmetin istediği DNS kayıtlarını da ekleyin.
+
+**Deneme postası** seçtiğiniz kutudan gönderir ve karşı sunucunun yanıtını gösterir. 25 numaralı porta ulaşılamıyorsa bunu yazar.
+
+**Bekleyen postalar** henüz teslim edilemeyenleri ve nedenlerini gösterir. Sunucu beş gün boyunca kendisi yeniden dener; hepsini hemen denetebilir ya da silebilirsiniz.
+
+Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri…** penceresinde kopyalanacak ortam değişkenleri vardır.
+
 ## Telefon ve bilgisayardan bağlanma
 
 Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:

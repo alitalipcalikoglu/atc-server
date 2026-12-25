@@ -10,9 +10,14 @@ export const MAIL_IMAGE = 'ghcr.io/docker-mailserver/docker-mailserver:18.1.0';
  * this server alone. Nobody is trusted to send without signing in (`DMS_TRUSTED_NETWORKS=none`):
  * a trusted bridge network makes an open relay of the server.
  */
-export function mailCompose(o: { hostname: string; postmaster: string; timezone: string }): string {
+export function mailCompose(o: {
+	hostname: string;
+	/** The oldest domain: it gets the notices, and bounces of forwarded mail come back to it. */
+	domain: string;
+	timezone: string;
+}): string {
 	const env: Record<string, string> = {
-		POSTMASTER_ADDRESS: o.postmaster,
+		POSTMASTER_ADDRESS: `postmaster@${o.domain}`,
 		TZ: o.timezone,
 		SSL_TYPE: 'manual',
 		SSL_CERT_PATH: '/etc/mail-cert/fullchain.pem',
@@ -20,6 +25,8 @@ export function mailCompose(o: { hostname: string; postmaster: string; timezone:
 		DMS_TRUSTED_NETWORKS: 'none',
 		SPOOF_PROTECTION: '1',
 		ENABLE_SRS: '1',
+		// left out it is the parent of the server's name, which may have no mail and no SPF record
+		SRS_DOMAINNAME: o.domain,
 		ENABLE_CLAMAV: '0',
 		// versions come with the panel; the container would write to the postmaster about them
 		ENABLE_UPDATE_CHECK: '0'
@@ -65,8 +72,37 @@ export type MailRows = {
 	/** The oldest first. */
 	accounts: readonly { address: string; passwordHash: string; quotaMb: number | null }[];
 	aliases: readonly { source: string; target: string }[];
+	relay: { host: string; port: number; user: string; password: string } | null;
 };
 const lines = (l: string[]): string => l.map((x) => `${x}\n`).join('');
+
+/** Read once, when the container starts: a change needs a restart (`runStamp` in service.ts). */
+const PATCHES = `#!/bin/bash
+# Written by the panel (Posta); changes made here are lost.
+# Mail of a domain of this server keeps its sender; only forwarded mail of others gets a new one.
+# Without this the sender of every mail is rewritten: SPF no longer speaks for its domain, and the
+# sending service is not found by it.
+postconf 'sender_canonical_maps = regexp:${CONFIG_DIR}/atc-own-senders.regexp, tcp:localhost:10001'
+# the password of the sending service goes to nobody without a certificate of its name
+postconf 'smtp_tls_policy_maps = texthash:${CONFIG_DIR}/atc-relay-tls.cf'
+`;
+export const START_FILES = { 'user-patches.sh': PATCHES };
+
+/**
+ * The sending service: every sender of the domains, and mail without a sender (`<>`, notices that a
+ * mail could not be delivered), which a server that may not send by itself could not get rid of.
+ */
+function relayFiles(r: MailRows) {
+	const at = r.relay && `[${r.relay.host}]:${r.relay.port}`;
+	const senders = [...r.domains.map((d) => `@${d.domain}`), '<>'];
+	return {
+		'postfix-relaymap.cf': lines(at ? senders.map((x) => `${x} ${at}`) : []),
+		'postfix-sasl-password.cf': lines(
+			r.relay && at ? [`${at} ${r.relay.user}:${r.relay.password}`] : []
+		),
+		'atc-relay-tls.cf': lines(at ? [`${at} secure`] : [])
+	};
+}
 
 /**
  * `postmaster@` and `abuse@` of every domain (RFC 5321, RFC 2142) go to its first mailbox, or to
@@ -117,6 +153,11 @@ export function mailFiles(r: MailRows): Record<string, MailFile> {
 		),
 		'dovecot-quotas.cf': own(
 			lines(r.accounts.filter((a) => a.quotaMb !== null).map((a) => `${a.address}:${a.quotaMb}M`))
+		),
+		...Object.fromEntries(Object.entries(START_FILES).map(([n, content]) => [n, own(content)])),
+		...Object.fromEntries(Object.entries(relayFiles(r)).map(([n, content]) => [n, own(content)])),
+		'atc-own-senders.regexp': own(
+			lines(r.domains.map((d) => `/^(.+@${d.domain.replaceAll('.', '\\.')})$/ $1`))
 		),
 		'rspamd/override.d/dkim_signing.conf': { content: DKIM_CONF, mode: 0o644 },
 		// read by the signing service of the container, a user whose number the host does not know; on

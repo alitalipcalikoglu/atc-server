@@ -29,6 +29,7 @@ vi.mock('#lib/server/sites.js', async (orig) => ({
 	}
 }));
 
+import { encryptSecret } from '#lib/server/crypto.js';
 import { stackWatch } from '#lib/server/stacks.js';
 import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
 import { mailCompose, mailFiles, roleAliases } from './files.js';
@@ -37,20 +38,24 @@ import {
 	installMail,
 	mailState,
 	removeMail,
+	runStamp,
 	switchMail,
 	syncMailCert
 } from './service.js';
 import {
 	addAccount,
 	addDomain,
+	refreshMail,
 	removeAccount,
 	removeAlias,
 	removeDomain,
 	saveAlias,
 	setAccountPassword,
-	setAccountQuota
+	setAccountQuota,
+	setRelay
 } from './edit.js';
 import {
+	changeMail,
 	countAccounts,
 	getMail,
 	listAccounts,
@@ -136,7 +141,7 @@ describe('mail addresses', () => {
 describe('the files of the mail server', () => {
 	const yaml = mailCompose({
 		hostname: 'mail.example.test',
-		postmaster: 'a@example.test',
+		domain: 'example.test',
 		timezone: 'Europe/Istanbul'
 	});
 	const service = (
@@ -166,8 +171,21 @@ describe('the files of the mail server', () => {
 		const files = mailFiles({
 			domains: [{ domain: 'x.test', dkimKey: 'PEM' }],
 			accounts: [account('a@x.test', 500), account('b@x.test')],
-			aliases: [{ source: 'info@x.test', target: 'a@x.test,out@else.test' }]
+			aliases: [{ source: 'info@x.test', target: 'a@x.test,out@else.test' }],
+			relay: { host: 'smtp.relay.test', port: 587, user: 'api', password: 'a b#c' }
 		});
+		const at = '[smtp.relay.test]:587';
+		// notices of the server have no sender (`<>`): they go the same way
+		expect(files['postfix-relaymap.cf'].content).toBe(`@x.test ${at}\n<> ${at}\n`);
+		expect(files['postfix-sasl-password.cf']).toEqual({
+			content: `${at} api:a b#c\n`,
+			mode: 0o600
+		});
+		// the password goes to nobody whose certificate is not checked
+		expect(files['atc-relay-tls.cf'].content).toBe(`${at} secure\n`);
+		// found on a live server: SRS gave the mail of our own domains another sender
+		expect(files['atc-own-senders.regexp'].content).toBe('/^(.+@x\\.test)$/ $1\n');
+		expect(files['user-patches.sh'].content).toContain('atc-own-senders.regexp, tcp:');
 		expect(files['postfix-accounts.cf']).toEqual({
 			content: 'a@x.test|{ARGON2ID}$argon2id$v=19$h\nb@x.test|{ARGON2ID}$argon2id$v=19$h\n',
 			mode: 0o600
@@ -180,7 +198,8 @@ describe('the files of the mail server', () => {
 		// the key of the exact domain: mail of posta.example.com is not signed as example.com
 		expect(files['rspamd/override.d/dkim_signing.conf'].content).toContain('use_esld = false;');
 		expect(
-			mailFiles({ domains: [], accounts: [], aliases: [] })['postfix-virtual.cf'].content
+			mailFiles({ domains: [], accounts: [], aliases: [], relay: null })['postfix-virtual.cf']
+				.content
 		).toBe('');
 	});
 	it('leaves postmaster and abuse to the owner once they are an address of theirs', () => {
@@ -274,6 +293,34 @@ describe('setting up, switching and removing', () => {
 		expect(await done(removeMail(true, state.db!, a.via))).toBe('ok');
 		expect(a.calls.filter((c) => c.p.verb === 'down').at(-1)?.p.removeVolumes).toBe(true);
 		expect(countAccounts(state.db!)).toBe(0);
+	});
+});
+
+describe('the way out', () => {
+	const relay = { host: 'smtp.relay.test', port: 587, user: 'api' };
+	it('is written with its password, which is kept encrypted, and put back when that fails', async () => {
+		const ok = agentOf();
+		const job = await installMail(input, state.db!, ok.via);
+		await settled(job.id, 5000);
+		const passwordEnc = encryptSecret('hidden-one');
+		await setRelay({ ...relay, passwordEnc }, state.db!, ok.via);
+		expect(ok.file('postfix-sasl-password.cf')).toContain('api:hidden-one');
+		expect(JSON.stringify(getMail(state.db!))).not.toContain('hidden-one');
+		const bad = agentOf({ fail: (op) => op === 'fs.write' });
+		await expect(setRelay(null, state.db!, bad.via)).rejects.toThrow();
+		expect(getMail(state.db!)?.relay).toMatchObject(relay);
+		await setRelay(null, state.db!, ok.via);
+		expect(ok.file('postfix-relaymap.cf')).toBe('');
+	});
+	it('restarts a server that an earlier version of the panel started, once', async () => {
+		const a = agentOf();
+		await settled((await installMail(input, state.db!, a.via)).id, 5000);
+		changeMail({ started: 'an earlier one' }, state.db!);
+		const { jobId } = await refreshMail(state.db!, a.via);
+		await settled(jobId!, 5000);
+		expect(a.verbs().filter((v) => v === 'up')).toHaveLength(2);
+		expect(getMail(state.db!)?.started).toBe(runStamp(state.db!));
+		expect(await refreshMail(state.db!, a.via)).toEqual({});
 	});
 });
 

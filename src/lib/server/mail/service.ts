@@ -4,6 +4,7 @@ import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { portListening } from '#lib/server/host-ports.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
@@ -23,7 +24,7 @@ import { MAIL_PORTS, type MailState } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import { mailCompose, mailFiles } from './files.js';
+import { mailCompose, mailFiles, START_FILES } from './files.js';
 import {
 	changeMail,
 	forgetMail,
@@ -67,10 +68,17 @@ function composeNow(db: Db): string {
 	if (!s || !main || !listAccounts(db).length) throw new Error(m.mail_error_no_account());
 	return mailCompose({
 		hostname: s.hostname,
-		postmaster: `postmaster@${main.domain}`,
+		domain: main.domain,
 		timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
 	});
 }
+
+/** Tells whether the container runs with what this version of the panel would start it with. */
+export const runStamp = (db: Db): string =>
+	createHash('sha256')
+		.update(composeNow(db) + JSON.stringify(START_FILES))
+		.digest('hex')
+		.slice(0, 32);
 
 export const configDir = (): string => `${STACKS_DIR()}/${MAIL_STACK}/config`;
 
@@ -127,6 +135,7 @@ async function start(row: StackRow, emit: (l: string) => void, db: Db, via: Agen
 	}
 	if (getMail(db)?.cert?.source === 'self') emit(m.mail_step_cert_self());
 	await follow(stackJob(row, 'up', false, via), emit);
+	changeMail({ started: runStamp(db) }, db);
 }
 
 const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job =>

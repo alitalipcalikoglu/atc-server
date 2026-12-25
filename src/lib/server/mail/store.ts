@@ -57,7 +57,16 @@ async function needDkimKeys(db: Db): Promise<void> {
 
 export async function mailRows(db: Db = getDb()): Promise<MailRows> {
 	await needDkimKeys(db);
+	const relay = getMail(db)?.relay;
 	return {
+		relay: relay
+			? {
+					host: relay.host,
+					port: relay.port,
+					user: relay.user,
+					password: decryptSecret(relay.passwordEnc)
+				}
+			: null,
 		domains: listDomains(db).flatMap((d) =>
 			d.dkimKeyEnc === null ? [] : [{ domain: d.domain, dkimKey: decryptSecret(d.dkimKeyEnc) }]
 		),
@@ -66,11 +75,13 @@ export async function mailRows(db: Db = getDb()): Promise<MailRows> {
 	};
 }
 
-/** All domains, mailboxes and aliases as they are now; the answer puts them back. */
+/** All domains, mailboxes, aliases and the sending service as they are now; the answer puts them back. */
 export function keepMailRows(db: Db): () => void {
 	const [domains, accounts, aliases] = [listDomains(db), listAccounts(db), listAliases(db)];
+	const relay = getMail(db)?.relay ?? null;
 	return () =>
 		db.transaction((tx) => {
+			changeMail({ relay }, tx);
 			tx.delete(mailAlias).run();
 			tx.delete(mailAccount).run();
 			tx.delete(mailDomain).run();

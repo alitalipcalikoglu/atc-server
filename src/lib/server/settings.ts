@@ -384,7 +384,19 @@ export const settingSchemas = {
 		hostname: z.string().min(1).max(253),
 		enabled: z.boolean(),
 		/** What the mail server shows; `self`: signed by itself until a real one is there. */
-		cert: z.object({ source: z.enum(['authority', 'self']), notAfter: z.string() }).nullable()
+		cert: z.object({ source: z.enum(['authority', 'self']), notAfter: z.string() }).nullable(),
+		/** The sending service mail goes out through; absent: straight to the receiving servers. */
+		relay: z
+			.object({
+				host: z.string().min(1).max(253),
+				port: z.number().int().min(1).max(65535),
+				user: z.string().min(1).max(256),
+				passwordEnc: z.string()
+			})
+			.nullable()
+			.optional(),
+		/** What the container was started with, of the things it reads only then. */
+		started: z.string().optional()
 	}),
 	/** Where self-updates come from. */
 	update_source: z.object({
