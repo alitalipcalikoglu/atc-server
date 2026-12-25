@@ -16,7 +16,8 @@ import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { needsStartConfig, panelOnlyConfig, panelOrigin } from './lib/caddy-start.mjs';
 import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
-import { CONF_DIR, readEnv, sessionSecure } from './lib/env.mjs';
+import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { agentEnvLines, firstAnswers, hostFromUrl, panelEnvLines } from './lib/setup-answers.mjs';
 import { savedBackupCron, secretsWithoutKey } from './lib/setup-core.mjs';
 import { isValidCron } from '../src/lib/server/cron.ts';
 
@@ -40,12 +41,12 @@ const flag = (name) => args.values[name];
 const has = (name) => args.flags.has(name);
 const INSTALL = has('--install');
 const YES = has('--yes') || !process.stdin.isTTY;
-const DATA_DIR = process.env.DATA_DIR ?? '/var/lib/atc-server';
+const DEFAULT_DATA_DIR = '/var/lib/atc-server';
 const PANEL_USER = 'atc-panel';
 
 if (has('--print-setup-token')) {
 	const panel = readEnv('panel');
-	const file = `${panel.DATA_DIR ?? DATA_DIR}/setup-token`;
+	const file = `${panel.DATA_DIR ?? process.env.DATA_DIR ?? DEFAULT_DATA_DIR}/setup-token`;
 	if (!existsSync(file)) {
 		console.log('Kurulum sihirbazı tamamlanmış; kurulum anahtarı yok.');
 	} else {
@@ -74,33 +75,11 @@ function primaryIp() {
 		for (const n of list ?? []) if (n.family === 'IPv4' && !n.internal) return n.address;
 	return '127.0.0.1';
 }
-function hostFromUrl(v) {
-	const s = String(v ?? '').trim();
-	if (!s) return '';
-	try {
-		return new URL(s.includes('://') ? s : `http://${s}`).hostname.toLowerCase();
-	} catch {
-		return '';
-	}
-}
+// where the data is: what the file says stays when the environment names no other place
+const DATA_DIR = process.env.DATA_DIR ?? panel.DATA_DIR ?? DEFAULT_DATA_DIR;
 
 // ---- answers -----------------------------------------------------------------------------------
-/** What the file says so far; a value that means nothing is asked again, with the usual default. */
-function savedSsl(value, otherwise) {
-	try {
-		return sessionSecure(value, otherwise);
-	} catch {
-		return otherwise;
-	}
-}
-let port = Number(flag('--port') ?? panel.PORT ?? 3900);
-let domain = flag('--domain') !== undefined ? hostFromUrl(flag('--domain')) : (panel.DOMAIN ?? '');
-let ssl = has('--ssl')
-	? true
-	: has('--no-ssl')
-		? false
-		: savedSsl(panel.SESSION_SECURE, Boolean(domain));
-let backupCron = flag('--backup-cron') ?? panel.BACKUP_CRON ?? '0 3 * * *';
+let { port, domain, ssl, backupCron } = firstAnswers({ flag, has }, panel);
 const Database = createRequire(import.meta.url)('better-sqlite3');
 const DB_FILE = panel.DATABASE_URL ?? `${DATA_DIR}/panel.db`;
 // A plan saved on the Backups page is what runs: the answer here changed nothing and the summary
@@ -185,38 +164,11 @@ const writeEnv = (name, lines, mode, group) => {
 };
 writeEnv(
 	'panel',
-	[
-		'# ATC Server panel. Written by `atc setup`; re-run it instead of editing by hand.',
-		'NODE_ENV=production',
-		`PORT=${port}`,
-		'HOST=127.0.0.1',
-		`ORIGIN=${origin}`,
-		`DOMAIN=${domain}`,
-		`SESSION_SECURE=${ssl}`,
-		`DATA_DIR=${DATA_DIR}`,
-		`DATABASE_URL=${DATA_DIR}/panel.db`,
-		`AGENT_SOCKET=/run/atc-server/agent.sock`,
-		`APP_KEY=${appKey}`,
-		`BACKUP_CRON=${backupCron}`,
-		`LOG_LEVEL=${panel.LOG_LEVEL ?? 'info'}`,
-		"# the visitor's address, as Caddy passes it on (server/client-address.mjs)",
-		'ADDRESS_HEADER=x-forwarded-for',
-		'XFF_DEPTH=1'
-	],
+	panelEnvLines({ port, origin, domain, ssl, appKey, backupCron, dataDir: DATA_DIR }, panel),
 	0o640,
 	gid
 );
-writeEnv(
-	'agent',
-	[
-		'# ATC Server root agent. Written by `atc setup`.',
-		'AGENT_SOCKET=/run/atc-server/agent.sock',
-		`AGENT_SOCKET_GID=${gid}`,
-		`LOG_LEVEL=${agentEnv.LOG_LEVEL ?? 'info'}`
-	],
-	0o600,
-	0
-);
+writeEnv('agent', agentEnvLines({ gid }, agentEnv), 0o600, 0);
 
 // ---- Caddy: only a start configuration; a file that already serves this panel also has its sites --
 const CADDY_FILE = '/etc/caddy/atc.json';

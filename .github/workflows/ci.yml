@@ -111,8 +111,13 @@ jobs:
       # what an agent whose systemd-run does not work leaves behind when the update restarts it
       - name: Leave workers of the release before
         run: sudo bash scripts/old-workers-check.sh before
+      # an update asks nothing and keeps every answer: the configuration is the same file after it
+      - name: The configuration before the update
+        run: sudo sha256sum /etc/atc-server/panel.env /etc/atc-server/agent.env | tee "$RUNNER_TEMP/conf-before"
       - name: Update to this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
+      - name: The update changed no line of the configuration
+        run: sudo sha256sum /etc/atc-server/panel.env /etc/atc-server/agent.env | diff "$RUNNER_TEMP/conf-before" -
       - name: Health
         run: bash scripts/wait-health.sh
       # the check an administrator is told to run first when something is wrong: the installer

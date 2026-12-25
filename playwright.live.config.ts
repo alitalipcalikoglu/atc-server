@@ -10,7 +10,7 @@ export default defineConfig({
 	outputDir: 'test-results/live-artifacts',
 	reporter: [['list']],
 	workers: 1,
-	timeout: 180_000,
+	timeout: 120_000,
 	use: {
 		baseURL: process.env.LIVE_URL ?? 'http://127.0.0.1:3900',
 		...(remoteWs ? { connectOptions: { wsEndpoint: remoteWs, timeout: 30_000 } } : {}),

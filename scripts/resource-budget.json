@@ -1,5 +1,5 @@
 {
-	"panel": { "memoryMb": 120, "rssMb": 200, "cpuPercent": 1 },
-	"agent": { "memoryMb": 100, "rssMb": 180, "cpuPercent": 1 },
+	"panel": { "memoryMb": 90, "rssMb": 165, "cpuPercent": 1 },
+	"agent": { "memoryMb": 68, "rssMb": 140, "cpuPercent": 1 },
 	"databaseMb": 200
 }

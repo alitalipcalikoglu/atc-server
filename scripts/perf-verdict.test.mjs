@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { exitCodes, verdict } from './perf-verdict.mjs';
+import { exitCodes, idleGrowth, verdict } from './perf-verdict.mjs';
 
 const idle = {
 	panel: { memoryMb: 90, rssMb: 117, cpuPercent: 0.5 },
@@ -78,6 +78,36 @@ test('fails on measurements without numbers, a silent rate limit and a crashed s
 			]);
 		}
 	));
+
+// audit 2026-12-23: a version that used far more idle memory passed while it stayed under the budget
+test('fails a version that idles more than a tenth above the one before', () => {
+	const more = (panel, agent) => ({
+		...idle,
+		panel: { ...idle.panel, ...panel },
+		agent: { ...idle.agent, ...agent }
+	});
+	assert.deepEqual(idleGrowth(idle, more({ memoryMb: 110 }, { cpuPercent: 0.5 })), [
+		'panel.memoryMb 90 → 110',
+		'agent.cpuPercent 0.2 → 0.5'
+	]);
+	// noise: under a tenth, or a tenth of a small number
+	assert.deepEqual(
+		idleGrowth(idle, more({ memoryMb: 98 }, { memoryMb: 42.5, cpuPercent: 0.3 })),
+		[]
+	);
+	inFolder(
+		{
+			'idle-1.0.0.json': idle,
+			'idle-2.0.0.json': more({ memoryMb: 140 }, {}),
+			'soak-1.0.0-1.json': soak([]),
+			'soak-2.0.0-1.json': soak([])
+		},
+		(dir) =>
+			assert.deepEqual(verdict(dir, 1, ['1.0.0', '2.0.0']).failures, [
+				'idle-2.0.0.json: grew since 1.0.0: panel.memoryMb 90 → 140'
+			])
+	);
+});
 
 // review: an idle measurement over its budget passed unnoticed, and an exit 1 counted as an
 // overage whatever the measurement said

@@ -47,7 +47,7 @@ test('one reading of SESSION_SECURE for the panel, its server, the agent and the
 	for (const file of [
 		'server/index.mjs',
 		'agent/src/ops/panel.ts',
-		'scripts/setup.mjs',
+		'scripts/lib/setup-answers.mjs',
 		'src/lib/server/config.ts'
 	]) {
 		const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');

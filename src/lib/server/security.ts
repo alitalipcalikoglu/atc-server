@@ -1,11 +1,10 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
-import { fake } from '#lib/server/fake.js';
+import { agentOr } from '#lib/server/agent/checked.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { createHash } from 'node:crypto';
 import type { SecurityFindingCode } from '#lib/security.js';
-import { agent } from '#lib/server/agent/client.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
@@ -415,7 +414,7 @@ const fakeAgent: AgentLike = {
 		}
 	}
 };
-const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+const agentOf = (deps: { agent?: AgentLike }) => agentOr(fakeAgent, deps.agent);
 type Deps = { agent?: AgentLike };
 
 // ---- firewall ----------------------------------------------------------------------------------

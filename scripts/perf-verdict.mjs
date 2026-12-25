@@ -54,6 +54,24 @@ export function exitCodes(text) {
 }
 
 /**
+ * What grew from one version to the next on the same machine: idle memory or processor time more
+ * than a tenth higher. A budget is an absolute line and a version that doubled its idle memory
+ * stayed under it (audit 2026-12-23). Small numbers are noise: 3 MB and 0.2 points are let through.
+ */
+export function idleGrowth(before, after) {
+	const out = [];
+	for (const u of UNITS) {
+		const grew = (k, least) =>
+			after[u][k] > before[u][k] * 1.1 && after[u][k] - before[u][k] > least
+				? out.push(`${u}.${k} ${before[u][k]} → ${after[u][k]}`)
+				: 0;
+		grew('memoryMb', 3);
+		grew('cpuPercent', 0.2);
+	}
+	return out;
+}
+
+/**
  * Reads what the run left in `folder`: `idle-<v>.json`, `soak-<v>-<r>.json` and `exit-codes.txt`.
  * `failures` end the run red; `overages` are only reported.
  */
@@ -75,9 +93,15 @@ export function verdict(folder, rounds, versions) {
 	};
 	/** What each measurement said was wrong, by its file: an exit 1 is explained by it. */
 	const said = new Map();
+	/** The idle measurement of the version before, in the order the versions were given. */
+	let last = null;
 	for (const v of versions) {
 		const idle = read(`idle-${v}.json`, idleGaps);
 		if (idle) {
+			if (last)
+				for (const g of idleGrowth(last.idle, idle))
+					failures.push(`idle-${v}.json: grew since ${last.v}: ${g}`);
+			last = { v, idle };
 			said.set(`idle-${v}.json`, idle.over.length);
 			for (const o of idle.over) overages.push(`idle-${v}.json: ${o}`);
 		}

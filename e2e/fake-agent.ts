@@ -293,8 +293,13 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		case 'caddy.cert.remove':
 			fakeCerts.delete(str(p.id));
 			return ok({ ok: true });
-		case 'caddy.config.load':
+		case 'caddy.config.load': {
+			// as Caddy: what is not a configuration of its apps is refused, not loaded
+			const whole = p.config as { apps?: unknown } | undefined;
+			if (p.staged === undefined && (typeof whole?.apps !== 'object' || whole.apps === null))
+				return fail('exec_failed', 'caddy refused the configuration: no apps');
 			return ok({ ok: true, warnings: [] });
+		}
 		case 'caddy.certs.sync':
 			return ok({ ok: true, dir: '/etc/caddy/atc-certs' });
 		case 'caddy.authority':
@@ -310,6 +315,8 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ users: [...fakeUsers.values()] });
 		case 'users.create': {
 			const name = str(p.name);
+			// as the agent: a name that is taken is refused, never written over
+			if (fakeUsers.has(name)) return fail('conflict', `user ${name} already exists`);
 			fakeUsers.set(name, {
 				name,
 				uid: 2000 + fakeUsers.size,

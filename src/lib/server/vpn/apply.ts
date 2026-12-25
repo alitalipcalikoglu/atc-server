@@ -1,8 +1,8 @@
 // Brings the server to what the panel holds: wg0 with the enabled devices, the private DNS names,
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
-import { fake } from '#lib/server/fake.js';
-import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { agentOr } from '#lib/server/agent/checked.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { inspectContainer, listContainers } from '#lib/server/docker.js';
@@ -25,7 +25,7 @@ import {
 	type VpnSettings
 } from './store.js';
 
-export const vpnAgent = (): AgentLike => (fake() ? fakeVpnAgent : agent);
+export const vpnAgent = (): AgentLike => agentOr(fakeVpnAgent);
 
 /**
  * The containers of container sites with the ports they open, under the reference the site keeps

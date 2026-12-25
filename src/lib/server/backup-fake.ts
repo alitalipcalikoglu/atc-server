@@ -163,6 +163,9 @@ export const fakeAgent: AgentLike = {
 				} as OpResult<typeof op>;
 			case 'restic.unlock':
 				return { ok: true } as OpResult<typeof op>;
+			// the folder of an opened backup, removed: the agent says how many entries went
+			case 'fs.delete':
+				return { ok: true, deleted: 1 } as OpResult<typeof op>;
 			default:
 				return { ok: true } as OpResult<typeof op>;
 		}

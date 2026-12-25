@@ -1,5 +1,6 @@
 // What a backup takes: the plan, the folders, the live releases, Docker's sources and the databases
 // that are dumped. Part of backups.ts, which everything imports.
+import { agentOr } from '#lib/server/agent/checked.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -41,7 +42,7 @@ export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
 /** Hooks other modules (notifications) attach to. */
 export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
 
-export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? (fake() ? fakeAgent : agent);
+export const agentOf = (deps: { agent?: AgentLike }) => agentOr(fakeAgent, deps.agent);
 
 // ---- settings ----------------------------------------------------------------------------------
 /** Forgets the connection; what is stored in the repository stays there. */
