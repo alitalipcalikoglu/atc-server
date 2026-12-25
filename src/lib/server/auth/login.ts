@@ -7,8 +7,14 @@ import { loginByIp, loginByUsername, longestBlock, reserveAll } from '../securit
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
 import { signPayload, verifyPayload } from '../security/signed-cookie.js';
 import { getUserById, getUserByUsername, type UserRow } from './users.js';
-import { createSession } from './sessions.js';
-import { clearSessionCookie, dropCookie, setCookie, setSessionCookie } from './cookies.js';
+import { createSession, otherAddress } from './sessions.js';
+import {
+	clearSessionCookie,
+	dropCookie,
+	readSessionCookie,
+	setCookie,
+	setSessionCookie
+} from './cookies.js';
 import { audit } from '../audit.js';
 import { BusyError } from '#lib/server/busy.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -168,13 +174,18 @@ export function completeLogin(
 	database: Db = getDb()
 ): boolean {
 	dropCookie(ctx.cookies, LOGIN_COOKIE);
+	const before = readSessionCookie(ctx.cookies).token;
 	// in one transaction: recover.mjs changes the account from another process
 	const created = database.transaction(
 		(tx) => {
 			if (getUserById(row.id, tx)?.authVersion !== row.authVersion) return null;
 			return createSession(
 				row.id,
-				{ ip: ctx.ip, userAgent: ctx.request.headers.get('user-agent') ?? undefined },
+				{
+					ip: ctx.ip,
+					otherIp: otherAddress(before, row.id, ctx.ip, tx),
+					userAgent: ctx.request.headers.get('user-agent') ?? undefined
+				},
 				tx
 			);
 		},

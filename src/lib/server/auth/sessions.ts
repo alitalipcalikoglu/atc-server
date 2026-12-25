@@ -1,8 +1,9 @@
+import { isIP } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { session, user } from '../db/schema.js';
-import { sameNetwork } from '../security/network.js';
+import { networkOf, sameNetwork } from '../security/network.js';
 import { getSetting, setSetting } from '../settings.js';
 import { DEFAULT_SESSION_DAYS, SESSION_MAX, type SessionDays } from '#lib/session-lifetime.js';
 
@@ -113,7 +114,7 @@ export interface NewSession {
 /** Create a session; the sixth session of a user deletes the oldest ones. */
 export function createSession(
 	userId: number,
-	meta: { ip?: string; userAgent?: string },
+	meta: { ip?: string; otherIp?: string; userAgent?: string },
 	database: DbOrTx = getDb(),
 	now = Date.now()
 ): NewSession {
@@ -129,6 +130,7 @@ export function createSession(
 				lastSeenAt: new Date(now).toISOString(),
 				expiresAt: expiresAt.toISOString(),
 				ip: meta.ip ?? null,
+				otherIp: meta.otherIp ?? null,
 				userAgent: meta.userAgent?.slice(0, 300) ?? null
 			})
 			.run();
@@ -143,6 +145,38 @@ export function createSession(
 		}
 	});
 	return { token, expiresAt };
+}
+
+/** Whether a session counts at `address`; one whose address was never written down counts anywhere. */
+const openedAt = (s: { ip: string | null; otherIp: string | null }, address: string): boolean =>
+	!s.ip || [s.ip, s.otherIp].some((a) => a !== null && sameNetwork(a, address));
+
+const kindOf = (address: string): number => isIP(networkOf(address).replace('/64', ''));
+
+/**
+ * A name with an IPv4 and an IPv6 address is asked over either, as the browser likes: over plain
+ * http, where a session counts only at its address, each change led back to the sign-in page, right
+ * after a sign-in too. Whoever signs in with the password while holding an open session of the same
+ * account from the other kind of address has shown that both are theirs: the new session counts at
+ * both. Never a second address of the same kind, and never without the password.
+ */
+export function otherAddress(
+	token: string | undefined,
+	userId: number,
+	ip: string,
+	database: DbOrTx = getDb(),
+	now = Date.now()
+): string | undefined {
+	if (!token) return undefined;
+	const row = database
+		.select()
+		.from(session)
+		.where(eq(session.id, hashToken(token)))
+		.get();
+	if (!row?.ip || row.userId !== userId || Date.parse(row.expiresAt) <= now) return undefined;
+	const known = sameNetwork(row.ip, ip) ? row.otherIp : row.ip;
+	const kinds = [kindOf(ip), known ? kindOf(known) : 0];
+	return known && !kinds.includes(0) && kinds[0] !== kinds[1] ? known : undefined;
 }
 
 /**
@@ -181,7 +215,7 @@ export function validateSession(
 		return null;
 	}
 	// kept, not removed: whoever shows the cookie from elsewhere must not be able to end the session
-	if (boundTo !== undefined && row.s.ip && !sameNetwork(row.s.ip, boundTo)) return null;
+	if (boundTo !== undefined && !openedAt(row.s, boundTo)) return null;
 	let info: SessionInfo = row.s;
 	const touched = touch && now - Date.parse(row.s.lastSeenAt) >= SESSION_TOUCH_MS;
 	if (touched) {
@@ -211,11 +245,11 @@ export function openedElsewhere(
 ): boolean {
 	if (!token) return false;
 	const row = database
-		.select({ ip: session.ip, expiresAt: session.expiresAt })
+		.select({ ip: session.ip, otherIp: session.otherIp, expiresAt: session.expiresAt })
 		.from(session)
 		.where(eq(session.id, hashToken(token)))
 		.get();
-	return !!row?.ip && Date.parse(row.expiresAt) > now && !sameNetwork(row.ip, address);
+	return !!row && Date.parse(row.expiresAt) > now && !openedAt(row, address);
 }
 
 /** Every session ends: the panel moved from plain http to HTTPS, where none of them was opened. */

@@ -73,6 +73,8 @@ export const session = sqliteTable(
 		lastSeenAt: text('last_seen_at').notNull(),
 		expiresAt: text('expires_at').notNull(),
 		ip: text('ip'),
+		/** The same browser's address of the other kind (IPv4 beside IPv6), see `otherAddress`. */
+		otherIp: text('other_ip'),
 		userAgent: text('user_agent'),
 		sudoUntil: text('sudo_until')
 	},

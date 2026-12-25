@@ -12,6 +12,7 @@ import {
 	knewOldName,
 	listSessions,
 	openedElsewhere,
+	otherAddress,
 	pruneExpiredSessions,
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
@@ -202,6 +203,30 @@ describe('sessions', () => {
 			expect(
 				validateSession(six.token, db, undefined, true, '2001:db8:1:2:cccc::5')
 			).not.toBeNull();
+		});
+
+		// regression (live, 2026-12-25): a name with an IPv4 and an IPv6 address was asked over both
+		// in turn, and every change led back to the sign-in page, right after a sign-in too
+		it('counts at both addresses of a browser that signed in at each', () => {
+			const at = (token: string, ip: string) => validateSession(token, db, undefined, true, ip);
+			const [four, six] = ['203.0.113.7', '2001:db8:1:2::1'];
+			const first = createSession(userId, { ip: six }, db).token;
+			expect(at(first, four)).toBeNull();
+			const other = otherAddress(first, userId, four, db);
+			expect(other).toBe(six);
+			const second = createSession(userId, { ip: four, otherIp: other }, db).token;
+			for (const ip of [four, six, '2001:db8:1:2::9']) expect(at(second, ip)).not.toBeNull();
+			expect(openedElsewhere(second, six, db)).toBe(false);
+			expect(at(second, '203.0.113.8')).toBeNull();
+			// signed in again at either: both are kept
+			expect(otherAddress(second, userId, four, db)).toBe(six);
+			expect(otherAddress(second, userId, six, db)).toBe(four);
+			// a second address of one kind, another account, no session, one that ended: nothing is kept
+			expect(otherAddress(first, userId, '2001:db8:9:9::1', db)).toBeUndefined();
+			expect(otherAddress(first, userId + 1, four, db)).toBeUndefined();
+			expect(otherAddress('bogus', userId, four, db)).toBeUndefined();
+			expect(otherAddress(undefined, userId, four, db)).toBeUndefined();
+			expect(otherAddress(first, userId, four, db, Date.now() + 1000 * 86_400_000)).toBeUndefined();
 		});
 
 		it('a session whose address was never written down is not turned away', () => {

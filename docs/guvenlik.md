@@ -24,7 +24,7 @@ Alan adı verilmeden kurulan panel `http://<sunucu-ip>` adresinden açılır. Bu
 
 Panel bu yüzden düz http kipinde şunları yapar:
 
-- **Oturum açıldığı adrese bağlıdır.** Çerez başka bir adresten sunulursa kabul edilmez (IPv4'te aynı adres, IPv6'da aynı /64 ağı aranır). Adresi değişen bir bağlantıda (telefon, taşınabilir bilgisayar) yeniden giriş istenir; giriş sayfası nedenini yazar. Oturum silinmez: eski adresinize dönerseniz açık kalır.
+- **Oturum açıldığı adrese bağlıdır.** Çerez başka bir adresten sunulursa kabul edilmez (IPv4'te aynı adres, IPv6'da aynı /64 ağı aranır). Adresi değişen bir bağlantıda (telefon, taşınabilir bilgisayar) yeniden giriş istenir; giriş sayfası nedenini yazar. Oturum silinmez: eski adresinize dönerseniz açık kalır. Panelin adı hem IPv4 hem IPv6 adresine çıkıyorsa tarayıcı ikisi arasında gidip gelebilir: ikisinden de birer kez giriş yaptığınızda oturum her iki adreste geçerli olur.
 - **Güvenlik › Genel bakış**'ta yüksek önemde "Panel düz http ile çalışıyor" bulgusu görünür; ana sayfadaki uyarı sayısına da girer.
 
 Adrese bağlama, çerezi ele geçiren bir uygulamanın onu sunucunun içinden kullanmasını engeller; ağı dinleyen birini durdurmaz. Kalıcı çözüm HTTPS'tir:
