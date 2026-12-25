@@ -4931,7 +4931,6 @@
 	"home_desc": "Sunucunun durumu, uyarılar ve panelde yönettiğiniz her şeyin özeti.",
 	"server_desc": "Sunucunun kaynakları, diskleri, zamanlanmış görevleri, VPN'i, servisleri, günlüğü ve sistem ayarları.",
 	"settings_desc": "Panelin adı, hesabınız, güvenlik, bakım, güncellemeler, DNS, API anahtarları ve denetim günlüğü.",
-	"viewport_probe": "Ekran ölçüleri",
 	"deploy_build_retry": "Derleme başarısız oldu; {seconds} saniye sonra yeniden deneniyor ({attempt}/{total}).",
 	"apps_field_start_mode": "Başlatma",
 	"apps_start_auto": "Kendiliğinden bulunsun",

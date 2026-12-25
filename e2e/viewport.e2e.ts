@@ -99,25 +99,3 @@ test(
 		expect(style).toEqual({ root: 'scroll', body: 'visible', touch: 'auto', dim: 'none' });
 	}
 );
-
-// a measuring aid for the installed app: five taps on the version in the menu show the heights
-test(
-	'five taps on the version show and hide the screen measurements',
-	{ tag: '@phone' },
-	async ({ page }, t) => {
-		test.skip(t.project.name !== 'phone', 'the phone menu');
-		await page.goto('/notifications');
-		await openNav(page);
-		const version = page.getByTestId('menu-version');
-		for (let i = 0; i < 5; i++) await version.click();
-		const probe = page.getByTestId('viewport-probe');
-		await expect(probe).toContainText('inner');
-		await expect(probe).toContainText('sheet');
-		// it stays for the session
-		await page.reload();
-		await expect(probe).toBeVisible();
-		await openNav(page);
-		for (let i = 0; i < 5; i++) await version.click();
-		await expect(probe).toHaveCount(0);
-	}
-);

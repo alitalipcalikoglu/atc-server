@@ -400,7 +400,7 @@ html[data-ios-app] {
 	overflow-y: scroll;
 }
 html[data-ios-app] body[style*='overflow: hidden'] {
-	/* measured on the user's iPhone (2026-12-21, ViewportProbe): with the menu closed the window is
+	/* measured on the user's iPhone (2026-12-21): with the menu closed the window is
 	   956 px tall, with it open 894 (the screen less the status bar), whatever blocks the page's
 	   scrolling (overflow, then touch-action on the body). So the open menu changes nothing of the
 	   page itself; the dimming and the menu take the touches instead. */
