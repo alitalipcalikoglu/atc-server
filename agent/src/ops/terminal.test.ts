@@ -77,6 +77,62 @@ describe('terminal ops over the socket', () => {
 	}, 15_000);
 });
 
+// found by the load test with terminals (2026-12-25): a closed shell that did not end on the
+// hang-up was in no list any more, and stayed as a process of the agent until it restarted
+describe('a shell that does not end on the hang-up', () => {
+	it('is ended for good a moment after it was closed', async () => {
+		const c = createConnection(sock);
+		c.setEncoding('utf8');
+		let text = '';
+		let frames = '';
+		c.on('data', (d: string) => {
+			frames += d;
+			for (const m of d.matchAll(/"data":"([A-Za-z0-9+/=]+)"/g))
+				text += Buffer.from(m[1] ?? '', 'base64').toString();
+		});
+		const send = (o: object) => c.write(JSON.stringify(o) + '\n');
+		const until = async <T>(read: () => T | null | undefined | false, ms = 8000): Promise<T> => {
+			for (const end = Date.now() + ms; Date.now() < end;) {
+				const got = read();
+				if (got) return got;
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			throw new Error(`timeout; got ${text.slice(-300)}`);
+		};
+		await new Promise<void>((r) => c.once('connect', () => r()));
+		send({ id: 'o', op: 'terminal.open', params: { cols: 80, rows: 24, cwd: tmpdir() } });
+		const id = await until(
+			() => /"id":"o","ok":true,"result":\{"id":"([0-9a-f-]+)"/.exec(frames)?.[1]
+		);
+		send({ id: 'a', op: 'terminal.attach', params: { id } });
+		const type = (line: string) =>
+			send({
+				id: 'i',
+				op: 'terminal.input',
+				params: { id, data: Buffer.from(`${line}\n`).toString('base64') }
+			});
+		// (the number is worked out by the shell: the typed line does not hold it)
+		type("trap '' HUP; echo pid-$(($$+0))-end");
+		const pid = Number(await until(() => /pid-(\d+)-end/.exec(text)?.[1]));
+		const alive = () => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		expect(alive()).toBe(true);
+		send({ id: 'c', op: 'terminal.close', params: { id } });
+		await until(() => frames.includes('"id":"c"'));
+		// the hang-up was let pass: still there
+		await new Promise((r) => setTimeout(r, 500));
+		expect(alive()).toBe(true);
+		await until(() => !alive(), 6000);
+		c.end();
+	}, 20_000);
+});
+
 // audit 2026-12-23: the first of two tabs on one shell, when it ended, emptied what belonged to the
 // second: no more output there, and the shell was closed as left ten minutes later
 describe('a second caller on the same shell', () => {

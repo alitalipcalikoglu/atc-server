@@ -17,6 +17,7 @@ import {
 	checkRecordKey,
 	checkDangerDirect,
 	checkUnnamedField,
+	checkRemoveCheckbox,
 	checkPaletteTone,
 	checkSolidDanger,
 	checkTabCards,
@@ -515,6 +516,57 @@ describe('checkSource() unit cases', () => {
 		);
 		assert.deepEqual(
 			checkUnnamedField('src/lib/components/ui/input/input.svelte', '<Input />'),
+			[]
+		);
+	});
+
+	// audit 2026-12-23 (arayuz-kurallari-2): the rule was marked as checked and nothing checked it
+	test('remove-checkbox: removing is a button of its own, not a checkbox beside Save', () => {
+		const rules = (body) =>
+			checkRemoveCheckbox('src/routes/a/Form.svelte', body.join('\n')).map((f) => f.rule);
+		assert.deepEqual(
+			rules([
+				'<form method="POST" action="?/save">',
+				'  <Input id="a" name="title" />',
+				'  <Checkbox id="b" name="removeLogo" value="1" />',
+				'  <Button type="submit">{m.save()}</Button>',
+				'</form>'
+			]),
+			['remove-checkbox']
+		);
+		assert.deepEqual(
+			rules([
+				'<FormDialog action={act("save")}>',
+				'  <Switch name="reset_counters" />',
+				'</FormDialog>'
+			]),
+			['remove-checkbox']
+		);
+		// a choice of a removal that is itself asked about
+		assert.deepEqual(
+			rules([
+				'<FormDialog',
+				'  danger',
+				'  action={act("deleteUser")}',
+				'>',
+				'  <Checkbox id="h" name="removeHome" value="1" />',
+				'</FormDialog>'
+			]),
+			[]
+		);
+		// the window before was about a removal, this one is not
+		assert.deepEqual(
+			rules([
+				'<FormDialog danger action={act("delete")}></FormDialog>',
+				'<FormDialog action={act("save")}>',
+				'  <Checkbox name="deleteOld" />',
+				'</FormDialog>'
+			]),
+			['remove-checkbox']
+		);
+		assert.deepEqual(rules(['<Checkbox name="remember" />', '<input name="removeAll" />']), []);
+		assert.deepEqual(
+			checkRemoveCheckbox('src/lib/components/ui/x/x.svelte', '<Checkbox name="removeAll" />'),
 			[]
 		);
 	});

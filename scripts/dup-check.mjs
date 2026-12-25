@@ -805,6 +805,37 @@ export function checkUnnamedField(path, text) {
 	return out;
 }
 
+// remove-checkbox: removing or resetting something is an action of its own (a danger-outline button
+// with a confirm), never a checkbox ticked beside Save. Inside a window that itself asks about a
+// removal (`danger`), a checkbox is a choice of that removal ("the home folder too").
+const REMOVE_NAME = /\bname="(?:remove|delete|clear|reset|drop|purge)[A-Z_-]?\w*"/;
+export function checkRemoveCheckbox(path, text) {
+	const p = norm(path);
+	if (!p.endsWith('.svelte') || p.includes('/components/ui/')) return [];
+	const out = [];
+	for (const m of text.matchAll(/<(?:Checkbox|Switch|input)(?=[\s>/])/g)) {
+		const tag = tagAt(text, m.index);
+		if (!REMOVE_NAME.test(tag)) continue;
+		if (/^<input/.test(tag) && !/\btype="checkbox"/.test(tag)) continue;
+		const before = text.slice(0, m.index);
+		// the form or window it is in: the last one opened and not closed again
+		let holder = '';
+		for (const open of before.matchAll(/<(FormDialog|form)(?=[\s>])/g)) {
+			if (!before.slice(open.index).includes(`</${open[1]}`)) holder = tagAt(text, open.index);
+		}
+		if (/\sdanger(?=[\s>=/])/.test(holder)) continue;
+		if (/dup-check:\s*allow\s+remove-checkbox[^\n]*\n\s*$/.test(before)) continue;
+		out.push({
+			path,
+			line: before.split('\n').length,
+			rule: 'remove-checkbox',
+			message:
+				'a checkbox that removes or resets beside a save; make it a danger-outline button with a confirm'
+		});
+	}
+	return out;
+}
+
 // solid-danger: white text on `bg-destructive` cannot be read in the dark theme, where that red is
 // a light text colour. A solid red surface is `bg-danger-solid`.
 export function checkSolidDanger(path, text) {
@@ -1029,6 +1060,7 @@ export function run(rootDir) {
 		out.push(...checkRecordKey(rel, text));
 		out.push(...checkDangerDirect(rel, text));
 		out.push(...checkUnnamedField(rel, text));
+		out.push(...checkRemoveCheckbox(rel, text));
 		out.push(...checkPaletteTone(rel, text));
 		out.push(...checkSolidDanger(rel, text));
 		out.push(...checkTabCards(rel, text));

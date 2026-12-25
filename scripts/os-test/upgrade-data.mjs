@@ -42,11 +42,11 @@ const before = {
 		);
 		await action('/setup?/token', { token: out.split('\n').at(-1).trim() });
 		await action('/setup?/account', {
-			username: 'upgrade',
+			username: 'keeper',
 			password: PASSWORD,
 			confirm: PASSWORD
 		});
-		must((await page('/')).username === 'upgrade', 'not signed in after the setup');
+		must((await page('/')).username === 'keeper', 'not signed in after the setup');
 	},
 	'a site': async () => {
 		const { id } = await site('up-site', { kind: 'static' });
@@ -100,7 +100,7 @@ const after = {
 			'the panel does not answer',
 			180_000
 		);
-		must(signedIn === 'upgrade', `signed in as ${signedIn}`);
+		must(signedIn === 'keeper', `signed in as ${signedIn}`);
 	},
 	'the site': () => shows('up-site.test', 'kept by the update', '/', 180_000),
 	'the application': async () => {

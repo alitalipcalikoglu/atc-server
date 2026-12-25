@@ -7,11 +7,15 @@
 // a session, the REST API with a valid key, a wrong key, an oversized body, event streams), each with
 // its p50/p95/p99 and error rate; a long run also writes one line per hour (--hourly file.jsonl).
 //   sudo node scripts/soak.mjs [--minutes 30] [--workers 20] [--streams 10] [--json out.json]
-//                              [--hourly out.jsonl] [--transfers 2]
+//                              [--hourly out.jsonl] [--transfers 2] [--terminals 2]
 // It signs in with a session and an API key of its own, made in memory and written straight to the
 // database, and removes both when it ends (also on Ctrl-C). Nothing on the server is changed.
 // --transfers: this many workers also upload a file and read it back, one in three of them slowly,
 // and compare the two; the files live in a folder of their own that is removed at the end.
+// --terminals: this many workers also open a root shell in the terminal, run a command and read its
+// answer; every other time the connection is cut first and the shell picked up again. Each shell is
+// ended before the next one; one cut off by Ctrl-C is left to the panel to end. The audit log notes
+// every shell, as it does for a person: the one thing a run with this option leaves on the server.
 // --temp-user: on a clean test machine without an account (CI), a throwaway user is made for the
 // run and removed after it; never on a real server, where the setup wizard would be skipped.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -40,6 +44,7 @@ const MINUTES = Number(arg('--minutes', '30'));
 const WORKERS = Number(arg('--workers', '20'));
 const STREAMS = Number(arg('--streams', '10'));
 const TRANSFERS = Number(arg('--transfers', '0'));
+const TERMINALS = Number(arg('--terminals', '0'));
 const OUT = arg('--json', null);
 const HOURLY = arg('--hourly', null);
 /** The length of an --hourly record; shorter only to try the records out. */
@@ -442,6 +447,90 @@ async function transferer(i) {
 	}
 }
 
+/**
+ * The terminal: a shell is opened over the WebSocket, answers a command, and is ended. Every other
+ * time the connection is cut without a word and the shell taken up again, as a phone that lost its
+ * network does. Its processes and buffers live in the agent: none of this ran in any memory or load
+ * test (audit 2026-12-23), and a shell that stays behind shows in the agent's child processes.
+ */
+const terminals = { done: 0, failed: 0 };
+function terminalSocket(session) {
+	const { WebSocket } = require('ws');
+	const at = BASE.replace(/^http/, 'ws') + '/ws/terminal';
+	return new WebSocket(session ? `${at}?session=${encodeURIComponent(session)}` : at, {
+		headers: { ...cookie, ...VALID_FROM, origin: envOf('ORIGIN', BASE) },
+		handshakeTimeout: 15_000
+	});
+}
+/** Waits on a terminal connection for the frame `wanted` says yes to; the other frames go to `seen`. */
+function frameOf(ws, wanted, seen = () => {}, ms = 20_000) {
+	return new Promise((done, fail) => {
+		const end = (fn, v) => {
+			clearTimeout(timer);
+			ws.off('message', onMessage);
+			ws.off('close', onClose);
+			ws.off('error', onError);
+			fn(v);
+		};
+		const timer = setTimeout(() => end(fail, new Error('no answer from the terminal')), ms);
+		const onMessage = (data) => {
+			let frame;
+			try {
+				frame = JSON.parse(String(data));
+			} catch {
+				return;
+			}
+			seen(frame);
+			if (frame.t === 'err') end(fail, new Error(`terminal: ${frame.m}`));
+			else if (wanted(frame)) end(done, frame);
+		};
+		const onClose = () => end(fail, new Error('the terminal connection closed'));
+		const onError = (e) => end(fail, e);
+		ws.on('message', onMessage);
+		ws.on('close', onClose);
+		ws.on('error', onError);
+	});
+}
+async function terminaler(i) {
+	for (let n = 0; !stop; n++) {
+		let ws;
+		try {
+			ws = terminalSocket();
+			await new Promise((ok, no) => ws.once('open', ok).once('error', no));
+			ws.send(JSON.stringify({ t: 'open', cols: 80, rows: 24 }));
+			const { id } = await frameOf(ws, (f) => f.t === 'opened');
+			if ((n + i) % 2 === 1) {
+				// cut, not closed: the shell goes on without anybody reading it
+				ws.terminate();
+				await sleep(300);
+				ws = terminalSocket(id);
+				await frameOf(ws, (f) => f.t === 'opened');
+			}
+			let text = '';
+			const answered = frameOf(
+				ws,
+				() => text.includes('soak-42-end'),
+				(f) => f.t === 'out' && (text += Buffer.from(f.d, 'base64').toString('utf8'))
+			);
+			// (the sum is worked out by the shell: the typed line itself does not hold the answer)
+			ws.send(
+				JSON.stringify({ t: 'in', d: Buffer.from('echo soak-$((6*7))-end\n').toString('base64') })
+			);
+			await answered;
+			const ended = frameOf(ws, (f) => f.t === 'exit').catch(() => null);
+			ws.send(JSON.stringify({ t: 'close' }));
+			await ended;
+			terminals.done++;
+		} catch (e) {
+			terminals.failed++;
+			unexpected.set(`terminal ${e.message}`, (unexpected.get(`terminal ${e.message}`) ?? 0) + 1);
+		} finally {
+			ws?.terminate();
+		}
+		await sleep(3000);
+	}
+}
+
 // ---- measurements -------------------------------------------------------------------------------
 /** The agent's own numbers through its socket (agent.ping): a leak grows the heap, warm-up only the RSS. */
 const AGENT_SOCKET = envOf('AGENT_SOCKET', '/run/atc-server/agent.sock');
@@ -579,7 +668,8 @@ STREAM_PATHS.push(...(await logStreams()));
 const runs = [
 	...Array.from({ length: WORKERS }, (_, i) => worker(i)),
 	...Array.from({ length: STREAMS }, (_, i) => streamer(i)),
-	...Array.from({ length: TRANSFERS }, (_, i) => transferer(i))
+	...Array.from({ length: TRANSFERS }, (_, i) => transferer(i)),
+	...Array.from({ length: TERMINALS }, (_, i) => terminaler(i))
 ];
 const meter = (async () => {
 	while (!stop) {
@@ -727,6 +817,8 @@ if (transfers.failed > 0 || (TRANSFERS > 0 && transfers.done === 0))
 		'transfers',
 		`${transfers.failed} file transfers failed, ${transfers.done} done`
 	);
+if (terminals.failed > 0 || (TERMINALS > 0 && terminals.done === 0))
+	problem('failure', 'terminals', `${terminals.failed} terminals failed, ${terminals.done} done`);
 // every path of the valid traffic answered often enough to be measured
 for (const path of [...PAGES, ...API.map((p) => `/api/v1/${p}`), ...STREAM_PATHS]) {
 	const want = STREAM_PATHS.includes(path) ? MIN_OK_STREAM : MIN_OK;
@@ -742,6 +834,7 @@ const summary = {
 	workers: WORKERS,
 	streams: STREAMS,
 	transfers,
+	terminals,
 	totals,
 	p95,
 	database: { walMaxMb: walMax, queryP95Ms: queryP95, dbMb: samples.at(-1)?.dbMb ?? 0 },

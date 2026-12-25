@@ -4,9 +4,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ## [1.62.26] - 2026-12-25
 
-Bu sürüm test, ölçüm ve belge ekler; panelin davranışı değişmez.
+### Düzeltilenler
+
+- **Kapatılan terminal.** Kapatma işaretini yok sayan ya da yük altında kaçıran bir kabuk, hiçbir listede görünmeden kök ajanının alt süreci olarak kalıyordu. Kapatılan kabuk birkaç saniye içinde bitmezse artık zorla sonlandırılır; içinde bilerek arka plana bırakılan işlere dokunulmaz.
 
 ### Değiştirilenler
+
+- **Yük testi.** Terminal bağlantıları da denenir: kabuk açılır, komut çalıştırılır, bağlantı koparılıp yeniden bağlanılır, kapatılır.
+- **Arayüz kuralları.** Kaydet düğmesinin yanında "kaldır" ya da "sıfırla" onay kutusu kullanılması artık otomatik denetimde yakalanır.
 
 - **Güncelleme testleri.** Veritabanı geçişleri artık dolu veritabanı üzerinde de denenir: her geçiş, kendi dönemindeki her tabloda satır varken çalıştırılır ve satır taşıyan geçişlerin sonucu tek tek doğrulanır. Sürüm öncesi güncelleme testi boş kurulum yerine hesabı, sitesi, uygulaması, zamanlanmış görevi ve bildirim kanalı olan bir sunucuyu günceller; hepsinin yerinde durduğuna bakar.
 - **Bellek testi.** 1 GB'lık bellek testi çekirdeğin geri verebildiği önbelleği tutulan bellek saymaz; paneli, kök ajanını ve Caddy'yi ayrı ayrı yargılar.

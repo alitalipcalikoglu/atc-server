@@ -56,6 +56,8 @@ function get(id: string): Session {
 	return s;
 }
 
+/** How long a shell has to end on the hang-up before it is ended for good. */
+const HANGUP_GRACE_MS = 3000;
 function destroy(s: Session) {
 	sessions.delete(s.id);
 	if (s.exitCode === null) {
@@ -64,6 +66,17 @@ function destroy(s: Session) {
 		} catch {
 			/* gone */
 		}
+		// A shell can let the hang-up pass (`trap '' HUP`), and one was seen to miss it under load
+		// (2026-12-25): no list held it any more, so nothing ever ended it and it stayed until the
+		// agent restarted. Only the shell itself is ended: what it left running on purpose stays.
+		setTimeout(() => {
+			if (s.exitCode !== null) return;
+			try {
+				s.pty.kill('SIGKILL');
+			} catch {
+				/* gone */
+			}
+		}, HANGUP_GRACE_MS).unref();
 	}
 	endInside(s);
 }
