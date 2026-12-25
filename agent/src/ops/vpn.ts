@@ -7,7 +7,7 @@ import http from 'node:http';
 import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
-import { hasProgram } from '../os/files.ts';
+import { hasIpv6, hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 import { jobStep } from './stream.ts';
@@ -484,8 +484,11 @@ async function dockerFaults(guards: readonly Guard[]): Promise<Faults | null> {
 	const v4 = await read('iptables').catch(() => null);
 	if (!v4) return null;
 	if (v4.code !== 0) return none;
-	// a kernel without IPv6 answers with an error of its own: there is no such path
-	const v6 = (await hasProgram('ip6tables')) ? await read('ip6tables').catch(() => null) : null;
+	// Only a kernel without IPv6 has no such path. A chain that could not be read (its lock was held)
+	// is not known to be closed: that was taken for "no path" (review 2026-12-25)
+	const asked = (await hasProgram('ip6tables')) && (await hasIpv6());
+	const v6 = asked ? await read('ip6tables').catch(() => null) : null;
+	if (asked && !v6) return null;
 	return faultsIn(guards, 'docker', [
 		{ listing: v4.stdout, v6: false },
 		...(v6?.code === 0 ? [{ listing: v6.stdout, v6: true }] : [])

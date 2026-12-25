@@ -14,11 +14,13 @@ vi.mock('../exec.ts', () => ({
 		return a instanceof Error ? Promise.reject(a) : Promise.resolve({ ...a, stderr: '' });
 	}
 }));
-vi.mock('./files.ts', () => ({ hasProgram: () => Promise.resolve(true) }));
+vi.mock('./files.ts', () => ({
+	hasProgram: () => Promise.resolve(true),
+	hasIpv6: () => Promise.resolve(host.v6)
+}));
 vi.mock('node:fs/promises', async (actual) => ({
 	...(await actual<object>()),
-	readFile: () => Promise.resolve(host.conf),
-	stat: () => (host.v6 ? Promise.resolve({}) : Promise.reject(new Error('ENOENT')))
+	readFile: () => Promise.resolve(host.conf)
 }));
 import { ufw } from './ufw.ts';
 

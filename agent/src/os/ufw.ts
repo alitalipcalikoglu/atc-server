@@ -7,7 +7,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { ruleCovers, sshReach } from '../../../src/lib/shared/firewall.ts';
-import { hasProgram } from './files.ts';
+import { hasIpv6, hasProgram } from './files.ts';
 import type { Firewall, TaggedRule } from './types.ts';
 
 /** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
@@ -402,11 +402,6 @@ async function putBack(path: string, text: string): Promise<void> {
 /** A chain as it is in the kernel; code 1 when there is none, null when it cannot be read. */
 const chain = (cmd: string, name: string) =>
 	exec(cmd, ['-w', '5', '-S', name], { okCodes: [0, 1], timeoutMs: 10_000 }).catch(() => null);
-const hasIpv6 = () =>
-	stat('/proc/net/if_inet6').then(
-		() => true,
-		() => false
-	);
 
 const taggedIo: TaggedIo = {
 	read: readTagged,

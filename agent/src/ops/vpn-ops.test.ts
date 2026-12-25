@@ -14,7 +14,8 @@ const host = vi.hoisted(() => ({
 	setTagged: [] as TaggedRule[][],
 	/** What the host's firewall has in force. */
 	input: null as { active: false } | { active: true; v4: string; v6: string | null } | null,
-	linkUp: false
+	linkUp: false,
+	ipv6: true
 }));
 const OURS =
 	/^\/(etc\/wireguard|etc\/atc-server|etc\/atc-vpn-guards|etc\/systemd\/system|var\/lib\/atc-server)(\/|$)/;
@@ -38,7 +39,8 @@ vi.mock('../exec.ts', () => ({
 }));
 vi.mock('../os/files.ts', async (actual) => ({
 	...(await actual<typeof import('../os/files.ts')>()),
-	hasProgram: () => Promise.resolve(true)
+	hasProgram: () => Promise.resolve(true),
+	hasIpv6: () => Promise.resolve(host.ipv6)
 }));
 vi.mock('./docker.ts', () => ({
 	DOCKER_SOCKET: '/nonexistent/docker.sock',
@@ -134,6 +136,7 @@ beforeEach(() => {
 	host.setTagged = [];
 	host.input = { active: true, v4: hostChain(18091, 5432), v6: null };
 	host.linkUp = false;
+	host.ipv6 = true;
 });
 
 // audit 2026-12-23: the exit codes 1 and 5 of `disable --now` counted as stopped
@@ -260,6 +263,18 @@ describe('what the agent says about its port guards', () => {
 		expect(await open()).toEqual([18091, 5432]);
 		host.input = null;
 		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: false });
+	});
+
+	// review 2026-12-25: an IPv6 chain that could not be read counted as closed
+	it('does not know its guards when the IPv6 chain cannot be read, unless there is no IPv6', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		host.answers.push(
+			['iptables -w 5 -S DOCKER-USER', () => ({ stdout: chain(drop(18091), drop(5432)) })],
+			['ip6tables -w 5 -S DOCKER-USER', () => new Error('the lock is held')]
+		);
+		expect((await callOp('vpn.status', {})).guardsKnown).toBe(false);
+		host.ipv6 = false;
+		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: true });
 	});
 
 	it('sets the rules of a port that is not closed again, and leaves the others alone', async () => {
