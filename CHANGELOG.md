@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.30] - 2026-12-25
+
+### Güvenlik
+
+- **Geri alınan güvenlik değişikliğinden sonra VPN kuralları.** SSH ya da güvenlik duvarı değişikliği kendiliğinden geri alındığında VPN kuralları kurulamazsa bu yalnızca günlüğe yazılıyordu; yalnız VPN'e açık portlar dışarıya açık kalabilirdi. Panel artık kurallar yerine oturana kadar yeniden dener, yerinde olduklarını sunucudan doğrular ve bu sürede kritik uyarı gösterir.
+- **Süresi dolmuş oturumlar.** Oturum süresi uzatıldığında, süresi dolmuş ama gece temizliğini bekleyen oturumlar yeniden açılabiliyordu. Artık kalıcı olarak kapanırlar.
+- **HTTPS'ye geçiş.** Panel tam geçiş anında durursa HTTP üzerinden açılmış oturumlar açık kalabiliyordu. Geçişin kaydı ve oturumların kapatılması artık tek işlemdir.
+- **Olay seçimi bozulan bildirim kanalı.** Böyle bir kanala bütün olaylar gönderiliyordu. Artık yalnızca bu sorunun uyarısı gider; kanal listesinde de olayları yeniden seçmeniz istenir.
+
+Güncelleyin.
+
+### Düzeltilenler
+
+- **Dosya düğümü (inode) koruması.** Disk koruması, sunucunun kendi disklerinde dosya düğümlerinin bitmek üzere olduğunu görmüyordu; yalnızca boş alana bakıyordu. Panelin kendini güncellemesi de artık düğümleri denetler ve yer kalmamışsa başlamaz.
+- **Uzak diske yükleme.** Dosya yöneticisinden uzak bir diske yüklenen dosya, gönderilene kadar sunucunun diskinde bekler. Bağlantı yavaşken bu disk dolabiliyordu; artık yükleme boyunca izlenir.
+- **Okunamayan disk.** Bir disk hata verdiğinde boş yer, üst klasörün bulunduğu başka bir diske göre hesaplanabiliyordu.
+
+### Değiştirilenler
+
+- **Sürüm onayı.** Bir sürüm artık iPhone'un tarayıcı motoruyla (WebKit) koşan testlerden de geçmeden imzalanmaz. Sürüm notlarındaki uzun test satırı arm64 testlerini de kapsar; uzun testler çalıştırılmadıysa bunu söyler.
+
 ## [1.62.29] - 2026-12-25
 
 ### Eklenenler

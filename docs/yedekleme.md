@@ -232,6 +232,6 @@ Temizlik (budama) ve depo doğrulaması bu durumda da başlar, çünkü dolu bir
 
 Koruma baytların yanında **dosya düğümlerine (inode)** de bakar: düğümleri bitmek üzere olan disk, boş alanı olsa da dolu sayılır, çünkü yeni dosya oluşturulamaz. Sunucu › Diskler tablosu düğüm doluluğunu gösterir; disk uyarısı hangisi daha doluysa onu bildirir.
 
-Panelin uzak disklerine (SFTP, S3, WebDAV) yazılan dosyalar yüklenene kadar sunucunun kendi diskinde bekler (`/var/cache/atc-server/disks`). Bu yüzden uzak diske yapılan kopya, arşivleme ve arşiv açmada sunucunun diski de izlenir; kopya, bağlantı yavaşsa yüklemeleri bekleyerek ilerler.
+Panelin uzak disklerine (SFTP, S3, WebDAV) yazılan dosyalar yüklenene kadar sunucunun kendi diskinde bekler (`/var/cache/atc-server/disks`). Bu yüzden uzak diske yapılan yükleme, kopya, arşivleme ve arşiv açmada sunucunun diski de izlenir; kopya, bağlantı yavaşsa yüklemeleri bekleyerek ilerler.
 
 restic, uzak depoların dizin bilgisinin bir kopyasını sunucunun diskinde tutar (`/var/cache/atc-server/restic`). Sunucunun kendi diskindeki depo için bu kopya tutulmaz. Bir hafta kullanılmayan önbellek ve yarıda ölen bir doğrulamanın bıraktığı geçici önbellek, ajan açılırken silinir; önbellek Ayarlar › Bakım sekmesinden elle de silinebilir.

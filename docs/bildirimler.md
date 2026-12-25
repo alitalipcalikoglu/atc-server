@@ -24,6 +24,7 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 - Yeniden deneme aralıkları: 1 dakika, 5 dakika, 15 dakika, 1 saat, 6 saat. Bundan sonra kayıt teslim edilemedi olarak kalır ve kanalın yanında hata gösterilir. "Yeniden dene" düğmesi kayıtları tekrar sıraya koyar.
 - Süresi dolan bir gönderimin bağlantısı kapatılır. Aynı bildirimin yeni denemesi, öncekinin kapanmasını bekler.
 - Sunucunun DNS'i yanıt vermiyorsa gönderim geçici hata sayılır ve yeniden denenir.
+- Bir kanalın kayıtlı olay seçimi bozulmuşsa o kanala yalnızca bu sorunun uyarısı gider. Kanalı düzenleyip olayları yeniden seçince gönderim sürer; arada olanlar **Olaylar** sekmesindedir.
 
 ## Ne zaman gönderilir
 
