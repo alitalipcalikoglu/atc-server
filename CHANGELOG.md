@@ -7,7 +7,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 
 - **Kesintisiz dağıtım.** Uygulamanın **Dağıtım** sekmesinden açılır. Yeni sürüm geçici bir kapıda ayağa kalkar ve sağlık denetiminden geçer; ziyaretçiler ancak ondan sonra ona geçer. Bozuk bir sürüm çalışan uygulamaya hiç dokunmaz. Ayar uygulama başınadır, varsayılan olarak kapalıdır ve sağlık denetimi ister.
-- **Derlenen statik siteler.** Astro, Vite, Hugo benzeri bir projeyi panel artık kaynağından derleyip yayımlar. Komutlar siteye özel, yetkisiz bir hesapla çalışır; yalnızca çıktı klasörü sunulur ve geride çalışan bir süreç kalmaz.
+- **Derlenen statik siteler.** Astro ya da Vite gibi bir Node projesini panel artık kaynağından derleyip yayımlar. Komutlar siteye özel, yetkisiz bir hesapla çalışır; yalnızca çıktı klasörü sunulur ve geride çalışan bir süreç kalmaz.
 - **Önbellek yönetimi.** Sitenin yeni **Önbellek** sekmesinde dosyaların tarayıcılarda ne kadar saklanacağı yola göre belirlenir. Cloudflare önbelleği yalnızca o sitenin adları için, elle ya da her dağıtımdan sonra kendiliğinden temizlenebilir (token'a **Cache Purge** izni gerekir).
 - **Docker'ı mağazadan kurma.** Docker kurulu değilken uygulama mağazası artık kurulumu kendisi önerir ve yapar.
 - **Panelin yetkisi belgelendi.** Panelin sunucuda root olarak neler yapabildiği ve bunun sınırı `docs/guvenlik.md` belgesinde anlatılır.
@@ -15,6 +15,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Güvenlik
 
 - **Yalnız VPN'e açık portların denetimi.** Kurallar artık paketin izlediği yolla ve her IP sürümü için ayrı okunur. Koşulu okunamayan bir izin kuralı açık sayılır, okunamayan bir zincir "bilinmiyor" olarak gösterilir.
+
+Güncelleyin.
 
 ### Düzeltilenler
 
