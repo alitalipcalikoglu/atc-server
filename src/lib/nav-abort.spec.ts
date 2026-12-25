@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { leaveFor, pageOfData, trackPageData } from './nav-abort.js';
+import { givenUp, leaveFor, pageOfData, trackPageData } from './nav-abort.js';
 
 function fakeWindow() {
 	const signals: AbortSignal[] = [];
@@ -10,6 +10,25 @@ function fakeWindow() {
 	const win = { fetch, location: { href: 'http://panel.test/', origin: 'http://panel.test' } };
 	return { win: win as unknown as Window, signals, fetch };
 }
+
+// found by the phone tests in WebKit (2026-12-25): "TypeError: Load failed" in the console for a
+// page left while its data was still coming in
+describe('the error of a request given up', () => {
+	it('is an abort, or in WebKit a failed load right after page data was given up', () => {
+		const failed = new TypeError('Load failed');
+		expect(givenUp(new DOMException('gone', 'AbortError'))).toBe(true);
+		// nothing was given up: a failed load is an error
+		expect(givenUp(failed)).toBe(false);
+		const { win } = fakeWindow();
+		trackPageData(win);
+		void win.fetch('/services/__data.json');
+		expect(leaveFor('/docker')).toBe(1);
+		expect(givenUp(failed)).toBe(true);
+		expect(givenUp(new Error('something else'))).toBe(false);
+		// long after: an error again
+		expect(givenUp(failed, Date.now() + 5000)).toBe(false);
+	});
+});
 
 describe('page data given up on navigation', () => {
 	it('knows the page a data request loads', () => {

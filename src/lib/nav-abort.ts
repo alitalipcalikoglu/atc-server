@@ -7,6 +7,10 @@
 type Pending = { path: string; controller: AbortController };
 
 const pending = new Set<Pending>();
+/** When page data was last given up. */
+let givenUpAt = -Infinity;
+/** How long after it an error of a load counts as that request ending. */
+const GIVEN_UP_MS = 2000;
 
 /** `/x/__data.json` (or `/__data.json`) → the page path it loads. */
 export function pageOfData(url: URL): string | null {
@@ -51,5 +55,16 @@ export function leaveFor(to: string): number {
 		pending.delete(entry);
 		given++;
 	}
+	if (given > 0) givenUpAt = Date.now();
 	return given;
+}
+
+/**
+ * Whether an error of a page load is a request given up here. A browser reports that as an abort;
+ * WebKit reports a request cut while its answer was still coming in as a failed load ("TypeError:
+ * Load failed"), and the console of every iPhone showed an error for each page left early.
+ */
+export function givenUp(error: unknown, now = Date.now()): boolean {
+	if (error instanceof DOMException && error.name === 'AbortError') return true;
+	return error instanceof TypeError && now - givenUpAt < GIVEN_UP_MS;
 }

@@ -39,7 +39,8 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 				problems.push(`console.error: ${msg.text()}`);
 		});
 		await use(page);
-		const cut = /net::ERR_FAILED|TypeError: Failed to fetch/;
+		// (WebKit words a request that was cut "Load failed")
+		const cut = /net::ERR_FAILED|TypeError: Failed to fetch|TypeError: Load failed/;
 		expect(
 			problems.filter((p) => !(requestsFail && cut.test(p))),
 			'console errors and page errors'

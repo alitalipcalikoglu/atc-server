@@ -166,6 +166,8 @@ const API = ['server', 'sites', 'apps', 'containers', 'containers?limit=2&offset
 // added before the run starts (`logStreams`): each holds a watcher process in the agent, and none
 // of them ran in any memory or load test (audit 2026-12-23).
 const STREAM_PATHS = ['/api/stats/stream', '/api/journal/stream', '/api/live'];
+/** The log streams of the apps and containers the server has (`logStreams`); none on an empty one. */
+const LOG_STREAMS = [];
 
 /**
  * Scenarios, one after another in every round:
@@ -378,7 +380,9 @@ async function streamer(i) {
 		const timer = setTimeout(() => ac.abort(), lifetime);
 		const t = performance.now();
 		try {
-			const path = pick(STREAM_PATHS);
+			// half of the streams are logs where there are any: the three above stay often enough
+			const path =
+				LOG_STREAMS.length > 0 && Math.random() < 0.5 ? pick(LOG_STREAMS) : pick(STREAM_PATHS);
 			const res = await fetch(BASE + path, {
 				headers: { ...cookie, ...VALID_FROM },
 				signal: ac.signal
@@ -664,7 +668,7 @@ const pct = (list, p) => {
 const samples = [];
 let hoursWritten = 0;
 const started = startedAt;
-STREAM_PATHS.push(...(await logStreams()));
+LOG_STREAMS.push(...(await logStreams()));
 const runs = [
 	...Array.from({ length: WORKERS }, (_, i) => worker(i)),
 	...Array.from({ length: STREAMS }, (_, i) => streamer(i)),
@@ -820,6 +824,14 @@ if (transfers.failed > 0 || (TRANSFERS > 0 && transfers.done === 0))
 if (terminals.failed > 0 || (TERMINALS > 0 && terminals.done === 0))
 	problem('failure', 'terminals', `${terminals.failed} terminals failed, ${terminals.done} done`);
 // every path of the valid traffic answered often enough to be measured
+// (the logs together: which app or container a stream took is chance)
+const logsOk = LOG_STREAMS.reduce((n, path) => n + (okByPath.get(path) ?? 0), 0);
+if (LOG_STREAMS.length > 0 && STREAMS > 0 && logsOk < MIN_OK_STREAM)
+	problem(
+		'failure',
+		'missing-answers',
+		`log streams: ${logsOk} successful answers < ${MIN_OK_STREAM}`
+	);
 for (const path of [...PAGES, ...API.map((p) => `/api/v1/${p}`), ...STREAM_PATHS]) {
 	const want = STREAM_PATHS.includes(path) ? MIN_OK_STREAM : MIN_OK;
 	const got = okByPath.get(path) ?? 0;

@@ -382,6 +382,16 @@ body {
 	}
 }
 
+/* The round button of the work in the background lies over the bottom-right corner. While it
+   shows, the page ends a little later: a button at the very end of a page could not be scrolled
+   out from under it (seen in WebKit, 2026-12-25). */
+body:has([data-testid='job-tray']) main#content::after {
+	content: '';
+	display: block;
+	flex: none;
+	height: 3.5rem;
+}
+
 /* Installed app on iOS (pwa-viewport.ts sets the attribute): a page that cannot scroll gets a
    viewport shorter by the status bar, so an open menu or window left a strip at the bottom. The kit
    locks scrolling with `overflow: hidden` on the body; with an overflow of its own on the root that

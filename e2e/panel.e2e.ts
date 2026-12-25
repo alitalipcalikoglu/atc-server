@@ -118,7 +118,7 @@ test(
 test(
 	'the page under the open phone menu stays still and scrolls again once it closes',
 	{ tag: '@phone' },
-	async ({ page }, testInfo) => {
+	async ({ page, browserName }, testInfo) => {
 		test.skip(testInfo.project.name !== 'phone', 'the menu covers the page on phones only');
 		// a short screen (landscape, small phones): the menu's list is longer than the screen
 		await page.setViewportSize({ width: 390, height: 480 });
@@ -130,7 +130,9 @@ test(
 		// a swipe over the menu moves the menu's list, never the page behind it
 		const list = menu.locator('[data-sidebar="content"]');
 		await list.hover();
-		await page.mouse.wheel(0, 2000);
+		// (WebKit as a phone has no wheel: the list is moved as a finger would leave it)
+		if (browserName === 'webkit') await list.evaluate((el) => el.scrollBy(0, 2000));
+		else await page.mouse.wheel(0, 2000);
 		await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 		expect(await scrollY()).toBe(before);
 		await page.keyboard.press('Escape');

@@ -6,6 +6,7 @@ import {
 	hydrated,
 	ownTest,
 	expectSteady,
+	closeToasts,
 	openSection,
 	plainGit,
 	startFromFile
@@ -333,6 +334,8 @@ ownTest(
 		).toBeVisible();
 		await expectNoOverflow(page);
 
+		// the message of the save lies over the button on a phone until it is closed
+		await closeToasts(page);
 		await page.getByRole('button', { name: 'Şimdi yeniden başlat…' }).click();
 		const confirm = page.getByRole('dialog');
 		await expect(confirm).toContainText('Dosyalar, sürümler ve ayarlar korunur');
@@ -789,6 +792,12 @@ ownTest(
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByText(`Pinned ${project(t)} ayarları kaydedildi`)).toBeVisible();
 		await page.goto('/apps?tab=runtimes');
+		// the round button of the background work lies over the corner of the page: the page ends
+		// later while it shows, so a last row's button can be scrolled out from under it (WebKit)
+		await expect(page.getByTestId('job-tray')).toBeVisible();
+		expect(
+			await page.locator('main#content').evaluate((el) => getComputedStyle(el, '::after').height)
+		).toBe('56px');
 		await row.getByRole('button', { name: `${version} sürümünü kaldır` }).click();
 		const remove = page.getByRole('alertdialog');
 		await expect(remove).toContainText(`/opt/atc-server/runtimes/${version}`);

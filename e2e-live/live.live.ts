@@ -106,10 +106,17 @@ test('the pages against the real agent: server, services, a root shell, a folder
 	await shot(page, 'services');
 
 	// a root shell of this test's own, over the WebSocket bridge; shells left open by people on the
-	// server are not typed into: the window resumes the newest, so a new one is asked for first
+	// server are not typed into: the window resumes the newest, so a new one is asked for first.
+	// With none open the window starts one itself, and asking for another left that one behind at
+	// every run, for the agent to end ten minutes later (seen 2026-12-25)
+	const { sessions: before } = (await (
+		await page.request.get('/api/terminal/sessions')
+	).json()) as {
+		sessions: unknown[];
+	};
 	await page.goto('/?open=terminal');
 	const window = page.getByTestId('terminal-dialog');
-	await window.getByRole('button', { name: 'Yeni oturum' }).click();
+	if (before.length > 0) await window.getByRole('button', { name: 'Yeni oturum' }).click();
 	await expect(window.getByText('Bağlı', { exact: true })).toBeVisible();
 	const term = page.getByTestId('terminal');
 	await expect(term.locator('.xterm-rows')).toContainText(/[#$]/);
