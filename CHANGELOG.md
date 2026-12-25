@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.31] - 2026-12-25
+
+### Güvenlik
+
+- **Yalnız VPN'e açık portların denetimi.** Panel yalnızca Docker'ın IPv4 kuralına bakıyordu. Artık güvenlik duvarının ve Docker'ın çalışan kurallarını IPv4 ve IPv6 için, izin verilen cihazlarla birlikte denetler; eksik kalan portu VPN sekmesinde ve güvenlik bulgularında gösterir. VPN ayarları kaydedilirken güvenlik duvarında eksik ya da yanlış sırada kalmış kurallar yeniden kurulur.
+- **Güvenlik duvarı kapalıyken VPN koruması.** Kurallar yalnızca dosyada dururken koruma kurulmuş sayılabiliyordu. Güvenlik duvarını kapatma seçiminiz korunur, ama portlar açık olarak gösterilir ve uyarı sürer.
+- **Elektrik kesintisi.** Geri alınan bir güvenlik değişikliğinden sonra VPN kurallarını yeniden kurma kaydı artık önce diske yazılır; kesintide kaybolmaz.
+- **Bekleyen bildirimler.** Bir kanalın olay seçimi değiştiğinde önceden sıraya girmiş bildirimler yine de gönderiliyordu. Artık her bildirim gönderilmeden hemen önce güncel seçime göre yeniden denetlenir. Seçim bozuksa bildirimler en çok bir gün bekletilir.
+
+Güncelleyin.
+
+### Düzeltilenler
+
+- **Başka diske giden bağlantılar.** Diskler yavaş yanıt verirken sembolik bağlantıyla ulaşılan bir diskin boş yeri, yanlış diskin adına ayrılabiliyordu.
+
 ## [1.62.30] - 2026-12-25
 
 ### Güvenlik
