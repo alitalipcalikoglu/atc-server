@@ -8,30 +8,41 @@
 type Pending = { path: string; controller: AbortController };
 
 const pending = new Set<Pending>();
-/** When page data was last given up. */
-let givenUpAt = -Infinity;
-/** How long after it an error of a load counts as that request ending. */
-const GIVEN_UP_MS = 2000;
-
 /** `/x/__data.json` (or `/__data.json`) → the page path it loads. */
 export function pageOfData(url: URL): string | null {
 	if (!url.pathname.endsWith('/__data.json')) return null;
 	return url.pathname.slice(0, -'/__data.json'.length) || '/';
 }
 
-/**
- * What a request given up answers: "go to the page you asked about". The navigation or refresh that
- * waits for it was overtaken and drops it; one that was not (its page fetched ahead and opened
- * later) asks again.
- */
-function answerGivenUp(data: URL, path: string): Response {
+/** The address of the page a data request loads, without what SvelteKit adds to it. */
+function addressOf(data: URL, path: string): string {
 	const query = new URLSearchParams(data.search);
 	for (const key of [...query.keys()]) if (key.startsWith('x-sveltekit-')) query.delete(key);
-	const location = path + (query.size ? `?${query}` : '');
-	return new Response(`${JSON.stringify({ type: 'redirect', location })}\n`, {
+	return path + (query.size ? `?${query}` : '');
+}
+
+/**
+ * What a request given up answers. A refresh of the page shown: "nothing new". SvelteKit throws that
+ * away once another page is there; a redirect it followed, back to the page that had been left, when
+ * the refresh had started after the click (found by the browser tests, 2026-12-25). Any other: "go to
+ * the page you asked about". The navigation that waits for it was overtaken and drops it; a page
+ * fetched ahead and opened later asks again.
+ */
+function answerGivenUp(location: string, refresh: boolean): Response {
+	const answer = refresh ? { type: 'data', nodes: [] } : { type: 'redirect', location };
+	return new Response(`${JSON.stringify(answer)}\n`, {
 		headers: { 'content-type': 'text/sveltekit-data' }
 	});
 }
+
+/**
+ * The document is being left as a whole (a reload, a link out of the panel): the browser cuts its
+ * requests, and SvelteKit answers one that failed by loading the old page, over the one asked for.
+ * The failure is held back this long: nobody hears it once the document is gone. When it stays after
+ * all (the link was a download) the failure is told then; it is never dropped.
+ */
+export const UNLOAD_MS = 10_000;
+let leftAt = -Infinity;
 
 const samePage = (a: string, b: string): boolean => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 
@@ -43,6 +54,7 @@ export function trackPageData(win: Window = window): void {
 	if (marked[TRACKED]) return;
 	marked[TRACKED] = true;
 	const original = win.fetch.bind(win);
+	win.addEventListener('beforeunload', () => (leftAt = Date.now()));
 	win.fetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
 		const raw = input instanceof Request ? input.url : String(input);
 		const url = new URL(raw, win.location.href);
@@ -56,10 +68,15 @@ export function trackPageData(win: Window = window): void {
 			? AbortSignal.any([init.signal, controller.signal])
 			: controller.signal;
 		const entry = { path, controller };
+		const address = addressOf(url, path);
+		const here = new URL(win.location.href);
+		const refresh = address === addressOf(here, here.pathname);
 		pending.add(entry);
 		return original(input, { ...init, signal })
-			.catch((e: unknown) => {
-				if (controller.signal.aborted) return answerGivenUp(url, path);
+			.catch(async (e: unknown) => {
+				if (controller.signal.aborted) return answerGivenUp(address, refresh);
+				const wait = leftAt + UNLOAD_MS - Date.now();
+				if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 				throw e;
 			})
 			.finally(() => pending.delete(entry));
@@ -75,16 +92,5 @@ export function leaveFor(to: string): number {
 		pending.delete(entry);
 		given++;
 	}
-	if (given > 0) givenUpAt = Date.now();
 	return given;
-}
-
-/**
- * Whether an error of a page load is a request given up here. A browser reports that as an abort;
- * WebKit reports a request cut while its answer was still coming in as a failed load ("TypeError:
- * Load failed"), and the console of every iPhone showed an error for each page left early.
- */
-export function givenUp(error: unknown, now = Date.now()): boolean {
-	if (error instanceof DOMException && error.name === 'AbortError') return true;
-	return error instanceof TypeError && now - givenUpAt < GIVEN_UP_MS;
 }

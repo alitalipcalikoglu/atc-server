@@ -204,6 +204,50 @@ test('a link clicked while the page refreshes leads where it says', async ({ pag
 	await expect(page.locator('h1')).toHaveText('Docker');
 });
 
+// found 2026-12-25 in backups.e2e.ts: a refresh that started after the click was given up once the
+// new page was there, and its answer led back to the page left
+test('a refresh that starts after a click does not lead back', async ({ page }) => {
+	await page.goto('/server?tab=services');
+	// only the first request for each is slow: the page led back to would show at once
+	for (const [path, ms] of [
+		['/docker', 1500],
+		['/server', 4000]
+	] as const) {
+		let wait: number = ms;
+		await page.route(`**${path}/__data.json*`, async (route) => {
+			const now = wait;
+			wait = 0;
+			await new Promise((r) => setTimeout(r, now));
+			await route.continue().catch(() => undefined);
+		});
+	}
+	const opening = page.waitForRequest('**/docker/__data.json*');
+	const nav = await openNav(page);
+	await nav.getByRole('link', { name: 'Docker', exact: true }).click();
+	await opening;
+	const asked = page.waitForRequest('**/server/__data.json*');
+	await page.locator('main').getByRole('button', { name: 'Yenile', exact: true }).first().click();
+	await asked;
+	await expect(page.locator('h1')).toHaveText('Docker');
+	await page.waitForTimeout(1500);
+	await expect(page.locator('h1')).toHaveText('Docker');
+	expect(new URL(page.url()).pathname).toBe('/docker');
+});
+
+// found 2026-12-25 in WebKit: a refresh cut by a reload was an error, and loaded the old page
+test('a page loaded anew while it refreshes is no error @phone', async ({ page }) => {
+	await page.goto('/server?tab=services');
+	await page.route('**/server/__data.json*', async (route) => {
+		await new Promise((r) => setTimeout(r, 2000));
+		await route.continue().catch(() => undefined);
+	});
+	const asked = page.waitForRequest('**/server/__data.json*');
+	await page.locator('main').getByRole('button', { name: 'Yenile', exact: true }).first().click();
+	await asked;
+	await page.goto('/docker');
+	await expect(page.locator('h1')).toHaveText('Docker');
+});
+
 // a full disk said only "93 %": nothing led to what filled it
 test('the disk tile opens what takes the disk, each part with its page @phone', async ({
 	page

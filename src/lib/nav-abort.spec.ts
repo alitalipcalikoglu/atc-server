@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { givenUp, leaveFor, pageOfData, trackPageData } from './nav-abort.js';
+import { leaveFor, pageOfData, trackPageData, UNLOAD_MS } from './nav-abort.js';
 
 function fakeWindow() {
 	const signals: AbortSignal[] = [];
@@ -7,28 +7,15 @@ function fakeWindow() {
 		if (init?.signal) signals.push(init.signal);
 		return new Promise<Response>(() => undefined);
 	});
-	const win = { fetch, location: { href: 'http://panel.test/', origin: 'http://panel.test' } };
-	return { win: win as unknown as Window, signals, fetch };
+	const heard: Record<string, () => void> = {};
+	const addEventListener = (name: string, fn: () => void) => void (heard[name] = fn);
+	const win = {
+		fetch,
+		addEventListener,
+		location: { href: 'http://panel.test/', origin: 'http://panel.test' }
+	};
+	return { win: win as unknown as Window, signals, fetch, heard };
 }
-
-// found by the phone tests in WebKit (2026-12-25): "TypeError: Load failed" in the console for a
-// page left while its data was still coming in
-describe('the error of a request given up', () => {
-	it('is an abort, or in WebKit a failed load right after page data was given up', () => {
-		const failed = new TypeError('Load failed');
-		expect(givenUp(new DOMException('gone', 'AbortError'))).toBe(true);
-		// nothing was given up: a failed load is an error
-		expect(givenUp(failed)).toBe(false);
-		const { win } = fakeWindow();
-		trackPageData(win);
-		void win.fetch('/services/__data.json');
-		expect(leaveFor('/docker')).toBe(1);
-		expect(givenUp(failed)).toBe(true);
-		expect(givenUp(new Error('something else'))).toBe(false);
-		// long after: an error again
-		expect(givenUp(failed, Date.now() + 5000)).toBe(false);
-	});
-});
 
 describe('page data given up on navigation', () => {
 	it('knows the page a data request loads', () => {
@@ -67,9 +54,38 @@ describe('page data given up on navigation', () => {
 		const answer = await left;
 		expect(answer.ok).toBe(true);
 		expect(await answer.text()).toBe('{"type":"redirect","location":"/backups?tab=snapshots"}\n');
-		// one that failed by itself is a failure
+		// a refresh of the page shown says "nothing new": a redirect led back to it, when the refresh had
+		// started after the click on a link
+		win.location.href = 'http://panel.test/backups?tab=snapshots';
+		const refresh = win.fetch('/backups/__data.json?tab=snapshots&x-sveltekit-invalidated=001');
+		leaveFor('/backups/restores/7');
+		expect(await (await refresh).text()).toBe('{"type":"data","nodes":[]}\n');
+		// One that failed by itself is a failure, right after another was given up as well (review
+		// 2026-12-25: for two seconds any TypeError was taken for the request given up)
 		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
 		await expect(win.fetch('/backups/__data.json')).rejects.toThrow('Failed to fetch');
+	});
+
+	// found by the phone tests in WebKit (2026-12-25): a refresh cut by a reload loaded the old page
+	// over the new one, with "TypeError: Load failed" in the console
+	it('holds a failure back while the document is left, and tells it when that stays', async () => {
+		vi.useFakeTimers();
+		try {
+			const { win, fetch, heard } = fakeWindow();
+			fetch.mockRejectedValue(new TypeError('Load failed'));
+			trackPageData(win);
+			heard.beforeunload();
+			const told = vi.fn();
+			win.fetch('/apps/7/__data.json').catch(told);
+			await vi.advanceTimersByTimeAsync(UNLOAD_MS - 1);
+			expect(told).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(told).toHaveBeenCalledWith(new TypeError('Load failed'));
+			// and at once from then on
+			await expect(win.fetch('/apps/7/__data.json')).rejects.toThrow('Load failed');
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('wraps fetch only once', () => {
