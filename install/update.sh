@@ -366,6 +366,7 @@ tidy() {
 		# the backup did not end: an archive newer than its work folder is half a one
 		find /var/backups/atc-server -maxdepth 1 -name 'atc-*.tar.gz' -newer "$WORK" -delete 2>/dev/null
 		rm -rf "$WORK"
+		WORK=""
 	fi
 	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
 	[ -z "$STEPS" ] || rm -rf "$STEPS"
@@ -384,6 +385,13 @@ if [ "${ATC_ADMIN_LOCK_HELD:-}" != 1 ]; then
 	export ATC_ADMIN_LOCK_HELD=1
 fi
 state() { # state <status> <phase> [error]
+	# An end is told once nothing of this run is left and the lock is free: what was downloaded and
+	# built took seconds to remove after it, and an update started right after one that had failed was
+	# refused because another one was running (seen in CI, 2026-12-25)
+	if [ "$1" != running ]; then
+		tidy
+		flock -u 9 2>/dev/null || true
+	fi
 	printf '{"id":"%s","status":"%s","phase":"%s","previous":"%s","release":"%s","error":%s,"at":"%s"}\n' \
 		"$ID" "$1" "$2" "$PREV" "${RELEASE:-}" "$(printf '%s' "${3:-}" | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.dumps(s) if s else "null")')" \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"

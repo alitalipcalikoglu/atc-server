@@ -93,24 +93,30 @@ test('a dialog ignores a single click outside, closes on a double click and on E
 	await expect(page.getByTestId('process-row')).toHaveCount(8);
 });
 
-test('the global loader shows while a page loads and is idle once the data is complete', async ({
-	page
-}) => {
-	await page.goto('/server?tab=services');
-	const loader = page.getByTestId('global-loader');
-	await expect(loader).toHaveAttribute('data-state', 'idle');
-	// hold the next tab's data so the bar is observable, then let it through
-	await page.route('**/server/__data.json**', async (route) => {
-		await new Promise((r) => setTimeout(r, 900));
-		await route.continue();
+// WebKit hands the requests of a page with a service worker to the worker, where `page.route` does
+// not see them: the data was not held and the bar was gone before it was looked at
+test.describe('without the service worker', () => {
+	test.use({ serviceWorkers: 'block' });
+
+	test('the global loader shows while a page loads and is idle once the data is complete', async ({
+		page
+	}) => {
+		await page.goto('/server?tab=services');
+		const loader = page.getByTestId('global-loader');
+		await expect(loader).toHaveAttribute('data-state', 'idle');
+		// hold the next tab's data so the bar is observable, then let it through
+		await page.route('**/server/__data.json**', async (route) => {
+			await new Promise((r) => setTimeout(r, 900));
+			await route.continue();
+		});
+		await page.getByRole('tab', { name: 'Süreçler' }).click();
+		await expect(loader).toHaveAttribute('data-state', 'loading');
+		await expect(loader.getByRole('progressbar', { name: 'Yükleniyor' })).toBeVisible();
+		await expect(page).toHaveURL(/view=processes/);
+		await expect(loader).toHaveAttribute('data-state', 'idle');
+		await expect(page.getByTestId('process-row')).toHaveCount(8);
+		await page.unroute('**/server/__data.json**');
 	});
-	await page.getByRole('tab', { name: 'Süreçler' }).click();
-	await expect(loader).toHaveAttribute('data-state', 'loading');
-	await expect(loader.getByRole('progressbar', { name: 'Yükleniyor' })).toBeVisible();
-	await expect(page).toHaveURL(/view=processes/);
-	await expect(loader).toHaveAttribute('data-state', 'idle');
-	await expect(page.getByTestId('process-row')).toHaveCount(8);
-	await page.unroute('**/server/__data.json**');
 });
 
 test('logo and name lead home; text of controls cannot be selected', async ({ page }, t) => {

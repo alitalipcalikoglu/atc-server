@@ -1,0 +1,169 @@
+// Swap, disk limits and WireGuard on the real system. These change the server itself (its swap file,
+// /etc/fstab, the wg0 interface) and cannot be told apart from what a server already has: only on a
+// machine that is thrown away, which CI says with ATC_THROWAWAY=1. Until the audit of 2026-12-23 all
+// three ran against stand-ins only, where a mistake shows first as a server that does not start.
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	truncateSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import '../agent/src/ops/quota.js';
+import '../agent/src/ops/system.js';
+import '../agent/src/ops/vpn.js';
+import { needs, quietly, runOp } from './lib.js';
+
+const ready =
+	process.getuid?.() === 0 &&
+	existsSync('/run/systemd/system') &&
+	process.env.ATC_THROWAWAY === '1';
+needs(ready, 'host-changes.real: skipped, it needs root and a machine that is thrown away');
+
+const MB = 1024 * 1024;
+const FSTAB = '/etc/fstab';
+const run = (cmd: string, ...args: string[]) =>
+	execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+describe.skipIf(!ready)('the swap file', () => {
+	const swaps = () => run('swapon', '--show=NAME,SIZE', '--bytes', '--noheadings');
+
+	it('is made, replaced by one of another size and taken away, in fstab too', async () => {
+		await runOp('system.setSwap', { sizeBytes: 256 * MB });
+		expect(swaps()).toMatch(/^\/swapfile2?\s/m);
+		const first = /^(\/swapfile2?)\s/m.exec(swaps())![1];
+		expect(readFileSync(FSTAB, 'utf8')).toContain(`${first} none swap sw 0 0`);
+		run('findmnt', '--verify', '--tab-file', FSTAB);
+
+		await runOp('system.setSwap', { sizeBytes: 384 * MB });
+		const second = /^(\/swapfile2?)\s/m.exec(swaps())![1];
+		expect(second).not.toBe(first);
+		expect(existsSync(first)).toBe(false);
+		expect(readFileSync(FSTAB, 'utf8')).not.toContain(`${first} none`);
+
+		await runOp('system.setSwap', { sizeBytes: 0 });
+		expect(swaps()).not.toContain('/swapfile');
+		expect(existsSync(second)).toBe(false);
+		expect(readFileSync(FSTAB, 'utf8')).not.toContain('/swapfile');
+	});
+});
+
+describe.skipIf(!ready)('a disk limit', () => {
+	const APPS = '/srv/apps';
+	const base = ready ? mkdtempSync(join(tmpdir(), 'atc-real-quota-')) : '';
+	const image = join(base, 'image');
+	const before = ready ? readFileSync(FSTAB, 'utf8') : '';
+
+	// a small disk of the test's own over the folder of the apps, mounted from fstab as a server's is
+	beforeAll(() => {
+		writeFileSync(image, '');
+		truncateSync(image, 256 * MB);
+		run('mkfs.ext4', '-q', '-m', '0', image);
+		mkdirSync(APPS, { recursive: true });
+		writeFileSync(FSTAB, `${before.replace(/\n*$/, '\n')}${image} ${APPS} ext4 loop 0 0\n`);
+		run('mount', APPS);
+		run('install', '-d', '-o', 'nobody', `${APPS}/files`);
+	});
+	afterAll(() => {
+		quietly(() => run('quotaoff', '-u', APPS));
+		quietly(() => run('umount', '-l', APPS));
+		writeFileSync(FSTAB, before);
+		for (const f of readdirSync('/etc'))
+			if (f.startsWith('fstab.atc-')) rmSync(join('/etc', f), { force: true });
+		rmSync(base, { recursive: true, force: true });
+	});
+	const write = (name: string, mb: number) =>
+		run(
+			'runuser',
+			'-u',
+			'nobody',
+			'--',
+			'dd',
+			'if=/dev/zero',
+			`of=${APPS}/files/${name}`,
+			'bs=1M',
+			`count=${mb}`
+		);
+
+	it('is switched on without a restart and holds: a write past it is refused', async () => {
+		expect(await runOp('quota.status', {})).toMatchObject({ mount: APPS, state: 'off' });
+		await runOp('quota.enable', {});
+		expect(await runOp('quota.status', {})).toMatchObject({ mount: APPS, state: 'on' });
+		// a restart of the server keeps it
+		expect(readFileSync(FSTAB, 'utf8')).toMatch(
+			/ \/srv\/apps ext4 loop,usrjquota=aquota\.user,jqfmt=vfsv1 0 0/
+		);
+		await runOp('quota.set', { user: 'nobody', limitMb: 20 });
+		write('fits', 10);
+		expect(() => write('too-much', 30)).toThrow(/quota/i);
+		const { users } = await runOp('quota.usage', {});
+		expect(users.nobody.limitKb).toBe(20 * 1024);
+		expect(users.nobody.usedKb).toBeGreaterThan(10 * 1024 - 1);
+		expect(users.nobody.usedKb).toBeLessThanOrEqual(20 * 1024);
+
+		await runOp('quota.set', { user: 'nobody', limitMb: null });
+		write('too-much', 30);
+	});
+});
+
+describe.skipIf(!ready)('the VPN', () => {
+	/** A WireGuard key pair, made in memory: the raw 32 bytes at the end of the encoded key. */
+	const pair = () => {
+		const { publicKey, privateKey } = generateKeyPairSync('x25519');
+		const raw = (der: Buffer) => der.subarray(-32).toString('base64');
+		return {
+			publicKey: raw(publicKey.export({ type: 'spki', format: 'der' })),
+			privateKey: raw(privateKey.export({ type: 'pkcs8', format: 'der' }))
+		};
+	};
+	const server = pair();
+	const device = (n: number) => ({
+		publicKey: pair().publicKey,
+		presharedKey: randomBytes(32).toString('base64'),
+		address: `10.77.0.${n}`
+	});
+	const devices = [device(2), device(3)];
+	const apply = (peers: typeof devices, enabled = true) =>
+		runOp('vpn.apply', {
+			enabled,
+			privateKey: server.privateKey,
+			address: '10.77.0.1',
+			subnet: '10.77.0.0/24',
+			port: 51899,
+			peers,
+			dns: { enabled: false, names: [] },
+			guards: []
+		});
+	afterAll(async () => {
+		await runOp('vpn.remove', {});
+	});
+
+	it('comes up with its devices, takes a new one without going down, and is removed', async () => {
+		await runOp('vpn.install', {});
+		expect(await apply(devices.slice(0, 1))).toEqual({ ok: true, active: true });
+		const shown = () => run('wg', 'show', 'wg0', 'allowed-ips');
+		expect(run('wg', 'show', 'wg0', 'public-key')).toBe(server.publicKey);
+		expect(run('wg', 'show', 'wg0', 'listen-port')).toBe('51899');
+		expect(run('ip', '-br', 'address', 'show', 'wg0')).toContain('10.77.0.1/');
+		expect(shown()).toContain(devices[0].publicKey);
+
+		const index = readFileSync('/sys/class/net/wg0/ifindex', 'utf8');
+		await apply(devices);
+		expect(shown()).toContain(devices[1].publicKey);
+		// the same interface: the devices that were connected stayed so
+		expect(readFileSync('/sys/class/net/wg0/ifindex', 'utf8')).toBe(index);
+
+		await apply([], false);
+		expect(existsSync('/sys/class/net/wg0')).toBe(false);
+		await runOp('vpn.remove', {});
+		expect(existsSync('/etc/wireguard/wg0.conf')).toBe(false);
+	});
+});

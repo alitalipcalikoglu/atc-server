@@ -153,7 +153,7 @@ const appKey = panel.APP_KEY ?? randomBytes(32).toString('base64');
 const gid = Number(
 	execFileSync('getent', ['group', PANEL_USER], { encoding: 'utf8' }).split(':')[2]
 );
-mkdirSync(CONF_DIR, { recursive: true, mode: 0o750 });
+mkdirSync(CONF_DIR, { recursive: true, mode: 0o751 });
 const writeEnv = (name, lines, mode, group) => {
 	const file = `${CONF_DIR}/${name}.env`;
 	const tmp = `${file}.tmp`;

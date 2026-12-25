@@ -306,8 +306,13 @@ jobs:
             writes) set -- $(printf 'e2e-real/%s ' $writes) ;;
             *) set -- $(printf -- "--exclude e2e-real/%s* " $versions $writes) ;;
           esac
-          # a suite whose precondition is missing fails here instead of skipping itself
-          sudo env PATH="$PATH" ATC_REAL_REQUIRED=1 npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
+          # disk limits need the kernel's quota module, which a cloud image keeps in a package apart
+          if [ "${{ matrix.part }}" = apps ]; then
+            sudo modprobe quota_v2 || { sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; sudo modprobe quota_v2; }
+          fi
+          # a suite whose precondition is missing fails here instead of skipping itself; the suites that
+          # change the server itself run because this one is thrown away
+          sudo env PATH="$PATH" ATC_REAL_REQUIRED=1 ATC_THROWAWAY=1 npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"
       - name: Keep the traces of a failure
         if: failure()

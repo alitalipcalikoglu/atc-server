@@ -77,6 +77,29 @@ export async function checkoutAgent(): Promise<AgentLike> {
 }
 type OnEvent = (event: string, data: unknown) => void;
 
+/**
+ * One operation of this checkout, run in this process as root would run it in the agent. The suite
+ * imports the file that defines it; what the operation logs goes to `lines`.
+ */
+export async function runOp<N extends OpName>(
+	name: N,
+	params: OpParams<N>,
+	lines: string[] = []
+): Promise<OpResult<N>> {
+	const { getOp } = await import('../agent/src/ops/registry.js');
+	const def = getOp(name);
+	if (!def) throw new Error(`no operation ${name} here`);
+	const ctx = {
+		id: name,
+		emit: (_event: string, data: unknown) => {
+			const line = (data as { line?: unknown } | null)?.line;
+			if (typeof line === 'string') lines.push(line);
+		},
+		signal: new AbortController().signal
+	};
+	return def.result.parse(await def.handler(def.params.parse(params) as never, ctx)) as OpResult<N>;
+}
+
 export const docker = (...args: string[]) =>
 	execFileSync('docker', args, {
 		encoding: 'utf8',

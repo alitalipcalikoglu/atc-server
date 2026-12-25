@@ -149,7 +149,10 @@ log "Kullanıcı ve dizinler"
 getent group "$PANEL_USER" >/dev/null || groupadd --system "$PANEL_USER"
 id "$PANEL_USER" >/dev/null 2>&1 || useradd --system --gid "$PANEL_USER" --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$PANEL_USER"
 install -d -m 0755 "$APP_DIR" "$APP_DIR/releases" "$APP_DIR/runtime" "$APP_DIR/bin"
-install -d -m 0750 -o root -g "$PANEL_USER" "$CONF_DIR"
+# passed through by everyone, listed by the panel only: a scheduled task runs as the user of its app
+# and opens its script under tasks/, which 0750 refused to every user but root. Each file in here
+# has a mode of its own.
+install -d -m 0751 -o root -g "$PANEL_USER" "$CONF_DIR"
 install -d -m 0750 -o "$PANEL_USER" -g "$PANEL_USER" "$DATA_DIR"
 install -d -m 0750 -o root -g root /var/backups/atc-server
 

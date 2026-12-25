@@ -2,15 +2,16 @@
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
 import { writeDurable } from '../os/system-file.ts';
-import { chmod, chown, open, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, chown, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import { exists, write } from '../os/files.ts';
+import { exists } from '../os/files.ts';
 import { TASK_SLICE } from '../worker.ts';
 import { totalmem } from 'node:os';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
+import { dirname } from 'node:path';
 
 const UNIT_DIR = '/etc/systemd/system';
 const SCRIPT_DIR = '/etc/atc-server/tasks';
@@ -222,11 +223,12 @@ async function systemctl(args: string[]): Promise<void> {
 	await exec('systemctl', args, { timeoutMs: 60_000 });
 }
 
-async function writeIfChanged(path: string, text: string, mode: number): Promise<boolean> {
+/** Whole and with its owner and mode from the first byte: a script may hold secrets of its app. */
+async function writeIfChanged(path: string, text: string, mode: number, gid = 0): Promise<boolean> {
 	const before = await readFile(path, 'utf8').catch(() => null);
 	if (before === text) return false;
-	await write(path, text);
-	await chmod(path, mode);
+	await mkdir(dirname(path), { recursive: true });
+	await writeDurable(path, text, { mode, uid: 0, gid });
 	return true;
 }
 
@@ -240,6 +242,9 @@ async function badCalendar(calendars: string[]): Promise<string | null> {
 
 defineOp('tasks.sync', async (p) => {
 	await writeIfChanged(RECORDER, RECORDER_SCRIPT, 0o755);
+	// each user opens its own script by name; which tasks there are is nobody's to list
+	await mkdir(SCRIPT_DIR, { recursive: true });
+	await chmod(SCRIPT_DIR, 0o711);
 	const problems: { id: string; error: string }[] = [];
 	// `keep`: the tasks given are a part of all, these are all; else the tasks given are all
 	const keep = new Set<string>(p.keep ?? []);
@@ -261,7 +266,7 @@ defineOp('tasks.sync', async (p) => {
 			continue;
 		}
 		const script = `${SCRIPT_DIR}/${t.id}.sh`;
-		await writeIfChanged(script, taskScript(t), 0o640);
+		await writeIfChanged(script, taskScript(t), 0o640, gid);
 		// the user reads its own script (it may hold the app's secrets); nobody else does
 		await chown(script, 0, gid);
 		await writeIfChanged(unitPath(t.id, 'service'), serviceUnit(t), 0o644);
