@@ -30,4 +30,19 @@ describe('REST API v1 table', () => {
 		expect(stop['x-scope']).toBe('apps:write');
 		expect(JSON.stringify(doc)).toContain('"scheme":"bearer"');
 	});
+
+	it('tells every answer an endpoint can give, and the headers of the paged lists', () => {
+		const doc = openApi(ENDPOINTS, 'https://panel.example.com', 'Acme panel');
+		type Operation = { responses: Record<string, { headers?: object }> };
+		const list = doc.paths['/sites'].get as Operation;
+		expect(Object.keys(list.responses)).toEqual(expect.arrayContaining(['405', '413', '500']));
+		for (const path of ['/sites', '/apps', '/containers'])
+			expect(
+				Object.keys((doc.paths[path].get as Operation).responses['200'].headers ?? {}),
+				path
+			).toEqual(['X-Total-Count', 'Link']);
+		expect((doc.paths['/apps/{id}/stop'].post as Operation).responses['200'].headers).toBe(
+			undefined
+		);
+	});
 });

@@ -16,8 +16,8 @@ import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { withoutPm2Names } from '#lib/shared/pm2-env.js';
-import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
-import { because, retried } from '#lib/server/retry.js';
+import { releaseChecks } from '#lib/server/deploy-checks.js';
+export { healthCheck } from '#lib/server/deploy-checks.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
 	accountAccess,
@@ -43,7 +43,6 @@ import {
 	appSharedPaths,
 	appSource,
 	inRoot,
-	ownsProcess,
 	releaseRoots,
 	pm2Name,
 	releaseRoot,
@@ -298,37 +297,6 @@ export const releaseName = (d: Date) =>
 		.replace(/[-:]/g, '')
 		.replace(/\.\d+Z$/, '')
 		.replace('T', '-');
-
-/**
- * Polls the app on loopback until an answer with one of the accepted codes arrives or the timeout
- * passes. A 404 or 403 is no proof the app works: only the codes the app's setting names count.
- */
-export async function healthCheck(
-	port: number,
-	path: string,
-	timeoutMs: number,
-	f: typeof fetch,
-	signal?: AbortSignal,
-	accept: readonly [number, number][] = parseStatusList(HEALTH_STATUSES_DEFAULT) ?? []
-): Promise<{ ok: boolean; status: number | null; ms: number }> {
-	const started = Date.now();
-	let status: number | null = null;
-	while (Date.now() - started < timeoutMs && !signal?.aborted) {
-		try {
-			const r = await f(`http://127.0.0.1:${port}${path}`, {
-				redirect: 'manual',
-				signal: AbortSignal.timeout(5000)
-			});
-			status = r.status;
-			await r.body?.cancel().catch(() => undefined);
-			if (statusAccepted(r.status, accept)) return { ok: true, status, ms: Date.now() - started };
-		} catch {
-			status = null;
-		}
-		await new Promise((res) => setTimeout(res, 1000));
-	}
-	return { ok: false, status, ms: Date.now() - started };
-}
 
 /** A failed build is tried this many times in all (a font or package host that did not answer). */
 export const BUILD_TRIES = 3;
@@ -850,6 +818,128 @@ export async function needRelease(
 		throw new Error(`the release folder ${opts.releaseDir} is no longer on the disk`);
 }
 
+type StepContext = {
+	row: AppRow;
+	opts: DeployOptions;
+	d: DeployDeps;
+	emit: (line: string) => void;
+	runSteps: StepRunner;
+	nodeBin: string;
+	baseEnv: Record<string, string>;
+};
+
+/**
+ * Puts the files of the release in its folder. `onCommit`: told as soon as it is known, so that the
+ * record names the commit of a deploy whose extras could not be fetched.
+ */
+async function fetchRelease(
+	{ row, opts, d, emit, runSteps }: StepContext,
+	releaseDir: string,
+	onCommit: (commit: string | null) => void
+): Promise<void> {
+	const source = appSource(row);
+	if (opts.kind === 'git') {
+		if (source.kind !== 'git') throw new Error('app has no git source');
+		const access = accountAccess(source, d.db);
+		const gitEnv = access
+			? await syncMirror(
+					row,
+					access,
+					source.branch,
+					d.agent,
+					(user, dir) => makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal }),
+					emit
+				)
+			: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
+		const from = { url: access?.url ?? source.url, branch: source.branch };
+		onCommit(await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv));
+		await fetchExtras(d.agent, runSteps, releaseDir, gitEnv, emit);
+	} else if (opts.kind === 'archive') {
+		if (!opts.archivePath) throw new Error('archive path missing');
+		await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
+	} else {
+		emit(`-- ${opts.kind} to ${releaseDir}`);
+	}
+}
+
+/**
+ * Links the kept paths of the app into the release. `previous`: the app's folder in the release
+ * that runs now, null when there is none or it is this one.
+ */
+async function keepShared(
+	{ row, opts, d, emit, nodeBin, baseEnv }: StepContext,
+	saved: AppRow,
+	{ release, work, previous }: { release: string; work: string; previous: string | null }
+): Promise<void> {
+	// before the recipe: its migrations and seeds must reach the kept database, not a copy
+	const fetched = opts.kind === 'git' || opts.kind === 'archive';
+	const unmoved: string[] = [];
+	await makeStepRunner({
+		agent: d.agent,
+		user: row.user,
+		dir: row.dir,
+		env: baseEnv,
+		path: appPath(nodeBin),
+		emit: (line) => {
+			const path = unmovedIn(line);
+			if (path !== null) unmoved.push(path);
+			emit(line);
+		},
+		signal: opts.signal
+	})(
+		'shared',
+		sharedSteps(row.dir, work, appSharedPaths(saved), {
+			mode: fetched ? 'fresh' : 'back',
+			release: basename(release),
+			// a restore puts back what the backup held: what is there now goes on purpose
+			live: opts.kind === 'restore' ? null : previous
+		})
+	).catch((e: unknown) => {
+		if (unmoved.length === 0) throw e;
+		throw new Error(
+			`${unmoved.join(', ')}: files of the app are still inside the running release; make the path persistent on the overview of the app first, then deploy again`
+		);
+	});
+}
+
+/** Saves the databases the recipe may change, writes down that it does, and runs the recipe. */
+async function runRecipe(
+	{ row, opts, d, emit, runSteps }: StepContext,
+	{
+		deployId,
+		release,
+		work,
+		env
+	}: { deployId: number; release: string; work: string; env: Record<string, string> }
+): Promise<void> {
+	const recipe = appRecipe(row);
+	const scripts = await d.agent
+		.call('fs.read', { path: `${work}/package.json`, maxBytes: 256 * 1024 })
+		.then((r) => parsePackageScripts(r.content))
+		.catch(() => []);
+	const steps = databaseSteps(recipe, scripts, startsWithNpm(row));
+	const saved = row.backupBeforeDeploy
+		? await d.saveDatabases(row, {
+				agent: d.agent,
+				db: d.db,
+				release,
+				emit,
+				signal: opts.signal
+			})
+		: { dumps: [], files: [], folder: null };
+	if (steps.length > 0 || saved.dumps.length + saved.files.length > 0) {
+		if (steps.length > 0) emit(`-- changes a database: ${steps.join(', ')}`);
+		const change: DbChange = { steps, ...saved };
+		d.db
+			.update(deploy)
+			.set({ dbChange: JSON.stringify(change) })
+			.where(eq(deploy.id, deployId))
+			.run();
+	}
+	for (const r of recipe) if (!stepRuns(r)) emit(`-- ${r.name}: switched off, skipped`);
+	await runSteps('deploy', recipeToSteps(recipe, work), env);
+}
+
 export async function runDeploy(
 	row: AppRow,
 	opts: DeployOptions,
@@ -944,86 +1034,9 @@ export async function runDeploy(
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
-	/** The end of the error log of every process named: what the start said about itself. */
-	const showErrors = async (names: readonly string[]): Promise<void> => {
-		for (const name of names) {
-			const tail = await d.agent
-				.call('pm2.logs', { name, lines: 30, sinceStart: true }, { timeoutMs: 15_000 })
-				.then((r) => r.err)
-				.catch(() => [] as string[]);
-			for (const line of tail) emit(`[${name}] ${line}`);
-		}
-	};
-	/** Not known counts as running: an app is rather started than left down. */
-	const isRunning = (): Promise<boolean> =>
-		d.agent
-			.call('pm2.list', {}, { timeoutMs: 15_000 })
-			.then((r) =>
-				r.processes.some(
-					(p) =>
-						ownsProcess(row.id, p.name) &&
-						['online', 'launching', 'waiting restart'].includes(p.status)
-				)
-			)
-			.catch(() => true);
-	/** A process that died or restarted within the settle window fails the deploy with its error log. */
-	const verifyStarted = async (names: string[]): Promise<void> => {
-		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
-		for (const name of names) {
-			// no answer and no process are both failures: a deploy is not called good on no evidence
-			const procs = await retried(() =>
-				d.agent.call('pm2.describe', { name }, { timeoutMs: 15_000 })
-			).then(
-				(r) => r.processes ?? [],
-				(err: unknown) => {
-					throw new Error(because(`the state of process ${name} could not be read`, err));
-				}
-			);
-			if (procs.length === 0) {
-				await showErrors([name]);
-				throw new Error(`process ${name} is not in pm2 after start`);
-			}
-			const bad = procs.find((p) =>
-				p.scheduled
-					? p.status === 'errored'
-					: (p.status !== 'online' && p.status !== 'launching') || p.restarts > 0
-			);
-			if (!bad) continue;
-			await showErrors([name]);
-			throw new Error(
-				bad.restarts > 0
-					? `process ${name} restarted ${bad.restarts} times right after start (${bad.status})`
-					: `process ${name} is ${bad.status} after start`
-			);
-		}
-	};
+	const { isRunning, verifyStarted, checkHealth } = releaseChecks(row, d, emit);
 
-	const accept =
-		parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
-	/** The app's health check, the same for a deploy and for the release it goes back to. */
-	const checkHealth = async (names: readonly string[], signal?: AbortSignal): Promise<void> => {
-		if (!row.healthPath) return;
-		emit(
-			`-- health check ${row.healthPath}, healthy: ${row.healthStatuses} (max ${Math.round(row.healthTimeoutMs / 1000)} s)`
-		);
-		const h = await healthCheck(
-			row.port,
-			row.healthPath,
-			row.healthTimeoutMs,
-			d.fetch,
-			signal,
-			accept
-		);
-		if (h.status !== null)
-			d.db.update(app).set({ healthCode: h.status }).where(eq(app.id, row.id)).run();
-		if (!h.ok) await showErrors(names);
-		if (!h.ok)
-			throw new Error(
-				`health check failed (status ${h.status ?? 'none'} after ${Math.round(h.ms / 1000)} s; healthy: ${row.healthStatuses})`
-			);
-		emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
-	};
-
+	const ctx: StepContext = { row, opts, d, emit, runSteps, nodeBin, baseEnv };
 	let status: DeployOutcome['status'] = 'ok';
 	let error: string | null = null;
 	let commit: string | null = null;
@@ -1043,97 +1056,23 @@ export async function runDeploy(
 			);
 			emit(`-- Node ${row.nodeVersion} installed`);
 		}
-		if (opts.kind === 'git') {
-			if (source.kind !== 'git') throw new Error('app has no git source');
-			const access = accountAccess(source, d.db);
-			const gitEnv = access
-				? await syncMirror(
-						row,
-						access,
-						source.branch,
-						d.agent,
-						(user, dir) => makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal }),
-						emit
-					)
-				: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
-			const from = { url: access?.url ?? source.url, branch: source.branch };
-			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
-			await fetchExtras(d.agent, runSteps, releaseDir, gitEnv, emit);
-		} else if (opts.kind === 'archive') {
-			if (!opts.archivePath) throw new Error('archive path missing');
-			await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
-		} else {
-			emit(`-- ${opts.kind} to ${releaseDir}`);
-		}
+		await fetchRelease(ctx, releaseDir, (c) => (commit = c));
 		if (root && !(await d.agent.call('fs.stat', { path: work }).catch(() => null)))
 			throw new Error(
 				`folder "${root}" is not in the release: check the root folder in the app settings`
 			);
-		// before the recipe: its migrations and seeds must reach the kept database, not a copy
-		const fetched = opts.kind === 'git' || opts.kind === 'archive';
-		const unmoved: string[] = [];
-		await makeStepRunner({
-			agent: d.agent,
-			user: row.user,
-			dir: row.dir,
-			env: baseEnv,
-			path: appPath(nodeBin),
-			emit: (line) => {
-				const path = unmovedIn(line);
-				if (path !== null) unmoved.push(path);
-				emit(line);
-			},
-			signal: opts.signal
-		})(
-			'shared',
-			sharedSteps(row.dir, work, appSharedPaths(saved()), {
-				mode: fetched ? 'fresh' : 'back',
-				release: basename(releaseDir),
-				// a restore puts back what the backup held: what is there now goes on purpose
-				live:
-					opts.kind === 'restore' || !previous || previous === releaseDir
-						? null
-						: inRoot(previous, rootOf(previous))
-			})
-		).catch((e: unknown) => {
-			if (unmoved.length === 0) throw e;
-			throw new Error(
-				`${unmoved.join(', ')}: files of the app are still inside the running release; make the path persistent on the overview of the app first, then deploy again`
-			);
+		await keepShared(ctx, saved(), {
+			release: releaseDir,
+			work,
+			previous: previous && previous !== releaseDir ? inRoot(previous, rootOf(previous)) : null
 		});
 		const env = appEnv(row);
 		await runSteps('env', [envFileStep(nodeBin, work)], {
 			...env,
 			[ENV_KEYS_VAR]: Object.keys(env).join(',')
 		});
-		if (opts.kind !== 'rollback' && opts.kind !== 'resume') {
-			const recipe = appRecipe(row);
-			const scripts = await d.agent
-				.call('fs.read', { path: `${work}/package.json`, maxBytes: 256 * 1024 })
-				.then((r) => parsePackageScripts(r.content))
-				.catch(() => []);
-			const steps = databaseSteps(recipe, scripts, startsWithNpm(row));
-			const saved = row.backupBeforeDeploy
-				? await d.saveDatabases(row, {
-						agent: d.agent,
-						db: d.db,
-						release: basename(releaseDir),
-						emit,
-						signal: opts.signal
-					})
-				: { dumps: [], files: [], folder: null };
-			if (steps.length > 0 || saved.dumps.length + saved.files.length > 0) {
-				if (steps.length > 0) emit(`-- changes a database: ${steps.join(', ')}`);
-				const change: DbChange = { steps, ...saved };
-				d.db
-					.update(deploy)
-					.set({ dbChange: JSON.stringify(change) })
-					.where(eq(deploy.id, id))
-					.run();
-			}
-			for (const r of recipe) if (!stepRuns(r)) emit(`-- ${r.name}: switched off, skipped`);
-			await runSteps('deploy', recipeToSteps(recipe, work), env);
-		}
+		if (opts.kind !== 'rollback' && opts.kind !== 'resume')
+			await runRecipe(ctx, { deployId: id, release: basename(releaseDir), work, env });
 		heedStop();
 		wasRunning = await isRunning();
 		d.db

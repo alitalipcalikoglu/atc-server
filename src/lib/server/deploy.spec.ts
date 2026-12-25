@@ -576,6 +576,24 @@ describe('runDeploy', () => {
 		expect(dep.log).toContain('[install] ran install');
 		expect(lines.at(-1)).toBe('== done');
 	});
+	it('records the commit of a deploy that failed after the clone', async () => {
+		const db = freshDb();
+		const row = createApp(
+			appInput.parse({
+				name: 'Shop',
+				source: { kind: 'git', url: 'git@github.com:acme/shop.git', branch: 'main' },
+				script: 'index.js'
+			}),
+			db
+		);
+		const { agent } = fakeAgent({ stepFail: 'submodules' });
+		const out = await runDeploy(
+			row,
+			{ kind: 'git', actor: 'admin' },
+			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
+		);
+		expect(out).toMatchObject({ status: 'failed', commit: 'abc123' });
+	});
 	it(
 		'rolls back to the previous release when the health check fails',
 		{ timeout: 15_000 },

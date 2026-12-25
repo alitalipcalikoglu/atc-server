@@ -437,3 +437,16 @@ RSS artışının çoğu ilk turda olur; sonraki turlarda belirgin artış yoktu
 - Bütün denetimleri birden özetleyen sorgu denetim sayısıyla büyür. 500 denetimde 0,3 saniyedir; bu ölçekte İzleme sayfasının en ağır sorgusudur.
 - Uzun koşu (`scripts/soak.mjs`) artık dosya ve WAL boyutunu, sorgu süresini ve iki sürecin olay döngüsü gecikmesini de izler. 24 ve 72 saatlik koşular kullanıcı onayı bekliyor.
 
+## 14. 1.45.0'dan sonra değişenler (2026-12-25)
+
+Yukarıdaki bölümler yazıldıkları günü anlatır. Sonraki sürümlerde değişenler:
+
+| Sürüm | Konu | Bugünkü durum |
+|---|---|---|
+| 1.50.0–1.51.0 | Büyük yanıtlar | Ajanın bir yanıtı en çok 1 MiB'dır. Anlık görüntü listesi restic yazarken okunur ve parça parça gönderilir; bütünü bellekte tutulmaz. |
+| 1.56.0 | Parola özeti sırası | Bilinen adreslerden gelen girişlerin kendi sırası vardır; saldırı altındaki sıra onları bekletmez. |
+| 1.60.0–1.61.0 | Dolan disk | Diski dolduran işler payın altında reddedilir, yarısında durdurulur. Süren işlerin yazacağı yer birlikte hesaplanır. |
+| 1.62.0 | Yanıt vermeyen disk | Ağ diskleri ayrı süreçle sorulur; disk başına tek açık soru vardır, dosya işleri beklemez. |
+| 1.62.5 | Uzun paket işleri | Paket güncellemesi ajandan bağımsız bir systemd biriminde sürer; ajan yeniden başlarsa panel işe yeniden bağlanır. Sınırı aşan bir yanıt yalnız kendi isteğini düşürür. |
+| 1.62.17 | Boştaki yük | Boşta ölçüm 15 saniyede birdir ve dakikada bir yazılır. Docker olayları ve günlükler ayrı süreç açılmadan izlenir. |
+| 1.62.18 | Servis işlemleri | Başlatma ve durdurma systemd'ye bırakılıp izlenir; 75 saniyeyi aşan iş "sürüyor" diye bildirilir, başarısız sayılmaz. |

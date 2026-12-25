@@ -13,6 +13,7 @@ import {
 	checkDurableWrites,
 	checkEarlyLoads,
 	checkGlossary,
+	checkGlossaryDoc,
 	checkOpTable,
 	checkRecordKey,
 	checkDangerDirect,
@@ -891,6 +892,19 @@ describe('checkSource() unit cases', () => {
 				many: [{ match: { 'n=one': '{n} hacim', 'n=*': '{n} birim' } }]
 			}),
 			['2:"hacim" in many: the glossary\'s term is "birim"']
+		);
+		const doc = [
+			"Yığın ve volume'u kaydedilir",
+			'İki aşamalı doğrulamayı kapatın',
+			'`docker volume ls` ve (volume) sayılmaz',
+			'```',
+			'volume',
+			'```',
+			'[birim](docs/volume.md)'
+		].join('\n');
+		assert.deepEqual(
+			checkGlossaryDoc(glossary, 'README.md', doc).map((f) => `${f.line}:${f.rule}`),
+			['1:glossary', '2:glossary']
 		);
 	});
 

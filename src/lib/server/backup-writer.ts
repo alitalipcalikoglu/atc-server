@@ -1,0 +1,227 @@
+// The parts of one backup as they are written to a repository: each part with its record, the note
+// of which snapshots belong together, and the list of parts the repository itself keeps.
+import type { BackupRunRow } from '#lib/server/backups.js';
+import type { OpParams } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { formatBytes } from '#lib/format.js';
+import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
+import { backupRun } from '#lib/server/db/schema.js';
+import { openRepo } from '#lib/server/backup-connect.js';
+import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
+import {
+	backupOutcome,
+	message,
+	progressLines,
+	recorded,
+	type BackupPart,
+	type Run
+} from '#lib/server/backup-runs.js';
+import { recordSet } from '#lib/server/backup-sets.js';
+import { eq } from 'drizzle-orm';
+
+/** The repository went away: nothing else can be written to it. `failed`: the parts that failed. */
+export class Unreachable extends Error {
+	constructor(readonly failed: string[]) {
+		super(failed.join(', '));
+	}
+}
+const reachable = (repo: BackupRepo, { db, a, signal }: Run): Promise<boolean> =>
+	openRepo(repo, { db, agent: a }, signal).then(
+		() => true,
+		() => false
+	);
+
+export type BackupWriter = ReturnType<typeof backupWriter>;
+
+/** Writes the parts of the backup recorded as `summary` to `repo`. */
+export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) {
+	const { db, a, emit, signal, trigger } = run;
+	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
+	const parts: BackupPart[] = [];
+	let setFiles: string | null = null;
+	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
+	/** A part of the outcome that is no snapshot: something missing, or not as it should be. */
+	const mark = (label: string, status: BackupPart['status']): void => {
+		const at = run.now().toISOString();
+		parts.push({ label, status, startedAt: at, finishedAt: at });
+	};
+	/**
+	 * Written down as the backup goes, as one that did not end: when it is stopped, or the panel
+	 * ends, its parts are known for what they are, and retention lets them go once a later backup
+	 * is there. Audit 2026-12-23: they were written down at the very end only; a backup cut before
+	 * that looked like one whose list was lost, which is kept for ever, with every snapshot near it.
+	 */
+	const noteSet = () => {
+		const rows = db
+			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
+			.from(backupRun)
+			.where(eq(backupRun.parentId, summary.id))
+			.all();
+		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		if (!files) return;
+		setFiles = files;
+		recordSet(
+			repo.id,
+			files,
+			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+			'failed',
+			db
+		);
+	};
+	/**
+	 * Which snapshots make this backup, as a snapshot in the repository: a server without this
+	 * panel's records (a move, a lost panel) still puts the right parts together. Tried twice; a
+	 * backup without it is not whole (its parts could be put together wrongly elsewhere), so the
+	 * retention that would push older backups out does not run.
+	 */
+	const writeManifest = async () => {
+		const rows = db
+			.select({ kind: backupRun.kind, snapshotId: backupRun.snapshotId })
+			.from(backupRun)
+			.where(eq(backupRun.parentId, summary.id))
+			.all();
+		const files = rows.find((r) => r.kind === 'files' && r.snapshotId)?.snapshotId;
+		const startedAt = run.now().toISOString();
+		const failed = () =>
+			parts.push({
+				label: 'list of parts',
+				status: 'failed',
+				startedAt,
+				finishedAt: run.now().toISOString()
+			});
+		// review: without a file snapshot nothing names the backup: it is not whole
+		if (!files) {
+			emit('list of parts not written: no file snapshot');
+			return void failed();
+		}
+		// kept apart from the run history: clearing it does not break the backup into pieces
+		setFiles = files;
+		recordSet(
+			repo.id,
+			files,
+			rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+			null,
+			db
+		);
+		// what a restore can read back: one it could not is not written
+		let text: string;
+		try {
+			text = manifestText(
+				files,
+				rows.flatMap((r) => (r.kind !== 'files' && r.snapshotId ? [r.snapshotId] : [])),
+				backupOutcome(parts)
+			);
+		} catch (e) {
+			emit(`list of parts not written: ${message(e)}`);
+			return void failed();
+		}
+		for (let i = 0; i < 2; i++) {
+			signal.throwIfAborted();
+			try {
+				const r = await a.call(
+					'restic.backup',
+					{
+						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
+						paths: [],
+						exclude: [],
+						tags: [MANIFEST_TAG],
+						stdinText: text,
+						stdinFilename: manifestFile(files)
+					},
+					unlimited
+				);
+				// no snapshot, or one restic warned about: not a list a restore can count on
+				if (!r.snapshotId) throw new Error('restic made no snapshot');
+				if (r.warnings.length) throw new Error(r.warnings.join('; '));
+				return void emit(`list of parts: snapshot ${r.snapshotId.slice(0, 8)}`);
+			} catch (e) {
+				emit(`list of parts not written: ${message(e)}`);
+			}
+		}
+		signal.throwIfAborted();
+		failed();
+	};
+	const attempt = async (
+		kind: string,
+		label: string,
+		params: Pick<OpParams<'restic.backup'>, 'paths' | 'exclude' | 'tags'> &
+			Partial<OpParams<'restic.backup'>>,
+		{
+			files = false,
+			inconsistent = false,
+			notes = []
+		}: { files?: boolean; inconsistent?: boolean; notes?: readonly string[] } = {}
+	): Promise<boolean> => {
+		const startedAt = run.now().toISOString();
+		try {
+			const part = { ...run, parentId: summary.id };
+			const { status } = await recorded(part, repo.id, kind, trigger, async () => {
+				// also finds out at once that the disk or server is away, before anything is read
+				if (files) await openRepo(repo, { db, agent: a }, signal);
+				emit(`${label}: ${params.paths.join(' ') || 'dump'}`);
+				const r = await a.call(
+					'restic.backup',
+					{
+						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
+						stdinCommand: undefined,
+						stdinEnv: undefined,
+						stdinFilename: undefined,
+						host: undefined,
+						...params
+					},
+					{ ...unlimited, onEvent: progressLines(emit) }
+				);
+				// review: restic answered without a snapshot; such a part saved nothing a restore can take
+				if (!r.snapshotId) throw new Error('restic made no snapshot');
+				const warnings = [...notes, ...r.warnings];
+				for (const w of warnings.slice(0, 20)) emit(`  warning: ${w}`);
+				emit(
+					`${label}: snapshot ${r.snapshotId?.slice(0, 8) ?? '-'} (${r.totalFilesProcessed} files, ${formatBytes(r.totalBytesProcessed)}, ${formatBytes(r.dataAdded)} new)`
+				);
+				if (inconsistent) emit(`${label}: copy of live database files; it may not be consistent`);
+				return {
+					result: r,
+					record: {
+						status: warnings.length || inconsistent ? 'warning' : 'ok',
+						snapshotId: r.snapshotId,
+						bytes: r.totalBytesProcessed,
+						files: params.stdinCommand ? 1 : r.totalFilesProcessed,
+						log: [
+							...(inconsistent
+								? ['copy of live database files (no dump): it may not be consistent']
+								: []),
+							`new ${r.filesNew}, changed ${r.filesChanged}, unchanged ${r.filesUnmodified}, added ${r.dataAdded} bytes`,
+							...warnings.slice(0, 5)
+						].join('\n')
+					}
+				};
+			});
+			parts.push({
+				label,
+				status: status === 'warning' ? 'warning' : 'ok',
+				startedAt,
+				finishedAt: run.now().toISOString(),
+				...(inconsistent ? { inconsistent } : {})
+			});
+			noteSet();
+			return true;
+		} catch (e) {
+			emit(`${label} failed: ${message(e)}`);
+			parts.push({ label, status: 'failed', startedAt, finishedAt: run.now().toISOString() });
+			signal.throwIfAborted();
+			// nothing else can be written to a repository that does not open
+			if (files && !(await reachable(repo, run))) throw new Unreachable(failedLabels());
+			return false;
+		}
+	};
+
+	return {
+		parts,
+		mark,
+		attempt,
+		writeManifest,
+		failedLabels,
+		/** The file snapshot the backup is known by, once there is one. */
+		filesId: (): string | null => setFiles
+	};
+}

@@ -2,6 +2,18 @@
 
 Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tarayıcı bildirimi) nasıl teslim ettiğini anlatır. Bildirim alan bir sistem yazıyorsanız buradaki kurallara göre tasarlayın.
 
+## Kanal kurulumu
+
+**Bildirimler › Kanallar** sekmesinde **Kanal ekle…** ile kurulur. Kaydettikten sonra kanalın test bildirimini gönderin. Her kanala en düşük önem derecesi verilebilir; hangi olayların bildirileceği **Kurallar** sekmesindedir.
+
+| Kanal | Gerekenler |
+| --- | --- |
+| E-posta | SMTP sunucusu, port (465 baştan TLS, 587 STARTTLS), kullanıcı adı, parola, gönderen ve en çok 10 alıcı. Gmail ve benzerlerinde hesabın parolası değil, uygulama parolası gerekir. |
+| Telegram | Bot token'ı ve sohbet kimliği. Telegram'da `@BotFather` ile bot oluşturup token'ı alın, bota bir mesaj yazın, `https://api.telegram.org/bot<token>/getUpdates` yanıtındaki `chat.id` değerini girin. |
+| Webhook | `https` adresi; isteğe bağlı gizli değerle her istek [imzalanır](#imza). |
+| ntfy | Sunucu adresi ve konu adı. Konu adını bilen herkes okuyup yazabildiği için tahmin edilemeyen bir ad seçin; korumalı konularda token girin. |
+| Tarayıcı | Önce **Tarayıcı** sekmesinde bu cihazın bildirimlerini açın, sonra Tarayıcı türünde bir kanal ekleyin. Panel HTTPS ile açılmalıdır; iPhone'da panel ana ekrana eklenmiş olmalıdır. |
+
 ## Gönderim sırası
 
 - Her olay, eşleşen her kanal için bekleyen bir teslim kaydı olarak sıraya girer. Sıra dakikada bir işlenir.

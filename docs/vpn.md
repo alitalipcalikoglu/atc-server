@@ -82,7 +82,7 @@ Bir cihaz hiç bağlanmadıysa panel, VPN portuna ait güvenlik duvarı kuralın
 
 ## Yedek ve geri yükleme
 
-VPN, yedeğin **Panel kayıtları** parçalarından biridir (uptime, görevler, DNS ve kendi şablonlarınla birlikte). Yedek VPN ayarlarını, cihazları ve erişim kurallarını taşır; cihazların özel anahtarları sunucuda olmadığı için yedekte de yoktur.
+VPN, yedeğin **Panel kayıtları** parçalarından biridir (izleme, görevler, DNS ve kendi şablonlarınla birlikte). Yedek VPN ayarlarını, cihazları ve erişim kurallarını taşır; cihazların özel anahtarları sunucuda olmadığı için yedekte de yoktur.
 
 Geri yüklerken:
 

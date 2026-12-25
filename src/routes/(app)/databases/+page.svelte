@@ -5,6 +5,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -55,6 +56,7 @@
 
 <PageHeader title={m.nav_databases()}>
 	{#snippet meta()}{m.db_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="databases" />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="databases" />

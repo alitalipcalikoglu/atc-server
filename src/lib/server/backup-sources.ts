@@ -1,0 +1,203 @@
+// What a backup reads, and how it is read whole: SQLite files copied beside, a stopped database
+// started for its dump, the databases and volumes of a Docker source, the first pass before a stop.
+import type { OpParams } from '#lib/shared/agent/ops.js';
+import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { PARTIAL_TAG } from '#lib/backups.js';
+import { formatBytes } from '#lib/format.js';
+import { openRepo } from '#lib/server/backup-connect.js';
+import { dumpStdin, serviceTag, sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
+import { forgetStarted, noteStarted } from '#lib/server/backup-pause.js';
+import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
+import {
+	INCONSISTENT_TAG,
+	message,
+	progressLines,
+	WARM_TAG,
+	type Run
+} from '#lib/server/backup-runs.js';
+import { SQLITE_COPIES } from '#lib/server/backup-selection.js';
+import type { BackupWriter } from '#lib/server/backup-writer.js';
+import { answers, type DatabaseRow } from '#lib/server/databases.js';
+import { log } from '#lib/server/log.js';
+
+/**
+ * Runs `work` with whole copies of the SQLite files in use under `where` beside them; `notes` names
+ * the ones that could not be copied. The copies take room only while they are read.
+ */
+export async function withSqlite<T>(
+	{ a, signal, emit }: Run,
+	where: Pick<OpParams<'sqlite.copies'>, 'roots' | 'exclude' | 'keep'>,
+	work: (copies: string[], notes: string[]) => Promise<T>
+): Promise<T> {
+	if (where.roots.length === 0) return work([], []);
+	const target = SQLITE_COPIES();
+	const r = await a
+		.call('sqlite.copies', { ...where, target }, { timeoutMs: UNLIMITED_MS, signal })
+		.catch((e: unknown) => {
+			signal.throwIfAborted();
+			return { files: [{ path: where.roots.join(' '), bytes: 0, error: message(e) }] };
+		});
+	const good = r.files.filter((f) => f.error === undefined);
+	if (good.length > 0)
+		emit(
+			`${good.length} SQLite files copied whole (${formatBytes(good.reduce((n, f) => n + f.bytes, 0))})`
+		);
+	try {
+		return await work(
+			good.length > 0 ? [target] : [],
+			r.files.filter((f) => f.error !== undefined).map((f) => `SQLite ${f.path}: ${f.error}`)
+		);
+	} finally {
+		if (good.length > 0)
+			await a
+				.call('fs.delete', { paths: [target], recursive: true }, { timeoutMs: UNLIMITED_MS })
+				.catch((e: unknown) => log.warn({ err: e }, 'backup: SQLite copies not removed'));
+	}
+}
+
+/**
+ * A database the user keeps stopped runs for as long as its dump takes. `leftRunning`: it could not
+ * be stopped again; the backup says so in its outcome (review: only its log did).
+ */
+export async function whileRunning<T>(
+	{ a, emit, db }: Run,
+	row: DatabaseRow,
+	work: () => Promise<T>,
+	leftRunning: (error: string) => void
+) {
+	const id = row.containerName;
+	const state = await a.call('docker.container.inspect', { id }, { timeoutMs: 20_000 }).then(
+		(c) => c.state,
+		() => null
+	);
+	if (state !== 'exited' && state !== 'created') return work();
+	const act = (action: 'start' | 'stop') =>
+		a.call('docker.container.action', { id, action, timeoutSec: 60 }, { timeoutMs: 120_000 });
+	emit(`db ${row.name}: is stopped; started for the dump`);
+	// on disk before it runs: a panel that ends during the dump stops it when it is back
+	await noteStarted(id, db);
+	try {
+		await act('start');
+		await answers(row, a);
+		return await work();
+	} finally {
+		await act('stop').catch((e: unknown) => {
+			emit(`db ${row.name}: not stopped again: ${message(e)}`);
+			leftRunning(message(e));
+		});
+		forgetStarted(id, db);
+	}
+}
+
+/**
+ * One Docker source: a dump of each of its databases, then its volumes and folders.
+ * `ranAgain`: stopped for the copy, but the time limit started it again before it was read.
+ */
+export async function takeSource(
+	run: Run,
+	{ attempt, mark }: BackupWriter,
+	source: DockerSource,
+	{ stopped = false, ranAgain = false }: { stopped?: boolean; ranAgain?: boolean } = {}
+): Promise<void> {
+	const { a, emit } = run;
+	const partial = run.stack ? [PARTIAL_TAG] : [];
+	const tag = sourceTag(source);
+	const dumped = new Set<string>();
+	const undumped = new Set<string>();
+	for (const d of source.databases) {
+		const s = dumpStdin(d);
+		const ok = await attempt(tag, `docker ${source.name}/${d.service}`, {
+			paths: [],
+			exclude: [],
+			tags: ['docker', tag, serviceTag(d.service), ...partial],
+			stdinCommand: s.command,
+			stdinFilename: s.filename
+		});
+		for (const v of d.volumes) (ok ? dumped : undumped).add(v);
+		if (!ok) for (const f of d.folders ?? []) undumped.add(f);
+	}
+	// a database that gave no dump is copied as it is: kept, but its dump still counts as
+	// failed and the copy is marked as possibly inconsistent
+	const volumes = source.volumes.filter((v) => !dumped.has(v.name));
+	const paths = [
+		...volumes.map((v) => v.path),
+		...source.databases.flatMap((d) => d.folders ?? []).filter((f) => undumped.has(f))
+	];
+	if (paths.length === 0) return;
+	const unsafe = ranAgain || (!stopped && (source.live ?? []).length > 0);
+	if (ranAgain) emit(`docker ${source.name}: copied while it runs again (time limit)`);
+	else if (unsafe) emit(`docker ${source.name}: no dump for ${source.live!.join(', ')}`);
+	// A volume whose data Docker mounts from elsewhere is an empty folder while none of its
+	// containers runs: mounted for the copy, or its part counts as failed (audit 2026-12-23:
+	// the empty folder was saved and the backup counted as whole).
+	const mounted: string[] = [];
+	for (const v of volumes.filter((x) => x.outside))
+		try {
+			const r = await a.call('docker.volume.hold', { name: v.name }, { timeoutMs: 180_000 });
+			if (r.held) {
+				mounted.push(v.name);
+				emit(`docker ${source.name}: volume ${v.name} mounted for the copy`);
+			}
+		} catch (e) {
+			emit(`docker ${source.name}: volume ${v.name} could not be mounted: ${message(e)}`);
+			mark(`docker ${source.name}: volume ${v.name}`, 'failed');
+		}
+	try {
+		await withSqlite(run, { roots: paths, exclude: [], keep: [] }, (copies, notes) =>
+			attempt(
+				tag,
+				`docker ${source.name}`,
+				{
+					paths: [...paths, ...copies],
+					exclude: [],
+					tags: [
+						'docker',
+						tag,
+						...(undumped.size > 0 || unsafe ? [INCONSISTENT_TAG] : []),
+						...partial
+					]
+				},
+				{ inconsistent: undumped.size > 0 || unsafe, notes }
+			)
+		);
+	} finally {
+		for (const name of mounted)
+			await a
+				.call('docker.volume.hold', { name, release: true }, { timeoutMs: 180_000 })
+				.catch((e: unknown) => {
+					log.warn({ err: e, name }, 'backup: a volume mounted for the copy stays mounted');
+					emit(`docker ${source.name}: volume ${name} stays mounted: ${message(e)}`);
+				});
+	}
+}
+
+/** The first pass of a backup with a stop; without it the stop is longer, nothing else. */
+export async function warmCopy(
+	repo: BackupRepo,
+	run: Run,
+	{ paths, exclude }: { paths: string[]; exclude: string[] }
+): Promise<string | null> {
+	const { a, db, emit, signal } = run;
+	try {
+		await openRepo(repo, { db, agent: a }, signal);
+		emit('first pass, before anything is stopped');
+		const r = await a.call(
+			'restic.backup',
+			{ repo: getRepo(repo.id, db)?.spec ?? repo.spec, paths, exclude, tags: [WARM_TAG] },
+			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+		);
+		return r.snapshotId;
+	} catch (e) {
+		signal.throwIfAborted();
+		emit(`first pass failed: ${message(e)}`);
+		return null;
+	}
+}
+export const forgetWarm = (repo: BackupRepo, { a, db, emit, signal }: Run, id: string) =>
+	a
+		.call(
+			'restic.forget-snapshots',
+			{ repo: getRepo(repo.id, db)?.spec ?? repo.spec, snapshots: [id], prune: false },
+			{ timeoutMs: UNLIMITED_MS, signal }
+		)
+		.catch((e: unknown) => emit(`first pass not removed: ${message(e)}`));

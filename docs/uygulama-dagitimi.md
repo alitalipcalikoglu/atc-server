@@ -79,6 +79,26 @@ Panel açılırken yarıda kalmış dağıtımları bulur ve yapılacak işi ver
 - Sonuç bildirilir. Uygulama çalışır hale getirilemezse sayfasında kırmızı bir uyarı çıkar ve bir sonraki başarılı dağıtımda kalkar.
 - Statik sitelerde geçiş dağıtımın son adımıdır: `current` neyi gösteriyorsa site odur. Geçiş adımı hata verirse bağlantı okunur: yeni sürümü gösteriyorsa dağıtım tamamlanmış sayılır; okunamıyorsa yeni klasör yerinde bırakılır.
 
+## Ortam değişkenleri
+
+Uygulamanın ortam değişkenleri sekmesinde her satıra bir `ANAHTAR=değer` yazılır; `#` ile başlayan satırlar yorumdur. Değerler sunucuda şifreli saklanır ve kurulum, derleme ve çalışan süreç aynı değerleri görür.
+
+- `PORT` panel tarafından verilir ve buraya yazılamaz; uygulama bu portu dinlemelidir.
+- `NODE_ENV` çalışma modundan gelir, o da buraya yazılamaz.
+- Derlemeye giren değerler (ör. `VITE_…`, `NEXT_PUBLIC_…`) ancak bir sonraki dağıtımda değişir.
+
+## Otomatik dağıtımı kurmak
+
+**Dağıtım** sekmesindeki **Push gelince dağıt** anahtarı bir webhook adresi ve bir gizli değer üretir. Gizli değer yalnız bir kez gösterilir. Bağlı bir GitHub hesabının yetkisi yetiyorsa panel webhook'u depoya kendisi ekleyebilir; yoksa elle girin:
+
+| Depo | Nereye |
+| --- | --- |
+| GitHub | Depo › Settings › Webhooks › Add webhook. Content type `application/json`, olay "Just the push event". |
+| GitLab | Proje › Settings › Webhooks. Gizli değer "Secret token" alanına, tetikleyici Push events. |
+| Gitea, Forgejo | Depo › Ayarlar › Webhook'lar › Gitea. Tetikleyici Push. |
+
+Depo sunucusu panele dışarıdan ulaşabilmelidir. Dağıtım başlamıyorsa önce depodaki webhook sayfasında son gönderimin yanıtına bakın: 401 gizli değerin tutmadığını, zaman aşımı panele ulaşılamadığını gösterir.
+
 ## Otomatik dağıtım (push) kuyruğu
 
 Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başlattığı dağıtım bitene kadar kuyrukta kalır.

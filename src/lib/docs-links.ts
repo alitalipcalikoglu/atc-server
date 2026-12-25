@@ -9,7 +9,11 @@ export const DOCS = {
 	vpn: 'vpn.md',
 	api: 'api.md',
 	store: 'magaza.md',
-	security: 'guvenlik.md'
+	security: 'guvenlik.md',
+	sites: 'siteler.md',
+	databases: 'veritabanlari.md',
+	monitoring: 'izleme-ve-gorevler.md',
+	server: 'sunucu.md'
 } as const;
 export type DocName = keyof typeof DOCS;
 

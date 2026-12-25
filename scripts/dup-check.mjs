@@ -903,6 +903,40 @@ export function foreignTerms(glossary) {
 	}
 	return out;
 }
+/** Forms of more than one word, which the column's single words do not hold. */
+const GLOSSARY_PHRASES = ['iki aşamalı', 'İki aşamalı'].map((word) => ({
+	word,
+	term: 'iki adımlı doğrulama'
+}));
+const wordAlone = (word) => new RegExp(`(?<![\\p{L}\\d/.:_-])${word}(?![\\p{L}\\d/.:_-])`, 'u');
+/** The user documents (README and docs/*.md) hold to the same terms; code, links and quotes do not count. */
+export function checkGlossaryDoc(glossary, path, text) {
+	const terms = [...foreignTerms(glossary), ...GLOSSARY_PHRASES];
+	const out = [];
+	let code = false;
+	for (const [i, line] of text.split(/\r?\n/).entries()) {
+		if (/^\s*```/.test(line)) {
+			code = !code;
+			continue;
+		}
+		if (code) continue;
+		const prose = line
+			.replace(/`[^`]*`/g, ' ')
+			.replace(/\]\([^)]*\)/g, ' ')
+			.replace(/https?:\S+/g, ' ')
+			.replace(/[“"][^”"]*[”"]/g, ' ')
+			.replace(/\([a-z ]+\)/g, ' ');
+		for (const { word, term } of terms)
+			if (wordAlone(word).test(prose))
+				out.push({
+					path,
+					line: i + 1,
+					rule: 'glossary',
+					message: `"${word}": the glossary's term is "${term}"`
+				});
+	}
+	return out;
+}
 const proseOf = (value) =>
 	(typeof value === 'string'
 		? [value]
@@ -914,7 +948,7 @@ const proseOf = (value) =>
 			.replace(/\([a-z ]+\)/g, ' ')
 	);
 export function checkGlossary(glossary, messages) {
-	const terms = foreignTerms(glossary);
+	const terms = [...foreignTerms(glossary), ...GLOSSARY_PHRASES];
 	const lines = messages.split(/\r?\n/);
 	const lineOf = (key) => lines.findIndex((l) => l.startsWith(`\t"${key}":`)) + 1;
 	const out = [];
@@ -1180,6 +1214,15 @@ export function run(rootDir) {
 	const turkish = join(rootDir, 'messages/tr.json');
 	if (existsSync(glossary) && existsSync(turkish))
 		out.push(...checkGlossary(readFileSync(glossary, 'utf8'), readFileSync(turkish, 'utf8')));
+	if (existsSync(glossary)) {
+		const terms = readFileSync(glossary, 'utf8');
+		const docs = readdirSync(join(rootDir, 'docs')).filter(
+			(name) => name.endsWith('.md') && name !== 'GLOSSARY.md'
+		);
+		for (const rel of ['README.md', ...docs.sort().map((name) => `docs/${name}`)])
+			if (existsSync(join(rootDir, rel)))
+				out.push(...checkGlossaryDoc(terms, rel, readFileSync(join(rootDir, rel), 'utf8')));
+	}
 	const agentFiles = [];
 	walk(rootDir, join(rootDir, 'agent/src'), agentFiles);
 	for (const abs of agentFiles.sort()) {

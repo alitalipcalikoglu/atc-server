@@ -88,7 +88,7 @@ Paneldeki **Güncellemeyi başlat** düğmesi en son sürümü kurmak ister. Sun
 3. Bu ara sürümü sıradan bir güncelleme gibi kurar: SHA-256 ve imza denetimi, ön deneme, geçiş, sağlık denetimi, gerekirse geri dönüş.
 4. Kurulan ara sürüm, bir sonraki anahtarı listesinde taşır. Güncelleme aynı denetimle sıradaki adıma geçer ve hedefe varana kadar sürer.
 
-Her adım tam bir güncellemedir ve kendi başına doğrulanır. Güncelleme günlüğü hangi adımda olunduğunu gösterir (`step 1: 1.3.0 -> 1.4.0`).
+Her adım tam bir güncellemedir ve kendi başına doğrulanır. Güncelleme günlüğü hangi adımda olunduğunu gösterir (`1. adım: 1.3.0 -> 1.4.0`).
 
 Bir adım başarısız olursa sunucu, o adımdan önceki çalışan sürümde kalır. **Güncellemeyi başlat** düğmesine yeniden basmak yürüyüşü o sürümden sürdürür; tamamlanmış adımlar tekrarlanmaz. Elektrik kesintisinden sonra da aynısı geçerlidir.
 

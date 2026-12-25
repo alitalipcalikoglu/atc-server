@@ -1,5 +1,10 @@
 # Versions (checked 2026-12-14)
 
+> The survey the project started from; it is kept as it was. What is used today stands in the code,
+> and only there: Node in `install.sh` (`NODE_VERSION`), restic in `agent/src/ops/restic.ts`, rclone
+> in `agent/src/ops/rclone.ts`, the packages in `package-lock.json`. `scripts/pins-check.mjs`
+> compares the pinned programs with their latest releases.
+
 All versions read from the npm registry (`https://registry.npmjs.org/<pkg>`) and the Node release index on 2026-12-14. Re-check before pinning.
 
 ## Node.js
@@ -14,7 +19,7 @@ Source: https://nodejs.org/dist/index.json, https://github.com/nodejs/Release/bl
 | 20 "Iron" | v20.20.2 | **EOL** (2026-04-30) | - |
 | 27 | alpha only | becomes Current 2027-04-22 | - |
 
-Recommendation: bundle **Node 26 LTS** in `/opt/atc-server/.runtime` (official `node-v26.x-linux-{x64,arm64}.tar.xz` + `SHASUMS256.txt` from https://nodejs.org/dist/). Node 26 official binaries need kernel >= 4.18 and glibc >= 2.28 on x64 and arm64 (both Tier 1), so Ubuntu 22.04 (glibc 2.35) and 24.04 (2.39) are fine (https://github.com/nodejs/node/blob/v26.x/BUILDING.md#platform-list). Note Vitest 5 declares `^22.12 || ^24 || >=26` (skips 25); Playwright supports "latest 22.x, 24.x or 26.x".
+Recommendation: bundle **Node 26 LTS** in `/opt/atc-server/runtime` (official `node-v26.x-linux-{x64,arm64}.tar.xz` + `SHASUMS256.txt` from https://nodejs.org/dist/). Node 26 official binaries need kernel >= 4.18 and glibc >= 2.28 on x64 and arm64 (both Tier 1), so Ubuntu 22.04 (glibc 2.35) and 24.04 (2.39) are fine (https://github.com/nodejs/node/blob/v26.x/BUILDING.md#platform-list). Note Vitest 5 declares `^22.12 || ^24 || >=26` (skips 25); Playwright supports "latest 22.x, 24.x or 26.x".
 
 ## Frontend / framework
 

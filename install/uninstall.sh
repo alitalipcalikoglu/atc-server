@@ -181,5 +181,10 @@ else
 	echo "  /etc/atc-server       ayarlar ve şifreleme anahtarı"
 	echo "  /var/lib/atc-server   veritabanı: kullanıcılar, kayıtlı parolalar"
 	echo "  /srv/apps, /srv/sites uygulama ve site dosyaları"
+	echo "  /srv/stacks           Docker yığınlarının dosyaları; kapsayıcıları çalışmaya devam eder"
+	echo "  /srv/atc-git          bağlı Git hesaplarındaki depoların kopyaları"
+	echo "  /root/.pm2            uygulamaların süreç listesi, ortam değişkenleri ve günlükleri"
+	echo "  /var/log/atc-server   güncelleme günlükleri"
+	echo "  /var/cache/atc-server önbellek; uzak disklere henüz yüklenmemiş dosyalar da burada olabilir"
 	echo "  /var/backups          yedekler; parolalı bir depo parolası olmadan açılamaz, parolanın sizde kayıtlı olduğundan emin olun"
 fi

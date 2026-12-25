@@ -49,20 +49,20 @@ Listede yalnızca sıfırdan kurulumu denenmiş sürümler vardır; başka bir s
 
 | İşletim sistemi | Denendiği ortam | Son deneme |
 | --- | --- | --- |
-| Ubuntu 22.04 LTS | Sanal sunucu ve temiz sistem, arm64 | 17.12.2026 |
-| Ubuntu 24.04 LTS | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
-| Ubuntu 26.04 LTS | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
-| Debian 12 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
-| Debian 13 | Temiz sistem (kapsayıcı), arm64 | 17.12.2026 |
+| Ubuntu 22.04 LTS | Sanal sunucu (arm64) ve temiz sistem (amd64, arm64) | 23.12.2026 |
+| Ubuntu 24.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
+| Ubuntu 26.04 LTS | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
+| Debian 12 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
+| Debian 13 | Temiz sistem (kapsayıcı), amd64 ve arm64 | 23.12.2026 |
 
 Deneme (`npm run test:os`) her sistemde aynıdır ve panelin kendi formlarını kullanır:
 
 - **Sistem:** kurulum, güvenlik duvarı, SSH portu, otomatik yamalar, dil, kullanıcılar, fail2ban, paket güncelleme, Docker kurulumu.
 - **Siteler ve uygulamalar:** zip ile yayınlama, eski sürüme dönme, durdurma ve başlatma; GitHub'daki açık projelerin değiştirilmeden kurulması (düz HTML, Express, SvelteKit, Next.js, pnpm ile Nuxt, Astro).
-- **Veriler:** PostgreSQL, MariaDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve volume'u; yedek deposundan dosya ve veritabanı geri alma; değişen ya da silinen site, uygulama, veritabanı ve Docker yığınını yedekten yerine geri yükleme.
+- **Veriler:** PostgreSQL, MariaDB, Redis ve Valkey'de yedek alıp geri yükleme; Docker yığını ve birimi; yedek deposundan dosya ve veritabanı geri alma; değişen ya da silinen site, uygulama, veritabanı ve Docker yığınını yedekten yerine geri yükleme.
 - **Yeniden başlatma:** sistem kapanıp açılınca hepsinin kendiliğinden gelmesi, ardından silinince geride bir şey kalmaması.
 
-Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Kurulum betiği amd64'ü de destekler, ancak bütün denemeler arm64 üzerinde yapılmıştır.
+Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmiştir: DNS ayarı, takas alanı, diskler ve uzak diskler. Temiz sistem denemeleri iki mimaride de yapılır (son tam koşu: 1.62.2); amd64 bir sanal ya da fiziksel sunucuda uzun süreli deneme yapılmamıştır.
 
 ## Kurulum
 
@@ -70,16 +70,16 @@ Kapsayıcıda denenemeyenler yalnızca Ubuntu 22.04 sanal sunucusunda denenmişt
 curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh | sudo bash
 ```
 
-Betik paketleri, izole bir Node çalışma zamanını, Caddy'yi ve systemd servislerini kurar; sonunda kısa bir görüşme sorar (Enter = varsayılan): panel portu, alan adı, SSL, yedek zamanı. Bittiğinde panel adresi ve tek kullanımlık kurulum anahtarı ekrana yazılır.
+Betik paketleri, izole bir Node çalışma zamanını, Caddy'yi ve systemd servislerini kurar. Bu tek satır soru sormaz: panel `http://<sunucu-ip>` adresinde açılır, alan adı sonradan panelden verilir. Betiği indirip `sudo bash install.sh` ile çalıştırırsanız sonunda panel portunu, alan adını, SSL'i ve yedek zamanını sorar (Enter = varsayılan). Bittiğinde panel adresi ve tek kullanımlık kurulum anahtarı ekrana yazılır.
 
-Sorusuz kurulum:
+Alan adıyla:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/install.sh \
   | sudo bash -s -- --domain panel.ornek.com --ssl --yes
 ```
 
-Belirli bir sürüm için `--release v1.9.0`, yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
+Belirli bir sürüm için `--release vX.Y.Z` (en az v1.30.0: önceki sürümler imzasızdır ve kurulmaz), yerel bir kopyadan kurmak için `sudo ./install.sh --from /yol/kopya` kullanılır. Yeniden çalıştırmak güvenlidir: uygulama güncellenir, `/etc/atc-server` altındaki yapılandırma korunur.
 
 ### Kurmadan önce doğrulama
 
@@ -145,6 +145,9 @@ Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
 - [Kurulum](docs/KURULUM.md): adım adım kurulum, güvenlik duvarı, sorun giderme, panele yeniden girme.
 - [Uygulama dağıtımı](docs/uygulama-dagitimi.md): Git'ten ya da arşivden uygulama ve site dağıtımı.
 - [Siteler ve sertifikalar](docs/siteler.md): alan adları, kapalı siteler, Caddy ayarları, sertifikalar ve yapılandırma yüklemesi.
+- [Veritabanları](docs/veritabanlari.md): kurulum, bağlantı, yedek ve sürüm değişikliği.
+- [Sunucu](docs/sunucu.md): uzak diskler, disk sınırları, sunucu ayarları ve DNS sağlayıcısı.
+- [İzleme ve zamanlanmış görevler](docs/izleme-ve-gorevler.md): erişilebilirlik denetimi ve düzenli komutlar.
 - [Yedekleme](docs/yedekleme.md): yedeğin parçaları, sonuçları, sınırları ve geri yükleme.
 - [Bildirimler](docs/bildirimler.md): kanallar, kurallar ve olaylar.
 - [VPN](docs/vpn.md): WireGuard kurulumu, cihazlar ve yalnız VPN'den erişim.

@@ -90,7 +90,7 @@ sudo bash install.sh
 
 Bu yol; değiştirilmiş bir indirmeye, araya giren bir bağlantıya ya da depodaki `main` dalına sızan imzasız bir değişikliğe karşı korur. Betik çalışırken indirdiği sürüm paketini de aynı anahtarlarla doğrular. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
 
-`--yes` verilmezse betik sonunda kısa bir görüşme sorar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati.
+Betik indirilip dosyadan çalıştırıldığında (`sudo bash install.sh`) ve `--yes` verilmediğinde sonunda kısa bir görüşme yapar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati. `curl … | sudo bash` biçiminde soru sorulmaz; verilmeyen her değer varsayılanıyla kurulur.
 
 Betik sırasıyla şunları yapar:
 
@@ -98,7 +98,7 @@ Betik sırasıyla şunları yapar:
 2. `/opt/atc-server/runtime` altına izole bir Node sürümü indirir; sistemin Node'u kullanılmaz.
 3. Caddy'yi kurar ve paneli 80/443'te yayınlar.
 4. En son GitHub sürümünü (`atc-server-<sürüm>.tar.gz`) indirir. Paketin SHA-256 özetini ve yayıncı imzasını doğrular, ikisi de tutarsa `/opt/atc-server/releases/<sürüm>` altına açar. İmzası olmayan ya da tutmayan paket kurulmaz. Ayrıntılar: [Sürüm imzası](surum-imzasi.md).
-5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, agent root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
+5. `atc-panel` ve `atc-agent` systemd servislerini kurar ve başlatır; panel `127.0.0.1:3900`'de, ajan root yetkisiyle bir unix soketinde çalışır. Ajan her açılışında iki şeyi daha yerine koyar: panelin bellek tavanını sunucunun belleğine göre yazar (`atc-panel.service.d/atc-memory.conf`) ve `atc-watchdog.timer` zamanlayıcısını başlatır. Zamanlayıcı dakikada bir panele ve ajana küçük bir soru sorar; üç dakika üst üste yanıt alamadığı süreci sonlandırır, systemd onu yeniden başlatır ve panel bunu bildirir.
 6. Yapılandırmayı `/etc/atc-server/` altına yazar, veritabanı göçlerini çalıştırır.
 7. Sağlık kontrolü yapar ve ekrana **panel adresini ve tek kullanımlık kurulum anahtarını** yazar.
 
@@ -107,7 +107,7 @@ Betik sırasıyla şunları yapar:
 ```
 OK   atc-panel.service çalışıyor
 OK   ajan soketi /run/atc-server/agent.sock
-OK   panel sağlığı :3900  ({"ok":true,"version":"1.9.0",...})
+OK   panel sağlığı :3900  ({"ok":true,"version":"<sürüm>",...})
 
 Kurulum sihirbazı: https://panel.ornek.com/setup
 Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
@@ -119,7 +119,7 @@ Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
 sudo atc setup --print-setup-token
 ```
 
-Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release v1.9.0` belirli bir sürüm, `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
+Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
 
 ## 5. Güvenlik duvarı
 
@@ -137,7 +137,7 @@ sudo ufw status
 1. Tarayıcıda `https://panel.ornek.com/setup` aç (alan adı yoksa `http://<sunucu-ip>/setup`).
 2. Kurulum anahtarını gir.
 3. Yönetici kullanıcı adını ve parolasını belirle; kurulum biter ve panel açılır.
-4. İsteğe bağlı ama önerilir: **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
+4. İsteğe bağlı ama önerilir: **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
 
 Kurulum anahtarı ilk kullanımdan sonra geçersiz olur; `/setup` sayfası kapanır.
 
@@ -148,7 +148,7 @@ curl -s https://panel.ornek.com/api/health
 systemctl status atc-panel atc-agent --no-pager
 ```
 
-Sağlık yanıtı `{"ok":true,"version":"1.9.0","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
+Sağlık yanıtı `{"ok":true,"version":"<sürüm>","db":"ok","setup":"done",...}` olmalı, iki servis de `active (running)`.
 
 ## 8. Sonraki adımlar
 
@@ -197,7 +197,7 @@ Kurulum, güncelleme ve `atc restore` aynı anda yalnızca bir tane çalışır.
 | `/var/lib/atc-server` | Veritabanı, yüklemeler |
 | `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |
 | `/var/backups/atc-server` | Panelin kendi kopyaları: `atc backup` çıktıları ve geri yüklemeden önceki durum |
-| `/run/atc-server/agent.sock` | Panel ile root agent arasındaki soket |
+| `/run/atc-server/agent.sock` | Panel ile ajan arasındaki soket |
 | `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `update`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
 | `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
@@ -209,25 +209,60 @@ sudo journalctl -u atc-agent -n 100 --no-pager
 sudo journalctl -u caddy -n 50 --no-pager
 ```
 
-- **Sertifika alınamadı**: DNS kaydı henüz sunucuyu göstermiyordur ya da 80/443 dışarıdan kapalıdır. Düzeltip `sudo systemctl restart caddy` çalıştır.
+- **Sertifika alınamadı**: aşağıdaki [Sertifika alınamıyorsa](#sertifika-alınamıyorsa) adımları.
 - **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
 - **Panel hiç açılmıyor**: aşağıdaki [Panel açılmıyorsa](#panel-açılmıyorsa) adımları.
 - **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
 - **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
 - **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `sudo atc setup --no-ssl --yes` paneli düz http'ye geri alır ([Güvenlik](guvenlik.md#alan-adı-olmadan-https)).
 - **Giriş yaptıktan kısa süre sonra yeniden giriş isteniyor (alan adsız panel)**: düz http kipinde oturum açıldığı adrese bağlıdır; bağlantınızın adresi değişince yeniden giriş istenir. HTTPS'te bu bağ yoktur.
-- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki aşamalı doğrulamayı kapatıp yeniden etkinleştir.
+- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı kapatıp yeniden etkinleştir.
 
 ### Panel açılmıyorsa
 
 Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 
-1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler. Denetledikleri: panel ve ajan servisleri, Caddy, kuruluysa Docker, panelin başarısız birimleri, disklerde boş yer ve boş dosya girdisi (inode), yarım kalmış güncelleme ya da geri yükleme, veritabanının sağlamlığı, Node sürümü ve panelin ajanla birlikte gerçekten çalışıp çalışmadığı.
+1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler. Denetledikleri: panel ve ajan servisleri, Caddy, kuruluysa Docker, panelin başarısız birimleri, disklerde boş yer ve boş dosya düğümü (inode), yarım kalmış güncelleme ya da geri yükleme, veritabanının sağlamlığı, Node sürümü ve panelin ajanla birlikte gerçekten çalışıp çalışmadığı.
 2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
 3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
 4. `df -h` ile diske bak. Panel, disk dolsa da açılmaya, girişe ve temizliğe yetecek yeri önceden ayırır (`panel.db-room` dosyası bunun içindir, silme); o da bittiyse yer açıp paneli yeniden başlat. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.
 5. Günlükte `Invalid configuration` yazıyorsa `/etc/atc-server/panel.env` dosyasındaki o satırı düzelt.
 6. Veritabanı satırı HATA veriyorsa: [Panel veritabanı bozulduysa](yedekleme.md#panel-veritabanı-bozulduysa).
+
+### Güncellemeden sonra önceki sürüme dönmek
+
+Güncelleme sağlık denetiminden geçmezse önceki sürüme kendiliğinden dönülür. Yeni sürüm açılıyor ama bir işiniz onda çalışmıyorsa:
+
+- **Panel açılıyorsa**: **Ayarlar → Güncellemeler** sekmesindeki **Kurulu sürümler** kartından eski sürüme dönün.
+- **Panel açılmıyorsa**, komut satırından:
+
+```bash
+ls /opt/atc-server/releases
+sudo bash /opt/atc-server/current/install/update.sh --id elle --switch /opt/atc-server/releases/<klasör>
+tail -n 30 /var/log/atc-server/update-elle.log
+```
+
+Geçişten sonra sağlık denetimi yapılır; geçmezse bıraktığınız sürüme dönülür. Veritabanı olduğu gibi kalır: eski sürümün okuyamayacağı bir değişiklik varsa geçiş hiçbir şeye dokunmadan reddedilir ve günlük nedenini yazar. O durumda önce güncellemeden önceki kopyayı geri yükleyin: `sudo atc restore /var/backups/atc-server/pre-update-….db`. Diskte son üç sürüm durur.
+
+### Ajan açılmıyorsa
+
+Belirtisi: panel açılır ama Sunucu, Siteler ve Uygulamalar sayfaları ajana ulaşılamadığını söyler. Siteler, uygulamalar ve veritabanları bu sırada çalışmaya devam eder.
+
+1. `systemctl status atc-agent --no-pager` ve `sudo journalctl -u atc-agent -n 50 --no-pager` nedeni gösterir.
+2. `sudo systemctl restart atc-agent` ile yeniden başlatın.
+3. `ls -l /run/atc-server/agent.sock` soketi göstermelidir. `sudo atc doctor` panelin ajanla gerçekten konuşup konuşmadığını da dener.
+4. Güncellemeden hemen sonra başladıysa önceki sürüme dönün (yukarıdaki bölüm).
+5. Dosyalar eksik ya da değişmişse kurulum komutunu yeniden çalıştırın: ayarlar ve veriler korunur, birimler ve program yeniden yazılır.
+
+### Sertifika alınamıyorsa
+
+1. **Ad bu sunucuya geliyor mu?** `dig +short panel.ornek.com` sunucunun genel adresini vermelidir. Sunucunun IPv6 adresi yoksa ada AAAA kaydı koymayın: sertifika kuruluşu önce IPv6'yı dener.
+2. **80 ve 443 dışarıdan açık mı?** Sunucudaki güvenlik duvarına ve sağlayıcınınkine bakın. Başka bir ağdan `curl -I http://panel.ornek.com` yanıt almalıdır.
+3. **Neden reddedildi?** `sudo journalctl -u caddy -n 100 --no-pager | grep -i -E 'acme|certificate'`. `rateLimited` yazıyorsa aynı ad için çok fazla istek yapılmıştır; süre dolmadan yeniden denemek bekleme süresini uzatır.
+4. **Cloudflare arkasındaysa** SSL/TLS kipi **Full (strict)** olmalıdır ya da sertifika DNS sağlayıcısı üzerinden alınmalıdır (**Ayarlar → DNS**).
+5. Nedeni giderdikten sonra site için **Siteler → Sertifikalar** sekmesindeki **Yeniden dene** düğmesine basın; panelin kendi adı için `sudo systemctl restart caddy` yeterlidir.
+
+Bu sırada panele girmek için `sudo atc setup --no-ssl --yes` paneli düz http ile açar; sertifika sorunu çözülünce `sudo atc setup --ssl --yes` ile geri alın.
 
 ### Bir anahtar ya da parola kaybolduysa
 

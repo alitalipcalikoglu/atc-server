@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -26,6 +27,7 @@
 
 <PageHeader title={m.nav_sites()}>
 	{#snippet meta()}{m.sites_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="sites" />{/snippet}
 </PageHeader>
 
 <PageTabs

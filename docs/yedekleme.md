@@ -13,13 +13,21 @@ Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
 Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır. Sürekli yazılan bir veritabanı birkaç denemeden sonra tek seferde kopyalanır. Günlüğü WAL olan veritabanında uygulama bu sırada yazmaya devam eder. Günlüğü WAL olmayan (`delete`, `truncate`) veritabanında tek seferlik kopya bitene kadar hiçbir yazma tamamlanamaz; panel bu yüzden kopyanın süresini ölçer ve iki saniyeyi aşacaksa o dosyayı tek seferde kopyalamaz, yedeği uyarıyla kapatır ve nedenini yazar. Böyle bir uygulamada veritabanını WAL kipine alın (`PRAGMA journal_mode=WAL`).
 
+### Yedeğe girmeyenler
+
+- **Yeniden üretilebilenler**: uygulamaların `node_modules`, `.cache` ve `.npm` klasörleri ile yayında olmayan sürümleri. Geri yükleme bağımlılıkları yeniden kurar.
+- **Klasörün içine bağlanmış başka diskler**: yedek, bir klasörün bulunduğu dosya sisteminden çıkmaz. `/srv/apps/x/yuklemeler` ayrı bir diskse ya da ağdan bağlıysa içi kaydedilmez; o klasörü **Plan** sekmesinde ayrıca ekleyin.
+- **Önbellek işaretli klasörler**: içinde geçerli bir `CACHEDIR.TAG` dosyası bulunan klasörler atlanır.
+- **Yığınların dışarıdaki bağlama klasörleri**: Docker parçası adlandırılmış birimleri kaydeder. Compose dosyasındaki `/srv/veri:/data` gibi mutlak bir yol birim değildir ve kendiliğinden yedeğe girmez; o klasörü **Plan** sekmesinde ekleyin.
+
 Yedekte olmayan panel dosyaları: imaj depolarının ve uzak disklerin sunucudaki açık parola ve anahtar dosyaları (`/etc/atc-server/registry-accounts.json`, `/etc/atc-server/docker`, `/etc/atc-server/disks`). Panel bunları veritabanında şifreli tutar ve gerektiğinde yeniden yazar.
 
-## Üç sonuç
+## Dört sonuç
 
 | Sonuç | Anlamı |
 | --- | --- |
 | Başarılı | Bütün parçalar kaydedildi. |
+| Uyarılı | Bütün parçalar kaydedildi ama bir şey not edildi: okunamayan bir dosya, tutarsız olabilecek bir kopya, henüz karşıya geçmemiş bir yükleme. Neyin uyarı verdiği ayrıntıda yazar. |
 | Eksik | Bazı parçalar kaydedildi, bazıları alınamadı. Hangileri alınamadıysa satırda ve bildirimde yazar. |
 | Başarısız | Hiçbir parça kaydedilemedi (depo açılmadı, disk yok…). |
 
@@ -46,10 +54,21 @@ Mağaza uygulamasının güncellemesi başarısız olursa önceki compose dosyas
 
 ## Panel kayıtlarını geri yükleme
 
-Uptime denetimleri, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sağlayıcısı geri yüklenirken:
+İzlemeler, zamanlanmış görevler, bildirim kanalları, VPN ve DNS sağlayıcısı geri yüklenirken:
 
 - Bu sunucuda aynı kimlikle duran kayıt yerinde güncellenir; ölçüm, çalışma ve gönderim geçmişi korunur.
 - Kayıtlar yazıldıktan sonra sunucu yeni hâli uygulayamazsa (WireGuard, Caddy ya da systemd reddederse) kayıtlar eski hâline döner ve eski yapılandırma yeniden uygulanır.
+
+## Tek bir öğeyi geri yükleme
+
+Bir siteyi, uygulamayı, veritabanını ya da Docker yığınını ötekilere dokunmadan geri almak için:
+
+1. **Yedekler → Anlık görüntüler** sekmesinde istediğiniz günün yedeğini açın. Dosyalar bir klasöre çıkarılır; bu, yerindeki hiçbir şeyi değiştirmez.
+2. Açılan yedeğin **İçindekiler** sayfasında öğenin sekmesine (site, uygulama, veritabanı, Docker) geçin.
+3. Öğenin satırındaki **Geri yükle…** neyin değişeceğini, neyin duracağını söyler ve onay ister. Silinmiş bir öğe de buradan geri gelir.
+4. Yalnız bir dosya gerekiyorsa **Dosyalarda aç…** ile çıkarılan klasöre gidin ve dosyayı yerine kopyalayın.
+
+Veritabanının verisini yerindekine dokunmadan görmek için **Veritabanları → (veritabanı) → Yedekler** sekmesindeki **Yeni veritabanına geri yükle…** kullanılır.
 
 ## Başka bir sunucuya geri yükleme
 
