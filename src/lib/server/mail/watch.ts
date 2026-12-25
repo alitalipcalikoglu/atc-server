@@ -9,7 +9,8 @@ import { fire, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import type { MailState } from '#lib/mail.js';
 import { mailState, mailWorkRunning } from './service.js';
-import { getMail, listAccounts } from './store.js';
+import { roleAliases } from './files.js';
+import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
 export const MAIL_FULL_PERCENT = 90;
 /** Recipients of one mailbox in an hour: more than people write, few for a stolen password. */
@@ -99,12 +100,33 @@ export function evaluateMailboxes(sizes: ReadonlyMap<string, number>, deps: Deps
 	resolveMissing('mail.full', full, (k) => say('mail_full_ok', { address: k }), deps);
 }
 
+/**
+ * Recipients per mailbox. The mail server lets the owner of a mailbox sign in with the name of an
+ * alias too: counted apart, a stolen password could send under each name what one may.
+ */
+function perMailbox(senders: readonly { address: string; recipients: number }[], db: Db) {
+	const accounts = listAccounts(db);
+	const boxes = new Set(accounts.map((a) => a.address));
+	const aliases = listAliases(db);
+	const owners = new Map(
+		[...aliases, ...roleAliases({ accounts, aliases, domains: listDomains(db) })].map((a) => [
+			a.source,
+			a.target.split(',').find((t) => boxes.has(t))
+		])
+	);
+	const sums = new Map<string, number>();
+	for (const { address, recipients } of senders) {
+		const box = owners.get(address) ?? address;
+		sums.set(box, (sums.get(box) ?? 0) + recipients);
+	}
+	return [...sums].map(([address, recipients]) => ({ address, recipients }));
+}
+
 export function evaluateSending(
 	senders: readonly { address: string; recipients: number }[],
 	deps: Deps = {}
 ): void {
-	const ours = new Set(listAccounts(deps.db ?? getDb()).map((a) => a.address));
-	const many = senders.filter((s) => s.recipients >= MAIL_BURST && ours.has(s.address));
+	const many = perMailbox(senders, deps.db ?? getDb()).filter((s) => s.recipients >= MAIL_BURST);
 	for (const { address, recipients } of many)
 		fire(
 			'mail.burst',

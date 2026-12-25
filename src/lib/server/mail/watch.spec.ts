@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { mailAccount, mailDomain } from '#lib/server/db/schema.js';
+import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
 import { openEvents } from '#lib/server/notify/events.js';
 import { changeMail } from './store.js';
 import { setSetting } from '#lib/server/settings.js';
@@ -79,5 +79,31 @@ describe('the watch on the mail server', () => {
 		expect(open()).toEqual(['mail.burst:small@a.test:critical']);
 		evaluateSending([], { db, now });
 		expect(open()).toEqual([]);
+	});
+
+	it('adds up what a mailbox sends under its other names', () => {
+		db.insert(mailAlias)
+			.values({
+				source: 'info@a.test',
+				domain: 'a.test',
+				target: 'b@elsewhere.test,small@a.test',
+				createdAt: NOW
+			})
+			.run();
+		const half = MAIL_BURST / 2;
+		evaluateSending(
+			[
+				{ address: 'info@a.test', recipients: half },
+				{ address: 'small@a.test', recipients: half },
+				// a name the panel does not know is told as it is
+				{ address: 'odd@a.test', recipients: MAIL_BURST }
+			],
+			{ db, now }
+		);
+		expect(open()).toEqual(['mail.burst:odd@a.test:critical', 'mail.burst:small@a.test:critical']);
+		evaluateSending([{ address: 'postmaster@a.test', recipients: MAIL_BURST }], { db, now });
+		// the first mailbox of the domain gets the mail of that name, and may sign in with it
+		expect(open()).toHaveLength(1);
+		expect(open()[0]).not.toContain('postmaster');
 	});
 });
