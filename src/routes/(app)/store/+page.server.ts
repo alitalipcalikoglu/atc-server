@@ -2,6 +2,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { REFRESH } from '#lib/refresh.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { listStacks } from '#lib/server/stacks.js';
+import { statusFor } from '#lib/server/docker-actions.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import {
 	storeInstallAction,
@@ -34,8 +35,12 @@ export const load: PageServerLoad = async (event) => {
 	// the agent's review of the own templates, made once for each file; the reading of the text
 	// stands in for one it has not made yet
 	if (tab !== 'templates') await learnReviews(allTemplates());
+	// null: Docker was not heard from, which is neither "installed" nor "not installed"
+	const docker = tab === 'catalog' ? await statusFor(event).catch(() => null) : null;
 	return {
 		tab,
+		dockerInstalled: docker ? docker.installed : null,
+		dockerReady: docker?.installed === true && docker.running,
 		catalog: tab === 'catalog' ? searchStore(getLocale(), query) : null,
 		stacks: tab === 'catalog' ? listStacks().map((s) => s.name) : [],
 		dnsReady: tab === 'catalog' && dnsSettings() !== null,

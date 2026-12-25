@@ -51,7 +51,7 @@ import { startSampler } from '#lib/server/metrics.js';
 import { startContainerSites } from '#lib/server/container-sites.js';
 import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/sites.js';
 import { syncRegistries } from '#lib/server/registry-accounts.js';
-import { applyVpn } from '#lib/server/vpn/apply.js';
+import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/tasks.js';
 import { checkSettings, getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
@@ -165,7 +165,10 @@ if (!building && !preflight) {
 	if (process.env.NODE_ENV === 'production') {
 		if (isSetupDone()) {
 			void keepCaddyLoaded();
-			void applyVpnOnBoot(() => applyVpn());
+			void applyVpnOnBoot(async () => {
+				const problem = await applyVpnSaid();
+				if (problem) log.warn({ problem }, 'vpn: applied at the start, and not all of it stands');
+			});
 			void syncTasksOnBoot();
 			void endInterruptedRestoreOnBoot().catch((err: unknown) =>
 				log.error({ err }, 'restore: a restore cut short was not taken back')

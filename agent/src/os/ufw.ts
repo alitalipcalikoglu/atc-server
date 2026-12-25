@@ -8,6 +8,7 @@ import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { FirewallRule, OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { ruleCovers, sshReach } from '../../../src/lib/shared/firewall.ts';
 import { hasIpv6, hasProgram } from './files.ts';
+import { chainOf, hasChain, rulesOnTheWay } from './rule-path.ts';
 import type { Firewall, TaggedRule } from './types.ts';
 
 /** `ufw status numbered` lines: `[ 1] 22/tcp   ALLOW IN   Anywhere   # ssh`. */
@@ -399,9 +400,12 @@ async function putBack(path: string, text: string): Promise<void> {
 	await rename(`${path}.atc-tmp`, path);
 }
 
-/** A chain as it is in the kernel; code 1 when there is none, null when it cannot be read. */
-const chain = (cmd: string, name: string) =>
-	exec(cmd, ['-w', '5', '-S', name], { okCodes: [0, 1], timeoutMs: 10_000 }).catch(() => null);
+/** The filter table as it is in the kernel; null when it cannot be read. */
+const filterTable = (cmd: string): Promise<string | null> =>
+	exec(cmd, ['-w', '5', '-S'], { timeoutMs: 10_000 }).then(
+		(r) => r.stdout,
+		() => null
+	);
 
 const taggedIo: TaggedIo = {
 	read: readTagged,
@@ -490,18 +494,19 @@ export const ufw: Firewall = {
 	},
 	tagged: readTagged,
 	setTagged: (tag, rules) => applyTagged(taggedIo, tag, rules),
-	inputRules: async () => {
+	inputRules: async (own = false) => {
 		if (!(await hasProgram('ufw'))) return { active: false };
-		const v4 = await chain('iptables', 'ufw-user-input');
-		if (!v4) return null;
+		const rules = (table: string, chain: string) =>
+			own ? chainOf(table, chain) : rulesOnTheWay(table, 'INPUT', chain);
+		const v4 = await filterTable('iptables');
+		if (v4 === null) return null;
 		// ufw calls itself off by the same look
-		if (v4.code !== 0) return { active: false };
+		if (!hasChain(v4, 'ufw-user-input')) return { active: false };
+		const four = { active: true as const, v4: rules(v4, 'ufw-user-input') };
 		// told to leave IPv6 alone, ufw drops all of it
 		const conf = await readFile('/etc/default/ufw', 'utf8').catch(() => '');
-		if (!/^IPV6=["']?yes/im.test(conf) || !(await hasIpv6()))
-			return { active: true, v4: v4.stdout, v6: null };
-		const v6 = await chain('ip6tables', 'ufw6-user-input');
-		// no chain: nothing stands in the way
-		return v6 && { active: true, v4: v4.stdout, v6: v6.code === 0 ? v6.stdout : '' };
+		if (!/^IPV6=["']?yes/im.test(conf) || !(await hasIpv6())) return { ...four, v6: null };
+		const v6 = await filterTable('ip6tables');
+		return v6 === null ? null : { ...four, v6: rules(v6, 'ufw6-user-input') };
 	}
 };

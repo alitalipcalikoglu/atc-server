@@ -1,6 +1,7 @@
 // Whether a VPN-only port is closed right now, read from the rules in force (`iptables -S` of ufw's
 // input chain and of Docker's DOCKER-USER), not from what was asked for: rules can stand in a file and
 // not in the kernel, lose their place to a wider one, or be there for IPv4 alone (review 2026-12-25).
+import { ruleWords } from '../os/rule-path.ts';
 import { VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 
 export type PortGuard = { port: number; proto: 'tcp' | 'udp'; devices: string[] | null };
@@ -26,7 +27,7 @@ const PASSES = new Set(['ACCEPT', 'RETURN', 'ufw-user-limit-accept']);
 const DROPS = new Set(['DROP', 'REJECT']);
 
 function parseRule(line: string, path: GuardPath): Rule | null {
-	const w = line.match(/"(?:[^"\\]|\\.)*"|\S+/g) ?? [];
+	const w = ruleWords(line);
 	if (w[0] !== '-A') return null;
 	const rule: Rule = { target: '', partial: false };
 	for (let i = 2; i < w.length; i++) {

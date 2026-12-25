@@ -25,8 +25,9 @@
 	let {
 		catalog,
 		stacks,
-		dnsReady = false
-	}: { catalog: StorePage; stacks: string[]; dnsReady?: boolean } = $props();
+		dnsReady = false,
+		noDocker = false
+	}: { catalog: StorePage; stacks: string[]; dnsReady?: boolean; noDocker?: boolean } = $props();
 
 	type Filter = 'all' | StoreCategory;
 	const filter = $derived.by((): Filter => {
@@ -130,6 +131,7 @@
 							variant="secondary"
 							class="tap"
 							data-testid="store-install"
+							disabled={noDocker}
 							onclick={() => (installing = item)}
 						>
 							{m.store_install()}

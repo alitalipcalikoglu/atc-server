@@ -37,6 +37,16 @@ export type VpnSettingsView = {
 	publicKey: string;
 };
 
+/** The guarded ports (`5432/tcp`) as the server has them right now. */
+export type VpnGuardsView = {
+	/** Reached from outside the VPN as well. */
+	unguarded: string[];
+	/** Closed, but to a device a rule lets in too. */
+	shut: string[];
+	/** False when some of it could not be read: a port may be open without being named. */
+	known: boolean;
+};
+
 export type VpnView = {
 	agentDown: boolean;
 	installed: boolean;
@@ -50,11 +60,7 @@ export type VpnView = {
 	firewallActive: boolean;
 	/** Packets let in on the VPN port since boot; null where the firewall counter is not readable. */
 	portPackets: number | null;
-	/**
-	 * Guarded ports (`5432/tcp`) whose rule is not in Docker's chain right now: a container that
-	 * publishes one of them is reached past the firewall until the agent has set the rule.
-	 */
-	unguarded: string[];
+	guards: VpnGuardsView;
 	devices: VpnDeviceView[];
 	rules: VpnRuleView[];
 	targets: { sites: { id: string; name: string }[]; apps: { id: string; name: string }[] };

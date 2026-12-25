@@ -50,7 +50,7 @@ import {
 	ROOT_LOGIN_MODES,
 	validPortSpec
 } from '#lib/security.js';
-import { applyVpn } from '#lib/server/vpn/apply.js';
+import { applyVpnSaid, vpnWarning } from '#lib/server/vpn/apply.js';
 import { getVpn, listRules } from '#lib/server/vpn/store.js';
 import { accountPassword, unixName } from '#lib/shared/agent/ops/schemas.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -139,8 +139,8 @@ export const firewallAction = readingFirst(
 			async () => {
 				await refusalSaid(setFirewall(active));
 				// a VPN changed while the firewall was off: its port and guards as they are now
-				if (active && getVpn()) await applyVpn();
-				return { active, sshPorts: status.sshPorts };
+				const vpn = active && getVpn() ? vpnWarning(await applyVpnSaid()) : {};
+				return { active, sshPorts: status.sshPorts, ...vpn };
 			}
 		).then((o) => ({ ...o, kind: 'firewall' }));
 	}
@@ -177,7 +177,7 @@ export const undoChangeAction = readingFirst(
 				// asked for here: nobody needs to be told that it happened
 				await ackUndone(area).catch(() => undefined);
 				// what the VPN closes follows the port SSH is on again and the rules that came back
-				if (getVpn()) await applyVpn();
+				if (getVpn()) return { area, undone, ...vpnWarning(await applyVpnSaid()) };
 			}
 			return { area, undone };
 		}).then((o) => ({ ...o, kind: 'undoChange' }));
@@ -300,12 +300,16 @@ export const sshAction = readingFirst('ssh', async (event: RequestEvent): Promis
 		async () => {
 			const set = await refusalSaid(setSshConfig(patch));
 			// SSH only from the VPN: the guard follows the port, or the new one is open to everyone
-			if (patch.port !== undefined && listRules().some((r) => r.kind === 'ssh')) await applyVpn();
+			const vpn =
+				patch.port !== undefined && listRules().some((r) => r.kind === 'ssh')
+					? vpnWarning(await applyVpnSaid())
+					: {};
 			const [unsynced] = set.warnings ?? [];
-			return {
-				port: next.port,
-				...(unsynced ? { warning: m.security_ssh_saved_f2b({ reason: unsynced }) } : {})
-			};
+			const said = [
+				...(unsynced ? [m.security_ssh_saved_f2b({ reason: unsynced })] : []),
+				...(vpn.warning ? [vpn.warning] : [])
+			];
+			return { port: next.port, ...(said.length ? { warning: said.join(' ') } : {}) };
 		},
 		patch
 	);

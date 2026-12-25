@@ -1,7 +1,7 @@
 // Brings the server to what the panel holds: wg0 with the enabled devices, the private DNS names,
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
-import { errMessage } from '#lib/shared/error-message.js';
+import { errMessage, errText } from '#lib/server/error-text.js';
 import { agentOr } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -10,7 +10,7 @@ import { inspectContainer, listContainers } from '#lib/server/docker.js';
 import { containerRef } from '#lib/docker.js';
 import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
-import type { OpParams } from '#lib/shared/agent/ops.js';
+import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { vpnGuards, vpnNames } from './access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
@@ -114,51 +114,88 @@ export function applyVpn(
 	});
 }
 
-/** Applies the VPN and asks the server whether it stands: rejects when a guard is not in place. */
-export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> {
-	const active = await applyVpn(db, a);
-	const vpn = getVpn(db);
-	if (!vpn) return;
-	if (vpn.enabled && !active) throw new Error(m.vpn_error_link_down());
-	const s = await a.call('vpn.status', {});
-	if (s.guardsKnown === false) throw new Error(m.vpn_error_guards_unknown());
-	// the administrator may want it off; the ports are open all the same, and that is not "in place"
-	if (s.firewallOff) throw new Error(m.vpn_error_guards_firewall_off());
-	if (s.unguarded?.length)
-		throw new Error(
-			m.vpn_error_guards_missing({
-				ports: s.unguarded.map((g) => `${g.port}/${g.proto}`).join(', ')
-			})
-		);
-	if (s.shut?.length)
-		throw new Error(
-			m.vpn_error_guards_shut({ ports: s.shut.map((g) => `${g.port}/${g.proto}`).join(', ') })
-		);
+/** What the server says is not as the rules want it, or cannot be told; null when they all stand. */
+export function guardProblem(s: OpResult<'vpn.status'>): string | null {
+	const ports = (list: readonly { port: number; proto: string }[]) => ({
+		ports: list.map((g) => `${g.port}/${g.proto}`).join(', ')
+	});
+	const said = [
+		// the administrator may want it off; the ports are open all the same, and that is not "in place"
+		...(s.firewallOff
+			? [m.vpn_error_guards_firewall_off()]
+			: s.unguarded?.length
+				? [m.vpn_error_guards_missing(ports(s.unguarded))]
+				: []),
+		...(s.shut?.length ? [m.vpn_error_guards_shut(ports(s.shut))] : []),
+		...(s.guardsKnown === false ? [m.vpn_error_guards_unknown()] : [])
+	];
+	return said.length ? said.join(' ') : null;
 }
+
+/**
+ * Applies the VPN and asks the server whether it stands: what does not is returned, for whoever made
+ * the change to read (review 2026-12-25: an apply that ended well was taken for rules in force).
+ */
+export async function applyVpnSaid(
+	db: Db = getDb(),
+	a: AgentLike = vpnAgent(),
+	signal?: AbortSignal
+): Promise<string | null> {
+	const active = await applyVpn(db, a, signal);
+	const vpn = getVpn(db);
+	if (!vpn) return null;
+	if (vpn.enabled && !active) return m.vpn_error_link_down();
+	try {
+		return guardProblem(
+			await a.call('vpn.status', {}, { timeoutMs: 20_000, ...(signal ? { signal } : {}) })
+		);
+	} catch (err) {
+		signal?.throwIfAborted();
+		log.warn({ err }, 'vpn: applied, and whether its guards stand could not be asked');
+		return m.vpn_error_guards_unknown();
+	}
+}
+
+/** The same for a caller that tries again until it stands. */
+export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> {
+	const problem = await applyVpnSaid(db, a);
+	if (problem) throw new Error(problem);
+}
+
+/** `problem` as the `warning` of an action whose change is done. */
+export const vpnWarning = (problem: string | null): { warning?: string } =>
+	problem ? { warning: m.vpn_applied_warning({ problem }) } : {};
 
 export const VPN_APPLY_JOB = 'vpn.apply';
 
-/** Applies what the panel holds once more, without the stopped job's signal; reports, never throws. */
+/**
+ * Applies what the panel holds once more, without the stopped job's signal; never throws. Returns
+ * what is not as before the change, for the message of the change that failed.
+ */
 async function restorePrevious(
 	db: Db,
 	then: ((signal: AbortSignal) => Promise<unknown>) | undefined,
 	emit: (line: string) => void
-): Promise<void> {
+): Promise<string | null> {
 	const signal = new AbortController().signal;
 	try {
-		await applyVpn(db, vpnAgent(), signal);
+		const problem = await applyVpnSaid(db, vpnAgent(), signal);
 		await then?.(signal);
 		emit('the previous state is applied');
+		if (!problem) return null;
+		log.warn({ problem }, 'vpn: the previous state is applied and does not stand');
+		return m.vpn_undone_warning({ problem });
 	} catch (e) {
 		// the next change and the apply at the next start try again
 		log.error({ err: e }, 'vpn: the previous state could not be applied');
-		emit(`the previous state could not be applied: ${errMessage(e)}`);
+		return m.vpn_undo_failed({ error: errText(e) });
 	}
 }
 
 /**
  * The VPN apply as a job the page can follow and stop (it may wait for other firewall work and take
- * minutes): `then` runs after it (Caddy), `undo` puts the change back when either fails.
+ * minutes): `then` runs after it (Caddy), `undo` puts the change back when either fails. Its result
+ * holds a `warning` when the server does not have the guards in place, or cannot say.
  */
 export function startVpnApply(
 	db: Db = getDb(),
@@ -169,19 +206,28 @@ export function startVpnApply(
 		async (emit, signal) => {
 			emit('applying the VPN devices and their firewall guards');
 			try {
-				await applyVpn(db, vpnAgent(), signal);
+				const said = vpnWarning(await applyVpnSaid(db, vpnAgent(), signal));
 				await then?.(signal);
+				emit('applied');
+				if (said.warning) {
+					log.warn({ warning: said.warning }, 'vpn: applied, and not all of it stands');
+					emit(`!! ${said.warning}`);
+				}
+				return said;
 			} catch (err) {
 				if (undo) {
 					// the server may hold half of the change (the firewall done, WireGuard not): what
 					// the panel holds goes back first, then the server is brought back to it
 					undo();
 					emit('the change failed or was stopped: applying the previous state again');
-					await restorePrevious(db, then, emit);
+					const left = await restorePrevious(db, then, emit);
+					if (left) {
+						emit(`!! ${left}`);
+						throw new Error(`${errMessage(err)}. ${left}`, { cause: err });
+					}
 				}
 				throw err;
 			}
-			emit('applied');
 		},
 		{ cancellable: true }
 	);

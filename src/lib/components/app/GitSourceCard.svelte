@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
+	import { toastSaved } from '#lib/saved-toast.js';
 	import { toast } from '#lib/toast.js';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import RepoIcon from '@lucide/svelte/icons/folder-git-2';
@@ -40,10 +41,7 @@
 	let folderValue = $state(untrack(() => git?.folder ?? ''));
 	const send = new FormSubmit({
 		// saved, but something of the old repository stayed: said in its place, and it stays on screen
-		onok: (data) =>
-			typeof data.warning === 'string'
-				? toast.warning(data.warning, { duration: 30_000 })
-				: toast.success(m.sites_source_saved())
+		onok: (data) => toastSaved(data, m.sites_source_saved())
 	});
 
 	async function copyKey(key: string): Promise<void> {

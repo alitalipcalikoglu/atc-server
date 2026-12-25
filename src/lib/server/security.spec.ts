@@ -175,16 +175,26 @@ describe('security adapter', () => {
 		// audit 2026-12-23: a list Docker did not give counted as an empty one
 		expect(securityFindings(on, await sshConfig(), st, null)).toContain('docker_unread');
 		expect(securityFindings(on, await sshConfig(), st, [])).not.toContain('docker_unread');
-		// audit 2026-12-23: a guard the agent could not set was a line in its log and nothing else
-		expect(securityFindings(on, await sshConfig(), st, [], ['5432/tcp'])).toContain(
-			'vpn_ports_unguarded'
+		const closed = { unguarded: [], known: true };
+		// review 2026-12-25: guards nobody could read were no finding
+		expect(securityFindings(on, await sshConfig(), st, [], { ...closed, known: false })).toContain(
+			'vpn_ports_unread'
 		);
-		expect(securityFindings(on, await sshConfig(), st, [], [])).not.toContain(
+		expect(securityFindings(on, await sshConfig(), st, [], closed)).not.toContain(
+			'vpn_ports_unread'
+		);
+		// audit 2026-12-23: a guard the agent could not set was a line in its log and nothing else
+		expect(
+			securityFindings(on, await sshConfig(), st, [], { unguarded: ['5432/tcp'], known: true })
+		).toContain('vpn_ports_unguarded');
+		expect(securityFindings(on, await sshConfig(), st, [], closed)).not.toContain(
 			'vpn_ports_unguarded'
 		);
 		// audit 2026-12-23: a panel opened over plain http was nowhere among the warnings
-		expect(securityFindings(on, await sshConfig(), st, [], [], true)[0]).toBe('panel_plain_http');
-		expect(securityFindings(on, await sshConfig(), st, [], [], false)).not.toContain(
+		expect(securityFindings(on, await sshConfig(), st, [], closed, true)[0]).toBe(
+			'panel_plain_http'
+		);
+		expect(securityFindings(on, await sshConfig(), st, [], closed, false)).not.toContain(
 			'panel_plain_http'
 		);
 	});

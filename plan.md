@@ -391,3 +391,11 @@ Sahibi 2026-12-23'te fazların tamamını onayladı: 81'den 103'e sırayla yapı
 | 103 | Belgeler | Belgeler kodun bugünkü davranışını anlatır; eksik kurtarma yönergeleri ve özellik belgeleri yazılır; plan ve durum tabloları güncellenir. | 16 (P2 2 · P3 14) |
 
 Faz dışında, sahibinin kararını bekleyen 8 madde vardır (uzun dayanıklılık koşuları, amd64 sunucu, önbellek planı, GitHub'dan bağımsızlık ve büyük yetenek istekleri).
+
+## Faz 104–106 (2026-12-25, sahibi onayladı)
+
+| Faz | Konu | Hedef |
+| --- | --- | --- |
+| 104 | Kesintisiz uygulama dağıtımı | Yeni sürüm geçici bir portta yedek kopya olarak açılıp denetlenir; ziyaretçiler ona geçer, asıl süreç kendi portunda yenilenir, sonra geri dönülür. Bozuk sürüm çalışan uygulamaya hiç dokunmaz. Uygulama başına ayardır. |
+| 105 | Derlenen statik siteler | Statik site kaynağından kurulum ve derleme adımlarıyla üretilir; çıktı klasörünü Caddy sunar, sürekli çalışan süreç kalmaz. |
+| 106 | Önbellek yönetimi | Site başına önbellek kuralları ve önbelleği temizleme. |

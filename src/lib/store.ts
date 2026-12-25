@@ -239,7 +239,8 @@ export type StoreInstallView = {
 	imageUpdate: boolean;
 	/** The template is gone from its source. */
 	orphan: boolean;
-	state: 'running' | 'partial' | 'stopped';
+	/** `busy`: a job of the store works on it (an install still fetches its images). */
+	state: 'running' | 'partial' | 'stopped' | 'busy';
 	site: { id: string; domain: string } | null;
 	installedAt: string;
 	/** Security review of the compose file an update would write (own templates). */

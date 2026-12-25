@@ -8,6 +8,9 @@ const state: FakeVpn = { installed: false, applied: null };
 
 /** A rule on this port reads as not yet guarded on Docker's path. */
 export const FAKE_UNGUARDED_PORT = 64999;
+/** One on this port shuts a device out that it lets in, and on this one cannot be read. */
+export const FAKE_SHUT_PORT = 64998;
+export const FAKE_UNREAD_PORT = 64997;
 
 export const fakeVpnAgent: AgentLike = {
 	async call(op, params, opts) {
@@ -17,6 +20,10 @@ export const fakeVpnAgent: AgentLike = {
 				const a = state.applied;
 				const on = !!a?.enabled;
 				const now = Math.floor(Date.now() / 1000);
+				const guardsOn = (port: number) =>
+					(a?.guards ?? [])
+						.filter((g) => g.port === port)
+						.map((g) => ({ port: g.port, proto: g.proto }));
 				return {
 					installed: state.installed,
 					active: on,
@@ -26,10 +33,9 @@ export const fakeVpnAgent: AgentLike = {
 					// the first device connected: packets reach the port
 					portPackets: on ? 420 : null,
 					// a port the stand-in "could not close" on Docker's path, for the warning's test
-					unguarded: (a?.guards ?? [])
-						.filter((g) => g.port === FAKE_UNGUARDED_PORT)
-						.map((g) => ({ port: g.port, proto: g.proto })),
-					guardsKnown: true,
+					unguarded: guardsOn(FAKE_UNGUARDED_PORT),
+					shut: guardsOn(FAKE_SHUT_PORT),
+					guardsKnown: guardsOn(FAKE_UNREAD_PORT).length === 0,
 					peers: on
 						? (a?.peers ?? []).map((p, i) => ({
 								publicKey: p.publicKey,

@@ -544,7 +544,13 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 			update: t && newerVersion(t.version, r.version) ? t.version : null,
 			imageUpdate: r.imageUpdate,
 			orphan: !t,
-			state: up === 0 ? 'stopped' : up < own.length ? 'partial' : 'running',
+			state: storeWorkRunning(r.stack)
+				? 'busy'
+				: up === 0
+					? 'stopped'
+					: up < own.length
+						? 'partial'
+						: 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain } : null,
 			installedAt: r.createdAt,
 			review: t ? reviewOf(r.source as StoreSource, t) : [],

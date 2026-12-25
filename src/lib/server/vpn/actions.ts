@@ -77,15 +77,19 @@ function strandedError(change: VpnChange): string | null {
 /**
  * The VPN, its devices and every guard on the server, then Caddy (which closes VPN-only sites), as a
  * job: a quick one answers in the request, a slow one goes on in the job window. `undo` puts the
- * change back when it fails.
+ * change back when it fails. A `warning` says what the server does not have in place after it.
  */
-function applyAll(db: Db, undo: () => void): Promise<{ jobId?: string; inTray?: true }> {
-	return handOver(
-		startVpnApply(db, {
-			then: () => applyCaddy(db, panelSite(), { vpn: false }),
-			undo
-		})
-	);
+async function applyAll(
+	db: Db,
+	undo: () => void
+): Promise<{ jobId?: string; inTray?: true; warning?: string }> {
+	const job = startVpnApply(db, {
+		then: () => applyCaddy(db, panelSite(), { vpn: false }),
+		undo
+	});
+	const followed = await handOver(job);
+	const { warning } = (job.result ?? {}) as { warning?: string };
+	return { ...followed, ...(warning ? { warning } : {}) };
 }
 
 async function deviceFile(

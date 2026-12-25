@@ -15,7 +15,11 @@ const host = vi.hoisted(() => ({
 	/** What the host's firewall has in force. */
 	input: null as { active: false } | { active: true; v4: string; v6: string | null } | null,
 	linkUp: false,
-	ipv6: true
+	ipv6: true,
+	/** Programs the server does not have. */
+	without: [] as string[],
+	/** Whether only the firewall's own rules were asked for, each time. */
+	ownAsked: [] as boolean[]
 }));
 const OURS =
 	/^\/(etc\/wireguard|etc\/atc-server|etc\/atc-vpn-guards|etc\/systemd\/system|var\/lib\/atc-server)(\/|$)/;
@@ -39,7 +43,7 @@ vi.mock('../exec.ts', () => ({
 }));
 vi.mock('../os/files.ts', async (actual) => ({
 	...(await actual<typeof import('../os/files.ts')>()),
-	hasProgram: () => Promise.resolve(true),
+	hasProgram: (name: string) => Promise.resolve(!host.without.includes(name)),
 	hasIpv6: () => Promise.resolve(host.ipv6)
 }));
 vi.mock('./docker.ts', () => ({
@@ -52,7 +56,7 @@ vi.mock('../os/index.ts', async (actual) => ({
 		firewall: {
 			status: () =>
 				Promise.resolve({ installed: true, active: host.input?.active !== false, rules: [] }),
-			inputRules: () => Promise.resolve(host.input),
+			inputRules: (own?: boolean) => (host.ownAsked.push(!!own), Promise.resolve(host.input)),
 			tagged: () => Promise.resolve(host.tagged),
 			setTagged: (_tag: string, rules: TaggedRule[]) => {
 				host.setTagged.push(rules);
@@ -137,6 +141,8 @@ beforeEach(() => {
 	host.input = { active: true, v4: hostChain(18091, 5432), v6: null };
 	host.linkUp = false;
 	host.ipv6 = true;
+	host.without = [];
+	host.ownAsked = [];
 });
 
 // audit 2026-12-23: the exit codes 1 and 5 of `disable --now` counted as stopped
@@ -219,25 +225,24 @@ describe('what the agent says about its port guards', () => {
 		{ port: 18091, proto: 'tcp', via: 'docker', devices: ['10.88.0.3'] },
 		{ port: 5432, proto: 'tcp', via: 'host', devices: null }
 	];
-	const chain = (...rules: string[]) => ['-N DOCKER-USER', ...rules, ''].join('\n');
+	const JUMP = '-A FORWARD -j DOCKER-USER';
+	const chain = (...rules: string[]) =>
+		['-P FORWARD DROP', '-N DOCKER-USER', JUMP, ...rules, ''].join('\n');
 	const drop = (port: number) =>
 		`-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport ${port} --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP`;
 
 	it('names the guarded ports whose rule is not in the chain of Docker', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		host.answers.push(
-			['iptables -w 5 -S DOCKER-USER', () => ({ stdout: chain(drop(18091)) })],
-			['ip6tables -w 5 -S DOCKER-USER', () => ({ code: 1 })]
+			['iptables -w 5 -S', () => ({ stdout: chain(drop(18091)) })],
+			['ip6tables -w 5 -S', () => ({ stdout: '' })]
 		);
 		expect(await callOp('vpn.status', {})).toMatchObject({
 			active: false,
 			unguarded: [{ port: 5432, proto: 'tcp' }],
 			guardsKnown: true
 		});
-		host.answers.unshift([
-			'iptables -w 5 -S DOCKER-USER',
-			() => ({ stdout: chain(drop(18091), drop(5432)) })
-		]);
+		host.answers.unshift(['iptables -w 5 -S', () => ({ stdout: chain(drop(18091), drop(5432)) })]);
 		expect((await callOp('vpn.status', {})).unguarded).toEqual([]);
 	});
 
@@ -246,8 +251,8 @@ describe('what the agent says about its port guards', () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		const v6 = { stdout: chain(drop(18091), drop(5432)) };
 		host.answers.push(
-			['iptables -w 5 -S DOCKER-USER', () => ({ stdout: chain(drop(18091), drop(5432)) })],
-			['ip6tables -w 5 -S DOCKER-USER', () => v6]
+			['iptables -w 5 -S', () => ({ stdout: chain(drop(18091), drop(5432)) })],
+			['ip6tables -w 5 -S', () => v6]
 		);
 		const open = async () => (await callOp('vpn.status', {})).unguarded!.map((g) => g.port);
 		expect(await open()).toEqual([]);
@@ -269,12 +274,64 @@ describe('what the agent says about its port guards', () => {
 	it('does not know its guards when the IPv6 chain cannot be read, unless there is no IPv6', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		host.answers.push(
-			['iptables -w 5 -S DOCKER-USER', () => ({ stdout: chain(drop(18091), drop(5432)) })],
-			['ip6tables -w 5 -S DOCKER-USER', () => new Error('the lock is held')]
+			['iptables -w 5 -S', () => ({ stdout: chain(drop(18091), drop(5432)) })],
+			['ip6tables -w 5 -S', () => new Error('the lock is held')]
 		);
 		expect((await callOp('vpn.status', {})).guardsKnown).toBe(false);
 		host.ipv6 = false;
 		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: true });
+	});
+
+	// review 2026-12-25: IPv6 with nothing to ask it by read as "no IPv6"
+	it('does not know its guards where IPv6 is there and `ip6tables` is not', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		host.without = ['ip6tables'];
+		host.answers.push(['iptables -w 5 -S', () => ({ stdout: chain(drop(18091), drop(5432)) })]);
+		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: false });
+		// what is known to be open is said all the same
+		host.input = { active: true, v4: hostChain(18091), v6: null };
+		expect(await callOp('vpn.status', {})).toMatchObject({
+			unguarded: [{ port: 5432, proto: 'tcp' }],
+			guardsKnown: false
+		});
+	});
+
+	// review 2026-12-25: without Docker's IPv4 chain its IPv6 one was not looked at
+	it('looks at the IPv6 chain of Docker when the IPv4 one is missing', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		host.answers.push(
+			['iptables -w 5 -S', () => ({ stdout: '-P FORWARD ACCEPT' })],
+			['ip6tables -w 5 -S', () => ({ stdout: chain(drop(18091)) })]
+		);
+		const open = async () => (await callOp('vpn.status', {})).unguarded!.map((g) => g.port);
+		expect(await open()).toEqual([18091, 5432]);
+		host.answers[1]![1] = () => ({ stdout: chain(drop(18091), drop(5432)) });
+		expect(await open()).toEqual([18091]);
+	});
+
+	it('closes what it can over IPv6 before it says that the IPv4 chain is missing', async () => {
+		host.answers.push(
+			['systemctl show -p LoadState -p ActiveState', unknown],
+			['iptables -w 10 -S DOCKER-USER', () => ({ code: 1 })],
+			['ip6tables -w 10 -S DOCKER-USER', () => ({ stdout: '-N DOCKER-USER' })]
+		);
+		const guards = [{ port: 18091, proto: 'tcp' as const, via: 'docker' as const, devices: null }];
+		await expect(callOp('vpn.apply', { ...off, guards })).rejects.toThrow('DOCKER-USER');
+		expect(host.ran).toContain('ip6tables-restore -w 10 --noflush');
+	});
+
+	// review 2026-12-25: the rules were right in a chain no packet came to
+	it('calls a port open when no rule leads to the chain of Docker', async () => {
+		host.files.set(GUARDS, JSON.stringify(stored));
+		const table = { stdout: chain(drop(18091), drop(5432)) };
+		host.answers.push(
+			['iptables -w 5 -S', () => table],
+			['ip6tables -w 5 -S', () => ({ stdout: '' })]
+		);
+		const open = async () => (await callOp('vpn.status', {})).unguarded!.map((g) => g.port);
+		expect(await open()).toEqual([]);
+		table.stdout = table.stdout.replace(JUMP, '').replace('FORWARD DROP', 'FORWARD ACCEPT');
+		expect(await open()).toEqual([18091, 5432]);
 	});
 
 	it('sets the rules of a port that is not closed again, and leaves the others alone', async () => {
@@ -299,6 +356,8 @@ describe('what the agent says about its port guards', () => {
 		const [first, ...more] = await set(hostChain(18091, 5432));
 		expect([...first!].sort()).toEqual([...all].sort());
 		expect(more).toEqual([]);
+		// what stands before its rules is not mended by setting them again
+		expect(host.ownAsked).toEqual([true]);
 		// open: both of its rules go and come back
 		const open = await set(hostChain(18091));
 		expect(open).toHaveLength(3);
@@ -311,13 +370,13 @@ describe('what the agent says about its port guards', () => {
 
 	it('counts only the ports of containers while Docker has no chain', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
-		host.answers.push(['iptables -w 5 -S DOCKER-USER', () => ({ code: 1 })]);
+		host.answers.push(['iptables -w 5 -S', () => ({ stdout: '' })]);
 		expect((await callOp('vpn.status', {})).unguarded).toEqual([{ port: 18091, proto: 'tcp' }]);
 	});
 
 	it('has none to name when nothing is guarded', async () => {
 		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: true });
-		expect(host.ran.join('\n')).not.toContain('DOCKER-USER');
+		expect(host.ran.join('\n')).not.toContain('iptables');
 	});
 
 	// a record that cannot be read was "no guards": nothing was set again and nothing was said

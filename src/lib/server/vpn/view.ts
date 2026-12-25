@@ -8,7 +8,7 @@ import { getSetting } from '#lib/server/settings.js';
 import { listSites, panelSite } from '#lib/server/sites.js';
 import { inSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
-import type { VpnAccessView, VpnRuleView, VpnView } from '#lib/vpn.js';
+import type { VpnAccessView, VpnGuardsView, VpnRuleView, VpnView } from '#lib/vpn.js';
 import { vpnAgent } from './apply.js';
 import { endpointProblem } from './endpoint.js';
 import { lookupPublicIp } from '#lib/server/server-identity.js';
@@ -28,18 +28,21 @@ async function suggestEndpoint(db: Db): Promise<string> {
 	return domain && !(await endpointProblem(domain)) ? domain : '';
 }
 
-/** The guarded ports that are not closed right now, as `5432/tcp`. */
-export const unguardedPorts = (
-	status: Pick<OpResult<'vpn.status'>, 'unguarded'> | null | undefined
-): string[] => (status?.unguarded ?? []).map((g) => `${g.port}/${g.proto}`);
+const portNames = (list: readonly { port: number; proto: string }[] | undefined): string[] =>
+	(list ?? []).map((g) => `${g.port}/${g.proto}`);
 
-/**
- * For the security findings: the same ports, asked only where a VPN is set up. None when the agent
- * cannot be asked: the page says that itself.
- */
-export async function vpnUnguarded(db: Db = getDb()): Promise<string[]> {
-	if (!getVpn(db)) return [];
-	return unguardedPorts(
+/** What the server says of the guarded ports, each as `5432/tcp`; not `known` when it did not say. */
+const guardsView = (status: OpResult<'vpn.status'> | null): VpnGuardsView => ({
+	unguarded: portNames(status?.unguarded),
+	shut: portNames(status?.shut),
+	// an older agent leaves it out
+	known: status !== null && status.guardsKnown !== false
+});
+
+/** For the security findings: the same, asked only where a VPN is set up. */
+export async function vpnGuards(db: Db = getDb()): Promise<VpnGuardsView> {
+	if (!getVpn(db)) return { unguarded: [], shut: [], known: true };
+	return guardsView(
 		await vpnAgent()
 			.call('vpn.status', {}, { timeoutMs: 20_000 })
 			.catch(() => null)
@@ -94,7 +97,7 @@ export async function loadVpn(
 		endpointProblem: vpn ? await endpointProblem(vpn.endpoint) : null,
 		firewallActive: fw?.active ?? false,
 		portPackets: status?.portPackets ?? null,
-		unguarded: unguardedPorts(status),
+		guards: guardsView(status),
 		devices: listDevices(db).map((d) => {
 			const p = peers.get(d.publicKey);
 			const at = p?.latestHandshake ? p.latestHandshake * 1000 : 0;

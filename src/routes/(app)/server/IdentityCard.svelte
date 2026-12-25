@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Who this server is: name, the owner's note, the address the internet sees, the operating
 	// system with the end of its security updates, and the hardware or host it runs on.
+	import { toastSaved } from '#lib/saved-toast.js';
 	import { toast } from '#lib/toast.js';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -150,9 +151,7 @@
 	action={act('hostname')}
 	submitLabel={m.server_settings_hostname_submit()}
 	onsuccess={(d: Record<string, unknown>) =>
-		typeof d.warning === 'string'
-			? toast.warning(d.warning, { duration: 30_000 })
-			: toast.success(m.server_settings_hostname_saved({ hostname: String(d.hostname) }))}
+		toastSaved(d, m.server_settings_hostname_saved({ hostname: String(d.hostname) }))}
 >
 	{#snippet children(errors: Record<string, string>)}
 		<TextField

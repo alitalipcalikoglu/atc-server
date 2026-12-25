@@ -1,7 +1,7 @@
 <script lang="ts">
 	// "Access only through the VPN" for one site or app. It saves through Server › VPN's own actions,
 	// with the same device fields as the rule dialog there.
-	import { toast } from '#lib/toast.js';
+	import { toastSaved } from '#lib/saved-toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -88,7 +88,7 @@
 		action={routeAction('/server', 'vpnRuleSave')}
 		{fields}
 		submitLabel={m.action_save()}
-		onsuccess={() => toast.success(m.vpn_rule_saved())}
+		onsuccess={(d: Record<string, unknown>) => toastSaved(d, m.vpn_rule_saved())}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<VpnAccessFields devices={access.devices} bind:all bind:selected error={errors.devices} />
@@ -103,6 +103,7 @@
 		action={routeAction('/server', 'vpnRuleRemove')}
 		{fields}
 		submitLabel={m.vpn_rule_remove_submit()}
-		onsuccess={() => toast.success(m.vpn_rule_removed({ name: access.name }))}
+		onsuccess={(d: Record<string, unknown>) =>
+			toastSaved(d, m.vpn_rule_removed({ name: access.name }))}
 	/>
 {/if}

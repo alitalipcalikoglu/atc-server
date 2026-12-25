@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
+const guards = vi.hoisted(() => ({ known: true }));
 const docker = vi.hoisted(() => ({ list: (): Promise<unknown[]> => Promise.resolve([]) }));
 vi.mock('#lib/server/docker.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/docker.js')>()),
@@ -8,7 +9,7 @@ vi.mock('#lib/server/docker.js', async (orig) => ({
 }));
 vi.mock('#lib/server/vpn/view.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/vpn/view.js')>()),
-	vpnUnguarded: () => Promise.resolve([])
+	vpnGuards: () => Promise.resolve({ unguarded: [], shut: [], known: guards.known })
 }));
 // a panel over HTTPS: the finding about plain http is not what these tests are about
 vi.mock('#lib/server/config.js', async (orig) => {
@@ -118,4 +119,20 @@ describe('what the security overview knows of Docker', () => {
 		expect(await settle(cachedFindings())).toEqual([]);
 		expect(asked).toBe(2);
 	});
+});
+
+// review 2026-12-25: VPN-only ports nobody could check read as closed
+it('names VPN guards that could not be read, and looks again soon', async () => {
+	vi.useFakeTimers();
+	docker.list = () => Promise.resolve([]);
+	const settle = async <T>(work: Promise<T>): Promise<T> => {
+		await vi.advanceTimersByTimeAsync(50);
+		return work;
+	};
+	guards.known = false;
+	expect(await settle(cachedFindings())).toEqual(['vpn_ports_unread']);
+	guards.known = true;
+	expect(await settle(cachedFindings())).toEqual(['vpn_ports_unread']);
+	await vi.advanceTimersByTimeAsync(PARTIAL_TTL_MS + 1);
+	expect(await settle(cachedFindings())).toEqual([]);
 });

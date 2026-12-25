@@ -10,7 +10,7 @@
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
-	import { toast } from '#lib/toast.js';
+	import { toastSaved, warnOf } from '#lib/saved-toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import AddButton from '#lib/components/app/AddButton.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -335,9 +335,19 @@
 		{#if !vpn.firewallActive}
 			<Notice tone="warn" title={m.vpn_firewall_off_title()}>{m.vpn_firewall_off()}</Notice>
 		{/if}
-		{#if vpn.unguarded.length}
+		{#if vpn.guards.unguarded.length}
 			<Notice tone="warn" title={m.vpn_unguarded_title()} testid="vpn-unguarded">
-				{m.vpn_unguarded({ ports: vpn.unguarded.join(', ') })}
+				{m.vpn_unguarded({ ports: vpn.guards.unguarded.join(', ') })}
+			</Notice>
+		{/if}
+		{#if vpn.guards.shut.length}
+			<Notice tone="warn" title={m.vpn_shut_title()} testid="vpn-shut">
+				{m.vpn_shut({ ports: vpn.guards.shut.join(', ') })}
+			</Notice>
+		{/if}
+		{#if !vpn.guards.known}
+			<Notice tone="warn" title={m.vpn_guards_unread_title()} testid="vpn-guards-unread">
+				{m.vpn_guards_unread()}
 			</Notice>
 		{/if}
 		<RecordTable
@@ -395,7 +405,8 @@
 		description={setup ? m.vpn_setup_dialog_desc() : m.vpn_settings_desc()}
 		action={act(setup ? 'vpnSetup' : 'vpnSettings')}
 		submitLabel={setup ? m.vpn_setup_submit() : m.action_save()}
-		onsuccess={() => toast.success(setup ? m.vpn_setup_done() : m.vpn_settings_saved())}
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(data, setup ? m.vpn_setup_done() : m.vpn_settings_saved())}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<NumberField
@@ -444,7 +455,8 @@
 		action={act('vpnEnabled')}
 		fields={{ enabled: String(on) }}
 		submitLabel={on ? m.vpn_on_submit() : m.vpn_off_submit()}
-		onsuccess={() => toast.success(on ? m.vpn_turned_on() : m.vpn_turned_off())}
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(data, on ? m.vpn_turned_on() : m.vpn_turned_off())}
 	/>
 {:else if active?.kind === 'remove'}
 	<FormDialog
@@ -454,7 +466,7 @@
 		description={m.vpn_remove_desc({ devices: vpn.devices.length, rules: vpn.rules.length })}
 		action={act('vpnRemove')}
 		submitLabel={m.vpn_remove_submit()}
-		onsuccess={() => toast.success(m.vpn_removed())}
+		onsuccess={(data: Record<string, unknown>) => toastSaved(data, m.vpn_removed())}
 	/>
 {:else if active?.kind === 'addDevice'}
 	<FormDialog
@@ -465,6 +477,7 @@
 		submitLabel={m.vpn_device_add_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			const file = fileOf(data);
+			warnOf(data);
 			if (file) active = { kind: 'file', file };
 		}}
 	>
@@ -508,6 +521,7 @@
 		submitLabel={m.vpn_device_renew_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			const file = fileOf(data);
+			warnOf(data);
 			if (file) active = { kind: 'file', file };
 		}}
 	/>
@@ -525,8 +539,9 @@
 		action={act('vpnDeviceEnabled')}
 		fields={{ id: d.id, enabled: String(!d.enabled) }}
 		submitLabel={d.enabled ? m.vpn_device_disable_submit() : m.vpn_device_enable_submit()}
-		onsuccess={() =>
-			toast.success(
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(
+				data,
 				d.enabled ? m.vpn_device_disabled({ name: d.name }) : m.vpn_device_enabled({ name: d.name })
 			)}
 	/>
@@ -540,7 +555,8 @@
 		action={act('vpnDeviceRemove')}
 		fields={{ id: d.id }}
 		submitLabel={m.vpn_device_remove_submit()}
-		onsuccess={() => toast.success(m.vpn_device_removed({ name: d.name }))}
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(data, m.vpn_device_removed({ name: d.name }))}
 	/>
 {:else if active?.kind === 'rule'}
 	{@const editing = active.rule}
@@ -553,7 +569,7 @@
 		action={act('vpnRuleSave')}
 		fields={editing ? { kind: editing.kind, target: editing.target } : {}}
 		submitLabel={m.action_save()}
-		onsuccess={() => toast.success(m.vpn_rule_saved())}
+		onsuccess={(data: Record<string, unknown>) => toastSaved(data, m.vpn_rule_saved())}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			{#if !editing}
@@ -616,6 +632,7 @@
 		action={act('vpnRuleRemove')}
 		fields={{ kind: r.kind, target: r.target }}
 		submitLabel={m.vpn_rule_remove_submit()}
-		onsuccess={() => toast.success(m.vpn_rule_removed({ name: ruleTargetText(r) }))}
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(data, m.vpn_rule_removed({ name: ruleTargetText(r) }))}
 	/>
 {/if}

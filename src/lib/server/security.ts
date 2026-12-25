@@ -194,8 +194,8 @@ export function securityFindings(
 	f2b: Fail2banStatus,
 	/** Containers the internet reaches; `null` when Docker is there and did not say. */
 	dockerOpen: readonly unknown[] | null = [],
-	/** VPN-only ports the agent could not close on Docker's path yet. */
-	unguarded: readonly unknown[] = [],
+	/** VPN-only ports that are open right now, and whether that could be read. */
+	vpn: { unguarded: readonly string[]; known: boolean } = { unguarded: [], known: true },
 	/** The panel is opened over plain http: its password and its session cross the network as they are. */
 	plainHttp = false
 ): SecurityFinding[] {
@@ -207,7 +207,9 @@ export function securityFindings(
 	// not known is not "none" (audit 2026-12-23: it counted as none, and the page said all was well)
 	else if (dockerOpen === null) out.push('docker_unread');
 	else if (dockerOpen.length) out.push('docker_ports_open');
-	if (unguarded.length) out.push('vpn_ports_unguarded');
+	if (vpn.unguarded.length) out.push('vpn_ports_unguarded');
+	// not known is not "closed" (review 2026-12-25)
+	if (!vpn.known) out.push('vpn_ports_unread');
 	if (ssh.passwordAuthentication) out.push('ssh_password_on');
 	if (ssh.permitRootLogin === 'yes') out.push('ssh_root_password');
 	// a change on trial goes back unless somebody keeps it: said where the other warnings are

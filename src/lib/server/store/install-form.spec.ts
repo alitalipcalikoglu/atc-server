@@ -3,6 +3,9 @@ import type { RequestEvent } from '@sveltejs/kit';
 
 const state = vi.hoisted(() => ({ installed: [] as unknown[] }));
 vi.mock('#lib/server/audit.js', () => ({ audit: () => undefined }));
+vi.mock('#lib/server/docker-actions.js', () => ({
+	statusFor: () => Promise.resolve({ running: true })
+}));
 vi.mock('./store.js', async (orig) => ({
 	...(await orig<typeof import('./store.js')>()),
 	findTemplate: (ref: string) =>

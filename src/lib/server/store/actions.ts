@@ -12,6 +12,7 @@ import { JobConflictError } from '#lib/server/jobs.js';
 import { BusyError } from '#lib/server/busy.js';
 import { listRepos } from '#lib/server/backup-repos.js';
 import { StackError } from '#lib/server/stacks.js';
+import { statusFor } from '#lib/server/docker-actions.js';
 import { pointDomains } from '#lib/server/site-actions.js';
 import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -94,6 +95,10 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 		fieldErrors[`field_${k}`] = answerProblemText(code);
 	if (Object.keys(fieldErrors).length)
 		return invalid('storeInstall', m.error_form_invalid(), fieldErrors);
+	// said before anything is made: without Docker the first question to it was an error page, which
+	// the window could only tell as "the server cannot be reached" (found on a new server, 2026-12-25)
+	if (!(await statusFor(event).catch(() => null))?.running)
+		return invalid('storeInstall', m.db_error_no_docker());
 	try {
 		const r = await installTemplate(
 			{ ref, stack, domain: domain || null, https: get('https') === 'on', answers },

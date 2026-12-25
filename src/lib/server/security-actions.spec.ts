@@ -8,13 +8,18 @@ vi.mock('#lib/server/audit.js', () => ({
 		audits.push({ action, target, all: JSON.stringify([action, target, ...rest]) })
 }));
 
-const vpn = vi.hoisted(() => ({ rules: [] as { kind: string }[], applied: 0 }));
+const vpn = vi.hoisted(() => ({
+	rules: [] as { kind: string }[],
+	applied: 0,
+	problem: null as string | null
+}));
 vi.mock('#lib/server/vpn/store.js', () => ({
 	listRules: () => vpn.rules,
 	getVpn: () => (vpn.rules.length ? { enabled: true } : undefined)
 }));
 vi.mock('#lib/server/vpn/apply.js', () => ({
-	applyVpn: () => Promise.resolve(++vpn.applied > 0)
+	applyVpnSaid: () => (vpn.applied++, Promise.resolve(vpn.problem)),
+	vpnWarning: (problem: string | null) => (problem ? { warning: `vpn: ${problem}` } : {})
 }));
 
 import {

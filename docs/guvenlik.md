@@ -72,6 +72,38 @@ Panele giremiyorsan ama sunucuda root yetkin varsa parolayı sıfırlayan, iki a
 
 Hesabını oturum açarken parola (ve açıksa ikinci adım) ile doğruladığın için panel işlem sırasında ikinci bir kez parola sormaz. Açık bir oturum yeterlidir. Her yönetici işlemi denetim günlüğüne yazılır.
 
+## Panelin yetkisi: panele giren root'tur
+
+Panel bir sunucu yönetim aracıdır. **Panele oturum açabilen biri sunucuda root'un yapabildiği her şeyi yapabilir**: root olarak terminal açar, her dosyayı okur ve değiştirir, servisleri ve kapsayıcıları yönetir, kullanıcı ekler. Panelde kısıtlı kullanıcı ya da salt okunur oturum yoktur. Panel hesabınızı root parolası gibi koruyun.
+
+### Nasıl çalışır
+
+Panel iki parçadır:
+
+| Parça | Hesap | Ne yapar |
+| --- | --- | --- |
+| `atc-panel` | `atc-panel` (yetkisiz) | İnternetten gelen istekleri karşılar. Dosya sisteminde yalnız `/var/lib/atc-server`'a yazabilir, ev klasörlerini göremez, `sudo` ile yetki alamaz. |
+| `atc-agent` | `root` | Sunucudaki işlemleri yapar. Ağdan erişilemez; yalnız `/run/atc-server/agent.sock` soketini dinler ve bu sokete yalnız root ile `atc-panel` grubu bağlanabilir. |
+
+Ajan her isteğin biçimini denetler, bazı işlemleri de hiç yapmaz (sistemin temel klasörlerini silmek gibi). Bu denetimler yanlışlıkla verilen zararı önler, kötü niyetli birini durdurmaz: terminal zaten root kabuğu açar.
+
+### Bu ayrım neyi korur, neyi korumaz
+
+- **Korur:** web tarafındaki bir hatanın doğrudan root dosyalarına yazması ya da sunucudaki başka bir hesabın ajana bağlanması engellenir.
+- **Korumaz:** `atc-panel` hesabında kod çalıştırabilen biri ajana da istek gönderebilir. Yani panelin ele geçirilmesi sunucunun ele geçirilmesidir. Panel oturumunun ya da parolasının çalınması için de aynısı geçerlidir.
+- `/etc/atc-server/` klasörünü ve panelin veritabanını birlikte okuyabilen biri, panelde saklanan bütün gizli değerleri çözebilir. Yedek arşivleri ikisini de içerir; yedek deposunun parolasını buna göre saklayın.
+
+### API anahtarları
+
+API anahtarı panelin oturumu değildir: terminale, dosyalara ve güvenlik ayarlarına ulaşamaz, yalnız verdiğiniz bölümlerde ve [listede yazan işlemleri](api.md#izinler) yapar. Sunucuyu bir betiğe açmanız gerekiyorsa panel parolası yerine dar izinli bir anahtar kullanın.
+
+### Ne yapmalısınız
+
+- Paneli HTTPS ile açın ve [iki adımlı doğrulamayı](#giriş) etkinleştirin.
+- Panel hesabını root yetkisi vermeyeceğiniz kimseyle paylaşmayın.
+- Paneli herkesin görmesi gerekmiyorsa yalnız [VPN'den](vpn.md) erişilir yapın.
+- Yapılanları [denetim günlüğünden](#denetim-günlüğü) izleyin. Root yetkisi olan biri bu kaydı sunucuda değiştirebilir; kayıt, kötü niyetli bir root'a karşı kanıt değildir.
+
 ## Denetim günlüğü
 
 **Ayarlar › Denetim günlüğü** panelden yapılan her değişikliği gösterir: kim, ne zaman, hangi bölümde, hangi işlemi, hangi hedefe ve hangi adresten. API anahtarıyla yapılanlar "API: anahtar adı" olarak yazılır ([API](api.md)).
@@ -94,6 +126,7 @@ Hesabını oturum açarken parola (ve açıksa ikinci adım) ile doğruladığı
 - Docker portları güvenlik duvarını atlıyor (kapsayıcı portları tüm adreslere açık; Docker bunları kurallardan önce geçirir). Panelin kurduğu yığınlarda adres yazılmamış port (`8080:80`) kendiliğinden yalnız `127.0.0.1` üzerinde açılır; bulgu, `0.0.0.0:8080:80` gibi bilerek her adrese açılan ya da panel dışından başlatılan kapsayıcılar içindir. Kapatmak için compose dosyasında portun başına `127.0.0.1:` yazın ve yığını yeniden dağıtın.
 - Docker'ın açık portları okunamadı (Docker yanıt vermiyor): dışarı açık kapsayıcı olup olmadığı bilinmiyor; bulgu, Docker yeniden yanıt verince kendiliğinden kalkar.
 - Yalnız VPN'den açılan portların koruması eksik (kural etkin değil ya da güvenlik duvarı kapalı; portlar **Sunucu › VPN** sekmesinde yazar).
+- Yalnız VPN'den açılan portların koruması denetlenemedi (güvenlik duvarının ya da Docker'ın çalışan kuralları okunamadı).
 - SSH parola girişi açık; root parolayla girebiliyor.
 - SSH ayarlarında ya da güvenlik duvarında bir değişiklik deneme süresinde, onay bekliyor (aşağıda **Deneme süresi**).
 - fail2ban kurulu değil ya da çalışmıyor.

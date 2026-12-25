@@ -16,6 +16,7 @@ export type SecurityFindingCode =
 	| 'docker_ports_open'
 	| 'docker_unread'
 	| 'vpn_ports_unguarded'
+	| 'vpn_ports_unread'
 	| 'ssh_password_on'
 	| 'ssh_root_password'
 	| 'ssh_change_waiting'
@@ -39,6 +40,7 @@ export const FINDING_META: Record<
 	docker_ports_open: { severity: 'medium', tab: 'firewall' },
 	docker_unread: { severity: 'medium', tab: 'firewall' },
 	vpn_ports_unguarded: { severity: 'high', tab: 'firewall' },
+	vpn_ports_unread: { severity: 'medium', tab: 'firewall' },
 	ssh_password_on: { severity: 'medium', tab: 'ssh' },
 	ssh_root_password: { severity: 'high', tab: 'ssh' },
 	ssh_change_waiting: { severity: 'medium', tab: 'ssh' },

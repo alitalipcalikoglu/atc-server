@@ -50,7 +50,8 @@
 	const stateBadge = {
 		running: { tone: 'ok', text: m.store_state_running },
 		partial: { tone: 'warn', text: m.store_state_partial },
-		stopped: { tone: 'muted', text: m.store_state_stopped }
+		stopped: { tone: 'muted', text: m.store_state_stopped },
+		busy: { tone: 'info', text: m.store_state_busy }
 	} as const;
 </script>
 

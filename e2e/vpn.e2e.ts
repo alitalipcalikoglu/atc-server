@@ -228,20 +228,29 @@ ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({
 	await expect(card.getByRole('switch', { name: 'Yalnız VPN üzerinden erişim' })).not.toBeChecked();
 
 	// audit 2026-12-23: a port the server could not close on Docker's side was a line in its log.
-	// The page names the port (the stand-in never closes 64999) and stops when the rule goes
+	// review 2026-12-25: nor did the page say that a device is shut out, or that nobody could tell,
+	// and the change ended with "saved". The stand-in answers so for these three ports; the warning
+	// comes with the save, and the page keeps it until the rule goes
 	await page.goto('/server?tab=vpn');
-	await page.getByTestId('vpn-rule-add').click();
-	await pick(page, 'Hedef türü', 'Port');
-	await page.locator('#vpn-rule-port').fill('64999');
-	await page.getByRole('dialog').getByRole('button', { name: 'Kaydet' }).click();
-	await expect(page.getByText('Erişim kuralı kaydedildi')).toBeVisible();
-	await expect(page.getByTestId('vpn-unguarded')).toContainText('64999/tcp');
-	await expectNoOverflow(page);
-	await page.getByRole('button', { name: 'Port: 64999/tcp için işlemler' }).click();
-	await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Kaldır' }).click();
-	await expect(page.getByText('Port: 64999/tcp yeniden herkese açık')).toBeVisible();
-	await expect(page.getByTestId('vpn-unguarded')).toHaveCount(0);
+	for (const [port, notice, said, text] of [
+		['64999', 'vpn-unguarded', 'koruma kuralı etkin değil: 64999/tcp', '64999/tcp'],
+		['64998', 'vpn-shut', 'ulaşamıyor: 64998/tcp', '64998/tcp'],
+		['64997', 'vpn-guards-unread', 'kurulu olup olmadığı okunamadı', 'şu an bilinmiyor']
+	] as const) {
+		await page.getByTestId('vpn-rule-add').click();
+		await pick(page, 'Hedef türü', 'Port');
+		await page.locator('#vpn-rule-port').fill(port);
+		await page.getByRole('dialog').getByRole('button', { name: 'Kaydet' }).click();
+		const warning = page.getByText(new RegExp(`Değişiklik uygulandı, ama.*${said}`));
+		await expect(warning).toBeVisible();
+		await expect(page.getByTestId(notice)).toContainText(text);
+		await expectNoOverflow(page);
+		await page.getByRole('button', { name: `Port: ${port}/tcp için işlemler` }).click();
+		await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Kaldır' }).click();
+		await expect(page.getByText(`Port: ${port}/tcp yeniden herkese açık`)).toBeVisible();
+		await expect(page.getByTestId(notice)).toHaveCount(0);
+	}
 
 	// turning the VPN off and removing it state what they do
 	await page.goto('/server?tab=vpn');

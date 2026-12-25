@@ -26,7 +26,7 @@ import {
 } from '#lib/security.js';
 import { ruleCovers, sshReach } from '#lib/shared/firewall.js';
 import { Cached } from '#lib/server/cache.js';
-import { vpnUnguarded } from '#lib/server/vpn/view.js';
+import { vpnGuards } from '#lib/server/vpn/view.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { log } from '#lib/server/log.js';
 import { config } from '#lib/server/config.js';
@@ -65,16 +65,17 @@ export const PARTIAL_TTL_MS = 60_000;
 
 /** What is wrong right now; `null` when the host cannot be queried. */
 export async function findingsNow(): Promise<SecurityFindingCode[] | null> {
-	const [fw, ssh, f2b, open, unguarded] = await Promise.all([
+	const [fw, ssh, f2b, open, vpn] = await Promise.all([
 		soft(firewallStatus()),
 		soft(sshConfig()),
 		soft(fail2banStatus()),
 		dockerOpen(),
-		vpnUnguarded()
+		vpnGuards()
 	]);
-	if (open === null) setTimeout(() => findingsCache.invalidate(), PARTIAL_TTL_MS).unref();
+	if (open === null || !vpn.known)
+		setTimeout(() => findingsCache.invalidate(), PARTIAL_TTL_MS).unref();
 	return fw && ssh && f2b
-		? securityFindings(fw, ssh, f2b, open, unguarded, !config.SESSION_SECURE)
+		? securityFindings(fw, ssh, f2b, open, vpn, !config.SESSION_SECURE)
 		: null;
 }
 
@@ -149,19 +150,19 @@ export async function usersView(): Promise<UserView[] | null> {
 /** Loads only what the tab shows; the overview needs all three status sources. */
 export async function loadSecurity(tab: SecurityTab, q = ''): Promise<SecurityData> {
 	const all = tab === 'overview';
-	const [fw, ssh, f2b, users, open, unguarded] = await Promise.all([
+	const [fw, ssh, f2b, users, open, vpn] = await Promise.all([
 		all || tab === 'firewall' ? soft(firewallStatus()) : null,
 		// the users tab writes the connect command of a key, with the port SSH really listens on
 		all || tab === 'ssh' || tab === 'users' ? soft(sshConfig()) : null,
 		all || tab === 'fail2ban' ? soft(fail2banStatus()) : null,
 		tab === 'users' ? usersView() : null,
 		all || tab === 'firewall' ? dockerOpen() : [],
-		all ? vpnUnguarded() : []
+		all ? vpnGuards() : undefined
 	]);
 	return {
 		findings:
 			all && fw && ssh && f2b
-				? securityFindings(fw, ssh, f2b, open, unguarded, !config.SESSION_SECURE)
+				? securityFindings(fw, ssh, f2b, open, vpn, !config.SESSION_SECURE)
 				: [],
 		firewall: fw && toFirewallView(fw, open),
 		ssh: ssh && { ...ssh, undo: undoView(ssh.undo) },

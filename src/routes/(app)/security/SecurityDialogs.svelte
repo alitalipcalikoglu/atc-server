@@ -3,6 +3,7 @@
 	import KeyGenerated from './KeyGenerated.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import { untrack } from 'svelte';
+	import { toastSaved } from '#lib/saved-toast.js';
 	import { toast } from '#lib/toast.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -121,11 +122,6 @@
 	};
 
 	type Key = UserView['keyList'][number];
-	/** Saved, and what did not follow the change (said by the server) stays on screen as a warning. */
-	const saved = (data: { warning?: unknown }, done: string) =>
-		typeof data.warning === 'string'
-			? toast.warning(data.warning, { duration: 30_000 })
-			: toast.success(done);
 </script>
 
 <!-- a change that can shut somebody out goes back unless it is kept (shared/undo.ts) -->
@@ -149,8 +145,8 @@
 		submitLabel={enable
 			? m.security_firewall_enable_submit()
 			: m.security_firewall_disable_submit()}
-		onsuccess={() =>
-			toast.success(enable ? m.security_firewall_enabled() : m.security_firewall_disabled())}
+		onsuccess={(data: Record<string, unknown>) =>
+			toastSaved(data, enable ? m.security_firewall_enabled() : m.security_firewall_disabled())}
 	>
 		{#if enable}{@render trialNote('firewall')}{/if}
 	</FormDialog>
@@ -239,7 +235,7 @@
 		action={act('ssh')}
 		fields={f}
 		submitLabel={m.security_ssh_confirm_submit()}
-		onsuccess={(data: { warning?: unknown }) => saved(data, m.security_ssh_saved())}
+		onsuccess={(data: Record<string, unknown>) => toastSaved(data, m.security_ssh_saved())}
 	>
 		{#if trial}{@render trialNote('ssh')}{/if}
 	</FormDialog>
@@ -292,7 +288,7 @@
 		fields={{ name: u.name }}
 		submitLabel={m.security_user_delete_submit()}
 		onsuccess={(data: { warning?: unknown }) =>
-			saved(data, m.security_user_deleted({ name: u.name }))}
+			toastSaved(data, m.security_user_deleted({ name: u.name }))}
 	>
 		<div class="flex items-center gap-2">
 			<Checkbox id="delete-user-home" name="removeHome" value="1" />
@@ -464,7 +460,7 @@
 		action={act('f2bConfig')}
 		fields={f}
 		submitLabel={m.security_f2b_config_confirm_submit()}
-		onsuccess={(data: { warning?: unknown }) => saved(data, m.security_f2b_config_saved())}
+		onsuccess={(data: Record<string, unknown>) => toastSaved(data, m.security_f2b_config_saved())}
 	/>
 {:else if active?.kind === 'ban'}
 	<FormDialog

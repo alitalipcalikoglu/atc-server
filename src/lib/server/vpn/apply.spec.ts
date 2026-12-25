@@ -6,7 +6,13 @@ vi.mock('#lib/server/agent/client.js', () => ({ agent: fakeAgent }));
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { applyVpn, applyVpnChecked, guardedContainers, startVpnApply } from './apply.js';
+import {
+	applyVpn,
+	applyVpnChecked,
+	applyVpnSaid,
+	guardedContainers,
+	startVpnApply
+} from './apply.js';
 import { site } from '#lib/server/db/schema.js';
 import { listSites } from '#lib/server/sites.js';
 import {
@@ -202,12 +208,68 @@ describe('a VPN change that cannot be applied', () => {
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('WireGuard');
 	});
 
+	// review 2026-12-25: a change of the VPN ended well whatever the server had in force after it
+	it('ends a change with a warning when the guards do not stand or cannot be read', async () => {
+		setup();
+		let status: object | Error = { unguarded: [], guardsKnown: true };
+		fakeAgent.call.mockImplementation((op: string) =>
+			op === 'vpn.apply'
+				? Promise.resolve({ ok: true, active: true })
+				: status instanceof Error
+					? Promise.reject(status)
+					: Promise.resolve(status)
+		);
+		const change = async () => {
+			const job = startVpnApply(db);
+			await follow(job, () => undefined);
+			return { ...(job.result as { warning?: string }), lines: job.lines.join('\n') };
+		};
+		expect((await change()).warning).toBeUndefined();
+		status = {
+			unguarded: [{ port: 8080, proto: 'tcp' }],
+			shut: [{ port: 22, proto: 'tcp' }],
+			guardsKnown: false
+		};
+		const said = await change();
+		for (const part of ['8080/tcp', '22/tcp', 'okunamadı']) {
+			expect(said.warning).toContain(part);
+			expect(said.lines).toContain(part);
+		}
+		status = new Error('agent timeout');
+		expect((await change()).warning).toContain('okunamadı');
+		expect(await applyVpnSaid(db, fakeAgent)).toContain('okunamadı');
+	});
+
+	it('says after a change that failed what its way back left', async () => {
+		const vpn = setup();
+		const laptop = addDevice('Laptop', vpn, db)!.device;
+		let applies = 0;
+		let back: () => Promise<unknown> = () => Promise.resolve({ ok: true, active: true });
+		fakeAgent.call.mockImplementation((op: string) =>
+			op === 'vpn.status'
+				? Promise.resolve({ unguarded: [{ port: 8080, proto: 'tcp' }] })
+				: ++applies % 2
+					? Promise.reject(new Error('ufw: rule refused'))
+					: back()
+		);
+		const fail = () =>
+			follow(startVpnApply(db, { undo: () => undefined }), () => undefined).then(
+				() => '',
+				(e: Error) => e.message
+			);
+		expect(await fail()).toMatch(/ufw: rule refused.*geri alındı.*8080\/tcp/);
+		back = () => Promise.reject(new Error('wg-quick: failed'));
+		expect(await fail()).toMatch(/ufw: rule refused.*uygulanamadı.*wg-quick: failed/);
+		expect(listDevices(db).map((d) => d.id)).toEqual([laptop.id]);
+	});
+
 	// stopped or failed half way, the server kept half of the new state
 	it('applies the previous state again after putting the change back', async () => {
 		const vpn = setup();
 		const laptop = addDevice('Laptop', vpn, db)!.device;
 		const peers: number[] = [];
-		fakeAgent.call.mockImplementation((_op: string, params: OpParams<'vpn.apply'>) => {
+		fakeAgent.call.mockImplementation((op: string, params: OpParams<'vpn.apply'>) => {
+			if (op === 'vpn.status') return Promise.resolve({ unguarded: [], guardsKnown: true });
 			peers.push(params.peers.length);
 			return peers.length === 1
 				? Promise.reject(new Error('ufw: rule refused'))

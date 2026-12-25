@@ -12,7 +12,9 @@ const state = vi.hoisted(() => ({
 	busy: false,
 	repos: 0,
 	installed: true,
-	own: true
+	own: true,
+	/** Docker's state; null: nothing was heard from it. */
+	docker: null as { running: boolean } | null
 }));
 const step = vi.hoisted(() => (name: string, ...rest: unknown[]) => {
 	state.calls.push([name, ...rest]);
@@ -25,6 +27,10 @@ vi.mock('#lib/server/audit.js', () => ({
 }));
 vi.mock('#lib/server/backup-repos.js', () => ({
 	listRepos: () => Array.from({ length: state.repos })
+}));
+vi.mock('#lib/server/docker-actions.js', () => ({
+	statusFor: () =>
+		state.docker ? Promise.resolve(state.docker) : Promise.reject(new Error('gone'))
 }));
 vi.mock('./store.js', async (orig) => ({
 	...(await orig<typeof import('./store.js')>()),
@@ -92,7 +98,8 @@ beforeEach(() => {
 		busy: false,
 		repos: 0,
 		installed: true,
-		own: true
+		own: true,
+		docker: { running: true }
 	});
 });
 
@@ -122,6 +129,15 @@ describe('installing a template', () => {
 			error: m.store_error_template_gone()
 		});
 		expect(state.calls).toEqual([]);
+	});
+
+	// found on a new server 2026-12-25: an unhandled error, told as "the server cannot be reached"
+	it('says that Docker is missing before anything is made', async () => {
+		for (const docker of [{ running: false }, null]) {
+			state.docker = docker;
+			expect(await install()).toMatchObject({ ok: false, error: m.db_error_no_docker() });
+		}
+		expect([state.calls, audited()]).toEqual([[], []]);
 	});
 
 	it('tells each refusal of the store at the field it belongs to', async () => {

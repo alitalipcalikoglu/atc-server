@@ -31,7 +31,9 @@ import {
 import { syncChecks } from '#lib/server/uptime.js';
 import { changedSince, mergeBack, rowHashes, type Hashes } from '#lib/server/undo-merge.js';
 import { syncTasks } from '#lib/server/tasks.js';
-import { applyVpn } from '#lib/server/vpn/apply.js';
+import { applyVpnSaid } from '#lib/server/vpn/apply.js';
+import { log } from '#lib/server/log.js';
+import * as m from '#lib/paraglide/messages.js';
 import { applyCaddy } from '#lib/server/sites.js';
 import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
@@ -213,8 +215,12 @@ export async function putPartBack(
 	await applyPart(part, db);
 }
 
-/** What the records stand for on the server follows them. */
-async function applyPart(part: PanelPart, db: Db): Promise<void> {
+/** What the records stand for on the server follows them; `emit` hears what did not. */
+async function applyPart(
+	part: PanelPart,
+	db: Db,
+	emit: (line: string) => void = (line) => log.warn({ part }, line)
+): Promise<void> {
 	if (part === 'settings') {
 		registerSchedules(db);
 		registerMaintenance(db);
@@ -222,8 +228,10 @@ async function applyPart(part: PanelPart, db: Db): Promise<void> {
 		applyDateTimePrefs();
 	} else if (part === 'uptime') syncChecks(db);
 	else if (part === 'tasks') await syncTasks(db);
-	else if (part === 'vpn') await applyVpn(db);
-	else if (part === 'dns') await applyCaddy(db);
+	else if (part === 'vpn') {
+		const problem = await applyVpnSaid(db);
+		if (problem) emit(`!! ${m.vpn_applied_warning({ problem })}`);
+	} else if (part === 'dns') await applyCaddy(db);
 	else if (part === 'registries') await syncRegistries(db);
 }
 
@@ -351,7 +359,7 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 		ctx.undo.write(`records of ${part}`, { op: 'panel', part, rows, changed });
 	});
 	await ctx.undo.saved();
-	await applyPart(part, db);
+	await applyPart(part, db, ctx.emit);
 }
 
 /** The rows and settings a restore wrote, each with what it was before (null: it added it). */

@@ -88,6 +88,21 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	expect(auditActions()).toContain('docker.install');
 });
 
+// found on a new server 2026-12-25: the store offered its apps without a word about Docker, and an
+// install ended in "the server cannot be reached"
+ownTest('the store says that Docker is missing and sets it up', async ({ own, baseURL }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	await page.goto('/store');
+	const install = page.getByTestId('store-install').first();
+	await expect(install).toBeEnabled();
+	await page.context().addCookies([{ name: 'atc_e2e_docker', value: 'off', url: baseURL! }]);
+	await page.goto('/store');
+	await expect(page.getByTestId('docker-missing')).toContainText('Docker hazır değil');
+	await expect(page.getByRole('button', { name: "Docker'ı kur…" })).toBeVisible();
+	await expect(install).toBeDisabled();
+});
+
 ownTest(
 	'the databases page installs docker with the docker page part',
 	async ({ own, baseURL }, t) => {

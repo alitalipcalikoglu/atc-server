@@ -12,6 +12,7 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { UndoView } from '#lib/security.js';
 	import type { UndoArea, UndoDone } from '#lib/shared/undo.js';
+	import { warnOf } from '#lib/saved-toast.js';
 	import { toast } from '#lib/toast.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -70,7 +71,7 @@
 		});
 	const back = (): Promise<unknown> =>
 		verbs.run('undoChange', { area }, (data) => {
-			if (data.undone === true) return m.security_undo_undone();
+			if (data.undone === true) return warnOf(data) ? undefined : m.security_undo_undone();
 			toast.warning(m.security_undo_gone());
 		});
 </script>

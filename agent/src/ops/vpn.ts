@@ -16,6 +16,7 @@ import { DOCKER_SOCKET, installed as dockerInstalled } from './docker.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
+import { hasChain, rulesOnTheWay } from '../os/rule-path.ts';
 import { guardState, type GuardPath } from './vpn-guard-state.ts';
 import {
 	RESOLV_FILES,
@@ -281,25 +282,29 @@ async function writeDockerGuards(guards: readonly Guard[]): Promise<void> {
 			}
 		);
 	if (all.length && (await dockerInstalled())) keepDockerGuards();
+	let noChain = false;
 	for (const [cmd, v6] of [
 		['iptables', false],
 		['ip6tables', true]
 	] as const) {
+		if (v6 && !(await hasIpv6())) continue;
 		const list = (await hasProgram(cmd))
 			? await exec(cmd, ['-w', '10', '-S', 'DOCKER-USER'], { okCodes: [0, 1] })
 			: null;
 		if (!list || list.code !== 0) {
-			if (!v6 && all.some((g) => g.via === 'docker'))
-				throw new AgentError(
-					'conflict',
-					"Docker's DOCKER-USER chain is missing: published container ports cannot be closed to the VPN"
-				);
+			// said after IPv6 had its turn: what can be closed there is
+			noChain ||= !v6;
 			continue;
 		}
 		const script = dockerGuardScript(list.stdout, all, v6);
 		if (script)
 			await exec(`${cmd}-restore`, ['-w', '10', '--noflush'], { input: script, timeoutMs: 30_000 });
 	}
+	if (noChain && all.some((g) => g.via === 'docker'))
+		throw new AgentError(
+			'conflict',
+			"Docker's DOCKER-USER chain is missing: published container ports cannot be closed to the VPN"
+		);
 }
 
 /**
@@ -473,32 +478,48 @@ function faultsIn(
 }
 
 /**
- * The guards on Docker's path as they are in force, IPv4 and, where Docker filters it, IPv6. null
- * when the chain cannot be read. Without Docker's chain nothing passes the host's firewall by.
+ * The guards on Docker's path as they are in force, over IPv4 and IPv6, each by itself. `known` is
+ * false when one of them could not be read; what the other says still counts. Without Docker's chain
+ * nothing passes the host's firewall by, but for the ports a container publishes.
  */
-async function dockerFaults(guards: readonly Guard[]): Promise<Faults | null> {
-	const none = { open: guards.filter((g) => g.via === 'docker'), shut: [] };
-	if (!(await hasProgram('iptables'))) return none;
-	const read = (cmd: string) =>
-		exec(cmd, ['-w', '5', '-S', 'DOCKER-USER'], { okCodes: [0, 1], timeoutMs: 10_000 });
-	const v4 = await read('iptables').catch(() => null);
-	if (!v4) return null;
-	if (v4.code !== 0) return none;
-	// Only a kernel without IPv6 has no such path. A chain that could not be read (its lock was held)
-	// is not known to be closed: that was taken for "no path" (review 2026-12-25)
-	const asked = (await hasProgram('ip6tables')) && (await hasIpv6());
-	const v6 = asked ? await read('ip6tables').catch(() => null) : null;
-	if (asked && !v6) return null;
-	return faultsIn(guards, 'docker', [
-		{ listing: v4.stdout, v6: false },
-		...(v6?.code === 0 ? [{ listing: v6.stdout, v6: true }] : [])
-	]);
+async function dockerFaults(guards: readonly Guard[]): Promise<Faults & { known: boolean }> {
+	/** The filter table; '' without the program, null when it cannot be read. */
+	const read = async (cmd: string): Promise<string | null> =>
+		(await hasProgram(cmd))
+			? exec(cmd, ['-w', '5', '-S'], { timeoutMs: 10_000 }).then(
+					(r) => r.stdout,
+					() => null
+				)
+			: '';
+	// Only a kernel without IPv6 has no such path; one that has it and no program to ask is not known
+	// to be closed, like a table that could not be read (review 2026-12-25)
+	const readV6 = async () =>
+		!(await hasIpv6()) ? '' : (await hasProgram('ip6tables')) ? read('ip6tables') : null;
+	const [v4, v6] = await Promise.all([read('iptables'), readV6()]);
+	const chain = (table: string | null, six: boolean) =>
+		table !== null && hasChain(table, 'DOCKER-USER')
+			? [{ listing: rulesOnTheWay(table, 'FORWARD', 'DOCKER-USER'), v6: six }]
+			: [];
+	const said = faultsIn(guards, 'docker', [...chain(v4, false), ...chain(v6, true)]);
+	const noChain = v4 !== null && !hasChain(v4, 'DOCKER-USER');
+	const open = guards.filter((g) => said.open.includes(g) || (noChain && g.via === 'docker'));
+	return {
+		open,
+		shut: said.shut.filter((g) => !open.includes(g)),
+		known: v4 !== null && v6 !== null
+	};
 }
 
-/** The same in the host's own firewall. While it is off every guarded port is open there. */
-async function hostFaults(guards: readonly Guard[]): Promise<(Faults & { off: boolean }) | null> {
+/**
+ * The same in the host's own firewall. While it is off every guarded port is open there. `own`: by
+ * its own rules alone, not by what stands before them.
+ */
+async function hostFaults(
+	guards: readonly Guard[],
+	own = false
+): Promise<(Faults & { off: boolean }) | null> {
 	const rules = await platform()
-		.firewall.inputRules()
+		.firewall.inputRules(own)
 		.catch(() => null);
 	if (!rules) return null;
 	if (!rules.active) return { open: [...guards], shut: [], off: true };
@@ -512,22 +533,23 @@ async function hostFaults(guards: readonly Guard[]): Promise<(Faults & { off: bo
 }
 
 /**
- * The guarded ports that are not closed as they should be right now, on either path. null when
- * that cannot be said: the record or a chain cannot be read. Nothing is asked where none is guarded.
+ * The guarded ports that are not closed as they should be right now, on either path. `known` is
+ * false when the record or a table cannot be read: there may be more. Nothing is asked where none is
+ * guarded.
  */
-async function guardFaults(): Promise<(Faults & { off: boolean }) | null> {
+async function guardFaults(): Promise<Faults & { off: boolean; known: boolean }> {
 	const guards = await storedGuards();
-	if (guards === 'unknown') return null;
-	if (!guards?.length) return { open: [], shut: [], off: false };
+	if (guards === 'unknown') return { open: [], shut: [], off: false, known: false };
+	if (!guards?.length) return { open: [], shut: [], off: false, known: true };
 	const [docker, host] = await Promise.all([dockerFaults(guards), hostFaults(guards)]);
-	if (!docker || !host) return null;
-	const open = guards.filter((g) => docker.open.includes(g) || host.open.includes(g));
+	const open = guards.filter((g) => docker.open.includes(g) || host?.open.includes(g));
 	return {
 		open,
 		shut: guards.filter(
-			(g) => !open.includes(g) && (docker.shut.includes(g) || host.shut.includes(g))
+			(g) => !open.includes(g) && (docker.shut.includes(g) || host?.shut.includes(g))
 		),
-		off: host.off
+		off: host?.off ?? false,
+		known: docker.known && host !== null
 	};
 }
 
@@ -581,13 +603,12 @@ defineOp('vpn.status', async () => {
 		active || dnsActive || (await firstExisting([WG_CONF, DNS_UNIT_FILE])) !== null;
 	// the guards stand with the VPN off too: a VPN-only port stays closed then, it never opens
 	const faults = await guardFaults();
-	const ports = (list: readonly Guard[] = []) =>
-		list.map((g) => ({ port: g.port, proto: g.proto }));
+	const ports = (list: readonly Guard[]) => list.map((g) => ({ port: g.port, proto: g.proto }));
 	const guards = {
-		unguarded: ports(faults?.open),
-		shut: ports(faults?.shut),
-		firewallOff: faults?.off ?? false,
-		guardsKnown: faults !== null
+		unguarded: ports(faults.open),
+		shut: ports(faults.shut),
+		firewallOff: faults.off,
+		guardsKnown: faults.known
 	};
 	if (!active)
 		return { installed, active, configured, dnsActive, port: null, peers: [], ...guards };
@@ -687,7 +708,7 @@ defineOp('vpn.apply', async (p) => {
 	// is not a change, and ufw does not move a rule it holds: those go and are set again, at the top.
 	// The other ports keep theirs meanwhile, and one that only shuts a device out keeps its drop
 	if (fw.active && p.guards.length) {
-		const now = await hostFaults(portGuards(p.guards));
+		const now = await hostFaults(portGuards(p.guards), true);
 		const at = (list: readonly Guard[], r: TaggedRule) =>
 			list.some((g) => g.port === r.port && g.proto === r.proto);
 		const sound = rules.filter(
