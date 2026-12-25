@@ -88,6 +88,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 	if (domain && !isDomain(domain)) fieldErrors.domain = m.store_error_domain();
 	if (!domain && found.template.web?.domain === 'required')
 		fieldErrors.domain = m.store_error_domain_required();
+	if (domain && get('https') !== 'on' && found.template.web?.https === 'required')
+		fieldErrors.domain = m.store_error_https_required();
 	const answers = Object.fromEntries(
 		found.template.fields.map((f) => [f.key, get(`field_${f.key}`)])
 	);

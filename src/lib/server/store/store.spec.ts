@@ -128,11 +128,19 @@ describe('answers', () => {
 
 	it('writes the .env literally and adds the panel keys', () => {
 		expect(envFile({ A: 'p$ss w"rd', ...panelValues('blog', 'blog.example.com') })).toBe(
-			"A='p$ss w\"rd'\nATC_STACK='blog'\nATC_DOMAIN='blog.example.com'\nATC_URL='https://blog.example.com'\n"
+			"A='p$ss w\"rd'\nATC_STACK='blog'\nATC_DOMAIN='blog.example.com'\nATC_URL='https://blog.example.com'\nATC_HTTPS='true'\n"
 		);
-		expect(panelValues('x', null)).toEqual({ ATC_STACK: 'x', ATC_DOMAIN: '', ATC_URL: '' });
+		expect(panelValues('x', null)).toEqual({
+			ATC_STACK: 'x',
+			ATC_DOMAIN: '',
+			ATC_URL: '',
+			ATC_HTTPS: 'false'
+		});
 		// a site without HTTPS gives the app a plain address
-		expect(panelValues('x', 'a.example.com', false).ATC_URL).toBe('http://a.example.com');
+		expect(panelValues('x', 'a.example.com', false)).toMatchObject({
+			ATC_URL: 'http://a.example.com',
+			ATC_HTTPS: 'false'
+		});
 	});
 
 	it('fills notes and compares versions numerically', () => {

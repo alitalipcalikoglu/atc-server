@@ -4566,6 +4566,8 @@
 	"store_category_media": "Medya",
 	"store_category_communication": "İletişim",
 	"store_error_domain_required": "Bu uygulama yalnız kendi alan adında çalışır; bir alan adı girin",
+	"store_error_https_required": "Bu uygulama HTTPS olmadan açılmaz; HTTPS kutusunu işaretleyin",
+	"store_domain_help_https": "Gerekli: tarayıcılar bu uygulamayı yalnız HTTPS ile çalıştırır. Alan adı bu sunucuyu göstermeli; sertifika otomatik alınır.",
 	"store_domain_help_required": "Gerekli: uygulama bağlantılarını bu adresten kurar. Alan adı bu sunucuyu göstermeli; HTTPS işaretliyse sertifika otomatik alınır.",
 	"store_https": "HTTPS",
 	"store_image_update": "Yeni imaj var",

@@ -37,14 +37,16 @@ test('signs only a commit whose CI run passed', () => {
 });
 
 // review 2026-12-25: 1.62.29 was signed with two failed tests in WebKit, the engine of the iPhone
-test('a release waits for the WebKit run as well, which every new version starts', () => {
+test('a release waits for the WebKit run as well, which every push to main starts', () => {
 	const root = join(dirname(script), '..');
 	const read = (f) => readFileSync(join(root, f), 'utf8');
 	assert.match(
 		read('.github/workflows/release.yml'),
 		/ci-passed\.sh "\$GITHUB_SHA" 60 webkit\.yml/
 	);
-	assert.match(read('.github/workflows/webkit.yml'), /- 'package\.json'/);
+	// a list of paths left the commit of a release without a run, and the release waited for it
+	const push = /^on:\n +push:\n([^]*?)\n +schedule:/m.exec(read('.github/workflows/webkit.yml'));
+	assert.equal(push?.[1].trim(), 'branches: [main]');
 	assert.match(read('scripts/ci-passed.sh'), /--workflow "\$workflow"/);
 	const local = read('scripts/release.sh');
 	assert.ok(

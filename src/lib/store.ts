@@ -1,7 +1,7 @@
 // App store templates: one schema for the built-in ones and the admin's own, shared by the
 // server (install) and the template editor (preview). A template is `app.json` (what to ask, which
 // service serves the web) plus a compose file that reads the answers as `${KEY}` from the stack's
-// `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site).
+// `.env`. The panel adds ATC_DOMAIN and ATC_URL (empty without a site) and ATC_HTTPS (true or false).
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -24,7 +24,7 @@ export const FIELD_TYPES = ['text', 'password', 'email', 'domain', 'port', 'sele
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Keys the panel sets itself; a template may read them but not ask for them. */
-export const PANEL_KEYS = ['ATC_DOMAIN', 'ATC_URL', 'ATC_STACK'] as const;
+export const PANEL_KEYS = ['ATC_DOMAIN', 'ATC_URL', 'ATC_HTTPS', 'ATC_STACK'] as const;
 
 export const STORE_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const ENV_KEY = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -93,7 +93,9 @@ export const templateSchema = z
 				service: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/),
 				port: z.number().int().min(1).max(65535),
 				/** `required`: the app only works at its own domain (it builds its links from it). */
-				domain: z.enum(['optional', 'required']).default('optional')
+				domain: z.enum(['optional', 'required']).default('optional'),
+				/** `required`: browsers do not run the app at a plain http address (Web Crypto). */
+				https: z.literal('required').optional()
 			})
 			.strict()
 			.optional(),
@@ -206,6 +208,7 @@ export type StoreItem = {
 	fields: StoreField[];
 	hasWeb: boolean;
 	domainRequired: boolean;
+	httpsRequired: boolean;
 	installed: number;
 	/** Security review of an own template's compose file; built-in ones are reviewed with the panel. */
 	review: ComposeFinding[];

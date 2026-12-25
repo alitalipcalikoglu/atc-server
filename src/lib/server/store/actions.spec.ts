@@ -37,7 +37,9 @@ vi.mock('./store.js', async (orig) => ({
 	findTemplate: (ref: string) =>
 		ref === 'builtin:demo'
 			? { template: { id: 'demo', version: '1', fields: [], web: { domain: 'required' } } }
-			: undefined,
+			: ref === 'builtin:vault'
+				? { template: { id: 'vault', version: '1', fields: [], web: { https: 'required' } } }
+				: undefined,
 	installTemplate: async (input: { stack: string }) => {
 		await Promise.resolve();
 		step('install', input.stack);
@@ -123,6 +125,10 @@ describe('installing a template', () => {
 		});
 		expect(await install({ domain: '' })).toMatchObject({
 			fieldErrors: { domain: m.store_error_domain_required() }
+		});
+		// found on a live server: installed at a plain http address it showed an empty page
+		expect(await install({ ref: 'builtin:vault', domain: 'a.example.com' })).toMatchObject({
+			fieldErrors: { domain: m.store_error_https_required() }
 		});
 		expect(await install({ ref: 'builtin:gone' })).toMatchObject({
 			ok: false,

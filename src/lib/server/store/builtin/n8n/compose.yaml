@@ -11,6 +11,7 @@ services:
       N8N_HOST: ${ATC_DOMAIN}
       WEBHOOK_URL: ${ATC_URL}
       N8N_PROXY_HOPS: '1'
+      N8N_SECURE_COOKIE: ${ATC_HTTPS}
     volumes:
       - data:/home/node/.n8n
 volumes:

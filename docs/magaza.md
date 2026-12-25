@@ -24,7 +24,7 @@ Cevaplar yığının `.env` dosyasında tek tırnak içinde durur (Compose `$` i
 
 ### Web erişimi
 
-Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıcıya bağlanır ve HTTPS ile açılır. Şablonlar web portunu sunucunun portlarına yayımlamaz. Şablonun kendine ait ek ortam değişkenleri `ATC_DOMAIN`, `ATC_URL` ve `ATC_STACK` panel tarafından verilir.
+Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıcıya bağlanır ve HTTPS ile açılır. Şablonlar web portunu sunucunun portlarına yayımlamaz. Şablonun kendine ait ek ortam değişkenleri `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` ya da `false`) ve `ATC_STACK` panel tarafından verilir.
 
 ## Kaynaktan ekle
 

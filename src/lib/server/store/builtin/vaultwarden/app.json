@@ -53,7 +53,8 @@
 	"web": {
 		"service": "vaultwarden",
 		"port": 80,
-		"domain": "required"
+		"domain": "required",
+		"https": "required"
 	},
 	"notes": {
 		"en": "Create your account at ${ATC_URL}. The admin page is ${ATC_URL}/admin; sign in there with the admin page token. Consider VPN-only access.",

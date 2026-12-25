@@ -5659,6 +5659,8 @@
 	"store_category_media": "Media",
 	"store_category_communication": "Communication",
 	"store_error_domain_required": "This app only works at its own domain; enter one",
+	"store_error_https_required": "This app does not open without HTTPS; tick the HTTPS box",
+	"store_domain_help_https": "Required: browsers run this app only over HTTPS. The domain must point at this server; a certificate is obtained automatically.",
 	"store_domain_help_required": "Required: the app builds its links from this address. The domain must point at this server; with HTTPS ticked a certificate is obtained automatically.",
 	"store_https": "HTTPS",
 	"store_image_update": "New image available",

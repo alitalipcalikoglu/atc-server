@@ -102,7 +102,11 @@
 					id="store-domain"
 					name="domain"
 					label={m.store_domain()}
-					help={shown.domainRequired ? m.store_domain_help_required() : m.store_domain_help()}
+					help={shown.httpsRequired
+						? m.store_domain_help_https()
+						: shown.domainRequired
+							? m.store_domain_help_required()
+							: m.store_domain_help()}
 					required={shown.domainRequired}
 					placeholder={m.store_domain_placeholder()}
 					maxlength={253}
@@ -110,7 +114,7 @@
 				>
 					{#snippet action()}
 						<div class="flex shrink-0 items-center gap-2">
-							<Checkbox id="store-https" name="https" value="on" />
+							<Checkbox id="store-https" name="https" value="on" checked={shown.httpsRequired} />
 							<Label for="store-https">{m.store_https()}</Label>
 						</div>
 					{/snippet}

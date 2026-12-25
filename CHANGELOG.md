@@ -9,6 +9,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Belleği dolu sunucunun kilitlenmesi.** Bellek yetmeyecekken panel güncellemesi yine de başlıyor, sunucu dakikalarca yanıt vermeyebiliyordu. Artık panel güncellemesi, uygulama derlemesi ve yeni kapsayıcı, yeterli bellek yoksa hiç başlamaz; panel ne kadar boş yer olduğunu, ne kadar gerektiğini ve ne yapabileceğinizi söyler. Durdurma, silme ve geri dönme engellenmez.
 - **Yanlış bellek göstergesi.** Bellek sınırı olan bir kapsayıcıda (LXC gibi) panel, sunucunun kendi sınırını değil ana makinenin belleğini gösteriyordu. Bu yüzden bellek uyarısı da zamanında gelmiyordu.
 - **Nextcloud, HTTPS'siz sitede.** Mağazadan kurulan Nextcloud, sertifikası olmayan bir sitede de `https` adresine yönlendiriyor ve açılmıyordu. Yeni kurulumlar sitenin kendi adresini kullanır.
+- **n8n ve Vaultwarden, HTTPS'siz sitede.** n8n giriş yerine çerez hatası gösteriyordu; yeni kurulumlar `http` sitede de açılır. Vaultwarden'ı tarayıcılar HTTPS olmadan çalıştırmaz; mağaza artık bunu kurulumdan önce söyler ve HTTPS ister.
 
 ## [1.63.1] - 2026-12-25
 

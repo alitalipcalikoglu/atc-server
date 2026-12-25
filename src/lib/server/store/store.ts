@@ -206,6 +206,7 @@ function itemOf(
 		fields: t.fields,
 		hasWeb: Boolean(t.web),
 		domainRequired: t.web?.domain === 'required',
+		httpsRequired: t.web?.https === 'required',
 		installed,
 		review: reviewOf(source, t)
 	};
@@ -296,7 +297,8 @@ export const panelValues = (
 ): Record<string, string> => ({
 	ATC_STACK: stackName,
 	ATC_DOMAIN: domain ?? '',
-	ATC_URL: domain ? `${https ? 'https' : 'http'}://${domain}` : ''
+	ATC_URL: domain ? `${https ? 'https' : 'http'}://${domain}` : '',
+	ATC_HTTPS: String(Boolean(domain) && https)
 });
 
 /**
