@@ -114,6 +114,22 @@ export function applyVpn(
 	});
 }
 
+/** Applies the VPN and asks the server whether it stands: rejects when a guard is not in place. */
+export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> {
+	const active = await applyVpn(db, a);
+	const vpn = getVpn(db);
+	if (!vpn) return;
+	if (vpn.enabled && !active) throw new Error(m.vpn_error_link_down());
+	const s = await a.call('vpn.status', {});
+	if (s.guardsKnown === false) throw new Error(m.vpn_error_guards_unknown());
+	if (s.unguarded?.length)
+		throw new Error(
+			m.vpn_error_guards_missing({
+				ports: s.unguarded.map((g) => `${g.port}/${g.proto}`).join(', ')
+			})
+		);
+}
+
 export const VPN_APPLY_JOB = 'vpn.apply';
 
 /** Applies what the panel holds once more, without the stopped job's signal; reports, never throws. */

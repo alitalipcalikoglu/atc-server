@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
 import {
 	fire,
+	tellDamagedFilters,
 	matchingChannels,
 	notify,
 	resolve,
@@ -120,13 +122,36 @@ describe('notification events', () => {
 		expect(outbox(db)).toHaveLength(0);
 	});
 
-	// review (whole-project analysis): one damaged filter stopped the messages of every channel
-	it('takes an unreadable event filter as all kinds', () => {
+	// one damaged filter stopped the messages of every channel once; taken as "all" after that, it
+	// sent out what nobody had chosen (review 2026-12-25)
+	it('sends a channel with an unreadable filter nothing but the alert about it', () => {
 		const channels = db.select().from(notificationChannel).all();
 		const damaged = channels.map((c) => ({ ...c, events: c.id === 'all' ? '{broken' : c.events }));
 		expect(
-			matchingChannels(damaged, { kind: 'disk.high', severity: 'warning' }).map((c) => c.id)
-		).toEqual(['all']);
+			matchingChannels(damaged, { kind: 'service.failed', severity: 'critical' }).map((c) => c.id)
+		).toEqual(['critical-only']);
+
+		db.update(notificationChannel)
+			.set({ events: '{broken' })
+			.where(eq(notificationChannel.id, 'all'))
+			.run();
+		const open = () => openEvents(db).filter((e) => e.kind === 'notify.undelivered');
+		tellDamagedFilters({ db, now: () => at(0) });
+		tellDamagedFilters({ db, now: () => at(5) });
+		expect(open()).toHaveLength(1);
+		expect(open()[0]).toMatchObject({ key: 'filter:all', severity: 'critical' });
+		expect(
+			outbox(db)
+				.map((r) => r.channelId)
+				.sort()
+		).toEqual(['all', 'critical-only']);
+		// chosen again
+		db.update(notificationChannel)
+			.set({ events: '["*"]' })
+			.where(eq(notificationChannel.id, 'all'))
+			.run();
+		tellDamagedFilters({ db, now: () => at(10) });
+		expect(open()).toEqual([]);
 	});
 
 	it('filters channels by kind and severity', () => {

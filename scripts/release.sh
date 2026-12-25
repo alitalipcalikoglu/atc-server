@@ -26,6 +26,8 @@ notes=$(awk -v v="$version" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG
 if grep -q '^### Güvenlik' <<<"$notes" && ! awk '/^### /{p = /^### Güvenlik/} p' <<<"$notes" | grep -qi 'güncelleyin'; then
 	echo "the security section of $version does not tell to update (Güncelleyin)" >&2; exit 1
 fi
+# asked before the tag is made: the workflow would refuse it, and the tag would stay without a release
+for w in ci.yml webkit.yml; do bash scripts/ci-passed.sh "$(git rev-parse HEAD)" 60 "$w"; done
 git rev-parse "$tag" >/dev/null 2>&1 || git tag -a "$tag" -m "ATC Server $version"
 [ -n "$notes" ] || { echo "the CHANGELOG.md section of $version is empty" >&2; exit 1; }
 git push origin "$tag"

@@ -54,7 +54,15 @@
 		{#if state !== 'idle' && state !== 'ok'}
 			<StatusBadge tone={deliveryTone(state)} text={deliveryText(state, c)} />
 		{/if}
+		{#if c.kindsDamaged}
+			<StatusBadge tone="err" text={m.notif_channel_filter_damaged_badge()} />
+		{/if}
 	</RowTitle>
+	{#if c.kindsDamaged}
+		<span class="text-sm break-words text-muted-foreground" data-testid="channel-filter-damaged">
+			{m.notif_channel_filter_damaged()}
+		</span>
+	{/if}
 	{#if c.lastError && state !== 'ok'}
 		<span class="text-sm break-words text-muted-foreground" data-testid="channel-error">
 			{m.notif_last_error({ error: c.lastError })}

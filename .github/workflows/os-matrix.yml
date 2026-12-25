@@ -110,7 +110,7 @@ jobs:
   # the release says how its long tests ended, also when they failed
   outcome:
     if: always() && startsWith(github.ref, 'refs/tags/v')
-    needs: [system, memory]
+    needs: [system, memory, real]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -120,5 +120,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SYSTEMS: ${{ needs.system.result }}
           MEMORY: ${{ needs.memory.result }}
+          REAL: ${{ needs.real.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash scripts/long-tests-outcome.sh "$GITHUB_REF_NAME" "$SYSTEMS" "$MEMORY" "$RUN"
+        run: bash scripts/long-tests-outcome.sh "$GITHUB_REF_NAME" "$SYSTEMS" "$MEMORY" "$REAL" "$RUN"

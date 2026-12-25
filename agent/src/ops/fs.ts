@@ -53,7 +53,7 @@ import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { log } from '../log.ts';
-import { belowFloor, holds, LOOK_MS, noSpace } from '../disk-guard.ts';
+import { belowFloor, cachesShort, holds, LOOK_MS, noSpace, uploadCaches } from '../disk-guard.ts';
 import { chmodTree, createIn, held, O_PATH, pinDir } from '../pinned.ts';
 import { runInWorker } from '../worker-process.ts';
 import { isShort, type Hold } from '../../../src/lib/shared/disk-room.ts';
@@ -701,6 +701,11 @@ type Upload = {
 	overwrite: boolean;
 	/** The room promised to it: what has not arrived yet. */
 	hold: Hold;
+	/**
+	 * The disks it fills: its folder's, and for a remote disk the one where files wait until they
+	 * are uploaded (review 2026-12-25: a slow link let an upload fill the system disk).
+	 */
+	fills: string[];
 	/** When its last piece came. */
 	at: number;
 	/** When its disk was looked at last. */
@@ -789,6 +794,10 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 		throw fsError(e, dir);
 	});
 	if (!dst.isDirectory()) throw new AgentError('bad_request', `${dir}: not a directory`);
+	// a link may lead to a remote disk
+	const caches = await uploadCaches([dir, await realpath(dir).catch(() => dir)]);
+	const waits = await cachesShort(caches);
+	if (waits) throw waits;
 	const hold = await holds.ask([dir], size);
 	if (isShort(hold)) throw noSpace(hold);
 	const id = randomUUID();
@@ -812,6 +821,7 @@ defineOp('fs.uploadBegin', async ({ path, size, mode, overwrite }) => {
 		mode,
 		overwrite: overwrite === true,
 		hold,
+		fills: [dir, ...caches],
 		at: Date.now(),
 		looked: 0
 	};
@@ -843,7 +853,7 @@ defineOp('fs.uploadChunk', async ({ uploadId, data }) => {
 	// others write too: the room it was given may be gone by now
 	if (u.at - u.looked >= LOOK_MS) {
 		u.looked = u.at;
-		const full = await belowFloor([dirname(u.path)]);
+		const full = await belowFloor(u.fills);
 		if (full) {
 			await letGo(u);
 			throw full;
@@ -853,7 +863,7 @@ defineOp('fs.uploadChunk', async ({ uploadId, data }) => {
 		await new Promise<void>((res, rej) => u.stream.write(buf, (e) => (e ? rej(e) : res())));
 	} catch (e) {
 		await letGo(u);
-		throw (await belowFloor([dirname(u.path)])) ?? fsError(e, u.path);
+		throw (await belowFloor(u.fills)) ?? fsError(e, u.path);
 	}
 	u.received += buf.length;
 	u.hold.left(u.size - u.received);

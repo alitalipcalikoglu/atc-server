@@ -7,7 +7,7 @@ import { createChannel } from './notify/index.js';
 
 describe('channelView', () => {
 	it.each(['{', 'null', '{"a":1}'])(
-		'shows a channel whose event list is damaged (%s) as one for all events',
+		'shows a channel whose event list is damaged (%s) as one that has to be chosen again',
 		(events) => {
 			const db = createDb(':memory:');
 			runMigrations(db);
@@ -28,7 +28,7 @@ describe('channelView', () => {
 				.where(eq(notificationChannel.id, made.id))
 				.run();
 			const row = db.select().from(notificationChannel).get()!;
-			expect(channelView(row, undefined).kinds).toBeNull();
+			expect(channelView(row, undefined)).toMatchObject({ kinds: [], kindsDamaged: true });
 		}
 	);
 });

@@ -15,7 +15,7 @@ import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { tellUndone } from '#lib/server/security-undone.js';
+import { reapplyVpn, tellUndone } from '#lib/server/security-undone.js';
 import { tellLastUpdate } from '#lib/server/notify/panel-update.js';
 import { resumeUpgrade } from '#lib/server/system.js';
 import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/self-stats.js';
@@ -207,7 +207,11 @@ export async function sampleSelf(
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
-	if (ping?.undone?.length) await tellUndone(ping.undone, { db });
+	if (ping?.undone?.length) await tellUndone(ping.undone, { db, now });
+	else if (ping)
+		await reapplyVpn({ db, now }).catch((err: unknown) =>
+			log.warn({ err }, 'the VPN rules that are owed were not looked at')
+		);
 	// the panel's own update, once it has ended: asked until there is an answer (one read of a
 	// setting when there is nothing to ask)
 	if (ping)

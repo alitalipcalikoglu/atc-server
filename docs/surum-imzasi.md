@@ -12,7 +12,7 @@ Kurulum betiği (`install.sh`) ve panelin kendi güncellemesi ikisini de doğrul
 Paketi GitHub Actions oluşturur ve imzalar (`.github/workflows/release.yml`). Bir `v*` etiketi gönderildiğinde iş akışı sırayla şunları yapar:
 
 1. Etiketin, `main` dalındaki bir commit'e ait olduğunu denetler.
-2. O commit'in CI çalışmasının tüm adımlarıyla başarıyla bittiğini bekler. CI'dan geçmemiş commit imzalanmaz (`scripts/ci-passed.sh`).
+2. O commit'in CI çalışmasının tüm adımlarıyla başarıyla bittiğini bekler. iPhone tarayıcı motoruyla (WebKit) koşan telefon testleri için de aynısını yapar. İkisinden birinden geçmemiş commit imzalanmaz (`scripts/ci-passed.sh`).
 3. Sürüm numarasını ve CHANGELOG bölümünü denetler.
 4. Paketi oluşturur, SHA-256 özetini yazar ve etkin anahtarla imzalar.
 5. İmzayı depodaki açık anahtar listesiyle doğrular ve sürümü yayınlar.

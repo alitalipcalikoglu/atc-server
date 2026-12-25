@@ -37,6 +37,8 @@ export type ChannelView = {
 	minSeverity: Severity;
 	/** `null` = every kind. */
 	kinds: EventKind[] | null;
+	/** The stored choice of events does not read: nothing is sent until it is made again. */
+	kindsDamaged: boolean;
 	/** Non-secret config values by field name, as strings; booleans as "true"/"false". */
 	values: Record<string, string>;
 	secretsSet: Record<string, boolean>;
@@ -89,7 +91,8 @@ export function channelView(
 		kind: row.kind,
 		enabled: row.enabled,
 		minSeverity: row.minSeverity,
-		kinds: stored.includes('*') ? null : (stored as EventKind[]),
+		kinds: stored?.includes('*') ? null : ((stored ?? []) as EventKind[]),
+		kindsDamaged: stored === null,
 		values,
 		secretsSet,
 		pending: delivery?.pending ?? 0,

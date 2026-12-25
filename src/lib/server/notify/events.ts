@@ -12,7 +12,7 @@ import {
 } from '#lib/server/db/schema.js';
 import { getSetting, settingSchemas, type SettingValue } from '#lib/server/settings.js';
 import { log } from '#lib/server/log.js';
-import { renderText, type EventLanguage, type EventText, type StoredText } from './text.js';
+import { renderText, say, type EventLanguage, type EventText, type StoredText } from './text.js';
 import { severityRank, type EventKind, type Message, type Severity } from '#lib/shared/notify.js';
 
 export type EventRow = typeof notificationEvent.$inferSelect;
@@ -39,26 +39,32 @@ function textColumns(title: EventText, body: EventText, language: EventLanguage)
 	};
 }
 
-/**
- * The kinds a channel asked for. A filter that does not read counts as "all": one damaged row
- * stopped the messages of every channel, and a message too many is better than one missed (review).
- */
-export function kindsOf(c: Pick<ChannelRow, 'id' | 'events'>): string[] {
-	return storedList(c.events, (err) => {
-		log.warn({ err, channel: c.id }, 'event filter of a channel unreadable, taken as all');
-		return ['*'];
+/** The kinds a channel asked for; null when its stored choice does not read. */
+export function kindsOf(c: Pick<ChannelRow, 'events'>): string[] | null {
+	let damaged = false;
+	const kinds = storedList(c.events, () => {
+		damaged = true;
+		return [];
 	});
+	return damaged ? null : kinds;
 }
+/** The key of the alert about a channel whose choice of events does not read. */
+const FILTER_KEY = 'filter:';
 
-/** Channels that want this message, by kind filter and minimum severity. */
+/**
+ * Channels that want this message, by kind filter and minimum severity. A channel whose filter does
+ * not read gets one message only, the alert that says so: it may lead outside the company, and what
+ * it was not meant to hear must not go there (review 2026-12-25; it counted as "all" before).
+ */
 export function matchingChannels(
 	channels: ChannelRow[],
-	m: Pick<Message, 'kind' | 'severity'>
+	m: Pick<Message, 'kind' | 'severity'> & { key?: string }
 ): ChannelRow[] {
 	return channels.filter((c) => {
 		if (!c.enabled) return false;
 		if (severityRank[m.severity] < severityRank[c.minSeverity]) return false;
 		const kinds = kindsOf(c);
+		if (!kinds) return m.kind === 'notify.undelivered' && m.key === FILTER_KEY + c.id;
 		return kinds.includes('*') || kinds.includes(m.kind);
 	});
 }
@@ -342,6 +348,36 @@ export function notify(
 		enqueue(db, toMessage(event, 'oneshot', now), event.id, now);
 		return event;
 	});
+}
+
+/**
+ * An alert for each channel that is on and whose choice of events does not read, closed once it was
+ * chosen again or the channel is off or gone. Critical: the channel is silent until then.
+ */
+export function tellDamagedFilters(deps: { db?: Db; now?: Clock } = {}): void {
+	const db = deps.db ?? getDb();
+	const damaged = db
+		.select()
+		.from(notificationChannel)
+		.where(eq(notificationChannel.enabled, true))
+		.all()
+		.filter((c) => kindsOf(c) === null);
+	const keys = new Set(damaged.map((c) => FILTER_KEY + c.id));
+	for (const c of damaged)
+		fire(
+			'notify.undelivered',
+			FILTER_KEY + c.id,
+			{
+				severity: 'critical',
+				title: say('channel_filter_damaged', { name: c.name }),
+				body: say('channel_filter_damaged_body'),
+				data: { channel: c.id, name: c.name }
+			},
+			deps
+		);
+	for (const key of openKeys('notify.undelivered', db))
+		if (key.startsWith(FILTER_KEY) && !keys.has(key))
+			resolve('notify.undelivered', key, { title: say('channel_filter_ok') }, deps);
 }
 
 export const isOpen = (kind: EventKind, key: string, db: Db = getDb()): boolean =>

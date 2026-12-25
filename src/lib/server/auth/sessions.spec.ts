@@ -6,6 +6,7 @@ import {
 	createSession,
 	describeUserAgent,
 	endAllSessions,
+	sessionDays,
 	sessionsFollowScheme,
 	hashToken,
 	knewOldName,
@@ -119,6 +120,29 @@ describe('sessions', () => {
 			expect(validateSession(x, db, t0 + 5000 * DAY)?.touched).toBe(true);
 	});
 
+	// review 2026-12-25: a session past its end keeps its row until the night; a longer time opened it
+	it('does not open an ended session again when the time gets longer', () => {
+		const t0 = Date.now();
+		setSessionDays(1, db, t0);
+		const old = createSession(userId, {}, db, t0 - 2 * DAY);
+		const live = createSession(userId, {}, db, t0);
+		setSessionDays(30, db, t0);
+		expect(validateSession(old.token, db, t0)).toBeNull();
+		expect(listSessions(userId, db)).toHaveLength(1);
+		expect(sessionOpen(hashToken(live.token), db, t0 + 29 * DAY)).toBe(true);
+	});
+
+	it('changes the time and the sessions together or not at all', () => {
+		const t0 = Date.now();
+		setSessionDays(1, db, t0);
+		createSession(userId, {}, db, t0);
+		db.$client.exec(
+			`create trigger no_update before update on session begin select raise(abort, 'stopped'); end`
+		);
+		expect(() => setSessionDays(30, db, t0)).toThrow();
+		expect(sessionDays(db)).toBe(1);
+	});
+
 	it('a check that is no use does not prolong the session', () => {
 		const t0 = Date.now();
 		const { token } = createSession(userId, {}, db, t0);
@@ -219,6 +243,18 @@ describe('sessions', () => {
 		expect(sessionsFollowScheme(true, db)).toBe(0);
 		expect(sessionsFollowScheme(false, db)).toBe(0);
 		expect(listSessions(userId, db)).toHaveLength(1);
+	});
+
+	// review 2026-12-25: the new state was written first; a stop before the sessions went left them open
+	it('does not note HTTPS when the sessions could not be ended', () => {
+		createSession(userId, {}, db);
+		sessionsFollowScheme(false, db);
+		db.$client.exec(
+			`create trigger no_delete before delete on session begin select raise(abort, 'stopped'); end`
+		);
+		expect(() => sessionsFollowScheme(true, db)).toThrow();
+		db.$client.exec('drop trigger no_delete');
+		expect(sessionsFollowScheme(true, db)).toBe(1);
 	});
 
 	it('labels common user agents', () => {

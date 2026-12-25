@@ -13,15 +13,21 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 const GB = 1024 ** 3;
-const disk = vi.hoisted(() => ({ free: 0, dead: false }));
+const disk = vi.hoisted(() => ({ free: 0, dead: false, system: 0, remote: false }));
 vi.mock('../../../src/lib/shared/node/disk-ask.ts', async (original) => ({
 	...(await original<object>()),
-	askDisk: () =>
+	askDisk: (path: string) =>
 		Promise.resolve(
 			disk.dead
 				? null
-				: { blocks: 40 * 1024 ** 3, bavail: disk.free, bfree: 0, bsize: 1, disk: '8:1' }
+				: path === '/var/cache/atc-server/disks'
+					? { blocks: 40 * 1024 ** 3, bavail: disk.system, bfree: 0, bsize: 1, disk: '8:2' }
+					: { blocks: 40 * 1024 ** 3, bavail: disk.free, bfree: 0, bsize: 1, disk: '8:1' }
 		)
+}));
+vi.mock('../disk-guard.ts', async (original) => ({
+	...(await original<object>()),
+	uploadCaches: () => Promise.resolve(disk.remote ? ['/var/cache/atc-server/disks'] : [])
 }));
 import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs.ts';
 import { holds } from '../disk-guard.ts';
@@ -40,7 +46,7 @@ const begin = (name: string, size: number) => call('Begin', { path: join(dir, na
 const data = (bytes: number) => Buffer.alloc(bytes, 'x').toString('base64');
 beforeEach(() => {
 	rmSync(dir, { recursive: true, force: true });
-	disk.free = 10 * GB;
+	Object.assign(disk, { free: 10 * GB, system: 10 * GB, remote: false });
 	mkdirSync(dir);
 });
 
@@ -147,4 +153,27 @@ it('keeps the note of a file on a disk that is away until the file is known to b
 	put(note);
 	expect(await sweepUploads()).toBe(0);
 	expect(readdirSync(notes)).toEqual([]);
+});
+
+// review 2026-12-25: an upload to a remote disk waits on the system disk until it is sent on, and
+// only the remote disk was looked at
+it('watches the system disk too while a file goes to a remote disk', async () => {
+	disk.remote = true;
+	const { uploadId } = await begin('a', 3000);
+	await call('Chunk', { uploadId, data: data(1000) });
+	// the size of the file is not held there: it is emptied while the upload runs
+	expect(holds.on('8:2')).toBe(0);
+	disk.system = 0.9 * GB;
+	await new Promise((r) => setTimeout(r, 220));
+	await expect(call('Chunk', { uploadId, data: data(1000) })).rejects.toMatchObject({
+		code: 'no_space'
+	});
+	expect(readdirSync(dir)).toEqual([]);
+	expect(holds.on('8:1')).toBe(0);
+	// and none begins below the reserve
+	await expect(begin('b', 10)).rejects.toMatchObject({ code: 'no_space' });
+	expect(readdirSync(dir)).toEqual([]);
+	disk.remote = false;
+	const { uploadId: own } = await begin('c', 10);
+	await call('End', { uploadId: own, abort: true });
 });

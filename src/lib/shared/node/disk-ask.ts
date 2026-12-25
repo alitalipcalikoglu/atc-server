@@ -23,7 +23,7 @@ export type DiskAnswer = {
 	disk?: string;
 };
 /**
- * Rejects with ENOENT for a path that is not there; null when the disk does not answer. `fresh`: not
+ * Rejects with ENOENT (or ENOTDIR) for a path that is not there; null when the disk does not answer. `fresh`: not
  * an answer to a question that was asked before this one.
  */
 export type DiskAsk = (path: string, fresh?: boolean) => Promise<DiskAnswer | null>;
@@ -86,7 +86,17 @@ const byProcess = (path: string, ms: number): Promise<DiskAnswer> =>
 					.split(' ')
 					.map(Number);
 				if (!e && bsize) done({ blocks: blocks, bavail, bfree, bsize, files, ffree });
-				else fail(new Error(err || 'stat failed'));
+				else
+					fail(
+						Object.assign(new Error(err || 'stat failed'), {
+							// the same names as a `statfs` that failed: "not there" is told from "cannot say"
+							code: /No such file or directory/.test(err)
+								? 'ENOENT'
+								: /Not a directory/.test(err)
+									? 'ENOTDIR'
+									: 'EIO'
+						})
+					);
 			}
 		);
 	});
@@ -245,11 +255,17 @@ export function diskAsker({
 		return once(`here ${path}`, question, fresh);
 	};
 }
-const pick = ({ blocks, bavail, bfree, bsize }: DiskAnswer): DiskAnswer => ({
+/**
+ * What `statfs` says without the rest of it. Review 2026-12-25: the file entries were left out here,
+ * so the guard never saw a local disk run out of them.
+ */
+const pick = ({ blocks, bavail, bfree, bsize, files, ffree }: DiskAnswer): DiskAnswer => ({
 	blocks,
 	bavail,
 	bfree,
-	bsize
+	bsize,
+	files,
+	ffree
 });
 
 /** The one of this process. */

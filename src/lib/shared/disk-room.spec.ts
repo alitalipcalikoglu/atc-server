@@ -10,7 +10,7 @@ import {
 	roomsAt,
 	type Hold
 } from './disk-room.js';
-import type { DiskAsk } from './node/disk-ask.js';
+import { diskAsker, parseMounts, type DiskAsk } from './node/disk-ask.js';
 
 const GB = 1024 ** 3;
 const gone = Object.assign(new Error('no'), { code: 'ENOENT' });
@@ -107,4 +107,56 @@ it('does not count on what others wrote while the disk was asked', async () => {
 	expect(isShort(await holds.ask(['/srv/b'], 5 * GB, slow))).toBe(true);
 	first.end();
 	expect(isShort(await holds.ask(['/srv/b'], 5 * GB, s))).toBe(false);
+});
+
+const mounts = () => Promise.resolve(parseMounts('25 1 8:2 / / rw - ext4 /dev/sda2 rw'));
+const roomy = { blocks: 40 * GB, bavail: 30 * GB, bfree: 30 * GB, bsize: 1 };
+
+// review 2026-12-25: the tests above hand the entries to the guard themselves; the way every local
+// disk is measured dropped them, so the guard never saw them
+it('sees the file entries of a disk through the measurement itself', async () => {
+	const ask = diskAsker({
+		mounts,
+		real: (p) => Promise.resolve(p),
+		local: () => Promise.resolve({ ...roomy, files: 1_000_000, ffree: 10_000 })
+	});
+	expect(await roomAt('/srv/x', ask)).toMatchObject({ tight: 'inodes' });
+	expect(isShort(await new Holds().ask(['/srv/x'], 0, ask))).toBe(true);
+	// a real disk that counts entries says how many
+	const real = await diskAsker()('/');
+	expect(real).toHaveProperty('files');
+	expect(real).toHaveProperty('ffree');
+});
+
+// review 2026-12-25: any error sent the question to the parent folder, which may be another disk
+it.each(['EIO', 'EACCES', 'ESTALE'])('does not answer from the parent after %s', async (code) => {
+	const ask = ((path: string) =>
+		path === '/mnt/x'
+			? Promise.reject(Object.assign(new Error(code), { code }))
+			: Promise.resolve(roomy)) as DiskAsk;
+	expect(await roomAt('/mnt/x', ask)).toBeNull();
+	expect(await roomAt('/mnt', ask)).toMatchObject({ free: 30 * GB });
+});
+
+it('tells a path that is not there from one that fails when a process asks', async () => {
+	const { mkdtemp, rm } = await import('node:fs/promises');
+	const { join } = await import('node:path');
+	const { tmpdir } = await import('node:os');
+	const dir = await mkdtemp(join(tmpdir(), 'atc-room-'));
+	try {
+		// a network disk's top is asked by a process; here the question itself is what is tried
+		const never = () => new Promise<never>(() => undefined);
+		const ask = diskAsker({
+			mounts,
+			real: (p) => Promise.resolve(p),
+			local: never,
+			answerMs: 2000
+		});
+		// both threads wait for a dead disk: the third question goes to `stat -f`
+		void ask('/a');
+		void ask('/b');
+		expect(await roomAt(join(dir, 'not', 'there'), ask)).toMatchObject({ disk: '8:2' });
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });

@@ -81,6 +81,12 @@ export const settingSchemas = {
 		boot: z.string().max(64),
 		counts: z.record(z.string().max(80), z.number().int().nonnegative())
 	}),
+	/** The VPN's rules still have to be set again after an undone change (security-undone.ts). */
+	vpn_reapply: z.object({
+		since: z.string(),
+		tries: z.number().int().nonnegative(),
+		nextAt: z.string()
+	}),
 	/** The last end of the panel and of the agent that nobody asked for. */
 	unit_ends: z.partialRecord(
 		z.enum(['panel', 'agent']),

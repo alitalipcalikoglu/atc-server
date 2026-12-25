@@ -2,25 +2,36 @@
 // back (shared/undo.ts): the agent's timer did that without the panel, which may not even have been
 // reachable. Said once to the administrators; and what the panel keeps in step with those settings
 // (the ports the VPN closes) is set again, for the port SSH is on now and the rules that came back.
+// That it has to be is written down before the agent forgets the undone change, and stays until the
+// rules are known to stand: a try that failed was only a line in the log (review 2026-12-25).
 import { ackUndone } from '#lib/server/security.js';
 import { invalidateFindings } from '#lib/server/security-view.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { log } from '#lib/server/log.js';
-import { notify } from '#lib/server/notify/events.js';
+import { errMessage } from '#lib/shared/error-message.js';
+import { fire, notify, resolve } from '#lib/server/notify/events.js';
+import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import { say } from '#lib/server/notify/text.js';
-import { applyVpn } from '#lib/server/vpn/apply.js';
+import { applyVpnChecked } from '#lib/server/vpn/apply.js';
 import { getVpn } from '#lib/server/vpn/store.js';
 import type { Undone } from '#lib/shared/undo.js';
 
 type Deps = {
 	db?: Db;
-	/** Sets what the VPN closes again; tests give their own. */
-	reapply?: () => Promise<unknown>;
+	now?: Date;
 	ack?: (area: Undone['area']) => Promise<unknown>;
 };
 
 export async function tellUndone(list: readonly Undone[], deps: Deps = {}): Promise<void> {
 	const db = deps.db ?? getDb();
+	if (list.length === 0) return;
+	const now = deps.now ?? new Date();
+	if (getVpn(db))
+		setSetting(
+			'vpn_reapply',
+			{ since: now.toISOString(), tries: 0, nextAt: now.toISOString() },
+			db
+		);
 	const ack = deps.ack ?? ((area) => ackUndone(area));
 	for (const u of list) {
 		notify(
@@ -39,10 +50,55 @@ export async function tellUndone(list: readonly Undone[], deps: Deps = {}): Prom
 			log.warn({ err, area: u.area }, 'the agent was not told that the undone change was announced')
 		);
 	}
-	if (list.length === 0) return;
 	invalidateFindings();
-	if (deps.reapply ?? getVpn(db))
-		await (deps.reapply ?? applyVpn)().catch((err: unknown) =>
-			log.error({ err }, 'the VPN rules were not set again after a change was undone')
-		);
+	await reapplyVpn({ db, now });
+}
+
+const REAPPLY_MAX_MS = 30 * 60_000;
+let applying = false;
+/**
+ * Sets the VPN's rules again when that is still owed: at once, then after 1, 2, 4… minutes, at most
+ * half an hour. An alert stands from the first failure until they are in place. Asked every minute.
+ */
+export async function reapplyVpn({
+	db = getDb(),
+	now = new Date()
+}: { db?: Db; now?: Date } = {}): Promise<void> {
+	const owed = getSetting('vpn_reapply', db);
+	if (!owed || applying || Date.parse(owed.nextAt) > now.getTime()) return;
+	applying = true;
+	let error: string | null = null;
+	try {
+		// removed meanwhile: there are no rules to set
+		if (getVpn(db)) await applyVpnChecked(db);
+	} catch (err) {
+		log.error({ err }, 'the VPN rules were not set again after a change was undone');
+		error = errMessage(err);
+	} finally {
+		applying = false;
+	}
+	// another change was undone while this ran: that one is still owed
+	const still = getSetting('vpn_reapply', db);
+	if (still?.since !== owed.since) return;
+	if (error === null) {
+		deleteSetting('vpn_reapply', db);
+		resolve('security.undone', 'vpn', { title: say('vpn_reapplied') }, { db, now: () => now });
+		return;
+	}
+	const wait = Math.min(60_000 * 2 ** Math.min(owed.tries, 10), REAPPLY_MAX_MS);
+	setSetting(
+		'vpn_reapply',
+		{ ...owed, tries: owed.tries + 1, nextAt: new Date(now.getTime() + wait).toISOString() },
+		db
+	);
+	fire(
+		'security.undone',
+		'vpn',
+		{
+			severity: 'critical',
+			title: say('vpn_not_reapplied'),
+			body: say('vpn_not_reapplied_body', { error })
+		},
+		{ db, now: () => now }
+	);
 }

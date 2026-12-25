@@ -6,7 +6,7 @@ vi.mock('#lib/server/agent/client.js', () => ({ agent: fakeAgent }));
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { applyVpn, guardedContainers, startVpnApply } from './apply.js';
+import { applyVpn, applyVpnChecked, guardedContainers, startVpnApply } from './apply.js';
 import { site } from '#lib/server/db/schema.js';
 import { listSites } from '#lib/server/sites.js';
 import {
@@ -177,6 +177,24 @@ describe('a VPN change that cannot be applied', () => {
 		ops.length = 0;
 		await applyVpn(db, fakeAgent);
 		expect(ops).toEqual(['vpn.status']);
+	});
+
+	// review 2026-12-25: an apply that ended well was taken for rules that stand
+	it('asks the server whether the guards stand after an apply', async () => {
+		setup();
+		let status: object = { unguarded: [], guardsKnown: true };
+		let active = true;
+		fakeAgent.call.mockImplementation((op: string) =>
+			Promise.resolve(op === 'vpn.apply' ? { ok: true, active } : status)
+		);
+		await expect(applyVpnChecked(db, fakeAgent)).resolves.toBeUndefined();
+		status = { unguarded: [{ port: 8080, proto: 'tcp' }], guardsKnown: true };
+		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('8080/tcp');
+		status = { unguarded: [], guardsKnown: false };
+		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow();
+		status = { unguarded: [], guardsKnown: true };
+		active = false;
+		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('WireGuard');
 	});
 
 	// stopped or failed half way, the server kept half of the new state

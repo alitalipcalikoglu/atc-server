@@ -17,15 +17,16 @@ vi.mock('#lib/server/vpn/store.js', () => ({
 	listRules: () => []
 }));
 vi.mock('#lib/server/vpn/apply.js', () => ({
-	applyVpn: () => {
+	applyVpnChecked: () => {
 		vpn.applied++;
 		return vpn.fails ? Promise.reject(new Error('the agent is busy')) : Promise.resolve(true);
 	}
 }));
 
 import { createDb, runMigrations } from './db/index.js';
-import { recentEvents } from './notify/events.js';
-import { tellUndone } from './security-undone.js';
+import { isOpen, recentEvents } from './notify/events.js';
+import { getSetting } from './settings.js';
+import { reapplyVpn, tellUndone } from './security-undone.js';
 import { sampleSelf } from './self.js';
 
 const at = '2026-12-23T20:10:00.000Z';
@@ -91,8 +92,35 @@ describe('a change nobody kept', () => {
 				ack: () => Promise.reject(new Error('the agent does not answer'))
 			})
 		).resolves.toBeUndefined();
-		expect(recentEvents(10, db)).toHaveLength(1);
+		expect(recentEvents(10, db).filter((e) => e.key === 'ssh')).toHaveLength(1);
 		expect(vpn.applied).toBe(1);
+	});
+
+	// review 2026-12-25: the agent forgot the undone change before the rules stood, and a failure was
+	// a line in the log: the ports the VPN closes could stay open for good
+	it('keeps trying the rules of the VPN until they stand, across a restart too', async () => {
+		const db = fresh();
+		vpn.set = true;
+		vpn.fails = true;
+		const t0 = Date.parse(at);
+		const minute = (n: number) => new Date(t0 + n * 60_000);
+		// written down before the agent is told
+		const ack = () => {
+			expect(getSetting('vpn_reapply', db)).toBeTruthy();
+			return Promise.resolve();
+		};
+		await tellUndone([{ area: 'firewall', at, ok: true }], { db, ack, now: minute(0) });
+		expect(isOpen('security.undone', 'vpn', db)).toBe(true);
+		for (const n of [1, 2, 3, 4]) await reapplyVpn({ db, now: minute(n) });
+		// at once, after one minute, and two minutes after that
+		expect(vpn.applied).toBe(3);
+		vpn.fails = false;
+		await reapplyVpn({ db, now: minute(60) });
+		expect(vpn.applied).toBe(4);
+		expect(getSetting('vpn_reapply', db)).toBeUndefined();
+		expect(isOpen('security.undone', 'vpn', db)).toBe(false);
+		await reapplyVpn({ db, now: minute(61) });
+		expect(vpn.applied).toBe(4);
 	});
 
 	it('reaches the panel with the answer the agent gives every minute', async () => {

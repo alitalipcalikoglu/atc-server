@@ -1,6 +1,7 @@
 # The phone tests in WebKit, the engine of every browser on an iPhone: the layout sweep, the layout
 # and header suites, the installable app and every test tagged `@phone`. On a change of the pages or
-# their tests, once a week, and by hand. It holds no release: what it finds is fixed in the next one.
+# their tests, on a new version, once a week, and by hand. A release is signed only when it passed for
+# the commit (release.yml): 1.62.29 went out with two failed tests here.
 name: WebKit
 on:
   push:
@@ -10,6 +11,8 @@ on:
       - 'e2e/**'
       - 'messages/**'
       - 'playwright.config.ts'
+      # a new version: the release waits for this run
+      - 'package.json'
       - '.github/workflows/webkit.yml'
   schedule:
     - cron: '41 4 * * 1'

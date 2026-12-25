@@ -38,6 +38,16 @@ export async function uploadCaches(
 		: [];
 }
 
+/** Why nothing more goes into the folder where uploads wait: its disk is below the reserve. */
+export async function cachesShort(
+	caches: readonly string[],
+	ask?: DiskAsk
+): Promise<AgentError | null> {
+	if (caches.length === 0) return null;
+	const short = new Holds().take(await roomsAt(caches, ask, true), 0);
+	return isShort(short) ? noSpace(short) : null;
+}
+
 type Target = {
 	paths: string[];
 	/** What it will write, when that is known before. */
@@ -228,11 +238,6 @@ export async function guardDisk<N extends OpName>(
 	// watched, and refused below its reserve, but the size of the work is not held on it: the
 	// folder is emptied while the work runs, as fast as the link uploads
 	const beside = (await uploadCaches(paths, remote)).filter((c) => !paths.includes(c));
-	const besideShort = async (): Promise<AgentError | null> => {
-		if (beside.length === 0) return null;
-		const short = new Holds().take(await roomsAt(beside, ask, true), 0);
-		return isShort(short) ? noSpace(short) : null;
-	};
 	let hold: Hold | null = null;
 	let full: AgentError | null = null;
 	let ended = false;
@@ -262,7 +267,7 @@ export async function guardDisk<N extends OpName>(
 			if (target.soft) return NONE;
 			throw noSpace(taken);
 		}
-		const short = await besideShort();
+		const short = await cachesShort(beside, ask);
 		if (short) {
 			taken.end();
 			if (target.soft) return NONE;
@@ -280,7 +285,7 @@ export async function guardDisk<N extends OpName>(
 		room: async (bytes) => {
 			const taken = await held.ask(paths, bytes, ask);
 			if (isShort(taken)) throw noSpace(taken);
-			const short = await besideShort();
+			const short = await cachesShort(beside, ask);
 			if (short) {
 				taken.end();
 				throw short;

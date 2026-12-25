@@ -1,7 +1,7 @@
 # A pushed version tag becomes a GitHub release: the archive and install.sh are published here, each
 # with its SHA-256 and signed with the release key, which lives only in the secrets of this
 # repository's `release` environment, open to version tags alone (made by scripts/release-key.mjs). install.sh and the panel's self-update
-# install nothing without both. Only a commit of main whose CI run passed in full is signed: a tag on
+# install nothing without both. Only a commit of main whose CI and WebKit runs passed in full is signed: a tag on
 # anything else stops here.
 name: release
 
@@ -32,16 +32,26 @@ jobs:
       - name: CI passed for the commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-passed.sh "$GITHUB_SHA" 90
+        run: |
+          scripts/ci-passed.sh "$GITHUB_SHA" 90
+          # the phone tests in the engine of the iPhone
+          scripts/ci-passed.sh "$GITHUB_SHA" 60 webkit.yml
       - name: Version and notes
         id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           v=$(node -p "require('./package.json').version")
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match package.json $v"; exit 1; }
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
           awk -v v="$v" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG.md | tail -n +2 > "$RUNNER_TEMP/notes.md"
-          # os-matrix.yml writes the outcome here when it is over
-          printf '\nUzun testler: sürüyor (beş işletim sisteminde kurulum, 1 GB bellekle bir saat yük)\n' >> "$RUNNER_TEMP/notes.md"
+          # os-matrix.yml writes the outcome here when it is over; switched off, it never would
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/os-matrix.yml" --jq .state)" = active ]; then
+            long='sürüyor (beş işletim sisteminde kurulum, 1 GB bellekle bir saat yük, arm64 üzerinde gerçek testler)'
+          else
+            long='bu sürümde çalıştırılmadı'
+          fi
+          printf '\nUzun testler: %s\n' "$long" >> "$RUNNER_TEMP/notes.md"
           echo "version=$v" >> "$GITHUB_OUTPUT"
       - name: Archive
         run: |

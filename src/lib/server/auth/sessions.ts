@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { sameNetwork } from '../security/network.js';
@@ -40,15 +40,21 @@ export const sessionMax = (database: DbOrTx = getDb()): number =>
 const expiryAfter = (from: number, days: SessionDays): Date =>
 	days === 0 ? NEVER : new Date(from + days * DAY_MS);
 
-/** Applies to the sessions that are open too, counted from their last use. */
-export function setSessionDays(days: SessionDays, database: Db = getDb()): void {
-	setSetting('session_days', days, database);
-	for (const s of database.select().from(session).all())
-		database
-			.update(session)
-			.set({ expiresAt: expiryAfter(Date.parse(s.lastSeenAt), days).toISOString() })
-			.where(eq(session.id, s.id))
-			.run();
+/**
+ * Applies to the sessions that are open too, counted from their last use. One that had ended goes
+ * first: its row waits for the nightly clean-up, and a longer time opened it again (review
+ * 2026-12-25).
+ */
+export function setSessionDays(days: SessionDays, database: Db = getDb(), now = Date.now()): void {
+	database.transaction((tx) => {
+		pruneExpiredSessions(tx, now);
+		setSetting('session_days', days, tx);
+		for (const s of tx.select().from(session).all())
+			tx.update(session)
+				.set({ expiresAt: expiryAfter(Date.parse(s.lastSeenAt), days).toISOString() })
+				.where(eq(session.id, s.id))
+				.run();
+	});
 }
 
 /** Whether the session is still open; unlike `validateSession` this does not count as a use. */
@@ -213,7 +219,7 @@ export function openedElsewhere(
 }
 
 /** Every session ends: the panel moved from plain http to HTTPS, where none of them was opened. */
-export function endAllSessions(database: Db = getDb()): number {
+export function endAllSessions(database: DbOrTx = getDb()): number {
 	return database.delete(session).run().changes;
 }
 
@@ -224,10 +230,13 @@ export function endAllSessions(database: Db = getDb()): number {
  * (review 2026-12-24: only the page ended them), a restored configuration. Answers how many ended.
  */
 export function sessionsFollowScheme(secure: boolean, database: Db = getDb()): number {
-	const before = getSetting('sessions_secure', database);
-	if (before === secure) return 0;
-	setSetting('sessions_secure', secure, database);
-	return before === false && secure ? endAllSessions(database) : 0;
+	// written together: a stop between the two left the sessions open and nothing to end them by
+	return database.transaction((tx) => {
+		const before = getSetting('sessions_secure', tx);
+		if (before === secure) return 0;
+		setSetting('sessions_secure', secure, tx);
+		return before === false && secure ? endAllSessions(tx) : 0;
+	});
 }
 
 export function deleteSession(id: string, database: Db = getDb()): void {
@@ -265,10 +274,10 @@ export function listSessions(userId: number, database: Db = getDb()): SessionInf
 }
 
 /** Sessions past their end, taken out each night; returns how many. They opened nothing any more. */
-export function pruneExpiredSessions(database: Db = getDb(), now = Date.now()): number {
+export function pruneExpiredSessions(database: DbOrTx = getDb(), now = Date.now()): number {
 	return database
 		.delete(session)
-		.where(lt(session.expiresAt, new Date(now).toISOString()))
+		.where(lte(session.expiresAt, new Date(now).toISOString()))
 		.run().changes;
 }
 

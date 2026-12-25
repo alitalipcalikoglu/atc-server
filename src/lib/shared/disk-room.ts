@@ -47,14 +47,21 @@ export const reserveOf = (total: number): number =>
 /** Below this running work is stopped. */
 export const floorOf = (total: number): number => reserveOf(total) / 2;
 
-/** The disk `path` lies on, or will; null when nobody can tell (not allowed, no answer). */
+const notThere = (e: unknown): boolean =>
+	['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException | null)?.code ?? '');
+
+/**
+ * The disk `path` lies on, or will; null when nobody can tell (not allowed, no answer). Only a path
+ * that is not there is asked about by its parent: after any other error the parent may lie on
+ * another disk, whose room says nothing (review 2026-12-25).
+ */
 export async function roomAt(
 	path: string,
 	ask: DiskAsk = askDisk,
 	fresh = false
 ): Promise<Room | null> {
 	for (let at = path; ; at = dirname(at)) {
-		const s = await ask(at, fresh).catch(() => 'gone' as const);
+		const s = await ask(at, fresh).catch((e: unknown) => (notThere(e) ? ('gone' as const) : null));
 		if (s === null) return null;
 		// a pseudo file system counts no blocks
 		if (s !== 'gone')

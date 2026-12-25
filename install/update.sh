@@ -132,13 +132,15 @@ RELEASE_BYTES=943718400
 
 # The first of the disks with less than its reserve (or `floor`: half of it) and <bytes> more, as
 # "<path> <free MB> <needed MB>"; fails when all have it. One that does not answer is passed over.
+# Free is the worse of bytes and file entries (inodes), as in src/lib/shared/disk-room.ts: a release
+# is tens of thousands of small files. "inodes" is added when the entries are what is short.
 disk_short() { # disk_short <reserve|floor> <bytes> <path>...
-	local kind="$1" more="$2" path at avail blocks size total keep
+	local kind="$1" more="$2" path at avail blocks size files ffree total free entries keep tight
 	shift 2
 	for path in "$@"; do
 		at="$path"
 		while [ ! -e "$at" ] && [ "$at" != / ]; do at="$(dirname "$at")"; done
-		read -r avail blocks size < <(timeout -s KILL 5 stat -f -c '%a %b %S' -- "$at" 2>/dev/null) || continue
+		read -r avail blocks size files ffree < <(timeout -s KILL 5 stat -f -c '%a %b %S %c %d' -- "$at" 2>/dev/null) || continue
 		total=$((blocks * size))
 		[ "$total" -gt 0 ] || continue
 		keep=$((total / 20))
@@ -146,8 +148,14 @@ disk_short() { # disk_short <reserve|floor> <bytes> <path>...
 		[ "$keep" -le 3221225472 ] || keep=3221225472
 		[ "$keep" -le $((total / 10)) ] || keep=$((total / 10))
 		[ "$kind" = reserve ] || keep=$((keep / 2))
-		if [ $((avail * size)) -lt $((keep + more)) ]; then
-			echo "$path $((avail * size / 1000000)) $(((keep + more) / 1000000))"
+		free=$((avail * size)) tight=""
+		# a file system that counts no entries says 0; bytes per entry first, the product would overflow
+		if [ "${files:-0}" -gt 0 ] && [ "$total" -ge "$files" ]; then
+			entries=$((total / files * ${ffree:-0}))
+			[ "$entries" -ge "$free" ] || { free=$entries; tight=" inodes"; }
+		fi
+		if [ "$free" -lt $((keep + more)) ]; then
+			echo "$path $((free / 1000000)) $(((keep + more) / 1000000))$tight"
 			return 0
 		fi
 	done
@@ -511,7 +519,9 @@ DISKS="$APP_DIR
 /var/backups/atc-server
 $(dirname "$DB")
 /root"
-no_room() { # no_room <path> <free MB> <needed MB>
+no_room() { # no_room <path> <free MB> <needed MB> [inodes]
+	[ "${4:-}" != inodes ] ||
+		fail "diskte dosya düğümü (inode) kalmamak üzere ($1); çok sayıda küçük dosya tutan klasörleri silin; etkin sürüm değişmedi"
 	fail "diskte yer yok ($1): $2 MB boş, $3 MB gerekiyor; etkin sürüm değişmedi"
 }
 # before each release that is built: a walk over several takes the room several times

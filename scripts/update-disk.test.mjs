@@ -14,7 +14,7 @@ const GB = 1024 ** 3;
 
 /**
  * Runs `body` with update.sh's functions and a `stat` that answers for the disks: 40 GB each, the
- * free bytes from the file `$1/free` (a disk named *dead* does not answer).
+ * free bytes from the file `$1/free` (a disk named *dead* does not answer), `$ENTRIES` (all and free file entries).
  */
 const sh = (dir, free, body) =>
 	execFileSync(
@@ -23,7 +23,7 @@ const sh = (dir, free, body) =>
 			'-c',
 			`ATC_UPDATE_LIB=1 . "$0"
 			timeout() { shift 3; if [ "$1" = stat ]; then case "$6" in *dead*) return 137 ;; esac
-				echo "$(cat "$D/free") ${40 * GB} 1"; fi; }
+				echo "$(cat "$D/free") ${40 * GB} 1 \${ENTRIES:-}"; fi; }
 			D="$1"; echo ${free} > "$D/free"
 			${body}`,
 			join(root, 'install/update.sh'),
@@ -52,6 +52,23 @@ test(
 		assert.equal(short(GB - 1, 'floor', 0), '/opt 1073 1073');
 		mkdirDead(dir);
 		assert.equal(short(0, 'reserve', 0, `${dir}/dead`), 'room');
+	})
+);
+
+// review 2026-12-25: only bytes were counted, and a release is tens of thousands of small files
+test(
+	'counts the file entries of a disk as well as its bytes',
+	inDir((dir) => {
+		const short = (entries, kind = 'reserve') =>
+			sh(dir, 30 * GB, `ENTRIES="${entries}"; disk_short ${kind} 0 /opt || echo room`);
+		assert.match(short('2621440 26214'), /^\/opt 429 2147 inodes$/);
+		assert.match(short('2621440 26214', 'floor'), / inodes$/);
+		assert.equal(short('2621440 2000000'), 'room');
+		// a file system that counts none, and one that says nothing
+		assert.equal(short('0 0'), 'room');
+		assert.equal(short(''), 'room');
+		// large numbers do not run over
+		assert.equal(short('4000000000 3900000000'), 'room');
 	})
 );
 const mkdirDead = (dir) => execFileSync('mkdir', ['-p', join(dir, 'dead')]);

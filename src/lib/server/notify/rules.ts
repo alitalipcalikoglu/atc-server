@@ -38,6 +38,7 @@ import {
 	repeatOpen,
 	resolve,
 	resolveMissing,
+	tellDamagedFilters,
 	notify,
 	type NotifyRules
 } from '#lib/server/notify/events.js';
@@ -845,7 +846,15 @@ function startTimedRules(): void {
 		LIGHT
 	);
 	schedule('notify.heartbeat', '* * * * *', () => beat(), LIGHT);
-	schedule('notify.repeat', '*/5 * * * *', () => Promise.resolve(repeatOpen()), LIGHT);
+	schedule(
+		'notify.repeat',
+		'*/5 * * * *',
+		() => {
+			tellDamagedFilters();
+			return Promise.resolve(repeatOpen());
+		},
+		LIGHT
+	);
 	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn(), LIGHT);
 	schedule(
 		'rules.remote-disks',
