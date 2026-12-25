@@ -5,6 +5,7 @@
 //     a compose file in it (…/blob/<branch>/deploy/compose.yaml);
 //   - a compose file at any HTTPS address.
 // Every request goes through the SSRF-checked fetch: HTTPS, public addresses, no redirects.
+import { errMessage } from '#lib/shared/error-message.js';
 import { createHash } from 'node:crypto';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 
@@ -137,7 +138,7 @@ async function reach(get: Get, url: string, max: number) {
 	try {
 		return await get(url, max);
 	} catch (e) {
-		throw new SourceFetchError('unreachable', e instanceof Error ? e.message : String(e));
+		throw new SourceFetchError('unreachable', errMessage(e));
 	}
 }
 

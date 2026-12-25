@@ -12,7 +12,6 @@ import { config } from '#lib/server/config.js';
 import { currentSiteRelease } from '#lib/server/site-deploy.js';
 import { dirname } from 'node:path';
 import { fake } from '#lib/server/fake.js';
-import { fakeAgent } from '#lib/server/backup-fake.js';
 import {
 	getRepo,
 	isDefaultRepo,
@@ -42,7 +41,8 @@ export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
 /** Hooks other modules (notifications) attach to. */
 export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
 
-export const agentOf = (deps: { agent?: AgentLike }) => agentOr(fakeAgent, deps.agent);
+const standIn = () => import('#lib/server/backup-fake.js').then((f) => f.fakeAgent);
+export const agentOf = (deps: { agent?: AgentLike }) => agentOr(standIn, deps.agent);
 
 // ---- settings ----------------------------------------------------------------------------------
 /** Forgets the connection; what is stored in the repository stays there. */

@@ -11,6 +11,7 @@ import {
 	knewOldName,
 	listSessions,
 	openedElsewhere,
+	pruneExpiredSessions,
 	revokeOtherSessions,
 	SESSION_TOUCH_MS,
 	sessionCookieName,
@@ -59,6 +60,16 @@ describe('sessions', () => {
 		expect(listSessions(userId, db)).toHaveLength(5);
 		expect(validateSession(tokens[0], db)).toBeNull();
 		expect(validateSession(tokens[5], db)).not.toBeNull();
+	});
+
+	it('drops the sessions past their end and leaves the others', () => {
+		const old = createSession(userId, {}, db, Date.now() - 2 * SESSION_TTL_MS);
+		const live = createSession(userId, {}, db);
+		expect(pruneExpiredSessions(db)).toBe(1);
+		const left = db.select().from(session).all();
+		expect(left.map((r) => r.id)).toEqual([hashToken(live.token)]);
+		expect(left.map((r) => r.id)).not.toContain(hashToken(old.token));
+		expect(pruneExpiredSessions(db)).toBe(0);
 	});
 
 	it('keeps as many sessions as the setting says', () => {

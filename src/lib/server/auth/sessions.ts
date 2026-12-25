@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lt, ne } from 'drizzle-orm';
-import { getDb, type Db } from '../db/index.js';
+import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { sameNetwork } from '../security/network.js';
 import { getSetting, setSetting } from '../settings.js';
@@ -30,11 +30,11 @@ export function knewOldName(createdAt: string, database: Db = getDb()): boolean 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NEVER = new Date('9999-12-31T00:00:00.000Z');
 
-export const sessionDays = (database: Db = getDb()): SessionDays =>
+export const sessionDays = (database: DbOrTx = getDb()): SessionDays =>
 	getSetting('session_days', database) ?? DEFAULT_SESSION_DAYS;
 
 /** Sign-ins one user can have open at once. */
-export const sessionMax = (database: Db = getDb()): number =>
+export const sessionMax = (database: DbOrTx = getDb()): number =>
 	getSetting('session_max', database) ?? SESSION_MAX.default;
 
 const expiryAfter = (from: number, days: SessionDays): Date =>
@@ -108,7 +108,7 @@ export interface NewSession {
 export function createSession(
 	userId: number,
 	meta: { ip?: string; userAgent?: string },
-	database: Db = getDb(),
+	database: DbOrTx = getDb(),
 	now = Date.now()
 ): NewSession {
 	const token = randomBytes(32).toString('base64url');
@@ -264,11 +264,12 @@ export function listSessions(userId: number, database: Db = getDb()): SessionInf
 		.all();
 }
 
-export function pruneExpiredSessions(database: Db = getDb(), now = Date.now()): void {
-	database
+/** Sessions past their end, taken out each night; returns how many. They opened nothing any more. */
+export function pruneExpiredSessions(database: Db = getDb(), now = Date.now()): number {
+	return database
 		.delete(session)
 		.where(lt(session.expiresAt, new Date(now).toISOString()))
-		.run();
+		.run().changes;
 }
 
 /** Whether the sensitive-action guard is satisfied. Every session is opened with password and

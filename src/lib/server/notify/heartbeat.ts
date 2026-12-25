@@ -2,6 +2,7 @@
 // (healthchecks.io, Better Stack, Uptime Kuma…). When the server or the panel stops, the calls stop
 // and that service says so, which nothing on this server could. The address carries the secret of
 // the check, so it is kept encrypted and never shown again.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -29,7 +30,7 @@ async function call(url: string): Promise<string | null> {
 		const res = await safeFetch(url, { method: 'GET', timeoutMs: 10_000 });
 		return res.status >= 200 && res.status < 300 ? null : `HTTP ${res.status}`;
 	} catch (e) {
-		return e instanceof Error ? e.message : String(e);
+		return errMessage(e);
 	}
 }
 

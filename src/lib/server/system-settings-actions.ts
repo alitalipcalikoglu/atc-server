@@ -1,5 +1,6 @@
 // Form actions of the Server › Settings tab: timezone, NTP and hostname. Each one is audited
 // as `server.<kind>` and needs a live sudo session.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { isIP } from 'node:net';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -235,7 +236,7 @@ export async function powerOffAction(event: RequestEvent): Promise<Outcome> {
 		return invalid('poweroff', m.server_settings_poweroff_denied(), {
 			password: m.server_settings_poweroff_password_wrong()
 		});
-	const user = event.locals.user!;
+	const user = signedIn(event);
 	const row = getUserById(user.id);
 	const blocked = loginByUsername.blockedFor(user.username);
 	if (blocked > 0) return invalid('poweroff', m.server_settings_poweroff_password_blocked());

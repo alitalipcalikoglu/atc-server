@@ -1,6 +1,7 @@
 // What pm2 runs for an app: the start file the user typed, or, when it is left empty, the entries of
 // an ecosystem file found in the release (pm2's own format, one process per entry) or the
 // package.json `start` script, or what the build left behind. Pure helpers are exported for tests; the resolver asks the agent.
+import { storedList } from '#lib/server/stored-list.js';
 import { dirname, posix } from 'node:path';
 import { z } from 'zod';
 import { RESERVED_ENV, type AppRow } from '#lib/server/apps.js';
@@ -350,7 +351,10 @@ export function planFromRow(
 			{
 				name: 'app',
 				script: row.script,
-				args: JSON.parse(row.args) as string[],
+				// a damaged list stops the start: without its arguments the app would run as something else
+				args: storedList(row.args, (err) => {
+					throw new Error('the arguments of the app cannot be read', { cause: err });
+				}),
 				nodeArgs: [],
 				interpreter: 'node',
 				cwd: null,

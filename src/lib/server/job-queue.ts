@@ -9,6 +9,7 @@
 // the entry as it was, and the boot starts it again: queued work runs at least once, and work cut
 // short runs again (its handler must be safe to repeat, as "deploy the newest commit" is). A handler
 // that throws keeps it, to be tried again later, up to a few times.
+import { errMessage } from '#lib/shared/error-message.js';
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -105,7 +106,7 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 		outcome = handler.start(parsed.data) ?? 'started';
 	} catch (err) {
 		const attempts = row.attempts + 1;
-		const error = err instanceof Error ? err.message : String(err);
+		const error = errMessage(err);
 		if (attempts >= QUEUE_MAX_ATTEMPTS) {
 			log.error({ err, key, attempts }, 'queued work given up after failed starts');
 			drop(key, db);

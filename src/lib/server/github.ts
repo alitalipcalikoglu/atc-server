@@ -2,6 +2,7 @@
 // deploy keys and the OAuth device flow. Every request goes through `safeFetch` (SSRF checks,
 // no redirects, capped body). Errors carry a code the UI maps to a message. Research:
 // docs/research/github.md. Under ATC_E2E_FAKE_STATS=1 a small in-memory GitHub answers instead.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
 
@@ -154,7 +155,7 @@ async function request(
 			{ hostSuffixes: ['api.github.com', 'github.com'] }
 		);
 	} catch (e) {
-		throw new GitHostError('network', e instanceof Error ? e.message : String(e));
+		throw new GitHostError('network', errMessage(e));
 	}
 }
 

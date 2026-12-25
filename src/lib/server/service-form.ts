@@ -1,4 +1,6 @@
 // The `action` form action shared by /services and /services/[name].
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { errText } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -36,7 +38,7 @@ export async function serviceActionHandler(event: RequestEvent): Promise<Service
 	const { unit: name, verb: action } = parsed.data;
 	try {
 		const result = await serviceAction(name, action);
-		audit(event.locals.user!.username, `service.${action}`, name, result, event.getClientAddress());
+		audit(signedIn(event).username, `service.${action}`, name, result, event.getClientAddress());
 		return {
 			kind: 'service',
 			ok: true,
@@ -48,10 +50,10 @@ export async function serviceActionHandler(event: RequestEvent): Promise<Service
 		};
 	} catch (err) {
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			`service.${action}.failed`,
 			name,
-			{ error: err instanceof Error ? err.message : String(err) },
+			{ error: errMessage(err) },
 			event.getClientAddress()
 		);
 		return {

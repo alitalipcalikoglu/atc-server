@@ -42,8 +42,6 @@ const resolveHost: Resolve = async (host) => {
 	}
 	return addresses;
 };
-/** Tests: what was kept is forgotten. */
-export const forgetEndpoints = (): void => kept.clear();
 
 /** What keeps devices from reaching `host` (an address or a domain), or null when nothing does. */
 export async function endpointProblem(

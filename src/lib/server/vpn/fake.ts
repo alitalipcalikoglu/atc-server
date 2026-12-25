@@ -4,11 +4,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
 type FakeVpn = { installed: boolean; applied: OpParams<'vpn.apply'> | null };
-let state: FakeVpn = { installed: false, applied: null };
-export const fakeVpnState = (): FakeVpn => state;
-export function resetFakeVpn(installed = false): void {
-	state = { installed, applied: null };
-}
+const state: FakeVpn = { installed: false, applied: null };
 
 /** A rule on this port reads as not yet guarded on Docker's path. */
 export const FAKE_UNGUARDED_PORT = 64999;

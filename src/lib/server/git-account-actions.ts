@@ -1,5 +1,7 @@
 // Form-action bodies of the "Git accounts" tab and the GitHub pieces of an app: add/check/remove an
 // account, start a device flow, register an app's deploy key in its repository.
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AppSource } from '#lib/server/apps.js';
@@ -23,7 +25,7 @@ export type GitOutcome =
 
 /** The user-facing sentence for a GitHub failure. */
 export function gitMessage(err: unknown): string {
-	if (!(err instanceof GitHostError)) return err instanceof Error ? err.message : String(err);
+	if (!(err instanceof GitHostError)) return errMessage(err);
 	switch (err.code) {
 		case 'unauthorized':
 			return m.git_error_unauthorized();
@@ -52,7 +54,7 @@ async function guarded(
 	target: string,
 	work: () => Promise<Record<string, unknown> | void> | void
 ): Promise<GitOutcome> {
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const extra = (await work()) ?? {};
 		audit(actor, `git.${kind}`, target, undefined, event.getClientAddress());
@@ -132,7 +134,7 @@ export async function deviceStartAction(event: RequestEvent): Promise<GitOutcome
 	const { clientId } = parsed.data;
 	return guarded(event, 'account.device', clientId, async () => {
 		const session = await startDeviceFlow(clientId, undefined, {
-			actor: event.locals.user!.username,
+			actor: signedIn(event).username,
 			ip: event.getClientAddress()
 		});
 		return { session };

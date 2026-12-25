@@ -1,3 +1,4 @@
+import { errMessage } from '#lib/shared/error-message.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { telegramHtml } from '#lib/server/notify/render.js';
 import type { ChannelAdapter } from './types.js';
@@ -47,24 +48,8 @@ export const telegram: ChannelAdapter<'telegram'> = {
 		} catch (e) {
 			return {
 				ok: false,
-				error: (e instanceof Error ? e.message : String(e)).replace(config.botToken, '***')
+				error: errMessage(e).replace(config.botToken, '***')
 			};
 		}
 	}
 };
-
-/** `getMe` for the "test connection" button: returns the bot username. */
-export async function telegramBotName(botToken: string): Promise<string> {
-	const res = await safeFetch(
-		`https://api.telegram.org/bot${botToken}/getMe`,
-		{ method: 'GET' },
-		{ hostSuffixes: ['api.telegram.org'] }
-	);
-	const parsed = JSON.parse(res.text) as {
-		ok: boolean;
-		result?: { username?: string };
-		description?: string;
-	};
-	if (!parsed.ok) throw new Error(parsed.description ?? `HTTP ${res.status}`);
-	return parsed.result?.username ?? 'bot';
-}

@@ -1,5 +1,6 @@
 // Form actions of the app store page. Every change is audited under `store.*`; answers and
 // generated passwords never reach the audit log.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -99,7 +100,7 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			getLocale()
 		);
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			`${AREA}.install`,
 			stack,
 			{ template: ref, version: found.template.version, site: r.site },
@@ -400,7 +401,7 @@ export async function templateCheckAction(event: RequestEvent): Promise<Outcome>
 	if (!row) return invalid('templateCheck', m.store_template_error_gone());
 	const result = await checkTemplateSource(row, undefined, sourceDeps().read);
 	audit(
-		event.locals.user!.username,
+		signedIn(event).username,
 		`${AREA}.template.check`,
 		row.id,
 		{ result },
@@ -415,7 +416,7 @@ export async function templateApplyAction(event: RequestEvent): Promise<Outcome>
 	const p = await parseForm(event.request, z.object({ id: z.string().regex(STORE_ID) }).strict());
 	const row = p.data && getOwnTemplate(p.data.id);
 	if (!row) return invalid('templateApply', m.store_template_error_gone());
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const t = applyPending(row.id);
 		audit(

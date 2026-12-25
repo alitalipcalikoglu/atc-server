@@ -1,3 +1,4 @@
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { unreadableSettings } from '#lib/server/settings.js';
 import os from 'node:os';
 import { config } from '#lib/server/config.js';
@@ -26,7 +27,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		agentUp ? systemUpdatesView() : null,
 		agentUp ? cachedFindings().catch(() => null) : null,
 		agentUp ? selfUsage() : null,
-		setupStatus(locals.user!.id, agentUp)
+		setupStatus(signedIn({ locals }).id, agentUp)
 	]);
 
 	const panelUpdate = updateAttention();
@@ -47,7 +48,7 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		backupPlan: planSummary(),
 		// whether the setup card can open Caddy's window: the agent is there to ask
 		caddy: agentUp,
-		security: twoFactorSummary(getUserById(locals.user!.id)!),
+		security: twoFactorSummary(getUserById(signedIn({ locals }).id)!),
 		install: {
 			agentUp,
 			agentSocketPath: config.AGENT_SOCKET

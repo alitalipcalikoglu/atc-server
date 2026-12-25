@@ -1,3 +1,4 @@
+import { storedList } from '#lib/server/stored-list.js';
 import { pageReads } from '#lib/server/reads.js';
 import { cacheUsage } from '#lib/server/app-caches.js';
 import { getRules } from '#lib/server/notify/events.js';
@@ -224,7 +225,7 @@ export const load: PageServerLoad = async (event) => {
 						rootDir: row.rootDir,
 						...startValues(row),
 						script: row.script,
-						args: joinArgs(JSON.parse(row.args) as string[]),
+						args: joinArgs(storedList(row.args, () => [])),
 						nodeVersion: row.nodeVersion ?? '',
 						instances: String(row.instances),
 						execMode: row.execMode,

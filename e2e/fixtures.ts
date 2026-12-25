@@ -80,7 +80,7 @@ export async function openNav(page: Page): Promise<Locator> {
 
 /** A signed-in page in its own context with a private session, so tests can change session state. */
 export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession } }>({
-	own: async ({ browser, baseURL }, use, testInfo) => {
+	own: async ({ browser, baseURL, browserName }, use, testInfo) => {
 		const { viewport, userAgent, isMobile, hasTouch, deviceScaleFactor } = testInfo.project.use;
 		const context = await browser.newContext({
 			baseURL,
@@ -89,6 +89,8 @@ export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession
 			isMobile,
 			hasTouch,
 			deviceScaleFactor,
+			// WebKit hands requests to the worker, where a test's `page.route` does not see them
+			serviceWorkers: browserName === 'webkit' ? 'block' : 'allow',
 			storageState: { cookies: [], origins: [] }
 		});
 		const session = injectSession();

@@ -3,7 +3,7 @@ import { journalStep } from '#lib/server/undo-steps.js';
 import { z } from 'zod';
 import { log } from '#lib/server/log.js';
 import { PROJECT_REPO } from '#lib/docs-links.js';
-import { getDb, type Db } from './db/index.js';
+import { getDb, type Db, type DbOrTx } from './db/index.js';
 import { setting } from './db/schema.js';
 import { CLOCKS, DATE_STYLES } from '#lib/datetime.js';
 import { DAY_TIME } from '#lib/maintenance.js';
@@ -420,7 +420,7 @@ export type SettingValue<K extends SettingKey> = z.infer<(typeof settingSchemas)
 
 export function getSetting<K extends SettingKey>(
 	key: K,
-	database: Db = getDb()
+	database: DbOrTx = getDb()
 ): SettingValue<K> | undefined {
 	const row = database.select().from(setting).where(eq(setting.key, key)).get();
 	if (!row) return undefined;
@@ -478,7 +478,7 @@ export const unreadableSettings = (database: Db = getDb()): string[] =>
 export function setSetting<K extends SettingKey>(
 	key: K,
 	value: SettingValue<K>,
-	database: Db = getDb()
+	database: DbOrTx = getDb()
 ): void {
 	const parsed = settingSchemas[key].parse(value);
 	const row = { key, value: JSON.stringify(parsed), updatedAt: new Date().toISOString() };
@@ -498,7 +498,7 @@ export function setSetting<K extends SettingKey>(
  * was, so that what the administrator had chosen is not lost to the save of a page that showed
  * the default. The setting is readable from here on.
  */
-function keepUnreadable(key: SettingKey, at: string, database: Db): void {
+function keepUnreadable(key: SettingKey, at: string, database: DbOrTx): void {
 	const old = database.select().from(setting).where(eq(setting.key, key)).get();
 	const listed = getSetting('settings_unreadable', database);
 	const wasBad = old !== undefined && !readable(key, old.value).ok;
@@ -513,6 +513,6 @@ function keepUnreadable(key: SettingKey, at: string, database: Db): void {
 	unreadSaid.delete(key);
 }
 
-export function deleteSetting(key: SettingKey, database: Db = getDb()): void {
+export function deleteSetting(key: SettingKey, database: DbOrTx = getDb()): void {
 	database.delete(setting).where(eq(setting.key, key)).run();
 }

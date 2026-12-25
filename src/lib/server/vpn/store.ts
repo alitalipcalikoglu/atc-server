@@ -3,7 +3,7 @@
 // rules.
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { vpnDevice, vpnRule } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getSetting, setSetting, deleteSetting, type SettingValue } from '#lib/server/settings.js';
@@ -15,7 +15,7 @@ export type VpnDeviceRow = typeof vpnDevice.$inferSelect;
 export type VpnRuleRow = typeof vpnRule.$inferSelect;
 export type VpnRuleKind = VpnRuleRow['kind'];
 
-export const getVpn = (db: Db = getDb()): VpnSettings | undefined => getSetting('vpn', db);
+export const getVpn = (db: DbOrTx = getDb()): VpnSettings | undefined => getSetting('vpn', db);
 export const vpnPrivateKey = (s: VpnSettings): string => decryptSecret(s.privateKeyEnc);
 export const serverAddress = (s: Pick<VpnSettings, 'subnet'>): string => hostAddress(s.subnet, 1);
 
@@ -52,7 +52,7 @@ export function forgetVpn(db: Db = getDb()): void {
 	deleteSetting('vpn', db);
 }
 
-export const listDevices = (db: Db = getDb()): VpnDeviceRow[] =>
+export const listDevices = (db: DbOrTx = getDb()): VpnDeviceRow[] =>
 	db.select().from(vpnDevice).orderBy(vpnDevice.createdAt).all();
 export const getDevice = (id: string, db: Db = getDb()): VpnDeviceRow | undefined =>
 	db.select().from(vpnDevice).where(eq(vpnDevice.id, id)).get();
@@ -116,7 +116,7 @@ export function removeDevice(id: string, db: Db = getDb()): void {
 	}
 }
 
-export const listRules = (db: Db = getDb()): VpnRuleRow[] =>
+export const listRules = (db: DbOrTx = getDb()): VpnRuleRow[] =>
 	db.select().from(vpnRule).orderBy(vpnRule.createdAt).all();
 export const getRule = (
 	kind: VpnRuleKind,

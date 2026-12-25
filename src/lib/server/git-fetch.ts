@@ -2,6 +2,7 @@
 // kept in Git LFS, which arrive as small text pointers. Neither ends a deploy when it cannot be
 // fetched: many projects never need theirs. The log says it loudly, and a build that does need them
 // fails right after with the reason above it.
+import { errMessage } from '#lib/shared/error-message.js';
 import type { AgentLike, StepRunner } from '#lib/server/deploy.js';
 import { INSPECT_STEP } from '#lib/server/start-plan.js';
 
@@ -62,7 +63,7 @@ export async function readyForLfs(
 		await agent.call('git.lfs.ensure', {}, { timeoutMs: 600_000 });
 		return true;
 	} catch (e) {
-		emit(`!! git-lfs could not be installed: ${e instanceof Error ? e.message : String(e)}`);
+		emit(`!! git-lfs could not be installed: ${errMessage(e)}`);
 		return false;
 	}
 }

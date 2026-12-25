@@ -16,7 +16,7 @@ const grown = (now: number, seen: number): number => (now >= seen ? now - seen :
 export function recordPeers(peers: readonly Peer[], db: Db = getDb()): void {
 	const byKey = new Map(peers.map((p) => [p.publicKey, p]));
 	db.transaction((tx) => {
-		for (const d of listDevices(tx as unknown as Db)) {
+		for (const d of listDevices(tx)) {
 			const p = byKey.get(d.publicKey);
 			// not on the interface (turned off): its counters start from zero when it comes back
 			const rx = p?.rx ?? 0;

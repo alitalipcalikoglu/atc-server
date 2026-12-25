@@ -35,7 +35,8 @@ import {
 	sudoAction,
 	undoChangeAction
 } from './security-actions.js';
-import { fakeSecurity, resetFakeSecurity, setFirewall } from './security.js';
+import { setFirewall } from './security.js';
+import { fakeSecurity, resetFakeSecurity } from './security-fake.js';
 import { getJob, resetJobs } from './jobs.js';
 
 function event(fields: Record<string, string> = {}) {

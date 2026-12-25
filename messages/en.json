@@ -21,8 +21,6 @@
 	"theme_label": "Theme",
 	"theme_switch_to_dark": "Switch to dark theme",
 	"theme_switch_to_light": "Switch to light theme",
-	"theme_light": "Light",
-	"theme_dark": "Dark",
 	"locale_label": "Language",
 	"locale_name_tr": "Türkçe",
 	"locale_name_en": "English",
@@ -34,7 +32,10 @@
 		{
 			"declarations": ["input cores", "local coresPlural = cores: plural"],
 			"selectors": ["coresPlural"],
-			"match": { "coresPlural=one": "{cores} core", "coresPlural=*": "{cores} cores" }
+			"match": {
+				"coresPlural=one": "{cores} core",
+				"coresPlural=*": "{cores} cores"
+			}
 		}
 	],
 	"stat_disk_hint": "{free} free of {total}",
@@ -90,14 +91,16 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} channel on.", "countPlural=*": "{count} channels on." }
+			"match": {
+				"countPlural=one": "{count} channel on.",
+				"countPlural=*": "{count} channels on."
+			}
 		}
 	],
 	"setup_notifications_desc": "Alerts are shown only in the panel.",
 	"status_ready": "Ready",
 	"status_missing": "Not found",
 	"status_error": "Error",
-	"hint_label": "Help",
 	"settings_tab_general": "General",
 	"settings_general_title": "Application",
 	"settings_general_description": "The name shown in the sidebar and in page titles.",
@@ -138,10 +141,7 @@
 		}
 	],
 	"error_form_invalid": "The form could not be submitted. Check the fields and try again.",
-	"empty_default_title": "Nothing to show",
 	"alert_error_title": "The action could not be completed",
-	"alert_success_title": "Done",
-	"toast_dismiss": "Dismiss notification",
 	"back_label": "Back",
 	"auth_username_label": "Username",
 	"auth_password_label": "Password",
@@ -292,14 +292,20 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} day", "countPlural=*": "{count} days" }
+			"match": {
+				"countPlural=one": "{count} day",
+				"countPlural=*": "{count} days"
+			}
 		}
 	],
 	"sessions_lifetime_months": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} month", "countPlural=*": "{count} months" }
+			"match": {
+				"countPlural=one": "{count} month",
+				"countPlural=*": "{count} months"
+			}
 		}
 	],
 	"sessions_lifetime_never": "No limit",
@@ -560,7 +566,10 @@
 		{
 			"declarations": ["input cores", "local coresPlural = cores: plural"],
 			"selectors": ["coresPlural"],
-			"match": { "coresPlural=one": "{cores} core", "coresPlural=*": "{cores} cores" }
+			"match": {
+				"coresPlural=one": "{cores} core",
+				"coresPlural=*": "{cores} cores"
+			}
 		}
 	],
 	"server_stat_memory": "Memory",
@@ -843,10 +852,8 @@
 	"terminal_moved": "This session is being continued in another tab or window. The shell keeps running; to continue it here pick it from the list of sessions, or open a new session.",
 	"terminal_error_prefix": "Connection error: {message}",
 	"terminal_aria": "Terminal",
-	"terminal_agent_down_desc": "The terminal runs through the root agent. No session can be opened while the agent is unreachable.",
 	"table_actions": "Actions",
 	"action_refresh": "Refresh",
-	"action_refreshing": "Refreshing…",
 	"action_apply": "Apply",
 	"services_tab_services": "Services",
 	"services_tab_processes": "Processes",
@@ -985,7 +992,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "Last {count} entry", "countPlural=*": "Last {count} entries" }
+			"match": {
+				"countPlural=one": "Last {count} entry",
+				"countPlural=*": "Last {count} entries"
+			}
 		}
 	],
 	"journal_filter_boot_help": "Entries from before the server's last boot are hidden.",
@@ -1006,7 +1016,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} entry", "countPlural=*": "{count} entries" }
+			"match": {
+				"countPlural=one": "{count} entry",
+				"countPlural=*": "{count} entries"
+			}
 		}
 	],
 	"journal_list_label": "Journal entries",
@@ -1105,7 +1118,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} item", "countPlural=*": "{count} items" }
+			"match": {
+				"countPlural=one": "{count} item",
+				"countPlural=*": "{count} items"
+			}
 		}
 	],
 	"files_open_terminal": "Open a terminal here",
@@ -1127,7 +1143,6 @@
 	"files_upload": "Upload…",
 	"files_new_folder": "New folder…",
 	"files_new_file": "New file…",
-	"files_compress": "Compress…",
 	"files_compress_selected": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1245,7 +1260,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} job running", "countPlural=*": "{count} jobs running" }
+			"match": {
+				"countPlural=one": "{count} job running",
+				"countPlural=*": "{count} jobs running"
+			}
 		}
 	],
 	"jobs_tray_title": "Background jobs",
@@ -1283,7 +1301,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} result", "countPlural=*": "{count} results" }
+			"match": {
+				"countPlural=one": "{count} result",
+				"countPlural=*": "{count} results"
+			}
 		}
 	],
 	"files_search_none": "No matching items.",
@@ -1352,7 +1373,10 @@
 		{
 			"declarations": ["input days", "local daysPlural = days: plural"],
 			"selectors": ["daysPlural"],
-			"match": { "daysPlural=one": "{days} day left", "daysPlural=*": "{days} days left" }
+			"match": {
+				"daysPlural=one": "{days} day left",
+				"daysPlural=*": "{days} days left"
+			}
 		}
 	],
 	"certs_dates": "{issuer} · {from} – {to}",
@@ -1913,7 +1937,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} new file", "countPlural=*": "{count} new files" }
+			"match": {
+				"countPlural=one": "{count} new file",
+				"countPlural=*": "{count} new files"
+			}
 		}
 	],
 	"apps_writes_unmoved": "a persistent path, but its files are still inside this release; no deploy starts until they are moved",
@@ -1929,7 +1956,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} step", "countPlural=*": "{count} steps" }
+			"match": {
+				"countPlural=one": "{count} step",
+				"countPlural=*": "{count} steps"
+			}
 		}
 	],
 	"apps_field_shared_paths": "Persistent paths",
@@ -2121,12 +2151,14 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} app", "countPlural=*": "{count} apps" }
+			"match": {
+				"countPlural=one": "{count} app",
+				"countPlural=*": "{count} apps"
+			}
 		}
 	],
 	"apps_runtime_empty_title": "No versions installed",
 	"apps_runtime_empty_desc": "Apps use the system default. You can install a version above.",
-	"apps_runtime_remove": "Remove…",
 	"apps_runtime_remove_label": "Remove {version}",
 	"apps_runtime_in_use": [
 		{
@@ -2389,7 +2421,6 @@
 	"docker_kv_created": "Created",
 	"docker_kv_started": "Last started",
 	"docker_kv_status": "Status",
-	"docker_kv_env": "Environment variables",
 	"docker_kv_mounts": "Mounts",
 	"docker_kv_networks": "Networks",
 	"docker_kv_ports": "Ports",
@@ -2422,7 +2453,6 @@
 	"docker_image_untagged": "Untagged image",
 	"docker_in_use": "In use",
 	"docker_unused": "Unused",
-	"docker_image_remove": "Delete…",
 	"docker_image_remove_label": "Delete image {name}",
 	"docker_image_remove_title": "Delete {name}?",
 	"docker_image_remove_desc": "The image is removed from the server and {size} of disk space is freed. It can be pulled again; no container uses this image.",
@@ -2509,7 +2539,6 @@
 	"docker_volumes_table": "Volume list",
 	"docker_volumes_empty_title": "No volumes",
 	"docker_volumes_empty_desc": "Volumes are listed here when containers use named volumes.",
-	"docker_volume_remove": "Delete…",
 	"docker_volume_remove_label": "Delete volume {name}",
 	"docker_volume_remove_title": "Delete {name}?",
 	"docker_volume_remove_desc": "All data in the volume is deleted for good; no container uses it. This cannot be undone.",
@@ -2886,7 +2915,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} rule", "countPlural=*": "{count} rules" }
+			"match": {
+				"countPlural=one": "{count} rule",
+				"countPlural=*": "{count} rules"
+			}
 		}
 	],
 	"security_ssh_port_value": "Port {port}",
@@ -2943,7 +2975,6 @@
 	"security_field_from_help": "Optional. An IP or CIDR (203.0.113.0/24); empty means anywhere.",
 	"security_field_comment": "Note",
 	"security_field_comment_help": "Optional, up to 60 characters.",
-	"security_rule_delete": "Delete…",
 	"security_rule_delete_label": "Delete rule {to}",
 	"security_rule_delete_title": "Delete rule {to}?",
 	"security_rule_delete_desc": "This rule and its IPv6 copy, if any, are removed: {action} · source {from}. The port closes unless another rule allows it.",
@@ -3005,7 +3036,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} key", "countPlural=*": "{count} keys" }
+			"match": {
+				"countPlural=one": "{count} key",
+				"countPlural=*": "{count} keys"
+			}
 		}
 	],
 	"security_user_menu": "Actions for {name}",
@@ -3093,7 +3127,6 @@
 	"security_key_connect_step": "Connect with this key:",
 	"security_field_key": "Public key",
 	"security_field_key_help": "The content of the file ending in .pub: one line starting with ssh-ed25519 AAAA…. The file without .pub is the private key; never paste it here or anywhere else.",
-	"security_key_remove": "Remove…",
 	"security_key_remove_label": "Remove key {fingerprint}",
 	"security_key_remove_title": "Remove this key?",
 	"security_key_remove_desc": "The key with fingerprint {fingerprint} is removed for {name}; SSH login with it stops immediately. Other keys are kept.",
@@ -3560,7 +3593,6 @@
 	"backup_pause_container": "Container",
 	"backup_pause_none": "Nothing to stop",
 	"backup_pause_none_desc": "Apps, Docker stacks and containers are listed here.",
-	"backup_pause_on": "{name} will stop for a short time during the backup.",
 	"backup_pause_off": "{name} will keep running during the backup.",
 	"backup_pause_last": "Last stop: {time}, {duration}.",
 	"backup_filter_docker": "Docker",
@@ -3600,7 +3632,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "last {count} backup", "countPlural=*": "last {count} backups" }
+			"match": {
+				"countPlural=one": "last {count} backup",
+				"countPlural=*": "last {count} backups"
+			}
 		}
 	],
 	"backup_keep_hourly": "{count} hourly",
@@ -4041,7 +4076,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} open alert", "countPlural=*": "{count} open alerts" }
+			"match": {
+				"countPlural=one": "{count} open alert",
+				"countPlural=*": "{count} open alerts"
+			}
 		}
 	],
 	"home_alerts_link": "Show open alerts",
@@ -4052,7 +4090,6 @@
 	"deps_title": "Dependencies",
 	"deps_desc": "Software the panel relies on: installed version, service state and the newest version known. For system packages the newest version is as fresh as the last package list refresh.",
 	"deps_check": "Check for updates",
-	"deps_checking": "Checking…",
 	"deps_checked": "Package lists refreshed, versions updated",
 	"deps_col_dependency": "Dependency",
 	"deps_col_version": "Version",
@@ -4140,7 +4177,10 @@
 		{
 			"declarations": ["input days", "local daysPlural = days: plural"],
 			"selectors": ["daysPlural"],
-			"match": { "daysPlural=one": "Last {days} day kept", "daysPlural=*": "Last {days} days kept" }
+			"match": {
+				"daysPlural=one": "Last {days} day kept",
+				"daysPlural=*": "Last {days} days kept"
+			}
 		}
 	],
 	"maintenance_limit_count": [
@@ -4710,7 +4750,10 @@
 		{
 			"declarations": ["input hours", "local hoursPlural = hours: plural"],
 			"selectors": ["hoursPlural"],
-			"match": { "hoursPlural=one": "Every {hours} hour", "hoursPlural=*": "Every {hours} hours" }
+			"match": {
+				"hoursPlural=one": "Every {hours} hour",
+				"hoursPlural=*": "Every {hours} hours"
+			}
 		}
 	],
 	"uptime_down_after": "Counts as not responding after",
@@ -4729,21 +4772,30 @@
 		{
 			"declarations": ["input minutes", "local minutesPlural = minutes: plural"],
 			"selectors": ["minutesPlural"],
-			"match": { "minutesPlural=one": "{minutes} minute", "minutesPlural=*": "{minutes} minutes" }
+			"match": {
+				"minutesPlural=one": "{minutes} minute",
+				"minutesPlural=*": "{minutes} minutes"
+			}
 		}
 	],
 	"uptime_delay_hours": [
 		{
 			"declarations": ["input hours", "local hoursPlural = hours: plural"],
 			"selectors": ["hoursPlural"],
-			"match": { "hoursPlural=one": "{hours} hour", "hoursPlural=*": "{hours} hours" }
+			"match": {
+				"hoursPlural=one": "{hours} hour",
+				"hoursPlural=*": "{hours} hours"
+			}
 		}
 	],
 	"uptime_delay_days": [
 		{
 			"declarations": ["input days", "local daysPlural = days: plural"],
 			"selectors": ["daysPlural"],
-			"match": { "daysPlural=one": "{days} day", "daysPlural=*": "{days} days" }
+			"match": {
+				"daysPlural=one": "{days} day",
+				"daysPlural=*": "{days} days"
+			}
 		}
 	],
 	"uptime_timeout": "Timeout",
@@ -5372,7 +5424,10 @@
 		{
 			"declarations": ["input days", "local daysPlural = days: plural"],
 			"selectors": ["daysPlural"],
-			"match": { "daysPlural=one": "{days} day", "daysPlural=*": "{days} days" }
+			"match": {
+				"daysPlural=one": "{days} day",
+				"daysPlural=*": "{days} days"
+			}
 		}
 	],
 	"api_key_ips": "Allowed addresses",
@@ -5502,8 +5557,6 @@
 	"store_col_installed": "Installed",
 	"store_col_template": "Template",
 	"store_col_category": "Category",
-	"store_col_catalog": "Catalog",
-	"store_col_fetched": "Last fetched",
 	"store_update_available": "Update: {version}",
 	"store_orphan": "Template gone from its source",
 	"store_state_running": "Running",
@@ -6250,7 +6303,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "Add {count} item", "countPlural=*": "Add {count} items" }
+			"match": {
+				"countPlural=one": "Add {count} item",
+				"countPlural=*": "Add {count} items"
+			}
 		}
 	],
 	"backup_pause_added": [
@@ -6507,7 +6563,10 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} core", "countPlural=*": "{count} cores" }
+			"match": {
+				"countPlural=one": "{count} core",
+				"countPlural=*": "{count} cores"
+			}
 		}
 	],
 	"search_title": "Search",

@@ -2,9 +2,10 @@
 // again, the old file cannot be copied back. Each op handled that in its own way, and most lost
 // one of the two reasons: the caller heard "the change failed" while the server was left in a
 // third state, or heard only of the way back and never why the change failed (audit 2026-12-23).
+import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
-const text = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const text = (err: unknown): string => errMessage(err);
 
 export type NotUndone = { what: string; error: string };
 

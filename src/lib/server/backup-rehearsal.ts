@@ -3,6 +3,7 @@
 // this server is taken as a restore would take it: its parts are looked up, the copy of the panel's
 // database is read out of it and opened, and every database dump is seen not to be empty. Without
 // it the first restore anybody tried was the one that was needed (audit 2026-12-23).
+import { errMessage } from '#lib/shared/error-message.js';
 import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -111,7 +112,7 @@ export async function rehearse(
 		} catch (e) {
 			signal.throwIfAborted();
 			problems.push(
-				`the copy of the panel database cannot be read out of the backup: ${e instanceof Error ? e.message : String(e)}`
+				`the copy of the panel database cannot be read out of the backup: ${errMessage(e)}`
 			);
 		} finally {
 			rmSync(out, { force: true });

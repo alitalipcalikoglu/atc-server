@@ -1,4 +1,5 @@
 // Page actions and data of the Uptime page.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { readReason, renderText } from '#lib/server/notify/text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -80,7 +81,7 @@ type Outcome =
 
 const idOnly = z.object({ id: z.string().max(140) }).strict();
 const log = (event: RequestEvent, action: string, id: string, detail?: Record<string, unknown>) =>
-	audit(event.locals.user!.username, `uptime.${action}`, id, detail, event.getClientAddress());
+	audit(signedIn(event).username, `uptime.${action}`, id, detail, event.getClientAddress());
 
 export async function monitorSaveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);

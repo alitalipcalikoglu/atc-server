@@ -1,6 +1,7 @@
 <script lang="ts">
 	// "Add account" (GitHub, GitLab, Gitea/Forgejo): paste a personal access token, or run the OAuth device flow with the
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
+	import { errMessage } from '#lib/shared/error-message.js';
 	import { Latest } from '#lib/latest.js';
 	import { laterVisible } from '#lib/visible.js';
 	import { onDestroy } from 'svelte';
@@ -105,7 +106,7 @@
 				open = false;
 			}
 		} catch (e) {
-			pollError = e instanceof Error ? e.message : String(e);
+			pollError = errMessage(e);
 		}
 	}
 	/** An address shape, not text: the same in every language. */

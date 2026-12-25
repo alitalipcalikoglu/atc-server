@@ -3,6 +3,7 @@
 // again, whatever happened. The panel's ACME account key is made once and kept encrypted.
 // Under ATC_E2E_FAKE_STATS=1 no CA is asked: the TXT record still comes and goes at the fake
 // provider, and the certificate is a self-signed one from openssl.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { execFile } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -193,9 +194,7 @@ async function openRecord(name: string, value: string, o: IssueOptions): Promise
 	await sweepChallenges(o.provider, db, name).then(
 		(n) => n > 0 && o.emit(`Removed ${n} TXT record(s) an earlier order left at ${record}`),
 		(err: unknown) =>
-			o.emit(
-				`A TXT record of an earlier order could not be removed: ${err instanceof Error ? err.message : String(err)}`
-			)
+			o.emit(`A TXT record of an earlier order could not be removed: ${errMessage(err)}`)
 	);
 	o.emit(`Opening the TXT record ${record}`);
 	const txt = await o.provider.create(zone, { type: 'TXT', name: record, content: value });
@@ -213,9 +212,7 @@ async function closeRecord(name: string, o: IssueOptions): Promise<void> {
 		() => forget(txt.id, o.db ?? getDb()),
 		// it stays written down: removed before the next order of the name, or at the panel's start
 		(err: unknown) => {
-			o.emit(
-				`The TXT record could not be removed: ${err instanceof Error ? err.message : String(err)}`
-			);
+			o.emit(`The TXT record could not be removed: ${errMessage(err)}`);
 		}
 	);
 }

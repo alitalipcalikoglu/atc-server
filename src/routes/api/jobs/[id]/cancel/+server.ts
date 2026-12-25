@@ -1,4 +1,5 @@
 // Stops a running background job that allows it; the work undoes or leaves what its job describes.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { audit } from '#lib/server/audit.js';
@@ -10,7 +11,7 @@ export const POST: RequestHandler = (event) => {
 	const job = getJob(event.params.id);
 	if (!job || !cancelJob(job.id)) error(409, { message: 'not stoppable' });
 	audit(
-		event.locals.user!.username,
+		signedIn(event).username,
 		'jobs.cancel',
 		job.kind,
 		{ job: job.id },

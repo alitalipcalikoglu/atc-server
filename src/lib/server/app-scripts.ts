@@ -1,5 +1,6 @@
 // package.json scripts of an app's current release: listed on the Deploy tab and run on request as a
 // job (`npm run <name>` as the app user, in the release directory, with the app's environment).
+import { errMessage } from '#lib/shared/error-message.js';
 import { agent } from '#lib/server/agent/client.js';
 import { controlServing } from '#lib/server/app-runtime.js';
 import { appEnv, appSource, setReleaseCommit, type AppRow } from '#lib/server/apps.js';
@@ -58,9 +59,7 @@ export async function servePm2Requests(
 		if (want !== null) {
 			if (want === 'restart' || want === 'stop') {
 				emit(`-- ${want} requested by the script`);
-				await act(want).catch((e: unknown) =>
-					emit(`!! ${want} failed: ${e instanceof Error ? e.message : String(e)}`)
-				);
+				await act(want).catch((e: unknown) => emit(`!! ${want} failed: ${errMessage(e)}`));
 			}
 			await via.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);
 		}
@@ -81,7 +80,7 @@ async function gitEnvFor(
 		if (!access) return { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
 		return await syncMirror(row, access, source.branch, agent, runnerFor);
 	} catch (e) {
-		emit(`-- git is not available to this script: ${e instanceof Error ? e.message : String(e)}`);
+		emit(`-- git is not available to this script: ${errMessage(e)}`);
 		return {};
 	}
 }

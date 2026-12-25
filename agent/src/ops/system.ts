@@ -1,3 +1,4 @@
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { rewriteSystemFile } from '../os/system-file.ts';
 import { cleanup } from '../cancel.ts';
 import { workerState } from '../worker.ts';
@@ -542,7 +543,7 @@ defineOp('system.setHostname', async ({ hostname }) => {
 				(path) => readFile(path, 'utf8')
 			)
 		).catch((err: unknown) => {
-			warning = `the name was set, /etc/hosts could not be updated: ${err instanceof Error ? err.message : String(err)}`;
+			warning = `the name was set, /etc/hosts could not be updated: ${errMessage(err)}`;
 		});
 	return { ok: true as const, ...(warning ? { warning } : {}) };
 });

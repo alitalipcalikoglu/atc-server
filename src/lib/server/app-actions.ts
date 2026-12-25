@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { cacheInUse, clearCaches } from '#lib/server/app-caches.js';
 import { retryPausedNow } from '#lib/server/backup-pause.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
@@ -210,7 +211,7 @@ async function guarded(
 	target: string,
 	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void
 ): Promise<AppOutcome> {
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const extra = (await work()) ?? {};
 		audit(actor, `apps.${kind}`, target, undefined, event.getClientAddress());
@@ -541,7 +542,7 @@ export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
 		head = null;
 	}
 	const deployed = lastOkCommit(row.id, 'app');
-	audit(event.locals.user!.username, 'apps.check', row.id, undefined, event.getClientAddress());
+	audit(signedIn(event).username, 'apps.check', row.id, undefined, event.getClientAddress());
 	return { kind: 'check', ok: true, head, deployed };
 }
 
@@ -553,7 +554,7 @@ function startAppDeploy(
 	kind: 'git' | 'rollback',
 	releaseDir?: string
 ): AppOutcome {
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const job = startDeploy('app', row.id, { kind, actor, releaseDir });
 		audit(
@@ -905,7 +906,7 @@ export async function installRuntimeAction(event: RequestEvent): Promise<AppOutc
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
 	if (!parsed.data) return invalid('install');
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const job = installRuntime(parsed.data.version);
 		audit(

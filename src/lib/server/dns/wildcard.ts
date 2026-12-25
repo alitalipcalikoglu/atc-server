@@ -1,10 +1,11 @@
 // Wildcard certificates: which names need one (the `*.` domains of the enabled HTTPS sites), the
 // stored certificates, getting one as a job, the files Caddy loads and the daily renewal.
+import { errMessage } from '#lib/shared/error-message.js';
 import { say } from '#lib/server/notify/text.js';
 import { siteAccess } from '#lib/server/vpn/caddy.js';
 import { eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { dnsCert } from '#lib/server/db/schema.js';
 import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
@@ -31,7 +32,7 @@ export const isWildcard = (domain: string): boolean => domain.startsWith('*.');
  * no public record for Caddy's own challenge) while a DNS provider is connected. A name the owner's
  * own certificate covers needs none.
  */
-export function wantedWildcards(db: Db = getDb()): string[] {
+export function wantedWildcards(db: DbOrTx = getDb()): string[] {
 	const out = new Set<string>();
 	const access = siteAccess(db);
 	const uploaded = uploadedFor(db);
@@ -124,7 +125,7 @@ export function startWildcardJob(
 				await apply();
 				return { ok: true, notAfter: got.notAfter };
 			} catch (err) {
-				const error = err instanceof Error ? err.message : String(err);
+				const error = errMessage(err);
 				record(name, { triedAt, error }, db);
 				fire(
 					'cert.failed',

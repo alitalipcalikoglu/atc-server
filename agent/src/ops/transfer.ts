@@ -1,6 +1,7 @@
 // Copy or move a file or folder to any mounted disk. Within one disk a move is a rename; to another
 // disk (USB, SMB, S3…) everything is copied, checked and only then removed from the source. What was
 // written is removed again when anything fails, so a failed transfer changes nothing.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { noteHalf } from '../half-work.ts';
 import {
 	lchown,
@@ -219,7 +220,7 @@ export async function transfer(
 			await (settle ?? settleTarget)(target, signal).catch((e: unknown) => {
 				throw new AgentError(
 					'exec_failed',
-					`copied to ${target}, but the copy is not safely on its disk yet, so the source was kept: ${e instanceof Error ? e.message : String(e)}`
+					`copied to ${target}, but the copy is not safely on its disk yet, so the source was kept: ${errMessage(e)}`
 				);
 			});
 		}
@@ -227,7 +228,7 @@ export async function transfer(
 			await removeIn(out, basename(source)).catch((e: unknown) => {
 				throw new AgentError(
 					'exec_failed',
-					`copied to ${target}, but the source could not be removed: ${e instanceof Error ? e.message : String(e)}`
+					`copied to ${target}, but the source could not be removed: ${errMessage(e)}`
 				);
 			});
 		return r;
@@ -304,7 +305,7 @@ export async function copyInto(
 			return true;
 		} catch (e) {
 			if (!UNSUPPORTED.has(codeOf(e))) throw e;
-			skipped.reason ||= e instanceof Error ? e.message : String(e);
+			skipped.reason ||= errMessage(e);
 			return false;
 		}
 	};

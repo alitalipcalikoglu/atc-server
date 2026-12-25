@@ -1,3 +1,4 @@
+import { errMessage } from '#lib/shared/error-message.js';
 import { agentFailure } from '#lib/server/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -14,7 +15,7 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		return json({ processes: await appRuntimeEnv(row) });
 	} catch (e) {
-		log.warn({ app: row.id, err: e instanceof Error ? e.message : String(e) }, 'runtime env');
+		log.warn({ app: row.id, err: errMessage(e) }, 'runtime env');
 		agentFailure(e, 'the environment could not be read');
 	}
 };

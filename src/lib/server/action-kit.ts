@@ -1,6 +1,7 @@
 // Shared plumbing of the audited form actions (docker, databases): the outcome shape the
 // FormDialog/enhance wrappers read, one `guarded` wrapper that audits success and failure, and a
 // job starter that maps a running duplicate to a message.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/audit.js';
@@ -41,7 +42,7 @@ export async function guarded(
 	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
 	detail?: Record<string, unknown>
 ): Promise<Outcome> {
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const extra = (await work()) ?? {};
 		audit(actor, `${area}.${kind}`, target, detail, event.getClientAddress());
@@ -86,7 +87,7 @@ export const auditRead = (
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
 	action: string,
 	target?: string
-): void => audit(event.locals.user!.username, action, target, undefined, event.getClientAddress());
+): void => audit(signedIn(event).username, action, target, undefined, event.getClientAddress());
 
 /** Starts a job, audits it and returns its id; a job of the same kind already running is an error. */
 export function startAudited(
@@ -101,7 +102,7 @@ export function startAudited(
 	try {
 		const job = start();
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			`${area}.${kind}`,
 			target,
 			{ job: job.id },

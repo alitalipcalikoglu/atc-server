@@ -1027,6 +1027,145 @@ export function checkLooseSchemas(path, text) {
 	return out;
 }
 
+// error-message: `errMessage` (src/lib/shared/error-message.ts) gives the words of an error; the same
+// expression stood written out in ninety places (audit 2026-12-23).
+export function checkErrorMessage(path, text) {
+	if (norm(path) === 'src/lib/shared/error-message.ts') return [];
+	return [
+		...text.matchAll(/\b(\w+)\s+instanceof\s+Error\s*\?\s*\1\.message\s*:\s*String\(\1\)/g)
+	].map((m) => ({
+		path,
+		line: text.slice(0, m.index).split('\n').length,
+		rule: 'error-message',
+		message: 'use errMessage() from src/lib/shared/error-message.ts'
+	}));
+}
+
+// signed-in: who sent a request comes from signedIn(), which answers 401 when nobody did;
+// db-cast: a function called inside a transaction takes DbOrTx. A transaction called a Db has no
+// `$client`, and the cast hid that from the compiler (audit 2026-12-23).
+const HABITS = [
+	['signed-in', /\blocals\.user!/g, 'use signedIn(event) from src/lib/server/auth/signed-in.ts'],
+	['db-cast', /\bas unknown as Db\b/g, 'let the called function take DbOrTx (src/lib/server/db)']
+];
+export function checkHabits(path, text) {
+	if (!/^src\/.*\.ts$/.test(norm(path)) || TEST_FILE.test(path)) return [];
+	return HABITS.flatMap(([rule, re, message]) =>
+		[...text.matchAll(re)].map((m) => ({
+			path,
+			line: text.slice(0, m.index).split('\n').length,
+			rule,
+			message
+		}))
+	);
+}
+
+const withoutComments = (text) =>
+	text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+const ROUTE_FILE = /(^|\/)(\+[\w.-]+|hooks[\w.]*|index)\.(ts|js|svelte)$/;
+const TEST_FILE = /\.(spec|test|perf)\.ts$/;
+
+/**
+ * unused: an export, a component or a message key that nothing names, tests included. `files` maps
+ * each file of the project to its text; a name counts as used wherever it stands, so what is
+ * reported is dead for certain. Allowed with `dup-check: allow unused` above it.
+ */
+export function checkUnused(files, messages = '') {
+	const holders = new Map();
+	for (const [path, text] of files)
+		for (const w of new Set(text.match(/[A-Za-z_$][\w$]*/g)))
+			holders.set(w, [...(holders.get(w) ?? []), path]);
+	const out = [];
+	const report = (path, line, what) =>
+		out.push({ path, line, rule: 'unused', message: `${what} is used nowhere; remove it` });
+	for (const [path, text] of files) {
+		if (!/^(src|agent\/src)\//.test(path) || isExempt(path) || TEST_FILE.test(path)) continue;
+		if (ROUTE_FILE.test(path)) continue;
+		if (path.endsWith('.svelte')) {
+			const name = path.split('/').at(-1);
+			if (![...files].some(([p, t]) => p !== path && t.includes(name))) report(path, 1, name);
+			continue;
+		}
+		const lines = text.split('\n');
+		const code = withoutComments(text);
+		lines.forEach((line, i) => {
+			const name =
+				/^export (?:async )?(?:function\*?|const|let|class) ([\w$]+)/.exec(line)?.[1] ?? null;
+			if (name === null || holders.get(name).some((p) => p !== path)) return;
+			if (code.split(/[^\w$]+/).filter((w) => w === name).length > 1) return;
+			if (!allowed(lines, i, 'unused')) report(path, i + 1, name);
+		});
+	}
+	messages.split('\n').forEach((line, i) => {
+		const key = /^\t"([^"$]+)":/.exec(line)?.[1];
+		if (key && !holders.has(key)) report('messages/tr.json', i + 1, `message ${key}`);
+	});
+	return out;
+}
+
+/** undeclared-package: what the source imports stands in package.json, not only in a dependency's. */
+export function checkPackages(files, packageJson) {
+	const pkg = JSON.parse(packageJson);
+	const known = new Set(Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }));
+	const out = [];
+	for (const [path, text] of files) {
+		if (!/^(src|agent\/src|server)\//.test(path) || path.includes('/paraglide/')) continue;
+		const lines = text.split('\n');
+		for (const m of text.matchAll(/(?:^import [^'"]*|\bfrom |\bimport\()['"]([^'"]+)['"]/gm)) {
+			if (/^[.#$/]|^node:|[:${]/.test(m[1])) continue;
+			const name = m[1]
+				.split('/')
+				.slice(0, m[1].startsWith('@') ? 2 : 1)
+				.join('/');
+			if (known.has(name)) continue;
+			const line = text.slice(0, m.index).split('\n').length;
+			if (isComment(lines[line - 1].trim())) continue;
+			out.push({
+				path,
+				line,
+				rule: 'undeclared-package',
+				message: `${name} is imported but not declared in package.json`
+			});
+		}
+	}
+	return out;
+}
+
+/** The checks that need the whole project at once. */
+function checkProject(rootDir) {
+	const manifest = join(rootDir, 'package.json');
+	// a tree without one (the self-test fixtures) is no project
+	if (!existsSync(manifest)) return [];
+	const files = new Map();
+	for (const dir of [
+		'src',
+		'agent',
+		'server',
+		'e2e',
+		'e2e-real',
+		'e2e-live',
+		'scripts',
+		'install'
+	]) {
+		const found = [];
+		walkAll(join(rootDir, dir), found);
+		for (const abs of found) files.set(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8'));
+	}
+	const messages = join(rootDir, 'messages/tr.json');
+	return [
+		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
+		...checkPackages(files, readFileSync(manifest, 'utf8'))
+	];
+}
+function walkAll(dir, out) {
+	if (!existsSync(dir)) return;
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		if (e.name === 'node_modules' || e.name === 'paraglide' || e.name.startsWith('.')) continue;
+		if (e.isDirectory()) walkAll(join(dir, e.name), out);
+		else if (/\.(ts|js|mjs|svelte|html)$/.test(e.name)) out.push(join(dir, e.name));
+	}
+}
+
 export function run(rootDir) {
 	const files = [];
 	walk(rootDir, join(rootDir, 'src'), files);
@@ -1048,6 +1187,7 @@ export function run(rootDir) {
 		const text = readFileSync(abs, 'utf8');
 		out.push(...checkOsWords(rel, text));
 		out.push(...checkDurableWrites(rel, text));
+		out.push(...checkErrorMessage(rel, text));
 	}
 	for (const abs of files.sort()) {
 		const rel = norm(relative(rootDir, abs));
@@ -1068,7 +1208,10 @@ export function run(rootDir) {
 		out.push(...checkOpTable(rel, text));
 		out.push(...checkBarePolls(rel, text));
 		out.push(...checkLooseSchemas(rel, text));
+		out.push(...checkErrorMessage(rel, text));
+		out.push(...checkHabits(rel, text));
 	}
+	out.push(...checkProject(rootDir));
 	return out;
 }
 

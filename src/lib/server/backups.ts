@@ -981,7 +981,7 @@ async function tellingWhenNotStarted(run: () => Promise<unknown>, db: Db): Promi
 				{
 					severity: 'critical',
 					title: say('backup_not_started'),
-					body: e instanceof Error ? e.message : String(e)
+					body: errMessage(e)
 				},
 				{ db }
 			);

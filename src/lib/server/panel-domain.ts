@@ -1,6 +1,7 @@
 // Changing the panel's own domain / TLS mode: Caddy learns the new host first, the agent rewrites
 // panel.env, then the panel restarts a moment later. The caller shows a countdown and sends the
 // browser to the new origin; the old origin keeps answering until the restart.
+import { errMessage } from '#lib/shared/error-message.js';
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -116,7 +117,7 @@ type Deps = {
 	/** The Host header of the request that asks: without a domain the panel moves to its address. */
 	host?: string | null;
 };
-const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const why = (e: unknown): string => errMessage(e);
 
 export function setPanelDomain(
 	raw: PanelDomainInput,

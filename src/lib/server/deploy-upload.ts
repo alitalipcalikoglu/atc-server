@@ -1,5 +1,6 @@
 // Shared request handler for `PUT /api/{apps,sites}/[id]/archive?name=<file>`: the raw archive body
 // streams to the folder archives wait in and an archive deploy job starts; the response carries the job id.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { error, json, type RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/audit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -15,7 +16,7 @@ export function archiveUploadHandler(target: DeployTarget) {
 		const size = Number(event.request.headers.get('content-length'));
 		if (!Number.isInteger(size) || size <= 0) error(411, { message: 'content-length required' });
 		if (!event.request.body) error(400, { message: 'empty body' });
-		const actor = event.locals.user!.username;
+		const actor = signedIn(event).username;
 		try {
 			const job = await uploadAndDeploy(target, event.params.id, event.request.body, {
 				name: name.data,

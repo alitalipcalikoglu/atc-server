@@ -11,8 +11,7 @@ import {
 	encryptConfig,
 	SECRET_FIELDS,
 	sendTo,
-	sender,
-	type ChannelConfigs
+	sender
 } from './channels/index.js';
 import { type ChannelRow } from './events.js';
 import { processOutbox, type SendResult } from './outbox.js';
@@ -148,12 +147,6 @@ export async function testChannel(id: string, db: Db = getDb()): Promise<SendRes
 		.run();
 	return result;
 }
-
-/** Validates a config for a kind before it is stored (used by the form actions). */
-export const parseChannelConfig = <K extends ChannelKind>(
-	kind: K,
-	raw: unknown
-): ChannelConfigs[K] => channelConfigs[kind].parse(raw) as ChannelConfigs[K];
 
 let started = false;
 export function startNotifications(): void {

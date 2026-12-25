@@ -123,11 +123,6 @@ export function publishUnit(state: UnitState): void {
 	if (listeners.size > 0) emit({ type: 'unit', ...state });
 }
 
-/** A container change the panel made or simulates (E2E). */
-export function publishContainer(change: ContainerEvent): void {
-	if (listeners.size > 0) emit({ type: 'container', ...change });
-}
-
 let pending = new Set<RefreshScope>();
 /**
  * The sessions behind the pending scopes; '' for a change no request made (a timer) and

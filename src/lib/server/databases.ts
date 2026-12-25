@@ -1,6 +1,7 @@
 // Panel-managed databases: one container per instance on the `atc` bridge network, data in a named
 // volume, credentials generated here and kept encrypted. Host (pm2) apps reach an instance through a
 // loopback port; docker apps by container name. Research and image notes: docs/research/docker.md.
+import { errMessage } from '#lib/shared/error-message.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { fake } from '#lib/server/fake.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -15,7 +16,7 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import * as m from '#lib/paraglide/messages.js';
 import { swapContainer } from '#lib/server/container-swap.js';
 import { portListening } from '#lib/server/host-ports.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { follow, settled, startJob, type Job } from '#lib/server/jobs.js';
 import { slugify } from '#lib/server/sites.js';
@@ -456,7 +457,7 @@ export function connectionInfo(row: DatabaseRow, secrets: { password: string }) 
 }
 
 // ---- rows --------------------------------------------------------------------------------------
-export function listDatabases(db: Db = getDb()): DatabaseRow[] {
+export function listDatabases(db: DbOrTx = getDb()): DatabaseRow[] {
 	return db.select().from(database).orderBy(database.name).all();
 }
 /** `{id, name}` of every managed database, for pickers and labels. */
@@ -479,7 +480,7 @@ export function secretsOf(row: Pick<DatabaseRow, 'passwordEnc' | 'rootPasswordEn
 
 export function createDatabase(
 	input: DatabaseInput,
-	db: Db = getDb(),
+	db: DbOrTx = getDb(),
 	/** Ports something else on the server listens on (`busyDbPorts`). */
 	busy: readonly number[] = []
 ): DatabaseRow {
@@ -712,7 +713,7 @@ async function createOnFreePort(
 	try {
 		return await createContainerOf(a, row, secretsOf(row), path);
 	} catch (e) {
-		if (row.port === null || !PORT_TAKEN.test(e instanceof Error ? e.message : String(e))) throw e;
+		if (row.port === null || !PORT_TAKEN.test(errMessage(e))) throw e;
 		const db = theDb();
 		const used = [...recordedPorts(db), row.port];
 		const port = allocateDbPort([...used, ...(await busyDbPorts(used))]);
@@ -1663,7 +1664,7 @@ async function takeDump(
 		}
 		return { id: dumpId, path, bytes };
 	} catch (e) {
-		const msg = e instanceof Error ? e.message : String(e);
+		const msg = errMessage(e);
 		db.update(dbDump)
 			.set({ status: 'failed', error: msg, finishedAt: now().toISOString() })
 			.where(eq(dbDump.id, dumpId))
@@ -1737,10 +1738,7 @@ export function restoreDatabase(
 					const kept = await takeDump(row, { ...deps, auto: 'load' }, emit);
 					emit(`== saved as ${kept.path}`);
 				} catch (e) {
-					throw new Error(
-						m.db_error_safety_dump({ why: e instanceof Error ? e.message : String(e) }),
-						{ cause: e }
-					);
+					throw new Error(m.db_error_safety_dump({ why: errMessage(e) }), { cause: e });
 				}
 			}
 			emit(`$ docker exec -i ${row.containerName} ${rc.cmd.join(' ')} < ${dump.path}`);
@@ -2163,7 +2161,7 @@ export async function testConnection(
 					}
 				}
 			)
-			.catch((e: unknown) => ({ exitCode: -1, error: e instanceof Error ? e.message : String(e) })),
+			.catch((e: unknown) => ({ exitCode: -1, error: errMessage(e) })),
 		row.port === null ? Promise.resolve(null) : portAnswers(row.port)
 	]);
 	const login = r.exitCode === 0;

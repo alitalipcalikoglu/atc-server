@@ -1,7 +1,7 @@
 // The snapshots each whole backup is made of, kept apart from the run history: clearing the history
 // or its nightly trim leaves them, so retention and restores keep putting the same parts together.
 import { and, eq, inArray } from 'drizzle-orm';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { backupSet } from '#lib/server/db/schema.js';
 
 /** A backup's outcome; null when only its list of parts is known (another server's backup). */
@@ -26,7 +26,12 @@ export function recordSet(
 }
 
 /** The outcome of the backup of `filesId`, once it is known. */
-export function setStatus(repoId: string, filesId: string, status: SetStatus, db: Db = getDb()) {
+export function setStatus(
+	repoId: string,
+	filesId: string,
+	status: SetStatus,
+	db: DbOrTx = getDb()
+) {
 	db.update(backupSet)
 		.set({ status, unchecked: false })
 		.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
@@ -53,7 +58,7 @@ export function partsOfSet(repoId: string, filesId: string, db: Db = getDb()): S
 export function filesOfSetParts(
 	repoId: string,
 	ids: readonly string[],
-	db: Db = getDb()
+	db: DbOrTx = getDb()
 ): Map<string, string> {
 	const out = new Map<string, string>();
 	for (let i = 0; i < ids.length; i += 500)
@@ -85,7 +90,7 @@ export function setsOfRepo(
 }
 
 /** Snapshots the repository let go of are no part of anything any more. */
-export function forgetSetParts(repoId: string, ids: readonly string[], db: Db = getDb()): void {
+export function forgetSetParts(repoId: string, ids: readonly string[], db: DbOrTx = getDb()): void {
 	for (let i = 0; i < ids.length; i += 500)
 		db.delete(backupSet)
 			.where(and(eq(backupSet.repoId, repoId), inArray(backupSet.partId, ids.slice(i, i + 500))))
@@ -103,7 +108,7 @@ export const hasUnchecked = (repoId: string, db: Db = getDb()): boolean =>
 /** The backups `ids` are parts of: their outcome is not known until the repository is read again. */
 export function markUnchecked(repoId: string, ids: readonly string[], db: Db = getDb()): void {
 	db.transaction((tx) => {
-		const own = tx as unknown as Db;
+		const own = tx;
 		for (const filesId of new Set(filesOfSetParts(repoId, ids, own).values()))
 			own
 				.update(backupSet)
@@ -125,7 +130,7 @@ export function letGoOfParts(
 	db: Db = getDb()
 ): void {
 	db.transaction((tx) => {
-		const own = tx as unknown as Db;
+		const own = tx;
 		const touched = new Set(filesOfSetParts(repoId, ids, own).values());
 		forgetSetParts(repoId, ids, own);
 		for (const filesId of touched)
@@ -160,7 +165,7 @@ export function reconcileSets(
 		forgetSetParts(
 			repoId,
 			gone.map((r) => r.partId),
-			tx as unknown as Db
+			tx
 		);
 		for (const filesId of new Set(gone.map((r) => r.filesId)))
 			if (present.has(filesId))

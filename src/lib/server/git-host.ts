@@ -1,6 +1,7 @@
 // One face for the Git servers an account can be on: GitHub (github.ts), GitLab and Gitea/Forgejo, on
 // their public addresses or on one of your own. The token is sent to the account's own server only:
 // https, no redirects. An address on the local network is allowed, it is the administrator's choice.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
 import * as gh from '#lib/server/github.js';
@@ -38,13 +39,7 @@ async function request(h: HostRef, url: string, init: Init = {}): Promise<SafeRe
 			{ allowPrivate: true }
 		);
 	} catch (e) {
-		throw new gh.GitHostError(
-			'network',
-			e instanceof Error ? e.message : String(e),
-			null,
-			null,
-			host
-		);
+		throw new gh.GitHostError('network', errMessage(e), null, null, host);
 	}
 }
 async function json<T>(h: HostRef, url: string, init?: Init) {

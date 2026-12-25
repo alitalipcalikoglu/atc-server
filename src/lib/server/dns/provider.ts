@@ -3,22 +3,33 @@
 // with the zone `example.test` stands in for it.
 import { fake } from '#lib/server/fake.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import { cloudflare } from './cloudflare.js';
-import { fakeDns } from './fake.js';
 
 export * from './types.js';
 import type { DnsProvider, DnsZone } from './types.js';
 import { DnsError } from './types.js';
 
+/** The provider of the browser tests; its module is read only there. */
+function standIn(token: string): DnsProvider {
+	const loaded = import('./fake.js').then((f) => f.fakeDns(token));
+	return {
+		zones: async () => (await loaded).zones(),
+		records: async (...a) => (await loaded).records(...a),
+		create: async (...a) => (await loaded).create(...a),
+		update: async (...a) => (await loaded).update(...a),
+		remove: async (...a) => (await loaded).remove(...a)
+	};
+}
+
 export const providerFor = (token: string): DnsProvider =>
-	fake() ? fakeDns(token) : cloudflare(token);
+	fake() ? standIn(token) : cloudflare(token);
 
 import type { DnsSettings } from './types.js';
 
 /** What the UI may know: never the token. */
-export function dnsSettings(db: Db = getDb()): DnsSettings | null {
+export function dnsSettings(db: DbOrTx = getDb()): DnsSettings | null {
 	const s = getSetting('dns_provider', db);
 	return s ? { kind: s.kind, zones: s.zones, checkedAt: s.checkedAt } : null;
 }

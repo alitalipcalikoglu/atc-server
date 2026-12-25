@@ -1,5 +1,6 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { claimRealPaths, type RealPaths } from '#lib/server/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -68,7 +69,7 @@ async function mutate<S extends z.ZodType>(
 			)
 		};
 	}
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	const at = target(parsed.data);
 	try {
 		const extra = (await work(parsed.data)) ?? {};

@@ -1,6 +1,6 @@
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { REDACT_PATHS } from './log.js';
+import { REDACT_PATHS } from '#lib/shared/log-redact.js';
 
 // review (whole-project analysis): nothing under the call sites kept a secret out of a logged object
 describe('the logger', () => {

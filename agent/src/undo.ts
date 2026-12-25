@@ -3,6 +3,7 @@
 // back. The timer runs this program a second time (`--undo <area>`), so it needs no agent that is
 // up: one that crashed, hangs or is being updated does not leave the server shut. After a restart
 // of the server the timer is gone and the agent, as it starts, does what is due or sets it again.
+import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { writeDurable } from './os/system-file.ts';
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -217,7 +218,7 @@ async function putBack(area: UndoArea, state: unknown, attempt = 1): Promise<Don
 			return {
 				at: new Date().toISOString(),
 				ok: false,
-				error: (err instanceof Error ? err.message : String(err)).slice(0, 500)
+				error: errMessage(err).slice(0, 500)
 			};
 		// a lock of the firewall or a unit that is busy for a moment
 		await pause(Number(process.env.ATC_UNDO_RETRY_MS ?? 5000));

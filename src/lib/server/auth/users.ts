@@ -1,5 +1,5 @@
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
-import { getDb, type Db } from '../db/index.js';
+import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { user } from '../db/schema.js';
 import { decryptSecret } from '../crypto.js';
 import { consumeRecoveryCode, looksLikeRecoveryCode } from '../security/recovery.js';
@@ -35,7 +35,7 @@ export function getUserByUsername(username: string, database: Db = getDb()): Use
 	return database.select().from(user).where(eq(user.username, username)).get();
 }
 
-export function getUserById(id: number, database: Db = getDb()): UserRow | undefined {
+export function getUserById(id: number, database: DbOrTx = getDb()): UserRow | undefined {
 	return database.select().from(user).where(eq(user.id, id)).get();
 }
 

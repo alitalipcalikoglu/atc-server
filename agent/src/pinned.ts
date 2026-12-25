@@ -6,6 +6,7 @@
 // reached below that handle (`/proc/self/fd/<n>/<name>`) with the last name always taken as itself,
 // never followed. Audit 2026-12-23: saving a file, recursive modes, copies and putting databases
 // back still went by path.
+import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { chmodSync, closeSync, constants, fstatSync, openSync, readdirSync } from 'node:fs';
 import { mkdir, open, type FileHandle } from 'node:fs/promises';
 import { exec } from './exec.ts';
@@ -134,7 +135,7 @@ export async function chmodTree(
 			result.changed++;
 		} catch (e) {
 			result.failed++;
-			result.firstError ??= `${name}: ${e instanceof Error ? e.message : String(e)}`;
+			result.firstError ??= `${name}: ${errMessage(e)}`;
 		}
 		if (++seen % BREATH === 0) {
 			await new Promise((r) => setImmediate(r));
@@ -147,7 +148,7 @@ export async function chmodTree(
 			entries = readdirSync(self, { withFileTypes: true, encoding: 'buffer' });
 		} catch (e) {
 			result.failed++;
-			result.firstError ??= `${name}: ${e instanceof Error ? e.message : String(e)}`;
+			result.firstError ??= `${name}: ${errMessage(e)}`;
 			return;
 		}
 		for (const e of entries) {
@@ -158,7 +159,7 @@ export async function chmodTree(
 			} catch (err) {
 				if (codeOf(err) !== 'ENOENT') {
 					result.failed++;
-					result.firstError ??= `${name}/${e.name.toString()}: ${err instanceof Error ? err.message : String(err)}`;
+					result.firstError ??= `${name}/${e.name.toString()}: ${errMessage(err)}`;
 				}
 				continue;
 			}

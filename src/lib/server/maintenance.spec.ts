@@ -330,6 +330,7 @@ describe('maintenance', () => {
 			'site-leftovers',
 			'deploy-uploads',
 			'self-samples',
+			'sessions',
 			'database',
 			'reserve',
 			'old-containers',

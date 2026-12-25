@@ -1,5 +1,6 @@
 // The record of backup, check and restore runs, the line each repository keeps, and what a finished
 // run says about itself. Part of backups.ts, which everything imports.
+import { errMessage } from '#lib/shared/error-message.js';
 import type { BackupRunRow } from '#lib/server/backups.js';
 import type { DockerSource } from '#lib/server/backup-docker.js';
 import { type AgentLike } from '#lib/server/agent/client.js';
@@ -174,7 +175,7 @@ export function closeRun(
 /** Errors the panel writes itself; the labels are in backup-labels.ts. */
 const INTERRUPTED: RunError = 'interrupted';
 export const STOPPED: RunError = 'stopped';
-export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+export const message = (e: unknown) => errMessage(e);
 
 /**
  * The consistent SQLite copy restic reads instead of the live file, made on a thread of its own:

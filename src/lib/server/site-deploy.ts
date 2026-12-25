@@ -1,6 +1,7 @@
 // Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
 // release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
 // for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
+import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { and, desc, eq } from 'drizzle-orm';
@@ -226,7 +227,7 @@ export async function runSiteDeploy(
 		emit('== done');
 	} catch (e) {
 		const stopped = opts.signal?.aborted === true;
-		error = stopped ? 'stopped by the user' : e instanceof Error ? e.message : String(e);
+		error = stopped ? 'stopped by the user' : errMessage(e);
 		emit(`!! ${error}`);
 		status = stopped ? 'cancelled' : 'failed';
 		// The switch is the last thing that can fail, and it can fail after it was made: the

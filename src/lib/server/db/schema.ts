@@ -999,6 +999,7 @@ export const scheduleState = sqliteTable('schedule_state', {
 });
 
 /** Empty but for a moment: what is written and deleted here leaves free pages (db/reserve.ts). */
+// written with plain SQL; stands here for the migrations. dup-check: allow unused
 export const diskReserve = sqliteTable('disk_reserve', {
 	filler: blob('filler')
 });

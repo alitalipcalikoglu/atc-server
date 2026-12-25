@@ -1,5 +1,6 @@
 // The Services and Journal tabs of the Server page: one of the services' three views is loaded at
 // a time (`?view=`); the form actions of both tabs.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
@@ -136,7 +137,7 @@ export const serviceActions = {
 		if (!parsed.data)
 			return { kind: 'kill' as const, ok: false as const, error: m.services_error_invalid() };
 		const { pid, signal } = parsed.data;
-		const actor = event.locals.user!.username;
+		const actor = signedIn(event).username;
 		try {
 			await killProcess(pid, signal);
 			audit(actor, 'process.kill', String(pid), { signal }, event.getClientAddress());
@@ -164,7 +165,7 @@ export const serviceActions = {
 
 	upgrade: (event: RequestEvent) => {
 		requireSudo(event);
-		const actor = event.locals.user!.username;
+		const actor = signedIn(event).username;
 		try {
 			const job = startJob(APT_JOB, (emit) => runUpgrade(emit), { exclusive: true });
 			audit(actor, 'apt.upgrade', job.id, undefined, event.getClientAddress());

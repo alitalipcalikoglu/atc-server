@@ -26,16 +26,26 @@ export function checked(fake: AgentLike): AgentLike {
 	};
 }
 
-const held = new WeakMap<AgentLike, AgentLike>();
+/** Loads a stand-in; its module is read only when the panel runs without an agent. */
+export type StandIn = () => Promise<AgentLike>;
+
+const held = new WeakMap<StandIn, AgentLike>();
 
 /**
  * The agent a module talks to: the one it was given (a test), its stand-in while the panel runs
  * without an agent (the browser tests), or the agent. One place: four modules chose by themselves.
  */
-export function agentOr(standIn: AgentLike, given?: AgentLike): AgentLike {
+export function agentOr(standIn: StandIn, given?: AgentLike): AgentLike {
 	if (given) return given;
 	if (!fake()) return agent;
 	let safe = held.get(standIn);
-	if (!safe) held.set(standIn, (safe = checked(standIn)));
+	if (!safe) {
+		let loaded: Promise<AgentLike> | undefined;
+		safe = {
+			call: async (op, params, opts) =>
+				(await (loaded ??= standIn().then(checked))).call(op, params, opts)
+		};
+		held.set(standIn, safe);
+	}
 	return safe;
 }

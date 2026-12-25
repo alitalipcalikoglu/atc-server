@@ -3,10 +3,9 @@
 // it tells more (a path, the output of a tool).
 import * as m from '#lib/paraglide/messages.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { errMessage } from '#lib/shared/error-message.js';
 
-/** As it is, for logs and the audit log. */
-export const errMessage = (err: unknown): string =>
-	err instanceof Error ? err.message : String(err);
+export { errMessage };
 
 /** What the agent could not put back after a change that failed (`agent/src/undone.ts`). */
 export function notUndoneOf(err: unknown): { what: string; error: string }[] {

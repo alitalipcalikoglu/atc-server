@@ -2,6 +2,7 @@
 // are copied one after the other while an app writes to both may not fit together; with the app
 // stopped they are of one moment. What was stopped is written down first, so a panel that ends in the
 // middle starts it again at its next start.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcessList, fakeSetProcess } from '#lib/server/app-runtime.js';
@@ -58,7 +59,7 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 			}
 			failed.push(name);
 			log.error({ err: e, name }, 'backup: could not be started again');
-			emit?.(`${name} could not be started again: ${e instanceof Error ? e.message : String(e)}`);
+			emit?.(`${name} could not be started again: ${errMessage(e)}`);
 		}
 	};
 	// the other way round: what was stopped last is what the others may need

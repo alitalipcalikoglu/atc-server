@@ -3,6 +3,7 @@
 // failed: a look that failed for weeks was a line in the log nobody read (audit 2026-12-23).
 // Every step runs, and the task fails at its end with the names of the steps that did: the
 // scheduler counts that, and tells after a few in a row (schedule-ledger.ts).
+import { errMessage } from '#lib/shared/error-message.js';
 
 export class StepsFailed extends Error {
 	constructor(readonly failed: { step: string; error: string }[]) {
@@ -11,7 +12,7 @@ export class StepsFailed extends Error {
 	}
 }
 
-const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const reasonOf = (err: unknown): string => errMessage(err);
 
 /**
  * Runs every step, also after one of them failed; rejects at the end when any did. `together`:

@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/site-leftovers.js';
 import { dropDeploys } from '#lib/server/apps.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
@@ -138,7 +139,7 @@ async function guarded(
 	target: string,
 	work: () => Promise<Record<string, unknown> | void>
 ): Promise<SiteOutcome> {
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const extra = (await work()) ?? {};
 		audit(actor, `sites.${kind}`, target, undefined, event.getClientAddress());
@@ -346,7 +347,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 						work.catch((err: unknown) => {
 							if (signal.aborted) throw err;
 							throw new Error(
-								`the site is removed, but ${path} could not be deleted and is still on the disk: ${err instanceof Error ? err.message : String(err)}`
+								`the site is removed, but ${path} could not be deleted and is still on the disk: ${errMessage(err)}`
 							);
 						});
 					await left(
@@ -403,7 +404,7 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 		const message = m.sites_panel_error_domain();
 		return { kind: 'panel', ok: false, error: message, fieldErrors: { domain: message } };
 	}
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const r = await setPanelDomain(input.data, { host: event.request.headers.get('host') });
 		audit(

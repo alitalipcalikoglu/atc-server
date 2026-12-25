@@ -172,6 +172,31 @@ export function pruneLine(j: { message_type?: string; blobs?: unknown }): string
 	return b ? `prune: removed ${b.remove_total ?? 0} blobs, ${b.remaining ?? 0} remain` : null;
 }
 
+/**
+ * Reads the messages of a backup or a restore: a step of progress for each whole percent, and the
+ * summary at the end. The two name their counters differently.
+ */
+export function resticProgress(
+	ctx: Pick<OpContext, 'emit'>,
+	counters: { files: string; bytes: string },
+	onSummary: (j: Record<string, unknown>) => void
+): (j: Record<string, unknown>) => void {
+	let lastPct = -1;
+	return (j) => {
+		if (j.message_type === 'summary') return onSummary(j);
+		if (j.message_type !== 'status') return;
+		const percent = Math.floor(Number(j.percent_done ?? 0) * 100);
+		if (percent === lastPct) return;
+		lastPct = percent;
+		ctx.emit('progress', {
+			percent,
+			filesDone: j[counters.files] ?? 0,
+			bytesDone: j[counters.bytes] ?? 0,
+			totalBytes: j.total_bytes ?? 0
+		});
+	};
+}
+
 export const OWN_FOLDER = 'atc-restic';
 /** The folder of a repository on a disk: the chosen one when it is empty or is a repository. */
 export function repoFolder(path: string, names: readonly string[]): string {
@@ -634,27 +659,13 @@ defineOp('restic.backup', async (p, ctx) => {
 	const args = backupArgs(p);
 	const warnings: string[] = [];
 	let summary: Record<string, unknown> | null = null;
-	let lastPct = -1;
 	const r = await runRestic(args, {
 		repo: p.repo,
 		envFile: p.stdinEnv,
 		...(p.stdinText !== undefined ? { stdinFile: p.stdinText } : {}),
 		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
-		onJson: (j) => {
-			if (j.message_type === 'status') {
-				const pct = Math.floor(Number(j.percent_done ?? 0) * 100);
-				if (pct !== lastPct) {
-					lastPct = pct;
-					ctx.emit('progress', {
-						percent: pct,
-						filesDone: j.files_done ?? 0,
-						bytesDone: j.bytes_done ?? 0,
-						totalBytes: j.total_bytes ?? 0
-					});
-				}
-			} else if (j.message_type === 'summary') summary = j;
-		},
+		onJson: resticProgress(ctx, { files: 'files_done', bytes: 'bytes_done' }, (j) => (summary = j)),
 		onStderr: (line) => {
 			if (warnings.length < 200) warnings.push(line);
 			ctx.emit('log', { line });
@@ -1003,25 +1014,15 @@ defineOp('restic.restore', async ({ repo, snapshot, target, include }, ctx) => {
 	const args = ['restore', snapshot, '--target', target];
 	for (const i of include) args.push('--include', i);
 	let summary: { files_restored?: number; bytes_restored?: number } = {};
-	let lastPct = -1;
 	const r = await runRestic(args, {
 		repo,
 		timeoutMs: UNLIMITED_MS,
 		signal: ctx.signal,
-		onJson: (j) => {
-			if (j.message_type === 'status') {
-				const pct = Math.floor(Number(j.percent_done ?? 0) * 100);
-				if (pct !== lastPct) {
-					lastPct = pct;
-					ctx.emit('progress', {
-						percent: pct,
-						filesDone: j.files_restored ?? 0,
-						bytesDone: j.bytes_restored ?? 0,
-						totalBytes: j.total_bytes ?? 0
-					});
-				}
-			} else if (j.message_type === 'summary') summary = j;
-		},
+		onJson: resticProgress(
+			ctx,
+			{ files: 'files_restored', bytes: 'bytes_restored' },
+			(j) => (summary = j)
+		),
 		onStderr: (line) => ctx.emit('log', { line })
 	});
 	if (r.code !== 0) throw failFrom(r, 'restic restore');

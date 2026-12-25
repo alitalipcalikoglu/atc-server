@@ -1,10 +1,9 @@
 // Message rendering shared by the channels: plain text, HTML (mail/Telegram) and the subject line.
+import { escapeHtml } from '#lib/server/html.js';
 import * as msg from '#lib/paraglide/messages.js';
 import type { Message, Severity } from '#lib/shared/notify.js';
 import type { ChannelContext } from '#lib/server/notify/channels/types.js';
 
-export const escapeHtml = (s: string) =>
-	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ICON: Record<Severity, string> = { info: 'ℹ️', warning: '⚠️', critical: '🔴' };
 /** The title of a message, saying so when it announces a recovery. */
 export const titleLine = (m: Pick<Message, 'state' | 'title'>, ctx: ChannelContext): string =>

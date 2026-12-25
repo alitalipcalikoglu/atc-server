@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import Database from 'better-sqlite3';
 import * as schema from './schema.js';
 import { config } from '../config.js';
@@ -10,6 +11,8 @@ import { foldText } from '../../fold.js';
 import { growLog, makeRoomToOpen } from './reserve.js';
 
 export type Db = ReturnType<typeof createDb>;
+/** The database or a transaction on it: what a function takes that others call inside theirs. */
+export type DbOrTx = BaseSQLiteDatabase<'sync', Database.RunResult, typeof schema>;
 
 /** Open a database with WAL and foreign keys enabled. `:memory:` is supported for tests. */
 export function createDb(url: string) {

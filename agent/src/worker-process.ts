@@ -1,6 +1,7 @@
 // Starts the background workers (worker.ts) and runs whole operations in a process of their own.
 // Copying in this process would share its few file threads: one dead network disk could then stop
 // every other request. The same bundle is started again with `--worker <op>` instead.
+import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -331,9 +332,7 @@ type Reply =
 type Room = { error?: Failure };
 const failed = (e: unknown): Failure => {
 	const { code, message, detail } =
-		e instanceof AgentError
-			? e
-			: new AgentError('internal', e instanceof Error ? e.message : String(e));
+		e instanceof AgentError ? e : new AgentError('internal', errMessage(e));
 	return { code, message, detail };
 };
 const raised = ({ code, message, detail }: Failure) =>

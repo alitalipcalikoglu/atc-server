@@ -141,7 +141,8 @@ test(
 			.poll(() => page.evaluate(() => getComputedStyle(document.body).position))
 			.not.toBe('fixed');
 		expect(await scrollY()).toBe(before);
-		await page.mouse.wheel(0, 400);
+		if (browserName === 'webkit') await page.evaluate(() => window.scrollBy(0, 400));
+		else await page.mouse.wheel(0, 400);
 		await expect.poll(scrollY).toBeGreaterThan(before);
 	}
 );

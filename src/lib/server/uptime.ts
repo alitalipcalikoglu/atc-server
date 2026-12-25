@@ -2,6 +2,7 @@
 // (on its local port, past the proxy) is requested on a schedule. Two failures in a row mark the
 // target down and fire a notification; the first success marks it up again and resolves it. Each
 // check is kept as a sample for the response time chart and the uptime percentages (30 days).
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { renderText, say, storeReason, type EventText } from '#lib/server/notify/text.js';
@@ -353,7 +354,7 @@ export function judge(
 	return null;
 }
 
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
+const errText = (e: unknown) => errMessage(e).slice(0, 300);
 
 export const realProbe: Prober = async (check) => {
 	const started = performance.now();

@@ -1,6 +1,7 @@
 // Compose stacks: a named directory under DATA_DIR/stacks with a compose.yaml the admin edits in the
 // panel; `docker compose` runs through the agent as a job (up/down/pull/restart), the containers
 // show up in the container list under the project label.
+import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/room.js';
 import { randomBytes } from 'node:crypto';
 import { fake } from '#lib/server/fake.js';
@@ -505,9 +506,7 @@ async function watchServices(
 			.then(
 				(r) => r.services ?? null,
 				(e: unknown) => {
-					emit(
-						`-- the state of the services could not be read: ${e instanceof Error ? e.message : String(e)}`
-					);
+					emit(`-- the state of the services could not be read: ${errMessage(e)}`);
 					return null;
 				}
 			);
@@ -577,7 +576,7 @@ export function deleteStack(
 						{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
 					)
 					.catch((e: unknown) => {
-						const why = e instanceof Error ? e.message : String(e);
+						const why = errMessage(e);
 						emit(`down failed: ${why}`);
 						if (!opts.forget) throw new Error(m.stacks_error_down({ why }));
 					});

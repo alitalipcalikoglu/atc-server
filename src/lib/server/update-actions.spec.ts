@@ -32,7 +32,8 @@ import {
 	startAction,
 	switchAction
 } from './update-actions.js';
-import { fakeUpdates, getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
+import { fakeUpdates } from './updates-fake.js';
+import { getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
 import { loadUpdates, updateAttention } from './update-view.js';
 
 function event(fields: Record<string, string> = {}) {

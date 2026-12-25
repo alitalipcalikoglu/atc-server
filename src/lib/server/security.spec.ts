@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	addFirewallRule,
 	addKey,
-	fakeSecurity,
 	firewallStatus,
 	listShellUsers,
-	resetFakeSecurity,
 	securityFindings,
 	setFirewall,
 	setSshConfig,
@@ -17,6 +15,7 @@ import {
 	keepChange,
 	undoChange
 } from './security.js';
+import { fakeSecurity, resetFakeSecurity } from './security-fake.js';
 import { resetJobs } from './jobs.js';
 import { sshReach } from '#lib/shared/firewall.js';
 import { generateEd25519 } from './ssh-keygen.js';

@@ -3,6 +3,7 @@
 // reverse: the folders that were set aside come back, the half-copied ones go, the records are the
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
+import { errMessage } from '#lib/shared/error-message.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
@@ -169,7 +170,7 @@ export async function takeBack(
 				.app(row, { kind: 'rollback', actor: 'restore', releaseDir: step.release }, emit)
 				.then(
 					(r) => (r.status === 'ok' ? null : (r.error ?? r.status)),
-					(e: unknown) => (e instanceof Error ? e.message : String(e))
+					(e: unknown) => errMessage(e)
 				);
 			if (why === null) return;
 			const note = `${row.name} was put back as it was, but does not start: ${why}`;
@@ -299,7 +300,7 @@ async function takeBackJournal({
 		} catch (err) {
 			// the step's label and kind only: its data may hold what a container was given (secrets)
 			log.error({ err, step: step.label, op: step.op }, 'restore: a step could not be taken back');
-			failed.push(`${step.label}: ${err instanceof Error ? err.message : String(err)}`);
+			failed.push(`${step.label}: ${errMessage(err)}`);
 			break;
 		}
 		step.done = true;
@@ -310,7 +311,7 @@ async function takeBackJournal({
 		await (deps.caddy ?? applyCaddy)(db).then(
 			() => void (caddy.done = true),
 			(err: unknown) => {
-				failed.push(`web server: ${err instanceof Error ? err.message : String(err)}`);
+				failed.push(`web server: ${errMessage(err)}`);
 			}
 		);
 	if (failed.length > 0 && !tell) {

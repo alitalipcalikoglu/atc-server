@@ -1,5 +1,6 @@
 // Server › Scheduled tasks: what the tab shows and its form actions. Every change rewrites the
 // systemd units at once; when the agent refuses it, the previous row is put back.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { pageReads, type Reads } from '#lib/server/reads.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
@@ -140,7 +141,7 @@ async function change(
 		restoreTask(row?.id ?? id, before);
 		await syncTasks().catch(() => undefined);
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			`tasks.${kind}.failed`,
 			row?.id ?? id,
 			{ error: errMessage(err) },
@@ -149,7 +150,7 @@ async function change(
 		return fail(kind, m.tasks_error_agent({ error: errText(err) }));
 	}
 	const target = row?.id ?? id;
-	audit(event.locals.user!.username, `tasks.${kind}`, target, detail, event.getClientAddress());
+	audit(signedIn(event).username, `tasks.${kind}`, target, detail, event.getClientAddress());
 	return { kind, ok: true, id: target };
 }
 
@@ -218,7 +219,7 @@ export const taskActions = {
 		} catch (err) {
 			return fail('run', m.tasks_error_agent({ error: errText(err) }));
 		}
-		audit(event.locals.user!.username, 'tasks.run', row.id, undefined, event.getClientAddress());
+		audit(signedIn(event).username, 'tasks.run', row.id, undefined, event.getClientAddress());
 		// a short task ends while the dialog waits: its run is in the history the page reloads with
 		const run = await waitForRun(row.id, since);
 		return { kind: 'run', ok: true, id: row.id, finished: run === null ? null : run.ok };
@@ -234,7 +235,7 @@ export const taskActions = {
 		} catch (err) {
 			return fail('stop', m.tasks_error_agent({ error: errText(err) }));
 		}
-		audit(event.locals.user!.username, 'tasks.stop', row.id, undefined, event.getClientAddress());
+		audit(signedIn(event).username, 'tasks.stop', row.id, undefined, event.getClientAddress());
 		return { kind: 'stop', ok: true, id: row.id };
 	},
 

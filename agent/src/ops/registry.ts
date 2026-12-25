@@ -40,7 +40,3 @@ export function getOp<N extends OpName>(
 	if (!handler) return undefined;
 	return { handler, params: ops[name].params, result: ops[name].result };
 }
-
-export function definedOps(): OpName[] {
-	return [...handlers.keys()];
-}

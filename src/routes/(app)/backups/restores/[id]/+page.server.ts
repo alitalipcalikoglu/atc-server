@@ -1,3 +1,4 @@
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage } from '#lib/server/error-text.js';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -31,7 +32,7 @@ export const load: PageServerLoad = async (event) => {
 			path: run.log.split('\n')[0] ?? '',
 			items: [],
 			unread: null,
-			failed: e instanceof Error ? e.message : String(e)
+			failed: errMessage(e)
 		})
 	);
 	return { tab, ...view };
@@ -63,7 +64,7 @@ export const actions: Actions = {
 			'backups',
 			'place-all',
 			String(items.length),
-			() => restoreAll(run, items, event.locals.user!.username),
+			() => restoreAll(run, items, signedIn(event).username),
 			m.restore_running()
 		);
 	},
@@ -78,7 +79,7 @@ export const actions: Actions = {
 			'backups',
 			'place',
 			`${item.kind}:${item.id}`,
-			() => restoreItem(run, item, event.locals.user!.username),
+			() => restoreItem(run, item, signedIn(event).username),
 			m.restore_running()
 		);
 	}

@@ -26,7 +26,8 @@ import {
 	repoEnv,
 	repoFolder,
 	toSnapshot,
-	wipeRepoFolder
+	wipeRepoFolder,
+	resticProgress
 } from './restic.ts';
 import { findSum } from '../download.ts';
 import { exec } from '../exec.ts';
@@ -452,5 +453,27 @@ describe('the outcome of a check', () => {
 			/no space left on device \(the check did not finish: nothing is known of the repository\)/
 		);
 		expect(() => checkOutcome(ended(11, 'repository is already locked'), null)).toThrow(/locked/);
+	});
+});
+
+describe('resticProgress', () => {
+	it('tells each whole percent once, by the counters of the command, and hands over the summary', () => {
+		const told: unknown[] = [];
+		const ends: unknown[] = [];
+		const read = resticProgress(
+			{ emit: (_event: string, data: unknown) => void told.push(data) },
+			{ files: 'files_restored', bytes: 'bytes_restored' },
+			(j) => ends.push(j)
+		);
+		read({ message_type: 'status', percent_done: 0.101, files_restored: 1, bytes_restored: 5 });
+		read({ message_type: 'status', percent_done: 0.109, files_restored: 2, bytes_restored: 6 });
+		read({ message_type: 'status', percent_done: 0.2, files_done: 9, total_bytes: 50 });
+		read({ message_type: 'verbose_status' });
+		read({ message_type: 'summary', files_restored: 3 });
+		expect(told).toEqual([
+			{ percent: 10, filesDone: 1, bytesDone: 5, totalBytes: 0 },
+			{ percent: 20, filesDone: 0, bytesDone: 0, totalBytes: 50 }
+		]);
+		expect(ends).toEqual([{ message_type: 'summary', files_restored: 3 }]);
 	});
 });

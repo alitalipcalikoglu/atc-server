@@ -2,6 +2,7 @@
 // exists: the old one is renamed and stopped, and removed after the new one has started. When the new
 // one cannot be created the old one gets its name back and runs again. Each replacement is written
 // down first: after a stop of the panel exactly those are finished or undone, nothing found by name.
+import { errMessage } from '#lib/shared/error-message.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -256,7 +257,7 @@ export async function recoverSwaps(
 					const error = rebuild
 						? await rebuild(e.upgrade).then(
 								() => null,
-								(err: unknown) => (err instanceof Error ? err.message : String(err))
+								(err: unknown) => errMessage(err)
 							)
 						: 'no way to make it again';
 					if (error !== null) {

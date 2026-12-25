@@ -1,5 +1,6 @@
 // The SSH server: its program and its restart, the same on every system but for the names in the
 // profile.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { cleanup } from '../cancel.ts';
 import { mkdir } from 'node:fs/promises';
 import { exec, type ExecOptions, type ExecResult } from '../exec.ts';
@@ -180,7 +181,7 @@ export async function openSshPort(
 		);
 		throw new AgentError(
 			'exec_failed',
-			`the firewall does not let port ${port} in, SSH stays on its port: ${e instanceof Error ? e.message : String(e)}`,
+			`the firewall does not let port ${port} in, SSH stays on its port: ${errMessage(e)}`,
 			{ reason: 'ssh_port_shut', port }
 		);
 	}

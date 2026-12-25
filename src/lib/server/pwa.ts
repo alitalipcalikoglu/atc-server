@@ -1,6 +1,7 @@
 // Web app manifest and the offline screen for the panel (one installable area). Served
 // dynamically so the name follows the `app_name` setting and the texts the visitor's language;
 // `cache-control: no-cache` keeps installs in step with them.
+import { escapeHtml } from '#lib/server/html.js';
 import { appName } from '#lib/brand.js';
 import { launchUrl } from '#lib/pwa-launch.js';
 import { getSetting } from '#lib/server/settings.js';
@@ -55,8 +56,6 @@ export function manifest(name = appName(getSetting('app_name'))): Record<string,
 		}))
 	};
 }
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
  * The page the service worker shows when the server cannot be reached. It holds no data from the

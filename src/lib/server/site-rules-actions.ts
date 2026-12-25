@@ -1,5 +1,7 @@
 // Form actions of a site's "Access and redirects" tab. Every change is loaded into Caddy at once;
 // when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -95,7 +97,7 @@ async function applyNow(
 	const before = readSiteRules(row);
 	// nothing is written over rules that cannot be read: what they were would be lost for good
 	if (!before) return { kind, ok: false, error: m.siterules_unreadable_save() };
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	saveSiteRules(row.id, change(before));
 	const written = getSite(row.id)?.rules;
 	try {
@@ -103,7 +105,7 @@ async function applyNow(
 	} catch (err) {
 		// only what this save wrote is taken back, never what somebody wrote after it
 		if (getSite(row.id)?.rules === written) saveSiteRules(row.id, before);
-		const error = err instanceof Error ? err.message : String(err);
+		const error = errMessage(err);
 		audit(actor, `sites.rules.${kind}.failed`, row.id, { error }, event.getClientAddress());
 		return { kind, ok: false, error: m.sites_error_caddy({ error }) };
 	}
@@ -124,7 +126,7 @@ export function siteRulesActions() {
 			if (!parsed.data || !row) return fail('reset');
 			if (readSiteRules(row) !== null)
 				return { kind: 'reset', ok: false, error: m.siterules_reset_readable() };
-			const actor = event.locals.user!.username;
+			const actor = signedIn(event).username;
 			const kept = row.rules;
 			saveSiteRules(row.id, EMPTY_RULES);
 			try {
@@ -132,7 +134,7 @@ export function siteRulesActions() {
 			} catch (err) {
 				// as it was: still closed, and still there to be looked at
 				putRulesBack(row.id, kept);
-				const error = err instanceof Error ? err.message : String(err);
+				const error = errMessage(err);
 				audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
 				return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };
 			}

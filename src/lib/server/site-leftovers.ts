@@ -8,7 +8,7 @@
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { deleteJobKind } from '#lib/server/deploy-jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
 import { runningJob } from '#lib/server/jobs.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -38,8 +38,6 @@ export async function removeSiteFiles(
 	await removeMirror(siteMirrorId(id), a);
 	await removeGone(a, siteDir(id), { recursive: true, ...opts });
 }
-/** The paths `removeSiteFiles` removes, for a message that names them. */
-export const siteFilePaths = (id: string): string[] => [mirrorDir(siteMirrorId(id)), siteDir(id)];
 
 /**
  * Before a new site takes `id`: files a deleted site of that name left go first. Throws when they

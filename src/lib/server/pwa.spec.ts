@@ -36,7 +36,7 @@ describe('pwa', () => {
 
 	it('builds an offline screen without data, inline script or style, in every language', () => {
 		const html = offlinePage('<My> Panel');
-		expect(html).toContain('<title>&#60;My&#62; Panel</title>');
+		expect(html).toContain('<title>&lt;My&gt; Panel</title>');
 		expect(html).toContain('data-locale="tr"');
 		expect(html).toContain('data-locale="en"');
 		expect(html).toContain('Sunucuya ulaşılamıyor');

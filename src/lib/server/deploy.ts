@@ -1,6 +1,7 @@
 // Deploy pipeline for hosted apps: fetch the source into a new release directory (as the app user),
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
+import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { basename, dirname } from 'node:path';
@@ -109,7 +110,7 @@ async function pinnedNode(
 		return pinned;
 	} catch (e) {
 		emit(
-			`-- Node ${version} could not be installed (${e instanceof Error ? e.message : String(e)}): the panel's own Node is used`
+			`-- Node ${version} could not be installed (${errMessage(e)}): the panel's own Node is used`
 		);
 		return row;
 	}
@@ -1172,7 +1173,7 @@ export async function runDeploy(
 		emit('== done');
 	} catch (e) {
 		const stopped = opts.signal?.aborted === true;
-		error = stopped ? 'stopped by the user' : e instanceof Error ? e.message : String(e);
+		error = stopped ? 'stopped by the user' : errMessage(e);
 		emit(`!! ${error}`);
 		status = stopped ? 'cancelled' : 'failed';
 		started = [];
@@ -1211,7 +1212,7 @@ export async function runDeploy(
 				if (!stopped) status = 'rolled_back';
 				emit('-- rollback done');
 			} catch (re) {
-				const why = re instanceof Error ? re.message : String(re);
+				const why = errMessage(re);
 				status = 'failed';
 				error = `${error}; the previous release did not come back healthy either: ${why}`;
 				emit(`!! rollback failed: ${why}`);

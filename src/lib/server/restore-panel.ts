@@ -3,6 +3,7 @@
 // passwords, sessions and API keys are never touched, so nobody can lock themselves out and no
 // revoked key works again. History (samples, runs, logs) stays the one of this server: records are
 // written over in place, never deleted and made again (that would delete their history with them).
+import { storedList } from '#lib/server/stored-list.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
@@ -10,7 +11,7 @@ import { PANEL_PARTS, type PanelPart } from '#lib/restore.js';
 import type { Archive } from '#lib/server/archive.js';
 import { registerSchedules } from '#lib/server/backups.js';
 import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
-import type { Db } from '#lib/server/db/index.js';
+import type { Db, DbOrTx } from '#lib/server/db/index.js';
 import {
 	app,
 	dnsCert,
@@ -77,7 +78,7 @@ export function panelPartSize(part: PanelPart, db: Db): number {
 	return rows + own + (setUp ? 1 : 0);
 }
 
-function copySettings(archive: Archive, db: Db): void {
+function copySettings(archive: Archive, db: DbOrTx): void {
 	const copy = <K extends SettingKey>(key: K) => {
 		const value = getSetting(key, archive.db);
 		if (value !== undefined) setSetting(key, value, db);
@@ -144,7 +145,7 @@ type PartSnapshot = {
 	settings: (typeof setting.$inferSelect)[];
 	keys: readonly string[];
 };
-function snapshotPart(part: PanelPart, db: Db): PartSnapshot {
+function snapshotPart(part: PanelPart, db: DbOrTx): PartSnapshot {
 	const keys = PART_SETTINGS[part];
 	return {
 		tables: tablesOf(part).map((table) => ({
@@ -167,7 +168,7 @@ function snapshotPart(part: PanelPart, db: Db): PartSnapshot {
  */
 function putBack(snap: PartSnapshot, db: Db): void {
 	db.transaction((tx) => {
-		const t = tx as unknown as Db;
+		const t = tx;
 		for (const { table, rows } of snap.tables) {
 			const key = keyOf(table);
 			const ids = rows.map((r) => r[key.name] as string);
@@ -235,7 +236,7 @@ async function applyPart(part: PanelPart, db: Db): Promise<void> {
 export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Promise<void> {
 	const { archive, db } = ctx;
 	db.transaction((tx) => {
-		const t = tx as unknown as Db;
+		const t = tx;
 		const before = snapshotPart(part, t);
 		if (part === 'settings') copySettings(archive, t);
 		else if (part === 'git')
@@ -418,7 +419,7 @@ export async function putRowsBack(
 	if (!isPanelPart(part)) throw new Error(`${part}: not a part of the panel`);
 	const tables = tablesOf(part);
 	const kept = db.transaction((tx) => {
-		const t = tx as unknown as Db;
+		const t = tx;
 		const kept: string[] = [];
 		for (const r of rows) {
 			const table = tables[r.table];
@@ -469,7 +470,7 @@ export async function putRowsBack(
  * whose address is taken are left out. Rules for the panel and SSH are never restored: they could
  * shut out an admin who reaches the server without the VPN.
  */
-function restoreVpn(archive: RestoreContext['archive'], t: Db): void {
+function restoreVpn(archive: RestoreContext['archive'], t: DbOrTx): void {
 	const saved = getSetting('vpn', archive.db);
 	if (!saved) return;
 	const here = getSetting('vpn', t);
@@ -522,7 +523,7 @@ function restoreVpn(archive: RestoreContext['archive'], t: Db): void {
 		if (row.kind === 'site' && !sites.has(row.target)) continue;
 		if (row.kind === 'app' && !apps.has(row.target)) continue;
 		const only = row.devices
-			? (JSON.parse(row.devices) as string[]).filter((d) => devices.has(d))
+			? storedList(row.devices, () => []).filter((d) => devices.has(d))
 			: null;
 		if (only && only.length === 0) continue;
 		t.delete(vpnRule)

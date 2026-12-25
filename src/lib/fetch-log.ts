@@ -1,5 +1,6 @@
 // A stored log that is fetched when its window opens. One that could not be fetched is not an
 // empty one: the window says why and offers to ask again, instead of "this run left no log".
+import { errMessage } from '#lib/shared/error-message.js';
 import { track } from '#lib/loading.svelte.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -19,6 +20,6 @@ export async function fetchLog(url: string, get: typeof fetch = fetch): Promise<
 			? { text: body.log, error: null }
 			: failed(m.log_fetch_no_log());
 	} catch (err) {
-		return failed(err instanceof Error ? err.message : String(err));
+		return failed(errMessage(err));
 	}
 }

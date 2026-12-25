@@ -2,6 +2,7 @@
 // older one, and an engine that can changes them for good: so the data goes through a dump into a new
 // volume, and the old volume stays as it was, as a database of its own. The name, the port and the
 // password do not change: whatever is connected finds the new version where the old one was.
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -29,7 +30,7 @@ import {
 	type DatabaseRow
 } from '#lib/server/databases.js';
 import { agent } from '#lib/server/agent/client.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/deploy.js';
 import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
@@ -43,7 +44,7 @@ const SLOW = { timeoutMs: 120_000 };
 type Deps = { db?: Db; agent?: AgentLike; waitMs?: number };
 
 /** The old data as a database in the panel: same engine, names and password, no port, stopped. */
-function keepOld(row: DatabaseRow, volume: string, db: Db): DatabaseRow {
+function keepOld(row: DatabaseRow, volume: string, db: DbOrTx): DatabaseRow {
 	const made = createDatabase(
 		{
 			name: m
@@ -70,7 +71,7 @@ function keepOld(row: DatabaseRow, volume: string, db: Db): DatabaseRow {
 /** The row names the new version and volume; the old data becomes a database of its own. */
 function saveUpgrade(row: DatabaseRow, u: Upgrade, db: Db): DatabaseRow {
 	return db.transaction((tx) => {
-		const old = keepOld(row, u.oldVolume, tx as unknown as Db);
+		const old = keepOld(row, u.oldVolume, tx);
 		tx.update(database)
 			.set({ image: u.image, volume: u.volume, updatedAt: new Date().toISOString() })
 			.where(eq(database.id, row.id))
@@ -208,7 +209,7 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 			await endSwap(row.containerName, db);
 			// only there to be started when somebody wants to look at it; it can be made again
 			await createContainerOf(a, old, secrets, oldPath, { start: false }).catch((e: unknown) =>
-				emit(`${old.containerName}: ${e instanceof Error ? e.message : String(e)}`)
+				emit(`${old.containerName}: ${errMessage(e)}`)
 			);
 			emit(`== done; the old data is kept as ${old.name}`);
 			return { ok: true, keptAs: old.id };

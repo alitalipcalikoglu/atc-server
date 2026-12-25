@@ -3,6 +3,7 @@
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
+import { errMessage } from '#lib/shared/error-message.js';
 import { renderText, say, storeReason, type EventText } from './text.js';
 import { fire, getRules, resolve } from './events.js';
 import * as msg from '#lib/paraglide/messages.js';
@@ -165,7 +166,7 @@ async function sendWithin(
 		try {
 			return await send(channel, message, { ...delivery, signal: stop.signal });
 		} catch (e) {
-			return { ok: false, error: e instanceof Error ? e.message : String(e) };
+			return { ok: false, error: errMessage(e) };
 		}
 	})();
 	try {
@@ -379,15 +380,6 @@ export function requeueMissed(db: Db, channelId: string, now: Date): number {
 			   and json_extract(payload, '$.kind') not in ('test', 'notify.undelivered')`
 		)
 		.run(now.toISOString(), channelId, since).changes;
-}
-
-export function outboxSummary(db: Db = getDb()): { pending: number; dead: number } {
-	const row = db.$client
-		.prepare(
-			`select sum(status='pending') as pending, sum(status='dead') as dead from notification_outbox`
-		)
-		.get() as { pending: number | null; dead: number | null };
-	return { pending: row.pending ?? 0, dead: row.dead ?? 0 };
 }
 
 export type ChannelDelivery = { pending: number; dead: number };

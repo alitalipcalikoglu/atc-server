@@ -2,6 +2,7 @@
 // through execFile with argv arrays; the lockout guards (SSH allowed before the firewall starts, no
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { undoAll } from '../undone.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
@@ -348,7 +349,7 @@ export async function keepSomebodyIn(
 		if (!(await os.hasSshd())) return null;
 		throw new AgentError(
 			'exec_failed',
-			`the SSH settings could not be read, so the change was not made: ${err instanceof Error ? err.message : String(err)}`,
+			`the SSH settings could not be read, so the change was not made: ${errMessage(err)}`,
 			{ reason: 'ssh_unread', command: 'sshd -T' }
 		);
 	});
@@ -620,7 +621,7 @@ defineOp('ssh.config.set', async (p) => {
 	if (portChanged)
 		await syncJailPorts().catch((err: unknown) => {
 			jailNotSynced(err);
-			warnings.push(`fail2ban: ${err instanceof Error ? err.message : String(err)}`);
+			warnings.push(`fail2ban: ${errMessage(err)}`);
 		});
 	return { ...(await fullSshConfig()), warnings };
 });

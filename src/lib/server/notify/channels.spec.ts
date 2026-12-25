@@ -1,6 +1,7 @@
+import { escapeHtml } from '#lib/server/html.js';
 import { describe, expect, it } from 'vitest';
 import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
-import { escapeHtml, mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
+import { mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';
 import { sign, webhookBody } from './channels/webhook.js';
 import { pushPayload, pushRefusal, pushTopic, vapidSubject } from './channels/webpush.js';
 import { channelConfigs } from './channels/types.js';
@@ -68,6 +69,8 @@ describe('safe fetch', () => {
 describe('rendering', () => {
 	it('escapes and formats', () => {
 		expect(escapeHtml('<a & b>')).toBe('&lt;a &amp; b&gt;');
+		// inside href="…": a quote ended the attribute (audit 2026-12-23)
+		expect(escapeHtml(`"x' y`)).toBe('&quot;x&#39; y');
 		expect(subject(msg, ctx)).toBe('🔴 [srv1] Disk / is 97% full <b>');
 		expect(plainText(msg, ctx)).toContain('1.2 GiB free & shrinking');
 		expect(plainText(msg, ctx)).toContain('https://panel.example.com');

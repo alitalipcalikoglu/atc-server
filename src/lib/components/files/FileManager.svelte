@@ -24,7 +24,7 @@
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import PathCrumbs from '#lib/components/app/PathCrumbs.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
@@ -250,27 +250,7 @@
 	{#if data.agentDown}
 		<AgentDownAlert path={data.socketPath} />
 	{:else}
-		<Breadcrumb.Root>
-			<Breadcrumb.List>
-				{#each crumbs as crumb, i (crumb.path)}
-					{#if i > 0}<Breadcrumb.Separator />{/if}
-					<Breadcrumb.Item>
-						{#if i === crumbs.length - 1}
-							<Breadcrumb.Page class="tap inline-flex items-center break-all">
-								{crumb.name}
-							</Breadcrumb.Page>
-						{:else}
-							<Breadcrumb.Link
-								class="tap inline-flex items-center break-all"
-								href={href(listPath(crumb.path))}
-							>
-								{crumb.name}
-							</Breadcrumb.Link>
-						{/if}
-					</Breadcrumb.Item>
-				{/each}
-			</Breadcrumb.List>
-		</Breadcrumb.Root>
+		<PathCrumbs {crumbs} href={(path: string) => href(listPath(path))} />
 
 		{#if loading && !data.dir}
 			<div role="status" aria-label={m.common_loading()}>

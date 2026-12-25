@@ -425,7 +425,7 @@ export async function installTemplate(
 				);
 				await applyCaddy();
 			} catch (e) {
-				throw new StoreError('domain', e instanceof Error ? e.message : String(e));
+				throw new StoreError('domain', errMessage(e));
 			}
 		}
 		const now = new Date().toISOString();
@@ -611,7 +611,7 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 	};
 }
 
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errorText = (e: unknown) => errMessage(e);
 const savedPins = (row: Pick<InstallRow, 'images'>): ImagePins =>
 	row.images ? (JSON.parse(row.images) as ImagePins) : {};
 

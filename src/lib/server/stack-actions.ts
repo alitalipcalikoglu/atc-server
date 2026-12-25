@@ -1,5 +1,6 @@
 // Form-action bodies of the Docker › Stacks tab: compose files are validated by the agent, every
 // compose verb runs as a job the dialog follows.
+import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -37,7 +38,7 @@ function stackErrorOutcome(kind: string, e: unknown): Outcome {
 		});
 	}
 	if (e instanceof BusyError) return invalid(kind, e.message);
-	return invalid(kind, e instanceof Error ? e.message : String(e));
+	return invalid(kind, errMessage(e));
 }
 
 /** Writes the file, then `up` runs as a job. */

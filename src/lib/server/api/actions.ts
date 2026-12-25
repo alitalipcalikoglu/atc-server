@@ -1,4 +1,5 @@
 // Settings › API keys: make a key (its token is shown once) and revoke one. Audited without tokens.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -69,7 +70,7 @@ export async function apiKeyCreateAction(event: RequestEvent): Promise<Outcome> 
 		data.expires === 'never'
 			? null
 			: new Date(Date.now() + Number(data.expires) * 86_400_000).toISOString();
-	const createdBy = event.locals.user!.id;
+	const createdBy = signedIn(event).id;
 	return guarded(
 		event,
 		AREA,

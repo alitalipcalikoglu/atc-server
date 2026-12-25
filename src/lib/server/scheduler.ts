@@ -5,6 +5,7 @@
 // up, up to CATCH_UP_MS back: a task that matched in them runs once, late, instead of not at all.
 // Every run's start and end is written down (a `Ledger`): a run the panel's end cut short is found
 // on the next start; a task that is safe to repeat runs again at once, any other is reported.
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 import { cronMatches, minuteKey, parseCron, skippedMatch, type Cron } from '#lib/server/cron.js';
 
@@ -201,7 +202,7 @@ function begin(t: Task, now: Date): void {
 			(e: unknown) => {
 				log.error({ task: t.name, err: e }, 'scheduled task failed');
 				const at = new Date();
-				record(t, () => ledger.finished(t.name, at, e instanceof Error ? e.message : String(e)));
+				record(t, () => ledger.finished(t.name, at, errMessage(e)));
 			}
 		)
 		.finally(() => {

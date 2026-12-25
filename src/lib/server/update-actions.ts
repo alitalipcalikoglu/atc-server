@@ -1,5 +1,6 @@
 // Form-action bodies of the Updates tab in Settings: parse, check the preconditions, run through the
 // update service, audit. Every mutation needs sudo mode; the token never reaches the audit log.
+import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -62,7 +63,7 @@ export async function checkAction(event: Event): Promise<Outcome> {
 				found: r.latest !== null
 			};
 		} catch (err) {
-			throw new Error(checkErrorText(err instanceof Error ? err.message : String(err)), {
+			throw new Error(checkErrorText(errMessage(err)), {
 				cause: err
 			});
 		}

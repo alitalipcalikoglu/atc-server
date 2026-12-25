@@ -1,5 +1,6 @@
 // Read side of the Notifications page: one loader per tab that turns the notification services into
 // the plain view models the components render, plus the attention count the panel home shows.
+import { kindsOf } from '#lib/server/notify/events.js';
 import { eventText, readReason } from '#lib/server/notify/text.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index.js';
@@ -81,7 +82,7 @@ export function channelView(
 		else values[f.name] = cfg[f.name] === undefined ? '' : String(cfg[f.name]);
 	}
 	for (const f of secretFields(row.kind)) secretsSet[f] ??= false;
-	const stored = JSON.parse(row.events) as string[];
+	const stored = kindsOf(row);
 	return {
 		id: row.id,
 		name: row.name,

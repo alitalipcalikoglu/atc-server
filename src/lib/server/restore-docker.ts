@@ -637,7 +637,7 @@ async function imagesOf(containers: readonly { id: string }[]): Promise<ImagePin
 	}
 	return out;
 }
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errorText = (e: unknown) => errMessage(e);
 
 const start = (ctx: DockerCtx, name: string) =>
 	ctx.a.call(

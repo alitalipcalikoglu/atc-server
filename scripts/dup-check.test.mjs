@@ -18,6 +18,10 @@ import {
 	checkDangerDirect,
 	checkUnnamedField,
 	checkRemoveCheckbox,
+	checkErrorMessage,
+	checkHabits,
+	checkPackages,
+	checkUnused,
 	checkPaletteTone,
 	checkSolidDanger,
 	checkTabCards,
@@ -959,6 +963,71 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(
 			rules('src/lib/server/files.ts', 'const q = z.object({ a: z.string() });'),
 			[]
+		);
+	});
+});
+
+describe('the checks of the whole project', () => {
+	test('error-message: the words of an error come from one function', () => {
+		const bad = 'const a = 1;\nconst t = err instanceof Error\n\t? err.message\n\t: String(err);\n';
+		assert.deepEqual(
+			checkErrorMessage('src/lib/a.ts', bad).map((f) => [f.rule, f.line]),
+			[['error-message', 2]]
+		);
+		assert.deepEqual(checkErrorMessage('src/lib/shared/error-message.ts', bad), []);
+	});
+
+	test('signed-in and db-cast: neither the user nor a transaction is asserted', () => {
+		const text = 'const a = locals.user!.id;\nkeep(tx as unknown as Db);\n';
+		assert.deepEqual(
+			checkHabits('src/lib/server/a.ts', text).map((f) => [f.rule, f.line]),
+			[
+				['signed-in', 1],
+				['db-cast', 2]
+			]
+		);
+		assert.deepEqual(checkHabits('src/lib/server/a.spec.ts', text), []);
+	});
+
+	test('unused: an export, a component and a message nobody names', () => {
+		const files = new Map([
+			[
+				'src/lib/a.ts',
+				'export const used = 1;\n// dead is said here\nexport const dead = 2;\nexport const inner = 3;\nconst b = inner;\n// dup-check: allow unused\nexport const kept = 4;\n'
+			],
+			['src/lib/a.spec.ts', "import { used } from './a.js';\nm.said();\n"],
+			['src/lib/Gone.svelte', '<p></p>\n'],
+			['src/routes/+page.svelte', "import Here from './Here.svelte';\n"],
+			['src/routes/Here.svelte', '<p></p>\n'],
+			['src/routes/+page.server.ts', 'export const load = () => ({});\n']
+		]);
+		const found = checkUnused(files, '{\n\t"$schema": "x",\n\t"said": "a",\n\t"silent": "b"\n}\n');
+		assert.deepEqual(
+			found.map((f) => [f.rule, f.path, f.line]),
+			[
+				['unused', 'src/lib/a.ts', 3],
+				['unused', 'src/lib/Gone.svelte', 1],
+				['unused', 'messages/tr.json', 4]
+			]
+		);
+	});
+
+	test('undeclared-package: a package that only came with another one', () => {
+		const files = new Map([
+			[
+				'src/lib/E.svelte',
+				"import x from '#lib/x.js';\nimport { y } from '@a/view';\nconst z = await import('zod/v4');\nimport fs from 'node:fs';\nimport 'left/style.css';\n"
+			]
+		]);
+		assert.deepEqual(
+			checkPackages(files, '{"dependencies":{"zod":"4"}}').map((f) => [
+				f.line,
+				f.message.split(' ')[0]
+			]),
+			[
+				[2, '@a/view'],
+				[5, 'left']
+			]
 		);
 	});
 });

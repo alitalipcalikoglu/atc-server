@@ -1,5 +1,6 @@
-import { safeFetch, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { ntfyPriority, plainText, titleLine, truncate } from '#lib/server/notify/render.js';
+import { httpOutcome, sendFailure } from './http-outcome.js';
 import type { ChannelAdapter } from './types.js';
 
 const TAGS = {
@@ -28,16 +29,9 @@ export const ntfy: ChannelAdapter<'ntfy'> = {
 				{ method: 'POST', headers, body, signal: ctx.signal },
 				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
 			);
-			if (res.status >= 200 && res.status < 300) return { ok: true };
-			const permanent =
-				res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
-			return { ok: false, error: `HTTP ${res.status} ${res.text.slice(0, 200)}`.trim(), permanent };
+			return httpOutcome(res);
 		} catch (e) {
-			return {
-				ok: false,
-				error: e instanceof Error ? e.message : String(e),
-				permanent: e instanceof UnsafeTargetError
-			};
+			return sendFailure(e);
 		}
 	}
 };

@@ -1,6 +1,7 @@
 // Copies of SQLite files for a backup. A file that is written to while it is read gives a copy that
 // may not open; SQLite's own backup gives the database as it was at one moment, its log included.
 // Runs in a worker process (worker-process.ts): the copies must not hold up other requests.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { noteHalf } from '../half-work.ts';
 import { constants } from 'node:fs';
 import {
@@ -213,7 +214,7 @@ defineOp('sqlite.copies', async ({ roots, exclude, keep, target }, ctx) => {
 			files.push(f);
 		} catch (e) {
 			if (ctx.signal.aborted) throw new AgentError('cancelled', 'sqlite.copies cancelled');
-			files.push({ ...f, error: e instanceof Error ? e.message : String(e) });
+			files.push({ ...f, error: errMessage(e) });
 		}
 	}
 	return { files };

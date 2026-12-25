@@ -2,6 +2,7 @@
 // (`deploy_recovery`) from the moment the panel starts until it is done: an agent that comes late is
 // waited for, another stop of the panel changes nothing, and it counts as done only when the release
 // answers again.
+import { errMessage } from '#lib/shared/error-message.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { getApp, type AppRow } from '#lib/server/apps.js';
@@ -157,7 +158,7 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 			set({ state: 'waiting' });
 			return false;
 		}
-		const why = err instanceof Error ? err.message : String(err);
+		const why = errMessage(err);
 		log.error({ err, app: row.id }, 'deploy: the cut deploy could not be put right');
 		set({ state: 'failed', error: why });
 		fire(

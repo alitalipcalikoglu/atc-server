@@ -1,3 +1,4 @@
+import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
 import { building } from '$app/env';
 import { sessionSecure } from '../../../scripts/lib/env.mjs';
@@ -72,7 +73,7 @@ export function parseConfig(
 	try {
 		secure = sessionSecure(p.SESSION_SECURE, production);
 	} catch (e) {
-		throw new Error(`Invalid configuration: ${e instanceof Error ? e.message : String(e)}`, {
+		throw new Error(`Invalid configuration: ${errMessage(e)}`, {
 			cause: e
 		});
 	}

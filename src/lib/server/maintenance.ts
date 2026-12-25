@@ -1,6 +1,7 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { pruneExpiredSessions } from '#lib/server/auth/sessions.js';
 import { noteNewerRuntimes } from '#lib/server/app-runtime.js';
 import { sweepAppCaches } from '#lib/server/app-caches.js';
 import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
@@ -469,6 +470,10 @@ export function nightlySteps(): Record<string, () => unknown> {
 		},
 		// the panel's own minute rows: a week is kept
 		'self-samples': () => pruneSelf(),
+		sessions: () => {
+			const n = pruneExpiredSessions();
+			if (n > 0) log.info({ sessions: n }, 'sessions past their end removed');
+		},
 		database: async () => {
 			const care = await careForDb(getDb(), new Date(), {
 				busyNights: getSetting('db_care')?.busyNights ?? 0

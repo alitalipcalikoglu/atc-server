@@ -4,7 +4,7 @@ import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, asc, eq, gte, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
-import { RANGE_VALUES, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
+import { statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { metricSample, type MetricSample } from '#lib/server/db/schema.js';
@@ -12,7 +12,6 @@ import { log } from '#lib/server/log.js';
 
 export type { Stats } from '#lib/shared/stats.js';
 export type Range = RangeValue;
-export const RANGES: readonly Range[] = RANGE_VALUES;
 
 export const SAMPLE_MS = 5_000;
 /** The pause between samples while no one watches the live charts. */

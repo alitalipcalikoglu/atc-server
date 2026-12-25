@@ -3,6 +3,7 @@
 // and nothing else waits for it. Secrets sit in root-only files next to it, never on a command line.
 // The empty mount folder is immutable: while the disk is away nothing can be written to the local
 // disk by mistake. Research: docs/research/remote-disks.md.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { notUndone } from '../undone.ts';
 import { totalmem } from 'node:os';
@@ -312,10 +313,7 @@ async function attempt(cmd: string, args: readonly string[], opts: ExecOptions):
 		return (await exec(cmd, args, opts)).stdout;
 	} catch (e) {
 		const stderr = e instanceof AgentError && (e.detail as { stderr?: string })?.stderr;
-		throw new AgentError(
-			'exec_failed',
-			(stderr && failureLine(stderr)) || (e instanceof Error ? e.message : String(e))
-		);
+		throw new AgentError('exec_failed', (stderr && failureLine(stderr)) || errMessage(e));
 	}
 }
 
@@ -733,7 +731,7 @@ export async function refuseWaitingUploads(
 	const waiting = await count(name).catch((e: unknown) => {
 		throw new AgentError(
 			'conflict',
-			`whether files still wait for their upload to the current server cannot be told, so nothing was changed: ${e instanceof Error ? e.message : String(e)}`
+			`whether files still wait for their upload to the current server cannot be told, so nothing was changed: ${errMessage(e)}`
 		);
 	});
 	if (waiting > 0)

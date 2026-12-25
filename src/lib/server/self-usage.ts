@@ -72,7 +72,3 @@ export async function selfUsage(now = new Date()): Promise<SelfUsage | null> {
 		return null;
 	}
 }
-
-export function resetSelfUsageCache(): void {
-	diskCache.invalidate();
-}

@@ -1,3 +1,4 @@
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errText } from '#lib/server/error-text.js';
 import { redirect } from '@sveltejs/kit';
 import { vpnAccess } from '#lib/server/vpn/view.js';
@@ -118,7 +119,7 @@ function startSiteDeploy(
 	releaseDir?: string
 ): Outcome {
 	const row = ownSite(event.params.id);
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const job = startDeploy('site', row.id, { kind, actor, releaseDir });
 		audit(
@@ -159,7 +160,7 @@ export const actions: Actions = {
 				fieldErrors: read?.fieldErrors ?? { folder: m.apps_error_folder() }
 			} satisfies Outcome;
 		}
-		const actor = event.locals.user!.username;
+		const actor = signedIn(event).username;
 		try {
 			const before = siteSource(row);
 			const next = replaceSource(before, read.source, parsed.data?.sourceKind);

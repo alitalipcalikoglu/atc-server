@@ -8,7 +8,7 @@ import { desc, eq } from 'drizzle-orm';
 import type { CertFile } from '#lib/certs.js';
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { uploadedCert } from '#lib/server/db/schema.js';
 import { certCovers } from '#lib/sites.js';
 
@@ -106,7 +106,7 @@ export function readPair(certText: string, keyText: string, now = new Date()) {
 	};
 }
 
-export const listUploadedCerts = (db: Db = getDb()): UploadedCertRow[] =>
+export const listUploadedCerts = (db: DbOrTx = getDb()): UploadedCertRow[] =>
 	db.select().from(uploadedCert).orderBy(desc(uploadedCert.notAfter)).all();
 
 const nameList = (r: UploadedCertRow): string[] => z.array(z.string()).parse(JSON.parse(r.names));
@@ -121,11 +121,11 @@ const asFile = (r: UploadedCertRow): CertFile => {
 		notAfter: r.notAfter
 	};
 };
-export const uploadedCertFiles = (db: Db = getDb()): CertFile[] =>
+export const uploadedCertFiles = (db: DbOrTx = getDb()): CertFile[] =>
 	listUploadedCerts(db).map(asFile);
 
 /** Whether a valid uploaded certificate serves the name. */
-export function uploadedFor(db: Db = getDb(), now = new Date()): (domain: string) => boolean {
+export function uploadedFor(db: DbOrTx = getDb(), now = new Date()): (domain: string) => boolean {
 	const valid = uploadedCertFiles(db).filter((c) => Date.parse(c.notAfter) > now.getTime());
 	return (domain) => valid.some((c) => certCovers(c, domain));
 }

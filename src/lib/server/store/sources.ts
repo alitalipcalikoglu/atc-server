@@ -2,9 +2,10 @@
 // repository, a compose file at an address) and followed there. The daily check reads each source
 // again; a changed compose file waits as `pending` until the admin looks at the difference and
 // takes it, so nothing on the server changes on its own.
+import { errMessage } from '#lib/shared/error-message.js';
 import { say } from '#lib/server/notify/text.js';
 import { eq, isNotNull } from 'drizzle-orm';
-import { getDb, type Db } from '#lib/server/db/index.js';
+import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { storeTemplate } from '#lib/server/db/schema.js';
 import { notify } from '#lib/server/notify/events.js';
 import { composeServices } from '#lib/server/stacks.js';
@@ -95,7 +96,7 @@ export function listOwnTemplates(
 		});
 }
 
-export const getOwnTemplate = (id: string, db: Db = getDb()): OwnTemplateRow | undefined =>
+export const getOwnTemplate = (id: string, db: DbOrTx = getDb()): OwnTemplateRow | undefined =>
 	db.select().from(storeTemplate).where(eq(storeTemplate.id, id)).get();
 
 /**
@@ -113,7 +114,7 @@ export function saveOwnTemplate(
 	const now = new Date().toISOString();
 	db.transaction((tx) => {
 		if (previousId) {
-			const old = getOwnTemplate(previousId, tx as unknown as Db);
+			const old = getOwnTemplate(previousId, tx);
 			if (!old) throw new SourceError('not_found', 'template not found');
 			tx.delete(storeTemplate).where(eq(storeTemplate.id, previousId)).run();
 			tx.insert(storeTemplate)
@@ -259,7 +260,7 @@ export async function draftFromSource(
 		try {
 			facts = await deps.image(src.image);
 		} catch (e) {
-			throw new ImportError({ code: 'image', detail: e instanceof Error ? e.message : String(e) });
+			throw new ImportError({ code: 'image', detail: errMessage(e) });
 		}
 		if (!facts.supported)
 			throw new ImportError({ code: 'arch', architectures: facts.architectures });
@@ -372,7 +373,7 @@ export async function checkTemplateSource(
 				: { kind: 'url', url: src.url }
 		);
 	} catch (e) {
-		save({ checkedAt: at, error: e instanceof Error ? e.message : String(e) });
+		save({ checkedAt: at, error: errMessage(e) });
 		return 'error';
 	}
 	const pendingNow = rowPending(row);

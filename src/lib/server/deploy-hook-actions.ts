@@ -1,4 +1,5 @@
 // Page actions of the "Automatic deploy" card, shared by the app and the static site pages.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { audit } from '#lib/server/audit.js';
@@ -56,7 +57,7 @@ export function deployHookActions(
 	target: (event: RequestEvent) => { id: string; source: AppSource | null }
 ) {
 	const prefix = kind === 'app' ? 'apps' : 'site';
-	const actor = (event: RequestEvent) => event.locals.user!.username;
+	const actor = (event: RequestEvent) => signedIn(event).username;
 	const log = (event: RequestEvent, action: string, id: string) =>
 		audit(actor(event), `${prefix}.autodeploy.${action}`, id, undefined, event.getClientAddress());
 

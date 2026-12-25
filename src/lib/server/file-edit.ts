@@ -1,4 +1,6 @@
 // The file editor: reading a file for it, and the form action that saves.
+import { signedIn } from '#lib/server/auth/signed-in.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { invalidateListings } from '#lib/server/files-view.js';
@@ -74,7 +76,7 @@ export async function saveFileAction(event: RequestEvent) {
 		return { kind: 'save' as const, ok: false as const, error: m.files_error_invalid() };
 	const { path, content, expectedMtime, expectedVersion, force } = parsed.data;
 	const expected = expectedVersion ? { expectedVersion } : { expectedMtime };
-	const actor = event.locals.user!.username;
+	const actor = signedIn(event).username;
 	try {
 		const r = await agent.call('fs.write', {
 			path,
@@ -111,7 +113,7 @@ export async function saveFileAction(event: RequestEvent) {
 		return {
 			kind: 'save' as const,
 			ok: false as const,
-			error: err instanceof Error ? err.message : String(err)
+			error: errMessage(err)
 		};
 	}
 }

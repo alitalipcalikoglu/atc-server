@@ -368,7 +368,7 @@ export function startJob(
 		)
 	).then(
 		(result) => finish('ok', result ?? null, null),
-		(err: unknown) => finish('failed', null, err instanceof Error ? err.message : String(err))
+		(err: unknown) => finish('failed', null, errMessage(err))
 	);
 	return job;
 }

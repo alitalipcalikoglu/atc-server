@@ -1,6 +1,7 @@
 // Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
+import { errMessage } from '#lib/shared/error-message.js';
 import { audit } from '#lib/server/audit.js';
 import { keepNewest } from '#lib/server/cache.js';
 import { asc, eq } from 'drizzle-orm';
@@ -287,7 +288,7 @@ async function pollLoop(id: string, db: Db): Promise<void> {
 			if (s.by) audit(s.by.actor, 'git.account.add', row.id, { via: 'device' }, s.by.ip, db);
 		} catch (e) {
 			s.status = 'failed';
-			s.error = e instanceof Error ? e.message : String(e);
+			s.error = errMessage(e);
 			log.warn({ err: e }, 'github device flow failed');
 		}
 	}

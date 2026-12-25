@@ -1,5 +1,6 @@
 // Called by server/index.mjs right before a new shell starts: it belongs in the audit log like every
 // other thing done as root.
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -16,7 +17,7 @@ export const POST: RequestHandler = async (event) => {
 	if (!what.success) error(400, { message: 'invalid' });
 	const { user, container } = what.data;
 	audit(
-		event.locals.user!.username,
+		signedIn(event).username,
 		container ? 'terminal.open.container' : 'terminal.open',
 		container ?? user ?? 'root',
 		undefined,

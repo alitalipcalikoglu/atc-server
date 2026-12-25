@@ -5,7 +5,7 @@
 	import { untrack } from 'svelte';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
 	import FolderIcon from '@lucide/svelte/icons/folder';
-	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
+	import PathCrumbs from '#lib/components/app/PathCrumbs.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import EmptyState from '#lib/components/app/EmptyState.svelte';
@@ -151,28 +151,7 @@
 			{/if}
 		</Dialog.Header>
 		{#if place}
-			<Breadcrumb.Root>
-				<Breadcrumb.List>
-					{#each crumbs as crumb, i (crumb.path)}
-						{#if i > 0}<Breadcrumb.Separator />{/if}
-						<Breadcrumb.Item>
-							{#if i === crumbs.length - 1}
-								<Breadcrumb.Page class="tap inline-flex items-center break-all">
-									{crumb.name}
-								</Breadcrumb.Page>
-							{:else}
-								<button
-									type="button"
-									class="tap inline-flex items-center break-all hover:text-foreground"
-									onclick={() => void load(crumb.path)}
-								>
-									{crumb.name}
-								</button>
-							{/if}
-						</Breadcrumb.Item>
-					{/each}
-				</Breadcrumb.List>
-			</Breadcrumb.Root>
+			<PathCrumbs {crumbs} onpick={(path: string) => void load(path)} />
 		{/if}
 		<FormError message={error ?? undefined} />
 		<div class="max-h-[50vh] min-h-40 overflow-auto rounded-md border" aria-busy={loading}>

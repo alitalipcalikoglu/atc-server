@@ -1,11 +1,12 @@
 // Web push to the admin's browsers. VAPID keys are generated once and kept encrypted in the
 // `vapid_keys_enc` setting; subscriptions live in `push_subscription` and are dropped on 404/410.
+import { errMessage } from '#lib/shared/error-message.js';
 import { createECDH, createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
 import { checkTarget, safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { plainText } from '#lib/server/notify/render.js';
 import { log } from '#lib/server/log.js';
@@ -53,10 +54,6 @@ export function vapidKeys(db: Db = getDb()): VapidKeys {
 	const keys = newVapidKeys();
 	setSetting('vapid_keys_enc', encryptSecret(JSON.stringify(keys)), db);
 	return keys;
-}
-export function resetVapidKeys(db: Db = getDb()): void {
-	deleteSetting('vapid_keys_enc', db);
-	db.delete(pushSubscription).run();
 }
 
 export type SubscriptionInput = { endpoint: string; keys: { p256dh: string; auth: string } };
@@ -205,7 +202,7 @@ export const webpushChannel: ChannelAdapter<'webpush'> = {
 					.run();
 				delivered++;
 			} catch (e) {
-				errors.push(e instanceof Error ? e.message : String(e));
+				errors.push(errMessage(e));
 			}
 		}
 		if (delivered)

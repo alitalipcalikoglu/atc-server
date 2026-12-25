@@ -1,6 +1,7 @@
 // `agent.mjs --check-os`: asks this machine every question the panel will ask, and changes nothing.
 // The proof that a profile fits its system; run it as root after adding one (scripts/doctor.mjs
 // does on every installation).
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { PACKAGED_IDS } from '../../../src/lib/deps.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram, read } from './files.ts';
@@ -25,7 +26,7 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 		try {
 			problem = await ask();
 		} catch (e) {
-			problem = e instanceof Error ? e.message : String(e);
+			problem = errMessage(e);
 		}
 		if (problem) good = false;
 		print(`${problem ? 'HATA' : 'OK  '} sistem: ${label}${problem ? `  (${problem})` : ''}`);

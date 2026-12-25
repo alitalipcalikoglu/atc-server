@@ -1,4 +1,5 @@
 // Unix users for hosted apps. System accounts with nologin, one per app.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { lstat, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { cleanup } from '../cancel.ts';
@@ -135,7 +136,7 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 		await rm(`/var/spool/mail/${name}`, { force: true });
 	}).then(
 		() => null,
-		(err: unknown) => (err instanceof Error ? err.message : String(err))
+		(err: unknown) => errMessage(err)
 	);
 	return left === null
 		? { ok: true as const }

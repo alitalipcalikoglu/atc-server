@@ -71,7 +71,3 @@ export async function listImageVersions(repo: string, now = Date.now()): Promise
 	keepNewest(cache, 200, TTL_MS);
 	return versions;
 }
-
-export function resetImageVersionCache(): void {
-	cache.clear();
-}

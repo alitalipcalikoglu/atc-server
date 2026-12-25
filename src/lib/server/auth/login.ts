@@ -171,11 +171,11 @@ export function completeLogin(
 	// in one transaction: recover.mjs changes the account from another process
 	const created = database.transaction(
 		(tx) => {
-			if (getUserById(row.id, tx as unknown as Db)?.authVersion !== row.authVersion) return null;
+			if (getUserById(row.id, tx)?.authVersion !== row.authVersion) return null;
 			return createSession(
 				row.id,
 				{ ip: ctx.ip, userAgent: ctx.request.headers.get('user-agent') ?? undefined },
-				tx as unknown as Db
+				tx
 			);
 		},
 		{ behavior: 'immediate' }

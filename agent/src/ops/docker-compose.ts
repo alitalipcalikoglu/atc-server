@@ -1,4 +1,5 @@
 // Compose projects and what a compose file may not ask for. Part of docker.ts, which everything imports.
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import { defineOp } from './registry.ts';
@@ -210,10 +211,7 @@ async function resolvedConfig(
 			throw e;
 		})
 		.catch((e: unknown) => {
-			throw new AgentError(
-				'bad_request',
-				`compose config: ${e instanceof Error ? e.message : String(e)}`
-			);
+			throw new AgentError('bad_request', `compose config: ${errMessage(e)}`);
 		});
 }
 
@@ -245,7 +243,7 @@ defineOp('docker.compose.review', async ({ yaml, env }) => {
 			(r) => ({ resolved: r.stdout.slice(0, 1024 * 1024), error: null }),
 			(e: unknown) => ({
 				resolved: null,
-				error: (e instanceof Error ? e.message : String(e)).slice(0, 2000)
+				error: errMessage(e).slice(0, 2000)
 			})
 		);
 		return { ...cfg, dir, raw };

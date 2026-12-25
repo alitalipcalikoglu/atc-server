@@ -1,5 +1,6 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
+import { escapeHtml } from '#lib/server/html.js';
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { DOMAIN } from '#lib/shared/domain.js';
 import { z } from 'zod';
@@ -305,20 +306,9 @@ function staticHandlers(root: string, spa: boolean): Route[] {
 	];
 }
 
-const escapeHtml = (s: string): string =>
-	s.replace(
-		/[&<>"'{}]/g,
-		(c) =>
-			({
-				'&': '&amp;',
-				'<': '&lt;',
-				'>': '&gt;',
-				'"': '&quot;',
-				"'": '&#39;',
-				'{': '&#123;',
-				'}': '&#125;'
-			})[c] ?? c
-	);
+/** Escaped for the page and for Caddy, which fills in what stands in braces. */
+const escapeForCaddy = (s: string): string =>
+	escapeHtml(s).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
 
 /**
  * The page visitors see while a site is in maintenance: one self-contained full-screen page (no
@@ -328,7 +318,7 @@ const escapeHtml = (s: string): string =>
 export function maintenancePage(message: string): string {
 	const own = message.trim();
 	const lines = (text: string) =>
-		escapeHtml(text)
+		escapeForCaddy(text)
 			.split(/\r?\n/)
 			.filter((l) => l.trim())
 			.map((l) => `<p>${l}</p>`)

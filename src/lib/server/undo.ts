@@ -1,6 +1,7 @@
 // The steps that take a restore in place back, in reverse, when a later step fails. Each is data
 // (undo-steps.ts) written to the journal before the change it takes back: the next start takes the
 // same steps back when the panel ends in the middle.
+import { errMessage } from '#lib/shared/error-message.js';
 import type { JournalStep, UndoStep } from '#lib/server/undo-steps.js';
 
 export type { JournalStep, UndoStep } from '#lib/server/undo-steps.js';
@@ -112,7 +113,7 @@ export class Undo {
 					});
 				else throw new Error('no way to take this step back');
 			} catch (e) {
-				const line = `${step.label}: ${e instanceof Error ? e.message : String(e)}`;
+				const line = `${step.label}: ${errMessage(e)}`;
 				emit(`!! ${line}`);
 				failed.push(line);
 				waiting(i - 1, `waits for ${step.label}`);
@@ -121,7 +122,7 @@ export class Undo {
 			done.add(i);
 			const unwritten = await write().then(
 				() => null,
-				(e: unknown) => (e instanceof Error ? e.message : String(e))
+				(e: unknown) => errMessage(e)
 			);
 			if (unwritten !== null) {
 				emit(`!! journal: ${unwritten}`);

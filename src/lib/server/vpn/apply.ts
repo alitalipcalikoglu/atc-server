@@ -1,6 +1,7 @@
 // Brings the server to what the panel holds: wg0 with the enabled devices, the private DNS names,
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
+import { errMessage } from '#lib/shared/error-message.js';
 import { agentOr } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -11,7 +12,6 @@ import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { vpnGuards, vpnNames } from './access.js';
-import { fakeVpnAgent } from './fake.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -25,7 +25,8 @@ import {
 	type VpnSettings
 } from './store.js';
 
-export const vpnAgent = (): AgentLike => agentOr(fakeVpnAgent);
+const standIn = () => import('./fake.js').then((f) => f.fakeVpnAgent);
+export const vpnAgent = (): AgentLike => agentOr(standIn);
 
 /**
  * The containers of container sites with the ports they open, under the reference the site keeps
@@ -129,7 +130,7 @@ async function restorePrevious(
 	} catch (e) {
 		// the next change and the apply at the next start try again
 		log.error({ err: e }, 'vpn: the previous state could not be applied');
-		emit(`the previous state could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+		emit(`the previous state could not be applied: ${errMessage(e)}`);
 	}
 }
 

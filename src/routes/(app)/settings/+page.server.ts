@@ -1,3 +1,4 @@
+import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errText } from '#lib/server/error-text.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -96,7 +97,7 @@ const NAME_MAX = 40;
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.settings);
 	const { locals } = event;
-	const current = locals.user!;
+	const current = signedIn({ locals });
 	const row = getUserById(current.id)!;
 	// the Updates tab reads the agent and runs behind the sensitive-action guard; the other tabs stay a single cheap load
 	const tab = event.url.searchParams.get('tab');
@@ -265,7 +266,7 @@ export const actions: Actions = {
 		}
 		setSetting('app_name', parsed.data.appName);
 		audit(
-			locals.user!.username,
+			signedIn({ locals }).username,
 			'settings.app_name.update',
 			'app_name',
 			{ value: parsed.data.appName },
@@ -297,7 +298,7 @@ export const actions: Actions = {
 		setSetting('datetime_display', parsed.data);
 		applyDateTimePrefs();
 		audit(
-			locals.user!.username,
+			signedIn({ locals }).username,
 			'settings.datetime.update',
 			'datetime_display',
 			parsed.data,
@@ -338,7 +339,7 @@ export const actions: Actions = {
 		registerMaintenance();
 		startUpdateChecks();
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			'settings.maintenance.update',
 			'maintenance',
 			{ ...values, nightly: times },
@@ -366,7 +367,7 @@ export const actions: Actions = {
 			return { kind: 'prune' as const, ok: false as const, error: m.maintenance_error_invalid() };
 		const deleted = await pruneRecords(parsed.data.kind);
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			'settings.maintenance.prune',
 			parsed.data.kind,
 			{ deleted },
@@ -388,7 +389,7 @@ export const actions: Actions = {
 		try {
 			const followed = await handOver(checkDependencies());
 			audit(
-				event.locals.user!.username,
+				signedIn(event).username,
 				'settings.deps.check',
 				undefined,
 				undefined,
@@ -413,7 +414,7 @@ export const actions: Actions = {
 				return { kind: 'deps' as const, ok: false as const, error: m.deps_error_not_updatable() };
 			const job = upgradeDependency(item);
 			audit(
-				event.locals.user!.username,
+				signedIn(event).username,
 				'settings.deps.upgrade',
 				item.id,
 				{ package: item.package, from: item.version, to: item.candidate },
@@ -437,7 +438,7 @@ export const actions: Actions = {
 		await applyLogLimits().catch(() => undefined);
 		const deleted = Object.values(result).reduce((a, n) => a + n, 0);
 		audit(
-			event.locals.user!.username,
+			signedIn(event).username,
 			'settings.maintenance.prune',
 			'all',
 			result,
@@ -456,12 +457,12 @@ export const actions: Actions = {
 				values: { username }
 			};
 		}
-		const before = locals.user!.username;
+		const before = signedIn({ locals }).username;
 		if (username !== before) {
 			getDb()
 				.update(user)
 				.set({ username, updatedAt: new Date().toISOString() })
-				.where(eq(user.id, locals.user!.id))
+				.where(eq(user.id, signedIn({ locals }).id))
 				.run();
 			audit(before, 'account.username.update', undefined, { to: username }, getClientAddress());
 		}
@@ -474,7 +475,7 @@ export const actions: Actions = {
 		const parsed = await parseForm(request, passwordSchema);
 		if (!parsed.data) return { kind: 'password' as const, fieldErrors: parsed.fieldErrors };
 		const { current, password, confirm } = parsed.data;
-		const row = getUserById(locals.user!.id)!;
+		const row = getUserById(signedIn({ locals }).id)!;
 		const limitKey = `pw:${locals.session!.id}`;
 		const wait = secondFactorBySession.blockedFor(limitKey);
 		if (wait > 0) {
@@ -535,7 +536,7 @@ export const actions: Actions = {
 		requireSudo(event);
 		const parsed = await parseForm(event.request, emptySchema);
 		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
-		const row = getUserById(event.locals.user!.id)!;
+		const row = getUserById(signedIn(event).id)!;
 		if (row.totpEnabled) return { kind: 'totp' as const, error: m.settings_2fa_already_enabled() };
 		return { ...(await totpSetup(row.username, generateTotpSecret())), ok: true as const };
 	},
@@ -545,7 +546,7 @@ export const actions: Actions = {
 		const { request, locals, getClientAddress } = event;
 		const parsed = await parseForm(request, totpEnableSchema);
 		if (!parsed.data) return { kind: 'totp' as const, error: m.error_form_invalid() };
-		const row = getUserById(locals.user!.id)!;
+		const row = getUserById(signedIn({ locals }).id)!;
 		if (row.totpEnabled) return { kind: 'totp' as const, error: m.settings_2fa_already_enabled() };
 		const limitKey = `totp-enable:${row.id}`;
 		const wait = secondFactorBySession.blockedFor(limitKey);
@@ -601,10 +602,16 @@ export const actions: Actions = {
 				recoveryCodes: null,
 				updatedAt: new Date().toISOString()
 			})
-			.where(eq(user.id, locals.user!.id))
+			.where(eq(user.id, signedIn({ locals }).id))
 			.run();
-		clearSecondFactor(locals.user!.id);
-		audit(locals.user!.username, 'account.totp.disable', undefined, undefined, getClientAddress());
+		clearSecondFactor(signedIn({ locals }).id);
+		audit(
+			signedIn({ locals }).username,
+			'account.totp.disable',
+			undefined,
+			undefined,
+			getClientAddress()
+		);
 		return { kind: 'totp' as const, disabled: true as const, ok: true as const };
 	},
 
@@ -613,7 +620,7 @@ export const actions: Actions = {
 		const { request, locals, getClientAddress } = event;
 		const parsed = await parseForm(request, emptySchema);
 		if (!parsed.data) return { kind: 'codes' as const, error: m.error_form_invalid() };
-		const row = getUserById(locals.user!.id)!;
+		const row = getUserById(signedIn({ locals }).id)!;
 		if (!row.totpEnabled) return { kind: 'codes' as const, error: m.settings_security_changed() };
 		const codes = generateRecoveryCodes();
 		const recoveryCodes = JSON.stringify(await hashRecoveryCodes(codes));
@@ -624,7 +631,7 @@ export const actions: Actions = {
 			.run();
 		if (changes === 0) return { kind: 'codes' as const, error: m.settings_security_changed() };
 		audit(
-			locals.user!.username,
+			signedIn({ locals }).username,
 			'account.recovery_codes.regenerate',
 			undefined,
 			undefined,
@@ -641,7 +648,7 @@ export const actions: Actions = {
 		if (!parsed.data)
 			return { kind: 'sessionDays' as const, ok: false as const, error: m.error_form_invalid() };
 		setSessionDays(parsed.data.days);
-		const { username } = locals.user!;
+		const { username } = signedIn({ locals });
 		audit(username, 'settings.session_days', 'session_days', parsed.data, getClientAddress());
 		return { kind: 'sessionDays' as const, ok: true as const };
 	},
@@ -661,7 +668,7 @@ export const actions: Actions = {
 				error: m.maintenance_range({ min, max })
 			};
 		setSetting('session_max', parsed.data.count);
-		const { username } = locals.user!;
+		const { username } = signedIn({ locals });
 		audit(username, 'settings.session_max', 'session_max', parsed.data, getClientAddress());
 		return { kind: 'sessionMax' as const, ok: true as const };
 	},
@@ -674,10 +681,10 @@ export const actions: Actions = {
 		if (parsed.data.id === locals.session!.id) {
 			return { kind: 'sessions' as const, error: m.sessions_cannot_revoke_current() };
 		}
-		const ok = revokeSession(locals.user!.id, parsed.data.id);
+		const ok = revokeSession(signedIn({ locals }).id, parsed.data.id);
 		if (ok) {
 			audit(
-				locals.user!.username,
+				signedIn({ locals }).username,
 				'auth.session.revoke',
 				parsed.data.id.slice(0, 8),
 				undefined,
@@ -692,9 +699,9 @@ export const actions: Actions = {
 		const { request, locals, getClientAddress } = event;
 		const parsed = await parseForm(request, emptySchema);
 		if (!parsed.data) return { kind: 'sessions' as const, error: m.error_form_invalid() };
-		const count = revokeOtherSessions(locals.user!.id, locals.session!.id);
+		const count = revokeOtherSessions(signedIn({ locals }).id, locals.session!.id);
 		audit(
-			locals.user!.username,
+			signedIn({ locals }).username,
 			'auth.session.revoke_others',
 			undefined,
 			{ count },
