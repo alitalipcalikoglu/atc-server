@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
 import { careForDb } from './care.js';
+import Database from 'better-sqlite3';
 import { createDb, runMigrations } from './index.js';
 import { growLog, keepReserve, RESERVE_BYTES } from './reserve.js';
 
@@ -101,4 +102,34 @@ it('fills the file beside the database without a thread when only that is short'
 	} finally {
 		rmSync(own, { recursive: true, force: true });
 	}
+});
+
+it('makes a reserve that fell a little below its limit whole again, not just up to the limit', async () => {
+	const db = createDb(join(dir, 'low.db'));
+	runMigrations(db);
+	const free = () => num(db, 'freelist_count') * num(db, 'page_size');
+	expect(await keepReserve(db)).toBe(true);
+	db.$client.exec('create table used (x blob)');
+	while (free() >= 8 * 1024 * 1024) db.$client.exec('insert into used values (randomblob(65536))');
+	expect(await keepReserve(db)).toBe(true);
+	expect(free()).toBeGreaterThanOrEqual(RESERVE_BYTES - 4096);
+	db.$client.close();
+});
+
+it('lets nobody write between the reading and the writing of a transaction', () => {
+	const file = join(dir, 'turns.db');
+	const db = createDb(file);
+	db.$client.exec('create table t (x integer)');
+	const other = new Database(file, { timeout: 0 });
+	const write = () => other.exec('insert into t values (1)');
+	db.transaction((tx) => {
+		tx.all('select * from t');
+		// let in here, it would have the next line refused at once: "database is locked"
+		expect(write).toThrow('database is locked');
+		tx.run('insert into t values (2)');
+	});
+	write();
+	expect(db.all('select x from t')).toHaveLength(2);
+	other.close();
+	db.$client.close();
 });

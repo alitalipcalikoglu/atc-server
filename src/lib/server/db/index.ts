@@ -29,7 +29,13 @@ export function createDb(url: string) {
 	client.function('atc_fold', { deterministic: true }, (text: unknown) =>
 		typeof text === 'string' ? foldText(text) : text
 	);
-	return drizzle(client, { schema });
+	const db = drizzle(client, { schema });
+	// The write lock is taken at the start. A transaction that reads first and writes later is refused
+	// at once, without waiting, when another connection (the threads of reserve.ts and care.ts) wrote
+	// in between: "database is locked" ended scheduled work.
+	const transaction = db.transaction.bind(db);
+	db.transaction = (work, options) => transaction(work, { behavior: 'immediate', ...options });
+	return db;
 }
 
 export const MIGRATIONS_FOLDER = './drizzle';

@@ -75,7 +75,9 @@ export async function keepReserve(db: Db, stat = statfs): Promise<boolean> {
 		roomBytes: ROOM_BYTES,
 		whole,
 		inOneGo: logBytes < LOG_BYTES,
-		pieces: Math.ceil(Math.max(RESERVE_BYTES - free, LOG_BYTES + 2 * MB) / PIECE),
+		// all of it, not what is missing: the pieces go into the free pages first, so 8 MB written into
+		// 8 free MB left 8 MB, just at the limit, and the reserve was made again every five minutes
+		pieces: Math.ceil(RESERVE_BYTES / PIECE),
 		piece: PIECE
 	});
 }
