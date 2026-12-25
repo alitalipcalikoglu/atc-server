@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.22] - 2026-12-25
+
+Bu sürüm test boşluklarının ikinci bölümünü kapatır.
+
+### Değiştirilenler
+
+- **Kurulum ayarları.** `atc setup` yeniden çalıştığında veri klasörü ve veritabanı yolu dosyadaki değeriyle korunur; önceden varsayılan yola geri yazılıyordu.
+- **Boşta kaynak bütçesi.** Panel ve ajan için boşta bellek sınırı ölçülen değere yaklaştırıldı (panel 90 MB, ajan 68 MB; ölçülen 67 ve 51 MB). Sürüm karşılaştırması, önceki sürüme göre yüzde onu aşan boşta bellek ya da işlemci artışını hata sayar.
+- **Testler.** Tarayıcı, kurulu panelde gerçek kök ajanıyla denenir (servisler, kök terminal, dosyalar). Test için kullanılan sahte ajanlar gerçek ajanın kabul etmediği isteği artık kabul etmez. İkinci kurulumun hiçbir ayarı değiştirmediği sınanır. Gece bakımının bir yıllık kayıt üzerinde paneli en uzun tuttuğu süre ölçülür (92 ms). Denetim kaydı kapsam testi adları dosyasına göre çözer.
+
 ## [1.62.21] - 2026-12-25
 
 Bu sürüm test boşluklarının ilk bölümünü kapatır; yeni taramanın bulduğu arayüz kusurlarını ve denetim kaydındaki üç eksiği de giderir.
