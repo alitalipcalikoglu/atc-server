@@ -24,13 +24,33 @@
 
 	const atEnd = (el: HTMLElement): boolean => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
+	/** Where the pane stood at the last look; plain values, nothing is drawn from them. */
+	let top = 0;
+	let height = 0;
+	function look(el: HTMLElement): void {
+		top = el.scrollTop;
+		height = el.scrollHeight;
+	}
+
+	/**
+	 * Only somebody who scrolls up pauses. The event comes after the frame: rows that came meanwhile,
+	 * or a row that is taller once it is drawn, leave the pane short of the end without anybody having
+	 * touched it, and it goes on to the end by itself.
+	 */
 	function onscroll(): void {
-		if (follow && box) paused = !atEnd(box);
+		if (!follow || !box) return;
+		const up = box.scrollTop < top - 1 && box.scrollHeight >= height;
+		look(box);
+		if (atEnd(box)) paused = false;
+		else if (up) paused = true;
+		else if (!paused) void toEnd();
 	}
 
 	async function toEnd(): Promise<void> {
 		await tick();
-		if (box) box.scrollTop = box.scrollHeight;
+		if (!box) return;
+		box.scrollTop = box.scrollHeight;
+		look(box);
 	}
 
 	// Another log in the same pane starts at its end again: its rows are all newer than the last one's.

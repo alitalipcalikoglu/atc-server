@@ -249,6 +249,25 @@ ownTest('the list opens a container log live in a dialog', async ({ own }) => {
 	await expect(dialog.getByRole('switch', { name: 'Canlı akış' })).toBeChecked();
 	await expect(dialog.getByTestId('log-view')).toContainText('tick 1');
 	await expect(dialog.getByRole('button', { name: 'Günlükleri temizle…' })).toBeVisible();
+	// regression (live, 2026-12-25): rows that came before the scroll event was told of paused the
+	// pane, though nobody had scrolled; only scrolling up does
+	const pane = dialog.getByTestId('log-view');
+	const paused = dialog.getByText('Kaydırma duraklatıldı');
+	await pane.evaluate((el) => {
+		const rows = document.createElement('div');
+		rows.style.height = '3000px';
+		el.append(rows);
+		el.dispatchEvent(new Event('scroll'));
+	});
+	await expect
+		.poll(() => pane.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+		.toBeLessThan(24);
+	await expect(paused).toHaveCount(0);
+	await pane.hover();
+	await page.mouse.wheel(0, -900);
+	await expect(paused).toBeVisible();
+	await dialog.getByRole('button', { name: 'Sona git' }).click();
+	await expect(paused).toHaveCount(0);
 	await expect(page).toHaveURL(/\/docker$/);
 	await dialog.getByRole('button', { name: 'Kapat' }).last().click();
 	await expect(dialog).toHaveCount(0);
