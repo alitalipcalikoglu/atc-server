@@ -14,16 +14,19 @@
 	import { act } from '#lib/action-url.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { formatDate } from '#lib/format.js';
-	import type { MailCert, MailState, MailView } from '#lib/mail.js';
+	import type { MailCert, MailState, MailView, WebmailView } from '#lib/mail.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import WebmailCard from './WebmailCard.svelte';
 
 	let {
 		mail,
 		server,
+		webmail,
 		onjob
 	}: {
 		mail: MailView;
 		server: NonNullable<MailView['server']>;
+		webmail: WebmailView | null;
 		/** The page shows the job: this tab is gone once the mail server is. */
 		onjob: (title: string, data: Record<string, unknown>) => void;
 	} = $props();
@@ -109,6 +112,8 @@
 		{/snippet}
 	</SettingRow>
 </SectionCard>
+
+{#if webmail}<WebmailCard {webmail} enabled={server.enabled} {onjob} />{/if}
 
 {#if active?.kind === 'power'}
 	{@const on = active.on}

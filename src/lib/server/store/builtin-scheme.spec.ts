@@ -15,3 +15,11 @@ it('leaves http or https to the site: no app of the store is told that it is alw
 	);
 	expect(fixed.map((a) => a.name)).toEqual([]);
 });
+
+it('skips the check of the certificate of the webmail only for a mail server on this machine', () => {
+	const file = readFileSync(join(dir, 'roundcube', 'compose.yaml'), 'utf8');
+	expect(file).toContain("'verify_peer' => false");
+	expect(file).toContain('- ${MAIL_HOST}:host-gateway');
+	const hosts = [...file.matchAll(/ssl:\/\/(\S+)/g)].map((x) => x[1]);
+	expect(hosts).toEqual(['${MAIL_HOST}', '${MAIL_HOST}']);
+});

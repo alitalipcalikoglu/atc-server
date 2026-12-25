@@ -256,6 +256,12 @@ export function searchStore(
 	return { items, total: hits.length, all: list.length, page: at, pages, categories };
 }
 
+/** One template as the store shows it; undefined when its source has it no more. */
+export function storeItem(ref: string, locale: string, db: Db = getDb()): StoreItem | undefined {
+	const t = findTemplate(ref, db);
+	return t && itemOf(t, locale, installCounts(db).get(ref) ?? 0);
+}
+
 // ---- installs ----------------------------------------------------------------------------------
 
 export type InstallRow = typeof storeInstall.$inferSelect;
@@ -553,7 +559,7 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 					: up < own.length
 						? 'partial'
 						: 'running',
-			site: r.siteId && domain ? { id: r.siteId, domain } : null,
+			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,
 			installedAt: r.createdAt,
 			review: t ? reviewOf(r.source as StoreSource, t) : [],
 			edited: edits.get(r.stack) ?? null

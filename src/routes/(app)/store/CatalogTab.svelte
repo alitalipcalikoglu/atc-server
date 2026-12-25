@@ -20,7 +20,7 @@
 		type StorePage
 	} from '#lib/store.js';
 	import { categoryLabels, sourceLabel } from '#lib/components/store/labels.js';
-	import InstallDialog from './InstallDialog.svelte';
+	import InstallDialog from '#lib/components/store/InstallDialog.svelte';
 
 	let {
 		catalog,

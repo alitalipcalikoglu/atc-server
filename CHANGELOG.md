@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.66.0] - 2026-12-26
+
+### Eklenenler
+
+- **Web posta.** Posta › Sunucu sekmesinden Roundcube kurulur; kutular tarayıcıdan açılır. İsteğe bağlıdır, tek anahtarla kapatılıp açılır. Mağazada da hazır uygulama olarak bulunur.
+
 ## [1.65.0] - 2026-12-26
 
 ### Eklenenler

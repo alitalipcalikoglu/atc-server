@@ -6,7 +6,7 @@ Sayfanın üç sekmesi var: **Uygulamalar** (şablonlar), **Kurulu** ve **Şablo
 
 ## Yerleşik şablonlar
 
-Panelle birlikte 22 şablon gelir: code-server, Directus, FreshRSS, Ghost, Gitea, Grafana, Jellyfin, listmonk, Matomo, Mealie, Metabase, n8n, Nextcloud, NocoDB, ntfy, Paperless-ngx, Stirling PDF, Umami, Uptime Kuma, Vaultwarden, Wiki.js ve WordPress. Kategoriye göre süzülür, adla aranır.
+Panelle birlikte 23 şablon gelir: code-server, Directus, FreshRSS, Ghost, Gitea, Grafana, Jellyfin, listmonk, Matomo, Mealie, Metabase, n8n, Nextcloud, NocoDB, ntfy, Paperless-ngx, Roundcube, Stirling PDF, Umami, Uptime Kuma, Vaultwarden, Wiki.js ve WordPress. Kategoriye göre süzülür, adla aranır.
 
 ## Kurulum
 

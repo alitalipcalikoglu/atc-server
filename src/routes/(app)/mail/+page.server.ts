@@ -26,6 +26,8 @@ import { dnsSettings } from '#lib/server/dns/provider.js';
 import { mailScore } from '#lib/server/mail/measure.js';
 import { mailReports } from '#lib/server/mail/reports.js';
 import { mailQueue } from '#lib/server/mail/sending.js';
+import { webmailView } from '#lib/server/mail/webmail.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { pageReads } from '#lib/server/reads.js';
 import { REFRESH } from '#lib/refresh.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -48,6 +50,10 @@ export const load: PageServerLoad = async (event) => {
 		queue:
 			tab === 'sending' && mail.server?.enabled
 				? await reads.or(mailQueue(), null, 'mail.queue')
+				: null,
+		webmail:
+			tab === 'server' && mail.server
+				? await reads.or(webmailView(getLocale()), null, 'mail.webmail')
 				: null,
 		score,
 		reports: score ? mailReports(score.v4) : [],

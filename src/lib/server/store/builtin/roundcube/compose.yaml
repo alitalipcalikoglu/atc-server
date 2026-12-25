@@ -1,0 +1,31 @@
+services:
+  webmail:
+    image: roundcube/roundcubemail:1.7.7-apache
+    restart: unless-stopped
+    environment:
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://${MAIL_HOST}
+      ROUNDCUBEMAIL_DEFAULT_PORT: '993'
+      ROUNDCUBEMAIL_SMTP_SERVER: ssl://${MAIL_HOST}
+      ROUNDCUBEMAIL_SMTP_PORT: '465'
+      ROUNDCUBEMAIL_DES_KEY: ${SESSION_KEY}
+      ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
+      ATC_HTTPS: ${ATC_HTTPS}
+    # the mail server of this same server: the connection does not leave it
+    extra_hosts:
+      - ${MAIL_HOST}:host-gateway
+    configs:
+      - source: panel
+        target: /var/roundcube/config/panel.php
+    volumes:
+      - data:/var/roundcube/db
+    expose:
+      - '80'
+configs:
+  panel:
+    content: |
+      <?php
+      $$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+      $$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+      $$config['use_https'] = getenv('ATC_HTTPS') === 'true';
+volumes:
+  data:

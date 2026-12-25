@@ -23,8 +23,21 @@
 	let {
 		item = $bindable(),
 		stacks,
-		dnsReady = false
-	}: { item: StoreItem | null; stacks: string[]; dnsReady?: boolean } = $props();
+		dnsReady = false,
+		domain = '',
+		https = false,
+		action = act('install')
+	}: {
+		item: StoreItem | null;
+		stacks: string[];
+		dnsReady?: boolean;
+		/** The site address offered first. */
+		domain?: string;
+		/** HTTPS is ticked first. */
+		https?: boolean;
+		/** Where the form goes, when another page shows the dialog. */
+		action?: string;
+	} = $props();
 	// with a DNS provider: the domain is pointed at this server, as in the new site window
 	let dns = $state(true);
 
@@ -80,7 +93,7 @@
 		}
 		title={m.store_install_title({ name: shown.name })}
 		description={m.store_install_desc()}
-		action={act('install')}
+		{action}
 		fields={{ ref: shown.ref }}
 		submitLabel={m.store_install_submit()}
 		onsuccess={done}
@@ -101,6 +114,7 @@
 				<TextField
 					id="store-domain"
 					name="domain"
+					value={domain}
 					label={m.store_domain()}
 					help={shown.httpsRequired
 						? m.store_domain_help_https()
@@ -114,7 +128,12 @@
 				>
 					{#snippet action()}
 						<div class="flex shrink-0 items-center gap-2">
-							<Checkbox id="store-https" name="https" value="on" checked={shown.httpsRequired} />
+							<Checkbox
+								id="store-https"
+								name="https"
+								value="on"
+								checked={https || shown.httpsRequired}
+							/>
 							<Label for="store-https">{m.store_https()}</Label>
 						</div>
 					{/snippet}

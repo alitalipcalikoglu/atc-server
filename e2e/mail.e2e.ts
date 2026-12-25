@@ -222,6 +222,28 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	await expect(server).toContainText('Çalışıyor');
 	await expect(server).toContainText('mail.example.test');
 
+	// webmail: an app of the store, set up from here with what the page knows
+	const webmail = page.getByTestId('mail-webmail');
+	await webmail.getByRole('button', { name: 'Web postayı kur…' }).click();
+	await expect(dialog.getByLabel('Posta sunucusunun adı')).toHaveValue('mail.example.test');
+	await expect(dialog.locator('#store-domain')).toHaveValue('webmail.example.test');
+	await expect(dialog.locator('#store-https')).toBeChecked();
+	await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+	await closeJob();
+	await page.getByTestId('store-result').getByRole('button').last().click();
+	await expect(webmail).toContainText('webmail.example.test');
+	await expect(webmail.getByRole('link', { name: 'Web postayı aç' })).toHaveAttribute(
+		'href',
+		'https://webmail.example.test'
+	);
+	await expect(webmail.getByRole('switch', { name: 'Web posta açık' })).toBeVisible();
+	await page.goto('/store?tab=installed');
+	const row = page.locator('[data-stack="roundcube"]');
+	await row.getByRole('button').last().click();
+	await page.getByRole('menuitem', { name: 'Kaldır' }).click();
+	await dialog.getByRole('button', { name: 'Kaldır', exact: true }).click();
+	await closeJob();
+
 	// its stack is not for the Docker page to change
 	await page.goto('/docker?tab=stacks');
 	await expect(page.getByText('atc-mail', { exact: true }).first()).toBeVisible();

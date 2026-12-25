@@ -72,7 +72,7 @@
 			{:else if tab === 'score'}
 				<ScoreTab {server} score={data.score} reports={data.reports} />
 			{:else}
-				<ServerTab {mail} {server} onjob={follow} />
+				<ServerTab {mail} {server} webmail={data.webmail} onjob={follow} />
 			{/if}
 		{/snippet}
 	</PageTabs>

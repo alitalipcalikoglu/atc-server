@@ -1,5 +1,5 @@
 // Mail server vocabulary shared by the server and the page.
-import { isDomain } from '#lib/store.js';
+import { isDomain, type StoreInstallView, type StoreItem } from '#lib/store.js';
 
 /** The ports the mail server opens: other servers, mail programs that send, mail programs that read. */
 export const MAIL_PORTS = [25, 465, 587, 993] as const;
@@ -182,4 +182,14 @@ export type MailReportsView = {
 	failed: number;
 	/** The ones with unproven mail first; `own`: this server. */
 	senders: { ip: string; passed: number; failed: number; own: boolean }[];
+};
+
+/** The webmail beside the mail server: an app of the store with the answers this page knows. */
+export type WebmailView = {
+	installed: Pick<StoreInstallView, 'stack' | 'state' | 'site'> | null;
+	item: StoreItem;
+	stacks: string[];
+	dnsReady: boolean;
+	/** The address offered for it. */
+	suggested: string;
 };

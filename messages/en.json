@@ -7093,5 +7093,18 @@
 				"countPlural=*": "{count} mails unverified"
 			}
 		}
-	]
+	],
+	"mail_webmail_title": "Webmail",
+	"mail_webmail_desc": "Roundcube opens the mailboxes in the browser. It is optional and uses about 50 MB of memory.",
+	"mail_webmail_install": "Set up webmail…",
+	"mail_webmail_on": "Webmail on",
+	"mail_webmail_on_desc": "While it is off its address does not answer; mailboxes and mail are not affected.",
+	"mail_webmail_address": "Address",
+	"mail_webmail_site": "Site settings",
+	"mail_webmail_manage": "Update or remove",
+	"mail_webmail_on_title": "Switch webmail on?",
+	"mail_webmail_on_text": "Roundcube is started; its address answers after a few seconds.",
+	"mail_webmail_off_title": "Switch webmail off?",
+	"mail_webmail_off_text": "Roundcube is stopped and open sessions end. Contacts and settings are kept; mailboxes and mail programs keep working.",
+	"mail_webmail_open": "Open webmail"
 }

@@ -1,0 +1,48 @@
+{
+	"id": "roundcube",
+	"name": "Roundcube",
+	"description": {
+		"en": "Webmail: read and write the mail of this server's mail server in the browser.",
+		"tr": "Web posta: bu sunucudaki posta kutularını tarayıcıda açar, okur ve yazar."
+	},
+	"category": "communication",
+	"version": "1.0.0",
+	"color": "#2f7c95",
+	"website": "https://roundcube.net",
+	"fields": [
+		{
+			"key": "MAIL_HOST",
+			"label": {
+				"en": "Name of the mail server",
+				"tr": "Posta sunucusunun adı"
+			},
+			"help": {
+				"en": "The name of the mail server on the Mail page. It has to run on this server.",
+				"tr": "Posta sayfasındaki posta sunucusunun adı. Bu sunucuda çalışıyor olmalı."
+			},
+			"type": "domain",
+			"required": true
+		},
+		{
+			"key": "SESSION_KEY",
+			"label": {
+				"en": "Key of the sessions",
+				"tr": "Oturum anahtarı"
+			},
+			"help": {
+				"en": "Left empty, a strong one is made. You will not need it.",
+				"tr": "Boş bırakılırsa güçlü bir anahtar üretilir. Size gerekmez."
+			},
+			"type": "password",
+			"generate": true
+		}
+	],
+	"web": {
+		"service": "webmail",
+		"port": 80
+	},
+	"notes": {
+		"en": "Sign in with the whole address of a mailbox and its password.",
+		"tr": "Posta kutusunun tam adresi ve parolasıyla giriş yapın."
+	}
+}

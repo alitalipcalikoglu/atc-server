@@ -5609,5 +5609,18 @@
 	"mail_reports_own": "bu sunucu",
 	"mail_reports_sender": "doğrulanan {passed}, doğrulanmayan {failed}",
 	"mail_reports_none": "Henüz rapor gelmedi. DMARC kaydı yazıldıktan sonra ilk raporlar bir iki gün içinde gelir.",
-	"mail_reports_failed": "{count} posta doğrulanmadı"
+	"mail_reports_failed": "{count} posta doğrulanmadı",
+	"mail_webmail_title": "Web posta",
+	"mail_webmail_desc": "Posta kutularını tarayıcıdan açan Roundcube. İsteğe bağlıdır ve yaklaşık 50 MB bellek kullanır.",
+	"mail_webmail_install": "Web postayı kur…",
+	"mail_webmail_on": "Web posta açık",
+	"mail_webmail_on_desc": "Kapalıyken adresi yanıt vermez; kutular ve postalar etkilenmez.",
+	"mail_webmail_address": "Adres",
+	"mail_webmail_site": "Site ayarları",
+	"mail_webmail_manage": "Güncelle ya da kaldır",
+	"mail_webmail_on_title": "Web posta açılsın mı?",
+	"mail_webmail_on_text": "Roundcube başlatılır; adresi birkaç saniye sonra yanıt verir.",
+	"mail_webmail_off_title": "Web posta kapatılsın mı?",
+	"mail_webmail_off_text": "Roundcube durdurulur ve açık oturumlar kapanır. Kişiler ve ayarlar saklanır; posta kutuları ve posta programları çalışmayı sürdürür.",
+	"mail_webmail_open": "Web postayı aç"
 }

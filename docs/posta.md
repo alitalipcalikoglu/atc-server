@@ -68,6 +68,12 @@ Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri�
 
 **Alıcıların raporları** kartı, Gmail gibi alıcıların gönderdiği DMARC raporlarının son 30 gününü özetler: kaç posta doğrulandı, doğrulanmayanlar hangi adresten çıktı. Raporlar `mailreports@` adresine gelir. Bu adresi başka bir sağlayıcıya yönlendirirseniz özet boş kalır.
 
+## Web posta
+
+**Sunucu** sekmesindeki **Web posta** kartı, kutuları tarayıcıdan açan Roundcube'u kurar. Panel posta sunucusunun adını ve bir adres (`webmail.alanadiniz`) önerir; adresi HTTPS ile açın, çünkü parolanız oradan geçer. Kutunun tam adresi ve parolasıyla girilir.
+
+Kartın anahtarı web postayı kapatır ve açar; kutular ve posta programları etkilenmez. Güncelleme ve kaldırma, **Uygulama mağazası › Kurulu** sekmesindedir. Web posta, posta sunucusuna aynı sunucunun içinden bağlanır; bağlantı dışarı çıkmaz.
+
 ## Telefon ve bilgisayardan bağlanma
 
 Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:
