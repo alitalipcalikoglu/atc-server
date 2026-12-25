@@ -7,6 +7,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - **Günlüklerdeki renk kodları.** Astro gibi araçların renkli satırları iş penceresinde ve günlüklerde `[34m` benzeri kodlarla görünüyordu; artık yalnız metin görünür.
+- **Posta sayfasının başlığı.** Tarayıcı sekmesi, diğer sayfalarda olduğu gibi açık olan bölümün adını da gösterir.
 
 ## [1.67.0] - 2026-12-26
 

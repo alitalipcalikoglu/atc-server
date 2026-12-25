@@ -106,6 +106,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	await saved('Parola değişti');
 
 	await page.getByRole('tab', { name: 'Takma adlar' }).click();
+	await expect(page).toHaveTitle(/^Takma adlar · Posta · /);
 	const alias = page.locator('[data-testid="mail-alias-row"][data-name="info@example.test"]');
 	await page.getByRole('button', { name: 'Takma ad ekle…' }).click();
 	await dialog.getByLabel('Ad', { exact: true }).fill('ali');

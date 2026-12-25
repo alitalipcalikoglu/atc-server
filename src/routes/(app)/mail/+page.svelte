@@ -47,7 +47,7 @@
 	};
 </script>
 
-<PageTitle section={m.nav_mail()} />
+<PageTitle section={mail.server ? `${labels[data.tab]()} · ${m.nav_mail()}` : m.nav_mail()} />
 
 <PageHeader title={m.nav_mail()}>
 	{#snippet meta()}{m.mail_page_desc()}{/snippet}
