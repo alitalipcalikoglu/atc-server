@@ -1111,11 +1111,16 @@ ownTest(
 		await page.goto(`/apps/${id}?tab=settings`);
 		const paths = page.getByLabel('Kalıcı yollar');
 		/** Saves and waits for the answer: the toast of an earlier save may still be on the page. */
-		const save = () =>
-			Promise.all([
+		const save = async () => {
+			const button = page.getByRole('button', { name: 'Kaydet' });
+			await Promise.all([
 				page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/update')),
-				page.getByRole('button', { name: 'Kaydet' }).click()
+				button.click()
 			]);
+			// busy until the page has its new data: a reload before that cuts the request off, which
+			// WebKit writes to the console as a failed load
+			await expect(button).toHaveAttribute('aria-busy', 'false');
+		};
 		await paths.fill('uploads\ncache');
 		await save();
 		await expect(page.getByText('Yolu yazmak dosyaları taşımaz')).toBeVisible();

@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import argon2 from 'argon2';
-import { expect, hydrated, ownTest, expectSteady, test } from './fixtures';
+import { closeToasts, expect, hydrated, ownTest, expectSteady, test } from './fixtures';
 import { SITE_RULE_HEADER, signSiteRule, siteRuleKey } from '../server/site-rule.mjs';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
@@ -74,6 +74,8 @@ async function createStatic(page: Page, name: string, domains: string): Promise<
 }
 
 async function rowMenu(row: Locator, item: string): Promise<void> {
+	// on a phone the notice of the last save lies over the button, and stays while the pointer is on it
+	await closeToasts(row.page());
 	await row.getByRole('button', { name: /için işlemler$/ }).click();
 	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
