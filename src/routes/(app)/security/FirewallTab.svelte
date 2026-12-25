@@ -4,7 +4,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import type { ActiveSecurity, FirewallView } from '#lib/security.js';
-	import { actionLabel, actionTone } from '#lib/security-labels.js';
+	import { actionLabel, actionTone, placeLabel } from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';
@@ -22,9 +22,9 @@
 </script>
 
 {#snippet toCell(r: Rule)}
-	<span class="font-mono text-sm break-all">{r.to}</span>
+	<span class="font-mono text-sm break-all">{placeLabel(r.to)}</span>
 	<span class="text-sm break-all text-muted-foreground md:hidden">
-		{r.from}{r.comment ? ` · ${r.comment}` : ''}
+		{placeLabel(r.from)}{r.comment ? ` · ${r.comment}` : ''}
 	</span>
 {/snippet}
 
@@ -114,7 +114,7 @@
 					{
 						label: m.security_col_from(),
 						hideBelow: 'md',
-						text: (r: Rule) => r.from
+						text: (r: Rule) => placeLabel(r.from)
 					},
 					{
 						label: m.security_col_comment(),
@@ -130,7 +130,7 @@
 			>
 				{#snippet actions(r: Rule)}
 					<DangerIconButton
-						label={m.security_rule_delete_label({ to: r.to })}
+						label={m.security_rule_delete_label({ to: placeLabel(r.to) })}
 						onclick={() => (active = { kind: 'deleteRule', rule: r })}
 					/>
 				{/snippet}

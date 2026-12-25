@@ -88,3 +88,13 @@ export const rootLoginOptions = () => [
 ];
 export const rootLoginLabel = (mode: string): string =>
 	rootLoginOptions().find((o) => o.value === mode)?.label ?? mode;
+
+/**
+ * A place of a firewall rule in the reader's words: ufw writes `Anywhere` for every address and
+ * `53 on wg0` for one network interface; ports and addresses stay as they are.
+ */
+export function placeLabel(place: string): string {
+	const [, what = place, iface] = /^(.*?)(?: on (\S+))?$/.exec(place) ?? [];
+	const said = what === 'Anywhere' ? m.security_place_any() : what;
+	return iface ? m.security_place_on({ place: said, iface }) : said;
+}

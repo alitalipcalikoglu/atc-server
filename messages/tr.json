@@ -5279,5 +5279,7 @@
 	"sitecache_purge_submit": "Önbelleği temizle",
 	"sitecache_purged": "Cloudflare önbelleği temizlendi",
 	"sitecache_error_no_zone": "Sitenin adlarından hiçbiri token'ın gördüğü bölgelerde değil; joker adlar tek başına temizlenemez.",
-	"sitecache_error_refused": "Cloudflare temizlemeyi kabul etmedi: {error}. Token'ın Zone › Cache Purge › Purge izni olmalıdır."
+	"sitecache_error_refused": "Cloudflare temizlemeyi kabul etmedi: {error}. Token'ın Zone › Cache Purge › Purge izni olmalıdır.",
+	"security_place_any": "Her yer",
+	"security_place_on": "{place} ({iface} arayüzü)"
 }

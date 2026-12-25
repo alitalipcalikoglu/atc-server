@@ -22,7 +22,13 @@
 		type JailView,
 		type UserView
 	} from '#lib/security.js';
-	import { actionOptions, protoOptions, rootLoginLabel } from '#lib/security-labels.js';
+	import {
+		actionLabel,
+		actionOptions,
+		placeLabel,
+		protoOptions,
+		rootLoginLabel
+	} from '#lib/security-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -210,14 +216,14 @@
 	<FormDialog
 		bind:open={dialogs.deleteRule.open}
 		danger
-		title={m.security_rule_delete_title({ to: r.to })}
+		title={m.security_rule_delete_title({ to: placeLabel(r.to) })}
 		description={r.coversSsh
 			? m.security_rule_delete_ssh_desc({ port: sshPorts.join(', ') })
-			: m.security_rule_delete_desc({ action: r.action.toLowerCase(), from: r.from })}
+			: m.security_rule_delete_desc({ action: actionLabel(r.action), from: placeLabel(r.from) })}
 		action={act('deleteRule')}
 		fields={{ action: r.action, to: r.to, from: r.from }}
 		submitLabel={m.security_rule_delete_submit()}
-		onsuccess={() => toast.success(m.security_rule_deleted({ to: r.to }))}
+		onsuccess={() => toast.success(m.security_rule_deleted({ to: placeLabel(r.to) }))}
 	>
 		{#if ruleLetsIn(r.action)}{@render trialNote('firewall')}{/if}
 	</FormDialog>

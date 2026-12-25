@@ -6709,5 +6709,7 @@
 	"sitecache_purge_submit": "Clear the cache",
 	"sitecache_purged": "Cloudflare cache cleared",
 	"sitecache_error_no_zone": "None of the site's names is in a zone the token sees; wildcard names cannot be cleared on their own.",
-	"sitecache_error_refused": "Cloudflare did not accept the clearing: {error}. The token needs the Zone › Cache Purge › Purge permission."
+	"sitecache_error_refused": "Cloudflare did not accept the clearing: {error}. The token needs the Zone › Cache Purge › Purge permission.",
+	"security_place_any": "Anywhere",
+	"security_place_on": "{place} (interface {iface})"
 }
