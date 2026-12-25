@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { mailAccount, mailDomain } from '#lib/server/db/schema.js';
+import { openEvents } from '#lib/server/notify/events.js';
+import { changeMail } from './store.js';
+import { setSetting } from '#lib/server/settings.js';
+import { evaluateMailboxes, evaluateMailServer, evaluateSending, MAIL_BURST } from './watch.js';
+
+const NOW = '2026-12-26T00:00:00.000Z';
+const now = () => new Date(NOW);
+let db: Db;
+beforeEach(() => {
+	db = createDb(':memory:');
+	runMigrations(db);
+	setSetting('mail', { hostname: 'mail.a.test', enabled: true, cert: null }, db);
+	db.insert(mailDomain).values({ domain: 'a.test', createdAt: NOW }).run();
+	const box = { domain: 'a.test', passwordHash: 'h', createdAt: NOW };
+	db.insert(mailAccount)
+		.values([
+			{ ...box, address: 'small@a.test', quotaMb: 10 },
+			{ ...box, address: 'free@a.test', quotaMb: null }
+		])
+		.run();
+	evaluateMailServer('running', { db, now });
+});
+const open = () =>
+	openEvents(db)
+		.map((e) => `${e.kind}:${e.key}:${e.severity}`)
+		.sort();
+
+describe('the watch on the mail server', () => {
+	it('tells a stopped one at the second look, and not one that was switched off', () => {
+		evaluateMailServer('stopped', { db, now });
+		expect(open()).toEqual([]);
+		// Docker did not answer: neither a second look nor good news
+		evaluateMailServer(null, { db, now });
+		evaluateMailServer('stopped', { db, now });
+		expect(open()).toEqual(['mail.down:mail.a.test:critical']);
+		evaluateMailServer(null, { db, now });
+		expect(open()).toEqual(['mail.down:mail.a.test:critical']);
+		changeMail({ enabled: false }, db);
+		evaluateMailServer('off', { db, now });
+		expect(open()).toEqual([]);
+	});
+
+	it('tells a certificate that was not renewed in time', () => {
+		const cert = (day: string) =>
+			changeMail({ cert: { source: 'authority', notAfter: `2027-01-${day}T00:00:00.000Z` } }, db);
+		cert('20');
+		evaluateMailServer('running', { db, now });
+		expect(open()).toEqual([]);
+		cert('01');
+		evaluateMailServer('running', { db, now });
+		expect(open()).toEqual(['mail.cert:mail.a.test:warning']);
+		cert('31');
+		evaluateMailServer('running', { db, now });
+		expect(open()).toEqual([]);
+	});
+
+	it('tells a mailbox that fills up, never one without a limit', () => {
+		const sizes = (mb: number) =>
+			new Map(['small@a.test', 'free@a.test'].map((a) => [a, mb * 1024 * 1024]));
+		evaluateMailboxes(sizes(8), { db, now });
+		expect(open()).toEqual([]);
+		evaluateMailboxes(sizes(9), { db, now });
+		expect(open()).toEqual(['mail.full:small@a.test:warning']);
+		evaluateMailboxes(sizes(10), { db, now });
+		expect(open()).toEqual(['mail.full:small@a.test:critical']);
+		evaluateMailboxes(sizes(1), { db, now });
+		expect(open()).toEqual([]);
+	});
+
+	it('tells a mailbox that sends more than a person writes', () => {
+		const sent = (recipients: number) =>
+			evaluateSending([{ address: 'small@a.test', recipients }], { db, now });
+		sent(MAIL_BURST - 1);
+		expect(open()).toEqual([]);
+		sent(MAIL_BURST);
+		expect(open()).toEqual(['mail.burst:small@a.test:critical']);
+		evaluateSending([], { db, now });
+		expect(open()).toEqual([]);
+	});
+});

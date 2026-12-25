@@ -82,5 +82,28 @@ export const mailOps = {
 		result: z.object({
 			mails: z.array(z.object({ uid: z.number().int(), text: z.string() }))
 		})
+	},
+	/** How much mail each address holds; an alias of the owner's is listed too, with nothing. */
+	'mail.boxes': {
+		params: z.object({}).strict(),
+		result: z.object({
+			boxes: z.array(z.object({ address: z.string(), usedKb: z.number() }))
+		})
+	},
+	/** To how many recipients each mailbox sent in the last minutes. */
+	'mail.sent': {
+		params: z.object({ minutes: z.number().int().min(1).max(1440) }).strict(),
+		result: z.object({
+			senders: z.array(z.object({ address: z.string(), recipients: z.number().int() }))
+		})
+	},
+	/** The addresses shut out after wrong passwords. */
+	'mail.bans': {
+		params: z.object({}).strict(),
+		result: z.object({ addresses: z.array(z.string()) })
+	},
+	'mail.unban': {
+		params: z.object({ address: z.union([z.ipv4(), z.ipv6()]) }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	}
 };

@@ -32,6 +32,7 @@ import { actOnQueue, testMail } from './sending.js';
 import { writeMailDns } from './dns.js';
 import { measureMail } from './measure.js';
 import { collectReports } from './reports.js';
+import { liftBan } from './watch.js';
 import { mailWorkRunning } from './service.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
@@ -279,6 +280,15 @@ export async function mailQueueAction(event: RequestEvent): Promise<Outcome> {
 	if (refused) return refused;
 	const { action, id = null } = data;
 	return guarded(event, AREA, `${kind}.${action}`, id ?? 'all', () => actOnQueue(action, id));
+}
+
+export async function mailUnbanAction(event: RequestEvent): Promise<Outcome> {
+	const kind = 'unban';
+	const { data, refused } = await mailForm(event, kind, {
+		address: z.union([z.ipv4(), z.ipv6()])
+	});
+	if (refused) return refused;
+	return guarded(event, AREA, kind, data.address, () => liftBan(data.address));
 }
 
 export async function mailScoreAction(event: RequestEvent): Promise<Outcome> {

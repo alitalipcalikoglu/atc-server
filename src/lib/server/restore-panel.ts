@@ -16,6 +16,9 @@ import {
 	app,
 	dnsCert,
 	gitAccount,
+	mailAccount,
+	mailAlias,
+	mailDomain,
 	notificationChannel,
 	pushSubscription,
 	registryAccount,
@@ -34,6 +37,7 @@ import { syncTasks } from '#lib/server/tasks.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
+import { followMailRows } from '#lib/server/mail/edit.js';
 import { applyCaddy } from '#lib/server/sites.js';
 import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
@@ -61,6 +65,7 @@ const TABLES = {
 	tasks: task,
 	vpn: vpnDevice,
 	dns: dnsCert,
+	mail: mailDomain,
 	templates: storeTemplate
 } as const;
 
@@ -108,12 +113,15 @@ const PART_SETTINGS: Record<PanelPart, readonly SettingKey[]> = {
 	tasks: [],
 	vpn: ['vpn'],
 	dns: ['dns_provider', 'trusted_proxies'],
+	mail: ['mail'],
 	templates: []
 };
 /** Tables each part writes beside its own. */
 const EXTRA_TABLES: Partial<Record<PanelPart, readonly Table[]>> = {
 	notifications: [pushSubscription],
 	dns: [uploadedCert],
+	// after the domains they belong to
+	mail: [mailAccount, mailAlias],
 	vpn: [vpnRule]
 };
 type Table =
@@ -125,6 +133,9 @@ type Table =
 	| typeof vpnDevice
 	| typeof vpnRule
 	| typeof dnsCert
+	| typeof mailDomain
+	| typeof mailAccount
+	| typeof mailAlias
 	| typeof uploadedCert
 	| typeof storeTemplate
 	| typeof pushSubscription;
@@ -135,7 +146,13 @@ const keyOf = (t: Table) =>
 			? registryAccount.host
 			: t === uploadedCert
 				? uploadedCert.fingerprint
-				: (t as typeof task).id;
+				: t === mailDomain
+					? mailDomain.domain
+					: t === mailAccount
+						? mailAccount.address
+						: t === mailAlias
+							? mailAlias.source
+							: (t as typeof task).id;
 const isPanelPart = (part: string): part is PanelPart =>
 	(PANEL_PARTS as readonly string[]).includes(part);
 const tablesOf = (part: PanelPart): Table[] =>
@@ -233,6 +250,7 @@ async function applyPart(
 		if (problem) emit(`!! ${m.vpn_applied_warning({ problem })}`);
 	} else if (part === 'dns') await applyCaddy(db);
 	else if (part === 'registries') await syncRegistries(db);
+	else if (part === 'mail') await followMailRows(db);
 }
 
 /**
@@ -323,6 +341,7 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					.run();
 			}
 		} else if (part === 'vpn') restoreVpn(archive, t);
+		else if (part === 'mail') restoreMail(archive, t, false);
 		else if (part === 'dns') {
 			const provider = getSetting('dns_provider', archive.db);
 			if (provider)
@@ -355,12 +374,16 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 		// a failure from here on (here or in a later step) puts these records back and the server
 		// with them. Written in the same transaction as the records: after a power cut both are there
 		// or neither is
-		const { rows, changed } = written(before, snapshotPart(part, t));
-		ctx.undo.write(`records of ${part}`, { op: 'panel', part, rows, changed });
+		writeUndo(ctx, part, before, t);
 	});
 	await ctx.undo.saved();
 	await applyPart(part, db, ctx.emit);
 }
+
+const writeUndo = (ctx: RestoreContext, part: PanelPart, before: PartSnapshot, t: DbOrTx): void => {
+	const { rows, changed } = written(before, snapshotPart(part, t));
+	ctx.undo.write(`records of ${part}`, { op: 'panel', part, rows, changed });
+};
 
 /** The rows and settings a restore wrote, each with what it was before (null: it added it). */
 type Written = {
@@ -429,7 +452,12 @@ export async function putRowsBack(
 	const kept = db.transaction((tx) => {
 		const t = tx;
 		const kept: string[] = [];
-		for (const r of rows) {
+		// what the restore added goes last, and what hangs on a record before the record
+		const inTurn = [
+			...rows.filter((r) => r.before),
+			...rows.filter((r) => !r.before).sort((a, b) => b.table - a.table)
+		];
+		for (const r of inTurn) {
 			const table = tables[r.table];
 			if (!table) continue;
 			const key = keyOf(table);
@@ -439,7 +467,7 @@ export async function putRowsBack(
 				Record<string, unknown> | undefined;
 			if (!r.before) {
 				const changed = there && r.wrote ? changedSince(there, r.wrote) : [];
-				if (changed.length) kept.push(r.key);
+				if (changed.length || (table === mailDomain && usedDomain(r.key, t))) kept.push(r.key);
 				else t.delete(table).where(eq(key, r.key)).run();
 				continue;
 			}
@@ -470,6 +498,60 @@ export async function putRowsBack(
 	});
 	await applyPart(part, db);
 	return kept;
+}
+
+const usedDomain = (domain: string, t: DbOrTx): boolean =>
+	[mailAccount, mailAlias].some((x) => t.select().from(x).where(eq(x.domain, domain)).get());
+
+/**
+ * The domains, mailboxes and aliases of the mail server. `server`: its own setting too, when the
+ * stack with the mail comes back; without one here the mailboxes wait for a new set-up.
+ */
+function restoreMail(archive: RestoreContext['archive'], t: DbOrTx, server: boolean): void {
+	for (const row of archive.db.select().from(mailDomain).all()) {
+		const here = t.select().from(mailDomain).where(eq(mailDomain.domain, row.domain)).get();
+		// the DNS record of the domain says the key this server signs with: that one stays
+		const dkimKeyEnc =
+			here?.dkimKeyEnc ?? (row.dkimKeyEnc === null ? null : archive.secret(row.dkimKeyEnc));
+		const value = { ...row, dkimKeyEnc };
+		t.insert(mailDomain)
+			.values(value)
+			.onConflictDoUpdate({ target: mailDomain.domain, set: value })
+			.run();
+	}
+	for (const row of archive.db.select().from(mailAccount).all()) {
+		// an address is a mailbox or an alias
+		t.delete(mailAlias).where(eq(mailAlias.source, row.address)).run();
+		t.insert(mailAccount)
+			.values(row)
+			.onConflictDoUpdate({ target: mailAccount.address, set: row })
+			.run();
+	}
+	for (const row of archive.db.select().from(mailAlias).all()) {
+		if (t.select().from(mailAccount).where(eq(mailAccount.address, row.source)).get()) continue;
+		t.insert(mailAlias)
+			.values(row)
+			.onConflictDoUpdate({ target: mailAlias.source, set: row })
+			.run();
+	}
+	const saved = getSetting('mail', archive.db);
+	const here = getSetting('mail', t);
+	if (!saved || !(server || here)) return;
+	const relay = saved.relay
+		? { ...saved.relay, passwordEnc: archive.secret(saved.relay.passwordEnc) }
+		: null;
+	if (server)
+		setSetting('mail', { hostname: saved.hostname, enabled: saved.enabled, cert: null, relay }, t);
+	else if (here && relay) setSetting('mail', { ...here, relay }, t);
+}
+
+/** With the stack of the mail server: what the panel knows of it. The caller awaits `undo.saved()`. */
+export function putMailRecords(ctx: RestoreContext): void {
+	ctx.db.transaction((t) => {
+		const before = snapshotPart('mail', t);
+		restoreMail(ctx.archive, t, true);
+		writeUndo(ctx, 'mail', before, t);
+	});
 }
 
 /**

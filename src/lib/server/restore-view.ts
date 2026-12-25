@@ -43,6 +43,7 @@ const partNames: Record<PanelPart, () => string> = {
 	tasks: m.restore_part_tasks,
 	vpn: m.restore_part_vpn,
 	dns: m.restore_part_dns,
+	mail: m.restore_part_mail,
 	templates: m.restore_part_templates
 };
 const partDetails: Record<PanelPart, () => string> = {
@@ -54,6 +55,7 @@ const partDetails: Record<PanelPart, () => string> = {
 	tasks: m.restore_part_tasks_desc,
 	vpn: m.restore_part_vpn_desc,
 	dns: m.restore_part_dns_desc,
+	mail: m.restore_part_mail_desc,
 	templates: m.restore_part_templates_desc
 };
 

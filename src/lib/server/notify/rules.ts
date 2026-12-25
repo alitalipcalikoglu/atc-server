@@ -1,6 +1,7 @@
 // Rule evaluators: pure `evaluate*` functions turn facts into fire/resolve calls, and `startRules()`
 // wires them to the sampler (cpu/memory/agent), the minute scheduler (disks, services, certs,
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
+import { mailTurn } from '#lib/server/mail/watch.js';
 import { fake } from '#lib/server/fake.js';
 import { applyCaddy, lookForProxies } from '#lib/server/sites.js';
 import { siteTries, type SiteTries } from '#lib/server/site-password.js';
@@ -855,6 +856,7 @@ function startTimedRules(): void {
 		},
 		LIGHT
 	);
+	schedule('rules.mail', '4-59/10 * * * *', () => mailTurn(), LIGHT);
 	schedule('rules.app-disks', '*/5 * * * *', () => appDisksTurn(), LIGHT);
 	schedule(
 		'rules.remote-disks',

@@ -41,10 +41,10 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	uploaded_cert: part('dns'),
 	vpn_device: part('vpn'),
 	vpn_rule: part('vpn'),
-	// with the mail itself, in the last mail phase (plan.md, Faz 113)
-	mail_domain: whole,
-	mail_account: whole,
-	mail_alias: whole,
+	// with the stack of the mail server too, which holds the mail itself
+	mail_domain: part('mail'),
+	mail_account: part('mail'),
+	mail_alias: part('mail'),
 	// read again from the mailbox
 	mail_report: local,
 	api_key: whole,

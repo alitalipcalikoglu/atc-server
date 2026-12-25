@@ -156,7 +156,8 @@ describe('the files of the mail server', () => {
 			DMS_TRUSTED_NETWORKS: 'none',
 			SPOOF_PROTECTION: '1',
 			SSL_TYPE: 'manual',
-			ENABLE_CLAMAV: '0'
+			ENABLE_CLAMAV: '0',
+			ENABLE_FAIL2BAN: '1'
 		});
 	});
 	it('asks for nothing the agent refuses', () => {

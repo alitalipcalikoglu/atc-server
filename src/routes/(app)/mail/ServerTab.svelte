@@ -16,17 +16,21 @@
 	import { formatDate } from '#lib/format.js';
 	import type { MailCert, MailState, MailView, WebmailView } from '#lib/mail.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import BansCard from './BansCard.svelte';
 	import WebmailCard from './WebmailCard.svelte';
 
 	let {
 		mail,
 		server,
 		webmail,
+		bans,
 		onjob
 	}: {
 		mail: MailView;
 		server: NonNullable<MailView['server']>;
 		webmail: WebmailView | null;
+		/** Null while the mail server cannot be asked. */
+		bans: string[] | null;
 		/** The page shows the job: this tab is gone once the mail server is. */
 		onjob: (title: string, data: Record<string, unknown>) => void;
 	} = $props();
@@ -114,6 +118,7 @@
 </SectionCard>
 
 {#if webmail}<WebmailCard {webmail} enabled={server.enabled} {onjob} />{/if}
+{#if server.enabled}<BansCard {bans} />{/if}
 
 {#if active?.kind === 'power'}
 	{@const on = active.on}

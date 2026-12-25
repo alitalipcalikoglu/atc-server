@@ -28,6 +28,8 @@ export function mailCompose(o: {
 		// left out it is the parent of the server's name, which may have no mail and no SPF record
 		SRS_DOMAINNAME: o.domain,
 		ENABLE_CLAMAV: '0',
+		// wrong passwords, tried over and over: the address is shut out for a while (GUARD below)
+		ENABLE_FAIL2BAN: '1',
 		// versions come with the panel; the container would write to the postmaster about them
 		ENABLE_UPDATE_CHECK: '0'
 	};
@@ -39,6 +41,9 @@ export function mailCompose(o: {
 		`    hostname: ${JSON.stringify(o.hostname)}`,
 		'    restart: always',
 		'    stop_grace_period: 1m',
+		// the guard blocks an address with a rule in the container's own network
+		'    cap_add:',
+		'      - NET_ADMIN',
 		'    ports:',
 		...MAIL_PORTS.map((p) => `      - "0.0.0.0:${p}:${p}"`),
 		'    environment:',
@@ -86,7 +91,26 @@ postconf 'sender_canonical_maps = regexp:${CONFIG_DIR}/atc-own-senders.regexp, t
 # the password of the sending service goes to nobody without a certificate of its name
 postconf 'smtp_tls_policy_maps = texthash:${CONFIG_DIR}/atc-relay-tls.cf'
 `;
-export const START_FILES = { 'user-patches.sh': PATCHES };
+/**
+ * An address that gives ten wrong passwords in an hour is shut out for an hour, twice as long each
+ * time after that and a week at most: the image's own week from the first time shuts out an owner
+ * whose phone still has the old password. The webmail and other apps of the server all come from the
+ * network of the containers: an address there stands for everybody who uses them.
+ */
+const GUARD = `# Written by the panel (Posta); changes made here are lost.
+[DEFAULT]
+bantime = 1h
+bantime.increment = true
+bantime.maxtime = 1w
+findtime = 1h
+maxretry = 10
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7
+
+# its log has two lines for one wrong password
+[dovecot]
+maxretry = 20
+`;
+export const START_FILES = { 'user-patches.sh': PATCHES, 'fail2ban-jail.cf': GUARD };
 
 /**
  * The sending service: every sender of the domains, and mail without a sender (`<>`, notices that a

@@ -7106,5 +7106,54 @@
 	"mail_webmail_on_text": "Roundcube is started; its address answers after a few seconds.",
 	"mail_webmail_off_title": "Switch webmail off?",
 	"mail_webmail_off_text": "Roundcube is stopped and open sessions end. Contacts and settings are kept; mailboxes and mail programs keep working.",
-	"mail_webmail_open": "Open webmail"
+	"mail_webmail_open": "Open webmail",
+	"restore_part_mail": "Mailboxes",
+	"restore_part_mail_desc": "Mail domains, mailboxes, aliases and the sending service; the mail itself comes with the stack of the mail server",
+	"notif_event_mail_down": "Mail server stopped",
+	"notif_event_mail_cert": "Mail certificate is ending",
+	"notif_event_mail_full": "Mailbox is filling up",
+	"notif_event_mail_burst": "Unusual amount of mail sent",
+	"event_mail_down": "The mail server is not running: {host}",
+	"event_mail_down_body": "No mail comes in or goes out. Sending servers usually keep trying for a few days. Start it again on the Server tab of the Mail page.",
+	"event_mail_up": "The mail server is running again: {host}",
+	"event_mail_cert_ends": [
+		{
+			"declarations": ["input host", "input days", "local countPlural = days: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The certificate of the mail server ends within {days} day: {host}",
+				"countPlural=*": "The certificate of the mail server ends within {days} days: {host}"
+			}
+		}
+	],
+	"event_mail_cert_ends_body": "It should have been renewed by itself. Check that the DNS record of the mail server's name points to this server and that port 80 can be reached from outside.",
+	"event_mail_cert_fresh": "The certificate of the mail server was renewed: {host}",
+	"event_mail_full": "The mailbox {address} is {percent}% full",
+	"event_mail_full_body": "New mail is refused once it is full. Delete old mail or raise its size limit.",
+	"event_mail_full_ok": "The mailbox {address} has room again",
+	"event_mail_burst": [
+		{
+			"declarations": ["input address", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{address} sent mail to {count} recipient in the last hour",
+				"countPlural=*": "{address} sent mail to {count} recipients in the last hour"
+			}
+		}
+	],
+	"event_mail_burst_body": "If this was not you, the password of the mailbox may be stolen: change it now and delete the waiting mail. Otherwise the server ends up on blocklists.",
+	"event_mail_burst_over": "{address} is sending a usual amount again",
+	"mail_used": "Used",
+	"mail_used_unknown": "Unknown",
+	"mail_used_of": "{used} ({percent}%)",
+	"mail_bans_title": "Blocked addresses",
+	"mail_bans_desc": "An address that tries ten wrong passwords within an hour is blocked for an hour; the time grows when it goes on.",
+	"mail_bans_address": "IP address",
+	"mail_bans_empty_title": "No address is blocked",
+	"mail_bans_empty_desc": "If your phone or computer keeps trying an old password, its address shows up here.",
+	"mail_bans_unknown": "The mail server could not be asked",
+	"mail_bans_lift": "Unblock",
+	"mail_bans_lift_title": "Unblock this address?",
+	"mail_bans_lift_desc": "{address} can connect to the mail server again. It is blocked again if it goes on trying wrong passwords.",
+	"mail_bans_lifted": "{address} was unblocked"
 }

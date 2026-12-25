@@ -495,6 +495,7 @@ const ORDER: readonly (RestoreKind | `panel:${PanelPart}`)[] = [
 	'site',
 	// the wildcard certificates of the sites that are there now
 	'panel:dns',
+	'panel:mail',
 	'panel:vpn',
 	'panel:notifications',
 	'panel:uptime',

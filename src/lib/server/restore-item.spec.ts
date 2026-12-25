@@ -62,6 +62,16 @@ vi.mock('#lib/server/agent/client.js', () => ({
 	}
 }));
 
+/** What the end of a restore asks of the mail server: switched on or off. */
+const mail = vi.hoisted(() => ({ switched: [] as boolean[] }));
+vi.mock('#lib/server/mail/service.js', async (importActual) => ({
+	...(await importActual<typeof import('./mail/service.js')>()),
+	switchMail: (on: boolean) => {
+		mail.switched.push(on);
+		return startJob('mail.server', () => Promise.resolve({ ok: true }));
+	}
+}));
+
 import { createApp, getApp } from './apps.js';
 import { upgradeCopy } from './archive.js';
 import { addRepo } from './backup-repos.js';
@@ -81,6 +91,9 @@ import {
 	notificationEvent,
 	deploy,
 	dnsCert,
+	mailAccount,
+	mailAlias,
+	mailDomain,
 	setting,
 	site,
 	stack,
@@ -94,7 +107,7 @@ import {
 	vpnRule
 } from './db/schema.js';
 import type { DeployOutcome } from './deploy.js';
-import { follow, resetJobs } from './jobs.js';
+import { follow, resetJobs, startJob } from './jobs.js';
 import {
 	inOrder,
 	forgetManifests,
@@ -149,6 +162,8 @@ const world = {
 	services: {} as Record<string, string>,
 	volumes: [] as string[],
 	failUp: 0,
+	/** The stack the containers belong to. */
+	project: 'shop',
 	calls: [] as string[],
 	/** A call that never answers: the panel ended while it waited. */
 	hang: null as null | ((op: string, params: unknown) => boolean),
@@ -232,7 +247,7 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 					state: world.stopped.includes(name) ? 'exited' : 'running',
 					status: 'Up',
 					labels: { 'com.docker.compose.service': world.services[name] ?? 'web' },
-					composeProject: 'shop',
+					composeProject: world.project,
 					ports: [],
 					addresses: []
 				}))
@@ -396,6 +411,7 @@ beforeEach(() => {
 		volumes: [],
 		inUse: [],
 		failUp: 0,
+		project: 'shop',
 		calls: []
 	});
 });
@@ -1366,6 +1382,74 @@ describe('an app', () => {
 	});
 });
 
+/** A mail server with two domains, as a panel database holds it. */
+const mailOf = (into: Db, key?: string) => {
+	const domain = (d: string) => ({
+		domain: d,
+		dkimKeyEnc: encryptSecret('key', key),
+		createdAt: NOW
+	});
+	const box = (address: string, d: string) => ({
+		address,
+		domain: d,
+		passwordHash: 'h',
+		createdAt: NOW
+	});
+	into
+		.insert(mailDomain)
+		.values([domain('a.test'), domain('b.test')])
+		.run();
+	into
+		.insert(mailAccount)
+		.values([box('ali@a.test', 'a.test'), box('veli@b.test', 'b.test')])
+		.run();
+	into
+		.insert(mailAlias)
+		.values({ source: 'info@b.test', domain: 'b.test', target: 'ali@a.test', createdAt: NOW })
+		.run();
+	const relay = {
+		host: 'smtp.x.test',
+		port: 587,
+		user: 'u',
+		passwordEnc: encryptSecret('pw', key)
+	};
+	setSetting('mail', { hostname: 'mail.a.test', enabled: true, cert: null, relay }, into);
+};
+
+describe('the mail server', () => {
+	const dir = () => `${state.root}/data/stacks/atc-mail`;
+	beforeEach(() => {
+		mail.switched = [];
+		world.project = 'atc-mail';
+		mailOf(saved, OTHER_KEY);
+		saved
+			.insert(stack)
+			.values({ name: 'atc-mail', dir: dir(), createdAt: NOW, updatedAt: NOW })
+			.run();
+		const source = { kind: 'stack', name: 'atc-mail', volumes: [], databases: [] };
+		setSetting('docker_sources_enc', encryptSecret(JSON.stringify([source]), OTHER_KEY), saved);
+		put(`${ROOT}${dir()}/compose.yaml`, 'compose of the backup');
+	});
+
+	it('comes back with its mailboxes and is started with files of this server', async () => {
+		await place('docker', 'stack:atc-mail');
+		expect(db.select().from(mailAccount).all()).toHaveLength(2);
+		const s = getSetting('mail', db)!;
+		expect(s).toMatchObject({ hostname: 'mail.a.test', enabled: true, cert: null });
+		expect(decryptSecret(s.relay!.passwordEnc)).toBe('pw');
+		expect(mail.switched).toEqual([true]);
+	});
+
+	it('leaves no mailbox behind when it could not be started', async () => {
+		world.failUp = 1;
+		await expect(place('docker', 'stack:atc-mail')).rejects.toThrow();
+		for (const t of [mailDomain, mailAccount, mailAlias, stack])
+			expect(db.select().from(t).all()).toEqual([]);
+		expect(getSetting('mail', db)).toBeUndefined();
+		expect(mail.switched).toEqual([]);
+	});
+});
+
 describe('a stack', () => {
 	const file = (root = '') => `${root}${state.root}/data/stacks/shop/compose.yaml`;
 	beforeEach(() => {
@@ -2317,6 +2401,43 @@ describe('panel data', () => {
 		const certs = db.select().from(dnsCert).all();
 		expect(certs.map((c) => c.name)).toEqual(['*.shop.test']);
 		expect(decryptSecret(certs[0].keyEnc!)).toBe('key');
+	});
+
+	it('brings mailboxes back, and keeps the key the DNS record of a domain is about', async () => {
+		mailOf(saved, OTHER_KEY);
+		db.insert(mailDomain)
+			.values({ domain: 'a.test', dkimKeyEnc: encryptSecret('key here'), createdAt: NOW })
+			.run();
+		// here the address became an alias since, and another mailbox was made
+		db.insert(mailAlias)
+			.values({ source: 'ali@a.test', domain: 'a.test', target: 'b@c.test', createdAt: NOW })
+			.run();
+		db.insert(mailAccount)
+			.values({ address: 'new@a.test', domain: 'a.test', passwordHash: 'h', createdAt: NOW })
+			.run();
+		await place('panel', 'mail');
+		const key = (d: string) =>
+			decryptSecret(
+				db.select().from(mailDomain).where(eq(mailDomain.domain, d)).get()!.dkimKeyEnc!
+			);
+		expect([key('a.test'), key('b.test')]).toEqual(['key here', 'key']);
+		expect(
+			db
+				.select()
+				.from(mailAccount)
+				.all()
+				.map((a) => a.address)
+				.sort()
+		).toEqual(['ali@a.test', 'new@a.test', 'veli@b.test']);
+		expect(
+			db
+				.select()
+				.from(mailAlias)
+				.all()
+				.map((a) => a.source)
+		).toEqual(['info@b.test']);
+		// no mail server is set up here: the mailboxes wait for one
+		expect(getSetting('mail', db)).toBeUndefined();
 	});
 
 	it('brings own store templates back with their sources', async () => {

@@ -128,16 +128,13 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 110 | Posta: gönderim | bitti (2026-12-26) |
 | 111 | Posta: teslim puanı | bitti (2026-12-26) |
 | 112 | Posta: web posta | bitti (2026-12-26) |
-| 109 | Posta: DNS ve kimlik doğrulama | sırada |
-| 110 | Posta: gönderim | sırada |
-| 111 | Posta: teslim puanı | sırada |
-| 112 | Posta: web posta | sırada |
-| 113 | Posta: izleme, yedek, gerçek deneme | sırada |
+| 113 | Posta: izleme, yedek, gerçek deneme | kod ve canlı deneme bitti (2026-12-26, 1.67.0); sahibinin sunucusu ve gerçek alan adıyla deneme sahibini bekliyor |
 
 ## Karar kaydı
 
 - 2026-12-25 — Faz 104–106 ve canlı denemede bulunanlar 1.63.0 olarak çıkar. Deneme makinesi `atc-canli` (Ubuntu 26.04) her sürümde panelinden güncellenir.
 - 2026-12-25 — Sahibinin kararı: posta sunucusu docker-mailserver ile, panelde kendi sayfasında, isteğe bağlı ve açılıp kapatılabilir (Faz 107–113). Tam posta kutuları; gönderim doğrudan ya da aracı servisle; DNS kayıtlarını Cloudflare'de panel yazar; web posta hazır uygulama; hedef 50 kutuya kadar; teslim puanı 100 üzerinden, her eksik için neden ve çözüm. Araştırma: `docs/research/mail-server.md`.
+- 2026-12-26 — Posta teknik kararları (Faz 113): posta sunucusu `atc-mail` yığınıyla geri gelir; kayıtları (alan adı, kutu, takma ad, `mail` ayarı) aynı geri alma günlüğüne yazılır, iş bitince sunucu panelin güncel dosyalarıyla yeniden başlatılır. Kayıtlar tek başına da gelir (`mail` parçası), ama kurulu sunucu yoksa ayar yazılmaz: kutular yeni kurulumu bekler. Bu sunucudaki DKIM anahtarı korunur, çünkü DNS kaydı onu gösterir. Parola denemesini imajın kendi Fail2ban'ı engeller (bir saatte 10, süre katlanır, en çok bir hafta); özel ağlar dışarıda tutulur, çünkü web posta oradan bağlanır. Dovecot her yanlış parolada iki satır yazdığı için onun sınırı 20'dir. Bildirim eşikleri sabittir: %90 doluluk, saatte 200 alıcı, 7 gün. Canlıda denendi: gerçek engelleme ve kaldırma; silinen posta sunucusunun yedekten 9 posta, aynı anahtarlar ve aynı parola özetleriyle dönmesi.
 - 2026-12-26 — Posta teknik kararları (Faz 112): web posta mağazanın `roundcube` uygulamasıdır; Posta sayfası mağazanın kurulum penceresini bildiği yanıtlarla açar, açıp kapatmak yığının `up`/`down` işlemidir. Posta sunucusuna `host-gateway` ile bağlanır: ortak ağ olsaydı posta sunucusu kapatılırken ağı silinemezdi. Bağlantı sunucudan çıkmadığı için sertifika denetlenmez.
 - 2026-12-26 — Posta teknik kararları (Faz 111): puan gece bakımında ya da düğmeyle ölçülür ve saklanır, sayfa açılırken ölçülmez. Yanıt alınamayan denetim puan vermez ama hata sayılmaz. Kara listenin `127.255.255.*` yanıtı "sorulamadı" demektir (Spamhaus herkese açık DNS sunucularını reddeder). Birden çok alan adında en kötüsü sayılır; `p=none` yarım puandır. DMARC raporlarını ajan yalnız okur, ekleri yetkisiz panel süreci sınırlı boyutla açar; rapor kayıtları yedeğe girmez, kutudan yeniden okunur.
 - 2026-12-26 — Posta teknik kararları (Faz 110): sunucunun kendi alan adlarından giden postanın göndericisi değiştirilmez; SRS yalnız iletilen yabancı postaya uygulanır (canlıda bulundu: her posta `SRS0=…@<üst alan>` göndericisiyle çıkıyordu). Bu ayar `user-patches.sh` ile verilir, çünkü imaj `postfix-main.cf` değerini sonradan ezer. Aktarma hizmetinin sertifikası adıyla denetlenir (`secure`), doğrulanmazsa parola gönderilmez; yalnız STARTTLS portları sunulur. Boş göndericili bildirimler de hizmetten geçer. Kapsayıcının yalnız başlarken okuduğu ayarlar değişince (panel güncellemesi) posta sunucusu bir saat içinde kendiliğinden bir kez yeniden başlar.

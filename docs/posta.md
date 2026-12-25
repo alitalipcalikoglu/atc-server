@@ -21,7 +21,7 @@ Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikay
 ## Alan adları, kutular, takma adlar
 
 - **Alan adları**: sunucunun posta aldığı alan adları. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.
-- **Kutular**: adres, parola ve isteğe bağlı boyut sınırı. Dolan kutuya yeni posta girmez. Kutu silinince içindeki postalar da diskten silinir. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
+- **Kutular**: adres, parola ve isteğe bağlı boyut sınırı. Liste, her kutunun ne kadar dolu olduğunu gösterir. Dolan kutuya yeni posta girmez. Kutu silinince içindeki postalar da diskten silinir. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
 - **Takma adlar**: kutusu olmayan adresler. Gelen posta en çok 20 adrese iletilir; bunlar başka bir sağlayıcıda da olabilir. Hedef kutunun sahibi takma addan posta gönderebilir.
 - `postmaster@`, `abuse@` ve `mailreports@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
 
@@ -91,7 +91,27 @@ Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygu
 
 Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yalnız Posta sayfasından değiştirilir.
 
+## Yedek ve geri yükleme
+
+Gece yedeği kutuları, postaları ve ayarları kapsar. Bunun için planda Docker verilerinin yedeklenmesi açık olmalıdır (kurulumda açıktır). Geri yüklemek için **Yedekler › Anlık görüntüler** sekmesinde bir dosya yedeğini açın:
+
+- **Docker › atc-mail**: posta sunucusunun tamamını (postalar, kutular, parolalar, imza anahtarları) o günkü hâline döndürür. Yedekten sonra gelen postalar gider.
+- **Panel › Posta kutuları**: yalnız alan adlarını, kutuları, takma adları ve gönderim hizmetini getirir; bugünkü postalara dokunmaz. Yanlışlıkla sildiğiniz bir kutunun adresi ve parolası böyle döner, içindeki postalar dönmez.
+
+Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü DNS kaydınız onu gösterir. Başka bir sunucuya geri yüklüyorsanız sunucu adresi (A) kaydını yeni IP adresine çevirin.
+
+## Bildirimler
+
+Panel on dakikada bir bakar ve şunları bildirir:
+
+- Posta sunucusu açık olması gerekirken çalışmıyor.
+- Sertifikanın bitmesine 7 günden az kaldı.
+- Boyut sınırı olan bir kutu %90 doldu.
+- Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
+
 ## Güvenlik
+
+- Bir saat içinde on kez yanlış parola deneyen IP adresi bir saat engellenir; yineledikçe süre ikiye katlanır, en çok bir hafta olur. Engellenenler **Sunucu** sekmesindeki **Engellenen adresler** kartındadır; oradan kaldırabilirsiniz. Eski parolası kalmış bir telefon da böyle engellenebilir. Özel ağ adresleri engellenmez, çünkü web posta ve sunucudaki uygulamalar oradan bağlanır.
 
 - Oturum açmadan kimse posta gönderemez; hiçbir ağ güvenilir sayılmaz.
 - Bir hesap yalnız kendi adresinden gönderebilir.

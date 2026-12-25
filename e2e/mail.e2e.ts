@@ -61,6 +61,7 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	const account = (name: string) =>
 		page.locator(`[data-testid="mail-account-row"][data-name="${name}"]`);
 	await expect(account('ali@example.test')).toContainText('Sınırsız');
+	await expect(account('ali@example.test')).toContainText('12 MB');
 	await rowAction('ali@example.test', 'Kutuyu sil…');
 	await dialog.getByRole('button', { name: 'Sil', exact: true }).click();
 	await expect(dialog).toContainText('Son kutu silinemez');
@@ -221,6 +222,14 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 	await page.getByRole('tab', { name: 'Sunucu' }).click();
 	await expect(server).toContainText('Çalışıyor');
 	await expect(server).toContainText('mail.example.test');
+
+	// an address shut out after wrong passwords is let in again
+	const bans = page.getByTestId('mail-bans');
+	await expect(bans).toContainText('203.0.113.9');
+	await bans.getByRole('button', { name: 'Engeli kaldır' }).click();
+	await dialog.getByRole('button', { name: 'Engeli kaldır' }).click();
+	await saved('203.0.113.9 engeli kaldırıldı');
+	await expect(bans).toContainText('Engellenen adres yok');
 
 	// webmail: an app of the store, set up from here with what the page knows
 	const webmail = page.getByTestId('mail-webmail');

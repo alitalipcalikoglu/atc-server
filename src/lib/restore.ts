@@ -15,6 +15,7 @@ export const PANEL_PARTS = [
 	'tasks',
 	'vpn',
 	'dns',
+	'mail',
 	'templates'
 ] as const;
 export type PanelPart = (typeof PANEL_PARTS)[number];

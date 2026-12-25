@@ -241,7 +241,11 @@ const LASTING: EventKind[] = [
 	'agent.workers',
 	'app.folder',
 	'site.rules',
-	'caddy.behind'
+	'caddy.behind',
+	'mail.down',
+	'mail.cert',
+	'mail.full',
+	'mail.burst'
 ];
 
 /** Announces again every lasting alert whose repeat time passed; returns how many. */

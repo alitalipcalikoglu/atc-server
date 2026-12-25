@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.67.0] - 2026-12-26
+
+### Eklenenler
+
+- **Posta sunucusunun yedeği ve geri yüklenmesi.** Yedekten geri yüklenen posta sunucusu postalarıyla birlikte kutularını, takma adlarını, imza anahtarlarını ve ayarlarını da getirir. Kutular ve alan adları tek başına da geri yüklenebilir.
+- **Posta bildirimleri.** Duran posta sunucusu, bitmek üzere olan sertifika, dolan kutu ve bir kutudan olağan dışı sayıda gönderim bildirilir.
+- **Yanlış parola denemelerine engel.** Posta sunucusuna sürekli yanlış parola deneyen adres bir süre engellenir; yineledikçe süre uzar. Engellenenleri Posta › Sunucu sekmesinde görür, engeli kaldırabilirsiniz. Kurulu posta sunucusu güncellemeden sonraki bir saat içinde kendiliğinden bir kez yeniden başlar.
+- **Kutuların doluluğu.** Posta › Kutular listesi her kutunun ne kadar yer tuttuğunu gösterir.
+
 ## [1.66.0] - 2026-12-26
 
 ### Eklenenler

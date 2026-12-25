@@ -1,5 +1,9 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
+import { MAIL_STACK } from '#lib/docker.js';
+import { switchMail } from '#lib/server/mail/service.js';
+import { getMail } from '#lib/server/mail/store.js';
+import { putMailRecords } from '#lib/server/restore-panel.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { log } from '#lib/server/log.js';
 import { fake } from '#lib/server/fake.js';
@@ -853,6 +857,11 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 				undo.write('record', { op: 'delete', table: 'stack', key: name });
 			});
 		putStoreLink(ctx, name);
+		if (name === MAIL_STACK && getSetting('mail', archive.db)) {
+			putMailRecords(ctx);
+			// its files are made from the records of this server, its certificate is this server's
+			ctx.finish.push(() => follow(switchMail(getMail(db)?.enabled ?? false, db), emit));
+		}
 		await undo.saved();
 	};
 	if (fake()) {

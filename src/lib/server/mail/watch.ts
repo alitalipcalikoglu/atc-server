@@ -1,0 +1,143 @@
+// The mail server watched: is it running, does its certificate hold, is a mailbox filling up, does
+// a mailbox send more than a person does. And the addresses its guard shut out.
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import type { Db } from '#lib/server/db/index.js';
+import { getDb } from '#lib/server/db/index.js';
+import { listContainers } from '#lib/server/docker.js';
+import { fake } from '#lib/server/fake.js';
+import { fire, resolveMissing } from '#lib/server/notify/events.js';
+import { say } from '#lib/server/notify/text.js';
+import type { MailState } from '#lib/mail.js';
+import { mailState, mailWorkRunning } from './service.js';
+import { getMail, listAccounts } from './store.js';
+
+export const MAIL_FULL_PERCENT = 90;
+/** Recipients of one mailbox in an hour: more than people write, few for a stolen password. */
+export const MAIL_BURST = 200;
+const CERT_DAYS = 7;
+const ASK = { timeoutMs: 45_000 };
+const fakeBans = ['203.0.113.9'];
+
+/** Bytes each mailbox holds. */
+export async function boxSizes(via: AgentLike = agent): Promise<Map<string, number>> {
+	if (fake()) return new Map(listAccounts().map((a) => [a.address, 12 * 1024 * 1024]));
+	const { boxes } = await via.call('mail.boxes', {}, ASK);
+	return new Map(boxes.map((b) => [b.address, b.usedKb * 1024]));
+}
+
+export const mailBans = async (via: AgentLike = agent): Promise<string[]> =>
+	fake() ? [...fakeBans] : (await via.call('mail.bans', {}, ASK)).addresses;
+
+export async function liftBan(address: string, via: AgentLike = agent): Promise<void> {
+	if (fake()) fakeBans.splice(0);
+	else await via.call('mail.unban', { address }, ASK);
+}
+
+type Deps = { db?: Db; now?: () => Date };
+let stoppedLooks = 0;
+
+/** `state`: null while the mail server is being changed or Docker does not answer. */
+export function evaluateMailServer(state: MailState | null, deps: Deps = {}): void {
+	const s = getMail(deps.db ?? getDb());
+	if (!s?.enabled) stoppedLooks = 0;
+	if (s?.enabled && (state === null || state === 'unknown')) return;
+	stoppedLooks = s?.enabled && state === 'stopped' ? stoppedLooks + 1 : 0;
+	const host = s?.hostname ?? '';
+	// one look may fall into a restart
+	const down = stoppedLooks >= 2 ? [host] : [];
+	if (down.length)
+		fire(
+			'mail.down',
+			host,
+			{
+				severity: 'critical',
+				title: say('mail_down', { host }),
+				body: say('mail_down_body'),
+				data: { host }
+			},
+			deps
+		);
+	resolveMissing('mail.down', down, (k) => say('mail_up', { host: k }), deps);
+
+	const now = (deps.now ?? (() => new Date()))().getTime();
+	const days = s?.cert ? Math.floor((Date.parse(s.cert.notAfter) - now) / 86_400_000) : Infinity;
+	const ending = s?.enabled && days < CERT_DAYS ? [host] : [];
+	if (ending.length)
+		fire(
+			'mail.cert',
+			host,
+			{
+				severity: days < 2 ? 'critical' : 'warning',
+				title: say('mail_cert_ends', { host, days: Math.max(0, days) }),
+				body: say('mail_cert_ends_body'),
+				data: { host, days }
+			},
+			deps
+		);
+	resolveMissing('mail.cert', ending, (k) => say('mail_cert_fresh', { host: k }), deps);
+}
+
+export function evaluateMailboxes(sizes: ReadonlyMap<string, number>, deps: Deps = {}): void {
+	const full: string[] = [];
+	for (const { address, quotaMb } of listAccounts(deps.db ?? getDb())) {
+		if (!quotaMb) continue;
+		const percent = Math.round(((sizes.get(address) ?? 0) / (quotaMb * 1024 * 1024)) * 100);
+		if (percent < MAIL_FULL_PERCENT) continue;
+		full.push(address);
+		fire(
+			'mail.full',
+			address,
+			{
+				severity: percent >= 98 ? 'critical' : 'warning',
+				title: say('mail_full', { address, percent }),
+				body: say('mail_full_body'),
+				data: { address, percent }
+			},
+			deps
+		);
+	}
+	resolveMissing('mail.full', full, (k) => say('mail_full_ok', { address: k }), deps);
+}
+
+export function evaluateSending(
+	senders: readonly { address: string; recipients: number }[],
+	deps: Deps = {}
+): void {
+	const many = senders.filter((s) => s.recipients >= MAIL_BURST);
+	for (const { address, recipients } of many)
+		fire(
+			'mail.burst',
+			address,
+			{
+				severity: 'critical',
+				title: say('mail_burst', { address, count: recipients }),
+				body: say('mail_burst_body'),
+				data: { address, recipients }
+			},
+			deps
+		);
+	resolveMissing(
+		'mail.burst',
+		many.map((s) => s.address),
+		(k) => say('mail_burst_over', { address: k }),
+		deps
+	);
+}
+
+/** Every ten minutes. A server without the mail server costs one look at a setting. */
+export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	const s = getMail(db);
+	const deps = { db };
+	if (!s?.enabled) {
+		evaluateMailServer('off', deps);
+		evaluateMailboxes(new Map(), deps);
+		return evaluateSending([], deps);
+	}
+	const containers = mailWorkRunning() ? null : await listContainers(true, false).catch(() => null);
+	const state = containers && mailState(true, containers);
+	evaluateMailServer(state, deps);
+	// nothing can be asked of one that is not up: what is open stays
+	if (state !== 'running') return;
+	evaluateMailboxes(await boxSizes(via), deps);
+	evaluateSending((await via.call('mail.sent', { minutes: 60 }, ASK)).senders, deps);
+}

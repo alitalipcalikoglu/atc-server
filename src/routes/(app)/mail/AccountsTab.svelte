@@ -35,7 +35,16 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toastSaved } from '#lib/saved-toast.js';
 
-	let { mail, server }: { mail: MailView; server: NonNullable<MailView['server']> } = $props();
+	let {
+		mail,
+		server,
+		sizes
+	}: {
+		mail: MailView;
+		server: NonNullable<MailView['server']>;
+		/** Bytes by address; null while the mail server cannot be asked. */
+		sizes: Record<string, number> | null;
+	} = $props();
 
 	type Active =
 		| { kind: 'add' }
@@ -69,6 +78,13 @@
 	};
 	const quotaText = (a: MailAccountView): string =>
 		a.quotaMb === null ? m.mail_quota_none() : formatBytes(a.quotaMb * 1024 * 1024);
+	const usedText = (a: MailAccountView): string => {
+		const used = sizes?.[a.address];
+		if (used === undefined) return m.mail_used_unknown();
+		if (a.quotaMb === null) return formatBytes(used);
+		const percent = Math.round((used / (a.quotaMb * 1024 * 1024)) * 100);
+		return m.mail_used_of({ used: formatBytes(used), percent });
+	};
 </script>
 
 <SectionCard title={m.mail_tab_accounts()} description={m.mail_accounts_desc()}>
@@ -107,6 +123,7 @@
 				wrap: true,
 				text: (a: MailAccountView) => a.address
 			},
+			{ label: m.mail_used(), text: usedText },
 			{ label: m.mail_quota(), hideBelow: 'sm', text: quotaText }
 		]}
 	>

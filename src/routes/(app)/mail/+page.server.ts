@@ -18,7 +18,8 @@ import {
 	mailQueueAction,
 	mailRelayAction,
 	mailScoreAction,
-	mailTestAction
+	mailTestAction,
+	mailUnbanAction
 } from '#lib/server/mail/edit-actions.js';
 import { MAIL_TABS, type MailTab } from '#lib/mail.js';
 import { mailDns } from '#lib/server/mail/dns.js';
@@ -26,6 +27,7 @@ import { dnsSettings } from '#lib/server/dns/provider.js';
 import { mailScore } from '#lib/server/mail/measure.js';
 import { mailReports } from '#lib/server/mail/reports.js';
 import { mailQueue } from '#lib/server/mail/sending.js';
+import { boxSizes, mailBans } from '#lib/server/mail/watch.js';
 import { webmailView } from '#lib/server/mail/webmail.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { pageReads } from '#lib/server/reads.js';
@@ -41,6 +43,7 @@ export const load: PageServerLoad = async (event) => {
 	const mail = await mailView(event);
 	const asked = event.url.searchParams.get('domain');
 	const domain = mail.domains.find((d) => d.domain === asked) ?? mail.domains[0];
+	const running = mail.server?.state === 'running' || mail.server?.state === 'unhealthy';
 	const score = tab === 'score' ? mailScore() : null;
 	return {
 		tab,
@@ -51,6 +54,12 @@ export const load: PageServerLoad = async (event) => {
 			tab === 'sending' && mail.server?.enabled
 				? await reads.or(mailQueue(), null, 'mail.queue')
 				: null,
+		// how full the mailboxes are, by address
+		sizes:
+			tab === 'accounts' && running
+				? await reads.or(boxSizes().then(Object.fromEntries<number>), null, 'mail.boxes')
+				: null,
+		bans: tab === 'server' && running ? await reads.or(mailBans(), null, 'mail.bans') : null,
 		webmail:
 			tab === 'server' && mail.server
 				? await reads.or(webmailView(getLocale()), null, 'mail.webmail')
@@ -70,6 +79,7 @@ export const actions: Actions = {
 	test: mailTestAction,
 	queue: mailQueueAction,
 	score: mailScoreAction,
+	unban: mailUnbanAction,
 	domainAdd: mailDomainAddAction,
 	domainRemove: mailDomainRemoveAction,
 	accountAdd: mailAccountAddAction,

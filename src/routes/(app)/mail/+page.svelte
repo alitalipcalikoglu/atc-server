@@ -60,7 +60,7 @@
 	<PageTabs tabs={MAIL_TABS} {labels} value={data.tab}>
 		{#snippet children(tab: MailTab)}
 			{#if tab === 'accounts'}
-				<AccountsTab {mail} {server} />
+				<AccountsTab {mail} {server} sizes={data.sizes} />
 			{:else if tab === 'aliases'}
 				<AliasesTab {mail} />
 			{:else if tab === 'domains'}
@@ -72,7 +72,7 @@
 			{:else if tab === 'score'}
 				<ScoreTab {server} score={data.score} reports={data.reports} />
 			{:else}
-				<ServerTab {mail} {server} webmail={data.webmail} onjob={follow} />
+				<ServerTab {mail} {server} webmail={data.webmail} bans={data.bans} onjob={follow} />
 			{/if}
 		{/snippet}
 	</PageTabs>

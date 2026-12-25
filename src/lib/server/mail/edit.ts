@@ -6,6 +6,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
+import { follow } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
@@ -65,6 +66,14 @@ export async function refreshMail(
 	await change(db, via, () => undefined);
 	written = true;
 	return {};
+}
+
+/** The mail server follows records that were changed in the database: a restore put some back. */
+export async function followMailRows(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
+	const s = getMail(db);
+	if (!s?.enabled || !listAccounts(db).length) return;
+	if (s.started === runStamp(db)) await change(db, via, () => undefined);
+	else await follow(switchMail(true, db, via), () => undefined);
 }
 
 /** Sends through this service from now on; null: straight to the receiving servers. */

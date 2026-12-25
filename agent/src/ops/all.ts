@@ -20,6 +20,7 @@ import './logs.ts';
 import './mail.ts';
 import './mail-queue.ts';
 import './mail-reports.ts';
+import './mail-watch.ts';
 import './panel.ts';
 import './pm2.ts';
 import './quota.ts';
