@@ -2,6 +2,19 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.28] - 2026-12-25
+
+### Düzeltilenler
+
+- **Bildirimler sayfası.** Veritabanında olay listesi bozulmuş tek bir kanal, sayfanın tamamının açılmasını engelliyordu. Böyle bir kanal artık "tüm olaylar" seçiliymiş gibi gösterilir; düzenlenebilir ve silinebilir.
+- **Eski oturumlar.** Süresi dolan oturumların kayıtları veritabanında kalıyordu. Bunlarla giriş yapılamıyordu; artık her gece silinirler.
+- **E-posta ve Telegram bildirimleri.** Panel adresinde tırnak işareti bulunması bildirimdeki bağlantıyı bozabiliyordu.
+
+### Değiştirilenler
+
+- **Kurulum boyutu.** Kod düzenleyicinin ve terminalin yalnızca tarayıcıda kullanılan paketleri, derlemeden sonra sunucuda tutulmaz.
+- **Kod temizliği.** Kullanılmayan kod, bir bileşen ve 19 ileti kaldırıldı; birden çok yerde yinelenen parçalar tek yere alındı; testlerde ajanın yerine geçen kodun bir bölümü artık gerçek sunucuda belleğe yüklenmez. Kullanılmayan kodu ve `package.json` içinde bildirilmemiş paketleri otomatik denetim yakalar.
+
 ## [1.62.27] - 2026-12-25
 
 ### Düzeltilenler
