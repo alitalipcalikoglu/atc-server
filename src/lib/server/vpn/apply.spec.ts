@@ -192,7 +192,12 @@ describe('a VPN change that cannot be applied', () => {
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('8080/tcp');
 		status = { unguarded: [], guardsKnown: false };
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow();
-		status = { unguarded: [], guardsKnown: true };
+		// review 2026-12-25: with the firewall off the rules stand in files and hold nothing back
+		status = { unguarded: [{ port: 8080, proto: 'tcp' }], firewallOff: true, guardsKnown: true };
+		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow(/duvar|firewall/i);
+		status = { unguarded: [], shut: [{ port: 22, proto: 'tcp' }], guardsKnown: true };
+		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('22/tcp');
+		status = { unguarded: [], shut: [], firewallOff: false, guardsKnown: true };
 		active = false;
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('WireGuard');
 	});

@@ -122,11 +122,17 @@ export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = vpnAgent(
 	if (vpn.enabled && !active) throw new Error(m.vpn_error_link_down());
 	const s = await a.call('vpn.status', {});
 	if (s.guardsKnown === false) throw new Error(m.vpn_error_guards_unknown());
+	// the administrator may want it off; the ports are open all the same, and that is not "in place"
+	if (s.firewallOff) throw new Error(m.vpn_error_guards_firewall_off());
 	if (s.unguarded?.length)
 		throw new Error(
 			m.vpn_error_guards_missing({
 				ports: s.unguarded.map((g) => `${g.port}/${g.proto}`).join(', ')
 			})
+		);
+	if (s.shut?.length)
+		throw new Error(
+			m.vpn_error_guards_shut({ ports: s.shut.map((g) => `${g.port}/${g.proto}`).join(', ') })
 		);
 }
 

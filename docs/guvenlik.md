@@ -93,7 +93,7 @@ Hesabını oturum açarken parola (ve açıksa ikinci adım) ile doğruladığı
 - Güvenlik duvarı kapalı ya da kurulu değil.
 - Docker portları güvenlik duvarını atlıyor (kapsayıcı portları tüm adreslere açık; Docker bunları kurallardan önce geçirir). Panelin kurduğu yığınlarda adres yazılmamış port (`8080:80`) kendiliğinden yalnız `127.0.0.1` üzerinde açılır; bulgu, `0.0.0.0:8080:80` gibi bilerek her adrese açılan ya da panel dışından başlatılan kapsayıcılar içindir. Kapatmak için compose dosyasında portun başına `127.0.0.1:` yazın ve yığını yeniden dağıtın.
 - Docker'ın açık portları okunamadı (Docker yanıt vermiyor): dışarı açık kapsayıcı olup olmadığı bilinmiyor; bulgu, Docker yeniden yanıt verince kendiliğinden kalkar.
-- Yalnız VPN'den açılan portların Docker koruması eksik (kural henüz kurulamadı; portlar **Sunucu › VPN** sekmesinde yazar, sunucu kurmayı yeniden dener).
+- Yalnız VPN'den açılan portların koruması eksik (kural etkin değil ya da güvenlik duvarı kapalı; portlar **Sunucu › VPN** sekmesinde yazar).
 - SSH parola girişi açık; root parolayla girebiliyor.
 - SSH ayarlarında ya da güvenlik duvarında bir değişiklik deneme süresinde, onay bekliyor (aşağıda **Deneme süresi**).
 - fail2ban kurulu değil ya da çalışmıyor.

@@ -83,15 +83,22 @@ export const networkOps = {
 			portPackets: nonNeg.nullable().optional(),
 			peers: z.array(peerStatus).max(VPN_MAX_DEVICES * 2),
 			/**
-			 * Guarded ports whose rule is not in Docker's chain right now: what Docker forwards to one
-			 * of them passes the host's firewall by until the agent has set it (it keeps trying).
-			 * Older agents leave it out.
+			 * Guarded ports that are not closed right now: a rule in force is missing or comes too
+			 * late, in the host's firewall or in Docker's chain, over IPv4 or IPv6. The agent keeps
+			 * trying to set Docker's. Older agents leave it out, and looked at Docker's alone.
 			 */
 			unguarded: z
 				.array(z.object({ port: z.number().int(), proto: z.enum(['tcp', 'udp']) }))
 				.max(2000)
 				.optional(),
-			/** False when the record of the guards or the chain cannot be read: nothing can be said. */
+			/** Ports that are closed, but to a device a rule lets in as well. */
+			shut: z
+				.array(z.object({ port: z.number().int(), proto: z.enum(['tcp', 'udp']) }))
+				.max(2000)
+				.optional(),
+			/** Ports are guarded and the host's firewall is off: its rules stand in files only. */
+			firewallOff: z.boolean().optional(),
+			/** False when the record of the guards or a chain cannot be read: nothing can be said. */
 			guardsKnown: z.boolean().optional()
 		})
 	},

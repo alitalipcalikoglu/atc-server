@@ -74,38 +74,45 @@ const THREAD_WAIT_MS = 250;
 /** Local questions asked by a process meanwhile, at most. */
 const PROCESSES = 4;
 
-const byProcess = (path: string, ms: number): Promise<DiskAnswer> =>
+/** The same names as a call that failed: "not there" is told from "cannot say". */
+const failure = (err: string, what: string): Error =>
+	Object.assign(new Error(err || what), {
+		code: /No such file or directory/.test(err)
+			? 'ENOENT'
+			: /Not a directory/.test(err)
+				? 'ENOTDIR'
+				: 'EIO'
+	});
+const asked = (cmd: string, args: string[], ms: number): Promise<string> =>
 	new Promise((done, fail) => {
 		execFile(
-			'stat',
-			['-f', '-c', '%b %a %f %S %c %d', '--', path],
+			cmd,
+			args,
 			{ timeout: ms, killSignal: 'SIGKILL', env: { ...process.env, LC_ALL: 'C' } },
-			(e, out, err) => {
-				const [blocks = 0, bavail = 0, bfree = 0, bsize = 0, files = 0, ffree = 0] = out
-					.trim()
-					.split(' ')
-					.map(Number);
-				if (!e && bsize) done({ blocks: blocks, bavail, bfree, bsize, files, ffree });
-				else
-					fail(
-						Object.assign(new Error(err || 'stat failed'), {
-							// the same names as a `statfs` that failed: "not there" is told from "cannot say"
-							code: /No such file or directory/.test(err)
-								? 'ENOENT'
-								: /Not a directory/.test(err)
-									? 'ENOTDIR'
-									: 'EIO'
-						})
-					);
-			}
+			(e, out, err) => (e ? fail(failure(err, `${cmd} failed`)) : done(out))
 		);
 	});
+/** Where a path really lies, without one of Node's threads. */
+const realByProcess = async (path: string, ms: number): Promise<string> =>
+	(await asked('realpath', ['-ez', '--', path], ms)).replace(/\0$/, '');
+
+const byProcess = async (path: string, ms: number): Promise<DiskAnswer> => {
+	const out = await asked('stat', ['-f', '-c', '%b %a %f %S %c %d', '--', path], ms);
+	const [blocks = 0, bavail = 0, bfree = 0, bsize = 0, files = 0, ffree = 0] = out
+		.trim()
+		.split(' ')
+		.map(Number);
+	if (!bsize) throw failure('', 'stat failed');
+	return { blocks, bavail, bfree, bsize, files, ffree };
+};
 
 type Deps = {
 	mounts?: () => Promise<Mount[]>;
 	real?: (path: string) => Promise<string>;
 	local?: (path: string) => Promise<DiskAnswer>;
 	remote?: (path: string, ms: number) => Promise<DiskAnswer>;
+	/** `real` without a thread; tests that give their own `real` get that one. */
+	realAside?: (path: string, ms: number) => Promise<string>;
 	answerMs?: number;
 	now?: () => number;
 };
@@ -115,6 +122,7 @@ export function diskAsker({
 	real = realpath,
 	local = statfs,
 	remote = byProcess,
+	realAside = real === realpath ? realByProcess : real,
 	answerMs = ANSWER_MS,
 	now = Date.now
 }: Deps = {}): DiskAsk {
@@ -235,9 +243,19 @@ export function diskAsker({
 			if (!(await thread())) {
 				if (processes >= PROCESSES) return null;
 				processes++;
-				return remote(path, answerMs * 0.9)
-					.then((a) => ({ ...a, ...(named ? { disk: named.id } : {}) }))
-					.finally(() => processes--);
+				// The disk is named after where the path leads, as below: a link to another disk was
+				// measured there and held under the name of its own (review 2026-12-25)
+				try {
+					const at = await realAside(path, answerMs * 0.45);
+					const there = mountAt(table, at);
+					if (!there || !isNetwork(there)) {
+						about.disk = there?.id;
+						return { ...(await remote(at, answerMs * 0.45)), ...(there ? { disk: there.id } : {}) };
+					}
+					return await overNetwork(there, fresh);
+				} finally {
+					processes--;
+				}
 			}
 			let m: Mount | null;
 			try {

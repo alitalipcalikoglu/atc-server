@@ -399,6 +399,15 @@ async function putBack(path: string, text: string): Promise<void> {
 	await rename(`${path}.atc-tmp`, path);
 }
 
+/** A chain as it is in the kernel; code 1 when there is none, null when it cannot be read. */
+const chain = (cmd: string, name: string) =>
+	exec(cmd, ['-w', '5', '-S', name], { okCodes: [0, 1], timeoutMs: 10_000 }).catch(() => null);
+const hasIpv6 = () =>
+	stat('/proc/net/if_inet6').then(
+		() => true,
+		() => false
+	);
+
 const taggedIo: TaggedIo = {
 	read: readTagged,
 	write: writeTagged,
@@ -485,5 +494,19 @@ export const ufw: Firewall = {
 		}
 	},
 	tagged: readTagged,
-	setTagged: (tag, rules) => applyTagged(taggedIo, tag, rules)
+	setTagged: (tag, rules) => applyTagged(taggedIo, tag, rules),
+	inputRules: async () => {
+		if (!(await hasProgram('ufw'))) return { active: false };
+		const v4 = await chain('iptables', 'ufw-user-input');
+		if (!v4) return null;
+		// ufw calls itself off by the same look
+		if (v4.code !== 0) return { active: false };
+		// told to leave IPv6 alone, ufw drops all of it
+		const conf = await readFile('/etc/default/ufw', 'utf8').catch(() => '');
+		if (!/^IPV6=["']?yes/im.test(conf) || !(await hasIpv6()))
+			return { active: true, v4: v4.stdout, v6: null };
+		const v6 = await chain('ip6tables', 'ufw6-user-input');
+		// no chain: nothing stands in the way
+		return v6 && { active: true, v4: v4.stdout, v6: v6.code === 0 ? v6.stdout : '' };
+	}
 };

@@ -85,6 +85,11 @@ export interface Firewall {
 	 * win over a broader allow).
 	 */
 	setTagged(tag: string, rules: readonly TaggedRule[]): Promise<void>;
+	/**
+	 * The rules for what comes in as they are in force, in the form of `iptables -S`. `v6` is null
+	 * where nothing comes in over IPv6. null when they cannot be read.
+	 */
+	inputRules(): Promise<{ active: false } | { active: true; v4: string; v6: string | null } | null>;
 }
 
 export type TaggedRule = {

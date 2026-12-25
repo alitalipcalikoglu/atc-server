@@ -23,6 +23,12 @@ vi.mock('#lib/server/vpn/apply.js', () => ({
 	}
 }));
 
+const disk = vi.hoisted(() => ({ fails: false, synced: 0 }));
+vi.mock('./db/durable.js', () => ({
+	onDisk: () =>
+		disk.fails ? Promise.reject(new Error('EIO')) : Promise.resolve(void disk.synced++)
+}));
+
 import { createDb, runMigrations } from './db/index.js';
 import { isOpen, recentEvents } from './notify/events.js';
 import { getSetting } from './settings.js';
@@ -121,6 +127,24 @@ describe('a change nobody kept', () => {
 		expect(isOpen('security.undone', 'vpn', db)).toBe(false);
 		await reapplyVpn({ db, now: minute(61) });
 		expect(vpn.applied).toBe(4);
+	});
+
+	// review 2026-12-25: the database is not forced to the disk at each write; after a power cut the
+	// agent had forgotten the change and the panel what it owed
+	it('is acknowledged only once what the panel owes is on the disk', async () => {
+		const db = fresh();
+		vpn.set = true;
+		const synced = disk.synced;
+		const ack = vi.fn(() => {
+			expect(disk.synced).toBeGreaterThan(synced);
+			return Promise.resolve();
+		});
+		await tellUndone([{ area: 'ssh', at, ok: true }], { db, ack });
+		expect(ack).toHaveBeenCalledTimes(1);
+		disk.fails = true;
+		await tellUndone([{ area: 'ssh', at, ok: true }], { db, ack });
+		disk.fails = false;
+		expect(ack).toHaveBeenCalledTimes(1);
 	});
 
 	it('reaches the panel with the answer the agent gives every minute', async () => {

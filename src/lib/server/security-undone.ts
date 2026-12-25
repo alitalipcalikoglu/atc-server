@@ -6,6 +6,7 @@
 // rules are known to stand: a try that failed was only a line in the log (review 2026-12-25).
 import { ackUndone } from '#lib/server/security.js';
 import { invalidateFindings } from '#lib/server/security-view.js';
+import { onDisk } from '#lib/server/db/durable.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { log } from '#lib/server/log.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -45,20 +46,26 @@ export async function tellUndone(list: readonly Undone[], deps: Deps = {}): Prom
 			},
 			{ db }
 		);
-		// until the agent knows it was said, the next minute would say it again
-		await ack(u.area).catch((err: unknown) =>
-			log.warn({ err, area: u.area }, 'the agent was not told that the undone change was announced')
-		);
+		// Until the agent knows it was said, the next minute would say it again. It forgets the change
+		// then, so what is owed has to survive a power cut first (review 2026-12-25)
+		await onDisk(db)
+			.then(() => ack(u.area))
+			.catch((err: unknown) =>
+				log.warn(
+					{ err, area: u.area },
+					'the agent was not told that the undone change was announced'
+				)
+			);
 	}
 	invalidateFindings();
 	await reapplyVpn({ db, now });
 }
 
-const REAPPLY_MAX_MS = 30 * 60_000;
+const REAPPLY_MAX_MS = 10 * 60_000;
 let applying = false;
 /**
  * Sets the VPN's rules again when that is still owed: at once, then after 1, 2, 4… minutes, at most
- * half an hour. An alert stands from the first failure until they are in place. Asked every minute.
+ * ten. An alert stands from the first failure until they are in place. Asked every minute.
  */
 export async function reapplyVpn({
 	db = getDb(),

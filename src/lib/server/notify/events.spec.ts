@@ -15,7 +15,7 @@ import {
 	clearEvents,
 	getRules
 } from './events.js';
-import { digest, nextRetry, processOutbox, type Sender } from './outbox.js';
+import { digest, nextRetry, processOutbox, requeueMissed, type Sender } from './outbox.js';
 import { setSetting } from '../settings.js';
 import type { Message } from '#lib/shared/notify.js';
 
@@ -152,6 +152,51 @@ describe('notification events', () => {
 			.run();
 		tellDamagedFilters({ db, now: () => at(10) });
 		expect(open()).toEqual([]);
+	});
+
+	// review 2026-12-25: only what was queued from then on went by the choice of today
+	it('asks the choice of a channel again before it sends what waits', async () => {
+		const got: string[] = [];
+		const send: Sender = (c, m) => {
+			if (c.id === 'all') got.push(...(m.digest ?? [m]).map((x) => x.key || x.kind));
+			return Promise.resolve({ ok: true as const });
+		};
+		const choose = (events: string) =>
+			db.update(notificationChannel).set({ events }).where(eq(notificationChannel.id, 'all')).run();
+		const mine = () => outbox(db).filter((r) => r.channelId === 'all');
+		const input = { severity: 'warning' as const, title: 'x' };
+		fire('disk.high', '/', input, { db, now: () => at(0) });
+		fire('cpu.high', 'cpu', input, { db, now: () => at(0) });
+		choose('["cpu.high"]');
+		await processOutbox(send, { db, now: () => at(1) });
+		expect(got).toEqual(['cpu']);
+		expect(mine().map((r) => r.status)).toEqual(['sent']);
+
+		// a choice that does not read: nothing goes, and it is not lost
+		fire('memory.high', 'mem', input, { db, now: () => at(2) });
+		choose('["*"]');
+		fire('service.failed', 'nginx', input, { db, now: () => at(2) });
+		choose('{broken');
+		await processOutbox(send, { db, now: () => at(3) });
+		expect(got).toEqual(['cpu']);
+		expect(mine().map((r) => r.status)).toEqual(['sent', 'pending']);
+		choose('["*"]');
+		await processOutbox(send, { db, now: () => at(20) });
+		expect(got).toEqual(['cpu', 'nginx']);
+
+		// one that died is chosen again too when it is tried once more, and nothing waits for ever
+		fire('dns.down', 'dns', input, { db, now: () => at(21) });
+		db.$client
+			.prepare(`update notification_outbox set status = 'dead' where status = 'pending'`)
+			.run();
+		requeueMissed(db, 'all', at(22));
+		choose('["cpu.high"]');
+		await processOutbox(send, { db, now: () => at(23) });
+		fire('cpu.high', 'cpu2', input, { db, now: () => at(24) });
+		choose('{broken');
+		await processOutbox(send, { db, now: () => at(24 + 25 * 60) });
+		expect(got).toEqual(['cpu', 'nginx']);
+		expect(mine().filter((r) => r.status !== 'sent')).toEqual([]);
 	});
 
 	it('filters channels by kind and severity', () => {

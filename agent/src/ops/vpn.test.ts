@@ -11,7 +11,6 @@ import {
 	firstExisting,
 	inGuardTurn,
 	keepDockerGuards,
-	missingGuards,
 	portGuards,
 	syncArgs,
 	taggedDockerRules,
@@ -172,22 +171,6 @@ describe('guards on the path of Docker', () => {
 		);
 		expect(lines[1]).toBe(old.replace('-A ', '-D '));
 		expect(lines[2]).toContain('--ctstate DNAT');
-	});
-
-	it('tells the ports whose drop is not in the chain', () => {
-		const listing = [
-			'-N DOCKER-USER',
-			'-A DOCKER-USER -s 10.88.0.3/32 -i wg0 -p tcp -m conntrack --ctstate DNAT --ctorigdstport 18091 --ctdir ORIGINAL -m comment --comment atc-vpn -j RETURN',
-			'-A DOCKER-USER -p tcp -m conntrack --ctstate DNAT --ctorigdstport 18091 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
-			// somebody else's rule on the port of another guard does not count
-			'-A DOCKER-USER -p tcp -m conntrack --ctorigdstport 1809 --ctdir ORIGINAL -j DROP',
-			'-A DOCKER-USER -p udp -m conntrack --ctstate DNAT --ctorigdstport 9000 --ctdir ORIGINAL -m comment --comment atc-vpn -j DROP',
-			'-A DOCKER-USER -j RETURN'
-		].join('\n');
-		const guards = [own(18091, ['10.88.0.3']), host(1809, null), host(9000, null)];
-		expect(missingGuards(listing, guards).map((g) => g.port)).toEqual([1809, 9000]);
-		expect(missingGuards(listing, [own(18091, null)])).toEqual([]);
-		expect(missingGuards('-N DOCKER-USER\n', guards)).toHaveLength(3);
 	});
 });
 

@@ -28,7 +28,7 @@ async function suggestEndpoint(db: Db): Promise<string> {
 	return domain && !(await endpointProblem(domain)) ? domain : '';
 }
 
-/** The guarded ports the agent could not close on Docker's path yet, as `5432/tcp`. */
+/** The guarded ports that are not closed right now, as `5432/tcp`. */
 export const unguardedPorts = (
 	status: Pick<OpResult<'vpn.status'>, 'unguarded'> | null | undefined
 ): string[] => (status?.unguarded ?? []).map((g) => `${g.port}/${g.proto}`);

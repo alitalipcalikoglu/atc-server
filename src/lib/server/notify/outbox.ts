@@ -5,7 +5,7 @@
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
 import { errMessage } from '#lib/shared/error-message.js';
 import { renderText, say, storeReason, type EventText } from './text.js';
-import { fire, getRules, resolve } from './events.js';
+import { fire, getRules, kindsOf, matchingChannels, resolve } from './events.js';
 import * as msg from '#lib/paraglide/messages.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
@@ -221,7 +221,7 @@ export async function processOutbox(
 						.from(notificationChannel)
 						.where(eq(notificationChannel.id, channelId))
 						.get();
-					const rows = db
+					let rows = db
 						.select()
 						.from(notificationOutbox)
 						.where(
@@ -231,6 +231,8 @@ export async function processOutbox(
 						.all();
 					if (!channel || rows.length === 0) return;
 					const now = nowFn();
+					if (channel.enabled) rows = stillWanted(db, channel, rows, now);
+					if (rows.length === 0) return;
 					const message = digest(
 						rows.map((r) => JSON.parse(r.payload) as Message),
 						getRules(db).language
@@ -251,6 +253,40 @@ export async function processOutbox(
 	const broken = ended.find((e) => e.status === 'rejected');
 	if (broken) throw broken.reason;
 	return stats;
+}
+
+/** How long messages wait while the choice of events of their channel does not read. */
+const HOLD_MS = 15 * 60_000;
+/**
+ * The rows the channel would still get today: its choice may have changed, or been damaged, since
+ * they were queued, and a message that died and is sent again was chosen long ago (review
+ * 2026-12-25). What it no longer wants goes. While its choice does not read nobody can tell: the
+ * rows wait for it, a day at most.
+ */
+function stillWanted(db: Db, channel: ChannelRow, rows: OutboxRow[], now: Date): OutboxRow[] {
+	const wanted = rows.filter(
+		(r) => matchingChannels([channel], JSON.parse(r.payload) as Message).length > 0
+	);
+	const rest = rows.filter((r) => !wanted.includes(r));
+	const oldest = new Date(now.getTime() - MISSED_HOURS * 3_600_000).toISOString();
+	const held = kindsOf(channel) === null ? rest.filter((r) => r.createdAt >= oldest) : [];
+	const gone = rest.filter((r) => !held.includes(r));
+	const ids = (list: OutboxRow[]) =>
+		inArray(
+			notificationOutbox.id,
+			list.map((r) => r.id)
+		);
+	if (held.length)
+		db.update(notificationOutbox)
+			// a delivery of its own later: what went out now had this one's id
+			.set({ nextAt: new Date(now.getTime() + HOLD_MS).toISOString(), deliveryId: null })
+			.where(ids(held))
+			.run();
+	if (gone.length) {
+		db.delete(notificationOutbox).where(ids(gone)).run();
+		log.info({ channel: channel.name, count: gone.length }, 'messages the channel no longer wants');
+	}
+	return wanted;
 }
 
 /** Stores the outcome of one delivery on its rows and on the channel. */

@@ -151,3 +151,21 @@ it('does not answer the next second from a mount table that could not be read', 
 	expect(await ask('/srv/a')).toMatchObject({ bsize: answer.bsize });
 	expect(table).toHaveBeenCalledTimes(2);
 });
+
+// review 2026-12-25: asked by a process, a link to another disk was measured there and held under the
+// name of the disk the link lies on
+it('names the disk a link leads to when a process asks', async () => {
+	const local = never;
+	const remote = vi.fn(() => Promise.resolve(answer));
+	const lead = (p: string) =>
+		Promise.resolve(p.replace('/srv/usb', '/mnt/usb disk').replace('/srv/nas', '/mnt/nas'));
+	const ask = diskAsker({ mounts, real: lead, local, remote, answerMs: 1000 });
+	// both threads wait for a disk that does not answer
+	void ask('/a');
+	void ask('/b');
+	expect(await ask('/srv/usb/x')).toEqual({ ...answer, disk: '8:17' });
+	expect(remote).toHaveBeenLastCalledWith('/mnt/usb disk/x', expect.any(Number));
+	// and one that leads to a network disk is asked as such: by its top, one question at a time
+	expect(await ask('/srv/nas/x')).toEqual({ ...answer, disk: '0:50' });
+	expect(remote).toHaveBeenLastCalledWith('/mnt/nas', expect.any(Number));
+});

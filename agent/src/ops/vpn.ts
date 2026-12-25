@@ -16,6 +16,7 @@ import { DOCKER_SOCKET, installed as dockerInstalled } from './docker.ts';
 import type { TaggedRule } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
+import { guardState, type GuardPath } from './vpn-guard-state.ts';
 import {
 	RESOLV_FILES,
 	VPN_INTERFACE,
@@ -255,29 +256,6 @@ export function inGuardTurn<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The guarded ports whose drop is not in the chain: `iptables -S DOCKER-USER` against what should
- * be there. Such a port is open past the host's firewall to whatever Docker forwards to it.
- */
-export function missingGuards(listing: string, guards: readonly Guard[]): Guard[] {
-	const drops = listing
-		.split('\n')
-		.map((l) => l.trim())
-		.filter(
-			(l) =>
-				l.startsWith('-A DOCKER-USER') &&
-				l.includes(`--comment ${VPN_TAG}`) &&
-				l.endsWith('-j DROP')
-		);
-	return guards.filter(
-		(g) =>
-			!drops.some(
-				(l) =>
-					` ${l} `.includes(` -p ${g.proto} `) && ` ${l} `.includes(` --ctorigdstport ${g.port} `)
-			)
-	);
-}
-
-/**
  * Sets the guards on Docker's path, in IPv4 and, where Docker filters IPv6 too, IPv6: for every
  * guarded port, not only a container's own. What a container publishes passes the host's firewall
  * by, so a port closed by its number, or the port behind a site, stayed open to everyone when a
@@ -480,23 +458,74 @@ export async function restoreDockerGuards(): Promise<void> {
 		);
 }
 
+type Faults = { open: Guard[]; shut: Guard[] };
+/** What the chains say of the guards; one that is open in any of them is open. */
+function faultsIn(
+	guards: readonly Guard[],
+	path: GuardPath,
+	chains: readonly { listing: string; v6: boolean }[]
+): Faults {
+	const states = guards.map((g) => chains.map((c) => guardState(c.listing, g, path, c.v6)));
+	return {
+		open: guards.filter((_, i) => states[i]!.includes('open')),
+		shut: guards.filter((_, i) => !states[i]!.includes('open') && states[i]!.includes('shut'))
+	};
+}
+
 /**
- * The guarded ports that are open on Docker's path right now: their drop is not in the chain (it
- * could not be set yet, or something flushed the chain). null when that cannot be said: the record
- * or the chain cannot be read. Without Docker's chain nothing passes the host's firewall by.
+ * The guards on Docker's path as they are in force, IPv4 and, where Docker filters it, IPv6. null
+ * when the chain cannot be read. Without Docker's chain nothing passes the host's firewall by.
  */
-async function unguardedPorts(): Promise<Guard[] | null> {
+async function dockerFaults(guards: readonly Guard[]): Promise<Faults | null> {
+	const none = { open: guards.filter((g) => g.via === 'docker'), shut: [] };
+	if (!(await hasProgram('iptables'))) return none;
+	const read = (cmd: string) =>
+		exec(cmd, ['-w', '5', '-S', 'DOCKER-USER'], { okCodes: [0, 1], timeoutMs: 10_000 });
+	const v4 = await read('iptables').catch(() => null);
+	if (!v4) return null;
+	if (v4.code !== 0) return none;
+	// a kernel without IPv6 answers with an error of its own: there is no such path
+	const v6 = (await hasProgram('ip6tables')) ? await read('ip6tables').catch(() => null) : null;
+	return faultsIn(guards, 'docker', [
+		{ listing: v4.stdout, v6: false },
+		...(v6?.code === 0 ? [{ listing: v6.stdout, v6: true }] : [])
+	]);
+}
+
+/** The same in the host's own firewall. While it is off every guarded port is open there. */
+async function hostFaults(guards: readonly Guard[]): Promise<(Faults & { off: boolean }) | null> {
+	const rules = await platform()
+		.firewall.inputRules()
+		.catch(() => null);
+	if (!rules) return null;
+	if (!rules.active) return { open: [...guards], shut: [], off: true };
+	return {
+		...faultsIn(guards, 'host', [
+			{ listing: rules.v4, v6: false },
+			...(rules.v6 === null ? [] : [{ listing: rules.v6, v6: true }])
+		]),
+		off: false
+	};
+}
+
+/**
+ * The guarded ports that are not closed as they should be right now, on either path. null when
+ * that cannot be said: the record or a chain cannot be read. Nothing is asked where none is guarded.
+ */
+async function guardFaults(): Promise<(Faults & { off: boolean }) | null> {
 	const guards = await storedGuards();
 	if (guards === 'unknown') return null;
-	if (!guards?.length) return [];
-	if (!(await hasProgram('iptables'))) return guards.filter((g) => g.via === 'docker');
-	const list = await exec('iptables', ['-w', '5', '-S', 'DOCKER-USER'], {
-		okCodes: [0, 1],
-		timeoutMs: 10_000
-	}).catch(() => null);
-	if (!list) return null;
-	if (list.code !== 0) return guards.filter((g) => g.via === 'docker');
-	return missingGuards(list.stdout, guards);
+	if (!guards?.length) return { open: [], shut: [], off: false };
+	const [docker, host] = await Promise.all([dockerFaults(guards), hostFaults(guards)]);
+	if (!docker || !host) return null;
+	const open = guards.filter((g) => docker.open.includes(g) || host.open.includes(g));
+	return {
+		open,
+		shut: guards.filter(
+			(g) => !open.includes(g) && (docker.shut.includes(g) || host.shut.includes(g))
+		),
+		off: host.off
+	};
 }
 
 /**
@@ -548,10 +577,14 @@ defineOp('vpn.status', async () => {
 	const configured =
 		active || dnsActive || (await firstExisting([WG_CONF, DNS_UNIT_FILE])) !== null;
 	// the guards stand with the VPN off too: a VPN-only port stays closed then, it never opens
-	const open = await unguardedPorts();
+	const faults = await guardFaults();
+	const ports = (list: readonly Guard[] = []) =>
+		list.map((g) => ({ port: g.port, proto: g.proto }));
 	const guards = {
-		unguarded: (open ?? []).map((g) => ({ port: g.port, proto: g.proto })),
-		guardsKnown: open !== null
+		unguarded: ports(faults?.open),
+		shut: ports(faults?.shut),
+		firewallOff: faults?.off ?? false,
+		guardsKnown: faults !== null
 	};
 	if (!active)
 		return { installed, active, configured, dnsActive, port: null, peers: [], ...guards };
@@ -647,6 +680,21 @@ defineOp('vpn.apply', async (p) => {
 	await applyDockerGuards(p.guards);
 	// off as well: ufw keeps the rules and a stale one would shut SSH the day it is turned on again
 	if (fw.installed) await firewall.setTagged(VPN_TAG, rules);
+	// Only what changed was set. A rule that was taken out by hand, or lost its place to a wider one,
+	// is not a change, and ufw does not move a rule it holds: those go and are set again, at the top.
+	// The other ports keep theirs meanwhile, and one that only shuts a device out keeps its drop
+	if (fw.active && p.guards.length) {
+		const now = await hostFaults(portGuards(p.guards));
+		const at = (list: readonly Guard[], r: TaggedRule) =>
+			list.some((g) => g.port === r.port && g.proto === r.proto);
+		const sound = rules.filter(
+			(r) => !now || !(at(now.open, r) || (r.action === 'allow' && at(now.shut, r)))
+		);
+		if (sound.length < rules.length) {
+			await firewall.setTagged(VPN_TAG, sound);
+			await firewall.setTagged(VPN_TAG, rules);
+		}
+	}
 	return { ok: true as const, active: p.enabled && (await linkUp()) };
 });
 
