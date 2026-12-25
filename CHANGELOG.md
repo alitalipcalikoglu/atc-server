@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.24] - 2026-12-25
+
+### Düzeltilenler
+
+- **Bağımlılıklar listesinde pm2.** Üzerinde uygulama olmayan sunucuda panel pm2'yi bilerek durdurur ve ilk uygulama başlatıldığında yeniden açar. Liste bu durumu kırmızı "Durdu" olarak gösteriyordu; artık "Beklemede" yazar.
+- **pm2'nin dinlenmeye alınması.** pm2 için kayıtlı uygulama varken, uygulamalar o an çalışmıyor görünse bile pm2 durdurulmaz.
+
+### Değiştirilenler
+
+- **Testler.** Kök ajanının pm2 işlemleri ve panelin Docker yığını eylemleri kendi testlerine kavuştu; kurtarma komutları sistem testine eklendi.
+
 ## [1.62.23] - 2026-12-25
 
 Bu sürüm yalnızca test ekler; panelin davranışı değişmez.
