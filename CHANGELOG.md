@@ -2,6 +2,19 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.63.1] - 2026-12-25
+
+### Güvenlik
+
+- **Redis ve Valkey parolası.** Sağlık denetimi parolayı komut satırında veriyordu; sunucudaki her hesap, barındırılan uygulamalar da, süreç listesinden okuyabiliyordu. Yeni veritabanlarında artık görünmez. Var olan bir Redis ya da Valkey veritabanında, veritabanının **Ayarlar** sekmesinden parolayı yenileyin: kapsayıcı yeni denetimle kurulur ve eski parola geçersiz olur.
+
+Güncelleyin.
+
+### Düzeltilenler
+
+- **"database is locked" hatası.** Panelin zamanlanmış denetimleri (servisler, güncellemeler) ara sıra bu hatayla yarıda kalıyordu.
+- **Gereksiz disk yazımı.** Panelin dolu disk için kendi veritabanında tuttuğu boş yer hedefine ulaşmıyor, her beş dakikada bir yeniden yazılıyordu.
+
 ## [1.63.0] - 2026-12-25
 
 ### Eklenenler
