@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.23] - 2026-12-25
+
+Bu sürüm yalnızca test ekler; panelin davranışı değişmez.
+
+### Değiştirilenler
+
+- **Testler.** Site kuralları (başlık, parola, yönlendirme, www yönlendirmesi, bakım sayfası, yalnız VPN) gerçek bir Caddy'de gerçek isteklerle denenir; canlı akışın satır satır, 64 MB'lık yüklemenin de eksiksiz geçtiği sınanır. Kök ajanının kapsayıcı, imaj, birim ve ağ işlemleri ile panelin izleme ve dosya düzenleme eylemleri kendi testlerine kavuştu.
+
 ## [1.62.22] - 2026-12-25
 
 Bu sürüm test boşluklarının ikinci bölümünü kapatır.
