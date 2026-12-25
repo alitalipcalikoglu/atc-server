@@ -46,6 +46,16 @@ describe('jobs registry', () => {
 		expect(getJob(job.id)).toMatchObject({ status: 'failed', error: 'boom' });
 	});
 
+	// a build of Astro wrote `[34m├─[39m` into the job window
+	it('keeps the text of a coloured line, not its codes', async () => {
+		const job = startJob('t', (emit) => {
+			emit('\u001b[2m02:16:55\u001b[22m \u001b[32m✓ Completed\u001b[39m [build] ok');
+			return Promise.resolve();
+		});
+		await tick();
+		expect(getJob(job.id)!.lines).toEqual(['02:16:55 ✓ Completed [build] ok']);
+	});
+
 	it('caps the retained lines and counts what was dropped', async () => {
 		const job = startJob('t', (emit) => {
 			for (let i = 0; i < JOB_MAX_LINES + 50; i++) emit(`l${i}`);

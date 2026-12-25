@@ -1,6 +1,7 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
+import { stripVTControlCharacters } from 'node:util';
 import { errMessage } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -247,20 +248,23 @@ export async function appLogs(
 			out: names.flatMap((n) => [`${n} listening on port 4000`, 'GET / 200 3ms']),
 			err: names.some((n) => fakeProcesses.get(n)?.status === 'errored') ? ['Error: boom'] : []
 		};
-	if (names.length === 1)
-		return agent.call('pm2.logs', { name: names[0], lines }, { timeoutMs: 15_000 });
+	// colours meant for a terminal would be read as text
+	const read = async (name: string) => {
+		const r = await agent.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 });
+		const plain = (l: string[]) => l.map((x) => stripVTControlCharacters(x));
+		return { out: plain(r.out), err: plain(r.err) };
+	};
+	if (names.length === 1) return read(names[0]);
 	// several entries: every line says which process wrote it
 	const out: string[] = [];
 	const err: string[] = [];
 	for (const name of names) {
 		const tag = `[${entryName(row.id, name) ?? name}] `;
-		const r = await agent
-			.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 })
-			.catch((e: unknown) => {
-				// said in its place: lines that are missing are not lines that were never written
-				err.push(`${tag}(the log of this process could not be read: ${errMessage(e)})`);
-				return null;
-			});
+		const r = await read(name).catch((e: unknown) => {
+			// said in its place: lines that are missing are not lines that were never written
+			err.push(`${tag}(the log of this process could not be read: ${errMessage(e)})`);
+			return null;
+		});
 		if (!r) continue;
 		out.push(...r.out.map((l) => tag + l));
 		err.push(...r.err.map((l) => tag + l));
@@ -294,7 +298,7 @@ export function followAppLogs(
 			if (typeof l.line === 'string' && typeof l.stream === 'string')
 				onLine({
 					stream: l.stream,
-					line: entry ? `[${entry}] ${l.line}` : l.line,
+					line: (entry ? `[${entry}] ` : '') + stripVTControlCharacters(l.line),
 					at: l.at ?? new Date().toISOString()
 				});
 		},

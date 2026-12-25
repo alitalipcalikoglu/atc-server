@@ -4,6 +4,7 @@
 // lines are also kept, so the tray and job windows still show them after a restart.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { stripVTControlCharacters } from 'node:util';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -305,8 +306,10 @@ export function startJob(
 		stored((s) => s.append(job.id, written, batch, Math.max(1, job.lines.length)), job.id);
 		written += batch.length;
 	};
-	const emit = (raw: string): void => {
+	const emit = (said: string): void => {
 		if (job.status !== 'running') return;
+		// build tools colour their lines for a terminal: here the codes would be read as text
+		const raw = stripVTControlCharacters(said);
 		const line = raw.length > JOB_MAX_LINE_CHARS ? `${raw.slice(0, JOB_MAX_LINE_CHARS)} …` : raw;
 		if (store) {
 			pending.push(line);

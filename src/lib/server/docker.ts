@@ -1,5 +1,6 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent. Under ATC_E2E_FAKE_STATS=1 an in-memory fake stands in for the engine.
+import { stripVTControlCharacters } from 'node:util';
 import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { swapContainer } from '#lib/server/container-swap.js';
@@ -389,7 +390,8 @@ export async function containerLogs(
 			{ stream: 'out', line: 'database system is ready to accept connections' },
 			{ stream: 'err', line: 'LOG:  checkpoint starting: time' }
 		];
-	return (await agent.call('docker.logs', { id, tail }, { timeoutMs: 60_000 })).lines;
+	const { lines } = await agent.call('docker.logs', { id, tail }, { timeoutMs: 60_000 });
+	return lines.map((l) => ({ ...l, line: stripVTControlCharacters(l.line) }));
 }
 
 export function followContainerLogs(
@@ -412,7 +414,11 @@ export function followContainerLogs(
 			if (event !== 'log') return;
 			const l = (data ?? {}) as Partial<LogLine>;
 			if (typeof l.line === 'string' && (l.stream === 'out' || l.stream === 'err'))
-				onLine({ stream: l.stream, line: l.line, at: l.at ?? new Date().toISOString() });
+				onLine({
+					stream: l.stream,
+					line: stripVTControlCharacters(l.line),
+					at: l.at ?? new Date().toISOString()
+				});
 		},
 		onEnd
 	);
