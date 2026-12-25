@@ -8,12 +8,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - **Zamanlanmış görevler.** Root dışında bir kullanıcıyla çalışan her görev, uygulamaların görevleri de, daha ilk satırına gelmeden "Permission denied" (çıkış kodu 126) ile bitiyordu. Güncellemeden sonra görevler bir sonraki saatlerinde çalışır; yeniden kaydetmek gerekmez. Bu arada kaçan çalışmalar kendiliğinden tekrarlanmaz, gerekenleri "Şimdi çalıştır" ile başlatın.
 - **Başarısız güncellemeden sonra yeniden deneme.** Geri dönen ya da başarısız olan bir güncellemenin hemen ardından başlatılan güncelleme, "başka bir güncelleme çalışıyor" diye reddedilebiliyordu.
+- **Disk kotası.** `/etc/fstab` dosyasında kotayla ilgisiz tek bir hata bile (örneğin artık takılı olmayan bir disk) kotanın açılmasını engelliyordu. Artık yalnızca kota satırının getirdiği bir hata engeller.
+- **Mağaza.** Kimliği kullanılan bir şablon kaydedilirken ya da şablonu kaldırılmış bir kurulum güncellenirken hata, alanında ve panelin dilinde değil, İngilizce ham metin olarak görünüyordu.
 - **Arka plan işleri düğmesi.** Sağ alttaki yuvarlak düğme, sayfanın en sonundaki bir düğmenin üstünde kalabiliyor ve sayfa daha fazla kaymadığı için o düğmeye basılamıyordu. Düğme görünürken sayfanın sonuna boşluk eklenir.
 - **Safari ve iPhone konsolu.** Verisi yüklenirken terk edilen her sayfa için tarayıcı konsoluna hata yazılıyordu; bu artık hata sayılmaz.
 
 ### Değiştirilenler
 
-- **Testler.** iPhone tarayıcı motorundaki (WebKit) telefon testlerinin ikinci koşusunda 128 testten 116'sı geçti, 3'ü atlandı, 9'u kaldı. Kalanların dördü yukarıdaki son iki hatadan geliyordu, beşi teste özgüydü ve uyarlandı; sonucu bir sonraki koşu gösterecek. Canlı test açtığı kabuğu arkada bırakmaz. Uzak disk, zamanlanmış görev, takas alanı, disk kotası ve VPN işlemleri artık her değişiklikte gerçek bir sistemde de sınanır; zamanlanmış görev hatasını bu testler buldu. Gece koşusunun yük ve boşta kaynak ölçümü, sitesi ve uygulaması olan bir sunucuda yapılacak şekilde hazırlandı (gece koşusu kapalıyken çalışmaz).
+- **Testler.** iPhone tarayıcı motorundaki (WebKit) telefon testlerinin ikinci koşusunda 128 testten 116'sı geçti, 3'ü atlandı, 9'u kaldı. Kalanların dördü yukarıdaki son iki hatadan geliyordu, beşi teste özgüydü ve uyarlandı; sonucu bir sonraki koşu gösterecek. Canlı test açtığı kabuğu arkada bırakmaz. Uzak disk, zamanlanmış görev, takas alanı, disk kotası ve VPN işlemleri artık her değişiklikte gerçek bir sistemde de sınanır; zamanlanmış görev ve disk kotası hatalarını bu testler buldu. Dosya yöneticisinin ve mağazanın bütün eylemleri de artık testli; tarayıcı testlerinin sahte ajanı hesap, süreç ve disk işlemlerinde gerçeğinin reddettiğini reddeder. Gece koşusunun yük ve boşta kaynak ölçümü, sitesi ve uygulaması olan bir sunucuda yapılacak şekilde hazırlandı (gece koşusu kapalıyken çalışmaz).
 
 ## [1.62.26] - 2026-12-25
 
