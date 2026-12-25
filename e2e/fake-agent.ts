@@ -8,6 +8,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DATA_DIR } from './auth';
 import { FsFail, handleFs } from './fake-fs';
+import { handleHost } from './fake-host';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
 /** A test that needs Caddy down creates this file (the agent runs in another process). */
@@ -92,37 +93,6 @@ const fakeCerts = new Map(
 		])
 		.map((c) => [c.id, c])
 );
-
-/** Remote disk name → host: `wrong.test` refuses the password, `asleep.test` stops answering. */
-const fakeDisks = new Map<string, string>();
-
-const fakeUsers = new Map<
-	string,
-	{ name: string; uid: number; gid: number; home: string; shell: string; system: boolean }
->();
-const fakePm2 = new Map<string, ReturnType<typeof fakePm2Process>>();
-function fakePm2Process(name: string, status: string, script: string) {
-	return {
-		name,
-		pmId: 0,
-		pid: status === 'online' ? 4242 : null,
-		status,
-		restarts: 0,
-		unstableRestarts: 0,
-		uptimeMs: status === 'online' ? 1000 : null,
-		cpuPct: 0,
-		memoryBytes: 1_000_000,
-		execMode: 'fork',
-		instances: 1,
-		cwd: null,
-		script: script || null,
-		user: name,
-		interpreter: null,
-		outLog: null,
-		errLog: null,
-		version: null
-	};
-}
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 
@@ -236,45 +206,6 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 					availableBytes: 6e10
 				}))
 			});
-		case 'remotedisk.apply': {
-			const disk = p.disk as { name: string; host?: string; readOnly: boolean };
-			send({ id: frame.id, event: 'log', data: { line: 'connecting' } });
-			if (disk.host === 'wrong.test')
-				return fail('exec_failed', 'mount error(13): Permission denied');
-			fakeDisks.set(disk.name, disk.host ?? '');
-			return ok({ ok: true });
-		}
-		case 'remotedisk.status':
-			return ok({
-				disks: (p.names as string[]).map((name) => {
-					const host = fakeDisks.get(name);
-					const refused = host === 'refused.test';
-					const asleep = host === 'asleep.test' || host === 'rekeyed.test' || refused;
-					return {
-						name,
-						state: !asleep
-							? 'connected'
-							: refused
-								? 'stopped'
-								: host === 'rekeyed.test'
-									? 'failing'
-									: 'unreachable',
-						...(refused ? { retryAt: null } : {}),
-						totalBytes: asleep ? null : 2e12,
-						usedBytes: asleep ? null : 5e11,
-						availableBytes: asleep ? null : 1.5e12,
-						pending: asleep ? 2 : 0,
-						error: host === 'rekeyed.test' ? 'knownhosts: key mismatch' : null
-					};
-				})
-			});
-		case 'remotedisk.reconnect':
-			if (fakeDisks.get(str(p.name)) === 'asleep.test')
-				return fail('exec_failed', 'asleep.test:445 does not answer');
-			return ok({ ok: true });
-		case 'remotedisk.remove':
-			fakeDisks.delete(str(p.name));
-			return ok({ ok: true });
 		case 'caddy.certs':
 			return ok({ certs: [...fakeCerts.values()] });
 		case 'caddy.cert.renew': {
@@ -311,46 +242,10 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		case 'panel.restart':
 			return ok({ ok: true });
-		case 'users.list':
-			return ok({ users: [...fakeUsers.values()] });
-		case 'users.create': {
-			const name = str(p.name);
-			// as the agent: a name that is taken is refused, never written over
-			if (fakeUsers.has(name)) return fail('conflict', `user ${name} already exists`);
-			fakeUsers.set(name, {
-				name,
-				uid: 2000 + fakeUsers.size,
-				gid: 2000 + fakeUsers.size,
-				home: str(p.home),
-				shell: str(p.shell),
-				system: true
-			});
-			return ok({ ok: true, uid: 2000 + fakeUsers.size, gid: 2000 + fakeUsers.size });
-		}
-		case 'users.delete':
-			fakeUsers.delete(str(p.name));
-			return ok({ ok: true });
 		case 'fs.strayLinks':
 			return ok({ links: [] });
 		case 'apps.secure':
 			return ok({ ok: true });
-		case 'pm2.start': {
-			const name = str(p.name);
-			fakePm2.set(name, fakePm2Process(name, 'online', str(p.script)));
-			return ok({ ok: true, processes: [fakePm2.get(name)] });
-		}
-		case 'pm2.describe':
-			return ok({ processes: [fakePm2.get(str(p.name))].filter(Boolean) });
-		case 'pm2.list':
-			return ok({ processes: [...fakePm2.values()] });
-		case 'pm2.action': {
-			const name = str(p.name);
-			const action = str(p.action);
-			if (action === 'delete') fakePm2.delete(name);
-			else if (fakePm2.has(name))
-				fakePm2.set(name, fakePm2Process(name, action === 'stop' ? 'stopped' : 'online', ''));
-			return ok({ ok: true, processes: [fakePm2.get(name)].filter(Boolean) });
-		}
 		case 'pm2.save':
 			return ok({ ok: true });
 		case 'pm2.logs':
@@ -486,13 +381,15 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		}
 		default:
-			if (frame.op.startsWith('fs.') || frame.op === 'disk.parts') {
-				try {
-					return ok(handleFs(frame.op, p, (event, data) => send({ id: frame.id, event, data })));
-				} catch (e) {
-					if (e instanceof FsFail) return fail(e.code, e.message);
-					throw e;
-				}
+			try {
+				const event = (name: string, data: unknown) => send({ id: frame.id, event: name, data });
+				if (frame.op.startsWith('fs.') || frame.op === 'disk.parts')
+					return ok(handleFs(frame.op, p, event));
+				const answer = handleHost(frame.op, p, event);
+				if (answer) return ok(answer);
+			} catch (e) {
+				if (e instanceof FsFail) return fail(e.code, e.message);
+				throw e;
 			}
 			// this agent has no Docker behind it (the panel's own fake holds the containers): what a
 			// restore takes away here is simply not there, which is what a real Docker would answer
