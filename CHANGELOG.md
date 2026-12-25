@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.62.26] - 2026-12-25
+
+Bu sürüm test, ölçüm ve belge ekler; panelin davranışı değişmez.
+
+### Değiştirilenler
+
+- **Güncelleme testleri.** Veritabanı geçişleri artık dolu veritabanı üzerinde de denenir: her geçiş, kendi dönemindeki her tabloda satır varken çalıştırılır ve satır taşıyan geçişlerin sonucu tek tek doğrulanır. Sürüm öncesi güncelleme testi boş kurulum yerine hesabı, sitesi, uygulaması, zamanlanmış görevi ve bildirim kanalı olan bir sunucuyu günceller; hepsinin yerinde durduğuna bakar.
+- **Bellek testi.** 1 GB'lık bellek testi çekirdeğin geri verebildiği önbelleği tutulan bellek saymaz; paneli, kök ajanını ve Caddy'yi ayrı ayrı yargılar.
+- **Kapsama ölçümü.** Hangi kodun hiçbir birim testinde çalışmadığı haftada bir ölçülür ve raporlanır.
+- **Belgeler.** Yedekleme belgesine, yedeğin farklı işlemci mimarisine ya da işletim sistemi sürümüne geri yüklenmesinde neyin geldiği, neyin gelmediği eklendi.
+
 ## [1.62.25] - 2026-12-25
 
 Bu sürüm ölçüm ve test ekler; panelin davranışı değişmez.
