@@ -110,6 +110,7 @@
 					apps={data.apps}
 					targets={data.targets}
 					dnsReady={data.dnsReady}
+					onjob={(id: string) => (jobId = id)}
 				/>
 			{/if}
 		{/snippet}

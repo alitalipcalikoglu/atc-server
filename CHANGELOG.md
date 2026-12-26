@@ -20,6 +20,12 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Yedek ve geri yükleme aynı anda.** Geri yükleme sürerken başlayan yedek, yarı dolu bir veritabanını sağlam yedek sayabiliyordu. İkinci başlayan artık birincinin bitmesini bekler. Panelden yüklenen ya da parolası değiştirilen bir veritabanının yedeği de o iş bitince alınır.
 - **Docker sayfasından durdurma.** Üzerinde iş süren bir veritabanının ya da güncellenen bir yığının kapsayıcısı Docker sayfasından da durdurulamaz; panel nedenini söyler.
 - **VPN'i kaldırma.** Kaldırma, süren bir VPN uygulamasının bitmesini bekler; önceden güvenlik duvarı kuralları geride kalıp SSH'ı kapatabiliyordu.
+- **HTTPS'i ayar formundan açma.** Panel artık bu yolda da sertifikayı bekler; gelmezse HTTPS'i yeniden kapatır. HTTPS'i kapatıp hemen yeniden açmak da hata vermez.
+- **DNS sağlayıcısı.** Bağlandığında ya da kaldırıldığında bekleyen sertifikalar hemen istenir. Sağlayıcı yokken joker sertifika işi başarılı görünmez, uyarı verilir.
+- **Posta sunucusunun sertifikaları.** "Kullanılmıyor" görünüp topluca silinebiliyordu; artık kullanımda sayılır.
+- **VPN'in özel DNS'i.** Yalnız VPN'den açılan `ornek.com`, başka sunucudaki `magaza.ornek.com` adını da bu sunucuya yönlendiriyordu. Genel IPv6 kaydı olan adlar da VPN'in dışından açılıyordu.
+- **Son VPN kuralı silindiğinde** kapısı ve özel DNS adı hemen açılır. Caddy o an yanıt vermezse VPN'in kaldırılması başarısız görünmez.
+- **Posta sunucusu için önerilen ad** `com.tr` gibi uzantılarda doğru üretilir.
 - **Aynı anda iki Git çekimi.** Uygulamanın bir betiği depoyu çekerken gelen push dağıtımı artık başarısız olmaz, sırasını bekler.
 - **Ajan.** Verilen girdiyi okumadan biten bir komut ajanı kapatamaz; süren bir güncelleme varken yenisi başlatılmaz; iptal edilen izlemeler bellekte kalmaz.
 

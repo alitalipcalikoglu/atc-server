@@ -13,7 +13,7 @@ import { parseForm } from '#lib/server/forms.js';
 import { handOver, startJob, type Job } from '#lib/server/jobs.js';
 import { qrSvg } from '#lib/server/qr.js';
 import { firewallStatus } from '#lib/server/security.js';
-import { applyCaddy, getSite, panelSite } from '#lib/server/sites.js';
+import { applyCaddy, caddyLater, getSite, panelSite } from '#lib/server/sites.js';
 import { eq } from 'drizzle-orm';
 import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
@@ -218,7 +218,8 @@ export async function vpnRemoveAction(event: RequestEvent): Promise<Outcome> {
 	if (!getVpn()) return invalid('vpnRemove', m.vpn_error_missing());
 	return guarded(event, AREA, 'remove', 'wg0', async () => {
 		await removeVpn();
-		await applyCaddy(getDb(), panelSite(), { vpn: false });
+		// it is gone, whatever Caddy says: the sites it closed are opened as soon as Caddy takes it
+		await applyCaddy(getDb(), panelSite(), { vpn: false }).catch((err: unknown) => caddyLater(err));
 	});
 }
 

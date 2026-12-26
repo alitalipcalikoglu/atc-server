@@ -30,6 +30,8 @@ import {
 	getVpn,
 	listDevices,
 	listRules,
+	guardsMayStand,
+	noteGuards,
 	removeDevice,
 	removeRule,
 	saveRule,
@@ -193,6 +195,23 @@ describe('a VPN change that cannot be applied', () => {
 			'vpn.remove',
 			'vpn.status'
 		]);
+	});
+
+	// audit 2026-12-26: with the last rule the apply went too: its port and name stayed closed
+	it('knows that guards may stand until an apply without any rule', async () => {
+		const vpn = setup();
+		noteGuards(false);
+		fakeAgent.call.mockResolvedValue({ active: true });
+		saveRule('port', '8080/tcp', null, db);
+		await applyVpn(db, fakeAgent);
+		removeRule('port', '8080/tcp', db);
+		expect(guardsMayStand()).toBe(true);
+		fakeAgent.call.mockRejectedValueOnce(new Error('ufw'));
+		await expect(applyVpn(db, fakeAgent)).rejects.toThrow('ufw');
+		expect(guardsMayStand()).toBe(true);
+		await applyVpn(db, fakeAgent);
+		expect(guardsMayStand()).toBe(false);
+		expect(vpn).toBeDefined();
 	});
 
 	// a first setup cut short: the panel forgot it, the server kept a half-made wg0 and its rules

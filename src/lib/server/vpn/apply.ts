@@ -23,6 +23,7 @@ import {
 	getVpn,
 	listDevices,
 	listRules,
+	noteGuards,
 	serverAddress,
 	vpnPrivateKey,
 	type VpnSettings
@@ -110,10 +111,13 @@ export function applyVpn(
 				await a.call('vpn.remove', {}, { timeoutMs: 120_000, ...(signal ? { signal } : {}) });
 			return false;
 		}
+		const some = listRules(db).length > 0;
+		if (some) noteGuards(true);
 		const r = await a.call('vpn.apply', await vpnState(vpn, db), {
 			timeoutMs: 180_000,
 			...(signal ? { signal } : {})
 		});
+		if (!some) noteGuards(false);
 		return r.active;
 	});
 }
@@ -126,6 +130,7 @@ export function applyVpn(
 export const removeVpn = (db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> =>
 	firewallTurn(async () => {
 		await a.call('vpn.remove', {}, { timeoutMs: 120_000 });
+		noteGuards(false);
 		forgetVpn(db);
 	});
 

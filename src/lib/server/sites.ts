@@ -3,7 +3,7 @@
 import { standbyPort } from '#lib/server/standby.js';
 import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
-import { changeRule, listRules, removeRule } from '#lib/server/vpn/store.js';
+import { changeRule, guardsMayStand, listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { uploadedFor, uploadedForCaddy, uploadedTrustedFor } from '#lib/server/uploaded-certs.js';
@@ -191,7 +191,6 @@ export function panelSite(
 	};
 }
 
-/** A domain may belong to one site only, and never to the panel. */
 /** The mail server's name and the pages of its domains; `on`: only while it is switched on. */
 function mailNames(db: Db = getDb(), on = false): { mail: string; mailWeb: WebAnswer[] } | null {
 	const s = getSetting('mail', db);
@@ -208,6 +207,7 @@ const mailHosts = (db?: Db, on = false): string[] => {
 	return n ? [n.mail, ...n.mailWeb.map((w) => w.host)] : [];
 };
 
+/** A domain may belong to one site only, and never to the panel. */
 export function domainConflicts(
 	domains: string[],
 	rows: SiteRow[],
@@ -792,7 +792,7 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 		log.warn({ err }, 'the names of the server were not looked up')
 	);
 	// a site or app change can move a port that a VPN-only rule keeps closed
-	if (opts.vpn !== false && listRules(db).length)
+	if (opts.vpn !== false && (listRules(db).length || guardsMayStand()))
 		// as a job: the site's save does not wait for the firewall, the job window shows the result
 		await import('#lib/server/vpn/apply.js')
 			.then((m) => m.startVpnApply(db))
@@ -800,18 +800,36 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	return r.warnings;
 }
 
-/** Every name this server answers under: the panel's and those of the sites that are on. */
-export function servedNames(db: Db = getDb(), panel: PanelSite = panelSite()): string[] {
+export type Served = {
+	domain: string;
+	owner: 'panel' | 'mail' | 'site';
+	/** The site's name; null for the panel and the mail server. */
+	site: string | null;
+	tls: boolean;
+};
+/**
+ * Every name this server answers under, and whose it is. The certificates page had a list of its
+ * own without the mail server: its certificates stood there as unused, and "delete unused" took
+ * them while they were served (audit 2026-12-26).
+ */
+export function served(db: Db = getDb(), panel: PanelSite = panelSite()): Served[] {
 	const twin = panelTwin(panel.domain, panelRouting(db).canonical);
+	const of = (owner: Served['owner'], names: string[], tls = true, site: string | null = null) =>
+		names.map((domain) => ({ domain, owner, site, tls }));
 	return [
-		...(panel.domain ? [panel.domain] : []),
-		...(twin ? [twin] : []),
-		...mailHosts(db, true),
+		...of(
+			'panel',
+			[panel.domain, twin].filter((d) => d !== null && d !== undefined),
+			panel.tls
+		),
+		...of('mail', mailHosts(db, true)),
 		...listSites(db)
 			.filter((r) => r.enabled)
-			.flatMap(parseDomains)
+			.flatMap((r) => of('site', parseDomains(r), r.tls === 'auto', r.name))
 	];
 }
+export const servedNames = (db: Db = getDb(), panel: PanelSite = panelSite()): string[] =>
+	served(db, panel).map((s) => s.domain);
 
 /** The same look for a caller that loads the configuration itself afterwards (a form action). */
 export async function lookAtNames(db: Db = getDb()): Promise<void> {

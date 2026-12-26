@@ -126,7 +126,8 @@ describe('a file that was looked at before it is read', () => {
 		expect(await same!.readFile('utf8')).toBe('mine');
 		await same!.close();
 		// a link in its place is not followed
-		rmSync(at('app', 'data', 'a.txt'));
+		// kept under another name: the number of a file that is gone may go to the next one made
+		renameSync(at('app', 'data', 'a.txt'), at('app', 'data', 'first.txt'));
 		symlinkSync(at('system', 'shadow'), at('app', 'data', 'a.txt'));
 		expect(await openSeen(at('app', 'data', 'a.txt'), seen)).toBeNull();
 		// nor is another file under the same path: the folder on the way was swapped for a link

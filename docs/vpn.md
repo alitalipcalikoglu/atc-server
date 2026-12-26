@@ -49,7 +49,7 @@ Panel ya da SSH için "Yalnız VPN" kuralı varken **VPN portu değiştirilemez*
 
 ## Özel DNS
 
-Açıkken cihazlar adları sunucunun VPN adresinden sorar. Yalnız VPN'den açılan sitelerin adları sunucuya, diğerleri sunucunun çözücüsüne gider. Herkese açık DNS kaydı olmayan iç adlar da böylece çalışır. Kartta durum "Çalışıyor", "Açık, çalışmıyor" ya da "Kapalı" diye görünür.
+Açıkken cihazlar adları sunucunun VPN adresinden sorar. Yalnız VPN'den açılan sitelerin adları sunucuya, diğerleri sunucunun çözücüsüne gider. `ornek.com` yalnız VPN'den açılıyorsa `magaza.ornek.com` bundan etkilenmez; altındaki bütün adlar ancak `*.ornek.com` eklenirse sunucuya gider. Bu adların genel IPv6 kaydı cihazlara verilmez. Herkese açık DNS kaydı olmayan iç adlar da böylece çalışır. Kartta durum "Çalışıyor", "Açık, çalışmıyor" ya da "Kapalı" diye görünür.
 
 ## Yalnız VPN'den erişim
 

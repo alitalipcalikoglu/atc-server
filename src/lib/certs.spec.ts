@@ -17,8 +17,9 @@ describe('certRows', () => {
 		const [row] = certRows(
 			[cert('le/a.test', 'a.test', -30, 60)],
 			[
-				{ domain: 'a.test', site: 'Blog' },
-				{ domain: 'a.test', site: null }
+				{ domain: 'a.test', owner: 'site' as const, site: 'Blog' },
+				{ domain: 'a.test', owner: 'panel' as const, site: null },
+				{ domain: 'a.test', owner: 'mail' as const, site: null }
 			],
 			now,
 			7
@@ -27,6 +28,7 @@ describe('certRows', () => {
 			used: true,
 			sites: ['Blog'],
 			panel: true,
+			mail: true,
 			state: 'valid',
 			daysLeft: 60,
 			renewsAt: new Date(now + 30 * day).toISOString()
@@ -36,8 +38,8 @@ describe('certRows', () => {
 		const rows = certRows(
 			[cert('le/old.test', 'old.test', -100, -10), cert('le/b.test', 'b.test', -1, 89)],
 			[
-				{ domain: 'b.test', site: 'B' },
-				{ domain: 'a.test', site: 'A' }
+				{ domain: 'b.test', owner: 'site' as const, site: 'B' },
+				{ domain: 'a.test', owner: 'site' as const, site: 'A' }
 			],
 			now,
 			7
@@ -53,7 +55,7 @@ describe('certRows', () => {
 		const state = (days: number) =>
 			certRows(
 				[cert('le/a.test', 'a.test', -80, 10)],
-				[{ domain: 'a.test', site: 'A' }],
+				[{ domain: 'a.test', owner: 'site' as const, site: 'A' }],
 				now,
 				days
 			)[0].state;
@@ -63,7 +65,7 @@ describe('certRows', () => {
 	it('of two certificates for one domain only the longer one is in use', () => {
 		const rows = certRows(
 			[cert('zero/a.test', 'a.test', -80, 5), cert('le/a.test', 'a.test', -1, 89)],
-			[{ domain: 'a.test', site: 'A' }],
+			[{ domain: 'a.test', owner: 'site' as const, site: 'A' }],
 			now,
 			7
 		);
@@ -72,7 +74,7 @@ describe('certRows', () => {
 	it('a wildcard certificate serves its subdomains', () => {
 		const rows = certRows(
 			[cert('le/wildcard_.a.test', '*.a.test', -1, 89)],
-			[{ domain: 'www.a.test', site: 'A' }],
+			[{ domain: 'www.a.test', owner: 'site' as const, site: 'A' }],
 			now,
 			7
 		);

@@ -140,7 +140,7 @@ export const networkOps = {
 				dns: z
 					.object({
 						enabled: z.boolean(),
-						names: z.array(z.string().regex(/^[a-z0-9.-]{1,253}$/)).max(1000)
+						names: z.array(z.string().regex(/^(\*\.)?[a-z0-9.-]{1,253}$/)).max(1000)
 					})
 					.strict(),
 				guards: z

@@ -5,6 +5,7 @@ import { mailTurn } from '#lib/server/mail/watch.js';
 import { fake } from '#lib/server/fake.js';
 import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/sites.js';
 import { siteTries, type SiteTries } from '#lib/server/site-password.js';
+import { dnsSettings } from '#lib/server/dns/provider.js';
 import { ensureWildcards, isWildcard } from '#lib/server/dns/wildcard.js';
 import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
 import { refreshCloudflareRanges } from '#lib/server/trusted-proxies.js';
@@ -931,8 +932,10 @@ function startTimedRules(): void {
 					),
 					rules
 				);
-				// the wildcard ones the panel gets itself tell their own failed tries (cert.failed)
-				evaluateMissingCerts(certs.filter((c) => !isWildcard(c.domain)));
+				// the wildcard ones the panel gets itself tell their own failed tries (cert.failed); without
+				// a DNS provider nobody tries
+				const tried = dnsSettings() !== null;
+				evaluateMissingCerts(certs.filter((c) => !tried || !isWildcard(c.domain)));
 			},
 			updates: async () => {
 				if (!up) return;

@@ -3,8 +3,12 @@
 import { certCovers, certStatus, type Cert, type CertKind } from '#lib/sites.js';
 
 export type CertFile = Cert & { id: string; issuer: string; notBefore: string };
-/** A domain that Caddy must serve with HTTPS, and what it belongs to (null: the panel itself). */
-export type TlsDomain = { domain: string; site: string | null };
+/** A domain that Caddy must serve with HTTPS, and whose it is; `site` is the name of a site. */
+export type TlsDomain = {
+	domain: string;
+	owner: 'panel' | 'mail' | 'site';
+	site: string | null;
+};
 export type CertRow = {
 	/** Storage id; null while the domain still waits for its first certificate. */
 	id: string | null;
@@ -21,6 +25,7 @@ export type CertRow = {
 	/** The site names that use it (empty for the panel's own certificate). */
 	sites: string[];
 	panel: boolean;
+	mail: boolean;
 	/** Why the last try to get it failed (wildcard certificates the panel gets itself). */
 	problem?: string | null;
 	/** The owner uploaded it: the panel does not renew it, and it can be removed while in use. */
@@ -47,7 +52,8 @@ export function certRows(
 	}
 	const owners = (list: readonly TlsDomain[]) => ({
 		sites: [...new Set(list.flatMap((w) => (w.site === null ? [] : [w.site])))],
-		panel: list.some((w) => w.site === null)
+		panel: list.some((w) => w.owner === 'panel'),
+		mail: list.some((w) => w.owner === 'mail')
 	});
 	const rows: CertRow[] = certs.map((c) => {
 		const users = servedBy.get(c.id) ?? [];

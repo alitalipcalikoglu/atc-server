@@ -169,6 +169,15 @@ export const removeRule = (kind: VpnRuleKind, target: string, db: Db = getDb()):
 		.where(and(eq(vpnRule.kind, kind), eq(vpnRule.target, target)))
 		.run();
 
+/**
+ * Whether the server may hold guards and private names of rules: set before an apply that has some.
+ * With the last rule the apply after it was skipped too, and its port and name stayed as they were
+ * until the panel started anew (audit 2026-12-26).
+ */
+let guards = false;
+export const guardsMayStand = (): boolean => guards;
+export const noteGuards = (some: boolean): void => void (guards = some);
+
 // ---- undo ----------------------------------------------------------------------------------------
 // A change is written first and applied after; when the apply fails or is stopped, its undo puts
 // back what the change touched, and only while the change is still what is there: a newer change

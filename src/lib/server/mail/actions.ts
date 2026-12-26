@@ -16,11 +16,30 @@ import {
 	type MailView
 } from '#lib/mail.js';
 import { isDomain } from '#lib/store.js';
+import { dnsSettings, zoneOf } from '#lib/server/dns/provider.js';
 import * as m from '#lib/paraglide/messages.js';
 import { busyMailPorts, installMail, mailState, removeMail, switchMail } from './service.js';
 import { countAccounts, getMail, listAccounts, listAliases, listDomains } from './store.js';
 
 const AREA = 'mail';
+
+/** Endings under which names are sold as under a country's own: `com.tr`, `co.uk`. */
+const SOLD_UNDER =
+	/^(com|co|net|org|gov|edu|ac|gen|web|info|biz|name|k12|bel|av|dr|pol|tel|tv|bbs)\.[a-z]{2}$/;
+/**
+ * `mail.` before the domain the panel is in: the zone at the DNS provider when it is known, else the
+ * panel's name without its first part. The last two parts are not it: `panel.ornek.com.tr` was
+ * offered `mail.com.tr` (audit 2026-12-26).
+ */
+export function suggestedMailHost(panel: string | null, zones: readonly string[]): string {
+	if (!panel) return '';
+	const zone = zoneOf(
+		panel,
+		zones.map((name) => ({ name }))
+	)?.name;
+	const above = panel.split('.').slice(1).join('.');
+	return `mail.${zone ?? (above.includes('.') && !SOLD_UNDER.test(above) ? above : panel)}`;
+}
 
 export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<MailView> {
 	const s = getMail();
@@ -58,7 +77,7 @@ export async function mailView(event: Pick<RequestEvent, 'cookies'>): Promise<Ma
 			: [],
 		aliases: s ? aliases.map(({ source, target }) => ({ source, targets: target.split(',') })) : [],
 		busyPorts: s ? [] : await busyMailPorts(),
-		suggestedHost: panel ? `mail.${panel.split('.').slice(-2).join('.')}` : ''
+		suggestedHost: suggestedMailHost(panel, dnsSettings()?.zones ?? [])
 	};
 }
 

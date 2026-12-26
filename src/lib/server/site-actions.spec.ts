@@ -1,0 +1,113 @@
+// What the forms of a site, the DNS provider and the VPN start besides their change.
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from './db/index.js';
+
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	applied: 0,
+	refuse: false,
+	later: 0,
+	followed: [] as string[]
+}));
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('./db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/site-deploy.js', async (importActual) => ({
+	...(await importActual<typeof import('./site-deploy.js')>()),
+	provisionSite: () => Promise.resolve()
+}));
+vi.mock('#lib/server/site-leftovers.js', () => ({
+	freeSiteName: () => Promise.resolve(),
+	noteLeftover: () => undefined,
+	clearLeftover: () => undefined
+}));
+vi.mock('#lib/server/sites.js', async (importActual) => ({
+	...(await importActual<typeof import('./sites.js')>()),
+	applyCaddy: () => {
+		state.applied++;
+		return state.refuse ? Promise.reject(new Error('caddy is away')) : Promise.resolve([]);
+	},
+	caddyLater: () => void state.later++
+}));
+vi.mock('#lib/server/certs.js', async (importActual) => ({
+	...(await importActual<typeof import('./certs.js')>()),
+	firstCerts: (row: { id: string }) => {
+		state.followed.push(row.id);
+		return { id: 'job-1' };
+	}
+}));
+vi.mock('#lib/server/vpn/apply.js', async (importActual) => ({
+	...(await importActual<typeof import('./vpn/apply.js')>()),
+	removeVpn: () => Promise.resolve()
+}));
+
+import { dnsRemoveAction } from './dns/actions.js';
+import { suggestedMailHost } from './mail/actions.js';
+import { createSiteAction, updateSiteAction } from './site-actions.js';
+import { getSite, setSiteTls } from './sites.js';
+import { vpnRemoveAction } from './vpn/actions.js';
+import { setupVpn } from './vpn/store.js';
+
+const post = (fields: Record<string, string>) =>
+	({
+		params: {},
+		request: new Request('https://panel.test/sites', {
+			method: 'POST',
+			body: new URLSearchParams(fields)
+		}),
+		locals: { user: { username: 'admin' } },
+		getClientAddress: () => '203.0.113.9'
+	}) as unknown as Parameters<typeof updateSiteAction>[0];
+
+beforeEach(() => {
+	state.db = createDb(':memory:');
+	runMigrations(state.db);
+	Object.assign(state, { applied: 0, refuse: false, later: 0, followed: [] });
+});
+
+const form = { name: 'Shop', domains: 'shop.test', kind: 'static', tls: 'auto' };
+
+// audit 2026-12-26: only the switch waited for the certificate; the form sent visitors to https
+// and nobody looked whether one came
+it('follows the certificate when the form switches HTTPS on, and only then', async () => {
+	expect(await createSiteAction(post(form))).toMatchObject({ ok: true, id: 'shop' });
+	expect(
+		await updateSiteAction(post({ ...form, id: 'shop', domains: 'shop.test, b.test' }))
+	).toMatchObject({ ok: true });
+	expect(state.followed).toEqual([]);
+	setSiteTls('shop', 'none');
+	expect(await updateSiteAction(post({ ...form, id: 'shop' }))).toMatchObject({
+		ok: true,
+		jobId: 'job-1'
+	});
+	expect(state.followed).toEqual(['shop']);
+	expect(getSite('shop')?.tls).toBe('auto');
+});
+
+it('loads Caddy after the DNS provider goes, and goes on trying when Caddy is away', async () => {
+	expect(await dnsRemoveAction(post({}))).toMatchObject({ ok: true });
+	expect([state.applied, state.later]).toEqual([1, 0]);
+	state.refuse = true;
+	expect(await dnsRemoveAction(post({}))).toMatchObject({ ok: true });
+	expect([state.applied, state.later]).toEqual([2, 1]);
+});
+
+// audit 2026-12-26: the VPN was gone and the page said the removal had failed
+it('says the VPN is removed although Caddy is away, and loads Caddy later', async () => {
+	setupVpn({ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: true });
+	state.refuse = true;
+	expect(await vpnRemoveAction(post({}))).toMatchObject({ ok: true });
+	expect(state.later).toBe(1);
+});
+
+it('offers a mail name in the domain of the panel, not under an ending', () => {
+	const offers = (panel: string | null, zones: string[] = []) => suggestedMailHost(panel, zones);
+	expect(offers('panel.ornek.com.tr')).toBe('mail.ornek.com.tr');
+	expect(offers('panel.ornek.com')).toBe('mail.ornek.com');
+	expect(offers('ornek.com')).toBe('mail.ornek.com');
+	expect(offers('ornek.com.tr')).toBe('mail.ornek.com.tr');
+	expect(offers('a.b.ornek.com', ['ornek.com'])).toBe('mail.ornek.com');
+	expect(offers(null)).toBe('');
+});

@@ -249,7 +249,13 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 			putSiteBack(id.data, previous, row);
 			throw err;
 		}
-		return { warning: await containerWarning(id.data) };
+		// visitors came over http until now: as with the switch, HTTPS goes off again when the issuer
+		// refuses. A new name of a site that has HTTPS already closes nothing for the others
+		const follow = row.enabled && row.tls === 'auto' && previous?.tls === 'none';
+		return {
+			warning: await containerWarning(id.data),
+			...(follow ? { jobId: firstCerts(row).id } : {})
+		};
 	});
 }
 

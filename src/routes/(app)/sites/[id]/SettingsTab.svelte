@@ -21,18 +21,24 @@
 		site,
 		apps,
 		targets,
-		dnsReady = false
+		dnsReady = false,
+		onjob
 	}: {
 		site: SiteView;
 		apps: readonly { id: string; name: string }[];
 		targets: readonly SiteTarget[];
 		dnsReady?: boolean;
+		/** HTTPS was switched on: the job that waits for the certificate. */
+		onjob: (jobId: string) => void;
 	} = $props();
 	let dropDns = $state(false);
 
 	let values = $state<SiteValues>(untrack(() => valuesOf(site)));
 	const send = new FormSubmit({
-		onok: () => toast.success(m.sites_edit_done({ name: values.name }))
+		onok: (d) => {
+			toast.success(m.sites_edit_done({ name: values.name }));
+			if (typeof d.jobId === 'string') onjob(d.jobId);
+		}
 	});
 </script>
 

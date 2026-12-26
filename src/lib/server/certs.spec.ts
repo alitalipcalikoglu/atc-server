@@ -12,9 +12,12 @@ vi.mock('#lib/server/sites.js', async (importActual) => ({
 }));
 
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { askCert, firstCerts, panelGets } from './certs.js';
+import { askCert, firstCerts, panelGets, tlsDomains } from './certs.js';
+import { encryptSecret } from './crypto.js';
+import { setSetting } from './settings.js';
+import { gate } from './turns-testing.js';
 import { getJob, resetJobs, settled } from './jobs.js';
-import { createSite, getSite, siteInput } from './sites.js';
+import { createSite, getSite, servedNames, siteInput } from './sites.js';
 
 beforeEach(() => {
 	state.db = createDb(':memory:');
@@ -76,6 +79,11 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 	});
 
 	it('leaves to the panel the names the panel gets itself, and asks Caddy for none of them', async () => {
+		setSetting(
+			'dns_provider',
+			{ kind: 'cloudflare', tokenEnc: encryptSecret('t'), zones: ['wild.test'], checkedAt: '' },
+			state.db!
+		);
 		const wild = site('Wild', '*.wild.test, wild.test');
 		expect(panelGets('*.wild.test')).toBe(true);
 		expect(panelGets('wild.test')).toBe(false);
@@ -91,5 +99,41 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getJob(job.id)!.status).toBe('ok');
 		expect(asked).toEqual(['wild.test']);
 		expect(getSite(wild.id, state.db!)!.tls).toBe('auto');
+	});
+
+	// audit 2026-12-26: without a DNS provider nobody can get it, and the job ended as if somebody had
+	it('fails for a wildcard name when no DNS provider is there', async () => {
+		const wild = site('Wild', '*.wild.test');
+		const job = firstCerts(wild, { certs: none });
+		await settled(job.id, 5000);
+		expect(getJob(job.id)).toMatchObject({
+			status: 'failed',
+			error: expect.stringContaining('no DNS provider') as unknown
+		});
+		expect(getSite(wild.id, state.db!)!.tls).toBe('none');
+	});
+
+	// audit 2026-12-26: off and on again within the wait was refused, and Caddy went on with HTTPS
+	it('goes on with the look that is under way when HTTPS is switched on again', async () => {
+		const door = gate();
+		const row = site('Shop', 'shop.test');
+		const first = firstCerts(row, {
+			certs: none,
+			ask: () => door.shut.then(() => ({ notAfter: '2027-03-01T00:00:00Z' }))
+		});
+		expect(firstCerts(row).id).toBe(first.id);
+		door.open();
+		await settled(first.id, 5000);
+		expect(getJob(first.id)!.status).toBe('ok');
+	});
+
+	// audit 2026-12-26: they stood as unused, and "delete unused" took them while they were served
+	it('counts the names of the mail server among those in use', () => {
+		site('Shop', 'shop.test');
+		setSetting('mail', { hostname: 'mail.x.test', enabled: true, cert: null }, state.db!);
+		const panel = { domain: 'panel.test', port: 3900, tls: true };
+		const names = tlsDomains(state.db!, panel);
+		expect(names).toContainEqual({ domain: 'mail.x.test', owner: 'mail', site: null });
+		expect(names.map((d) => d.domain).sort()).toEqual(servedNames(state.db!, panel).sort());
 	});
 });

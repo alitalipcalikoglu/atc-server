@@ -1,6 +1,6 @@
 // The certificates page: Caddy's certificates joined with the domains that need them, the job that
 // replaces one, and the removal of those that nothing uses.
-import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
+import { currentProvider } from '#lib/server/dns/provider.js';
 import { getRules } from '#lib/server/notify/events.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
@@ -10,9 +10,9 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import {
 	applyCaddy,
-	listSites,
 	panelSite,
 	parseDomains,
+	served,
 	setSiteTls,
 	type SiteRow
 } from '#lib/server/sites.js';
@@ -33,18 +33,11 @@ import {
 
 export const CERT_JOB = 'caddy.cert';
 
-/** Every domain Caddy serves with automatic HTTPS: the panel's own and those of the enabled sites. */
-export function tlsDomains(db: Db = getDb(), panel: PanelSite = panelSite()): TlsDomain[] {
-	const twin = panelTwin(panel.domain, panelRouting(db).canonical);
-	const out: TlsDomain[] =
-		panel.domain && panel.tls
-			? [panel.domain, ...(twin ? [twin] : [])].map((domain) => ({ domain, site: null }))
-			: [];
-	for (const s of listSites(db))
-		if (s.enabled && s.tls === 'auto')
-			out.push(...parseDomains(s).map((domain) => ({ domain, site: s.name })));
-	return out;
-}
+/** Every domain Caddy serves with automatic HTTPS: the panel's, the mail server's, the sites'. */
+export const tlsDomains = (db: Db = getDb(), panel: PanelSite = panelSite()): TlsDomain[] =>
+	served(db, panel).flatMap(({ domain, tls, owner, site }) =>
+		tls ? [{ domain, owner, site }] : []
+	);
 
 /** null when Caddy's certificates could not be read. */
 export async function listCertRows(): Promise<CertRow[] | null> {
@@ -124,8 +117,13 @@ export function firstCerts(
 	deps: { ask?: Ask; certs?: () => Promise<CertFile[] | null> } = {}
 ): Job {
 	const domains = parseDomains(row);
+	const kind = `${CERT_JOB}:${domains[0]}`;
+	// switched off and on again while the first look still waits: that one goes on. Refused, the
+	// switch went back in the panel, and Caddy kept sending visitors to https (audit 2026-12-26)
+	const under = runningJob(kind);
+	if (under) return under;
 	return startJob(
-		`${CERT_JOB}:${domains[0]}`,
+		kind,
 		async (emit) => {
 			const certs = deps.certs ? await deps.certs() : (await getCaddyInfo()).certs;
 			try {
@@ -139,6 +137,8 @@ export function firstCerts(
 					});
 					if (uploadedFor()(domain)) emit(`${domain}: your own certificate is used`);
 					else if (panelGets(domain)) {
+						if (!currentProvider())
+							throw new Error(`${domain}: no DNS provider is set up (Settings › DNS)`);
 						emit(`${domain}: the certificate is obtained through the DNS provider`);
 						// its own job got it started when the site was saved: its result is said here
 						const own = runningJob(`${WILDCARD_JOB}:${domain}`);

@@ -65,7 +65,11 @@
 		return m.certs_state_days({ days: c.daysLeft });
 	};
 	const usedBy = (c: CertRow): string =>
-		[...(c.panel ? [m.certs_used_panel()] : []), ...c.sites].join(', ');
+		[
+			...(c.panel ? [m.certs_used_panel()] : []),
+			...(c.mail ? [m.nav_mail()] : []),
+			...c.sites
+		].join(', ');
 
 	const verbs = new RowActions();
 	const renew = async (c: CertRow): Promise<void> => {

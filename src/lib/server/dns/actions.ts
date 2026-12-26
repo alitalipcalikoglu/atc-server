@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
+import { applyCaddy, caddyLater } from '#lib/server/sites.js';
 import { recheck, removeToken, saveToken } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -12,14 +13,23 @@ const AREA = 'dns';
 const tokenForm = z.object({ token: z.string().trim().min(1).max(200) }).strict();
 const emptyForm = z.object({}).strict();
 
+/**
+ * With a provider the panel gets the wildcard certificates and those of VPN-only sites, without one
+ * Caddy is asked for the latter: the config says who, and nothing loaded it until a site was saved
+ * (audit 2026-12-26). The token is stored either way.
+ */
+const whoGetsCerts = (): Promise<unknown> => applyCaddy().catch((err: unknown) => caddyLater(err));
+
 export async function dnsSaveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parseForm(event.request, tokenForm);
 	if (!p.data) return invalid('dnsSave', m.error_form_invalid(), { token: m.dns_error_token() });
 	const token = p.data.token;
-	const out = await guarded(event, AREA, 'provider.save', 'cloudflare', async () => ({
-		zones: (await saveToken(token)).zones
-	}));
+	const out = await guarded(event, AREA, 'provider.save', 'cloudflare', async () => {
+		const { zones } = await saveToken(token);
+		await whoGetsCerts();
+		return { zones };
+	});
 	// a refused token is a problem of the field, in the provider's own words
 	return out.ok ? out : invalid('provider.save', m.dns_error_refused(), { token: out.error });
 }
@@ -37,5 +47,8 @@ export async function dnsRemoveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const p = await parseForm(event.request, emptyForm);
 	if (!p.data) return invalid('dnsRemove', m.error_form_invalid(), p.fieldErrors);
-	return guarded(event, AREA, 'provider.remove', 'cloudflare', () => removeToken());
+	return guarded(event, AREA, 'provider.remove', 'cloudflare', async () => {
+		removeToken();
+		await whoGetsCerts();
+	});
 }

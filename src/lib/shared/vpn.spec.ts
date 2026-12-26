@@ -115,6 +115,19 @@ describe('vpn config texts', () => {
 		});
 		expect(text).toContain('listen-address=10.88.0.1');
 		expect(text).toContain('address=/intra.example.com/10.88.0.1');
+		// audit 2026-12-26: `shop.intra.example.com` on another server got this server's address too,
+		// and a public IPv6 address of the name led past the VPN
+		expect(text).toContain('local=/intra.example.com/');
+		expect(text).toContain('server=/*.intra.example.com/#');
+	});
+
+	it('answers for the names below one only when a wildcard is among them', () => {
+		const lines = (names: string[]) =>
+			dnsmasqConf({ address: '10.88.0.1', names, resolvFile: null })
+				.split('\n')
+				.filter((l) => l.includes('/'));
+		expect(lines(['*.x.test'])).toEqual(['address=/*.x.test/10.88.0.1', 'local=/*.x.test/']);
+		expect(lines(['*.x.test', 'x.test'])).not.toContain('server=/*.x.test/#');
 	});
 
 	// regression: on a server without systemd-resolved dnsmasq was pointed at a missing file and

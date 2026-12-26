@@ -218,7 +218,7 @@ describe('vpn access', () => {
 			[rule('app', 'a1'), rule('site', 's2'), rule('panel', '')],
 			'panel.example.com'
 		);
-		expect(names).toEqual(['app.example.com', 'intra.example.com', 'panel.example.com']);
+		expect(names).toEqual(['*.intra.example.com', 'app.example.com', 'panel.example.com']);
 	});
 
 	// the user's request: a VPN-only site answers 403 to everyone but the chosen VPN addresses

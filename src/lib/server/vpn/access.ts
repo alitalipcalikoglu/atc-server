@@ -139,7 +139,7 @@ export function vpnGuards(o: {
 	return [...out.values()];
 }
 
-/** The names the private DNS points at the server's VPN address: every VPN-only site's. */
+/** The names the private DNS points at the server's VPN address, `*.` ones among them: every VPN-only site's. */
 export function vpnNames(
 	sites: readonly (SiteLike & { domains: readonly string[]; enabled: boolean })[],
 	rules: readonly VpnRuleRow[],
@@ -147,8 +147,7 @@ export function vpnNames(
 ): string[] {
 	const names = new Set<string>();
 	for (const s of sites)
-		if (s.enabled && siteRule(s, rules))
-			for (const d of s.domains) names.add(d.replace(/^\*\./, ''));
+		if (s.enabled && siteRule(s, rules)) for (const d of s.domains) names.add(d);
 	if (panelDomain && rules.some((r) => r.kind === 'panel')) names.add(panelDomain);
 	return [...names].sort();
 }
