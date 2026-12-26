@@ -25,7 +25,8 @@ import { getSetting } from '#lib/server/settings.js';
 import { liveCopied, pauseChoices } from '#lib/server/backup/backup-pause.js';
 import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
-import { otherHosts, ownHostnames } from '#lib/server/backup/backup-snapshots.js';
+import { otherHosts } from '#lib/server/backup/retention-run.js';
+import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import {
 	describeRepo,

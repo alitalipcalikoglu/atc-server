@@ -30,7 +30,8 @@ import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git/git-access.js';
 import { fetchExtras } from '#lib/server/git/git-fetch.js';
-import { SITES_DIR, type SiteRow } from '#lib/server/sites/sites.js';
+import { SITES_DIR } from '#lib/server/sites/sites.js';
+import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { buildRelease, halfBuilt, siteBuild } from '#lib/server/sites/site-build.js';
 import * as m from '#lib/paraglide/messages.js';
 

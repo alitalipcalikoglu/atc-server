@@ -13,13 +13,10 @@ import { sourceTag } from '#lib/server/backup/backup-docker.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
-import { listSites, parseDomains } from '#lib/server/sites/sites.js';
+import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import { defaultAgent } from '#lib/server/backup/restore-context.js';
-import {
-	archivedSources,
-	databaseBlocked,
-	dockerBlocked
-} from '#lib/server/backup/restore-docker.js';
+import { archivedSources, dockerBlocked } from '#lib/server/backup/restore-docker.js';
+import { databaseBlocked } from '#lib/server/backup/restore-database.js';
 import { appBlocked, siteBlocked } from '#lib/server/backup/restore-files.js';
 import { usableParts } from '#lib/server/backup/restore-item.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';

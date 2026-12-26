@@ -10,7 +10,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { fetchVolumes, requestVolume, type VolumeOption } from '#lib/docker.js';
+	import { fetchVolumes, requestVolume, type VolumeOption } from '#lib/docker-requests.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';

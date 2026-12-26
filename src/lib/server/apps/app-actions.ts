@@ -1,87 +1,57 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
-import { pm2Name } from '#lib/server/apps/app-names.js';
-import { inAppTurn } from '#lib/server/apps/app-turn.js';
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { cacheInUse, clearCaches } from '#lib/server/apps/app-caches.js';
-import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
-import { errText } from '#lib/server/platform/error-text.js';
-import { fake } from '#lib/server/fake.js';
-import { redirect, type RequestEvent } from '@sveltejs/kit';
-import { z } from 'zod';
+import { diskLimitMb, HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
+import { parseEnv } from '#lib/env-text.js';
+import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
-import { because } from '#lib/server/platform/retry.js';
+import {
+	type AppOutcome,
+	guarded,
+	inputOf,
+	invalid,
+	issueErrors,
+	ownApp
+} from '#lib/server/apps/action-outcome.js';
+import { pm2Name } from '#lib/server/apps/app-names.js';
 import {
 	appAction,
 	fakeSetProcess,
 	flushAppLogs,
-	installRuntime,
 	listRuntimes,
-	runningOn,
-	removeRuntime,
 	resolveRuntime
 } from '#lib/server/apps/app-runtime.js';
+import { appWorkRunning } from '#lib/server/apps/app-scripts.js';
+import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import {
-	appEnv,
-	AppError,
+	type AppInput,
 	appInput,
-	appRecipe,
 	appSharedPaths,
 	appSource,
 	createApp,
 	deleteAppRow,
-	deleteDeployRows,
-	ALL_DEPLOYS,
 	destroyApp,
 	ensureDeployKey,
 	envSchema,
-	getApp,
 	keptPath,
-	listApps,
-	liveCommit,
-	listDeploySummaries,
+	nodeEnvValue,
 	parseSharedPaths,
 	provisionApp,
 	recipeStep,
-	NODE_ENV_PRESETS,
-	nodeEnvValue,
 	RESERVED_ENV,
 	setAppSource,
 	setBackupBeforeDeploy,
-	setZeroDowntime,
 	setProcessExpected,
-	type AppInput,
-	type AppRow,
 	setStartAfterDeploy,
-	updateApp,
-	currentRoot
+	setZeroDowntime,
+	updateApp
 } from '#lib/server/apps/apps.js';
-import { parseEnv } from '#lib/env-text.js';
-import { audit } from '#lib/server/platform/audit.js';
-import { requireSudo } from '#lib/server/auth/guard.js';
-import {
-	guarded as runGuarded,
-	refusedAs,
-	startAudited,
-	type Explain,
-	type Outcome
-} from '#lib/server/platform/action-kit.js';
-import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/apps/app-scripts.js';
-import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
-import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
-import { remoteHead } from '#lib/server/apps/deploy-steps.js';
-import { restartCurrent } from '#lib/server/apps/restart.js';
-import { splitArgs } from '#lib/server/platform/argv.js';
-import { syncAppTasks, syncTasks, TaskError } from '#lib/server/host/tasks.js';
+import { NODE_ENV_PRESETS } from '#lib/apps.js';
 import { dropHook, leaveRepository } from '#lib/server/apps/deploy-hooks.js';
-import { parseForm } from '#lib/server/platform/forms.js';
-import {
-	isReleaseDir,
-	listReleaseDirs,
-	orphanDirs,
-	removeReleaseDirs
-} from '#lib/server/apps/release-dirs.js';
-import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git/git-access.js';
+import { deleteJobKind, deployRunning } from '#lib/server/apps/deploy-jobs.js';
+import { applyDiskLimit, diskLimitProblem } from '#lib/server/apps/disk-limit.js';
+import { persistWrite, unmovedPaths } from '#lib/server/apps/release-writes.js';
+import { probeRepo } from '#lib/server/apps/repo-probe.js';
+import { restartCurrent } from '#lib/server/apps/restart.js';
 import {
 	cleanFolder,
 	folderField,
@@ -90,142 +60,22 @@ import {
 	SOURCE_FIELDS,
 	sourceForm
 } from '#lib/server/apps/source-input.js';
-import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/platform/jobs.js';
-import { probeRepo } from '#lib/server/apps/repo-probe.js';
-import { persistWrite, unmovedPaths } from '#lib/server/apps/release-writes.js';
+import { requireSudo } from '#lib/server/auth/guard.js';
+import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
+import { fake } from '#lib/server/fake.js';
+import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git/git-access.js';
+import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
+import { syncAppTasks, syncTasks } from '#lib/server/host/tasks.js';
+import { refusedAs } from '#lib/server/platform/action-kit.js';
+import { splitArgs } from '#lib/server/platform/argv.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { handOver, runningJob, startJob } from '#lib/server/platform/jobs.js';
+import { because } from '#lib/server/platform/retry.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { satisfies } from '#lib/shared/node-range.js';
-import { applyCaddy, listSites } from '#lib/server/sites/sites.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
-import * as m from '#lib/paraglide/messages.js';
-import { diskLimitMb, HEALTH_STATUSES_DEFAULT } from '#lib/apps.js';
-import { quotaStatus, setDiskLimit, type QuotaStatus } from '#lib/server/host/disk-quota.js';
-
-/** Why a disk limit cannot be set on this server, or null when it can (or nothing changes). */
-export async function diskLimitProblem(
-	next: number | null,
-	current: number | null,
-	status: () => Promise<QuotaStatus> = quotaStatus
-): Promise<string | null> {
-	if (next === current || next === null) return null;
-	let s: QuotaStatus;
-	try {
-		s = await status();
-	} catch (err) {
-		// not "limits are off": the true reason, so that nobody goes to turn on what is on
-		return m.apps_error_disk_limit_unread({ reason: errText(err) });
-	}
-	if (s.state === 'on') return null;
-	if (s.state === 'unsupported')
-		return s.reason === 'container'
-			? m.apps_error_disk_limit_container()
-			: s.reason === 'xfs'
-				? m.apps_error_disk_limit_xfs()
-				: m.apps_error_disk_limit_fstype({ fstype: s.fstype });
-	return m.apps_error_disk_limit_off();
-}
-
-/**
- * Puts a changed limit on the app user. A limit removed needs nothing only when the server says
- * that quota is off or cannot be had; a state that could not be read fails the save, so that the
- * panel never shows "no limit" while the kernel goes on holding the old one (audit 2026-12-23).
- */
-export async function applyDiskLimit(
-	user: string,
-	next: number | null,
-	current: number | null,
-	d: { status: () => Promise<QuotaStatus>; set: typeof setDiskLimit } = {
-		status: quotaStatus,
-		set: setDiskLimit
-	}
-): Promise<void> {
-	if (next === current) return;
-	if (next === null) {
-		let state: QuotaStatus['state'];
-		try {
-			state = (await d.status()).state;
-		} catch (err) {
-			throw new Error(m.apps_error_disk_limit_unread({ reason: errText(err) }), { cause: err });
-		}
-		if (state !== 'on') return;
-	}
-	await d.set(user, next);
-}
-
-export type AppOutcome = Outcome & {
-	/** Paths that cannot be kept by name: the running release holds files of its own there. */
-	unmoved?: string[];
-};
-
-const invalid = (kind: string, fieldErrors: Record<string, string> = {}): AppOutcome => ({
-	kind,
-	ok: false,
-	error: m.apps_error_invalid(),
-	fieldErrors
-});
-
-const fieldMessage: Record<string, () => string> = {
-	name: m.apps_error_name,
-	url: m.apps_error_url,
-	branch: m.apps_error_branch,
-	accountId: m.apps_error_account,
-	repo: m.apps_error_repo,
-	rootDir: m.apps_error_folder,
-	startCommand: m.apps_error_command,
-	staticDir: m.apps_error_folder,
-	script: m.apps_error_script,
-	args: m.apps_error_args,
-	instances: m.apps_error_instances,
-	execMode: m.apps_error_invalid,
-	nodeVersion: m.apps_error_node_version,
-	healthPath: m.apps_error_health_path,
-	healthTimeoutSec: m.apps_error_health_timeout,
-	healthStatuses: m.apps_error_health_statuses,
-	maxMemoryMb: m.apps_error_max_memory,
-	diskLimit: m.apps_error_disk_limit,
-	recipe: m.apps_error_recipe,
-	sharedPaths: m.apps_error_shared_paths,
-	env: m.apps_error_env
-};
-
-/** Zod issue path of `appInput` -> the form field it belongs to. */
-function formField(path: readonly PropertyKey[]): string {
-	const [head, sub] = path;
-	if (head === 'source') return String(sub ?? 'url');
-	if (head === 'healthTimeoutMs') return 'healthTimeoutSec';
-	if (head === 'maxMemory') return 'maxMemoryMb';
-	if (head === 'diskLimitMb') return 'diskLimit';
-	return String(head ?? '_form');
-}
-
-function issueErrors(error: z.ZodError): Record<string, string> {
-	const out: Record<string, string> = {};
-	for (const issue of error.issues) {
-		const key = formField(issue.path);
-		out[key] ??= fieldMessage[key]?.() ?? m.apps_error_invalid();
-	}
-	return out;
-}
-
-const explain: Explain = (err) => {
-	// the app is saved; what did not follow is said, not passed over
-	if (err instanceof TaskError) return { error: m.apps_tasks_not_updated({ error: err.message }) };
-	if (!(err instanceof AppError)) return null;
-	const message = fieldMessage[err.field]?.() ?? err.message;
-	return { error: message, fieldErrors: { [err.field]: message } };
-};
-const guarded = (
-	event: RequestEvent,
-	kind: string,
-	target: string,
-	work: Parameters<typeof runGuarded>[4]
-): Promise<AppOutcome> => runGuarded(event, 'apps', kind, target, work, undefined, explain);
-
-/** The app that a form names; an unknown id sends the user back to the list. */
-export function ownApp(id: string | undefined): AppRow {
-	const row = id ? getApp(id) : undefined;
-	if (!row) redirect(303, localizeHref('/apps'));
-	return row;
-}
+import type { RequestEvent } from '@sveltejs/kit';
+import { z } from 'zod';
 
 const num = (s: string | undefined): number | undefined =>
 	s === undefined || s.trim() === '' ? undefined : Number(s);
@@ -258,30 +108,6 @@ async function readRaw(event: RequestEvent): Promise<Record<string, string> | nu
 	const parsed = await parseForm(event.request, z.record(z.string(), z.string().max(65_536)));
 	if (!parsed.data || Object.keys(parsed.data).some((k) => !FORM_FIELDS.has(k))) return null;
 	return parsed.data;
-}
-
-/** The editable part of a row as `appInput` data (env and recipe stay as they are). */
-function inputOf(row: AppRow): Omit<AppInput, 'source'> {
-	return {
-		name: row.name,
-		rootDir: row.rootDir,
-		startCommand: row.startCommand,
-		staticDir: row.staticDir,
-		script: row.script,
-		args: z.array(z.string()).parse(JSON.parse(row.args)),
-		execMode: row.execMode,
-		instances: row.instances,
-		nodeVersion: row.nodeVersion,
-		nodeEnv: row.nodeEnv,
-		env: appEnv(row),
-		recipe: appRecipe(row),
-		sharedPaths: appSharedPaths(row),
-		healthPath: row.healthPath,
-		healthTimeoutMs: row.healthTimeoutMs,
-		healthStatuses: row.healthStatuses,
-		maxMemory: row.maxMemory,
-		diskLimitMb: row.diskLimitMb
-	};
 }
 
 function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown {
@@ -318,8 +144,6 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 		input.diskLimitMb = diskLimitMb(raw.diskLimit, raw.diskLimitUnit ?? 'GB');
 	return input;
 }
-
-// ---- create / settings ---------------------------------------------------------------------------
 
 export async function createAppAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
@@ -394,8 +218,6 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 		await syncAppTasks(row.id);
 	});
 }
-
-// ---- environment, recipe, source -----------------------------------------------------------------
 
 export type EnvProblems = { reserved: string[]; badLines: number[] };
 
@@ -525,196 +347,6 @@ export async function sourceAction(event: RequestEvent): Promise<AppOutcome> {
 	});
 }
 
-/** Remote head of the branch against the last commit that was deployed successfully. */
-export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	const source = appSource(row);
-	if (source.kind !== 'git') return { kind: 'check', ok: false, error: m.apps_deploy_no_source() };
-	const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 20_000));
-	let head: string | null;
-	try {
-		head = await Promise.race([
-			remoteHead(agent, {
-				user: row.user,
-				dir: row.dir,
-				source,
-				access: accountAccess(source)
-			}),
-			timeout
-		]);
-	} catch {
-		head = null;
-	}
-	const deployed = liveCommit(row.id, 'app');
-	audit(signedIn(event).username, 'apps.check', row.id, undefined, event.getClientAddress());
-	return { kind: 'check', ok: true, head, deployed };
-}
-
-// ---- deploys -------------------------------------------------------------------------------------
-
-function startAppDeploy(
-	event: RequestEvent,
-	row: AppRow,
-	kind: 'git' | 'rollback',
-	releaseDir?: string
-): AppOutcome {
-	const actor = signedIn(event).username;
-	try {
-		const job = startDeploy('app', row.id, { kind, actor, releaseDir });
-		audit(
-			actor,
-			`apps.deploy.${kind}`,
-			row.id,
-			{ job: job.id, releaseDir },
-			event.getClientAddress()
-		);
-		return { kind, ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.apps_deploy_running(), reason: 'conflict' };
-		return { kind, ok: false, error: errText(err) };
-	}
-}
-
-/** Runs one package.json script of the current release; the form names the script. */
-export async function runScriptAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ script: z.string().trim().min(1).max(64) }).strict()
-	);
-	if (!parsed.data) return invalid('script');
-	const script = parsed.data.script;
-	const release = currentRoot(row);
-	if (!release) return { kind: 'script', ok: false, error: m.apps_scripts_missing() };
-	const scripts = await listPackageScripts(release);
-	if (!scripts.some((s) => s.name === script))
-		return { kind: 'script', ok: false, error: m.apps_scripts_missing() };
-	return startAudited(
-		event,
-		'apps',
-		'script',
-		row.id,
-		() => startScript(row, release, script),
-		m.apps_scripts_running(),
-		{ script }
-	);
-}
-
-export function deployAction(event: RequestEvent): AppOutcome {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	if (appSource(row).kind !== 'git') return refusedAs('conflict', 'git', m.apps_deploy_no_source());
-	return startAppDeploy(event, row, 'git');
-}
-
-export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ releaseDir: z.string().max(500) }).strict()
-	);
-	// only a release this app deployed successfully can be switched back to
-	const known = parsed.data
-		? listDeploySummaries(row.id, 50, undefined, 'app').find(
-				(d) =>
-					d.status === 'ok' &&
-					d.releaseDir === parsed.data.releaseDir &&
-					d.releaseDir.startsWith(`${row.dir}/releases/`)
-			)
-		: undefined;
-	if (!known) return invalid('rollback');
-	return startAppDeploy(event, row, 'rollback', known.releaseDir!);
-}
-
-// ---- release directories ---------------------------------------------------------------------------
-
-const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();
-
-/** Removes one release directory and the deploy records that point at it; never the live one. */
-export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	const parsed = await parseForm(event.request, releaseDirSchema);
-	if (!parsed.data) return invalid('deleteRelease');
-	const dir = parsed.data.releaseDir;
-	const rows = listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app').filter(
-		(d) => d.releaseDir === dir
-	);
-	if (
-		!isReleaseDir(row.dir, dir) ||
-		dir === row.currentRelease ||
-		rows.some((d) => d.status === 'running')
-	)
-		return invalid('deleteRelease');
-	return guarded(event, 'deleteRelease', row.id, async () => {
-		if ((await removeReleaseDirs(row, [dir])).length === 0)
-			throw new Error(m.apps_release_linked());
-		deleteDeployRows(rows.map((d) => d.id));
-		return { releaseDir: dir, records: rows.length };
-	});
-}
-
-/** Removes every failed deploy of the app together with the directory each attempt left behind. */
-export async function deleteFailedReleasesAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	return guarded(event, 'deleteFailedReleases', row.id, async () => {
-		const all = listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app');
-		const failed = all.filter((d) => d.status === 'failed');
-		// a directory a later successful deploy reused (a rollback target) stays
-		const keep = new Set(all.filter((d) => d.status !== 'failed').map((d) => d.releaseDir));
-		const dirs = [
-			...new Set(
-				failed
-					.map((d) => d.releaseDir)
-					.filter((p): p is string => p !== null && isReleaseDir(row.dir, p))
-					.filter((p) => !keep.has(p))
-			)
-		];
-		const gone = await removeReleaseDirs(row, dirs);
-		// a folder that stays keeps its record
-		const stay = new Set(dirs.filter((d) => !gone.includes(d)));
-		const records = failed.filter((d) => !stay.has(d.releaseDir ?? ''));
-		deleteDeployRows(records.map((d) => d.id));
-		return { records: records.length, dirs: gone.length };
-	});
-}
-
-/** Empties what the package managers keep in the folder of the app between deploys. */
-export async function clearCacheAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	return guarded(event, 'clearCache', row.id, async () => {
-		// a build reads the caches while it fills them
-		if (cacheInUse(row)) throw new Error(m.apps_deploy_running());
-		return { bytes: await clearCaches(row) };
-	});
-}
-
-/** Removes the release directories no deploy record points at (interrupted runs' leftovers). */
-export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const row = ownApp(event.params.id);
-	return guarded(event, 'deleteOrphanDirs', row.id, async () => {
-		const dirs = orphanDirs(
-			await listReleaseDirs(row.dir),
-			listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app'),
-			row.currentRelease
-		).filter((d) => isReleaseDir(row.dir, d.path));
-		const gone = await removeReleaseDirs(
-			row,
-			dirs.map((d) => d.path)
-		);
-		return { dirs: gone.length };
-	});
-}
-
-// ---- process, logs, delete -----------------------------------------------------------------------
-
 export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
@@ -818,14 +450,6 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 	);
 }
 
-// ---- Node runtimes -------------------------------------------------------------------------------
-
-const versionSchema = z.string().regex(/^v\d+\.\d+\.\d+$/);
-const rangeSchema = z
-	.string()
-	.trim()
-	.regex(/^v?\d{1,3}(\.(\d{1,3}|x)){0,2}$/);
-
 const inspectSchema = sourceForm.extend({ rootDir: folderField });
 
 /**
@@ -878,68 +502,4 @@ export async function inspectAction(event: RequestEvent): Promise<AppOutcome> {
 		};
 	}
 	return { kind: 'inspect', ok: true, reason: null, profile, node };
-}
-
-export async function resolveRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ range: rangeSchema }).strict());
-	if (!parsed.data) {
-		const message = m.apps_runtime_error_range();
-		return { kind: 'resolve', ok: false, error: message, fieldErrors: { range: message } };
-	}
-	try {
-		const { version, lts } = await resolveRuntime(parsed.data.range);
-		if (!version) {
-			const message = m.apps_runtime_error_none({ range: parsed.data.range });
-			return { kind: 'resolve', ok: false, error: message, fieldErrors: { range: message } };
-		}
-		const installed = (await listRuntimes()).some((r) => r.version === version);
-		return { kind: 'resolve', ok: true, version, lts, installed };
-	} catch (err) {
-		return { kind: 'resolve', ok: false, error: errText(err) };
-	}
-}
-
-export async function installRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
-	if (!parsed.data) return invalid('install');
-	const actor = signedIn(event).username;
-	try {
-		const job = installRuntime(parsed.data.version);
-		audit(
-			actor,
-			'apps.runtime.install',
-			parsed.data.version,
-			{ job: job.id },
-			event.getClientAddress()
-		);
-		return { kind: 'install', ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return {
-				kind: 'install',
-				ok: false,
-				error: m.apps_runtime_install_running(),
-				reason: 'conflict'
-			};
-		return { kind: 'install', ok: false, error: errText(err) };
-	}
-}
-
-export async function removeRuntimeAction(event: RequestEvent): Promise<AppOutcome> {
-	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ version: versionSchema }).strict());
-	if (!parsed.data) return invalid('remove');
-	const { version } = parsed.data;
-	const using = listApps().filter((a) => a.nodeVersion === version);
-	if (using.length > 0)
-		return { kind: 'remove', ok: false, error: m.apps_runtime_in_use({ count: using.length }) };
-	return guarded(event, 'runtime.remove', version, async () => {
-		// what runs on it now counts as well: a record changed without a restart is not a free version
-		const names = await runningOn(version);
-		if (names.length > 0)
-			throw new Error(m.apps_runtime_running({ count: names.length, names: names.join(', ') }));
-		await removeRuntime(version);
-	});
 }

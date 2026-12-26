@@ -7,7 +7,7 @@ import { listApps } from '#lib/server/apps/apps.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { listSites } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import {
 	appUrl,
 	checkInput,
@@ -18,15 +18,13 @@ import {
 	siteUrl,
 	getCheck,
 	listChecks,
-	runCheck,
 	setCheckEnabled,
 	syncChecks,
 	updateCheck,
-	unmeasuredMs,
-	uptimePercentsKept,
-	forgetPercents,
 	editUrlProblem
-} from '#lib/server/uptime/uptime.js';
+} from '#lib/server/uptime/checks.js';
+import { runCheck } from '#lib/server/uptime/probe.js';
+import { unmeasuredMs, uptimePercentsKept, forgetPercents } from '#lib/server/uptime/history.js';
 import type { UptimeTargets, UptimeView } from '#lib/uptime.js';
 import * as m from '#lib/paraglide/messages.js';
 

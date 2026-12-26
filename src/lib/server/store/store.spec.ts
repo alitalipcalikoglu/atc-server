@@ -15,21 +15,13 @@ import {
 	allTemplates,
 	builtinCount,
 	builtinTemplates,
-	checkStoreUpdates,
-	editedByHand,
-	fileHash,
-	recoverStoreUpdates,
-	storeWorkRunning,
-	composeImages,
-	envFile,
 	findTemplate,
-	getInstall,
-	panelValues,
-	resolveAnswers,
-	searchStore,
-	updateInstall,
-	type UpdateSteps
-} from './store.js';
+	searchStore
+} from '#lib/server/store/templates.js';
+import { checkStoreUpdates, composeImages } from '#lib/server/store/image-check.js';
+import { editedByHand, fileHash, storeWorkRunning, getInstall } from '#lib/server/store/store.js';
+import { recoverStoreUpdates, updateInstall, type UpdateSteps } from '#lib/server/store/update.js';
+import { envFile, panelValues, resolveAnswers } from '#lib/server/store/answers.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { pinImages } from './compose-import.js';

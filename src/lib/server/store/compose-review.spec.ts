@@ -1,7 +1,7 @@
 // audit 2026-12-23: the review went by lines and passed over what it could not read
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { builtinTemplates } from './store.js';
+import { builtinTemplates } from '#lib/server/store/templates.js';
 import { findingsOf, forgetReviews, learnReview, reviewOf, reviewText } from './compose-review.js';
 
 const brief = (yaml: string) =>

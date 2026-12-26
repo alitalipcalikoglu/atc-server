@@ -6,11 +6,13 @@ import {
 	createAppAction,
 	inspectAction,
 	deleteAppAction,
+	processAction
+} from '#lib/server/apps/app-actions.js';
+import {
 	installRuntimeAction,
-	processAction,
 	removeRuntimeAction,
 	resolveRuntimeAction
-} from '#lib/server/apps/app-actions.js';
+} from '#lib/server/apps/runtime-actions.js';
 import {
 	appProcesses,
 	listRuntimes,
@@ -26,7 +28,7 @@ import {
 	recheckGitAccountAction,
 	removeGitAccountAction
 } from '#lib/server/git/git-account-actions.js';
-import { listSites } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { siteSource } from '#lib/server/sites/site-deploy.js';
 import { listGitAccounts, summarizeAccount } from '#lib/server/git/git-accounts.js';
 import { healthNote, runtimeUsage, type ProcessSummary } from '#lib/apps.js';

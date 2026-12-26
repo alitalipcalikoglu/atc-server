@@ -8,19 +8,14 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { getJob, runningJob, settled, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import {
-	applyCaddy,
-	caddyLater,
-	panelSite,
-	parseDomains,
-	served,
-	setSiteTls,
-	type SiteRow
-} from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
+import { panelSite, served } from '#lib/server/sites/names.js';
+import { parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { setSiteTls } from '#lib/server/sites/sites.js';
 import { removeUploadedCert, UPLOADED_ID, uploadedFor } from '#lib/server/sites/uploaded-certs.js';
 import { certStatus } from '#lib/sites.js';
 import { certRows, type CertFile, type CertRow, type TlsDomain } from '#lib/certs.js';
-import type { PanelSite } from '#lib/server/caddy/config.js';
+import type { PanelSite } from '#lib/server/caddy/site-schema.js';
 import {
 	isWildcard,
 	listDnsCerts,

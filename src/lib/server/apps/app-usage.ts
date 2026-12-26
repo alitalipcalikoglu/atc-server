@@ -71,7 +71,7 @@ export function evaluateMemory(
 	}
 }
 
-/** Samples the running apps and checks their memory limits (the minute task in notify/rules.ts). */
+/** Samples the running apps and checks their memory limits (the minute task in panel/schedules.ts). */
 export async function sampleApps(db: Db = getDb(), now = new Date()): Promise<number> {
 	const apps = listApps(db);
 	if (apps.length === 0) return 0;

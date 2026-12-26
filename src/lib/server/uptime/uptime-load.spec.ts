@@ -20,15 +20,14 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { uptimeCheck, uptimeSample } from '#lib/server/db/schema.js';
 import { nameLoad } from '#lib/server/platform/names.js';
+import { realProbe, type Prober } from '#lib/server/uptime/probe.js';
 import {
-	realProbe,
 	runDueChecks,
 	UPTIME_MAX_PARALLEL,
 	UPTIME_PARALLEL,
 	uptimePoolSize,
-	uptimeSettled,
-	type Prober
-} from './uptime.js';
+	uptimeSettled
+} from '#lib/server/uptime/queue.js';
 import { fullGc } from '#lib/shared/node/full-gc.js';
 
 const TARGETS = 500;

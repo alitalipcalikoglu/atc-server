@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { createSite, siteIdFor, siteInput } from './sites.js';
+import { createSite, siteIdFor, siteInput } from '#lib/server/sites/sites.js';
 import {
 	clearLeftover,
 	freeSiteName,

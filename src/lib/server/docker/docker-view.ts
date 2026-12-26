@@ -20,7 +20,7 @@ import {
 	type StackRow
 } from '#lib/server/docker/stacks.js';
 import { linkedSites, siteTarget } from '#lib/server/sites/container-sites.js';
-import { listSites, type SiteRow } from '#lib/server/sites/sites.js';
+import { listSites, type SiteRow } from '#lib/server/sites/site-rows.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { mapLimit } from '#lib/shared/limit.js';
 import {

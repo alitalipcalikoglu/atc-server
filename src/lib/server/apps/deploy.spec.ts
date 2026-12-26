@@ -27,14 +27,13 @@ import {
 	createApp,
 	currentRoot,
 	getApp,
-	lastStartedWith,
-	listDeploys,
 	setBackupBeforeDeploy,
 	setCurrentRelease,
 	setStartAfterDeploy,
 	setZeroDowntime,
 	updateApp
-} from './apps.js';
+} from '#lib/server/apps/apps.js';
+import { lastStartedWith, listDeploys } from '#lib/server/apps/deploy-records.js';
 import {
 	failedReleases,
 	neverGood,

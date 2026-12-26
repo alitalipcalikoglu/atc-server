@@ -3,7 +3,8 @@
 import { errMessage } from '#lib/shared/error-message.js';
 import { agent } from '#lib/server/agent/client.js';
 import { controlServing } from '#lib/server/apps/app-runtime.js';
-import { appEnv, appSource, setReleaseCommit, type AppRow } from '#lib/server/apps/apps.js';
+import { appEnv, appSource, type AppRow } from '#lib/server/apps/apps.js';
+import { setReleaseCommit } from '#lib/server/apps/deploy-records.js';
 import { appPath, nodeBinFor } from '#lib/server/apps/deploy-context.js';
 import { gitSshCommand, makeStepRunner, type StepRunner } from '#lib/server/apps/deploy-steps.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';

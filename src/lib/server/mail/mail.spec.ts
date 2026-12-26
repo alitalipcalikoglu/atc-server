@@ -22,7 +22,7 @@ vi.mock('#lib/server/platform/room.js', async (orig) => ({
 	...(await orig<object>()),
 	needRoom: () => Promise.resolve()
 }));
-vi.mock('#lib/server/sites/sites.js', async (orig) => ({
+vi.mock('#lib/server/caddy/load.js', async (orig) => ({
 	...(await orig<object>()),
 	applyCaddy: () => {
 		const s = getMail(state.db!);
@@ -33,7 +33,8 @@ vi.mock('#lib/server/sites/sites.js', async (orig) => ({
 
 import { encryptSecret } from '#lib/server/crypto.js';
 import { stackWatch } from '#lib/server/docker/stacks.js';
-import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites/sites.js';
+import { buildCaddyConfig } from '#lib/server/caddy/load.js';
+import { domainConflicts, servedNames } from '#lib/server/sites/names.js';
 import { mailCompose, mailFiles, roleAliases } from './files.js';
 import {
 	certWait,

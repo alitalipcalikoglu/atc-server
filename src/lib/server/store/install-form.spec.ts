@@ -6,8 +6,8 @@ vi.mock('#lib/server/platform/audit.js', () => ({ audit: () => undefined }));
 vi.mock('#lib/server/docker/docker-actions.js', () => ({
 	statusFor: () => Promise.resolve({ running: true })
 }));
-vi.mock('./store.js', async (orig) => ({
-	...(await orig<typeof import('./store.js')>()),
+vi.mock('./templates.js', async (orig) => ({
+	...(await orig<typeof import('./templates.js')>()),
 	findTemplate: (ref: string) =>
 		ref === 'builtin:demo'
 			? {
@@ -22,7 +22,10 @@ vi.mock('./store.js', async (orig) => ({
 						]
 					}
 				}
-			: undefined,
+			: undefined
+}));
+vi.mock('./store.js', async (orig) => ({
+	...(await orig<typeof import('./store.js')>()),
 	installTemplate: (input: unknown) => {
 		state.installed.push(input);
 		return Promise.resolve({

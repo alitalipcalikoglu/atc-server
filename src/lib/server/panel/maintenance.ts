@@ -10,7 +10,7 @@ import { trimAudit } from '#lib/server/platform/audit.js';
 import { flushGuests } from '#lib/server/platform/audit-guest.js';
 import { removeLeftovers } from '#lib/server/docker/container-swap.js';
 import { syncRegistriesIfDue } from '#lib/server/docker/registry-accounts.js';
-import { hoursCutoff, pruneHours } from '#lib/server/uptime/uptime.js';
+import { hoursCutoff, pruneHours } from '#lib/server/uptime/history.js';
 import { pruneUsage } from '#lib/server/host/usage.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';

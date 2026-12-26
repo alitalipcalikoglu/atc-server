@@ -8,7 +8,8 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import ImageSearchList from '#lib/components/app/ImageSearchList.svelte';
-	import { fetchImageTags, imageRef, type HubTag } from '#lib/docker.js';
+	import { fetchImageTags, type HubTag } from '#lib/docker-requests.js';
+	import { imageRef } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 

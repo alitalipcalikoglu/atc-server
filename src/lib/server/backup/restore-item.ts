@@ -25,7 +25,8 @@ import {
 	wholeOnDisk,
 	type RestoreContext
 } from '#lib/server/backup/restore-context.js';
-import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/backup/restore-docker.js';
+import { restoreDatabaseItem } from '#lib/server/backup/restore-database.js';
+import { restoreDockerItem } from '#lib/server/backup/restore-docker.js';
 import { restoreApp, restoreSite } from '#lib/server/backup/restore-files.js';
 import { restorePanelPart } from '#lib/server/backup/restore-panel.js';
 import { Undo } from '#lib/server/platform/undo.js';

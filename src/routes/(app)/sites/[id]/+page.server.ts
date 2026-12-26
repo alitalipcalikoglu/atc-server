@@ -5,7 +5,8 @@ import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { listApps, listDeploySummaries } from '#lib/server/apps/apps.js';
+import { listApps } from '#lib/server/apps/apps.js';
+import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import {
 	currentSiteRelease,
@@ -22,7 +23,8 @@ import {
 	updateSiteAction
 } from '#lib/server/sites/site-actions.js';
 import { containerTargets } from '#lib/server/sites/container-sites.js';
-import { getSite, siteView, type SiteRow } from '#lib/server/sites/sites.js';
+import { getSite, siteView } from '#lib/server/sites/sites.js';
+import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
 	setSiteBuild,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
-import { listDeploys } from '#lib/server/apps/apps.js';
-import { createSite, getSite, siteInput } from './sites.js';
+import { listDeploys } from '#lib/server/apps/deploy-records.js';
+import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';

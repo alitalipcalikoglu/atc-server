@@ -1,6 +1,6 @@
 // audit 2026-12-23: of this module only the install form was loaded by a test. What the other
 // actions of the store refuse, how a failure is told, and what reaches the audit log are tried here;
-// the work itself is `store.ts` and `sources.ts`, which have their own tests.
+// the work itself is `store.ts`, `update.ts` and `sources.ts`, which have their own tests.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 
@@ -34,12 +34,6 @@ vi.mock('#lib/server/docker/docker-actions.js', () => ({
 }));
 vi.mock('./store.js', async (orig) => ({
 	...(await orig<typeof import('./store.js')>()),
-	findTemplate: (ref: string) =>
-		ref === 'builtin:demo'
-			? { template: { id: 'demo', version: '1', fields: [], web: { domain: 'required' } } }
-			: ref === 'builtin:vault'
-				? { template: { id: 'vault', version: '1', fields: [], web: { https: 'required' } } }
-				: undefined,
 	installTemplate: async (input: { stack: string }) => {
 		await Promise.resolve();
 		step('install', input.stack);
@@ -54,13 +48,25 @@ vi.mock('./store.js', async (orig) => ({
 	getInstall: (stack: string) =>
 		state.installed ? { stack, name: 'Demo', version: '1' } : undefined,
 	storeWorkRunning: () => state.busy,
-	updateInstall: (row: { stack: string }, backup: boolean, _a: unknown, _b: unknown, o: object) => {
-		step('update', row.stack, { backup, ...o });
-		return { id: 'job-2' };
-	},
 	removeInstall: (row: { stack: string }, data: boolean) => {
 		step('remove', row.stack, { data });
 		return { id: 'job-3' };
+	}
+}));
+vi.mock('./templates.js', async (orig) => ({
+	...(await orig<typeof import('./templates.js')>()),
+	findTemplate: (ref: string) =>
+		ref === 'builtin:demo'
+			? { template: { id: 'demo', version: '1', fields: [], web: { domain: 'required' } } }
+			: ref === 'builtin:vault'
+				? { template: { id: 'vault', version: '1', fields: [], web: { https: 'required' } } }
+				: undefined
+}));
+vi.mock('./update.js', async (orig) => ({
+	...(await orig<typeof import('./update.js')>()),
+	updateInstall: (row: { stack: string }, backup: boolean, _a: unknown, _b: unknown, o: object) => {
+		step('update', row.stack, { backup, ...o });
+		return { id: 'job-2' };
 	}
 }));
 vi.mock('./sources.js', async (orig) => ({
@@ -78,7 +84,7 @@ vi.mock('./sources.js', async (orig) => ({
 
 import * as actions from './actions.js';
 import { ImportError, SourceError } from './sources.js';
-import { StoreError } from './store.js';
+import { StoreError } from '#lib/server/store/store.js';
 import { StackError } from '#lib/server/docker/stacks.js';
 import { JobConflictError } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';

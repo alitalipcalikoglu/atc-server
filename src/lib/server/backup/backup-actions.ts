@@ -1,5 +1,6 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
+import { rememberHostname } from '#lib/server/panel/own-hostnames.js';
 import { dropPendingRestore, pendingRestore } from '#lib/server/backup/restore-journal.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -39,7 +40,6 @@ import {
 	listSnapshots,
 	openRepo,
 	unlockRepo,
-	rememberHostname,
 	repairRepo,
 	REPAIRS,
 	removeRepo,

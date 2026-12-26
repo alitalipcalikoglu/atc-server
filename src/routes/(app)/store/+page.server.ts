@@ -16,7 +16,8 @@ import {
 	templateSaveAction
 } from '#lib/server/store/actions.js';
 import { listOwnTemplates, rowPending, rowSource } from '#lib/server/store/sources.js';
-import { allTemplates, installViews, learnReviews, searchStore } from '#lib/server/store/store.js';
+import { allTemplates, learnReviews, searchStore } from '#lib/server/store/templates.js';
+import { installViews } from '#lib/server/store/store.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { STORE_CATEGORIES, STORE_TABS, ownTemplateView, type StoreTab } from '#lib/store.js';
 import type { Actions, PageServerLoad } from './$types';

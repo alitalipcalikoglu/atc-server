@@ -5,7 +5,8 @@ import { app } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import { firewallStatus } from '#lib/server/security/security.js';
 import { getSetting } from '#lib/server/settings.js';
-import { listSites, panelSite } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
+import { panelSite } from '#lib/server/sites/names.js';
 import { inSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import {

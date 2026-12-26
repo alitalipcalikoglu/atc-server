@@ -21,27 +21,27 @@ import {
 	keepCaddyLoaded,
 	applyVpnOnBoot,
 	buildCaddyConfig,
+	tellUnreadableRules,
+	unreadableRules,
+	toCaddySites
+} from '#lib/server/caddy/load.js';
+import {
 	createSite,
 	sitesPage,
 	deleteSite,
-	domainConflicts,
 	domainsField,
 	getSite,
-	listSites,
 	PANEL_TARGET,
-	panelSite,
 	putSiteBack,
-	servedNames,
 	setSiteEnabled,
 	setSiteTls,
 	siteInput,
 	siteView,
 	SiteError,
-	tellUnreadableRules,
-	unreadableRules,
-	toCaddySites,
 	updateSite
-} from './sites.js';
+} from '#lib/server/sites/sites.js';
+import { domainConflicts, panelSite, servedNames } from '#lib/server/sites/names.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { slugify } from '#lib/server/apps/slug.js';
 
 function freshDb() {

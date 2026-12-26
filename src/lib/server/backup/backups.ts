@@ -34,7 +34,8 @@ import {
 	backupHooks
 } from '#lib/server/backup/backup-selection.js';
 import { isValidCron, hoursBetween, parseCron } from '#lib/server/platform/cron.js';
-import { keepWholeBackups, listSnapshots } from '#lib/server/backup/backup-snapshots.js';
+import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
+import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { ensureDefaultRepo } from '#lib/server/backup/backup-connect.js';
@@ -81,6 +82,8 @@ export * from '#lib/server/backup/backup-selection.js';
 export * from '#lib/server/backup/backup-runs.js';
 export * from '#lib/server/backup/backup-connect.js';
 export * from '#lib/server/backup/backup-snapshots.js';
+export * from '#lib/server/backup/restore-folders.js';
+export * from '#lib/server/backup/retention-run.js';
 
 export type BackupPlan = SettingValue<'backup_plan'>;
 export type BackupRunRow = typeof backupRun.$inferSelect;

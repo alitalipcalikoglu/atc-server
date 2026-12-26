@@ -1,3 +1,4 @@
+import { ownHostnames, rememberHostname } from '#lib/server/panel/own-hostnames.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +43,7 @@ import { backupRun, backupSet, database, dbDump } from '#lib/server/db/schema.js
 import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, observeJob, resetJobs, type Job } from '#lib/server/platform/jobs.js';
-import { cutBackupParts } from './backup-snapshots.js';
+import { cutBackupParts } from '#lib/server/backup/retention-run.js';
 import {
 	scheduledTasks,
 	startScheduler,
@@ -94,8 +95,6 @@ import {
 	runCheck,
 	checkHints,
 	otherHosts,
-	ownHostnames,
-	rememberHostname,
 	repairRepo,
 	REPAIRS,
 	setPlan,

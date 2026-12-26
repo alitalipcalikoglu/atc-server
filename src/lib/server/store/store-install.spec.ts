@@ -19,14 +19,13 @@ import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
 import {
 	getInstall,
-	findTemplate,
 	installTemplate,
 	installViews,
 	removeInstall,
-	setInstallAddress,
-	StoreError,
-	type UpdateSteps
-} from './store.js';
+	StoreError
+} from '#lib/server/store/store.js';
+import { findTemplate } from '#lib/server/store/templates.js';
+import { setInstallAddress, type UpdateSteps } from '#lib/server/store/update.js';
 import { templateSchema } from '#lib/store.js';
 
 const caddy = vi.hoisted(() => ({ away: false, later: 0 }));
@@ -36,7 +35,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => db
 }));
-vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
+vi.mock('#lib/server/caddy/load.js', async (importActual) => ({
 	...(await importActual<object>()),
 	applyCaddy: () => (caddy.away ? Promise.reject(new Error('caddy is away')) : Promise.resolve([])),
 	caddyLater: () => void caddy.later++

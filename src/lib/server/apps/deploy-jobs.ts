@@ -12,7 +12,8 @@ import { log } from '#lib/server/log.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import { JobConflictError, runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { runSiteDeploy } from '#lib/server/sites/site-deploy.js';
-import { getSite, type SiteRow } from '#lib/server/sites/sites.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
 

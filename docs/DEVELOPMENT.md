@@ -81,11 +81,11 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Güvenilen vekil sunucular | `proxyTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
 | Caddy ayarları | `optionsTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
 | Panelin adresi | `addressTurn` (`panel/panel-domain.ts`) | bekler | **çağrılmaz** |
-| Caddy'nin dosyaları ve yapılandırması | `caddyTurn` (`sites/sites.ts`) | bekler | **çağrılmaz** |
+| Caddy'nin dosyaları ve yapılandırması | `caddyTurn` (`caddy/load.ts`) | bekler | **çağrılmaz** |
 | Sertifika isteme | `certTurn` (`sites/certs.ts`) | bekler | **çağrılmaz** |
 | Güvenlik duvarı ve VPN | `firewallTurn` (`security/security.ts`) | bekler | **çağrılmaz** |
 | Kapsayıcı kayıt hesapları | `accountsTurn` (`docker/registry-accounts.ts`) | bekler | **çağrılmaz** |
-| Görev kayıtlarını okuma | `collectTurn` (`host/tasks.ts`) | bekler | **çağrılmaz** |
+| Görev kayıtlarını okuma | `collectTurn` (`host/task-runs.ts`) | bekler | **çağrılmaz** |
 
 **Sıra.** Birden fazlasını isteyen iş, korumaları tablonun üstünden altına doğru alır; tersi yapılmaz. Aynı ikisini ters sırayla alan iki iş birbirini sonsuza kadar bekler. Bir sıranın içinden başlatılıp beklenmeyen iş o sıraya sahip değildir, kendi sırasını alır.
 

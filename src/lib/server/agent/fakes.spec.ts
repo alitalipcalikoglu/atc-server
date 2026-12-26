@@ -3,7 +3,7 @@ import { appProcess, fakeSetProcess, listRuntimes } from '#lib/server/apps/app-r
 import { loadDisks, loadInfo } from '#lib/server/host/monitor.js';
 import { getService, listProcesses, listServices, listUpdates } from '#lib/server/host/system.js';
 import { loadSystemSettings } from '#lib/server/host/system-settings.js';
-import { listCrontab } from '#lib/server/host/tasks.js';
+import { listCrontab } from '#lib/server/host/crontab.js';
 
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 

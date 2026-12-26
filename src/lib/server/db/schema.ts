@@ -166,7 +166,7 @@ export const site = sqliteTable(
 		deployKeyEnc: text('deploy_key_enc'),
 		/** static: how a deploy builds the files (site-build.ts), encrypted JSON; null = as they are. */
 		build: text('build'),
-		/** Access and redirect rules (JSON, src/lib/server/caddy/config.ts siteRulesSchema); null = none. */
+		/** Access and redirect rules (JSON, src/lib/server/caddy/site-schema.ts siteRulesSchema); null = none. */
 		rules: text('rules'),
 		createdAt: text('created_at').notNull(),
 		updatedAt: text('updated_at').notNull()
@@ -320,7 +320,7 @@ export const deployHook = sqliteTable(
 
 /**
  * Uptime check of a site (through its domain) or an app (on its local port); one per target,
- * created for every target by `syncChecks` (src/lib/server/uptime/uptime.ts).
+ * created for every target by `syncChecks` (src/lib/server/uptime/checks.ts).
  */
 export const uptimeCheck = sqliteTable('uptime_check', {
 	/** Random id (older rows: `site:<id>` or `app:<id>`). */

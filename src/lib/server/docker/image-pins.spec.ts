@@ -9,7 +9,7 @@ import {
 	serviceImages,
 	unpinned
 } from '#lib/server/store/compose-import.js';
-import { sameImage } from '#lib/server/backup/restore-docker.js';
+import { sameImage } from '#lib/server/backup/restore-images.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;
 

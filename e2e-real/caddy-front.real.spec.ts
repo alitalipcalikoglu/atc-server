@@ -9,12 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-	generateCaddyConfig,
-	siteRulesSchema,
-	siteSchema,
-	type Site
-} from '../src/lib/server/caddy/config.js';
+import { generateCaddyConfig } from '#lib/server/caddy/config.js';
+import { siteRulesSchema, siteSchema, type Site } from '#lib/server/caddy/site-schema.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'atc-caddy-'));
 const HTTP = 18_080;

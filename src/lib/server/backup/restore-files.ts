@@ -9,14 +9,13 @@ import {
 	appSource,
 	destroyApp,
 	getApp,
-	liveCommit,
 	listApps,
 	provisionApp,
 	removeProcesses,
-	setReleaseCommit,
 	type AppRow,
 	releaseRoot
 } from '#lib/server/apps/apps.js';
+import { liveCommit, setReleaseCommit } from '#lib/server/apps/deploy-records.js';
 import { setAsidePorts } from '#lib/server/host/host-ports.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import { SET_ASIDE, type AgentLike } from '#lib/server/backup/backups.js';
@@ -33,15 +32,10 @@ import {
 	siteDir,
 	siteSource
 } from '#lib/server/sites/site-deploy.js';
-import {
-	applyCaddy,
-	domainConflicts,
-	panelSite,
-	getSite,
-	listSites,
-	parseDomains,
-	type SiteRow
-} from '#lib/server/sites/sites.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
+import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
 import * as m from '#lib/paraglide/messages.js';
 import { rowHashes } from '#lib/server/platform/undo-merge.js';
 

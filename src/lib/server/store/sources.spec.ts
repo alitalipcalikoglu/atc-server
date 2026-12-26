@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { notificationEvent, storeTemplate } from '#lib/server/db/schema.js';
-import { findTemplate } from './store.js';
+import { findTemplate } from '#lib/server/store/templates.js';
 import { FAKE_COMPOSE, FAKE_IMAGE, FAKE_REPO, FAKE_REVISION, fakeSources } from './fake-source.js';
 import {
 	applyPending,

@@ -11,8 +11,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
 }));
-vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
-	...(await importActual<typeof import('./sites.js')>()),
+vi.mock('#lib/server/caddy/load.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/caddy/load.js')>()),
 	applyCaddy: () => {
 		state.applied++;
 		return state.refuse ? Promise.reject(new Error('caddy is away')) : Promise.resolve();
@@ -26,7 +26,8 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { setSetting } from '#lib/server/settings.js';
 import { gate } from '#lib/server/platform/turns-testing.js';
 import { getJob, resetJobs, settled } from '#lib/server/platform/jobs.js';
-import { createSite, getSite, servedNames, siteInput } from './sites.js';
+import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
+import { servedNames } from '#lib/server/sites/names.js';
 
 beforeEach(() => {
 	state.db = createDb(':memory:');

@@ -49,7 +49,7 @@ import { reportFailure } from '#lib/server/platform/request-error.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/panel/theme.js';
 import { startSampler } from '#lib/server/host/metrics.js';
 import { startContainerSites } from '#lib/server/sites/container-sites.js';
-import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/sites/sites.js';
+import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/caddy/load.js';
 import { syncRegistries } from '#lib/server/docker/registry-accounts.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import { syncTasksOnBoot } from '#lib/server/host/tasks.js';
@@ -67,6 +67,7 @@ import {
 	sweepBackupLeftovers,
 	sweepRestoreFolders
 } from '#lib/server/backup/backups.js';
+import { startSchedules } from '#lib/server/panel/schedules.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
@@ -90,7 +91,7 @@ import { settlePendingDatabases } from '#lib/server/databases/changes.js';
 import { sweepRdbRestores } from '#lib/server/databases/load.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
-import { recoverStoreUpdates } from '#lib/server/store/store.js';
+import { recoverStoreUpdates } from '#lib/server/store/update.js';
 import {
 	deployEnded,
 	deployLeftUnfinished,
@@ -147,6 +148,7 @@ if (!building && !preflight) {
 		.catch((err: unknown) => log.error({ err }, 'the queued work was not started again'));
 	registerSchedules();
 	void ensureDefaultRepoOnBoot();
+	startSchedules();
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();

@@ -3,7 +3,7 @@
 // database never describes a config the proxy refused.
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
-import { dropDeploys } from '#lib/server/apps/apps.js';
+import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { errMessage, errText } from '#lib/server/platform/error-text.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
@@ -24,7 +24,7 @@ import {
 	startAudited,
 	type Outcome
 } from '#lib/server/platform/action-kit.js';
-import { domainSchema } from '#lib/server/caddy/config.js';
+import { domainSchema } from '#lib/server/caddy/site-schema.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel/panel-domain.js';
 import { panelRouting } from '#lib/server/panel/panel-routing.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
@@ -33,16 +33,14 @@ import { mirrorDir, removeMirror, siteMirrorId } from '#lib/server/git/git-acces
 import { buildHome, removeBuilder } from '#lib/server/sites/site-build.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
 import { dropHook } from '#lib/server/apps/deploy-hooks.js';
+import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
 import {
-	applyCaddy,
-	caddyAfterUndo,
 	createSite,
 	siteIdFor,
 	deleteSite,
 	putSiteBack,
 	getSite,
 	PANEL_TARGET,
-	parseDomains,
 	setSiteEnabled,
 	setSiteTls,
 	siteInput,
@@ -50,6 +48,7 @@ import {
 	slugSchema,
 	updateSite
 } from '#lib/server/sites/sites.js';
+import { parseDomains } from '#lib/server/sites/site-rows.js';
 import {
 	checkContainer,
 	probeSite,

@@ -12,7 +12,9 @@ import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { qrSvg } from '#lib/server/platform/qr.js';
 import { firewallStatus } from '#lib/server/security/security.js';
-import { applyCaddy, caddyLater, getSite, panelSite } from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import { panelSite } from '#lib/server/sites/names.js';
 import { eq } from 'drizzle-orm';
 import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import {

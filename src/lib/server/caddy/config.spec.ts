@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { CLOUDFLARE_RANGES } from '#lib/cloudflare.js';
 import {
 	domainSchema,
-	generateCaddyConfig,
-	headerValues,
 	siteRulesSchema,
 	siteSchema,
 	type Site
-} from './config.js';
+} from '#lib/server/caddy/site-schema.js';
+import { generateCaddyConfig, headerValues } from '#lib/server/caddy/config.js';
 
 const site = (o: Partial<Site> & Pick<Site, 'id' | 'domains' | 'kind'>): Site =>
 	siteSchema.parse(o);

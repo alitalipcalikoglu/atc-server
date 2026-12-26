@@ -25,7 +25,7 @@ import {
 	monitorToggleAction,
 	uptimeViews
 } from './uptime-actions.js';
-import { getCheck, listChecks } from './uptime.js';
+import { getCheck, listChecks } from '#lib/server/uptime/checks.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const event = (fields: Record<string, string>) =>

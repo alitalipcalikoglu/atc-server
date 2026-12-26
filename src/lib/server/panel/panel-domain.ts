@@ -6,20 +6,16 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
-import { domainSchema, type PanelSite } from '#lib/server/caddy/config.js';
+import { domainSchema, type PanelSite } from '#lib/server/caddy/site-schema.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
-import {
-	applyCaddy,
-	applyCaddyOnBoot,
-	domainConflicts,
-	listSites,
-	panelSite,
-	SiteError
-} from '#lib/server/sites/sites.js';
+import { applyCaddy, applyCaddyOnBoot } from '#lib/server/caddy/load.js';
+import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
+import { SiteError } from '#lib/server/sites/sites.js';
 import { panelRouting, panelTwin, type PanelRouting } from '#lib/server/panel/panel-routing.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { endAllSessions } from '#lib/server/auth/sessions.js';

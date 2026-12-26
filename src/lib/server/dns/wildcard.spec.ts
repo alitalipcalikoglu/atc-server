@@ -23,13 +23,8 @@ vi.mock('#lib/server/notify/events.js', () => ({
 }));
 
 import { getJob, runningJob, settled } from '#lib/server/platform/jobs.js';
-import {
-	buildCaddyConfig,
-	createSite,
-	deleteSite,
-	sendCaddy,
-	siteInput
-} from '#lib/server/sites/sites.js';
+import { buildCaddyConfig, sendCaddy } from '#lib/server/caddy/load.js';
+import { createSite, deleteSite, siteInput } from '#lib/server/sites/sites.js';
 import { fakeDns, fakeRecords } from './fake.js';
 import { currentProvider, saveToken } from './provider.js';
 import { issueWildcard, sweepChallenges } from './acme.js';

@@ -13,7 +13,8 @@ import {
 	refreshAddresses,
 	siteTargets
 } from './container-sites.js';
-import { buildCaddyConfig, createSite, getSite, siteInput } from './sites.js';
+import { buildCaddyConfig } from '#lib/server/caddy/load.js';
+import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 
 const container = (name: string, o: Partial<DockerContainer> = {}): DockerContainer => ({
 	id: name,

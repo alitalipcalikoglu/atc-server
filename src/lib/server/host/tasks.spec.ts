@@ -47,20 +47,22 @@ import { TASK_PRESETS, taskPresetFor } from '#lib/tasks.js';
 import {
 	collectRuns,
 	waitForRun,
-	createTask,
-	cronToCalendars,
-	entryCommand,
 	RUNS_KEPT,
 	startTask,
-	pieces,
 	stopTask,
-	syncAppTasks,
 	taskRunning,
 	unrecorded,
-	syncTasks,
-	taskProblem,
 	taskRuns
-} from './tasks.js';
+} from '#lib/server/host/task-runs.js';
+import {
+	createTask,
+	cronToCalendars,
+	pieces,
+	syncAppTasks,
+	syncTasks,
+	taskProblem
+} from '#lib/server/host/tasks.js';
+import { entryCommand } from '#lib/server/host/crontab.js';
 import { appInput, createApp, updateApp } from '#lib/server/apps/apps.js';
 import { nextRuns } from './task-actions.js';
 
@@ -281,7 +283,7 @@ describe('task list', () => {
 	// regression (user report): the list read every run of every task, output included, to show the
 	// newest one of each
 	it('reads only the newest run of each task, without its output', async () => {
-		const { lastRuns } = await import('./tasks.js');
+		const { lastRuns } = await import('./task-runs.js');
 		const a = createTask(input);
 		const b = createTask({ ...input, name: 'Other', command: 'exit 4' });
 		for (let i = 0; i < 5; i++) await startTask(a);

@@ -9,26 +9,28 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	checkAction,
-	deleteAppAction,
 	deleteFailedReleasesAction,
 	clearCacheAction,
 	deleteOrphanDirsAction,
 	deleteReleaseAction,
 	deployAction,
 	runScriptAction,
+	rollbackAction
+} from '#lib/server/apps/release-actions.js';
+import {
+	deleteAppAction,
 	envAction,
 	flushAction,
 	persistAction,
-	ownApp,
 	processAction,
 	recipeAction,
 	backupBeforeAction,
 	zeroDowntimeAction,
 	strictHealthAction,
-	rollbackAction,
 	sourceAction,
 	updateAppAction
 } from '#lib/server/apps/app-actions.js';
+import { ownApp } from '#lib/server/apps/action-outcome.js';
 import {
 	aggregateProcesses,
 	appLogs,
@@ -39,13 +41,15 @@ import {
 } from '#lib/server/apps/app-runtime.js';
 import {
 	deployCounts,
+	liveCommit,
+	lastStartedWith,
+	listDeploySummaries
+} from '#lib/server/apps/deploy-records.js';
+import {
 	appEnv,
 	appRecipe,
 	appSharedPaths,
 	appSource,
-	liveCommit,
-	lastStartedWith,
-	listDeploySummaries,
 	currentRoot,
 	startsWithNpm
 } from '#lib/server/apps/apps.js';
@@ -55,7 +59,7 @@ import { configFiles, loadFileList } from '#lib/server/host/files-view.js';
 import { listPackageScripts } from '#lib/server/apps/app-scripts.js';
 import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/apps/release-dirs.js';
 import { linkedSite } from '#lib/server/sites/container-sites.js';
-import { listSites } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import {
 	archiveSource,
 	diskLimitValue,

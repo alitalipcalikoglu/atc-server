@@ -19,7 +19,7 @@ import {
 import { app, site } from '#lib/server/db/schema.js';
 import { appInput, createApp } from '#lib/server/apps/apps.js';
 import { releasePort, setAsideFor } from '#lib/server/host/host-ports.js';
-import { listSites } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import {
 	addDevice,
 	forgetVpn,

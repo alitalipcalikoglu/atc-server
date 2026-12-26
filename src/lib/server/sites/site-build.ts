@@ -14,7 +14,7 @@ import { site } from '#lib/server/db/schema.js';
 import { appPath, nodeBinFor } from '#lib/server/apps/deploy-context.js';
 import { makeStepRunner, recipeToSteps, type JobStep } from '#lib/server/apps/deploy-steps.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
-import type { SiteRow } from '#lib/server/sites/sites.js';
+import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { buildCommands } from '#lib/site-build.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';

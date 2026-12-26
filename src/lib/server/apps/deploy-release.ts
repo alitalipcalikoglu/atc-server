@@ -7,9 +7,9 @@ import {
 	type AppRow,
 	appSharedPaths,
 	appSource,
-	releaseOf,
 	startsWithNpm
 } from '#lib/server/apps/apps.js';
+import { releaseOf } from '#lib/server/apps/deploy-records.js';
 import { appPath, type DeployOptions, type StepContext } from '#lib/server/apps/deploy-context.js';
 import { databaseSteps, type DbChange } from '#lib/server/apps/deploy-db.js';
 import {

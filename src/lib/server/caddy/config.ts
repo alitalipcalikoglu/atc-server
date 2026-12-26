@@ -1,152 +1,14 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
-import { escapeHtml } from '#lib/server/platform/html.js';
-import { domainToASCII, domainToUnicode } from 'node:url';
-import { DOMAIN } from '#lib/shared/domain.js';
-import { z } from 'zod';
-import { isIPv4, isLocalAddress } from '#lib/sites.js';
+import { maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
+import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
+import { isIPv4, isLocalAddress } from '#lib/sites.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
-import { SITE_AUTH_URI, SITE_RULE_HEADER, signSiteRule } from '../../../../server/site-rule.mjs';
-
-/**
- * A name as it is kept and served: `çiçek.com` becomes `xn--iek-1lab.com`. A name with such
- * letters used to be refused as written, with nothing said about the form that would be taken
- * (audit 2026-12-23).
- */
-export const asciiDomain = (name: string): string => domainToASCII(name.trim()).toLowerCase();
-/** The same name as people read it; the name itself when it has no other form. */
-export const readableDomain = (name: string): string => domainToUnicode(name) || name;
-
-export const domainSchema = z
-	.string()
-	.max(253)
-	.transform(asciiDomain)
-	.pipe(z.string().min(1).max(253).regex(DOMAIN, 'invalid domain'));
-
-/**
- * Access and redirect rules of a site (stored as JSON in `site.rules`). Values reach Caddy as
- * literal strings, so nothing in them may contain `{` or `}`: Caddy would expand a placeholder
- * there (`{env.*}`, `{file.*}`), and the server-side parsers refuse both characters.
- */
-export const siteRulesSchema = z.object({
-	/** www: example.com → www.example.com; apex: the other way; both names must be site domains. */
-	canonical: z.enum(['none', 'www', 'apex']).default('none'),
-	/** A site with automatic HTTPS sends plain-HTTP visitors to its HTTPS address. */
-	https: z.boolean().default(true),
-	redirects: z
-		.array(
-			z.object({
-				from: z.string().max(512),
-				to: z.string().max(2048),
-				status: z.union([z.literal(301), z.literal(302)])
-			})
-		)
-		.max(100)
-		.default([]),
-	/** Basic auth; hash is argon2id in PHC form. */
-	auth: z
-		.object({ user: z.string().max(64), hash: z.string().max(256) })
-		.nullable()
-		.default(null),
-	/** Only these addresses or networks get through; empty means everyone. */
-	allow: z.array(z.string().max(64)).max(200).default([]),
-	maintenance: z
-		.object({ on: z.boolean(), message: z.string().max(2000) })
-		.default({ on: false, message: '' }),
-	headers: z
-		.array(z.object({ name: z.string().max(64), value: z.string().max(1000) }))
-		.max(30)
-		.default([]),
-	/** Paths another server answers: `to` is an upstream or `app:<id>`; `strip` leaves the path out. */
-	paths: z
-		.array(z.object({ path: z.string().max(512), to: z.string().max(300), strip: z.boolean() }))
-		.max(50)
-		.default([]),
-	/** How long browsers and proxies keep an answer, by path; the first line that fits counts. */
-	cache: z
-		.array(z.object({ match: z.array(z.string().max(512)).min(1).max(20), seconds: z.number() }))
-		.max(50)
-		.default([]),
-	/** After a deploy Cloudflare is told to forget what it keeps of the site's names. */
-	purge: z.boolean().default(false)
-});
-export type SiteRules = z.infer<typeof siteRulesSchema>;
-export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
-
-/** `host:port`; with `https://` in front the server behind it is asked over TLS. */
-export const UPSTREAM = /^(https:\/\/)?[a-z0-9.-]+:\d{1,5}$/;
+import { signSiteRule, SITE_AUTH_URI, SITE_RULE_HEADER } from '../../../../server/site-rule.mjs';
 
 /** The second certificate authority; Caddy gets an account there by the address alone. */
 export const ZEROSSL = 'https://acme.zerossl.com/v2/DV90';
-
-/**
- * Whether `v` is a target somebody may type: the form above, with a port that exists. The one
- * check of the site form and of the path rules: `:0` and `:99999` passed the form and reached
- * visitors as a 502 (audit 2026-12-23). Stored rows are read with the pattern alone, so that one
- * old row does not stop the config of all sites.
- */
-export function isUpstream(v: string): boolean {
-	const port = Number(v.slice(v.lastIndexOf(':') + 1));
-	return UPSTREAM.test(v) && port >= 1 && port <= 65_535;
-}
-
-export const siteSchema = z.object({
-	id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-	domains: z.array(domainSchema).min(1).max(20),
-	kind: z.enum(['static', 'proxy']),
-	/** static: document root. */
-	root: z.string().startsWith('/').optional(),
-	/** proxy: host:port, usually 127.0.0.1:<port>; without one the site answers 503. */
-	upstream: z.string().regex(UPSTREAM).optional(),
-	/** `https://` upstreams: check their certificate; absent: by the address (local or not). */
-	verify: z.boolean().optional(),
-	tls: z.enum(['auto', 'none']).default('auto'),
-	/** static: serve index.html for unknown paths (single-page apps). */
-	spa: z.boolean().default(false),
-	enabled: z.boolean().default(true),
-	/** Its rules cannot be read: it answers 503 to everybody until they are set again. */
-	closed: z.boolean().optional(),
-	rules: siteRulesSchema.optional(),
-	/** The path rules with their targets looked up; without an upstream the path answers 503. */
-	paths: z
-		.array(
-			z.object({
-				path: z.string(),
-				strip: z.boolean(),
-				upstream: z.string().regex(UPSTREAM).optional(),
-				/** The app behind it is open to these VPN addresses only. */
-				vpn: z.array(z.string()).optional()
-			})
-		)
-		.optional(),
-	/** Only through the VPN: the device addresses let in (empty = nobody); absent = public. */
-	vpn: z.array(z.string()).nullable().optional(),
-	/** The panel gets this site's certificate itself (DNS challenge); Caddy only serves it. */
-	ownCert: z.boolean().optional()
-});
-export type Site = z.infer<typeof siteSchema>;
-
-export type PanelSite = {
-	domain: string | null;
-	port: number;
-	tls: boolean;
-	/** Only through the VPN: the device addresses let in. */
-	vpn?: string[] | null;
-	/** Sent to the panel so it believes the forwarded address (server/client-address.mjs). */
-	proxyToken?: string | null;
-	/** Signs what Caddy sends when it asks for the password of a site (server/site-rule.mjs). */
-	passwordKey?: string | null;
-	/** The www (or bare) twin of the domain, sent on to it; null = only the domain answers. */
-	twin?: string | null;
-	/** Plain-HTTP visitors of the domain are sent to HTTPS (with `tls`); absent = yes. */
-	https?: boolean;
-	/**
-	 * The address the panel is opened at when it has no domain. With `tls` Caddy serves HTTPS there
-	 * with a certificate of its own authority: no public one is given for an address.
-	 */
-	address?: string | null;
-};
 
 /**
  * The first route of a VPN-only site: everyone but the listed VPN addresses gets 403. The peer
@@ -313,68 +175,6 @@ function staticHandlers(root: string, spa: boolean): Route[] {
 	];
 }
 
-/** Escaped for the page and for Caddy, which fills in what stands in braces. */
-const escapeForCaddy = (s: string): string =>
-	escapeHtml(s).replace(/\{/g, '&#123;').replace(/\}/g, '&#125;');
-
-/**
- * The page visitors see while a site is in maintenance: one self-contained full-screen page (no
- * fonts, scripts or images from elsewhere) in Turkish and English. The owner's text, escaped,
- * replaces the default lines; `{http.request.host}` is filled in by Caddy with the site's name.
- */
-export function maintenancePage(message: string): string {
-	const own = message.trim();
-	const lines = (text: string) =>
-		escapeForCaddy(text)
-			.split(/\r?\n/)
-			.filter((l) => l.trim())
-			.map((l) => `<p>${l}</p>`)
-			.join('');
-	const body = own
-		? `<div class="msg">${lines(own)}</div>`
-		: '<p lang="tr">Sitemizde planlı bakım çalışması yapıyoruz. Kısa süre içinde yeniden yayında olacağız; anlayışınız için teşekkür ederiz.</p>' +
-			'<p lang="en" class="en">We are carrying out scheduled maintenance. We will be back online shortly; thank you for your patience.</p>';
-	return (
-		'<!doctype html><html lang="tr"><head><meta charset="utf-8">' +
-		'<meta name="viewport" content="width=device-width,initial-scale=1">' +
-		'<meta name="robots" content="noindex"><title>Bakımdayız · Under maintenance</title><style>' +
-		':root{color-scheme:dark;--fg:#eef2f7;--muted:#9aa6b5;--accent:#5eead4;--accent2:#818cf8}' +
-		'*{box-sizing:border-box}html,body{height:100%;margin:0}' +
-		'body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg);' +
-		'background:#0b1020;display:flex;align-items:center;justify-content:center;padding:2rem 1.25rem;overflow:hidden;position:relative}' +
-		'.glow{position:fixed;width:42rem;height:42rem;border-radius:50%;filter:blur(90px);opacity:.35;pointer-events:none;animation:drift 18s ease-in-out infinite alternate}' +
-		'.g1{background:var(--accent);top:-18rem;left:-12rem}.g2{background:var(--accent2);bottom:-20rem;right:-12rem;animation-delay:-9s}' +
-		'@keyframes drift{to{transform:translate(4rem,3rem) scale(1.1)}}' +
-		'main{position:relative;max-width:38rem;width:100%;text-align:center}' +
-		'.icon{width:5.5rem;height:5.5rem;margin:0 auto 2rem;border-radius:1.5rem;display:grid;place-items:center;' +
-		'background:linear-gradient(135deg,rgba(94,234,212,.18),rgba(129,140,248,.18));border:1px solid rgba(255,255,255,.12)}' +
-		'.icon svg{width:2.75rem;height:2.75rem;stroke:var(--accent);animation:spin 6s linear infinite}' +
-		'@keyframes spin{to{transform:rotate(360deg)}}' +
-		'.badge{display:inline-block;font-size:.8rem;letter-spacing:.08em;color:var(--muted);' +
-		'border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:.25rem .85rem;margin-bottom:1.25rem}' +
-		'h1{font-size:clamp(2rem,6vw,3.25rem);line-height:1.15;margin:0;font-weight:700;letter-spacing:-.02em;' +
-		'background:linear-gradient(90deg,var(--fg),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}' +
-		'h2{font-size:clamp(1.1rem,3vw,1.4rem);font-weight:500;color:var(--muted);margin:.5rem 0 2rem}' +
-		'p{margin:0 0 1rem;font-size:1.05rem}.en{color:var(--muted)}' +
-		'.msg{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:1rem;padding:1.25rem 1.5rem;text-align:left}' +
-		'.msg p:last-child{margin:0}' +
-		'.bar{height:4px;width:12rem;margin:2.5rem auto 1.25rem;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}' +
-		'.bar i{display:block;height:100%;width:40%;border-radius:inherit;background:linear-gradient(90deg,var(--accent),var(--accent2));animation:load 2.4s ease-in-out infinite}' +
-		'@keyframes load{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}' +
-		'footer{font-size:.85rem;color:var(--muted)}' +
-		'@media(prefers-reduced-motion:reduce){*{animation:none!important}}' +
-		'</style></head><body><div class="glow g1"></div><div class="glow g2"></div><main>' +
-		'<div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' +
-		'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div>' +
-		// written in capitals: text-transform under lang="tr" turns the i of MAINTENANCE into İ
-		'<div class="badge">BAKIM · <span lang="en">MAINTENANCE</span></div>' +
-		'<h1>Kısa bir aradayız</h1><h2 lang="en">We&#39;ll be right back</h2>' +
-		body +
-		'<div class="bar" aria-hidden="true"><i></i></div>' +
-		'<footer>{http.request.host}</footer></main></body></html>'
-	);
-}
-
 /** The host names that redirect to their www (or bare) twin; only pairs that are both site domains. */
 export function canonicalPairs(
 	domains: readonly string[],
@@ -462,23 +262,6 @@ export function headerValues(
 	return Object.fromEntries([...byName.values()].map((h) => [h.name, h.values]));
 }
 
-/**
- * What a visitor sees when the server behind a site does not answer (502, 503, 504): a short page
- * in Turkish and English instead of an empty answer. Self-contained, as the maintenance page is.
- */
-export const UPSTREAM_ERROR_PAGE =
-	'<!doctype html><html lang="tr"><head><meta charset="utf-8">' +
-	'<meta name="viewport" content="width=device-width,initial-scale=1">' +
-	'<meta name="robots" content="noindex"><title>Şu anda ulaşılamıyor · Temporarily unavailable</title><style>' +
-	':root{color-scheme:dark}html,body{height:100%;margin:0}' +
-	'body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eef2f7;background:#0b1020;' +
-	'display:flex;align-items:center;justify-content:center;padding:2rem 1.25rem;text-align:center}' +
-	'main{max-width:34rem}h1{font-size:clamp(1.6rem,5vw,2.4rem);line-height:1.2;margin:0 0 1rem}' +
-	'p{margin:0 0 .75rem}.en{color:#9aa6b5}' +
-	'</style></head><body><main><h1>Site şu anda yanıt vermiyor</h1>' +
-	'<p>Sunucu kısa süreliğine ulaşılamaz durumda. Lütfen biraz sonra yeniden deneyin.</p>' +
-	'<p lang="en" class="en">The server behind this site does not answer right now. Please try again in a moment.</p>' +
-	'</main></body></html>';
 const ERROR_ROUTES: Route[] = [
 	{
 		match: [{ expression: '{http.error.status_code} in [502, 503, 504]' }],

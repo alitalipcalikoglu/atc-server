@@ -8,7 +8,7 @@ import { Cached } from '#lib/server/platform/cache.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, isMigrated } from '#lib/server/db/index.js';
 import { notificationChannel, user } from '#lib/server/db/schema.js';
-import { panelSite } from '#lib/server/sites/sites.js';
+import { panelSite } from '#lib/server/sites/names.js';
 import { certStatus } from '#lib/sites.js';
 import { setupChecks, type SetupCheck } from '#lib/setup-checks.js';
 

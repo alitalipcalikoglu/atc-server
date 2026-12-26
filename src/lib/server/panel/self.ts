@@ -23,7 +23,7 @@ import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/p
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/platform/schedule-ledger.js';
 import { lastEnds, lookForRestarts, type Watched } from '#lib/server/host/unit-restarts.js';
-import { uptimeQueue, type UptimeQueue } from '#lib/server/uptime/uptime.js';
+import { uptimeQueue, type UptimeQueue } from '#lib/server/uptime/queue.js';
 import { selfUsage } from '#lib/shared/node/self-usage.js';
 import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
 import type { SelfUsage } from '#lib/shared/agent/ops.js';

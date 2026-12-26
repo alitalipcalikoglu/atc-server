@@ -40,7 +40,7 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 });
 
 import { syncCert } from '../agent/src/ops/mail.js';
-import { MAIL_STACK } from '#lib/docker.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { mailReport } from '#lib/server/db/schema.js';
 import { agent } from '#lib/server/agent/client.js';

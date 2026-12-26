@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import argon2 from 'argon2';
-import {
-	EMPTY_RULES,
-	generateCaddyConfig,
-	maintenancePage,
-	siteSchema
-} from '#lib/server/caddy/config.js';
+import { EMPTY_RULES, siteSchema } from '#lib/server/caddy/site-schema.js';
+import { generateCaddyConfig } from '#lib/server/caddy/config.js';
+import { maintenancePage } from '#lib/server/caddy/pages.js';
 import { hashSitePassword } from './site-password.js';
 import { readSiteRule } from '../../../../server/site-rule.mjs';
 import { standalone } from '../../../../install/caddy-standalone.mjs';

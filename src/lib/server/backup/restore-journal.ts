@@ -4,7 +4,7 @@
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
-import { MAIL_STACK } from '#lib/docker.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { holdMail } from '#lib/server/mail/turn.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -35,7 +35,7 @@ import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { exists } from '#lib/server/backup/restore-context.js';
-import { applyCaddy } from '#lib/server/sites/sites.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { JournalStep, UndoJournal } from '#lib/server/platform/undo.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';

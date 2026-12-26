@@ -10,7 +10,7 @@ import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { hashPassword } from '#lib/server/security/password.js';
-import { MAIL_STACK } from '#lib/docker.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { mailDomainOf } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { dkimFile } from './files.js';

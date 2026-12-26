@@ -80,7 +80,10 @@ test('every unit of the product is started again after a failure', () => {
 
 // review (whole-project analysis): the security scan ran every five minutes past its cache
 test('the security findings are refreshed on their own half-hourly turn', () => {
-	const rules = readFileSync(new URL('../src/lib/server/notify/rules.ts', import.meta.url), 'utf8');
+	const rules = readFileSync(
+		new URL('../src/lib/server/panel/schedules.ts', import.meta.url),
+		'utf8'
+	);
 	assert.match(rules, /schedule\('rules\.security', '7,37 \* \* \* \*'/);
 	const fiveMinutes = rules.slice(
 		rules.indexOf("schedule('rules.disks-services'"),

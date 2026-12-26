@@ -17,7 +17,8 @@ import {
 	StackError,
 	updateStack
 } from '#lib/server/docker/stacks.js';
-import { MAIL_STACK, STACK_NAME, STACK_VERBS } from '#lib/docker.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
+import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
 import { getInstall, removeInstall, storeWorkRunning } from '#lib/server/store/store.js';
 import { needHeavyPlace } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';

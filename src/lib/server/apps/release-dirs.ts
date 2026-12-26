@@ -2,7 +2,8 @@
 // creates one, so the Releases tab lists them with their size and lets the user remove the ones no
 // longer needed. Pure helpers here are shared with the actions that delete them.
 import { agent } from '#lib/server/agent/client.js';
-import { releaseOf, type AppRow, type DeployRow } from '#lib/server/apps/apps.js';
+import { releaseOf, type DeployRow } from '#lib/server/apps/deploy-records.js';
+import type { AppRow } from '#lib/server/apps/apps.js';
 import { fake } from '#lib/server/fake.js';
 import { keptStandbys } from '#lib/server/apps/standby.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';

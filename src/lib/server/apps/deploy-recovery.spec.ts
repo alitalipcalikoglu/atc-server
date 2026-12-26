@@ -4,7 +4,13 @@ import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { deploy, notificationEvent } from '#lib/server/db/schema.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
+import {
+	appInput,
+	createApp,
+	getApp,
+	setCurrentRelease,
+	type AppRow
+} from '#lib/server/apps/apps.js';
 import {
 	HeavyQueueFullError,
 	JobConflictError,

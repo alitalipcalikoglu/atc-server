@@ -18,17 +18,16 @@ import { STACK_NAME } from '#lib/docker.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { answerProblems, isDomain, STORE_ID, templateSchema } from '#lib/store.js';
+import { findTemplate } from '#lib/server/store/templates.js';
 import {
-	findTemplate,
 	getInstall,
 	installTemplate,
 	installViews,
 	removeInstall,
-	setInstallAddress,
 	StoreError,
-	updateInstall,
 	storeWorkRunning
-} from './store.js';
+} from '#lib/server/store/store.js';
+import { setInstallAddress, updateInstall } from '#lib/server/store/update.js';
 import {
 	applyPending,
 	checkTemplateSource,

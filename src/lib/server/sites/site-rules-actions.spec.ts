@@ -16,7 +16,9 @@ vi.mock('#lib/server/apps/apps.js', () => ({ listApps: () => [] }));
 vi.mock('#lib/server/sites/sites.js', () => ({
 	getSite: (id: string) =>
 		id === 'shop' ? { id, rules: state.rules, domains: '["shop.test"]' } : undefined,
-	parseDomains: () => ['shop.test'],
+	parseDomains: () => ['shop.test']
+}));
+vi.mock('#lib/server/caddy/load.js', () => ({
 	applyCaddy: () => {
 		state.applied++;
 		return state.caddy();
@@ -34,7 +36,7 @@ vi.mock('#lib/server/sites/site-rules.js', async (orig) => ({
 }));
 
 const { siteRulesActions } = await import('./site-rules-actions.js');
-const { EMPTY_RULES } = await import('#lib/server/caddy/config.js');
+const { EMPTY_RULES } = await import('#lib/server/caddy/site-schema.js');
 const actions = siteRulesActions();
 
 const post = (fields: Record<string, string>) =>

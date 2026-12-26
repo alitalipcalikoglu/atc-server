@@ -15,7 +15,6 @@ import {
 } from './channels/index.js';
 import { type ChannelRow } from './events.js';
 import { processOutbox, type SendResult } from './outbox.js';
-import { startRules } from './rules.js';
 import { getRules, resolve } from './events.js';
 import { renderText, say, storeReason, type EventLanguage } from './text.js';
 import {
@@ -152,7 +151,6 @@ let started = false;
 export function startNotifications(): void {
 	if (started) return;
 	started = true;
-	startRules();
 	schedule(
 		'notify.outbox',
 		'* * * * *',

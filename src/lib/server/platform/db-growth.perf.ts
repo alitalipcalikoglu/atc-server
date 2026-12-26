@@ -24,8 +24,8 @@ import {
 	usageSample
 } from '#lib/server/db/schema.js';
 import { runMaintenance } from '#lib/server/panel/maintenance.js';
-import { pruneRuns } from '#lib/server/host/tasks.js';
-import { uptimeHistory, uptimePercents } from '#lib/server/uptime/uptime.js';
+import { pruneRuns } from '#lib/server/host/task-runs.js';
+import { uptimeHistory, uptimePercents } from '#lib/server/uptime/history.js';
 import { usageHistory } from '#lib/server/host/usage.js';
 
 const DAY = 86_400_000;

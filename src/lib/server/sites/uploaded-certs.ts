@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import type { CertFile } from '#lib/certs.js';
-import { domainSchema } from '#lib/server/caddy/config.js';
+import { domainSchema } from '#lib/server/caddy/site-schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { uploadedCert } from '#lib/server/db/schema.js';

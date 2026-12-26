@@ -7,7 +7,8 @@ import { getDb } from '#lib/server/db/index.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { domainConflicts, listSites, panelSite } from '#lib/server/sites/sites.js';
+import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import {
 	isMailAddress,
 	MAIL_PASSWORD_MAX,

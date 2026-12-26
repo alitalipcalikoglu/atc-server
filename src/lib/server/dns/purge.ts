@@ -13,7 +13,8 @@ import { errMessage } from '#lib/server/platform/error-text.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { log } from '#lib/server/log.js';
 import { readSiteRules } from '#lib/server/sites/site-rules.js';
-import { getSite, parseDomains, type SiteRow } from '#lib/server/sites/sites.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import { parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
 import { currentProvider, DnsError, zoneOf, type DnsZone } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 

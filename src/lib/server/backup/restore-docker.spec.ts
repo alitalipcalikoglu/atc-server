@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { DockerSource } from './backup-docker.js';
 import { assertNoMounts } from './restore-context.js';
-import { missingData } from './restore-docker.js';
+import { missingData } from '#lib/server/backup/restore-docker.js';
 
 const snapshot = (tags: string[], paths: string[] = []): ResticSnapshot => ({
 	id: tags.join(),

@@ -22,15 +22,18 @@ import {
 	outerPaths,
 	releaseRoots,
 	updateApp,
+	appUser,
+	uniqueId
+} from '#lib/server/apps/apps.js';
+import {
 	deployLog,
 	liveCommit,
 	listDeploySummaries,
-	deployCounts,
-	appUser,
-	uniqueId
-} from './apps.js';
+	deployCounts
+} from '#lib/server/apps/deploy-records.js';
 import { deploy } from '#lib/server/db/schema.js';
-import { createSite, siteInput, listSites } from '#lib/server/sites/sites.js';
+import { createSite, siteInput } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 
 function freshDb() {
 	const db = createDb(':memory:');

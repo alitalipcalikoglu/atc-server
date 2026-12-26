@@ -18,7 +18,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 }));
 
 import { app, usageSample } from '#lib/server/db/schema.js';
-import { deleteAppRow } from './apps.js';
+import { deleteAppRow } from '#lib/server/apps/apps.js';
 import { evaluateMemory, memoryLimit } from './app-usage.js';
 import { pruneUsage, rollup, storeSamples, usageHistory } from '#lib/server/host/usage.js';
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { dbStateKey, dbStateTone } from './databases.js';
 import { dbStateLabel } from './databases-labels.js';
 import { pruneImpactText } from './docker-labels.js';
-import { PRUNE_KINDS } from './docker.js';
+import { PRUNE_KINDS } from '#lib/docker.js';
 
 describe('the state of a database container', () => {
 	it('is unknown, not missing, when Docker did not answer', () => {

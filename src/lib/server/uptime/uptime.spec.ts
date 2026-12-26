@@ -35,32 +35,38 @@ import {
 	editUrlProblem,
 	newCheckInput,
 	newCheckProblem,
-	realProbe,
 	updateCheck,
 	getCheck,
-	isDue,
-	effectiveInterval,
-	judge,
 	listChecks,
-	nextState,
-	pruneSamples,
-	rollupHours,
-	runCheck,
-	runDueChecks as queueDueChecks,
-	uptimeSettled,
 	setCheckEnabled,
 	siteUrl,
 	syncChecks,
+	urlProblem
+} from '#lib/server/uptime/checks.js';
+import {
+	realProbe,
+	judge,
+	nextState,
+	runCheck,
+	watchDns,
+	type Prober
+} from '#lib/server/uptime/probe.js';
+import {
+	isDue,
+	effectiveInterval,
+	runDueChecks as queueDueChecks,
+	uptimeSettled,
+	uptimeQueue,
+	watchQueue
+} from '#lib/server/uptime/queue.js';
+import {
+	pruneSamples,
+	rollupHours,
 	uptimeHistory,
 	uptimeRange,
 	uptimePercents,
-	urlProblem,
-	unmeasuredMs,
-	uptimeQueue,
-	watchDns,
-	watchQueue,
-	type Prober
-} from './uptime.js';
+	unmeasuredMs
+} from '#lib/server/uptime/history.js';
 
 /** The id of the check the user added for the Blog site. */
 let blog = '';
@@ -818,7 +824,7 @@ describe('time that was not measured', () => {
 // audit 2026-12-23: the sums behind the Uptime page ran on the main thread at every load
 describe('the percents of the page', () => {
 	it('are summed once for the loads of twenty seconds, and again after a check run by hand', async () => {
-		const { forgetPercents, uptimePercentsKept, PERCENTS_KEEP_MS } = await import('./uptime.js');
+		const { forgetPercents, uptimePercentsKept, PERCENTS_KEEP_MS } = await import('./history.js');
 		forgetPercents();
 		const value: ReturnType<typeof uptimePercentsKept> = new Map();
 		const read = vi.fn(() => value);

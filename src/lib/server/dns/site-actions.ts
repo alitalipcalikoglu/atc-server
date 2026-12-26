@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { getSite, parseDomains } from '#lib/server/sites/sites.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import { parseDomains } from '#lib/server/sites/site-rows.js';
 import { pointAtServer } from './records.js';
 import * as m from '#lib/paraglide/messages.js';
 

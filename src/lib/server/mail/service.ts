@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { portListening } from '#lib/server/host/host-ports.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
-import { applyCaddy, caddyLater } from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import {
 	createStack,
 	deleteStack,
@@ -18,7 +18,7 @@ import {
 	updateStack,
 	type StackRow
 } from '#lib/server/docker/stacks.js';
-import { MAIL_STACK } from '#lib/docker.js';
+import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { MAIL_PORTS, type MailState } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';

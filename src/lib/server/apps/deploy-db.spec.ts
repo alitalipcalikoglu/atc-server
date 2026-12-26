@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { recipeStep, type AppRow } from './apps.js';
+import { recipeStep, type AppRow } from '#lib/server/apps/apps.js';
 import { changesDatabase, databaseSteps, parseDbChange, saveDatabases } from './deploy-db.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';

@@ -4,7 +4,6 @@ const state = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null, 
 vi.mock('#lib/server/platform/scheduler.js', () => ({
 	schedule: (_name: string, _expr: string, run: () => Promise<unknown>) => (state.run = run)
 }));
-vi.mock('./rules.js', () => ({ startRules: () => undefined }));
 vi.mock('./outbox.js', async (importActual) => ({
 	...(await importActual<typeof import('./outbox.js')>()),
 	// a pass with a send that hangs

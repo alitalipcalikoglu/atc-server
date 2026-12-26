@@ -131,13 +131,9 @@ import {
 	partsOfBackup,
 	sameBackup
 } from './backup-parts.js';
-import {
-	freshFolder,
-	journalDefinition,
-	localImage,
-	oldImagesFile,
-	settledDown
-} from './restore-docker.js';
+import { freshFolder, journalDefinition, settledDown } from '#lib/server/backup/restore-docker.js';
+import { localImage } from '#lib/server/backup/restore-images.js';
+import { oldImagesFile } from '#lib/server/backup/restore-docker-steps.js';
 import { scheduledTasks, unschedule } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { listAccounts, listAliases, listDomains } from '#lib/server/mail/store.js';

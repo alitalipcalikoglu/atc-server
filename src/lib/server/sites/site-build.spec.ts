@@ -23,7 +23,7 @@ import {
 	siteBuildSchema
 } from './site-build.js';
 import { runSiteDeploy, setSiteSource } from './site-deploy.js';
-import { createSite, getSite, siteInput } from './sites.js';
+import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 
 type Step = { name: string; cmd: string; args: string[]; cwd?: string };
 type Users = { name: string; home: string }[];

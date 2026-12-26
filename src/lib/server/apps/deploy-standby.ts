@@ -20,7 +20,7 @@ export const standbyDefaults: Pick<DeployDeps, 'route' | 'drainMs' | 'guard'> = 
 	route: (appId, port) =>
 		routeApp(appId, port, async () =>
 			// the port rules of the VPN are set by `guard`, before anything listens there
-			(await import('#lib/server/sites/sites.js')).applyCaddy(undefined, undefined, { vpn: false })
+			(await import('#lib/server/caddy/load.js')).applyCaddy(undefined, undefined, { vpn: false })
 		),
 	guard: async (appId, db) => (await import('#lib/server/vpn/apply.js')).guardStandby(appId, db),
 	drainMs: 5000

@@ -19,12 +19,8 @@ import type { Db } from '#lib/server/db/index.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { parseAllow } from '#lib/server/sites/site-rules.js';
 import { lineError } from '#lib/server/sites/site-rules-actions.js';
-import {
-	applyCaddy,
-	caddyAfterUndo,
-	lookAtNames,
-	lookForProxies
-} from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyAfterUndo, lookForProxies } from '#lib/server/caddy/load.js';
+import { lookAtNames } from '#lib/server/sites/names.js';
 import {
 	ClientCaError,
 	proxySettings,

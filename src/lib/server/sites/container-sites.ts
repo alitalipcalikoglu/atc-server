@@ -11,14 +11,9 @@ import { site } from '#lib/server/db/schema.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { log } from '#lib/server/log.js';
 import { streamOp } from '#lib/server/agent/stream.js';
-import {
-	applyCaddy,
-	listSites,
-	PANEL_TARGET,
-	parseDomains,
-	SiteError,
-	type SiteRow
-} from '#lib/server/sites/sites.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
+import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { PANEL_TARGET, SiteError } from '#lib/server/sites/sites.js';
 import { leadsToPanel, thisPanel } from '#lib/server/caddy/panel-target.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { siteUrl } from '#lib/sites.js';

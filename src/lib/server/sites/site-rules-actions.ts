@@ -25,10 +25,12 @@ import {
 	type SiteRules
 } from '#lib/server/sites/site-rules.js';
 import { listApps } from '#lib/server/apps/apps.js';
-import { applyCaddy, caddyAfterUndo, getSite, parseDomains } from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
+import { getSite } from '#lib/server/sites/sites.js';
+import { parseDomains } from '#lib/server/sites/site-rows.js';
 import { hashSitePassword } from '#lib/server/sites/site-password.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
-import { EMPTY_RULES } from '#lib/server/caddy/config.js';
+import { EMPTY_RULES } from '#lib/server/caddy/site-schema.js';
 import * as m from '#lib/paraglide/messages.js';
 
 type Outcome =

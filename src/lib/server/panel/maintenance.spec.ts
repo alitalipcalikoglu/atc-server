@@ -26,7 +26,7 @@ import { scheduledTasks, unschedule } from '#lib/server/platform/scheduler.js';
 import { setSetting } from '#lib/server/settings.js';
 import { sql } from 'drizzle-orm';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
-import { dropDeploys } from '#lib/server/apps/apps.js';
+import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { DEPLOY_LOG_TAIL, DEPLOY_LOGS_WHOLE } from '#lib/maintenance.js';
 
 const NOW = new Date('2026-12-15T12:00:00Z');

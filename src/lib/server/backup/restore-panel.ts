@@ -32,7 +32,7 @@ import {
 	vpnDevice,
 	vpnRule
 } from '#lib/server/db/schema.js';
-import { syncChecks } from '#lib/server/uptime/uptime.js';
+import { syncChecks } from '#lib/server/uptime/checks.js';
 import {
 	changedSince,
 	mergeBack,
@@ -44,7 +44,7 @@ import { applyVpnSaid } from '#lib/server/vpn/apply.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
 import { followMailRows } from '#lib/server/mail/edit.js';
-import { applyCaddy } from '#lib/server/sites/sites.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
 import { syncRegistries } from '#lib/server/docker/registry-accounts.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
 import type { RestoreContext } from '#lib/server/backup/restore-context.js';

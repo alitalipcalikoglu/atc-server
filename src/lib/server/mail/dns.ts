@@ -12,7 +12,7 @@ import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { resolveRecords, type RecordType } from '#lib/server/platform/names.js';
 import { serverAddresses } from '#lib/server/panel/server-identity.js';
-import { applyCaddy, caddyLater } from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import type { MailDnsChange, MailDnsView, MailRecordId } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';

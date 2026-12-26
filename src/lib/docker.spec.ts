@@ -18,8 +18,8 @@ import {
 	textareaLines,
 	containerForm,
 	splitEnv
-} from './docker.js';
-import { IMAGE_REF, hubRepo, imageRef } from './docker.js';
+} from '#lib/docker.js';
+import { IMAGE_REF, hubRepo, imageRef } from '#lib/docker.js';
 
 describe('docker helpers', () => {
 	it('maps engine states to tones and falls back to stopped', () => {

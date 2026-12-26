@@ -4,7 +4,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
+import {
+	appInput,
+	createApp,
+	getApp,
+	setCurrentRelease,
+	type AppRow
+} from '#lib/server/apps/apps.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import {

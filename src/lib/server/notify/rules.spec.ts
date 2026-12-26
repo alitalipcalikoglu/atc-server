@@ -14,14 +14,14 @@ import {
 	evaluateLogins,
 	evaluateSitePasswords,
 	evaluateRemoteDisks,
-	appDisksTurn,
 	evaluateAppDisks,
 	evaluateServices,
 	evaluateStats,
 	onBackupFinished,
 	onDeployFinished,
 	resetWindows
-} from './rules.js';
+} from '#lib/server/notify/rules.js';
+import { appDisksTurn } from '#lib/server/panel/schedules.js';
 import type { Stats } from '#lib/shared/stats.js';
 
 const t0 = new Date('2026-12-14T10:00:00Z');

@@ -14,7 +14,8 @@ import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sv
 import { z } from 'zod';
 import pkg from '../../../../../package.json' with { type: 'json' };
 import { type ApiScope } from '#lib/api.js';
-import { deployAction, processAction } from '#lib/server/apps/app-actions.js';
+import { deployAction } from '#lib/server/apps/release-actions.js';
+import { processAction } from '#lib/server/apps/app-actions.js';
 import { appProcesses } from '#lib/server/apps/app-runtime.js';
 import { appsPage, getApp, type listApps } from '#lib/server/apps/apps.js';
 import { runAction } from '#lib/server/backup/backup-actions.js';
@@ -24,7 +25,8 @@ import { containerActionAction } from '#lib/server/docker/docker-actions.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
 import { latestStats } from '#lib/server/host/monitor.js';
-import { getSite, parseDomains, sitesPage, type listSites } from '#lib/server/sites/sites.js';
+import { getSite, sitesPage } from '#lib/server/sites/sites.js';
+import { parseDomains, type listSites } from '#lib/server/sites/site-rows.js';
 import { deploySiteAction } from '#lib/server/sites/site-actions.js';
 
 type Action = (event: RequestEvent) => unknown;

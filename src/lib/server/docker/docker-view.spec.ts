@@ -14,7 +14,7 @@ vi.mock('#lib/server/docker/stacks.js', async (original) => ({
 	getStack: (name: string) => rows.find((r) => r.name === name),
 	readCompose
 }));
-vi.mock('#lib/server/sites/sites.js', () => ({ listSites: () => [] }));
+vi.mock('#lib/server/sites/site-rows.js', () => ({ listSites: () => [] }));
 vi.mock('#lib/server/docker/docker.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	listContainers: () => Promise.resolve([])

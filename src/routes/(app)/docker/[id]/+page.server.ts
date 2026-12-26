@@ -17,7 +17,7 @@ import {
 import { summarizeContainer } from '#lib/server/docker/docker-view.js';
 import { containerForm, formatPorts, splitEnv } from '#lib/docker.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
-import { listSites } from '#lib/server/sites/sites.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';

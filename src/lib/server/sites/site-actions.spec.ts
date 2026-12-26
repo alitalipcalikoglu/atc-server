@@ -23,8 +23,8 @@ vi.mock('#lib/server/sites/site-leftovers.js', () => ({
 	noteLeftover: () => undefined,
 	clearLeftover: () => undefined
 }));
-vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
-	...(await importActual<typeof import('./sites.js')>()),
+vi.mock('#lib/server/caddy/load.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/caddy/load.js')>()),
 	applyCaddy: () => {
 		state.applied++;
 		return state.refuse ? Promise.reject(new Error('caddy is away')) : Promise.resolve([]);
@@ -47,7 +47,7 @@ vi.mock('#lib/server/vpn/apply.js', async (importActual) => ({
 import { dnsRemoveAction } from '#lib/server/dns/actions.js';
 import { suggestedMailHost } from '#lib/server/mail/actions.js';
 import { createSiteAction, updateSiteAction } from './site-actions.js';
-import { getSite, setSiteTls } from './sites.js';
+import { getSite, setSiteTls } from '#lib/server/sites/sites.js';
 import { vpnRemoveAction } from '#lib/server/vpn/actions.js';
 import { setupVpn } from '#lib/server/vpn/store.js';
 

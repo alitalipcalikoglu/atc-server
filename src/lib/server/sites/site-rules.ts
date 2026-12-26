@@ -3,13 +3,13 @@
 import { isIP } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { canonicalPairs } from '#lib/server/caddy/config.js';
 import {
-	canonicalPairs,
 	EMPTY_RULES,
 	siteRulesSchema,
 	isUpstream,
 	type SiteRules
-} from '#lib/server/caddy/config.js';
+} from '#lib/server/caddy/site-schema.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { site } from '#lib/server/db/schema.js';

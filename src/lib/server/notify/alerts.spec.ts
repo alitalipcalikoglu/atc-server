@@ -7,7 +7,12 @@ import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
 import { tellDowntime } from './downtime.js';
 import { enqueue, fire, openEvents, recentEvents, repeatOpen, resolve, sendAt } from './events.js';
-import { evaluateAgent, evaluateBackups, evaluateReboot, evaluateServices } from './rules.js';
+import {
+	evaluateAgent,
+	evaluateBackups,
+	evaluateReboot,
+	evaluateServices
+} from '#lib/server/notify/rules.js';
 import { getRules } from './events.js';
 
 let db: Db;
