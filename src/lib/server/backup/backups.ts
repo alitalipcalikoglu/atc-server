@@ -366,16 +366,20 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 						])
 					: [];
 				for (const note of unreadSettings) emit(`server settings: ${note}`);
-				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
-				// the copy names the one stack; the plan page goes on knowing all the others (audit
-				// 2026-12-26: chosen containers looked deleted until the next whole backup)
-				if (stack) {
-					const others = known.filter((s) => s.kind !== 'stack' || s.name !== stack);
-					setSetting(
-						'docker_sources_enc',
-						encryptSecret(JSON.stringify([...others, ...docker])),
-						db
-					);
+				try {
+					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+				} finally {
+					// the copy names the one stack; the plan page goes on knowing all the others, a copy
+					// that failed included (audit 2026-12-26: chosen containers looked deleted until the
+					// next whole backup)
+					if (stack) {
+						const others = known.filter((s) => s.kind !== 'stack' || s.name !== stack);
+						setSetting(
+							'docker_sources_enc',
+							encryptSecret(JSON.stringify([...others, ...docker])),
+							db
+						);
+					}
 				}
 				const run: Run = {
 					db,

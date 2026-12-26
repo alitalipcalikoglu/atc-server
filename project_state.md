@@ -146,9 +146,11 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 128 | Kalite incelemesi, onuncu küme: adıyla sınanan modüller, telefonda bildirim ve VPN, yarıda kesilen geçiş, geliştirme belgesi | bitti (2026-12-26, 1.68.12) |
 | 129 | Kalite incelemesi, son küme: konu klasörleri, motor sürücüleri, dağıtımın aşamaları, kanal tanımı | bitti (2026-12-26, 1.68.13) |
 | 130 | İkinci kalite incelemesi, ilk küme: yüksek ve orta önemdeki hatalar | bitti (2026-12-26, 1.68.14) |
+| 131 | İkinci kalite incelemesi: düşük önemdeki hatalar | bitti (2026-12-26, 1.68.15) |
 
 ## Karar kaydı
 
+- 2026-12-26 — Düşük önemdeki hataların kararları (Faz 131): SSH'nin izlediği bağlantı ajan okurken de izlenir, ama dosya hesabın ya da root'un düz dosyası olmalıdır. SIGTERM'e uymayan restic 5 dakika sonra SIGKILL alır; bıraktığı kilidi sonraki çalışma temizler. Otomatik dağıtım yalnız silinmiş uygulama ve siteyle yedekten döner: duranda kapatılmışsa eski yedek gizli değeri geri açmamalıdır. Yarım kalan veritabanı değişikliği elle başlatmadan sonra bir dakika boyunca sorulur.
 - 2026-12-26 — İkinci kalite incelemesi, ilk küme (Faz 130, 1.68.14):
   1. The user approved phases 130–136 and added 137: a tour of the whole interface on demand, with timings and API calls, never part of CI or a release.
   2. A restore exchanges only the volumes the backup brings. One Compose does not make is made by the panel with the label of the stack; one the backup does not know is left as it is.

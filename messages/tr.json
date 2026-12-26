@@ -2645,6 +2645,7 @@
 	"security_error_still_admin_rule": "Hesap yönetici gruplarından çıkarıldı, ancak sunucudaki bir sudo kuralı (/etc/sudoers ya da /etc/sudoers.d altında) ona hâlâ root yetkisi veriyor. O kuralı kaldırıp yeniden deneyin.",
 	"security_error_password_text": "Parolada satır sonu bulunamaz.",
 	"security_error_key": "Geçerli bir açık anahtar girin (ssh-ed25519, ssh-rsa veya ecdsa).",
+	"security_error_key_there": "Bu anahtar bu kullanıcıda zaten var.",
 	"security_error_key_gone": "Bu anahtar artık yok.",
 	"security_error_install_running": "fail2ban kurulumu zaten sürüyor.",
 	"security_error_maxretry": "1 ile 20 arasında bir sayı girin.",

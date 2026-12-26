@@ -718,6 +718,23 @@ export function checkRecordKey(path, text) {
 	];
 }
 
+// lost-doc: two doc comments in a row. Something was put between a comment and what it describes, and
+// the first now stands over a stranger (quality review 2026-12-26: 36 of them).
+export function checkLostDocs(path, text) {
+	if (!/\.(ts|js|mjs|svelte)$/.test(path)) return [];
+	const out = [];
+	for (const m of text.matchAll(/^[ \t]*\/\*\*(?:(?!\*\/)[\s\S])*\*\/\s*(?=\/\*\*)/gm))
+		// types written in a comment describe nothing below them
+		if (!/@(?:typedef|import)\b/.test(m[0]))
+			out.push({
+				path,
+				line: text.slice(0, m.index).split('\n').length,
+				rule: 'lost-doc',
+				message: 'a doc comment over another one; move it to what it describes'
+			});
+	return out;
+}
+
 // danger-direct: the click of a DangerIconButton only opens the confirm (it sets a state). The
 // component leaves the question to its caller, and one caller sent the removal from the click
 // itself (audit 2026-12-23). An action that asks by itself is a ConfirmButton with an icon.
@@ -1168,7 +1185,6 @@ export function checkPackages(files, packageJson) {
 	return out;
 }
 
-/** The checks that need the whole project at once. */
 /** What a file of the panel or the agent loads of the others (types are gone when it runs). */
 function loadsOf(path, text, files) {
 	const out = [];
@@ -1241,6 +1257,7 @@ export function checkLoads(files) {
 	return out;
 }
 
+/** The checks that need the whole project at once. */
 function checkProject(rootDir) {
 	const manifest = join(rootDir, 'package.json');
 	// a tree without one (the self-test fixtures) is no project
@@ -1317,6 +1334,7 @@ export function run(rootDir) {
 		out.push(...checkOwnLookups(rel, text));
 		out.push(...checkEarlyLoads(rel, text));
 		out.push(...checkRecordKey(rel, text));
+		out.push(...checkLostDocs(rel, text));
 		out.push(...checkDangerDirect(rel, text));
 		out.push(...checkUnnamedField(rel, text));
 		out.push(...checkRemoveCheckbox(rel, text));

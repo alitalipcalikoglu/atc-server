@@ -128,4 +128,21 @@ describe('two rules of a site saved one after the other', () => {
 		expect(stored.allow).toEqual([]);
 		expect(stored.headers).toEqual([{ name: 'X-A', value: 'b' }]);
 	});
+
+	// quality review 2026-12-26: the reset took no turn, and its way back undid what came after it
+	it('a refused reset takes nothing of the next with it either', async () => {
+		state.rules = DAMAGED;
+		let refuse: (e: Error) => void = () => undefined;
+		state.caddy = () => new Promise<string[]>((_done, no) => (refuse = no));
+		const reset = actions.rulesReset(post({}));
+		await vi.waitFor(() => expect(state.applied).toBe(1));
+		const next = actions.rulesAllow(post({ allow: '10.0.0.0/8' }));
+		await new Promise((r) => setTimeout(r, 10));
+		expect(state.applied).toBe(1);
+		refuse(new Error('caddy says no'));
+		expect(await reset).toMatchObject({ ok: false });
+		// the rules are as unreadable as they were: the next one says so and writes nothing
+		expect(await next).toMatchObject({ ok: false });
+		expect(state.rules).toBe(DAMAGED);
+	});
 });

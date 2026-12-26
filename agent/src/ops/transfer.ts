@@ -18,6 +18,7 @@ import type { Stats } from 'node:fs';
 import { defineOp } from './registry.ts';
 import { assertMayGo, fsError } from './fs.ts';
 import { reserveOf, roomAt, type Room } from '../../../src/lib/shared/disk-room.ts';
+import { noSpace } from '../disk-guard.ts';
 import { REMOTE_DISK_CACHE } from '../mounts.ts';
 import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from '../pinned.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -72,7 +73,7 @@ export async function settleTarget(target: string, signal = currentSignal()): Pr
 	let left = await pendingUploads(disk);
 	let moved = Date.now();
 	while (left > 0) {
-		if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+		if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 		if (Date.now() - moved > UPLOAD_STALL_MS)
 			throw new Error(`${left} files still wait for their upload to ${disk}`);
 		await delay(2000);
@@ -114,7 +115,7 @@ export async function uploadPace(
 		let left = await pending(disk);
 		let moved = Date.now();
 		while (left > 0 && Date.now() - moved <= (deps.stallMs ?? UPLOAD_STALL_MS)) {
-			if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+			if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 			await delay(deps.waitMs ?? 2000);
 			if (!(await tight())) return;
 			const now = await pending(disk);
@@ -144,7 +145,7 @@ export function changedSince(before: readonly Item[], now: readonly Item[]): str
 async function listTree(root: string, signal?: AbortSignal): Promise<Item[]> {
 	const items: Item[] = [];
 	const walk = async (rel: string): Promise<void> => {
-		if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+		if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 		const path = join(root, rel);
 		const st = await lstat(path);
 		if (!st.isFile() && !st.isDirectory() && !st.isSymbolicLink())
@@ -278,7 +279,7 @@ export async function copyInto(
 	// some network disks report no size at all, a dead one nothing
 	const space = await roomAt(dirname(target));
 	if (space && space.free < needed)
-		throw new AgentError('bad_request', `${dirname(target)}: not enough free space`);
+		throw noSpace({ ...space, path: dirname(target), need: needed });
 
 	await room?.(needed);
 
@@ -323,7 +324,7 @@ export async function copyInto(
 	const wait = pace ?? (await uploadPace(target));
 	try {
 		for (const { rel, st } of items) {
-			if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+			if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 			if (st.isFile()) await wait?.(signal);
 			const src = join(source, rel);
 			at = join(target, rel);
@@ -379,7 +380,7 @@ export async function copyInto(
 					let size = 0;
 					let holes = false;
 					for (;;) {
-						if (signal?.aborted) throw new AgentError('internal', 'transfer cancelled');
+						if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 						const { bytesRead } = await input.read(block, 0, block.length, null);
 						if (bytesRead === 0) break;
 						// a stretch of nothing is left out and stays a hole in the copy

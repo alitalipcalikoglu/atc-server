@@ -208,7 +208,9 @@ class AgentClient {
 		this.frames = this.reader();
 		for (const [id, p] of this.pending) {
 			clearTimeout(p.timer);
-			p.reject(new AgentError('internal', 'agent connection closed', { unreachable: true }));
+			p.reject(
+				new AgentError('internal', 'agent connection closed', { unreachable: true, lost: true })
+			);
 			this.pending.delete(id);
 		}
 	}

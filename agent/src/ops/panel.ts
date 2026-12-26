@@ -348,7 +348,8 @@ defineOp('panel.release.remove', async ({ path }) => {
 	if (r.code === 75)
 		throw new AgentError(
 			'conflict',
-			'an installation or update is running; releases can be removed when it has ended'
+			'an installation or update is running; releases can be removed when it has ended',
+			{ reason: 'installing' }
 		);
 	return { ok: true as const };
 });

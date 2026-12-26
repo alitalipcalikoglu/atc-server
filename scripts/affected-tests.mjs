@@ -191,13 +191,13 @@ export function importers(files, read = (f) => readFileSync(f, 'utf8')) {
 	return by;
 }
 
-/** Sections whose pages a file reaches through its importers; `full` when a shared layout does. */
 /** Server-side code: what it changes reaches pages as data, never as markup. */
 export const isServer = (f) =>
 	/^(agent\/|src\/lib\/server\/|src\/hooks\.server\.ts$)|\+(server|page\.server|layout\.server)\.ts$/.test(
 		f
 	);
 
+/** Sections whose pages a file reaches through its importers; `full` when a shared layout does. */
 export function reach(changed, by) {
 	const seen = new Set();
 	const sections = new Set();

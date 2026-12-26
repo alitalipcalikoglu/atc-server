@@ -341,12 +341,12 @@ describe('updates', () => {
 			{ id: 'first', version: '1.2.0', startedAt: '2026-12-24T00:00:00Z' },
 			db
 		);
-		const refusing = (code: 'busy' | 'conflict', message: string): AgentLike =>
+		const refusing = (code: 'busy' | 'conflict', message: string, detail?: unknown): AgentLike =>
 			({
 				call: (op: string) =>
 					op === 'packages.upgrading'
 						? Promise.resolve({ running: false })
-						: Promise.reject(new AgentError(code, message))
+						: Promise.reject(new AgentError(code, message, detail))
 			}) as never;
 		const release = {
 			version: '1.3.0',
@@ -368,7 +368,7 @@ describe('updates', () => {
 		).rejects.toThrow(said);
 		await expect(
 			removeRelease('/opt/atc-server/releases/1.1.0-x', {
-				agent: refusing('conflict', 'an installation or update is running')
+				agent: refusing('conflict', 'worded in any way', { reason: 'installing' })
 			})
 		).rejects.toThrow(said);
 		expect(lastUpdate(db)).toMatchObject({ id: 'first', version: '1.2.0' });

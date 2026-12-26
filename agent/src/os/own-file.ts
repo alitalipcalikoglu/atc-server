@@ -11,6 +11,27 @@ const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).
 const link = (path: string) =>
 	new AgentError('forbidden', `${path} is a link or not what it should be: left untouched`);
 
+/** More than any list of keys: a file that never ends must not fill the agent's memory. */
+const OWN_TEXT_MAX = 1024 * 1024;
+
+/**
+ * Reads a file an account keeps in its own folder, as the SSH server would: a link is followed, but
+ * what it leads to must be a plain file of the account or of root. A pipe left under the name held
+ * the reader for ever, an endless device filled its memory. Empty when there is nothing of the kind.
+ */
+export async function readOwnFile(path: string, uid: number): Promise<string> {
+	// not blocking: opening a pipe nobody writes to would wait
+	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => null);
+	if (!file) return '';
+	try {
+		const st = await file.stat();
+		if (!st.isFile() || (st.uid !== uid && st.uid !== 0) || st.size > OWN_TEXT_MAX) return '';
+		return await file.readFile('utf8');
+	} finally {
+		await file.close();
+	}
+}
+
 /**
  * Rewrites `folder/name` as `change` says, both owned by the account afterwards (0700 and 0600).
  * A missing folder is made, a missing file reads as empty. Refuses a link in either place.

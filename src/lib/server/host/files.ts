@@ -39,14 +39,14 @@ export function mimeFor(path: string): string {
 /** Pictures a browser only draws. SVG is left out: opened on its own it is a document with scripts. */
 const DRAWN = /^image\/(?!svg)/;
 
-/**
- * How a file of the server is handed to the browser. The panel's own address serves it, so nothing
- * in it may ever run there: only pictures keep their type, and the sandbox holds for whatever opens.
- */
 /** Asked for `inline` and a picture the page draws; anything else leaves the server as a file. */
 export const drawnInline = (path: string, inline: boolean): boolean =>
 	inline && DRAWN.test(mimeFor(path));
 
+/**
+ * How a file of the server is handed to the browser. The panel's own address serves it, so nothing
+ * in it may ever run there: only pictures keep their type, and the sandbox holds for whatever opens.
+ */
 export function fileHeaders(path: string, inline: boolean): Record<string, string> {
 	const type = mimeFor(path);
 	const picture = type.startsWith('image/');

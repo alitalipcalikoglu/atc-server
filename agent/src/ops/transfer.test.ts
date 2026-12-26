@@ -175,7 +175,7 @@ describe('transfer', () => {
 					if (p.bytes > 0) stop.abort();
 				}
 			})
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: 'cancelled' });
 		expect(await readdir(at('disk'))).toEqual([]);
 		expect(await readFile(at('src', 'deep', 'a.txt'), 'utf8')).toBe('hello');
 	});

@@ -125,7 +125,6 @@ async function writeCompose(
 	await write(STACK_FILE, yaml, 0o640);
 }
 
-/** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
 /** The image of each service of a stack's file as compose resolves it (null in the fake mode). */
 export async function stackImages(
 	row: Pick<StackRow, 'name' | 'dir'>
@@ -139,6 +138,7 @@ export async function stackImages(
 	return resolvedImages(r.output);
 }
 
+/** `docker compose config`: the agent rejects root-equivalent settings; the message names them. */
 export async function validateCompose(
 	row: Pick<StackRow, 'name' | 'dir'>,
 	yaml: string,

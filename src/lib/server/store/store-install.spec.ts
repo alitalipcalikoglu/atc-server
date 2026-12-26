@@ -29,6 +29,7 @@ import {
 } from './store.js';
 import { templateSchema } from '#lib/store.js';
 
+const caddy = vi.hoisted(() => ({ away: false, later: 0 }));
 const db = createDb(':memory:');
 runMigrations(db);
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -37,7 +38,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
 	...(await importActual<object>()),
-	applyCaddy: () => Promise.resolve([])
+	applyCaddy: () => (caddy.away ? Promise.reject(new Error('caddy is away')) : Promise.resolve([])),
+	caddyLater: () => void caddy.later++
 }));
 vi.mock('#lib/server/sites/container-sites.js', async (importActual) => ({
 	...(await importActual<object>()),
@@ -110,6 +112,21 @@ describe('an app removed with its data kept', () => {
 		expect(password('notes')).toBe(made);
 		// the answers live in the record of the install again
 		expect(db.select().from(storeKept).all()).toEqual([]);
+	});
+
+	// quality review 2026-12-26: the records were gone and the removal was reported as failed
+	it('is removed although the web server cannot be told, which is made up for later', async () => {
+		const made = createSite(
+			siteInput.parse({ name: 'Notes', domains: 'notes.test', kind: 'static' }),
+			db
+		);
+		db.update(storeInstall).set({ siteId: made.id }).run();
+		caddy.away = true;
+		await done(removeInstall(getInstall('notes', db)!, false, db));
+		caddy.away = false;
+		expect(caddy.later).toBe(1);
+		expect(getInstall('notes', db)).toBeUndefined();
+		await done((await installTemplate(input('notes'), 'en', db)).job);
 	});
 
 	it('is forgotten with its data', async () => {

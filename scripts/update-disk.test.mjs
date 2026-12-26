@@ -88,6 +88,20 @@ test(
 	})
 );
 
+// quality review 2026-12-26: the disks were asked five times a second for as long as a build runs
+test(
+	'asks the disks about once a second',
+	inDir((dir) => {
+		const out = sh(
+			dir,
+			5 * GB,
+			`disk_short() { echo look >> "$D/looks"; return 1; }
+			disk_watched "$D/record" /opt sleep 2; wc -l < "$D/looks"`
+		);
+		assert.ok(Number(out) >= 2 && Number(out) <= 3, out);
+	})
+);
+
 test(
 	'leaves it to end once the switch is recorded, whatever the disk says; an old record is none',
 	inDir((dir) => {

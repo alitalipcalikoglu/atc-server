@@ -141,7 +141,6 @@ export const UPLOAD_EXTENSIONS: Record<Engine, readonly string[]> = {
 	valkey: ['rdb']
 };
 
-/** The image tag, shown as the version ("18" for postgres:18). */
 /** Repository of the engine's official image: a chosen version is only ever appended to it. */
 export function engineRepo(engine: Engine): string {
 	return ENGINES[engine].image.split(':')[0];
@@ -156,6 +155,7 @@ export function engineTitle(engine: Engine, image: string): string {
 /** A Docker image tag: what may follow the colon. */
 export const IMAGE_TAG = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
 
+/** The image tag, shown as the version ("18" for postgres:18). */
 export function imageVersion(image: string): string {
 	const at = image.indexOf('@');
 	const ref = at >= 0 ? image.slice(0, at) : image;

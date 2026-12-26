@@ -128,7 +128,6 @@ export function csvField(value: string | number | null): string {
 	return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-/** The filtered log as CSV, newest first, up to AUDIT_EXPORT_MAX records. */
 /** Rows read from the log at a time for the export. */
 export const AUDIT_EXPORT_PAGE = 2000;
 

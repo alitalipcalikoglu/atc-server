@@ -96,7 +96,6 @@ export async function ensureDefaultRepoOnBoot(waitMs = 10_000, tries = 6): Promi
 	}
 }
 
-/** Reaches and opens a repository; creates nothing, so a missing disk never gets an empty one. */
 /**
  * Removes the locks nobody holds any more (a restic that was killed leaves its own). The agent does
  * so before every backup, clean-up, check and restore; this is the same by hand.
@@ -169,6 +168,7 @@ export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job
 	);
 }
 
+/** Reaches and opens a repository; creates nothing, so a missing disk never gets an empty one. */
 export async function openRepo(
 	repo: BackupRepo,
 	deps: Deps = {},

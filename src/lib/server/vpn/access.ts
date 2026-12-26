@@ -4,6 +4,7 @@
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import type { VpnDeviceRow, VpnRuleRow, VpnSettings } from './store.js';
 import { ruleDevices } from './store.js';
+import { parsePortTarget } from '#lib/vpn.js';
 
 export type Guard = OpParams<'vpn.apply'>['guards'][number];
 
@@ -63,14 +64,6 @@ export function siteRule(site: SiteLike, rules: readonly VpnRuleRow[]): VpnRuleR
 			? rules.find((r) => r.kind === 'app' && r.target === site.appId)
 			: undefined)
 	);
-}
-
-/** A port rule's target: `8080/tcp`. */
-export const PORT_TARGET = /^(\d{1,5})\/(tcp|udp)$/;
-export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp' } | null {
-	const m = PORT_TARGET.exec(t);
-	const port = Number(m?.[1]);
-	return m && port >= 1 && port <= 65535 ? { port, proto: m[2] as 'tcp' | 'udp' } : null;
 }
 
 /**

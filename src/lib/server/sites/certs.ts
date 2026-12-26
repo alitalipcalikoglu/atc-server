@@ -10,6 +10,7 @@ import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import {
 	applyCaddy,
+	caddyLater,
 	panelSite,
 	parseDomains,
 	served,
@@ -158,7 +159,7 @@ export function firstCerts(
 				if (notAboutTheCert(e)) throw e;
 				// only for the names it was asked for: domains changed meanwhile keep what was chosen
 				if (setSiteTls(row.id, 'none', undefined, row.domains)) {
-					await applyCaddy();
+					await applyCaddy().catch((err: unknown) => caddyLater(err));
 					emit('HTTPS is off again; the site stays reachable over http');
 				}
 				throw e;

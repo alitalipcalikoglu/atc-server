@@ -172,7 +172,7 @@ disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 	shift 2
 	DISK_FULL=""
 	STOPPED=""
-	local asked=""
+	local asked="" looks=0
 	# (`systemctl stop` of the update, or Ctrl-C by hand: what runs is in a group of its own and would
 	# go on alone)
 	trap 'asked=1' TERM INT
@@ -183,8 +183,9 @@ disk_watched() { # disk_watched <record> <disks, one per line> <command>...
 	pid=$!
 	set +m
 	while kill -0 "$pid" 2>/dev/null; do
-		# the record last: the switch may begin while the disks are asked
-		if { [ -n "$asked" ] || short="$(disk_short floor 0 "${disks[@]}")"; } &&
+		# the disks once a second: every look starts a process per disk, for minutes beside a build.
+		# The record last: the switch may begin while they are asked
+		if { [ -n "$asked" ] || { [ $((looks++ % 5)) = 0 ] && short="$(disk_short floor 0 "${disks[@]}")"; }; } &&
 			[ "$(stat -c %Y "$record" 2>/dev/null || echo 0)" -lt "$since" ]; then
 			if [ -n "$asked" ]; then STOPPED=1; else DISK_FULL="$short"; fi
 			kill -TERM -- "-$pid" 2>/dev/null

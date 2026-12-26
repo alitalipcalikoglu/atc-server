@@ -147,7 +147,6 @@ export type BackupData = {
 	databases: { id: string; name: string }[];
 	/** Stacks the Docker part takes; a store app by the name it was installed under. */
 	stacks: { name: string; store: string | null }[];
-	/** Plan: what can be stopped while it is copied. */
 	/** What stops during a backup: the chosen ones, and how many there are to choose from. */
 	pause: {
 		chosen: PauseChosen[];

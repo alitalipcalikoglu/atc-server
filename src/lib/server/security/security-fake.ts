@@ -232,15 +232,17 @@ export const fakeAgent: AgentLike = {
 			case 'ssh.config.set': {
 				const p = params as SshConfigPatch;
 				if (p.passwordAuthentication === false && fakeSshConfig().sudoUsersWithKeys.length === 0)
-					throw new Error('no sudo user has an authorized key; password login stays on');
+					throw new AgentError('forbidden', 'no sudo user has an authorized key', {
+						reason: 'no_keys'
+					});
 				if (
 					p.permitRootLogin === 'prohibit-password' &&
 					f.ssh.permitRootLogin !== 'prohibit-password' &&
 					!(f.keys.root?.length ?? 0)
 				)
-					throw new Error(
-						'root has no authorized key; key-only root login would let nobody in as root'
-					);
+					throw new AgentError('forbidden', 'root has no authorized key', {
+						reason: 'no_root_key'
+					});
 				fakeKeepSomebodyIn(p);
 				if (f.sshDown)
 					throw new AgentError('exec_failed', 'the SSH server does not start', {
@@ -265,7 +267,7 @@ export const fakeAgent: AgentLike = {
 				const m = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256)\s+(\S+)(?:\s+(.*))?$/.exec(
 					p.key.trim()
 				);
-				if (!m) throw new Error('not a valid public key');
+				if (!m) throw new AgentError('bad_request', 'not a valid public key');
 				// as ssh-keygen -l: the SHA-256 of the key blob (every ed25519 blob starts alike)
 				const fingerprint = `SHA256:${createHash('sha256')
 					.update(Buffer.from(m[2], 'base64'))
@@ -273,7 +275,7 @@ export const fakeAgent: AgentLike = {
 					.replace(/=+$/, '')}`;
 				// like the agent: the same key twice is refused
 				if ((f.keys[p.user] ?? []).some((k) => k.fingerprint === fingerprint))
-					throw new Error('key already present');
+					throw new AgentError('conflict', 'key already present');
 				const key: SshKey = {
 					type: m[1] === 'ssh-rsa' ? 'RSA' : m[1] === 'ssh-ed25519' ? 'ED25519' : 'ECDSA',
 					fingerprint,

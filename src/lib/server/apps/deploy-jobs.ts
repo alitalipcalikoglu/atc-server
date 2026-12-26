@@ -105,11 +105,6 @@ export const defaultRunners: Runners = {
 	site: (row, opts, emit) => runSiteDeploy(row, { ...opts, emit })
 };
 
-/**
- * Starts a deploy job for an app or a site. Throws `JobConflictError` while one is running for the
- * same target. The job result is the `DeployOutcome`; a failed or rolled-back deploy still ends the
- * job with status `failed` so the UI shows it red.
- */
 /** Hooks other modules (notifications) attach to; called after every finished deploy. */
 export const deployHooks: {
 	finished: ((target: DeployTarget, name: string, outcome: DeployOutcome, id: string) => void)[];
@@ -125,6 +120,11 @@ function announce(target: DeployTarget, name: string, outcome: DeployOutcome, id
 	}
 }
 
+/**
+ * Starts a deploy job for an app or a site. Throws `JobConflictError` while one is running for the
+ * same target. The job result is the `DeployOutcome`; a failed or rolled-back deploy still ends the
+ * job with status `failed` so the UI shows it red.
+ */
 export function startDeploy(
 	target: DeployTarget,
 	id: string,

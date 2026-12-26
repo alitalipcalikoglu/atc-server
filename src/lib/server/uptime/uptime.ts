@@ -68,7 +68,6 @@ export const siteUrl = (row: Pick<SiteRow, 'domains' | 'tls'>): string =>
 export const appUrl = (row: Pick<AppRow, 'port' | 'healthPath'>): string =>
 	`http://127.0.0.1:${row.port}${row.healthPath ?? '/'}`;
 
-/** Where a site or an app is reached now, and whether it is on; null when it is gone. */
 /** The sites and apps by id, read once for a whole pass over the checks. */
 type Targets = { sites: Map<string, SiteRow>; apps: Map<string, AppRow> };
 const loadTargets = (db: Db): Targets => ({
@@ -76,6 +75,7 @@ const loadTargets = (db: Db): Targets => ({
 	apps: new Map(listApps(db).map((a) => [a.id, a]))
 });
 
+/** Where a site or an app is reached now, and whether it is on; null when it is gone. */
 function targetNow(
 	row: Pick<UptimeCheckRow, 'targetKind' | 'targetId'>,
 	db: Db,

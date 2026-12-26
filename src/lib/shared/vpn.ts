@@ -94,10 +94,6 @@ export function parseDump(text: string): PeerStatus[] {
 	return out;
 }
 
-/**
- * dnsmasq's file for the private DNS: answers on the VPN address only; the VPN-only names go to
- * the server's VPN address, everything else to the server's own resolvers.
- */
 /** Where the server's own resolvers are listed, best first; the first that exists is read. */
 export const RESOLV_FILES = ['/run/systemd/resolve/resolv.conf', '/etc/resolv.conf'] as const;
 /** Asked when the server lists no resolvers at all. */

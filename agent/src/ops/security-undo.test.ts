@@ -67,6 +67,8 @@ vi.mock('node:fs/promises', async (actual) => {
 			: path;
 	return {
 		...real,
+		open: ((path: string, flags?: unknown, mode?: number) =>
+			real.open(at(path), flags as never, mode)) as typeof real.open,
 		readFile: ((path: string, o?: unknown) =>
 			real.readFile(at(path), o as never)) as typeof real.readFile,
 		writeFile: ((path: string, data: string, o?: unknown) =>
@@ -197,7 +199,8 @@ beforeEach(async () => {
 	setUndoTimers({ start: () => Promise.resolve(), stop: () => Promise.resolve() });
 	writeFileSync(
 		join(host.root, 'etc/passwd'),
-		'root:x:0:0:root:/root:/bin/bash\nadmin:x:1000:1000::/home/admin:/bin/bash\n'
+		// the key file made below is the account's own only under the number the tests run with
+		`root:x:0:0:root:/root:/bin/bash\nadmin:x:${process.getuid!()}:1000::/home/admin:/bin/bash\n`
 	);
 	writeFileSync(join(host.root, 'etc/group'), 'sudo:x:27:admin\nadmin:x:1000:\n');
 	writeFileSync(join(host.root, 'etc/shadow'), 'root:*:1:0:::::\nadmin:$y$j9T$abc$def:1:0:::::\n');

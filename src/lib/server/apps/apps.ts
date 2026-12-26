@@ -460,7 +460,6 @@ export function deleteDeployRows(ids: readonly number[], db: Db = getDb()): void
 	for (const id of ids) db.delete(deploy).where(eq(deploy.id, id)).run();
 }
 
-/** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
 /** Removes every deploy record of an app or a site that is being removed. */
 export function dropDeploys(kind: 'app' | 'site', id: string, db: Db = getDb()): number {
 	return db
@@ -469,6 +468,7 @@ export function dropDeploys(kind: 'app' | 'site', id: string, db: Db = getDb()):
 		.run().changes;
 }
 
+/** Deletes the row and detaches sites that pointed at it (they keep their domains, disabled). */
 export function deleteAppRow(id: string, db: Db = getDb()): void {
 	// one transaction: a stop half way would leave sites detached from an app that is still listed
 	db.transaction(() => {

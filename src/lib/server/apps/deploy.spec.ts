@@ -57,8 +57,10 @@ function freshDb() {
 	return db;
 }
 
-/** Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail. */
-/** `crash`: the new release's process dies after its start; `both`: the previous one's too. */
+/**
+ * Records calls; `fail` makes one op throw, `stepFail` makes the named job step fail.
+ * `crash`: the new release's process dies after its start; `both`: the previous one's too.
+ */
 function fakeAgent(
 	opts: {
 		stepFail?: string;

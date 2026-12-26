@@ -16,18 +16,11 @@ export const WS_LIMITS = {
 	stallMs: 60_000,
 	checkMs: 100
 };
-/** Close code and reason of a connection whose browser took too long (1013: try again later). */
 /** The shell was continued from another tab or window. */
 export const MOVED_CLOSE = { code: 4001, reason: 'continued elsewhere' };
+/** Close code and reason of a connection whose browser took too long (1013: try again later). */
 export const SLOW_CLIENT_CLOSE = { code: 1013, reason: 'terminal client too slow' };
 
-/**
- * @param {import('ws').WebSocket} ws
- * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
- *   entry: { id: string | null, leftAt: number, end: () => void, drop?: () => void }, open: Set<unknown>,
- *   shellOf: (user: string) => Promise<Record<string, unknown>>,
- *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
- */
 /** The most bytes the reason of a WebSocket close may have (RFC 6455: 125 less the two of the code). */
 const CLOSE_REASON_BYTES = 123;
 /**
@@ -47,6 +40,13 @@ export function closeReason(message) {
 	return out;
 }
 
+/**
+ * @param {import('ws').WebSocket} ws
+ * @param {{ agent: ReturnType<typeof import('./agent.mjs').connectAgent>, resumeId: string | null,
+ *   entry: { id: string | null, leftAt: number, end: () => void, drop?: () => void }, open: Set<unknown>,
+ *   shellOf: (user: string) => Promise<Record<string, unknown>>,
+ *   opened: (what: { user: string | null, container: string | null }) => Promise<void>, limits?: typeof WS_LIMITS }} deps
+ */
 export function bridge(ws, { agent, resumeId, entry, open, shellOf, opened, limits = WS_LIMITS }) {
 	let sessionId = resumeId;
 	/** An `open` under way: a second one on this connection gets no second shell. */

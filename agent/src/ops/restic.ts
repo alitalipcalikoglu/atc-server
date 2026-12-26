@@ -230,6 +230,8 @@ type RunOptions = {
 	/** A lock file held (with flock(1)) for as long as restic runs, by restic's own process tree. */
 	lock?: string;
 };
+/** restic ends what it has begun and takes its lock away; a disk that hangs keeps it for ever. */
+const RESTIC_GRACE_MS = 5 * 60_000;
 type RunResult = {
 	code: number;
 	stdout: string;
@@ -404,17 +406,42 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			let stdout = '';
 			let stderr = '';
 			let exitError: RunResult['exitError'] = null;
-			const term = () => {
-				// SIGTERM only: restic shuts down cleanly and removes its lock; SIGKILL leaves a stale lock.
-				if (child.pid) {
-					try {
-						process.kill(-child.pid, 'SIGTERM');
-					} catch {
-						/* gone */
-					}
+			const kill = (how: 'SIGTERM' | 'SIGKILL') => {
+				if (!child.pid) return;
+				try {
+					process.kill(-child.pid, how);
+				} catch {
+					/* gone */
 				}
 			};
-			const timer = setTimeout(term, o.timeoutMs);
+			let stuck: NodeJS.Timeout | undefined;
+			let timedOut = false;
+			const whyStopped = () =>
+				timedOut
+					? new AgentError('timeout', `restic ${args[0] ?? ''} took longer than it may`)
+					: new AgentError('cancelled', 'restic cancelled');
+			const term = () => {
+				// SIGTERM first: restic shuts down cleanly and removes its lock; SIGKILL leaves a stale one
+				kill('SIGTERM');
+				// one that waits for a dead disk takes neither: its place among the heavy work is given
+				// back all the same, and the lock it leaves is cleared by the next run
+				stuck ??= setTimeout(() => {
+					kill('SIGKILL');
+					log.warn(
+						{ command: args[0] },
+						'restic did not end when it was asked to; no longer waited for'
+					);
+					signal?.removeEventListener('abort', term);
+					child.stdout.destroy();
+					child.stderr.destroy();
+					child.unref();
+					reject(readFailed ?? whyStopped());
+				}, RESTIC_GRACE_MS);
+			};
+			const timer = setTimeout(() => {
+				timedOut = true;
+				term();
+			}, o.timeoutMs);
 			signal?.addEventListener('abort', term, { once: true });
 			let readFailed: Error | null = null;
 			// one line of restic can be a whole list (every snapshot): the bound of a line is the
@@ -473,14 +500,19 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 			child.stderr.on('data', (c: Buffer) => errLines.pushBytes(c));
 			child.on('error', (e: NodeJS.ErrnoException) => {
 				clearTimeout(timer);
+				clearTimeout(stuck);
 				reject(
 					new AgentError(e.code === 'ENOENT' ? 'not_found' : 'exec_failed', `restic: ${e.message}`)
 				);
 			});
 			child.on('close', (code) => {
 				clearTimeout(timer);
+				clearTimeout(stuck);
 				signal?.removeEventListener('abort', term);
 				if (readFailed) return reject(readFailed);
+				// ended by the panel's own limit: nobody cancelled anything (it ends with restic's code
+				// of an interrupt). One that was done before the signal came keeps its answer
+				if (timedOut && code !== 0) return reject(whyStopped());
 				// what came without a line end
 				outLines.end();
 				errLines.end();
@@ -693,7 +725,6 @@ defineOp('restic.backup', async (p, ctx) => {
 	};
 });
 
-/** Snapshots in a list event, at most: a frame between agent and panel stays far below its limit. */
 /**
  * Every snapshot of the filter, for retention. Review: `snapshots --latest n` is the last n of each
  * host and path, not n in all; a whole list in one answer would pass the frame limit; and a page

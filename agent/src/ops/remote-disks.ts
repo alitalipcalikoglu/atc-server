@@ -465,9 +465,9 @@ async function trial(d: RemoteDisk, emit: Emit, previousHosts: string | null): P
 	}
 }
 
-/** Asks systemd, or tells it something that may find nothing to do (a unit that is not there). */
 /** Disks whose state is read at one time. */
 const STATUS_AT_ONCE = 2;
+/** Asks systemd, or tells it something that may find nothing to do (a unit that is not there). */
 const systemctl = (args: string[], timeoutMs = 100_000) =>
 	exec('systemctl', args, { timeoutMs, okCodes: [0, 1, 3, 4, 5] });
 /**

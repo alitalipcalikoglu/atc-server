@@ -26,7 +26,7 @@ export async function postAction(
 		);
 		if (result.type === 'redirect') {
 			window.location.assign(result.location);
-			return { ok: false, error: m.files_error_invalid(), fieldErrors: {} };
+			return { ok: false, error: m.form_send_failed(), fieldErrors: {} };
 		}
 		if (result.type === 'success' && result.data?.ok === true) {
 			live.refreshed();

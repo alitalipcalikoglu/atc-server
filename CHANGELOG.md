@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.15] - 2026-12-26
+
+### Düzeltilenler
+
+- **Yarım kalan dağıtım.** Panel açılırken iş sırası doluysa uygulama düzeltilemedi sayılıyordu; artık yeniden denenir.
+- **Durmuş veritabanında yarım kalan parola ya da ad değişikliği**, veritabanı elle başlatılınca sonuca bağlanır. Eskiden panel yeniden başlayana kadar yedek ve bağlantı eski parolayla deneniyordu.
+- **Sertifika alınamadığında ve mağaza uygulaması kaldırılırken** web sunucusuna ulaşılamazsa iş başarısız sayılmaz; ayar sonra yeniden yüklenir.
+- **Okunamayan site kurallarını kaldırma**, aynı sitenin öbür kural kayıtlarıyla sıraya girer.
+- **SSH anahtarı ekleme.** Her hata "geçersiz anahtar" diye gösteriliyordu; artık gerçek nedeni yazar, zaten ekli anahtarı ayrıca söyler.
+- **Yeni sunucu kullanıcısı** parolası ya da yetkisi verilemezse geri alınır; aynı adla yeniden denenebilir.
+- **Tek yığının yedeği** yarıda kalırsa plan sayfası öbür kaynakları silinmiş göstermez.
+- **Süre sınırına takılan yedek işlemi** "iptal edildi" demez. Bağlantısı kopan diskte kapanmayan işlem 5 dakika sonra bırakılır, sıradaki işleri bekletmez.
+- **Kopyalama ve taşıma**, yer yetmediğinde ne kadar yer gerektiğini söyler; iptal edilince iç hata göstermez.
+- **SSH anahtarları okunurken** dosyanın yerine konmuş bir boru ya da sonsuz aygıt ajanı bekletmez.
+- **VPN kapı kuralı** 65535'ten büyük kapıyı kabul etmez.
+- **Kurulum betiği** açılamayan arşivde nedenini söyleyerek durur.
+
+### Değişenler
+
+- **Güncelleme sırasında** disk saniyede beş yerine bir kez denetlenir.
+
 ## [1.68.14] - 2026-12-26
 
 ### Güvenlik

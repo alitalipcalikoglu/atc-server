@@ -3293,6 +3293,7 @@
 	"security_error_still_admin_rule": "The account was taken out of the administrator groups, but a sudo rule on the server (in /etc/sudoers or under /etc/sudoers.d) still gives it root rights. Remove that rule, then try again.",
 	"security_error_password_text": "A password cannot contain a line break.",
 	"security_error_key": "Enter a valid public key (ssh-ed25519, ssh-rsa or ecdsa).",
+	"security_error_key_there": "This user already has this key.",
 	"security_error_key_gone": "This key no longer exists.",
 	"security_error_install_running": "A fail2ban install is already running.",
 	"security_error_maxretry": "Enter a number between 1 and 20.",

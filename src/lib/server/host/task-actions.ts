@@ -109,7 +109,6 @@ const fail = (kind: string, error: string, fieldErrors?: Record<string, string>)
 	fieldErrors
 });
 
-/** Applies a change and writes the units; the row is put back when the agent refuses. */
 /** The task user, made the first time a task needs it (no login shell, no rights of its own). */
 async function ensureTaskUser(): Promise<void> {
 	// E2E: no agent; the tasks are only rows
@@ -124,6 +123,7 @@ async function ensureTaskUser(): Promise<void> {
 	});
 }
 
+/** Applies a change and writes the units; the row is put back when the agent refuses. */
 async function change(
 	event: RequestEvent,
 	kind: string,

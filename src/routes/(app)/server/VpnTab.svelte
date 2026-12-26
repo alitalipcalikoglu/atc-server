@@ -42,6 +42,7 @@
 	import {
 		VPN_RULE_KINDS,
 		endpointProblemText,
+		parsePortTarget,
 		vpnDiagnosis,
 		type VpnDeviceFile as DeviceFile,
 		type VpnDeviceView,
@@ -101,9 +102,9 @@
 			const r = a.rule;
 			ruleKind = r?.kind ?? 'site';
 			ruleTarget = r?.kind === 'site' || r?.kind === 'app' ? r.target : '';
-			const [p, proto] = r?.kind === 'port' ? r.target.split('/') : ['', 'tcp'];
-			rulePort = p ?? '';
-			ruleProto = proto ?? 'tcp';
+			const at = r?.kind === 'port' ? parsePortTarget(r.target) : null;
+			rulePort = at ? String(at.port) : '';
+			ruleProto = at?.proto ?? 'tcp';
 			ruleAll = (r?.devices ?? null) === null;
 			ruleDevices = r?.devices ?? [];
 		}

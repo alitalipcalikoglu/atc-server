@@ -193,7 +193,6 @@ export const settingSchemas = {
 	}),
 	/** Encrypted JSON of what the last backup found in Docker; a restore reads it out of that backup. */
 	docker_sources_enc: z.string().min(1),
-	/** When each backup repository was last pruned (repository id → ISO time). */
 	/** The scheduler's last minute tick: minutes after it are caught up on boot. */
 	scheduler_tick: z.iso.datetime(),
 	/** The last night's database care: what it did and how long each step took (ms). */
@@ -209,7 +208,6 @@ export const settingSchemas = {
 			check: z.number().nullable()
 		})
 	}),
-	/** Firewall, SSH and fail2ban as the last backup found them (server-copy.ts); null: not there. */
 	/**
 	 * The settings whose stored value this release cannot read, and the values that were written
 	 * over while they could not be read, as they were. Kept by `checkSettings` and `setSetting`.
@@ -218,6 +216,7 @@ export const settingSchemas = {
 		keys: z.array(z.string().max(100)).max(500),
 		kept: z.record(z.string(), z.object({ value: z.string().max(200_000), at: z.string() }))
 	}),
+	/** Firewall, SSH and fail2ban as the last backup found them (server-copy.ts); null: not there. */
 	server_copy: z.object({
 		firewall: z
 			.object({
@@ -318,13 +317,13 @@ export const settingSchemas = {
 				.optional()
 		})
 	),
-	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
 	/** The steps that take back a restore under way; the next start takes them back if it was cut. */
 	restore_journal: z.object({
 		item: z.string(),
 		startedAt: z.string(),
 		steps: z.array(journalStep)
 	}),
+	/** What a running backup has stopped; left over, the panel starts it again when it starts. */
 	backup_paused: z.object({
 		since: z.string(),
 		processes: z.array(z.string()),
@@ -337,6 +336,7 @@ export const settingSchemas = {
 	backup_started: z.array(z.string().max(255)).max(1000),
 	/** How long the last backup kept the chosen apps stopped. */
 	backup_downtime: z.object({ at: z.string(), seconds: z.number() }),
+	/** When each backup repository was last pruned (repository id → ISO time). */
 	restic_pruned_at: z.record(z.string().max(64), z.string().max(40)),
 	/** Alert rules: thresholds and pacing. */
 	notify_rules: z.object({

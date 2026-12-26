@@ -42,6 +42,7 @@ import {
 } from './security-actions.js';
 import { setFirewall } from './security.js';
 import { fakeSecurity, resetFakeSecurity } from './security-fake.js';
+import * as m from '#lib/paraglide/messages.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 
 function event(fields: Record<string, string> = {}) {
@@ -359,6 +360,11 @@ describe('security actions', () => {
 		).toMatchObject({
 			ok: false,
 			fieldErrors: { key: expect.stringContaining('ssh') as string }
+		});
+		// the same key twice is no broken key (quality review 2026-12-26)
+		expect(await addKeyAction(event({ user: 'deploy', key: KEY }))).toMatchObject({
+			ok: false,
+			fieldErrors: { key: m.security_error_key_there() }
 		});
 		const fingerprint = fakeSecurity().keys.atc[0].fingerprint;
 		// password login on: removing is fine

@@ -10,7 +10,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram } from '../os/files.ts';
-import { rewriteOwnFile } from '../os/own-file.ts';
+import { readOwnFile, rewriteOwnFile } from '../os/own-file.ts';
 import { platform } from '../os/index.ts';
 import { openSshPort, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts';
 import { ackUndone, arm, keep, onUndo, undo, undoState } from '../undo.ts';
@@ -244,8 +244,8 @@ export async function readKey(line: string): Promise<SshKey | null> {
 }
 
 async function listKeys(user: string, lines = false): Promise<OpResult<'ssh.keys.list'>['keys']> {
-	const { path } = await authorizedKeysPath(user);
-	return keysIn(await readFile(path, 'utf8').catch(() => ''), lines);
+	const { path, uid } = await authorizedKeysPath(user);
+	return keysIn(await readOwnFile(path, uid), lines);
 }
 
 async function keysIn(text: string, lines = false): Promise<OpResult<'ssh.keys.list'>['keys']> {

@@ -5,7 +5,12 @@ import { deploy, notificationEvent } from '#lib/server/db/schema.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
-import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import {
+	HeavyQueueFullError,
+	JobConflictError,
+	resetJobs,
+	startJob
+} from '#lib/server/platform/jobs.js';
 import { routeApp } from './standby.js';
 import {
 	deployEnded,
@@ -230,6 +235,22 @@ describe('deploys cut by a stop of the panel', () => {
 			expect.objectContaining({ kind: 'resume', releaseDir: fresh })
 		);
 		expect(calls.some((c) => c.op === 'fs.delete')).toBe(false);
+	});
+
+	// quality review 2026-12-26: a full line of heavy work at the start of the panel counted as an
+	// app that could not be put right, and nobody tried again
+	it('tries again when there was no place for the work', async () => {
+		for (const refused of [new HeavyQueueFullError(), new JobConflictError('deploy:shop', 'j1')]) {
+			cut(fresh, true);
+			noteCutDeploys(db, now);
+			const start = vi.fn(() => {
+				throw refused;
+			});
+			await tendRecoveries(deps(agentWith(up).agent, start));
+			expect(start).toHaveBeenCalledTimes(1);
+			expect(recoveryView(row.id, db)).toMatchObject({ state: 'waiting' });
+		}
+		expect(events()).toEqual([]);
 	});
 
 	it('says so when the app does not come back, until a deploy succeeds', async () => {

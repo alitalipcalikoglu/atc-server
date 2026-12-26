@@ -2,7 +2,6 @@
 // Every one needs sudo mode and lands in the audit log without keys; a device's file goes back to
 // the browser once and is not kept.
 import { endpointProblem } from './endpoint.js';
-import { endpointProblemText } from '#lib/vpn.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -16,9 +15,15 @@ import { firewallStatus } from '#lib/server/security/security.js';
 import { applyCaddy, caddyLater, getSite, panelSite } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
 import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
-import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
+import {
+	deviceFileName,
+	endpointProblemText,
+	parsePortTarget,
+	VPN_RULE_KINDS,
+	type VpnDeviceFile
+} from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
-import { allowedAddresses, PORT_TARGET, strandedBy, type VpnChange } from './access.js';
+import { allowedAddresses, strandedBy, type VpnChange } from './access.js';
 import { removeVpn, startVpnApply, vpnAgent } from './apply.js';
 import {
 	addDevice,
@@ -327,7 +332,7 @@ function targetProblem(
 		return db.select({ id: app.id }).from(app).where(eq(app.id, target)).get()
 			? null
 			: m.vpn_error_target();
-	if (kind === 'port') return PORT_TARGET.test(target) ? null : m.vpn_error_port();
+	if (kind === 'port') return parsePortTarget(target) ? null : m.vpn_error_port();
 	return target === '' ? null : m.vpn_error_target();
 }
 

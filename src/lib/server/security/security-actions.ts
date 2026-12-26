@@ -78,6 +78,19 @@ const optional = (max: number) =>
 		.transform((v) => (v === '' ? undefined : v))
 		.optional();
 
+/** The agent's own lockout guard: no key that could still sign in. Said at the field it is about. */
+class SshKeyMissing extends Error {
+	constructor(
+		readonly field: 'passwordAuthentication' | 'permitRootLogin',
+		cause: unknown
+	) {
+		super(
+			field === 'permitRootLogin' ? m.security_error_root_no_key() : m.security_error_no_key(),
+			{ cause }
+		);
+	}
+}
+
 /** What the agent's own guards refuse, in the panel's words; every other error as it came. */
 async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 	try {
@@ -104,6 +117,8 @@ async function refusalSaid<T>(work: Promise<T>): Promise<T> {
 			});
 		if (d?.reason === 'ssh_port_shut')
 			throw new Error(m.security_error_ssh_port_shut({ port: d.port ?? 0 }), { cause: err });
+		if (d?.reason === 'no_keys') throw new SshKeyMissing('passwordAuthentication', err);
+		if (d?.reason === 'no_root_key') throw new SshKeyMissing('permitRootLogin', err);
 		if (d?.reason === 'undoing') throw new Error(m.security_error_undoing(), { cause: err });
 		if (d?.reason === 'still_admin')
 			throw new Error(
@@ -292,7 +307,7 @@ export const sshAction = readingFirst('ssh', async (event: RequestEvent): Promis
 			passwordAuthentication: m.security_error_no_key()
 		});
 	if (locksOut(current, patch)) return invalid('ssh', m.security_error_ssh_lockout());
-	const outcome = await guarded(
+	return guarded(
 		event,
 		AREA,
 		'ssh.config',
@@ -311,18 +326,12 @@ export const sshAction = readingFirst('ssh', async (event: RequestEvent): Promis
 			];
 			return { port: next.port, ...(said.length ? { warning: said.join(' ') } : {}) };
 		},
-		patch
+		patch,
+		(err) =>
+			err instanceof SshKeyMissing
+				? { error: err.message, fieldErrors: { [err.field]: err.message } }
+				: null
 	);
-	// the agent's own lockout guard answers with this wording
-	if (!outcome.ok && outcome.error.includes('root has no authorized key'))
-		return invalid('ssh', m.security_error_root_no_key(), {
-			permitRootLogin: m.security_error_root_no_key()
-		});
-	if (!outcome.ok && outcome.error.includes('authorized key'))
-		return invalid('ssh', m.security_error_no_key(), {
-			passwordAuthentication: m.security_error_no_key()
-		});
-	return outcome;
 });
 
 async function knownUser(name: string) {
@@ -392,14 +401,32 @@ export const addKeyAction = readingFirst(
 		if (!parsed.data) return invalid('addKey', m.security_error_invalid(), parsed.fieldErrors);
 		const { user, key } = parsed.data;
 		if (!(await knownUser(user))) return invalid('addKey', m.security_error_user_gone());
-		const outcome = await guarded(event, AREA, 'ssh.key.add', user, async () => {
-			const added = await addKey(user, key);
-			return { user, fingerprint: added.fingerprint };
-		});
-		// a rejected key is a problem of the field, not of the request
-		return outcome.ok
-			? outcome
-			: invalid('addKey', m.security_error_invalid(), { key: m.security_error_key() });
+		return guarded(
+			event,
+			AREA,
+			'ssh.key.add',
+			user,
+			async () => {
+				const added = await addKey(user, key);
+				return { user, fingerprint: added.fingerprint };
+			},
+			undefined,
+			// a rejected key is a problem of the field; a full disk or an agent that is down is not
+			(err) => {
+				if (!(err instanceof AgentError)) return null;
+				if (err.code === 'bad_request')
+					return {
+						error: m.security_error_invalid(),
+						fieldErrors: { key: m.security_error_key() }
+					};
+				if (err.code === 'conflict')
+					return {
+						error: m.security_error_invalid(),
+						fieldErrors: { key: m.security_error_key_there() }
+					};
+				return null;
+			}
+		);
 	}
 );
 

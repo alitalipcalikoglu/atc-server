@@ -46,6 +46,8 @@ import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import {
 	applyCaddy,
+	caddyAfterUndo,
+	caddyLater,
 	createSite,
 	deleteSite,
 	domainConflicts,
@@ -498,7 +500,7 @@ export async function installTemplate(
 		db.delete(storeInstall).where(eq(storeInstall.stack, input.stack)).run();
 		if (site) {
 			deleteSite(site.id, db);
-			await applyCaddy().catch((err: unknown) => log.warn({ err }, 'caddy not applied'));
+			await applyCaddy().catch((err: unknown) => caddyLater(err));
 		}
 		await dropStack(row);
 		throw e;
@@ -928,7 +930,10 @@ export async function setInstallAddress(
 			made = loose ? null : siteFor(t, row.stack, given.domain, given.https, db);
 			if (made) await applyCaddy();
 		} catch (e) {
-			if (made) deleteSite(made.id, db);
+			if (made) {
+				deleteSite(made.id, db);
+				caddyAfterUndo(e);
+			}
 			throw new StoreError('domain', errMessage(e));
 		}
 		row = { ...row, siteId: made?.id ?? loose?.id ?? null };
@@ -1057,7 +1062,8 @@ export function removeInstall(
 						.run();
 				db.delete(storeInstall).where(eq(storeInstall.stack, row.stack)).run();
 			});
-			if (row.siteId) await applyCaddy();
+			// all records are gone already: a load that fails is tried again, the removal is no failure
+			if (row.siteId) await applyCaddy().catch((err: unknown) => caddyLater(err));
 		}
 	});
 }

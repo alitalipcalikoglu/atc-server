@@ -1147,8 +1147,10 @@ describe('backups', () => {
 			summary: null
 		});
 		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
-		/** A repository holding `list`; `there`: what is found when asked for by id. */
-		/** A repository holding `list`; `lose`: a page of the list lost on the way. */
+		/**
+		 * A repository holding `list`; `there`: what is found when asked for by id.
+		 * A repository holding `list`; `lose`: a page of the list lost on the way.
+		 */
 		const world = (list: ResticSnapshot[], lose = false) => {
 			const calls: { op: string; params: Record<string, unknown> }[] = [];
 			const agent: AgentLike = {
@@ -1635,6 +1637,17 @@ describe('backups', () => {
 		);
 		// the copy of that backup knows the one stack it holds
 		expect(copied).toEqual(['shop']);
+		expect(names()).toEqual(['cache', 'shop']);
+		// a copy that fails leaves the plan page what it knew, too (quality review 2026-12-26)
+		await done(
+			runBackup('manual', {
+				db,
+				agent,
+				stack: 'shop',
+				docker: () => Promise.resolve([all[1]]),
+				copyPanel: () => Promise.reject(new Error('no copy'))
+			})
+		).catch(() => undefined);
 		expect(names()).toEqual(['cache', 'shop']);
 	});
 

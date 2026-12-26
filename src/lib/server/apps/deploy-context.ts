@@ -73,8 +73,10 @@ export async function pinnedNode(
 	}
 }
 
-/** `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy. */
-/** `resume`: the files are ready, only the start was missing (see deploy-recovery.ts). */
+/**
+ * `restore`: the files of `releaseDir` came out of a backup; everything else runs as in a deploy.
+ * `resume`: the files are ready, only the start was missing (see deploy-recovery.ts).
+ */
 export type DeployKind = 'git' | 'archive' | 'rollback' | 'restore' | 'resume';
 export type DeployOptions = {
 	kind: DeployKind;

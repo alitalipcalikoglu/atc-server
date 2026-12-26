@@ -71,8 +71,10 @@ const markOf = (rule: SiteRule, sent: Sent): Buffer =>
 
 /** Of each site: the mark of the name and password that were right for the hash it has now. */
 const right = new Map<string, Buffer>();
-/** Checks under way, by mark: the requests of one page carry the same password and share one hash. */
-/** `counted`: the places a wrong answer of this check was already held against (once each). */
+/**
+ * Checks under way, by mark: the requests of one page carry the same password and share one hash.
+ * `counted`: the places a wrong answer of this check was already held against (once each).
+ */
 const checking = new Map<string, { answer: Promise<boolean>; counted: Set<string> }>();
 
 type Tries = { since: number; count: number; by: Map<string, number> };

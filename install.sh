@@ -276,7 +276,8 @@ else
 		|| die "sürüm imzası doğrulanamadı; kurulmaz."
 	log "Yayıncı imzası doğrulandı"
 	rm -f "$hdr" "$stage/release.tar.gz.sig" "$stage/allowed_signers"
-	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 && rm -f "$stage/release.tar.gz"
+	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 || die "arşiv açılamadı."
+	rm -f "$stage/release.tar.gz"
 fi
 version=$(node -p "require('$stage/package.json').version")
 # the signature covers what is in the archive, not the name it was offered under: an older signed

@@ -404,8 +404,7 @@ async function refuseWhileUpgrading(deps: { agent?: AgentLike }): Promise<void> 
 function notWhileBusy(e: unknown): never {
 	if (
 		e instanceof AgentError &&
-		(e.code === 'busy' ||
-			(e.code === 'conflict' && /installation or update is running/.test(e.message)))
+		(e.code === 'busy' || (e.detail as { reason?: unknown } | null)?.reason === 'installing')
 	)
 		throw new Error(m.selfupdate_error_busy(), { cause: e });
 	throw e;

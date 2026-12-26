@@ -181,7 +181,6 @@ export async function useSession(
 	]);
 }
 
-/** Card header actions (`Card.Action` with several buttons) sit side by side, never stacked. */
 /** Whether two elements share a horizontal line (their boxes overlap vertically). */
 export async function sideBySide(a: Locator, b: Locator): Promise<boolean> {
 	const [ba, bb] = await Promise.all([a.boundingBox(), b.boundingBox()]);
@@ -189,6 +188,7 @@ export async function sideBySide(a: Locator, b: Locator): Promise<boolean> {
 	return ba.y < bb.y + bb.height && bb.y < ba.y + ba.height && ba.x !== bb.x;
 }
 
+/** Card header actions (`Card.Action` with several buttons) sit side by side, never stacked. */
 export async function stackedHeaderActions(page: Page): Promise<string[]> {
 	return page.evaluate(() =>
 		[...document.querySelectorAll<HTMLElement>('[data-slot=card-action]')]

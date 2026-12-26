@@ -20,9 +20,11 @@ export type LiveEvent =
 	| ({ type: 'pm2' } & Pm2Event)
 	/** A VPN device connected or dropped. */
 	| { type: 'vpn' }
-	/** Data of these refresh scopes changed: pages that show it load it again. */
-	/** `self`: every change in it came from the listening page's own session. */
-	/** `jobs`: the jobs whose end it tells of, when nothing else is in it. */
+	/**
+	 * Data of these refresh scopes changed: pages that show it load it again.
+	 * `self`: every change in it came from the listening page's own session.
+	 * `jobs`: the jobs whose end it tells of, when nothing else is in it.
+	 */
 	| { type: 'scopes'; scopes: RefreshScope[]; self: boolean; jobs?: string[] };
 
 const unitEvent = z.object({

@@ -4,7 +4,13 @@ import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
-import { applyPatch, rotatePassword, updateDatabase } from '#lib/server/databases/changes.js';
+import {
+	applyPatch,
+	rotatePassword,
+	settleOnceUp,
+	settlePending,
+	updateDatabase
+} from '#lib/server/databases/changes.js';
 import { connectionInfo } from '#lib/server/databases/connection.js';
 import {
 	createDatabase,
@@ -55,6 +61,17 @@ export function ownDatabase(id: string | undefined): DatabaseRow {
 	const row = id ? getDatabase(id) : undefined;
 	if (!row) redirect(303, localizeHref('/databases'));
 	return row;
+}
+
+/**
+ * The same for work that signs in: a change that was cut is settled first, or it would sign in with
+ * the names or the password of before.
+ */
+async function settledDatabase(id: string): Promise<DatabaseRow> {
+	const row = ownDatabase(id);
+	return row.pending
+		? withDatabase(id, () => settlePending(row)).catch(() => ownDatabase(id))
+		: row;
 }
 
 const fieldMessage: Record<string, () => string> = {
@@ -132,7 +149,10 @@ export async function controlAction(event: RequestEvent): Promise<Outcome> {
 		withDatabase(row.id, async () => {
 			await containerAction(row.containerName, action);
 		})
-	).then((o) => ({ ...o, kind: action }));
+	).then((o) => {
+		if (o.ok && action !== 'stop') void settleOnceUp(row.id);
+		return { ...o, kind: action };
+	});
 }
 
 export async function upgradeAction(event: RequestEvent): Promise<Outcome> {
@@ -335,7 +355,7 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		return invalid('update', m.db_error_invalid(), fe);
 	}
 	const f = parsed.data;
-	const row = ownDatabase(f.id);
+	const row = await settledDatabase(f.id);
 	const { hasUsers, renamesDatabase } = ENGINES[row.engine];
 	if (hasUsers && !renamesDatabase && f.dbName !== undefined && f.dbName !== row.dbName)
 		return invalid('update', m.db_error_invalid(), { dbName: m.db_error_dbname_fixed() });
@@ -387,7 +407,7 @@ export async function passwordAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
 	if (!parsed.data) return invalid('password', m.db_error_invalid());
-	const row = ownDatabase(parsed.data.id);
+	const row = await settledDatabase(parsed.data.id);
 	if (runningJob(updateJobKind(row.id)) || runningJob(passwordJobKind(row.id)))
 		return invalid('password', m.db_error_update_running());
 	return startAudited(

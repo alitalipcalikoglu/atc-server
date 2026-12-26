@@ -252,9 +252,9 @@ export const deploy = sqliteTable(
 		actor: text('actor').notNull(),
 		startedAt: text('started_at').notNull(),
 		finishedAt: text('finished_at'),
-		/** Release directory produced by this deploy. */
 		/** The app's root folder when this release was made: a later change does not move old releases. */
 		rootDir: text('root_dir').notNull().default(''),
+		/** Release directory produced by this deploy. */
 		releaseDir: text('release_dir'),
 		commit: text('commit'),
 		ref: text('ref'),
@@ -566,7 +566,7 @@ export const database = sqliteTable('database', {
 	/**
 	 * What a change under way turns the database into, written before the first step and cleared
 	 * with the last: `{ passwordEnc?, dbName?, dbUser? }` as JSON. A panel that stopped in between
-	 * finds here the password or the names the server may already have (databases.ts).
+	 * finds here the password or the names the server may already have (databases/changes.ts).
 	 */
 	pending: text('pending'),
 	/** Memory limit of the container in MiB; null = none. */

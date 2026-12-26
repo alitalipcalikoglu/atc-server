@@ -15,6 +15,7 @@ import {
 	checkGlossary,
 	checkGlossaryDoc,
 	checkOpTable,
+	checkLostDocs,
 	checkRecordKey,
 	checkDangerDirect,
 	checkUnnamedField,
@@ -845,6 +846,14 @@ describe('checkSource() unit cases', () => {
 			'src/lib/files.spec.ts'
 		])
 			assert.deepEqual(rules(server, value), []);
+	});
+
+	test('lost-doc: a doc comment stands over what it describes', () => {
+		const lines = (text) => checkLostDocs('src/lib/a.ts', text).map((f) => f.line);
+		assert.deepEqual(lines('const x = 1;\n/** One. */\n/** Two. */\nconst y = 2;\n'), [2]);
+		assert.deepEqual(lines('/**\n * One.\n */\n\n/** Two. */\nconst y = 2;\n'), [1]);
+		assert.deepEqual(lines('/** One. */\nconst x = 1;\n/** Two. */\nconst y = 2;\n'), []);
+		assert.deepEqual(lines('/** @typedef {number} N */\n/** Two. */\nconst y = 2;\n'), []);
 	});
 
 	// audit 2026-12-23: the usage chart stayed on the app that was open before

@@ -33,6 +33,7 @@ import {
 	updateDatabase,
 	applyPatch,
 	rotatePassword,
+	settleOnceUp,
 	settlePendingDatabases
 } from '#lib/server/databases/changes.js';
 import { restoreToNewDatabase } from '#lib/server/databases/load.js';
@@ -901,6 +902,12 @@ describe('a change of names or of the password that is cut', () => {
 		pg.state.user = 'somebody_else';
 		expect(await settlePendingDatabases({ db, agent: pg.agent })).toBe(0);
 		expect(getDatabase(row.id, db)!.pending).toBe(cut.pending);
+		// quality review 2026-12-26: it was asked again at the panel's next start only. Started by
+		// hand it answers after a while
+		setTimeout(() => (pg.state.user = row.dbUser!), 30);
+		await settleOnceUp(row.id, { db, agent: pg.agent, pauseMs: 10, tries: 100 });
+		expect(getDatabase(row.id, db)!.pending).toBeNull();
+		expect(secretsOf(getDatabase(row.id, db)!).password).toBe(pg.state.password);
 	});
 });
 

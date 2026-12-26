@@ -123,3 +123,11 @@ export const endpointProblemText: Record<EndpointProblem, () => string> = {
 	private: m.vpn_endpoint_private,
 	unresolved: m.vpn_endpoint_unresolved
 };
+
+const PORT_TARGET = /^(\d{1,5})\/(tcp|udp)$/;
+/** A port rule's target, `8080/tcp`, in its two parts; null for anything else. */
+export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp' } | null {
+	const m = PORT_TARGET.exec(t);
+	const port = Number(m?.[1]);
+	return m && port >= 1 && port <= 65535 ? { port, proto: m[2] as 'tcp' | 'udp' } : null;
+}

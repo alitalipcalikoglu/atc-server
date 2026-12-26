@@ -295,9 +295,9 @@ defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
 	});
 });
 
-/** Test hook: whether the session's pty is held back for a lagging reader. */
 /** How many terminals are open, watched or not. */
 export const terminalCount = (): number => sessions.size;
+/** Test hook: whether the session's pty is held back for a lagging reader. */
 export const terminalPaused = (id: string): boolean => sessions.get(id)?.paused ?? false;
 
 defineOp('terminal.input', ({ id, data }) => {

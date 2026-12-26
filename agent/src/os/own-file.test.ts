@@ -1,8 +1,9 @@
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile, lstat } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { rewriteOwnFile } from './own-file.ts';
+import { readOwnFile, rewriteOwnFile } from './own-file.ts';
 
 const me = { uid: process.getuid!(), gid: process.getgid!() };
 let home: string;
@@ -53,5 +54,28 @@ describe('rewriteOwnFile', () => {
 			})
 		).rejects.toThrow('already there');
 		expect(await readFile(`${home}/.ssh/authorized_keys`, 'utf8')).toBe('one\n');
+	});
+});
+
+// quality review 2026-12-26: root read the key files of every account by name
+describe('readOwnFile', () => {
+	const file = () => `${home}/authorized_keys`;
+	it("reads the account's file, through a link as well, and nothing where there is none", async () => {
+		expect(await readOwnFile(file(), me.uid)).toBe('');
+		await writeFile(`${home}/dotfiles`, 'one\n');
+		await symlink(`${home}/dotfiles`, file());
+		expect(await readOwnFile(file(), me.uid)).toBe('one\n');
+	});
+
+	it('does not wait at a pipe, and takes no file of somebody else or without an end', async () => {
+		execFileSync('mkfifo', [file()]);
+		expect(await readOwnFile(file(), me.uid)).toBe('');
+		await rm(file());
+		await symlink('/dev/zero', file());
+		expect(await readOwnFile(file(), me.uid)).toBe('');
+		await rm(file());
+		await writeFile(file(), 'one\n');
+		// the SSH server takes a file of root's as well, but of no third account
+		expect(await readOwnFile(file(), me.uid + 1)).toBe(me.uid === 0 ? 'one\n' : '');
 	});
 });

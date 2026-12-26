@@ -13,7 +13,8 @@ import { deploy, deployRecovery } from '#lib/server/db/schema.js';
 import { neverGood } from '#lib/server/apps/deploy-release.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
-import { follow } from '#lib/server/platform/jobs.js';
+import { isBusy } from '#lib/server/platform/busy.js';
+import { follow, JobConflictError } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
@@ -160,8 +161,12 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 		});
 		await follow(job, () => undefined);
 	} catch (err) {
-		// the agent left in the middle: its answer says nothing about the app
-		if (!(await reachable(a, `${row.dir}/current`))) {
+		// no place for the work yet, or the agent left in the middle: neither says anything of the app
+		if (
+			isBusy(err) ||
+			err instanceof JobConflictError ||
+			!(await reachable(a, `${row.dir}/current`))
+		) {
 			set({ state: 'waiting' });
 			return false;
 		}

@@ -19,6 +19,7 @@
 		DEPLOY_LOGS_WHOLE,
 		RECORD_KINDS,
 		RECORD_LIMITS,
+		type LogField,
 		type LogKind,
 		type NightlyJob,
 		type RecordKind
@@ -98,14 +99,14 @@
 		docker: m.maintenance_log_docker,
 		journal: m.maintenance_log_journal
 	};
-	const logFieldLabels: Record<string, () => string> = {
+	const logFieldLabels: Record<LogField, () => string> = {
 		appLogsMaxMb: m.maintenance_field_app_logs_max,
 		appLogsKeep: m.maintenance_field_app_logs_keep,
 		dockerLogsMaxMb: m.maintenance_field_docker_logs_max,
 		journalDays: m.maintenance_field_journal_days,
 		journalMaxMb: m.maintenance_field_journal_max
 	};
-	const logFieldHelps: Record<string, () => string> = {
+	const logFieldHelps: Record<LogField, () => string> = {
 		appLogsMaxMb: m.maintenance_help_app_logs_max,
 		appLogsKeep: m.maintenance_help_app_logs_keep,
 		dockerLogsMaxMb: m.maintenance_help_docker_logs_max,

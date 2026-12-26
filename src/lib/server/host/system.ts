@@ -180,7 +180,7 @@ const AGENT_BACK_MS = 120_000;
 const MAX_LOST_CALLS = 20;
 /** The call ended because the connection did, not because the agent said anything about the work. */
 const lostCall = (err: unknown): boolean =>
-	err instanceof AgentError && err.code === 'internal' && /connection closed/.test(err.message);
+	err instanceof AgentError && (err.detail as { lost?: unknown } | null)?.lost === true;
 
 type UpgradeDeps = {
 	call?: typeof agent.call;

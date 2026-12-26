@@ -38,9 +38,13 @@ export function streamOp<N extends OpName>(
 		};
 		sock.once('connect', () => sock.write(JSON.stringify({ id, op, params }) + '\n'));
 		sock.on('error', (e) =>
-			fail(new AgentError('internal', `agent socket unavailable: ${e.message}`))
+			fail(
+				new AgentError('internal', `agent socket unavailable: ${e.message}`, { unreachable: true })
+			)
 		);
-		sock.on('close', () => fail(new AgentError('internal', 'agent connection closed')));
+		sock.on('close', () =>
+			fail(new AgentError('internal', 'agent connection closed', { unreachable: true, lost: true }))
+		);
 		const onLine = (line: string): void => {
 			let frame;
 			try {

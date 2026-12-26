@@ -29,7 +29,7 @@ function agentOf(script: ((say: (line: string) => void) => unknown)[]) {
 	return { call, calls };
 }
 const closed = () => {
-	throw new AgentError('internal', 'agent connection closed');
+	throw new AgentError('internal', 'agent connection closed', { unreachable: true, lost: true });
 };
 const done = { ok: true as const, upgraded: 2, rebootRequired: false };
 

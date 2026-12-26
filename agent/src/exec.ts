@@ -171,6 +171,9 @@ export function exec(
 /** After SIGTERM a command has this long to end, then it is killed; then it is let go. */
 export const EXEC_KILL_GRACE_MS = 5000;
 
+/** The longest piece `execLines` holds while it waits for the end of a line. */
+export const LINE_MAX = 1024 * 1024;
+
 /**
  * Runs a long command line by line; resolves with the exit code, also after a timeout or an abort.
  * `onLine` returning false ends the command (it has said enough). `separator` `\0` reads records a
@@ -179,9 +182,6 @@ export const EXEC_KILL_GRACE_MS = 5000;
  * SIGTERM, SIGKILL after EXEC_KILL_GRACE_MS, and after as long again the promise resolves with -1
  * whatever the process does (one stuck in the kernel on a dead disk cannot be killed).
  */
-/** The longest piece `execLines` holds while it waits for the end of a line. */
-export const LINE_MAX = 1024 * 1024;
-
 export function execLines(
 	cmd: string,
 	args: readonly string[],

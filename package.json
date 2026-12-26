@@ -1,6 +1,6 @@
 {
 	"name": "atc-server",
-	"version": "1.68.14",
+	"version": "1.68.15",
 	"license": "MIT",
 	"private": true,
 	"type": "module",

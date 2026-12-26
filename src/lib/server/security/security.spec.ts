@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	addFirewallRule,
 	addKey,
+	createShellUser,
 	firewallStatus,
 	listShellUsers,
 	securityFindings,
@@ -198,4 +199,25 @@ describe('security adapter', () => {
 			'panel_plain_http'
 		);
 	});
+});
+
+// quality review 2026-12-26: an account whose password could not be set stayed, without one, and
+// the second try was told that the name is taken
+it('a new account that cannot be finished is taken back', async () => {
+	const calls: string[] = [];
+	const refuses = (op: string) => ({
+		call: ((name: string) => {
+			calls.push(name);
+			return name === op ? Promise.reject(new Error('no')) : Promise.resolve({ ok: true });
+		}) as never
+	});
+	const user = { name: 'new', password: 'a-long-password', sudo: true };
+	await expect(createShellUser(user, { agent: refuses('users.setPassword') })).rejects.toThrow(
+		'no'
+	);
+	expect(calls).toEqual(['users.create', 'users.setPassword', 'users.delete']);
+	calls.length = 0;
+	// a name that is taken is somebody else's account
+	await expect(createShellUser(user, { agent: refuses('users.create') })).rejects.toThrow('no');
+	expect(calls).toEqual(['users.create']);
 });

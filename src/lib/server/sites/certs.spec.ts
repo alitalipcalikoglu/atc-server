@@ -1,14 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 
-const state = vi.hoisted(() => ({ db: null as ReturnType<typeof createDb> | null, applied: 0 }));
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	applied: 0,
+	refuse: false,
+	later: 0
+}));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
 }));
 vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
 	...(await importActual<typeof import('./sites.js')>()),
-	applyCaddy: () => Promise.resolve(void state.applied++)
+	applyCaddy: () => {
+		state.applied++;
+		return state.refuse ? Promise.reject(new Error('caddy is away')) : Promise.resolve();
+	},
+	caddyLater: () => void state.later++
 }));
 
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -66,6 +75,18 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getJob(job.id)!.status).toBe('failed');
 		expect(getSite(refused.id, state.db!)!.tls).toBe('none');
 		expect(state.applied).toBe(1);
+
+		// quality review 2026-12-26: a load that failed here hid why the certificate was refused, and
+		// Caddy went on asking for one
+		state.refuse = true;
+		const unloaded = firstCerts(site('Unloaded', 'unloaded.test'), {
+			certs: none,
+			ask: () => Promise.reject(new AgentError('exec_failed', 'no new certificate: rateLimited'))
+		});
+		await settled(unloaded.id, 5000);
+		expect(getJob(unloaded.id)!.error).toContain('rateLimited');
+		expect(state.later).toBe(1);
+		Object.assign(state, { refuse: false, applied: 1 });
 
 		const busy = site('Busy', 'busy.test');
 		const other = firstCerts(busy, {

@@ -158,7 +158,6 @@ export function newerVersion(a: string, b: string): boolean {
 
 export type StoreSource = 'builtin' | 'custom';
 
-/** What the store page shows about a template. */
 /**
  * What a compose file asks of the server that an admin should see before installing it. `blocked`:
  * the agent refuses the file because of it (root-equivalent); the others are allowed but worth
@@ -193,6 +192,7 @@ export type ComposeFinding = {
 	blocked: boolean;
 };
 
+/** What the store page shows about a template. */
 export type StoreItem = {
 	/** Unique across sources: `<source>/<id>`. */
 	ref: string;

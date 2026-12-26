@@ -15,13 +15,6 @@ export type WatchLoop = {
 	stop: () => void;
 };
 
-/**
- * `look` answers how many things it found to watch. The loop ends itself after `idleRounds` looks
- * in a row that found none: not after the first, because what it watches may still be coming up
- * (pm2 brings the apps back a while after the agent started). A look that fails says nothing about
- * what there is to watch: the loop goes on, slower each time up to `maxEveryMs`, and at the usual
- * pace again after the first look that works.
- */
 /** The loop that holds the memory limits of hosted apps (ops/pm2.ts). */
 export const LIMITS_LOOP = 'pm2-limits';
 const named = new Map<string, WatchLoop>();
@@ -31,6 +24,13 @@ const named = new Map<string, WatchLoop>();
  */
 export const loopArmed = (name: string): boolean => named.get(name)?.armed() ?? false;
 
+/**
+ * `look` answers how many things it found to watch. The loop ends itself after `idleRounds` looks
+ * in a row that found none: not after the first, because what it watches may still be coming up
+ * (pm2 brings the apps back a while after the agent started). A look that fails says nothing about
+ * what there is to watch: the loop goes on, slower each time up to `maxEveryMs`, and at the usual
+ * pace again after the first look that works.
+ */
 export function watchLoop(options: {
 	/** Under which `loopArmed` finds it. */
 	name?: string;

@@ -686,7 +686,7 @@ defineOp('fs.download', async ({ path, offset, length }, ctx: OpContext) => {
 		const range =
 			length === undefined ? { start: offset } : { start: offset, end: offset + length - 1 };
 		for await (const chunk of createReadStream(path, { ...range, highWaterMark: CHUNK })) {
-			if (ctx.signal.aborted) throw new AgentError('internal', 'download cancelled');
+			if (ctx.signal.aborted) throw new AgentError('cancelled', 'download cancelled');
 			const buf = chunk as Buffer;
 			hash.update(buf);
 			sent += buf.length;

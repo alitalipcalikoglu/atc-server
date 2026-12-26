@@ -2,7 +2,7 @@
 // when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
+import { keyedTurns } from '#lib/server/platform/turns.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { audit } from '#lib/server/platform/audit.js';
@@ -71,12 +71,7 @@ const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
  * the second's change was gone, or the refused rule stayed inside what the second had read
  * (audit 2026-12-23).
  */
-const ruleTurns = new Map<string, ReturnType<typeof oneAtATime>>();
-function ruleTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
-	const turn = ruleTurns.get(id) ?? oneAtATime();
-	ruleTurns.set(id, turn);
-	return turn(work);
-}
+const ruleTurns = keyedTurns();
 
 /** Saves the changed rules, loads Caddy, puts the old rules back when Caddy refuses. */
 function apply(
@@ -86,7 +81,7 @@ function apply(
 	detail?: Record<string, unknown>
 ): Promise<Outcome> {
 	requireSudo(event);
-	return ruleTurn(event.params.id ?? '', () => applyNow(event, kind, change, detail));
+	return ruleTurns.inTurn(event.params.id ?? '', () => applyNow(event, kind, change, detail));
 }
 
 async function applyNow(
@@ -117,6 +112,28 @@ async function applyNow(
 	return { kind, ok: true };
 }
 
+async function resetNow(event: RequestEvent): Promise<Outcome> {
+	const row = getSite(event.params.id ?? '');
+	if (!row) return fail('reset');
+	if (readSiteRules(row) !== null)
+		return { kind: 'reset', ok: false, error: m.siterules_reset_readable() };
+	const actor = signedIn(event).username;
+	const kept = row.rules;
+	saveSiteRules(row.id, EMPTY_RULES);
+	try {
+		await applyCaddy();
+	} catch (err) {
+		// as it was: still closed, and still there to be looked at
+		putRulesBack(row.id, kept);
+		caddyAfterUndo(err);
+		const error = errMessage(err);
+		audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
+		return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };
+	}
+	audit(actor, 'sites.rules.reset', row.id, undefined, event.getClientAddress());
+	return { kind: 'reset', ok: true };
+}
+
 export function siteRulesActions() {
 	return {
 		/**
@@ -126,25 +143,8 @@ export function siteRulesActions() {
 		rulesReset: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const parsed = await parseForm(event.request, z.object({}).strict());
-			const row = getSite(event.params.id ?? '');
-			if (!parsed.data || !row) return fail('reset');
-			if (readSiteRules(row) !== null)
-				return { kind: 'reset', ok: false, error: m.siterules_reset_readable() };
-			const actor = signedIn(event).username;
-			const kept = row.rules;
-			saveSiteRules(row.id, EMPTY_RULES);
-			try {
-				await applyCaddy();
-			} catch (err) {
-				// as it was: still closed, and still there to be looked at
-				putRulesBack(row.id, kept);
-				caddyAfterUndo(err);
-				const error = errMessage(err);
-				audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
-				return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };
-			}
-			audit(actor, 'sites.rules.reset', row.id, undefined, event.getClientAddress());
-			return { kind: 'reset', ok: true };
+			if (!parsed.data) return fail('reset');
+			return ruleTurns.inTurn(event.params.id ?? '', () => resetNow(event));
 		},
 
 		rulesRedirects: async (event: RequestEvent): Promise<Outcome> => {

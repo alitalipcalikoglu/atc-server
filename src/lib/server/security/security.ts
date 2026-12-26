@@ -3,6 +3,7 @@
 // in-process fake (security-fake.ts) under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
 import { agentOr } from '#lib/server/agent/checked.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
+import { log } from '#lib/server/log.js';
 import type { SecurityFindingCode } from '#lib/security.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import type { FirewallRule, OpParams, OpResult, SshConfig } from '#lib/shared/agent/ops.js';
@@ -123,8 +124,16 @@ export async function createShellUser(
 		shell: '/bin/bash',
 		system: false
 	});
-	await a.call('users.setPassword', { name: input.name, password: input.password });
-	if (input.sudo) await a.call('users.setSudo', { name: input.name, sudo: true });
+	try {
+		await a.call('users.setPassword', { name: input.name, password: input.password });
+		if (input.sudo) await a.call('users.setSudo', { name: input.name, sudo: true });
+	} catch (err) {
+		// a half-made account nobody can sign in to would only hold the name: tried again, it was taken
+		await deleteShellUser(input.name, true, d).catch((e: unknown) =>
+			log.warn({ err: e, user: input.name }, 'half-made account not removed')
+		);
+		throw err;
+	}
 }
 
 /** How long the removal of an account with its folder is waited for. */

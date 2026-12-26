@@ -155,10 +155,6 @@ export function liveReleases(db: Db = getDb()): string[] {
 const INSPECT_PARALLEL = 4;
 
 /**
- * The stacks and containers of the panel that hold data; none without a running Docker. With
- * `only`, just that stack and its containers are inspected (a backup before a store update).
- */
-/**
  * What the files of the folders tell of. An agent that cannot say (one from before this, during
  * an update) leaves the names of the images to go by, as it was.
  */
@@ -173,6 +169,10 @@ async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
 	return new Map(answer.kinds.map((k) => [k.path, k.kind]));
 }
 
+/**
+ * The stacks and containers of the panel that hold data; none without a running Docker. With
+ * `only`, just that stack and its containers are inspected (a backup before a store update).
+ */
 export async function listDockerSources(db: Db = getDb(), only?: string): Promise<DockerSource[]> {
 	const stacks = listStacks(db).filter((s) => only === undefined || s.name === only);
 	const containers = (await listContainers(true)).filter((c) =>

@@ -189,6 +189,25 @@ export async function settlePendingDatabases(
 }
 
 /**
+ * After a start by hand: a change that was cut while the database was down is asked about once it
+ * answers, for a minute at most. It was asked at the panel's start only, so until then every backup
+ * and dump signed in with the password of before (quality review 2026-12-26).
+ */
+export async function settleOnceUp(
+	id: string,
+	deps: { db?: Db; agent?: AgentLike; tries?: number; pauseMs?: number } = {}
+): Promise<void> {
+	for (let left = deps.tries ?? 20; left > 0; left--) {
+		const row = getDatabase(id, deps.db ?? getDb());
+		if (!row?.pending) return;
+		// other work on the database goes first; it is asked again after it
+		const now = await withDatabase(id, () => settlePending(row, deps)).catch(() => row);
+		if (!now.pending) return;
+		await new Promise((r) => setTimeout(r, deps.pauseMs ?? 3000).unref());
+	}
+}
+
+/**
  * Applies a settings patch as a job: SQL renames inside the running container, then (when the
  * port or an identifier changed) the container is recreated on the same volume with the new
  * environment and health check, and the row is updated last.

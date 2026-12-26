@@ -156,6 +156,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `label-wrapper` | Alan etiketi elle yazılmaz. |
 | `lonely-form` | Tek anahtarlı ayar form değil, değişince uygulanan anahtardır. |
 | `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
+| `lost-doc` | Üst üste iki açıklama yorumu olmaz; yorum anlattığı şeyin üstünde durur. |
 | `multi-primary` | Bir formda ve sayfa başlığında tek ana düğme olur. |
 | `notice-literal` | Bildirim metni de çevrilen bir metindir. |
 | `one-way-open` | Pencerenin açık olup olmadığı iki yönlü bağlanır; yoksa kapanan pencere bir daha açılmaz. |
