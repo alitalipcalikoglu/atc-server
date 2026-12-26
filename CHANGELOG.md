@@ -2,7 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [1.68.10] - 2026-12-26
+## [1.68.9] - 2026-12-26
+
+### Güvenlik
+
+- **Kurulum betiği.** İndirilen arşivin içindeki sürüm, istenen sürümden farklıysa kurulmaz; imzası geçerli eski bir sürüm yenisi diye sunulamaz. “En son sürüm” kurulu olandan eskiyse de kurulmaz. Güncelleyin.
+- **Başka sunucudan gelen veritabanı dökümü.** Dökümün içine yazılmış istemci komutları (kabuk komutu çalıştıranlar da) veritabanının kapsayıcısında çalıştırılabiliyordu; artık reddedilir. Güncelleyin.
 
 ### Düzeltilenler
 
@@ -15,16 +20,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Uygulama ayarları** kaydedilirken başka sekmede değiştirilen değişkenler, adımlar ve sabitlenen Node sürümü korunur.
 - **Sürüm klasörlerini silme.** Hiçbir silme düğmesi yayındaki klasöre dokunmaz; kalan klasörün kaydı da kalır.
 - **Dağıtım sırasında düzeltilen sağlık yolu** o dağıtımda geçerli olur. Kesintisiz dağıtım son anda durdurulur ve önceki sürüm açılmazsa ziyaretçiler çalışan kopyada kalır.
-
-## [1.68.9] - 2026-12-26
-
-### Güvenlik
-
-- **Kurulum betiği.** İndirilen arşivin içindeki sürüm, istenen sürümden farklıysa kurulmaz; imzası geçerli eski bir sürüm yenisi diye sunulamaz. “En son sürüm” kurulu olandan eskiyse de kurulmaz. Güncelleyin.
-- **Başka sunucudan gelen veritabanı dökümü.** Dökümün içine yazılmış istemci komutları (kabuk komutu çalıştıranlar da) veritabanının kapsayıcısında çalıştırılabiliyordu; artık reddedilir. Güncelleyin.
-
-### Düzeltilenler
-
 - **Veritabanı yedeğini yerine yükleme.** Yedekten sonra yeni tablo açılmışsa PostgreSQL yedeği yüklenmiyor, MariaDB'de yeni tablolar kalıyordu. Yedek artık veritabanının yerine geçer. Yarıda kesilmiş dosya yüklenmiş sayılmaz; başka sunucudan gelen döküm, farklı veritabanı adı ve kullanıcılarla da bu veritabanına yüklenir. Yüklediğiniz dosyalardan önce mevcut verinin yedeği alınır.
 - **PostgreSQL bağlantı sınaması.** Yanlış parolayla da başarılı görünüyordu; artık parolayı gerçekten sınar. Durmuş bir veritabanının parolası değiştirilmez, önce başlatmanız istenir.
 - **Joker sertifikaların yenilenmesi.** İlk iki sertifika aynı anda istenmişse sonraki yenilemeler sürekli reddedilebiliyordu; bu durumdaki sunucular güncellemeyle düzelir.

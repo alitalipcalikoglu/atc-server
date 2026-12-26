@@ -89,7 +89,14 @@ async function windowFaults(page: Page, url: string, touch: boolean): Promise<st
 }
 
 async function violations(page: Page, where: string): Promise<string[]> {
-	const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+	const look = () => new AxeBuilder({ page }).withTags(TAGS).analyze();
+	let result = await look();
+	// A button that is enabled while axe looks is measured half way through its colours: what is
+	// found counts when it is still there once nothing moves any more.
+	if (result.violations.some((v) => FAILING.has(v.impact ?? ''))) {
+		await settled(page);
+		result = await look();
+	}
 	return result.violations.flatMap((v) => {
 		const targets = v.nodes
 			.slice(0, 4)
