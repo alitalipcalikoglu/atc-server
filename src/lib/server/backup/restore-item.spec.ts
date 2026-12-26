@@ -1246,6 +1246,11 @@ describe('an app', () => {
 		const [row] = db.select().from(deployHook).all();
 		expect(row).toMatchObject({ id: 'hook-1', targetId: 'shop', githubHookId: null });
 		expect(decryptSecret(row.secretEnc, KEY)).toBe('push-secret');
+
+		// security review 2026-12-26: turned off on an app that is there, it stays off
+		db.delete(deployHook).run();
+		await place('app', 'shop', { runners: ok });
+		expect(db.select().from(deployHook).all()).toEqual([]);
 	});
 
 	it('is the old one again when the restored one does not start', async () => {

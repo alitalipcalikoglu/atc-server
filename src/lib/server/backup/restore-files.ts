@@ -164,12 +164,13 @@ export async function putRow<T extends { id: string }>(
 /**
  * The automatic deploy of an app or a site comes back with it: the same address and secret, so a
  * webhook still set in the repository works on. The one the panel had added went when the item was
- * deleted, so it is no longer known as the panel's. An address that is there is left alone.
+ * deleted, so it is no longer known as the panel's. Only for an item that was deleted: one that is
+ * there and has no address had it turned off, and an older backup must not let its secret in again.
  */
 async function putHook(ctx: RestoreContext, kind: Target, id: string): Promise<void> {
 	const { archive, db, undo, emit } = ctx;
 	const saved = getHookFor(kind, id, archive.db);
-	if (!saved || getHookFor(kind, id, db) || getHook(saved.id, db)) return;
+	if (!saved || getHook(saved.id, db)) return;
 	db.transaction((tx) => {
 		tx.insert(deployHook)
 			.values({ ...saved, secretEnc: archive.secret(saved.secretEnc), githubHookId: null })
@@ -245,8 +246,9 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 		await provisionSite(row, a);
 	}
 	emit('-- record');
-	await putRow(undo, 'record', siteTable(db), getSite(id, db), row);
-	await putHook(ctx, 'site', id);
+	const current = getSite(id, db);
+	await putRow(undo, 'record', siteTable(db), current, row);
+	if (!current) await putHook(ctx, 'site', id);
 	await replaceDeploys(
 		ctx,
 		'site',
@@ -400,7 +402,7 @@ async function putApp(
 		current ? inAppTurn(id, () => removeProcesses(id, a)) : destroyApp(row, db, a)
 	);
 	await putRow(undo, 'record', appTable(db), current, row);
-	await putHook(ctx, 'app', id);
+	if (!current) await putHook(ctx, 'app', id);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	await replaceDeploys(ctx, 'app', id, live);
 	await provisionApp(row, a);

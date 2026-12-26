@@ -12,7 +12,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - **Yığını geri yükleme.** Hiçbir hizmetin kullanmadığı birim (kaldırılmış ya da kapalı bir hizmetinki) atlanıyor, sunucudaki kopyası da siliniyordu. Artık yedekten geri gelir. Yedekte olmayan birime dokunulmaz.
-- **Otomatik dağıtım** uygulamayla ve siteyle birlikte yedekten döner.
+- **Otomatik dağıtım**, silinmiş bir uygulama ya da siteyle birlikte yedekten döner. Duran bir uygulamada kapatılmışsa kapalı kalır.
 - **Hazırlanırken iptal edilen yedek işi** artık başlamaz. Sırasını beklerken iptal edilen öbür işlemler de başlamaz.
 - **Uzak diskin ayarı kaydedilemezse** yüklenmeyi bekleyen dosyalar silinmez.
 - **Dosya silme ve taşıma**, yolun üzerindeki bağlantıları izler: bağlantının arkasındaki bağlı disk ve korunan klasör silinmez. Birkaç dosyadan biri silinemiyorsa hiçbiri silinmez.
