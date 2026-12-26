@@ -25,7 +25,7 @@ const runs = (name: string, a: AgentLike): Promise<boolean | null> =>
 	);
 
 async function tendOne(row: AppRow, d: StandbyDeps & { db: Db }, f: typeof fetch): Promise<void> {
-	good.set(row.id, (await answersOnce(row, f)) ? (good.get(row.id) ?? 0) + 1 : 0);
+	good.set(row.id, (await answersOnce(row, f, d.agent)) ? (good.get(row.id) ?? 0) + 1 : 0);
 	const answers = (good.get(row.id) ?? 0) >= LOOKS;
 	// one that is gone helps nobody
 	if (!answers && (await runs(standbyName(row.id), d.agent)) !== false) return;

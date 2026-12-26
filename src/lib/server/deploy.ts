@@ -832,8 +832,11 @@ export async function restartCurrent(
 	if (beside) {
 		const f = deps.fetch ?? globalThis.fetch;
 		const until = Date.now() + row.healthTimeoutMs;
-		let works = row.healthPath === null || (await answersOnce(row, f));
-		while (!works && Date.now() < until) works = await answersOnce(row, f);
+		let works = await answersOnce(row, f, agent);
+		while (!works && Date.now() < until) {
+			await new Promise((r) => setTimeout(r, 200));
+			works = await answersOnce(row, f, agent);
+		}
 		if (works) await endStandby(row.id, { ...standbyDefaults, ...deps, agent }, emit);
 		else throw new Error('the app does not answer; the visitors stay with the stand-in');
 	}
@@ -1191,7 +1194,7 @@ export async function runDeploy(
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
-	const { isRunning, verifyStarted, checkHealth } = releaseChecks(row, d, emit);
+	const { isRunning, verifyStarted, verifyListener, checkHealth } = releaseChecks(row, d, emit);
 
 	const ctx: StepContext = { row, opts, d, emit, runSteps, nodeBin, baseEnv };
 	let status: DeployOutcome['status'] = 'ok';
@@ -1207,6 +1210,10 @@ export async function runDeploy(
 	 * and the previous release failed there (review 2026-12-26).
 	 */
 	let ownWorks = standbyPort(row.id) === undefined;
+	/** The visitors leave the stand-in for the app only, never for a program that took its port. */
+	const verifyOwn = async (): Promise<void> => {
+		if (standbyPort(row.id) !== undefined) await verifyListener(row.port);
+	};
 	let stayTold = false;
 	/** Ends the stand-in, or keeps it. True when nothing runs from the new release's folder for it. */
 	const settleStandby = async (): Promise<boolean> => {
@@ -1278,6 +1285,7 @@ export async function runDeploy(
 			await verifyStarted(started);
 			heedStop();
 			await checkHealth(started, opts.signal);
+			await verifyOwn();
 			ownWorks = true;
 			heedStop();
 		}
@@ -1330,6 +1338,7 @@ export async function runDeploy(
 					// "rolled back" means the previous release answers again
 					await verifyStarted(started);
 					await checkHealth(started);
+					await verifyOwn();
 					ownWorks = true;
 				} else {
 					emit('-- it was stopped before the deploy and stays stopped');

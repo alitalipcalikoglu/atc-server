@@ -1471,6 +1471,30 @@ describe('a deploy without a gap', () => {
 			expect(keptStandbys(s.db)).toEqual({});
 		});
 
+		// regression: a program that took the port and answered 200 there would have got the visitors
+		it('does not go to another program that answers on the port of the app', async () => {
+			const s = await dead();
+			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
+			s.agent.call = ((op: string, ...a: unknown[]) =>
+				op === 'net.listener'
+					? Promise.resolve({ users: ['app-other'] })
+					: call(op, ...a)) as never;
+			s.own.fetch = okFetch;
+			for (let i = 0; i < 3; i++) await tend(s);
+			expect(standbyPort('shop')).toBe(3999);
+			const out = await s.run({ fetch: s.f });
+			expect(out.status).toBe('failed');
+			expect(out.error).toContain('answered by a program of app-other');
+			s.db.update(app).set({ healthTimeoutMs: 1000 }).run();
+			const again = { agent: s.agent, db: s.db, fetch: s.f, nodeExec: '/opt/node' };
+			await expect(restartCurrent(getApp('shop', s.db)!, again)).rejects.toThrow('visitors stay');
+			expect(standbyPort('shop')).toBe(3999);
+			s.agent.call = call as never;
+			await tend(s);
+			await tend(s);
+			expect(standbyPort('shop')).toBeUndefined();
+		});
+
 		it('is remembered by a panel that starts anew', async () => {
 			const s = await dead();
 			await routeApp('shop', null, () => Promise.resolve());

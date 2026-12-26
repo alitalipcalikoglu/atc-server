@@ -1,4 +1,5 @@
 // Whether a release works once it is started: its processes stay up, its address answers.
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
 import { ownsProcess, type AppRow } from '#lib/server/apps.js';
 import { app } from '#lib/server/db/schema.js';
@@ -37,10 +38,30 @@ export async function healthCheck(
 	return { ok: false, status, ms: Date.now() - started };
 }
 
-/** Whether the app answers on its own port now, by its health check; without one nobody can tell. */
-export const answersOnce = async (row: AppRow, f: typeof fetch): Promise<boolean> =>
-	row.healthPath !== null &&
-	(await healthCheck(row.port, row.healthPath, 1000, f, undefined, acceptedBy(row))).ok;
+/**
+ * What answers on the port is the app: another program that took it first would pass the health
+ * check in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app. A
+ * port nobody could tell the owner of is not the app's.
+ */
+export async function ownsPort(row: AppRow, a: AgentLike, port: number): Promise<void> {
+	const { users } = await a.call('net.listener', { port }, { timeoutMs: 15_000 });
+	const own = row.execMode === 'cluster' ? [row.user, 'root'] : [row.user];
+	const others = users.filter((u) => !own.includes(u));
+	if (others.length)
+		throw new Error(
+			`port ${port} is answered by a program of ${others.join(', ')}, not by the app`
+		);
+	if (users.length === 0) throw new Error(`no program listens on port ${port} any more`);
+}
+
+/** Whether the app itself, and no other program, answers on its own port now; healthy if it says so. */
+export const answersOnce = async (row: AppRow, f: typeof fetch, a: AgentLike): Promise<boolean> =>
+	(row.healthPath === null ||
+		(await healthCheck(row.port, row.healthPath, 1000, f, undefined, acceptedBy(row))).ok) &&
+	ownsPort(row, a, row.port).then(
+		() => true,
+		() => false
+	);
 
 const acceptedBy = (row: AppRow) =>
 	parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
@@ -123,21 +144,7 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 		emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
 	};
 
-	/**
-	 * What answered on the port is the app: another program that took it first would pass the check
-	 * in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app. A
-	 * port nobody could tell the owner of is not the app's.
-	 */
-	const verifyListener = async (port: number): Promise<void> => {
-		const { users } = await d.agent.call('net.listener', { port }, { timeoutMs: 15_000 });
-		const own = row.execMode === 'cluster' ? [row.user, 'root'] : [row.user];
-		const others = users.filter((u) => !own.includes(u));
-		if (others.length)
-			throw new Error(
-				`port ${port} is answered by a program of ${others.join(', ')}, not by the app`
-			);
-		if (users.length === 0) throw new Error(`no program listens on port ${port} any more`);
-	};
+	const verifyListener = (port: number): Promise<void> => ownsPort(row, d.agent, port);
 
 	return { isRunning, verifyStarted, verifyListener, checkHealth };
 }
