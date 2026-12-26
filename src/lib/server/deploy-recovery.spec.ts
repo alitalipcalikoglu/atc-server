@@ -43,7 +43,7 @@ const agentWith = (answer: () => Promise<unknown>) => {
 	return { agent, calls };
 };
 const up = () => Promise.resolve({});
-const down = () => Promise.reject(new AgentError('unavailable' as never, 'agent down'));
+const down = () => Promise.reject(new AgentError('unavailable', 'agent down'));
 type Kind = (typeof deploy.$inferInsert)['kind'];
 const cut = (releaseDir: string, switched: boolean, wasRunning = true, kind: Kind = 'git') =>
 	db
