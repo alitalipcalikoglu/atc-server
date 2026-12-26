@@ -39,15 +39,25 @@ END $clear$;`;
  * closing line. No single quote in here: it stands in some.
  */
 const PG_AWK = String.raw`
+# a command of psql itself; the only one a dump needs outside the restriction
+function open(line) {
+	if (lock != "") print "\\unrestrict " lock
+	print line
+	if (lock != "") print "\\restrict " lock
+}
 function known(r) { gsub(/[";]/, "", r); return r == "PUBLIC" || (r in role) }
 BEGIN {
 	n = split(ENVIRON["roles"], names, "\n")
 	for (i = 1; i <= n; i++) role[names[i]] = 1
+	if (lock != "") print "\\restrict " lock
 	if (own == "") print "BEGIN;"
 }
 # rows are left as they are
 copy { print; if ($0 == "\\.") copy = 0; next }
 /^COPY .* FROM stdin;/ { copy = 1; print; next }
+# the dump brings a lock of its own: one inside another is refused
+lock != "" && /^\\(un)?restrict [A-Za-z0-9]+$/ { next }
+own != "" && /^\\connect (-reuse-previous=on )?("[^"\\\x60]*"|[A-Za-z0-9_.-]+)$/ { open($0); next }
 /^-- PostgreSQL database cluster dump complete/ { if (own != "") whole = 1 }
 /^-- PostgreSQL database dump complete/ { if (own == "") whole = 1 }
 own == "" && !dump && /^-- PostgreSQL database dump/ { dump = 1; clean = 1; print; print ENVIRON["clear"]; next }
@@ -73,6 +83,7 @@ own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }
 END {
 	if (copy) print "\\."
 	print ";"
+	if (lock != "") print "\\unrestrict " lock
 	if ((dump || need != "") && !whole)
 		print "DO $cut$ BEGIN RAISE EXCEPTION $m$this dump is cut off: its closing line is missing$m$; END $cut$;"
 	else {
@@ -91,15 +102,22 @@ export const PG_LOAD = [
 	'u=$1; d=$2; export LC_ALL=C clear="$3"',
 	"head=$(dd bs=1 count=64 2>/dev/null | od -v -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
 	'whole() { printf "$head"; cat; }',
-	'roles=$(psql -U "$u" -d "$d" -At -c "select rolname from pg_roles" </dev/null) || exit 1; export roles',
+	'roles=$(psql -U "$u" -d postgres -At -c "select rolname from pg_roles" </dev/null) || exit 1; export roles',
+	// A dump is SQL, but psql also obeys lines of its own in it, a shell command among them, and a file
+	// from another server says what its maker wanted (CVE-2025-8714): these are refused under a lock
+	// only this load knows. An older psql has none.
+	"export lock=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \\n')",
+	'printf "%s\\n" "\\\\restrict $lock" "\\\\unrestrict $lock" | psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null 2>&1 || lock=',
 	// all or nothing: without one transaction a load that ends half way (the connection, the disk,
 	// the panel) leaves some tables dropped and some loaded (audit 2026-12-23)
-	`sql() { awk -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
+	`sql() { awk -v lock="$lock" -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
 	'load() { [ "$(psql -q -v ON_ERROR_STOP=1 -o /dev/null -U "$u" -d "$1")" = ' + LOADED + ' ]; }',
+	// gone after a dump of a whole server that ended half way: that one drops it first
+	'there() { [ -n "$(psql -U "$u" -d postgres -Atc "select 1 from pg_database where datname = \'$d\'" </dev/null)" ] || createdb -U "$u" "$d"; }',
 	'case "$(printf "$head" | tr -d "\\000")" in',
-	'PGDMP*) whole | pg_restore --no-owner -f - | sql "" need | load "$d" ;;',
+	'PGDMP*) there && whole | pg_restore --no-owner -f - | sql "" need | load "$d" ;;',
 	'*"database cluster dump"*) whole | sql own need | load postgres ;;',
-	'*) whole | sql "" "" | load "$d" ;;',
+	'*) there && whole | sql "" "" | load "$d" ;;',
 	'esac'
 ].join('\n');
 export const pgLoadCommand = (user: string, database: string): string[] => [
@@ -150,5 +168,8 @@ export const MARIA_LOAD = [
 	// as it was made: a new one gets what the server gives by default
 	"kind=$(mariadb -uroot -N -B -e \"select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'\" </dev/null) || exit 1",
 	'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
-	`[ "$(awk -v d="$d" '${MARIA_AWK}' | mariadb -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
+	// the client obeys lines of its own in the file too, a shell command among them; an older one has
+	// no way to refuse them
+	'safe=$(mariadb --help 2>/dev/null | grep -o -m 1 -e --sandbox)',
+	`[ "$(awk -v d="$d" '${MARIA_AWK}' | mariadb $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
 ].join('\n');

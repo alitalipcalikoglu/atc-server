@@ -128,10 +128,13 @@ describe('managed databases', () => {
 			writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 		tool('pg_restore', 'cat >/dev/null; cat "$DIR/plain"');
 		// asked for the roles, or given the load: it answers as a server that took everything
-		tool('psql', 'case "$*" in *pg_roles*) echo app;; *) cat >"$DIR/in"; echo "$ANSWER";; esac');
+		tool(
+			'psql',
+			'case "$*" in *pg_roles*) echo app;; *pg_database*) echo 1;; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
+		);
 		tool(
 			'mariadb',
-			'case "$*" in *-e*) echo "CHARACTER SET utf8mb4";; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
+			'case "$*" in *--help*) echo " --sandbox";; *-e*) echo "CHARACTER SET utf8mb4";; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
 		);
 		const run = (cmd: string[], input: string, answer = 'atc-loaded') => {
 			const r = spawnSync(cmd[0], cmd.slice(1), {
@@ -139,7 +142,14 @@ describe('managed databases', () => {
 				env: { PATH: `${dir}:/usr/bin:/bin`, DIR: dir, ANSWER: answer },
 				encoding: 'utf8'
 			});
-			return { ok: r.status === 0, sql: readFileSync(join(dir, 'in'), 'utf8'), said: r.stderr };
+			return {
+				ok: r.status === 0,
+				sql: readFileSync(join(dir, 'in'), 'utf8').replaceAll(
+					/restrict [0-9a-f]{32}$/gm,
+					'restrict KEY'
+				),
+				said: r.stderr
+			};
 		};
 		const load = (input: string, answer?: string) =>
 			run(['sh', '-c', PG_LOAD, 'load', 'app', 'shop', '-- CLEARED'], input, answer);
@@ -154,7 +164,7 @@ describe('managed databases', () => {
 			);
 			expect(ok).toBe(true);
 			expect(sql).toBe(
-				`BEGIN;\n--\n-- PostgreSQL database dump\n-- CLEARED\n--\nCREATE SCHEMA IF NOT EXISTS public;\n${rows}GRANT SELECT ON TABLE public.t TO app;\n${END};\nCOMMIT;\n\\echo atc-loaded\n`
+				`\\restrict KEY\nBEGIN;\n--\n-- PostgreSQL database dump\n-- CLEARED\n--\nCREATE SCHEMA IF NOT EXISTS public;\n${rows}GRANT SELECT ON TABLE public.t TO app;\n${END};\n\\unrestrict KEY\nCOMMIT;\n\\echo atc-loaded\n`
 			);
 		});
 
@@ -170,7 +180,7 @@ describe('managed databases', () => {
 
 		it('leaves a few statements of one’s own as they are', () => {
 			expect(load(`${rows}DROP TABLE x;\n`).sql).toBe(
-				`BEGIN;\n${rows}DROP TABLE x;\n;\nCOMMIT;\n\\echo atc-loaded\n`
+				`\\restrict KEY\nBEGIN;\n${rows}DROP TABLE x;\n;\n\\unrestrict KEY\nCOMMIT;\n\\echo atc-loaded\n`
 			);
 		});
 

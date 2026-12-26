@@ -462,4 +462,6 @@ test('install.sh refuses an archive of another version than the one it asked for
 	// a file given by hand has no name to compare with
 	assert.equal(run('1.2.3', null).stdout, 'on\n');
 	assert.equal(run('1.0.0', '1.2.3').status, 1);
+	// (the check against the installed one follows it)
+	assert.match(install, /\[ "\$RELEASE" = latest \] \|\| WANTED=\$RELEASE/);
 });

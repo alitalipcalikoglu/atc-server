@@ -4,7 +4,12 @@ import { secretsOf, type DatabaseRow } from '#lib/server/databases.js';
 import { docker } from './lib.js';
 
 /** A client over TCP with the app's own login, as an app connects. */
-export function sql(row: DatabaseRow, text: string, container = row.containerName, db?: string): string {
+export function sql(
+	row: DatabaseRow,
+	text: string,
+	container = row.containerName,
+	db?: string
+): string {
 	const { password } = secretsOf(row);
 	const cmd =
 		row.engine === 'postgres'

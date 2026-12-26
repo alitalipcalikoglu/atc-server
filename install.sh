@@ -257,7 +257,10 @@ else
 	sig_url=$(printf '%s' "$urls" | sed -n 3p)
 	WANTED=$(printf '%s' "$urls" | sed -n 4p)
 	log "Sürüm: $WANTED"
+	# a release asked for by its number is that one, whatever the answer calls it
+	[ "$RELEASE" = latest ] || WANTED=$RELEASE
 	WANTED=${WANTED#v}
+	[ -n "$WANTED" ] || die "sürümün numarası yok; kurulmaz."
 	[ -n "$sha_url" ] || die "sürümün SHA-256 dosyası yok; kurulmaz."
 	[ -n "$sig_url" ] || die "sürüm imzalı değil (.sig yok); kurulmaz."
 	get() { fetch -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
@@ -279,6 +282,10 @@ version=$(node -p "require('$stage/package.json').version")
 # the signature covers what is in the archive, not the name it was offered under: an older signed
 # archive could be put up as the newest one
 [ -z "${WANTED:-}" ] || [ "$version" = "$WANTED" ] || die "arşivdeki sürüm ($version) istenen sürüm ($WANTED) değil; kurulmaz."
+# nor is the newest one ever older than what runs here; going back is asked for with --release
+installed=$(node -p "require('$APP_DIR/current/package.json').version" 2>/dev/null || true)
+[ -z "${WANTED:-}" ] || [ "$RELEASE" != latest ] || [ -z "$installed" ] || [ "$(printf '%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$version" ] \
+	|| die "en son sürüm diye sunulan $version, kurulu olandan ($installed) eski; kurulmaz. Geri dönmek için --release v$version verin."
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
 # The functions an update shares with this script (install/update.sh): the database side of the way
 # back and the room on the disks. One copy of that logic; a release before 1.31 has none of the disk

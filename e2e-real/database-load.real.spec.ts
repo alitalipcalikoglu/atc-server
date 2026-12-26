@@ -138,7 +138,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			// the next migration finds the names free, and an ordinary role may use public as before
 			expect(sql(row, "select to_regclass('public.orders') is null")).toBe('t');
 			expect(sql(row, "select has_schema_privilege('pg_monitor', 'public', 'usage')")).toBe('t');
-			expect(sql(row, "select name from users where id = 2")).toBe('GRANT ALL ON b TO nobody;');
+			expect(sql(row, 'select name from users where id = 2')).toBe('GRANT ALL ON b TO nobody;');
 			expect(sql(row, "select encode(digest('a', 'md5'), 'hex')")).toHaveLength(32);
 			// the panel's own dump, in one transaction: nothing had to be saved first
 			expect(kept(row)).toBe(0);
@@ -149,7 +149,10 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			async (flags) => {
 				const dump = inside(row, `pg_dump ${flags} -U ${row.dbUser} ${row.dbName}`)
 					.replaceAll(`OWNER TO ${row.dbUser}`, 'OWNER TO stranger')
-					.replaceAll('TO pg_monitor;', 'TO pg_monitor;\nGRANT SELECT ON TABLE shop.items TO stranger;');
+					.replaceAll(
+						'TO pg_monitor;',
+						'TO pg_monitor;\nGRANT SELECT ON TABLE shop.items TO stranger;'
+					);
 				expect(dump).toContain('TO stranger;');
 				goOn();
 				const before = kept(row);
@@ -188,6 +191,22 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			).rejects.toThrow('restore exited');
 			expect(sql(row, 'select count(*) from users')).toBe('3');
 			sql(row, 'delete from users where id = 9');
+		});
+
+		// security review 2026-12-26: a file from elsewhere could run a shell command in the container
+		it('runs no command of the client that a file brings', async () => {
+			const evil = `insert into users values (8, 'x') \\! touch /tmp/evil\n;\n\\! touch /tmp/evil\n`;
+			await expect(load(row, 'evil.sql', evil)).rejects.toThrow('restore exited');
+			const dump = inside(row, `pg_dump -U ${row.dbUser} ${row.dbName}`);
+			const all = inside(row, `pg_dumpall --clean --if-exists -U ${row.dbUser}`);
+			for (const file of [dump, all, all.replace(/^\\connect \S+$/m, '$& \\! touch /tmp/evil')])
+				await expect(
+					load(row, 'evil.sql', file.replace(/^CREATE TABLE/m, '\\! touch /tmp/evil\n$&'))
+				).rejects.toThrow('restore exited');
+			expect(inside(row, 'ls /tmp')).not.toContain('evil');
+			// what was half loaded comes back from a whole one
+			await load(row, 'all.sql', all);
+			expect(state()).toBe(WHOLE);
 		});
 
 		it('takes a dump of a whole server, and says when it is cut off', async () => {
@@ -230,11 +249,13 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			);
 		});
 		const state = () =>
-			sql(row, `select concat((select count(*) from t), ' ', (select hex(b) from t where id = 1), ' ',
-				(select count(*) from information_schema.tables where table_schema = database()))`);
+			sql(
+				row,
+				`select concat((select count(*) from t), ' ', (select hex(b) from t where id = 1), ' ',
+				(select count(*) from information_schema.tables where table_schema = database()))`
+			);
 		const WHOLE = '2 00FF27 1';
-		const goOn = () =>
-			sql(row, "create table later (id int); insert into t values (3, 'c', null)");
+		const goOn = () => sql(row, "create table later (id int); insert into t values (3, 'c', null)");
 
 		it('takes the place of a schema that went on', async () => {
 			await follow(dumpDatabase(row, { db, agent }), say);
@@ -271,6 +292,13 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 				);
 			await load(row, 'whole.sql', dump);
 			expect(sql(row, 'select count(*) from t')).toBe('2');
+		});
+
+		it('runs no command of the client that a file brings', async () => {
+			await load(row, 'evil.sql', 'select 1;\n\\! touch /tmp/evil\n').catch(() => undefined);
+			await load(row, 'evil.sql', 'select 1 \\! touch /tmp/evil\n').catch(() => undefined);
+			await load(row, 'evil.sql', 'system touch /tmp/evil\n').catch(() => undefined);
+			expect(inside(row, 'ls /tmp')).not.toContain('evil');
 		});
 
 		it('runs a few statements of one’s own on what is there', async () => {

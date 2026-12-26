@@ -6,7 +6,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
-- **Kurulum betiği.** İndirilen arşivin içindeki sürüm, istenen sürümden farklıysa kurulmaz; imzası geçerli eski bir sürüm yenisi diye sunulamaz. Güncelleyin.
+- **Kurulum betiği.** İndirilen arşivin içindeki sürüm, istenen sürümden farklıysa kurulmaz; imzası geçerli eski bir sürüm yenisi diye sunulamaz. “En son sürüm” kurulu olandan eskiyse de kurulmaz. Güncelleyin.
+- **Başka sunucudan gelen veritabanı dökümü.** Dökümün içine yazılmış istemci komutları (kabuk komutu çalıştıranlar da) veritabanının kapsayıcısında çalıştırılabiliyordu; artık reddedilir. Güncelleyin.
 
 ### Düzeltilenler
 
