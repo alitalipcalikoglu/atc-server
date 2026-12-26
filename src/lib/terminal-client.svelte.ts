@@ -103,7 +103,12 @@ export class TerminalClient {
 		// detach the previous shell and it stayed "open elsewhere" until the page unloaded.)
 		ws.onmessage = (ev) => {
 			if (this.#ws !== ws) return;
-			const frame = JSON.parse(String(ev.data)) as Frame;
+			let frame: Frame;
+			try {
+				frame = JSON.parse(String(ev.data)) as Frame;
+			} catch {
+				return; // no frame of the panel's (a proxy in between)
+			}
 			if (frame.t === 'out') this.pane?.write(fromBase64(frame.d));
 			else if (frame.t === 'opened') {
 				this.sessionId = frame.id;
@@ -142,7 +147,8 @@ export class TerminalClient {
 			if (this.#ws !== ws) return;
 			if (this.status === 'connecting') {
 				this.status = 'error';
-				this.error = 'websocket';
+				// no word of the server's: the page says that it could not be reached
+				this.error = null;
 			}
 		};
 	}

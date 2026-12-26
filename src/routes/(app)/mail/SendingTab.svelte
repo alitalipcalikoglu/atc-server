@@ -18,6 +18,7 @@
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
+	import { syncForm } from '#lib/form-sync.svelte.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import {
@@ -42,12 +43,19 @@
 		onjob: (title: string, data: Record<string, unknown>) => void;
 	} = $props();
 
-	// svelte-ignore state_referenced_locally
-	const relay = server.relay;
-	let mode = $state(relay ? 'relay' : 'direct');
-	let host = $state(relay?.host ?? '');
-	let port = $state(String(relay?.port ?? MAIL_RELAY_PORTS[0]));
-	let user = $state(relay?.user ?? '');
+	let mode = $state('direct');
+	let host = $state('');
+	let port = $state('');
+	let user = $state('');
+	syncForm(
+		() => server.relay,
+		(relay) => {
+			mode = relay ? 'relay' : 'direct';
+			host = relay?.host ?? '';
+			port = String(relay?.port ?? MAIL_RELAY_PORTS[0]);
+			user = relay?.user ?? '';
+		}
+	);
 	let password = $state('');
 	const save = new FormSubmit({
 		onok: (d) => {
@@ -56,8 +64,11 @@
 		}
 	});
 
-	// svelte-ignore state_referenced_locally
-	let from = $state(mail.accounts[0]?.address ?? '');
+	let picked = $state('');
+	// an account added or deleted meanwhile: never an address that is not in the list
+	const from = $derived(
+		mail.accounts.some((a) => a.address === picked) ? picked : (mail.accounts[0]?.address ?? '')
+	);
 	let to = $state('');
 	const test = new FormSubmit({ onok: (d) => onjob(m.mail_test_title(), d), refresh: 'never' });
 
@@ -162,7 +173,7 @@
 			name="from"
 			label={m.mail_test_from()}
 			options={mail.accounts.map((a) => ({ value: a.address, label: a.address }))}
-			bind:value={from}
+			bind:value={() => from, (v) => (picked = v)}
 			error={test.fieldErrors.from}
 		/>
 		<TextField

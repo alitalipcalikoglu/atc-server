@@ -345,7 +345,16 @@ const handleThemeAndHeaders: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
-function redirectTo(location: string): Response {
+/**
+ * A form that the page itself sends follows no redirect: it reads the answer as its own kind of
+ * JSON. Sent to the sign-in page with a plain one, a click after the session had ended said that
+ * the request could not be sent (audit 2026-12-26).
+ */
+function redirectTo(location: string, request?: Request): Response {
+	if (request?.method === 'POST' && request.headers.has('x-sveltekit-action'))
+		return new Response(JSON.stringify({ type: 'redirect', status: 303, location }), {
+			headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' }
+		});
 	return new Response(null, { status: 303, headers: { location, 'Cache-Control': 'no-store' } });
 }
 
@@ -383,8 +392,10 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 		}
 		// Before the first user exists everything leads to the wizard.
 		if (!isSetupDone()) return redirectTo(localizeHref('/setup'));
-		const next = event.request.method === 'GET' ? pathname + event.url.search : '/';
-		return redirectTo(loginPath(next, elsewhere));
+		const fromPage = event.request.headers.has('x-sveltekit-action');
+		const next =
+			event.request.method === 'GET' ? pathname + event.url.search : fromPage ? pathname : '/';
+		return redirectTo(loginPath(next, elsewhere), event.request);
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
 	// page data the browser asks for while moving between pages: given up, its work stops too

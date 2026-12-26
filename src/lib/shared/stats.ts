@@ -5,13 +5,15 @@ export type Stats = OpResult<'system.stats'>;
 export type DiskInfo = OpResult<'system.disks'>['disks'][number];
 export type SystemInfo = OpResult<'system.info'>;
 
-export const RANGE_VALUES = ['1h', '24h', '7d', '30d'] as const;
+export const RANGE_VALUES = ['1h', '24h', '7d', '30d', '90d', '365d'] as const;
 export type RangeValue = (typeof RANGE_VALUES)[number];
 export const RANGE_MS: Record<RangeValue, number> = {
 	'1h': 3_600_000,
 	'24h': 86_400_000,
 	'7d': 7 * 86_400_000,
-	'30d': 30 * 86_400_000
+	'30d': 30 * 86_400_000,
+	'90d': 90 * 86_400_000,
+	'365d': 365 * 86_400_000
 };
 
 /** One chart row; same shape the history endpoint returns. */

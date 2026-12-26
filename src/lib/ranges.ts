@@ -10,5 +10,19 @@ export const rangeLabels: Record<TimeRange, () => string> = {
 	'90d': m.server_range_90d,
 	'365d': m.server_range_365d
 };
+const RANGE_DAYS: Record<TimeRange, number> = {
+	'1h': 1 / 24,
+	'24h': 1,
+	'7d': 7,
+	'30d': 30,
+	'90d': 90,
+	'365d': 365
+};
+/** Of these ranges, shortest first, the ones with data of their own when `keepDays` are kept. */
+export const keptRanges = <R extends TimeRange>(ranges: readonly R[], keepDays: number): R[] =>
+	ranges.filter((_, i) => {
+		const shorter = ranges[i - 1];
+		return !shorter || RANGE_DAYS[shorter] < keepDays;
+	});
 export const rangeOptions = <R extends TimeRange>(ranges: readonly R[]) =>
 	ranges.map((value) => ({ value, label: rangeLabels[value]() }));

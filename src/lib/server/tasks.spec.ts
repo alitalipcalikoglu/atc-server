@@ -97,6 +97,9 @@ describe('cron to systemd calendars', () => {
 
 	it('turns "either day" into two calendars, as cron means it', () => {
 		expect(cronToCalendars('0 4 1 * 1')).toEqual(['Mon *-*-* 4:0:00', '*-*-1 4:0:00']);
+		// audit 2026-12-26: a step counts as a star, both fields must match
+		expect(cronToCalendars('0 4 1-7 * */2')).toEqual(['Sun,Tue,Thu,Sat *-*-1..7 4:0:00']);
+		expect(cronToCalendars('0 4 */10 * 1')).toEqual(['Mon *-*-1,11,21,31 4:0:00']);
 	});
 
 	it.skipIf(!process.env.PATH?.includes('/usr/bin'))('systemd reads every calendar', () => {
@@ -106,6 +109,7 @@ describe('cron to systemd calendars', () => {
 			'0 0 1 */3 *',
 			'0 9-17 * * 0,6',
 			'0 4 1 * 1',
+			'0 4 */10 * 1',
 			'15 */2 1-7 * *'
 		].flatMap(cronToCalendars);
 		let ok = true;

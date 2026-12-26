@@ -45,6 +45,26 @@ class FakeSocket {
 }
 
 describe('TerminalClient', () => {
+	// audit 2026-12-26: the page printed the word "websocket" for a connection that never opened
+	it('has no message of its own for a connection that fails, and outlives a frame it cannot read', () => {
+		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
+		const saved = { WebSocket: g.WebSocket, window: g.window };
+		g.WebSocket = FakeSocket;
+		g.window = { location: { protocol: 'http:', host: 'panel.test' } };
+		try {
+			FakeSocket.instances = [];
+			const client = new TerminalClient();
+			client.connect({ cols: 80, rows: 24 });
+			const [ws] = FakeSocket.instances;
+			expect(() => ws.onmessage?.({ data: '<html>' })).not.toThrow();
+			expect(client.status).toBe('connecting');
+			ws.onerror?.();
+			expect(client).toMatchObject({ status: 'error', error: null });
+		} finally {
+			Object.assign(g, saved);
+		}
+	});
+
 	it('ignores the late close of a replaced socket, so the next new session still detaches the old one', () => {
 		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
 		const saved = { WebSocket: g.WebSocket, window: g.window };

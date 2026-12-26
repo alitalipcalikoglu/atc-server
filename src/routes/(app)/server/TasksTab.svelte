@@ -124,8 +124,11 @@
 	/** The window opens once the runs are here, so it has its final size from the start. */
 	async function history(t: TaskView): Promise<void> {
 		const res = await track(fetch(`/api/tasks/${encodeURIComponent(t.id)}/runs`)).catch(() => null);
-		if (!res?.ok) return void toast.error(m.tool_window_failed());
-		runs = ((await res.json()) as { runs: TaskRunView[] }).runs;
+		const got = res?.ok
+			? ((await res.json().catch(() => null)) as { runs: TaskRunView[] } | null)
+			: null;
+		if (!got) return void toast.error(m.tool_window_failed());
+		runs = got.runs;
 		viewing = t;
 	}
 

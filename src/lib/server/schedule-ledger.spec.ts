@@ -5,7 +5,7 @@ vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn(), resolve: vi.fn()
 import { createDb, runMigrations } from './db/index.js';
 import { CUT_SHORT, dbLedger, scheduleStates } from './schedule-ledger.js';
 import { flushLight, schedule, startScheduler, stopScheduler, tick } from './scheduler.js';
-import { fire } from '#lib/server/notify/events.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
@@ -51,6 +51,36 @@ describe('scheduled runs on record', () => {
 		expect(told()).toBe(0);
 		run('no');
 		expect(told()).toBe(1);
+	});
+
+	// audit 2026-12-26: a run that never ended left its task undone with a line in the log
+	it('tells of a run that does not end, once, and takes it back when it ends', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db);
+		startScheduler(undefined, dbLedger(db));
+		let finish = (): void => undefined;
+		schedule('certs', '* * * * *', () => new Promise<void>((r) => (finish = r)));
+		vi.mocked(fire).mockClear();
+		tick(new Date('2026-12-19T03:00:00Z'));
+		tick(new Date('2026-12-19T14:59:00Z'));
+		expect(fire).not.toHaveBeenCalled();
+		tick(new Date('2026-12-19T15:00:00Z'));
+		tick(new Date('2026-12-19T15:01:00Z'));
+		expect(fire).toHaveBeenCalledTimes(1);
+		expect(fire).toHaveBeenCalledWith(
+			'schedule.failed',
+			'certs',
+			expect.objectContaining({ severity: 'warning' }),
+			expect.anything()
+		);
+		finish();
+		await settle();
+		expect(resolve).toHaveBeenCalledWith(
+			'schedule.failed',
+			'certs',
+			expect.anything(),
+			expect.anything()
+		);
 	});
 
 	// review (whole-project analysis): every small task of every minute wrote twice on its own

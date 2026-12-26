@@ -9,7 +9,7 @@ import { pauseChoices } from '#lib/server/backup-pause.js';
 import { z } from 'zod';
 import { invalidateBackupCaches } from '#lib/server/backup-view.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, refusedAs, startAudited, type Outcome } from '#lib/server/action-kit.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
 	describeRepo,
@@ -75,7 +75,7 @@ const WRONG_PASSWORD = /wrong password|no key found/i;
 const notReady = async (kind: string): Promise<Outcome | null> =>
 	(await resticStatus().catch(() => null))?.installed
 		? null
-		: invalid(kind, m.backup_error_not_installed());
+		: refusedAs('conflict', kind, m.backup_error_not_installed());
 
 export function installAction(event: RequestEvent): Outcome {
 	requireSudo(event);

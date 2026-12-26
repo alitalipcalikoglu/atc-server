@@ -52,8 +52,8 @@ function list(set: CronField, min: number, max: number, name = (v: number) => St
 }
 
 /**
- * The OnCalendar= lines of a cron expression. Cron runs when either day field matches if both are
- * restricted; systemd needs both to match, so that case becomes two lines.
+ * The OnCalendar= lines of a cron expression. Cron runs when either day field matches if neither
+ * starts with a star; systemd needs both to match, so that case becomes two lines.
  */
 export function cronToCalendars(expr: string): string[] {
 	const c: Cron = parseCron(expr);
@@ -64,10 +64,9 @@ export function cronToCalendars(expr: string): string[] {
 	const dom = list(c.dom, 1, 31);
 	const withDow = `${dow} *-${month}-* ${time}`;
 	const withDom = `*-${month}-${dom} ${time}`;
-	if (c.domAny && c.dowAny) return [`*-${month}-* ${time}`];
-	if (c.domAny) return [withDow];
-	if (c.dowAny) return [withDom];
-	return [withDow, withDom];
+	if (!c.domAny && !c.dowAny) return [withDow, withDom];
+	// a field that starts with a star: both must match, as systemd itself has it
+	return [`${dow === '*' ? '' : `${dow} `}*-${month}-${dom} ${time}`];
 }
 
 // ---- rows ------------------------------------------------------------------------------------------

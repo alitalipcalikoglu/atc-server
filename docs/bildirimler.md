@@ -42,6 +42,8 @@ Sunucu tümüyle kapanırsa panel hiçbir şey gönderemez. Bunun için dışar�
 
 Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres şifreli saklanır. Panel 5 dakikadan uzun kapalı kaldıysa, açılınca ne kadar kapalı kaldığını ayrıca bildirir.
 
+**Tek kanalınız varsa** o kanalın bozulduğunu size haber verecek başka bir yol yoktur: parolası değişen bir SMTP hesabı ya da iptal edilen bir bot anahtarı bütün bildirimleri susturur. Dış gözetim bunu görmez, çünkü panel çalışmayı sürdürür. Panel ana sayfası ve Bildirimler sayfası çalışmayan kanalı gösterir; en güvenlisi farklı türden ikinci bir kanal eklemektir.
+
 ## En az bir kez teslim
 
 Teslim **en az bir kezdir**. Panel bir bildirimi gönderir, ardından gönderildi diye kaydeder. Bu iki adım arasında şunlar olursa aynı bildirim ikinci kez gönderilir:

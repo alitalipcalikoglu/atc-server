@@ -446,7 +446,7 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | --- | --- | --- |
 | 118 | Uygulama süreçlerini değiştiren bütün işlerin aynı sıraya girmesi, posta sunucusunun tek başına kaldırılması, Caddy'nin almadığı değişikliğin yeniden denenmesi | İncelemenin 4 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
 
-## Faz 119–125 (2026-12-26, kalite incelemesi)
+## Faz 119–126 (2026-12-26, kalite incelemesi)
 
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
@@ -457,3 +457,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 123 | Uygulama ve dağıtım bulguları | Her bulgunun testi vardır; uygulama uçtan uca testleri, CI ve WebKit yeşildir. |
 | 124 | Yedekleme bulguları | Her bulgunun testi vardır; onarım gerçek restic ile denenmiştir; CI ve WebKit yeşildir. |
 | 125 | Docker, mağaza ve veritabanı bulguları | Her bulgunun testi vardır; alan adı bağlama ve kurulumu yeniden deneme uçtan uca denenir; CI ve WebKit yeşildir. |
+| 126 | İzleme, arayüz ve API bulguları | Her bulgunun testi vardır ya da neden değiştirilmediği yazılıdır; CI ve WebKit yeşildir. |

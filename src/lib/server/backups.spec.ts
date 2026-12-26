@@ -1992,6 +1992,7 @@ describe('backups', () => {
 			started: () => undefined,
 			finished: (task, _at, error) => ends.push({ task, error }),
 			interrupted: () => [],
+			stuck: () => undefined,
 			cutShort: () => undefined
 		});
 		registerSchedules(db);

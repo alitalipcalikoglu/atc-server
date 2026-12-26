@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { addressQuery } from '#lib/address-query.js';
 	import { RangeHistory } from '#lib/range-history.svelte.js';
-	import { rangeLabels, rangeOptions } from '#lib/ranges.js';
+	import { keptRanges, rangeLabels, rangeOptions } from '#lib/ranges.js';
 	// The uptime monitors the user added (a site on its domain, an app on its port, or any public
 	// address): state, uptime over a day, a week and a month, the last response time; a monitor is
 	// added, changed, run now, paused or deleted here.
@@ -32,7 +32,7 @@
 	import { formatDateTime, formatDuration } from '#lib/format.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import {
-		keptRanges,
+		UPTIME_HISTORY_RANGES,
 		uptimeTone,
 		type UptimeKind,
 		type UptimeHistoryRange,
@@ -260,7 +260,7 @@
 			<SegmentedControl
 				label={m.server_range_label()}
 				value={history.range}
-				options={rangeOptions(keptRanges(keepDays))}
+				options={rangeOptions(keptRanges(UPTIME_HISTORY_RANGES, keepDays))}
 				onchange={(r: UptimeHistoryRange) => viewing && void history.load(source(viewing), r)}
 			/>
 			<div class="flex flex-wrap gap-x-6 gap-y-1 text-sm">

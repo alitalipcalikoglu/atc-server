@@ -133,6 +133,13 @@ if (spawnSync('systemctl', ['cat', 'docker.service'], { stdio: 'ignore' }).statu
 	ok('docker.service çalışıyor', unitActive('docker'));
 ok('atc-agent.service çalışıyor', unitActive('atc-agent'));
 ok('atc-panel.service çalışıyor', unitActive('atc-panel'));
+// the agent starts it only when it starts itself: stopped by hand, a panel that hangs is left so
+const watchdog = unitActive('atc-watchdog.timer');
+ok(
+	'atc-watchdog.timer çalışıyor',
+	watchdog,
+	watchdog ? '' : 'sudo systemctl enable --now atc-watchdog.timer'
+);
 // with no app under it pm2 rests: the agent stopped it and starts it with the first app
 const pm2Rests = existsSync(`${APP_DIR}/pm2-idle`);
 ok(

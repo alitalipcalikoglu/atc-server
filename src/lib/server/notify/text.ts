@@ -178,6 +178,8 @@ const TEXTS = {
 	backup_back: m.event_backup_back,
 	backup_not_started: m.event_backup_not_started,
 	schedule_failed: m.event_schedule_failed,
+	schedule_stuck: m.event_schedule_stuck,
+	schedule_stuck_body: m.event_schedule_stuck_body,
 	schedule_ok: m.event_schedule_ok,
 	db_log_busy: m.event_db_log_busy,
 	db_log_busy_body: m.event_db_log_busy_body,

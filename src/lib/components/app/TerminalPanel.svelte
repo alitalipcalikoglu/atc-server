@@ -50,7 +50,7 @@
 
 {#if client.status === 'error'}
 	<Notice tone="err">
-		{m.terminal_error_prefix({ message: client.error ?? '' })}
+		{client.error ? m.terminal_error_prefix({ message: client.error }) : m.terminal_error_connect()}
 	</Notice>
 {:else if client.status === 'gone'}
 	<Notice>{m.terminal_gone()}</Notice>

@@ -5,7 +5,7 @@ import { inAppTurn } from '#lib/server/app-turn.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { cacheInUse, clearCaches } from '#lib/server/app-caches.js';
 import { retryPausedNow } from '#lib/server/backup-pause.js';
-import { errMessage, errText } from '#lib/server/error-text.js';
+import { errText } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -59,8 +59,13 @@ import {
 import { parseEnv } from '#lib/env-text.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { startAudited } from '#lib/server/action-kit.js';
-import type { FailureReason } from '#lib/server/failure.js';
+import {
+	guarded as runGuarded,
+	refusedAs,
+	startAudited,
+	type Explain,
+	type Outcome
+} from '#lib/server/action-kit.js';
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/app-scripts.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/deploy-jobs.js';
 import { appPorts, busyPorts } from '#lib/server/host-ports.js';
@@ -144,18 +149,10 @@ export async function applyDiskLimit(
 	await d.set(user, next);
 }
 
-export type AppOutcome =
-	| { kind: string; ok: true; [key: string]: unknown }
-	| {
-			kind: string;
-			ok: false;
-			error: string;
-			fieldErrors?: Record<string, string>;
-			/** What kind of failure it was, when the error says (action-kit's `Outcome`). */
-			reason?: FailureReason;
-			/** Paths that cannot be kept by name: the running release holds files of its own there. */
-			unmoved?: string[];
-	  };
+export type AppOutcome = Outcome & {
+	/** Paths that cannot be kept by name: the running release holds files of its own there. */
+	unmoved?: string[];
+};
 
 const invalid = (kind: string, fieldErrors: Record<string, string> = {}): AppOutcome => ({
 	kind,
@@ -207,35 +204,19 @@ function issueErrors(error: z.ZodError): Record<string, string> {
 	return out;
 }
 
-async function guarded(
+const explain: Explain = (err) => {
+	// the app is saved; what did not follow is said, not passed over
+	if (err instanceof TaskError) return { error: m.apps_tasks_not_updated({ error: err.message }) };
+	if (!(err instanceof AppError)) return null;
+	const message = fieldMessage[err.field]?.() ?? err.message;
+	return { error: message, fieldErrors: { [err.field]: message } };
+};
+const guarded = (
 	event: RequestEvent,
 	kind: string,
 	target: string,
-	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void
-): Promise<AppOutcome> {
-	const actor = signedIn(event).username;
-	try {
-		const extra = (await work()) ?? {};
-		audit(actor, `apps.${kind}`, target, undefined, event.getClientAddress());
-		return { kind, ok: true, ...extra };
-	} catch (err) {
-		audit(
-			actor,
-			`apps.${kind}.failed`,
-			target,
-			{ error: errMessage(err) },
-			event.getClientAddress()
-		);
-		// the app is saved; what did not follow is said, not passed over
-		if (err instanceof TaskError)
-			return { kind, ok: false, error: m.apps_tasks_not_updated({ error: err.message }) };
-		if (err instanceof AppError) {
-			const message = fieldMessage[err.field]?.() ?? err.message;
-			return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
-		}
-		return { kind, ok: false, error: errText(err) };
-	}
-}
+	work: Parameters<typeof runGuarded>[4]
+): Promise<AppOutcome> => runGuarded(event, 'apps', kind, target, work, undefined, explain);
 
 /** The app that a form names; an unknown id sends the user back to the list. */
 export function ownApp(id: string | undefined): AppRow {
@@ -623,8 +604,7 @@ export async function runScriptAction(event: RequestEvent): Promise<AppOutcome> 
 export function deployAction(event: RequestEvent): AppOutcome {
 	requireSudo(event);
 	const row = ownApp(event.params.id);
-	if (appSource(row).kind !== 'git')
-		return { kind: 'git', ok: false, error: m.apps_deploy_no_source() };
+	if (appSource(row).kind !== 'git') return refusedAs('conflict', 'git', m.apps_deploy_no_source());
 	return startAppDeploy(event, row, 'git');
 }
 
@@ -748,7 +728,7 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	const row = ownApp(parsed.data.id);
 	const { action } = parsed.data;
 	if (runningJob(deleteJobKind('app', row.id)))
-		return { kind: action, ok: false, error: m.apps_delete_running() };
+		return refusedAs('conflict', action, m.apps_delete_running());
 	return guarded(event, action, row.id, async () => {
 		// a start or restart applies the saved settings (environment first); without a release, or in
 		// the test fake, pm2 restarts what it has

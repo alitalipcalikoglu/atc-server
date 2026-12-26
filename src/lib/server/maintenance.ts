@@ -11,6 +11,7 @@ import { flushGuests } from '#lib/server/audit-guest.js';
 import { removeLeftovers } from '#lib/server/container-swap.js';
 import { syncRegistriesIfDue } from '#lib/server/registry-accounts.js';
 import { hoursCutoff, pruneHours } from '#lib/server/uptime.js';
+import { pruneUsage } from '#lib/server/usage.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { DELETE_CHUNK, deleteInChunks } from '#lib/server/db/chunked.js';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -399,6 +400,14 @@ export async function runMaintenance(
 			failed.push(`${kind}: ${(err as Error).message}`);
 			log.warn({ kind, err: (err as Error).message }, 'maintenance prune failed');
 		}
+	}
+	// the usage of apps and containers is kept as long as the metrics and is no kind of its own: its
+	// hourly prune only logs a failure, so this is where one that lasts is told (audit 2026-12-26)
+	try {
+		await pruneUsage(db, now);
+	} catch (err) {
+		failed.push(`usage: ${(err as Error).message}`);
+		log.warn({ kind: 'usage', err: (err as Error).message }, 'maintenance prune failed');
 	}
 	return out;
 }

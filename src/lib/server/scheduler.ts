@@ -32,6 +32,8 @@ export type Ledger = {
 	 * dealt with yet: a second stop before they were repeated or reported loses none of them.
 	 */
 	interrupted(): string[];
+	/** A run that has not ended for `STUCK_HOURS`: the admin is told; its end mends it. */
+	stuck(task: string, since: Date): void;
 	/** A task cut short that is not repeated on its own: the admin is told, the run marked failed. */
 	cutShort(task: string): void;
 };
@@ -40,6 +42,7 @@ const noLedger: Ledger = {
 	started: () => undefined,
 	finished: () => undefined,
 	interrupted: () => [],
+	stuck: () => undefined,
 	cutShort: () => undefined
 };
 let ledger: Ledger = noLedger;
@@ -50,7 +53,14 @@ const cut = new Set<string>();
  * runs (its settings changed) is a new object, and the run that ends must clear what it set, not
  * leave the new one "running" for good (every later match skipped).
  */
-const active = new Map<string, symbol>();
+type Run = { since: number; told: boolean };
+const active = new Map<string, Run>();
+/**
+ * A run going on for this long is told. Every later match of its task is skipped while it runs, and
+ * a promise that never settled left the task undone with one line in the log for each (audit
+ * 2026-12-26). Long enough for a first backup of a large server.
+ */
+export const STUCK_HOURS = 12;
 const tasks = new Map<string, Task>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let lastTick: Date | null = null;
@@ -128,6 +138,12 @@ export function tick(now = new Date(), since: Date | null = null): string[] {
 		begin(t, now);
 		started.push(t.name);
 	}
+	for (const [name, run] of active) {
+		if (run.told || now.getTime() - run.since < STUCK_HOURS * 3600_000) continue;
+		run.told = true;
+		log.warn({ task: name, hours: STUCK_HOURS }, 'scheduled task has not ended');
+		note(() => ledger.stuck(name, new Date(run.since)));
+	}
 	// runs the panel's last end cut short: once their task is registered, repeated or reported
 	for (const name of [...cut]) {
 		const t = tasks.get(name);
@@ -181,7 +197,7 @@ export function withLightRecords(fn: () => void): void {
 }
 
 function begin(t: Task, now: Date): void {
-	const run = Symbol(t.name);
+	const run: Run = { since: now.getTime(), told: false };
 	active.set(t.name, run);
 	record(t, () => ledger.started(t.name, now));
 	// a task that throws before its first `await` (or is no async function at all) fails like any

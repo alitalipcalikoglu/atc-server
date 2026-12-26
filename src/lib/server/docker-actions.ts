@@ -11,6 +11,7 @@ import {
 	invalid,
 	preRead,
 	readingFirst,
+	refusedAs,
 	startAudited,
 	type Outcome
 } from '#lib/server/action-kit.js';
@@ -104,15 +105,16 @@ export const containerActionAction = readingFirst(
 		const row = (await preRead('docker.containers', listContainers(true))).find(
 			(c) => c.id === id || c.name === id
 		);
-		if (!row) return invalid(action, m.docker_error_not_found());
+		if (!row) return refusedAs('not_found', action, m.docker_error_not_found());
 		// a managed database container is removed with its database, never on its own
 		if (action === 'remove' && row.managed && row.labels['atc.kind'] !== 'container')
-			return invalid(action, m.docker_error_managed({ name: row.name }));
+			return refusedAs('conflict', action, m.docker_error_managed({ name: row.name }));
 		// what has the container now goes first: a stop in the middle of a load leaves half a database,
 		// one during an update of its stack fails the update (audit 2026-12-26)
 		const own = row.labels['atc.database'];
 		const stack = row.composeProject;
-		if (stack && storeWorkRunning(stack)) return invalid(action, m.docker_stack_error_running());
+		if (stack && storeWorkRunning(stack))
+			return refusedAs('conflict', action, m.docker_stack_error_running());
 		return guarded(
 			event,
 			AREA,

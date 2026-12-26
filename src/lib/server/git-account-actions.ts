@@ -5,7 +5,7 @@ import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AppSource } from '#lib/server/apps.js';
-import { audit } from '#lib/server/audit.js';
+import { guarded as runGuarded, type Outcome } from '#lib/server/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import {
@@ -19,9 +19,7 @@ import { GitHostError, TOKEN_RE } from '#lib/server/github.js';
 import { GIT_PROVIDERS } from '#lib/git-accounts.js';
 import * as m from '#lib/paraglide/messages.js';
 
-export type GitOutcome =
-	| { kind: string; ok: true; [key: string]: unknown }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+export type GitOutcome = Outcome;
 
 /** The user-facing sentence for a GitHub failure. */
 export function gitMessage(err: unknown): string {
@@ -48,23 +46,13 @@ export function gitMessage(err: unknown): string {
 	}
 }
 
-async function guarded(
+const guarded = (
 	event: RequestEvent,
 	kind: string,
 	target: string,
-	work: () => Promise<Record<string, unknown> | void> | void
-): Promise<GitOutcome> {
-	const actor = signedIn(event).username;
-	try {
-		const extra = (await work()) ?? {};
-		audit(actor, `git.${kind}`, target, undefined, event.getClientAddress());
-		return { kind, ok: true, ...extra };
-	} catch (err) {
-		const error = gitMessage(err);
-		audit(actor, `git.${kind}.failed`, target, { error }, event.getClientAddress());
-		return { kind, ok: false, error };
-	}
-}
+	work: Parameters<typeof runGuarded>[4]
+): Promise<GitOutcome> =>
+	runGuarded(event, 'git', kind, target, work, undefined, (err) => ({ error: gitMessage(err) }));
 
 const idSchema = z.string().min(1).max(64);
 const clientIdSchema = z

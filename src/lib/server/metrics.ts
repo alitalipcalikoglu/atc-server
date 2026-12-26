@@ -4,7 +4,7 @@ import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, asc, eq, gte, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
-import { statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
+import { RANGE_MS, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { metricSample, type MetricSample } from '#lib/server/db/schema.js';
@@ -180,16 +180,22 @@ export async function prune(
 	return n;
 }
 
-/** 30 days of quarter-hour rows are averaged per hour inside SQLite: 720 points, not 2880. */
-function hourly(db: Db, since: string): Point[] {
-	const hour = sql<string>`substr(${metricSample.at}, 1, 13) || ':00:00.000Z'`;
+/**
+ * Quarter-hour rows averaged per hour or day inside SQLite: 720 points for 30 days, not 2880, and
+ * one a day for a year.
+ */
+function averaged(db: Db, since: string, per: 'hour' | 'day'): Point[] {
+	const bucket =
+		per === 'hour'
+			? sql<string>`substr(${metricSample.at}, 1, 13) || ':00:00.000Z'`
+			: sql<string>`substr(${metricSample.at}, 1, 10) || 'T00:00:00.000Z'`;
 	const avg = (c: AnyColumn, digits = 0) =>
 		digits
 			? sql<number>`round(avg(${c}), ${digits})`
 			: sql<number>`cast(round(avg(${c})) AS integer)`;
 	return db
 		.select({
-			at: hour,
+			at: bucket,
 			cpuPct: avg(metricSample.cpuPct, 1),
 			memUsed: avg(metricSample.memUsed),
 			memTotal: avg(metricSample.memTotal),
@@ -203,15 +209,20 @@ function hourly(db: Db, since: string): Point[] {
 		})
 		.from(metricSample)
 		.where(and(eq(metricSample.bucket, '15m'), gte(metricSample.at, since)))
-		.groupBy(hour)
-		.orderBy(hour)
+		.groupBy(bucket)
+		.orderBy(bucket)
 		.all();
 }
 
 export function history(range: Range, db: Db = getDb(), now = Date.now()): Point[] {
 	// what the sampler still holds belongs to the last minute of the hour's chart
 	if (range === '1h') writeHeld(db);
-	if (range === '30d') return hourly(db, new Date(now - 30 * 86_400_000).toISOString());
+	if (range === '30d' || range === '90d' || range === '365d')
+		return averaged(
+			db,
+			new Date(now - RANGE_MS[range]).toISOString(),
+			range === '30d' ? 'hour' : 'day'
+		);
 	const spec = {
 		'1h': ['raw', 3600_000],
 		'24h': ['1m', 86_400_000],

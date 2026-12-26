@@ -318,6 +318,11 @@ describe('maintenance', () => {
 		expect(r.loginAttempts).toBe(0);
 		// the kinds after it in the list were still pruned
 		expect(r.backupRuns).toBe(2);
+		// audit 2026-12-26: the usage of apps and containers is no kind, and was told by nobody
+		db.$client.exec('drop table usage_sample');
+		failed.length = 0;
+		await runMaintenance(db, NOW, failed);
+		expect(failed.at(-1)).toMatch(/^usage: .*usage_sample/);
 	});
 
 	it('runs the night as steps that fail by name, none of them left out', () => {

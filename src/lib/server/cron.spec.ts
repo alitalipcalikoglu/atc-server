@@ -34,6 +34,18 @@ describe('cron', () => {
 		expect(minuteKey(at('2026-12-14T03:05:00'))).toBe('2026-12-14T03:05');
 	});
 
+	// regression (audit 2026-12-26): `*/2` was no star, so the two day fields were "either"
+	it('needs both day fields when one of them starts with a star, as cron does', () => {
+		const odd = parseCron('0 0 */2 * 1'); // an odd day that is a Monday
+		expect(cronMatches(odd, at('2026-12-07T00:00:00'))).toBe(true); // Monday the 7th
+		expect(cronMatches(odd, at('2026-12-14T00:00:00'))).toBe(false); // Monday the 14th
+		expect(cronMatches(odd, at('2026-12-09T00:00:00'))).toBe(false); // Wednesday the 9th
+		const even = parseCron('0 0 1-7 * */3'); // Sunday, Wednesday, Saturday of the first week
+		expect(cronMatches(even, at('2026-12-02T00:00:00'))).toBe(true);
+		expect(cronMatches(even, at('2026-12-03T00:00:00'))).toBe(false);
+		expect(cronMatches(even, at('2026-12-09T00:00:00'))).toBe(false);
+	});
+
 	it('runs a scheduled task once per matched minute and skips while running', async () => {
 		stopScheduler();
 		let runs = 0;

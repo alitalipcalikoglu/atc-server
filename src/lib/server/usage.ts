@@ -16,13 +16,18 @@ export type Sample = { target: string; cpuPct: number; memBytes: number };
 
 const MINUTE = 60_000;
 const QUARTER = 15 * MINUTE;
-/** Minute samples are kept two days; the 15-minute ones as long as the server metrics. */
+/**
+ * Minute samples are kept two days; the 15-minute ones as long as the server metrics, but no longer
+ * than the longest range shows: there is a row for each app and container.
+ */
 const KEEP_MINUTES_MS = 2 * 86_400_000;
+const KEEP_QUARTERS_DAYS = 30;
 
 const RANGE: Record<UsageRange, { bucket: '1m' | '15m'; ms: number }> = {
 	'1h': { bucket: '1m', ms: 3_600_000 },
 	'24h': { bucket: '1m', ms: 86_400_000 },
-	'7d': { bucket: '15m', ms: 7 * 86_400_000 }
+	'7d': { bucket: '15m', ms: 7 * 86_400_000 },
+	'30d': { bucket: '15m', ms: 30 * 86_400_000 }
 };
 
 /** Rows per INSERT or DELETE: big writes go in slices, so one never holds the database long. */
@@ -91,7 +96,7 @@ let lastPrune = 0;
 
 /** Removes what is past its retention, in slices (a server that was off for days has a backlog). */
 export async function pruneUsage(db: Db = getDb(), now = new Date()): Promise<void> {
-	const days = getMaintenance(db).metricsDays;
+	const days = Math.min(getMaintenance(db).metricsDays, KEEP_QUARTERS_DAYS);
 	const older = (bucket: '1m' | '15m', ms: number) =>
 		deleteInChunks(
 			db,
@@ -113,8 +118,17 @@ export function usageHistory(
 	now = new Date()
 ): UsagePoint[] {
 	const { bucket, ms } = RANGE[range];
+	// a month: averaged per hour, as the server's charts are
+	const at =
+		range === '30d'
+			? sql<string>`substr(${usageSample.at}, 1, 13) || ':00:00.000Z'`
+			: sql<string>`${usageSample.at}`;
 	return db
-		.select({ at: usageSample.at, cpu: usageSample.cpuPct, mem: usageSample.memBytes })
+		.select({
+			at,
+			cpu: sql<number>`avg(${usageSample.cpuPct})`,
+			mem: sql<number>`cast(round(avg(${usageSample.memBytes})) AS integer)`
+		})
 		.from(usageSample)
 		.where(
 			and(
@@ -124,7 +138,8 @@ export function usageHistory(
 				gte(usageSample.at, new Date(now.getTime() - ms).toISOString())
 			)
 		)
-		.orderBy(usageSample.at)
+		.groupBy(at)
+		.orderBy(at)
 		.all()
 		.map((r) => ({ at: r.at, cpu: Math.round(r.cpu * 10) / 10, mem: r.mem }));
 }

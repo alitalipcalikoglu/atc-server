@@ -48,6 +48,7 @@ import {
 	sourceForm,
 	sourceView
 } from '#lib/server/source-input.js';
+import { refusedAs } from '#lib/server/action-kit.js';
 import type { Actions, PageServerLoad } from './$types';
 import type { FailureReason } from '#lib/server/failure.js';
 import { REFRESH } from '#lib/refresh.js';
@@ -274,7 +275,7 @@ export const actions: Actions = {
 		requireSudo(event);
 		const row = ownSite(event.params.id);
 		if (siteSource(row)?.kind !== 'git')
-			return { kind: 'git', ok: false, error: m.sites_deploy_no_source() } satisfies Outcome;
+			return refusedAs('conflict', 'git', m.sites_deploy_no_source());
 		return startSiteDeploy(event, 'git');
 	},
 

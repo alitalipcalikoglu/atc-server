@@ -33,14 +33,32 @@ export const invalid = (
 	fieldErrors: Record<string, string> = {}
 ): Outcome => ({ kind, ok: false, error, fieldErrors });
 
-/** Runs `work`, audits `<area>.<kind>` (or `.failed`) and returns the outcome. */
+/** An action refused for a reason the API answers with its own status. */
+export const refusedAs = (reason: FailureReason, kind: string, error: string): Outcome => ({
+	kind,
+	ok: false,
+	error,
+	reason
+});
+
+/** What an area says of its own errors, with the fields they belong to; null: the general text. */
+export type Explain = (
+	err: unknown
+) => { error: string; fieldErrors?: Record<string, string> } | null;
+
+/**
+ * Runs `work`, audits `<area>.<kind>` (or `.failed`) and returns the outcome. The one place that
+ * does: apps, sites and Git accounts had a copy each that left the reason out, and the API answered
+ * 400 where it promises 409, 502, 503 or 504 (audit 2026-12-26).
+ */
 export async function guarded(
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
 	area: string,
 	kind: string,
 	target: string,
 	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
-	detail?: Record<string, unknown>
+	detail?: Record<string, unknown>,
+	explain?: Explain
 ): Promise<Outcome> {
 	const actor = signedIn(event).username;
 	try {
@@ -55,7 +73,12 @@ export async function guarded(
 			{ ...detail, error: errMessage(err) },
 			event.getClientAddress()
 		);
-		return { kind, ok: false, error: errText(err), ...reasonOf(err) };
+		return {
+			kind,
+			ok: false,
+			...(explain?.(err) ?? { error: errText(err) }),
+			...reasonOf(err)
+		};
 	}
 }
 
@@ -138,7 +161,8 @@ export const readingFirst =
 		try {
 			return await act(event);
 		} catch (err) {
-			if (err instanceof UnreadError) return invalid(kind, err.message);
+			if (err instanceof UnreadError)
+				return { ...invalid(kind, err.message), ...reasonOf(err.cause) };
 			throw err;
 		}
 	};

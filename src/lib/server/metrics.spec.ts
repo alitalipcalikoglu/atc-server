@@ -255,5 +255,10 @@ describe('metrics', () => {
 			return p;
 		};
 		expect(points).toEqual([point(hour, 11.5, 102), point(hour + 3600_000, 50, 500)]);
+		// audit 2026-12-26: what is kept beyond 30 days had no chart; one point a day there
+		const day = Math.floor(hour / 86_400_000) * 86_400_000;
+		expect(history('30d', db, hour + 60 * 86_400_000)).toEqual([]);
+		for (const range of ['90d', '365d'] as const)
+			expect(history(range, db, hour + 60 * 86_400_000)).toEqual([point(day, 19.2, 181)]);
 	});
 });

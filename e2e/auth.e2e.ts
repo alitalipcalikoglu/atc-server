@@ -224,6 +224,17 @@ ownTest(
 	}
 );
 
+// audit 2026-12-26: "the request could not be sent", as if the server had been away
+ownTest('a form sent after the session has ended leads to the sign-in page', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/notifications?tab=rules');
+	const save = page.getByRole('button', { name: 'Kaydet', exact: true }).first();
+	await expect(save).toBeVisible();
+	await page.context().clearCookies({ name: /atc_session/ });
+	await save.click();
+	await expect(page).toHaveURL(/\/login\?next=%2Fnotifications/);
+});
+
 ownTest('a forged or unknown session cookie is rejected and cleared', async ({ own, baseURL }) => {
 	const { page } = own;
 	await page

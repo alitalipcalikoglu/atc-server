@@ -5,7 +5,7 @@
 	import { Progress } from '#lib/components/ui/progress/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { putFile } from '#lib/upload.js';
+	import { putFile, uploadProblem } from '#lib/upload.js';
 
 	let {
 		open = $bindable(false),
@@ -35,7 +35,10 @@
 			loaded = 0;
 			name = '';
 		});
+		// closed while it uploads: the upload is given up, not deployed behind the user's back
+		return () => sending?.abort();
 	});
+	let sending: AbortController | null = null;
 
 	async function upload(file: File | undefined): Promise<void> {
 		if (!file || uploading) return;
@@ -44,27 +47,33 @@
 		name = file.name;
 		size = file.size;
 		loaded = 0;
+		const mine = (sending = new AbortController());
 		const reply = await putFile(
 			`${url}?name=${encodeURIComponent(file.name)}`,
 			file,
-			(n) => (loaded = n)
+			(n) => (loaded = n),
+			mine.signal
 		);
 		uploading = false;
 		if (picker) picker.value = '';
+		if (mine.signal.aborted) return;
 		const job = (reply.body as { job?: unknown } | null)?.job;
 		if (reply.status >= 200 && reply.status < 300 && typeof job === 'string') {
 			open = false;
 			onjob(job);
 		} else if (reply.status === 409) error = m.sites_deploy_running();
 		else if (reply.status === 403) error = m.sites_archive_signed_out();
-		else error = m.sites_archive_failed({ error: reply.message || String(reply.status) });
+		else error = m.sites_archive_failed({ error: uploadProblem(reply) });
 	}
 
 	const percent = $derived(size ? Math.round((100 * loaded) / size) : 0);
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content>
+	<Dialog.Content
+		interactOutsideBehavior={uploading ? 'ignore' : 'close'}
+		escapeKeydownBehavior={uploading ? 'ignore' : 'close'}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.sites_archive_title()}</Dialog.Title>
 			<Dialog.Description>{description}</Dialog.Description>
@@ -101,8 +110,8 @@
 			<div class="flex justify-end">
 				<Dialog.Close>
 					{#snippet child({ props })}
-						<Button {...props} variant="secondary" class="tap" disabled={uploading}>
-							{m.job_close()}
+						<Button {...props} variant="secondary" class="tap">
+							{uploading ? m.action_cancel() : m.job_close()}
 						</Button>
 					{/snippet}
 				</Dialog.Close>

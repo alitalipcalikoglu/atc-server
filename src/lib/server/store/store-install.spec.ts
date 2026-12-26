@@ -13,6 +13,7 @@ import { createSite, siteInput } from '#lib/server/sites.js';
 import { eq } from 'drizzle-orm';
 import {
 	getInstall,
+	findTemplate,
 	installTemplate,
 	installViews,
 	removeInstall,
@@ -264,6 +265,17 @@ describe('the address of an installed app', () => {
 		expect((await view('hand')).web?.offer).toBe('hand.example.com');
 		const { disk, steps: s } = steps('');
 		const row = getInstall('hand', db)!;
+		// security review of 1.68.11: the form's box was judged, not the site that is used
+		const own = findTemplate('custom/notes', db)!.template;
+		saveOwnTemplate({ ...own, id: 'strict', web: { ...own.web!, https: 'required' } }, '', db);
+		await expect(
+			setInstallAddress(
+				{ ...row, templateId: 'strict' },
+				add({ domain: 'hand.example.com', https: true }),
+				db,
+				s
+			)
+		).rejects.toMatchObject({ code: 'https_required' });
 		await expect(
 			setInstallAddress(row, add({ domain: 'n2.example.com' }), db, s)
 		).rejects.toMatchObject({ code: 'domain_taken' });

@@ -99,7 +99,10 @@ async function handle(event: RequestEvent): Promise<Response> {
 			return apiError(
 				err.status,
 				err.error,
-				err.fieldErrors ? { fieldErrors: err.fieldErrors } : {},
+				{
+					...(err.fieldErrors && { fieldErrors: err.fieldErrors }),
+					...(err.reason && { reason: err.reason })
+				},
 				err.headers
 			);
 		// busy, in the way of a running job, an agent that is down: said with their own status

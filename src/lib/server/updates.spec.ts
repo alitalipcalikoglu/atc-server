@@ -515,6 +515,7 @@ describe('updates', () => {
 		expect(events()).toHaveLength(1);
 		expect(events()[0]).toMatchObject({ key: '9.9.9', state: 'oneshot' });
 		setSource({ repo: 'e2e/private', includePrerelease: false, autoCheck: true }, db);
-		await expect(runScheduledCheck(db)).resolves.toBeUndefined();
+		// audit 2026-12-26: the failure was swallowed, the scheduler counted the run as done
+		await expect(runScheduledCheck(db)).rejects.toThrow('repository not found');
 	});
 });

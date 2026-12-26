@@ -15,6 +15,8 @@ const host = vi.hoisted(() => ({
 	pullHelp: '--ignore-buildable --policy string',
 	/** Whether the Compose at hand can leave the `env_file` entries in the resolved file. */
 	keepsEnvFiles: true,
+	/** The mounts of the project's containers. */
+	mounts: [] as { Type: string; Source: string }[],
 	/** How the commands end, in turn, and what they say; 0 after them. */
 	ends: [] as { code: number; says: string }[],
 	asked: [] as { args: string[]; input?: string }[],
@@ -75,6 +77,10 @@ vi.mock('../exec.ts', () => ({
 		});
 	}
 }));
+vi.mock('./docker-engine.ts', async (actual) => ({
+	...(await actual<object>()),
+	api: () => Promise.resolve({ status: 200, body: JSON.stringify([{ Mounts: host.mounts }]) })
+}));
 vi.mock('./stream.ts', () => ({
 	stream: (
 		_cmd: string,
@@ -97,7 +103,7 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
-import { rawDangers, strayPaths } from './docker-compose.ts';
+import { rawDangers, strayMounts, strayPaths } from './docker-compose.ts';
 import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -526,5 +532,32 @@ describe('the files a service takes its values from', () => {
 			'secrets key: file',
 			'job: label_file'
 		]);
+		// security review of 1.68.11: a name with a colon passed for an address wherever it stood
+		symlinkSync('/etc', join(dir, 'a:b'));
+		expect(await strayPaths({ services: { web: { volumes: [bind('a:b')] } } }, dir)).toHaveLength(
+			1
+		);
+		expect(
+			await strayPaths({ services: { web: { build: { context: 'https://x.test/y.git' } } } }, dir)
+		).toEqual([]);
+		// a restart makes no container, but Docker follows the links of the mounts again
+		const mount = (Source: string, Type = 'bind') => ({ Type, Source });
+		expect(
+			await strayMounts(
+				[
+					mount(join(dir, 'conf')),
+					mount(join(dir, 'fresh')),
+					mount('/srv/other'),
+					mount('v', 'volume')
+				],
+				dir
+			)
+		).toEqual([`bind mount is a link out of the project (${join(dir, 'conf')})`]);
+		host.mounts = [mount(join(dir, 'conf'))];
+		host.ran = [];
+		const restart = callOp('docker.compose', { ...call, dir, verb: 'restart' });
+		await expect(restart).rejects.toMatchObject({ code: 'forbidden' });
+		expect(host.ran).toEqual([]);
+		host.mounts = [];
 	});
 });

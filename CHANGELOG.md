@@ -8,10 +8,13 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - **Yığın klasöründeki bağlantılar.** Klasörü kapsayıcıya bağlı bir yığında, ele geçirilmiş bir kapsayıcı kendi dosyalarının yerine `/etc` gibi bir sunucu klasörüne giden bağlantı koyabiliyor, sonraki başlatma o klasörü ona veriyordu. Bağlama, gizli dosya ve derleme yolları artık bağlantıları izlenerek denetlenir; proje klasöründen çıkan yol reddedilir. Kendi koyduğunuz böyle bir bağlantı varsa yığın başlamaz, nedeni kayıtta yazar. Güncelleyin.
 - **Mağaza uygulamalarının imaj güncellemeleri.** Aynı imajı kullanan uygulamalardan biri güncellenince ötekiler güncel sanılıyor, eski ve açıkları kapatılmamış imajla çalışmaya devam ediyordu. Panel artık her uygulamanın çalıştırdığı imaja bakar. Güncelleyin.
+- **Yığını yeniden başlatma.** Bağlama yolları başlatmada olduğu gibi yeniden başlatmada da bağlantıları izlenerek denetlenir. Adında iki nokta olan bir yol artık adres sanılıp denetimden kaçamaz. Güncelleyin.
+- **HTTPS isteyen mağaza uygulaması**, HTTPS'i kapalı bir siteye bağlanamaz.
 
 ### Eklenenler
 
 - **Mağaza uygulamasına sonradan alan adı.** **Kurulu** sekmesindeki **Alan adı bağla…** siteyi açar, adresi uygulamanın ayarlarına yazar ve onu yeniden başlatır. Elle açtığınız site de bağlanabilir. Sitenin adresi değişirse satırda görünür ve **Adresi uygulamaya yaz…** ile uygulamaya bildirilir.
+- **Uzun aralıklı grafikler.** Sunucu geçmişi 30 günden uzun saklanıyorsa 90 gün ve 1 yıl da seçilebilir. Uygulama ve kapsayıcı kullanımında 30 gün eklendi; bu örnekler en çok 30 gün saklanır.
 
 ### Düzeltilenler
 
@@ -23,6 +26,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Docker sayfasından kapsayıcı oluştururken** panelin veritabanlarına ait birimler seçilemez.
 - **Docker kapalıyken** silinmeyi bekleyen eski kapsayıcılar listeden düşmez.
 - **Yığın dosyasını düzenleme.** İş sırası doluysa dosya değişmeden kalır.
+- **REST API hata kodları.** Uygulama ve kapsayıcı uçları ajan kapalıyken, meşgulken ya da başka bir iş sürerken 400 dönüyordu; artık belgelendiği gibi 409, 502, 503 ve 504 ile `reason` döner.
+- **Oturumu biten sayfa.** Düğmeye basınca "İstek gönderilemedi" yazıyordu; artık giriş sayfası açılır ve girişten sonra aynı sayfaya dönülür.
+- **Yarım kalan yükleme.** "Yükleme başarısız: 0" yerine nedeni yazılır. Yükleme sürerken pencere iptal edilebilir; dışına tıklamak onu kapatmaz.
+- **Sürüm denetimi** art arda başarısız olursa bildirim gelir.
+- **Bitmeyen zamanlanmış iş** 12 saat sonra bildirilir.
+- **Görev zamanlaması.** `0 0 */2 * 1` gibi satırlar crontab'dakinden daha sık çalışıyordu; artık iki gün alanı da aranır.
+- **`atc doctor`** gözcü zamanlayıcısını da denetler.
+- **Posta › Gönderim.** Silinen ya da sonradan eklenen hesap, deneme postasının gönderenine hemen yansır.
+- **Uçbirim** bağlanamadığında ne yapılacağını yazar.
 
 ## [1.68.10] - 2026-12-26
 

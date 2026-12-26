@@ -53,7 +53,9 @@ export class ApiFailure extends Error {
 		readonly error: string,
 		readonly fieldErrors?: Record<string, string>,
 		/** Sent with the answer: `Retry-After` of a busy server. */
-		readonly headers: Record<string, string> = {}
+		readonly headers: Record<string, string> = {},
+		/** Said in the answer beside the status: `conflict`, `busy`, `unreachable`, `timeout`. */
+		readonly reason?: FailureReason
 	) {
 		super(error);
 	}
@@ -69,7 +71,8 @@ export const failureOf = (
 		reason ? FAILURE_STATUS[reason] : 400,
 		text,
 		fieldErrors,
-		failureHeaders(reason ?? null)
+		failureHeaders(reason ?? null),
+		reason ?? undefined
 	);
 
 /** A name in the address: of an app, a site, a container (id or name) or a job. */

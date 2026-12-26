@@ -366,7 +366,10 @@ export async function runScheduledCheck(db: Db = getDb()): Promise<void> {
 			{ db }
 		);
 	} catch (e) {
+		// it goes on to the scheduler as a failed run: swallowed here, a check that could reach nothing
+		// for weeks counted as done, and nobody heard of a new version (audit 2026-12-26)
 		log.warn({ err: errMessage(e) }, 'scheduled update check failed');
+		throw e;
 	}
 }
 /** Also called after the time of the check changed. */

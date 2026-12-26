@@ -16,7 +16,12 @@ import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/forms.js';
 import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/server/certs.js';
-import { invalid as refused, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import {
+	guarded as runGuarded,
+	invalid as refused,
+	startAudited,
+	type Outcome
+} from '#lib/server/action-kit.js';
 import { domainSchema } from '#lib/server/caddy/config.js';
 import { panelDomainInput, setPanelDomain } from '#lib/server/panel-domain.js';
 import { panelRouting } from '#lib/server/panel-routing.js';
@@ -45,9 +50,7 @@ import {
 import { checkContainer, probeSite, resolveContainerSites } from '#lib/server/container-sites.js';
 import * as m from '#lib/paraglide/messages.js';
 
-export type SiteOutcome =
-	| { kind: string; ok: true; id?: string }
-	| { kind: string; ok: false; error: string; fieldErrors?: Record<string, string> };
+export type SiteOutcome = Outcome;
 
 const FIELDS = new Set([
 	'id',
@@ -80,14 +83,14 @@ const invalid = (kind: string, fieldErrors: Record<string, string> = {}): SiteOu
 	fieldErrors
 });
 
-function fieldFailure(kind: string, err: SiteError): SiteOutcome {
+function fieldFailure(err: SiteError) {
 	const message =
 		err.field === 'domains'
 			? m.sites_error_domain_taken({ domains: err.message })
 			: err.message === PANEL_TARGET
 				? m.sites_error_panel()
 				: (fieldMessage[err.field]?.() ?? err.message);
-	return { kind, ok: false, error: message, fieldErrors: { [err.field]: message } };
+	return { error: message, fieldErrors: { [err.field]: message } };
 }
 
 async function readSiteForm(event: RequestEvent, kind: string) {
@@ -134,29 +137,17 @@ async function containerWarning(id: string): Promise<string | null> {
 	return null;
 }
 
-async function guarded(
+const guarded = (
 	event: RequestEvent,
 	kind: string,
 	target: string,
-	work: () => Promise<Record<string, unknown> | void>
-): Promise<SiteOutcome> {
-	const actor = signedIn(event).username;
-	try {
-		const extra = (await work()) ?? {};
-		audit(actor, `sites.${kind}`, target, undefined, event.getClientAddress());
-		return { kind, ok: true, ...extra };
-	} catch (err) {
-		audit(
-			actor,
-			`sites.${kind}.failed`,
-			target,
-			{ error: errMessage(err) },
-			event.getClientAddress()
-		);
-		if (err instanceof SiteError) return fieldFailure(kind, err);
-		return { kind, ok: false, error: m.sites_error_caddy({ error: errText(err) }) };
-	}
-}
+	work: Parameters<typeof runGuarded>[4]
+): Promise<SiteOutcome> =>
+	runGuarded(event, 'sites', kind, target, work, undefined, (err) =>
+		err instanceof SiteError
+			? fieldFailure(err)
+			: { error: m.sites_error_caddy({ error: errText(err) }) }
+	);
 
 export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome> {
 	requireSudo(event);

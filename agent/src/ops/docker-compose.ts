@@ -193,7 +193,7 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 	const top = dict(config);
 	/** `what` is said of a path of the server (no address, no named volume) that leaves the project. */
 	const look = async (what: string, path: unknown, base = root): Promise<void> => {
-		if (typeof path !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(path)) return;
+		if (typeof path !== 'string') return;
 		const real = await leadsTo(resolveIn(base, path));
 		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
 			out.push(`${what} is a link out of the project (${path})`);
@@ -209,10 +209,13 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 		if (svc.build === undefined || svc.build === null) continue;
 		const build = typeof svc.build === 'string' ? { context: svc.build } : dict(svc.build);
 		const context = typeof build.context === 'string' ? build.context : '.';
-		await look(`${name}: build context`, context);
+		// only a build context can be an address (`https://…`, `service:…`, `docker-image://…`)
+		const away = (v: unknown): boolean => typeof v === 'string' && ADDRESS.test(v);
+		if (!away(context)) await look(`${name}: build context`, context);
 		for (const more of Object.values(dict(build.additional_contexts)))
-			await look(`${name}: build context`, more);
-		await look(`${name}: dockerfile`, build.dockerfile, resolveIn(root, context));
+			if (!away(more)) await look(`${name}: build context`, more);
+		if (!away(context))
+			await look(`${name}: dockerfile`, build.dockerfile, resolveIn(root, context));
 		for (const entry of [...list(build.cache_from), ...list(build.cache_to)]) {
 			if (typeof entry !== 'string' || !/(^|,)type=local(,|$)/.test(entry)) continue;
 			await look(`${name}: build cache`, /(?:^|,)(?:src|dest)=([^,]*)/.exec(entry)?.[1]);
@@ -240,6 +243,29 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 		}
 	}
 	return out;
+}
+
+const ADDRESS = /^([a-z][a-z0-9+.-]*:|[^/]+@[^/]+:)/i;
+
+/**
+ * The bind mounts of a project's containers that lead out of its folder by now. Docker follows the
+ * links of a mount at every start of a container, so a restart needs the same look as a start. A
+ * mount that never was in the folder is what the file asked for and was judged with it.
+ */
+export async function strayMounts(
+	mounts: readonly { Type?: string; Source?: string }[],
+	dir: string
+): Promise<string[]> {
+	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
+	const out = new Set<string>();
+	for (const { Type, Source } of mounts) {
+		if (Type !== 'bind' || !Source) continue;
+		if (![dir, root].some((d) => Source === d || Source.startsWith(`${d}/`))) continue;
+		const real = await leadsTo(Source);
+		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
+			out.add(`bind mount is a link out of the project (${Source})`);
+	}
+	return [...out];
 }
 
 const refuse = (dangers: string[]): never => {
@@ -405,6 +431,17 @@ defineOp('docker.compose', async (params, ctx) => {
 					}))
 			);
 			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024), services };
+		}
+		if (verb === 'restart') {
+			const filters = encodeURIComponent(
+				JSON.stringify({ label: [`com.docker.compose.project=${project}`] })
+			);
+			const res = await api('GET', `/containers/json?all=1&filters=${filters}`, undefined, 20_000);
+			const mounts = json<{ Mounts?: { Type?: string; Source?: string }[] }[]>(res).flatMap(
+				(c) => c.Mounts ?? []
+			);
+			const dangers = await strayMounts(mounts, dir);
+			if (dangers.length) refuse(dangers);
 		}
 		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
 		const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);

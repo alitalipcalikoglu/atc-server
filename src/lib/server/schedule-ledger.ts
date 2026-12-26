@@ -5,7 +5,7 @@ import { eq, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { scheduleState } from '#lib/server/db/schema.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
-import type { Ledger } from '#lib/server/scheduler.js';
+import { STUCK_HOURS, type Ledger } from '#lib/server/scheduler.js';
 
 /** The error a run cut short by the panel stopping is left with. */
 export const CUT_SHORT = 'cut short: the panel stopped while it ran';
@@ -84,6 +84,18 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				.where(eq(scheduleState.status, 'interrupted'))
 				.all()
 				.map((r) => r.task);
+		},
+		stuck(task, since) {
+			fire(
+				'schedule.failed',
+				task,
+				{
+					severity: 'warning',
+					title: say('schedule_stuck', { task, hours: STUCK_HOURS }),
+					body: say('schedule_stuck_body', { since: since.toISOString() })
+				},
+				{ db }
+			);
 		},
 		cutShort(task) {
 			fire(

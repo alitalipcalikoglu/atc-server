@@ -55,8 +55,8 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		);
 		// the demo databases of this machine have the first ports
 		const moved = { ...row, port: 5900 + listDatabases(db).length };
-		await follow(provisionDatabase(moved, { agent }), say);
-		return moved;
+		await follow(provisionDatabase(moved, { db, agent }), say);
+		return { ...moved, made: true };
 	};
 	const names = () =>
 		docker('ps', '-a', '--format', '{{.Names}} {{.State}}')
@@ -326,18 +326,18 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		const withPort = { ...row, port: 5950 };
 		const containers = async () =>
 			(await agent.call('docker.containers', { all: true, managed: false })).containers;
-		await expect(follow(rebuildDatabase(withPort, { agent, containers }), say)).rejects.toThrow();
+		await expect(follow(rebuildDatabase(withPort, { db, agent, containers }), say)).rejects.toThrow();
 		docker('rm', '-f', row.containerName);
-		await follow(rebuildDatabase(withPort, { agent, containers }), say);
+		await follow(rebuildDatabase(withPort, { db, agent, containers }), say);
 		expect(sql(withPort, 'select count(*) from t')).toBe('2');
 
 		docker('rm', '-f', row.containerName);
 		docker('volume', 'rm', row.volume);
-		await expect(follow(rebuildDatabase(withPort, { agent, containers }), say)).rejects.toThrow(
+		await expect(follow(rebuildDatabase(withPort, { db, agent, containers }), say)).rejects.toThrow(
 			row.volume
 		);
 		docker('volume', 'create', row.volume);
-		await expect(follow(rebuildDatabase(withPort, { agent, containers }), say)).rejects.toThrow(
+		await expect(follow(rebuildDatabase(withPort, { db, agent, containers }), say)).rejects.toThrow(
 			row.volume
 		);
 		expect(names().join()).not.toContain(row.containerName);

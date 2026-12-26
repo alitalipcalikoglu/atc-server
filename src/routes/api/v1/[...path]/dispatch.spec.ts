@@ -2,12 +2,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Db } from '#lib/server/db/index.js';
 
-const state = vi.hoisted((): { db: Db | null } => ({ db: null }));
+const state = vi.hoisted((): { db: Db | null; agent: Error | null } => ({ db: null, agent: null }));
 vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
 }));
 
+vi.mock('#lib/server/agent/client.js', async (orig) => {
+	const real = await orig<typeof import('#lib/server/agent/client.js')>();
+	return {
+		...real,
+		agent: {
+			...real.agent,
+			call: () => Promise.reject(state.agent ?? new Error('no agent in this test'))
+		}
+	};
+});
+
+const { AgentError } = await import('#lib/shared/agent/protocol.js');
+const { appInput, createApp } = await import('#lib/server/apps.js');
 const { createDb, runMigrations } = await import('#lib/server/db/index.js');
 const { createSite, siteInput } = await import('#lib/server/sites.js');
 const { GET, POST } = await import('./+server.js');
@@ -37,13 +50,19 @@ async function ask(
 			method,
 			...(body === undefined ? {} : { body: JSON.stringify(body) })
 		}),
-		locals: { apiKey: { id: 'k', name: 'test', scopes: ALL }, user: null, session: null }
+		locals: {
+			apiKey: { id: 'k', name: 'test', scopes: ALL },
+			user: { id: 1, username: 'API: test', totpEnabled: false },
+			session: null
+		},
+		getClientAddress: () => '192.0.2.1'
 	} as unknown as RequestEvent;
 	const answer = await (method === 'GET' ? GET : POST)(event);
 	return [answer.status, await answer.json()];
 }
 
 beforeEach(() => {
+	state.agent = null;
 	state.db = createDb(':memory:');
 	runMigrations(state.db);
 });
@@ -113,6 +132,33 @@ describe('REST API v1: what a request carries', () => {
 			error: 'invalid_body',
 			fieldErrors: { repos: 'unknown repositories: no-such-repo' }
 		});
+	});
+});
+
+describe('REST API v1: why something failed', () => {
+	const failures = [
+		[new AgentError('exec_failed', 'gone', { unreachable: true }), 502, 'unreachable'],
+		[new AgentError('timeout', 'slow'), 504, 'timeout'],
+		[new AgentError('conflict', 'in use'), 409, 'conflict']
+	] as const;
+
+	// audit 2026-12-26: 400 for each of them, as if the request had been wrong
+	it.each(failures)('answers %s of an app with its own status', async (err, status, reason) => {
+		const row = createApp(
+			appInput.parse({ name: 'Shop', source: { kind: 'archive' }, script: 'index.js' }),
+			state.db!
+		);
+		state.agent = err;
+		const [got, body] = await ask('POST', `apps/${row.id}/stop`);
+		expect(got).toBe(status);
+		expect(body).toMatchObject({ reason });
+	});
+
+	it.each(failures)('and of a container it could not look up', async (err, status, reason) => {
+		state.agent = err;
+		const [got, body] = await ask('POST', 'containers/web/stop');
+		expect(got).toBe(status);
+		expect(body).toMatchObject({ reason });
 	});
 });
 

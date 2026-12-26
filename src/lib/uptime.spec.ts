@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { keptRanges, UPTIME_INTERVALS, uptimeAlertDelay, uptimeIntervalLabel } from './uptime.js';
+import { keptRanges } from './ranges.js';
+import { RANGE_VALUES } from './shared/stats.js';
+import {
+	UPTIME_HISTORY_RANGES,
+	UPTIME_INTERVALS,
+	uptimeAlertDelay,
+	uptimeIntervalLabel
+} from './uptime.js';
 
 describe('keptRanges', () => {
 	it('offers a longer range once more than the shorter one is kept', () => {
-		expect(keptRanges(30)).toEqual(['24h', '7d', '30d']);
-		expect(keptRanges(60)).toEqual(['24h', '7d', '30d', '90d']);
-		expect(keptRanges(90)).toEqual(['24h', '7d', '30d', '90d']);
-		expect(keptRanges(365)).toEqual(['24h', '7d', '30d', '90d', '365d']);
+		expect(keptRanges(UPTIME_HISTORY_RANGES, 30)).toEqual(['24h', '7d', '30d']);
+		expect(keptRanges(UPTIME_HISTORY_RANGES, 60)).toEqual(['24h', '7d', '30d', '90d']);
+		expect(keptRanges(UPTIME_HISTORY_RANGES, 90)).toEqual(['24h', '7d', '30d', '90d']);
+		expect(keptRanges(UPTIME_HISTORY_RANGES, 365)).toEqual(['24h', '7d', '30d', '90d', '365d']);
+		// the server's charts (audit 2026-12-26): a year could be kept, and no chart showed more than 30 days
+		expect(keptRanges(RANGE_VALUES, 7)).toEqual(['1h', '24h', '7d']);
+		expect(keptRanges(RANGE_VALUES, 365)).toEqual([...RANGE_VALUES]);
 	});
 });
 

@@ -34,6 +34,9 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 }));
 
 vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
+vi.mock('#lib/server/maintenance-settings.js', () => ({
+	getMaintenance: () => ({ metricsDays: 30 })
+}));
 vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
 vi.mock('#lib/server/vpn/actions.js', () => ({ vpnActions: {} }));
 vi.mock('#lib/server/vpn/view.js', () => ({ loadVpn: vi.fn() }));

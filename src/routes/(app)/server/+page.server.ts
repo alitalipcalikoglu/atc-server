@@ -30,6 +30,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { loadTasks, taskActions } from '#lib/server/task-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
+import { getMaintenance } from '#lib/server/maintenance-settings.js';
 import { quotaStatus } from '#lib/server/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
 import { loadSelf } from '#lib/server/self.js';
@@ -64,6 +65,8 @@ export const load: PageServerLoad = async (event) => {
 		stats: agentUp ? latestStats() : null,
 		info: agentUp && tab === 'overview' ? await loadInfo() : null,
 		self: tab === 'overview' ? await loadSelf() : null,
+		// the charts offer the ranges that much holds
+		metricsDays: getMaintenance().metricsDays,
 		disks,
 		remoteDisks,
 		quota,

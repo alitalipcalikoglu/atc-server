@@ -5,7 +5,7 @@
 	import ServerJournalTab from './ServerJournalTab.svelte';
 	import { viewLabels } from './service-views.js';
 	import VpnTab from './VpnTab.svelte';
-	import { rangeOptions as rangeOptionsOf } from '#lib/ranges.js';
+	import { keptRanges, rangeOptions } from '#lib/ranges.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { Latest } from '#lib/latest.js';
@@ -61,11 +61,11 @@
 		journal: m.services_tab_journal,
 		settings: m.server_tab_settings
 	};
-	const rangeOptions = rangeOptionsOf(RANGE_VALUES);
+	const ranges = $derived(keptRanges(RANGE_VALUES, data.metricsDays));
 
 	const range = $derived.by((): RangeValue => {
 		const r = page.url.searchParams.get('range');
-		return RANGE_VALUES.find((x) => x === r) ?? '1h';
+		return ranges.find((x) => x === r) ?? '1h';
 	});
 
 	function navigate(key: 'tab' | 'range', value: string): void {
@@ -257,7 +257,7 @@
 				<div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
 					<SegmentedControl
 						value={range}
-						options={rangeOptions}
+						options={rangeOptions(ranges)}
 						label={m.server_range_label()}
 						onchange={(v: RangeValue) => navigate('range', v)}
 					/>

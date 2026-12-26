@@ -50,8 +50,8 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			db
 		);
 		const moved = { ...row, port: 5950 + listDatabases(db).length };
-		await follow(provisionDatabase(moved, { agent }), say);
-		return moved;
+		await follow(provisionDatabase(moved, { db, agent }), say);
+		return { ...moved, made: true };
 	};
 	/** A file somebody uploaded, loaded over what is there. */
 	const load = async (row: DatabaseRow, name: string, content: string | Buffer) => {

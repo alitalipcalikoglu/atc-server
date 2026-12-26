@@ -10,13 +10,13 @@ export type Cron = {
 	dom: CronField;
 	month: CronField;
 	dow: CronField;
+	/** The field starts with a star. */
 	domAny: boolean;
 	dowAny: boolean;
 };
 
 function parseField(src: string, min: number, max: number): { set: CronField; any: boolean } {
 	const set = new Set<number>();
-	let any = false;
 	for (const part of src.split(',')) {
 		const m = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part.trim());
 		if (!m) throw new Error(`bad cron field "${src}"`);
@@ -24,8 +24,7 @@ function parseField(src: string, min: number, max: number): { set: CronField; an
 		if (step < 1) throw new Error(`bad cron step "${src}"`);
 		let lo = min;
 		let hi = max;
-		if (m[1] === '*') any = step === 1 && any !== false ? true : any || step === 1;
-		else {
+		if (m[1] !== '*') {
 			const [a, b] = m[1].split('-').map(Number);
 			lo = a!;
 			hi = b ?? (m[2] ? max : a);
@@ -33,7 +32,10 @@ function parseField(src: string, min: number, max: number): { set: CronField; an
 		if (lo < min || hi > max || lo > hi) throw new Error(`cron value out of range "${src}"`);
 		for (let v = lo; v <= hi; v += step) set.add(v);
 	}
-	return { set, any: any && src.trim() === '*' };
+	// cron asks for the first character only: `*/2` in one day field and a weekday in the other must
+	// both match, as with a bare star. Taken for "either", a line moved to the panel ran on more days
+	// than it had in the crontab (audit 2026-12-26)
+	return { set, any: src.trim().startsWith('*') };
 }
 
 export function parseCron(expr: string): Cron {
@@ -68,15 +70,12 @@ export function isValidCron(expr: string): boolean {
 /** A minute as a clock on the wall shows it. */
 type Wall = { minute: number; hour: number; date: number; month: number; day: number };
 
-/** Vixie semantics: when both day fields are restricted, either one matching is enough. */
+/** Vixie semantics: when neither day field starts with a star, either one matching is enough. */
 function wallMatches(c: Cron, w: Wall): boolean {
 	if (!c.minute.has(w.minute) || !c.hour.has(w.hour) || !c.month.has(w.month)) return false;
 	const domOk = c.dom.has(w.date);
 	const dowOk = c.dow.has(w.day);
-	if (c.domAny && c.dowAny) return true;
-	if (c.domAny) return dowOk;
-	if (c.dowAny) return domOk;
-	return domOk || dowOk;
+	return c.domAny || c.dowAny ? domOk && dowOk : domOk || dowOk;
 }
 
 export function cronMatches(c: Cron, d: Date): boolean {

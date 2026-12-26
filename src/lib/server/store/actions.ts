@@ -155,6 +155,7 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 /** What a domain that cannot be used is told as, at its field; null for another kind of trouble. */
 function domainProblem(e: StoreError): string | null {
 	if (e.code === 'domain_taken') return m.sites_error_domain_taken({ domains: e.message });
+	if (e.code === 'https_required') return m.store_error_https_required();
 	if (e.code === 'domain') return m.store_error_site({ detail: e.message });
 	return null;
 }

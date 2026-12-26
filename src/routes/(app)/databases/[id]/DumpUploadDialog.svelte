@@ -9,7 +9,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import { formatBytes } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { putFile } from '#lib/upload.js';
+	import { putFile, uploadProblem } from '#lib/upload.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
@@ -34,31 +34,40 @@
 			loaded = 0;
 			error = null;
 		}
+		// closed while it uploads: the upload is given up, not finished behind the user's back
+		return () => sending?.abort();
 	});
+	let sending: AbortController | null = null;
 
 	async function upload(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		if (!file || !okName) return;
 		busy = true;
 		error = null;
+		const mine = (sending = new AbortController());
 		const reply = await putFile(
 			`/api/databases/${encodeURIComponent(databaseId)}/dumps?name=${encodeURIComponent(file.name)}`,
 			file,
-			(n) => (loaded = n)
+			(n) => (loaded = n),
+			mine.signal
 		);
 		busy = false;
+		if (mine.signal.aborted) return;
 		if (reply.status >= 200 && reply.status < 300) {
 			toast.success(m.db_upload_done({ file: file.name }));
 			open = false;
 			await invalidateAll();
 		} else {
-			error = m.db_upload_failed({ error: reply.message || String(reply.status) });
+			error = m.db_upload_failed({ error: uploadProblem(reply) });
 		}
 	}
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content>
+	<Dialog.Content
+		interactOutsideBehavior={busy ? 'ignore' : 'close'}
+		escapeKeydownBehavior={busy ? 'ignore' : 'close'}
+	>
 		<form onsubmit={upload} class="flex flex-col gap-4">
 			<Dialog.Header>
 				<Dialog.Title>{m.db_upload_title()}</Dialog.Title>
@@ -86,13 +95,7 @@
 				<Progress value={percent} aria-label={m.db_upload_progress()} />
 			{/if}
 			<Dialog.Footer>
-				<Button
-					type="button"
-					variant="outline"
-					class="tap"
-					disabled={busy}
-					onclick={() => (open = false)}
-				>
+				<Button type="button" variant="outline" class="tap" onclick={() => (open = false)}>
 					{m.action_cancel()}
 				</Button>
 				<Button type="submit" class="tap" disabled={busy || !okName}>

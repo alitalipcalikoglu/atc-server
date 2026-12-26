@@ -274,7 +274,14 @@ export type InstallRow = typeof storeInstall.$inferSelect;
 export class StoreError extends Error {
 	constructor(
 		readonly code:
-			'not_found' | 'exists' | 'answers' | 'domain' | 'domain_taken' | 'running' | 'old_data',
+			| 'not_found'
+			| 'exists'
+			| 'answers'
+			| 'domain'
+			| 'domain_taken'
+			| 'https_required'
+			| 'running'
+			| 'old_data',
 		message: string,
 		readonly fields: Record<string, string> = {}
 	) {
@@ -909,6 +916,9 @@ export async function setInstallAddress(
 		const loose = looseSites(row, t, db).find((s) => parseDomains(s).includes(given.domain));
 		if (!loose && domainConflicts([given.domain], listSites(db), undefined, panelSite(), db).length)
 			throw new StoreError('domain_taken', given.domain);
+		// a site opened by hand counts as it is, not as the form asked
+		if (t.web.https === 'required' && !(loose ? loose.tls !== 'none' : given.https))
+			throw new StoreError('https_required', given.domain);
 		try {
 			made = loose ? null : siteFor(t, row.stack, given.domain, given.https, db);
 			if (made) await applyCaddy();

@@ -9,7 +9,7 @@
 	import { formatBytes } from '#lib/format.js';
 	import { joinPath, uploadHref } from '#lib/files.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import { putFile, type UploadReply } from '#lib/upload.js';
+	import { putFile, uploadProblem, type UploadReply } from '#lib/upload.js';
 
 	type State = 'queued' | 'uploading' | 'done' | 'error' | 'skipped';
 	type Item = { id: number; file: File; state: State; loaded: number; error: string };
@@ -60,7 +60,7 @@
 			item.state = 'done';
 		} else {
 			item.state = 'error';
-			item.error = reply.message || String(reply.status);
+			item.error = uploadProblem(reply);
 		}
 	}
 
