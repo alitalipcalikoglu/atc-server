@@ -448,3 +448,18 @@ test('the updater is told when the installer switched and went back by itself', 
 		at
 	);
 });
+
+// audit 2026-12-26: an older archive with a good signature, offered under the newest name, was installed
+test('install.sh refuses an archive of another version than the one it asked for', () => {
+	const line = install.split('\n').find((l) => l.includes('"$version" = "$WANTED"'));
+	assert.ok(line);
+	const run = (version, wanted) =>
+		spawnSync('bash', ['-uc', `die() { echo "$1" >&2; exit 1; }\n${line}\necho on`], {
+			encoding: 'utf8',
+			env: { PATH: process.env.PATH, version, ...(wanted === null ? {} : { WANTED: wanted }) }
+		});
+	assert.equal(run('1.2.3', '1.2.3').stdout, 'on\n');
+	// a file given by hand has no name to compare with
+	assert.equal(run('1.2.3', null).stdout, 'on\n');
+	assert.equal(run('1.0.0', '1.2.3').status, 1);
+});

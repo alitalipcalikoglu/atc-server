@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	lockHeld,
 	stillRuns,
 	updateState,
 	versionIn,
@@ -269,4 +271,24 @@ describe('the state of an update whose runner is gone', () => {
 			rmSync(t.dir, { recursive: true, force: true });
 		}
 	});
+});
+
+// audit 2026-12-26: it asked for the exit code 1, which flock never gives here: a held lock was free
+it('knows a lock somebody holds', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-lock-'));
+	const path = join(dir, 'lock');
+	try {
+		expect(await lockHeld(path)).toBe(false);
+		const holder = spawn('flock', [path, 'sh', '-c', 'echo held; read x'], {
+			stdio: ['pipe', 'pipe', 'ignore']
+		});
+		await new Promise((r) => holder.stdout.once('data', r));
+		expect(await lockHeld(path)).toBe(true);
+		const ended = new Promise((r) => holder.once('exit', r));
+		holder.stdin.end();
+		await ended;
+		expect(await lockHeld(path)).toBe(false);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

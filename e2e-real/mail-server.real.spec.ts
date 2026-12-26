@@ -276,7 +276,14 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		mkdirSync(loaded);
 		writeFileSync(join(loaded, 'a.crt'), cert);
 		writeFileSync(join(loaded, 'a.key'), key);
-		const synced = await syncCert(`${STACKS_DIR()}/${MAIL_STACK}`, HOST, { store, loaded });
+		const synced = await syncCert(
+			`${STACKS_DIR()}/${MAIL_STACK}`,
+			HOST,
+			{ store, loaded },
+			{ uid: 0, gid: 0 },
+			// the authority of this test stands for one everybody knows
+			[readFileSync(join(base, 'ca.pem'), 'utf8')]
+		);
 		expect(synced).toMatchObject({ source: 'authority', changed: true });
 		await eventually(shownCert, (now) => now !== before.cert, 3 * MINUTE);
 		expect(docker('ps', '-q', '--filter', `name=${MAIL_STACK}-mail`)).toBe(before.id);

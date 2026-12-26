@@ -1,0 +1,154 @@
+// The shell that loads a dump into a PostgreSQL or MariaDB, run inside its container with the dump on
+// standard input (`restoreCommand`). A dump replaces the database: a table made after it was taken
+// stayed, and one that refers to an older table made the whole load fail, in the very case a dump
+// before a deploy is taken for (audit 2026-12-26). So a file a dump tool wrote is loaded into an
+// emptied database; any other SQL (a few statements of one's own) runs on what is there.
+//
+// Whether a load worked is told by a line the server prints after the last statement: a file that was
+// cut off ends like any other, and used to be reported as loaded.
+
+/** What the database client prints once everything before it went through. */
+const LOADED = 'atc-loaded';
+
+/**
+ * Empties a PostgreSQL database in the transaction of the load: what does not belong to the system
+ * goes, with everything that refers to it. `public` is made as the server makes it.
+ */
+const PG_CLEAR = `SET LOCAL client_min_messages = warning;
+DO $clear$ DECLARE r record; BEGIN
+FOR r IN SELECT extname n FROM pg_extension WHERE extname <> 'plpgsql' LOOP
+EXECUTE format('DROP EXTENSION IF EXISTS %I CASCADE', r.n); END LOOP;
+FOR r IN SELECT evtname n FROM pg_event_trigger LOOP
+EXECUTE format('DROP EVENT TRIGGER IF EXISTS %I CASCADE', r.n); END LOOP;
+FOR r IN SELECT pubname n FROM pg_publication LOOP
+EXECUTE format('DROP PUBLICATION IF EXISTS %I', r.n); END LOOP;
+FOR r IN SELECT srvname n FROM pg_foreign_server LOOP
+EXECUTE format('DROP SERVER IF EXISTS %I CASCADE', r.n); END LOOP;
+FOR r IN SELECT nspname n FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP
+EXECUTE format('DROP SCHEMA %I CASCADE', r.n); END LOOP;
+PERFORM lo_unlink(oid) FROM pg_largeobject_metadata;
+CREATE SCHEMA public;
+IF current_setting('server_version_num')::int >= 150000 THEN
+ALTER SCHEMA public OWNER TO pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC;
+ELSE GRANT ALL ON SCHEMA public TO PUBLIC; END IF;
+END $clear$;`;
+
+/**
+ * Passes the SQL of a dump on. `own`: a dump of a whole server, which drops and makes databases and
+ * roles; else one database, in one transaction. `need`: it has to be a dump that ends with its
+ * closing line. No single quote in here: it stands in some.
+ */
+const PG_AWK = String.raw`
+function known(r) { gsub(/[";]/, "", r); return r == "PUBLIC" || (r in role) }
+BEGIN {
+	n = split(ENVIRON["roles"], names, "\n")
+	for (i = 1; i <= n; i++) role[names[i]] = 1
+	if (own == "") print "BEGIN;"
+}
+# rows are left as they are
+copy { print; if ($0 == "\\.") copy = 0; next }
+/^COPY .* FROM stdin;/ { copy = 1; print; next }
+/^-- PostgreSQL database cluster dump complete/ { if (own != "") whole = 1 }
+/^-- PostgreSQL database dump complete/ { if (own == "") whole = 1 }
+own == "" && !dump && /^-- PostgreSQL database dump/ { dump = 1; clean = 1; print; print ENVIRON["clear"]; next }
+# the database is empty by now: what the dump would drop first is not there
+clean && /^CREATE / && !/^CREATE OR REPLACE VIEW / { clean = 0 }
+clean && /^(DROP |ALTER .* (DROP|DETACH) |SELECT pg_catalog\.lo_unlink\()/ { next }
+own == "" && /^CREATE SCHEMA public;/ { print "CREATE SCHEMA IF NOT EXISTS public;"; next }
+# without the owners of the server it came from, and without rights for roles this one does not have
+own == "" && /^ALTER .* OWNER TO .*;$/ { next }
+own == "" && /^SET SESSION AUTHORIZATION / { if (!known($4)) next }
+own == "" && /^ALTER DEFAULT PRIVILEGES FOR ROLE / { if (!known($6)) next }
+own == "" && /^(GRANT |REVOKE |ALTER DEFAULT PRIVILEGES ).*;$/ {
+	r = $0
+	sub(/;$/, "", r); sub(/ WITH GRANT OPTION$/, "", r); sub(/ GRANTED BY .*$/, "", r)
+	sub(/^.* (TO|FROM) /, "", r)
+	if (!known(r)) next
+}
+# the role that loads it is of this server: it keeps its password and cannot drop itself
+own != "" && /^(DROP|CREATE|ALTER) ROLE / { r = $3; if (r == "IF") r = $5; gsub(/[";]/, "", r); if (r == u) next }
+# an app connected to it would keep a database from being replaced
+own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }
+{ print }
+END {
+	if (copy) print "\\."
+	print ";"
+	if ((dump || need != "") && !whole)
+		print "DO $cut$ BEGIN RAISE EXCEPTION $m$this dump is cut off: its closing line is missing$m$; END $cut$;"
+	else {
+		if (own == "") print "COMMIT;"
+		print "\\echo ${LOADED}"
+	}
+}`;
+
+/**
+ * A dump is loaded by what is in it, not by its name: pg_dump's own format starts with "PGDMP",
+ * anything else is SQL (the agent has unpacked a compressed file). The first bytes are taken off the
+ * stream one by one and put back in front of the rest, so nothing is written to the container.
+ * Arguments: the user, the database, `PG_CLEAR`.
+ */
+export const PG_LOAD = [
+	'u=$1; d=$2; export LC_ALL=C clear="$3"',
+	"head=$(dd bs=1 count=64 2>/dev/null | od -v -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
+	'whole() { printf "$head"; cat; }',
+	'roles=$(psql -U "$u" -d "$d" -At -c "select rolname from pg_roles" </dev/null) || exit 1; export roles',
+	// all or nothing: without one transaction a load that ends half way (the connection, the disk,
+	// the panel) leaves some tables dropped and some loaded (audit 2026-12-23)
+	`sql() { awk -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
+	'load() { [ "$(psql -q -v ON_ERROR_STOP=1 -o /dev/null -U "$u" -d "$1")" = ' + LOADED + ' ]; }',
+	'case "$(printf "$head" | tr -d "\\000")" in',
+	'PGDMP*) whole | pg_restore --no-owner -f - | sql "" need | load "$d" ;;',
+	'*"database cluster dump"*) whole | sql own need | load postgres ;;',
+	'*) whole | sql "" "" | load "$d" ;;',
+	'esac'
+].join('\n');
+export const pgLoadCommand = (user: string, database: string): string[] => [
+	'sh',
+	'-c',
+	PG_LOAD,
+	'load',
+	user,
+	database,
+	PG_CLEAR
+];
+
+/**
+ * The same for MariaDB. A dump of another server's database goes into this one: without its name on
+ * the command line a plain dump was refused ("No database selected"), and one that names its own
+ * made a second database no app looks at. \047 is a single quote, which cannot stand in here.
+ */
+const MARIA_AWK = String.raw`
+function named(s) { return match(s, /${'`'}[^${'`'}]+${'`'}/) ? substr(s, RSTART + 1, RLENGTH - 2) : "" }
+NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
+	dump = 1
+	closes = !/phpMyAdmin/
+	print ENVIRON["clear"]
+}
+/^-- Dump completed/ { whole = 1 }
+/^(\/\*!40000 )?(CREATE|DROP) DATABASE / || /^USE / {
+	name = named($0)
+	if (first == "") first = name
+	if (name != "" && name == first && name != d) {
+		if (!/^USE /) next
+		print "-- the dump is of the database " name "; it is loaded into " d > "/dev/stderr"
+		print "USE ${'`'}" d "${'`'};"
+		next
+	}
+}
+{ print }
+END {
+	print ";"
+	if (closes && !whole)
+		print "SIGNAL SQLSTATE \04745000\047 SET MESSAGE_TEXT=\047this dump is cut off: its closing line is missing\047;"
+	else print "SELECT \047${LOADED}\047;"
+}`;
+/** Argument: the database. */
+export const MARIA_LOAD = [
+	'd=$1; export LC_ALL=C',
+	// not there after a load that ended between the two statements that make it anew
+	'mariadb -uroot -e "CREATE DATABASE IF NOT EXISTS \\`$d\\`" </dev/null || exit 1',
+	// as it was made: a new one gets what the server gives by default
+	"kind=$(mariadb -uroot -N -B -e \"select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'\" </dev/null) || exit 1",
+	'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
+	`[ "$(awk -v d="$d" '${MARIA_AWK}' | mariadb -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
+].join('\n');

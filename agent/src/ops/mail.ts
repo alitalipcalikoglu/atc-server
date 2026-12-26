@@ -6,6 +6,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { publiclyTrusted } from '../../../src/lib/shared/node/public-trust.ts';
 import { exec } from '../exec.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { CADDY_CERTS_DIR, CADDY_DATA_DIR } from './caddy.ts';
@@ -49,19 +50,28 @@ async function pairs(at: CertPlaces): Promise<[string, string][]> {
 	return out;
 }
 
-/** The valid pair for the name that ends last. */
-export async function caddyPair(domain: string, at: CertPlaces = PLACES): Promise<Pair | null> {
-	let best: (Pair & { end: number }) | null = null;
+type Roots = readonly string[] | undefined;
+/**
+ * The valid pair for the name that ends last, among those everybody accepts; one of an authority of
+ * the owner's own only when there is no other.
+ */
+export async function caddyPair(
+	domain: string,
+	at: CertPlaces = PLACES,
+	roots?: Roots
+): Promise<(Pair & { trusted: boolean }) | null> {
+	let best: (Pair & { trusted: boolean; end: number }) | null = null;
 	for (const [certFile, keyFile] of await pairs(at)) {
 		const cert = await text(certFile);
 		const c = cert === null ? null : covers(cert, domain);
 		if (!cert || !c) continue;
 		const end = Date.parse(c.validTo);
-		if (best && best.end >= end) continue;
+		const trusted = publiclyTrusted(cert, roots);
+		if (best && (best.trusted === trusted ? best.end >= end : best.trusted)) continue;
 		const key = await text(keyFile);
-		if (key) best = { cert, key, end };
+		if (key) best = { cert, key, trusted, end };
 	}
-	return best && { cert: best.cert, key: best.key };
+	return best && { cert: best.cert, key: best.key, trusted: best.trusted };
 }
 
 async function selfSigned(domain: string): Promise<Pair> {
@@ -95,13 +105,13 @@ export async function syncCert(
 	dir: string,
 	domain: string,
 	at: CertPlaces = PLACES,
-	owner: { uid: number; gid: number } = { uid: 0, gid: 0 }
+	owner: { uid: number; gid: number } = { uid: 0, gid: 0 },
+	roots?: Roots
 ): Promise<{ source: 'authority' | 'self'; notAfter: string; changed: boolean }> {
 	const certs = await certsDir(dir);
 	const [certFile, keyFile] = [join(certs, 'fullchain.pem'), join(certs, 'privkey.pem')];
 	const [oldCert, oldKey] = [await text(certFile), await text(keyFile)];
-	const found = await caddyPair(domain, at);
-	let pair = found;
+	let pair: Pair | null = await caddyPair(domain, at, roots);
 	if (!pair) {
 		// what is there stays while it is good: a new one each time would reload the mail server
 		const old = oldCert && oldKey ? covers(oldCert, domain) : null;
@@ -115,7 +125,7 @@ export async function syncCert(
 	}
 	const c = new X509Certificate(pair.cert);
 	return {
-		source: found || c.issuer !== c.subject ? 'authority' : 'self',
+		source: publiclyTrusted(pair.cert, roots) ? 'authority' : 'self',
 		notAfter: new Date(c.validTo).toISOString(),
 		changed
 	};

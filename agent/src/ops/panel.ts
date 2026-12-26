@@ -144,15 +144,12 @@ export type UpdateDeps = {
 /** A runner that is being stopped still writes its last word: its unit is `deactivating` then. */
 export const stillRuns = (state: string): boolean =>
 	['active', 'activating', 'deactivating'].includes(state.trim());
+/** `flock -n -E 75` ends with 75 when somebody holds it; the file is made when it is not there. */
+export const lockHeld = async (path: string): Promise<boolean> =>
+	(await exec('flock', ['-n', '-E', '75', path, 'true'], { timeoutMs: 10_000, okCodes: [0, 75] }))
+		.code === 75;
 export const updateDeps: UpdateDeps = {
-	// (`flock -n -E 75` ends with 75 when somebody holds it; the file is made when it is not there)
-	locked: async () =>
-		(
-			await exec('flock', ['-n', '-E', '75', ADMIN_LOCK, 'true'], {
-				timeoutMs: 10_000,
-				okCodes: [0, 75]
-			})
-		).code === 1,
+	locked: () => lockHeld(ADMIN_LOCK),
 	unitRuns: async (id) =>
 		stillRuns(
 			(

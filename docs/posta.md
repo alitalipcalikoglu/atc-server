@@ -18,6 +18,8 @@
 
 Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikayla açılır ve sayfa bunu yazar. Panel saatte bir bakar; gerçek sertifika gelince yeniden başlatmadan devreye girer.
 
+Panele yüklediğiniz bir sertifika bu adı kapsıyorsa ancak herkesin tanıdığı bir kurumdan geliyorsa kullanılır. Cloudflare Origin ya da şirket içi bir kurumun sertifikasını posta programları kabul etmez; panel bu ad için ayrıca bir sertifika alır.
+
 ## Alan adları, kutular, takma adlar
 
 - **Alan adları**: sunucunun posta aldığı alan adları. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.

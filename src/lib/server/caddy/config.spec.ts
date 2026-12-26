@@ -309,6 +309,22 @@ describe('what stands in front of and behind a site', () => {
 		});
 	});
 
+	// audit 2026-12-26: an origin certificate of the owner's covered the mail server's name, Caddy
+	// ordered none, and no mail program took the one that was there
+	it('orders one for the mail server when the owner’s is not one everybody accepts', () => {
+		const of = (known: boolean) => {
+			const c = generateCaddyConfig(panel, [], [{ certificate: '/c.crt', key: '/c.key' }], {
+				mail: 'mail.a.test',
+				uploaded: (d) => d === 'mail.a.test',
+				uploadedTrusted: () => known
+			});
+			return (c.apps as { http: { servers: { atc: { automatic_https?: object } } } }).http.servers
+				.atc.automatic_https;
+		};
+		expect(of(true)).toEqual({ skip_certificates: ['mail.a.test'] });
+		expect(of(false)).toEqual({ ignore_loaded_certificates: true });
+	});
+
 	// regression (1.39.0): behind Cloudflare's proxy every visitor had Cloudflare's address; then a
 	// CF-Connecting-IP header passed on by another trusted proxy could name any address
 	it("finds the visitor behind Cloudflare by the end of X-Forwarded-For, never Cloudflare's header", () => {

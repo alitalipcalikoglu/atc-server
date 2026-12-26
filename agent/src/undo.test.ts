@@ -1,6 +1,6 @@
 // audit 2026-12-23: a change to SSH or the firewall that shut the administrator out stayed for good;
 // nothing put the earlier state back when nobody confirmed the change.
-import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -268,6 +268,42 @@ describe('an agent that starts while a change is on trial', () => {
 		await resumeUndo();
 		expect(restored).toEqual([{ port: 22 }]);
 		expect(await readdir(dir)).toEqual(['ssh.done.json']);
+	});
+
+	// audit 2026-12-26: the age of the record was that of the change, which a rename keeps
+	it('knows when a record was taken, and looks again once whoever took it had its time', async () => {
+		const taken = join(dir, 'ssh.undoing.json');
+		const long = new Date(Date.now() - 20 * 60_000);
+		await arm('ssh', { port: 22 });
+		await utimes(join(dir, 'ssh.waiting.json'), long, long);
+		let age = -1;
+		onUndo('ssh', async () => {
+			age = Date.now() - (await stat(taken)).mtimeMs;
+		});
+		await undo('ssh', false);
+		expect(age).toBeGreaterThanOrEqual(0);
+		expect(age).toBeLessThan(60_000);
+
+		onUndo('ssh', (r: { port: number }) => {
+			restored.push(r);
+			return Promise.resolve();
+		});
+		const waiting = {
+			area: 'ssh',
+			armedAt: long.toISOString(),
+			deadline: long.toISOString(),
+			restore: { port: 2222 }
+		};
+		await writeFile(taken, JSON.stringify(waiting));
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			await resumeUndo();
+			expect(restored).toEqual([]);
+			vi.advanceTimersByTime(4 * 60_000);
+		} finally {
+			vi.useRealTimers();
+		}
+		await vi.waitFor(() => expect(restored).toEqual([{ port: 2222 }]));
 	});
 });
 

@@ -1,3 +1,5 @@
+import * as m from '#lib/paraglide/messages.js';
+import { MARIA_LOAD, PG_LOAD } from './db-load.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,7 +24,6 @@ import {
 	updateDatabase,
 	getDatabase,
 	PG_DUMP,
-	PG_LOAD,
 	restoreCommand,
 	secretsOf,
 	uploadExtension,
@@ -111,32 +112,91 @@ describe('managed databases', () => {
 		expect(restoreCommand({ engine: 'valkey', dbName: null, dbUser: null }, secrets)).toBeNull();
 		expect(
 			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'app' }, secrets)?.cmd
-		).toEqual(['sh', '-c', PG_LOAD, 'load', 'app', 'shop']);
+		).toEqual(['sh', '-c', PG_LOAD, 'load', 'app', 'shop', expect.stringContaining('DROP SCHEMA')]);
+		const maria = restoreCommand({ engine: 'mariadb', dbName: 'shop', dbUser: 'app' }, secrets);
+		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop']);
+		// the agent takes no longer argument
+		for (const script of [PG_LOAD, MARIA_LOAD]) expect(script.length).toBeLessThan(16_000);
 	});
 
-	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format
-	it('loads a PostgreSQL dump by what is in it', () => {
-		const dir = mkdtempSync(join(tmpdir(), 'pg-load-'));
-		for (const tool of ['pg_restore', 'psql'])
-			writeFileSync(join(dir, tool), `#!/bin/sh\necho "${tool} $*"\nexec cat >"${dir}/in"\n`, {
-				mode: 0o755
-			});
-		const load = (input: string | Buffer) => {
-			const r = spawnSync('sh', ['-c', PG_LOAD, 'load', 'app', 'shop'], {
+	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format; audit
+	// 2026-12-26: a newer schema made the load fail, a file that was cut off counted as loaded.
+	// (with real servers: e2e-real/database-load.real.spec.ts)
+	describe('the SQL a dump becomes', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'db-load-'));
+		const tool = (name: string, body: string) =>
+			writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+		tool('pg_restore', 'cat >/dev/null; cat "$DIR/plain"');
+		// asked for the roles, or given the load: it answers as a server that took everything
+		tool('psql', 'case "$*" in *pg_roles*) echo app;; *) cat >"$DIR/in"; echo "$ANSWER";; esac');
+		tool(
+			'mariadb',
+			'case "$*" in *-e*) echo "CHARACTER SET utf8mb4";; *) cat >"$DIR/in"; echo "$ANSWER";; esac'
+		);
+		const run = (cmd: string[], input: string, answer = 'atc-loaded') => {
+			const r = spawnSync(cmd[0], cmd.slice(1), {
 				input,
-				env: { PATH: `${dir}:/usr/bin:/bin` },
+				env: { PATH: `${dir}:/usr/bin:/bin`, DIR: dir, ANSWER: answer },
 				encoding: 'utf8'
 			});
-			expect(r.stderr).toBe('');
-			return readFileSync(join(dir, 'in'));
+			return { ok: r.status === 0, sql: readFileSync(join(dir, 'in'), 'utf8'), said: r.stderr };
 		};
-		const own = Buffer.concat([Buffer.from('PGDMP\x01'), Buffer.from([0, 255, 10, 0, 37])]);
-		expect(load(own)).toEqual(own);
+		const load = (input: string, answer?: string) =>
+			run(['sh', '-c', PG_LOAD, 'load', 'app', 'shop', '-- CLEARED'], input, answer);
+		const maria = (input: string) => run(['sh', '-c', MARIA_LOAD, 'load', 'shop'], input);
+		const HEAD = '--\n-- PostgreSQL database dump\n--\n';
+		const END = '-- PostgreSQL database dump complete\n';
 		const rows = 'COPY public.t (s) FROM stdin;\nALTER TABLE a OWNER TO b;\n100%\\n\n\\.\n';
-		expect(load(`--\n${rows}ALTER TABLE public.t OWNER TO stranger;\nSELECT 1;\n`).toString()).toBe(
-			`--\n${rows}SELECT 1;\n`
-		);
-		expect(load('').toString()).toBe('');
+
+		it('is one transaction over an emptied database, without what the server does not know', () => {
+			const { ok, sql } = load(
+				`${HEAD}DROP TABLE public.t;\nCREATE SCHEMA public;\n${rows}ALTER TABLE public.t OWNER TO stranger;\nGRANT SELECT ON TABLE public.t TO stranger;\nGRANT SELECT ON TABLE public.t TO app;\n${END}`
+			);
+			expect(ok).toBe(true);
+			expect(sql).toBe(
+				`BEGIN;\n--\n-- PostgreSQL database dump\n-- CLEARED\n--\nCREATE SCHEMA IF NOT EXISTS public;\n${rows}GRANT SELECT ON TABLE public.t TO app;\n${END};\nCOMMIT;\n\\echo atc-loaded\n`
+			);
+		});
+
+		it('is refused by the server when the file is cut off, and never committed', () => {
+			for (const cut of [HEAD, HEAD + rows.slice(0, 40)]) {
+				const { sql } = load(cut);
+				expect(sql).toContain('RAISE EXCEPTION');
+				expect(sql).not.toContain('COMMIT');
+			}
+			// the server did not get to the end
+			expect(load(HEAD + END, '').ok).toBe(false);
+		});
+
+		it('leaves a few statements of one’s own as they are', () => {
+			expect(load(`${rows}DROP TABLE x;\n`).sql).toBe(
+				`BEGIN;\n${rows}DROP TABLE x;\n;\nCOMMIT;\n\\echo atc-loaded\n`
+			);
+		});
+
+		it("goes by the server's own format through pg_restore", () => {
+			writeFileSync(join(dir, 'plain'), `${HEAD}SELECT 1;\n${END}`);
+			expect(load('PGDMP\x01\x02').sql).toContain('-- CLEARED\n--\nSELECT 1;\n');
+			// pg_restore ended early: no closing line
+			writeFileSync(join(dir, 'plain'), '');
+			expect(load('PGDMP\x01\x02').sql).toContain('RAISE EXCEPTION');
+		});
+
+		it('puts the MariaDB dump of another name into this database', () => {
+			const head = '-- MariaDB dump 10.19\n';
+			const { ok, sql, said } = maria(
+				`${head}CREATE DATABASE /*!32312 IF NOT EXISTS*/ \`other\`;\nUSE \`other\`;\nSELECT 1;\n-- Dump completed\n`
+			);
+			expect(ok).toBe(true);
+			expect(sql).toMatch(/^DROP DATABASE IF EXISTS `shop`; CREATE DATABASE `shop` CHARACTER/);
+			expect(sql).not.toContain('`other`');
+			expect(sql).toContain("SELECT 'atc-loaded';");
+			expect(said).toContain('the dump is of the database other');
+			const cut = maria(`${head}SELECT 1;\n`).sql;
+			expect(cut).toContain('SIGNAL SQLSTATE');
+			expect(cut).not.toContain('atc-loaded');
+			expect(maria('SELECT 1;\n').sql).toBe("SELECT 1;\n;\nSELECT 'atc-loaded';\n");
+		});
 	});
 
 	it('describes connections for docker and host apps', () => {
@@ -438,7 +498,7 @@ describe('connection test', () => {
 				{ password: 's3cret-pw' }
 			);
 			expect(cmd.join(' ')).not.toContain('s3cret-pw');
-			expect(cmd.join(' ')).toContain('127.0.0.1');
+			expect(cmd.join(' ')).toContain(engine === 'postgres' ? '$(hostname)' : '127.0.0.1');
 			expect(env.join(' ')).toContain('s3cret-pw');
 		}
 		expect(
@@ -446,7 +506,7 @@ describe('connection test', () => {
 				{ engine: 'postgres', dbName: 'shop', dbUser: 'shop' },
 				{ password: 'x' }
 			).cmd
-		).toEqual(['psql', '-h', '127.0.0.1', '-U', 'shop', '-d', 'shop', '-tAc', 'select 1']);
+		).toEqual(['sh', '-c', expect.stringContaining('exec psql -h'), 'test', 'shop', 'shop']);
 	});
 
 	it('tells an open loopback port from a closed one', async () => {
@@ -608,17 +668,17 @@ describe('a change of names or of the password that is cut', () => {
 	/** A PostgreSQL that keeps what the commands do to it; the `fail`-th command is refused. */
 	function server(row: { dbUser: string | null; dbName: string | null }, password: string) {
 		const state = { user: row.dbUser!, name: row.dbName!, password, temp: false, runs: 0 };
-		const control = { fail: 0, after: false };
+		const control = { fail: 0, after: false, state: 'exited' };
+		/** The sign-in an app would make; the rest is a step of the change. */
+		const signsIn = (cmd: string[]) => cmd[3] === 'test';
 		const arg = (cmd: string[], flag: string) => cmd[cmd.indexOf(flag) + 1];
 		const exec = (cmd: string[], env: string[]): number => {
 			const sql = cmd.filter((_, i) => cmd[i - 1] === '-c' || cmd[i - 1] === '-tAc').join('; ');
 			const as = arg(cmd, '-U');
 			const given = env.find((e) => e.startsWith('PGPASSWORD='))?.slice(11);
 			// over TCP the password counts; on the local socket any role that exists gets in
-			if (cmd.includes('-h'))
-				return as === state.user && arg(cmd, '-d') === state.name && given === state.password
-					? 0
-					: 2;
+			if (signsIn(cmd))
+				return cmd[4] === state.user && cmd[5] === state.name && given === state.password ? 0 : 2;
 			if (as !== state.user && !(as === 'atc_rename' && state.temp)) return 2;
 			if (sql.includes('CREATE ROLE atc_rename')) state.temp = true;
 			const role = /rolname = '(\w+)'\) THEN ALTER ROLE "\w+" RENAME TO "(\w+)"/.exec(sql);
@@ -636,10 +696,10 @@ describe('a change of names or of the password that is cut', () => {
 				if (op === 'docker.image.config') return Promise.resolve({ env });
 				// a container that ended with success is not watched for three seconds
 				if (op === 'docker.container.inspect')
-					return Promise.resolve({ state: 'exited', exitCode: 0, imageEnv: env, mounts: [] });
+					return Promise.resolve({ state: control.state, exitCode: 0, imageEnv: env, mounts: [] });
 				if (op !== 'docker.exec') return Promise.resolve({ id: 'x' });
 				// asking whether a sign-in works is no step of the change
-				if (!params.cmd.includes('-h') && ++state.runs === control.fail) {
+				if (!signsIn(params.cmd) && ++state.runs === control.fail) {
 					// refused, or done and the answer lost (the command ran out of time)
 					if (control.after) exec(params.cmd, params.env);
 					return control.after
@@ -700,7 +760,14 @@ describe('a change of names or of the password that is cut', () => {
 			);
 			const old = secretsOf(row).password;
 			const pg = server(row, old);
-			Object.assign(pg.control, { fail: 1, after });
+			// a stopped one is refused before anything: nothing could tell which password it has
+			const stopped = rotatePassword(row, { db, agent: pg.agent });
+			await done(stopped);
+			expect(stopped.error).toContain(m.db_error_password_stopped());
+			expect(pg.state.runs).toBe(0);
+			expect(getDatabase(row.id, db)!.pending).toBeNull();
+			resetJobs();
+			Object.assign(pg.control, { fail: 1, after, state: 'running' });
 			const job = rotatePassword(row, { db, agent: pg.agent });
 			await done(job);
 			expect(job.status).toBe('failed');

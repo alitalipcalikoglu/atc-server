@@ -255,7 +255,9 @@ else
 	tar_url=$(printf '%s' "$urls" | sed -n 1p)
 	sha_url=$(printf '%s' "$urls" | sed -n 2p)
 	sig_url=$(printf '%s' "$urls" | sed -n 3p)
-	log "Sürüm: $(printf '%s' "$urls" | sed -n 4p)"
+	WANTED=$(printf '%s' "$urls" | sed -n 4p)
+	log "Sürüm: $WANTED"
+	WANTED=${WANTED#v}
 	[ -n "$sha_url" ] || die "sürümün SHA-256 dosyası yok; kurulmaz."
 	[ -n "$sig_url" ] || die "sürüm imzalı değil (.sig yok); kurulmaz."
 	get() { fetch -H "@$hdr" -H "Accept: application/octet-stream" "$@"; }
@@ -274,6 +276,9 @@ else
 	tar -xzf "$stage/release.tar.gz" -C "$stage" --strip-components=1 && rm -f "$stage/release.tar.gz"
 fi
 version=$(node -p "require('$stage/package.json').version")
+# the signature covers what is in the archive, not the name it was offered under: an older signed
+# archive could be put up as the newest one
+[ -z "${WANTED:-}" ] || [ "$version" = "$WANTED" ] || die "arşivdeki sürüm ($version) istenen sürüm ($WANTED) değil; kurulmaz."
 release="$APP_DIR/releases/$version-$(date -u +%Y%m%d%H%M%S)"
 # The functions an update shares with this script (install/update.sh): the database side of the way
 # back and the room on the disks. One copy of that logic; a release before 1.31 has none of the disk

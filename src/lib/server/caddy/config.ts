@@ -757,6 +757,7 @@ export function generateCaddyConfig(
 		trusted = [],
 		proven = null,
 		uploaded = () => false,
+		uploadedTrusted = () => false,
 		email,
 		headers = [],
 		mail,
@@ -771,6 +772,8 @@ export function generateCaddyConfig(
 		proven?: { ranges: readonly string[]; cas: readonly string[] } | null;
 		/** Whether one of the loaded certificates is the owner's for this name. */
 		uploaded?: (domain: string) => boolean;
+		/** The same, of those everybody accepts: the only ones that will do for the mail server. */
+		uploadedTrusted?: (domain: string) => boolean;
 		/** The address given to the certificate authorities. */
 		email?: string;
 		/** Request header names with `_` or `.` that are passed on. */
@@ -940,14 +943,18 @@ export function generateCaddyConfig(
 	const loadedNames = [
 		...new Set([
 			...(panel.domain && panel.tls && uploaded(panel.domain) ? [panel.domain] : []),
-			...mailNames.filter(uploaded),
+			...mailNames.filter(uploadedTrusted),
 			...active
 				.filter((s) => s.tls === 'auto')
 				.flatMap((s) => s.domains.filter((d) => d.startsWith('*.') || s.ownCert || uploaded(d)))
 		])
 	];
-	if (skip.length || loadedNames.length)
+	// a certificate of the owner's that only a proxy or a company accepts is no reason not to order
+	// one for the mail server; Caddy orders none for a name a loaded one covers unless told to
+	const orderAnyway = mailNames.some((d) => uploaded(d) && !uploadedTrusted(d));
+	if (skip.length || loadedNames.length || orderAnyway)
 		server.automatic_https = {
+			...(orderAnyway ? { ignore_loaded_certificates: true } : {}),
 			...(skip.length ? { skip } : {}),
 			...(loadedNames.length ? { skip_certificates: loadedNames } : {})
 		};

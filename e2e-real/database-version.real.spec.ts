@@ -31,12 +31,12 @@ import {
 	restoreDatabase,
 	secretsOf,
 	sweepRdbRestores,
-	volumeFor,
-	type DatabaseRow
+	volumeFor
 } from '#lib/server/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
+import { sql } from './sql.js';
 
 const ready = process.getuid?.() === 0;
 needs(ready, 'database-version.real: skipped, it needs root');
@@ -44,52 +44,6 @@ needs(ready, 'database-version.real: skipped, it needs root');
 const PREFIX = 'atc-real-dbv';
 const lines: string[] = [];
 const say = (l: string) => void lines.push(l);
-
-/** A client over TCP with the app's own login, as an app connects. */
-function sql(row: DatabaseRow, text: string, container = row.containerName, db?: string): string {
-	const { password } = secretsOf(row);
-	const cmd =
-		row.engine === 'postgres'
-			? [
-					'-e',
-					`PGPASSWORD=${password}`,
-					container,
-					'psql',
-					'-h',
-					'127.0.0.1',
-					'-v',
-					'ON_ERROR_STOP=1',
-					'-qtA',
-					'-U',
-					row.dbUser!,
-					'-d',
-					db ?? row.dbName!,
-					'-c',
-					text
-				]
-			: row.engine === 'mariadb'
-				? [
-						'-e',
-						`MYSQL_PWD=${password}`,
-						container,
-						'mariadb',
-						'-h127.0.0.1',
-						`-u${row.dbUser}`,
-						'-NB',
-						'-e',
-						text,
-						row.dbName!
-					]
-				: [
-						'-e',
-						`REDISCLI_AUTH=${password}`,
-						container,
-						`${row.engine}-cli`,
-						'--no-auth-warning',
-						...text.split(' ')
-					];
-	return docker('exec', ...cmd).trim();
-}
 
 describe.skipIf(!ready)('versions and lost containers of databases', () => {
 	let agent: AgentLike;

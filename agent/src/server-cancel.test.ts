@@ -11,7 +11,7 @@ vi.mock('./resource-lock.ts', async (orig) => {
 	};
 });
 
-const { handleLine } = await import('./server.ts');
+const { endFollowers, handleLine } = await import('./server.ts');
 const { defineOp } = await import('./ops/registry.ts');
 
 describe('agent.cancel before the resources are known', () => {
@@ -48,6 +48,8 @@ describe('agent.cancel before the resources are known', () => {
 		release();
 		await run;
 		expect(ran).toBe(false);
+		// audit 2026-12-26: it stayed among those that follow something for as long as the agent ran
+		expect(endFollowers()).toBe(0);
 		expect(written.map((w) => JSON.parse(w) as object)).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ id: 'c1', result: { cancelled: true } }),

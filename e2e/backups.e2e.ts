@@ -787,6 +787,13 @@ ownTest(
 			await expect(boxes).toHaveCount(100);
 			await dialog.getByTestId('load-more').scrollIntoViewIfNeeded();
 			await expect(boxes).not.toHaveCount(100);
+			// audit 2026-12-26: the page that arrived asked for the next one, three times a second
+			let asked = 0;
+			page.on('request', (r) => {
+				if (r.url().includes('/api/backups/pausable')) asked++;
+			});
+			await page.waitForTimeout(1500);
+			expect(asked).toBe(0);
 			await dialog.getByText(/^Yığın \(/).click();
 			await dialog.getByLabel('Ad ara').fill('e2e-pause-14');
 			await expect(boxes).toHaveCount(10);

@@ -4,14 +4,20 @@ import { X509Certificate } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { caddyPair, covers, syncCert, type CertPlaces } from './mail.ts';
+import { caddyPair, covers, syncCert as sync, type CertPlaces } from './mail.ts';
+import { publiclyTrusted } from '../../../src/lib/shared/node/public-trust.ts';
 
 const HOST = 'mail.example.test';
 const me = { uid: process.getuid!(), gid: process.getgid!() };
 let root: string;
 let dir: string;
 let at: CertPlaces;
+/** The authorities everybody knows, for this test. */
+let roots: string[];
+const syncCert = (d: string, host: string, places: CertPlaces, owner: typeof me) =>
+	sync(d, host, places, owner, roots);
 beforeEach(async () => {
+	roots = [];
 	root = await mkdtemp(join(tmpdir(), 'mail-cert-'));
 	dir = join(root, 'stack');
 	at = { store: join(root, 'store'), loaded: join(root, 'loaded') };
@@ -21,7 +27,7 @@ beforeEach(async () => {
 afterEach(() => rm(root, { recursive: true, force: true }));
 
 /** A pair for `names`, signed by an authority of its own, so that it is not a self-signed one. */
-async function issue(certFile: string, keyFile: string, names: string, days: number) {
+async function issue(certFile: string, keyFile: string, names: string, days: number, known = true) {
 	const f = (n: string) => join(root, n);
 	const ssl = (...a: string[]) => execFileSync('openssl', a, { stdio: 'ignore' });
 	const ec = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
@@ -31,6 +37,7 @@ async function issue(certFile: string, keyFile: string, names: string, days: num
 	// prettier-ignore
 	ssl('x509', '-req', '-in', f('req'), '-CA', f('ca.crt'), '-CAkey', f('ca.key'), '-CAcreateserial',
 		'-days', String(days), '-extfile', f('ext'), '-out', certFile);
+	if (known) roots.push(await readFile(f('ca.crt'), 'utf8'));
 }
 async function stored(name: string, names: string, days: number, issuer = 'acme') {
 	const d = join(at.store, issuer, name);
@@ -80,7 +87,51 @@ describe('the certificate of the mail server', () => {
 		await stored('else.example.test', 'DNS:else.example.test', 300);
 		const pair = ['a'.repeat(64)].map((n) => join(at.loaded, n))[0];
 		await issue(`${pair}.crt`, `${pair}.key`, 'DNS:*.example.test', 80);
-		expect((await caddyPair(HOST, at))?.cert).toBe(await readFile(`${pair}.crt`, 'utf8'));
+		expect((await caddyPair(HOST, at, roots))?.cert).toBe(await readFile(`${pair}.crt`, 'utf8'));
+	});
+
+	// audit 2026-12-26: a Cloudflare origin certificate of fifteen years won over the one Caddy got,
+	// was called an authority's, and every mail program refused it
+	it('takes one only a proxy or a company accepts for what it is', async () => {
+		const pair = join(at.loaded, 'b'.repeat(64));
+		await issue(`${pair}.crt`, `${pair}.key`, 'DNS:*.example.test', 5000, false);
+		expect(await syncCert(dir, HOST, at, me)).toMatchObject({ source: 'self', changed: true });
+		expect(await inPlace()).toBe(await readFile(`${pair}.crt`, 'utf8'));
+		const cert = await stored(HOST, `DNS:${HOST}`, 60);
+		expect(await syncCert(dir, HOST, at, me)).toMatchObject({ source: 'authority', changed: true });
+		expect(await inPlace()).toBe(cert);
+	});
+
+	it('follows a chain to an authority everybody knows, and no further', async () => {
+		const f = (n: string) => join(root, n);
+		const ssl = (...a: string[]) => execFileSync('openssl', a, { stdio: 'ignore' });
+		const ec = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
+		ssl('req', '-x509', ...ec, '-keyout', f('r.key'), '-out', f('r.crt'), '-subj', '/CN=Root');
+		await writeFile(f('ca.ext'), 'basicConstraints=critical,CA:TRUE');
+		const sign = (name: string, by: string, ...more: string[]) => {
+			ssl(
+				'req',
+				...ec,
+				'-keyout',
+				f(`${name}.key`),
+				'-out',
+				f(`${name}.req`),
+				'-subj',
+				`/CN=${name}`
+			);
+			// prettier-ignore
+			ssl('x509', '-req', '-in', f(`${name}.req`), '-CA', f(`${by}.crt`), '-CAkey', f(`${by}.key`),
+				'-CAcreateserial', '-days', '30', '-out', f(`${name}.crt`), ...more);
+			return readFile(f(`${name}.crt`), 'utf8');
+		};
+		const middle = await sign('middle', 'r', '-extfile', f('ca.ext'));
+		const leaf = await sign('leaf', 'middle');
+		const top = await readFile(f('r.crt'), 'utf8');
+		expect(publiclyTrusted(`${leaf}\n${middle}`, [top])).toBe(true);
+		expect(publiclyTrusted(leaf, [top])).toBe(false);
+		expect(publiclyTrusted(`${leaf}\n${middle}\n${top}`, [])).toBe(false);
+		expect(publiclyTrusted(`${leaf}\n${middle}\n${top}`)).toBe(false);
+		expect(publiclyTrusted('nothing', [top])).toBe(false);
 	});
 
 	it("does not take one of Caddy's own authority", async () => {

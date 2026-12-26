@@ -373,7 +373,8 @@ export const dockerOps = {
 		params: z
 			.object({
 				id: dockerId,
-				cmd: z.array(z.string().max(2000)).min(1).max(50),
+				// the scripts that load a dump are the longest (db-load.ts)
+				cmd: z.array(z.string().max(16_000)).min(1).max(50),
 				env: z.array(z.string().max(8192)).max(50).default([]),
 				stdoutFile: absPath.optional(),
 				stdinFile: absPath.optional(),

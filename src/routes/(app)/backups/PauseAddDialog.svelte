@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Adds apps, stacks and containers to what stops during a backup. Hundreds can be there: the
 	// list is searched on the server and comes a page at a time; the ticks survive a new search.
+	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
@@ -53,7 +54,8 @@
 					shown = page;
 					items = page.items;
 				}),
-			shown ? 300 : 0
+			// (not followed: the page this asks for sets it, which asked again without end)
+			untrack(() => shown) ? 300 : 0
 		);
 		return () => clearTimeout(timer);
 	});

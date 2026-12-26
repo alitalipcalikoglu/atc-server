@@ -11,6 +11,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import type { Client } from 'acme-client';
 import * as m from '#lib/paraglide/messages.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
@@ -54,15 +55,26 @@ export function describeCert(cert: string): Omit<Issued, 'cert' | 'key'> {
 	};
 }
 
-/** The panel's account at this CA: made on first use, the key kept encrypted. */
-async function account(directory: string, db: Db): Promise<{ key: string; url: string | null }> {
-	const saved = getSetting('acme_account', db);
-	if (saved && saved.directory === directory)
-		return { key: decryptSecret(saved.keyEnc), url: saved.url };
+/**
+ * The key of the panel's account at this CA: made on first use, kept encrypted. The address of the
+ * account is not kept: the CA gives it for the key at every order. It used to be written down beside
+ * the key, and two first orders at once wrote the address of one account beside the key of the other:
+ * every renewal was refused from then on (audit 2026-12-26).
+ */
+export async function accountKey(directory: string, db: Db): Promise<string> {
+	const saved = () => {
+		const s = getSetting('acme_account', db);
+		return s?.directory === directory ? decryptSecret(s.keyEnc) : null;
+	};
+	const kept = saved();
+	if (kept) return kept;
 	const acme = await acmeClient();
 	const key = (await acme.crypto.createPrivateEcdsaKey()).toString();
-	setSetting('acme_account', { directory, keyEnc: encryptSecret(key), url: null }, db);
-	return { key, url: null };
+	// an order beside this one may have made the account meanwhile
+	const theirs = saved();
+	if (theirs) return theirs;
+	setSetting('acme_account', { directory, keyEnc: encryptSecret(key) }, db);
+	return key;
 }
 
 const run = promisify(execFile);
@@ -101,22 +113,42 @@ async function fakeIssue(name: string, o: IssueOptions): Promise<Issued> {
 	}
 }
 
+/**
+ * The account of the key, made when there is none. Asked for before the order: the library tells an
+ * account that exists its terms once more, which a CA may refuse as a change of nothing.
+ */
+async function signIn(client: Client): Promise<void> {
+	const known = (): boolean => {
+		try {
+			return !!client.getAccountUrl();
+		} catch {
+			return false;
+		}
+	};
+	await client.createAccount({ onlyReturnExisting: true }).catch(() => undefined);
+	if (known()) return;
+	await client.createAccount({ termsOfServiceAgreed: true }).catch((e: unknown) => {
+		// an order beside this one made it in between
+		if (!known()) throw e;
+	});
+}
+
 /** Orders a certificate for one wildcard name; throws the CA's or the provider's reason. */
 export async function issueWildcard(name: string, o: IssueOptions): Promise<Issued> {
 	if (fake() && !o.directory) return fakeIssue(name, o);
 	const db = o.db ?? getDb();
 	const directory = o.directory ?? config.ACME_DIRECTORY;
-	const acct = await account(directory, db);
+	const key = await accountKey(directory, db);
 	const backoff = o.backoff ?? { attempts: 10, min: 5_000, max: 30_000 };
 	const acme = await acmeClient();
 	const client = new acme.Client({
 		directoryUrl: directory,
-		accountKey: acct.key,
-		...(acct.url ? { accountUrl: acct.url } : {}),
+		accountKey: key,
 		backoffAttempts: backoff.attempts,
 		backoffMin: backoff.min,
 		backoffMax: backoff.max
 	});
+	await signIn(client);
 	const [keyBuf, csr] = await acme.crypto.createCsr(
 		{ altNames: [name] },
 		await acme.crypto.createPrivateEcdsaKey()
@@ -136,12 +168,8 @@ export async function issueWildcard(name: string, o: IssueOptions): Promise<Issu
 			await closeRecord(name, o);
 		}
 	});
-	const saved = getSetting('acme_account', db);
-	if (saved && !saved.url)
-		setSetting('acme_account', { ...saved, url: client.getAccountUrl() }, db);
 	o.emit(`Certificate issued for ${name}`);
-	const key = keyBuf.toString();
-	return { cert, key, ...describeCert(cert) };
+	return { cert, key: keyBuf.toString(), ...describeCert(cert) };
 }
 
 // acme-client opens and removes the record in two callbacks; the record's id is kept in between

@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.9] - 2026-12-26
+
+### Güvenlik
+
+- **Kurulum betiği.** İndirilen arşivin içindeki sürüm, istenen sürümden farklıysa kurulmaz; imzası geçerli eski bir sürüm yenisi diye sunulamaz. Güncelleyin.
+
+### Düzeltilenler
+
+- **Veritabanı yedeğini yerine yükleme.** Yedekten sonra yeni tablo açılmışsa PostgreSQL yedeği yüklenmiyor, MariaDB'de yeni tablolar kalıyordu. Yedek artık veritabanının yerine geçer. Yarıda kesilmiş dosya yüklenmiş sayılmaz; başka sunucudan gelen döküm, farklı veritabanı adı ve kullanıcılarla da bu veritabanına yüklenir. Yüklediğiniz dosyalardan önce mevcut verinin yedeği alınır.
+- **PostgreSQL bağlantı sınaması.** Yanlış parolayla da başarılı görünüyordu; artık parolayı gerçekten sınar. Durmuş bir veritabanının parolası değiştirilmez, önce başlatmanız istenir.
+- **Joker sertifikaların yenilenmesi.** İlk iki sertifika aynı anda istenmişse sonraki yenilemeler sürekli reddedilebiliyordu; bu durumdaki sunucular güncellemeyle düzelir.
+- **Posta sunucusunun sertifikası.** Cloudflare Origin gibi yalnız belirli yerlerin tanıdığı bir sertifika, herkesin tanıdığının yerine geçebiliyor ve posta programları bağlanamıyordu. Panel artık bu ad için gerçek bir sertifika alır.
+- **Yedekler › Yedek sırasında durdurma.** “Ekle…” penceresi açıkken liste durmadan yeniden yükleniyordu.
+- **Geri alma süresi.** SSH ya da güvenlik duvarı değişikliği geri alınırken ajan yeniden başlarsa geri alma yarım kalmaz.
+- **Ajan.** Verilen girdiyi okumadan biten bir komut ajanı kapatamaz; süren bir güncelleme varken yenisi başlatılmaz; iptal edilen izlemeler bellekte kalmaz.
+
 ## [1.68.8] - 2026-12-26
 
 ### Güvenlik

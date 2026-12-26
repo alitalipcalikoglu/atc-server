@@ -262,3 +262,23 @@ describe('a command that goes quiet', () => {
 		expect(lines).toHaveLength(6);
 	});
 });
+
+// audit 2026-12-26: the pipe closed under what was still to be written, and the error ended the agent
+it('outlives a command that ends before it read everything', async () => {
+	const loose: Error[] = [];
+	const catchAll = (e: Error) => loose.push(e);
+	const had = process.listeners('uncaughtException');
+	process.removeAllListeners('uncaughtException');
+	process.on('uncaughtException', catchAll);
+	try {
+		for (let i = 0; i < 5; i++) {
+			const r = await exec('sh', ['-c', 'exit 3'], { input: 'x'.repeat(2_000_000), okCodes: [3] });
+			expect(r.code).toBe(3);
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	} finally {
+		process.off('uncaughtException', catchAll);
+		for (const l of had) process.on('uncaughtException', l);
+	}
+	expect(loose).toEqual([]);
+});

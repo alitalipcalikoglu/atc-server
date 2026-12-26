@@ -6,7 +6,7 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { changeRule, listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
-import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
+import { uploadedFor, uploadedForCaddy, uploadedTrustedFor } from '#lib/server/uploaded-certs.js';
 import { lookForCloudflare, provenProxies, trustedRanges } from '#lib/server/trusted-proxies.js';
 import { panelRouting, panelTwin } from '#lib/server/panel-routing.js';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -533,6 +533,7 @@ export function buildCaddyConfig(
 			trusted: trustedRanges(db),
 			proven: provenProxies(db),
 			uploaded: uploadedFor(db),
+			uploadedTrusted: uploadedTrustedFor(db),
 			...mailNames(db, true),
 			...caddyOptions(db)
 		}

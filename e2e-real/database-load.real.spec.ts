@@ -1,0 +1,281 @@
+// Loading dumps into a real PostgreSQL and MariaDB: over a newer schema, from another server with
+// other names and roles, and cut off in the middle. The agent's operations run from this checkout in
+// this process. Root only; everything it makes is removed at the end.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const state = vi.hoisted(() => ({ dataDir: '', appKey: '', db: null }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { configOf } = await import('./lib.js');
+	const actual = await importActual<typeof import('#lib/server/config.js')>();
+	return { config: configOf(actual.config, state) };
+});
+
+import type { AgentLike } from '#lib/server/agent/client.js';
+import {
+	connectionTestCommand,
+	createDatabase,
+	databaseInput,
+	dumpDatabase,
+	getDump,
+	listDatabases,
+	listDumps,
+	provisionDatabase,
+	registerUploadedDump,
+	restoreDatabase,
+	uploadedDumpPath,
+	type DatabaseRow
+} from '#lib/server/databases.js';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { follow } from '#lib/server/jobs.js';
+import { checkoutAgent, docker, needs } from './lib.js';
+import { sql } from './sql.js';
+
+const ready = process.getuid?.() === 0;
+needs(ready, 'database-load.real: skipped, it needs root');
+
+const PREFIX = 'atc-real-dbl';
+const lines: string[] = [];
+const say = (l: string) => void lines.push(l);
+
+describe.skipIf(!ready)('a dump loaded into a database in use', () => {
+	let agent: AgentLike;
+	const db = createDb(':memory:');
+	const make = async (engine: string, version: string) => {
+		const row = createDatabase(
+			databaseInput.parse({ name: `${PREFIX} ${engine} ${version}`, engine, version }),
+			db
+		);
+		const moved = { ...row, port: 5950 + listDatabases(db).length };
+		await follow(provisionDatabase(moved, { agent }), say);
+		return moved;
+	};
+	/** A file somebody uploaded, loaded over what is there. */
+	const load = async (row: DatabaseRow, name: string, content: string | Buffer) => {
+		const path = uploadedDumpPath(row, name);
+		mkdirSync(dirname(path), { recursive: true });
+		writeFileSync(path, content, 'latin1');
+		const id = registerUploadedDump(row, path, content.length, db);
+		return follow(restoreDatabase(row, getDump(row.id, id, db)!, { db, agent }), say);
+	};
+	const inside = (row: DatabaseRow, script: string): string =>
+		execFileSync('docker', ['exec', row.containerName, 'sh', '-c', script], {
+			// byte for byte: a dump may hold more than text
+			encoding: 'latin1',
+			maxBuffer: 1 << 28
+		});
+	const kept = (row: DatabaseRow) =>
+		listDumps(row.id, 50, db).filter((d) => /\/load-/.test(d.path)).length;
+
+	beforeAll(async () => {
+		agent = await checkoutAgent();
+		state.appKey = Buffer.alloc(32, 5).toString('base64');
+		state.dataDir = mkdtempSync(join(tmpdir(), 'atc-real-dbl-'));
+		runMigrations(db);
+	});
+	afterEach((t) => {
+		if (t.task.result?.state === 'fail') console.error(lines.join('\n'));
+		lines.length = 0;
+	});
+	afterAll(() => {
+		const list = (...a: string[]) =>
+			docker(...a)
+				.split('\n')
+				.filter((v) => v.includes(PREFIX));
+		for (const n of list('ps', '-a', '--format', '{{.Names}}')) docker('rm', '-f', n);
+		for (const v of list('volume', 'ls', '-q')) docker('volume', 'rm', v);
+		rmSync(state.dataDir, { recursive: true, force: true });
+	});
+
+	// 17: Debian (mawk); 18-alpine: busybox, and the data in another place
+	describe.each(['17', '18-alpine'])('PostgreSQL %s', (version) => {
+		let row: DatabaseRow;
+		beforeAll(async () => {
+			row = await make('postgres', version);
+			sql(
+				row,
+				`create extension pgcrypto; create schema shop;
+				create table users (id int primary key, name text);
+				insert into users values (1, E'a\\nALTER TABLE x OWNER TO y;'), (2, 'GRANT ALL ON b TO nobody;');
+				create table shop.items (id serial primary key, owner int references users);
+				insert into shop.items (owner) values (1), (2);
+				create view shop.v as select * from shop.items;
+				select lo_from_bytea(4711, 'large');
+				grant usage on schema shop to public; grant select on shop.items to pg_monitor`
+			);
+		});
+		const state = () =>
+			sql(
+				row,
+				`select (select count(*) from users) || ' ' || (select count(*) from shop.items) || ' ' ||
+				(select count(*) from pg_class c join pg_namespace n on n.oid = relnamespace
+					where relkind = 'r' and nspname in ('public', 'shop', 'late')) || ' ' ||
+				(select count(*) from pg_largeobject_metadata) || ' ' ||
+				has_table_privilege('pg_monitor', 'shop.items', 'select')`
+			);
+		const WHOLE = '2 2 2 1 true';
+		/** What a deploy after the dump does: a table that refers to an older one, and changed rows. */
+		const goOn = () =>
+			sql(
+				row,
+				`create schema late; create table late.t (id int);
+				create table orders (id int primary key, buyer int references users);
+				insert into users values (3, 'new'); insert into orders values (1, 3);
+				select lo_from_bytea(4712, 'later')`
+			);
+
+		// audit 2026-12-26: "cannot drop constraint users_pkey … other objects depend on it"
+		it('takes the place of a schema that went on', async () => {
+			expect(state()).toBe(WHOLE);
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const [dump] = listDumps(row.id, 1, db);
+			goOn();
+			await follow(restoreDatabase(row, dump, { db, agent }), say);
+			expect(state()).toBe(WHOLE);
+			// the next migration finds the names free, and an ordinary role may use public as before
+			expect(sql(row, "select to_regclass('public.orders') is null")).toBe('t');
+			expect(sql(row, "select has_schema_privilege('pg_monitor', 'public', 'usage')")).toBe('t');
+			expect(sql(row, "select name from users where id = 2")).toBe('GRANT ALL ON b TO nobody;');
+			expect(sql(row, "select encode(digest('a', 'md5'), 'hex')")).toHaveLength(32);
+			// the panel's own dump, in one transaction: nothing had to be saved first
+			expect(kept(row)).toBe(0);
+		});
+
+		it.each(['', '--clean', '--clean --if-exists'])(
+			'takes a plain dump of another server (pg_dump %s)',
+			async (flags) => {
+				const dump = inside(row, `pg_dump ${flags} -U ${row.dbUser} ${row.dbName}`)
+					.replaceAll(`OWNER TO ${row.dbUser}`, 'OWNER TO stranger')
+					.replaceAll('TO pg_monitor;', 'TO pg_monitor;\nGRANT SELECT ON TABLE shop.items TO stranger;');
+				expect(dump).toContain('TO stranger;');
+				goOn();
+				const before = kept(row);
+				await load(row, 'other.sql', dump);
+				expect(state()).toBe(WHOLE);
+				// a file from elsewhere: what was there is saved first
+				expect(kept(row)).toBe(before + 1);
+			}
+		);
+
+		it('leaves everything as it was when the file is cut off', async () => {
+			const dump = inside(row, `pg_dump -U ${row.dbUser} ${row.dbName}`);
+			const own = execFileSync(
+				'docker',
+				['exec', row.containerName, 'pg_dump', '-Fc', '-U', row.dbUser!, row.dbName!],
+				{ maxBuffer: 1 << 28 }
+			);
+			// within a row, between two statements, before the closing line; and the server's own format
+			const cuts = [
+				dump.indexOf('GRANT ALL ON b'),
+				dump.indexOf('CREATE TABLE shop.items'),
+				dump.indexOf('-- PostgreSQL database dump complete')
+			].map((n) => dump.slice(0, n));
+			for (const cut of [...cuts, own.subarray(0, Math.floor(own.length * 0.7))]) {
+				await expect(load(row, 'cut.dump', cut)).rejects.toThrow('restore exited');
+				expect(state()).toBe(WHOLE);
+			}
+			expect(lines.join('\n')).toContain('this dump is cut off');
+		});
+
+		it('runs a few statements of one’s own on what is there', async () => {
+			await load(row, 'more.sql', "insert into users values (9, 'nine');\nselect 1");
+			expect(sql(row, 'select count(*) from users')).toBe('3');
+			await expect(
+				load(row, 'bad.sql', 'delete from users;\nselect nothing from nowhere;')
+			).rejects.toThrow('restore exited');
+			expect(sql(row, 'select count(*) from users')).toBe('3');
+			sql(row, 'delete from users where id = 9');
+		});
+
+		it('takes a dump of a whole server, and says when it is cut off', async () => {
+			const all = inside(row, `pg_dumpall --clean --if-exists -U ${row.dbUser}`);
+			sql(row, 'delete from shop.items');
+			await load(row, 'all.sql', all);
+			expect(state()).toBe(WHOLE);
+			const cut = all.slice(0, all.indexOf('-- PostgreSQL database cluster dump complete'));
+			await expect(load(row, 'all.sql', cut)).rejects.toThrow('restore exited');
+		});
+
+		// audit 2026-12-26: the image lets everybody in on 127.0.0.1, so any password "worked"
+		it('tells a wrong password from the right one', () => {
+			const test = (password: string): boolean => {
+				const { cmd } = connectionTestCommand(row, { password });
+				try {
+					docker('exec', '-e', `PGPASSWORD=${password}`, row.containerName, ...cmd);
+					return true;
+				} catch {
+					return false;
+				}
+			};
+			const right = docker('exec', row.containerName, 'printenv', 'POSTGRES_PASSWORD').trim();
+			expect(test(right)).toBe(true);
+			expect(test('wrong')).toBe(false);
+		});
+	});
+
+	describe('MariaDB', () => {
+		let row: DatabaseRow;
+		const root = (script: string) =>
+			inside(row, `export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"; ${script}`);
+		beforeAll(async () => {
+			row = await make('mariadb', '11.4');
+			sql(
+				row,
+				`create table t (id int primary key, v text, b blob);
+				insert into t values (1, 'a;\\nUSE x;', x'00ff27'), (2, 'ü', null);
+				create trigger g before insert on t for each row set new.v = concat(new.v, '!')`
+			);
+		});
+		const state = () =>
+			sql(row, `select concat((select count(*) from t), ' ', (select hex(b) from t where id = 1), ' ',
+				(select count(*) from information_schema.tables where table_schema = database()))`);
+		const WHOLE = '2 00FF27 1';
+		const goOn = () =>
+			sql(row, "create table later (id int); insert into t values (3, 'c', null)");
+
+		it('takes the place of a schema that went on', async () => {
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const [dump] = listDumps(row.id, 1, db);
+			goOn();
+			await follow(restoreDatabase(row, dump, { db, agent }), say);
+			expect(state()).toBe(WHOLE);
+			sql(row, "insert into t values (5, 'x', null)");
+			expect(sql(row, 'select v from t where id = 5')).toBe('x!');
+			sql(row, 'delete from t where id = 5');
+		});
+
+		// audit 2026-12-26: "No database selected", or a second database the app never sees
+		it.each(['', '--databases', '--add-drop-database --databases'])(
+			'takes the dump of another server’s database (mariadb-dump %s)',
+			async (flags) => {
+				root(
+					`mariadb -uroot -e 'create database if not exists other'; mariadb-dump -uroot ${row.dbName} | mariadb -uroot other`
+				);
+				const dump = root(`mariadb-dump -uroot --triggers ${flags} other`);
+				root("mariadb -uroot -e 'drop database other'");
+				goOn();
+				await load(row, 'other.sql', dump);
+				expect(state()).toBe(WHOLE);
+				expect(root("mariadb -uroot -NBe 'show databases'")).not.toMatch(/^other$/m);
+			}
+		);
+
+		it('says when the file is cut off', async () => {
+			const dump = root(`mariadb-dump -uroot ${row.dbName}`);
+			for (const at of ['INSERT INTO', '-- Dump completed'])
+				await expect(load(row, 'cut.sql', dump.slice(0, dump.indexOf(at) + 9))).rejects.toThrow(
+					'restore exited'
+				);
+			await load(row, 'whole.sql', dump);
+			expect(sql(row, 'select count(*) from t')).toBe('2');
+		});
+
+		it('runs a few statements of one’s own on what is there', async () => {
+			await load(row, 'more.sql', "insert into t values (9, 'n', null);\nselect 1");
+			expect(sql(row, 'select count(*) from t')).toBe('3');
+		});
+	});
+});

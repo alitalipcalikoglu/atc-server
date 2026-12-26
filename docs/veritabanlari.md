@@ -18,7 +18,7 @@ Bağlantı dizesi ve parola **Genel bakış** sekmesindeki bağlantı kartındad
 
 | İşlem | Ne olur |
 | --- | --- |
-| **Geri yükle…** | Mevcut verinin üzerine yazılır. Yedekten sonraki değişiklikler gider. |
+| **Geri yükle…** | Yedek mevcut verinin yerine geçer. Yedekten sonraki değişiklikler ve sonradan açılmış tablolar gider. |
 | **Yeni veritabanına geri yükle…** | Yerindeki veritabanına dokunulmaz; yedek ayrı bir veritabanında açılır. Bir yedeği denemenin güvenli yoludur. |
 | Yedek dosyası yükleme | Başka bir sunucudan aldığınız dökümü listeye ekler; sonra geri yüklersiniz. |
 
@@ -32,5 +32,6 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 ## Sık karşılaşılanlar
 
 - **"Kapsayıcı bulunamadı"**: kapsayıcı panelin dışında silinmiştir. Verisi birimde duruyorsa karttaki düğme kapsayıcıyı aynı birim, port ve parolayla yeniden kurar.
+- **Parola yenilenemiyor**: PostgreSQL ve MariaDB parolası yalnızca veritabanı çalışırken değişir; önce başlatın.
 - **Parola yenilendikten sonra uygulama bağlanamıyor**: eski parola hemen geçersiz olur. Yeni bağlantı dizesini uygulamanın ortam değişkenlerine yazıp uygulamayı yeniden başlatın.
 - **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur.

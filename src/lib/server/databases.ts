@@ -7,6 +7,7 @@ import { fake } from '#lib/server/fake.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import { connect } from 'node:net';
+import { basename } from 'node:path';
 import { and, count, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -33,6 +34,7 @@ import {
 	kvMaxMemoryMb
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
+import { MARIA_LOAD, pgLoadCommand } from '#lib/server/db-load.js';
 import { MYSQL_MARK, pgMark } from '#lib/shared/db-data-marks.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
@@ -355,34 +357,6 @@ export function dumpCommand(
 	}
 }
 
-/**
- * A dump is loaded by what is in it, not by its name: pg_dump's own format starts with "PGDMP",
- * anything else is SQL (the agent has unpacked a compressed file). The first bytes are taken off the
- * stream one by one and put back in front of the rest, so nothing is written to the container.
- */
-export const PG_LOAD = [
-	'u=$1; d=$2',
-	"head=$(dd bs=1 count=64 2>/dev/null | od -v -An -to1 | tr -d '\\n' | sed 's/  */\\\\/g')",
-	'whole() { printf "$head"; cat; }',
-	// rows are left as they are
-	'sql() { whole | awk -v own="$1" -v u="$u" \'copy { print; if ($0 == "\\\\.") copy = 0; next }',
-	'/^COPY .* FROM stdin;/ { copy = 1; print; next }',
-	'own == "" && /^ALTER .* OWNER TO .*;$/ { next }',
-	// the role that loads it is this server\'s: it keeps its password and cannot drop itself
-	'own != "" && /^(DROP|CREATE|ALTER) ROLE / { r = $3; if (r == "IF") r = $5; gsub(/[";]/, "", r); if (r == u) next }',
-	// an app connected to it would keep a database from being replaced
-	'own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }',
-	"{ print }'; }",
-	'case "$(printf "$head" | tr -d "\\000")" in',
-	// all or nothing: without it a load that ends half way (the connection, the disk, the panel)
-	// leaves some tables dropped and some loaded (audit 2026-12-23)
-	'PGDMP*) whole | pg_restore -U "$u" -d "$d" --clean --if-exists --no-owner --single-transaction ;;',
-	'*"database cluster dump"*) sql own | psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null ;;',
-	// all or nothing, and without the owners of the server it came from
-	'*) sql "" | psql -q -v ON_ERROR_STOP=1 --single-transaction -U "$u" -d "$d" >/dev/null ;;',
-	'esac'
-].join('\n');
-
 export function restoreCommand(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
 	secrets: { password: string; rootPassword: string | null }
@@ -390,19 +364,12 @@ export function restoreCommand(
 	switch (row.engine) {
 		case 'postgres':
 			return {
-				cmd: [
-					'sh',
-					'-c',
-					PG_LOAD,
-					'load',
-					row.dbUser ?? 'postgres',
-					row.dbName ?? row.dbUser ?? 'postgres'
-				],
+				cmd: pgLoadCommand(row.dbUser ?? 'postgres', row.dbName ?? row.dbUser ?? 'postgres'),
 				env: [`PGPASSWORD=${secrets.password}`]
 			};
 		case 'mariadb':
 			return {
-				cmd: ['mariadb', '-uroot'],
+				cmd: ['sh', '-c', MARIA_LOAD, 'load', row.dbName ?? 'app'],
 				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`]
 			};
 		default:
@@ -546,8 +513,10 @@ export function uploadedDumpPath(
 		.toISOString()
 		.replace(/[-:]/g, '')
 		.replace(/\.\d+Z$/, 'Z');
-	return `${DUMPS_DIR()}/${row.id}/${stamp}-upload-${base}`;
+	return `${DUMPS_DIR()}/${row.id}/${stamp}${UPLOADED}${base}`;
 }
+const UPLOADED = '-upload-';
+const isUploaded = (dump: Pick<DumpRow, 'path'>): boolean => basename(dump.path).includes(UPLOADED);
 /** Records a dump file that was uploaded (already on disk) as a finished dump. */
 export function registerUploadedDump(
 	row: Pick<DatabaseRow, 'id'>,
@@ -1522,6 +1491,15 @@ export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentL
 			const secrets = secretsOf(row);
 			const password = generatePassword();
 			const steps = passwordCommands(row, secrets, password);
+			// SQL needs a server that answers; without one nothing could say afterwards which password holds
+			if (steps.length > 0 && !fake()) {
+				const now = await a.call(
+					'docker.container.inspect',
+					{ id: row.containerName },
+					{ timeoutMs: 20_000 }
+				);
+				if (now.state !== 'running') throw new Error(m.db_error_password_stopped());
+			}
 			const passwordEnc = encryptSecret(password);
 			// kept before the database has it: a panel that stops right after still knows it
 			setPending(db, row.id, { passwordEnc });
@@ -1732,10 +1710,12 @@ export function restoreDatabase(
 				emit('== done');
 				return { ok: true };
 			}
-			// A load that cannot be taken back as a whole: what is there now is saved first, and
-			// without that copy nothing is loaded. Audit 2026-12-23: the window only advised it.
-			if (!deps.scratch && deps.safety !== false && !fake() && !(await loadsWhole(a, row, dump))) {
-				emit('== this dump does not load all or nothing: saving the database as it is first');
+			// A load that cannot be taken back as a whole, or a file from elsewhere (it may hold one
+			// table, and takes the place of all): what is there now is saved first, and without that
+			// copy nothing is loaded. Audit 2026-12-23: the window only advised it.
+			const checked = deps.scratch || deps.safety === false || fake();
+			if (!checked && (isUploaded(dump) || !(await loadsWhole(a, row, dump)))) {
+				emit('== saving the database as it is first');
 				try {
 					const kept = await takeDump(row, { ...deps, auto: 'load' }, emit);
 					emit(`== saved as ${kept.path}`);
@@ -1743,7 +1723,7 @@ export function restoreDatabase(
 					throw new Error(m.db_error_safety_dump({ why: errMessage(e) }), { cause: e });
 				}
 			}
-			emit(`$ docker exec -i ${row.containerName} ${rc.cmd.join(' ')} < ${dump.path}`);
+			emit(`$ load ${dump.path} into ${row.containerName}`);
 			if (fake()) return { ok: true };
 			const r = await a
 				.call(
@@ -2074,8 +2054,9 @@ export async function deleteDump(
 
 /**
  * What "test the connection" runs inside the container: a login over TCP with the user an app
- * uses (not the socket's trust), so a wrong password fails as it would for the app. The password
- * goes in the environment, never in argv.
+ * uses, so a wrong password fails as it would for the app. PostgreSQL is asked under the container's
+ * own address: its image lets everybody in on the socket and on 127.0.0.1, whatever the password
+ * (audit 2026-12-26). The password goes in the environment, never in argv.
  */
 export function connectionTestCommand(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
@@ -2085,15 +2066,12 @@ export function connectionTestCommand(
 		case 'postgres':
 			return {
 				cmd: [
-					'psql',
-					'-h',
-					'127.0.0.1',
-					'-U',
+					'sh',
+					'-c',
+					'exec psql -h "$(hostname)" -U "$1" -d "$2" -tAc "select 1"',
+					'test',
 					row.dbUser ?? 'postgres',
-					'-d',
-					row.dbName ?? row.dbUser ?? 'postgres',
-					'-tAc',
-					'select 1'
+					row.dbName ?? row.dbUser ?? 'postgres'
 				],
 				env: [`PGPASSWORD=${secrets.password}`]
 			};

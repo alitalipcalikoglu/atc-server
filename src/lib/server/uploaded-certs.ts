@@ -2,6 +2,7 @@
 // pair is checked when it comes in, the key is encrypted at rest, and while it is valid Caddy serves
 // it for every site name it covers and orders none of its own. After its end those names go back to
 // automatic HTTPS.
+import { publiclyTrusted } from '#lib/shared/node/public-trust.js';
 import { z } from 'zod';
 import { createPrivateKey, X509Certificate, type KeyObject } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
@@ -128,6 +129,15 @@ export const uploadedCertFiles = (db: DbOrTx = getDb()): CertFile[] =>
 export function uploadedFor(db: DbOrTx = getDb(), now = new Date()): (domain: string) => boolean {
 	const valid = uploadedCertFiles(db).filter((c) => Date.parse(c.notAfter) > now.getTime());
 	return (domain) => valid.some((c) => certCovers(c, domain));
+}
+
+/** The same, of the ones everybody accepts: mail servers and phones do not take any other. */
+export function uploadedTrustedFor(
+	db: DbOrTx = getDb(),
+	now = new Date()
+): (domain: string) => boolean {
+	const valid = listUploadedCerts(db).filter((r) => Date.parse(r.notAfter) > now.getTime());
+	return (domain) => valid.some((r) => certCovers(asFile(r), domain) && publiclyTrusted(r.cert));
 }
 
 /** What the agent writes for Caddy; one past its end is left out. */

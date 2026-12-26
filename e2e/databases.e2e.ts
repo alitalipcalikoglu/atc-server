@@ -174,7 +174,7 @@ ownTest(
 		await expect(confirm).toContainText('yükleme başlamaz');
 		await confirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
 		const restore = page.getByTestId('job-dialog');
-		await expect(restore).toContainText('pg_restore');
+		await expect(restore).toContainText('$ load ');
 		await expect(restore).toContainText('Tamamlandı');
 		await restore.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
@@ -189,7 +189,7 @@ ownTest(
 		await expectNoOverflow(page);
 		await copy.getByRole('button', { name: 'Oluştur ve yükle' }).click();
 		const copied = page.getByTestId('job-dialog');
-		await expect(copied).toContainText('pg_restore');
+		await expect(copied).toContainText('$ load ');
 		await expect(copied).toContainText('Tamamlandı');
 		await copied.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toContain('databases.restore.new');

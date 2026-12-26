@@ -157,17 +157,21 @@ export async function handleLine(
 	const ac = new AbortController();
 	inflight.set(id, ac);
 	if (isFollower(op)) followers.add(ac);
+	const forget = (): void => {
+		inflight.delete(id);
+		followers.delete(ac);
+	};
 	let resources: Awaited<ReturnType<typeof resourcesOf>>;
 	try {
 		resources = await resourcesOf(op, p.data);
 	} catch (err) {
-		inflight.delete(id);
+		forget();
 		const e = toAgentError(err);
 		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
 		return;
 	}
 	if (ac.signal.aborted) {
-		inflight.delete(id);
+		forget();
 		send(sock, {
 			id,
 			ok: false,
@@ -177,7 +181,7 @@ export async function handleLine(
 	}
 	const claim = await claimAfterEnding(resources);
 	if (typeof claim !== 'function') {
-		inflight.delete(id);
+		forget();
 		send(sock, {
 			id,
 			ok: false,
@@ -244,8 +248,7 @@ export async function handleLine(
 		guard?.end();
 		(ended as (() => void) | null)?.();
 		claim();
-		inflight.delete(id);
-		followers.delete(ac);
+		forget();
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;
 		// Routine ops (stats every 5 s) stay out of the journal; slow ones are worth a line.
 		log[ms > 1000 ? 'info' : 'debug']({ op, ms: Math.round(ms) }, 'op');

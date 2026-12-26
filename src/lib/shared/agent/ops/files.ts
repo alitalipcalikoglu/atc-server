@@ -10,7 +10,7 @@ import {
 	DOWNLOAD_WINDOW_MAX
 } from './schemas.ts';
 import { SORT_KEYS } from '../../fs-sort.ts';
-import { UPLOAD_CHUNK_CHARS } from '../protocol.ts';
+import { MAX_FRAME_BYTES, UPLOAD_CHUNK_CHARS } from '../protocol.ts';
 
 export const filesOps = {
 	// ---- files (root) ----------------------------------------------------------------------------
@@ -83,7 +83,8 @@ export const filesOps = {
 		params: z
 			.object({
 				path: absPath,
-				content: z.string().max(8 * 1024 * 1024),
+				// what a message has room for beside it; more goes through an upload
+				content: z.string().max(MAX_FRAME_BYTES - 64 * 1024),
 				encoding: z.enum(['utf8', 'base64']).default('utf8'),
 				mode: z.number().int().min(0).max(0o7777).optional(),
 				createOnly: z.boolean().default(false),

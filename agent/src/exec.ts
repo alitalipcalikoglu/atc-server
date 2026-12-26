@@ -160,6 +160,9 @@ export function exec(
 					})
 				);
 		});
+		// a command that ends before it read everything closes the pipe: its exit code is the answer.
+		// Without this the error had nobody and ended the agent (audit 2026-12-26)
+		child.stdin.on('error', () => undefined);
 		if (opts.input !== undefined) child.stdin.end(opts.input);
 		else child.stdin.end();
 	});

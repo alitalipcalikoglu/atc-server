@@ -5,7 +5,7 @@
 // of the server the timer is gone and the agent, as it starts, does what is due or sets it again.
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { writeDurable } from './os/system-file.ts';
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, utimes } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { exec } from './exec.ts';
@@ -191,6 +191,10 @@ export async function undo(area: UndoArea, due: boolean): Promise<'undone' | 'fa
 	if (!record) return 'none';
 	if (due && Date.parse(record.deadline) - Date.now() > 2000) return 'none';
 	try {
+		// the time it is taken, which a rename does not write: the one of the change would tell the next
+		// start that somebody is at work on it, or that nobody is (audit 2026-12-26)
+		const now = new Date();
+		await utimes(file(area, 'waiting'), now, now);
 		await rename(file(area, 'waiting'), file(area, 'undoing'));
 	} catch {
 		return 'none';
@@ -272,13 +276,23 @@ export async function ackUndone(area: UndoArea): Promise<void> {
 export async function resumeUndo(): Promise<void> {
 	for (const area of UNDO_AREAS) {
 		const taken = await stat(file(area, 'undoing')).catch(() => null);
-		if (taken && Date.now() - taken.mtimeMs > TAKEN_MS)
-			await rename(file(area, 'undoing'), file(area, 'waiting')).catch(() => undefined);
-		const record = await read<Waiting>(file(area, 'waiting'));
-		if (!record) continue;
-		if (Date.parse(record.deadline) <= Date.now()) await undo(area, false);
-		else await setTimers(record);
+		const age = taken ? Date.now() - taken.mtimeMs : 0;
+		if (taken && age <= TAKEN_MS) {
+			// whoever took it may still be at it, or ended with the server a moment ago: looked at again
+			// once it had its time, or nobody would ever finish it
+			setTimeout(() => void resumeArea(area), TAKEN_MS - age + 1000).unref();
+			continue;
+		}
+		await resumeArea(area);
 	}
+}
+async function resumeArea(area: UndoArea): Promise<void> {
+	if (await stat(file(area, 'undoing')).catch(() => null))
+		await rename(file(area, 'undoing'), file(area, 'waiting')).catch(() => undefined);
+	const record = await read<Waiting>(file(area, 'waiting'));
+	if (!record) return;
+	if (Date.parse(record.deadline) <= Date.now()) await undo(area, false);
+	else await setTimers(record);
 }
 
 /** `--undo <area>`: the process the timer starts. */

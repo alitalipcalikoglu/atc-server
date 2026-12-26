@@ -70,9 +70,26 @@ describe.skipIf(!PEBBLE)('ACME DNS-01 against Pebble', () => {
 		expect(lines).toContain('Opening the TXT record _acme-challenge.pebble.test');
 		expect(provider.live.size).toBe(0);
 		const account = getSetting('acme_account', db);
-		expect(account?.url).toMatch(/^https:\/\//);
+		expect(account?.keyEnc).toBeTruthy();
 		// a second order uses the same account
 		await issueWildcard('*.pebble.test', opts);
-		expect(getSetting('acme_account', db)?.url).toBe(account?.url);
+		expect(getSetting('acme_account', db)).toEqual(account);
+	}, 60_000);
+
+	// audit 2026-12-26: the address of one account beside the key of the other
+	it('renews after two first orders at once', async () => {
+		const opts = {
+			provider: challtest(),
+			emit: () => undefined,
+			directory: PEBBLE,
+			backoff: { attempts: 5, min: 500, max: 1_000 },
+			verify: false,
+			db
+		};
+		await Promise.all(
+			['*.one.pebble.test', '*.two.pebble.test'].map((n) => issueWildcard(n, opts))
+		);
+		const again = await issueWildcard('*.one.pebble.test', opts);
+		expect(again.cert).toContain('BEGIN CERTIFICATE');
 	}, 60_000);
 });

@@ -43,8 +43,7 @@ export const settingSchemas = {
 	/** The ACME account the panel orders wildcard certificates with: key encrypted. */
 	acme_account: z.object({
 		directory: z.string(),
-		keyEnc: z.string(),
-		url: z.string().nullable().default(null)
+		keyEnc: z.string()
 	}),
 	/**
 	 * The validation records the panel opened at the DNS provider and has not seen removed: one that

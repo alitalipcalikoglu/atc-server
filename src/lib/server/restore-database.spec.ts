@@ -22,7 +22,6 @@ import {
 	destroyDatabase,
 	getDatabase,
 	loadsWhole,
-	PG_LOAD,
 	restoreDatabase,
 	syncDataVolumes,
 	withDataVolume,
@@ -231,10 +230,6 @@ describe('a dump loaded into a database in use', () => {
 		finishedAt: null
 	});
 	const dumps = () => db.select().from(dbDump).all();
-
-	it('loads the format of PostgreSQL in one transaction', () => {
-		expect(PG_LOAD).toMatch(/PGDMP\*\).*pg_restore.*--single-transaction/);
-	});
 
 	it('knows which dumps load all or nothing', async () => {
 		const maria = createDatabase({ name: 'M', engine: 'mariadb', expose: false }, db);
