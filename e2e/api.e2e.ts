@@ -82,7 +82,7 @@ ownTest(
 		expect(restart.status()).toBe(200);
 		expect(await restart.json()).toMatchObject({ ok: true, name: 'e2e-web' });
 		const missing = await api.post('containers/no-such/restart');
-		expect(missing.status()).toBe(400);
+		expect(missing.status()).toBe(404);
 		expect((await api.get('nowhere')).status()).toBe(404);
 		expect((await api.delete('containers')).status()).toBe(405);
 		const audit = withDb(

@@ -13,16 +13,31 @@ export type Mount = { Type?: string; Name?: string; Source?: string };
  * nearest folder that is: Docker makes a missing folder of a mount itself, as root, behind whatever
  * link stands on the way. Null: a link that leads round in a circle.
  */
-export async function leadsTo(path: string, links = 40): Promise<string | null> {
+async function leadsTo(path: string, links = 40): Promise<string | null> {
 	const real = await realpath(path).catch(() => null);
 	if (real !== null) return real;
 	if (links === 0) return null;
 	const target = await readlink(path).catch(() => null);
-	if (target !== null) return leadsTo(resolveIn(dirname(path), target), links - 1);
+	if (target?.startsWith('/')) return leadsTo(target, links - 1);
 	const up = dirname(path);
 	if (up === path) return path;
-	const parent = await leadsTo(up, links);
-	return parent === null ? null : join(parent, basename(path));
+	// a link and `..` both count from the folder really stood in, not from the one written
+	const parent = await leadsTo(up, target === null ? links : links - 1);
+	if (parent === null) return null;
+	return target === null ? join(parent, basename(path)) : leadsTo(`${parent}/${target}`, links - 1);
+}
+
+/**
+ * Whether a path ends outside `root` (itself followed already). Read both ways: Docker tidies the
+ * source of a bind mount before it follows it, the kernel takes the folder of a volume as written,
+ * where `link/../x` is beside what the link leads to.
+ */
+export async function leavesFolder(path: string, root: string): Promise<boolean> {
+	for (const p of new Set([path, resolveIn('/', path)])) {
+		const real = await leadsTo(p);
+		if (real === null || (real !== root && !real.startsWith(`${root}/`))) return true;
+	}
+	return false;
 }
 
 /** The folder of the server a named volume stands for, when it is set up as one. */
@@ -41,13 +56,16 @@ async function deviceOf(name: string): Promise<string | undefined> {
  */
 export async function strayMounts(mounts: readonly Mount[], dir: string): Promise<string[]> {
 	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
+	const roots = [dir, root].map((d) => resolveIn('/', d));
 	const out = new Set<string>();
 	const volumes = new Set<string>();
 	const look = async (what: string, path: string | undefined): Promise<void> => {
-		if (!path || ![dir, root].some((d) => path === d || path.startsWith(`${d}/`))) return;
-		const real = await leadsTo(path);
-		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
-			out.add(`${what} is a link out of the project (${path})`);
+		if (!path) return;
+		// compared the way the file was judged: `//`, `/./` and `/../` must not take a path out of the
+		// look (security review of 1.68.11).
+		const at = resolveIn('/', path);
+		if (!roots.some((d) => at === d || at.startsWith(`${d}/`))) return;
+		if (await leavesFolder(path, root)) out.add(`${what} is a link out of the project (${path})`);
 	};
 	for (const { Type, Source, Name } of mounts)
 		if (Type === 'bind') await look('bind mount', Source);

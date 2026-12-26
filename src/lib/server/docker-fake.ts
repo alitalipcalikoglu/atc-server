@@ -516,6 +516,7 @@ const handlers: Handlers = {
 	}),
 	'docker.images': () => ({ images: [...fakeState.images] }),
 	'docker.image.pull': async ({ image }, say) => {
+		say('progress', { status: `Pulling ${image}` });
 		say('progress', { status: 'Status: Downloaded newer image' });
 		const tag = image.includes(':') ? image : `${image}:latest`;
 		if (!fakeState.images.some((i) => i.tags.includes(tag)))

@@ -112,7 +112,7 @@ import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { callOp } from './op-call.ts';
 
 const port = (o: Record<string, unknown>) => ({ mode: 'ingress', protocol: 'tcp', ...o });
@@ -558,6 +558,23 @@ describe('the files a service takes its values from', () => {
 				dir
 			)
 		).toEqual([`bind mount is a link out of the project (${join(dir, 'conf')})`]);
+		// `..` after a link counts from where the link leads
+		mkdirSync(join(dir, 'data/deep'));
+		symlinkSync('data/deep', join(dir, 'low'));
+		symlinkSync('../../../gone', join(dir, 'data/deep/up'));
+		const device = (path: string) => ({
+			volumes: { v: { driver_opts: { type: 'none', o: 'bind', device: `${dir}/${path}` } } }
+		});
+		expect(await strayPaths(device('low/../fine'), dir)).toEqual([]);
+		expect(await strayPaths(device('later/../x'), dir)).toHaveLength(1);
+		expect(await strayPaths(device('low/up'), dir)).toHaveLength(1);
+		// security review: written in another way it is the same path
+		for (const odd of [
+			`${dir}//conf`,
+			`${dir}/./conf`,
+			`${dirname(dir)}/x/../${basename(dir)}/conf`
+		])
+			expect(await strayMounts([mount(odd)], `${dir}/`), odd).toHaveLength(1);
 		host.mounts = [mount(join(dir, 'conf'))];
 		host.ran = [];
 		const restart = callOp('docker.compose', { ...call, dir, verb: 'restart' });

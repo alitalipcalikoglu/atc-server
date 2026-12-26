@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
 import { stream } from './stream.ts';
-import { leadsTo, strayMounts, type Mount } from './stray-mounts.ts';
+import { leavesFolder, strayMounts, type Mount } from './stray-mounts.ts';
 
 export { composeDangers };
 
@@ -178,8 +178,7 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 	/** `what` is said of a path of the server (no address, no named volume) that leaves the project. */
 	const look = async (what: string, path: unknown, base = root): Promise<void> => {
 		if (typeof path !== 'string') return;
-		const real = await leadsTo(resolveIn(base, path));
-		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
+		if (await leavesFolder(path.startsWith('/') ? path : `${base}/${path}`, root))
 			out.push(`${what} is a link out of the project (${path})`);
 	};
 	for (const [name, raw] of [

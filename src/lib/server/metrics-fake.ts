@@ -74,8 +74,8 @@ export const fakeDisks: DiskInfo[] = [
 		device: '/dev/vda15',
 		fstype: 'vfat',
 		totalBytes: GB,
-		usedBytes: 0.1 * GB,
-		availableBytes: 0.9 * GB
+		usedBytes: GB / 8,
+		availableBytes: (GB / 8) * 7
 	},
 	{
 		mount: '/srv/data',
