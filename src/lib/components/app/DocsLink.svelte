@@ -7,7 +7,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 
 	let { doc }: { doc: DocName } = $props();
-	const version = $derived((page.data as { version?: string | null }).version);
+	const version = $derived((page.data as { panelVersion?: string | null }).panelVersion);
 </script>
 
 <HeaderIconButton

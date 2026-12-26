@@ -147,7 +147,7 @@
 					{data.username}
 				</span>
 				<span class="shrink-0 text-xs text-muted-foreground" data-testid="menu-version">
-					{m.nav_version({ version: data.version ?? '' })}
+					{m.nav_version({ version: data.panelVersion ?? '' })}
 				</span>
 			</div>
 			<div class="flex min-w-0 items-center justify-between gap-2">

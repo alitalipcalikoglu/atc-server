@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Page, TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest, whenStill } from './fixtures';
@@ -342,6 +343,12 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 
 	await page.goto('/backups');
 	await expect(page.getByTestId('runs-table')).toHaveCount(0);
+	// regression: the version of restic stood for the panel's, and the document was not there
+	const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+	await expect(page.getByTestId('docs-link')).toHaveAttribute(
+		'href',
+		new RegExp(`/blob/v${version}/docs/yedekleme\\.md$`)
+	);
 	await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
 	const confirm = page.getByRole('dialog');
 	await expect(confirm).toContainText('/etc/atc-server');

@@ -13,8 +13,8 @@ export const load: LayoutServerLoad = ({ locals, url }) => ({
 	dateTimePrefs: loadDateTimePrefs(),
 	theme: locals.theme,
 	username: locals.user?.username ?? null,
-	// the running release, beside the menu title
-	version: locals.user ? pkg.version : null,
+	// the running release, beside the menu title; a page may have a `version` of something of its own
+	panelVersion: locals.user ? pkg.version : null,
 	// the number on the installed app's icon
 	openAlerts: locals.user ? openAlertCount() : 0
 });
