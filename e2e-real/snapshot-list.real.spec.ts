@@ -204,8 +204,10 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 			);
 			expect(held).toBeLessThan(REPOS * bytes * 2);
 			expect(after).toBeLessThan(bytes);
-			// the agent passes pages on; it never holds the lists
-			expect(agentMost - agentStart).toBeLessThan(Math.max(96 * 1024 * 1024, REPOS * bytes));
+			// The agent passes pages on; it never holds the lists. What it grows by at most is what is not
+			// collected yet: 57 to 98 MB over six runs of the same code. Lists held whole (five times the
+			// 20 MB measured above) would come on top of that.
+			expect(agentMost - agentStart).toBeLessThan(Math.max(136 * 1024 * 1024, REPOS * bytes));
 
 			// given up at the first page of each: the callers hear it at once, restic ends, and the
 			// agent takes the same work again
