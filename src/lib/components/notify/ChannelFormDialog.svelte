@@ -278,7 +278,7 @@
 				error={errors.token}
 				bind:value={secrets.token}
 			/>
-		{:else}
+		{:else if kind === 'webpush'}
 			<Muted data-testid="webpush-help">
 				{m.notif_webpush_help()}
 			</Muted>

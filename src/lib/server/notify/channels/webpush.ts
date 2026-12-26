@@ -152,6 +152,7 @@ export function pushRefusal(status: number, body: string | undefined): string {
 }
 
 export const webpushChannel: ChannelAdapter<'webpush'> = {
+	fromForm: () => ({}),
 	async send(_config, m, ctx) {
 		const db = getDb();
 		const subs = listSubscriptions(db);

@@ -1,8 +1,9 @@
+import * as messages from '#lib/paraglide/messages.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { say } from '#lib/server/notify/text.js';
 import { httpOutcome, sendFailure } from './http-outcome.js';
-import type { ChannelAdapter } from './types.js';
+import { httpsOnly, type ChannelAdapter } from './types.js';
 
 export function webhookBody(
 	m: Parameters<ChannelAdapter<'webhook'>['send']>[1],
@@ -44,6 +45,9 @@ export const sign = (secret: string, timestamp: string, raw: string) =>
 	`sha256=${createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex')}`;
 
 export const webhook: ChannelAdapter<'webhook'> = {
+	fromForm: (field) => ({ url: field('url').trim(), secret: field('secret') }),
+	check: ({ url }): Record<string, string> =>
+		httpsOnly(url) ? {} : { url: messages.notif_error_https() },
 	async send(config, m, ctx) {
 		const raw = JSON.stringify(webhookBody(m, ctx));
 		const timestamp = String(Math.floor(Date.now() / 1000));

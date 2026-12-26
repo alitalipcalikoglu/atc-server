@@ -17,7 +17,7 @@ import {
 	testChannel,
 	updateChannel
 } from '#lib/server/notify/index.js';
-import { channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
+import { adapterOf, channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
 import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
 import { removeHeartbeat, saveHeartbeat } from '#lib/server/notify/heartbeat.js';
 import { clearEvents, getRules, notify, resolve } from '#lib/server/notify/events.js';
@@ -32,8 +32,6 @@ import { CHANNEL_KINDS, EVENT_KINDS, SEVERITIES, type ChannelKind } from '#lib/s
 import {
 	ALL_FIELD_NAMES,
 	channelFields,
-	DEFAULT_NTFY_URL,
-	DEFAULT_SMTP_PORT,
 	parseKinds,
 	RULE_FLAGS,
 	RULE_LIMITS,
@@ -63,52 +61,6 @@ const channelForm = z
 	})
 	.strict();
 type ChannelForm = z.infer<typeof channelForm>;
-
-const isHttps = (v: string): boolean => {
-	try {
-		return new URL(v).protocol === 'https:';
-	} catch {
-		return false;
-	}
-};
-const recipients = (v: string): string[] =>
-	v
-		.split(/[,;\s]+/)
-		.map((s) => s.trim())
-		.filter((s) => s !== '');
-
-/** The raw config object of a kind from the flat form fields. */
-function candidate(
-	kind: ChannelKind,
-	f: Record<string, string | undefined>
-): Record<string, unknown> {
-	const t = (n: string) => (f[n] ?? '').trim();
-	switch (kind) {
-		case 'smtp':
-			return {
-				host: t('host'),
-				port: t('port') === '' ? DEFAULT_SMTP_PORT : Number(t('port')),
-				secure: f.secure === 'true',
-				user: t('user'),
-				password: f.password ?? '',
-				from: t('from'),
-				to: recipients(f.to ?? '').join(', '),
-				allowPlaintext: f.allowPlaintext === 'true'
-			};
-		case 'telegram':
-			return { botToken: t('botToken'), chatId: t('chatId') };
-		case 'webhook':
-			return { url: t('url'), secret: f.secret ?? '' };
-		case 'ntfy':
-			return {
-				baseUrl: t('baseUrl') === '' ? DEFAULT_NTFY_URL : t('baseUrl'),
-				topic: t('topic'),
-				token: f.token ?? ''
-			};
-		case 'webpush':
-			return {};
-	}
-}
 
 /** Fields that fall back to a default when left blank. */
 const DEFAULTED = ['port', 'baseUrl'];
@@ -143,21 +95,8 @@ function configErrors(
 				cfg[key] === '' ? m.notif_error_required : (FIELD_MESSAGES[key] ?? m.notif_error_field)
 			)();
 		}
-	if (kind === 'webhook' && !fe.url && !isHttps(String(cfg.url))) fe.url = m.notif_error_https();
-	if (kind === 'ntfy' && !fe.baseUrl && !isHttps(String(cfg.baseUrl)))
-		fe.baseUrl = m.notif_error_https();
-	if (kind === 'smtp' && !fe.to && recipients(String(cfg.to)).length > 10)
-		fe.to = m.notif_error_recipients();
-	// a login never goes over plain text
-	if (
-		kind === 'smtp' &&
-		!fe.user &&
-		cfg.allowPlaintext === true &&
-		typeof cfg.user === 'string' &&
-		cfg.user !== ''
-	)
-		fe.user = m.notif_error_plaintext_login();
-	return fe;
+	// the schema's word on a field comes first
+	return { ...adapterOf(kind).check?.(cfg), ...fe };
 }
 
 export async function channelSaveAction(event: RequestEvent): Promise<Outcome> {
@@ -179,7 +118,7 @@ export async function channelSaveAction(event: RequestEvent): Promise<Outcome> {
 	const row = d.id ? getChannel(d.id) : undefined;
 	if (d.id && !row) return invalid('channelSave', m.notif_error_channel_gone());
 	if (row && row.kind !== d.kind) return invalid('channelSave', m.notif_error_invalid());
-	const cfg = candidate(d.kind, raw);
+	const cfg = adapterOf(d.kind).fromForm((name) => raw[name] ?? '');
 	// a blank secret keeps the stored one, so the stored value is what gets validated
 	const checked = { ...cfg };
 	if (row) {

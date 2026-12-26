@@ -1,3 +1,5 @@
+import * as messages from '#lib/paraglide/messages.js';
+import { DEFAULT_SMTP_PORT } from '#lib/notifications.js';
 import { connect, type Socket } from 'node:net';
 import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
 import { mailHtml, plainText, subject } from '#lib/server/notify/render.js';
@@ -84,7 +86,30 @@ export async function transportFor(config: ChannelConfigs['smtp'], signal?: Abor
 	});
 }
 
+const recipients = (list: string): string[] =>
+	list
+		.split(/[,;\s]+/)
+		.map((s) => s.trim())
+		.filter((s) => s !== '');
+
 export const smtp: ChannelAdapter<'smtp'> = {
+	fromForm: (field) => ({
+		host: field('host').trim(),
+		port: field('port').trim() === '' ? DEFAULT_SMTP_PORT : Number(field('port').trim()),
+		secure: field('secure') === 'true',
+		user: field('user').trim(),
+		password: field('password'),
+		from: field('from').trim(),
+		to: recipients(field('to')).join(', '),
+		allowPlaintext: field('allowPlaintext') === 'true'
+	}),
+	check: (cfg): Record<string, string> => ({
+		...(recipients(String(cfg.to)).length > 10 ? { to: messages.notif_error_recipients() } : {}),
+		// a login never goes over plain text
+		...(cfg.allowPlaintext === true && typeof cfg.user === 'string' && cfg.user !== ''
+			? { user: messages.notif_error_plaintext_login() }
+			: {})
+	}),
 	async send(config, m, ctx) {
 		try {
 			const t = await transportFor(config, ctx.signal);

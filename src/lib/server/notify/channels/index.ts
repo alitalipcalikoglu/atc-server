@@ -9,11 +9,13 @@ import type { ChannelRow } from '#lib/server/notify/events.js';
 import type { Delivery, Sender } from '#lib/server/notify/outbox.js';
 import {
 	channelConfigs,
+	type ChannelAdapter,
 	type ChannelConfigs,
 	type ChannelContext,
 	type Message,
 	type SendResult
 } from './types.js';
+import type { ChannelKind } from '#lib/shared/notify.js';
 import { smtp } from './smtp.js';
 import { telegram } from './telegram.js';
 import { webhook } from './webhook.js';
@@ -39,6 +41,18 @@ export function decryptConfig<K extends keyof ChannelConfigs>(
 	return channelConfigs[kind].parse(JSON.parse(decryptSecret(enc))) as ChannelConfigs[K];
 }
 
+/** One adapter for each kind; a kind without one does not compile. */
+const adapters: { [K in ChannelKind]: ChannelAdapter<K> } = {
+	smtp,
+	telegram,
+	webhook,
+	ntfy,
+	webpush: webpushChannel
+};
+export const adapterOf = <K extends ChannelKind>(kind: K): ChannelAdapter<K> => adapters[kind];
+const deliver = <K extends ChannelKind>(kind: K, enc: string, m: Message, ctx: ChannelContext) =>
+	adapterOf(kind).send(decryptConfig(kind, enc), m, ctx);
+
 /** Dispatches by channel kind. Under ATC_E2E_FAKE_STATS=1 nothing leaves the process. */
 export async function sendTo(
 	kind: keyof ChannelConfigs,
@@ -57,19 +71,9 @@ export async function sendTo(
 		...(context_ ?? context()),
 		...(delivery ? { deliveryId: delivery.id, signal: delivery.signal } : {})
 	};
-	switch (kind) {
-		case 'smtp':
-			return smtp.send(decryptConfig('smtp', configEnc), m, ctx);
-		case 'telegram':
-			return telegram.send(decryptConfig('telegram', configEnc), m, ctx);
-		case 'webhook':
-			return webhook.send(decryptConfig('webhook', configEnc), m, ctx);
-		case 'ntfy':
-			return ntfy.send(decryptConfig('ntfy', configEnc), m, ctx);
-		case 'webpush':
-			return webpushChannel.send({}, m, ctx);
-	}
+	return deliver(kind, configEnc, m, ctx);
 }
+
 export const fakeSent: { kind: string; title: string }[] = [];
 export const sender: Sender = (channel: ChannelRow, m, delivery) =>
 	sendTo(channel.kind, channel.configEnc, m, undefined, delivery);

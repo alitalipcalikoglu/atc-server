@@ -1,7 +1,9 @@
+import * as messages from '#lib/paraglide/messages.js';
+import { DEFAULT_NTFY_URL } from '#lib/notifications.js';
 import { safeFetch } from '#lib/server/notify/safe-fetch.js';
 import { ntfyPriority, plainText, titleLine, truncate } from '#lib/server/notify/render.js';
 import { httpOutcome, sendFailure } from './http-outcome.js';
-import type { ChannelAdapter } from './types.js';
+import { httpsOnly, type ChannelAdapter } from './types.js';
 
 const TAGS = {
 	critical: ['rotating_light'],
@@ -10,6 +12,13 @@ const TAGS = {
 } as const;
 
 export const ntfy: ChannelAdapter<'ntfy'> = {
+	fromForm: (field) => ({
+		baseUrl: field('baseUrl').trim() || DEFAULT_NTFY_URL,
+		topic: field('topic').trim(),
+		token: field('token')
+	}),
+	check: ({ baseUrl }): Record<string, string> =>
+		httpsOnly(baseUrl) ? {} : { baseUrl: messages.notif_error_https() },
 	async send(config, m, ctx) {
 		const headers: Record<string, string> = { 'content-type': 'application/json' };
 		if (config.token) headers.authorization = `Bearer ${config.token}`;

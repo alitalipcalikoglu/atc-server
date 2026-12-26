@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Message } from '#lib/shared/notify.js';
+import type { ChannelKind, Message } from '#lib/shared/notify.js';
 import type { SendResult } from '#lib/server/notify/outbox.js';
 
 /** Fields of every channel config; `secret: true` fields are write-only in the UI. */
@@ -40,11 +40,11 @@ export const channelConfigs = {
 		allowHttp: z.boolean().default(false),
 		allowPrivate: z.boolean().default(false)
 	})
-} as const;
+} as const satisfies Record<ChannelKind, z.ZodType>;
 export type ChannelConfigs = {
 	[K in keyof typeof channelConfigs]: z.infer<(typeof channelConfigs)[K]>;
 };
-export const SECRET_FIELDS: Record<keyof typeof channelConfigs, string[]> = {
+export const SECRET_FIELDS: Record<ChannelKind, string[]> = {
 	smtp: ['password'],
 	telegram: ['botToken'],
 	webpush: [],
@@ -64,6 +64,13 @@ export type ChannelContext = {
 	signal?: AbortSignal;
 };
 export type ChannelAdapter<K extends keyof ChannelConfigs> = {
+	/** The config out of the flat fields of the form, as it was typed; the schema judges it. */
+	fromForm(field: (name: string) => string): Record<string, unknown>;
+	/** What the schema cannot say about a config, by field. */
+	check?(config: Record<string, unknown>): Record<string, string>;
 	send(config: ChannelConfigs[K], message: Message, ctx: ChannelContext): Promise<SendResult>;
 };
+/** What the form asks of a receiver's address: https only. */
+export const httpsOnly = (value: unknown): boolean =>
+	URL.canParse(String(value)) && new URL(String(value)).protocol === 'https:';
 export type { Message, SendResult };

@@ -1,3 +1,4 @@
+import { CHANNEL_KINDS } from '../../shared/notify.js';
 import {
 	blob,
 	index,
@@ -667,7 +668,7 @@ export const backupSet = sqliteTable(
 /** Notification channels (phase 12). `config_enc` is the encrypted JSON config of the channel. */
 export const notificationChannel = sqliteTable('notification_channel', {
 	id: text('id').primaryKey(),
-	kind: text('kind', { enum: ['smtp', 'telegram', 'webpush', 'webhook', 'ntfy'] }).notNull(),
+	kind: text('kind', { enum: CHANNEL_KINDS }).notNull(),
 	name: text('name').notNull(),
 	enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
 	configEnc: text('config_enc').notNull(),

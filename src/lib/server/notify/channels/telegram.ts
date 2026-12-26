@@ -11,6 +11,7 @@ type TgResponse = {
 };
 
 export const telegram: ChannelAdapter<'telegram'> = {
+	fromForm: (field) => ({ botToken: field('botToken').trim(), chatId: field('chatId').trim() }),
 	async send(config, m, ctx) {
 		const body = JSON.stringify({
 			chat_id: /^-?\d+$/.test(config.chatId) ? Number(config.chatId) : config.chatId,
