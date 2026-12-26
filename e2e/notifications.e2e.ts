@@ -200,6 +200,8 @@ ownTest('quiet hours need two different hours and stay after a reload', async ({
 	await page.goto('/notifications?tab=rules');
 	const choose = async (label: string, option: string) => {
 		await page.getByLabel(label).click();
+		// a list nobody scrolled yet goes back to its marked line when a script scrolls it
+		await page.locator('[data-select-viewport]').dispatchEvent('wheel');
 		await page.getByRole('option', { name: option, exact: true }).click();
 	};
 	await expect(page.getByLabel('Sessiz saat bitişi')).toHaveCount(0);
@@ -215,6 +217,7 @@ ownTest('quiet hours need two different hours and stay after a reload', async ({
 	await expect(page.getByLabel('Sessiz saat bitişi')).toContainText('07:00');
 	await choose('Sessiz saat başlangıcı', 'Kapalı');
 	await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+	await expect(page.getByText('Kurallar kaydedildi')).toBeVisible();
 	await page.reload();
 	await expect(page.getByLabel('Sessiz saat bitişi')).toHaveCount(0);
 	const crashes = page.getByRole('switch', { name: /Çökme/ });

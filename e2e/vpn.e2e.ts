@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { closeToasts, expect, ownTest } from './fixtures';
 
 // Server › VPN runs on the in-process fake WireGuard (ATC_E2E_FAKE_STATS=1): installing only flips
 // a flag, the first device reads as connected. The VPN is shared state: each project starts
@@ -238,6 +238,7 @@ ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({
 		await expect(warning).toBeVisible();
 		await expect(page.getByTestId(notice)).toContainText(text);
 		await expectNoOverflow(page);
+		await closeToasts(page);
 		await page.getByRole('button', { name: `Port: ${port}/tcp için işlemler` }).click();
 		await page.getByRole('menuitem', { name: 'Kaldır…' }).click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Kaldır' }).click();
