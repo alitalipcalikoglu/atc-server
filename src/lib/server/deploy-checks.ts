@@ -1,7 +1,8 @@
 // Whether a release works once it is started: its processes stay up, its address answers.
+import { ownsProcess } from '#lib/server/app-names.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
-import { ownProcessNames, ownsProcess, type AppRow } from '#lib/server/apps.js';
+import { ownProcessNames, type AppRow } from '#lib/server/apps.js';
 import { app } from '#lib/server/db/schema.js';
 import { because, retried } from '#lib/server/retry.js';
 import { standbyName } from '#lib/server/standby.js';

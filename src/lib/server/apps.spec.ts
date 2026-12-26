@@ -1,3 +1,4 @@
+import { inAppTurn } from './app-turn.js';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -259,7 +260,7 @@ describe('taking the processes of an app away', () => {
 			'pm2.list': list,
 			'delete app-shop:worker': new AgentError('not_found', 'process not found')
 		});
-		await removeProcesses('shop', a);
+		await inAppTurn('shop', () => removeProcesses('shop', a));
 		expect(calls.filter(([op]) => op === 'pm2.action').map(([, p]) => p)).toEqual([
 			{ name: 'app-shop', action: 'delete' },
 			{ name: 'app-shop:worker', action: 'delete' }
@@ -269,13 +270,13 @@ describe('taking the processes of an app away', () => {
 	it('fails with the name when a process stays, and when pm2 does not list them', async () => {
 		retryPause.ms = 0;
 		const stays = pm2({ 'pm2.list': list, 'delete app-shop': new Error('daemon busy') });
-		await expect(removeProcesses('shop', stays.a)).rejects.toThrow(
+		await expect(inAppTurn('shop', () => removeProcesses('shop', stays.a))).rejects.toThrow(
 			'process app-shop was not removed: daemon busy'
 		);
 		// asked three times before it is given up
 		expect(stays.calls.filter(([op]) => op === 'pm2.action')).toHaveLength(3);
 		const silent = pm2({ 'pm2.list': new Error('timeout') });
-		await expect(removeProcesses('shop', silent.a)).rejects.toThrow(
+		await expect(inAppTurn('shop', () => removeProcesses('shop', silent.a))).rejects.toThrow(
 			'the processes could not be listed: timeout'
 		);
 		expect(silent.calls.some(([op]) => op === 'pm2.action')).toBe(false);

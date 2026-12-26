@@ -2,10 +2,11 @@
 // are copied one after the other while an app writes to both may not fit together; with the app
 // stopped they are of one moment. What was stopped is written down first, so a panel that ends in the
 // middle starts it again at its next start.
+import { appOfProcess } from '#lib/server/app-names.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
-import { inAppTurn } from '#lib/server/app-turn.js';
-import { appOfProcess, listApps, type AppRow } from '#lib/server/apps.js';
+import { changeProcess, inAppTurn } from '#lib/server/app-turn.js';
+import { listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcessList, fakeSetProcess } from '#lib/server/app-runtime.js';
 import { parseDockerSources, sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -76,7 +77,7 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 		await each(name, async () => {
 			if (fake()) return fakeSetProcess(name, 'online');
 			await inAppTurn(appOfProcess(name) ?? name, () =>
-				a.call('pm2.action', { name, action: 'restart' }, { timeoutMs: 60_000 })
+				changeProcess(a, 'pm2.action', { name, action: 'restart' })
 			);
 		});
 	if (failed.length === 0) {
@@ -251,8 +252,7 @@ export async function pause(
 					if (p.status !== 'online' || held.processes.includes(p.name)) continue;
 					await stopOne(held.processes, p.name, async () => {
 						if (fake()) fakeSetProcess(p.name, 'stopped');
-						else
-							await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
+						else await changeProcess(a, 'pm2.action', { name: p.name, action: 'stop' });
 					});
 				}
 			});

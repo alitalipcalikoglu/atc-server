@@ -3,6 +3,7 @@
 // key. The token opens every repository of the account, so it never comes near the app: a user
 // of its own (GIT_USER) fetches into a mirror under /srv/atc-git that the app account can only read, with no git
 // configuration but its own, and the app clones and pulls from that mirror.
+import { keyedTurns } from '#lib/server/turns.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { appSource, setAppSource, type AppRow, type AppSource } from '#lib/server/apps.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -148,7 +149,26 @@ find repo.git/lfs/objects -type f 2>/dev/null | while read -r f; do grep -q "^\$
  * Brings the mirror of an app or a site up to date; resolves with the environment that makes git,
  * run as its user, read the repository's own address from the mirror.
  */
-export async function syncMirror(
+export function syncMirror(
+	row: { id: string; user: string },
+	...args: [
+		access: GitAccess,
+		branch: string,
+		agent: AgentLike,
+		runnerFor: (user: string, dir: string) => StepRunner,
+		emit?: (line: string) => void
+	]
+): Promise<Record<string, string>> {
+	if (mirrorTurns.busy(row.id)) args[4]?.('-- waiting: the repository is being fetched already');
+	return mirrorTurns.inTurn(row.id, () => syncNow(row, ...args));
+}
+/**
+ * One at a time for each mirror: a deploy a push started while a script of the app fetched was
+ * refused by the agent, and with it the deploy that waited after it (audit 2026-12-26).
+ */
+const mirrorTurns = keyedTurns();
+
+async function syncNow(
 	row: { id: string; user: string },
 	access: GitAccess,
 	branch: string,

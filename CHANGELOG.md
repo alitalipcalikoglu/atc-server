@@ -17,6 +17,10 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Posta sunucusunun sertifikası.** Cloudflare Origin gibi yalnız belirli yerlerin tanıdığı bir sertifika, herkesin tanıdığının yerine geçebiliyor ve posta programları bağlanamıyordu. Panel artık bu ad için gerçek bir sertifika alır.
 - **Yedekler › Yedek sırasında durdurma.** “Ekle…” penceresi açıkken liste durmadan yeniden yükleniyordu.
 - **Geri alma süresi.** SSH ya da güvenlik duvarı değişikliği geri alınırken ajan yeniden başlarsa geri alma yarım kalmaz.
+- **Yedek ve geri yükleme aynı anda.** Geri yükleme sürerken başlayan yedek, yarı dolu bir veritabanını sağlam yedek sayabiliyordu. İkinci başlayan artık birincinin bitmesini bekler. Panelden yüklenen ya da parolası değiştirilen bir veritabanının yedeği de o iş bitince alınır.
+- **Docker sayfasından durdurma.** Üzerinde iş süren bir veritabanının ya da güncellenen bir yığının kapsayıcısı Docker sayfasından da durdurulamaz; panel nedenini söyler.
+- **VPN'i kaldırma.** Kaldırma, süren bir VPN uygulamasının bitmesini bekler; önceden güvenlik duvarı kuralları geride kalıp SSH'ı kapatabiliyordu.
+- **Aynı anda iki Git çekimi.** Uygulamanın bir betiği depoyu çekerken gelen push dağıtımı artık başarısız olmaz, sırasını bekler.
 - **Ajan.** Verilen girdiyi okumadan biten bir komut ajanı kapatamaz; süren bir güncelleme varken yenisi başlatılmaz; iptal edilen izlemeler bellekte kalmaz.
 
 ## [1.68.8] - 2026-12-26

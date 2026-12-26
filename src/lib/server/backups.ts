@@ -2,6 +2,7 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import { besideNoBackup } from '#lib/server/backup-gate.js';
 import { config } from '#lib/server/config.js';
 import { needRoom } from '#lib/server/room.js';
 import { errMessage } from '#lib/server/error-text.js';
@@ -43,7 +44,12 @@ import { setStatus } from '#lib/server/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/scheduler.js';
 import { type BackupRepo, listRepos, describeRepo } from '#lib/server/backup-repos.js';
-import { type DatabaseRow, listDatabases } from '#lib/server/databases.js';
+import {
+	DatabaseBusyError,
+	type DatabaseRow,
+	listDatabases,
+	shareDatabase
+} from '#lib/server/databases.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/jobs.js';
 import {
@@ -142,24 +148,32 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					{ files: true, notes }
 				)
 			);
-		const takeDatabase = (row: DatabaseRow) => {
+		// `waitMs`: how long work on the database is waited for; not long while its app stands still
+		const takeDatabase = (row: DatabaseRow, waitMs?: number) => {
 			const s = databaseStdin(row);
-			return whileRunning(
-				run,
-				row,
-				() =>
-					attempt(dbTag(row.id), `db ${row.name}`, {
-						paths: [],
-						exclude: [],
-						tags: ['db', dbTag(row.id)],
-						stdinCommand: s.command,
-						stdinEnv: s.env,
-						stdinFilename: s.filename
-					}),
-				() => {
-					mark(`db ${row.name}: left running, not stopped again`, 'warning');
-				}
-			);
+			const dump = async () => {
+				await whileRunning(
+					run,
+					row,
+					() =>
+						attempt(dbTag(row.id), `db ${row.name}`, {
+							paths: [],
+							exclude: [],
+							tags: ['db', dbTag(row.id)],
+							stdinCommand: s.command,
+							stdinEnv: s.env,
+							stdinFilename: s.filename
+						}),
+					() => {
+						mark(`db ${row.name}: left running, not stopped again`, 'warning');
+					}
+				);
+			};
+			return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
+				if (!(e instanceof DatabaseBusyError)) throw e;
+				emit(`db ${row.name}: ${e.message}`);
+				mark(`db ${row.name}: busy`, 'failed');
+			});
 		};
 		const databases = plan.includeDatabases && !run.stack ? listDatabases(db) : [];
 		const own = new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)));
@@ -178,7 +192,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			const stop = await pause(held, { db, agent: run.host, emit, now: run.now });
 			try {
 				await takeFiles();
-				for (const row of databases.filter((d) => own.has(d.id))) await takeDatabase(row);
+				for (const row of databases.filter((d) => own.has(d.id))) await takeDatabase(row, 30_000);
 				// after the time limit the services run again: their copies are taken live
 				for (const source of held.docker)
 					await takeSource(run, writer, source, { stopped: true, ranAgain: stop.cut() });
@@ -324,58 +338,59 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.run',
-		async (emit, signal) => {
-			const repos = chosen(db, deps.repoIds);
-			const { includeData, includeDocker } = getPlan(db);
-			const { stack } = deps;
-			let dockerError: string | undefined;
-			const all =
-				includeDocker || stack
-					? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
-							// not skipped in silence: the Docker part counts as failed
-							dockerError = message(e);
-							return [];
-						})
+		(emit, signal) =>
+			besideNoBackup(emit, signal, async () => {
+				const repos = chosen(db, deps.repoIds);
+				const { includeData, includeDocker } = getPlan(db);
+				const { stack } = deps;
+				let dockerError: string | undefined;
+				const all =
+					includeDocker || stack
+						? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
+								// not skipped in silence: the Docker part counts as failed
+								dockerError = message(e);
+								return [];
+							})
+						: [];
+				if (stack && dockerError !== undefined)
+					throw new Error(`docker could not be read: ${dockerError}`);
+				const docker = stack ? all.filter((s) => s.kind === 'stack' && s.name === stack) : all;
+				if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
+				// travels in the copy of the panel database: a restore has to know what belongs together.
+				// Unread, the last known list stays rather than claiming there is no Docker at all
+				if (dockerError === undefined)
+					setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
+				// a setting that cannot be read is no reason to go without a backup: the last copy stays
+				const unreadSettings = includeData
+					? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
+							`not copied: ${errMessage(e)}`
+						])
 					: [];
-			if (stack && dockerError !== undefined)
-				throw new Error(`docker could not be read: ${dockerError}`);
-			const docker = stack ? all.filter((s) => s.kind === 'stack' && s.name === stack) : all;
-			if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
-			// travels in the copy of the panel database: a restore has to know what belongs together.
-			// Unread, the last known list stays rather than claiming there is no Docker at all
-			if (dockerError === undefined)
-				setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
-			// a setting that cannot be read is no reason to go without a backup: the last copy stays
-			const unreadSettings = includeData
-				? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
-						`not copied: ${errMessage(e)}`
-					])
-				: [];
-			for (const note of unreadSettings) emit(`server settings: ${note}`);
-			if (includeData || stack)
-				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
-			const run: Run = {
-				db,
-				a,
-				host: deps.agent,
-				now,
-				emit,
-				signal,
-				trigger,
-				docker,
-				stack,
-				dockerError,
-				unreadSettings
-			};
-			try {
-				await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
-			} finally {
-				// the run records themselves do not grow without bound
-				const pruned = pruneRuns(db);
-				if (pruned > 0) emit(`run history: removed ${pruned} old records`);
-			}
-			return { repos: repos.length };
-		},
+				for (const note of unreadSettings) emit(`server settings: ${note}`);
+				if (includeData || stack)
+					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+				const run: Run = {
+					db,
+					a,
+					host: deps.agent,
+					now,
+					emit,
+					signal,
+					trigger,
+					docker,
+					stack,
+					dockerError,
+					unreadSettings
+				};
+				try {
+					await eachRepo(repos, run, 'backup', (repo) => backupTo(repo, run));
+				} finally {
+					// the run records themselves do not grow without bound
+					const pruned = pruneRuns(db);
+					if (pruned > 0) emit(`run history: removed ${pruned} old records`);
+				}
+				return { repos: repos.length };
+			}),
 		{ exclusive: true, cancellable: true }
 	);
 }

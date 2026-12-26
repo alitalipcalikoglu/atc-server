@@ -1,3 +1,4 @@
+import { resetTurns } from './turns.js';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
@@ -241,6 +242,7 @@ describe('backups', () => {
 		db = createDb(':memory:');
 		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 		resetJobs();
+		resetTurns();
 		stopScheduler();
 	});
 	afterEach(() => stopScheduler());

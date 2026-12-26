@@ -1,6 +1,7 @@
 // Deploy pipeline for hosted apps: fetch the source into a new release directory (as the app user),
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
+import { pm2Name } from '#lib/server/app-names.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -36,7 +37,7 @@ import {
 	type StartPlan
 } from '#lib/server/start-plan.js';
 
-import { appTurn, inAppTurn } from '#lib/server/app-turn.js';
+import { appTurnLater, changeProcess, inAppTurn } from '#lib/server/app-turn.js';
 import { retried } from '#lib/server/retry.js';
 import { isSetAside, releasePort, reservePort } from '#lib/server/host-ports.js';
 import {
@@ -57,7 +58,6 @@ import {
 	appSource,
 	inRoot,
 	releaseRoots,
-	pm2Name,
 	releaseRoot,
 	removeProcesses,
 	deleteProcess,
@@ -746,46 +746,42 @@ export function makeStarter(
 			// `current` still leads to the live release while the stand-in starts
 			const home = inRoot(standby === undefined ? `${row.dir}/current` : dir, root);
 			const cwd = entry.cwd ? `${home}/${entry.cwd}` : home;
-			await agent.call(
-				'pm2.start',
-				{
-					name: names[i],
-					script: entry.script.startsWith('/') ? entry.script : `${cwd}/${entry.script}`,
-					cwd,
-					user: row.user,
-					interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
-					args: entry.args,
-					nodeArgs: entry.nodeArgs,
-					// the panel's values are this server's own: they win over the repository's defaults
-					env: {
-						PATH: [
-							// as in a package.json script: the project's own tools by their name
-							...(plan.kind === 'command' ? [`${cwd}/node_modules/.bin`] : []),
-							...appPath(nodeBin),
-							'/usr/local/bin:/usr/bin:/bin'
-						].join(':'),
-						...baseEnv,
-						...entry.env,
-						...userEnv,
-						...(standby === undefined ? {} : { PORT: String(standby) })
-					},
-					instances: entry.instances,
-					execMode: entry.execMode,
-					...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
-					logDir: `${row.dir}/logs`,
-					...(standby !== undefined
-						? { logName: 'atc-standby' }
-						: plan.kind === 'ecosystem'
-							? { logName: entry.name }
-							: {}),
-					killTimeoutMs: 5000,
-					autorestart: entry.autorestart,
-					...(entry.restart && Object.keys(entry.restart).length ? { restart: entry.restart } : {}),
-					...(entry.cron ? { cronRestart: entry.cron } : {}),
-					replace: true
+			await changeProcess(agent, 'pm2.start', {
+				name: names[i],
+				script: entry.script.startsWith('/') ? entry.script : `${cwd}/${entry.script}`,
+				cwd,
+				user: row.user,
+				interpreter: entry.interpreter === 'none' ? 'none' : nodeBin,
+				args: entry.args,
+				nodeArgs: entry.nodeArgs,
+				// the panel's values are this server's own: they win over the repository's defaults
+				env: {
+					PATH: [
+						// as in a package.json script: the project's own tools by their name
+						...(plan.kind === 'command' ? [`${cwd}/node_modules/.bin`] : []),
+						...appPath(nodeBin),
+						'/usr/local/bin:/usr/bin:/bin'
+					].join(':'),
+					...baseEnv,
+					...entry.env,
+					...userEnv,
+					...(standby === undefined ? {} : { PORT: String(standby) })
 				},
-				{ timeoutMs: 120_000 }
-			);
+				instances: entry.instances,
+				execMode: entry.execMode,
+				...(entry.maxMemory ? { maxMemoryRestart: entry.maxMemory } : {}),
+				logDir: `${row.dir}/logs`,
+				...(standby !== undefined
+					? { logName: 'atc-standby' }
+					: plan.kind === 'ecosystem'
+						? { logName: entry.name }
+						: {}),
+				killTimeoutMs: 5000,
+				autorestart: entry.autorestart,
+				...(entry.restart && Object.keys(entry.restart).length ? { restart: entry.restart } : {}),
+				...(entry.cron ? { cronRestart: entry.cron } : {}),
+				replace: true
+			});
 		}
 		// from here on pm2 is meant to hold them: missing later, the app is lost, not stopped
 		if (standby === undefined) setProcessExpected(row.id, true, db);
@@ -1122,12 +1118,7 @@ export async function runDeploy(
 	opts: DeployOptions,
 	deps: Partial<DeployDeps> = {}
 ): Promise<DeployOutcome> {
-	const turn = appTurn(row.id);
-	try {
-		return await deployNow(row, opts, deps, turn.take);
-	} finally {
-		turn.free();
-	}
+	return appTurnLater(row.id, (take) => deployNow(row, opts, deps, take));
 }
 
 /** `takeTurn`: from then on nobody else changes the processes of the app; the build needs none. */

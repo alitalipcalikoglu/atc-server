@@ -1,3 +1,4 @@
+import { gate, settledNow } from '../turns-testing.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fakeAgent = vi.hoisted(() => ({ call: vi.fn() }));
@@ -8,6 +9,7 @@ import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import {
 	applyVpn,
+	removeVpn,
 	applyVpnChecked,
 	applyVpnSaid,
 	guardedContainers,
@@ -165,6 +167,32 @@ describe('a VPN change that cannot be applied', () => {
 		removeDevice(made, db);
 		add();
 		expect(listDevices(db).map((d) => d.name)).not.toContain('Tablet');
+	});
+
+	// audit 2026-12-26: the rules of an apply under way landed after the removal had cleared them
+	it('removes the VPN only once an apply under way is over, and an apply after it finds none', async () => {
+		setup();
+		const steps: string[] = [];
+		const door = gate();
+		fakeAgent.call.mockImplementation(async (op: string) => {
+			steps.push(op);
+			if (op === 'vpn.apply') await door.shut;
+			steps.push(`${op} done`);
+			return { active: true, configured: false, ok: true };
+		});
+		const under = applyVpn(db, fakeAgent);
+		const gone = removeVpn(db, fakeAgent);
+		const after = applyVpn(db, fakeAgent);
+		await settledNow();
+		expect(steps).toEqual(['vpn.apply']);
+		door.open();
+		await Promise.all([under, gone]);
+		expect(await after).toBe(false);
+		expect(steps.filter((s) => !s.endsWith('done'))).toEqual([
+			'vpn.apply',
+			'vpn.remove',
+			'vpn.status'
+		]);
 	});
 
 	// a first setup cut short: the panel forgot it, the server kept a half-made wg0 and its rules

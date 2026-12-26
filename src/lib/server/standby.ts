@@ -2,7 +2,7 @@
 // a port of its own, is checked there, and gets the visitors while the app's own process is started
 // anew on the app's port. The app ends up as after any deploy (same process name, same port), unless
 // neither release answers there: then the stand-in keeps the visitors (standby-tend.ts).
-import { pm2Name } from '#lib/server/apps.js';
+import { pm2Name } from '#lib/server/app-names.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releasePort, resumeSetAside, setAsideFor } from '#lib/server/host-ports.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';

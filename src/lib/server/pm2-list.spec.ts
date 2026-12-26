@@ -1,3 +1,4 @@
+import { appOfProcess } from '#lib/server/app-names.js';
 import { describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
@@ -23,7 +24,6 @@ vi.mock('#lib/server/agent/client.js', async () => {
 	};
 });
 
-import { appOfProcess } from './apps.js';
 import { appAction, appProcesses } from './app-runtime.js';
 
 // regression (user report): every reader asked pm2 for its whole list again and filtered it per app

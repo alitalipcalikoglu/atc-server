@@ -1,3 +1,4 @@
+import { atRest, holdTurn, settledNow } from './turns-testing.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryPause } from './retry.js';
 import { forgetStandby, keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
-import { appTurn, inAppTurn } from './app-turn.js';
+import { appTurnLater, inAppTurn } from './app-turn.js';
 import { tendStandbys } from './standby-tend.js';
 import { releasePort, reservePort, setAsideFor, setAsidePorts } from './host-ports.js';
 import { parseStatusList } from '#lib/apps.js';
@@ -1485,8 +1486,9 @@ describe('a deploy without a gap', () => {
 				routeApp(id, port, () => held.then(() => void s.order.push(`route ${port ?? 'own'}`)));
 			const look = tend(s, { route });
 			await vi.waitFor(() => expect(standbyPort('shop')).toBeUndefined());
+			const calls = vi.spyOn(s.agent, 'call');
 			const deploy = s.run({ fetch: s.f });
-			await new Promise((r) => setTimeout(r, 100));
+			await atRest(() => calls.mock.calls.length);
 			expect(s.order).toEqual([]);
 			go();
 			await look;
@@ -1622,43 +1624,44 @@ describe('a deploy without a gap', () => {
 			const s = setup();
 			const old = getApp('shop', s.db)!;
 			const deps = { agent: s.agent, db: s.db, fetch: okFetch, nodeExec: '/opt/node' };
-			const deploy = appTurn('shop');
-			await deploy.take();
+			const deploy = await holdTurn(appTurnLater, 'shop');
 			const restart = restartCurrent(old, deps);
-			await new Promise((r) => setTimeout(r, 5));
+			await settledNow();
 			expect(s.order).toEqual([]);
 			s.db.update(app).set({ port: 4555 }).run();
-			deploy.free();
+			await deploy.free();
 			await restart;
 			expect(s.order).toEqual(['start app-shop']);
 			const start = s.calls.find((c) => c.op === 'pm2.start');
 			expect(start?.params).toMatchObject({ env: { PORT: '4555' } });
-			const removal = appTurn('shop');
-			await removal.take();
+			const removal = await holdTurn(appTurnLater, 'shop');
 			const late = restartCurrent(old, deps);
 			s.db.delete(app).run();
-			removal.free();
-			await expect(late).rejects.toThrow('the app is gone');
+			const refused = expect(late).rejects.toThrow('the app is gone');
+			await removal.free();
+			await refused;
 			expect(s.order).toEqual(['start app-shop']);
 		});
 
 		// regression: a deploy that failed while it was built looked after the stand-in without a turn
 		it('is left to who has the app when a deploy fails before its own turn', async () => {
 			const s = await dead();
-			const restart = appTurn('shop');
-			await restart.take();
+			const restart = await holdTurn(appTurnLater, 'shop');
 			let over = false;
 			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
-			const broken = ((op: string, ...a: unknown[]) =>
-				op === 'job.runSteps' || op === 'fs.extract'
+			let calls = 0;
+			const broken = ((op: string, ...a: unknown[]) => {
+				calls++;
+				return op === 'job.runSteps' || op === 'fs.extract'
 					? Promise.reject(new Error('the build broke'))
-					: call(op, ...a)) as never;
+					: call(op, ...a);
+			}) as never;
 			const deploy = s.run({ agent: { call: broken } }).finally(() => (over = true));
-			await new Promise((r) => setTimeout(r, 100));
+			await atRest(() => calls);
 			expect(over).toBe(false);
 			// the restart sent the visitors back meanwhile: the deploy must not note the stand-in again
 			forgetStandby('shop', s.db);
-			restart.free();
+			await restart.free();
 			expect((await deploy).status).toBe('failed');
 			expect(keptStandbys(s.db)).toEqual({});
 			expect(standbyPort('shop')).toBeUndefined();

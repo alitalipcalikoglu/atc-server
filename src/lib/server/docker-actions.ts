@@ -35,6 +35,8 @@ import {
 	removeVolume,
 	type ContainerCreateInput
 } from '#lib/server/docker.js';
+import { withDatabase } from '#lib/server/databases.js';
+import { storeWorkRunning } from '#lib/server/store/store.js';
 import { cleanableVolumes } from '#lib/server/docker-view.js';
 import { parseForm } from '#lib/server/forms.js';
 import { clearLogs } from '#lib/server/log-maintenance.js';
@@ -105,13 +107,20 @@ export const containerActionAction = readingFirst(
 		// a managed database container is removed with its database, never on its own
 		if (action === 'remove' && row.managed && row.labels['atc.kind'] !== 'container')
 			return invalid(action, m.docker_error_managed({ name: row.name }));
+		// what has the container now goes first: a stop in the middle of a load leaves half a database,
+		// one during an update of its stack fails the update (audit 2026-12-26)
+		const own = row.labels['atc.database'];
+		const stack = row.composeProject;
+		if (stack && storeWorkRunning(stack)) return invalid(action, m.docker_stack_error_running());
 		return guarded(
 			event,
 			AREA,
 			`container.${action}`,
 			row.name,
 			async () => {
-				await containerAction(row.id, action);
+				await (own
+					? withDatabase(own, () => containerAction(row.id, action))
+					: containerAction(row.id, action));
 				await followContainers();
 				// one a backup had stopped and could not start again is not waited for any longer
 				if (action === 'remove') void retryPausedNow();

@@ -1,4 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
+import { ownsProcess } from '#lib/server/app-names.js';
 import { inAppTurn } from '#lib/server/app-turn.js';
 import type { Undo } from '#lib/server/undo.js';
 import { and, desc, eq } from 'drizzle-orm';
@@ -11,7 +12,6 @@ import {
 	lastOkCommit,
 	listApps,
 	provisionApp,
-	ownsProcess,
 	removeProcesses,
 	setReleaseCommit,
 	type AppRow,

@@ -1,7 +1,8 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
-import { inAppTurn } from '#lib/server/app-turn.js';
+import { appOfProcess, ownsProcess, pm2Name } from '#lib/server/app-names.js';
+import { changeProcess, inAppTurn, PM2_OPS } from '#lib/server/app-turn.js';
 import { stripVTControlCharacters } from 'node:util';
 import { errMessage } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
@@ -11,7 +12,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { Cached } from '#lib/server/cache.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
-import { appEnv, appOfProcess, ownsProcess, pm2Name, type AppRow } from '#lib/server/apps.js';
+import { appEnv, type AppRow } from '#lib/server/apps.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -138,9 +139,8 @@ const pm2List = new Cached(
 	3_000,
 	async () => (await agent.call('pm2.list', {}, { timeoutMs: 15_000 })).processes
 );
-const PM2_CHANGES = new Set(['pm2.start', 'pm2.action', 'pm2.flush', 'pm2.renew']);
 agentHooks.done.push((op) => {
-	if (PM2_CHANGES.has(op)) pm2List.invalidate();
+	if ((PM2_OPS[op as keyof typeof PM2_OPS] ?? 'reads') !== 'reads') pm2List.invalidate();
 });
 
 // the E2E fake changes in memory and costs nothing to read: never cached
@@ -225,7 +225,7 @@ async function actNow(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void>
 		}
 		return;
 	}
-	for (const name of names) await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
+	for (const name of names) await changeProcess(agent, 'pm2.action', { name, action });
 	// the saved list is what pm2 brings back after a reboot: a removed process must leave it too
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 }
@@ -238,8 +238,7 @@ export const controlServing = (
 	inAppTurn(row.id, async () => {
 		const serving = (await appProcessList(row)).filter((p) => !p.scheduled);
 		if (serving.length === 0) throw new Error('the app has no process yet');
-		for (const { name } of serving)
-			await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
+		for (const { name } of serving) await changeProcess(agent, 'pm2.action', { name, action });
 	});
 
 export async function appLogs(

@@ -1,7 +1,7 @@
 // pm2 keeps running from the release it was started from: an update leaves it alone so that the apps
 // stay up. This moves it to the active release when the user asks for it.
+import { appOfProcess } from '#lib/server/app-names.js';
 import { JobConflictError, listJobs, startJob, type Job } from '#lib/server/jobs.js';
-import { appOfProcess } from '#lib/server/apps.js';
 import { agentOf, type AgentLike } from '#lib/server/updates.js';
 import * as m from '#lib/paraglide/messages.js';
 

@@ -19,7 +19,7 @@ import { clientConf, parseSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.
 import { deviceFileName, VPN_RULE_KINDS, type VpnDeviceFile } from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
 import { allowedAddresses, PORT_TARGET, strandedBy, type VpnChange } from './access.js';
-import { startVpnApply, vpnAgent } from './apply.js';
+import { removeVpn, startVpnApply, vpnAgent } from './apply.js';
 import {
 	addDevice,
 	changeDevice,
@@ -217,8 +217,7 @@ export async function vpnRemoveAction(event: RequestEvent): Promise<Outcome> {
 	if (!p.data) return invalid('vpnRemove', m.error_form_invalid());
 	if (!getVpn()) return invalid('vpnRemove', m.vpn_error_missing());
 	return guarded(event, AREA, 'remove', 'wg0', async () => {
-		await vpnAgent().call('vpn.remove', {}, { timeoutMs: 120_000 });
-		forgetVpn();
+		await removeVpn();
 		await applyCaddy(getDb(), panelSite(), { vpn: false });
 	});
 }

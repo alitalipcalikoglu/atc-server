@@ -1,7 +1,8 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
-import { inAppTurn } from '#lib/server/app-turn.js';
+import { ownsProcess } from '#lib/server/app-names.js';
+import { changeProcess, inAppTurn } from '#lib/server/app-turn.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { removeRule } from '#lib/server/vpn/store.js';
@@ -198,17 +199,6 @@ export class AppError extends Error {
 
 export const appUser = (id: string) => `app-${id}`.slice(0, 32);
 export const appDir = (id: string) => `${APPS_DIR}/${id}`;
-export const pm2Name = (id: string) => `app-${id}`;
-/** Whether a pm2 process belongs to the app: its own name or `<name>:<entry>` of an ecosystem entry. */
-export const ownsProcess = (id: string, processName: string): boolean =>
-	processName === pm2Name(id) || processName.startsWith(`${pm2Name(id)}:`);
-/** The app a pm2 process belongs to, from its name (`app-<id>` or `app-<id>:<entry>`); null for others. */
-export const appOfProcess = (processName: string): string | null => {
-	if (!processName.startsWith('app-')) return null;
-	const id = processName.slice(4).split(':')[0];
-	return id && ownsProcess(id, processName) ? id : null;
-};
-
 /** Lowest free port in the range. */
 export function allocatePort(
 	used: number[],
@@ -704,7 +694,7 @@ export async function deleteProcess(
 	a: Pick<typeof agent, 'call'> = agent
 ): Promise<void> {
 	try {
-		await retried(() => a.call('pm2.action', { name, action: 'delete' }, { timeoutMs: 60_000 }), {
+		await retried(() => changeProcess(a, 'pm2.action', { name, action: 'delete' }), {
 			final: noSuchProcess
 		});
 	} catch (err) {

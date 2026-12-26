@@ -1,6 +1,7 @@
 // Puts one item of an opened backup back where it belongs: checks first, the current one is set
 // aside, the one from the backup takes its place with its records and links, and only when it works
 // is the old one deleted. Anything that fails on the way brings the old state back.
+import { besideNoBackup } from '#lib/server/backup-gate.js';
 import { releaseList } from '#lib/server/snapshot-list.js';
 import { errMessage } from '#lib/server/error-text.js';
 import { log } from '#lib/server/log.js';
@@ -474,18 +475,20 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 	return startJob(
 		RESTORE_ITEM_JOB,
 		(emit, signal) =>
-			withArchive(
-				run,
-				async (archive) => {
-					const listed = snapshotsOnce(run, deps);
-					const result = await place(
-						{ run, archive, actor, deps, emit, signal, listed },
-						item
-					).finally(listed.release);
-					emit('== done');
-					return result;
-				},
-				deps.agent ?? defaultAgent
+			besideNoBackup(emit, signal, () =>
+				withArchive(
+					run,
+					async (archive) => {
+						const listed = snapshotsOnce(run, deps);
+						const result = await place(
+							{ run, archive, actor, deps, emit, signal, listed },
+							item
+						).finally(listed.release);
+						emit('== done');
+						return result;
+					},
+					deps.agent ?? defaultAgent
+				)
 			),
 		{ exclusive: true }
 	);
@@ -534,30 +537,32 @@ export function restoreAll(
 	return startJob(
 		RESTORE_ITEM_JOB,
 		(emit, signal) =>
-			withArchive(
-				run,
-				async (archive) => {
-					const failed: string[] = [];
-					const list = inOrder(items);
-					const listed = snapshotsOnce(run, deps);
-					for (const [n, item] of list.entries()) {
-						if (signal.aborted) {
-							listed.release();
-							throw new Error(JOB_STOPPED);
-						}
-						emit(`== ${n + 1}/${list.length} ${item.name}`);
-						await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
-							(e: unknown) => {
-								failed.push(`${item.name}: ${errMessage(e)}`);
+			besideNoBackup(emit, signal, () =>
+				withArchive(
+					run,
+					async (archive) => {
+						const failed: string[] = [];
+						const list = inOrder(items);
+						const listed = snapshotsOnce(run, deps);
+						for (const [n, item] of list.entries()) {
+							if (signal.aborted) {
+								listed.release();
+								throw new Error(JOB_STOPPED);
 							}
-						);
-					}
-					listed.release();
-					emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
-					if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
-					return { ok: true };
-				},
-				deps.agent ?? defaultAgent
+							emit(`== ${n + 1}/${list.length} ${item.name}`);
+							await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
+								(e: unknown) => {
+									failed.push(`${item.name}: ${errMessage(e)}`);
+								}
+							);
+						}
+						listed.release();
+						emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
+						if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
+						return { ok: true };
+					},
+					deps.agent ?? defaultAgent
+				)
 			),
 		{ exclusive: true, cancellable: true }
 	);

@@ -446,9 +446,10 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | --- | --- | --- |
 | 118 | Uygulama süreçlerini değiştiren bütün işlerin aynı sıraya girmesi, posta sunucusunun tek başına kaldırılması, Caddy'nin almadığı değişikliğin yeniden denenmesi | İncelemenin 4 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
 
-## Faz 119–120 (2026-12-26, kalite incelemesi)
+## Faz 119–121 (2026-12-26, kalite incelemesi)
 
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 119 | Veri kaybı ve açık kalan site: Docker temizliği, eksik yedekten geri yükleme, içine disk bağlı klasör, silinemeyen sitenin VPN kuralı, ortak nedenle kapanan siteler, ön denemenin gizli değerleri | Altı madde gerileme testiyle düzelir; CI ve WebKit yeşildir; atc-canli'de denenir. |
 | 120 | Yerine yüklenen veritabanı yedeği, bağlantı sınaması, sertifikalar, ajanın sağlamlığı | On dört madde gerileme testiyle düzelir; yüklemeler gerçek PostgreSQL 17/18 ve MariaDB'de denenir; CI ve WebKit yeşildir. |
+| 121 | Kilit tablosu ve onu zorlayan denetim; yedek ile geri yüklemenin, Docker sayfasının, VPN kaldırmanın ve Git çekiminin sırası | Her kilit `docs/DEVELOPMENT.md` tablosundadır ve test bunu denetler; sırasız süreç değişikliği testte hatadır; CI ve WebKit yeşildir. |

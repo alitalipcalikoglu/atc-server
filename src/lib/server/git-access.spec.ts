@@ -1,9 +1,11 @@
+import { gate, settledNow } from './turns-testing.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MIRROR_SCRIPT, syncMirror } from './git-access.js';
+import type { AgentLike } from './deploy.js';
 import { LFS_CHECK, MODULES_SCRIPT } from './git-fetch.js';
 
 const BASE = 'https://git.test:8443';
@@ -169,4 +171,40 @@ describe('syncMirror', () => {
 		expect(await handed('atc-git')).toEqual([]);
 		expect(await handed(null)).toEqual([]);
 	});
+});
+
+// audit 2026-12-26: the agent refused the second fetch, and with it went the deploy a push had asked for
+it('fetches into a mirror one after another, and says that it waits', async () => {
+	const door = gate();
+	const steps: string[] = [];
+	const said: string[] = [];
+	const agent = { call: () => Promise.resolve(null) } as unknown as AgentLike;
+	const access = {
+		user: 'git',
+		repo: 'acme/shop',
+		base: BASE,
+		submodules: false,
+		env: {}
+	} as never;
+	const sync = (n: number) =>
+		syncMirror(
+			{ id: 'shop', user: 'app-shop' },
+			access,
+			'main',
+			agent,
+			() => async () => {
+				steps.push(`start ${n}`);
+				if (n === 1) await door.shut;
+				steps.push(`end ${n}`);
+				return '';
+			},
+			(l) => said.push(l)
+		);
+	const [script, deploy] = [sync(1), sync(2)];
+	await settledNow();
+	expect(steps).toEqual(['start 1']);
+	expect(said).toEqual([expect.stringContaining('waiting')]);
+	door.open();
+	await Promise.all([script, deploy]);
+	expect(steps.indexOf('start 2')).toBeGreaterThan(steps.lastIndexOf('end 1'));
 });

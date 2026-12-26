@@ -1,12 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { besideMail, holdMail, inMailTurn, mailHeld } from './turn.js';
-
-const gate = () => {
-	let open = () => undefined as void;
-	const shut = new Promise<void>((r) => (open = r));
-	return { shut, open: () => open() };
-};
-const soon = () => new Promise((r) => setTimeout(r, 5));
+import { gate, settledNow } from '../turns-testing.js';
 
 // regression: a deletion still at work took the mail a restore had just put back, and an edit
 // changed the records in the middle of it
@@ -23,15 +17,15 @@ it('gives a restore the mail server alone, after the edits and deletions under w
 		await holdMail(() => Promise.resolve(seen.push('nested')));
 		await restore.shut;
 	});
-	await soon();
+	await settledNow();
 	expect(seen).toEqual([]);
 	edit.open();
 	await first;
-	await soon();
+	await settledNow();
 	expect(seen).toEqual(['edit']);
 	deletion.open();
 	await box;
-	await soon();
+	await settledNow();
 	expect(seen).toEqual(['edit', 'deletion', 'restore', 'own', 'nested']);
 	expect(mailHeld()).toBe(true);
 	const late = vi.fn(() => Promise.resolve());

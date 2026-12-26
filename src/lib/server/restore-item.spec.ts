@@ -90,7 +90,7 @@ import {
 	forgetRunningRestore,
 	pendingRestore
 } from './restore-journal.js';
-import { resetAppTurns } from './app-turn.js';
+import { resetTurns } from './turns.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
 	app,
@@ -398,7 +398,7 @@ const outcome = (patch: Partial<DeployOutcome> = {}): DeployOutcome => ({
 /** Whatever hung in the panel that ended runs no more. */
 const panelStartsAgain = () => {
 	forgetRunningRestore();
-	resetAppTurns();
+	resetTurns();
 };
 
 beforeEach(() => {

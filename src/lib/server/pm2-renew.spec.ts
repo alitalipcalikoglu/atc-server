@@ -1,8 +1,8 @@
+import { pm2Name } from '#lib/server/app-names.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deployJobKind } from './deploy-jobs.js';
 import { getJob, JobConflictError, resetJobs, startJob } from './jobs.js';
 import { renewPm2 } from './pm2-renew.js';
-import { pm2Name } from './apps.js';
 import type { AgentLike } from './updates.js';
 
 const answering = (missing: string[]): AgentLike => ({

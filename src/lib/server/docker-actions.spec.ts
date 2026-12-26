@@ -1,3 +1,5 @@
+import { claimDatabase } from './databases.js';
+import { gate } from './turns-testing.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 
@@ -27,7 +29,8 @@ import {
 } from './docker-actions.js';
 import { fakeDocker, listContainers, listImages, listVolumes } from './docker.js';
 import { pruneImpact } from './docker-view.js';
-import { getJob, resetJobs } from './jobs.js';
+import { getJob, resetJobs, startJob } from './jobs.js';
+import * as m from '#lib/paraglide/messages.js';
 import { jobsEnded } from './jobs-testing.js';
 
 function event(fields: Record<string, string> = {}, cookies: Record<string, string> = {}) {
@@ -60,6 +63,35 @@ describe('docker actions', () => {
 		expect(r).toMatchObject({ ok: true, kind: 'stop' });
 		expect(audits.map((a) => a.action)).toContain('docker.container.stop');
 		expect((await listContainers()).find((c) => c.name === 'e2e-web')?.state).toBe('exited');
+	});
+
+	// audit 2026-12-26: only the Databases page asked whether something was at work on a database
+	it('does not stop the container of a database that is being worked on', async () => {
+		const box = (await listContainers(true)).find((c) => c.name === 'atc-pg')!;
+		box.labels['atc.database'] = 'pg';
+		const release = claimDatabase('pg', 'alone');
+		const stop = () => containerActionAction(event({ id: 'atc-pg', action: 'stop' }));
+		expect(await stop()).toMatchObject({ ok: false, error: m.db_error_busy() });
+		expect((await listContainers(true)).find((c) => c.name === 'atc-pg')?.state).toBe('running');
+		release();
+		expect(await stop()).toMatchObject({ ok: true });
+		await containerActionAction(event({ id: 'atc-pg', action: 'start' }));
+		delete box.labels['atc.database'];
+	});
+
+	it('does not touch a container while its stack is being changed', async () => {
+		const box = (await listContainers(true)).find((c) => c.name === 'e2e-web')!;
+		box.composeProject = 'shop';
+		const door = gate();
+		const job = startJob('docker.stack:shop', () => door.shut);
+		expect(await containerActionAction(event({ id: box.name, action: 'restart' }))).toMatchObject({
+			ok: false,
+			error: m.docker_stack_error_running()
+		});
+		door.open();
+		await jobsEnded();
+		expect(job.status).toBe('ok');
+		box.composeProject = null;
 	});
 
 	it('refuses to delete a managed database container and unknown ids', async () => {

@@ -39,7 +39,7 @@ describe('agent.cancel before the resources are known', () => {
 			JSON.stringify({ id: 'f1', op: 'journal.follow', params: {} }),
 			inflight
 		);
-		await new Promise((r) => setTimeout(r, 10));
+		await vi.waitFor(() => expect(inflight.has('f1')).toBe(true));
 		await handleLine(
 			sock,
 			JSON.stringify({ id: 'c1', op: 'agent.cancel', params: { id: 'f1' } }),
@@ -78,7 +78,7 @@ describe('an id that is in use', () => {
 		const inflight = new Map<string, AbortController>();
 		const frame = JSON.stringify({ id: 'same', op: 'journal.follow', params: {} });
 		const first = handleLine(sock, frame, inflight);
-		await new Promise((r) => setTimeout(r, 10));
+		await vi.waitFor(() => expect(inflight.has('same')).toBe(true));
 		const handle = inflight.get('same');
 		await handleLine(sock, frame, inflight);
 		expect(inflight.get('same')).toBe(handle);

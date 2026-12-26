@@ -39,7 +39,8 @@ END $clear$;`;
  * closing line. No single quote in here: it stands in some.
  */
 const PG_AWK = String.raw`
-# a command of psql itself; the only one a dump needs outside the restriction
+# the commands of psql itself a dump needs outside the restriction: to a database of this
+# server by its name (a whole connection string could name another server, which got the password)
 function open(line) {
 	if (lock != "") print "\\unrestrict " lock
 	print line
@@ -57,7 +58,7 @@ copy { print; if ($0 == "\\.") copy = 0; next }
 /^COPY .* FROM stdin;/ { copy = 1; print; next }
 # the dump brings a lock of its own: one inside another is refused
 lock != "" && /^\\(un)?restrict [A-Za-z0-9]+$/ { next }
-own != "" && /^\\connect (-reuse-previous=on )?("[^"\\\x60]*"|[A-Za-z0-9_.-]+)$/ { open($0); next }
+own != "" && /^\\(encoding [A-Za-z0-9_]+|connect [A-Za-z0-9_.-]+|connect -reuse-previous=on "dbname=\047[^"\047\\\x60]*\047")$/ { open($0); next }
 /^-- PostgreSQL database cluster dump complete/ { if (own != "") whole = 1 }
 /^-- PostgreSQL database dump complete/ { if (own == "") whole = 1 }
 own == "" && !dump && /^-- PostgreSQL database dump/ { dump = 1; clean = 1; print; print ENVIRON["clear"]; next }
@@ -96,7 +97,7 @@ END {
  * A dump is loaded by what is in it, not by its name: pg_dump's own format starts with "PGDMP",
  * anything else is SQL (the agent has unpacked a compressed file). The first bytes are taken off the
  * stream one by one and put back in front of the rest, so nothing is written to the container.
- * Arguments: the user, the database, `PG_CLEAR`.
+ * Arguments: the user, the database, `PG_CLEAR`, whether the file is from elsewhere.
  */
 export const PG_LOAD = [
 	'u=$1; d=$2; export LC_ALL=C clear="$3"',
@@ -105,9 +106,12 @@ export const PG_LOAD = [
 	'roles=$(psql -U "$u" -d postgres -At -c "select rolname from pg_roles" </dev/null) || exit 1; export roles',
 	// A dump is SQL, but psql also obeys lines of its own in it, a shell command among them, and a file
 	// from another server says what its maker wanted (CVE-2025-8714): these are refused under a lock
-	// only this load knows. An older psql has none.
+	// only this load knows. An older psql has none, and then a file from elsewhere is not loaded.
 	"export lock=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \\n')",
 	'printf "%s\\n" "\\\\restrict $lock" "\\\\unrestrict $lock" | psql -q -v ON_ERROR_STOP=1 -U "$u" -d postgres >/dev/null 2>&1 || lock=',
+	'if [ -z "$lock" ] && [ -n "$4" ]; then',
+	'echo "the image of this database is too old to load a file from elsewhere safely: update it first" >&2; exit 1',
+	'fi',
 	// all or nothing: without one transaction a load that ends half way (the connection, the disk,
 	// the panel) leaves some tables dropped and some loaded (audit 2026-12-23)
 	`sql() { awk -v lock="$lock" -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
@@ -120,14 +124,15 @@ export const PG_LOAD = [
 	'*) there && whole | sql "" "" | load "$d" ;;',
 	'esac'
 ].join('\n');
-export const pgLoadCommand = (user: string, database: string): string[] => [
+export const pgLoadCommand = (user: string, database: string, foreign = false): string[] => [
 	'sh',
 	'-c',
 	PG_LOAD,
 	'load',
 	user,
 	database,
-	PG_CLEAR
+	PG_CLEAR,
+	foreign ? 'yes' : ''
 ];
 
 /**
@@ -160,7 +165,7 @@ END {
 		print "SIGNAL SQLSTATE \04745000\047 SET MESSAGE_TEXT=\047this dump is cut off: its closing line is missing\047;"
 	else print "SELECT \047${LOADED}\047;"
 }`;
-/** Argument: the database. */
+/** Arguments: the database, whether the file is from elsewhere. */
 export const MARIA_LOAD = [
 	'd=$1; export LC_ALL=C',
 	// not there after a load that ended between the two statements that make it anew
@@ -169,7 +174,18 @@ export const MARIA_LOAD = [
 	"kind=$(mariadb -uroot -N -B -e \"select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'\" </dev/null) || exit 1",
 	'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
 	// the client obeys lines of its own in the file too, a shell command among them; an older one has
-	// no way to refuse them
+	// no way to refuse them, and gets no file from elsewhere
 	'safe=$(mariadb --help 2>/dev/null | grep -o -m 1 -e --sandbox)',
+	'if [ -z "$safe" ] && [ -n "$2" ]; then',
+	'echo "the image of this database is too old to load a file from elsewhere safely: update it first" >&2; exit 1',
+	'fi',
 	`[ "$(awk -v d="$d" '${MARIA_AWK}' | mariadb $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
 ].join('\n');
+export const mariaLoadCommand = (database: string, foreign = false): string[] => [
+	'sh',
+	'-c',
+	MARIA_LOAD,
+	'load',
+	database,
+	foreign ? 'yes' : ''
+];

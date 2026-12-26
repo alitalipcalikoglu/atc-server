@@ -1,3 +1,4 @@
+import { settledNow } from './turns-testing.js';
 import * as m from '#lib/paraglide/messages.js';
 import { MARIA_LOAD, PG_LOAD } from './db-load.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,7 +34,10 @@ import {
 	rdbRestoreScript,
 	restoreToNewDatabase,
 	busyDbPorts,
+	claimDatabase,
+	DatabaseBusyError,
 	rotatePassword,
+	shareDatabase,
 	settlePendingDatabases
 } from './databases.js';
 import { getJob, resetJobs } from './jobs.js';
@@ -112,9 +116,18 @@ describe('managed databases', () => {
 		expect(restoreCommand({ engine: 'valkey', dbName: null, dbUser: null }, secrets)).toBeNull();
 		expect(
 			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'app' }, secrets)?.cmd
-		).toEqual(['sh', '-c', PG_LOAD, 'load', 'app', 'shop', expect.stringContaining('DROP SCHEMA')]);
+		).toEqual([
+			'sh',
+			'-c',
+			PG_LOAD,
+			'load',
+			'app',
+			'shop',
+			expect.stringContaining('DROP SCHEMA'),
+			''
+		]);
 		const maria = restoreCommand({ engine: 'mariadb', dbName: 'shop', dbUser: 'app' }, secrets);
-		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop']);
+		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop', '']);
 		// the agent takes no longer argument
 		for (const script of [PG_LOAD, MARIA_LOAD]) expect(script.length).toBeLessThan(16_000);
 	});
@@ -190,6 +203,58 @@ describe('managed databases', () => {
 			// pg_restore ended early: no closing line
 			writeFileSync(join(dir, 'plain'), '');
 			expect(load('PGDMP\x01\x02').sql).toContain('RAISE EXCEPTION');
+		});
+
+		// security review 2026-12-26: a client without the restriction loaded the file all the same
+		it('loads no file from elsewhere with a client that would run its commands', () => {
+			const old = mkdtempSync(join(tmpdir(), 'db-old-'));
+			const tool = (name: string, body: string) =>
+				writeFileSync(join(old, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+			tool(
+				'psql',
+				'case "$*" in *pg_roles*) echo app;; *) grep -q restrict && exit 3; echo atc-loaded;; esac'
+			);
+			tool(
+				'mariadb',
+				'case "$*" in *--help*) ;; *-e*) echo x;; *) cat >/dev/null; echo atc-loaded;; esac'
+			);
+			const go = (cmd: string[]) =>
+				spawnSync(cmd[0], cmd.slice(1), {
+					input: 'SELECT 1;\n',
+					env: { PATH: `${old}:/usr/bin:/bin` },
+					encoding: 'utf8'
+				});
+			const secrets = { password: 'p', rootPassword: 'r' };
+			for (const engine of ['postgres', 'mariadb'] as const) {
+				const row = { engine, dbName: 'shop', dbUser: 'app' };
+				const foreign = go(restoreCommand(row, secrets, true)!.cmd);
+				expect(foreign.status, engine).toBe(1);
+				expect(foreign.stderr).toContain('too old');
+				const own = go(restoreCommand(row, secrets)!.cmd);
+				expect(own.stderr).not.toContain('too old');
+			}
+		});
+
+		it('connects to no other server a dump names', () => {
+			const all = (line: string) =>
+				load(
+					`--\n-- PostgreSQL database cluster dump\n--\n${line}\n-- PostgreSQL database cluster dump complete\n`
+				).sql;
+			const open = '\\unrestrict KEY\n';
+			for (const line of [
+				'\\encoding SQL_ASCII',
+				'\\connect shop',
+				`\\connect -reuse-previous=on "dbname='Other One'"`
+			])
+				expect(all(line)).toContain(`${open}${line}\n\\restrict KEY`);
+			for (const line of [
+				'\\connect "host=evil.test dbname=x"',
+				'\\connect "postgresql://evil.test/x"',
+				`\\connect -reuse-previous=on "dbname='x' host='evil.test'"`,
+				'\\connect shop app evil.test',
+				'\\connect shop \\! id'
+			])
+				expect(all(line)).toContain(`\n--\n${line}\n`);
 		});
 
 		it('puts the MariaDB dump of another name into this database', () => {
@@ -495,6 +560,30 @@ describe('database settings patch', () => {
 		expect(maria[0].cmd.join(' ')).toContain("RENAME USER 'app'@'%' TO 'owner'@'%'");
 		expect(maria[0].cmd.join(' ')).toContain("WHERE User='app' AND Host='%'");
 		expect(maria[0].env).toEqual(['MYSQL_PWD=root']);
+	});
+});
+
+// audit 2026-12-26: a backup copied a database in the middle of a load
+describe('a backup of a database that is being changed', () => {
+	const never = new AbortController().signal;
+	it('waits, runs beside a dump, and gives up in the end', async () => {
+		const release = claimDatabase('shop', 'alone');
+		const copy = vi.fn(() => Promise.resolve('copied'));
+		const waits = shareDatabase('shop', never, copy, { stepMs: 1 });
+		await settledNow();
+		expect(copy).not.toHaveBeenCalled();
+		await expect(shareDatabase('shop', never, copy, { waitMs: 0 })).rejects.toThrow(
+			DatabaseBusyError
+		);
+		release();
+		expect(await waits).toBe('copied');
+		const dump = claimDatabase('shop', 'shared');
+		await shareDatabase('shop', never, () => {
+			expect(() => claimDatabase('shop', 'alone')).toThrow(DatabaseBusyError);
+			return Promise.resolve();
+		});
+		dump();
+		claimDatabase('shop', 'alone')();
 	});
 });
 

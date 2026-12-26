@@ -19,6 +19,7 @@ import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	devicePsk,
+	forgetVpn,
 	getVpn,
 	listDevices,
 	listRules,
@@ -116,6 +117,17 @@ export function applyVpn(
 		return r.active;
 	});
 }
+
+/**
+ * Takes the VPN off the server and out of the panel, in the same turn: an apply a site's save had
+ * started set its firewall rules after the removal had cleared them, and a rule for SSH then closed
+ * it to everybody (audit 2026-12-26). One that comes after finds no VPN.
+ */
+export const removeVpn = (db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> =>
+	firewallTurn(async () => {
+		await a.call('vpn.remove', {}, { timeoutMs: 120_000 });
+		forgetVpn(db);
+	});
 
 /** What the server says is not as the rules want it, or cannot be told; null when they all stand. */
 export function guardProblem(s: OpResult<'vpn.status'>): string | null {

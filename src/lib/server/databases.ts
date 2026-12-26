@@ -34,7 +34,7 @@ import {
 	kvMaxMemoryMb
 } from '#lib/databases.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
-import { MARIA_LOAD, pgLoadCommand } from '#lib/server/db-load.js';
+import { mariaLoadCommand, pgLoadCommand } from '#lib/server/db-load.js';
 import { MYSQL_MARK, pgMark } from '#lib/shared/db-data-marks.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
@@ -94,6 +94,35 @@ export async function withDatabase<T>(id: string, work: () => Promise<T>): Promi
 	const release = claimDatabase(id, 'alone');
 	try {
 		return await insideDatabase.run(new Set([...(held ?? []), id]), work);
+	} finally {
+		release();
+	}
+}
+
+/**
+ * Reads a database as a dump does, beside others that only read. Work that changes it (a load, a new
+ * password) is waited for: a copy of it half way through would look like a good one.
+ */
+export async function shareDatabase<T>(
+	id: string,
+	signal: AbortSignal,
+	work: () => Promise<T>,
+	{ waitMs = 10 * 60_000, stepMs = 1000 } = {}
+): Promise<T> {
+	if (insideDatabase.getStore()?.has(id)) return work();
+	const until = Date.now() + waitMs;
+	let release: (() => void) | null = null;
+	while (!release) {
+		try {
+			release = claimDatabase(id, 'shared');
+		} catch (e) {
+			if (Date.now() >= until) throw e;
+			await new Promise((r) => setTimeout(r, stepMs));
+			signal.throwIfAborted();
+		}
+	}
+	try {
+		return await work();
 	} finally {
 		release();
 	}
@@ -357,19 +386,25 @@ export function dumpCommand(
 	}
 }
 
+/** `foreign`: the file is not one the panel wrote. */
 export function restoreCommand(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser'>,
-	secrets: { password: string; rootPassword: string | null }
+	secrets: { password: string; rootPassword: string | null },
+	foreign = false
 ): { cmd: string[]; env: string[] } | null {
 	switch (row.engine) {
 		case 'postgres':
 			return {
-				cmd: pgLoadCommand(row.dbUser ?? 'postgres', row.dbName ?? row.dbUser ?? 'postgres'),
+				cmd: pgLoadCommand(
+					row.dbUser ?? 'postgres',
+					row.dbName ?? row.dbUser ?? 'postgres',
+					foreign
+				),
 				env: [`PGPASSWORD=${secrets.password}`]
 			};
 		case 'mariadb':
 			return {
-				cmd: ['sh', '-c', MARIA_LOAD, 'load', row.dbName ?? 'app'],
+				cmd: mariaLoadCommand(row.dbName ?? 'app', foreign),
 				env: [`MYSQL_PWD=${secrets.rootPassword ?? secrets.password}`]
 			};
 		default:
@@ -1692,7 +1727,7 @@ export function restoreDatabase(
 ): Job {
 	const a = deps.agent ?? agent;
 	const secrets = secretsOf(row);
-	const rc = restoreCommand(row, secrets);
+	const rc = restoreCommand(row, secrets, isUploaded(dump));
 	return databaseJob(
 		row.id,
 		'alone',
