@@ -78,6 +78,6 @@ it('one that takes no end is no longer waited for, and is killed', async () => {
 	await vi.advanceTimersByTimeAsync(4 * 60_000);
 	expect(child.signalCode).toBeNull();
 	await vi.advanceTimersByTimeAsync(60_000);
-	await over;
 	expect(await gone).toBe('SIGKILL');
+	await over;
 });

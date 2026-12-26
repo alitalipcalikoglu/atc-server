@@ -15,7 +15,7 @@ vi.mock('node:fs/promises', async (actual) => {
 	};
 });
 
-import { invalidateIds, resolveGroup, resolveUser } from './fs.ts';
+import { invalidateIds, resolveGroup, resolveUser } from '../account-ids.ts';
 
 beforeEach(() => {
 	invalidateIds();

@@ -1,7 +1,7 @@
 # Versions (checked 2026-12-14)
 
 > The survey the project started from; it is kept as it was. What is used today stands in the code,
-> and only there: Node in `install.sh` (`NODE_VERSION`), restic in `agent/src/ops/restic.ts`, rclone
+> and only there: Node in `install.sh` (`NODE_VERSION`), restic in `agent/src/ops/restic-install.ts`, rclone
 > in `agent/src/ops/rclone.ts`, the packages in `package-lock.json`. `scripts/pins-check.mjs`
 > compares the pinned programs with their latest releases.
 

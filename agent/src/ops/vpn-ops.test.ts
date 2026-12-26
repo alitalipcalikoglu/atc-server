@@ -106,7 +106,8 @@ vi.mock('node:fs/promises', async (actual) => {
 });
 
 import { callOp } from './op-call.ts';
-import { restoreDockerGuards } from './vpn.ts';
+import './vpn.ts';
+import { restoreDockerGuards } from './vpn-guards.ts';
 
 const WG_CONF = '/etc/wireguard/wg0.conf';
 const GUARDS = '/var/lib/atc-server/vpn-guards.json';

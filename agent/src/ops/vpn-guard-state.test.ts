@@ -1,7 +1,7 @@
 // review 2026-12-25: "is the port closed" was answered by looking for one IPv4 rule of Docker's chain.
 // The chains below are as `iptables -S` gave them on a server with both kinds of guard.
 import { describe, expect, it } from 'vitest';
-import { dockerGuardRules } from './vpn.ts';
+import { dockerGuardRules } from './vpn-guards.ts';
 import { guardState, type PortGuard } from './vpn-guard-state.ts';
 
 const one: PortGuard = { port: 18091, proto: 'tcp', devices: ['10.88.0.3'] };

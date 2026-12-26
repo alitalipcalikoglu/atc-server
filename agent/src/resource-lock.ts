@@ -14,6 +14,8 @@
 // unused at that moment, holds it alone. A reference Docker could not be asked about (not "unknown"
 // but no answer) holds Docker alone too: what it names cannot be told apart from anything else.
 
+import type { OpName, OpParams } from '../../src/lib/shared/agent/ops.ts';
+
 export type Lock = {
 	key: string;
 	/** What the refusal names. */
@@ -39,7 +41,6 @@ export const lockResolvers: {
 const alone = new Set<string>();
 const sharedBy = new Map<string, number>();
 
-const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const unit = (name: string): string => name.replace(/\.service$/, '');
 const one = (key: string, label: string): Lock[] => [{ key, label }];
 const DOCKER = 'docker';
@@ -132,89 +133,60 @@ async function image(ref: string): Promise<Lock[]> {
 	return [...locks, dockerShared];
 }
 
-/** The resources an op changes; none for reads and for ops that change nothing named. */
-export async function resourcesOf(op: string, params: unknown): Promise<Lock[]> {
-	const p = (params ?? {}) as Record<string, unknown>;
-	switch (op) {
-		case 'docker.container.rename':
-		case 'docker.container.action': {
-			const id = str(p.id);
-			return id ? container(id) : [];
-		}
-		case 'docker.exec': {
-			const id = str(p.id);
-			return id ? containerShared(id) : [];
-		}
-		case 'docker.container.create': {
-			const name = str(p.name);
-			if (!name) return [];
-			const locks: Lock[] = [
-				...one(`container-name:${name.replace(/^\//, '')}`, name),
-				dockerShared
-			];
-			const img = str(p.image);
-			if (img) locks.push(imageLock(img, true));
-			for (const v of Array.isArray(p.volumes) ? p.volumes : []) {
-				const n = str((v as { name?: unknown }).name);
-				if (n) locks.push(volumeLock(n, true));
-			}
-			const extra: unknown[] = Array.isArray(p.extraNetworks) ? p.extraNetworks : [];
-			const nets = [p.network, ...extra];
-			for (const n of new Set(nets.map(str).filter((x): x is string => !!x)))
-				locks.push(networkLock(n, true));
-			return locks;
-		}
-		case 'docker.compose': {
-			const project = str(p.project);
-			return project ? [...one(`stack:${project}`, project), dockerShared] : [];
-		}
-		// two pulls of one image, or two ensures of one network, are the same work done twice
-		// (two containers made at once both ask): they go together, a removal waits for both
-		case 'docker.image.pull': {
-			const ref = str(p.image);
-			return ref ? [imageLock(ref, true), dockerShared] : [];
-		}
-		case 'docker.network.ensure': {
-			const name = str(p.name);
-			return name ? [networkLock(name, true), dockerShared] : [];
-		}
-		case 'docker.image.remove': {
-			const id = str(p.id);
-			return id ? image(id) : [];
-		}
-		case 'docker.volume.create':
-		case 'docker.volume.hold':
-		case 'docker.volume.remove': {
-			const name = str(p.name);
-			return name ? [volumeLock(name), dockerShared] : [];
-		}
-		case 'docker.network.create':
-		case 'docker.network.remove': {
-			const name = str(p.name);
-			return name ? [networkLock(name), dockerShared] : [];
-		}
-		case 'docker.network.update': {
-			const name = str(p.name);
-			if (!name) return [];
-			const to = str(p.newName);
-			return [networkLock(name), ...(to && to !== name ? [networkLock(to)] : []), dockerShared];
-		}
-		case 'docker.prune':
-			return dockerAlone;
-		case 'pm2.start':
-		case 'pm2.action': {
-			const name = str(p.name);
-			return name ? [...one(`pm2:${name}`, name), { key: 'pm2', label: 'pm2', shared: true }] : [];
-		}
-		// every app goes down with it: not under a start or a stop
-		case 'pm2.renew':
-			return one('pm2', 'pm2');
-		case 'service.action': {
-			const name = str(p.name);
-			return name ? one(`service:${unit(name)}`, unit(name)) : [];
-		}
-	}
-	return [];
+/** What each op holds, by its own parameters. */
+type LockTable = { [N in OpName]?: (p: OpParams<N>) => Lock[] | Promise<Lock[]> };
+
+const pm2App = ({ name }: { name: string }): Lock[] => [
+	...one(`pm2:${name}`, name),
+	{ key: 'pm2', label: 'pm2', shared: true }
+];
+const volumeAlone = ({ name }: { name: string }): Lock[] => [volumeLock(name), dockerShared];
+const networkAlone = ({ name }: { name: string }): Lock[] => [networkLock(name), dockerShared];
+
+/**
+ * The ops that hold a resource. One without a line here holds none: `resource-lock.test.ts` lists
+ * those by name, so a new op is decided about and not forgotten.
+ */
+export const LOCKS: LockTable = {
+	'docker.container.rename': ({ id }) => container(id),
+	'docker.container.action': ({ id }) => container(id),
+	'docker.exec': ({ id }) => containerShared(id),
+	'docker.container.create': (p) => [
+		...one(`container-name:${p.name.replace(/^\//, '')}`, p.name),
+		dockerShared,
+		imageLock(p.image, true),
+		...p.volumes.map((v) => volumeLock(v.name, true)),
+		...[...new Set([p.network, ...(p.extraNetworks ?? [])])]
+			.filter((n): n is string => !!n)
+			.map((n) => networkLock(n, true))
+	],
+	'docker.compose': ({ project }) => [...one(`stack:${project}`, project), dockerShared],
+	// two pulls of one image, or two ensures of one network, are the same work done twice
+	// (two containers made at once both ask): they go together, a removal waits for both
+	'docker.image.pull': (p) => [imageLock(p.image, true), dockerShared],
+	'docker.network.ensure': ({ name }) => [networkLock(name, true), dockerShared],
+	'docker.image.remove': ({ id }) => image(id),
+	'docker.volume.create': volumeAlone,
+	'docker.volume.hold': volumeAlone,
+	'docker.volume.remove': volumeAlone,
+	'docker.network.create': networkAlone,
+	'docker.network.remove': networkAlone,
+	'docker.network.update': ({ name, newName }) => [
+		networkLock(name),
+		...(newName && newName !== name ? [networkLock(newName)] : []),
+		dockerShared
+	],
+	'docker.prune': () => dockerAlone,
+	'pm2.start': pm2App,
+	'pm2.action': pm2App,
+	// every app goes down with it: not under a start or a stop
+	'pm2.renew': () => one('pm2', 'pm2'),
+	'service.action': ({ name }) => one(`service:${unit(name)}`, unit(name))
+};
+
+/** The resources an op changes, by parameters that were checked; none for one without a line. */
+export async function resourcesOf<N extends OpName>(op: N, params: OpParams<N>): Promise<Lock[]> {
+	return (await LOCKS[op]?.(params)) ?? [];
 }
 
 const free = (l: Lock): boolean => !alone.has(l.key) && (l.shared || !sharedBy.get(l.key));

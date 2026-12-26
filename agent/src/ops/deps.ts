@@ -6,7 +6,7 @@ import { exec } from '../exec.ts';
 import { AGENT_VERSION } from '../version.ts';
 import { defineOp } from './registry.ts';
 import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './pm2.ts';
-import { installedVersion as resticVersion, RESTIC_VERSION } from './restic.ts';
+import { installedVersion as resticVersion, RESTIC_VERSION } from './restic-install.ts';
 import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
 import { platform } from '../os/index.ts';
 import {

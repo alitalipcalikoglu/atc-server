@@ -3,6 +3,7 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
+import { endable, EXEC_KILL_GRACE_MS } from './endable.ts';
 import { asWorker, type WorkerOptions } from './worker.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import { currentSignal } from './cancel.ts';
@@ -76,54 +77,26 @@ export function exec(
 		let stderr = '';
 		let bytes = 0;
 		let settled = false;
-		const killGroup = (sig: NodeJS.Signals) => {
-			if (child.pid) {
-				try {
-					process.kill(-child.pid, sig);
-				} catch {
-					/* already gone */
-				}
-			}
-		};
-		/**
-		 * Ends the command and settles with `why` once it is gone: SIGTERM, SIGKILL after the grace,
-		 * and after as long again whatever the process does (one stuck in the kernel on a dead disk
-		 * cannot be killed). A cancelled command used to get SIGTERM alone and count as over at once:
-		 * one that ignored it ran on with the lock of its op released, and the next op on the same
-		 * folder or container started beside it (audit 2026-12-23).
-		 */
+		// A cancelled command used to get SIGTERM alone and count as over at once: one that ignored it
+		// ran on with the lock of its op released, and the next op on the same folder or container
+		// started beside it (audit 2026-12-23)
 		let ending: Error | null = null;
-		const stops: NodeJS.Timeout[] = [];
-		const end = (why: Error) => {
-			if (ending || settled) return;
-			ending = why;
-			killGroup('SIGTERM');
-			stops.push(
-				setTimeout(() => {
-					killGroup('SIGKILL');
-					stops.push(
-						setTimeout(() => {
-							child.stdout.destroy();
-							child.stderr.destroy();
-							child.unref();
-							finish(why);
-						}, grace)
-					);
-				}, grace)
-			);
-		};
-		const timer = setTimeout(
-			() => end(new AgentError('timeout', `${cmd} timed out after ${timeoutMs} ms`)),
-			timeoutMs
-		);
-		const onAbort = () => end(new AgentError('cancelled', `${cmd} cancelled`));
-		signal?.addEventListener('abort', onAbort, { once: true });
+		const group = endable(child, {
+			signal,
+			timeoutMs,
+			graceMs: grace,
+			onEnding: (why) => {
+				ending =
+					why === 'timeout'
+						? new AgentError('timeout', `${cmd} timed out after ${timeoutMs} ms`)
+						: new AgentError('cancelled', `${cmd} cancelled`);
+			},
+			onLetGo: () => finish(ending)
+		});
 		const finish = (err: Error | null, res?: ExecResult) => {
 			if (settled) return;
 			settled = true;
-			clearTimeout(timer);
-			for (const t of stops) clearTimeout(t);
-			signal?.removeEventListener('abort', onAbort);
+			group.over();
 			if (err) reject(err);
 			else resolve(res!);
 		};
@@ -131,7 +104,7 @@ export function exec(
 		const collect = (which: 'stdout' | 'stderr') => (chunk: Buffer) => {
 			bytes += chunk.length;
 			if (bytes > maxOut) {
-				killGroup('SIGKILL');
+				group.kill();
 				finish(
 					new AgentError('exec_failed', `${cmd} produced more than ${maxOut} bytes of output`)
 				);
@@ -167,9 +140,6 @@ export function exec(
 		else child.stdin.end();
 	});
 }
-
-/** After SIGTERM a command has this long to end, then it is killed; then it is let go. */
-export const EXEC_KILL_GRACE_MS = 5000;
 
 /** The longest piece `execLines` holds while it waits for the end of a line. */
 export const LINE_MAX = 1024 * 1024;
@@ -230,36 +200,6 @@ export function execLines(
 			child.stdin?.end(opts.input);
 		}
 		let settled = false;
-		const timers: NodeJS.Timeout[] = [];
-		const signalGroup = (sig: NodeJS.Signals) => {
-			try {
-				if (child.pid) process.kill(-child.pid, sig);
-			} catch {
-				/* already gone */
-			}
-		};
-		let killing = false;
-		const kill = () => {
-			if (killing || settled) return;
-			killing = true;
-			signalGroup('SIGTERM');
-			timers.push(
-				setTimeout(() => {
-					signalGroup('SIGKILL');
-					timers.push(
-						setTimeout(() => {
-							if (settled) return;
-							child.stdout.destroy();
-							child.stderr.destroy();
-							child.unref();
-							settle();
-							resolve(-1);
-						}, grace)
-					);
-				}, grace)
-			);
-		};
-		timers.push(setTimeout(kill, opts.timeoutMs));
 		let idle: NodeJS.Timeout | undefined;
 		let wentQuiet = false;
 		const heard = (): void => {
@@ -267,26 +207,30 @@ export function execLines(
 			clearTimeout(idle);
 			idle = setTimeout(() => {
 				wentQuiet = true;
-				kill();
+				group.end();
 			}, opts.idleMs);
 		};
-		heard();
 		const settle = () => {
 			settled = true;
 			clearTimeout(idle);
-			for (const t of timers) clearTimeout(t);
-			opts.signal.removeEventListener('abort', kill);
+			group.over();
 		};
-		opts.signal.addEventListener('abort', kill, { once: true });
-		// cancelled between the start of the op and here: the listener would never hear of it, and the
-		// command ran to its time limit for nobody
-		if (opts.signal.aborted) kill();
+		const group = endable(child, {
+			signal: opts.signal,
+			timeoutMs: opts.timeoutMs,
+			graceMs: grace,
+			onLetGo: () => {
+				settle();
+				resolve(-1);
+			}
+		});
+		heard();
 		let enough = false;
 		const line = (text: string) => {
 			if (enough) return;
 			if (opts.onLine(text) === false) {
 				enough = true;
-				kill();
+				group.end();
 			}
 		};
 		// a program that never ends its line would fill the memory: handed on in pieces (lines.ts)

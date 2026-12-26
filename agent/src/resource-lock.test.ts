@@ -5,9 +5,27 @@ import {
 	endingWork,
 	imageRef,
 	lockResolvers,
-	resourcesOf,
+	LOCKS,
+	resourcesOf as locksOf,
 	type Lock
 } from './resource-lock.ts';
+import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
+
+/** With what the op itself fills in, as the server asks. */
+const resourcesOf = (op: OpName, params: object): Promise<Lock[]> =>
+	locksOf(op, ops[op].params.parse({ ...REST[op], ...params }) as never);
+/** What the schemas ask for besides what a test is about. */
+const REST: { [N in OpName]?: object } = {
+	'docker.container.create': { image: 'none' },
+	'docker.container.action': { action: 'stop' },
+	'docker.container.rename': { name: 'other' },
+	'docker.compose': { dir: '/srv/stacks/blog', verb: 'up' },
+	'docker.exec': { cmd: ['true'] },
+	'docker.network.update': { internal: false },
+	'service.action': { action: 'stop' },
+	'pm2.action': { action: 'stop' },
+	'pm2.start': { script: '/a/b.js', cwd: '/a', user: 'shop', logDir: '/a/logs' }
+};
 
 const keys = (locks: Lock[]): string[] => locks.map((l) => (l.shared ? `~${l.key}` : l.key));
 const held = (locks: Lock[]): (() => void) => {
@@ -76,7 +94,7 @@ describe('resource lock', () => {
 		docker();
 		const restore = held(await resourcesOf('docker.exec', { id: 'web' }));
 		const dump = held(await resourcesOf('docker.exec', { id: FULL }));
-		for (const op of ['docker.container.action', 'docker.container.rename'])
+		for (const op of ['docker.container.action', 'docker.container.rename'] as const)
 			expect(claimResources(await resourcesOf(op, { id: 'f3a9c0d1e2b4' }))).toEqual({
 				busy: 'web'
 			});
@@ -279,4 +297,57 @@ describe('image, volume and network locks', () => {
 		});
 		create();
 	});
+});
+
+/**
+ * The ops that hold no resource: they read, they take their turn some other way (a lock of their own
+ * area, the queue of the panel), or two at once do no harm.
+ */
+const HOLD_NOTHING: Record<string, string> = {
+	agent: 'cancel ping',
+	apps: 'secure',
+	caddy:
+		'authority cert.remove cert.renew certs certs.prune certs.sync config.check config.load config.part status',
+	deps: 'status',
+	disk: 'parts',
+	docker:
+		'buildCache compose.review container.inspect containers dataKinds events.follow image.config image.search image.tags image.updates images install logs logs.follow networks registries.set registry.check stats status volumes',
+	events: 'follow',
+	fail2ban: 'ban config.set install set status',
+	firewall: 'rule.add rule.delete set status',
+	fs: 'chmod chmodTree chown compress delete download du extract list mkdir read realpath rename search stat strayLinks sync transfer uploadBegin uploadChunk uploadEnd write',
+	git: 'lfs.ensure',
+	job: 'runSteps',
+	journal: 'follow query',
+	logs: 'clear configure trimApps trimDocker usage',
+	mail: 'bans boxes cert.sync queue queue.act reports reports.read sent test unban',
+	net: 'listener',
+	packages: 'updates upgrade upgrading',
+	panel: 'config.set release.remove releases restart update.start update.status',
+	pm2: 'describe env flush follow list logs save',
+	process: 'kill',
+	quota: 'enable set status usage',
+	rclone: 'install',
+	remotedisk: 'apply reconnect remove status',
+	restic:
+		'backup cache check dump forget forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',
+	runtime: 'install list remove resolve',
+	service: 'get list',
+	sqlite: 'copies putBack',
+	ssh: 'config config.set keys.add keys.list keys.remove',
+	system:
+		'disks info patchRuns poweroff processes reboot selfUsage setAutoUpdates setDns setHostname setLocale setMemoryGuard setNtp setPatchTime setSwap setSwappiness setTimezone settings stats unitRestarts',
+	tasks: 'crontabDisable crontabs output runs start stop sync',
+	terminal: 'attach close input list open resize',
+	undo: 'ack keep now',
+	users: 'create delete groups list setPassword setSudo',
+	vpn: 'apply install peers remove status'
+};
+
+// quality review 2026-12-26: an op nobody had thought about held nothing, and nothing said so
+it('every op either holds a resource or is known to hold none', () => {
+	const none = Object.entries(HOLD_NOTHING).flatMap(([area, names]) =>
+		names.split(' ').map((n) => `${area}.${n}`)
+	);
+	expect([...Object.keys(LOCKS), ...none].sort()).toEqual(Object.keys(ops).sort());
 });

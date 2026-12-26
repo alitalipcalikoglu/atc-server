@@ -29,7 +29,7 @@ vi.mock('../disk-guard.ts', async (original) => ({
 	...(await original<object>()),
 	uploadCaches: () => Promise.resolve(disk.remote ? ['/var/cache/atc-server/disks'] : [])
 }));
-import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs.ts';
+import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs-upload.ts';
 import { holds } from '../disk-guard.ts';
 import { getOp } from './registry.ts';
 

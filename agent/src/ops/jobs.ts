@@ -1,5 +1,6 @@
 // Ordered command steps run as a unix user with a clean environment; one lock per working directory so
 // two deploys of the same checkout never overlap. Output streams line by line to the caller.
+import { endable } from '../endable.ts';
 import { spawn } from 'node:child_process';
 import { defineOp, type OpContext } from './registry.ts';
 import { readFile, rm } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import { asWorker, markEnv, scopesWorkers, WORKER_SLICE, wrapsWorkers } from '..
 import { cleanup } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { ROOT_ENV, writeAccountEnv } from '../account-env.ts';
-import { resolveGroup, resolveUser } from './fs.ts';
+import { resolveGroup, resolveUser } from '../account-ids.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { LINE_READ, Lines } from '../lines.ts';
 import { gapLine, holdBack, LineMeter, type Flow } from '../output-flow.ts';
@@ -156,24 +157,14 @@ export function runStep(
 			opts.onLine('err', `spawn failed: ${(e as Error).message}`);
 			return resolve({ name: step.name, code: null, ms: Date.now() - started, status: 'failed' });
 		}
-		const killGroup = (sig: NodeJS.Signals) => {
-			if (child.pid) {
-				try {
-					process.kill(-child.pid, sig);
-				} catch {
-					/* gone */
-				}
-			}
-		};
-		const waits: NodeJS.Timeout[] = [];
+		let leaving: NodeJS.Timeout | undefined;
 		let over = false;
 		/** The one end of the step, whichever of its ways comes first. */
 		const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
 			if (over) return;
 			over = true;
-			clearTimeout(timer);
-			for (const t of waits) clearTimeout(t);
-			opts.signal.removeEventListener('abort', onAbort);
+			clearTimeout(leaving);
+			group.over();
 			// nobody here sends SIGKILL without saying so: the kernel ended it at the memory limit
 			if (signal === 'SIGKILL' && status === 'ok')
 				opts.onLine('err', 'killed: the step needed more memory than background work may use');
@@ -193,26 +184,16 @@ export function runStep(
 			child.stderr?.destroy();
 			finish(code, signal);
 		};
-		/** SIGTERM, SIGKILL after `ms`, and after the grace the step is over whatever became of it. */
-		const end = (ms: number): void => {
-			killGroup('SIGTERM');
-			waits.push(
-				setTimeout(() => {
-					killGroup('SIGKILL');
-					waits.push(setTimeout(() => letGo(null, 'SIGKILL'), pipeGrace));
-				}, ms)
-			);
-		};
-		const timer = setTimeout(() => {
-			status = 'timeout';
-			end(5000);
-		}, step.timeoutMs);
-		const onAbort = () => {
-			status = 'failed';
-			opts.onLine('err', 'cancelled');
-			end(3000);
-		};
-		opts.signal.addEventListener('abort', onAbort, { once: true });
+		const group = endable(child, {
+			signal: opts.signal,
+			timeoutMs: step.timeoutMs,
+			letGoMs: pipeGrace,
+			onEnding: (why) => {
+				status = why === 'timeout' ? 'timeout' : 'failed';
+				if (why === 'cancelled') opts.onLine('err', 'cancelled');
+			},
+			onLetGo: () => letGo(null, 'SIGKILL')
+		});
 		const pipe = (stream: NodeJS.ReadableStream | null, which: 'out' | 'err') => {
 			if (!stream) return;
 			// the panel may read the lines of a step: whole up to LINE_READ, and only `\n` ends one
@@ -232,7 +213,7 @@ export function runStep(
 		});
 		// its own process is gone: what it wrote is read to the end, but not for longer than the grace
 		child.on('exit', (code, signal) => {
-			waits.push(setTimeout(() => letGo(code, signal), pipeGrace));
+			leaving = setTimeout(() => letGo(code, signal), pipeGrace);
 		});
 		child.on('close', (code, signal) => finish(code, signal));
 	});

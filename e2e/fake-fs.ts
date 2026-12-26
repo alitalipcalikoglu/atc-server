@@ -29,7 +29,7 @@ let clock = Date.now();
 const tick = () => ++clock; // strictly increasing, so two writes never share an mtime
 const tree = new Map<string, Node>();
 let inodes = 0;
-/** The agent's `inode:mtime in ns:size` (agent/src/ops/fs.ts fileVersion). */
+/** The agent's `inode:mtime in ns:size` (agent/src/ops/fs-write.ts fileVersion). */
 const nodeVersion = (n: Node): string =>
 	`${n.ino}:${BigInt(n.mtime) * 1_000_000n}:${n.data.length}`;
 const uploads = new Map<string, { path: string; chunks: Buffer[]; mode: number }>();

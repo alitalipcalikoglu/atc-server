@@ -369,7 +369,7 @@ export async function applyTagged(
 		);
 }
 
-/** Comments of the rules the panel keeps itself (the VPN's, agent/src/ops/vpn.ts). */
+/** Comments of the rules the panel keeps itself (the VPN's, agent/src/ops/vpn-guards.ts). */
 const OWN_TAGS = ['atc-vpn'];
 
 /**

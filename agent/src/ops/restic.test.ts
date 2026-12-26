@@ -4,31 +4,31 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	backupArgs,
-	assetFor,
 	checkOutcome,
 	notForgotten,
-	exitMeaning,
 	forgetArgs,
 	initLock,
-	cacheArgs,
-	goMemoryLimit,
 	repackLimit,
 	repairArgs,
-	sweepCheckCaches,
-	sweepOldCaches,
-	CACHE_MAX_AGE_MS,
-	RESTIC_LIMITS,
-	resticCommand,
-	lockedCommand,
 	ownForget,
-	passwordArgs,
 	pruneLine,
-	repoEnv,
 	repoFolder,
 	toSnapshot,
 	wipeRepoFolder,
 	resticProgress
 } from './restic.ts';
+import { assetFor } from './restic-install.ts';
+import {
+	exitMeaning,
+	cacheArgs,
+	goMemoryLimit,
+	RESTIC_LIMITS,
+	resticCommand,
+	lockedCommand,
+	passwordArgs,
+	repoEnv
+} from './restic-run.ts';
+import { sweepCheckCaches, sweepOldCaches, CACHE_MAX_AGE_MS } from './restic-cache.ts';
 import { findSum } from '../download.ts';
 import { exec } from '../exec.ts';
 import { spawn } from 'node:child_process';

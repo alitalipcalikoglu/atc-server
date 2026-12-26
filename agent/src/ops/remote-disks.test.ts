@@ -5,26 +5,22 @@ import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
 import { parseMountPoints } from '../mounts.ts';
 import { mountsWithin } from '../../../src/lib/shared/node/disk-ask.ts';
+import { parseActiveStates, isLasting, retryWait, unitRepair } from './remote-disk-watch.ts';
 import {
-	parseActiveStates,
 	endpointOf,
 	failureLine,
 	locationOf,
 	mountArgs,
 	parseStatfs,
-	pendingUploads,
-	refuseWaitingUploads,
 	rcloneConf,
 	rcloneMountArgs,
 	unitArg,
-	isLasting,
-	retryWait,
 	rcloneMemory,
 	unitFile,
-	unitRepair,
 	withMemoryCare,
 	withStartLimit
-} from './remote-disks.ts';
+} from './remote-disk-config.ts';
+import { pendingUploads, refuseWaitingUploads } from './remote-disks.ts';
 
 type Of<K extends RemoteDisk['kind']> = Extract<RemoteDisk, { kind: K }>;
 const disk = <K extends RemoteDisk['kind']>(d: { kind: K } & Record<string, unknown>): Of<K> =>

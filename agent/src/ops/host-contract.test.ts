@@ -44,7 +44,7 @@ vi.mock('../exec.ts', async () => {
 	};
 });
 vi.mock('./quota.ts', () => ({ dropQuota: () => Promise.resolve(true) }));
-vi.mock('./security.ts', () => ({ keepSomebodyIn: () => Promise.resolve() }));
+vi.mock('./ssh.ts', () => ({ keepSomebodyIn: () => Promise.resolve() }));
 vi.mock('node:module', async (actual) => {
 	const real = await actual<typeof import('node:module')>();
 	type Done = (err: unknown, value?: unknown) => void;

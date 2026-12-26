@@ -5,7 +5,8 @@ import { releaseHeldVolumes } from './volume-hold.ts';
 import { endFollowers, opsRunning, startServer } from './server.ts';
 import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
 import { watchServerMemory } from './memory-watch.ts';
-import { containerNames, stopContainer } from './ops/docker-containers.ts';
+import { containerNames } from './ops/docker-logs.ts';
+import { stopContainer } from './ops/docker-containers.ts';
 import { terminalCount } from './ops/terminal.ts';
 import { ensureWatchdog } from './watchdog-units.ts';
 import { guardProcess } from '../../server/process-guard.mjs';
@@ -15,21 +16,17 @@ import { checkOs } from './os/check.ts';
 import { AGENT_VERSION } from './version.ts';
 import { watchLoopDelay } from '../../src/lib/shared/node/self-usage.ts';
 import './ops/all.ts';
-import { sweepUploads } from './ops/fs.ts';
+import { sweepUploads } from './ops/fs-upload.ts';
 import { sweepExtracts } from './ops/archives.ts';
 import { restPm2, watchLimits } from './ops/pm2.ts';
 import { ensureGitUser } from './ops/users.ts';
 import { restoreReplaced } from './ops/certs.ts';
 import { ownRuntimes } from './ops/runtime.ts';
-import {
-	installedVersion as resticVersion,
-	installRestic,
-	sweepCheckCaches,
-	sweepOldCaches
-} from './ops/restic.ts';
-import { watchRemoteDisks } from './ops/remote-disks.ts';
-import { restoreDockerGuards } from './ops/vpn.ts';
-import { jailNotSynced, syncJailPorts } from './ops/security.ts';
+import { installedVersion as resticVersion, installRestic } from './ops/restic-install.ts';
+import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
+import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
+import { restoreDockerGuards } from './ops/vpn-guards.ts';
+import { jailNotSynced, syncJailPorts } from './ops/fail2ban.ts';
 import { secureAllApps } from './app-dir.ts';
 import { resumeUndo, undoMain } from './undo.ts';
 

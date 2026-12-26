@@ -16,7 +16,8 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Stats } from 'node:fs';
 import { defineOp } from './registry.ts';
-import { assertMayGo, fsError } from './fs.ts';
+import { assertMayGo } from '../protected-paths.ts';
+import { fsError } from '../fs-error.ts';
 import { reserveOf, roomAt, type Room } from '../../../src/lib/shared/disk-room.ts';
 import { noSpace } from '../disk-guard.ts';
 import { REMOTE_DISK_CACHE } from '../mounts.ts';
@@ -24,7 +25,9 @@ import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from 
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
 import { currentSignal } from '../cancel.ts';
-import { mountPath, pendingUploads, remoteDiskNames } from './remote-disks.ts';
+import { mountPath } from './remote-disk-config.ts';
+import { pendingUploads } from './remote-disks.ts';
+import { remoteDiskNames } from './remote-disk-units.ts';
 
 type Item = { rel: string; st: Stats };
 export type TransferProgress = { bytes: number; total: number };

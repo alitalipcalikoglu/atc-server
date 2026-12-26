@@ -11,8 +11,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { platform } from '../os/index.ts';
 import { forgetStarts } from '../os/units.ts';
 export * from './docker-engine.ts';
+export * from './compose-judge.ts';
 export * from './docker-compose.ts';
 export * from './docker-containers.ts';
+export * from './docker-exec.ts';
+export * from './docker-logs.ts';
 export * from './docker-images.ts';
 export * from './docker-networks.ts';
 
@@ -105,7 +108,7 @@ defineOp('docker.install', async (_p, ctx) => {
 	forgetVersion();
 	// ports the VPN guards were closed in the host's firewall only while there was no Docker to
 	// pass it by: from now on its chain holds them too (loaded here: that module reads this one)
-	await (await import('./vpn.ts')).restoreDockerGuards();
+	await (await import('./vpn-guards.ts')).restoreDockerGuards();
 	let ver: string | null;
 	try {
 		await version();

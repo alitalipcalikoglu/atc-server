@@ -106,7 +106,7 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
-import { rawDangers, strayPaths } from './docker-compose.ts';
+import { rawDangers, strayPaths } from './compose-judge.ts';
 import { strayMounts } from './stray-mounts.ts';
 import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';

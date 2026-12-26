@@ -6,7 +6,7 @@ import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
 import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
-import { resolveGroup, resolveUser } from './fs.ts';
+import { resolveGroup, resolveUser } from '../account-ids.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams, OpResult, Pm2Process } from '../../../src/lib/shared/agent/ops.ts';
 import { withoutPm2Names } from '../../../src/lib/shared/pm2-env.ts';

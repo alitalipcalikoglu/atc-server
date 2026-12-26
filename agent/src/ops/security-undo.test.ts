@@ -179,7 +179,8 @@ vi.mock('../os/index.ts', () => ({
 	})
 }));
 
-import './security.ts';
+import './firewall.ts';
+import './ssh.ts';
 import { callOp } from './op-call.ts';
 import { keep, setUndoTimers } from '../undo.ts';
 

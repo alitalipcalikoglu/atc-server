@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { heavy, inLine, SEARCH_WAIT_MAX } from '../limiter.ts';
-import { searchCollector, searchCommand } from './fs.ts';
+import { searchCollector, searchCommand } from './fs-search.ts';
 import { execLines } from '../exec.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'search-'));

@@ -163,7 +163,7 @@ export async function handleLine(
 	};
 	let resources: Awaited<ReturnType<typeof resourcesOf>>;
 	try {
-		resources = await resourcesOf(op, p.data);
+		resources = await resourcesOf(op, p.data as never);
 	} catch (err) {
 		forget();
 		const e = toAgentError(err);

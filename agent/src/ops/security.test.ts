@@ -3,20 +3,21 @@ import { describe, expect, it } from 'vitest';
 import {
 	adminNames,
 	ignoredSettings,
+	parseKeygenLine,
+	parseSshdT,
+	passwordUsable,
+	settingLine,
+	sshdDropin
+} from '../sshd-settings.ts';
+import {
 	jailLocal,
-	keepSomebodyIn,
 	notAnswering,
 	syncJailPorts,
 	parseJailList,
 	parseJailLocal,
-	parseJailStatus,
-	parseKeygenLine,
-	parseSshdT,
-	passwordUsable,
-	readKey,
-	settingLine,
-	sshdDropin
-} from './security.ts';
+	parseJailStatus
+} from './fail2ban.ts';
+import { keepSomebodyIn, readKey } from './ssh.ts';
 import {
 	addRuleArgs,
 	enableAllowRules,

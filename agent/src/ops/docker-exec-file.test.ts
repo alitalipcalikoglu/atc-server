@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { savedWhole } from './docker-containers.ts';
+import { savedWhole } from './docker-exec.ts';
 
 let dir: string;
 beforeEach(async () => {

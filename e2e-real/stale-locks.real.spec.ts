@@ -1,4 +1,4 @@
-// A restic that was killed leaves its lock in the repository (agent/src/ops/restic.ts). On the real
+// A restic that was killed leaves its lock in the repository (agent/src/ops/restic-run.ts). On the real
 // restic: one killed while it held a shared lock (a backup), one killed while it held the exclusive
 // lock (a clean-up). The next backup, clean-up and check of the agent must go through by
 // themselves. Root and the installed restic; a repository of its own in a temporary folder.

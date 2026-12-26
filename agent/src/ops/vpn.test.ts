@@ -12,12 +12,10 @@ import {
 	inGuardTurn,
 	keepDockerGuards,
 	portGuards,
-	syncArgs,
 	taggedDockerRules,
-	vpnFirewallRules,
-	VPN_TAG,
-	addsGuard
-} from './vpn.ts';
+	VPN_TAG
+} from './vpn-guards.ts';
+import { syncArgs, vpnFirewallRules, addsGuard } from './vpn.ts';
 
 const KEY = 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
 const base = {

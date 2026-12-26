@@ -25,7 +25,7 @@ vi.mock('../exec.ts', () => ({
 vi.mock('./quota.ts', () => ({
 	dropQuota: (user: string) => Promise.resolve(void host.calls.push(['dropQuota', user]))
 }));
-vi.mock('./security.ts', () => ({
+vi.mock('./ssh.ts', () => ({
 	keepSomebodyIn: ({ removeAdmin }: { removeAdmin: string }) =>
 		removeAdmin === host.lastAdmin
 			? Promise.reject(new Error('nobody could sign in'))

@@ -17,7 +17,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
-import { fsError } from './fs.ts';
+import { fsError } from '../fs-error.ts';
 import { copyInto } from './transfer.ts';
 import { exec, execLines } from '../exec.ts';
 import { held, makeDirIn, pinDir, removeIn } from '../pinned.ts';

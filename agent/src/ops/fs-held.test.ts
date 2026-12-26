@@ -26,7 +26,8 @@ vi.mock('../worker-process.ts', () => ({
 		(await import('./op-call.ts')).callOp(op as 'fs.chmodTree', params as never)
 }));
 
-import { writeChecked } from './fs.ts';
+import './fs.ts';
+import { writeChecked } from './fs-write.ts';
 import { callOp } from './op-call.ts';
 import { transfer } from './transfer.ts';
 

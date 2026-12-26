@@ -4,9 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { duSize } from './fs.ts';
+import { duSize } from './fs-du.ts';
 import { callOp } from './op-call.ts';
-import { enabledState } from './remote-disks.ts';
+import { enabledState } from './remote-disk-units.ts';
 import { freed } from './logs.ts';
 
 const base = mkdtempSync(join(tmpdir(), 'atc-du-'));

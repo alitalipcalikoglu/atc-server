@@ -38,7 +38,7 @@ vi.mock('../os/files.ts', async (actual) => ({
 }));
 
 import { callOp } from './op-call.ts';
-import { sudoEntries } from './security.ts';
+import { sudoEntries } from './user-access.ts';
 
 beforeEach(() => {
 	host.calls = [];

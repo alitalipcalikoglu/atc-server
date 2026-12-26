@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
-import { exec, EXEC_KILL_GRACE_MS } from './exec.ts';
+import { endable } from './endable.ts';
+import { exec } from './exec.ts';
 import { log } from './log.ts';
 import { getOp, type OpContext } from './ops/registry.ts';
 import {
@@ -349,22 +350,9 @@ export async function runInWorker(
 	return new Promise((resolve, reject) => {
 		let reply: Reply | null = null;
 		let buf = '';
-		const send = (signal: NodeJS.Signals) => {
-			try {
-				if (child.pid) process.kill(-child.pid, signal);
-			} catch {
-				/* gone */
-			}
-		};
-		let kill: NodeJS.Timeout | undefined;
-		// one that does not end on SIGTERM is killed: its end is what frees the lock of the op
-		const stop = () => {
-			send('SIGTERM');
-			kill = setTimeout(() => send('SIGKILL'), EXEC_KILL_GRACE_MS);
-			kill.unref();
-		};
-		ctx.signal.addEventListener('abort', stop, { once: true });
-		if (ctx.signal.aborted) stop();
+		// one that does not end on SIGTERM is killed: its end is what frees the lock of the op, so it
+		// is waited for
+		const group = endable(child, { signal: ctx.signal, letGoMs: null });
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (c: string) => {
 			buf += c;
@@ -391,10 +379,12 @@ export async function runInWorker(
 				else reply = msg;
 			}
 		});
-		child.on('error', (e) => reject(new AgentError('exec_failed', `${op}: ${e.message}`)));
+		child.on('error', (e) => {
+			group.over();
+			reject(new AgentError('exec_failed', `${op}: ${e.message}`));
+		});
 		child.on('close', (code, signal) => {
-			clearTimeout(kill);
-			ctx.signal.removeEventListener('abort', stop);
+			group.over();
 			if (reply && 'result' in reply) resolve(reply.result);
 			else if (reply && 'error' in reply) reject(raised(reply.error));
 			else if (ctx.signal.aborted) reject(new AgentError('cancelled', `${op}: cancelled`));

@@ -10,7 +10,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { placeNew } from './fs.ts';
+import './fs.ts';
+import './fs-upload.ts';
+import { placeNew } from './fs-write.ts';
 import { callOp } from './op-call.ts';
 
 let dir: string;

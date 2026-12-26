@@ -4,7 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { realPathOf } from './fs.ts';
+import { realPathOf } from '../protected-paths.ts';
+import './fs.ts';
 import { getOp } from './registry.ts';
 import {
 	claimRealPaths,

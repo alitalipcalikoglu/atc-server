@@ -12,7 +12,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Where each pin is written; a pin that is no longer found there is an error, not a pass. */
 const PINS = {
 	node: ['install.sh', /^NODE_VERSION="\$\{ATC_NODE_VERSION:-v(\d+\.\d+\.\d+)\}"$/m],
-	restic: ['agent/src/ops/restic.ts', /^export const RESTIC_VERSION = '(\d+\.\d+\.\d+)';$/m],
+	restic: [
+		'agent/src/ops/restic-install.ts',
+		/^export const RESTIC_VERSION = '(\d+\.\d+\.\d+)';$/m
+	],
 	rclone: ['agent/src/ops/rclone.ts', /^export const RCLONE_VERSION = '(\d+\.\d+\.\d+)';$/m]
 };
 

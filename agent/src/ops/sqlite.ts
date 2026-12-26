@@ -19,7 +19,7 @@ import {
 	type FileHandle
 } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { isProtected } from './fs.ts';
+import { isProtected } from '../protected-paths.ts';
 import { mountPoints } from '../mounts.ts';
 import { backup, DatabaseSync } from 'node:sqlite';
 import { defineOp } from './registry.ts';

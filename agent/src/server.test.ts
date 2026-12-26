@@ -11,6 +11,7 @@ const parse = (line: string | undefined): ResponseFrame =>
 	responseFrame.parse(JSON.parse(line ?? ''));
 import './ops/system.ts';
 import './ops/fs.ts';
+import './ops/fs-upload.ts';
 import { readFile, rm } from 'node:fs/promises';
 import { MAX_FRAME_BYTES, UPLOAD_CHUNK_BYTES } from '../../src/lib/shared/agent/protocol.ts';
 

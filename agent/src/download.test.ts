@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { downloadVerified } from './download.ts';
-import { assetFor, RESTIC_SUMS, RESTIC_VERSION } from './ops/restic.ts';
+import { assetFor, RESTIC_SUMS, RESTIC_VERSION } from './ops/restic-install.ts';
 import { RCLONE_SUMS, RCLONE_VERSION } from './ops/rclone.ts';
 
 const ctx = { emit: () => undefined, signal: new AbortController().signal };

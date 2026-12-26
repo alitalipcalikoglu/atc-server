@@ -4,7 +4,6 @@ import {
 	hubTags,
 	HUB_ANSWER_MAX,
 	LineSplitter,
-	composeDangers,
 	pullRef,
 	computeStats,
 	createBody,
@@ -17,6 +16,7 @@ import {
 	DAEMON_SETTINGS,
 	engineFacts
 } from './docker.ts';
+import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { dockerSources } from '../os/apt.ts';
 import { LINE_PIECE } from '../lines.ts';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';

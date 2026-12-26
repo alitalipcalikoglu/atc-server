@@ -6,6 +6,10 @@ import { handleFs } from '../../../e2e/fake-fs.ts';
 import type { OpName } from '../../../src/lib/shared/agent/ops.ts';
 import { callOp } from './op-call.ts';
 import './fs.ts';
+import './fs-du.ts';
+import './fs-search.ts';
+import './fs-upload.ts';
+import './fs-write.ts';
 
 // review (whole-project analysis): the browser tests run on a stand-in for the file operations, and
 // nothing said when it answered differently from the agent. The same steps go to both: what is

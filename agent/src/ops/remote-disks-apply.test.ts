@@ -48,7 +48,8 @@ vi.mock('node:fs/promises', async (actual) => {
 });
 
 const UNIT_DIR = '/etc/systemd/system';
-const { DISKS_DIR, locationOf } = await import('./remote-disks.ts');
+const { DISKS_DIR, locationOf } = await import('./remote-disk-config.ts');
+await import('./remote-disks.ts');
 const { REMOTE_DISK_CACHE } = await import('../mounts.ts');
 const { callOp } = await import('./op-call.ts');
 
