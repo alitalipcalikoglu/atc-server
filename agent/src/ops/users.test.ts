@@ -60,7 +60,12 @@ describe('users', () => {
 	});
 
 	it('makes an account with its own group and gives back its ids', async () => {
-		expect(await callOp('users.create', account)).toEqual({ ok: true, uid: 998, gid: 997 });
+		expect(await callOp('users.create', account)).toEqual({
+			ok: true,
+			uid: 998,
+			gid: 997,
+			homeMade: true
+		});
 		const [add] = host.calls;
 		expect(add).toEqual(expect.arrayContaining(['useradd', '--system', '--user-group']));
 		// a name is never read as an option

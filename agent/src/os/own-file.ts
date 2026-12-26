@@ -4,7 +4,7 @@
 // So the folder is opened without following a link and everything after goes through that handle.
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
 const codeOf = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
@@ -13,6 +13,18 @@ const link = (path: string) =>
 
 /** More than any list of keys: a file that never ends must not fill the agent's memory. */
 const OWN_TEXT_MAX = 1024 * 1024;
+
+/** The whole text, counted as it is read: a file of the kernel says 0 bytes and may have no end. */
+async function textOf(file: FileHandle): Promise<string | null> {
+	const buf = Buffer.alloc(OWN_TEXT_MAX + 1);
+	let at = 0;
+	while (at < buf.length) {
+		const { bytesRead } = await file.read(buf, at, buf.length - at);
+		if (bytesRead === 0) return buf.toString('utf8', 0, at);
+		at += bytesRead;
+	}
+	return null;
+}
 
 /**
  * Reads a file an account keeps in its own folder, as the SSH server would: a link is followed, but
@@ -25,8 +37,8 @@ export async function readOwnFile(path: string, uid: number): Promise<string> {
 	if (!file) return '';
 	try {
 		const st = await file.stat();
-		if (!st.isFile() || (st.uid !== uid && st.uid !== 0) || st.size > OWN_TEXT_MAX) return '';
-		return await file.readFile('utf8');
+		if (!st.isFile() || (st.uid !== uid && st.uid !== 0)) return '';
+		return (await textOf(file)) ?? '';
 	} finally {
 		await file.close();
 	}
@@ -68,7 +80,10 @@ export async function rewriteOwnFile(
 		if (file)
 			try {
 				if (!(await file.stat()).isFile()) throw link(`${folder}/${name}`);
-				old = await file.readFile('utf8');
+				const text = await textOf(file);
+				if (text === null)
+					throw new AgentError('forbidden', `${folder}/${name} is too large: left untouched`);
+				old = text;
 			} finally {
 				await file.close();
 			}

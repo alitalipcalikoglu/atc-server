@@ -118,7 +118,7 @@ export async function createShellUser(
 	d: Deps = {}
 ): Promise<void> {
 	const a = agentOf(d);
-	await a.call('users.create', {
+	const made = await a.call('users.create', {
 		name: input.name,
 		home: `/home/${input.name}`,
 		shell: '/bin/bash',
@@ -129,7 +129,8 @@ export async function createShellUser(
 		if (input.sudo) await a.call('users.setSudo', { name: input.name, sudo: true });
 	} catch (err) {
 		// a half-made account nobody can sign in to would only hold the name: tried again, it was taken
-		await deleteShellUser(input.name, true, d).catch((e: unknown) =>
+		// Its folder goes along only when it was made with it: one that was there holds somebody's files
+		await deleteShellUser(input.name, made.homeMade === true, d).catch((e: unknown) =>
 			log.warn({ err: e, user: input.name }, 'half-made account not removed')
 		);
 		throw err;

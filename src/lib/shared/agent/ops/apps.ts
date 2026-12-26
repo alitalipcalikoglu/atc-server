@@ -348,7 +348,13 @@ export const appsOps = {
 				system: z.boolean().default(true)
 			})
 			.strict(),
-		result: z.object({ ok: z.literal(true), uid: nonNeg, gid: nonNeg })
+		/** `homeMade`: the home folder was not there before; one that was is not this account's to lose. */
+		result: z.object({
+			ok: z.literal(true),
+			uid: nonNeg,
+			gid: nonNeg,
+			homeMade: z.boolean().optional()
+		})
 	},
 	'users.delete': {
 		params: z.object({ name: unixName, removeHome: z.boolean().default(false) }).strict(),

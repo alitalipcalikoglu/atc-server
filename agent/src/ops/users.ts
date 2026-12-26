@@ -57,6 +57,10 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 	if (isProtected(name)) throw new AgentError('forbidden', `${name} is reserved`);
 	const existing = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
 	if (existing) throw new AgentError('conflict', `user ${name} already exists`);
+	const homeMade = await lstat(home).then(
+		() => false,
+		(e: NodeJS.ErrnoException) => e.code === 'ENOENT'
+	);
 	await exec(
 		'useradd',
 		[
@@ -77,7 +81,7 @@ defineOp('users.create', async ({ name, home, shell, system }) => {
 	await dropQuota(name);
 	const u = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((x) => x.name === name);
 	if (!u) throw new AgentError('internal', 'useradd succeeded but the user is missing');
-	return { ok: true as const, uid: u.uid, gid: u.gid };
+	return { ok: true as const, uid: u.uid, gid: u.gid, homeMade };
 });
 
 defineOp('users.delete', async ({ name, removeHome }) => {

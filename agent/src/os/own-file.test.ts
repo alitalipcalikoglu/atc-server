@@ -67,6 +67,16 @@ describe('readOwnFile', () => {
 		expect(await readOwnFile(file(), me.uid)).toBe('one\n');
 	});
 
+	// security review 2026-12-27: only the size the file names was looked at
+	it('takes no more than a list of keys can be, and rewrites no such file', async () => {
+		await writeFile(file(), 'x'.repeat(1024 * 1024 + 1));
+		expect(await readOwnFile(file(), me.uid)).toBe('');
+		await expect(rewriteOwnFile(home, 'authorized_keys', me, () => 'key\n')).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		expect((await stat(file())).size).toBe(1024 * 1024 + 1);
+	});
+
 	it('does not wait at a pipe, and takes no file of somebody else or without an end', async () => {
 		execFileSync('mkfifo', [file()]);
 		expect(await readOwnFile(file(), me.uid)).toBe('');

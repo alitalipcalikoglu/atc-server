@@ -323,7 +323,7 @@ export const fakeAgent: AgentLike = {
 					throw new Error(`user ${p.name} already exists`);
 				const uid = 1000 + f.users.length;
 				f.users.push({ name: p.name, uid, sudo: false });
-				return { ok: true, uid, gid: uid } as OpResult<typeof op>;
+				return { ok: true, uid, gid: uid, homeMade: true } as OpResult<typeof op>;
 			}
 			case 'users.delete': {
 				const p = params as OpParams<'users.delete'>;

@@ -205,17 +205,28 @@ describe('security adapter', () => {
 // the second try was told that the name is taken
 it('a new account that cannot be finished is taken back', async () => {
 	const calls: string[] = [];
-	const refuses = (op: string) => ({
-		call: ((name: string) => {
+	const removed: unknown[] = [];
+	const refuses = (op: string, homeMade?: boolean) => ({
+		call: ((name: string, params: { removeHome?: boolean }) => {
 			calls.push(name);
-			return name === op ? Promise.reject(new Error('no')) : Promise.resolve({ ok: true });
+			if (name === 'users.delete') removed.push(params.removeHome);
+			return name === op
+				? Promise.reject(new Error('no'))
+				: Promise.resolve({ ok: true, homeMade });
 		}) as never
 	});
 	const user = { name: 'new', password: 'a-long-password', sudo: true };
-	await expect(createShellUser(user, { agent: refuses('users.setPassword') })).rejects.toThrow(
-		'no'
-	);
+	await expect(
+		createShellUser(user, { agent: refuses('users.setPassword', true) })
+	).rejects.toThrow('no');
 	expect(calls).toEqual(['users.create', 'users.setPassword', 'users.delete']);
+	calls.length = 0;
+	// security review 2026-12-27: a home folder that was there before stays
+	for (const homeMade of [false, undefined])
+		await expect(
+			createShellUser(user, { agent: refuses('users.setSudo', homeMade) })
+		).rejects.toThrow('no');
+	expect(removed).toEqual([true, false, false]);
 	calls.length = 0;
 	// a name that is taken is somebody else's account
 	await expect(createShellUser(user, { agent: refuses('users.create') })).rejects.toThrow('no');
