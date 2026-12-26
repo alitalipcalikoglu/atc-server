@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobIdOf } from '#lib/job-id.js';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -147,7 +148,7 @@
 					confirmLabel={m.db_password_confirm()}
 					done={(data: Record<string, unknown>) => {
 						jobTitle = m.db_job_password();
-						jobId = String(data.jobId);
+						jobId = jobIdOf(data);
 					}}
 				/>
 			{/snippet}

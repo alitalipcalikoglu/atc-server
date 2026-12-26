@@ -1,9 +1,9 @@
 <script lang="ts">
+	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { goto } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
@@ -125,13 +125,12 @@
 		<div
 			class="flex min-w-0 flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-4"
 		>
-			<div class="flex min-w-0 items-start gap-2">
-				<Checkbox id="journal-boot" class="mt-0.5" bind:checked={boot} />
-				<div class="min-w-0">
-					<Label for="journal-boot">{m.journal_filter_boot()}</Label>
-					<Muted>{m.journal_filter_boot_help()}</Muted>
-				</div>
-			</div>
+			<CheckboxField
+				id="journal-boot"
+				label={m.journal_filter_boot()}
+				help={m.journal_filter_boot_help()}
+				bind:checked={boot}
+			/>
 			<Button type="submit" class="tap">{m.action_apply()}</Button>
 		</div>
 	</form>

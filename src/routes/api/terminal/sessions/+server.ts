@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { listLoginUsers } from '#lib/server/security/security.js';
@@ -11,5 +12,5 @@ export const GET: RequestHandler = async (event) => {
 		listTerminalSessions(),
 		listLoginUsers().catch(() => ['root'])
 	]);
-	return json({ sessions, users });
+	return json({ sessions, users } satisfies Replies['terminal/sessions']);
 };

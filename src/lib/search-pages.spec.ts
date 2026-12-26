@@ -4,6 +4,7 @@ import { BACKUP_TABS } from './backups.js';
 import { MAIL_TABS } from './mail.js';
 import { NOTIFICATION_TABS } from './notifications.js';
 import { SECURITY_TABS } from './security.js';
+import { SETTINGS_TAB_IDS } from './settings-tabs.js';
 import { STORE_TABS } from './store.js';
 import { foldText, pageItems, SEARCH_PAGES, searchItems, type SearchItem } from './search-pages.js';
 
@@ -28,6 +29,7 @@ const SHARED: Record<string, readonly string[]> = {
 	'/mail': MAIL_TABS,
 	'/notifications': NOTIFICATION_TABS,
 	'/security': SECURITY_TABS,
+	'/settings': SETTINGS_TAB_IDS,
 	'/store': STORE_TABS
 };
 

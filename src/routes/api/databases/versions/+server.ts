@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -18,7 +19,7 @@ export const GET: RequestHandler = async (event) => {
 		return json({
 			versions: await listImageVersions(engineRepo(id)),
 			default: engineDefaultVersion(id)
-		});
+		} satisfies Replies['databases/versions']);
 	} catch (e) {
 		agentFailure(e);
 	}

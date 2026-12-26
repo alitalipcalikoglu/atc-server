@@ -1,5 +1,7 @@
 // The next times a cron expression fires, kept in step with a form field while it is edited:
 // asked from the server (its clock and time zone decide), a moment after the typing stops.
+import type { Replies } from '#lib/api-replies.js';
+import { getJson } from '#lib/get-json.js';
 
 const DEBOUNCE_MS = 300;
 
@@ -33,13 +35,14 @@ export function cronPreview(
 		const url = `/api/backups/schedule?cron=${encodeURIComponent(value)}&count=${count}`;
 		const load = async (): Promise<void> => {
 			try {
-				const res = await fetch(url, { signal: ask.signal });
-				if (!res.ok) return;
-				const body = (await res.json()) as { valid: boolean; runs: string[] };
+				const body = await getJson<Replies['backups/schedule']>(url, {
+					signal: ask.signal,
+					quiet: true
+				});
 				runs = body.runs;
 				valid = body.valid;
 			} catch {
-				// a newer value or a closed page cancelled it
+				// a newer value or a closed page cancelled it, or the panel could not say
 			}
 		};
 		const timer = setTimeout(() => void load(), DEBOUNCE_MS);

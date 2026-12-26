@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Adds apps, stacks and containers to what stops during a backup. Hundreds can be there: the
 	// list is searched on the server and comes a page at a time; the ticks survive a new search.
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -10,7 +12,6 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
-	import { track } from '#lib/loading.svelte.js';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { pauseKindLabel } from './pause-labels.js';
@@ -33,13 +34,13 @@
 			['offset', String(offset)],
 			...(kind === 'all' ? [] : [['kind', kind]])
 		]);
-		const res = await track(fetch(`/api/backups/pausable?${p.toString()}`));
-		if (!res.ok) {
+		try {
+			return await getJson<Replies['backups/pausable']>(`/api/backups/pausable?${p.toString()}`);
+		} catch {
 			// the next page says so at the end of the list; a first page has no list to say it in
 			if (!quiet) toast.error(m.list_load_more_failed());
 			return null;
 		}
-		return (await res.json()) as PausePage;
 	}
 	// a search or a kind: one request after a short pause in typing
 	$effect(() => {

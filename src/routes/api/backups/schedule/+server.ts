@@ -1,5 +1,6 @@
 // The next times a cron expression fires, for the schedule form while it is being edited: cron
 // runs on the server's clock and time zone, so the browser asks instead of working it out itself.
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -14,6 +15,7 @@ export const GET: RequestHandler = ({ url }) => {
 	const parsed = query.safeParse(Object.fromEntries(url.searchParams));
 	if (!parsed.success) error(400, { message: 'invalid query' });
 	const { cron, count } = parsed.data;
-	if (!isValidCron(cron)) return json({ valid: false, runs: [] });
-	return json({ valid: true, runs: upcoming(cron, count) });
+	if (!isValidCron(cron))
+		return json({ valid: false, runs: [] } satisfies Replies['backups/schedule']);
+	return json({ valid: true, runs: upcoming(cron, count) } satisfies Replies['backups/schedule']);
 };

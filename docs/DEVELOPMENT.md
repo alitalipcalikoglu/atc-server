@@ -17,6 +17,8 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `src/lib/server/<konu>` | `apps`, `sites`, `docker`, `databases`, `backup`, `git`, `mail`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
 | `src/lib/server/db` | Veritabanı şeması (`schema.ts`); geçişler `drizzle/` içindedir. |
 | `src/lib/shared` | Panelin ve ajanın birlikte kullandığı saf kod. |
+| `src/lib/*.ts` | Panel sunucusunun ve sayfaların birlikte kullandığı saf kod: türler, sabitler, kurallar. Sayfanın panele sorduğu istekler ayrı dosyadadır. |
+| `src/lib/api-replies.ts` | Panelin kendi sayfalarına verdiği yanıtların türleri; uç nokta `satisfies` ile, sayfa `getJson` ile aynı satıra bağlıdır. |
 | `src/lib/shared/agent/ops` | Ajanın yapabildiği her işlem: adı, parametre ve sonuç şeması. |
 | `agent/src/ops` | O işlemlerin root yetkisiyle çalışan kısmı. |
 | `agent/src/os` | Dağıtıma özgü her şey (paket yöneticisi, güvenlik duvarı, yollar). |
@@ -57,11 +59,12 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 
 1. Metinleri `messages/tr.json` ve `messages/en.json` dosyalarına ekleyin; terimler için [GLOSSARY.md](GLOSSARY.md).
 2. Sayfa `PageHeader` ile başlar, konuları sekmelere ayrılır. Sayfadaki bir işi sunan pencere o sayfanın bileşenini kullanır, ikincisi yazılmaz.
-3. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
-4. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
-5. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
-6. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
-7. Yeni sayfa ya da pencere `scripts/screenshots/shoot.mjs` içindeki `SHOTS` listesine satırını alır.
+3. Alanı olan her pencere kendi bileşenidir; alanlar bileşen açılırken özelliklerinden başlar, sıfırlayan `$effect` yazılmaz. Yalnızca soran pencereler sayfanın `…Dialogs.svelte` dosyasında bir arada durur. İş başlatan pencere işi `onjob` ile verir.
+4. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
+5. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
+6. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
+7. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
+8. Yeni sayfa ya da pencere `scripts/screenshots/shoot.mjs` içindeki `SHOTS` listesine satırını alır.
 
 ## Sıralar ve kilitler
 
@@ -134,6 +137,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | Kural | Neyi sağlar |
 | --- | --- |
 | `agent-imports` | Ajan panelden yalnızca `src/lib/shared` içindekini alır. |
+| `server-imports` | Sunucunun okuduğu `src/lib/*.ts` dosyaları, aradaki dosyalar üzerinden de olsa, sayfa durumu (`*.svelte.ts`) ve bileşen içe aktarmaz. |
 | `app-link` | Panel içi bağlantılar dil önekini kendisi koyan bileşenden geçer. |
 | `bare-poll` | Sayfayı aralıkla yenileyen kod `visible.ts` kullanır; görünmeyen sekme sunucuyu yormaz. |
 | `card-refresh` | Sunucuda değişen veriyi gösteren kartta yenileme düğmesi olur. |

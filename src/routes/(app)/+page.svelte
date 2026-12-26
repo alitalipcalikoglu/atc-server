@@ -24,10 +24,9 @@
 	import StatTile from '#lib/components/app/StatTile.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
-	import { issueTitles } from '#lib/backup-labels.js';
-	import type { BackupIssue } from '#lib/backups.js';
+	import { homeAttention } from '#lib/home-attention.js';
+	import { diskTone } from '#lib/components/app/tone.js';
 	import { formatBytes, formatDuration } from '#lib/format.js';
-	import { formatVersion } from '#lib/updates.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
@@ -37,61 +36,7 @@
 
 	let { data }: PageProps = $props();
 
-	type Attention = {
-		testid: string;
-		text: string;
-		/** Where it is dealt with; without one it is the update, which opens here. */
-		link?: { to: string; label: string };
-		issue?: BackupIssue;
-	};
-	/** What needs a look, the most serious first; the first one is the title of the box. */
-	const attention = $derived.by(() => {
-		const list: Attention[] = [];
-		if (data.securityFindings)
-			list.push({
-				testid: 'home-findings',
-				text: m.home_security_warnings({ count: data.securityFindings }),
-				link: { to: '/security', label: m.home_security_link() }
-			});
-		if (data.unreadableSettings.length)
-			list.push({
-				testid: 'home-settings-unreadable',
-				text: m.home_settings_unreadable({
-					count: data.unreadableSettings.length,
-					keys: data.unreadableSettings.join(', ')
-				}),
-				link: { to: '/settings', label: m.home_settings_link() }
-			});
-		for (const issue of data.backupIssues)
-			list.push({
-				testid: 'home-backup',
-				issue,
-				text: issueTitles[issue](),
-				link: { to: '/backups', label: m.home_backup_link() }
-			});
-		if (data.openAlerts > 0)
-			list.push({
-				testid: 'home-alerts',
-				text: m.home_alerts_open({ count: data.openAlerts }),
-				link: { to: '/notifications?tab=events', label: m.home_alerts_link() }
-			});
-		if (data.brokenChannels.length > 0)
-			list.push({
-				testid: 'home-channels',
-				text: m.home_channels_broken({ names: data.brokenChannels.join(', ') }),
-				link: { to: '/notifications', label: m.home_channels_link() }
-			});
-		if (data.panelUpdate)
-			list.push({
-				testid: 'home-update',
-				text: m.home_update_available({ version: formatVersion(data.panelUpdate.version) })
-			});
-		return list;
-	});
-
-	const diskTone = $derived(
-		data.disk.usedPercent >= 90 ? 'err' : data.disk.usedPercent >= 80 ? 'warn' : 'ok'
-	);
+	const attention = $derived(homeAttention(data));
 	const loadTone = $derived(data.load1 > data.cores ? 'warn' : 'ok');
 	// setup rows fixed here in a dialog, with the same parts as their own pages
 	let diskOpen = $state(false);
@@ -178,7 +123,7 @@
 			free: formatBytes(data.disk.free),
 			total: formatBytes(data.disk.total)
 		})}
-		tone={diskTone}
+		tone={diskTone(data.disk.usedPercent)}
 	>
 		{#if data.install.agentUp}
 			<Button

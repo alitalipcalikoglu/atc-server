@@ -4,7 +4,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
 	import DeployDiagnosis from '#lib/components/app/DeployDiagnosis.svelte';
-	import { fetchDeployLog } from '#lib/apps.js';
+	import { fetchDeployLog } from '#lib/fetch-log.js';
 	import FetchedLog from '#lib/components/app/FetchedLog.svelte';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
@@ -443,7 +443,7 @@
 		action={act('rollback')}
 		fields={{ releaseDir: rollbackTo.releaseDir ?? '' }}
 		submitLabel={m.sites_rollback_submit()}
-		onsuccess={(data: Record<string, unknown>) => onjob(String(data.jobId))}
+		onjob={(id: string) => onjob(id)}
 	>
 		{#if changesSince.length > 0}<DbChangeNotice changes={changesSince} />{/if}
 	</FormDialog>

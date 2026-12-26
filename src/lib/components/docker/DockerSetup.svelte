@@ -35,6 +35,6 @@
 	description={m.docker_install_confirm_desc()}
 	action={routeAction('/docker', 'install')}
 	submitLabel={m.docker_install_submit()}
-	onsuccess={(data: Record<string, unknown>) => (jobId = String(data.jobId))}
+	onjob={(id: string) => (jobId = id)}
 />
 <JobDialog bind:jobId title={m.docker_job_install()} />

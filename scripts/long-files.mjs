@@ -39,10 +39,5 @@ export const LONG_FILES = {
 	'src/lib/server/sites/site-actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/store/actions.ts': 'the actions of one page, short and apart',
 	'src/lib/server/store/compose-import.ts': 'one topic: a compose file of somebody else, read',
-	'src/lib/shared/agent/ops/system.ts': 'one list: the ops of the system',
-	'src/routes/(app)/docker/DockerDialogs.svelte': 'the dialogs of one page, one after another',
-	'src/routes/(app)/security/SecurityDialogs.svelte': 'the dialogs of one page',
-	'src/routes/(app)/server/TasksTab.svelte': 'one tab: the tasks, their form and their runs',
-	'src/routes/(app)/server/VpnTab.svelte': 'one tab: the VPN server, its devices and its rules',
-	'src/routes/(app)/settings/+page.server.ts': 'the actions of one page, short and apart'
+	'src/lib/shared/agent/ops/system.ts': 'one list: the ops of the system'
 };

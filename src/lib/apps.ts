@@ -1,5 +1,4 @@
 // Pure helpers for the apps UI: process status, form values, argument lists and recipe editing.
-import { fetchLog, type FetchedLog } from '#lib/fetch-log.js';
 import type { Tone } from '#lib/components/app/tone.js';
 
 export type ProcessSummary = {
@@ -81,6 +80,23 @@ export function runtimeUsage(
 	for (const a of apps) if (a.nodeVersion) out[a.nodeVersion] = (out[a.nodeVersion] ?? 0) + 1;
 	return out;
 }
+
+/** How an app is deployed: its steps and what goes around them. */
+export type RecipeView = {
+	steps: readonly { name: string; command: string; timeoutMs: number; enabled?: boolean }[];
+	/** The deploy ends by starting the new release (the fixed last step). */
+	start: boolean;
+	/** What the last successful deploy started (`package.json`, `ecosystem.config.cjs (web)`…). */
+	startedWith: string | null;
+	/** The app's databases are saved before the steps run. */
+	backupBefore: boolean;
+	/** Steps of the list that change a database. */
+	dbSteps: readonly string[];
+	/** The new release is checked beside the live one before the visitors get it. */
+	zeroDowntime: boolean;
+	/** The app has a health check: without one `zeroDowntime` does nothing. */
+	healthChecked: boolean;
+};
 
 export type RecipeDraft = {
 	id: number;
@@ -271,10 +287,6 @@ export function diskLimitMb(value: string | number | null, unit: string): number
 	if (!/^\d+$/.test(v)) return NaN;
 	return Number(v) * (unit === 'MB' ? 1 : 1024);
 }
-
-/** The log of a deploy (GET /api/deploys/:id/log), or why it did not come. */
-export const fetchDeployLog = (id: number): Promise<FetchedLog> =>
-	fetchLog(`/api/deploys/${id}/log`);
 
 /** The two NODE_ENV values offered as presets; anything else is a custom value. */
 export const NODE_ENV_PRESETS = ['production', 'development'] as const;

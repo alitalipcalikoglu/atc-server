@@ -7,7 +7,8 @@
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { REFRESH, bustCaches, type RefreshScope } from '#lib/refresh.js';
+	import { bustCaches } from '#lib/bust-caches.js';
+	import { REFRESH, type RefreshScope } from '#lib/refresh.js';
 
 	let { scope, onrefresh }: { scope?: RefreshScope; onrefresh?: () => Promise<void> } = $props();
 	let refreshing = $state(false);

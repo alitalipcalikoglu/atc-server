@@ -6,6 +6,7 @@
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
+	import { SETTINGS_TAB_IDS, settingsTab, type SettingsTab } from '#lib/settings-tabs.js';
 	import XIcon from '@lucide/svelte/icons/x';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
@@ -43,24 +44,8 @@
 
 	let { data, form }: PageProps = $props();
 
-	const TABS = [
-		'general',
-		'account',
-		'security',
-		'maintenance',
-		'dependencies',
-		'updates',
-		'dns',
-		'api',
-		'audit'
-	] as const;
-	type Tab = (typeof TABS)[number];
-
-	const tab = $derived.by((): Tab => {
-		const t = page.url.searchParams.get('tab');
-		return TABS.find((x) => x === t) ?? 'general';
-	});
-	const tabLabels: Record<Tab, () => string> = {
+	const tab = $derived(settingsTab(page.url.searchParams.get('tab')));
+	const tabLabels: Record<SettingsTab, () => string> = {
 		general: m.settings_tab_general,
 		account: m.settings_tab_account,
 		security: m.settings_tab_security,
@@ -159,7 +144,7 @@
 			<DocsLink doc="api" />{/if}{/snippet}
 </PageHeader>
 
-<PageTabs tabs={TABS} labels={tabLabels} value={tab}>
+<PageTabs tabs={SETTINGS_TAB_IDS} labels={tabLabels} value={tab}>
 	{#snippet children(t: keyof typeof tabLabels)}
 		{#if t === 'general'}
 			<CardGrid>

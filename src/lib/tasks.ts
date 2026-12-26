@@ -1,4 +1,6 @@
 // Scheduled task vocabulary shared by the server (src/lib/server/host/tasks.ts) and the pages.
+import type { OpResult } from '#lib/shared/agent/ops.js';
+
 export const TASK_NOTIFY = ['fail', 'always', 'never'] as const;
 export type TaskNotify = (typeof TASK_NOTIFY)[number];
 
@@ -58,3 +60,12 @@ export const TASK_HOME = '/var/lib/atc-task';
  */
 export const taskHome = (user: string, homes: Readonly<Record<string, string>>): string =>
 	homes[user] ?? (user === TASK_USER ? TASK_HOME : '');
+
+/** Whom a new task runs as until another is chosen: the task user, else the first who is not root. */
+export const taskFirstUser = (users: readonly string[]): string =>
+	users.includes(TASK_USER) ? TASK_USER : (users.find((u) => u !== 'root') ?? users[0] ?? 'root');
+
+/** An app a task can belong to. */
+export type TaskAppChoice = { id: string; name: string; user: string; dir: string };
+/** A hand-written line of a crontab, as the agent reads it. */
+export type CrontabLine = OpResult<'tasks.crontabs'>['entries'][number];

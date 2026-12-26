@@ -131,3 +131,19 @@ export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp'
 	const port = Number(m?.[1]);
 	return m && port >= 1 && port <= 65535 ? { port, proto: m[2] as 'tcp' | 'udp' } : null;
 }
+
+export const vpnKindLabels: Record<VpnRuleKind, () => string> = {
+	site: m.vpn_kind_site,
+	app: m.vpn_kind_app,
+	panel: m.vpn_kind_panel,
+	ssh: m.vpn_kind_ssh,
+	port: m.vpn_kind_port
+};
+
+/** What a rule guards, in words. */
+export const vpnRuleName = (r: VpnRuleView): string =>
+	r.kind === 'panel'
+		? m.vpn_target_panel()
+		: r.kind === 'ssh'
+			? m.vpn_target_ssh()
+			: m.vpn_target_named({ kind: vpnKindLabels[r.kind](), name: r.name });

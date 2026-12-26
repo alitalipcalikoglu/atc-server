@@ -2,6 +2,8 @@
 // A browser keeps its subscription when the panel gets new VAPID keys (reinstalled, restored, keys
 // reset): sends signed with the new key to a subscription made with the old one are refused by the
 // push service (HTTP 400/403), so a subscription made with another key is replaced.
+import type { Replies } from '#lib/api-replies.js';
+import { getJson } from '#lib/get-json.js';
 import { sameKey, urlBase64ToBytes } from '#lib/notifications.js';
 import { track } from '#lib/loading.svelte.js';
 
@@ -60,9 +62,7 @@ export async function repairPush(): Promise<void> {
 		const reg = await navigator.serviceWorker.ready;
 		const sub = await reg.pushManager.getSubscription();
 		if (!sub) return;
-		const res = await fetch('/api/push');
-		if (!res.ok) return;
-		const server = (await res.json()) as { publicKey: string; endpoints: string[] };
+		const server = await getJson<Replies['push']>('/api/push', { quiet: true });
 		if (!server.endpoints.includes(sub.endpoint)) return; // turned off here or removed: leave it
 		if (!sameKey(sub.options.applicationServerKey, urlBase64ToBytes(server.publicKey)))
 			await pushSubscription(server.publicKey, true);

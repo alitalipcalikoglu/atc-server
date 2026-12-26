@@ -1,4 +1,5 @@
 // The log of one deploy (app or site), read when its dialog opens; the release lists ship no logs.
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { deployLog } from '#lib/server/apps/deploy-records.js';
@@ -11,5 +12,7 @@ export const GET: RequestHandler = ({ params }) => {
 	if (!Number.isInteger(id) || id <= 0) error(400, { message: 'invalid deploy id' });
 	const row = deployLog(id);
 	if (!row) error(404, { message: 'deploy not found' });
-	return json({ log: row.log.length > LOG_TAIL ? row.log.slice(-LOG_TAIL) : row.log });
+	return json({
+		log: row.log.length > LOG_TAIL ? row.log.slice(-LOG_TAIL) : row.log
+	} satisfies Replies['log']);
 };

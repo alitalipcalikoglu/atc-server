@@ -1,5 +1,7 @@
 // The search, the terminal and the file manager, opened from the menu or from anything that names a folder.
 // A window's code and data are fetched before it appears, so it opens at its final size.
+import type { Replies } from '#lib/api-replies.js';
+import { getJson, ReplyError } from '#lib/get-json.js';
 import { track } from '#lib/loading.svelte.js';
 import { href } from '#lib/href.js';
 import type { TerminalList } from '#lib/terminal-list.js';
@@ -10,14 +12,16 @@ import type { FileListData } from '#lib/server/host/files-view.js';
 
 /** What a tool needs from the server; without a valid sign-in the sign-in page leads back to it. */
 async function read<T>(url: string, back: string): Promise<T> {
-	const res = await fetch(url);
-	if (res.status === 401 || res.status === 403) location.assign(href(back));
-	if (!res.ok) throw new Error(String(res.status));
-	return (await res.json()) as T;
+	try {
+		return await getJson<T>(url, { quiet: true });
+	} catch (e) {
+		if (e instanceof ReplyError && [401, 403].includes(e.status)) location.assign(href(back));
+		throw e;
+	}
 }
 
 export const terminalList = (): Promise<TerminalList> =>
-	read<TerminalList>('/api/terminal/sessions', '/terminal');
+	read<Replies['terminal/sessions']>('/api/terminal/sessions', '/terminal');
 
 class ToolWindows {
 	terminal = $state.raw<{

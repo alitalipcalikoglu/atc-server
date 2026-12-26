@@ -5,7 +5,8 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { REFRESH, bustCaches, type RefreshScope } from '#lib/refresh.js';
+	import { bustCaches } from '#lib/bust-caches.js';
+	import { REFRESH, type RefreshScope } from '#lib/refresh.js';
 
 	let {
 		reason,

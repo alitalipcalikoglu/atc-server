@@ -1,12 +1,11 @@
 <script lang="ts">
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { guardUnsaved } from '#lib/unsaved.js';
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import FormError from '#lib/components/app/FormError.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -18,7 +17,6 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import Notice from '#lib/components/app/Notice.svelte';
-	import Muted from '#lib/components/app/Muted.svelte';
 
 	let {
 		text,
@@ -77,20 +75,16 @@
 				/>
 			{/if}
 		</div>
-		<div class="flex min-w-0 flex-col gap-1.5">
-			<Label for="app-env">{m.apps_env_label()}</Label>
-			<Textarea
-				id="app-env"
-				name="env"
-				rows={12}
-				spellcheck={false}
-				autocapitalize="off"
-				class="font-mono"
-				aria-invalid={send.error ? true : undefined}
-				bind:value
-			/>
-			<Muted>{m.apps_env_help()}</Muted>
-		</div>
+		<TextareaField
+			id="app-env"
+			name="env"
+			rows={12}
+			mono
+			plain
+			label={m.apps_env_label()}
+			help={m.apps_env_help()}
+			bind:value
+		/>
 		{#if loader.length}
 			<Notice tone="warn" title={m.apps_env_loader_title()} testid="env-loader">
 				{m.apps_env_loader({ keys: loader.join(', ') })}

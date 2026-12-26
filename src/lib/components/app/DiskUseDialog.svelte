@@ -1,5 +1,7 @@
 <script lang="ts">
 	// What takes the main disk, biggest first, each with the page that cleans it. Measured on opening.
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { untrack } from 'svelte';
 	import DiskUsage from '#lib/components/app/DiskUsage.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -10,7 +12,6 @@
 	import { DISK_PAGES, type DiskPart, type DiskUse } from '#lib/disk-use.js';
 	import { formatBytes } from '#lib/format.js';
 	import { href } from '#lib/href.js';
-	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let { open = $bindable(false) }: { open?: boolean } = $props();
@@ -35,9 +36,7 @@
 	async function load(): Promise<void> {
 		failed = false;
 		try {
-			const res = await track(fetch('/api/disk-use'));
-			if (!res.ok) throw new Error(String(res.status));
-			use = (await res.json()) as DiskUse;
+			use = await getJson<Replies['disk-use']>('/api/disk-use');
 		} catch {
 			// what an earlier look showed stays
 			failed = use === null;

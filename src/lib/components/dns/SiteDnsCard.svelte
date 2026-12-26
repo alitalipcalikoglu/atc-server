@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson, ReplyError } from '#lib/get-json.js';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Access tab of a site: what each of its domains points at at the DNS provider, compared with this
@@ -16,7 +18,6 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { Latest } from '#lib/latest.js';
-	import { track } from '#lib/loading.svelte.js';
 	import { href } from '#lib/href.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { DomainDns, DomainDnsState, SiteDns } from '#lib/server/dns/records.js';
@@ -39,15 +40,15 @@
 	const asked = new Latest();
 	async function load(id: string): Promise<void> {
 		const got = await asked
-			.run(async (signal): Promise<SiteDns> => {
-				const res = await track(fetch(`/api/sites/${encodeURIComponent(id)}/dns`, { signal }));
-				return res.ok
-					? ((await res.json()) as SiteDns)
-					: { kind: 'error', error: m.sitedns_error_status({ status: res.status }) };
-			})
-			// no answer at all (the connection): said in the card, not left as an unhandled error
-			.catch((): { value: SiteDns } => ({
-				value: { kind: 'error', error: m.sitedns_error_status({ status: 0 }) }
+			.run((signal) =>
+				getJson<Replies['sites/dns']>(`/api/sites/${encodeURIComponent(id)}/dns`, { signal })
+			)
+			// said in the card, not left as an unhandled error; no answer at all is status 0
+			.catch((e: unknown): { value: SiteDns } => ({
+				value: {
+					kind: 'error',
+					error: m.sitedns_error_status({ status: e instanceof ReplyError ? e.status : 0 })
+				}
 			}));
 		if (got) dns = got.value;
 	}

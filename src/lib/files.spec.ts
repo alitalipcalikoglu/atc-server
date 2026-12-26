@@ -8,7 +8,6 @@ import {
 	joinPath,
 	normalizePath,
 	parentPath,
-	parseOctal,
 	sortEntries,
 	uploadHref,
 	breadcrumbsFrom,
@@ -51,12 +50,6 @@ describe('file manager modes and archives', () => {
 		expect(formatMode(0o4755)).toBe('rwsr-xr-x');
 		expect(formatMode(0o1777)).toBe('rwxrwxrwt');
 		expect(formatMode(0o1666)).toBe('rw-rw-rwT');
-	});
-	it('parses octal modes strictly', () => {
-		expect(parseOctal('755')).toBe(0o755);
-		expect(parseOctal('0644')).toBe(0o644);
-		expect(parseOctal('789')).toBeNull();
-		expect(parseOctal('75')).toBeNull();
 	});
 	it('recognises archives', () => {
 		expect(archiveKind('a.ZIP')).toBe('zip');

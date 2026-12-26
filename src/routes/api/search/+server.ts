@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -10,5 +11,5 @@ const query = z.string().max(200).default('');
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	const q = query.safeParse(event.url.searchParams.get('q') ?? undefined);
-	return json({ items: await searchFound(q.success ? q.data : '') });
+	return json({ items: await searchFound(q.success ? q.data : '') } satisfies Replies['search']);
 };

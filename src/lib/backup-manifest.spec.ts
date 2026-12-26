@@ -5,11 +5,12 @@ import {
 	manifestFile,
 	manifestFor,
 	manifestParts,
-	manifestText,
-	partsInManifest
+	manifestText
 } from './backup-manifest.js';
 
 const id = (c: string) => c.repeat(64);
+const partsInManifest = (...asked: Parameters<typeof manifestParts>) =>
+	manifestParts(...asked)?.found ?? null;
 
 describe('the list of a backup', () => {
 	it('names the parts of its own file snapshot only', () => {

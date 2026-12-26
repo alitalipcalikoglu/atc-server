@@ -1,7 +1,8 @@
 <script lang="ts">
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { goto } from '$app/navigation';
 	import { Latest } from '#lib/latest.js';
-	import { track } from '#lib/loading.svelte.js';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
@@ -46,13 +47,10 @@
 	$effect(() => {
 		if (active?.kind !== 'edit' || data.networks || networks) return;
 		void networksAsked
-			.run(async (signal) => {
-				const res = await track(fetch('/api/docker/networks', { signal }));
-				return res.ok ? ((await res.json()) as { networks: string[] }).networks : null;
-			})
+			.run((signal) => getJson<Replies['docker/networks']>('/api/docker/networks', { signal }))
 			.then(
 				(got) => {
-					if (got?.value) networks = got.value;
+					if (got) networks = got.value.networks;
 				},
 				() => undefined
 			);

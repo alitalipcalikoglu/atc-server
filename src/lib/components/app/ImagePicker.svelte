@@ -2,13 +2,14 @@
 	// Image name with a Docker Hub search beside it: Enter or "İmaj bul" lists the hits under the
 	// field, a picked hit fills the field and loads its tags into a version picker. `value` is the
 	// reference to use (name:tag when a version is picked, the typed text otherwise).
+	import type { HubTag } from '#lib/docker.js';
 	import { untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import ImageSearchList from '#lib/components/app/ImageSearchList.svelte';
-	import { fetchImageTags, type HubTag } from '#lib/docker-requests.js';
+	import { fetchImageTags } from '#lib/docker-requests.js';
 	import { imageRef } from '#lib/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';

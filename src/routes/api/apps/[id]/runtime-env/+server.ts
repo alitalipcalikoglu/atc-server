@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
@@ -13,7 +14,7 @@ export const GET: RequestHandler = async (event) => {
 	const row = getApp(event.params.id);
 	if (!row) error(404, 'unknown app');
 	try {
-		return json({ processes: await appRuntimeEnv(row) });
+		return json({ processes: await appRuntimeEnv(row) } satisfies Replies['apps/runtime-env']);
 	} catch (e) {
 		log.warn({ app: row.id, err: errMessage(e) }, 'runtime env');
 		agentFailure(e, 'the environment could not be read');

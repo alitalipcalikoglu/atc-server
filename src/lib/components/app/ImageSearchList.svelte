@@ -1,6 +1,7 @@
 <script lang="ts">
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { Latest } from '#lib/latest.js';
-	import { track } from '#lib/loading.svelte.js';
 	// Docker Hub hits for a search an ImageSearchField asks for (Enter in the field or "İmaj bul"):
 	// the repository part only, a tag stays local; a hit fills the field.
 	import StarIcon from '@lucide/svelte/icons/star';
@@ -48,11 +49,11 @@
 		searching = true;
 		failed = false;
 		try {
-			const got = await asked.run(async (signal) => {
-				const res = await track(fetch(`/api/docker/search?q=${encodeURIComponent(q)}`, { signal }));
-				if (!res.ok) throw new Error(String(res.status));
-				return (await res.json()) as { images: ImageHit[] };
-			});
+			const got = await asked.run((signal) =>
+				getJson<Replies['docker/search']>(`/api/docker/search?q=${encodeURIComponent(q)}`, {
+					signal
+				})
+			);
 			if (!got || q !== query) return;
 			hits = got.value.images;
 			lastTerm = q;

@@ -76,15 +76,6 @@ export function manifestText(
 	return text;
 }
 
-/** The ids of `all` a manifest names as parts of the backup of `filesId`; null when it names another. */
-export function partsInManifest(
-	text: string,
-	filesId: string,
-	all: readonly { id: string; original?: string }[]
-): Set<string> | null {
-	return manifestParts(text, filesId, all)?.found ?? null;
-}
-
 /**
  * The parts a list names, split into those `all` holds and how many it does not (gone, or past the
  * end of a list that was cut); null for a list of another backup or not a list.

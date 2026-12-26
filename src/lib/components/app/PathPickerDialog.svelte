@@ -1,6 +1,8 @@
 <script lang="ts">
 	// Picks a path on any disk: first the disk (skipped while the server has only its own), then a
 	// folder on it, names only.
+	import type { PickerEntry, Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import { untrack } from 'svelte';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
@@ -13,11 +15,9 @@
 	import { breadcrumbsFrom, type Place } from '#lib/files.js';
 	import { formatBytes } from '#lib/format.js';
 	import { Latest } from '#lib/latest.js';
-	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 
-	type Entry = { name: string; path: string; type: 'dir' | 'file' };
 	let {
 		open = $bindable(false),
 		title,
@@ -43,7 +43,7 @@
 	/** The chosen disk; null while the disks are listed. */
 	let place = $state.raw<Place | null>(null);
 	let dir = $state('/');
-	let entries = $state<Entry[]>([]);
+	let entries = $state<PickerEntry[]>([]);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -53,18 +53,16 @@
 		loading = true;
 		error = null;
 		try {
-			const got = await listing.run(async (signal) => {
-				const res = await track(
-					fetch(`/api/files/list?path=${encodeURIComponent(path)}`, { signal })
-				);
-				if (!res.ok) throw new Error(m.path_picker_error());
-				return (await res.json()) as { path: string; entries: Entry[] };
-			});
+			const got = await listing.run((signal) =>
+				getJson<Replies['files/list']>(`/api/files/list?path=${encodeURIComponent(path)}`, {
+					signal
+				})
+			);
 			if (!got) return;
 			dir = got.value.path;
 			entries = dirsOnly ? got.value.entries.filter((e) => e.type === 'dir') : got.value.entries;
-		} catch (e) {
-			error = e instanceof Error ? e.message : m.path_picker_error();
+		} catch {
+			error = m.path_picker_error();
 			entries = [];
 		} finally {
 			if (!listing.busy) loading = false;
@@ -78,12 +76,10 @@
 		error = null;
 		loading = true;
 		try {
-			const res = await track(fetch('/api/files/places'));
-			if (!res.ok) throw new Error(m.path_picker_error());
-			places = ((await res.json()) as { places: Place[] }).places;
+			places = (await getJson<Replies['files/places']>('/api/files/places')).places;
 			if (places.length === 1) choose(places[0], start);
-		} catch (e) {
-			error = e instanceof Error ? e.message : m.path_picker_error();
+		} catch {
+			error = m.path_picker_error();
 		} finally {
 			if (!place) loading = false;
 		}
@@ -108,7 +104,7 @@
 	}
 </script>
 
-{#snippet entry(e: Entry)}
+{#snippet entry(e: PickerEntry)}
 	<button
 		type="button"
 		class="tap flex w-full items-center gap-2 px-1 text-left font-mono text-sm break-all hover:bg-muted"
@@ -173,8 +169,8 @@
 					label={m.path_picker_list()}
 					testid="path-picker-list"
 					items={entries}
-					rowKey={(e: Entry) => e.path}
-					row={(e: Entry) => ({ 'data-testid': 'path-picker-entry', 'data-type': e.type })}
+					rowKey={(e: PickerEntry) => e.path}
+					row={(e: PickerEntry) => ({ 'data-testid': 'path-picker-entry', 'data-type': e.type })}
 					columns={[{ label: m.files_col_name(), main: true, cell: entry }]}
 				/>
 			{/if}

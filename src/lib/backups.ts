@@ -1,6 +1,5 @@
 // Pure helpers for the Backups page: tabs, cron presets, retention summary, the repository
 // password generator, snapshot/run classification and the "needs attention" rule of the home page.
-import { fetchLog, type FetchedLog } from '#lib/fetch-log.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 import { matchesQuery } from '#lib/filter.js';
@@ -281,10 +280,6 @@ export type ActiveBackup =
 	| { kind: 'dropRestore'; steps: string[] };
 
 export { pageOf } from '#lib/paging.js';
-
-/** The log of a run (GET /api/backups/runs/:id/log), or why it did not come. */
-export const fetchRunLog = (runId: number): Promise<FetchedLog> =>
-	fetchLog(`/api/backups/runs/${runId}/log`);
 
 /** Longest stop of an app or a stack while a backup copies it. */
 export const PAUSE_LIMIT_MINUTES = 10;

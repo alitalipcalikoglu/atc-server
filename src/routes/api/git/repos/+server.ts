@@ -1,4 +1,5 @@
 // GET /api/git/repos?account=<id>[&force=1]: the repositories an account can see (cached 60 s).
+import type { Replies } from '#lib/api-replies.js';
 import { json, error, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -25,7 +26,7 @@ export const GET: RequestHandler = async (event) => {
 				description: r.description,
 				pushedAt: r.pushedAt
 			}))
-		});
+		} satisfies Replies['git/repos']);
 	} catch (e) {
 		return json({ error: gitMessage(e) }, { status: 502 });
 	}

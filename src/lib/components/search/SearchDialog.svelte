@@ -2,6 +2,8 @@
 	// Search over the whole panel (Ctrl+K): pages and tabs at once, then the sites, apps, containers
 	// and databases the server finds for the text (a few of each, however many there are). No cmdk:
 	// it writes inline styles the CSP forbids.
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -43,10 +45,12 @@
 		const text = query.trim();
 		const stop = new AbortController();
 		const ask = () =>
-			fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: stop.signal })
-				.then(async (res) => {
-					if (!res.ok) throw new Error(String(res.status));
-					found = ((await res.json()) as { items: SearchItem[] }).items;
+			getJson<Replies['search']>(`/api/search?q=${encodeURIComponent(text)}`, {
+				signal: stop.signal,
+				quiet: true
+			})
+				.then(({ items }) => {
+					found = items;
 					failed = false;
 				})
 				.catch(() => {

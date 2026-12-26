@@ -71,8 +71,5 @@
 	description={m.sites_deploy_confirm_desc()}
 	action={act('deploy')}
 	submitLabel={m.sites_deploy_confirm()}
-	onsuccess={(data: Record<string, unknown>) => {
-		confirming = false;
-		onjob(String(data.jobId));
-	}}
+	onjob={(id: string) => onjob(id)}
 />

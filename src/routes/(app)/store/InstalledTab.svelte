@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobIdOf } from '#lib/job-id.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Store › Installed: the stacks made from templates, their state, site and template updates.
 	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
@@ -52,7 +53,7 @@
 	};
 	const follow = (title: string) => (data: Record<string, unknown>) => {
 		jobTitle = title;
-		jobId = typeof data.jobId === 'string' ? data.jobId : null;
+		jobId = jobIdOf(data);
 	};
 
 	const stateBadge = {

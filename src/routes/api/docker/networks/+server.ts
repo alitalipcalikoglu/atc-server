@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { networkNames } from '#lib/server/docker/docker.js';
@@ -12,7 +13,7 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	try {
-		return json({ networks: await networkNames() });
+		return json({ networks: await networkNames() } satisfies Replies['docker/networks']);
 	} catch (e) {
 		agentFailure(e);
 	}

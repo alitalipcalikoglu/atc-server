@@ -1,6 +1,8 @@
 <script lang="ts">
 	// The version of an engine's official image, as a list read from Docker Hub when the field
 	// appears or the engine changes.
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { untrack } from 'svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { engineDefaultVersion, engineRepo, type Engine } from '#lib/databases.js';
@@ -34,10 +36,10 @@
 			versions = [first];
 			version = first;
 		});
-		void fetch(`/api/databases/versions?engine=${of}`)
-			.then(async (res) => {
-				if (!res.ok) throw new Error(String(res.status));
-				const data = (await res.json()) as { versions: string[]; default: string };
+		void getJson<Replies['databases/versions']>(`/api/databases/versions?engine=${of}`, {
+			quiet: true
+		})
+			.then((data) => {
 				if (stale) return;
 				const list = data.versions.length > 0 ? data.versions : [data.default];
 				const want = initial ?? data.default;

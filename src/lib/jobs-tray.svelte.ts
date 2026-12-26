@@ -1,6 +1,9 @@
 // Client state of the background-job tray: the job list from `/api/jobs`, refreshed quietly (no
 // global loader) when a job dialog opens or ends and every few seconds while something runs.
 // It is also what tells the page that a job ended, whether its window is open or not.
+import type { Replies } from '#lib/api-replies.js';
+import { getJson } from '#lib/get-json.js';
+import { jobIdOf } from '#lib/job-id.js';
 import { live } from '#lib/live.svelte.js';
 import { endedJobs, type JobSummary } from '#lib/jobs.js';
 import { track } from '#lib/loading.svelte.js';
@@ -45,9 +48,7 @@ export const jobsTray = {
 	async refresh(): Promise<void> {
 		const turn = ++asked;
 		try {
-			const res = await fetch('/api/jobs', { headers: { accept: 'application/json' } });
-			if (!res.ok) return;
-			const next = ((await res.json()) as { jobs: JobSummary[] }).jobs;
+			const { jobs: next } = await getJson<Replies['jobs']>('/api/jobs', { quiet: true });
 			if (turn < applied) return;
 			applied = turn;
 			const ended = loaded ? endedJobs(jobs, next) : [];
@@ -65,7 +66,8 @@ export const jobsTray = {
  * it shows its progress and can be stopped. True when it did.
  */
 export function followJob(data: Record<string, unknown> | undefined): boolean {
-	if (data?.inTray !== true || typeof data.jobId !== 'string') return false;
-	jobsTray.show(data.jobId);
+	const id = data?.inTray === true ? jobIdOf(data) : null;
+	if (!id) return false;
+	jobsTray.show(id);
 	return true;
 }

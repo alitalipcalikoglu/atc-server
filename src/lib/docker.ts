@@ -7,12 +7,6 @@ export const IMAGE_REF = /^[a-z0-9][A-Za-z0-9_.:/@-]{0,199}$/;
 /** A Docker Hub repository: no registry host, no tag, no digest ("nginx", "nginx/unit"). */
 export const HUB_REPO = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)?$/;
 
-/** The Hub repository a typed reference searches for, or null for registry paths and tags alone. */
-export function hubRepo(ref: string): string | null {
-	const repo = ref.trim().split('@')[0]?.split(':')[0] ?? '';
-	return repo.length >= 2 && !repo.includes('.') && HUB_REPO.test(repo) ? repo : null;
-}
-
 export const imageRef = (name: string, tag: string): string => (tag ? `${name}:${tag}` : name);
 
 export const PRUNE_KINDS = [
@@ -327,10 +321,6 @@ export function imageInUse(
 	);
 }
 
-/** Environment variable names only: values can hold secrets and never reach the page. */
-export const envNames = (env: readonly string[]): string[] =>
-	env.map((e) => e.slice(0, Math.max(e.indexOf('='), 0) || e.length));
-
 export type PruneImpact = {
 	images: { count: number; bytes: number };
 	unusedImages: { count: number; bytes: number };
@@ -391,3 +381,8 @@ export const suggestsKeepRunning = (status: {
 }): boolean => status.running && status.keepsRunning === false && status.swarm !== true;
 /** The line of `/etc/docker/daemon.json` that keeps them running. */
 export const KEEP_RUNNING_SETTING = '"live-restore": true';
+
+/** A version of an image, as its registry lists it. */
+export type HubTag = { name: string; updatedAt: string | null };
+/** A named volume the pickers offer. */
+export type VolumeOption = { name: string; driver: string; inUse: boolean };

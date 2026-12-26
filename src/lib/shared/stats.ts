@@ -50,12 +50,12 @@ export function statsToPoint(s: Stats): MetricPoint {
 
 /** Appends a live sample to a 1 h window: drops older points and ignores samples that are not newer. */
 export function appendLive(
-	points: MetricPoint[],
+	points: readonly MetricPoint[],
 	next: MetricPoint,
 	windowMs: number
 ): MetricPoint[] {
 	const last = points.at(-1);
-	if (last && Date.parse(next.at) <= Date.parse(last.at)) return points;
+	if (last && Date.parse(next.at) <= Date.parse(last.at)) return [...points];
 	const from = Date.parse(next.at) - windowMs;
 	return [...points, next].filter((p) => Date.parse(p.at) >= from);
 }

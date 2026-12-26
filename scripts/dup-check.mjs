@@ -779,6 +779,7 @@ export function checkLongFiles(files, reasons = LONG_FILES, limit = LONG_LIMIT) 
 export function checkDangerDirect(path, text) {
 	if (!path.endsWith('.svelte')) return [];
 	const out = [];
+	const lines = text.split('\n');
 	for (const m of text.matchAll(/<DangerIconButton(?=[\s>/])/g)) {
 		const tag = tagAt(text, m.index);
 		const at = tag.indexOf('onclick={');
@@ -786,6 +787,8 @@ export function checkDangerDirect(path, text) {
 		const handler = tag.slice(at + 'onclick='.length);
 		// `() => (state = …)` or `() => { state = …; }` with nothing called
 		if (/^\{\s*\(\)\s*=>\s*[({]\s*[\w.]+\s*=(?!=)/.test(handler)) continue;
+		// a dialog of its own hands the question to the page that opened it, and says so
+		if (allowed(lines, text.slice(0, m.index).split('\n').length - 1, 'danger-direct')) continue;
 		const line = text.slice(0, m.index + at).split('\n').length;
 		out.push({
 			path,
@@ -1255,11 +1258,17 @@ function loadsOf(path, text, files) {
  * hear of a change is told through a hook. Named once for each knot.
  *
  * agent-imports: the agent takes from the panel only what is in `src/lib/shared`.
+ *
+ * server-imports: `src/lib/*.ts` is read by the server and by the pages, so what the server loads of
+ * it, over however many files, holds no state of a page (`*.svelte.ts`) and no component: such state
+ * is one for all requests there (quality review 2026-12-26). What a page asks of the panel goes to a
+ * file only pages load. `datetime-prefs` is the server's setting, filled there on purpose.
  */
 export function checkLoads(files) {
 	const out = [];
 	const own = [...files.keys()].filter(
-		(p) => /^(src\/lib|agent\/src)\/.*\.ts$/.test(p) && !/\.(spec|test|perf|d)\.ts$/.test(p)
+		(p) =>
+			/^(src\/(lib|routes)|agent\/src)\/.*\.ts$/.test(p) && !/\.(spec|test|perf|d)\.ts$/.test(p)
 	);
 	const loads = new Map(own.map((p) => [p, loadsOf(p, files.get(p), files)]));
 	for (const [path, list] of loads)
@@ -1272,6 +1281,28 @@ export function checkLoads(files) {
 						rule: 'agent-imports',
 						message: `the agent loads ${l.file}: only src/lib/shared is for both`
 					});
+	const ofPages = (p) => /\.svelte(\.ts)?$/.test(p) && p !== 'src/lib/datetime-prefs.svelte.ts';
+	for (const path of own) {
+		if (!/^src\/lib\/server\/|\/\+(page|layout)\.server\.ts$|\/\+server\.ts$/.test(path)) continue;
+		const seen = new Set();
+		const reach = (p, first, way) => {
+			for (const l of loads.get(p) ?? []) {
+				const line = first ?? l.line;
+				// what another server file loads is said there
+				if (l.file.startsWith('src/lib/server/') || seen.has(l.file)) continue;
+				seen.add(l.file);
+				if (ofPages(l.file))
+					out.push({
+						path,
+						line,
+						rule: 'server-imports',
+						message: `the server loads state of a page: ${[...way, l.file].join(' > ')}`
+					});
+				else reach(l.file, line, [...way, l.file]);
+			}
+		};
+		reach(path, null, []);
+	}
 	const state = new Map();
 	const way = [];
 	const visit = (p) => {

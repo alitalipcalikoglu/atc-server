@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from '#lib/toast.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -7,22 +6,13 @@
 	import ForgetField from '#lib/components/app/ForgetField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
-	import TextField from '#lib/components/app/TextField.svelte';
 	import { act } from '#lib/action-url.js';
-	import {
-		ENGINE_IDS,
-		imageVersion,
-		ENGINES,
-		type ActiveDatabase,
-		type ConnectionInfo,
-		type Engine
-	} from '#lib/databases.js';
+	import { imageVersion, type ActiveDatabase, type ConnectionInfo } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import DatabaseCreateDialog from './DatabaseCreateDialog.svelte';
 	import ConnectionPanel from './ConnectionPanel.svelte';
 	import EngineVersionField from './EngineVersionField.svelte';
-	import SelectField from '#lib/components/app/SelectField.svelte';
 	import { href } from '#lib/href.js';
-	import SwitchRow from '#lib/components/app/SwitchRow.svelte';
 	import { dialogsOf } from '#lib/dialogs.js';
 
 	let { active = $bindable(null) }: { active: ActiveDatabase } = $props();
@@ -31,23 +21,6 @@
 		() => active,
 		() => (active = null)
 	);
-
-	// ---- create form ----
-	let name = $state('');
-	let engine = $state<Engine>('postgres');
-	let expose = $state(true);
-	let dbName = $state('');
-	let dbUser = $state('');
-	$effect(() => {
-		if (active?.kind !== 'create') return;
-		untrack(() => {
-			name = '';
-			engine = 'postgres';
-			expose = true;
-			dbName = '';
-			dbUser = '';
-		});
-	});
 
 	// ---- after creation: provision job, then the credentials once ----
 	type Created = { id: string; info: ConnectionInfo };
@@ -72,65 +45,14 @@
 </script>
 
 {#if active?.kind === 'create'}
-	<FormDialog
+	<DatabaseCreateDialog
 		bind:open={dialogs.create.open}
-		title={m.db_create_title()}
-		description={m.db_create_desc()}
-		action={act('create')}
-		submitLabel={m.db_create_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
-			created = { id: String(data.id), info: data.info as ConnectionInfo };
+		oncreated={(id: string, info: ConnectionInfo, job: string | null) => {
+			created = { id, info };
 			jobTitle = m.db_job_provision();
-			jobId = String(data.jobId);
+			jobId = job;
 		}}
-	>
-		{#snippet children(errors: Record<string, string>)}
-			<TextField
-				id="db-create-name"
-				name="name"
-				label={m.db_field_name()}
-				error={errors.name}
-				bind:value={name}
-				required
-			/>
-			<div class="grid min-w-0 gap-4 sm:grid-cols-2">
-				<SelectField
-					id="db-create-engine"
-					name="engine"
-					label={m.db_field_engine()}
-					options={ENGINE_IDS.map((id) => ({ value: id, label: ENGINES[id].label }))}
-					bind:value={() => engine, (v) => (engine = v)}
-					error={errors.engine}
-				/>
-				<EngineVersionField id="db-create-version" {engine} error={errors.version} />
-			</div>
-			{#if ENGINES[engine].hasUsers}
-				<TextField
-					id="db-create-dbname"
-					name="dbName"
-					label={m.db_field_dbname()}
-					help={m.db_field_ident_help()}
-					error={errors.dbName}
-					bind:value={dbName}
-				/>
-				<TextField
-					id="db-create-dbuser"
-					name="dbUser"
-					label={m.db_field_dbuser()}
-					help={m.db_field_ident_help()}
-					error={errors.dbUser}
-					bind:value={dbUser}
-				/>
-			{/if}
-			<SwitchRow
-				id="db-create-expose"
-				name="expose"
-				label={m.db_field_expose()}
-				description={m.db_field_expose_help()}
-				bind:checked={expose}
-			/>
-		{/snippet}
-	</FormDialog>
+	/>
 {:else if active && (active.kind === 'restart' || active.kind === 'start')}
 	{@const d = active.database}
 	{@const kind = active.kind}
@@ -186,9 +108,9 @@
 		action={act('upgrade')}
 		fields={{ id: d.id }}
 		submitLabel={m.docker_update_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_upgrade({ name: d.name });
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	/>
 {:else if active?.kind === 'version'}
@@ -201,9 +123,9 @@
 		action={act('version')}
 		fields={{ id: d.id }}
 		submitLabel={m.db_version_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_version({ name: d.name });
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}
@@ -227,9 +149,9 @@
 		action={act('rebuild')}
 		fields={{ id: d.id }}
 		submitLabel={again ? m.db_retry_submit() : m.db_rebuild_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_rebuild({ name: d.name });
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	/>
 {/if}

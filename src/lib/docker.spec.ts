@@ -4,7 +4,6 @@ import {
 	networksCombine,
 	suggestsKeepRunning,
 	toggleNetwork,
-	envNames,
 	formatPorts,
 	openToInternet,
 	imageInUse,
@@ -19,7 +18,7 @@ import {
 	containerForm,
 	splitEnv
 } from '#lib/docker.js';
-import { IMAGE_REF, hubRepo, imageRef } from '#lib/docker.js';
+import { IMAGE_REF, imageRef } from '#lib/docker.js';
 
 describe('docker helpers', () => {
 	it('maps engine states to tones and falls back to stopped', () => {
@@ -49,14 +48,6 @@ describe('docker helpers', () => {
 		expect(imageInUse(image, [{ image: 'postgres:18' }])).toBe(true);
 		expect(imageInUse(image, [{ image: 'aaaaaaaa' }])).toBe(true);
 		expect(imageInUse(image, [{ image: 'redis:8' }])).toBe(false);
-	});
-
-	it('keeps only environment variable names', () => {
-		expect(envNames(['POSTGRES_PASSWORD=secret', 'A=b=c', 'FLAG'])).toEqual([
-			'POSTGRES_PASSWORD',
-			'A',
-			'FLAG'
-		]);
 	});
 
 	it('accepts image references and rejects shell characters', () => {
@@ -124,13 +115,7 @@ describe('splitEnv', () => {
 		]);
 	});
 
-	it('tells a Docker Hub repository from a registry path or a bare tag', () => {
-		expect(hubRepo('nginx')).toBe('nginx');
-		expect(hubRepo('nginx:1.27')).toBe('nginx');
-		expect(hubRepo('nginx/unit@sha256:abc')).toBe('nginx/unit');
-		expect(hubRepo('ghcr.io/acme/app:1.0')).toBeNull();
-		expect(hubRepo('n')).toBeNull();
-		expect(hubRepo('Nginx')).toBeNull();
+	it('joins an image and a tag', () => {
 		expect(imageRef('redis', '7.4')).toBe('redis:7.4');
 		expect(imageRef('redis', '')).toBe('redis');
 	});

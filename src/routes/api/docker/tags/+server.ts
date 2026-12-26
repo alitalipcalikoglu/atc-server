@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = repo.safeParse(event.url.searchParams.get('image') ?? '');
 	if (!parsed.success) error(400, { message: 'invalid repository' });
 	try {
-		return json({ tags: await listImageTags(parsed.data) });
+		return json({ tags: await listImageTags(parsed.data) } satisfies Replies['docker/tags']);
 	} catch (e) {
 		agentFailure(e);
 	}

@@ -16,3 +16,17 @@ export const presetLabels: Record<TaskPreset, () => string> = {
 	monthly: m.tasks_preset_monthly,
 	custom: m.tasks_preset_custom
 };
+
+/** How a run ended, in words. */
+export const taskResultLabel = (r: { ok: boolean; code: number | null; result: string }): string =>
+	r.ok
+		? m.tasks_result_ok()
+		: r.result === 'unrecorded'
+			? m.tasks_result_unrecorded()
+			: r.result === 'timeout'
+				? m.tasks_result_timeout()
+				: r.result === 'signal'
+					? m.tasks_result_cut()
+					: r.code !== null
+						? m.tasks_result_code({ code: r.code })
+						: m.tasks_result_failed();

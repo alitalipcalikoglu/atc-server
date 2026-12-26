@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { track } from '#lib/loading.svelte.js';
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { invalidateAll } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { toast } from '#lib/toast.js';
@@ -55,8 +56,7 @@
 				pushState = 'off';
 				return;
 			}
-			const res = await track(fetch('/api/push'));
-			const body = (await res.json()) as { endpoints: string[] };
+			const body = await getJson<Replies['push']>('/api/push');
 			pushState = body.endpoints.includes(sub.endpoint) ? 'on' : 'off';
 		} catch {
 			pushState = 'off';

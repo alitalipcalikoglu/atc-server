@@ -1,5 +1,6 @@
 // A page of what can still be chosen to stop during a backup, for the add window as it is searched
 // and scrolled.
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -21,5 +22,11 @@ export const GET: RequestHandler = (event) => {
 	const parsed = query.safeParse(Object.fromEntries(event.url.searchParams));
 	if (!parsed.success) error(400, { message: 'invalid query' });
 	const { q, kind, offset } = parsed.data;
-	return json(pausePage(pauseChoices(), getPlan().pause, { q, kind: kind ?? null, offset }));
+	return json(
+		pausePage(pauseChoices(), getPlan().pause, {
+			q,
+			kind: kind ?? null,
+			offset
+		}) satisfies Replies['backups/pausable']
+	);
 };

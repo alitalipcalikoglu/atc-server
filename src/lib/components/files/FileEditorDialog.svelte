@@ -1,6 +1,8 @@
 <script lang="ts">
 	// The file editor in a window, over the list it was opened from: a text file to change and save,
 	// an image to look at, anything else to download. Closing with unsaved text asks first.
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { enhance } from '$app/forms';
 	import { onMount, tick, untrack } from 'svelte';
 	import { guardUnsaved } from '#lib/unsaved.js';
@@ -20,7 +22,6 @@
 	import { EDIT_MAX_BYTES, baseName, downloadHref } from '#lib/files.js';
 	import { formatBytes } from '#lib/format.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
-	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { EditFile } from '#lib/server/host/file-edit.js';
 
@@ -46,9 +47,8 @@
 	});
 	async function read(wanted: string): Promise<void> {
 		try {
-			const res = await track(fetch(`/api/files/read?path=${encodeURIComponent(wanted)}`));
-			if (!res.ok) throw new Error(String(res.status));
-			const got = (await res.json()) as EditFile;
+			const url = `/api/files/read?path=${encodeURIComponent(wanted)}`;
+			const got = await getJson<Replies['files/read']>(url);
 			if (path !== wanted) return;
 			content = saved = got.content;
 			mtime = got.mtime;

@@ -152,9 +152,9 @@
 		action={act('install')}
 		fields={{ version }}
 		submitLabel={m.apps_runtime_install_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			found = null;
-			onjob(String(data.jobId));
+			onjob(id);
 		}}
 	/>
 {/if}

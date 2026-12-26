@@ -502,6 +502,13 @@ describe('checkSource() unit cases', () => {
 		]);
 		assert.deepEqual(
 			rules([
+				'<!-- the page asks; dup-check: allow danger-direct -->',
+				'<DangerIconButton label={m.x()} onclick={() => onremove(k)} />'
+			]),
+			[]
+		);
+		assert.deepEqual(
+			rules([
 				'<DangerIconButton',
 				'  label={m.x()}',
 				'  onclick={() =>',
@@ -1115,6 +1122,24 @@ describe('the checks of the whole project', () => {
 		assert.deepEqual(
 			checkLoads(files).map((f) => [f.rule, f.line]),
 			[['agent-imports', 2]]
+		);
+	});
+
+	test('server-imports: the server loads no state of a page, over other files either', () => {
+		const files = new Map([
+			[
+				'src/lib/server/x.ts',
+				"import { a } from '#lib/a.js';\nimport { REFRESH } from '#lib/r.js';\n"
+			],
+			['src/lib/a.ts', "import { track } from '#lib/loading.svelte.js';\n"],
+			['src/lib/r.ts', "import type { T } from '#lib/loading.svelte.js';\n"],
+			['src/lib/loading.svelte.ts', ''],
+			['src/routes/p/+page.server.ts', "import { d } from '#lib/datetime-prefs.svelte.js';\n"],
+			['src/lib/datetime-prefs.svelte.ts', '']
+		]);
+		assert.deepEqual(
+			checkLoads(files).map((f) => [f.path, f.rule, f.line]),
+			[['src/lib/server/x.ts', 'server-imports', 1]]
 		);
 	});
 });

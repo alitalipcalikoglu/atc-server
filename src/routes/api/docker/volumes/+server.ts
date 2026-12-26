@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { error, json } from '@sveltejs/kit';
@@ -16,7 +17,7 @@ export const GET: RequestHandler = async (event) => {
 		const volumes = await listVolumes();
 		return json({
 			volumes: volumes.map((v) => ({ name: v.name, driver: v.driver, inUse: v.inUse }))
-		});
+		} satisfies Replies['docker/volumes']);
 	} catch (e) {
 		agentFailure(e);
 	}

@@ -1,8 +1,7 @@
 <script lang="ts">
 	// The address of a store app: its domain, HTTPS, and pointing the domain here with a DNS
 	// provider. The same fields when it is installed and when it gets its address later.
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
+	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -42,10 +41,13 @@
 	{error}
 >
 	{#snippet action()}
-		<div class="flex shrink-0 items-center gap-2">
-			<Checkbox id="store-https" name="https" value="on" checked={https || httpsRequired} />
-			<Label for="store-https">{m.store_https()}</Label>
-		</div>
+		<CheckboxField
+			id="store-https"
+			name="https"
+			value="on"
+			label={m.store_https()}
+			checked={https || httpsRequired}
+		/>
 	{/snippet}
 </TextField>
 {#if dnsReady}

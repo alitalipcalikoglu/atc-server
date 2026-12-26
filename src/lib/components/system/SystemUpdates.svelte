@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobIdOf } from '#lib/job-id.js';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import { everyVisible } from '#lib/visible.js';
@@ -92,12 +93,12 @@
 
 	function onUpgrade(data: Record<string, unknown>): void {
 		refresh.error = null;
-		jobId = String(data.jobId);
+		jobId = jobIdOf(data);
 	}
 	function onRefused(error: string, data: Record<string, unknown> | undefined): void {
 		refresh.error = error;
 		// another upgrade is already running: follow it
-		if (typeof data?.jobId === 'string') jobId = data.jobId;
+		jobId = jobIdOf(data) ?? jobId;
 	}
 
 	// After a reboot request: reload once a panel answers that started after the request.

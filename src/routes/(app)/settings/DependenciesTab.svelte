@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobIdOf } from '#lib/job-id.js';
 	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import { untrack } from 'svelte';
@@ -129,7 +130,7 @@
 					confirmLabel={m.deps_upgrade_submit()}
 					done={(data: Record<string, unknown>) => {
 						jobTitle = m.deps_job_title_for({ name: dependencyLabel(d, page.data.appName) });
-						jobId = String(data.jobId);
+						jobId = jobIdOf(data);
 					}}
 				/>
 			{:else if d.source === 'panel' && newer}

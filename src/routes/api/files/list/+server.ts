@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -15,10 +16,10 @@ export const GET: RequestHandler = async (event) => {
 		const { entries } = await agent.call('fs.list', { path, hidden: false });
 		return json({
 			path,
-			entries: entries
-				.filter((e) => e.type === 'dir' || e.type === 'file')
-				.map((e) => ({ name: e.name, path: e.path, type: e.type }))
-		});
+			entries: entries.flatMap(({ name, path, type }) =>
+				type === 'dir' || type === 'file' ? [{ name, path, type }] : []
+			)
+		} satisfies Replies['files/list']);
 	} catch (e) {
 		// a busy or stopped agent is not "no such folder" (audit 2026-12-23)
 		agentFailure(e);

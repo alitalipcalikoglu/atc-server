@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Installs one store template: its questions, the stack name and an optional site domain; then
 	// the job log, then the notes and the generated passwords, shown once.
+	import { jobIdOf } from '#lib/job-id.js';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -64,7 +65,7 @@
 	const shown = $derived(item);
 
 	const done = (data: Record<string, unknown>): void => {
-		const r = data as Partial<Result> & { jobId?: string };
+		const r = data as Partial<Result>;
 		showDnsResult(data.dns);
 		result = {
 			name: shown?.name ?? '',
@@ -75,7 +76,7 @@
 		};
 		item = null;
 		ok = null;
-		jobId = typeof r.jobId === 'string' ? r.jobId : null;
+		jobId = jobIdOf(data);
 	};
 </script>
 

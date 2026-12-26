@@ -1,10 +1,9 @@
 <script lang="ts">
+	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { archiveBase } from '#lib/shared/archive.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { toast } from '#lib/toast.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import SegmentedControl from '#lib/components/app/SegmentedControl.svelte';
 	import FolderField from '#lib/components/app/FolderField.svelte';
@@ -331,10 +330,11 @@
 				/>
 			</div>
 			{#if entry.type === 'dir'}
-				<div class="flex min-h-9 items-center gap-2">
-					<Checkbox id="files-perms-recursive" name="recursive" value="1" />
-					<Label for="files-perms-recursive">{m.files_perms_recursive()}</Label>
-				</div>
+				<CheckboxField
+					id="files-perms-recursive"
+					name="recursive"
+					label={m.files_perms_recursive()}
+				/>
 			{/if}
 		{/snippet}
 	</FormDialog>
@@ -348,7 +348,7 @@
 		action={act('extract')}
 		fields={{ archive: entry.path }}
 		submitLabel={m.files_extract_submit()}
-		onsuccess={(data: Data) => onjob('extract', String(data.jobId))}
+		onjob={(id: string) => onjob('extract', id)}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			<TextField
@@ -360,10 +360,7 @@
 				required
 				autofocus
 			/>
-			<div class="flex min-h-9 items-center gap-2">
-				<Checkbox id="files-extract-strip" name="stripTop" value="1" />
-				<Label for="files-extract-strip">{m.files_extract_strip()}</Label>
-			</div>
+			<CheckboxField id="files-extract-strip" name="stripTop" label={m.files_extract_strip()} />
 		{/snippet}
 	</FormDialog>
 {/if}
@@ -379,7 +376,7 @@
 		fields={{ dir, paths: JSON.stringify(selection.map((e) => e.path)), format: vals.format }}
 		submitLabel={m.files_compress_submit()}
 		disabled={selection.length === 0}
-		onsuccess={(data: Data) => onjob('compress', String(data.jobId))}
+		onjob={(id: string) => onjob('compress', id)}
 	>
 		{#snippet children(errors: Record<string, string>)}
 			{#if selection.length}

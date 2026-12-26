@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Where the files come from: a repository of a connected account, an address, or an archive. Every
 	// form that asks it renders this one (new app, the source cards of an app and of a site).
+	import type { Replies } from '#lib/api-replies.js';
 	import { untrack } from 'svelte';
 	import ComboboxField from '#lib/components/app/ComboboxField.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -101,7 +102,7 @@
 				const res = await track(
 					fetch(`/api/git/repos?account=${encodeURIComponent(accountId)}`, { signal })
 				);
-				const data = (await res.json()) as { repos?: RepoOption[]; error?: string };
+				const data = (await res.json()) as Partial<Replies['git/repos']> & { error?: string };
 				return { ok: res.ok, data };
 			});
 			if (!got) return;
@@ -136,7 +137,7 @@
 						{ signal }
 					)
 				);
-				const data = (await res.json()) as { branches?: BranchOption[]; error?: string };
+				const data = (await res.json()) as Partial<Replies['git/branches']> & { error?: string };
 				return { ok: res.ok, data };
 			});
 			if (!got) return;

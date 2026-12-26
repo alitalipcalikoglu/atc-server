@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TASK_HOME, TASK_USER, taskHome } from './tasks.js';
+import { TASK_HOME, TASK_USER, taskFirstUser, taskHome } from './tasks.js';
 
 describe('taskHome', () => {
 	// regression: `/home/<name>` was assumed, so a task of a user whose home is elsewhere (an app user,
@@ -13,5 +13,14 @@ describe('taskHome', () => {
 	it('names the folder of the task user before it is made, and none for an unknown user', () => {
 		expect(taskHome(TASK_USER, {})).toBe(TASK_HOME);
 		expect(taskHome('gone', {})).toBe('');
+	});
+});
+
+describe('taskFirstUser', () => {
+	it('offers the user without rights first, and root only when there is nobody else', () => {
+		expect(taskFirstUser(['root', 'deploy', TASK_USER])).toBe(TASK_USER);
+		expect(taskFirstUser(['root', 'deploy'])).toBe('deploy');
+		expect(taskFirstUser(['root'])).toBe('root');
+		expect(taskFirstUser([])).toBe('root');
 	});
 });

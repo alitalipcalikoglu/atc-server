@@ -90,5 +90,5 @@
 		: m.restore_all_confirm_new()}
 	action={act('placeAll')}
 	submitLabel={m.restore_all_title()}
-	onsuccess={(d: Record<string, unknown>) => onjob(String(d.jobId))}
+	onjob={(id: string) => onjob(id)}
 />

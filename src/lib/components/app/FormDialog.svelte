@@ -7,6 +7,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
+	import { jobIdOf } from '#lib/job-id.js';
 	import type { DialogSize } from '#lib/dialog-size.js';
 
 	type Data = Record<string, unknown>;
@@ -23,6 +24,7 @@
 		keepOpen = false,
 		cancelLabel = m.action_cancel(),
 		onsuccess,
+		onjob,
 		children,
 		extraActions,
 		size = 'sm'
@@ -48,6 +50,8 @@
 		cancelLabel?: string;
 		/** Called with the action data after the page data was refreshed. */
 		onsuccess?: (data: Data) => void;
+		/** Called with the job the action started; not at all when it started none. */
+		onjob?: (jobId: string, data: Data) => void;
 		/** The form fields; receives the field errors of the last failed submit. */
 		children?: Snippet<[Record<string, string>]>;
 	} = $props();
@@ -55,8 +59,10 @@
 	// the dialog stays open, its button turning, until the page shows the result: a deleted row is
 	// gone and a new one is there when it closes. An answer that started a job hands over at once:
 	// the job's own window is the feedback, the page refresh goes on under it
-	const startedJob = (data: Data) => typeof data.jobId === 'string' && data.jobId !== '';
+	const startedJob = (data: Data) => jobIdOf(data) !== null;
 	const finish = (data: Data) => {
+		const job = jobIdOf(data);
+		if (job) onjob?.(job, data);
 		onsuccess?.(data);
 		if (!keepOpen) open = false;
 	};

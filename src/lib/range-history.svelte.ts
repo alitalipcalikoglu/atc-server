@@ -1,18 +1,18 @@
 // The measurements of one time range of a chart, fetched when the range is chosen. What is shown
 // stays until the next answer is there, so nothing disappears or moves while it loads.
+import { getJson } from '#lib/get-json.js';
 import { Latest } from '#lib/latest.js';
-import { track } from '#lib/loading.svelte.js';
 import { HIDDEN_GRACE_MS } from '#lib/sse-client.svelte.js';
 import { whenVisible } from '#lib/visible.js';
 import type { MetricRow } from '#lib/components/app/MetricChart.svelte';
 
-type Answer = { points: MetricRow[]; percent?: number | null; unmeasuredMs?: number };
+type Answer<P> = { points: P[]; percent?: number | null; unmeasuredMs?: number };
 
-export class RangeHistory<R extends string> {
+export class RangeHistory<R extends string, P = MetricRow> {
 	/** The range the user chose: the buttons follow it at once. */
 	range = $state() as R;
 	/** What is on the screen, with the range it belongs to; null before the first answer. */
-	shown = $state.raw<(Answer & { range: R }) | null>(null);
+	shown = $state.raw<(Answer<P> & { range: R }) | null>(null);
 	loading = $state(false);
 	/** The last question got no answer; `shown` is still what came before it. */
 	failed = $state(false);
@@ -34,13 +34,11 @@ export class RangeHistory<R extends string> {
 		}
 		this.loading = true;
 		// another range or record chosen meanwhile: its own answer counts (`Latest`)
-		let got: { value: Answer } | null;
+		let got: { value: Answer<P> } | null;
 		try {
-			got = await this.#asked.run(async (signal) => {
-				const res = await track(fetch(`${source}?range=${range}`, { signal }));
-				if (!res.ok) throw new Error(String(res.status));
-				return (await res.json()) as Answer;
-			});
+			got = await this.#asked.run((signal) =>
+				getJson<Answer<P>>(`${source}?range=${range}`, { signal })
+			);
 		} catch {
 			// Not read is not "nothing measured": what is shown stays, and the card says that the
 			// range could not be read. It became an empty chart that said there was no data
@@ -65,6 +63,12 @@ export class RangeHistory<R extends string> {
 			() => void this.again(),
 			HIDDEN_GRACE_MS
 		);
+	}
+
+	/** A new measurement, joined to what is shown; the next answer has it too. */
+	add(range: R, join: (points: readonly P[]) => P[]): void {
+		if (this.shown && this.shown.range !== range) return;
+		this.shown = { ...this.shown, range, points: join(this.shown?.points ?? []) };
 	}
 
 	/** The same range once more: the card's refresh button, a tab that is looked at again. */

@@ -120,11 +120,6 @@ export function formatMode(mode: number): string {
 
 export const formatOctal = (mode: number): string => (mode & 0o7777).toString(8).padStart(3, '0');
 
-/** "755" or "0644" to a number; null when it is not a 3 to 4 digit octal. */
-export function parseOctal(text: string): number | null {
-	return /^[0-7]{3,4}$/.test(text.trim()) ? parseInt(text.trim(), 8) : null;
-}
-
 /** File name without its last extension ("notes.txt" -> "notes", ".env" stays). */
 export function stripExtension(name: string): string {
 	const i = name.lastIndexOf('.');

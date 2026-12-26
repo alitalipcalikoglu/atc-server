@@ -1,25 +1,24 @@
 // What the browser asks the panel about Docker: tags, volumes, a compose file.
+import type { Replies } from '#lib/api-replies.js';
+import type { ImageInfoResult } from '#lib/docker-image.js';
+import { getJson, ReplyError } from '#lib/get-json.js';
+import type { HubTag, VolumeOption } from '#lib/docker.js';
 import { track } from '#lib/loading.svelte.js';
 import * as m from '#lib/paraglide/messages.js';
 
-export type HubTag = { name: string; updatedAt: string | null };
 /** Null when the tags could not be fetched (offline, unknown repository). */
 export async function fetchImageTags(name: string): Promise<HubTag[] | null> {
 	try {
-		const res = await track(fetch(`/api/docker/tags?image=${encodeURIComponent(name)}`));
-		if (!res.ok) return null;
-		return ((await res.json()) as { tags: HubTag[] }).tags;
+		const url = `/api/docker/tags?image=${encodeURIComponent(name)}`;
+		return (await getJson<Replies['docker/tags']>(url)).tags;
 	} catch {
 		return null;
 	}
 }
 
-export type VolumeOption = { name: string; driver: string; inUse: boolean };
 export async function fetchVolumes(): Promise<VolumeOption[] | null> {
 	try {
-		const res = await track(fetch('/api/docker/volumes'));
-		if (!res.ok) return null;
-		return ((await res.json()) as { volumes: VolumeOption[] }).volumes;
+		return (await getJson<Replies['docker/volumes']>('/api/docker/volumes')).volumes;
 	} catch {
 		return null;
 	}
@@ -49,11 +48,20 @@ export async function requestVolume(
 /** The compose text of a stack (GET /api/docker/stacks/:name/compose); null when it cannot be read. */
 export async function fetchStackCompose(name: string): Promise<string | null> {
 	try {
-		const res = await track(fetch(`/api/docker/stacks/${encodeURIComponent(name)}/compose`));
-		if (!res.ok) return null;
-		const body = (await res.json()) as { compose?: unknown };
-		return typeof body.compose === 'string' ? body.compose : null;
+		const url = `/api/docker/stacks/${encodeURIComponent(name)}/compose`;
+		return (await getJson<Replies['docker/stack-compose']>(url)).compose;
 	} catch {
 		return null;
+	}
+}
+
+/** What an image needs here; a missing image is told from a registry that did not answer. */
+export async function fetchImageInfo(image: string): Promise<ImageInfoResult> {
+	try {
+		const url = `/api/docker/image-config?image=${encodeURIComponent(image)}`;
+		return { ok: true, info: await getJson<Replies['docker/image-config']>(url) };
+	} catch (e) {
+		const missing = e instanceof ReplyError && e.status === 404;
+		return { ok: false, reason: missing ? 'not_found' : 'failed' };
 	}
 }

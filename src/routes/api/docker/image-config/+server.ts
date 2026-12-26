@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { IMAGE_REF } from '#lib/docker.js';
@@ -14,7 +15,7 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = ref.safeParse(event.url.searchParams.get('image') ?? '');
 	if (!parsed.success) error(400, { message: 'invalid image' });
 	try {
-		return json(await imageInfo(parsed.data));
+		return json((await imageInfo(parsed.data)) satisfies Replies['docker/image-config']);
 	} catch (e) {
 		// not there 404, the rest by its kind, said in the reader's language
 		agentFailure(e);

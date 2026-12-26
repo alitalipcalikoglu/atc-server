@@ -1,7 +1,6 @@
 // What a new container needs from its image: a free name, free host ports and named volumes for the
 // ports and data directories the image's registry config declares.
 import { shortName } from '#lib/shared/image-ref.js';
-import { track } from '#lib/loading.svelte.js';
 
 /** A suggestion replaces an untouched field only: empty, or still holding the previous suggestion. */
 export const suggested = (current: string, last: string, next: string): string =>
@@ -58,13 +57,3 @@ export type ImageInfo = {
 };
 export type ImageInfoResult =
 	{ ok: true; info: ImageInfo } | { ok: false; reason: 'not_found' | 'failed' };
-
-export async function fetchImageInfo(image: string): Promise<ImageInfoResult> {
-	try {
-		const res = await track(fetch(`/api/docker/image-config?image=${encodeURIComponent(image)}`));
-		if (res.ok) return { ok: true, info: (await res.json()) as ImageInfo };
-		return { ok: false, reason: res.status === 404 ? 'not_found' : 'failed' };
-	} catch {
-		return { ok: false, reason: 'failed' };
-	}
-}

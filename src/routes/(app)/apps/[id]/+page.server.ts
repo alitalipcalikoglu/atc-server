@@ -1,3 +1,4 @@
+import type { RecipeView } from '#lib/apps.js';
 import { storedList } from '#lib/server/platform/stored-list.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { cacheUsage } from '#lib/server/apps/app-caches.js';
@@ -175,16 +176,18 @@ export const load: PageServerLoad = async (event) => {
 				: [],
 		source: sourceView(source) ?? archiveSource(row.currentRelease !== null),
 		accounts: tab === 'deploy' ? accountOptions() : [],
-		recipe: tab === 'deploy' ? appRecipe(row) : [],
-		startAfterDeploy: row.startAfterDeploy,
-		backupBeforeDeploy: row.backupBeforeDeploy,
-		zeroDowntime: row.zeroDowntime,
-		healthChecked: row.healthPath !== null,
-		dbSteps:
-			tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], startsWithNpm(row)) : [],
+		recipe: {
+			steps: tab === 'deploy' ? appRecipe(row) : [],
+			start: row.startAfterDeploy,
+			startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
+			backupBefore: row.backupBeforeDeploy,
+			dbSteps:
+				tab === 'deploy' ? databaseSteps(appRecipe(row), scripts ?? [], startsWithNpm(row)) : [],
+			zeroDowntime: row.zeroDowntime,
+			healthChecked: row.healthPath !== null
+		} satisfies RecipeView,
 		recovery: recoveryView(row.id),
 		health: healthNote(row),
-		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
 		lastCommit: tab === 'deploy' ? liveCommit(row.id, 'app') : null,
 		hook: tab === 'deploy' ? hookView('app', row.id, event.url.origin) : null,
 		releases:

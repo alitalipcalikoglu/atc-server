@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Volume picker of the container form: the named volumes to choose from, a row to create a new
 	// one on the spot, and the path it mounts at; "Ekle" hands back one "name:/path" line.
+	import type { VolumeOption } from '#lib/docker.js';
 	import { untrack } from 'svelte';
 	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -10,7 +11,7 @@
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
-	import { fetchVolumes, requestVolume, type VolumeOption } from '#lib/docker-requests.js';
+	import { fetchVolumes, requestVolume } from '#lib/docker-requests.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';

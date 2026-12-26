@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = term.safeParse(event.url.searchParams.get('q') ?? '');
 	if (!parsed.success) error(400, { message: 'invalid term' });
 	try {
-		return json({ images: await searchImages(parsed.data) });
+		return json({ images: await searchImages(parsed.data) } satisfies Replies['docker/search']);
 	} catch (e) {
 		agentFailure(e);
 	}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The user quota that per-app disk limits need: Server › Disks, and the app form's dialog when it
 	// is off. Off → one confirmed job turns it on (posts to /server); unsupported → why, in words.
+	import { jobIdOf } from '#lib/job-id.js';
 	import { routeAction } from '#lib/action-url.js';
 	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
@@ -51,10 +52,7 @@
 				title={m.server_quota_enable_title()}
 				description={m.server_quota_enable_desc({ mount: quota.mount })}
 				confirmLabel={m.server_quota_enable_submit()}
-				done={(data) => {
-					const id = (data as { jobId?: unknown } | undefined)?.jobId;
-					jobId = typeof id === 'string' ? id : null;
-				}}
+				done={(d: Record<string, unknown> | undefined) => void (jobId = jobIdOf(d))}
 			/>
 		</div>
 	{/if}

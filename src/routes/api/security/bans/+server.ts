@@ -1,4 +1,5 @@
 // The next page of fail2ban's banned addresses, for the list on the security page as it is scrolled.
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -18,5 +19,7 @@ export const GET: RequestHandler = async (event) => {
 	const parsed = query.safeParse(Object.fromEntries(event.url.searchParams));
 	if (!parsed.success) error(400, { message: 'invalid query' });
 	const status = await fail2banStatus();
-	return json(bansPage(status.jails, parsed.data.q, parsed.data.offset));
+	return json(
+		bansPage(status.jails, parsed.data.q, parsed.data.offset) satisfies Replies['security/bans']
+	);
 };

@@ -1,6 +1,8 @@
 <script lang="ts">
 	// "Add account" (GitHub, GitLab, Gitea/Forgejo): paste a personal access token, or run the OAuth device flow with the
 	// user's own OAuth app (the panel shows the code, GitHub authorises, the server polls for the token).
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { errMessage } from '#lib/shared/error-message.js';
 	import { Latest } from '#lib/latest.js';
 	import { laterVisible } from '#lib/visible.js';
@@ -87,11 +89,9 @@
 
 	async function poll(id: string): Promise<void> {
 		try {
-			const got = await asking.run(async (signal) => {
-				const res = await fetch(`/api/git/device/${id}`, { signal });
-				if (!res.ok) throw new Error(String(res.status));
-				return (await res.json()) as DeviceState;
-			});
+			const got = await asking.run((signal) =>
+				getJson<Replies['git/device']>(`/api/git/device/${id}`, { signal, quiet: true })
+			);
 			// the attempt was given up meanwhile
 			if (!got) return;
 			const state = got.value;

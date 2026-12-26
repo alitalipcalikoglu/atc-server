@@ -3,18 +3,11 @@ import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { fake } from '#lib/server/fake.js';
 import { TaskError } from '#lib/server/host/tasks.js';
+import type { CrontabLine } from '#lib/tasks.js';
 import { shellQuote } from '#lib/shared/shell-quote.js';
 
-export type CrontabEntry = {
-	file: string;
-	line: number;
-	text: string;
-	user: string;
-	schedule: string;
-	command: string;
-	/** Variables set above the line; the task exports them first. */
-	env: Record<string, string>;
-};
+/** A hand-written line; its variables are set above it, and the task exports them first. */
+export type CrontabEntry = CrontabLine;
 
 /** The entry as a task's command: cron gave the line these variables. */
 export const entryCommand = (e: Pick<CrontabEntry, 'command' | 'env'>): string =>

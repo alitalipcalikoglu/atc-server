@@ -138,12 +138,12 @@ const sources = new Map(
 
 /** Actions that write nothing to the log, and why. */
 const SILENT: Record<string, string> = {
+	'src/lib/server/auth/account-actions.ts#totpBegin': 'shows a code; totpEnable saves it',
 	'src/lib/server/host/services-view.ts#refreshUpdates':
 		'asks the package lists again, installs nothing',
 	'src/routes/(app)/apps/+page.server.ts#inspect': 'reads a repository',
 	'src/routes/(app)/apps/+page.server.ts#resolve': 'looks a Node version up',
 	'src/routes/(app)/databases/[id]/+page.server.ts#test': 'tries a connection',
-	'src/routes/(app)/settings/+page.server.ts#totpBegin': 'shows a code; totpEnable saves it',
 	'src/routes/(app)/sites/+page.server.ts#proxyLook':
 		'looks the addresses of the proxies up now instead of at the next half hour',
 	'src/routes/(app)/store/+page.server.ts#templateImport': 'makes a draft; templateSave saves it',

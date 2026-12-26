@@ -41,7 +41,7 @@ export function readResult(
 	// else was called that too, whatever had gone wrong (review)
 	const fallback =
 		fields && typeof fields === 'object' && Object.keys(fields).length > 0
-			? m.files_error_invalid()
+			? m.error_form_invalid()
 			: m.form_failed();
 	return {
 		ok: false,

@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Mail: the optional mail server of this server, its domains, mailboxes and aliases.
+	import { jobIdOf } from '#lib/job-id.js';
 	import MailIcon from '@lucide/svelte/icons/mail';
 	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
@@ -33,7 +34,7 @@
 	let jobTitle = $state('');
 	const follow = (title: string, d: Record<string, unknown>): void => {
 		jobTitle = title;
-		jobId = typeof d.jobId === 'string' ? d.jobId : null;
+		jobId = jobIdOf(d);
 	};
 
 	const labels: Record<MailTab, () => string> = {

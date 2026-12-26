@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { siteDns } from '#lib/server/dns/records.js';
@@ -10,5 +11,5 @@ export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	const row = getSite(event.params.id);
 	if (!row) error(404, 'unknown site');
-	return json(await siteDns(parseDomains(row)));
+	return json((await siteDns(parseDomains(row))) satisfies Replies['sites/dns']);
 };

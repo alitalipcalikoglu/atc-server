@@ -73,7 +73,7 @@
 		...(disk ? { name: disk.name, kind: disk.kind } : {})
 	}}
 	submitLabel={disk ? m.rdisk_submit_edit() : m.rdisk_submit_add()}
-	onsuccess={(d: Record<string, unknown>) => onstarted(String(d.jobId), f.name)}
+	onjob={(id: string) => onstarted(id, f.name)}
 >
 	{#snippet children(errors: Record<string, string>)}
 		{#if !disk}

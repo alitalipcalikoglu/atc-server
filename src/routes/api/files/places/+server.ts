@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import type { Place } from '#lib/files.js';
@@ -41,5 +42,5 @@ export const GET: RequestHandler = async (event) => {
 			readOnly: d.readOnly
 		}))
 	];
-	return json({ places });
+	return json({ places } satisfies Replies['files/places']);
 };

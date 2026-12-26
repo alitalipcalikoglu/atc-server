@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { RangeHistory } from '#lib/range-history.svelte.js';
 	import UnreadNotice from '#lib/components/app/UnreadNotice.svelte';
 	import TasksTab from './TasksTab.svelte';
 	import ServicesTab from './ServicesTab.svelte';
@@ -8,9 +9,6 @@
 	import { keptRanges, rangeOptions } from '#lib/ranges.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { Latest } from '#lib/latest.js';
-	import { HIDDEN_GRACE_MS } from '#lib/sse-client.svelte.js';
-	import { whenVisible } from '#lib/visible.js';
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
@@ -77,13 +75,14 @@
 	// ---- live tiles and charts -------------------------------------------------------------------
 	const stream = createStatsStream();
 	let live = $state<Stats | null>(null);
-	let points = $state<MetricPoint[]>([]);
-	let historyFailed = $state(false);
+	const history = new RangeHistory<RangeValue, MetricPoint>('1h');
+	const points = $derived(history.shown?.points ?? []);
 	const stats = $derived(live ?? data.stats);
 
 	function onStats(s: Stats): void {
 		live = s;
-		if (range === '1h') points = appendLive(points, statsToPoint(s), RANGE_MS['1h']);
+		if (range === '1h')
+			history.add('1h', (points) => appendLive(points, statsToPoint(s), RANGE_MS['1h']));
 	}
 
 	$effect(() => {
@@ -93,33 +92,11 @@
 
 	// The charts of the chosen range. Read again by the cards' refresh buttons and once when a tab
 	// that was away is looked at again: nothing was added to them meanwhile.
-	const historyAsked = new Latest();
-	async function loadHistory(wanted: RangeValue = range): Promise<void> {
-		historyFailed = false;
-		try {
-			const got = await historyAsked.run(async (signal) => {
-				const res = await fetch(`/api/stats/history?range=${wanted}`, { signal });
-				if (!res.ok) throw new Error(String(res.status));
-				return (await res.json()) as { points: MetricPoint[] };
-			});
-			if (got) points = got.value.points;
-		} catch {
-			historyFailed = true;
-		}
-	}
 	$effect(() => {
 		if (!data.agentUp || data.tab !== 'overview') return;
 		const wanted = range;
-		untrack(() => void loadHistory(wanted));
-		const stopVisible = whenVisible(
-			() => undefined,
-			() => void loadHistory(wanted),
-			HIDDEN_GRACE_MS
-		);
-		return () => {
-			stopVisible();
-			historyAsked.cancel();
-		};
+		untrack(() => void history.load('/api/stats/history', wanted));
+		return history.watch();
 	});
 
 	// the memory chart reaches to the server's RAM, not to the highest use in the range: after a RAM
@@ -261,13 +238,13 @@
 						label={m.server_range_label()}
 						onchange={(v: RangeValue) => navigate('range', v)}
 					/>
-					{#if historyFailed}
+					{#if history.failed}
 						<Notice tone="err" title={m.server_history_failed()} />
 					{/if}
 				</div>
 
 				{#snippet chartTools()}
-					<RefreshButton onrefresh={() => loadHistory()} />
+					<RefreshButton onrefresh={() => history.again()} />
 				{/snippet}
 				<CardGrid>
 					<SectionCard title={m.chart_cpu()} class="min-w-0" tools={chartTools}>

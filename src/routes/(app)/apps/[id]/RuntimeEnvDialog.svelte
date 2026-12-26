@@ -1,6 +1,9 @@
 <script lang="ts">
 	// What the running app actually sees: the environment each of its processes was started with,
 	// read from the system, not the panel's settings (a change there shows here after a restart).
+	import type { RuntimeEnv } from '#lib/server/apps/app-runtime.js';
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { untrack } from 'svelte';
 	import EnvTable from '#lib/components/app/EnvTable.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
@@ -9,10 +12,7 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import { isPm2Variable } from '#lib/apps.js';
 	import { splitEnv } from '#lib/docker.js';
-	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
-
-	type Runtime = { process: string; entry: string | null; pid: number; env: string[] };
 
 	let {
 		open = $bindable(false),
@@ -20,7 +20,7 @@
 		appName
 	}: { open?: boolean; appId: string; appName: string } = $props();
 
-	let processes = $state<Runtime[] | null>(null);
+	let processes = $state<RuntimeEnv[] | null>(null);
 	let failed = $state(false);
 	let reveal = $state(false);
 	let query = $state('');
@@ -37,9 +37,8 @@
 		pm2Own = false;
 		query = '';
 		try {
-			const res = await track(fetch(`/api/apps/${encodeURIComponent(appId)}/runtime-env`));
-			if (!res.ok) throw new Error(String(res.status));
-			processes = ((await res.json()) as { processes: Runtime[] }).processes;
+			const url = `/api/apps/${encodeURIComponent(appId)}/runtime-env`;
+			processes = (await getJson<Replies['apps/runtime-env']>(url)).processes;
 		} catch {
 			failed = true;
 		}

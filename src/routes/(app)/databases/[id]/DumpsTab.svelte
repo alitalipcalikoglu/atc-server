@@ -156,9 +156,9 @@
 		action={act('dump')}
 		fields={{ id: database.id }}
 		submitLabel={m.db_dump_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_dump();
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	/>
 {:else if active?.kind === 'restore'}
@@ -173,9 +173,9 @@
 		action={act('restore')}
 		fields={{ id: database.id, dumpId: String(dump.id) }}
 		submitLabel={m.db_restore_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_restore();
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	>
 		{#if ENGINES[database.engine].hasUsers}
@@ -200,9 +200,9 @@
 		action={act('restoreNew')}
 		fields={{ id: database.id, dumpId: String(dump.id) }}
 		submitLabel={m.db_restore_new_submit()}
-		onsuccess={(data: Record<string, unknown>) => {
+		onjob={(id: string) => {
 			jobTitle = m.db_job_restore();
-			jobId = String(data.jobId);
+			jobId = id;
 		}}
 	>
 		{#snippet children(errors: Record<string, string>)}

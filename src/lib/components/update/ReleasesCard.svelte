@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { jobIdOf } from '#lib/job-id.js';
 	import type { RefreshScope } from '#lib/refresh.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import PackageIcon from '@lucide/svelte/icons/package';
@@ -87,10 +88,7 @@
 					? m.selfupdate_pm2_renew_desc({ count: behind.running })
 					: m.selfupdate_pm2_renew_desc_none()}
 				confirmLabel={m.selfupdate_pm2_renew_submit()}
-				done={(d) => {
-					const id = (d as { jobId?: unknown } | undefined)?.jobId;
-					jobId = typeof id === 'string' ? id : null;
-				}}
+				done={(d: Record<string, unknown> | undefined) => void (jobId = jobIdOf(d))}
 			/>
 		</div>
 	{/if}

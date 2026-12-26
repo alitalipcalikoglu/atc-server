@@ -179,7 +179,7 @@
 		action={act('place')}
 		fields={{ kind: chosen.kind, id: chosen.id }}
 		submitLabel={m.restore_submit()}
-		onsuccess={(d: Record<string, unknown>) => (jobId = String(d.jobId))}
+		onjob={(id: string) => (jobId = id)}
 	>
 		{#if chosen.kind === 'docker'}
 			<SwitchField

@@ -1,13 +1,11 @@
 <script lang="ts">
 	import { archiveKind } from '#lib/shared/archive.js';
-	import { Latest } from '#lib/latest.js';
-	import { track } from '#lib/loading.svelte.js';
 	// The file manager: breadcrumb, toolbar, listing and the dialogs. The menu's window shows it from
 	// "/"; an app's Files tab shows it confined to the app directory (`data.root`) under its own
 	// page (`base`) with prefixed form actions. With `start` it is embedded (a dialog on any page):
 	// it fetches its own listing from /api/files/view, browses in place and posts to `/files`.
-	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
+	import { FileListing } from '#lib/file-listing.svelte.js';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ArchiveRestoreIcon from '@lucide/svelte/icons/archive-restore';
 	import CopyIcon from '@lucide/svelte/icons/copy';
@@ -52,7 +50,7 @@
 	import type { FileListData } from '#lib/server/host/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
-	import { bustCaches, REFRESH, type RefreshScope } from '#lib/refresh.js';
+	import { type RefreshScope } from '#lib/refresh.js';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -61,7 +59,6 @@
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import FileEditorDialog from './FileEditorDialog.svelte';
 	import { toast } from '#lib/toast.js';
-	import { invalidate } from '$app/navigation';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 
@@ -97,75 +94,15 @@
 			.openTerminal({ user, cwd: q.path })
 			.catch(() => toast.error(m.tool_window_failed()));
 
-	// the mode is fixed when the manager mounts
-	// svelte-ignore state_referenced_locally
-	const embedded = start !== undefined;
-	const placeholder = (path: string): FileListData => ({
-		query: { path, hidden: false, sort: 'name', order: 'asc', page: 1 },
-		root: '/',
-		socketPath: '',
-		agentDown: false,
-		loadError: null,
-		dir: null,
-		total: 0,
-		entries: [],
-		serverNow: new Date(0).toISOString(),
-		sorted: true
+	const listing = new FileListing({
+		page: () => given,
+		scope: () => scope,
+		// fixed when the manager mounts
+		// svelte-ignore state_referenced_locally
+		...{ base, start, first }
 	});
-	// svelte-ignore state_referenced_locally
-	let view = $state<FileListData | null>(first ?? null);
-	// embedded: nothing to show until the first listing arrives, so it starts as loading (an empty
-	// folder must not flash before the real one)
-	// svelte-ignore state_referenced_locally
-	let loading = $state(embedded && !first);
-	let search = '';
-	const data = $derived(embedded ? (view ?? placeholder(start ?? '/')) : given!);
-
-	/** The folder asked for last is the one shown (`Latest`), the same folder asked twice too. */
-	const listing = new Latest();
-	async function load(nextSearch: string): Promise<void> {
-		search = nextSearch;
-		loading = true;
-		try {
-			const got = await listing.run(async (signal) => {
-				const res = await track(fetch(`/api/files/view${nextSearch}`, { signal }));
-				if (!res.ok) throw new Error(String(res.status));
-				return (await res.json()) as FileListData;
-			});
-			if (got) view = got.value;
-		} catch {
-			view = { ...placeholder(start ?? '/'), loadError: { code: 'fetch', message: '' } };
-		} finally {
-			if (!listing.busy) loading = false;
-		}
-	}
-	const reload = () => load(search);
-	async function refresh(): Promise<void> {
-		await bustCaches('files');
-		await reload();
-	}
-	/** The editor saved: sizes and times in the list behind it changed. */
-	const onsaved = () => void (embedded ? reload() : scope && invalidate(REFRESH[scope]));
-	const searchOf = (path: string): string => {
-		const i = path.indexOf('?');
-		return i >= 0 ? path.slice(i) : '';
-	};
-	/** A listing link is followed in place when embedded, as a page navigation otherwise. */
-	function navigate(path: string): void {
-		if (embedded) void load(searchOf(path));
-		else void goto(href(path));
-	}
-	// embedded: clicks on listing links (breadcrumb, folders, sort, pager) browse in place; the
-	// editor and download links still leave the page
-	function intercept(e: MouseEvent): void {
-		if (!embedded || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey) return;
-		const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-		if (!a) return;
-		const url = new URL(a.href, location.origin);
-		if (url.pathname !== new URL(href(base), location.origin).pathname) return;
-		e.preventDefault();
-		void load(url.search);
-	}
+	const { embedded } = listing;
+	const data = $derived(listing.data);
 
 	const q = $derived(data.query);
 	const listPath = (path: string, opts: Partial<Omit<typeof q, 'path'>> = {}) =>
@@ -191,16 +128,13 @@
 	const now = $derived(mounted ? Date.parse(data.serverNow) : null);
 	onMount(() => {
 		mounted = true;
-		if (!embedded) return;
-		const here = searchOf(filesHref(start ?? '/', first?.query ?? {}, base));
-		if (first) search = here;
-		else void load(here);
+		listing.open();
 	});
 	// embedded: a closed dialog, finished upload or job may have changed the listing
 	let wasOpen = false;
 	$effect(() => {
 		const open = active !== null || uploading || jobId !== null;
-		if (embedded && wasOpen && !open) void reload();
+		if (embedded && wasOpen && !open) void listing.changed();
 		wasOpen = open;
 	});
 
@@ -246,13 +180,18 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-<div class="contents" onclick={intercept} data-testid="file-manager" data-embedded={embedded}>
+<div
+	class="contents"
+	onclick={listing.intercept}
+	data-testid="file-manager"
+	data-embedded={embedded}
+>
 	{#if data.agentDown}
 		<AgentDownAlert path={data.socketPath} />
 	{:else}
 		<PathCrumbs {crumbs} href={(path: string) => href(listPath(path))} />
 
-		{#if loading && !data.dir}
+		{#if listing.loading && !data.dir}
 			<div role="status" aria-label={m.common_loading()}>
 				<Skeleton class="h-[50vh] w-full" />
 			</div>
@@ -270,7 +209,7 @@
 				data-testid="files-list"
 			>
 				{#snippet tools()}
-					<RefreshButton {scope} onrefresh={embedded ? refresh : undefined} />
+					<RefreshButton {scope} onrefresh={embedded ? () => listing.refresh() : undefined} />
 					{#if data.dir}
 						<HeaderIconButton
 							label={m.files_open_terminal()}
@@ -311,7 +250,8 @@
 							id="files-hidden"
 							label={m.files_show_hidden()}
 							checked={q.hidden}
-							onchange={(on: boolean) => navigate(listPath(q.path, { hidden: on, page: 1 }))}
+							onchange={(on: boolean) =>
+								listing.navigate(listPath(q.path, { hidden: on, page: 1 }))}
 						/>
 					</div>
 				</div>
@@ -483,7 +423,11 @@
 </div>
 
 {#if data.dir}
-	<UploadDialog bind:open={uploading} dir={q.path} ondone={embedded ? reload : undefined} />
+	<UploadDialog
+		bind:open={uploading}
+		dir={q.path}
+		ondone={embedded ? () => listing.changed() : undefined}
+	/>
 	<FileDialogs
 		bind:active
 		dir={q.path}
@@ -492,9 +436,9 @@
 		{actionPrefix}
 		actionBase={embedded ? base : undefined}
 		onopen={(path: string, type: string) =>
-			type === 'dir' ? navigate(listPath(path, { page: 1 })) : (editing = path)}
+			type === 'dir' ? listing.navigate(listPath(path, { page: 1 })) : (editing = path)}
 	/>
 	<JobDialog bind:jobId title={jobTitles[jobKind]()} />
 {/if}
 
-<FileEditorDialog bind:path={editing} {onsaved} />
+<FileEditorDialog bind:path={editing} onsaved={() => void listing.changed()} />

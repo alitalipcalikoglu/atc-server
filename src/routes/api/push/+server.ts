@@ -1,4 +1,5 @@
 // Browser push subscriptions of the signed-in admin (session required by the hooks).
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -25,7 +26,10 @@ const subscription = z
 
 export const GET: RequestHandler = () => {
 	const subs = listSubscriptions();
-	return json({ publicKey: vapidKeys().publicKey, endpoints: subs.map((s) => s.endpoint) });
+	return json({
+		publicKey: vapidKeys().publicKey,
+		endpoints: subs.map((s) => s.endpoint)
+	} satisfies Replies['push']);
 };
 
 export const POST: RequestHandler = async (event) => {

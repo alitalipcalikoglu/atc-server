@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EVENT_KINDS, SEVERITIES } from '#lib/shared/notify.js';
+import { EVENT_KINDS } from '#lib/shared/notify.js';
 import {
 	ALL_FIELD_NAMES,
 	channelFields,
@@ -10,7 +10,6 @@ import {
 	sameKey,
 	secretFields,
 	severityTone,
-	SEVERITIES_DESC,
 	shortUserAgent,
 	urlBase64ToBytes
 } from './notifications.js';
@@ -34,8 +33,7 @@ describe('notification helpers', () => {
 		expect(new Set(ALL_FIELD_NAMES).size).toBe(ALL_FIELD_NAMES.length);
 	});
 
-	it('orders severities and maps them to tones', () => {
-		expect(SEVERITIES_DESC).toEqual([...SEVERITIES].reverse());
+	it('maps severities to tones', () => {
 		expect(severityTone('critical')).toBe('err');
 		expect(severityTone('warning')).toBe('warn');
 		expect(severityTone('info')).toBe('info');

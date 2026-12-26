@@ -1,6 +1,7 @@
 import * as OTPAuth from 'otpauth';
 import { expect, it, vi } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
+import type { Actions } from '../../../routes/(app)/settings/$types';
 import type { Db } from '../db/index.js';
 
 const state = vi.hoisted((): { db: Db | null } => ({ db: null }));
@@ -19,7 +20,7 @@ const { actions } = await import('../../../routes/(app)/settings/+page.server.js
 const PASSWORD = 'correct horse battery';
 const send = (name: string, fields: Record<string, string> = {}) =>
 	Promise.resolve(
-		actions[name]({
+		(actions as Actions)[name]({
 			request: new Request('http://panel/settings', {
 				method: 'POST',
 				body: new URLSearchParams(fields)

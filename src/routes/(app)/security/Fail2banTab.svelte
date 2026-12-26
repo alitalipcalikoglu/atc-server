@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import ShieldAlertIcon from '@lucide/svelte/icons/shield-alert';
 	import ShieldOffIcon from '@lucide/svelte/icons/shield-off';
@@ -12,7 +14,6 @@
 	import { isIpAddress } from '#lib/security.js';
 	import type { ActiveSecurity, Ban, BansPage, Fail2banView } from '#lib/security.js';
 	import { page } from '$app/state';
-	import { track } from '#lib/loading.svelte.js';
 	import { UrlSearch } from '#lib/url-search.svelte.js';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import LoadMore from '#lib/components/app/LoadMore.svelte';
@@ -43,10 +44,11 @@
 		const from = fail2ban.bans;
 		const q = page.url.searchParams.get('q') ?? '';
 		const params = new URLSearchParams({ q, offset: String(next) });
-		const res = await track(fetch(`/api/security/bans?${params.toString()}`));
+		const got = await getJson<Replies['security/bans']>(
+			`/api/security/bans?${params.toString()}`
+		).catch(() => null);
 		// said at the end of the list, where the rest would have been
-		if (!res.ok) return false;
-		const got = (await res.json()) as BansPage;
+		if (!got) return false;
 		if (from !== fail2ban.bans) return true;
 		loaded = { from, items: [...(current?.items ?? []), ...got.items], next: got.next };
 		return true;

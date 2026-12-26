@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { getTask } from '#lib/server/host/tasks.js';
@@ -19,5 +20,5 @@ export const GET: RequestHandler = (event) => {
 		code: r.code,
 		output: r.output
 	}));
-	return json({ runs });
+	return json({ runs } satisfies Replies['tasks/runs']);
 };

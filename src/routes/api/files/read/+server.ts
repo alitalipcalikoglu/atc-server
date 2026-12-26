@@ -1,3 +1,4 @@
+import type { Replies } from '#lib/api-replies.js';
 import { json } from '@sveltejs/kit';
 import { auditRead } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
@@ -11,5 +12,5 @@ export const GET: RequestHandler = async (event) => {
 	// its text left the server, as with a download
 	if (file.state === 'text' && !file.loadError && !file.agentDown)
 		auditRead(event, 'files.read', file.path);
-	return json(file);
+	return json(file satisfies Replies['files/read']);
 };

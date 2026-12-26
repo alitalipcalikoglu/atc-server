@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.17] - 2026-12-27
+
+### Değişenler
+
+- **Kod düzeni.** Sayfaların uzun pencere dosyaları pencere başına bölündü; sayfanın panele sorduğu isteklerin yanıt türleri tek yerde tutulur. Görünen davranış değişmedi.
+
+### Düzeltilenler
+
+- **Geçersiz form iletisi.** İşlem kendi hata metnini vermediğinde bütün sayfalar aynı genel iletiyi gösterir; dosya yöneticisinin metni kullanılmaz.
+
 ## [1.68.16] - 2026-12-27
 
 ### Değişenler

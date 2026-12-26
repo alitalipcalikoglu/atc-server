@@ -12,6 +12,9 @@
 		error,
 		rows = 2,
 		mono = false,
+		required = false,
+		maxlength,
+		plain = false,
 		value = $bindable(''),
 		action
 	}: {
@@ -23,6 +26,10 @@
 		rows?: number;
 		/** Paths, keys and commands. */
 		mono?: boolean;
+		required?: boolean;
+		maxlength?: number;
+		/** Text no browser may correct: settings, code. */
+		plain?: boolean;
 		value?: string;
 		/** One icon button beside the field (a picker that appends a line). */
 		action?: Snippet;
@@ -36,6 +43,10 @@
 			{id}
 			{name}
 			{rows}
+			{required}
+			{maxlength}
+			spellcheck={plain ? false : undefined}
+			autocapitalize={plain ? 'off' : undefined}
 			bind:value
 			class={['tap min-w-0 flex-1', mono && 'font-mono']}
 			aria-invalid={error ? true : undefined}

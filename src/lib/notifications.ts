@@ -2,18 +2,13 @@
 // webhook contract shown to the admin, delivery classification and the small browser-push helpers.
 import type { Tone } from '#lib/components/app/tone.js';
 import type { ChannelKind, EventKind, Severity } from '#lib/shared/notify.js';
-import { SEVERITIES, severityRank } from '#lib/shared/notify.js';
+import { SEVERITIES } from '#lib/shared/notify.js';
 
 export const NOTIFICATION_TABS = ['channels', 'rules', 'events', 'browser'] as const;
 export type NotificationTab = (typeof NOTIFICATION_TABS)[number];
 
 export const SEVERITY_FILTERS = ['all', ...SEVERITIES] as const;
 export type SeverityFilter = (typeof SEVERITY_FILTERS)[number];
-
-/** Highest first: critical, warning, info. */
-export const SEVERITIES_DESC: readonly Severity[] = [...SEVERITIES].sort(
-	(a, b) => severityRank[b] - severityRank[a]
-);
 
 export const severityTone = (s: Severity): Tone =>
 	s === 'critical' ? 'err' : s === 'warning' ? 'warn' : 'info';

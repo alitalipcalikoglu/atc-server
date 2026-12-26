@@ -1,7 +1,7 @@
 <script lang="ts">
+	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import {
@@ -66,22 +66,15 @@
 	bind:value={values.name}
 	required
 />
-<div class="flex min-w-0 flex-col gap-1.5">
-	<Label for="{idPrefix}-domains">{m.sites_field_domains()}</Label>
-	<Textarea
-		id="{idPrefix}-domains"
-		name="domains"
-		rows={2}
-		required
-		aria-invalid={errors.domains ? true : undefined}
-		bind:value={values.domains}
-	/>
-	{#if errors.domains}
-		<p class="text-sm text-destructive">{errors.domains}</p>
-	{:else}
-		<Muted>{m.sites_field_domains_help()}</Muted>
-	{/if}
-</div>
+<TextareaField
+	id="{idPrefix}-domains"
+	name="domains"
+	label={m.sites_field_domains()}
+	help={m.sites_field_domains_help()}
+	error={errors.domains}
+	bind:value={values.domains}
+	required
+/>
 {#if containerOnly}
 	<input type="hidden" name="kind" value="container" />
 {:else}

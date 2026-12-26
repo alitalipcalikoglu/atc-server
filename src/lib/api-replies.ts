@@ -1,0 +1,53 @@
+// What the panel's own endpoints answer to its pages, in one place for both ends: the endpoint is
+// held to its line with `satisfies`, the page reads it with `getJson`. A field renamed at one end
+// alone was an empty list on the screen, and nothing said so (quality review 2026-12-26).
+import type { PausePage } from '#lib/backups.js';
+import type { DiskUse } from '#lib/disk-use.js';
+import type { ImageInfo } from '#lib/docker-image.js';
+import type { HubTag, VolumeOption } from '#lib/docker.js';
+import type { Place } from '#lib/files.js';
+import type { BranchOption, DeviceState, RepoOption } from '#lib/git-accounts.js';
+import type { JobSummary } from '#lib/jobs.js';
+import type { SearchItem } from '#lib/search-pages.js';
+import type { BansPage } from '#lib/security.js';
+import type { RuntimeEnv } from '#lib/server/apps/app-runtime.js';
+import type { SiteDns } from '#lib/server/dns/records.js';
+import type { ImageHit } from '#lib/server/docker/docker.js';
+import type { EditFile } from '#lib/server/host/file-edit.js';
+import type { FileListData } from '#lib/server/host/files-view.js';
+import type { MetricPoint, RangeValue } from '#lib/shared/stats.js';
+import type { TaskRunView } from '#lib/tasks.js';
+import type { TerminalList } from '#lib/terminal-list.js';
+
+/** A folder or a file, as the pickers list it. */
+export type PickerEntry = { name: string; path: string; type: 'dir' | 'file' };
+
+export type Replies = {
+	'apps/runtime-env': { processes: RuntimeEnv[] };
+	'backups/pausable': PausePage;
+	'backups/schedule': { valid: boolean; runs: string[] };
+	'databases/versions': { versions: string[]; default: string };
+	'disk-use': DiskUse;
+	'docker/image-config': ImageInfo;
+	'docker/networks': { networks: string[] };
+	'docker/search': { images: ImageHit[] };
+	'docker/stack-compose': { compose: string };
+	'docker/tags': { tags: HubTag[] };
+	'docker/volumes': { volumes: VolumeOption[] };
+	'files/list': { path: string; entries: PickerEntry[] };
+	'files/places': { places: Place[] };
+	'files/read': EditFile;
+	'files/view': FileListData;
+	'git/branches': { branches: BranchOption[] };
+	'git/device': DeviceState;
+	'git/repos': { repos: RepoOption[] };
+	jobs: { jobs: JobSummary[] };
+	log: { log: string };
+	push: { publicKey: string; endpoints: string[] };
+	search: { items: SearchItem[] };
+	'security/bans': BansPage;
+	'sites/dns': SiteDns;
+	'stats/history': { range: RangeValue; points: MetricPoint[] };
+	'tasks/runs': { runs: TaskRunView[] };
+	'terminal/sessions': TerminalList;
+};
