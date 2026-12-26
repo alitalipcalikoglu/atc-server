@@ -22,14 +22,9 @@ import { copyInto } from './transfer.ts';
 import { exec, execLines } from '../exec.ts';
 import { held, makeDirIn, pinDir, removeIn } from '../pinned.ts';
 import { workerState } from '../worker.ts';
+import { archiveKind, type ArchiveKind } from '../../../src/lib/shared/archive.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 
-export type ArchiveKind = 'zip' | 'tar';
-export function archiveKind(name: string): ArchiveKind {
-	if (/\.zip$/i.test(name)) return 'zip';
-	if (/\.(tar|tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar\.zst)$/i.test(name)) return 'tar';
-	throw new AgentError('bad_request', `${name}: unsupported archive type`);
-}
 /** A name of an archive that would leave the destination: absolute, through `..`, with a drive. */
 export const escapes = (name: string): boolean =>
 	name.startsWith('/') ||
@@ -267,6 +262,7 @@ setInterval(() => void sweepExtracts().catch(() => undefined), 10 * 60_000).unre
  */
 defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
 	const kind = archiveKind(archive);
+	if (!kind) throw new AgentError('bad_request', `${archive}: unsupported archive type`);
 	const source = await holdArchive(archive);
 	try {
 		// the programs are given the file that is held, not its name: see holdArchive

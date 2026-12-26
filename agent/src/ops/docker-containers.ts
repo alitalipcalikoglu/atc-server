@@ -8,6 +8,7 @@ import { createGunzip } from 'node:zlib';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { defineOp } from './registry.ts';
 import { ensureNetwork, UNDO_MS } from './docker-networks.ts';
+import { containerStaysIn } from './stray-mounts.ts';
 import { cleanup, currentSignal } from '../cancel.ts';
 import { log } from '../log.ts';
 import { localImage, sameImage } from './docker-images.ts';
@@ -245,25 +246,31 @@ defineOp('docker.container.inspect', async ({ id }) => {
 	};
 });
 
-defineOp('docker.container.action', async ({ id, action, timeoutSec }) => {
+defineOp('docker.container.action', async ({ id, action, timeoutSec, comesBack }) => {
 	const cid = encodeURIComponent(id);
-	if (action === 'remove')
-		await api('DELETE', `/containers/${cid}?${q({ v: false, force: true })}`, undefined, 120_000);
-	else if (action === 'kill') await api('POST', `/containers/${cid}/kill`);
-	else {
-		const r = await api(
+	const step = (what: 'start' | 'stop' | 'restart') =>
+		api(
 			'POST',
-			`/containers/${cid}/${action}?${q({ t: timeoutSec })}`,
+			`/containers/${cid}/${what}?${q({ t: timeoutSec })}`,
 			undefined,
 			(timeoutSec + 30) * 1000
 		).catch((e: unknown) => {
 			// 304: already in that state
-			if (e instanceof AgentError && e.detail && (e.detail as { status?: number }).status === 304)
+			if (e instanceof AgentError && (e.detail as { status?: number } | undefined)?.status === 304)
 				return null;
 			throw e;
 		});
-		void r;
-	}
+	// what could not be started again is not stopped for a while either
+	if (action === 'start' || action === 'restart' || comesBack) await containerStaysIn(id);
+	if (action === 'remove')
+		await api('DELETE', `/containers/${cid}?${q({ v: false, force: true })}`, undefined, 120_000);
+	else if (action === 'kill') await api('POST', `/containers/${cid}/kill`);
+	else if (action === 'restart') {
+		await step('stop');
+		// and again once it no longer runs: it may have put a link there in between
+		await containerStaysIn(id);
+		await step('start');
+	} else await step(action);
 	return { ok: true as const };
 });
 

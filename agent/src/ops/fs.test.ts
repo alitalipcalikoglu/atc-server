@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { isProtected, looksBinary, strayLinks, onItself } from './fs.ts';
-import { archiveKind, ArchiveListing, escapes, expansionCap } from './archives.ts';
+import { archiveKind } from '../../../src/lib/shared/archive.ts';
+import { ArchiveListing, escapes, expansionCap } from './archives.ts';
 import { liveHeap } from '../../../src/lib/shared/node/full-gc.ts';
 
 /** What the listing reader makes of the lines of `unzip -l` or `tar -tvf`. */
@@ -60,7 +61,7 @@ describe('fs helpers', () => {
 		expect(expansionCap(100 * 1024 ** 3)).toBe(100 * 100 * 1024 ** 3);
 		expect(archiveKind('site.tar.gz')).toBe('tar');
 		expect(archiveKind('site.ZIP')).toBe('zip');
-		expect(() => archiveKind('site.rar')).toThrow(/unsupported/);
+		expect(archiveKind('site.rar')).toBeNull();
 	});
 	it('reads unzip -l and tar -tvf listings line by line', () => {
 		const unzip = [

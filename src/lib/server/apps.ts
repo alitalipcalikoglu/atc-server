@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { SHARED_RESERVED } from '#lib/server/shared-paths.js';
 import { ownsProcess } from '#lib/server/app-names.js';
 import { changeProcess, inAppTurn } from '#lib/server/app-turn.js';
 import { removeGone } from '#lib/server/remove-files.js';
@@ -13,9 +14,9 @@ import { agent } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
-import { generateDeployKey } from '#lib/server/deploy.js';
+import { generateDeployKey } from '#lib/server/deploy-key.js';
 import * as m from '#lib/paraglide/messages.js';
-import { slugify } from '#lib/server/sites.js';
+import { slugify } from '#lib/server/slug.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { because, retried } from '#lib/server/retry.js';
 
@@ -60,8 +61,6 @@ export const sharedPath = z
 	}, 'path')
 	.transform((p) => p.replace(/\/+$/, ''));
 
-/** Under shared/ these names are the panel's: the deploy key, copies made before a deploy, copies set aside. */
-export const SHARED_RESERVED: readonly string[] = ['.ssh', '.before-deploy', '.replaced'];
 /** A path the app keeps across deploys (it lives under shared/). */
 export const keptPath = sharedPath.refine(
 	(p) => !SHARED_RESERVED.some((r) => p === r || p.startsWith(`${r}/`)),

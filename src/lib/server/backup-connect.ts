@@ -2,9 +2,8 @@
 // everything imports.
 import * as m from '#lib/paraglide/messages.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
-import { agentOf, removeRepo } from '#lib/server/backup-selection.js';
+import { agentOf, removeRepo, planChanged } from '#lib/server/backup-selection.js';
 import { log } from '#lib/server/log.js';
-import { registerSchedules } from '#lib/server/backups.js';
 import {
 	type BackupRepo,
 	describeRepo,
@@ -40,7 +39,7 @@ export async function connectRepo(
 	if (listRepos(db).some((x) => describeRepo(x.spec).target === target))
 		throw new RepoExistsError();
 	const repo = addRepo(placed, name, db);
-	registerSchedules(db);
+	planChanged(db);
 	return { existed: r.existed, repo };
 }
 export class RepoExistsError extends Error {}
@@ -80,7 +79,7 @@ export async function ensureDefaultRepo(deps: Deps = {}): Promise<BackupRepo | n
 	const first = !hasRepo(db);
 	const repo = addRepo({ ...spec, mount: r.mount ?? undefined }, m.backup_default_name(), db);
 	if (!first) updateRepo(repo.id, { scheduled: false }, db);
-	registerSchedules(db);
+	planChanged(db);
 	return getRepo(repo.id, db);
 }
 

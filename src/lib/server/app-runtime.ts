@@ -8,6 +8,7 @@ import { errMessage } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import type { ProcessSummary } from '#lib/apps.js';
+import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { Cached } from '#lib/server/cache.js';
@@ -81,8 +82,9 @@ export function fakeProcessFor(name: string, status = 'online'): AppProcess {
 		user: name,
 		interpreter: fakeRuntimes[0].bin,
 		outLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/out.log`,
-		errLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/err.log`
-	} as AppProcess;
+		errLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/err.log`,
+		version: '1.0.0'
+	};
 }
 
 /** Test seam: the E2E fake marks an app as started (what a deploy would do). */
@@ -145,7 +147,9 @@ agentHooks.done.push((op) => {
 
 // the E2E fake changes in memory and costs nothing to read: never cached
 const allProcesses = (): Promise<AppProcess[]> =>
-	fake() ? Promise.resolve([...fakeProcesses.values()]) : pm2List.get();
+	fake()
+		? Promise.resolve(standsFor('pm2.list', { processes: [...fakeProcesses.values()] }).processes)
+		: pm2List.get();
 
 /** Every pm2 process of the app (one, or one per ecosystem entry), entry names first. */
 export async function appProcessList(row: Pick<AppRow, 'id'>): Promise<AppProcess[]> {
@@ -364,14 +368,14 @@ const newerThan = (a: string, b: string): boolean => {
 export const newerRuntimes = (db: Db = getDb()): Record<string, string> =>
 	getSetting('runtime_newer', db) ?? {};
 export async function listRuntimes(): Promise<Runtime[]> {
-	if (fake()) return [...fakeRuntimes];
+	if (fake()) return standsFor('runtime.list', { runtimes: [...fakeRuntimes] }).runtimes;
 	return (await agent.call('runtime.list', {}, { timeoutMs: 15_000 })).runtimes;
 }
 
 export async function resolveRuntime(
 	range: string
 ): Promise<{ version: string | null; lts: string | null }> {
-	if (fake()) return pickNodeRelease(FAKE_DIST, range);
+	if (fake()) return standsFor('runtime.resolve', pickNodeRelease(FAKE_DIST, range));
 	return agent.call('runtime.resolve', { range }, { timeoutMs: 30_000 });
 }
 

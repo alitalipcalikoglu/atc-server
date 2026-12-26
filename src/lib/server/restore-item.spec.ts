@@ -117,17 +117,19 @@ import type { DeployOutcome } from './deploy.js';
 import { follow, resetJobs, startJob } from './jobs.js';
 import {
 	inOrder,
-	forgetManifests,
-	MANIFEST_READS_WAITING,
-	PartsLost,
-	partsOfBackup,
 	restoreAll,
 	restoreItem,
-	sameBackup,
 	snapshotsOnce,
 	wholeBackupOf,
 	filesCandidate
 } from './restore-item.js';
+import {
+	forgetManifests,
+	MANIFEST_READS_WAITING,
+	PartsLost,
+	partsOfBackup,
+	sameBackup
+} from './backup-parts.js';
 import {
 	freshFolder,
 	journalDefinition,

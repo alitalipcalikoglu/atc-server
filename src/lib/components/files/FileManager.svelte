@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { archiveKind } from '#lib/shared/archive.js';
 	import { Latest } from '#lib/latest.js';
 	import { track } from '#lib/loading.svelte.js';
 	// The file manager: breadcrumb, toolbar, listing and the dialogs. The menu's window shows it from
@@ -37,7 +38,6 @@
 		PAGE_SIZE,
 		type ActiveDialog,
 		type FileJob,
-		archiveKind,
 		breadcrumbsFrom,
 		downloadHref,
 		filesHref,

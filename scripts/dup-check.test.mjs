@@ -21,6 +21,7 @@ import {
 	checkRemoveCheckbox,
 	checkErrorMessage,
 	checkHabits,
+	checkLoads,
 	checkPackages,
 	checkUnused,
 	checkPaletteTone,
@@ -1042,6 +1043,42 @@ describe('the checks of the whole project', () => {
 				[2, '@a/view'],
 				[5, 'left']
 			]
+		);
+	});
+
+	test('import-cycle: modules that load each other, named once; a type is no load', () => {
+		const files = new Map([
+			['src/lib/a.ts', "import { b } from '#lib/b.js';\n"],
+			['src/lib/b.ts', "// b\nimport {\n\tc\n} from './c.js';\nexport * from './d.js';\n"],
+			['src/lib/c.ts', "import { a } from './a.js';\n"],
+			['src/lib/d.ts', "import type { b } from './b.js';\nimport { type c } from './c.js';\n"],
+			['src/lib/a.spec.ts', "import { a } from './a.js';\n"]
+		]);
+		assert.deepEqual(
+			checkLoads(files).map((f) => [f.rule, f.path, f.line, f.message]),
+			[
+				[
+					'import-cycle',
+					'src/lib/c.ts',
+					1,
+					'src/lib/a.ts > src/lib/b.ts > src/lib/c.ts > src/lib/a.ts'
+				]
+			]
+		);
+	});
+
+	test('agent-imports: the agent loads nothing of the panel but src/lib/shared', () => {
+		const files = new Map([
+			[
+				'agent/src/x.ts',
+				"import { a } from '../../src/lib/shared/a.ts';\nimport { b } from '../../src/lib/b.ts';\n"
+			],
+			['src/lib/shared/a.ts', ''],
+			['src/lib/b.ts', '']
+		]);
+		assert.deepEqual(
+			checkLoads(files).map((f) => [f.rule, f.line]),
+			[['agent-imports', 2]]
 		);
 	});
 });

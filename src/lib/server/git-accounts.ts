@@ -12,7 +12,7 @@ import * as gh from '#lib/server/github.js';
 import * as host from '#lib/server/git-host.js';
 import { GITHUB_URL, type GitProvider } from '#lib/git-accounts.js';
 import { log } from '#lib/server/log.js';
-import { slugify } from '#lib/server/sites.js';
+import { slugify } from '#lib/server/slug.js';
 
 export type GitAccountRow = typeof gitAccount.$inferSelect;
 export type GitAccountSummary = {

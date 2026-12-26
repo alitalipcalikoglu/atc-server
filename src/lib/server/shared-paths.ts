@@ -3,8 +3,10 @@
 // gives way goes to shared/.replaced/<release>/, and a release that is deleted hands over what it
 // still held of its own.
 import type { JobStep } from '#lib/server/deploy.js';
+import { shellQuote as shq } from '#lib/shared/shell-quote.js';
 
-const shq = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+/** Under shared/ these names are the panel's: the deploy key, copies made before a deploy, copies set aside. */
+export const SHARED_RESERVED: readonly string[] = ['.ssh', '.before-deploy', '.replaced'];
 
 /**
  * Whose copy of a kept path counts when both the release and shared/ have one:
@@ -43,8 +45,8 @@ const LIB = [
 	'carry() { mv -T "$1" "$2"; if [ -f "$2" ]; then for x in -wal -shm -journal; do if [ -e "$1$x" ] && [ ! -L "$1$x" ]; then mv -T "$1$x" "$2$x"; fi; done; fi; }'
 ];
 
-/** Under shared/ these names are the panel's (deploy key, copies made before a deploy, copies set aside). */
-const RESERVED = '.ssh/*|.before-deploy/*|.replaced/*';
+/** The same names as a pattern of the shell. */
+const RESERVED = SHARED_RESERVED.map((name) => `${name}/*`).join('|');
 
 /**
  * Links every kept path of the app into the release, so uploads and database files survive

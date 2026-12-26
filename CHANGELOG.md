@@ -8,7 +8,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 - **Yığın klasöründeki bağlantılar.** Klasörü kapsayıcıya bağlı bir yığında, ele geçirilmiş bir kapsayıcı kendi dosyalarının yerine `/etc` gibi bir sunucu klasörüne giden bağlantı koyabiliyor, sonraki başlatma o klasörü ona veriyordu. Bağlama, gizli dosya ve derleme yolları artık bağlantıları izlenerek denetlenir; proje klasöründen çıkan yol reddedilir. Kendi koyduğunuz böyle bir bağlantı varsa yığın başlamaz, nedeni kayıtta yazar. Güncelleyin.
 - **Mağaza uygulamalarının imaj güncellemeleri.** Aynı imajı kullanan uygulamalardan biri güncellenince ötekiler güncel sanılıyor, eski ve açıkları kapatılmamış imajla çalışmaya devam ediyordu. Panel artık her uygulamanın çalıştırdığı imaja bakar. Güncelleyin.
-- **Yığını yeniden başlatma.** Bağlama yolları başlatmada olduğu gibi yeniden başlatmada da bağlantıları izlenerek denetlenir. Adında iki nokta olan bir yol artık adres sanılıp denetimden kaçamaz. Güncelleyin.
+- **Yığını ve tek kapsayıcıyı yeniden başlatma.** Bağlama yolları ve klasöre bağlı birimler yeniden başlatmada da bağlantıları izlenerek denetlenir; yığın önce durdurulur, yeniden bakılır, sonra başlatılır. Reddedilecek bir kapsayıcı yedek için de durdurulmaz, çalışırken kopyalanır. Adında iki nokta olan bir yol artık adres sanılıp denetimden kaçamaz. Güncelleyin.
 - **HTTPS isteyen mağaza uygulaması**, HTTPS'i kapalı bir siteye bağlanamaz.
 
 ### Eklenenler
@@ -35,6 +35,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **`atc doctor`** gözcü zamanlayıcısını da denetler.
 - **Posta › Gönderim.** Silinen ya da sonradan eklenen hesap, deneme postasının gönderenine hemen yansır.
 - **Uçbirim** bağlanamadığında ne yapılacağını yazar.
+- **Dosya yöneticisinde arşiv açma.** `.tar.xz`, `.tar.bz2` ve `.tar.zst` dosyalarında da **Çıkart…** görünür; önceden açılabildikleri hâlde önerilmiyordu.
+- **VPN'e kapatılan portun durumu.** IPv6'da hız sınırlı bir güvenlik duvarı kuralı portu açık bırakıyorsa panel artık bunu söyler.
 
 ## [1.68.10] - 2026-12-26
 

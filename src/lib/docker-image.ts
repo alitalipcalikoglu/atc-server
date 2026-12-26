@@ -1,17 +1,7 @@
 // What a new container needs from its image: a free name, free host ports and named volumes for the
 // ports and data directories the image's registry config declares.
+import { shortName } from '#lib/shared/image-ref.js';
 import { track } from '#lib/loading.svelte.js';
-
-/** "docker.io/library/postgres:18" → "postgres". */
-export function imageRepo(image: string): string {
-	const path = image.split('@')[0] ?? '';
-	const colon = path.lastIndexOf(':');
-	const name = colon > path.lastIndexOf('/') ? path.slice(0, colon) : path;
-	const parts = name.split('/');
-	if (parts.length > 1 && /[.:]/.test(parts[0] ?? '')) parts.shift();
-	if (parts.length > 1 && parts[0] === 'library') parts.shift();
-	return parts.join('/');
-}
 
 /** A suggestion replaces an untouched field only: empty, or still holding the previous suggestion. */
 export const suggested = (current: string, last: string, next: string): string =>
@@ -35,7 +25,7 @@ export function suggestFor(
 		for (let i = 2; used.has(name); i++) name = `${base}-${i}`;
 		return name;
 	};
-	const short = (imageRepo(image).split('/').pop() ?? 'app').slice(0, 40);
+	const short = (shortName(image).split('/').pop() ?? 'app').slice(0, 40);
 	const name = free(short, taken.names);
 	const usedPorts = new Set(taken.ports);
 	const ports = config.ports.slice(0, 20).map(({ port, proto }) => {

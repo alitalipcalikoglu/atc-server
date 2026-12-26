@@ -125,21 +125,6 @@ export function parseOctal(text: string): number | null {
 	return /^[0-7]{3,4}$/.test(text.trim()) ? parseInt(text.trim(), 8) : null;
 }
 
-export type ArchiveKind = 'zip' | 'tar.gz' | 'tar';
-
-export function archiveKind(name: string): ArchiveKind | null {
-	const n = name.toLowerCase();
-	if (n.endsWith('.zip')) return 'zip';
-	if (n.endsWith('.tar.gz') || n.endsWith('.tgz')) return 'tar.gz';
-	if (n.endsWith('.tar')) return 'tar';
-	return null;
-}
-
-/** File name without its archive extension ("a.tar.gz" -> "a"). */
-export function archiveBase(name: string): string {
-	return name.replace(/\.(zip|tar\.gz|tgz|tar)$/i, '') || name;
-}
-
 /** File name without its last extension ("notes.txt" -> "notes", ".env" stays). */
 export function stripExtension(name: string): string {
 	const i = name.lastIndexOf('.');

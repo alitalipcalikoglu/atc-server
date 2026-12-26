@@ -1,17 +1,12 @@
 // The exact images a stack or container runs, by digest (`repo@sha256:…`), so a rollback or a
 // restore brings back those images even when their tags have moved on since.
+import { repoOf } from '#lib/shared/image-ref.js';
 import { SERVICE_LABEL } from '#lib/docker.js';
 import { inspectContainer, listContainers, type ContainerDetail } from '#lib/server/docker.js';
 
 /** Service (or container name) → `repo@sha256:…`. */
 export type ImagePins = Record<string, string>;
 
-/** `ghcr.io:443/a/b:1.2@sha256:…` → `ghcr.io:443/a/b`: the reference without tag and digest. */
-export function imageRepo(ref: string): string {
-	const bare = ref.split('@')[0] ?? ref;
-	const colon = bare.lastIndexOf(':');
-	return colon > bare.lastIndexOf('/') ? bare.slice(0, colon) : bare;
-}
 /** Docker writes official images without their registry and `library/`. */
 const familiar = (repo: string): string =>
 	repo
@@ -24,8 +19,8 @@ const familiar = (repo: string): string =>
  */
 export function pinnedRef(image: string, digests: readonly string[]): string | null {
 	const valid = digests.filter((d) => /@sha256:[a-f0-9]{64}$/.test(d));
-	const repo = familiar(imageRepo(image));
-	return valid.find((d) => familiar(imageRepo(d)) === repo) ?? valid[0] ?? null;
+	const repo = familiar(repoOf(image));
+	return valid.find((d) => familiar(repoOf(d)) === repo) ?? valid[0] ?? null;
 }
 
 /** Pins of the containers given, by compose service (or the container's name). */

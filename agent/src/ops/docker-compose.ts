@@ -11,13 +11,14 @@ import {
 	RAW_MAX_BYTES,
 	standsAlone
 } from '../../../src/lib/shared/compose-raw.ts';
-import { mkdtemp, readFile, readlink, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
 import { stream } from './stream.ts';
+import { leadsTo, strayMounts, type Mount } from './stray-mounts.ts';
 
 export { composeDangers };
 
@@ -161,23 +162,6 @@ export async function rawDangers(
 }
 
 /**
- * Where a path leads once every link in it is followed. What is not there yet counts from its
- * nearest folder that is: Docker makes a missing folder of a mount itself, as root, behind whatever
- * link stands on the way. Null: a link that leads round in a circle.
- */
-async function leadsTo(path: string, links = 40): Promise<string | null> {
-	const real = await realpath(path).catch(() => null);
-	if (real !== null) return real;
-	if (links === 0) return null;
-	const target = await readlink(path).catch(() => null);
-	if (target !== null) return leadsTo(resolveIn(dirname(path), target), links - 1);
-	const up = dirname(path);
-	if (up === path) return path;
-	const parent = await leadsTo(up, links);
-	return parent === null ? null : join(parent, basename(path));
-}
-
-/**
  * The files and folders of the project the resolved file hands to a container or a build, and that
  * are links out of it. `composeDangers` judges the paths by their text alone: a container that has
  * the folder of its stack mounted could put a link to `/etc` in the place of another mount, and the
@@ -247,32 +231,22 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 
 const ADDRESS = /^([a-z][a-z0-9+.-]*:|[^/]+@[^/]+:)/i;
 
-/**
- * The bind mounts of a project's containers that lead out of its folder by now. Docker follows the
- * links of a mount at every start of a container, so a restart needs the same look as a start. A
- * mount that never was in the folder is what the file asked for and was judged with it.
- */
-export async function strayMounts(
-	mounts: readonly { Type?: string; Source?: string }[],
-	dir: string
-): Promise<string[]> {
-	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
-	const out = new Set<string>();
-	for (const { Type, Source } of mounts) {
-		if (Type !== 'bind' || !Source) continue;
-		if (![dir, root].some((d) => Source === d || Source.startsWith(`${d}/`))) continue;
-		const real = await leadsTo(Source);
-		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
-			out.add(`bind mount is a link out of the project (${Source})`);
-	}
-	return [...out];
-}
-
 const refuse = (dangers: string[]): never => {
 	throw new AgentError('forbidden', `compose file not allowed: ${dangers.join('; ')}`, {
 		dangers
 	});
 };
+
+/** Refuses when a mount of the project's containers has come to lead out of its folder. */
+async function projectStaysIn(project: string, dir: string): Promise<void> {
+	const filters = encodeURIComponent(
+		JSON.stringify({ label: [`com.docker.compose.project=${project}`] })
+	);
+	const res = await api('GET', `/containers/json?all=1&filters=${filters}`, undefined, 20_000);
+	const mounts = json<{ Mounts?: Mount[] }[]>(res).flatMap((c) => c.Mounts ?? []);
+	const dangers = await strayMounts(mounts, dir);
+	if (dangers.length) refuse(dangers);
+}
 
 /** `docker compose config` as JSON, with the `env_file` entries left as they are where it can. */
 async function resolvedConfig(
@@ -433,20 +407,22 @@ defineOp('docker.compose', async (params, ctx) => {
 			return { ok: true as const, output: r.stdout.slice(0, 256 * 1024), services };
 		}
 		if (verb === 'restart') {
-			const filters = encodeURIComponent(
-				JSON.stringify({ label: [`com.docker.compose.project=${project}`] })
-			);
-			const res = await api('GET', `/containers/json?all=1&filters=${filters}`, undefined, 20_000);
-			const mounts = json<{ Mounts?: { Type?: string; Source?: string }[] }[]>(res).flatMap(
-				(c) => c.Mounts ?? []
-			);
-			const dangers = await strayMounts(mounts, dir);
-			if (dangers.length) refuse(dangers);
+			// before it is stopped, or a refused restart would leave the project down
+			await projectStaysIn(project, dir);
 		}
-		const args = verb === 'down' ? ['down', ...(removeVolumes ? ['-v'] : [])] : ['restart'];
-		const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);
-		if (code !== 0)
-			throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
+		const run = async (...args: string[]) => {
+			const code = await stream(DOCKER_BIN, [...byName, ...args], ctx, 30 * 60_000);
+			if (code !== 0)
+				throw new AgentError('exec_failed', `docker compose ${verb} exited with ${code}`, { code });
+		};
+		if (verb === 'down') await run('down', ...(removeVolumes ? ['-v'] : []));
+		else {
+			await run('stop');
+			// and again with nothing of the project running: a container that has the folder could
+			// put a link there between the look and the start (security review of 1.68.11)
+			await projectStaysIn(project, dir);
+			await run('start');
+		}
 		return { ok: true as const, output: '' };
 	}
 	const env = await composeEnv();

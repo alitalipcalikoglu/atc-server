@@ -7,10 +7,10 @@ import { agentReady } from '#lib/server/monitor.js';
 import { config } from '#lib/server/config.js';
 import { Cached } from '#lib/server/cache.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
+import { PROGRAM_DIR } from '#lib/shared/paths.js';
 
 export const SELF_UNITS = ['atc-panel.service', 'atc-agent.service', 'caddy.service'] as const;
 export type SelfUnit = (typeof SELF_UNITS)[number];
-export const INSTALL_DIR = '/opt/atc-server';
 export const LOG_DIR = '/var/log/atc-server';
 
 export type SelfUsage = {
@@ -24,11 +24,11 @@ const TTL_MS = 5 * 60_000;
 const diskCache = new Cached('self-usage.disk', ['home'], TTL_MS, async () => {
 	const r = await agent.call(
 		'system.selfUsage',
-		{ units: [], paths: [INSTALL_DIR, config.DATA_DIR, LOG_DIR] },
+		{ units: [], paths: [PROGRAM_DIR, config.DATA_DIR, LOG_DIR] },
 		{ timeoutMs: 300_000 }
 	);
 	const bytes = (path: string) => r.paths.find((p) => p.path === path)?.bytes ?? 0;
-	return { install: bytes(INSTALL_DIR), data: bytes(config.DATA_DIR), logs: bytes(LOG_DIR) };
+	return { install: bytes(PROGRAM_DIR), data: bytes(config.DATA_DIR), logs: bytes(LOG_DIR) };
 });
 
 function shape(r: OpResult<'system.selfUsage'>, at: Date): Omit<SelfUsage, 'disk'> {

@@ -1,5 +1,4 @@
-// Pinned release binaries (restic, rclone): the release's SHA256SUMS names the expected sum, the
-// asset streams to disk with progress and is thrown away when the sum differs.
+// Release files (restic, rclone, Node): a sum is known before the first byte, the asset streams to disk with progress and is thrown away when the sum differs.
 import { fetchOut } from './fetch-out.ts';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -48,6 +47,18 @@ export async function downloadVerified(
 		expected = findSum(await textBounded(sums, SUMS_MAX, 'SHA256SUMS'), file);
 	}
 	if (!expected) throw new AgentError('exec_failed', `${file} missing from SHA256SUMS`);
+	await downloadSummed(base, file, target, expected, ctx);
+	ctx.emit('log', { line: 'checksum ok' });
+}
+
+/** Streams `<base>/<file>` to `target` with progress; a file with another sum does not stay. */
+export async function downloadSummed(
+	base: string,
+	file: string,
+	target: string,
+	expected: string,
+	ctx: Pick<OpContext, 'emit' | 'signal'>
+): Promise<void> {
 	const res = await fetchOut(`${base}/${file}`, { signal: ctx.signal });
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
 	const hash = createHash('sha256');
@@ -59,7 +70,7 @@ export async function downloadVerified(
 			hash.update(chunk);
 			got += chunk.length;
 			const pct = total ? Math.floor((got / total) * 100) : 0;
-			if (pct !== lastPct && pct % 10 === 0) {
+			if (pct !== lastPct) {
 				lastPct = pct;
 				ctx.emit('progress', { phase: 'download', pct });
 			}
@@ -74,7 +85,6 @@ export async function downloadVerified(
 	const actual = hash.digest('hex');
 	if (actual !== expected) {
 		await rm(target, { force: true });
-		throw new AgentError('exec_failed', 'checksum mismatch', { expected, actual });
+		throw new AgentError('exec_failed', `${file}: checksum mismatch`, { expected, actual });
 	}
-	ctx.emit('log', { line: 'checksum ok' });
 }

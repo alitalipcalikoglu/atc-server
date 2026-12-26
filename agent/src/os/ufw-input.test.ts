@@ -75,3 +75,16 @@ it('gives what is met before its rules, or its own rules alone when asked', asyn
 	expect(await ufw.inputRules()).toMatchObject({ v4: `${all}${way('ufw')}` });
 	expect(await ufw.inputRules(true)).toEqual({ active: true, v4: own('ufw'), v6: own('ufw6') });
 });
+
+// audit 2026-12-26: whoever reads the rules knew ufw's name of the chain for IPv4 and not the one
+// for IPv6: a limited port was open over IPv6 and called closed
+it('writes the chain of a limited port as what it does, for both protocols', async () => {
+	const limited = (ufw: string) =>
+		`${TABLE(ufw)}\n-A ${ufw}-user-input -p tcp -m tcp --dport 18091 -j ${ufw}-user-limit-accept`;
+	host.chains = { iptables: limited('ufw'), ip6tables: limited('ufw6') };
+	const r = await ufw.inputRules(true);
+	expect(r).toMatchObject({
+		v4: `${own('ufw')}\n-A ufw-user-input -p tcp -m tcp --dport 18091 -j ACCEPT`,
+		v6: `${own('ufw6')}\n-A ufw6-user-input -p tcp -m tcp --dport 18091 -j ACCEPT`
+	});
+});

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PACKAGED_IDS } from '../../../src/lib/deps.ts';
+import { PACKAGED_IDS } from '../../../src/lib/shared/deps.ts';
 
 const ran = vi.hoisted((): string[] => []);
 /** commands that fail, by what they begin with; each entry fails once */

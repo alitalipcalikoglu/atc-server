@@ -195,8 +195,6 @@ export type JobStep = {
 	okCodes: number[];
 };
 
-export { INSTALL_DIR };
-
 /** PATH additions for an app: its own Node first, then pnpm, yarn and bun (install/pm-bin). */
 export const appPath = (nodeBin: string): string[] => [dirname(nodeBin), `${INSTALL_DIR}/pm-bin`];
 
@@ -615,39 +613,6 @@ export function failedReleases(
 		.filter(([d, of]) => d !== live && neverGood(of) && of.every((r) => r.status !== 'running'))
 		.map(([d]) => basename(d))
 		.filter((name) => /^[\w.-]+$/.test(name) && !/^\.+$/.test(name));
-}
-
-/** Generates an ed25519 deploy key under <dir>/shared/.ssh as `user`; returns the public key line. */
-export async function generateDeployKey(
-	agent: AgentLike,
-	user: string,
-	dir: string
-): Promise<string> {
-	const keyPath = `${dir}/shared/.ssh/deploy_key`;
-	const r = await agent.call(
-		'job.runSteps',
-		{
-			lockKey: `${dir}:key`,
-			user,
-			cwd: dir,
-			env: {},
-			path: [],
-			steps: [
-				{
-					name: 'keygen',
-					cmd: 'ssh-keygen',
-					args: ['-q', '-t', 'ed25519', '-N', '', '-C', `${user}@atc-server`, '-f', keyPath],
-					okCodes: [0],
-					timeoutMs: 30_000
-				}
-			],
-			stopOnError: true,
-			output: 'all'
-		},
-		{ timeoutMs: 60_000 }
-	);
-	if (!r.ok) throw new Error('ssh-keygen failed');
-	return (await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })).content.trim();
 }
 
 /** Pulls an uploaded archive into the release dir and hands it to `user`. */

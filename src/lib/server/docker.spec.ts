@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-	containerAction,
-	dockerStatus,
-	fakeDocker,
-	installDocker,
-	listContainers,
-	prune
-} from './docker.js';
+import { containerAction, dockerStatus, installDocker, listContainers, prune } from './docker.js';
+import { fakeDocker } from './docker-fake.js';
 import { getJob, resetJobs } from './jobs.js';
 
 describe('docker adapter fake seam', () => {

@@ -1,8 +1,7 @@
+import { archiveBase, archiveKind } from './shared/archive.js';
 import { describe, expect, it } from 'vitest';
 import {
 	relativeTime,
-	archiveBase,
-	archiveKind,
 	breadcrumbs,
 	filesHref,
 	formatMode,
@@ -61,8 +60,14 @@ describe('file manager modes and archives', () => {
 	});
 	it('recognises archives', () => {
 		expect(archiveKind('a.ZIP')).toBe('zip');
-		expect(archiveKind('a.tar.gz')).toBe('tar.gz');
-		expect(archiveKind('a.tgz')).toBe('tar.gz');
+		expect(archiveKind('a.tar.gz')).toBe('tar');
+		expect(archiveKind('a.tgz')).toBe('tar');
+		// audit 2026-12-26: the agent opened these, the page did not offer it
+		for (const n of ['a.tar.xz', 'a.txz', 'a.tar.bz2', 'a.TBZ2', 'a.tar.zst']) {
+			expect(archiveKind(n), n).toBe('tar');
+			expect(archiveBase(n), n).toBe('a');
+		}
+		expect(archiveKind('a.xz')).toBeNull();
 		expect(archiveKind('a.tar')).toBe('tar');
 		expect(archiveKind('a.txt')).toBeNull();
 		expect(archiveBase('site.tar.gz')).toBe('site');

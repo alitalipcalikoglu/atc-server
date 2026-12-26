@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { archiveBase } from '#lib/shared/archive.js';
 	import { untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { toast } from '#lib/toast.js';
@@ -13,7 +14,6 @@
 		type ActiveDialog,
 		type FileJob,
 		type DialogKind,
-		archiveBase,
 		baseName,
 		formatOctal,
 		joinPath,

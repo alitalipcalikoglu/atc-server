@@ -36,7 +36,7 @@ import { ownHostnames } from '#lib/server/own-hostnames.js';
 
 export { ownHostnames, rememberHostname } from '#lib/server/own-hostnames.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { partsOfBackup, PartsLost, sameBackup } from '#lib/server/restore-item.js';
+import { partsOfBackup, PartsLost, sameBackup } from '#lib/server/backup-parts.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import {
 	type Deps,

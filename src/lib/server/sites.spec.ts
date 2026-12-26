@@ -38,10 +38,10 @@ import {
 	SiteError,
 	tellUnreadableRules,
 	unreadableRules,
-	slugify,
 	toCaddySites,
 	updateSite
 } from './sites.js';
+import { slugify } from './slug.js';
 
 function freshDb() {
 	const db = createDb(':memory:');

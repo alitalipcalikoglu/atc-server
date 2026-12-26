@@ -28,7 +28,8 @@ import {
 	removeVolumeAction,
 	statusFor
 } from './docker-actions.js';
-import { fakeDocker, listContainers, listImages, listVolumes } from './docker.js';
+import { listContainers, listImages, listVolumes } from './docker.js';
+import { fakeDocker } from './docker-fake.js';
 import { pruneImpact } from './docker-view.js';
 import { getJob, resetJobs, startJob } from './jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -49,6 +50,10 @@ function event(fields: Record<string, string> = {}, cookies: Record<string, stri
 	} as unknown as RequestEvent;
 }
 
+/** The stand-in's own record: what it answers with are copies. */
+const container = (name: string) =>
+	[...fakeDocker().containers.values()].find((c) => c.name === name)!;
+
 describe('docker actions', () => {
 	beforeEach(() => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
@@ -68,7 +73,7 @@ describe('docker actions', () => {
 
 	// audit 2026-12-26: only the Databases page asked whether something was at work on a database
 	it('does not stop the container of a database that is being worked on', async () => {
-		const box = (await listContainers(true)).find((c) => c.name === 'atc-pg')!;
+		const box = container('atc-pg');
 		box.labels['atc.database'] = 'pg';
 		const release = claimDatabase('pg', 'alone');
 		const stop = () => containerActionAction(event({ id: 'atc-pg', action: 'stop' }));
@@ -81,7 +86,7 @@ describe('docker actions', () => {
 	});
 
 	it('does not touch a container while its stack is being changed', async () => {
-		const box = (await listContainers(true)).find((c) => c.name === 'e2e-web')!;
+		const box = container('e2e-web');
 		box.composeProject = 'shop';
 		const door = gate();
 		const job = startJob('docker.stack:shop', () => door.shut);

@@ -33,7 +33,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/deploy.js';
-import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker.js';
+import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker-fake.js';
 import { follow, type Job } from '#lib/server/jobs.js';
 import { dataPathOf, engineRepo, ENGINES, imageVersion, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';

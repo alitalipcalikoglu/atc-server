@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import { DATA_DIR } from './auth';
 import { FsFail, handleFs } from './fake-fs';
 import { handleHost } from './fake-host';
+import { ops } from '../src/lib/shared/agent/ops';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
 /** A test that needs Caddy down creates this file (the agent runs in another process). */
@@ -99,9 +100,23 @@ const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
 function handle(sock: Socket, frame: { id: string; op: string; params: Record<string, unknown> }) {
 	const send = (o: Record<string, unknown>) =>
 		sock.writable && sock.write(JSON.stringify(o) + '\n');
-	const ok = (result: unknown) => send({ id: frame.id, ok: true, result });
 	const fail = (code: string, message: string) =>
 		send({ id: frame.id, ok: false, error: { code, message } });
+	// held to the agent's own table, both ways: a call the real agent refuses, or an answer of
+	// another shape, passed here and failed on a server (audit 2026-12-26)
+	const table = (ops as Partial<Record<string, (typeof ops)[keyof typeof ops]>>)[frame.op];
+	const asked = table?.params.safeParse(frame.params);
+	if (asked && !asked.success)
+		return fail('bad_request', `invalid params for ${frame.op}: ${asked.error.message}`);
+	const ok = (result: unknown) => {
+		const said = table?.result.safeParse(result);
+		if (said && !said.success)
+			return fail(
+				'internal',
+				`the stand-in's ${frame.op} is not the agent's: ${said.error.message}`
+			);
+		return send({ id: frame.id, ok: true, result });
+	};
 	const p = frame.params;
 	const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 	switch (frame.op) {

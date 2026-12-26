@@ -9,7 +9,11 @@ import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './p
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic.ts';
 import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
 import { platform } from '../os/index.ts';
-import { ON_DEMAND_PACKAGE_IDS, PACKAGED_IDS, type PackagedId } from '../../../src/lib/deps.ts';
+import {
+	ON_DEMAND_PACKAGE_IDS,
+	PACKAGED_IDS,
+	type PackagedId
+} from '../../../src/lib/shared/deps.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
 type Item = OpResult<'deps.status'>['items'][number];

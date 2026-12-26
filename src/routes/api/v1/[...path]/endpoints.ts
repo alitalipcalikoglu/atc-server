@@ -21,7 +21,7 @@ import { listContainers } from '#lib/server/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/jobs.js';
 import { latestStats } from '#lib/server/monitor.js';
 import { getSite, parseDomains, sitesPage, type listSites } from '#lib/server/sites.js';
-import { actions as siteActions } from '../../../(app)/sites/[id]/+page.server.js';
+import { deploySiteAction } from '#lib/server/site-actions.js';
 
 type Action = (event: RequestEvent) => unknown;
 
@@ -314,7 +314,7 @@ export const ENDPOINTS: Endpoint[] = [
 		response: actionResult,
 		handle: ({ event, params }) => {
 			staticSite(params.id);
-			return runFormAction(event, siteActions.deploy as Action, `/sites/${params.id}`, params, {});
+			return runFormAction(event, deploySiteAction, `/sites/${params.id}`, params, {});
 		}
 	},
 	{

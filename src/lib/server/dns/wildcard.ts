@@ -10,7 +10,7 @@ import { dnsCert } from '#lib/server/db/schema.js';
 import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
-import { listSites, parseDomains } from '#lib/server/sites.js';
+import { listSites, parseDomains } from '#lib/server/site-rows.js';
 import type { CertFile } from '#lib/certs.js';
 import { issueWildcard } from './acme.js';
 import { currentProvider } from './provider.js';

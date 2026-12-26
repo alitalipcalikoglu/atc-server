@@ -127,7 +127,7 @@ describe('an app removed with its data kept', () => {
 		db.insert(stack)
 			.values({ name: 'byhand', dir: '/x/byhand', createdAt: '', updatedAt: '' })
 			.run();
-		const { fakeCompose } = await import('#lib/server/docker.js');
+		const { fakeCompose } = await import('#lib/server/docker-fake.js');
 		fakeCompose().set('byhand', 'services:\n  db:\n    image: postgres:18\n');
 		await done(stackJob(getStack('byhand'), 'up'));
 		const { deleteStack } = await import('#lib/server/stacks.js');

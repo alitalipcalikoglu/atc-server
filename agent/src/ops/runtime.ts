@@ -1,12 +1,9 @@
 // Per-app Node runtimes under /opt/atc-server/runtimes, downloaded from nodejs.org: the archive has
 // to have the sum the list of the release names, and that list the signature of Node's release team.
+import { downloadSummed, findSum } from '../download.ts';
 import { fetchOut } from '../fetch-out.ts';
-import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { ensurePackage } from './remote-disks.ts';
 import { exec } from '../exec.ts';
@@ -50,14 +47,6 @@ defineOp('runtime.list', async () => {
 	};
 });
 
-export function findSum(shasums: string, file: string): string | null {
-	for (const line of shasums.split('\n')) {
-		const [sum, name] = line.trim().split(/\s+/);
-		if (name === file && sum) return sum;
-	}
-	return null;
-}
-
 /**
  * Agent start: archives and folders of an installation the agent ended in. Their names are the
  * agent's own, in a folder only root writes to, and no installation runs yet.
@@ -94,7 +83,7 @@ async function install(version: string, ctx: OpContext) {
 	const tmp = partOf(version);
 	const staging = stagingOf(dest);
 	try {
-		await download(version, file, expected, tmp, ctx);
+		await downloadSummed(`${DIST}/${version}`, file, tmp, expected, ctx);
 		ctx.emit('progress', { phase: 'extract', pct: 100 });
 		await rm(staging, { recursive: true, force: true });
 		await mkdir(staging, { recursive: true });
@@ -124,36 +113,6 @@ async function small(version: string, name: string, max: number): Promise<Buffer
 	if (res.status === 404) return null;
 	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${name}: HTTP ${res.status}`);
 	return readBounded(res, max, name);
-}
-
-async function download(
-	version: string,
-	file: string,
-	expected: string,
-	tmp: string,
-	ctx: OpContext
-): Promise<void> {
-	const res = await fetchOut(`${DIST}/${version}/${file}`, { signal: ctx.signal });
-	if (!res.ok || !res.body) throw new AgentError('exec_failed', `${file}: HTTP ${res.status}`);
-	const total = Number(res.headers.get('content-length') ?? 0);
-	const hash = createHash('sha256');
-	let got = 0;
-	let lastPct = -1;
-	const counter = new (await import('node:stream')).Transform({
-		transform(chunk: Buffer, _enc, cb) {
-			hash.update(chunk);
-			got += chunk.length;
-			const pct = total ? Math.floor((got / total) * 100) : 0;
-			if (pct !== lastPct) {
-				lastPct = pct;
-				ctx.emit('progress', { phase: 'download', pct });
-			}
-			cb(null, chunk);
-		}
-	});
-	await pipeline(Readable.fromWeb(res.body as never), counter, createWriteStream(tmp));
-	if (hash.digest('hex') !== expected)
-		throw new AgentError('exec_failed', `${file}: SHA-256 mismatch`);
 }
 
 defineOp('runtime.remove', ({ version }) =>

@@ -2,7 +2,7 @@
 // The proof that a profile fits its system; run it as root after adding one (scripts/doctor.mjs
 // does on every installation).
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
-import { PACKAGED_IDS } from '../../../src/lib/deps.ts';
+import { PACKAGED_IDS } from '../../../src/lib/shared/deps.ts';
 import { exec } from '../exec.ts';
 import { exists, hasProgram, read } from './files.ts';
 import { platform } from './index.ts';

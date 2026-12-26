@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { baseEnv, commandLine } from './jobs.ts';
-import { parsePasswd } from './users.ts';
-import { findSum, satisfies } from './runtime.ts';
+import { parsePasswd } from '../passwd.ts';
+import { satisfies } from './runtime.ts';
 import { toProcess } from './pm2.ts';
 
 describe('jobs/users/runtime helpers', () => {
@@ -35,15 +35,6 @@ describe('jobs/users/runtime helpers', () => {
 			['atc', false],
 			['nobody', true]
 		]);
-	});
-	it('finds a checksum line', () => {
-		expect(
-			findSum(
-				'abc  node-v26.15.0-linux-arm64.tar.xz\ndef  node-v26.15.0-linux-x64.tar.xz\n',
-				'node-v26.15.0-linux-x64.tar.xz'
-			)
-		).toBe('def');
-		expect(findSum('', 'x')).toBeNull();
 	});
 	it('matches semver ranges used in engines fields', () => {
 		expect(satisfies('v22.12.0', '>=22.12')).toBe(true);

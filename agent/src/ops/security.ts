@@ -18,7 +18,7 @@ import { forgetStarts } from '../os/units.ts';
 import { VPN_TAG } from './vpn.ts';
 import { jobStep } from './stream.ts';
 import { log } from '../log.ts';
-import { parsePasswd } from './users.ts';
+import { parsePasswd } from '../passwd.ts';
 import { invalidateIds } from './fs.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { locksOut, type SshAdmin, type SshChange } from '../../../src/lib/shared/ssh-access.ts';

@@ -416,6 +416,45 @@ const taggedIo: TaggedIo = {
 	added: async () => (await run(['show', 'added'], 15_000)).stdout
 };
 
+/**
+ * Packets let in by the rules for `port`/udp, from `iptables -L ufw-user-input -v -n -x`
+ * (columns: packets, bytes, target, protocol…, then `udp dpt:<port>`).
+ */
+export function portPacketCount(listing: string, port: number): number {
+	let n = 0;
+	for (const line of listing.split('\n')) {
+		const cols = line.trim().split(/\s+/);
+		if (cols[2] === 'ACCEPT' && cols[3] === 'udp' && new RegExp(`\\bdpt:${port}\\b`).test(line))
+			n += Number(cols[0]) || 0;
+	}
+	return n;
+}
+
+async function packets(port: number): Promise<number | null> {
+	let seen = false;
+	let n = 0;
+	for (const [cmd, chain] of [
+		['iptables', 'ufw-user-input'],
+		['ip6tables', 'ufw6-user-input']
+	] as const) {
+		const r = await exec(cmd, ['-L', chain, '-v', '-n', '-x'], {
+			okCodes: [0, 1, 3],
+			timeoutMs: 5_000
+		}).catch(() => null);
+		if (!r || r.code !== 0) continue;
+		seen = true;
+		n += portPacketCount(r.stdout, port);
+	}
+	return seen ? n : null;
+}
+
+/**
+ * The chain a limited port ends in lets the packet in: written as what it does, so that whoever
+ * reads the rules needs no name of ufw's.
+ */
+const plainly = (rules: string): string =>
+	rules.replace(/ -j ufw6?-user-limit-accept$/gm, ' -j ACCEPT');
+
 export const ufw: Firewall = {
 	name: 'ufw',
 	unit: 'ufw',
@@ -494,10 +533,11 @@ export const ufw: Firewall = {
 	},
 	tagged: readTagged,
 	setTagged: (tag, rules) => applyTagged(taggedIo, tag, rules),
+	packets,
 	inputRules: async (own = false) => {
 		if (!(await hasProgram('ufw'))) return { active: false };
 		const rules = (table: string, chain: string) =>
-			own ? chainOf(table, chain) : rulesOnTheWay(table, 'INPUT', chain);
+			plainly(own ? chainOf(table, chain) : rulesOnTheWay(table, 'INPUT', chain));
 		const v4 = await filterTable('iptables');
 		if (v4 === null) return null;
 		// ufw calls itself off by the same look

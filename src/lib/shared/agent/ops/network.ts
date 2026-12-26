@@ -1,6 +1,6 @@
 // What the agent can be asked about disk limits and the VPN. Part of ops.ts, which everything imports.
 import { z } from 'zod';
-import { nonNeg, ipAddress, fail2banConfig, pm2Name } from './schemas.ts';
+import { nonNeg, ipAddress, fail2banConfig, pm2Name, unixName } from './schemas.ts';
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
 
 export const networkOps = {
@@ -38,7 +38,7 @@ export const networkOps = {
 		// Hard block limit of a user; null removes it.
 		params: z
 			.object({
-				user: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/),
+				user: unixName,
 				limitMb: z
 					.number()
 					.int()

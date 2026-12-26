@@ -1,6 +1,9 @@
 // audit 2026-12-23: the handlers of the containers, images, volumes and networks ran in no test of
 // their own; only their helpers did. Here each is called as the panel calls it, against an engine
 // that answers from a script and writes down what it was asked.
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
@@ -78,6 +81,61 @@ describe('container actions', () => {
 		await expect(
 			callOp('docker.container.action', { id: ID, action: 'remove', timeoutSec: 10 })
 		).rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	// security review of 1.68.11: only the restart of a whole stack looked at its mounts, and only at
+	// the bind mounts
+	it('starts no container of a stack whose mount has come to lead out of its folder', async () => {
+		const top = realpathSync(mkdtempSync(join(tmpdir(), 'atc-stray-')));
+		try {
+			const dir = join(top, 'stacks/shop');
+			mkdirSync(join(dir, 'data'), { recursive: true });
+			symlinkSync('/etc', join(dir, 'conf'));
+			const is = (mounts: unknown[], at = dir) => ({
+				body: {
+					Mounts: mounts,
+					Config: {
+						Labels: {
+							'com.docker.compose.project': 'shop',
+							'com.docker.compose.project.working_dir': at
+						}
+					}
+				}
+			});
+			const act = (action: string, more = {}) =>
+				callOp('docker.container.action', { id: ID, action, timeoutSec: 10, ...more } as never);
+			const bind = { Type: 'bind', Source: join(dir, 'conf') };
+			for (const [action, more] of [
+				['start', {}],
+				['restart', {}],
+				['stop', { comesBack: true }]
+			] as const) {
+				engine.asked = [];
+				answer('GET', /json$/, is([bind]));
+				await expect(act(action, more)).rejects.toMatchObject({ code: 'forbidden' });
+				expect(asked()).toEqual([`GET /containers/${ID}/json`]);
+			}
+			// a named volume that stands for a folder of the stack
+			answer('GET', /json$/, is([{ Type: 'volume', Name: 'v', Source: '/var/lib/docker/v' }]));
+			answer('GET', /^\/volumes\/v$/, {
+				body: { Driver: 'local', Options: { type: 'none', o: 'bind', device: join(dir, 'conf') } }
+			});
+			await expect(act('start')).rejects.toMatchObject({ code: 'forbidden' });
+			// put there while it was stopping
+			engine.asked = [];
+			answer('GET', /json$/, is([]));
+			answer('GET', /json$/, is([bind]));
+			await expect(act('restart')).rejects.toMatchObject({ code: 'forbidden' });
+			expect(asked().filter((a) => a.startsWith('POST'))).toEqual([`POST /containers/${ID}/stop`]);
+			// a folder that is one, a plain stop, and a project the panel did not start
+			answer('GET', /json$/, is([{ Type: 'bind', Source: join(dir, 'data') }]));
+			await expect(act('start')).resolves.toEqual({ ok: true });
+			await expect(act('stop')).resolves.toEqual({ ok: true });
+			answer('GET', /json$/, is([bind], '/home/ops/shop'));
+			await expect(act('start')).resolves.toEqual({ ok: true });
+		} finally {
+			rmSync(top, { recursive: true, force: true });
+		}
 	});
 
 	it('renames under the new name, and a name that is taken is the engine’s refusal', async () => {

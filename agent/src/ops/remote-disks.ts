@@ -16,7 +16,7 @@ import { exec, type ExecOptions } from '../exec.ts';
 import { log } from '../log.ts';
 import { platform } from '../os/index.ts';
 import type { Step } from '../os/types.ts';
-import type { SystemPackageId } from '../../../src/lib/deps.ts';
+import type { SystemPackageId } from '../../../src/lib/shared/deps.ts';
 import { mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { installRclone, RCLONE_BIN, rcloneVersion } from './rclone.ts';

@@ -15,7 +15,7 @@
 		dependencyStateLabels,
 		dependencyStateTones
 	} from '#lib/deps-labels.js';
-	import { isSystemPackage } from '#lib/deps.js';
+	import { isSystemPackage } from '#lib/shared/deps.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { DependenciesData } from '#lib/server/deps.js';

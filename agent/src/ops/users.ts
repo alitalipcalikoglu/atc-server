@@ -8,6 +8,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { invalidateIds, isProtected as isProtectedPath } from './fs.ts';
+import { parsePasswd } from '../passwd.ts';
 import { keepSomebodyIn } from './security.ts';
 import { dropQuota } from './quota.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
@@ -27,31 +28,6 @@ const PROTECTED_USERS = new Set([
 ]);
 const isProtected = (name: string): boolean =>
 	PROTECTED_USERS.has(name) || platform().reservedUsers.includes(name);
-
-export function parsePasswd(text: string) {
-	const out: {
-		name: string;
-		uid: number;
-		gid: number;
-		home: string;
-		shell: string;
-		system: boolean;
-	}[] = [];
-	for (const line of text.split('\n')) {
-		const f = line.split(':');
-		if (f.length < 7) continue;
-		const uid = Number(f[2]);
-		out.push({
-			name: f[0]!,
-			uid,
-			gid: Number(f[3]),
-			home: f[5]!,
-			shell: f[6]!,
-			system: uid < 1000 || uid >= 65534
-		});
-	}
-	return out;
-}
 
 defineOp('users.list', async () => ({ users: parsePasswd(await readFile('/etc/passwd', 'utf8')) }));
 

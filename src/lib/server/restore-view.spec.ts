@@ -15,8 +15,8 @@ vi.mock('#lib/server/docker.js', async (importActual) => ({
 	...(await importActual<object>()),
 	listContainers: () => Promise.resolve([])
 }));
-vi.mock('#lib/server/restore-item.js', async (importActual) => {
-	const actual = await importActual<typeof import('./restore-item.js')>();
+vi.mock('#lib/server/backup-parts.js', async (importActual) => {
+	const actual = await importActual<typeof import('./backup-parts.js')>();
 	return {
 		...actual,
 		partsOfBackup: () =>

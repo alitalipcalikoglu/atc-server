@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { shellQuote } from '../../../src/lib/shared/shell-quote.ts';
 import {
 	cronCommand,
 	parseCrontab,
@@ -13,7 +14,6 @@ import {
 	parseUnitStates,
 	parseTimersOn,
 	taskMemory,
-	shellQuote,
 	taskScript,
 	timerUnit,
 	type TaskSpec

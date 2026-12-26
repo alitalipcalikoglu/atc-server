@@ -3,6 +3,7 @@
 import { fake } from '#lib/server/fake.js';
 import { runningJob, startJob } from '#lib/server/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
+import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/monitor.js';
@@ -50,14 +51,14 @@ export type UpdatesSummary = { count: number; security: number; rebootRequired: 
 export async function listServices({ enabled = true }: { enabled?: boolean } = {}): Promise<
 	ServiceRow[]
 > {
-	if (fake()) return fakeListServices();
+	if (fake()) return standsFor('service.list', { services: fakeListServices() }).services;
 	return (
 		await agent.call('service.list', enabled ? {} : { enabled: false }, { timeoutMs: 20_000 })
 	).services;
 }
 
 export async function getService(name: string): Promise<ServiceDetail> {
-	if (fake()) return fakeGetService(name);
+	if (fake()) return standsFor('service.get', fakeGetService(name));
 	return agent.call('service.get', { name });
 }
 
@@ -69,7 +70,7 @@ export async function serviceAction(
 		throw new AgentError('forbidden', `${name} is protected: ${action} is not allowed`);
 	}
 	const r: { active: string; enabled: string; pending?: boolean } = fake()
-		? fakeServiceAction(name, action)
+		? standsFor('service.action', { ok: true, ...fakeServiceAction(name, action) })
 		: // longer than the agent waits for systemd: past its wait the answer is "still going"
 			await agent.call('service.action', { name, action }, { timeoutMs: 120_000 });
 	// every open page showing the unit takes the new state; a later crash comes from the agent
@@ -83,7 +84,9 @@ export async function listProcesses(
 	order: SortOrder,
 	limit: number
 ): Promise<ProcessRow[]> {
-	if (fake()) return fakeProcesses(sort, order, limit);
+	if (fake())
+		return standsFor('system.processes', { processes: fakeProcesses(sort, order, limit) })
+			.processes;
 	return (await agent.call('system.processes', { sort, order, limit })).processes;
 }
 
@@ -144,7 +147,7 @@ const fakeUpdates = (): Updates => ({
 
 /** The cached list (10 min) or, with `refresh`, newly read package lists that replaces it. */
 export async function listUpdates(refresh: boolean): Promise<Updates> {
-	if (fake()) return fakeUpdates();
+	if (fake()) return standsFor('packages.updates', fakeUpdates());
 	if (!refresh) return updatesCache.get();
 	const value = await agent.call('packages.updates', { refresh: true }, { timeoutMs: 120_000 });
 	updatesCache.set(value);

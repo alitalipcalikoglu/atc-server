@@ -5,12 +5,13 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/site-leftovers.js';
 import { dropDeploys } from '#lib/server/apps.js';
 import { errMessage, errText } from '#lib/server/error-text.js';
-import { deleteJobKind, deployRunning } from '#lib/server/deploy-jobs.js';
+import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
-import type { RequestEvent } from '@sveltejs/kit';
+import { redirect, type RequestEvent } from '@sveltejs/kit';
+import { localizeHref } from '#lib/paraglide/runtime.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { handOver, runningJob, startJob } from '#lib/server/jobs.js';
+import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/jobs.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -19,6 +20,7 @@ import { firstCerts, removeUnusedCerts, renewCert, tlsDomains } from '#lib/serve
 import {
 	guarded as runGuarded,
 	invalid as refused,
+	refusedAs,
 	startAudited,
 	type Outcome
 } from '#lib/server/action-kit.js';
@@ -456,4 +458,44 @@ export async function removeCertsAction(event: RequestEvent): Promise<SiteOutcom
 	return guarded(event, 'cert_remove', id || '*', async () => ({
 		count: await removeUnusedCerts(id || undefined)
 	}));
+}
+
+/** The static site of the page: only such a one has deploys and releases. */
+export function ownStaticSite(id: string | undefined) {
+	const row = getSite(id ?? '');
+	if (!row || row.kind !== 'static') redirect(303, localizeHref('/sites'));
+	return row;
+}
+
+export function startSiteDeploy(
+	event: RequestEvent,
+	kind: 'git' | 'rollback',
+	releaseDir?: string
+): SiteOutcome {
+	const row = ownStaticSite(event.params.id);
+	const actor = signedIn(event).username;
+	try {
+		const job = startDeploy('site', row.id, { kind, actor, releaseDir });
+		audit(
+			actor,
+			`site.deploy.${kind}`,
+			row.id,
+			{ job: job.id, releaseDir },
+			event.getClientAddress()
+		);
+		return { kind, ok: true, jobId: job.id };
+	} catch (err) {
+		if (err instanceof JobConflictError)
+			return { kind, ok: false, error: m.sites_deploy_running(), reason: 'conflict' };
+		return { kind, ok: false, error: errText(err) };
+	}
+}
+
+/** Deploys a static site from its Git source: the button of its page, and the API. */
+export function deploySiteAction(event: RequestEvent): SiteOutcome {
+	requireSudo(event);
+	const row = ownStaticSite(event.params.id);
+	if (siteSource(row)?.kind !== 'git')
+		return refusedAs('conflict', 'git', m.sites_deploy_no_source());
+	return startSiteDeploy(event, 'git');
 }

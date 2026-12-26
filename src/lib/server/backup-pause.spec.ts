@@ -62,6 +62,35 @@ describe('stopping apps for a backup', () => {
 		expect(calls).toEqual(['stop shop-web', 'start shop-web']);
 	});
 
+	// security review of 1.68.11: a container whose start the agent refuses must not be stopped for
+	// the copy and then stay down
+	it('leaves one running that could not be started again, and says its copy is a live one', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const calls: string[] = [];
+		const a = {
+			call: (op: string, params: { id?: string; action?: string; comesBack?: boolean }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: ['shop-web', 'shop-worker'].map((name) => ({
+							name,
+							state: 'running',
+							labels: { [COMPOSE_LABEL]: 'shop' }
+						}))
+					});
+				calls.push(`${params.action} ${params.id}`);
+				return params.comesBack && params.id === 'shop-web'
+					? Promise.reject(new AgentError('forbidden', 'a link out of the project'))
+					: Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const docker = [{ kind: 'stack' as const, name: 'shop', volumes: [], databases: [] }];
+		const run = await pause({ apps: [], docker }, { db, agent: a });
+		expect(run.cut()).toBe(true);
+		expect(await run.end()).toMatchObject({ cut: false, failed: [] });
+		expect(calls).toEqual(['stop shop-web', 'stop shop-worker', 'start shop-worker']);
+	});
+
 	// regression: what could not be started after a backup was tried again only at the next panel
 	// start, and nobody was told
 	it('tries again, longer and longer apart, tells once and says when all runs again', async () => {

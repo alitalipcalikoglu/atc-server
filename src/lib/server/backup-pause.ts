@@ -212,6 +212,8 @@ export async function pause(
 	};
 	let ended: Promise<Ended> | null = null;
 	let cut = false;
+	/** One that had to go on running while it was copied. */
+	let ran = false;
 	// the stop under way: one that answers after the time limit is undone too, not left stopped
 	let stopping: Promise<unknown> = Promise.resolve();
 	const end = () =>
@@ -271,11 +273,19 @@ export async function pause(
 					)
 						continue;
 					await stopOne(held.containers, c.name, () =>
-						a.call(
-							'docker.container.action',
-							{ id: c.name, action: 'stop', timeoutSec: 60 },
-							{ timeoutMs: 120_000 }
-						)
+						a
+							.call(
+								'docker.container.action',
+								{ id: c.name, action: 'stop', timeoutSec: 60, comesBack: true },
+								{ timeoutMs: 120_000 }
+							)
+							.catch((e: unknown) => {
+								// its start would be refused: it goes on running and is copied so
+								if (!(e instanceof AgentError) || e.code !== 'forbidden') throw e;
+								held.containers = held.containers.filter((n) => n !== c.name);
+								ran = true;
+								emit(`${c.name} is not stopped, it could not be started again: ${e.message}`);
+							})
 					);
 				}
 			}
@@ -291,7 +301,7 @@ export async function pause(
 			return end();
 		},
 		/** The time limit started everything again: what is copied from now on is read while it runs. */
-		cut: () => cut
+		cut: () => cut || ran
 	};
 }
 const SLOW = { timeoutMs: 60_000 };

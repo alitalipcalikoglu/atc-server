@@ -2,6 +2,8 @@
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
 import { standbyPort } from '#lib/server/standby.js';
 import { fake } from '#lib/server/fake.js';
+import { slugify } from '#lib/server/slug.js';
+import { listSites, parseDomains, type SiteRow } from '#lib/server/site-rows.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { changeRule, guardsMayStand, listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
@@ -33,14 +35,14 @@ import { say } from '#lib/server/notify/text.js';
 import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { proxyToken } from '../../../server/client-address.mjs';
 import { siteRuleKey } from '../../../server/site-rule.mjs';
-import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, mailDomain, site } from '#lib/server/db/schema.js';
 import { mailWeb, type WebAnswer } from '#lib/server/mail/web.js';
 import { log } from '#lib/server/log.js';
 import { CONTAINER_REF } from '#lib/docker.js';
 import { upstreamVerifiedByDefault, type SiteView } from '#lib/sites.js';
 
-export type SiteRow = typeof site.$inferSelect;
+export { listSites, parseDomains, type SiteRow };
 export const SITES_DIR = '/srv/sites';
 
 export const slugSchema = z
@@ -48,29 +50,6 @@ export const slugSchema = z
 	.trim()
 	.toLowerCase()
 	.regex(/^[a-z0-9][a-z0-9-]{0,62}$/, 'slug');
-
-/** Lower-case ASCII slug from a display name ("Blog Sitesi" -> "blog-sitesi"). */
-export function slugify(name: string): string {
-	const map: Record<string, string> = {
-		ç: 'c',
-		ğ: 'g',
-		ı: 'i',
-		ö: 'o',
-		ş: 's',
-		ü: 'u',
-		â: 'a',
-		î: 'i',
-		û: 'u'
-	};
-	return name
-		.toLowerCase()
-		.replace(/[çğıöşüâîû]/g, (c) => map[c] ?? c)
-		.normalize('NFD')
-		.replace(/[̀-ͯ]/g, '')
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 63);
-}
 
 /** The word of the form and of `SiteError` for a target that is the panel's own port. */
 export const PANEL_TARGET = 'panel';
@@ -140,14 +119,6 @@ export const siteInput = z
 				if (!v[path]) ctx.addIssue({ code: 'custom', path: [path], message: 'required' });
 	});
 export type SiteInput = z.infer<typeof siteInput>;
-
-export function parseDomains(row: Pick<SiteRow, 'domains'>): string[] {
-	return z.array(z.string()).parse(JSON.parse(row.domains));
-}
-
-export function listSites(db: DbOrTx = getDb()): SiteRow[] {
-	return db.select().from(site).orderBy(asc(site.name)).all();
-}
 
 /** One page of the sites in name order, and how many there are (the REST API). */
 export function sitesPage(

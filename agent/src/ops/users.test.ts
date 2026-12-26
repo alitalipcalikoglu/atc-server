@@ -33,7 +33,8 @@ vi.mock('./security.ts', () => ({
 }));
 
 import { callOp } from './op-call.ts';
-import { parsePasswd } from './users.ts';
+import './users.ts';
+import { parsePasswd } from '../passwd.ts';
 
 beforeEach(() => {
 	host.calls = [];

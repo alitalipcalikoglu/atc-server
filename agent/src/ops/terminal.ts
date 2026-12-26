@@ -3,7 +3,7 @@
 import { spawn, type IPty } from 'node-pty';
 import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
-import { parsePasswd } from './users.ts';
+import { parsePasswd } from '../passwd.ts';
 import { ROOT_ENV, setAndRun, writeAccountEnv } from '../account-env.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';

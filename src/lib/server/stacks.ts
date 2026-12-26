@@ -15,7 +15,7 @@ import {
 	fakeComposeDown,
 	fakeComposeUp,
 	fakeImagesCurrent
-} from '#lib/server/docker.js';
+} from '#lib/server/docker-fake.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
 import { cancelJob, noStopFromHere, startJob, type Job } from '#lib/server/jobs.js';

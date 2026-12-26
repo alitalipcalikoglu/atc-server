@@ -20,9 +20,10 @@ import { portListening } from '#lib/server/host-ports.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { follow, settled, startJob, type Job } from '#lib/server/jobs.js';
-import { slugify } from '#lib/server/sites.js';
+import { slugify } from '#lib/server/slug.js';
 import type { AgentLike } from '#lib/server/deploy.js';
-import { fakeAddManaged, fakeRemoveManaged, listContainers } from '#lib/server/docker.js';
+import { listContainers } from '#lib/server/docker.js';
+import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker-fake.js';
 import {
 	dataPathOf,
 	pgMajorOf,

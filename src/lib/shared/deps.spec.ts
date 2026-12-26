@@ -9,7 +9,7 @@ describe('dependencies', () => {
 		// (apt_install asks apt only for those of its list that are missing)
 		const installs = script.matchAll(/^\s*apt_install (.+)$/gm);
 		const packages = [...installs].flatMap((i) =>
-			i[1].split(/\s+/).filter((w) => !w.startsWith('-'))
+			(i[1] ?? '').split(/\s+/).filter((w) => !w.startsWith('-'))
 		);
 		expect(packages.length).toBeGreaterThan(10);
 		const listed = [...DEPENDENCY_IDS, ...SYSTEM_PACKAGE_IDS] as string[];

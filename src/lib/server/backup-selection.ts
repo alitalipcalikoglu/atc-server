@@ -24,7 +24,7 @@ import { isValidCron } from '#lib/server/cron.js';
 import { listApps } from '#lib/server/apps.js';
 import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker.js';
 import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
-import { type BackupPlan, type BackupRunRow, registerSchedules } from '#lib/server/backups.js';
+import type { BackupPlan, BackupRunRow } from '#lib/server/backups.js';
 import { type DatabaseRow, dumpCommand, secretsOf } from '#lib/server/databases.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type DataKind, type DockerSource, dockerSources } from '#lib/server/backup-docker.js';
@@ -38,8 +38,13 @@ export const PANEL_COPY = () => `${config.DATA_DIR}/backup/panel.db`;
 export const RESTORING = '.restoring-';
 export const SET_ASIDE = '.before-';
 export const RESTORE_DIR = () => `${config.DATA_DIR}/restores`;
-/** Hooks other modules (notifications) attach to. */
-export const backupHooks: { finished: ((run: BackupRunRow) => void)[] } = { finished: [] };
+/** Hooks other modules attach to: notifications, and the schedule that follows the plan. */
+export const backupHooks: {
+	finished: ((run: BackupRunRow) => void)[];
+	planned: ((db: Db) => void)[];
+} = { finished: [], planned: [] };
+/** The plan or the repositories it runs for have changed. */
+export const planChanged = (db: Db): void => backupHooks.planned.forEach((fn) => fn(db));
 
 const standIn = () => import('#lib/server/backup-fake.js').then((f) => f.fakeAgent);
 export const agentOf = (deps: { agent?: AgentLike }) => agentOr(standIn, deps.agent);
@@ -50,11 +55,11 @@ export function removeRepo(id: string, db: Db = getDb()): void {
 	const repo = getRepo(id, db);
 	if (repo && isDefaultRepo(repo.spec)) throw new Error(m.backup_error_default_repo());
 	deleteRepo(id, db);
-	registerSchedules(db);
+	planChanged(db);
 }
 export function scheduleRepo(id: string, scheduled: boolean, db: Db = getDb()): void {
 	updateRepo(id, { scheduled }, db);
-	registerSchedules(db);
+	planChanged(db);
 }
 /** The plan nobody saved yet: at the time answered during the installation, when it is one. */
 export const firstPlan = (asked: string | undefined): BackupPlan =>
@@ -64,7 +69,7 @@ export function getPlan(db: Db = getDb()): BackupPlan {
 }
 export function setPlan(plan: BackupPlan, db: Db = getDb()): void {
 	setSetting('backup_plan', plan, db);
-	registerSchedules(db);
+	planChanged(db);
 }
 
 // ---- what gets backed up -----------------------------------------------------------------------

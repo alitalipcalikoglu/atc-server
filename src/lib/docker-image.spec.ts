@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { imageRepo, suggested, suggestFor } from './docker-image.js';
+import { suggested, suggestFor } from './docker-image.js';
+import { shortName } from './shared/image-ref.js';
 
-describe('imageRepo', () => {
+describe('shortName', () => {
 	it('recognises a repository whatever its registry and tag', () => {
-		expect(imageRepo('docker.io/library/postgres:18')).toBe('postgres');
-		expect(imageRepo('mcr.microsoft.com/mssql/server:2022-latest')).toBe('mssql/server');
+		expect(shortName('docker.io/library/postgres:18')).toBe('postgres');
+		expect(shortName('mcr.microsoft.com/mssql/server:2022-latest')).toBe('mssql/server');
 	});
 });
 

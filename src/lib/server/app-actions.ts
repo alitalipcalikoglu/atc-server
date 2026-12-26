@@ -730,10 +730,13 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	if (runningJob(deleteJobKind('app', row.id)))
 		return refusedAs('conflict', action, m.apps_delete_running());
 	return guarded(event, action, row.id, async () => {
-		// a start or restart applies the saved settings (environment first); without a release, or in
-		// the test fake, pm2 restarts what it has
-		if ((action === 'restart' || action === 'start') && row.currentRelease && !fake())
-			await restartCurrent(row);
+		// a start or restart applies the saved settings (environment first); without a release pm2
+		// restarts what it has
+		if ((action === 'restart' || action === 'start') && row.currentRelease) {
+			const names = await restartCurrent(row);
+			// the table of processes the browser tests see
+			if (fake()) for (const name of names) fakeSetProcess(name, 'online');
+		}
 		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
 		// start looks the start file up again
 		else if (action === 'remove') {

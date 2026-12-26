@@ -7,11 +7,11 @@ import { appEnv, appSource, setReleaseCommit, type AppRow } from '#lib/server/ap
 import {
 	appPath,
 	gitSshCommand,
-	INSTALL_DIR,
 	makeStepRunner,
 	nodeBinFor,
 	type StepRunner
 } from '#lib/server/deploy.js';
+import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { accountAccess, syncMirror } from '#lib/server/git-access.js';
 import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
 import { deployRunning } from '#lib/server/deploy-jobs.js';

@@ -2,7 +2,7 @@
 // Zero dependencies. Usage: node scripts/dup-check.mjs [rootDir]
 // Exit 1 and one line per finding: path:line: rule: message
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Third-party shadcn-svelte components and generated paraglide output are exempt.
@@ -1166,6 +1166,78 @@ export function checkPackages(files, packageJson) {
 }
 
 /** The checks that need the whole project at once. */
+/** What a file of the panel or the agent loads of the others (types are gone when it runs). */
+function loadsOf(path, text, files) {
+	const out = [];
+	const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+	for (const x of code.matchAll(
+		/^(?:import|export)\s+(?!type\b)([^'";=()]*?)\bfrom\s*'([^']+)'/gm
+	)) {
+		const named = /^\s*\{([^}]*)\}\s*$/.exec(x[1]);
+		const names = named?.[1]
+			.split(',')
+			.map((n) => n.trim())
+			.filter(Boolean);
+		if (names?.length && names.every((n) => n.startsWith('type '))) continue;
+		const from = x[2];
+		const target = from.startsWith('#lib/')
+			? `src/lib/${from.slice(5)}`
+			: from.startsWith('.')
+				? norm(join(dirname(path), from))
+				: null;
+		const file = target && [target, target.replace(/\.js$/, '.ts')].find((t) => files.has(t));
+		if (file) out.push({ file, line: code.slice(0, x.index).split('\n').length });
+	}
+	return out;
+}
+
+/**
+ * import-cycle: modules that load each other, over however many others, cannot be tested, moved or
+ * read alone, and a constant one of them makes of another while it loads is undefined (audit
+ * 2026-12-26: two knots of 13 and 16 modules). What both need goes to a file of its own; who has to
+ * hear of a change is told through a hook. Named once for each knot.
+ *
+ * agent-imports: the agent takes from the panel only what is in `src/lib/shared`.
+ */
+export function checkLoads(files) {
+	const out = [];
+	const own = [...files.keys()].filter(
+		(p) => /^(src\/lib|agent\/src)\/.*\.ts$/.test(p) && !/\.(spec|test|perf|d)\.ts$/.test(p)
+	);
+	const loads = new Map(own.map((p) => [p, loadsOf(p, files.get(p), files)]));
+	for (const [path, list] of loads)
+		if (path.startsWith('agent/'))
+			for (const l of list)
+				if (l.file.startsWith('src/') && !l.file.startsWith('src/lib/shared/'))
+					out.push({
+						path,
+						line: l.line,
+						rule: 'agent-imports',
+						message: `the agent loads ${l.file}: only src/lib/shared is for both`
+					});
+	const state = new Map();
+	const way = [];
+	const visit = (p) => {
+		state.set(p, 'open');
+		way.push(p);
+		for (const l of loads.get(p) ?? []) {
+			const at = state.get(l.file);
+			if (at === 'open')
+				out.push({
+					path: p,
+					line: l.line,
+					rule: 'import-cycle',
+					message: [...way.slice(way.indexOf(l.file)), l.file].join(' > ')
+				});
+			else if (!at && loads.has(l.file)) visit(l.file);
+		}
+		way.pop();
+		state.set(p, 'done');
+	};
+	for (const p of own) if (!state.has(p)) visit(p);
+	return out;
+}
+
 function checkProject(rootDir) {
 	const manifest = join(rootDir, 'package.json');
 	// a tree without one (the self-test fixtures) is no project
@@ -1188,7 +1260,8 @@ function checkProject(rootDir) {
 	const messages = join(rootDir, 'messages/tr.json');
 	return [
 		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
-		...checkPackages(files, readFileSync(manifest, 'utf8'))
+		...checkPackages(files, readFileSync(manifest, 'utf8')),
+		...checkLoads(files)
 	];
 }
 function walkAll(dir, out) {

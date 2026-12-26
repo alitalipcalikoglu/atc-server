@@ -89,7 +89,9 @@ export const dockerOps = {
 			.object({
 				id: dockerId,
 				action: z.enum(['start', 'stop', 'restart', 'kill', 'remove']),
-				timeoutSec: z.number().int().min(1).max(600).default(10)
+				timeoutSec: z.number().int().min(1).max(600).default(10),
+				/** Of a stop: it is started again soon. Refused where that start would be. */
+				comesBack: z.boolean().optional()
 			})
 			.strict(),
 		result: z.object({ ok: z.literal(true) })

@@ -2,6 +2,7 @@
 // or (only when ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic fakes.
 import { fake } from '#lib/server/fake.js';
 import { statfs } from 'node:fs/promises';
+import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { history, isAgentUp, latest, subscribe } from '#lib/server/metrics.js';
 import {
@@ -45,7 +46,7 @@ export async function rootDisk(): Promise<RootDisk> {
 }
 
 export async function loadDisks(): Promise<DiskInfo[] | null> {
-	if (fake()) return fakeDisks;
+	if (fake()) return standsFor('system.disks', { disks: fakeDisks }).disks;
 	if (!isAgentUp()) return null;
 	try {
 		return (await agent.call('system.disks', {})).disks;
@@ -55,7 +56,7 @@ export async function loadDisks(): Promise<DiskInfo[] | null> {
 }
 
 export async function loadInfo(): Promise<SystemInfo | null> {
-	if (fake()) return fakeInfo;
+	if (fake()) return standsFor('system.info', fakeInfo);
 	if (!isAgentUp()) return null;
 	try {
 		return await agent.call('system.info', {});

@@ -57,6 +57,7 @@ vi.mock('../os/index.ts', async (actual) => ({
 			status: () =>
 				Promise.resolve({ installed: true, active: host.input?.active !== false, rules: [] }),
 			inputRules: (own?: boolean) => (host.ownAsked.push(!!own), Promise.resolve(host.input)),
+			packets: () => Promise.resolve(null),
 			tagged: () => Promise.resolve(host.tagged),
 			setTagged: (_tag: string, rules: TaggedRule[]) => {
 				host.setTagged.push(rules);

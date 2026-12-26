@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { imageRepo, pinnedRef, pinsOf } from './image-pins.js';
+import { repoOf } from '#lib/shared/image-ref.js';
+import { pinnedRef, pinsOf } from './image-pins.js';
 import {
 	notPinned,
 	pinImages,
@@ -14,9 +15,9 @@ const D = (c: string) => `sha256:${c.repeat(64)}`;
 
 describe('image pins', () => {
 	it('finds the digest of the image a container was created from', () => {
-		expect(imageRepo('nginx:1.27')).toBe('nginx');
-		expect(imageRepo('reg.example.com:5000/a/b:2@sha256:x')).toBe('reg.example.com:5000/a/b');
-		expect(imageRepo('reg.example.com:5000/a/b')).toBe('reg.example.com:5000/a/b');
+		expect(repoOf('nginx:1.27')).toBe('nginx');
+		expect(repoOf('reg.example.com:5000/a/b:2@sha256:x')).toBe('reg.example.com:5000/a/b');
+		expect(repoOf('reg.example.com:5000/a/b')).toBe('reg.example.com:5000/a/b');
 		expect(pinnedRef('docker.io/library/nginx:1', [`other@${D('a')}`, `nginx@${D('b')}`])).toBe(
 			`nginx@${D('b')}`
 		);

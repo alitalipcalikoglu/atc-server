@@ -4,7 +4,7 @@
 //
 // Taken for granted everywhere, so not part of the contract: Linux with systemd (systemctl,
 // journalctl, timedatectl, hostnamectl, localectl), OpenSSH, shadow-utils and util-linux.
-import type { PackagedId } from '../../../src/lib/deps.ts';
+import type { PackagedId } from '../../../src/lib/shared/deps.ts';
 import type { OsRelease } from './release.ts';
 import type { FirewallRule, OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -89,10 +89,13 @@ export interface Firewall {
 	 * The rules for what comes in as they are in force, in the form of `iptables -S`. `v6` is null
 	 * where nothing comes in over IPv6. null when they cannot be read. With what a packet meets
 	 * before them; `own`: only the rules this firewall keeps for the user, which `setTagged` can mend.
+	 * A chain of its own that lets a packet in is written as ACCEPT.
 	 */
 	inputRules(
 		own?: boolean
 	): Promise<{ active: false } | { active: true; v4: string; v6: string | null } | null>;
+	/** Packets the rules for this UDP port have let in so far; null when they cannot be read. */
+	packets(port: number): Promise<number | null>;
 }
 
 export type TaggedRule = {

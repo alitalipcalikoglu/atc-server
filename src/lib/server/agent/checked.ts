@@ -2,7 +2,7 @@
 // parameters of every call and the panel parses every answer; a stand-in inside the panel's
 // process did neither, so a call the real agent refuses, or an answer of another shape, passed
 // every browser test and failed on the first real server (audit 2026-12-23).
-import { ops } from '#lib/shared/agent/ops.js';
+import { ops, type OpName, type OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from './client.js';
@@ -25,6 +25,13 @@ export function checked(fake: AgentLike): AgentLike {
 		}
 	};
 }
+
+/**
+ * An answer a module makes up for itself under the browser tests, held to the agent's table as well:
+ * one of another shape made every browser test pass and the page break on a server (audit 2026-12-26).
+ */
+export const standsFor = <N extends OpName>(op: N, answer: OpResult<N>): OpResult<N> =>
+	ops[op].result.parse(answer) as OpResult<N>;
 
 /** Loads a stand-in; its module is read only when the panel runs without an agent. */
 export type StandIn = () => Promise<AgentLike>;

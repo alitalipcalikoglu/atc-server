@@ -7,7 +7,7 @@ import { Cached } from '#lib/server/cache.js';
 import { config } from '#lib/server/config.js';
 import { DUMPS_DIR } from '#lib/server/databases.js';
 import { MIRRORS_DIR } from '#lib/server/git-access.js';
-import { INSTALL_DIR } from '#lib/server/self-usage.js';
+import { PROGRAM_DIR } from '#lib/shared/paths.js';
 import { rootDisk } from '#lib/server/monitor.js';
 import { SITES_DIR } from '#lib/server/sites.js';
 import { STACKS_DIR } from '#lib/server/stacks.js';
@@ -31,7 +31,7 @@ export const diskParts = (): Record<DiskPart, string[]> => ({
 	// the releases of the panel with the Node versions of the apps, the copies an update keeps, and
 	// the panel's own data: its database, and the one an update that was taken back set aside
 	// (`panel.db.failed-*`), which was counted nowhere
-	panel: [INSTALL_DIR, '/var/backups/atc-server', config.DATA_DIR],
+	panel: [PROGRAM_DIR, '/var/backups/atc-server', config.DATA_DIR],
 	// copies of the repositories of connected accounts, which deploys clone from
 	mirrors: [MIRRORS_DIR]
 });

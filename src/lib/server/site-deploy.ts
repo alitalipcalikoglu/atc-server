@@ -12,7 +12,6 @@ import { sourceSchema, type AppSource } from '#lib/server/apps.js';
 import {
 	cloneSteps,
 	extractArchive,
-	generateDeployKey,
 	gitSshCommand,
 	makeStepRunner,
 	LOG_CAP,
@@ -27,6 +26,7 @@ import {
 	type DeployKind,
 	type DeployOutcome
 } from '#lib/server/deploy.js';
+import { generateDeployKey } from '#lib/server/deploy-key.js';
 import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git-access.js';
 import { fetchExtras } from '#lib/server/git-fetch.js';
 import { SITES_DIR, type SiteRow } from '#lib/server/sites.js';

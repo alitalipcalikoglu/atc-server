@@ -5,6 +5,7 @@ import { hostname as osHostname } from 'node:os';
 import { rememberHostname } from '#lib/server/own-hostnames.js';
 import { fake } from '#lib/server/fake.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
@@ -117,7 +118,11 @@ export async function loadSystemSettings(
 	});
 	if (fake())
 		return own(
-			{ ...fakeState, localTime: new Date().toISOString(), timezones: FAKE_ZONES },
+			standsFor('system.settings', {
+				...fakeState,
+				localTime: new Date().toISOString(),
+				timezones: FAKE_ZONES
+			}),
 			FAKE_RUNS
 		);
 	try {

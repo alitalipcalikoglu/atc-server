@@ -6,9 +6,7 @@ import { z } from 'zod';
 import { audit } from '#lib/server/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps, listDeploySummaries } from '#lib/server/apps.js';
-import { startDeploy } from '#lib/server/deploy-jobs.js';
 import { parseForm } from '#lib/server/forms.js';
-import { JobConflictError } from '#lib/server/jobs.js';
 import {
 	currentSiteRelease,
 	ensureSiteDeployKey,
@@ -16,7 +14,13 @@ import {
 	siteDir,
 	siteSource
 } from '#lib/server/site-deploy.js';
-import { deleteSiteAction, updateSiteAction } from '#lib/server/site-actions.js';
+import {
+	deleteSiteAction,
+	deploySiteAction,
+	ownStaticSite as ownSite,
+	startSiteDeploy,
+	updateSiteAction
+} from '#lib/server/site-actions.js';
 import { containerTargets } from '#lib/server/container-sites.js';
 import { getSite, siteView, type SiteRow } from '#lib/server/sites.js';
 import { listRuntimes } from '#lib/server/app-runtime.js';
@@ -48,7 +52,6 @@ import {
 	sourceForm,
 	sourceView
 } from '#lib/server/source-input.js';
-import { refusedAs } from '#lib/server/action-kit.js';
 import type { Actions, PageServerLoad } from './$types';
 import type { FailureReason } from '#lib/server/failure.js';
 import { REFRESH } from '#lib/refresh.js';
@@ -143,36 +146,6 @@ type Outcome =
 			fieldErrors?: Record<string, string>;
 			reason?: FailureReason;
 	  };
-
-function ownSite(id: string) {
-	const row = getSite(id);
-	if (!row || row.kind !== 'static') redirect(303, localizeHref('/sites'));
-	return row;
-}
-
-function startSiteDeploy(
-	event: Parameters<Actions[string]>[0],
-	kind: 'git' | 'rollback',
-	releaseDir?: string
-): Outcome {
-	const row = ownSite(event.params.id);
-	const actor = signedIn(event).username;
-	try {
-		const job = startDeploy('site', row.id, { kind, actor, releaseDir });
-		audit(
-			actor,
-			`site.deploy.${kind}`,
-			row.id,
-			{ job: job.id, releaseDir },
-			event.getClientAddress()
-		);
-		return { kind, ok: true, jobId: job.id };
-	} catch (err) {
-		if (err instanceof JobConflictError)
-			return { kind, ok: false, error: m.sites_deploy_running(), reason: 'conflict' };
-		return { kind, ok: false, error: errText(err) };
-	}
-}
 
 export const actions: Actions = {
 	update: updateSiteAction,
@@ -271,13 +244,7 @@ export const actions: Actions = {
 		return { kind: 'build', ok: true } satisfies Outcome;
 	},
 
-	deploy: (event) => {
-		requireSudo(event);
-		const row = ownSite(event.params.id);
-		if (siteSource(row)?.kind !== 'git')
-			return refusedAs('conflict', 'git', m.sites_deploy_no_source());
-		return startSiteDeploy(event, 'git');
-	},
+	deploy: deploySiteAction,
 
 	rollback: async (event) => {
 		requireSudo(event);

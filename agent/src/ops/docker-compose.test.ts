@@ -17,6 +17,8 @@ const host = vi.hoisted(() => ({
 	keepsEnvFiles: true,
 	/** The mounts of the project's containers. */
 	mounts: [] as { Type: string; Source: string }[],
+	/** Something that happens while a command runs. */
+	onRun: undefined as (() => void) | undefined,
 	/** How the commands end, in turn, and what they say; 0 after them. */
 	ends: [] as { code: number; says: string }[],
 	asked: [] as { args: string[]; input?: string }[],
@@ -91,6 +93,7 @@ vi.mock('./stream.ts', () => ({
 		input?: string
 	) => {
 		host.ran.push({ args, input });
+		host.onRun?.();
 		const end = host.ends.shift();
 		if (end) ctx.emit('log', { line: end.says });
 		return Promise.resolve(end?.code ?? 0);
@@ -103,7 +106,8 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
-import { rawDangers, strayMounts, strayPaths } from './docker-compose.ts';
+import { rawDangers, strayPaths } from './docker-compose.ts';
+import { strayMounts } from './stray-mounts.ts';
 import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -322,7 +326,8 @@ describe('a stack whose file is refused or broken', () => {
 			expect(host.ran.map((r) => r.args)).toEqual([
 				[...byName, 'down', '-v'],
 				[...byName, 'down'],
-				[...byName, 'restart']
+				[...byName, 'stop'],
+				[...byName, 'start']
 			]);
 			await callOp('docker.compose', { ...call, verb: 'ps' });
 			// the file was not read for any of them
@@ -558,6 +563,14 @@ describe('the files a service takes its values from', () => {
 		const restart = callOp('docker.compose', { ...call, dir, verb: 'restart' });
 		await expect(restart).rejects.toMatchObject({ code: 'forbidden' });
 		expect(host.ran).toEqual([]);
+		// security review: a link put there while the project was going down is seen before the start
+		host.mounts = [];
+		host.onRun = () => (host.mounts = [mount(join(dir, 'conf'))]);
+		await expect(callOp('docker.compose', { ...call, dir, verb: 'restart' })).rejects.toMatchObject(
+			{ code: 'forbidden' }
+		);
+		expect(host.ran.map((r) => r.args.at(-1))).toEqual(['stop']);
+		host.onRun = undefined;
 		host.mounts = [];
 	});
 });

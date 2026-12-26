@@ -18,7 +18,7 @@ import {
 	SYSTEM_PACKAGE_IDS,
 	type DependencyId,
 	type DependencyView
-} from '#lib/deps.js';
+} from '#lib/shared/deps.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 
 export type DependenciesData = {

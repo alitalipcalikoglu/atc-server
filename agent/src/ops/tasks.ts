@@ -1,6 +1,7 @@
 // Scheduled tasks: each is a systemd service (the command, as its user, in the background-work
 // slice) started by a timer. A small recorder notes each run's start and end with systemd's
 // invocation id, so the panel can list the runs and read each one's output from the journal.
+import { shellQuote } from '../../../src/lib/shared/shell-quote.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { chmod, chown, mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { defineOp } from './registry.ts';
@@ -51,9 +52,6 @@ fi
 # append only; trimmed (a new file) once it passes 64 KiB, so the agent can read just the new lines
 if [ "$(wc -c < "$f")" -gt 65536 ]; then tail -n 300 "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi
 `;
-
-/** Single quotes for the shell: everything literal, a quote closed, escaped and reopened. */
-export const shellQuote = (v: string): string => `'${v.replace(/'/g, `'\\''`)}'`;
 
 /** The task's script: its environment as exports, then the owner's command as written. */
 export const taskScript = (t: Pick<TaskSpec, 'env' | 'script'>): string =>

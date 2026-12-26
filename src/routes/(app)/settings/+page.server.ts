@@ -58,7 +58,7 @@ import {
 	RELEASE_LIMIT,
 	CACHE_LIMIT
 } from '#lib/maintenance.js';
-import { DEPENDENCY_IDS } from '#lib/deps.js';
+import { DEPENDENCY_IDS } from '#lib/shared/deps.js';
 import {
 	checkDependencies,
 	DEPS_CHECK_JOB,

@@ -30,7 +30,8 @@ import {
 	pruneDue,
 	markPruned,
 	listDockerSources,
-	agentOf
+	agentOf,
+	backupHooks
 } from '#lib/server/backup-selection.js';
 import { isValidCron, hoursBetween, parseCron } from '#lib/server/cron.js';
 import { keepWholeBackups, listSnapshots } from '#lib/server/backup-snapshots.js';
@@ -659,3 +660,4 @@ export function registerSchedules(db: Db = getDb()): void {
 		untilDone(() => runCheck('schedule', { db }))
 	);
 }
+backupHooks.planned.push(registerSchedules);

@@ -10,6 +10,7 @@ import { oneAtATime } from '#lib/server/one-at-a-time.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, gte, inArray, lt, notInArray, or } from 'drizzle-orm';
 import { z } from 'zod';
+import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { parseCron, type Cron, type CronField } from '#lib/server/cron.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -17,7 +18,9 @@ import { app, task, taskRun } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 import { errMessage } from '#lib/server/error-text.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
-import { slugify } from '#lib/server/sites.js';
+import { unixName } from '#lib/shared/agent/ops/schemas.js';
+import { shellQuote } from '#lib/shared/shell-quote.js';
+import { slugify } from '#lib/server/slug.js';
 import { TASK_NOTIFY } from '#lib/tasks.js';
 
 export type TaskRow = typeof task.$inferSelect;
@@ -79,7 +82,7 @@ export const taskInput = z.object({
 		.transform((s) => s.replace(/\r\n/g, '\n').trim())
 		.pipe(z.string().min(1)),
 	appId: z.string().max(64).default(''),
-	user: z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/),
+	user: unixName,
 	cwd: z
 		.string()
 		.trim()
@@ -650,10 +653,7 @@ export type CrontabEntry = {
 
 /** The entry as a task's command: cron gave the line these variables. */
 export const entryCommand = (e: Pick<CrontabEntry, 'command' | 'env'>): string =>
-	[
-		...Object.entries(e.env).map(([k, v]) => `export ${k}='${v.replace(/'/g, `'\\''`)}'`),
-		e.command
-	].join('\n');
+	[...Object.entries(e.env).map(([k, v]) => `export ${k}=${shellQuote(v)}`), e.command].join('\n');
 
 /** Hand-written crontab lines on the server; the E2E fakes have one per test project. */
 export const fakeCrontab: CrontabEntry[] = ['desktop', 'phone'].map((p, i) => ({
@@ -666,7 +666,7 @@ export const fakeCrontab: CrontabEntry[] = ['desktop', 'phone'].map((p, i) => ({
 	env: { SYNC_TARGET: 'nas one' }
 }));
 export async function listCrontab(): Promise<CrontabEntry[]> {
-	if (fake()) return [...fakeCrontab];
+	if (fake()) return standsFor('tasks.crontabs', { entries: [...fakeCrontab] }).entries;
 	return (await agent.call('tasks.crontabs', {})).entries;
 }
 

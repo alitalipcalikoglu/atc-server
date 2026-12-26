@@ -51,7 +51,7 @@ vi.mock('./remote-disks.ts', () => ({
 
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { callOp } from './op-call.ts';
-import { findSum, ownRuntimes, readEngines, runtimePath } from './runtime.ts';
+import { ownRuntimes, readEngines, runtimePath } from './runtime.ts';
 
 const V = 'v24.1.0';
 const FILE = `node-${V}-linux-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.xz`;
@@ -95,14 +95,9 @@ afterEach(() => {
 });
 
 describe('node versions', () => {
-	it('finds the sum of exactly the wanted file', () => {
-		expect(findSum('aa  x.tar.xz\nbb  x.tar.xz.asc\n', 'x.tar.xz')).toBe('aa');
-		expect(findSum('aa  x.tar.xz\n', 'y')).toBeNull();
-	});
-
 	it('a file that is not the published one is not installed and not left behind', async () => {
 		body = () => new Uint8Array(Buffer.concat([archive, Buffer.from('tampered')]));
-		await expect(callOp('runtime.install', { version: V })).rejects.toThrow(/SHA-256 mismatch/);
+		await expect(callOp('runtime.install', { version: V })).rejects.toThrow(/checksum mismatch/);
 		expect(readdirSync(dir)).toEqual([]);
 	});
 

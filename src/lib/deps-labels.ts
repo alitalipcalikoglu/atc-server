@@ -4,7 +4,7 @@ import {
 	type DependencySource,
 	type DependencyState,
 	type SystemPackageId
-} from '#lib/deps.js';
+} from '#lib/shared/deps.js';
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taggedPlan, taggedRuleArgs } from '../os/ufw.ts';
+import { portPacketCount, taggedPlan, taggedRuleArgs } from '../os/ufw.ts';
 import { exec } from '../exec.ts';
 import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,6 @@ import {
 	taggedDockerRules,
 	vpnFirewallRules,
 	VPN_TAG,
-	portPacketCount,
 	addsGuard
 } from './vpn.ts';
 
