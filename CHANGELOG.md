@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.6] - 2026-12-26
+
+### Düzeltilenler
+
+- **Posta sunucusunun sertifikası ve geri yükleme.** Saatlik sertifika eşitlemesi sürerken başlatılan geri yükleme artık eşitlemenin bitmesini bekler; geri yükleme sürerken eşitleme yapılmaz. Önceden eski sertifika bilgisi geri yüklenen ayarlara yazılabiliyordu.
+- **Posta DNS kayıtları.** Kayıtlar yazılırken posta ayarı değiştirilemez, geri yükleme de başlamaz; geri yükleme sürerken DNS'e kayıt yazılmaz. Önceden eski ayara ait MX ve DKIM kayıtları yazılabiliyordu.
+- **Posta kuyruğu.** Geri yükleme sürerken kuyruktaki postalar silinemez ya da yeniden gönderilemez.
+- **Geri yüklenen posta sunucusu.** Hatasız kapanmış bir posta sunucusu çalışıyor sayılabiliyordu; geri yükleme artık ancak sunucu çalışıp sağlık denetiminden geçince biter.
+- **Kesintisiz dağıtımın geçici kopyası.** Ziyaretçiler uygulamaya ancak yaklaşık yarım dakika arayla alınan iki yanıttan sonra döner; önceden birlikte biten dağıtımlarda iki yanıt peş peşe sayılabiliyordu. Geçici kopyanın kaldırılması, yeni dağıtım ve yeniden başlatma aynı uygulamada artık birbirini bekler.
+- **Alıcıların eski raporları.** 1.68.4'ten önce okunmuş raporlar posta numarasıyla değil içeriğiyle eşleştirilir; numarası başka postaya geçmiş bir kayıt yeni raporu gizlemez.
+
 ## [1.68.5] - 2026-12-26
 
 ### Düzeltilenler

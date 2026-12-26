@@ -5,6 +5,7 @@ import { startJob, type Job } from '#lib/server/jobs.js';
 import type { MailQueueView } from '#lib/mail.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
+import { besideMail } from './turn.js';
 import { getMail } from './store.js';
 
 const TEST_MS = 90_000;
@@ -33,7 +34,9 @@ export async function actOnQueue(
 ): Promise<void> {
 	if (fake()) {
 		if (action === 'delete') Object.assign(fakeQueue, { total: 0, messages: [] });
-	} else await via.call('mail.queue.act', { action, id }, { timeoutMs: 45_000 });
+	} else
+		// not while a restore puts another queue in its place
+		await besideMail(() => via.call('mail.queue.act', { action, id }, { timeoutMs: 45_000 }));
 }
 
 /** No server was reached at port 25: most providers close it until they are asked. */

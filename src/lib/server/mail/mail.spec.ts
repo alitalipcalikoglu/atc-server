@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
@@ -41,7 +42,8 @@ import {
 	removeMail,
 	runStamp,
 	switchMail,
-	syncMailCert
+	syncMailCert,
+	mailRuns
 } from './service.js';
 import {
 	addAccount,
@@ -68,6 +70,7 @@ import {
 	listDomains,
 	mailRows
 } from './store.js';
+import { holdMail } from './turn.js';
 
 const PASSWORD = 'a long enough one';
 const input = {
@@ -303,6 +306,45 @@ describe('setting up, switching and removing', () => {
 		expect(a.calls.length).toBe(before);
 		expect(await done(switchMail(true, state.db!, a.via))).toBe('ok');
 		expect(a.verbs().at(-1)).toBe('up');
+	});
+
+	// regression: a restore that began while the certificate was brought got the setting of before
+	it('brings the certificate before a restore begins, and not while one is at work', async () => {
+		let bring = () => undefined as void;
+		const slow = new Promise<void>((r) => (bring = r));
+		const cert = { source: 'authority', notAfter: '2027-06-01T00:00:00.000Z' };
+		const a = agentOf({ answer: { 'mail.cert.sync': () => slow.then(() => cert) } });
+		const synced = () => a.calls.filter((c) => c.op === 'mail.cert.sync').length;
+		setSetting('mail', { hostname: 'old.test', enabled: true, cert: null }, state.db!);
+		const sync = syncMailCert(state.db!, a.via);
+		const seen: unknown[] = [];
+		let meanwhile = Promise.resolve();
+		const outside = new AsyncResource('outside');
+		const restore = holdMail(async () => {
+			seen.push(getMail(state.db!)?.cert);
+			changeMail({ hostname: 'restored.test', cert: null }, state.db!);
+			meanwhile = outside.runInAsyncScope(() => syncMailCert(state.db!, a.via));
+			await meanwhile;
+		});
+		await new Promise((r) => setTimeout(r, 5));
+		expect(seen).toEqual([]);
+		bring();
+		await Promise.all([sync, restore]);
+		expect(seen).toEqual([cert]);
+		expect(synced()).toBe(1);
+		expect(getMail(state.db!)).toMatchObject({ hostname: 'restored.test', cert: null });
+	});
+
+	it('runs only when it is up and its health check has passed', () => {
+		const c = (state: string, status: string) => [{ composeProject: 'atc-mail', state, status }];
+		expect(mailRuns(c('running', 'Up 2 minutes (healthy)'))).toBe(true);
+		for (const [s, status] of [
+			['exited', 'Exited (0) 1 second ago'],
+			['running', 'Up 3 seconds (health: starting)'],
+			['running', 'Up 2 minutes (unhealthy)']
+		])
+			expect(mailRuns(c(s, status)), status).toBe(false);
+		expect(mailRuns([])).toBe(false);
 	});
 
 	it('stays switched on in the panel when the container could not be taken away', async () => {

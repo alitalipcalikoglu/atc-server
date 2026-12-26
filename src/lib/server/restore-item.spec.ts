@@ -169,6 +169,8 @@ const world = {
 	containers: [] as string[],
 	/** Containers that are stopped, and the service of each that is not `web`. */
 	stopped: [] as string[],
+	/** What the engine says of every container, when not that it is up. */
+	says: null as null | { state: string; status: string },
 	services: {} as Record<string, string>,
 	volumes: [] as string[],
 	failUp: 0,
@@ -256,6 +258,7 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 					image: 'nginx',
 					state: world.stopped.includes(name) ? 'exited' : 'running',
 					status: 'Up',
+					...world.says,
 					labels: { 'com.docker.compose.service': world.services[name] ?? 'web' },
 					composeProject: world.project,
 					ports: [],
@@ -417,6 +420,7 @@ beforeEach(() => {
 	Object.assign(world, {
 		containers: [],
 		stopped: [],
+		says: null,
 		services: {},
 		volumes: [],
 		inUse: [],
@@ -1495,6 +1499,17 @@ describe('the mail server', () => {
 		mail.during = () => Promise.reject(new Error('port 25 is taken'));
 		await expect(place('docker', 'stack:atc-mail')).rejects.toThrow('port 25 is taken');
 		expect(names()).toEqual(before);
+	});
+
+	// regression: ended without a fault, it passed for a helper that had done its work
+	it('waits until the mail server runs, one that ended is not enough', async () => {
+		mail.during = () => {
+			world.says = { state: 'exited', status: 'Exited (0) 1 second ago' };
+			setTimeout(() => (world.says = null), 300);
+			return Promise.resolve();
+		};
+		await place('docker', 'stack:atc-mail');
+		expect(world.says).toBeNull();
 	});
 
 	it('is taken back after a cut only when nothing else has the mail server', async () => {

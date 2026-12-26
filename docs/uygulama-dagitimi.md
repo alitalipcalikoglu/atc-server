@@ -59,7 +59,7 @@ Dağıtım, uygulamayı kendi portunda yeniden başlatır; uygulama açılana ka
 4. Uygulamanın asıl süreci kendi portunda yeni sürümle açılır ve aynı denetimden geçer. Geçmezse önceki sürüm geri açılır; o sırada ziyaretçiler yeni kopyadadır.
 5. Ziyaretçiler uygulamanın kendi portuna döner, geçici kopya kaldırılır.
 
-Hem yeni hem önceki sürüm uygulamanın kendi portunda açılamazsa dağıtım başarısız olur, ama ziyaretçiler denetimden geçmiş geçici kopyada kalır. Panel yarım dakikada bir uygulamanın kendi portuna bakar; art arda iki kez yanıt alınca ziyaretçileri oraya döndürür ve geçici kopyayı kaldırır. Panel yeniden başlasa da bu sürer. Uygulamayı yeniden başlatmak ya da yeni bir dağıtım da aynı denetimden geçer.
+Hem yeni hem önceki sürüm uygulamanın kendi portunda açılamazsa dağıtım başarısız olur, ama ziyaretçiler denetimden geçmiş geçici kopyada kalır. Panel yarım dakikada bir uygulamanın kendi portuna bakar; yaklaşık yarım dakika arayla iki kez yanıt alınca ziyaretçileri oraya döndürür ve geçici kopyayı kaldırır. Panel yeniden başlasa da bu sürer. Uygulamayı yeniden başlatmak ya da yeni bir dağıtım da aynı denetimden geçer.
 
 Aynı yol önceki bir sürüme dönerken de izlenir.
 

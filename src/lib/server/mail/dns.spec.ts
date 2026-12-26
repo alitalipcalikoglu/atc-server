@@ -1,3 +1,4 @@
+import { AsyncResource } from 'node:async_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
@@ -26,7 +27,8 @@ import type { DnsRecord } from '#lib/server/dns/types.js';
 import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
 import { mailDns, writeMailDns } from './dns.js';
 import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
-import { getMail, setUpMail } from './store.js';
+import { changeMail, getMail, setUpMail } from './store.js';
+import { holdMail } from './turn.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
 
 const HERE = '203.0.113.7';
@@ -220,6 +222,29 @@ describe('writing the records', () => {
 		});
 		await expect(writeMailDns(DOMAIN, v.stamp)).rejects.toThrow();
 		expect(fakeRecords()).toHaveLength(1);
+	});
+
+	// regression: records worked out before a restore were written after it
+	it('writes for the mail server that is there: before a restore, or not at all', async () => {
+		await saveToken('t');
+		const v = await mailDns(DOMAIN);
+		const seen: number[] = [];
+		const writing = writeMailDns(DOMAIN, v.stamp);
+		await holdMail(async () => {
+			seen.push(fakeRecords().length);
+			changeMail({ hostname: 'other.example.test' });
+			await new Promise((r) => setTimeout(r, 5));
+		});
+		expect(seen).toEqual([9]);
+		await writing;
+		for (const r of [...fakeRecords()]) await fakeDns('t').remove(ZONE, r.id);
+		await expect(writeMailDns(DOMAIN, v.stamp)).rejects.toThrow();
+		const stranger = new AsyncResource('stranger');
+		await holdMail(async () => {
+			const refused = stranger.runInAsyncScope(() => writeMailDns(DOMAIN, v.stamp));
+			await expect(refused).rejects.toThrow(/geri yükleniyor|being restored/);
+		});
+		expect(fakeRecords()).toEqual([]);
 	});
 
 	it('leaves a name to the site of the owner that has it', () => {

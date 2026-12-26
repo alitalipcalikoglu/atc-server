@@ -173,29 +173,43 @@ describe('the reports of a domain', () => {
 		expect(db.select().from(mailReport).all()).toEqual([]);
 	});
 
-	it('are read when a restored mailbox gives their numbers anew, and old notes still count', async () => {
+	it('are read when a restored mailbox gives their numbers anew', async () => {
 		await collectReports(db, via().agent);
 		const first = mailReports(null, db)[0].reports;
 		// the same folder and numbers, other mails
 		await collectReports(db, via('after-the-restore').agent);
 		expect(mailReports(null, db)[0].reports).toBe(first * 2);
-		// noted by the panel before it knew the names
-		db.delete(mailReport).run();
-		const old = { domain: 'x.test', rows: '[]', readAt: new Date().toISOString() };
-		const box = db.select().from(mailAccount).get()!.address;
-		db.insert(mailReport)
-			.values([1, 2, 3].map((uid) => ({ ...old, key: `${box} f ${uid}` })))
-			.run();
+	});
+
+	// regression: the number of a note could be another mail's by then (the mailbox came out of a
+	// backup), and the note took the name of that mail, whose report was never read
+	it('takes a note of an old panel for the mail that says the same, whatever its number', async () => {
 		await collectReports(db, via().agent);
-		expect(db.select().from(mailReport).all()).toHaveLength(3);
-		// regression: such a note went on hiding a new mail that got its number after a restore
+		const [one, , three] = db.select().from(mailReport).orderBy(mailReport.key).all();
+		const other = JSON.stringify([{ ip: '192.0.2.1', count: 3, pass: true }]);
 		db.delete(mailReport).run();
 		db.insert(mailReport)
-			.values([1, 9].map((uid) => ({ ...old, key: `${box} f ${uid}` })))
+			.values([
+				// one whose mail is gone, under the number mail 1 has now, and one that is right
+				{ ...three, key: 'a@x.test f 3' },
+				{ ...one, rows: other, key: 'a@x.test f 1' }
+			])
 			.run();
-		await collectReports(db, via().agent);
-		expect(db.select().from(mailReport).all()).toHaveLength(4);
-		await collectReports(db, via('after-the-restore').agent);
-		expect(db.select().from(mailReport).all()).toHaveLength(7);
+		const a = via();
+		await collectReports(db, a.agent);
+		// mails 1 and 3 say the same here: one of them has the note, the other one is new
+		expect(mailReports(null, db)[0]).toMatchObject({ reports: 3, passed: 13, failed: 4 });
+		const keys = () =>
+			db
+				.select()
+				.from(mailReport)
+				.all()
+				.map((r) => r.key)
+				.sort();
+		const all = ['a@x.test 1.here', 'a@x.test 2.here', 'a@x.test 3.here', 'a@x.test f 1'];
+		expect(keys()).toEqual(all);
+		await collectReports(db, a.agent);
+		expect(keys()).toEqual(all);
+		expect(a.call.mock.calls.filter(([op]) => op === 'mail.reports.read')).toHaveLength(1);
 	});
 });

@@ -34,7 +34,7 @@ import {
 	mailRows,
 	setUpMail
 } from './store.js';
-import { inMailTurn, MAIL_JOB, mailHeld, refuseHeldMail } from './turn.js';
+import { inMailTurn, inMailTurnOrNot, MAIL_JOB, refuseHeldMail } from './turn.js';
 
 export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
 
@@ -58,6 +58,10 @@ export function mailState(
 	if (c.status.includes('(unhealthy)')) return 'unhealthy';
 	return c.status.includes('health: starting') ? 'starting' : 'running';
 }
+
+/** Whether the mail server is up and its health check has passed. */
+export const mailRuns = (containers: Parameters<typeof mailState>[1]): boolean =>
+	mailState(true, containers) === 'running';
 
 const stackRow = (db: Db): StackRow | undefined =>
 	db.select().from(stack).where(eq(stack.name, MAIL_STACK)).get();
@@ -102,19 +106,27 @@ export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): 
 		);
 }
 
-/** Brings the certificate Caddy has for the mail server's name; hourly, and at every start. */
+/**
+ * Brings the certificate Caddy has for the mail server's name; hourly, and at every start. In a turn:
+ * a restore that began meanwhile had its files and its setting changed by it (review 2026-12-26).
+ */
 export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
-	const s = getMail(db);
-	if (!s?.enabled || fake() || mailHeld()) return;
-	const { source, notAfter } = await via.call(
-		'mail.cert.sync',
-		{ dir: `${STACKS_DIR()}/${MAIL_STACK}`, domain: s.hostname },
-		{ timeoutMs: 60_000 }
-	);
-	if (source === s.cert?.source && notAfter === s.cert.notAfter) return;
-	changeMail({ cert: { source, notAfter } }, db);
-	// the encryption policy Caddy publishes asks for more once the certificate is an authority's
-	if (source !== s.cert?.source && listDomains(db).some((d) => d.mtaSts))
+	if (fake()) return;
+	let otherPolicy = false;
+	await inMailTurnOrNot(async () => {
+		const s = getMail(db);
+		if (!s?.enabled) return;
+		const { source, notAfter } = await via.call(
+			'mail.cert.sync',
+			{ dir: `${STACKS_DIR()}/${MAIL_STACK}`, domain: s.hostname },
+			{ timeoutMs: 60_000 }
+		);
+		if (source === s.cert?.source && notAfter === s.cert.notAfter) return;
+		changeMail({ cert: { source, notAfter } }, db);
+		// the encryption policy Caddy publishes asks for more once the certificate is an authority's
+		otherPolicy = source !== s.cert?.source && listDomains(db).some((d) => d.mtaSts);
+	});
+	if (otherPolicy)
 		await applyCaddy(db).catch((err: unknown) =>
 			log.warn({ err }, 'caddy not told of the mail policy')
 		);

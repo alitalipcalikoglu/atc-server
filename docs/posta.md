@@ -66,7 +66,7 @@ Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri�
 - Aktarma hizmeti kullanıyorsanız ters DNS, 25 numaralı port ve kara listeler hizmetin sorumluluğundadır ve tam puan alır.
 - 100 puan teknik ayarların tam olduğunu gösterir; IP adresinizin geçmişi, alan adınızın yaşı ve yazdıklarınız da sonucu etkiler.
 
-**Alıcıların raporları** kartı, Gmail gibi alıcıların gönderdiği DMARC raporlarının son 30 gününü özetler: kaç posta doğrulandı, doğrulanmayanlar hangi adresten çıktı. Raporlar `mailreports@` adresine gelir. Bu adresi başka bir sağlayıcıya yönlendirirseniz özet boş kalır.
+**Alıcıların raporları** kartı, Gmail gibi alıcıların gönderdiği DMARC raporlarının son 30 gününü özetler: kaç posta doğrulandı, doğrulanmayanlar hangi adresten çıktı. Raporlar `mailreports@` adresine gelir. Bu adresi başka bir sağlayıcıya yönlendirirseniz özet boş kalır. 1.68.4 öncesinde okunan raporlar içeriğiyle tanınır. Postası artık kutuda olmayanlar da 30 gün boyunca özette sayılır. 1.68.4 ya da 1.68.5 çalıştırdıysanız ve kutu ondan önce yedekten geri yüklendiyse o döneme ait tek tük rapor özette eksik kalabilir.
 
 ## Web posta
 
@@ -101,7 +101,7 @@ Gece yedeği kutuları, postaları ve ayarları kapsar. Bunun için planda Docke
 
 Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü DNS kaydınız onu gösterir. Başka bir sunucuya geri yüklüyorsanız sunucu adresi (A) kaydını yeni IP adresine çevirin.
 
-- Geri yükleme sürerken posta sunucusunda başka değişiklik yapılamaz; panel bunu söyler. Süren bir kutu silme işi varsa önce onun bitmesi beklenir.
+- Geri yükleme sürerken posta sunucusunda başka değişiklik yapılamaz, DNS kayıtları yazılamaz ve kuyruğa dokunulamaz; panel bunu söyler. Süren bir kutu silme, DNS yazma ya da sertifika işi varsa önce onun bitmesi beklenir.
 - Geri yükleme, posta sunucusu bu sunucunun dosyalarıyla açılıp sağlık denetiminden geçince biter. Açılamazsa her şey önceki durumuna döndürülür.
 - Yedek başka bir sunucuya da geri yüklenebilir. İmza anahtarları ve gönderim servisinin parolası yeni panelin anahtarıyla yeniden şifrelenir.
 

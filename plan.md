@@ -433,3 +433,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 116 | Posta geri yüklemesinin tek başına çalışması, geçici kopyaların kalıcı kaydı, portu dinleyenin süreçten tanınması | İncelemenin 9 kod maddesi gerileme testiyle düzelir; posta sunucusu gerçek motorda aynı sunucuya ve anahtarı başka bir sunucuya geri yüklenir; atc-canli'de panel dağıtımın ortasında kapatılıp geçici portun kapalı kaldığı ölçülür. Aynı makinede sürüm karşılaştırması ertelenmiş durumda kalır. |
+
+## Faz 117 (2026-12-26, v1.68.5 incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 117 | Sertifika ve DNS yazımının posta sırasına girmesi, uygulama başına tek iş, posta sunucusunun sağlığı, eski raporların içerikle eşleşmesi | İncelemenin 5 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |

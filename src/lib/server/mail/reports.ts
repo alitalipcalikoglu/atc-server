@@ -44,31 +44,26 @@ export function batches(mails: readonly Listed[]): { folder: string; uids: numbe
 	return out.map(({ folder, uids }) => ({ folder, uids }));
 }
 
+type Told = Pick<typeof mailReport.$inferSelect, 'org' | 'endedAt' | 'rows'>;
 /**
- * Reports noted before 1.68.4 have the number of their mail as key. At the first look those whose
- * mail is there get its name, and the others a key no mail has: a number given anew matches none.
+ * Reports noted before 1.68.4 have the number of their mail as key, and the number may be another
+ * mail's by now: the mailbox came out of a backup or was made anew. They are known by what they say
+ * alone. Each mail is read once more: a note that says the same becomes the note of that mail. One
+ * whose mail is gone still counts, until its time is over.
  */
-function nameByMail(domain: string, box: string, names: ReadonlyMap<string, string>, db: Db): void {
-	const all = db
-		.select({ key: mailReport.key })
+function oldNotes(domain: string, box: string, db: Db): (told: Told) => string | undefined {
+	const left = db
+		.select()
 		.from(mailReport)
 		.where(eq(mailReport.domain, domain))
 		.all()
-		.map((r) => r.key);
-	const numbered = all.filter((k) => k.startsWith(`${box} `) && /^\S+ [0-9a-f]+ \d+$/.test(k));
-	if (!numbered.length) return;
-	const taken = new Set(all);
-	db.transaction((tx) => {
-		for (const key of numbered) {
-			const name = names.get(key);
-			const free = name !== undefined && !taken.has(name);
-			if (free) taken.add(name);
-			tx.update(mailReport)
-				.set({ key: free ? name : `${key} gone` })
-				.where(eq(mailReport.key, key))
-				.run();
-		}
-	});
+		.filter((r) => r.key.startsWith(`${box} `) && /^\S+ [0-9a-f]+ \d+( gone)?$/.test(r.key));
+	return (told) => {
+		const i = left.findIndex(
+			(r) => r.org === told.org && r.endedAt === told.endedAt && r.rows === told.rows
+		);
+		return i < 0 ? undefined : left.splice(i, 1)[0].key;
+	};
 }
 
 async function collectDomain(domain: string, box: string, db: Db, via: AgentLike): Promise<void> {
@@ -77,7 +72,6 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 	// By the mail's own name: its number in a folder is given anew after a mailbox came back out of a
 	// backup, and a new report was taken for one read before (review 2026-12-26).
 	const keyOf = (m: Listed) => `${box} ${m.guid}`;
-	nameByMail(domain, box, new Map(mails.map((x) => [`${box} ${x.folder} ${x.uid}`, keyOf(x)])), db);
 	const known = new Set(
 		db
 			.select({ key: mailReport.key })
@@ -86,6 +80,7 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 			.all()
 			.map((r) => r.key)
 	);
+	const noted = oldNotes(domain, box, db);
 	const fresh = mails.filter((x) => x.size <= MAIL_MAX && !known.has(keyOf(x)));
 	for (const { folder, uids } of batches(fresh)) {
 		const read = await via.call('mail.reports.read', { box, folder, uids }, OP);
@@ -93,18 +88,23 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 			const mail = fresh.find((x) => x.folder === folder && x.uid === uid);
 			if (!mail) continue;
 			const r = reportIn(text, domain);
+			const told = {
+				org: r?.org ?? null,
+				endedAt: r?.endedAt ?? null,
+				rows: JSON.stringify(r?.rows ?? [])
+			};
+			const old = noted(told);
 			// a mail without one is noted too, so it is not opened again every night
-			db.insert(mailReport)
-				.values({
-					key: keyOf(mail),
-					domain,
-					org: r?.org ?? null,
-					endedAt: r?.endedAt ?? null,
-					rows: JSON.stringify(r?.rows ?? []),
-					readAt: new Date().toISOString()
-				})
-				.onConflictDoNothing()
-				.run();
+			if (old === undefined)
+				db.insert(mailReport)
+					.values({ key: keyOf(mail), domain, ...told, readAt: new Date().toISOString() })
+					.onConflictDoNothing()
+					.run();
+			else
+				db.update(mailReport)
+					.set({ key: keyOf(mail) })
+					.where(eq(mailReport.key, old))
+					.run();
 		}
 	}
 }

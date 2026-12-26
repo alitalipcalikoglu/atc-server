@@ -1,7 +1,7 @@
 // Databases, stacks and single containers out of an opened backup. Data is prepared first, then the
 // old container goes and its volumes are set aside; they are deleted only once the new one answers.
 import { MAIL_STACK } from '#lib/docker.js';
-import { switchMail } from '#lib/server/mail/service.js';
+import { mailRuns, switchMail } from '#lib/server/mail/service.js';
 import { getMail } from '#lib/server/mail/store.js';
 import { putMailRecords } from '#lib/server/restore-panel.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -869,17 +869,18 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	 * server's certificate. Part of the restore: one that does not run with them is taken back
 	 * (review 2026-12-26: it was a step of the clean-up, whose failure was only a line in the log).
 	 */
-	const startMail = async (settled: () => Promise<unknown>) => {
+	const startMail = async () => {
 		if (!mailCame) return;
 		const on = getMail(db)?.enabled ?? false;
 		await follow(switchMail(on, db), emit);
-		if (on) await settled();
+		// not `settledDown`: a mail server that ended without a fault is no helper that did its work
+		if (on && !fake()) await until(name, async () => mailRuns(await listContainers(true)));
 	};
 	if (fake()) {
 		if (source.kind === 'stack') {
 			await putStack();
 			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
-			await startMail(() => Promise.resolve());
+			await startMail();
 		}
 		return;
 	}
@@ -1022,9 +1023,8 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		await loadDump(ctx, d, own.name, file);
 	}
 	await up(ctx, next);
-	const settled = () => until(name, async () => settledDown(await containersOf(next)));
-	await settled();
-	await startMail(settled);
+	await until(name, async () => settledDown(await containersOf(next)));
+	await startMail();
 	await restoreLinkedSites(
 		ctx,
 		(s) =>

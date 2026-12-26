@@ -36,6 +36,7 @@ import {
 	type StartPlan
 } from '#lib/server/start-plan.js';
 
+import { appTurn, inAppTurn } from '#lib/server/app-turn.js';
 import { retried } from '#lib/server/retry.js';
 import { isSetAside, releasePort, reservePort } from '#lib/server/host-ports.js';
 import {
@@ -797,12 +798,14 @@ export function makeStarter(
  * without fetching, installing or building. Saved environment changes reach the process this way;
  * a plain `pm2 restart` would keep the environment it was first started with.
  */
-export async function restartCurrent(
-	row: AppRow,
-	deps: Partial<
-		Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db' | 'route' | 'drainMs' | 'guard' | 'fetch'>
-	> = {}
-): Promise<string[]> {
+export const restartCurrent = (row: AppRow, deps: RestartDeps = {}): Promise<string[]> =>
+	inAppTurn(row.id, () => restartNow(row, deps));
+
+type RestartDeps = Partial<
+	Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db' | 'route' | 'drainMs' | 'guard' | 'fetch'>
+>;
+
+async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 	if (!row.currentRelease) throw new Error('the app has no release yet: deploy it first');
 	const agent = deps.agent ?? realAgent;
 	const nodeBin = nodeBinFor(
@@ -1114,6 +1117,21 @@ export async function runDeploy(
 	opts: DeployOptions,
 	deps: Partial<DeployDeps> = {}
 ): Promise<DeployOutcome> {
+	const turn = appTurn(row.id);
+	try {
+		return await deployNow(row, opts, deps, turn.take);
+	} finally {
+		turn.free();
+	}
+}
+
+/** `takeTurn`: from then on nobody else changes the processes of the app; the build needs none. */
+async function deployNow(
+	row: AppRow,
+	opts: DeployOptions,
+	deps: Partial<DeployDeps>,
+	takeTurn: () => Promise<void>
+): Promise<DeployOutcome> {
 	const d: DeployDeps = {
 		agent: realAgent,
 		fetch: globalThis.fetch,
@@ -1266,6 +1284,8 @@ export async function runDeploy(
 		});
 		if (opts.kind !== 'rollback' && opts.kind !== 'resume')
 			await runRecipe(ctx, { deployId: id, release: basename(releaseDir), work, env });
+		heedStop();
+		await takeTurn();
 		heedStop();
 		wasRunning = await isRunning();
 		// a git or archive deploy can leave the start to the user; rollbacks and restores always start

@@ -1,6 +1,6 @@
 // The DNS records of the mail domains: read at the DNS provider of the panel (or from public DNS for a
 // zone it does not have), held against what mail needs, and written there once the owner said so.
-import { mailHeld } from './turn.js';
+import { inMailTurn, mailHeld } from './turn.js';
 import { createHash, createPublicKey } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -41,7 +41,13 @@ const RECORD_TYPES: Record<MailRecordId, readonly RecordType[]> = {
 };
 
 type Source = { provider: DnsProvider; zones: DnsZone[] } | null;
-type Plan = { judged: Judged[]; source: Source; error: string | null };
+/** `of`: the mail name and the key it was made for. */
+type Plan = { judged: Judged[]; source: Source; error: string | null; of: string };
+const madeFor = (domain: string, db: Db): string =>
+	JSON.stringify([
+		getMail(db)?.hostname,
+		listDomains(db).find((d) => d.domain === domain)?.dkimKeyEnc
+	]);
 
 async function sourceNow(): Promise<{ source: Source; error: string | null }> {
 	try {
@@ -53,8 +59,8 @@ async function sourceNow(): Promise<{ source: Source; error: string | null }> {
 }
 
 async function planNow(domain: string, db: Db): Promise<Plan> {
-	const s = getMail(db);
 	const key = (await mailRows(db)).domains.find((d) => d.domain === domain)?.dkimKey;
+	const [s, of] = [getMail(db), madeFor(domain, db)];
 	if (!s || !key) throw new DnsError(m.mail_error_domain_unknown());
 	const [{ source, error: noSource }, own] = await Promise.all([
 		sourceNow(),
@@ -87,7 +93,7 @@ async function planNow(domain: string, db: Db): Promise<Plan> {
 		mtaStsId: mtaStsId(mtaStsPolicy(s.hostname, s.cert)),
 		found: (name) => found.get(name) ?? null
 	});
-	return { judged, source, error };
+	return { judged, source, error, of };
 }
 
 const nameOf = (c: Change): string => (c.action === 'remove' ? c.from.name : c.record.name);
@@ -113,9 +119,10 @@ const stampOf = (changes: Change[]): string =>
 	createHash('sha256').update(JSON.stringify(changes)).digest('hex').slice(0, 32);
 
 /** Caddy answers for the names of the domain that point here, and orders certificates for no other. */
-async function learnWebNames(domain: string, judged: readonly Judged[], db: Db): Promise<void> {
+async function learnWebNames(domain: string, { judged, of }: Plan, db: Db): Promise<void> {
 	const row = listDomains(db).find((d) => d.domain === domain);
-	if (!row || mailHeld()) return;
+	// a restore put other records there since: the next look judges those
+	if (!row || mailHeld() || of !== madeFor(domain, db)) return;
 	const here = (id: string, now: boolean): boolean => {
 		const state = judged.find((j) => j.view.id === id)?.view.state;
 		return state === 'unknown' ? now : state === 'ok';
@@ -131,7 +138,7 @@ async function learnWebNames(domain: string, judged: readonly Judged[], db: Db):
 
 export async function mailDns(domain: string, db: Db = getDb()): Promise<MailDnsView> {
 	const plan = await planNow(domain, db);
-	void learnWebNames(domain, plan.judged, db).catch((err: unknown) =>
+	void learnWebNames(domain, plan, db).catch((err: unknown) =>
 		log.warn({ err: errMessage(err) }, 'caddy not told of the names of a mail domain')
 	);
 	const changes = possible(plan);
@@ -146,16 +153,32 @@ export async function mailDns(domain: string, db: Db = getDb()): Promise<MailDns
 	};
 }
 
-/** Makes the changes the owner saw; when the records moved on since, nothing is written. */
+/**
+ * Makes the changes the owner saw; when the records moved on since, nothing is written. In one turn
+ * from the plan to the last record: a restore or a removal of the domain in between left the records
+ * of what was there before (review 2026-12-26).
+ */
 export async function writeMailDns(
 	domain: string,
 	stamp: string,
 	db: Db = getDb()
 ): Promise<{ written: number }> {
+	const written = await inMailTurn(() => writeNow(domain, stamp, db));
+	if (written === null) return { written: 0 };
+	await planNow(domain, db)
+		.then((plan) => learnWebNames(domain, plan, db))
+		.catch((err: unknown) =>
+			log.warn({ err: errMessage(err) }, 'caddy not told of the names of a mail domain')
+		);
+	return { written };
+}
+
+/** How many records were written; null without a provider. */
+async function writeNow(domain: string, stamp: string, db: Db): Promise<number | null> {
 	const plan = await planNow(domain, db);
 	const changes = possible(plan);
 	if (stampOf(changes) !== stamp) throw new DnsError(m.mail_dns_moved());
-	if (!plan.source) return { written: 0 };
+	if (!plan.source) return null;
 	const { provider, zones } = plan.source;
 	for (const c of changes) {
 		const zone = zoneOf(nameOf(c), zones)!;
@@ -163,8 +186,5 @@ export async function writeMailDns(
 		else if (c.action === 'update') await provider.update(zone, c.id, c.record);
 		else await provider.remove(zone, c.id);
 	}
-	await learnWebNames(domain, (await planNow(domain, db)).judged, db).catch((err: unknown) =>
-		log.warn({ err: errMessage(err) }, 'caddy not told of the names of a mail domain')
-	);
-	return { written: changes.length };
+	return changes.length;
 }

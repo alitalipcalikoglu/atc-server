@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryPause } from './retry.js';
 import { forgetStandby, keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
+import { inAppTurn } from './app-turn.js';
 import { tendStandbys } from './standby-tend.js';
 import { releasePort, reservePort, setAsideFor, setAsidePorts } from './host-ports.js';
 import { parseStatusList } from '#lib/apps.js';
@@ -1444,11 +1445,57 @@ describe('a deploy without a gap', () => {
 				db: s.db,
 				fetch: s.f,
 				drainMs: 0,
+				apartMs: 0,
 				guard: () => Promise.resolve(null),
 				route: (id, port) =>
 					routeApp(id, port, () => Promise.resolve(s.order.push(`route ${port ?? 'own'}`))),
 				...over
 			});
+
+		// regression: the ends of two deploys looked one right after the other, and two answers within
+		// a moment passed for an app that works again
+		it('counts two answers only when some time lies between them, and looks once at a time', async () => {
+			const s = await dead();
+			s.order.length = 0;
+			s.own.fetch = okFetch;
+			const looks = vi.fn(okFetch);
+			const over = { apartMs: 60_000, fetch: looks };
+			await Promise.all([tend(s, over), tend(s, over)]);
+			expect(looks).toHaveBeenCalledTimes(1);
+			for (let i = 0; i < 3; i++) await tend(s, over);
+			expect(s.order).toEqual([]);
+			expect(standbyPort('shop')).toBe(3999);
+			await tend(s);
+			expect(s.order).toEqual(['route own', 'delete app-shop:atc-standby']);
+		});
+
+		// regression: a deploy began to change the processes while the look took the stand-in away
+		it('is not looked at while its processes are at work, and a deploy waits for the look', async () => {
+			const s = await dead();
+			s.order.length = 0;
+			s.own.fetch = okFetch;
+			await inAppTurn('shop', () => tend(s));
+			await tend(s);
+			expect(s.order).toEqual([]);
+			let go = () => undefined as void;
+			const held = new Promise<void>((r) => (go = r));
+			const route = (id: string, port: number | null) =>
+				routeApp(id, port, () => held.then(() => void s.order.push(`route ${port ?? 'own'}`)));
+			const look = tend(s, { route });
+			await vi.waitFor(() => expect(standbyPort('shop')).toBeUndefined());
+			const deploy = s.run({ fetch: s.f });
+			await new Promise((r) => setTimeout(r, 100));
+			expect(s.order).toEqual([]);
+			go();
+			await look;
+			expect((await deploy).status).toBe('ok');
+			// the look has ended the old stand-in before the deploy makes its own
+			expect(s.order.slice(0, 3)).toEqual([
+				'route own',
+				'delete app-shop:atc-standby',
+				'start app-shop:atc-standby'
+			]);
+		});
 
 		it('leaves the visitors with the checked one, until the app answers twice', async () => {
 			const s = await dead();

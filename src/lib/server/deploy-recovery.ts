@@ -6,6 +6,7 @@ import { errMessage } from '#lib/shared/error-message.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { deleteProcess, getApp, type AppRow } from '#lib/server/apps.js';
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { standbyName, standbyPort } from '#lib/server/standby.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, deployRecovery } from '#lib/server/db/schema.js';
@@ -132,7 +133,9 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 	if (!r.switched) {
 		// the live release was never touched; what was tried beside it goes
 		// but not one an earlier deploy left the visitors with
-		if (standbyPort(row.id) === undefined) await deleteProcess(standbyName(row.id), a);
+		await inAppTurn(row.id, async () => {
+			if (standbyPort(row.id) === undefined) await deleteProcess(standbyName(row.id), a);
+		});
 		if (r.releaseDir !== row.currentRelease) await removeHalfMade(a, row, r.releaseDir, db);
 		dropRecovery(r.appId, db);
 		notify('deploy.recovery', {

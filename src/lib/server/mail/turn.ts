@@ -27,6 +27,10 @@ export const inMailTurn = <T>(work: () => Promise<T>): Promise<T> =>
 		return work();
 	});
 
+/** The same for what comes round again by itself: left out while a restore has the mail server. */
+export const inMailTurnOrNot = (work: () => Promise<void>): Promise<void> =>
+	turns(() => (mailHeld() ? Promise.resolve() : work()));
+
 /** Work on the mail itself that holds up no edit, but every restore: the deletion of a mailbox. */
 export async function besideMail<T>(work: () => Promise<T>): Promise<T> {
 	refuseHeldMail();
