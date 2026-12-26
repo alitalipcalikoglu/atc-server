@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { openEvents } from './events.js';
 import {
@@ -12,12 +12,12 @@ import {
 	type AppState,
 	type ContainerState
 } from './crashes.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 let minute = 0;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	forgetCrashes();
 	minute = 0;
 });

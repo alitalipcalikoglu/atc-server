@@ -1,5 +1,11 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
-import { deleteSessionRow, injectSession, useSession, type InjectedSession } from './auth';
+import { expect, test as base, type Locator, type Page, type TestInfo } from '@playwright/test';
+import {
+	deleteSessionRow,
+	injectSession,
+	noHorizontalOverflow,
+	useSession,
+	type InjectedSession
+} from './auth';
 
 /** The browser logs every 4xx response of an XHR (e.g. the upload 409 the UI handles) as a console error. */
 const EXPECTED_4XX = /^Failed to load resource: the server responded with a status of 4\d\d/;
@@ -167,4 +173,26 @@ export async function closeToasts(page: Page): Promise<void> {
 			await close.click({ timeout: 1000 }).catch(() => undefined);
 		await expect(toasts).toHaveCount(0, { timeout: 500 });
 	}).toPass({ timeout: 10_000 });
+}
+
+/** The project a test runs in: objects carry its name, because both run against one server. */
+export const project = (t: TestInfo): string => t.project.name;
+export const isPhone = (t: TestInfo): boolean => project(t) === 'phone';
+
+/** One app in the list of the Apps page. */
+export const appRow = (page: Page, id: string) =>
+	page.locator(`[data-testid="app-row"][data-id="${id}"]`);
+
+/** The page fits its width. */
+export async function expectNoOverflow(page: Page): Promise<void> {
+	const o = await noHorizontalOverflow(page);
+	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
+}
+
+/** Picks an item of a row's "⋯" menu. */
+export async function rowMenu(row: Locator, item: string): Promise<void> {
+	// on a phone the notice of the last save lies over the button, and stays while the pointer is on it
+	await closeToasts(row.page());
+	await row.getByRole('button', { name: /için işlemler$/ }).click();
+	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }

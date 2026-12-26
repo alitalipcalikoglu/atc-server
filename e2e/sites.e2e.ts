@@ -1,12 +1,21 @@
 import { createHmac } from 'node:crypto';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, withDb } from './auth';
+import { auditActions, withDb } from './auth';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import argon2 from 'argon2';
-import { closeToasts, expect, hydrated, ownTest, expectSteady, test } from './fixtures';
+import {
+	expect,
+	hydrated,
+	ownTest,
+	expectSteady,
+	test,
+	expectNoOverflow,
+	rowMenu,
+	project
+} from './fixtures';
 import { SITE_RULE_HEADER, signSiteRule, siteRuleKey } from '../server/site-rule.mjs';
 
 // The sites pages talk to the fake agent (caddy.*, job.runSteps, fs.*, panel.*). Both Playwright
@@ -35,15 +44,9 @@ function selfSigned(name: string): { cert: string; key: string } {
 	}
 }
 
-const project = (t: TestInfo) => t.project.name;
 const domain = (slug: string, t: TestInfo) => `${slug}-${project(t)}.example.test`;
 const siteRow = (page: Page, id: string) =>
 	page.locator(`[data-testid="site-row"][data-id="${id}"]`);
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 async function openCreate(page: Page): Promise<Locator> {
 	await page.goto('/sites');
@@ -71,13 +74,6 @@ async function createStatic(page: Page, name: string, domains: string): Promise<
 	await fill(dialog, { name, domains });
 	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
 	await expect(dialog).toBeHidden();
-}
-
-async function rowMenu(row: Locator, item: string): Promise<void> {
-	// on a phone the notice of the last save lies over the button, and stays while the pointer is on it
-	await closeToasts(row.page());
-	await row.getByRole('button', { name: /için işlemler$/ }).click();
-	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
 ownTest('the sites pages open right after sign-in without a second code', async ({ own }) => {

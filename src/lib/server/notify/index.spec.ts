@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 vi.mock('../config.js', async () => {
 	const actual = await vi.importActual<typeof import('../config.js')>('../config.js');
@@ -12,7 +11,7 @@ vi.mock('../config.js', async () => {
 	};
 });
 
-import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
+import { createDb } from '../db/index.js';
 import {
 	createChannel,
 	deleteChannel,
@@ -25,13 +24,13 @@ import { fakeSent } from './channels/index.js';
 import { notify } from './events.js';
 import { processOutbox } from './outbox.js';
 import { sender } from './channels/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('notification channels', () => {
 	let db: ReturnType<typeof createDb>;
 	beforeEach(() => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
-		db = createDb(':memory:');
-		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db = testDb();
 		fakeSent.length = 0;
 	});
 	afterEach(() => {

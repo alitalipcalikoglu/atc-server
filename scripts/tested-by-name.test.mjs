@@ -17,7 +17,6 @@ const OTHERWISE = {
 	'scripts/screenshots/seed.mjs': 'makes the sample data of the pictures',
 	'scripts/soak.mjs': 'itself a test: hours of load on an installed server',
 	'src/lib/server/platform/db-growth.perf.ts': 'itself a measurement (nightly.yml)',
-	'src/lib/server/mail/edit-actions.ts': 'the forms of the mail page, sent by e2e/mail.e2e.ts',
 	'src/lib/shared/agent/ops/schemas.ts':
 		'the shapes the op table is made of: every op test reads them'
 };

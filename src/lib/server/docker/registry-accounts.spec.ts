@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import {
 	addRegistryAccount,
 	listRegistryAccounts,
@@ -9,11 +9,11 @@ import {
 	syncRegistriesIfDue
 } from './registry-accounts.js';
 import { getSetting } from '#lib/server/settings.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 const login = { host: 'ghcr.io', user: 'me', password: 'secret-word' };
 

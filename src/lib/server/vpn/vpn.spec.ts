@@ -1,6 +1,6 @@
 import { createPrivateKey, createPublicKey, diffieHellman } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
 import { wgKey } from '#lib/shared/vpn.js';
 import { deviceFileName } from '#lib/vpn.js';
@@ -18,6 +18,7 @@ import {
 	setupVpn,
 	updateVpn
 } from './store.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 // raw X25519 keys back into Node key objects, to prove the pair belongs together
 const der = (raw: string, kind: 'private' | 'public') => {
@@ -31,8 +32,7 @@ const der = (raw: string, kind: 'private' | 'public') => {
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 describe('vpn keys', () => {

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { vpnDevice } from '#lib/server/db/schema.js';
 import { recordPeers } from './traffic.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const setup = () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	db.insert(vpnDevice)
 		.values({
 			id: 'phone',

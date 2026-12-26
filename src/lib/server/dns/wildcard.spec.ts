@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '../db/index.js';
+import { createDb } from '../db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -39,6 +39,7 @@ import {
 	wantedWildcards,
 	wildcardCertFiles
 } from './wildcard.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const ZONE = { id: 'zone-example-test', name: 'example.test' };
 const NAME = '*.example.test';
@@ -46,8 +47,7 @@ const NAME = '*.example.test';
 beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
 afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
 beforeEach(async () => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.fired.length = 0;
 	state.resolved.length = 0;
 	for (const r of [...fakeRecords()]) await fakeDns('t').remove(ZONE, r.id);

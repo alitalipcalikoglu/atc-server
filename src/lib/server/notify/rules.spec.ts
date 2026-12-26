@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
+import { createDb } from '../db/index.js';
 import { loginAttempt, notificationChannel, notificationOutbox } from '../db/schema.js';
 import { DEFAULT_RULES, openEvents } from './events.js';
 import {
@@ -23,6 +22,7 @@ import {
 } from '#lib/server/notify/rules.js';
 import { appDisksTurn } from '#lib/server/panel/schedules.js';
 import type { Stats } from '#lib/shared/stats.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const t0 = new Date('2026-12-14T10:00:00Z');
 const at = (sec: number) => new Date(t0.getTime() + sec * 1000);
@@ -46,8 +46,7 @@ const stats = (cpuPct: number, memPct = 50): Stats => ({
 describe('notification rules', () => {
 	let db: ReturnType<typeof createDb>;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db = testDb();
 		db.insert(notificationChannel)
 			.values({
 				id: 'c',

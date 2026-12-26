@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import {
 	JobConflictError,
@@ -20,9 +19,9 @@ import {
 } from './deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (importActual) => {
 	const actual = await importActual<typeof import('#lib/server/db/index.js')>();
 	return { ...actual, getDb: () => db };

@@ -4,7 +4,7 @@ import https from 'node:https';
 import { X509Certificate } from 'node:crypto';
 import acme from 'acme-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '../db/index.js';
+import { createDb } from '../db/index.js';
 import type { DnsProvider } from './types.js';
 
 const PEBBLE = process.env.ATC_PEBBLE_URL;
@@ -19,6 +19,7 @@ vi.mock('#lib/server/config.js', async (importActual) => ({
 
 import { getSetting } from '../settings.js';
 import { issueWildcard } from './acme.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 /** A provider whose records live in Pebble's DNS test server. */
 function challtest(): DnsProvider & { live: Map<string, string> } {
@@ -46,8 +47,7 @@ function challtest(): DnsProvider & { live: Map<string, string> } {
 describe.skipIf(!PEBBLE)('ACME DNS-01 against Pebble', () => {
 	let db: ReturnType<typeof createDb>;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		runMigrations(db);
+		db = testDb();
 		// Pebble's own TLS certificate is made up at its start: trusted for this test only
 		acme.axios.defaults.httpsAgent = new https.Agent({ rejectUnauthorized: false });
 	});

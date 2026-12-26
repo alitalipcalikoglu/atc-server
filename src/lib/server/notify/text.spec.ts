@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations, type Db } from '../db/index.js';
+import { type Db } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
 import { setSetting } from '../settings.js';
 import { overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { DEFAULT_RULES, fire, resolve } from './events.js';
 import { eventText, renderText, say } from './text.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 vi.mock('#lib/server/log.js', () => ({
 	log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }
@@ -13,8 +14,7 @@ vi.mock('#lib/server/log.js', () => ({
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	overwriteGetLocale(() => 'tr');
 });
 

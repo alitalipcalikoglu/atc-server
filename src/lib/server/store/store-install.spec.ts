@@ -1,7 +1,6 @@
 // audit 2026-12-23: what an install of a store app leaves behind when it cannot go on, and what an
 // app removed with its data kept needs to come back
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import {
@@ -27,10 +26,10 @@ import {
 import { findTemplate } from '#lib/server/store/templates.js';
 import { setInstallAddress, type UpdateSteps } from '#lib/server/store/update.js';
 import { templateSchema } from '#lib/store.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const caddy = vi.hoisted(() => ({ away: false, later: 0 }));
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => db

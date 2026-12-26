@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
 import { openEvents } from '#lib/server/notify/events.js';
 import * as m from '#lib/paraglide/messages.js';
 import { changeMail } from './store.js';
 import { setSetting } from '#lib/server/settings.js';
 import { evaluateMailboxes, evaluateMailServer, evaluateSending, MAIL_BURST } from './watch.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = '2026-12-26T00:00:00.000Z';
 const now = () => new Date(NOW);
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	setSetting('mail', { hostname: 'mail.a.test', enabled: true, cert: null }, db);
 	db.insert(mailDomain).values({ domain: 'a.test', createdAt: NOW }).run();
 	const box = { domain: 'a.test', passwordHash: 'h', createdAt: NOW };

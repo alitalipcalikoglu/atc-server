@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 import { session, user } from '#lib/server/db/schema.js';
 import { createSession } from '#lib/server/auth/sessions.js';
 import { createSite, siteInput, SiteError } from '#lib/server/sites/sites.js';
@@ -14,6 +14,7 @@ import {
 } from './panel-domain.js';
 import { panelRouting, panelTwin } from './panel-routing.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const env = vi.hoisted(() => ({ origin: 'http://10.0.0.5' }));
 vi.mock('#lib/server/config.js', async (importActual) => {
@@ -38,8 +39,7 @@ const ON = { tls: true, https: true, canonical: 'none' } as const;
 const OFF = { tls: false, https: true, canonical: 'none' } as const;
 
 function fresh() {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	const calls: { op: string; params: unknown }[] = [];
 	const agent: AgentLike = {
 		call: ((op: string, params: unknown) => {

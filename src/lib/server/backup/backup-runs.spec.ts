@@ -12,11 +12,10 @@ import {
 	type BackupPart
 } from './backup-runs.js';
 import { backupHooks } from './backup-selection.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const open = () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	return db;
 };
 let db = open();

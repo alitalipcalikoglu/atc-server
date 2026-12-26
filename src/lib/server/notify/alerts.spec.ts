@@ -1,7 +1,7 @@
 // What used to go wrong silently: alerts told once and never again, an agent that was down from the
 // start, a service list that could not be read, a late backup, time the panel was off.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
 import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
@@ -14,14 +14,14 @@ import {
 	evaluateServices
 } from '#lib/server/notify/rules.js';
 import { getRules } from './events.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 const at = (iso: string) => () => new Date(iso);
 const open = () => openEvents(db).map((e) => `${e.kind}:${e.key}`);
 const sent = () => db.select().from(notificationOutbox).all();
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	db.insert(notificationChannel)
 		.values({
 			id: 'c',

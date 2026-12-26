@@ -4,7 +4,7 @@ import * as OTPAuth from 'otpauth';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encryptSecret } from '../crypto.js';
 import { generateTotpSecret } from '../security/totp.js';
-import { createDb, runMigrations, type Db } from '../db/index.js';
+import { type Db } from '../db/index.js';
 import { loginAttempt, session, user } from '../db/schema.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import { getUserByUsername, nextAuthVersion, USERNAME_RE, verifySecondFactor } from './users.js';
@@ -17,13 +17,13 @@ import {
 	pendingLogin,
 	setPendingLogin
 } from './login.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date().toISOString();
 const PASSWORD = 'correct horse battery';
 let db: Db;
 beforeEach(async () => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	const at = new Date().toISOString();
 	db.insert(user)
 		.values({

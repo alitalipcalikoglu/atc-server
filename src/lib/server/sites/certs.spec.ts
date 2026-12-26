@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -28,10 +28,10 @@ import { gate } from '#lib/server/platform/turns-testing.js';
 import { getJob, resetJobs, settled } from '#lib/server/platform/jobs.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { servedNames } from '#lib/server/sites/names.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.applied = 0;
 	resetJobs();
 });

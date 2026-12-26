@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -39,6 +39,7 @@ import { listContainers } from '#lib/server/docker/docker.js';
 import { follow, getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import * as m from '#lib/paraglide/messages.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string>) {
 	return {
@@ -55,8 +56,7 @@ function event(fields: Record<string, string>) {
 describe('database actions', () => {
 	beforeEach(() => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		state.db = db;
 		state.audits.length = 0;
 	});

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations, type Db } from '../db/index.js';
+import { type Db } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { setSetting } from '../settings.js';
 import {
@@ -24,6 +24,7 @@ import {
 	validateSession
 } from './sessions.js';
 import { sameNetwork } from '../security/network.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 30 * DAY;
@@ -31,8 +32,7 @@ let db: Db;
 let userId: number;
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	const now = new Date().toISOString();
 	userId = db
 		.insert(user)

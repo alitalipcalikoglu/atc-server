@@ -12,11 +12,12 @@ vi.mock('#lib/server/agent/client.js', () => ({
 	}
 }));
 
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { renderText } from '#lib/server/notify/text.js';
 import { getSetting } from '#lib/server/settings.js';
 import { endText, lastEnds, lookForRestarts } from './unit-restarts.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 type Unit = { restarts: number; reason?: string | null; at?: string | null };
 const says = (boot: string, panel: Unit, agent: Unit) => {
@@ -47,8 +48,7 @@ const events = () =>
 const now = new Date('2026-12-24T12:00:00Z');
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	answer.asked.length = 0;
 });
 

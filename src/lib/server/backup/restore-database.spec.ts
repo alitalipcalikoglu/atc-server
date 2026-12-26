@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 type Call = (op: string, params: unknown) => Promise<unknown>;
 const state = vi.hoisted((): { call: Call } => ({ call: () => Promise.resolve({}) }));
@@ -30,7 +29,7 @@ import { restoreDatabase } from '#lib/server/databases/load.js';
 import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { untilDone } from '#lib/server/platform/jobs.js';
-import { createDb, MIGRATIONS_FOLDER, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { restoreDatabaseItem } from '#lib/server/backup/restore-database.js';
 import { takeAway } from '#lib/server/backup/restore-docker-steps.js';
 import type { RestoreContext } from './restore-context.js';
@@ -38,6 +37,7 @@ import { takeBack } from './restore-journal.js';
 import { Undo } from '#lib/server/platform/undo.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 type Container = {
 	labels: Record<string, string>;
@@ -129,8 +129,7 @@ const names = () => [...containers.keys()].sort();
 const did = (op: string) => calls.filter((c) => c.startsWith(op));
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	db = testDb();
 	row = setUp(db);
 	containers = new Map();
 	calls = [];
@@ -143,8 +142,7 @@ beforeEach(() => {
 // every other restore from starting
 describe('a database restored from a backup', () => {
 	const ctxOf = (undo: Undo): RestoreContext => {
-		const saved = createDb(':memory:');
-		migrate(saved, { migrationsFolder: MIGRATIONS_FOLDER });
+		const saved = testDb();
 		setUp(saved);
 		const snapshot = {
 			id: 'dump1',

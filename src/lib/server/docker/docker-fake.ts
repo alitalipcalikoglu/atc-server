@@ -200,6 +200,20 @@ export function fakeDocker(): typeof fakeState {
 	return fakeState;
 }
 
+/** The volumes of each container, by its name: the engine keeps a volume a container uses. */
+const mounted = new Map<string, string[]>([['atc-pg', ['atc-pg-data']]]);
+/** A container is gone: its networks let go of it, and its volumes when no other uses them. */
+function forget(c: DockerContainer): void {
+	fakeState.containers.delete(c.id);
+	fakeMade.delete(c.name);
+	const had = mounted.get(c.name) ?? [];
+	mounted.delete(c.name);
+	const still = new Set([...mounted.values()].flat());
+	for (const v of fakeState.volumes)
+		if (had.includes(v.name) && !still.has(v.name)) v.inUse = false;
+	for (const n of fakeState.networks) n.containers = n.containers.filter((x) => x !== c.name);
+}
+
 /** What a container was created with, by name. */
 const fakeMade = new Map<string, OpParams<'docker.container.create'>>();
 /** The engine accepts an id or a container name. */
@@ -243,7 +257,10 @@ export function fakeAddManaged(spec: {
 		imageUpdate: spec.imageUpdate ?? false
 	});
 	if (!spec.volume) return;
-	if (!fakeState.volumes.some((v) => v.name === spec.volume))
+	mounted.set(spec.name, [spec.volume]);
+	const there = fakeState.volumes.find((v) => v.name === spec.volume);
+	if (there) there.inUse = true;
+	else
 		fakeState.volumes.push({
 			name: spec.volume,
 			driver: 'local',
@@ -257,7 +274,7 @@ export function fakeAddManaged(spec: {
 /** Fake seam for destroying a managed database. */
 export function fakeRemoveManaged(name: string, volume: string | null): void {
 	const c = fakeFind(name);
-	if (c) fakeState.containers.delete(c.id);
+	if (c) forget(c);
 	if (volume) fakeState.volumes = fakeState.volumes.filter((v) => v.name !== volume);
 }
 
@@ -375,26 +392,59 @@ function inspect(id: string): OpResult<'docker.container.inspect'> {
 	};
 }
 
+/** What a try to connect to the port says, with these containers for all the server runs. */
+export const fakePortTaken = (port: number): Promise<boolean> =>
+	Promise.resolve(running().some((c) => c.ports.some((p) => p.host === port)));
+
+/** Another container that runs has the port: the engine makes the container and cannot start it. */
+function portFree(c: DockerContainer): void {
+	const mine = c.ports.flatMap((p) => p.host ?? []);
+	const other = running().find(
+		(x) => x !== c && x.ports.some((p) => p.host !== null && mine.includes(p.host))
+	);
+	if (other) throw new AgentError('exec_failed', 'port is already allocated');
+}
+
 function act({ id, action }: OpParams<'docker.container.action'>): void {
 	const c = found(id);
-	if (action === 'remove') fakeState.containers.delete(c.id);
-	else if (action === 'stop' || action === 'kill')
-		Object.assign(c, { state: 'exited', status: 'Exited (0) just now' });
-	else Object.assign(c, { state: 'running', status: 'Up 1 second' });
+	if (action === 'remove') return forget(c);
+	if (action === 'kill' && c.state !== 'running')
+		throw new AgentError('conflict', `container ${c.name} is not running`);
+	if (action === 'stop' || action === 'kill') {
+		if (c.state === 'running') Object.assign(c, { state: 'exited', status: 'Exited (0) just now' });
+		return;
+	}
+	portFree(c);
+	Object.assign(c, { state: 'running', status: 'Up 1 second' });
 }
 
 function create(p: OpParams<'docker.container.create'>): { id: string } {
+	if (!fakeState.images.some((i) => i.id === p.image || i.tags.includes(tagged(p.image))))
+		throw missing(`image ${p.image}`);
 	if (fakeFind(p.name)) throw taken(`container ${p.name}`);
-	fakeMade.set(p.name, p);
+	const nets = [p.network ?? 'atc', ...(p.extraNetworks ?? [])].map(network);
+	const port = p.ports?.[0];
 	fakeAddManaged({
 		name: p.name,
 		image: p.image,
 		volume: p.volumes?.[0]?.name ?? null,
-		port: p.ports?.[0]?.host ?? null,
-		containerPort: p.ports?.[0]?.container ?? 80,
+		port: port?.host ?? null,
+		containerPort: port?.container ?? 80,
 		labels: { ...p.labels, 'atc.restart': p.restartPolicy ?? 'unless-stopped' }
 	});
-	return { id: found(p.name).id };
+	const c = found(p.name);
+	fakeMade.set(p.name, p);
+	for (const n of nets) n.containers.push(p.name);
+	if (p.start === false) Object.assign(c, { state: 'created', status: 'Created' });
+	else
+		try {
+			portFree(c);
+		} catch (e) {
+			// never started: the agent leaves no container behind under this name
+			forget(c);
+			throw e;
+		}
+	return { id: c.id };
 }
 
 function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker.prune'> {
@@ -421,13 +471,35 @@ function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker
 	}
 	if (what !== 'containers') return gone(0);
 	const list = all.filter((c) => c.state !== 'running' && !c.labels['atc.database']);
-	for (const c of list) fakeState.containers.delete(c.id);
+	for (const c of list) forget(c);
 	return gone(list.length);
 }
+
+const tagged = (image: string) => (image.includes(':') ? image : `${image}:latest`);
+/** The networks the agent never touches: the engine's own, and the panel's. */
+const kept = (name: string) => name === 'atc' || BUILTIN.has(name);
+const BUILTIN = new Set(['bridge', 'host', 'none']);
+const inUse = (what: string) => new AgentError('conflict', `${what} is in use`);
 
 function network(name: string): DockerNetwork {
 	const n = fakeState.networks.find((x) => x.name === name);
 	if (!n) throw missing(`network ${name}`);
+	return n;
+}
+
+function addNetwork(name: string, internal: boolean): DockerNetwork {
+	const n: DockerNetwork = {
+		id: `n${(++fakeSeq).toString(16).padStart(11, '0')}`,
+		name,
+		driver: 'bridge',
+		scope: 'local',
+		internal,
+		subnet: `172.${20 + fakeState.networks.length}.0.0/16`,
+		containers: [],
+		builtin: false,
+		managed: true
+	};
+	fakeState.networks.push(n);
 	return n;
 }
 
@@ -494,6 +566,11 @@ const handlers: Handlers = {
 		const made = fakeMade.get(c.name);
 		fakeMade.delete(c.name);
 		if (made) fakeMade.set(name, made);
+		const had = mounted.get(c.name);
+		mounted.delete(c.name);
+		if (had) mounted.set(name, had);
+		for (const n of fakeState.networks)
+			n.containers = n.containers.map((x) => (x === c.name ? name : x));
 		c.name = name;
 		return OK;
 	},
@@ -518,7 +595,7 @@ const handlers: Handlers = {
 	'docker.image.pull': async ({ image }, say) => {
 		say('progress', { status: `Pulling ${image}` });
 		say('progress', { status: 'Status: Downloaded newer image' });
-		const tag = image.includes(':') ? image : `${image}:latest`;
+		const tag = tagged(image);
 		if (!fakeState.images.some((i) => i.tags.includes(tag)))
 			fakeState.images.push({
 				id: `pull${fakeState.images.length}`.padEnd(12, '0'),
@@ -533,6 +610,7 @@ const handlers: Handlers = {
 	'docker.image.remove': ({ id }) => {
 		const img = fakeState.images.find((i) => i.id === id || i.tags.includes(id));
 		if (!img) throw missing(`image ${id}`);
+		if (imageInUse(img, [...fakeState.containers.values()])) throw inUse(`image ${id}`);
 		fakeState.images = fakeState.images.filter((i) => i !== img);
 		return OK;
 	},
@@ -573,39 +651,39 @@ const handlers: Handlers = {
 		return { ...OK, name };
 	},
 	'docker.volume.remove': ({ name }) => {
-		if (!fakeState.volumes.some((v) => v.name === name)) throw missing(`volume ${name}`);
+		const v = fakeState.volumes.find((x) => x.name === name);
+		if (!v) throw missing(`volume ${name}`);
+		if (v.inUse) throw inUse(`volume ${name}`);
 		fakeState.volumes = fakeState.volumes.filter((v) => v.name !== name);
 		return OK;
 	},
 	'docker.networks': ({ containers }) => ({
 		networks: fakeState.networks.map((n) => (containers === false ? { ...n, containers: [] } : n))
 	}),
-	'docker.network.ensure': ({ name }) => ({ ...OK, id: network(name).id, created: false }),
+	'docker.network.ensure': ({ name }) => {
+		const there = fakeState.networks.find((n) => n.name === name);
+		return { ...OK, id: (there ?? addNetwork(name, false)).id, created: !there };
+	},
 	'docker.network.create': ({ name, internal = false }) => {
 		if (fakeState.networks.some((n) => n.name === name)) throw taken(`network ${name}`);
-		const id = `n${fakeState.networks.length.toString(16).padStart(11, '0')}`;
-		fakeState.networks.push({
-			id,
-			name,
-			driver: 'bridge',
-			scope: 'local',
-			internal,
-			subnet: `172.${20 + fakeState.networks.length}.0.0/16`,
-			containers: [],
-			builtin: false,
-			managed: true
-		});
-		return { ...OK, id };
+		return { ...OK, id: addNetwork(name, internal).id };
 	},
 	'docker.network.update': ({ name, internal, newName = name }) => {
+		if (kept(name)) throw new AgentError('forbidden', `${name} cannot be changed`);
+		if (newName !== name && kept(newName))
+			throw new AgentError('conflict', `${newName} is reserved`);
 		const n = network(name);
+		if (n.containers.length > 0) throw inUse(`network ${name}`);
 		if (newName !== name && fakeState.networks.some((x) => x.name === newName))
 			throw taken(`network ${newName}`);
 		Object.assign(n, { internal, name: newName });
 		return { ...OK, id: n.id };
 	},
 	'docker.network.remove': ({ name }) => {
-		network(name);
+		if (kept(name)) throw new AgentError('forbidden', `${name} cannot be removed`);
+		// (a network with containers is "403 has active endpoints" to the engine)
+		if (network(name).containers.length > 0)
+			throw new AgentError('exec_failed', `network ${name} has active endpoints`);
 		fakeState.networks = fakeState.networks.filter((n) => n.name !== name);
 		return OK;
 	},

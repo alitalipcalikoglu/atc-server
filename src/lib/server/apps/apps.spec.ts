@@ -3,7 +3,6 @@ import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { retryPause } from '#lib/server/platform/retry.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	allocatePort,
 	appEnv,
@@ -34,12 +33,7 @@ import {
 import { deploy } from '#lib/server/db/schema.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
-
-function freshDb() {
-	const db = createDb(':memory:');
-	runMigrations(db);
-	return db;
-}
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('apps', () => {
 	// regression (audit): two apps with the same long name shared one account and its files
@@ -79,7 +73,7 @@ describe('apps', () => {
 		expect(() => allocatePort([], { min: 1, max: 0 })).toThrow('no free port');
 	});
 	it('creates apps with encrypted env, unique slugs and detaches sites on delete', () => {
-		const db = freshDb();
+		const db = testDb();
 		const a = createApp(
 			appInput.parse({
 				name: 'Shop',
@@ -129,7 +123,7 @@ describe('apps', () => {
 	});
 
 	it('lists deploys without their logs, finds the last successful commit in one query', () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = (status: 'ok' | 'failed', commit: string | null, n: number) => ({
 			targetKind: 'app' as const,
 			targetId: 'a1',
@@ -157,7 +151,7 @@ describe('apps', () => {
 
 // audit 2026-12-26: C2 counted as deployed while the app had gone back to C1
 it('knows the commit that runs after a going back, and none for an uploaded release', () => {
-	const db = freshDb();
+	const db = testDb();
 	const add = (kind: 'git' | 'rollback' | 'archive', release: string, commit: string | null) =>
 		db
 			.insert(deploy)
@@ -184,7 +178,7 @@ it('knows the commit that runs after a going back, and none for an uploaded rele
 // audit 2026-12-23: the releases tab read up to 10 000 records to count a few of them
 describe('what the releases tab counts', () => {
 	it('counts the failed deploys and knows the folders on the disk, without reading every record', () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = (n: number, status: 'ok' | 'failed', targetId = 'a1') => ({
 			targetKind: 'app' as const,
 			targetId,
@@ -240,7 +234,7 @@ describe('kept paths', () => {
 	});
 
 	it('knows every folder inside a release the app has lived in', () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
 		const made = (rootDir: string) =>
 			db
@@ -314,7 +308,7 @@ describe('taking the processes of an app away', () => {
 
 	it('keeps the record of an app whose processes could not be removed', async () => {
 		retryPause.ms = 0;
-		const db = freshDb();
+		const db = testDb();
 		const row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
 		const { a } = pm2({ 'pm2.list': new Error('timeout') });
 		await expect(destroyApp(row, db, a)).rejects.toThrow('could not be listed');

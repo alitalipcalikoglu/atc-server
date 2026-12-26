@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
 import { cancelJob, follow, resetJobs } from '#lib/server/platform/jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -14,9 +13,9 @@ import {
 	updateStack
 } from './stacks.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => db

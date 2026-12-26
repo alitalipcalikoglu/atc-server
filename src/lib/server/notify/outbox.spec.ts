@@ -3,14 +3,14 @@ import { createServer as createTcpServer, type Socket } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
+import { createDb } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
 import { notify } from './events.js';
 import { processOutbox, type Sender } from './outbox.js';
 import { webhook } from './channels/webhook.js';
 import { smtp, tlsOptions } from './channels/smtp.js';
 import { channelConfigs } from './channels/types.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const t0 = new Date('2026-12-14T10:00:00Z');
 const at = (min: number) => new Date(t0.getTime() + min * 60_000);
@@ -34,8 +34,7 @@ const rows = (db: TestDb) => db.select().from(notificationOutbox).all();
 describe('outbox delivery', () => {
 	let db: TestDb;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db = testDb();
 	});
 
 	it('a hanging channel neither blocks the others nor the pass; the cap holds and order is kept', async () => {

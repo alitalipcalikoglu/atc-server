@@ -1,20 +1,16 @@
-import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import type { TestInfo } from '@playwright/test';
+import { auditActions, withDb } from './auth';
+import { expect, ownTest, expectNoOverflow, project } from './fixtures';
 
 // The databases pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1): provisioning adds a
 // fake container, dumps and restores are fake jobs. Both Playwright projects share one database, so
 // every database is named after its project. Containers are only restarted, never stopped, because
 // the docker suite prunes stopped containers.
 
-const project = (t: TestInfo) => t.project.name;
 const idOf = (t: TestInfo) => `e2e-${project(t)}`;
 
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
-
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the databases pages open right after sign-in without a second code', async ({ own }) => {

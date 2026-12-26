@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { apiKey, user } from '#lib/server/db/schema.js';
 import { isApiScope, scopeAllows } from '#lib/api.js';
 import { isApiV1Path, isForeignWrite } from '#lib/server/security/routes.js';
@@ -11,13 +11,13 @@ import {
 	hashApiToken,
 	parseAllow
 } from './keys.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 let userId: number;
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	const now = new Date().toISOString();
 	userId = db
 		.insert(user)

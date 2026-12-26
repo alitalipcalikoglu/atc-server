@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '../db/index.js';
+import { createDb } from '../db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -43,6 +43,7 @@ import { auditLog, site } from '../db/schema.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { purgeAfterDeploy, purgeSite } from './purge.js';
 import { DnsError, dnsSettings, recheck, removeToken, saveToken, zoneOf } from './provider.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const ok = (result: unknown, info?: unknown) => ({
 	status: 200,
@@ -50,8 +51,7 @@ const ok = (result: unknown, info?: unknown) => ({
 });
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.calls.length = 0;
 	state.answers.length = 0;
 });

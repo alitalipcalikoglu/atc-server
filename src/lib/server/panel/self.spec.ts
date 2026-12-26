@@ -8,7 +8,6 @@ vi.mock('#lib/shared/node/self-usage.js', () => ({
 	selfUsage: () => ({ rssBytes: 60_000_000, cpuPct: 1.5 })
 }));
 
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { selfSample } from '#lib/server/db/schema.js';
 import { openAlertCount } from '#lib/server/notify/events.js';
 import {
@@ -21,11 +20,11 @@ import {
 	tellWorkers
 } from './self.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('panel self history', () => {
 	it('writes a row a minute and gives the last day in 15-minute averages', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const now = Date.parse('2026-12-19T12:00:00Z');
 		expect(await sampleSelf(db, new Date(now - 60_000))).toBe(true);
 		// the same minute twice keeps one row
@@ -49,8 +48,7 @@ describe('panel self history', () => {
 
 // review: heavy work without its limits was only a line in the agent's log
 it('raises an alert while heavy work has no limits or is held back', () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	tellWorkers('limited', db);
 	expect(openAlertCount(db)).toBe(0);
 	tellWorkers('unlimited', db);
@@ -65,8 +63,7 @@ it('raises an alert while heavy work has no limits or is held back', () => {
 // audit 2026-12-23: an app folder the agent could not bring to its safe layout was only a line in
 // the agent's log
 it('raises an alert for each app folder that is not in its safe layout, and closes it', async () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	tellFolders([], db);
 	expect(openAlertCount(db)).toBe(0);
 	tellFolders(['shop', 'blog'], db);
@@ -86,8 +83,7 @@ it('raises an alert for each app folder that is not in its safe layout, and clos
 
 // audit 2026-12-23: a promise nobody handled ended the process; now it goes on, and says so
 it('tells of promises nobody handled once for each time their count grew', () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	forgetSelf();
 	const told = () => db.select().from(notificationEvent).all().length;
 	tellUnhandled('panel', undefined, db);
@@ -109,8 +105,7 @@ it('tells of promises nobody handled once for each time their count grew', () =>
 });
 
 it('asks for the restarts when the panel has started and when the agent is another process', async () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	forgetSelf();
 	let pid = 100;
 	const asked: string[] = [];

@@ -1,7 +1,7 @@
 import { AsyncResource } from 'node:async_hooks';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { mailDomain, site } from '#lib/server/db/schema.js';
 
 const state = vi.hoisted(() => ({ db: null as Db | null, applied: 0, refuse: 0 }));
@@ -32,6 +32,7 @@ import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
 import { changeMail, getMail, setUpMail } from './store.js';
 import { holdMail } from './turn.js';
 import { mtaStsId, mtaStsPolicy } from './web.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const HERE = '203.0.113.7';
 const HOST = 'mail.example.test';
@@ -176,8 +177,7 @@ describe('writing the records', () => {
 	beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
 	afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
 	beforeEach(async () => {
-		state.db = createDb(':memory:');
-		runMigrations(state.db);
+		state.db = testDb();
 		state.applied = 0;
 		state.refuse = 0;
 		for (const r of [...fakeRecords()]) await fakeDns('t').remove(ZONE, r.id);

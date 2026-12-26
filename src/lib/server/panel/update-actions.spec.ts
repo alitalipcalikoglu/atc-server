@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -35,6 +35,7 @@ import {
 import { fakeUpdates } from './updates-fake.js';
 import { getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
 import { loadUpdates, updateAttention } from './update-view.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}) {
 	return {
@@ -52,8 +53,7 @@ const lastAudit = () => state.audits[state.audits.length - 1];
 describe('update actions', () => {
 	beforeEach(() => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		state.db = db;
 		state.audits.length = 0;
 		resetUpdateCache();

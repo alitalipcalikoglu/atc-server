@@ -1,16 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { notificationChannel } from '#lib/server/db/schema.js';
 import { channelView } from './notification-view.js';
 import { createChannel } from './index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('channelView', () => {
 	it.each(['{', 'null', '{"a":1}'])(
 		'shows a channel whose event list is damaged (%s) as one that has to be chosen again',
 		(events) => {
-			const db = createDb(':memory:');
-			runMigrations(db);
+			const db = testDb();
 			const made = createChannel(
 				{
 					kind: 'webhook',

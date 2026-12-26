@@ -1,8 +1,8 @@
 import { createServer } from 'node:net';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { allocatePort } from '#lib/server/apps/apps.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { appPorts, busyPorts, releasePort, reservePort } from './host-ports.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
 vi.mock('#lib/server/db/index.js', async (orig) => ({
@@ -10,8 +10,7 @@ vi.mock('#lib/server/db/index.js', async (orig) => ({
 	getDb: () => held.db
 }));
 beforeAll(() => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	held.db = db;
 });
 

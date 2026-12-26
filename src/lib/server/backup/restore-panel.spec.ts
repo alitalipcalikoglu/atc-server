@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	gitAccount,
 	notificationChannel,
@@ -22,11 +21,11 @@ vi.mock('#lib/server/docker/registry-accounts.js', async (original) => ({
 }));
 
 import { panelPartSize, putRowsBack, restorePanelPart } from './restore-panel.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 // audit 2026-12-26: the parts below were the only ones no test ever put back
 const open = () => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	return db;
 };
 let here = open();

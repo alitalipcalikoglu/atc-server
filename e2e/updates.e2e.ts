@@ -1,6 +1,6 @@
-import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import type { Page } from '@playwright/test';
+import { auditActions, withDb } from './auth';
+import { expect, ownTest, expectNoOverflow, isPhone } from './fixtures';
 import { readFileSync } from 'node:fs';
 
 const CURRENT = `v${(JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version}`;
@@ -12,14 +12,8 @@ const CURRENT = `v${(JSON.parse(readFileSync('package.json', 'utf8')) as { versi
 // The flows change shared state (source, releases, recorded run), so they run on the desktop
 // project only, in file order; the phone project checks the layout.
 
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const DEFAULT_REPO = 'alitalipcalikoglu/atc-server';
 const SECRET = 'ghp_e2e_update_token_value';
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 async function saveRepo(page: Page, repo: string): Promise<void> {
 	await page.getByLabel('Depo', { exact: true }).fill(repo);
@@ -31,6 +25,8 @@ async function checkNow(page: Page): Promise<void> {
 	await page.getByRole('button', { name: 'Şimdi denetle' }).click();
 }
 
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the updates tab open right after sign-in without a second code', async ({ own }) => {

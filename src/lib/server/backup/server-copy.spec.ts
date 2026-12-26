@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { copyServerSettings, putServerPart, ruleInput, serverCopyOf } from './server-copy.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const rule = (to: string, from = 'Anywhere', patch: Record<string, unknown> = {}) => ({
 	num: 1,
@@ -72,8 +73,7 @@ const agent: AgentLike = {
 let db: Db;
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	calls = [];
 	answers = {
 		'firewall.status': firewall,

@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import {
 	buildHome,
@@ -24,6 +23,7 @@ import {
 } from './site-build.js';
 import { runSiteDeploy, setSiteSource } from './site-deploy.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 type Step = { name: string; cmd: string; args: string[]; cwd?: string };
 type Users = { name: string; home: string }[];
@@ -66,8 +66,7 @@ function fakeAgent(
 }
 const RELEASE = '/srv/sites/docs/releases/20261225-160000';
 const setup = (build: Record<string, unknown> = {}) => {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	createSite(siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }), db);
 	setSiteSource('docs', { kind: 'git', url: 'https://git.test/a/docs.git', branch: 'main' }, db);
 	setSiteBuild(

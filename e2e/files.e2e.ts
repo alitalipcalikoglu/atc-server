@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { noHorizontalOverflow, auditActions } from './auth';
-import { expect, ownTest, whenStill } from './fixtures';
+import { auditActions } from './auth';
+import { expect, ownTest, whenStill, expectNoOverflow } from './fixtures';
 
 // The web server's AGENT_SOCKET is served by e2e/fake-agent.ts, whose fs.* ops run over the
 // in-memory tree of e2e/fake-fs.ts. Both Playwright projects share that tree, so every test works
@@ -26,11 +26,6 @@ async function menu(page: Page, name: string, item: string): Promise<void> {
 		.getByRole('button', { name: `${name} için işlemler` })
 		.click();
 	await page.getByRole('menuitem', { name: item, exact: true }).click();
-}
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
 }
 
 // regression: every upload over 512 KB was refused with 413 (the web server's own default), and the

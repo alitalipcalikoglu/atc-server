@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { deploy, notificationEvent } from '#lib/server/db/schema.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -27,6 +27,7 @@ import {
 	recoveryWaitMs,
 	tendRecoveries
 } from './deploy-recovery.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -80,8 +81,7 @@ const job = (work: () => Promise<unknown>) =>
 describe('deploys cut by a stop of the panel', () => {
 	let old: string, fresh: string;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		runMigrations(db);
+		db = testDb();
 		held.db = db;
 		resetJobs();
 		now = new Date('2026-12-20T10:00:00Z');

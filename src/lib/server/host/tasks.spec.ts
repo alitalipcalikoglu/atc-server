@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -65,6 +65,7 @@ import {
 import { entryCommand } from '#lib/server/host/crontab.js';
 import { appInput, createApp, updateApp } from '#lib/server/apps/apps.js';
 import { nextRuns } from './task-actions.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const input = {
 	name: 'Nightly report',
@@ -79,11 +80,13 @@ const input = {
 };
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	for (const l of [state.fired, state.resolved, state.notified]) l.length = 0;
 	process.env.ATC_E2E_FAKE_STATS = '1';
 });
+
+/** The tool of systemd: not there on a Mac or in a small container. */
+const hasSystemdAnalyze = () => spawnSync('systemd-analyze', ['--version']).status === 0;
 
 describe('cron to systemd calendars', () => {
 	it('keeps the meaning of common schedules', () => {
@@ -104,7 +107,7 @@ describe('cron to systemd calendars', () => {
 		expect(cronToCalendars('0 4 */10 * 1')).toEqual(['Mon *-*-1,11,21,31 4:0:00']);
 	});
 
-	it.skipIf(!process.env.PATH?.includes('/usr/bin'))('systemd reads every calendar', () => {
+	it.skipIf(!hasSystemdAnalyze())('systemd reads every calendar', () => {
 		const cals = [
 			'*/5 * * * *',
 			'30 2 * * 1-5',
@@ -114,13 +117,9 @@ describe('cron to systemd calendars', () => {
 			'0 4 */10 * 1',
 			'15 */2 1-7 * *'
 		].flatMap(cronToCalendars);
-		let ok = true;
-		try {
-			execFileSync('systemd-analyze', ['calendar', ...cals], { stdio: 'pipe' });
-		} catch {
-			ok = false;
-		}
-		expect(ok).toBe(true);
+		const said = spawnSync('systemd-analyze', ['calendar', ...cals], { encoding: 'utf8' });
+		expect(said.stderr).toBe('');
+		expect(said.status).toBe(0);
 	});
 
 	it('a new task starts on a ready-made schedule, never on "custom"', () => {

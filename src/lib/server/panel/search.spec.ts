@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
 import { SEARCH_PER_KIND, searchFound, searchList } from './search.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 db.insert(stack)
 	.values({ name: 'blog', dir: '/srv/stacks/blog', createdAt: '', updatedAt: '' })
 	.run();
@@ -46,8 +45,7 @@ describe('searchList', () => {
 
 	// review: every row of every kind was read and filtered in memory, however many there were
 	it('reads only the rows that may match, and still finds a name with Turkish letters', async () => {
-		const big = createDb(':memory:');
-		runMigrations(big);
+		const big = testDb();
 		const row = (name: string) => ({
 			name,
 			dir: `/srv/stacks/${name}`,

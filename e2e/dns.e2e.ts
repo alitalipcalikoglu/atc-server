@@ -1,11 +1,9 @@
-import type { TestInfo } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, isPhone } from './fixtures';
 
 // Settings › DNS runs on the fake DNS provider (ATC_E2E_FAKE_STATS=1): one zone, example.test; the
 // token `bad` is refused like an invalid Cloudflare token. The provider is shared state, so the flow
 // runs on the desktop project only; the phone project checks the layout.
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const SECRET = 'cf_e2e_dns_token_value';
 
 ownTest(

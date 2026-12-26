@@ -1,19 +1,13 @@
-import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, sideBySide, tabListOverflow, withDb } from './auth';
-import { expect, ownTest, whenStill } from './fixtures';
+import type { Locator, Page } from '@playwright/test';
+import { auditActions, sideBySide, tabListOverflow, withDb } from './auth';
+import { expect, ownTest, whenStill, expectNoOverflow, rowMenu, isPhone } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share. Flows that change it (stop, delete, prune, pull) therefore run on
 // the desktop project only, in file order; the phone project reads and checks the layout.
 
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const row = (page: Page, testid: string, name: string) =>
 	page.locator(`[data-testid="${testid}"][data-name="${name}"]`);
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 /**
  * Puts a compose document into the YAML editor through its form field (the editor mirrors the
@@ -29,11 +23,8 @@ async function setCompose(dialog: Locator, text: string): Promise<void> {
 	await expect(dialog.getByLabel('Compose dosyası')).toContainText(text.trim().split('\n')[0]);
 }
 
-async function rowMenu(r: Locator, item: string): Promise<void> {
-	await r.getByRole('button', { name: /için işlemler$/ }).click();
-	await r.page().getByRole('menuitem', { name: item, exact: true }).click();
-}
-
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the docker pages open right after sign-in without a second code', async ({ own }) => {

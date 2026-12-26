@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { eq } from 'drizzle-orm';
 import { app, site } from '#lib/server/db/schema.js';
 import { openAlertCount } from '#lib/server/notify/events.js';
@@ -43,12 +42,7 @@ import {
 import { domainConflicts, panelSite, servedNames } from '#lib/server/sites/names.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
 import { slugify } from '#lib/server/apps/slug.js';
-
-function freshDb() {
-	const db = createDb(':memory:');
-	runMigrations(db);
-	return db;
-}
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('sites', () => {
 	it('slugifies turkish names', () => {
@@ -116,7 +110,7 @@ describe('sites', () => {
 	// audit 2026-12-23: a name with letters outside ASCII was refused as written, and an
 	// international ending even in its ASCII form
 	it('keeps a name with other letters in its ASCII form and shows it as it was written', () => {
-		const db = freshDb();
+		const db = testDb();
 		const input = siteInput.parse({
 			name: 'Çiçek',
 			domains: 'Çiçek.com, xn--iek-1lab.com *.çiçek.com пример.рф a.xn--p1ai',
@@ -138,7 +132,7 @@ describe('sites', () => {
 	});
 
 	it('gives a row that leads to the panel no upstream: it answers 503, never the panel', () => {
-		const db = freshDb();
+		const db = testDb();
 		const panel = { port: 3900, domain: 'panel.test' };
 		const row = createSite(
 			siteInput.parse({ name: 'Old', domains: 'old.test', kind: 'proxy', upstream: '10.0.0.5:80' }),
@@ -180,7 +174,7 @@ describe('sites', () => {
 
 	// audit 2026-12-23: unreadable rules were "no rules", and the site opened to everybody
 	it('keeps a site closed while its rules cannot be read, says so, and opens it when they can', () => {
-		const db = freshDb();
+		const db = testDb();
 		const input = (name: string, domain: string) =>
 			siteInput.parse({ name, domains: domain, kind: 'proxy', upstream: '10.0.0.5:80' });
 		createSite(input('Shop', 'shop.test'), db);
@@ -250,7 +244,7 @@ describe('sites', () => {
 	});
 	// the REST API read every site to send one page of them
 	it('reads one page of sites from the database, with the count of all', () => {
-		const db = freshDb();
+		const db = testDb();
 		for (const n of ['Delta', 'Alfa', 'Charlie', 'Bravo', 'Echo'])
 			createSite(
 				siteInput.parse({ name: n, domains: `${n.toLowerCase()}.test`, kind: 'static' }),
@@ -263,7 +257,7 @@ describe('sites', () => {
 	});
 
 	it('keeps the word on checking an https upstream only when it differs from its address', () => {
-		const db = freshDb();
+		const db = testDb();
 		const make = (name: string, upstream: string, upstreamVerify: boolean) =>
 			createSite(
 				siteInput.parse({ name, domains: `${name}.test`, kind: 'proxy', upstream, upstreamVerify }),
@@ -279,7 +273,7 @@ describe('sites', () => {
 	});
 
 	it('creates, updates, toggles and deletes sites with unique slugs and domains', () => {
-		const db = freshDb();
+		const db = testDb();
 		const a = createSite(
 			siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }),
 			db
@@ -326,7 +320,7 @@ describe('sites', () => {
 		expect(listSites(db)).toHaveLength(1);
 	});
 	it('renders app sites as proxies to the app port and the whole caddy config', () => {
-		const db = freshDb();
+		const db = testDb();
 		const now = new Date().toISOString();
 		db.insert(app)
 			.values({
@@ -403,7 +397,7 @@ describe('sites', () => {
 	// audit 2026-12-23: one site Caddy no longer took failed every save of every site
 	it('closes a site Caddy refuses as it once took it, and names a site whose change is refused', async () => {
 		resetRefusedSites();
-		const db = freshDb();
+		const db = testDb();
 		createSite(siteInput.parse({ name: 'Good', domains: 'good.test', kind: 'static' }), db);
 		createSite(siteInput.parse({ name: 'Old', domains: 'old.test', kind: 'static' }), db);
 		const panel = { domain: null, port: 3900, tls: false };
@@ -462,7 +456,7 @@ describe('sites', () => {
 	// each of them look refused; they stayed closed after it was gone
 	it('closes no site for a reason that is not the site’s', async () => {
 		resetRefusedSites();
-		const db = freshDb();
+		const db = testDb();
 		for (const name of ['One', 'Two'])
 			createSite(siteInput.parse({ name, domains: `${name}.test`, kind: 'static' }), db);
 		const panel = { domain: null, port: 3900, tls: false };
@@ -494,7 +488,7 @@ describe('sites', () => {
 
 	// audit 2026-12-26: only the record came back, and a site for the VPN alone was open to everybody
 	it('brings a deleted site back together with its VPN rule', () => {
-		const db = freshDb();
+		const db = testDb();
 		createSite(siteInput.parse({ name: 'In', domains: 'in.test', kind: 'static' }), db);
 		saveRule('site', 'in', null, db);
 		const rule = getRule('site', 'in', db);
@@ -507,7 +501,7 @@ describe('sites', () => {
 
 	// audit 2026-12-23: after five tries in two minutes the load was given up and nobody was told
 	it('goes on trying the load at start, with one alert open until it succeeds', async () => {
-		const db = freshDb();
+		const db = testDb();
 		let calls = 0;
 		let openThen = -1;
 		const apply = () => {
@@ -584,7 +578,7 @@ describe('sites', () => {
 
 	// concurrency report, race B: a rollback after Caddy refused undid a change saved meanwhile
 	it('puts a site back only while it is still what the failed action wrote', () => {
-		const db = freshDb();
+		const db = testDb();
 		const before = createSite(
 			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'static' }),
 			db
@@ -616,7 +610,7 @@ describe('sites', () => {
 
 	// concurrency report, race A: a failed first certificate turned HTTPS off for domains set meanwhile
 	it('turns HTTPS off after a failed certificate only for the domains it was asked for', () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }),
 			db
@@ -635,7 +629,7 @@ describe('sites', () => {
 	// regression (audit 2026-12-23): every server believed what a request from an address of
 	// Cloudflare said about the visitor, behind Cloudflare or not
 	it('tells Caddy of no trusted proxy on a server nobody set one for', () => {
-		const db = freshDb();
+		const db = testDb();
 		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
 		const plain = JSON.stringify(buildCaddyConfig(db));
 		expect(plain).not.toContain('trusted_proxies');
@@ -645,7 +639,7 @@ describe('sites', () => {
 	});
 
 	it('names what the server answers under: the panel, its twin and the sites that are on', () => {
-		const db = freshDb();
+		const db = testDb();
 		createSite(
 			siteInput.parse({ name: 'Blog', domains: 'blog.test www.blog.test', kind: 'static' }),
 			db

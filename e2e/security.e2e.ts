@@ -1,20 +1,14 @@
 import { readFileSync } from 'node:fs';
-import type { Locator, Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import type { Locator, Page } from '@playwright/test';
+import { auditActions } from './auth';
+import { expect, ownTest, expectNoOverflow, isPhone } from './fixtures';
 
 // The Security page runs on the in-process fake host (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share, seeded with: firewall installed but off with 2 rules, SSH on port 22
 // with password login on, users root / atc (sudo, 1 key) / deploy, fail2ban not installed. The flows
 // change it, so they run on the desktop project only, in file order; the phone project checks layout.
 
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOe2eTestKeyForTheSecurityPage ci@e2e';
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 async function userMenu(page: Page, user: string, item: string): Promise<void> {
 	await page.getByRole('button', { name: `${user} için işlemler` }).click();
@@ -37,6 +31,8 @@ async function keepChange(page: Page): Promise<void> {
 	await expect(waiting).toHaveCount(0);
 }
 
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the security page open right after sign-in without a second code', async ({ own }) => {

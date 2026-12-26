@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 vi.mock('#lib/server/config.js', async () => {
 	const actual =
@@ -7,7 +6,7 @@ vi.mock('#lib/server/config.js', async () => {
 	return { config: { ...actual.config, APP_KEY: Buffer.alloc(32, 7).toString('base64') } };
 });
 
-import { createDb, MIGRATIONS_FOLDER, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { remoteDiskOf, uploadsLeft, uploadTiming } from './backup-uploads.js';
 import { saveRemoteDisk } from '#lib/server/host/remote-disks.js';
 import { evaluateUploads, resetUploads, UPLOADS_STUCK_MS } from '#lib/server/notify/rules.js';
@@ -17,11 +16,11 @@ import { eq } from 'drizzle-orm';
 import { backupRepo, backupRun } from '#lib/server/db/schema.js';
 import { addRepo } from './backup-repos.js';
 import { allBackupsHere, staleAway } from './backup-view.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	db = testDb();
 	resetUploads();
 });
 afterEach(() => db.$client.close());

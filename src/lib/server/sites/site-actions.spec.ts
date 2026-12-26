@@ -1,6 +1,6 @@
 // What the forms of a site, the DNS provider and the VPN start besides their change.
 import { beforeEach, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -50,6 +50,7 @@ import { createSiteAction, updateSiteAction } from './site-actions.js';
 import { getSite, setSiteTls } from '#lib/server/sites/sites.js';
 import { vpnRemoveAction } from '#lib/server/vpn/actions.js';
 import { setupVpn } from '#lib/server/vpn/store.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const post = (fields: Record<string, string>) =>
 	({
@@ -63,8 +64,7 @@ const post = (fields: Record<string, string>) =>
 	}) as unknown as Parameters<typeof updateSiteAction>[0];
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	Object.assign(state, { applied: 0, refuse: false, later: 0, followed: [] });
 });
 

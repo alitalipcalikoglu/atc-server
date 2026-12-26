@@ -1,6 +1,5 @@
 import { hostname } from 'node:os';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 vi.mock('#lib/server/config.js', async () => {
 	const actual =
@@ -18,16 +17,16 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { addRepo, type BackupRepo } from './backup-repos.js';
 import { rehearse } from './backup-rehearsal.js';
 import { recordSet } from './backup-sets.js';
-import { createDb, MIGRATIONS_FOLDER, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 let repo: BackupRepo;
 let calls: [string, Record<string, unknown>][];
 let lines: string[];
 beforeEach(() => {
-	db = createDb(':memory:');
-	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	db = testDb();
 	repo = addRepo(
 		{ kind: 'local', path: '/srv/backups/restic', password: 'secret-password' },
 		'',

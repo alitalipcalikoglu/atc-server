@@ -26,7 +26,7 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `e2e` | Sahte sunucuya karşı tarayıcı testleri; bulundukları makinede bir şey değiştirmez. |
 | `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. |
 
-Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda `x.test.ts`).
+Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda `x.test.ts`). `server/` ve `install/` dosyalarının testleri `scripts/` içindedir (`*.test.mjs`): bunlar derlenmeden, Node'un kendi test aracıyla koşar.
 
 ## Root yetkisi isteyen yeni bir işlem
 
@@ -125,6 +125,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 | Paket | Neden | Ne zaman kalkar |
 | --- | --- | --- |
+| `test-twin` | Tarayıcı testlerinin ortak yardımcısı iki dosyada ayrı ayrı yazılmaz; `e2e/fixtures.ts` içindedir. |
 | `yaml` | Compose dosyasını Docker'dan önce bu paket okur ve güvenlik kararı ona göre verilir; okuma biçimini değiştiren bir sürüm fark edilmeden girmemelidir. | Kalkmaz; yükseltirken `compose-raw.spec.ts` ve `compose-risk.spec.ts` koşulur. |
 | `typescript` | typescript-eslint 6.0'dan yenisini kabul etmiyor. | typescript-eslint yeni ana sürümü desteklediğinde. |
 | `pm2 > semver` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |

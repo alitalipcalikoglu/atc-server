@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
 import { dataPathOf, suggestedDbMemoryMb } from '#lib/databases.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	allocateDbPort,
 	createDatabase,
@@ -41,6 +40,7 @@ import { claimDatabase, DatabaseBusyError, shareDatabase } from '#lib/server/dat
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { database as databaseTable } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('managed databases', () => {
 	afterEach(() => {
@@ -49,8 +49,7 @@ describe('managed databases', () => {
 	});
 
 	it('creates rows with generated credentials, slugs and loopback ports', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const pg = createDatabase(databaseInput.parse({ name: 'Shop DB', engine: 'postgres' }), db);
 		expect(pg).toMatchObject({
 			id: 'shop-db',
@@ -275,8 +274,7 @@ describe('managed databases', () => {
 	});
 
 	it('describes connections for docker and host apps', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const pg = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const info = connectionInfo(pg, { password: 'p@ss' });
 		expect(info.urlDocker).toBe('postgresql://shop:p%40ss@atc-db-shop:5432/shop');
@@ -292,8 +290,7 @@ describe('managed databases', () => {
 	});
 
 	it('provisions through the agent and records dumps', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const calls: string[] = [];
 		const agent = {
@@ -331,8 +328,7 @@ describe('managed databases', () => {
 	// audit 2026-12-23: a dump before every deploy and nothing that ever removed one; an app
 	// deployed often filled the disk with dumps of its database
 	it('keeps the newest few of the dumps the panel takes by itself, and all of the admin', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const deleted: string[] = [];
 		const agent = {
@@ -367,8 +363,7 @@ describe('updating the image of a database', { timeout: 20_000 }, () => {
 	afterEach(resetJobs);
 
 	async function upgrade(o: { imageUpdate: boolean; dumpExit?: number; health?: string }) {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const calls: string[] = [];
 		const agent = {
@@ -624,8 +619,7 @@ describe('restoring into a new database', () => {
 	afterEach(resetJobs);
 
 	it('builds one like the source, loads the dump there and leaves the source alone', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const source = createDatabase(
 			{ name: 'Shop', engine: 'mariadb', dbName: 'shop', dbUser: 'shop_user', expose: true },
 			db
@@ -685,8 +679,7 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 		image: string[],
 		o: { refuse?: boolean; runs?: string; tagged?: string } = {}
 	) {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const calls: { op: string; params: Record<string, unknown> }[] = [];
 		const agent = {
@@ -816,8 +809,7 @@ describe('a change of names or of the password that is cut', () => {
 	it('whichever step of a rename fails, the record says what the server has and a second try works', async () => {
 		for (const after of [false, true])
 			for (let fail = 1; fail <= 5; fail++) {
-				const db = createDb(':memory:');
-				runMigrations(db);
+				const db = testDb();
 				const row = createDatabase(
 					databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
 					db
@@ -851,8 +843,7 @@ describe('a change of names or of the password that is cut', () => {
 
 	it('a new password is in the record before the database has it, and the one that works stays', async () => {
 		for (const after of [false, true]) {
-			const db = createDb(':memory:');
-			runMigrations(db);
+			const db = testDb();
 			const row = createDatabase(
 				databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
 				db
@@ -880,8 +871,7 @@ describe('a change of names or of the password that is cut', () => {
 	});
 
 	it('the start of the panel settles a change its end had cut', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(
 			databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
 			db
@@ -914,8 +904,7 @@ describe('a change of names or of the password that is cut', () => {
 // audit 2026-12-23: the port came from the panel's own records alone
 describe('the port of a database', () => {
 	it('skips the ports something else on the server listens on', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const listening = (port: number) => Promise.resolve(port === 5000 || port === 5001);
 		const busy = await busyDbPorts([], listening);
 		expect(busy).toEqual([5000, 5001]);
@@ -931,8 +920,7 @@ describe('the port of a database', () => {
 	});
 
 	it("is the record's from the start of the change that gives it, and is given back when that fails", async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const hidden = createDatabase(
 			databaseInput.parse({ name: 'Hidden', engine: 'postgres', expose: false }),
 			db
@@ -969,8 +957,7 @@ describe('the port of a database', () => {
 	});
 
 	it("a new database whose port is somebody else's after all is made on the next one", async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		expect(row.port).toBe(5000);
 		const ports: unknown[] = [];
@@ -1014,8 +1001,7 @@ describe('the memory limit of a database', () => {
 		);
 		expect(free.cmd).not.toContain('--maxmemory');
 
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createDatabase(
 			databaseInput.parse({ name: 'Shop', engine: 'postgres', expose: false }),
 			db
@@ -1069,8 +1055,7 @@ describe('names the database server keeps for itself', () => {
 		expect(typed('postgres', { dbUser: 'pg_admin' })).toBe(false);
 		expect(typed('postgres', { dbName: 'template1' })).toBe(false);
 		expect(typed('postgres', { dbName: 'mysql', dbUser: 'root' })).toBe(true);
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const made = createDatabase(databaseInput.parse({ name: 'MySQL', engine: 'mariadb' }), db);
 		expect(made).toMatchObject({ id: 'mysql', dbName: 'mysql_db', dbUser: 'mysql_db' });
 	});

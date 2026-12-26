@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/server/notify/events.js', () => ({ fire: vi.fn(), resolve: vi.fn() }));
 
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { CUT_SHORT, dbLedger, scheduleStates } from './schedule-ledger.js';
 import { flushLight, schedule, startScheduler, stopScheduler, tick } from './scheduler.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
@@ -15,8 +15,7 @@ describe('scheduled runs on record', () => {
 	afterEach(() => stopScheduler());
 
 	it('writes each run down: started, ended, failed', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		startScheduler(undefined, dbLedger(db));
 		schedule('good', '* * * * *', () => Promise.resolve());
 		schedule('bad', '* * * * *', () => Promise.reject(new Error('disk full')));
@@ -32,8 +31,7 @@ describe('scheduled runs on record', () => {
 
 	// review: the count was in memory, so on a server restarted every day it never got to three
 	it('counts failures in a row across restarts of the panel', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const run = (error: string | null) => {
 			const ledger = dbLedger(db);
 			ledger.started('certs', new Date());
@@ -55,8 +53,7 @@ describe('scheduled runs on record', () => {
 
 	// audit 2026-12-26: a run that never ended left its task undone with a line in the log
 	it('tells of a run that does not end, once, and takes it back when it ends', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		startScheduler(undefined, dbLedger(db));
 		let finish = (): void => undefined;
 		schedule('certs', '* * * * *', () => new Promise<void>((r) => (finish = r)));
@@ -85,8 +82,7 @@ describe('scheduled runs on record', () => {
 
 	// review (whole-project analysis): every small task of every minute wrote twice on its own
 	it('writes the runs of light tasks together, a moment later', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const ledger = dbLedger(db);
 		const together = vi.spyOn(ledger, 'together');
 		startScheduler(undefined, ledger);
@@ -103,8 +99,7 @@ describe('scheduled runs on record', () => {
 	});
 
 	it('repeats a run cut short when that is safe, reports it otherwise', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		// the last panel started both and never ended them
 		const before = dbLedger(db);
 		before.started('maintenance.prune', new Date('2026-12-19T04:45:00Z'));
@@ -144,8 +139,7 @@ describe('scheduled runs on record', () => {
 	// the runs cut short were marked interrupted at boot and lost if the panel stopped again before
 	// the first tick dealt with them
 	it('keeps a run cut short through a second stop before it was dealt with', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const first = dbLedger(db);
 		first.started('maintenance.prune', new Date('2026-12-19T04:45:00Z'));
 		first.started('backup', new Date('2026-12-19T03:00:00Z'));

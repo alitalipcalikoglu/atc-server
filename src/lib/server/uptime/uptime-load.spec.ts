@@ -5,7 +5,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({ db: null as ReturnType<typeof createDb> | null }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -29,6 +29,7 @@ import {
 	uptimeSettled
 } from '#lib/server/uptime/queue.js';
 import { fullGc } from '#lib/shared/node/full-gc.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const TARGETS = 500;
 // now, as the results carry the real time: a fixed date would pass one day and nothing would be due
@@ -110,8 +111,7 @@ describe(`uptime with ${TARGETS} targets`, () => {
 		await new Promise<void>((r) => server.close(() => r()));
 	});
 	beforeEach(() => {
-		state.db = createDb(':memory:');
-		runMigrations(state.db);
+		state.db = testDb();
 		Object.assign(fake, { delayMs: 20, hang: false, inFlight: 0, peak: 0, requests: 0 });
 	});
 

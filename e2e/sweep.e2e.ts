@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, TestInfo } from '@playwright/test';
 import { layoutFaults, noHorizontalOverflow, stackedHeaderActions } from './auth';
-import { expect, test } from './fixtures';
+import { expect, test, isPhone, project } from './fixtures';
 import {
 	createSamples,
 	outsidePage,
@@ -20,8 +20,6 @@ import {
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const FAILING = new Set(['serious', 'critical']);
-const project = (t: TestInfo) => t.project.name;
-const isPhone = (t: TestInfo) => project(t) === 'phone';
 /** Colours are the same at any width: the phone scans the default theme only. */
 const themes = (t: TestInfo) => (isPhone(t) ? (['dark'] as const) : (['light', 'dark'] as const));
 /** Between the phone and the wide desktop the sidebar and the tables compete for the room. */

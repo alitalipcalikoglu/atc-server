@@ -1,10 +1,9 @@
-import { request, type TestInfo } from '@playwright/test';
+import { request } from '@playwright/test';
 import { noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, isPhone } from './fixtures';
 
 // Settings › API and the REST API itself, on the fake host (ATC_E2E_FAKE_STATS=1). Keys are shared
 // state, so the flow runs on the desktop project only; the phone project checks the layout.
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const NAME = 'E2E betik';
 
 ownTest(

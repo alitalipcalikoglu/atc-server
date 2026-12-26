@@ -11,6 +11,7 @@ import {
 	checkOsWords,
 	checkBarePolls,
 	checkDurableWrites,
+	checkTestTwins,
 	checkWholeAgent,
 	checkEarlyLoads,
 	checkGlossary,
@@ -962,6 +963,42 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules(at, "	await import('../agent/src/ops/all.js');"), []);
 		assert.deepEqual(rules(at, "import { runStep } from '../agent/src/ops/jobs.js';"), []);
 		assert.deepEqual(rules('agent/src/a.ts', "import './ops/fs.js';"), []);
+	});
+
+	test('test-twin: a helper of the browser tests is written once', () => {
+		const rules = (files) => checkTestTwins(new Map(files)).map((f) => `${f.path} ${f.rule}`);
+		const wide = 'const isPhone = (t: TestInfo) => t.project.name === "phone";\n';
+		const menu = 'async function rowMenu(page: Page) {\n\tawait page.click();\n}\n';
+		assert.deepEqual(
+			rules([
+				['e2e/a.e2e.ts', wide + menu],
+				['e2e/b.e2e.ts', menu + wide]
+			]),
+			['e2e/b.e2e.ts test-twin', 'e2e/b.e2e.ts test-twin']
+		);
+		const shared = `export ${wide}`;
+		assert.deepEqual(
+			rules([
+				['e2e/fixtures.ts', shared],
+				['e2e/a.e2e.ts', wide]
+			]).length,
+			1
+		);
+		// the same name for another thing, and one in a folder of its own, stay
+		assert.deepEqual(
+			rules([
+				['e2e/a.e2e.ts', wide],
+				['e2e/b.e2e.ts', wide.replace('phone', 'x')]
+			]),
+			[]
+		);
+		assert.deepEqual(
+			rules([
+				['e2e/a.e2e.ts', wide],
+				['e2e-live/a.ts', wide]
+			]),
+			[]
+		);
 	});
 
 	test('notice-literal: notifications and their reasons come from messages', () => {

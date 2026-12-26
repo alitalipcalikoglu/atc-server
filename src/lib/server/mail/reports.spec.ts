@@ -1,11 +1,12 @@
 import { deflateRawSync, gzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain, mailReport } from '#lib/server/db/schema.js';
 import { setSetting } from '#lib/server/settings.js';
 import { parseDmarc, reportIn, xmlIn } from './dmarc.js';
 import { batches, collectReports, mailReports } from './reports.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const day = Math.floor(Date.now() / 1000) - 86_400;
 const row = (ip: string, count: number, dkim: string, spf: string) =>
@@ -121,8 +122,7 @@ describe('the reports of a domain', () => {
 		return { call, agent: { call } as unknown as AgentLike };
 	};
 	beforeEach(() => {
-		db = createDb(':memory:');
-		runMigrations(db);
+		db = testDb();
 		setSetting('mail', { hostname: 'mail.x.test', enabled: true, cert: null }, db);
 		db.insert(mailDomain).values({ domain: 'x.test', createdAt }).run();
 		db.insert(mailAccount)

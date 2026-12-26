@@ -11,7 +11,7 @@ import {
 	setCurrentRelease,
 	type AppRow
 } from '#lib/server/apps/apps.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import {
 	endInterruptedPersists,
@@ -23,6 +23,7 @@ import {
 } from './release-writes.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { getSetting } from '#lib/server/settings.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -134,8 +135,7 @@ describe('what the running release holds', () => {
 		row = getApp(row.id, db)!;
 	};
 	beforeEach(() => {
-		db = createDb(':memory:');
-		runMigrations(db);
+		db = testDb();
 		held.db = db;
 		dir = mkdtempSync(join(tmpdir(), 'release-'));
 		root = join(dir, 'releases/r1');

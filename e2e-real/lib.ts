@@ -140,3 +140,22 @@ export function needs(ready: boolean, missing: string): boolean {
 	console.warn(missing);
 	return false;
 }
+
+/** A step both a stand-in and the real thing are taken through, and what of its answer has to agree. */
+export type AgentStep = [
+	op: OpName,
+	params: Record<string, unknown>,
+	show?: (answer: never) => unknown
+];
+/** What each step was answered or refused with, one line a step. */
+export async function answersOf(agent: AgentLike, steps: AgentStep[]): Promise<string[]> {
+	const out: string[] = [];
+	for (const [op, params, show = () => 'ok'] of steps) {
+		const said = await agent.call(op, params as never).then(
+			(a) => JSON.stringify(show(a as never)),
+			(e: unknown) => `refused: ${String((e as { code?: unknown }).code)}`
+		);
+		out.push(`${op} ${JSON.stringify(params)}: ${said}`);
+	}
+	return out;
+}

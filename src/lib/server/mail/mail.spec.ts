@@ -1,7 +1,7 @@
 import { AsyncResource } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailDomain, stack } from '#lib/server/db/schema.js';
 import { setSetting } from '#lib/server/settings.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -72,6 +72,7 @@ import {
 	mailRows
 } from './store.js';
 import { besideMail, holdMail } from './turn.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const PASSWORD = 'a long enough one';
 const input = {
@@ -117,8 +118,7 @@ function agentOf(
 }
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.applied = [];
 	Object.assign(filesRefresh, { done: false, job: null, fails: 0, notBefore: 0 });
 	Object.assign(certWait, { ms: 20, everyMs: 5 });

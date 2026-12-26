@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -67,6 +67,7 @@ import {
 	uptimePercents,
 	unmeasuredMs
 } from '#lib/server/uptime/history.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 /** The id of the check the user added for the Blog site. */
 let blog = '';
@@ -89,8 +90,7 @@ const down: Prober = () =>
 	Promise.resolve({ ok: false, status: null, ms: 10_000, error: 'timeout' });
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.fired.length = 0;
 	state.resolved.length = 0;
 	createSite(

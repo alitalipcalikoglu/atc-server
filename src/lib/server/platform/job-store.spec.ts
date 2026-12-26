@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({ db: null as ReturnType<typeof createDb> | null }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -24,6 +24,7 @@ import {
 import { dbJobStore, interruptOnBoot } from './job-store.js';
 import { getJob, listJobs, resetJobs, setJobStore, startJob } from './jobs.js';
 import { z } from 'zod';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const ended = (id: string) =>
 	vi.waitFor(() => expect(getJob(id)?.status).not.toBe('running'), { timeout: 2000 });
@@ -37,8 +38,7 @@ function restart(): void {
 }
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	resetJobs();
 	setJobStore(dbJobStore(state.db));
 });

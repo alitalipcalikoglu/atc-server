@@ -3,7 +3,6 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import { containerRef, webPorts } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	LoadTracker,
 	containerAddress,
@@ -15,6 +14,7 @@ import {
 } from './container-sites.js';
 import { buildCaddyConfig } from '#lib/server/caddy/load.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const container = (name: string, o: Partial<DockerContainer> = {}): DockerContainer => ({
 	id: name,
@@ -92,8 +92,7 @@ describe('container sites', () => {
 		containerPort: '80'
 	});
 	function setup() {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		createSite(input, db);
 		const route = () =>
 			JSON.stringify(buildCaddyConfig(db, { domain: 'panel.test', port: 3900, tls: false }));

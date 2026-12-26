@@ -3,9 +3,10 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 import type { ResolveNames } from './trusted-proxies.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const guarded = vi.hoisted(() => ({
 	safeFetch: (...args: unknown[]): Promise<unknown> =>
@@ -36,8 +37,7 @@ const { NameError } = await import('#lib/server/platform/names.js');
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 const v4 = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '1.2.0.0/16'];
 const body = (ipv4: string[]) =>

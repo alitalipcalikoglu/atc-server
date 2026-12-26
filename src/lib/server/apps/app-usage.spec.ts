@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -21,14 +21,14 @@ import { app, usageSample } from '#lib/server/db/schema.js';
 import { deleteAppRow } from '#lib/server/apps/apps.js';
 import { evaluateMemory, memoryLimit } from './app-usage.js';
 import { pruneUsage, rollup, storeSamples, usageHistory } from '#lib/server/host/usage.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const MB = 1024 * 1024;
 const T0 = Date.parse('2026-12-19T10:00:00.000Z');
 const minute = (n: number) => new Date(T0 + n * 60_000);
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.fired.length = 0;
 	state.resolved.length = 0;
 	const now = new Date().toISOString();

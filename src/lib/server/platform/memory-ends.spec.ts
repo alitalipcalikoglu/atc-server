@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import * as m from '#lib/paraglide/messages.js';
 import { tellMemoryEnds } from './memory-ends.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('what was ended for want of memory', () => {
 	it('is told once, with what it used and whether it stays stopped', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const end = {
 			at: '2026-12-26T00:15:00.000Z',
 			kind: 'container' as const,

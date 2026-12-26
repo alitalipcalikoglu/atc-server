@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { audit } from './audit.js';
 import { auditActors, auditCsv, csvField, listAudit, parseAuditFilter } from './audit-view.js';
 import { auditArea } from '#lib/audit.js';
 import { auditLog } from '#lib/server/db/schema.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function seeded() {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	audit('admin', 'apps.deploy.git', 'blog', { job: 'j1' }, '10.0.0.1', db);
 	audit('admin', 'site.delete', 'shop', undefined, '10.0.0.2', db);
 	audit('ayse', 'security.firewall.add', 'rule 22/tcp', undefined, '10.0.0.3', db);

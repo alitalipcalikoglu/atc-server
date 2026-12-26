@@ -13,7 +13,10 @@ function* sources(dir) {
 	for (const e of readdirSync(join(root, dir), { withFileTypes: true })) {
 		const path = `${dir}/${e.name}`;
 		if (e.isDirectory()) yield* sources(path);
-		else if (/\.(ts|sh|service)$/.test(e.name) && !/\.(spec|test)\.ts$|fake/.test(e.name))
+		else if (
+			/\.(ts|sh|service)$/.test(e.name) &&
+			!/\.(spec|test)\.ts$|-testing\.ts$|fake/.test(e.name)
+		)
 			yield path;
 	}
 }

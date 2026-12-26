@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { recoverSwaps, removeLeftovers, swapContainer, type SwapEntry } from './container-swap.js';
-import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { withUnnamedVolumes } from './docker.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db, MIGRATIONS_FOLDER);
+	db = testDb();
 });
 
 /** Containers by name with their state; renames and actions work on them like the engine does. */

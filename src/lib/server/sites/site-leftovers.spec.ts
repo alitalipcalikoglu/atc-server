@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { createSite, siteIdFor, siteInput } from '#lib/server/sites/sites.js';
 import {
 	clearLeftover,
@@ -9,11 +9,11 @@ import {
 	siteLeftovers,
 	sweepSiteLeftovers
 } from './site-leftovers.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 /** An agent that deletes, or refuses every delete under `stuck`. */

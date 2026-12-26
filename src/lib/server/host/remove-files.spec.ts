@@ -3,11 +3,11 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { appInput, createApp, destroyApp, getApp } from '#lib/server/apps/apps.js';
 import { createDatabase, databaseInput } from '#lib/server/databases/rows.js';
 import { deleteDump, listDumps } from '#lib/server/databases/dumps.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { removeMirror } from '#lib/server/git/git-access.js';
 import { removeGone } from './remove-files.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 /** An agent whose delete ends as told; everything else works. */
 const agentWhere = (deleting: () => Promise<unknown>) => {
@@ -43,8 +43,7 @@ describe('deleting what a record stands for', () => {
 	});
 
 	it('keeps the record of an app whose folder could not be deleted', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const row = createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' } }), db);
 		await expect(destroyApp(row, db, agentWhere(refused).agent)).rejects.toThrow('EIO');
 		expect(getApp(row.id, db)).toBeDefined();
@@ -56,8 +55,7 @@ describe('deleting what a record stands for', () => {
 	});
 
 	it('keeps the record of a dump whose file could not be deleted', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const base = createDatabase(databaseInput.parse({ name: 'Shop', engine: 'postgres' }), db);
 		const dump = db
 			.insert(dbDump)

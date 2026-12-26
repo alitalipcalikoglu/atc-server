@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createDb, MIGRATIONS_FOLDER } from '../db/index.js';
+import { createDb } from '../db/index.js';
 import { notificationChannel, notificationOutbox } from '../db/schema.js';
 import {
 	fire,
@@ -18,6 +17,7 @@ import {
 import { digest, nextRetry, processOutbox, requeueMissed, type Sender } from './outbox.js';
 import { setSetting } from '../settings.js';
 import type { Message } from '#lib/shared/notify.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const t0 = new Date('2026-12-14T10:00:00Z');
 const at = (min: number) => new Date(t0.getTime() + min * 60_000);
@@ -44,8 +44,7 @@ const outbox = (db: ReturnType<typeof createDb>) => db.select().from(notificatio
 describe('notification events', () => {
 	let db: ReturnType<typeof createDb>;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db = testDb();
 		channel(db, 'all');
 		channel(db, 'critical-only', { minSeverity: 'critical' });
 		channel(db, 'deploys', { events: '["deploy.finished"]' });

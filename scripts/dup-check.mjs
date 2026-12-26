@@ -614,6 +614,33 @@ export function checkWholeAgent(path, text) {
 	);
 }
 
+// test-twin: a helper written out in two files of the browser tests belongs to e2e/fixtures.ts: sixteen
+// files had their own `project` and `expectNoOverflow` (quality review 2026-12-26).
+const TEST_HELPER =
+	/^(?:async )?(?:function (\w+)\([\s\S]*?\n}|const (\w+) = (?:async )?\([^\n]*=>[\s\S]*?;)$/gm;
+export function checkTestTwins(files) {
+	const seen = new Map();
+	const out = [];
+	for (const [path, text] of files) {
+		if (!/^e2e\/[^/]+\.ts$/.test(path)) continue;
+		const plain = text.replaceAll(/^export /gm, '');
+		for (const m of plain.matchAll(TEST_HELPER)) {
+			const name = m[1] ?? m[2];
+			const body = m[0].replaceAll(/\s+/g, ' ');
+			const first = seen.get(body);
+			if (!first) seen.set(body, path);
+			else if (first !== path)
+				out.push({
+					path,
+					line: plain.slice(0, m.index).split('\n').length,
+					rule: 'test-twin',
+					message: `${name} is written out in ${first} too; share it through e2e/fixtures.ts`
+				});
+		}
+	}
+	return out;
+}
+
 // bare-poll: a page that asks the server again after a while does so through src/lib/visible.ts
 // (everyVisible, laterVisible): a bare timer goes on asking from a tab nobody looks at.
 const BARE_POLL = /\bset(?:Timeout|Interval)\(.*\b(?:invalidate(?:All)?|poll)\(/;
@@ -1351,6 +1378,7 @@ function checkProject(rootDir) {
 		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
 		...checkPackages(files, readFileSync(manifest, 'utf8')),
 		...checkLoads(files),
+		...checkTestTwins(files),
 		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
 		...checkLongFiles(new Map([...files, ...shellFiles(rootDir)]))
 	];

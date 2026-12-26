@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import {
 	addUploadedCert,
 	dropEndedCerts,
@@ -13,6 +13,7 @@ import {
 	uploadedFor,
 	uploadedForCaddy
 } from './uploaded-certs.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 // throw-away pairs made on the spot; nothing here is a real site's key
 const dir = mkdtempSync(join(tmpdir(), 'atc-cert-'));
@@ -74,8 +75,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 const problem = (cert: string, key: string, now?: Date): unknown => {
 	try {

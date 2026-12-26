@@ -10,8 +10,9 @@ import {
 	GUEST_WINDOW_MS
 } from './audit-guest.js';
 import { keepNewest } from '#lib/server/db/chunked.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { auditLog } from '#lib/server/db/schema.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 const lines = () =>
@@ -24,8 +25,7 @@ const lines = () =>
 const T0 = Date.parse('2026-12-24T10:00:00Z');
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 	forgetGuests();
 });
 
@@ -111,8 +111,7 @@ describe('the bound of the audit log', () => {
 
 	it('is looked at as lines are written, the first one after a start too', async () => {
 		expect(AUDIT_ROWS_MAX).toBeGreaterThanOrEqual(100_000);
-		const fresh = createDb(':memory:');
-		runMigrations(fresh);
+		const fresh = testDb();
 		// as if an earlier run had left more than the bound: ids far apart
 		fresh.$client.exec(
 			`insert into audit_log (id, at, actor, action) values (1, 'x', 'a', 'old'), (${AUDIT_ROWS_MAX + 5}, 'x', 'a', 'new')`

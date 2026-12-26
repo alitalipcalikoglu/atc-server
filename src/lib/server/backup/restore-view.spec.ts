@@ -1,4 +1,3 @@
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const held = vi.hoisted((): { db: unknown; lost: boolean } => ({ db: null, lost: true }));
@@ -27,11 +26,12 @@ vi.mock('#lib/server/backup/backup-parts.js', async (importActual) => {
 import { addRepo } from './backup-repos.js';
 import { snapshotsCache } from './backup-view.js';
 import type { BackupRunRow } from './backups.js';
-import { createDb, MIGRATIONS_FOLDER, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { loadArchive } from './restore-view.js';
 import { setSetting } from '#lib/server/settings.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const time = '2026-12-26T03:00:00.000Z';
 const snap = (id: string, tags: string[], original?: string): ResticSnapshot => ({
@@ -47,8 +47,7 @@ const snap = (id: string, tags: string[], original?: string): ResticSnapshot => 
 let run: BackupRunRow;
 let list: ResticSnapshot[];
 beforeEach(() => {
-	const db: Db = createDb(':memory:');
-	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+	const db: Db = testDb();
 	held.db = db;
 	held.lost = true;
 	const repo = addRepo({ kind: 'local', path: '/r', password: 'secret-password' }, '', db);

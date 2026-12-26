@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.18] - 2026-12-27
+
+### Değişenler
+
+- **Testler.** Uzun test dosyaları konularına göre bölündü. Tarayıcı testlerinin kullandığı sahte Docker ve sahte hesaplar artık gerçek sunucuyla aynı adımlardan geçirilip karşılaştırılıyor. Panelin çalışması değişmedi.
+
 ## [1.68.17] - 2026-12-27
 
 ### Değişenler

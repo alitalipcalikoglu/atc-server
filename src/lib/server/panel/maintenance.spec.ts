@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	auditLog,
 	backupRun,
@@ -28,13 +27,13 @@ import { sql } from 'drizzle-orm';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { DEPLOY_LOG_TAIL, DEPLOY_LOGS_WHOLE } from '#lib/maintenance.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
 
 function seeded() {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	const ev = (state: 'firing' | 'resolved' | 'oneshot', firedAt: string) =>
 		db
 			.insert(notificationEvent)
@@ -169,8 +168,7 @@ describe('maintenance', () => {
 	// audit 2026-12-23: events, deliveries and sign-in attempts were limited by age alone; a burst
 	// inside the age (a task that reports every minute) had no bound
 	it('keeps no more rows than the ceiling of a kind, and never drops an open alert', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const at = (i: number) => new Date(NOW.getTime() - (20 - i) * 60_000).toISOString();
 		for (let i = 0; i < 20; i++)
 			db.insert(notificationEvent)
@@ -197,8 +195,7 @@ describe('maintenance', () => {
 
 	// audit 2026-12-23: 50 logs of 512 KB for each app and site stayed in the database for good
 	it('keeps the newest deploy logs whole and only the end of the older ones', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const long = `first line\n${'x'.repeat(DEPLOY_LOG_TAIL * 3)}\nthe outcome`;
 		// the oldest first, as they are made: the newest has the highest id
 		for (let i = DEPLOY_LOGS_WHOLE + 2; i >= 0; i--)
@@ -234,8 +231,7 @@ describe('maintenance', () => {
 	// audit 2026-12-23: the deploys of a deleted site stayed for good, and a site made under the
 	// same name later got them as its history, with a button to go back to a folder that is gone
 	it('removes the deploy records of a site that is gone', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		createSite(siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }), db);
 		const add = (targetId: string, d: number) =>
 			db

@@ -8,7 +8,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { recipeStep, type AppRow } from '#lib/server/apps/apps.js';
 import { changesDatabase, databaseSteps, parseDbChange, saveDatabases } from './deploy-db.js';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const scripts = (o: Record<string, string>) => new Map(Object.entries(o));
 
@@ -69,8 +69,7 @@ describe('steps that change a database', () => {
 describe('saveDatabases', () => {
 	it('copies a SQLite file in use whole and keeps the newest sets', async () => {
 		const dir = mkdtempSync(join(tmpdir(), 'atc-save-'));
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		mkdirSync(join(dir, 'shared/data'), { recursive: true });
 		writeFileSync(join(dir, 'shared/data/notes.db'), 'not a database');
 		for (const n of [1, 2, 3, 4, 5])
@@ -114,8 +113,7 @@ describe('saveDatabases', () => {
 	});
 
 	it('fails when the copy failed, so the deploy stops before it changes anything', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const agent: AgentLike = { call: vi.fn(() => Promise.resolve({ ok: false })) as never };
 		await expect(
 			saveDatabases(

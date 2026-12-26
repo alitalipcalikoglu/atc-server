@@ -22,11 +22,11 @@ import {
 	templateProblem
 } from './sources.js';
 import { SourceFetchError } from './source.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 const describe_ = (address: string) => ({ en: `From ${address}.`, tr: `${address} kaynağından.` });

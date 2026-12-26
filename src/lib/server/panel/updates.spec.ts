@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
 vi.mock('#lib/server/config.js', async () => {
 	const actual =
@@ -53,7 +52,7 @@ vi.mock('#lib/server/notify/safe-fetch.js', async () => {
 	};
 });
 
-import { createDb, MIGRATIONS_FOLDER } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import {
 	checkForUpdate,
@@ -77,15 +76,16 @@ import {
 } from './updates.js';
 import * as m from '#lib/paraglide/messages.js';
 import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('updates', () => {
 	let db: ReturnType<typeof createDb>;
 	beforeEach(() => {
-		db = createDb(':memory:');
-		migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+		db = testDb();
 	});
 	afterEach(() => {
 		delete process.env.ATC_E2E_FAKE_STATS;
+		vi.useRealTimers();
 	});
 
 	it('compares versions and picks the newest non-draft release', () => {
@@ -381,12 +381,14 @@ describe('updates', () => {
 	});
 
 	it('fakes the whole flow under the E2E flag', async () => {
+		// (the stand-in builds for 1.5 s; the clock goes on by itself, so what waits 10 ms still ends)
+		vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true });
 		process.env.ATC_E2E_FAKE_STATS = '1';
 		const c = await checkForUpdate({ db });
 		expect(c.updateAvailable).toBe(true);
 		const { id } = await startUpdate(c.latest!, { db });
 		expect((await updateStatus(id)).status).toBe('running');
-		await new Promise((r) => setTimeout(r, 1700));
+		await vi.advanceTimersByTimeAsync(1600);
 		expect((await updateStatus(id)).status).toBe('done');
 		expect((await listReleases()).current).toContain('9.9.9');
 	});
@@ -492,11 +494,12 @@ describe('updates', () => {
 	});
 
 	it('ends the e2e/failing run rolled back', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout'], shouldAdvanceTime: true });
 		process.env.ATC_E2E_FAKE_STATS = '1';
 		setSource({ repo: 'e2e/failing', includePrerelease: false, autoCheck: true }, db);
 		const c = await checkForUpdate({ db });
 		const { id } = await startUpdate(c.latest!, { db });
-		await new Promise((r) => setTimeout(r, 1700));
+		await vi.advanceTimersByTimeAsync(1600);
 		expect(await updateStatus(id)).toMatchObject({ status: 'rolled_back' });
 	});
 

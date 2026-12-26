@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { audit } from '#lib/server/platform/audit.js';
-import { createDb, runMigrations, type Db } from './db/index.js';
+import { runMigrations, type Db } from './db/index.js';
 import { auditLog } from './db/schema.js';
 import {
 	checkSettings,
@@ -11,12 +11,12 @@ import {
 } from './settings.js';
 import { setting } from './db/schema.js';
 import { checkPresetFor, presetFor, retentionPresetFor } from '#lib/backups.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 describe('settings service', () => {
@@ -90,8 +90,7 @@ describe('a stored setting that cannot be read', () => {
 		expect(getSetting('maintenance', db)).toBeUndefined();
 		expect(getSetting('app_name', db)).toBe('Fine');
 		// nothing to say on a server where all of them read
-		const clean = createDb(':memory:');
-		runMigrations(clean);
+		const clean = testDb();
 		setSetting('app_name', 'Fine', clean);
 		expect(checkSettings(clean)).toEqual([]);
 		expect(getSetting('settings_unreadable', clean)).toBeUndefined();

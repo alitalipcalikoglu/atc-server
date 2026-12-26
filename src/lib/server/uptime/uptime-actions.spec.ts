@@ -2,7 +2,7 @@
 // audit log was only seen through the browser tests' stand-ins.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -27,6 +27,7 @@ import {
 } from './uptime-actions.js';
 import { getCheck, listChecks } from '#lib/server/uptime/checks.js';
 import * as m from '#lib/paraglide/messages.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const event = (fields: Record<string, string>) =>
 	({
@@ -52,8 +53,7 @@ const idOf = (r: object): string => String((r as Record<string, unknown>).id);
 
 describe('uptime actions', () => {
 	beforeEach(() => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		state.db = db;
 		state.audits.length = 0;
 	});

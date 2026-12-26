@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '../db/index.js';
+import { createDb } from '../db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -27,6 +27,7 @@ import { setSetting } from '../settings.js';
 import { fakeDns, fakeRecords } from './fake.js';
 import { saveToken } from './provider.js';
 import { judgeRecords, pointAtServer, removeServerRecords, siteDns } from './records.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const ZONE = { id: 'zone-example-test', name: 'example.test' };
 const HERE = '203.0.113.7';
@@ -36,8 +37,7 @@ const OWN = { v4: HERE, v6: HERE6 };
 beforeAll(() => (process.env.ATC_E2E_FAKE_STATS = '1'));
 afterAll(() => delete process.env.ATC_E2E_FAKE_STATS);
 beforeEach(async () => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.own = { v4: HERE, v6: null };
 	state.asked = [];
 	const fake = fakeDns('t');

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { inAppTurn } from './app-turn.js';
 import { destroyApp, getApp } from '#lib/server/apps/apps.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function withApp() {
-	const db = createDb(':memory:');
-	runMigrations(db);
+	const db = testDb();
 	const now = new Date().toISOString();
 	db.insert(app)
 		.values({

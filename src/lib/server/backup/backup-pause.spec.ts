@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDb, MIGRATIONS_FOLDER, runMigrations } from '#lib/server/db/index.js';
 import {
 	endInterruptedStarts,
 	forgetStarted,
@@ -15,6 +14,7 @@ import { getSetting, setSetting } from '#lib/server/settings.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { COMPOSE_LABEL } from '#lib/docker.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('stopping apps for a backup', () => {
 	afterEach(() => {
@@ -25,8 +25,7 @@ describe('stopping apps for a backup', () => {
 	// regression: a stop answering after the time limit stayed stopped, and the loop went on stopping
 	it('after the time limit nothing more stops, and a stop under way is undone', async () => {
 		vi.useFakeTimers();
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		const calls: string[] = [];
 		let release = () => {};
 		const container = (name: string) => ({
@@ -65,8 +64,7 @@ describe('stopping apps for a backup', () => {
 	// security review of 1.68.11: a container whose start the agent refuses must not be stopped for
 	// the copy and then stay down
 	it('leaves one running that could not be started again, and says its copy is a live one', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		const calls: string[] = [];
 		const a = {
 			call: (op: string, params: { id?: string; action?: string; comesBack?: boolean }) => {
@@ -95,8 +93,7 @@ describe('stopping apps for a backup', () => {
 	// start, and nobody was told
 	it('tries again, longer and longer apart, tells once and says when all runs again', async () => {
 		vi.useFakeTimers();
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		const starts: string[] = [];
 		let refuse = 3;
 		const a = {
@@ -144,8 +141,7 @@ describe('stopping apps for a backup', () => {
 	// audit 2026-12-23: an app or container removed while it was on the list of what a backup
 	// stopped was tried every hour for ever; the alert stayed and every backup ended incomplete
 	it('lets go of what is no longer there, and closes the alert', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		let removed = false;
 		const a = {
 			call: (op: string, params: { id?: string; name?: string; action?: string }) => {
@@ -187,8 +183,7 @@ describe('stopping apps for a backup', () => {
 	// audit 2026-12-23: a database kept stopped was started for its dump; a panel that ended then
 	// never stopped it, and with the restart rule of its container it ran for good
 	it('stops at the start of the panel the databases the last run had started for a dump', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		const stopped: string[] = [];
 		const a = {
 			call: (_op: string, params: { id: string; action: string }) => {
@@ -224,8 +219,7 @@ describe('stopping apps for a backup', () => {
 	// backup writes; it started the apps that backup had stopped on purpose, in the middle of its copy
 	it('does not start what a running backup stopped', async () => {
 		vi.useFakeTimers();
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		const calls: string[] = [];
 		let refuse = true;
 		const a = {
@@ -264,8 +258,7 @@ describe('stopping apps for a backup', () => {
 // say which ones, so nobody knew what to put on the stop list
 describe('databases copied as files while they run', () => {
 	it('are named on the plan until they are stopped for the copy', () => {
-		const db = createDb(':memory:');
-		runMigrations(db, MIGRATIONS_FOLDER);
+		const db = testDb();
 		expect(liveCopied([], db)).toEqual([]);
 		const source = (kind: 'stack' | 'container', name: string, live?: string[]) => ({
 			kind,

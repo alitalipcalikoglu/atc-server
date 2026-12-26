@@ -1,6 +1,5 @@
-import type { Locator, Page, TestInfo } from '@playwright/test';
-import { noHorizontalOverflow } from './auth';
-import { expect, ownTest } from './fixtures';
+import type { Page, TestInfo } from '@playwright/test';
+import { appRow, expect, ownTest, expectNoOverflow, rowMenu } from './fixtures';
 
 // Git accounts run against the in-process fake GitHub (ATC_E2E_FAKE_STATS=1): one token per
 // Playwright project so the two projects never touch the same account row.
@@ -14,12 +13,6 @@ type Project = keyof typeof TOKENS;
 const project = (t: TestInfo): Project => (t.project.name === 'phone' ? 'phone' : 'desktop');
 const accountRow = (page: Page, login: string) =>
 	page.locator(`[data-testid="git-account-row"][data-login="${login}"]`);
-const appRow = (page: Page, id: string) => page.locator(`[data-testid="app-row"][data-id="${id}"]`);
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 async function addAccount(page: Page, token: string, login: string): Promise<void> {
 	await page.goto('/apps?tab=accounts');
@@ -39,11 +32,6 @@ async function addAccount(page: Page, token: string, login: string): Promise<voi
 	await search.fill(login);
 	await expect(accountRow(page, login)).toBeVisible();
 	await search.fill('');
-}
-
-async function rowMenu(row: Locator, item: string): Promise<void> {
-	await row.getByRole('button', { name: /için işlemler$/ }).click();
-	await row.page().getByRole('menuitem', { name: item, exact: true }).click();
 }
 
 async function deleteApp(page: Page, id: string): Promise<void> {

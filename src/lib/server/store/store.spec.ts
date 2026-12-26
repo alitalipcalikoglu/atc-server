@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import { notificationEvent, stack, storeInstall } from '#lib/server/db/schema.js';
 import {
 	answerProblems,
@@ -26,11 +26,11 @@ import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { pinImages } from './compose-import.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 const tpl = (over: Partial<StoreTemplate> = {}): StoreTemplate =>

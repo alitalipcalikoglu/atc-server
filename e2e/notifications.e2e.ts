@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { auditActions, withDb } from './auth';
+import { expect, ownTest, expectNoOverflow } from './fixtures';
 
 // The Notifications page runs on the fake senders (ATC_E2E_FAKE_STATS=1): a test send succeeds
 // without network access and the browser-push subscribe flow (which needs a real permission prompt)
@@ -10,16 +10,13 @@ import { expect, ownTest } from './fixtures';
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/e2e-subscription-endpoint';
 const SECRET = 'e2e-webhook-signing-key';
 
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
-
 async function openRowMenu(page: Page, name: string, item: string | RegExp): Promise<void> {
 	await page.getByRole('button', { name: `${name} kanalı işlemleri` }).click();
 	await page.getByRole('menuitem', { name: item }).click();
 }
 
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 ownTest.beforeAll(() =>
 	withDb((db) => {

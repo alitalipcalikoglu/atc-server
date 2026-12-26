@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import * as m from '#lib/paraglide/messages.js';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 
 const state = vi.hoisted(() => ({
 	db: null as ReturnType<typeof createDb> | null,
@@ -46,6 +46,7 @@ import { listRepos } from './backup-repos.js';
 import { getPlan } from './backups.js';
 import { listJobs, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}) {
 	return {
@@ -91,8 +92,7 @@ const planFields = {
 describe('backup actions', () => {
 	beforeEach(() => {
 		process.env.ATC_E2E_FAKE_STATS = '1';
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		state.db = db;
 		state.audits.length = 0;
 		Object.assign(fakeRestic(), {

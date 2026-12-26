@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { storeKept } from '#lib/server/db/schema.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const rows = Array.from({ length: 30 }, (_, i) => ({
 	name: `s${i}`,
@@ -19,8 +19,7 @@ vi.mock('#lib/server/docker/docker.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	listContainers: () => Promise.resolve([])
 }));
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getDb: () => db

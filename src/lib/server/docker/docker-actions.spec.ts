@@ -9,9 +9,7 @@ vi.mock('#lib/server/platform/audit.js', () => ({
 	audit: (_actor: string, action: string, target?: string) => audits.push({ action, target })
 }));
 
-import { createDb, runMigrations } from '#lib/server/db/index.js';
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getDb: () => db
@@ -34,6 +32,7 @@ import { pruneImpact } from './docker-view.js';
 import { getJob, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}, cookies: Record<string, string> = {}) {
 	const body = new URLSearchParams(fields);

@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-
-function freshDb() {
-	const db = createDb(':memory:');
-	runMigrations(db);
-	return db;
-}
+import { testDb } from '#lib/server/db/db-testing.js';
 
 function fakeAgent(
 	failStep?: string,
@@ -58,7 +52,7 @@ const now = () => new Date('2026-12-14T16:00:00Z');
 
 describe('static site deploys', () => {
 	it('clones as the caddy user, switches current and records the release', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Blog', domains: 'blog.test', kind: 'static' }),
 			db
@@ -89,7 +83,7 @@ describe('static site deploys', () => {
 		expect(currentSiteRelease('blog', db)).toBe('/srv/sites/blog/releases/20261214-160000');
 	});
 	it('publishes a folder of an account repository; an older release keeps its own', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const at = now().toISOString();
 		db.insert(gitAccount)
 			.values({
@@ -157,7 +151,7 @@ describe('static site deploys', () => {
 	});
 	// regression (audit): a link to a file of the server was published with the site
 	it('does not publish a release with links that lead out of it', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }),
 			db
@@ -175,7 +169,7 @@ describe('static site deploys', () => {
 		).toBe(false);
 	});
 	it('extracts archives and keeps the previous release current on failure', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }),
 			db
@@ -199,7 +193,7 @@ describe('static site deploys', () => {
 	// audit 2026-12-23: the switch was made and its answer lost with the connection: the deploy
 	// counted as failed and removed the folder the site was being served from
 	it('never removes the release the link shows, and counts the deploy as done', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Docs', domains: 'docs.test', kind: 'static' }),
 			db
@@ -238,7 +232,7 @@ describe('static site deploys', () => {
 
 describe('deploy history', () => {
 	it('keeps an app and a site with the same id apart when filtered by target kind', async () => {
-		const db = freshDb();
+		const db = testDb();
 		const row = createSite(
 			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'static' }),
 			db

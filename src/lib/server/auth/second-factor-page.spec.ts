@@ -2,6 +2,7 @@ import type { Cookies } from '@sveltejs/kit';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as m from '#lib/paraglide/messages.js';
 import type { Db } from '../db/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const state = vi.hoisted((): { db: Db | null } => ({ db: null }));
 vi.mock('../db/index.js', async (orig) => ({
@@ -10,7 +11,6 @@ vi.mock('../db/index.js', async (orig) => ({
 }));
 // its route table comes with the panel's own database
 vi.mock('#lib/server/auth/next-page.js', () => ({ nextPage: () => Promise.resolve('/') }));
-const { createDb, runMigrations } = await import('../db/index.js');
 const { loginAttempt, secondFactorLock, session, user } = await import('../db/schema.js');
 const { setPendingLogin } = await import('./login.js');
 const { getUserByUsername } = await import('./users.js');
@@ -24,8 +24,7 @@ afterEach(() => secondFactorBySession.clear());
 // review: with the line of the hashes full, a recovery code nobody had looked at counted as a wrong
 // one, and the page became an error page
 it('says "try again" when the hashes are busy, and counts nothing', async () => {
-	const db: Db = createDb(':memory:');
-	runMigrations(db);
+	const db: Db = testDb();
 	state.db = db;
 	const codes = generateRecoveryCodes(2);
 	const at = new Date().toISOString();

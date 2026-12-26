@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { appInput, createApp } from '#lib/server/apps/apps.js';
 import { cacheUsage, clearCaches, PM_CACHES, sweepAppCaches } from './app-caches.js';
 import { deployJobKind } from './deploy-jobs.js';
@@ -8,10 +7,10 @@ import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { setSetting } from '#lib/server/settings.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/panel/maintenance-settings.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const MB = 1024 * 1024;
-const db = createDb(':memory:');
-runMigrations(db);
+const db = testDb();
 vi.mock('#lib/server/db/index.js', async (importActual) => {
 	const actual = await importActual<typeof import('#lib/server/db/index.js')>();
 	return { ...actual, getDb: () => db };

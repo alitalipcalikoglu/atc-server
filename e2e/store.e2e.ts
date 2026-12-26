@@ -1,17 +1,11 @@
-import type { Locator, Page, TestInfo } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, rowMenu, isPhone } from './fixtures';
 
 // The app store on the fake engine (ATC_E2E_FAKE_STATS=1). Installs share the fake engine, so the
 // flows run on the desktop project; the phone project checks the layout.
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const row = (page: Page, testid: string, attr: string, value: string) =>
 	page.locator(`[data-testid="${testid}"][data-${attr}="${value}"]`);
-
-async function rowMenu(r: Locator, item: string): Promise<void> {
-	await r.getByRole('button', { name: /için işlemler$/ }).click();
-	await r.page().getByRole('menuitem', { name: item, exact: true }).click();
-}
 
 /** Writes into a code editor through its form field (see setCompose in docker.e2e.ts). */
 async function setCode(dialog: Locator, name: string, text: string): Promise<void> {

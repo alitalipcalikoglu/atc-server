@@ -1,21 +1,15 @@
 import { readFileSync } from 'node:fs';
-import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow, withDb } from './auth';
-import { expect, ownTest, whenStill } from './fixtures';
+import type { Page } from '@playwright/test';
+import { auditActions, withDb } from './auth';
+import { expect, ownTest, whenStill, expectNoOverflow, isPhone } from './fixtures';
 
 // The Backups page runs on the in-process fake restic (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share: not installed at first, a repository that remembers its password,
 // instant jobs. The flows change that state, so they run on the desktop project only, in file
 // order; the phone project checks layout on all four tabs.
 
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const PASSWORD = 'e2e-restic-password-1';
 const DB_ID = 'bk-desktop';
-
-async function expectNoOverflow(page: Page): Promise<void> {
-	const o = await noHorizontalOverflow(page);
-	expect(o.scroll, 'no horizontal scroll').toBeLessThanOrEqual(o.client);
-}
 
 async function finishJob(page: Page, expected: string): Promise<void> {
 	const job = page.getByTestId('job-dialog');
@@ -52,6 +46,8 @@ async function repoMenu(page: Page, name: string, item: string): Promise<void> {
 	await page.getByRole('menuitem', { name: item }).click();
 }
 
+// One after another: they share one stand-in of the server (or one row of the database), and a later
+// test starts from what the one before it left.
 ownTest.describe.configure({ mode: 'serial' });
 
 ownTest('the backups page open right after sign-in without a second code', async ({ own }) => {
@@ -338,317 +334,343 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 	ownTest.slow();
 	const { page } = own;
 
-	// a managed database so the backup has a database snapshot too
-	await page.goto('/databases');
-	await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
-	const create = page.getByRole('dialog');
-	await create.getByRole('combobox', { name: 'Motor' }).click();
-	await page.getByRole('option', { name: 'Valkey' }).click();
-	await create.getByLabel('Ad', { exact: true }).fill(DB_ID);
-	await create.getByRole('button', { name: 'Veritabanını oluştur' }).click();
-	await finishJob(page, `created atc-db-${DB_ID}`);
-	await page
-		.getByTestId('credentials-dialog')
-		.getByRole('button', { name: 'Tamam, kaydettim' })
-		.click();
-
-	await page.goto('/backups');
-	await expect(page.getByTestId('runs-table')).toHaveCount(0);
-	// regression: the version of restic stood for the panel's, and the document was not there
-	const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
-	await expect(page.getByTestId('docs-link')).toHaveAttribute(
-		'href',
-		new RegExp(`/blob/v${version}/docs/yedekleme\\.md$`)
-	);
-	await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
 	const confirm = page.getByRole('dialog');
-	await expect(confirm).toContainText('/etc/atc-server');
-	await expect(confirm).toContainText('/srv/extra');
-	await expect(confirm).toContainText('1 veritabanının yedeği');
-	await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 	const job = page.getByTestId('job-dialog');
-	// files, the database, the container and the list of the three
-	await expect(job).toContainText('retention: kept 4, removed 0');
-	await expect(job).toContainText('list of parts: snapshot');
-	await expect(job).toContainText('Tamamlandı');
-	await expect(job).toContainText(`db ${DB_ID}: snapshot`);
-	// a container made in the panel is part of the backup, with its volumes
-	await expect(job).toContainText('docker e2e-web: snapshot');
-	await job.getByRole('button', { name: 'Kapat' }).click();
-
-	const rows = page.getByTestId('run-row');
-	await expect(rows.filter({ has: page.getByText('Dosyalar', { exact: true }) })).toHaveCount(1);
-	await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveAttribute(
-		'data-status',
-		'ok'
-	);
-	await expect(page.locator(`[data-testid="run-row"][data-kind="db:${DB_ID}"]`)).toContainText(
-		`DB: ${DB_ID}`
-	);
-	await expect(page.locator('[data-testid="run-row"][data-kind="forget"]')).toBeVisible();
-	await expect(page.getByText('Başarılı').first()).toBeVisible();
-	await expectNoOverflow(page);
-
-	// the log of a run opens in a dialog
-	await page
-		.locator('[data-testid="run-row"][data-kind="files"]')
-		.getByRole('button', { name: /^Ayrıntılar: / })
-		.click();
-	await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
-	// the repository tile says when restic measured it (the value is cached between loads)
-	await expect(page.getByText(/anlık görüntü · .* · ölçüm /)).toBeVisible();
-	await page.getByTestId('run-dialog').getByRole('button', { name: 'Kapat' }).click();
-
-	// the home alert is gone once a backup succeeded
-	await page.goto('/');
-	await expect(page.getByTestId('home-backup')).toHaveCount(0);
-
-	await page.goto('/backups?tab=snapshots');
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
 	const fileRow = page.locator('[data-testid="snapshot-row"][data-kind="files"]');
 	const dbRow = page.locator('[data-testid="snapshot-row"][data-kind="db"]');
-	await expect(fileRow).toContainText('Dosyalar');
-	await expect(dbRow).toContainText(`DB: ${DB_ID}`);
-	await expect(dbRow.getByText('db', { exact: true })).toHaveCount(0);
-	// a date breaks between its words only, never inside the time
-	const time = fileRow.getByTestId('snapshot-time');
-	expect(await time.evaluate((el) => getComputedStyle(el).overflowWrap)).toBe('normal');
-	expect(await time.evaluate((el) => getComputedStyle(el).wordBreak)).toBe('normal');
-	await expectNoOverflow(page);
-
-	const filter = page.getByRole('navigation', { name: 'Etikete göre süz' });
-	await filter.getByRole('radio', { name: 'Dosyalar' }).click();
-	await expect(page).toHaveURL(/tab=snapshots&tag=files$/);
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
-	await filter.getByRole('radio', { name: 'Tümü' }).click();
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
-
-	// restore goes to a separate folder; the result shows its path
-	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
 	const restore = page.getByRole('dialog');
-	await expect(restore).toContainText('ayrı bir dizine açılır');
-	await expect(restore).toContainText('üzerine yazılmaz');
-	await restore.getByRole('button', { name: 'Yedeği aç', exact: true }).click();
-	await finishJob(page, 'restored 1200 files');
-	const result = page.getByTestId('restore-result').first();
-	await expect(result.getByTestId('restore-path')).toContainText('/restores/');
-	// copying works without the Clipboard API too (the panel may run on plain http)
-	await page.evaluate(() =>
-		Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
-	);
-	await result.getByRole('button', { name: 'Yolu kopyala', exact: true }).click();
-	await expect(page.getByText('Yedeğin yolu kopyalandı')).toBeVisible();
-	// the restored tree opens in a dialog with the embedded file manager, not on the Files page
-	await result.getByRole('button', { name: 'Dosyalarda aç…' }).click();
-	const browse = page.getByTestId('browse-dialog');
-	await expect(browse).toContainText('Geri yüklenen dosyalar');
-	await expect(browse).toContainText('/restores/');
-	await expect(browse.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
-	await expect(browse.getByRole('navigation', { name: 'breadcrumb' })).toContainText('restores');
-	await expect(page).toHaveURL(/\/backups/);
-	await browse.getByRole('button', { name: 'Pencereden çık' }).click();
-
-	// a snapshot that is open already says so; opening it again replaces the copy
-	const firstPath = (await result.getByTestId('restore-path').textContent()) ?? '';
-	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
 	const reopen = page.getByRole('alertdialog');
-	await expect(reopen).toContainText('zaten açılmış');
-	await expect(reopen).toContainText(firstPath);
-	await expect(reopen.getByRole('button', { name: 'Dosyalarda aç…' })).toBeVisible();
-	await expectNoOverflow(page);
-	await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
-	await finishJob(page, `deleted ${firstPath}`);
-	await expect(page.getByTestId('restore-result')).toHaveCount(1);
-	await expect(page.getByTestId('restore-path')).not.toHaveText(firstPath);
 
-	// what is inside is listed, and one item goes back to its place
-	await page.getByTestId('restore-result').getByRole('link', { name: 'İçindekiler' }).click();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yedeğin içindekiler');
-	// the first tab brings back everything, but for the settings of the server itself
-	// (the run itself is tried on a real system: scripts/os-test)
-	const whole = page.getByTestId('restore-all');
-	await expect(whole).toContainText('Veritabanları');
-	await expect(whole).not.toContainText('Sunucu ayarları');
-	await expect(page.getByText('Bittikten sonra elle yapılacaklar')).toBeVisible();
-	await expectNoOverflow(page);
-	await whole.getByRole('button', { name: 'Hepsini geri yükle…' }).click();
-	const all = page.getByRole('alertdialog');
-	await expect(all).toContainText('bu sunucuda da var');
-	await all.getByRole('button', { name: 'Vazgeç' }).click();
-	await expect(all).toHaveCount(0);
-	expect(auditActions()).not.toContain('backups.place-all');
-	await page.getByRole('tab', { name: 'Sunucu ayarları' }).click();
-	await expect(page.locator('[data-testid="restore-item"][data-id="ssh"]')).toBeVisible();
-	await page.getByRole('tab', { name: 'Veritabanları' }).click();
-	const item = page.locator(`[data-testid="restore-item"][data-id="${DB_ID}"]`);
-	await expect(item).toContainText('Sunucuda var');
-	await expectNoOverflow(page);
-	// regression: "Vazgeç" sat in the form without a type, so it submitted it and restored anyway
-	const placed = () => auditActions().filter((x) => x === 'backups.place').length;
-	const before = placed();
-	await item.getByRole('button', { name: 'Geri yükle…' }).click();
-	const place = page.getByRole('alertdialog');
-	await place.getByRole('button', { name: 'Vazgeç' }).click();
-	await expect(place).toHaveCount(0);
-	await expect(page.getByTestId('job-dialog')).toHaveCount(0);
-	expect(placed()).toBe(before);
-	await item.getByRole('button', { name: 'Geri yükle…' }).click();
-	await expect(place).toContainText('Yedekten sonra yapılan değişiklikler kaybolur');
-	await place.getByRole('button', { name: 'Geri yükle', exact: true }).click();
-	await finishJob(page, '== done');
-	expect(auditActions()).toContain('backups.place');
-	await page.goto('/databases');
-	await expect(page.getByRole('link', { name: DB_ID })).toBeVisible();
-	await page.goto('/backups?tab=snapshots');
-
-	// moving between the jobs of the window never flashes a waiting text or a wrong state
-	if (page.viewportSize()!.width >= 768) {
-		await page.getByTestId('job-tray').getByRole('button').click();
-		const detail = page.getByTestId('job-detail');
-		// the window opens with an animation; places are compared once it stands still
-		await whenStill(page.getByTestId('jobs-window'));
-		await expect(detail.getByTestId('log-row').first()).toBeVisible();
-		await detail.evaluate((el) => {
-			const seen: string[] = [];
-			Object.assign(window, { seen });
-			new MutationObserver(() => seen.push((el as HTMLElement).innerText)).observe(el, {
-				childList: true,
-				characterData: true,
-				subtree: true
-			});
-		});
-		const pane = detail.getByTestId('log-view');
-		const top = (await pane.boundingBox())!.y;
-		for (const i of [1, 0, 1]) {
-			await page.getByTestId('job-row').nth(i).click();
-			await expect(page.getByTestId('job-row').nth(i)).toHaveAttribute('aria-current', 'true');
-			await expect(detail.getByTestId('log-row').first()).toBeVisible();
-			expect((await pane.boundingBox())!.y).toBe(top);
-		}
-		const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-		expect(seen.length).toBeGreaterThan(0);
-		expect(seen.filter((t) => /Çıktı bekleniyor|Sürüyor/.test(t))).toEqual([]);
-		await page.getByRole('button', { name: 'Pencereden çık' }).click();
-	}
-
-	// the dump of a database snapshot lands in the database's dump list
-	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
-	const pull = page.getByRole('dialog');
-	await expect(pull).toContainText(`Veritabanları › ${DB_ID} › Yedekler`);
-	await pull.getByRole('button', { name: 'Yedeklere ekle', exact: true }).click();
-	await expect(page.getByText(`${DB_ID} yedeği depodan alınıyor`)).toBeVisible();
-	await finishJob(page, 'dump ready');
-	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
-	await expect(reopen).toContainText('zaten ekli');
-	await expect(reopen).toContainText('restic-');
-	await expect(reopen.getByRole('link', { name: 'Yedeklere git' })).toBeVisible();
-	await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
-	await finishJob(page, 'deleted ');
-	await page.goto(`/databases/${DB_ID}?tab=dumps`);
-	await expect(page.getByTestId('dump-row')).toHaveCount(1);
-	await expect(page.getByTestId('dump-row')).toContainText('restic-');
-	// a key/value store restores too: file swap, a start without AOF, AOF back on, normal start
-	await page
-		.getByTestId('dump-row')
-		.getByRole('button', { name: /için işlemler$/ })
-		.click();
-	await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
-	const kvConfirm = page.getByRole('alertdialog');
-	await expect(kvConfirm).toContainText('iki kez yeniden başlatılır');
-	await kvConfirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
-	const kvJob = page.getByTestId('job-dialog');
-	await expect(kvJob).toContainText('disable appendonly');
-	await expect(kvJob).toContainText('re-enable appendonly');
-	await expect(kvJob).toContainText('Tamamlandı');
-	await kvJob.getByRole('button', { name: 'Kapat' }).click();
-	expect(auditActions()).toContain('databases.restore');
-
-	await page.goto('/backups');
-	await page.getByRole('button', { name: 'Depoyu doğrula…' }).click();
-	// the page refresh after the start is slow (restic holds the lock): the confirm must still
-	// close at once and the job dialog take over, instead of looking as if nothing happened
-	let holdData = true;
-	await page.route('**/backups/__data.json**', async (route) => {
-		if (holdData) await new Promise((r) => setTimeout(r, 4000));
-		await route.continue();
+	await ownTest.step('a database to back up', async () => {
+		// a managed database so the backup has a database snapshot too
+		await page.goto('/databases');
+		await page.getByRole('button', { name: 'Yeni veritabanı…' }).click();
+		const create = page.getByRole('dialog');
+		await create.getByRole('combobox', { name: 'Motor' }).click();
+		await page.getByRole('option', { name: 'Valkey' }).click();
+		await create.getByLabel('Ad', { exact: true }).fill(DB_ID);
+		await create.getByRole('button', { name: 'Veritabanını oluştur' }).click();
+		await finishJob(page, `created atc-db-${DB_ID}`);
+		await page
+			.getByTestId('credentials-dialog')
+			.getByRole('button', { name: 'Tamam, kaydettim' })
+			.click();
 	});
-	await page.getByRole('dialog').getByRole('button', { name: 'Doğrulamayı başlat' }).click();
-	await expect(page.getByTestId('job-dialog')).toBeVisible({ timeout: 2000 });
-	await expect(page.getByRole('button', { name: 'Doğrulamayı başlat' })).toHaveCount(0);
-	holdData = false;
-	await finishJob(page, 'no errors were found');
-	await expect(page.locator('[data-testid="run-row"][data-kind="check"]')).toBeVisible();
-	await expect(page.locator('[data-testid="run-row"][data-kind="restore"]')).toBeVisible();
-	expect(auditActions()).toEqual(
-		expect.arrayContaining(['backups.run', 'backups.check', 'backups.restore', 'backups.dump.pull'])
-	);
 
-	// a restore can be removed again: its directory goes, the snapshot stays
-	await page.goto('/backups?tab=snapshots');
-	await page.getByTestId('restore-result').first().getByRole('button', { name: 'Sil…' }).click();
-	const del = page.getByRole('alertdialog');
-	await expect(del).toContainText('/restores/');
-	await expect(del).toContainText('anlık görüntüye dokunulmaz');
-	await del.getByRole('button', { name: 'Açılmış yedeği sil', exact: true }).click();
-	await expect(page.getByText('Açılmış yedek silindi')).toBeVisible();
-	await expect(page.getByTestId('restore-results')).toHaveCount(0);
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
-	expect(auditActions()).toContain('backups.restore.delete');
+	await ownTest.step('a backup and its history', async () => {
+		await page.goto('/backups');
+		await expect(page.getByTestId('runs-table')).toHaveCount(0);
+		// regression: the version of restic stood for the panel's, and the document was not there
+		const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
+		await expect(page.getByTestId('docs-link')).toHaveAttribute(
+			'href',
+			new RegExp(`/blob/v${version}/docs/yedekleme\\.md$`)
+		);
+		await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
+		await expect(confirm).toContainText('/etc/atc-server');
+		await expect(confirm).toContainText('/srv/extra');
+		await expect(confirm).toContainText('1 veritabanının yedeği');
+		await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
+		// files, the database, the container and the list of the three
+		await expect(job).toContainText('retention: kept 4, removed 0');
+		await expect(job).toContainText('list of parts: snapshot');
+		await expect(job).toContainText('Tamamlandı');
+		await expect(job).toContainText(`db ${DB_ID}: snapshot`);
+		// a container made in the panel is part of the backup, with its volumes
+		await expect(job).toContainText('docker e2e-web: snapshot');
+		await job.getByRole('button', { name: 'Kapat' }).click();
 
-	// the maintenance tab shows the restore directories and can wipe them too
-	await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Yedeği aç', exact: true }).click();
-	await finishJob(page, 'restored 1200 files');
-	await page.goto('/settings?tab=maintenance');
-	const restoresRow = page.getByTestId('restores-row');
-	await expect(restoresRow).toHaveAttribute('data-count', '1');
-	await expect(restoresRow).toContainText('3.0 MB');
-	await restoresRow.getByRole('button', { name: 'Temizle…' }).click();
-	const wipe = page.getByRole('alertdialog');
-	await expect(wipe).toContainText('1 açılmış yedeğin dizini');
-	await wipe.getByRole('button', { name: 'Temizle', exact: true }).click();
-	await expect(page.getByText('1 açılmış yedek silindi')).toBeVisible();
-	await expect(page.getByTestId('restores-row')).toHaveAttribute('data-count', '0');
-	expect(auditActions()).toContain('settings.restores.clear');
-	await page.goto('/backups?tab=snapshots');
-	await expect(page.getByTestId('restore-results')).toHaveCount(0);
+		const rows = page.getByTestId('run-row');
+		await expect(rows.filter({ has: page.getByText('Dosyalar', { exact: true }) })).toHaveCount(1);
+		await expect(page.locator('[data-testid="run-row"][data-kind="files"]')).toHaveAttribute(
+			'data-status',
+			'ok'
+		);
+		await expect(page.locator(`[data-testid="run-row"][data-kind="db:${DB_ID}"]`)).toContainText(
+			`DB: ${DB_ID}`
+		);
+		await expect(page.locator('[data-testid="run-row"][data-kind="forget"]')).toBeVisible();
+		await expect(page.getByText('Başarılı').first()).toBeVisible();
+		await expectNoOverflow(page);
 
-	// one snapshot goes through its row menu, the rest through the header, then the history clears
-	await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
-	await page.getByRole('menuitem', { name: 'Sil…' }).click();
-	const delSnap = page.getByRole('alertdialog');
-	await expect(delSnap).toContainText(`DB: ${DB_ID}`);
-	await expect(delSnap).toContainText('kalıcı olarak silinir');
-	await delSnap.getByRole('button', { name: 'Anlık görüntüyü sil', exact: true }).click();
-	await finishJob(page, 'removed 1 snapshots');
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
-	await page.getByRole('button', { name: 'Tümünü sil…' }).click();
-	const delAll = page.getByRole('alertdialog');
-	await expect(delAll).toContainText('2 anlık görüntü');
-	await delAll.getByRole('button', { name: 'Tümünü sil', exact: true }).click();
-	await finishJob(page, 'removed 2 snapshots');
-	await expect(page.getByTestId('snapshot-row')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Tümünü sil…' })).toHaveCount(0);
-	await page.goto('/backups');
-	await expect(page.locator('[data-testid="run-row"][data-kind="forget"]').first()).toBeVisible();
-	await page.getByRole('button', { name: 'Geçmişi temizle…' }).click();
-	const clear = page.getByRole('alertdialog');
-	await expect(clear).toContainText('anlık görüntülere dokunulmaz');
-	await clear.getByRole('button', { name: 'Geçmişi temizle', exact: true }).click();
-	await expect(page.getByText(/çalıştırma kaydı silindi/)).toBeVisible();
-	await expect(page.getByTestId('runs-table')).toHaveCount(0);
-	expect(auditActions()).toEqual(
-		expect.arrayContaining([
-			'backups.snapshot.delete',
-			'backups.snapshots.delete',
-			'backups.runs.clear'
-		])
-	);
+		// the log of a run opens in a dialog
+		await page
+			.locator('[data-testid="run-row"][data-kind="files"]')
+			.getByRole('button', { name: /^Ayrıntılar: / })
+			.click();
+		await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
+		// the repository tile says when restic measured it (the value is cached between loads)
+		await expect(page.getByText(/anlık görüntü · .* · ölçüm /)).toBeVisible();
+		await page.getByTestId('run-dialog').getByRole('button', { name: 'Kapat' }).click();
+
+		// the home alert is gone once a backup succeeded
+		await page.goto('/');
+		await expect(page.getByTestId('home-backup')).toHaveCount(0);
+	});
+
+	await ownTest.step('the list of snapshots', async () => {
+		await page.goto('/backups?tab=snapshots');
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
+		await expect(fileRow).toContainText('Dosyalar');
+		await expect(dbRow).toContainText(`DB: ${DB_ID}`);
+		await expect(dbRow.getByText('db', { exact: true })).toHaveCount(0);
+		// a date breaks between its words only, never inside the time
+		const time = fileRow.getByTestId('snapshot-time');
+		expect(await time.evaluate((el) => getComputedStyle(el).overflowWrap)).toBe('normal');
+		expect(await time.evaluate((el) => getComputedStyle(el).wordBreak)).toBe('normal');
+		await expectNoOverflow(page);
+
+		const filter = page.getByRole('navigation', { name: 'Etikete göre süz' });
+		await filter.getByRole('radio', { name: 'Dosyalar' }).click();
+		await expect(page).toHaveURL(/tab=snapshots&tag=files$/);
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(1);
+		await filter.getByRole('radio', { name: 'Tümü' }).click();
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
+	});
+
+	await ownTest.step('open a backup, twice', async () => {
+		// restore goes to a separate folder; the result shows its path
+		await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
+		await expect(restore).toContainText('ayrı bir dizine açılır');
+		await expect(restore).toContainText('üzerine yazılmaz');
+		await restore.getByRole('button', { name: 'Yedeği aç', exact: true }).click();
+		await finishJob(page, 'restored 1200 files');
+		const result = page.getByTestId('restore-result').first();
+		await expect(result.getByTestId('restore-path')).toContainText('/restores/');
+		// copying works without the Clipboard API too (the panel may run on plain http)
+		await page.evaluate(() =>
+			Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+		);
+		await result.getByRole('button', { name: 'Yolu kopyala', exact: true }).click();
+		await expect(page.getByText('Yedeğin yolu kopyalandı')).toBeVisible();
+		// the restored tree opens in a dialog with the embedded file manager, not on the Files page
+		await result.getByRole('button', { name: 'Dosyalarda aç…' }).click();
+		const browse = page.getByTestId('browse-dialog');
+		await expect(browse).toContainText('Geri yüklenen dosyalar');
+		await expect(browse).toContainText('/restores/');
+		await expect(browse.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
+		await expect(browse.getByRole('navigation', { name: 'breadcrumb' })).toContainText('restores');
+		await expect(page).toHaveURL(/\/backups/);
+		await browse.getByRole('button', { name: 'Pencereden çık' }).click();
+
+		// a snapshot that is open already says so; opening it again replaces the copy
+		const firstPath = (await result.getByTestId('restore-path').textContent()) ?? '';
+		await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
+		await expect(reopen).toContainText('zaten açılmış');
+		await expect(reopen).toContainText(firstPath);
+		await expect(reopen.getByRole('button', { name: 'Dosyalarda aç…' })).toBeVisible();
+		await expectNoOverflow(page);
+		await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
+		await finishJob(page, `deleted ${firstPath}`);
+		await expect(page.getByTestId('restore-result')).toHaveCount(1);
+		await expect(page.getByTestId('restore-path')).not.toHaveText(firstPath);
+	});
+
+	await ownTest.step('bring one database back', async () => {
+		// what is inside is listed, and one item goes back to its place
+		await page.getByTestId('restore-result').getByRole('link', { name: 'İçindekiler' }).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Yedeğin içindekiler');
+		// the first tab brings back everything, but for the settings of the server itself
+		// (the run itself is tried on a real system: scripts/os-test)
+		const whole = page.getByTestId('restore-all');
+		await expect(whole).toContainText('Veritabanları');
+		await expect(whole).not.toContainText('Sunucu ayarları');
+		await expect(page.getByText('Bittikten sonra elle yapılacaklar')).toBeVisible();
+		await expectNoOverflow(page);
+		await whole.getByRole('button', { name: 'Hepsini geri yükle…' }).click();
+		const all = page.getByRole('alertdialog');
+		await expect(all).toContainText('bu sunucuda da var');
+		await all.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(all).toHaveCount(0);
+		expect(auditActions()).not.toContain('backups.place-all');
+		await page.getByRole('tab', { name: 'Sunucu ayarları' }).click();
+		await expect(page.locator('[data-testid="restore-item"][data-id="ssh"]')).toBeVisible();
+		await page.getByRole('tab', { name: 'Veritabanları' }).click();
+		const item = page.locator(`[data-testid="restore-item"][data-id="${DB_ID}"]`);
+		await expect(item).toContainText('Sunucuda var');
+		await expectNoOverflow(page);
+		// regression: "Vazgeç" sat in the form without a type, so it submitted it and restored anyway
+		const placed = () => auditActions().filter((x) => x === 'backups.place').length;
+		const before = placed();
+		await item.getByRole('button', { name: 'Geri yükle…' }).click();
+		const place = page.getByRole('alertdialog');
+		await place.getByRole('button', { name: 'Vazgeç' }).click();
+		await expect(place).toHaveCount(0);
+		await expect(page.getByTestId('job-dialog')).toHaveCount(0);
+		expect(placed()).toBe(before);
+		await item.getByRole('button', { name: 'Geri yükle…' }).click();
+		await expect(place).toContainText('Yedekten sonra yapılan değişiklikler kaybolur');
+		await place.getByRole('button', { name: 'Geri yükle', exact: true }).click();
+		await finishJob(page, '== done');
+		expect(auditActions()).toContain('backups.place');
+		await page.goto('/databases');
+		await expect(page.getByRole('link', { name: DB_ID })).toBeVisible();
+		await page.goto('/backups?tab=snapshots');
+	});
+
+	await ownTest.step('the window of the jobs', async () => {
+		// moving between the jobs of the window never flashes a waiting text or a wrong state
+		if (page.viewportSize()!.width >= 768) {
+			await page.getByTestId('job-tray').getByRole('button').click();
+			const detail = page.getByTestId('job-detail');
+			// the window opens with an animation; places are compared once it stands still
+			await whenStill(page.getByTestId('jobs-window'));
+			await expect(detail.getByTestId('log-row').first()).toBeVisible();
+			await detail.evaluate((el) => {
+				const seen: string[] = [];
+				Object.assign(window, { seen });
+				new MutationObserver(() => seen.push((el as HTMLElement).innerText)).observe(el, {
+					childList: true,
+					characterData: true,
+					subtree: true
+				});
+			});
+			const pane = detail.getByTestId('log-view');
+			const top = (await pane.boundingBox())!.y;
+			for (const i of [1, 0, 1]) {
+				await page.getByTestId('job-row').nth(i).click();
+				await expect(page.getByTestId('job-row').nth(i)).toHaveAttribute('aria-current', 'true');
+				await expect(detail.getByTestId('log-row').first()).toBeVisible();
+				expect((await pane.boundingBox())!.y).toBe(top);
+			}
+			const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+			expect(seen.length).toBeGreaterThan(0);
+			expect(seen.filter((t) => /Çıktı bekleniyor|Sürüyor/.test(t))).toEqual([]);
+			await page.getByRole('button', { name: 'Pencereden çık' }).click();
+		}
+	});
+
+	await ownTest.step('pull a dump and load it', async () => {
+		// the dump of a database snapshot lands in the database's dump list
+		await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
+		const pull = page.getByRole('dialog');
+		await expect(pull).toContainText(`Veritabanları › ${DB_ID} › Yedekler`);
+		await pull.getByRole('button', { name: 'Yedeklere ekle', exact: true }).click();
+		await expect(page.getByText(`${DB_ID} yedeği depodan alınıyor`)).toBeVisible();
+		await finishJob(page, 'dump ready');
+		await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Veritabanının yedeklerine ekle…' }).click();
+		await expect(reopen).toContainText('zaten ekli');
+		await expect(reopen).toContainText('restic-');
+		await expect(reopen.getByRole('link', { name: 'Yedeklere git' })).toBeVisible();
+		await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
+		await finishJob(page, 'deleted ');
+		await page.goto(`/databases/${DB_ID}?tab=dumps`);
+		await expect(page.getByTestId('dump-row')).toHaveCount(1);
+		await expect(page.getByTestId('dump-row')).toContainText('restic-');
+		// a key/value store restores too: file swap, a start without AOF, AOF back on, normal start
+		await page
+			.getByTestId('dump-row')
+			.getByRole('button', { name: /için işlemler$/ })
+			.click();
+		await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
+		const kvConfirm = page.getByRole('alertdialog');
+		await expect(kvConfirm).toContainText('iki kez yeniden başlatılır');
+		await kvConfirm.getByRole('button', { name: 'Geri yükle', exact: true }).click();
+		const kvJob = page.getByTestId('job-dialog');
+		await expect(kvJob).toContainText('disable appendonly');
+		await expect(kvJob).toContainText('re-enable appendonly');
+		await expect(kvJob).toContainText('Tamamlandı');
+		await kvJob.getByRole('button', { name: 'Kapat' }).click();
+		expect(auditActions()).toContain('databases.restore');
+	});
+
+	await ownTest.step('check the repository', async () => {
+		await page.goto('/backups');
+		await page.getByRole('button', { name: 'Depoyu doğrula…' }).click();
+		// the page refresh after the start is slow (restic holds the lock): the confirm must still
+		// close at once and the job dialog take over, instead of looking as if nothing happened
+		let holdData = true;
+		await page.route('**/backups/__data.json**', async (route) => {
+			if (holdData) await new Promise((r) => setTimeout(r, 4000));
+			await route.continue();
+		});
+		await page.getByRole('dialog').getByRole('button', { name: 'Doğrulamayı başlat' }).click();
+		await expect(page.getByTestId('job-dialog')).toBeVisible({ timeout: 2000 });
+		await expect(page.getByRole('button', { name: 'Doğrulamayı başlat' })).toHaveCount(0);
+		holdData = false;
+		await finishJob(page, 'no errors were found');
+		await expect(page.locator('[data-testid="run-row"][data-kind="check"]')).toBeVisible();
+		await expect(page.locator('[data-testid="run-row"][data-kind="restore"]')).toBeVisible();
+		expect(auditActions()).toEqual(
+			expect.arrayContaining([
+				'backups.run',
+				'backups.check',
+				'backups.restore',
+				'backups.dump.pull'
+			])
+		);
+	});
+
+	await ownTest.step('remove the opened backups', async () => {
+		// a restore can be removed again: its directory goes, the snapshot stays
+		await page.goto('/backups?tab=snapshots');
+		await page.getByTestId('restore-result').first().getByRole('button', { name: 'Sil…' }).click();
+		const del = page.getByRole('alertdialog');
+		await expect(del).toContainText('/restores/');
+		await expect(del).toContainText('anlık görüntüye dokunulmaz');
+		await del.getByRole('button', { name: 'Açılmış yedeği sil', exact: true }).click();
+		await expect(page.getByText('Açılmış yedek silindi')).toBeVisible();
+		await expect(page.getByTestId('restore-results')).toHaveCount(0);
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(3);
+		expect(auditActions()).toContain('backups.restore.delete');
+
+		// the maintenance tab shows the restore directories and can wipe them too
+		await fileRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Yedeği aç…' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Yedeği aç', exact: true }).click();
+		await finishJob(page, 'restored 1200 files');
+		await page.goto('/settings?tab=maintenance');
+		const restoresRow = page.getByTestId('restores-row');
+		await expect(restoresRow).toHaveAttribute('data-count', '1');
+		await expect(restoresRow).toContainText('3.0 MB');
+		await restoresRow.getByRole('button', { name: 'Temizle…' }).click();
+		const wipe = page.getByRole('alertdialog');
+		await expect(wipe).toContainText('1 açılmış yedeğin dizini');
+		await wipe.getByRole('button', { name: 'Temizle', exact: true }).click();
+		await expect(page.getByText('1 açılmış yedek silindi')).toBeVisible();
+		await expect(page.getByTestId('restores-row')).toHaveAttribute('data-count', '0');
+		expect(auditActions()).toContain('settings.restores.clear');
+		await page.goto('/backups?tab=snapshots');
+		await expect(page.getByTestId('restore-results')).toHaveCount(0);
+	});
+
+	await ownTest.step('delete the snapshots and the history', async () => {
+		// one snapshot goes through its row menu, the rest through the header, then the history clears
+		await dbRow.getByRole('button', { name: /anlık görüntüsü için işlemler/ }).click();
+		await page.getByRole('menuitem', { name: 'Sil…' }).click();
+		const delSnap = page.getByRole('alertdialog');
+		await expect(delSnap).toContainText(`DB: ${DB_ID}`);
+		await expect(delSnap).toContainText('kalıcı olarak silinir');
+		await delSnap.getByRole('button', { name: 'Anlık görüntüyü sil', exact: true }).click();
+		await finishJob(page, 'removed 1 snapshots');
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(2);
+		await page.getByRole('button', { name: 'Tümünü sil…' }).click();
+		const delAll = page.getByRole('alertdialog');
+		await expect(delAll).toContainText('2 anlık görüntü');
+		await delAll.getByRole('button', { name: 'Tümünü sil', exact: true }).click();
+		await finishJob(page, 'removed 2 snapshots');
+		await expect(page.getByTestId('snapshot-row')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Tümünü sil…' })).toHaveCount(0);
+		await page.goto('/backups');
+		await expect(page.locator('[data-testid="run-row"][data-kind="forget"]').first()).toBeVisible();
+		await page.getByRole('button', { name: 'Geçmişi temizle…' }).click();
+		const clear = page.getByRole('alertdialog');
+		await expect(clear).toContainText('anlık görüntülere dokunulmaz');
+		await clear.getByRole('button', { name: 'Geçmişi temizle', exact: true }).click();
+		await expect(page.getByText(/çalıştırma kaydı silindi/)).toBeVisible();
+		await expect(page.getByTestId('runs-table')).toHaveCount(0);
+		expect(auditActions()).toEqual(
+			expect.arrayContaining([
+				'backups.snapshot.delete',
+				'backups.snapshots.delete',
+				'backups.runs.clear'
+			])
+		);
+	});
 });
 
 ownTest('keeps several repositories and backs up to the chosen ones', async ({ own }, t) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createDb, runMigrations } from '../db/index.js';
 import { caddyOptions, parseHeaderNames, saveCaddyOptions } from './options.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 // audit 2026-12-23
 describe("Caddy's own settings", () => {
@@ -22,8 +22,7 @@ describe("Caddy's own settings", () => {
 	});
 
 	it('are empty until set and come back as they were saved', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		expect(caddyOptions(db)).toEqual({ headers: [] });
 		saveCaddyOptions({ email: 'a@example.org', headers: ['x_a'] }, db);
 		expect(caddyOptions(db)).toEqual({ email: 'a@example.org', headers: ['x_a'] });

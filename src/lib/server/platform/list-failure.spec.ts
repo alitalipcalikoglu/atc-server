@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const state = vi.hoisted((): { db: Db | null; reads: number } => ({ db: null, reads: 0 }));
 vi.mock('#lib/server/db/index.js', async (orig) => ({
@@ -15,7 +16,6 @@ vi.mock('#lib/server/backup/backups.js', async (orig) => ({
 			setTimeout(() => fail(new Error('the disk is not connected')), 1700);
 		})
 }));
-const { createDb, runMigrations } = await import('#lib/server/db/index.js');
 const { addRepo } = await import('#lib/server/backup/backup-repos.js');
 const { loadBackups } = await import('#lib/server/backup/backup-view.js');
 const { bustScope } = await import('./cache.js');
@@ -23,8 +23,7 @@ const { bustScope } = await import('./cache.js');
 // the page waits a moment and asks again while a list is on its way: one that failed after that
 // moment began anew each time, and the reason was never shown
 it('shows why a slow repository could not be read, and reads it once', async () => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	addRepo({ kind: 'local', path: '/srv/b', password: 'long enough' }, 'b', state.db);
 	expect(await loadBackups('snapshots')).toMatchObject({ pending: true, snapshotsError: null });
 	await new Promise((r) => setTimeout(r, 400));

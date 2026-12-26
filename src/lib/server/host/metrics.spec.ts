@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { metricSample } from '#lib/server/db/schema.js';
 import {
 	average,
@@ -18,6 +17,7 @@ import {
 	keepSample,
 	resetSampler
 } from './metrics.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const stats = (at: string, cpu: number): Stats => ({
 	at,
@@ -77,8 +77,7 @@ describe('metrics', () => {
 	// regression (user report): the first rollup, or one after hours down, read every source row
 	// at once; it now works in bounded steps and skips gaps without a query per empty hour
 	it('rolls a long backlog in bounded steps with the same result', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const base = Date.parse('2026-02-01T00:00:00.000Z');
 		const rows: Point[] = [];
 		// 3 h of samples, a 2-day gap, then 1 h more
@@ -104,8 +103,7 @@ describe('metrics', () => {
 	});
 
 	it('weights by time in the rollup itself', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const base = Date.parse('2026-01-01T00:00:00.000Z');
 		const at = (s: number, cpu: number) =>
 			db
@@ -124,8 +122,7 @@ describe('metrics', () => {
 	// regression (audit 2026-12-23): one sum written while the clock of the server was a year ahead,
 	// and nothing was summed again until that date
 	it('goes on summing after the clock was ahead: what is dated ahead of it is removed', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const base = Date.parse('2026-01-01T00:00:00.000Z');
 		const add = (ms: number, bucket: 'raw' | '1m') =>
 			db
@@ -147,8 +144,7 @@ describe('metrics', () => {
 	});
 
 	it('rolls raw samples into 1m and 15m buckets, leaving the current bucket open, and prunes', async () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const base = Date.parse('2026-01-01T00:00:00.000Z');
 		const insert = (p: Point) =>
 			db
@@ -187,8 +183,7 @@ describe('metrics', () => {
 	});
 
 	it('writes the samples of a minute together while no one watches, each at once for a page', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		resetSampler();
 		const raw = () => db.select().from(metricSample).where(eq(metricSample.bucket, 'raw')).all();
 		const at = Date.UTC(2026, 11, 24, 10, 0, 0);
@@ -224,8 +219,7 @@ describe('metrics', () => {
 
 	// concurrency report 7.6: 30 days were read as 2880 quarter-hour rows per chart
 	it('averages 30 days per hour inside SQLite', () => {
-		const db = createDb(':memory:');
-		runMigrations(db);
+		const db = testDb();
 		const hour = Date.parse('2026-12-01T10:00:00.000Z');
 		const row = (at: number, cpuPct: number, memUsed: number) => ({
 			at: new Date(at).toISOString(),

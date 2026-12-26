@@ -5,7 +5,7 @@ const fakeAgent = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('#lib/server/agent/client.js', () => ({ agent: fakeAgent }));
 
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
+import { type Db } from '#lib/server/db/index.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import {
 	applyVpn,
@@ -39,11 +39,11 @@ import {
 	updateVpn
 } from './store.js';
 import { follow } from '#lib/server/platform/jobs.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
 beforeEach(() => {
-	db = createDb(':memory:');
-	runMigrations(db);
+	db = testDb();
 });
 
 // two applies at once (a device added while the settings were saved): the older one, built from the

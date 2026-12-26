@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { createDb } from '#lib/server/db/index.js';
 import { resumeQueueOnBoot } from '#lib/server/platform/job-queue.js';
 
 const state = vi.hoisted(() => ({
@@ -54,6 +54,7 @@ import {
 	rotateSecret,
 	verifySignature
 } from './deploy-hooks.js';
+import { testDb } from '#lib/server/db/db-testing.js';
 
 const COMMIT = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
@@ -77,8 +78,7 @@ function githubPush(id: string, secret: string, body: string) {
 }
 
 beforeEach(() => {
-	state.db = createDb(':memory:');
-	runMigrations(state.db);
+	state.db = testDb();
 	state.started.length = 0;
 	state.running.clear();
 	state.audits.length = 0;

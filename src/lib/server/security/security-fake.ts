@@ -137,6 +137,16 @@ function fakeKeepSomebodyIn(change: SshChange): void {
 			reason: 'ssh_lockout'
 		});
 }
+/** The account, or the refusal of the tool that looks for it (`userdel`, `usermod`, `chpasswd`). */
+function fakeUser(name: string, code: 'not_found' | 'exec_failed' = 'exec_failed') {
+	const u = fakeState.users.find((x) => x.name === name);
+	if (!u) throw new AgentError(code, `user ${name} not found`);
+	return u;
+}
+/** root is not the panel's to change. */
+function notRoot(name: string): void {
+	if (name === 'root') throw new AgentError('forbidden', 'root is not managed here');
+}
 export const fakeAgent: AgentLike = {
 	async call(op, params, opts) {
 		await new Promise((r) => setTimeout(r, 10));
@@ -260,6 +270,7 @@ export const fakeAgent: AgentLike = {
 			}
 			case 'ssh.keys.list': {
 				const p = params as OpParams<'ssh.keys.list'>;
+				fakeUser(p.user, 'not_found');
 				return { keys: f.keys[p.user] ?? [] } as OpResult<typeof op>;
 			}
 			case 'ssh.keys.add': {
@@ -268,6 +279,7 @@ export const fakeAgent: AgentLike = {
 					p.key.trim()
 				);
 				if (!m) throw new AgentError('bad_request', 'not a valid public key');
+				fakeUser(p.user, 'not_found');
 				// as ssh-keygen -l: the SHA-256 of the key blob (every ed25519 blob starts alike)
 				const fingerprint = `SHA256:${createHash('sha256')
 					.update(Buffer.from(m[2], 'base64'))
@@ -287,6 +299,9 @@ export const fakeAgent: AgentLike = {
 			}
 			case 'ssh.keys.remove': {
 				const p = params as OpParams<'ssh.keys.remove'>;
+				fakeUser(p.user, 'not_found');
+				if (!f.keys[p.user]?.some((k) => k.fingerprint === p.fingerprint))
+					throw new AgentError('not_found', 'key not found');
 				if (f.keys[p.user]?.length === 1) fakeKeepSomebodyIn({ loseKey: p.user });
 				f.keys[p.user] = (f.keys[p.user] ?? []).filter((k) => k.fingerprint !== p.fingerprint);
 				return { ok: true } as OpResult<typeof op>;
@@ -304,34 +319,38 @@ export const fakeAgent: AgentLike = {
 				} as OpResult<typeof op>;
 			case 'users.groups': {
 				const p = params as OpParams<'users.groups'>;
-				const u = f.users.find((x) => x.name === p.name);
-				return {
-					groups: u?.sudo ? [p.name, 'sudo'] : [p.name],
-					sudo: Boolean(u?.sudo)
-				} as OpResult<typeof op>;
+				const { sudo } = fakeUser(p.name, 'not_found');
+				return { groups: sudo ? [p.name, 'sudo'] : [p.name], sudo } as OpResult<typeof op>;
 			}
 			case 'users.setSudo': {
 				const p = params as OpParams<'users.setSudo'>;
+				notRoot(p.name);
+				const u = fakeUser(p.name);
 				if (!p.sudo) fakeKeepSomebodyIn({ removeAdmin: p.name });
-				const u = f.users.find((x) => x.name === p.name);
-				if (u) u.sudo = p.sudo;
+				u.sudo = p.sudo;
 				return { ok: true } as OpResult<typeof op>;
 			}
 			case 'users.create': {
 				const p = params as OpParams<'users.create'>;
+				notRoot(p.name);
 				if (f.users.some((u) => u.name === p.name))
-					throw new Error(`user ${p.name} already exists`);
-				const uid = 1000 + f.users.length;
+					throw new AgentError('conflict', `user ${p.name} already exists`);
+				const uid = Math.max(...f.users.map((u) => u.uid)) + 1;
 				f.users.push({ name: p.name, uid, sudo: false });
 				return { ok: true, uid, gid: uid, homeMade: true } as OpResult<typeof op>;
 			}
 			case 'users.delete': {
 				const p = params as OpParams<'users.delete'>;
+				notRoot(p.name);
+				fakeUser(p.name);
 				fakeKeepSomebodyIn({ removeAdmin: p.name });
+				delete f.keys[p.name];
 				f.users = f.users.filter((u) => u.name !== p.name);
 				return { ok: true } as OpResult<typeof op>;
 			}
 			case 'users.setPassword':
+				notRoot((params as OpParams<'users.setPassword'>).name);
+				fakeUser((params as OpParams<'users.setPassword'>).name);
 				return { ok: true } as OpResult<typeof op>;
 			case 'fail2ban.status': {
 				const b = f.fail2ban;
