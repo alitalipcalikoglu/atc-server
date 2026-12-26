@@ -54,7 +54,7 @@ const sleeper = (more = ''): string =>
 
 beforeAll(async () => {
 	here = await checkoutAgent();
-	await import('../agent/src/ops/docker-compose.js');
+	await import('../agent/src/ops/all.js');
 	docker('pull', '-q', IMAGE);
 });
 afterAll(() => {

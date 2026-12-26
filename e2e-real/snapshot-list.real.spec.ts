@@ -99,7 +99,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 		expect(bytes).toBeGreaterThan(4 * MAX_FRAME_BYTES);
 
 		const { getOp } = await import('../agent/src/ops/registry.js');
-		await import('../agent/src/ops/restic.js');
+		await import('../agent/src/ops/all.js');
 		const op = getOp('restic.snapshot-list')!;
 		const frames: number[] = [];
 		const ids = new Set<string>();

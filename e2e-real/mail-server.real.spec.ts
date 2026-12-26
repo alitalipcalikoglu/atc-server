@@ -30,9 +30,7 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 vi.mock('#lib/server/agent/client.js', async (importActual) => {
 	const { checkoutAgent, withoutCaddy } = await import('./lib.js');
-	await import('../agent/src/ops/mail.js');
-	await import('../agent/src/ops/mail-queue.js');
-	await import('../agent/src/ops/mail-reports.js');
+	await import('../agent/src/ops/all.js');
 	return {
 		...(await importActual<typeof import('#lib/server/agent/client.js')>()),
 		agent: withoutCaddy(await checkoutAgent(), [])

@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
-import '../agent/src/ops/restic.js';
+import '../agent/src/ops/all.js';
 import type { OpName } from '#lib/shared/agent/ops.js';
 import { needs } from './lib.js';
 

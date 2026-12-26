@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp } from '../agent/src/ops/registry.js';
-import '../agent/src/ops/docker.js';
+import '../agent/src/ops/all.js';
 import { needs } from './lib.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');

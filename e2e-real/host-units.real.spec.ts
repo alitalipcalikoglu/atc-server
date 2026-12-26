@@ -16,8 +16,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import '../agent/src/ops/remote-disks.js';
-import '../agent/src/ops/tasks.js';
+import '../agent/src/ops/all.js';
 import { needs, quietly, runOp } from './lib.js';
 
 const SSHD = '/usr/sbin/sshd';

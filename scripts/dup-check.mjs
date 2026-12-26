@@ -595,6 +595,25 @@ export function checkDurableWrites(path, text) {
 	);
 }
 
+// partial-agent: a real test that runs the agent's operations loads all of them. One that named the
+// files it needed lost an operation when a file was parted, and only the long run in CI said so.
+const PARTIAL_AGENT = /^\s*(?:await )?import[ (]'[./]*\/agent\/src\/ops\/(?!all\.)[\w-]+\.[jt]s'/;
+export function checkWholeAgent(path, text) {
+	if (!norm(path).startsWith('e2e-real/')) return [];
+	return text.split(/\r?\n/).flatMap((line, i) =>
+		PARTIAL_AGENT.test(line)
+			? [
+					{
+						path,
+						line: i + 1,
+						rule: 'partial-agent',
+						message: "a few of the agent's operations; import ../agent/src/ops/all.js"
+					}
+				]
+			: []
+	);
+}
+
 // bare-poll: a page that asks the server again after a while does so through src/lib/visible.ts
 // (everyVisible, laterVisible): a bare timer goes on asking from a tab nobody looks at.
 const BARE_POLL = /\bset(?:Timeout|Interval)\(.*\b(?:invalidate(?:All)?|poll)\(/;
@@ -1301,6 +1320,7 @@ function checkProject(rootDir) {
 		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
 		...checkPackages(files, readFileSync(manifest, 'utf8')),
 		...checkLoads(files),
+		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
 		...checkLongFiles(new Map([...files, ...shellFiles(rootDir)]))
 	];
 }

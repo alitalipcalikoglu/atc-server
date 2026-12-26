@@ -166,6 +166,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `own-lookup` | Ad çözümleme tek yerden, süre sınırıyla yapılır. |
 | `page-tabs` | Üç ya da daha çok konulu sayfa sekmelere ayrılır. |
 | `palette-tone` | Renk tonu yerine tema değişkeni kullanılır. |
+| `partial-agent` | Ajanın işlemlerini çalıştıran gerçek test hepsini yükler; dosya bölününce işlem kaybolmaz. |
 | `raw-action` | Satır düğmeleri `RowActions` ile gönderir. |
 | `raw-action-url` | Form adresi `act()` ile yazılır; açık sekme korunur. |
 | `raw-alert` | Uyarı kutusu `Notice` ya da `FormError` bileşenidir. |

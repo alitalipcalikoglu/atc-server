@@ -18,8 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fstabErrors } from '../agent/src/ops/quota.js';
-import '../agent/src/ops/system.js';
-import '../agent/src/ops/vpn.js';
+import '../agent/src/ops/all.js';
 import { needs, quietly, runOp } from './lib.js';
 
 const ready =

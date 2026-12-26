@@ -57,9 +57,7 @@ beforeAll(async () => {
 	run(process.execPath, ['scripts/build-agent.mjs']);
 	process.argv[1] = join(process.cwd(), 'build-agent/agent.mjs');
 	const { startServer } = await import('../agent/src/server.js');
-	await import('../agent/src/ops/restic.js');
-	await import('../agent/src/ops/fs.js');
-	await import('../agent/src/ops/transfer.js');
+	await import('../agent/src/ops/all.js');
 	server = await startServer({ socketPath: `${base}/agent.sock` });
 	sock = createConnection(`${base}/agent.sock`);
 	let text = '';

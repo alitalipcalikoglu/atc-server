@@ -11,6 +11,7 @@ import {
 	checkOsWords,
 	checkBarePolls,
 	checkDurableWrites,
+	checkWholeAgent,
 	checkEarlyLoads,
 	checkGlossary,
 	checkGlossaryDoc,
@@ -943,6 +944,17 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('agent/src/ops/a.test.ts', 'await rename(tmp, path);'), []);
 		assert.deepEqual(rules('agent/src/ops/a.ts', 'await rename(from, to);'), []);
 		assert.deepEqual(rules('src/lib/a.ts', 'await rename(tmp, path);'), []);
+	});
+
+	test('partial-agent: a real test loads every operation of the agent', () => {
+		const rules = (path, text) => checkWholeAgent(path, text).map((f) => f.rule);
+		const at = 'e2e-real/a.real.spec.ts';
+		// regression: `restic.dir.sizes` moved to a file of its own, and the full-disk test met unknown_op
+		assert.deepEqual(rules(at, "import '../agent/src/ops/restic.js';"), ['partial-agent']);
+		assert.deepEqual(rules(at, "	await import('../agent/src/ops/fs.js');"), ['partial-agent']);
+		assert.deepEqual(rules(at, "	await import('../agent/src/ops/all.js');"), []);
+		assert.deepEqual(rules(at, "import { runStep } from '../agent/src/ops/jobs.js';"), []);
+		assert.deepEqual(rules('agent/src/a.ts', "import './ops/fs.js';"), []);
 	});
 
 	test('notice-literal: notifications and their reasons come from messages', () => {
