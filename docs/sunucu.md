@@ -35,7 +35,7 @@ Sınır, uygulamanın kullanıcısına verilen disk kotasıdır; sınıra ulaşa
 | Saat dilimi | Yedeklerin ve görevlerin saatleri yeni dilime göre çalışır. |
 | DNS sunucuları | Yanlış bir adres sunucunun dışarıya ulaşmasını keser: kaydetmeden önce kontrol edin. |
 | Takas alanı | Belleği az sunucularda güncelleme ve derleme için gerekir. |
-| Bellek bitince koruma | Açık gelir. Boş bellek sunucunun belleğinin %4'üne inince (en az 48 MB, en çok 400 MB; boş takas alanı da sayılır) son bir dakikada en çok büyüyen kapsayıcı ya da uygulama sonlandırılır. Docker ya da pm2 onu yeniden başlatır; aynı kapsayıcı 10 dakikada üçüncü kez sonlandırılırsa durdurulur. Panelin yönettiği veritabanlarına yalnızca başka bir şey kalmadığında dokunulur. Her sonlandırma bildirilir. |
+| Bellek bitince koruma | Açık gelir. Boş bellek sunucunun belleğinin %4'üne inince (en az 48 MB, en çok 400 MB; boş takas alanı da sayılır) son bir dakikada en çok büyüyen kapsayıcı ya da uygulama sonlandırılır. Docker ya da pm2 onu yeniden başlatır; aynı kapsayıcı 10 dakikada üçüncü kez sonlandırılırsa durdurulur; durduğu denetlenir, durdurulamadıysa bildirim bunu söyler. Panelin yönettiği veritabanlarına yalnızca başka bir şey kalmadığında dokunulur. Her sonlandırma bildirilir. |
 | Otomatik güvenlik güncellemeleri | İşletim sisteminin kendi düzeneğini açar; panelin güncellemesinden ayrıdır. |
 | Yeniden başlatma, kapatma | Kapatılan sunucuyu panel açamaz; sağlayıcınızın paneli gerekir. |
 

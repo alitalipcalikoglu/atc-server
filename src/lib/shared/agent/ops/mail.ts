@@ -67,7 +67,15 @@ export const mailOps = {
 	'mail.reports': {
 		params: z.object({ box: address, to: address, days: z.number().int().min(1).max(90) }).strict(),
 		result: z.object({
-			mails: z.array(z.object({ folder: z.string(), uid: z.number().int(), size: z.number() }))
+			mails: z.array(
+				z.object({
+					folder: z.string(),
+					uid: z.number().int(),
+					/** The mail's own name, which no other mail gets. */
+					guid: z.string(),
+					size: z.number()
+				})
+			)
 		})
 	},
 	/** The text of some of them, as it came. */

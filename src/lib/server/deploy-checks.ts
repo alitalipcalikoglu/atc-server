@@ -37,6 +37,14 @@ export async function healthCheck(
 	return { ok: false, status, ms: Date.now() - started };
 }
 
+/** Whether the app answers on its own port now, by its health check; without one nobody can tell. */
+export const answersOnce = async (row: AppRow, f: typeof fetch): Promise<boolean> =>
+	row.healthPath !== null &&
+	(await healthCheck(row.port, row.healthPath, 1000, f, undefined, acceptedBy(row))).ok;
+
+const acceptedBy = (row: AppRow) =>
+	parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
+
 /** The checks of one deploy, the same for its release and for the one it goes back to. */
 export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) => void) {
 	/** The end of the error log of every process named: what the start said about itself. */
@@ -93,8 +101,7 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 		}
 	};
 
-	const accept =
-		parseStatusList(row.healthStatuses) ?? parseStatusList(HEALTH_STATUSES_DEFAULT) ?? [];
+	const accept = acceptedBy(row);
 	/** The app's health check, the same for a deploy and for the release it goes back to. */
 	const checkHealth = async (
 		names: readonly string[],
@@ -116,5 +123,21 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 		emit(`-- healthy (${h.status}) after ${Math.round(h.ms / 1000)} s`);
 	};
 
-	return { isRunning, verifyStarted, checkHealth };
+	/**
+	 * What answered on the port is the app: another program that took it first would pass the check
+	 * in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app.
+	 */
+	const verifyListener = async (port: number): Promise<void> => {
+		const users = await d.agent.call('net.listener', { port }, { timeoutMs: 15_000 }).then(
+			(r) => r.users ?? [],
+			() => []
+		);
+		const own = row.execMode === 'cluster' ? [row.user, 'root'] : [row.user];
+		if (users.length && !users.some((u) => own.includes(u)))
+			throw new Error(
+				`port ${port} is answered by a program of ${users.join(', ')}, not by the app`
+			);
+	};
+
+	return { isRunning, verifyStarted, verifyListener, checkHealth };
 }

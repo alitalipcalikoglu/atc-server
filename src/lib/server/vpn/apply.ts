@@ -11,7 +11,8 @@ import { containerRef } from '#lib/docker.js';
 import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
-import { vpnGuards, vpnNames } from './access.js';
+import { setAsidePorts } from '#lib/server/host-ports.js';
+import { appGuarded, vpnGuards, vpnNames } from './access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -79,7 +80,8 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 			devices,
 			vpn,
 			sites: siteRows,
-			apps,
+			// the port a new release is tried on is as closed as the app's own
+			apps: [...apps, ...setAsidePorts()],
 			containers: containers.map((c) => ({ name: c.name, ports: c.ports })),
 			sshPorts
 		})
@@ -154,6 +156,20 @@ export async function applyVpnSaid(
 		log.warn({ err }, 'vpn: applied, and whether its guards stand could not be asked');
 		return m.vpn_error_guards_unknown();
 	}
+}
+
+/**
+ * Before a stand-in starts on the port set aside for it, and after it went: that port is closed to
+ * everyone the app's own is closed to. What keeps it from being so is returned; an app open to
+ * everyone costs one look at the rules.
+ */
+export async function guardStandby(
+	appId: string,
+	db: Db = getDb(),
+	a: AgentLike = vpnAgent()
+): Promise<string | null> {
+	if (!getVpn(db) || !appGuarded(appId, listSites(db), listRules(db))) return null;
+	return applyVpnSaid(db, a).catch((e: unknown) => errText(e));
 }
 
 /** The same for a caller that tries again until it stands. */

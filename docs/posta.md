@@ -86,6 +86,7 @@ Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygu
 
 ## Açma, kapatma, kaldırma
 
+- **Kutu silmek** içindeki postaları da siler. Postalar o anda silinemezse panel saatte bir yeniden dener; silinene kadar aynı adresle yeni kutu açılamaz, böylece yeni kutu eskisinin postalarıyla açılmaz.
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.
 - **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir.
 
@@ -95,8 +96,8 @@ Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yal
 
 Gece yedeği kutuları, postaları ve ayarları kapsar. Bunun için planda Docker verilerinin yedeklenmesi açık olmalıdır (kurulumda açıktır). Geri yüklemek için **Yedekler › Anlık görüntüler** sekmesinde bir dosya yedeğini açın:
 
-- **Docker › atc-mail**: posta sunucusunun tamamını (postalar, kutular, parolalar, imza anahtarları) o günkü hâline döndürür. Yedekten sonra gelen postalar gider.
-- **Panel › Posta kutuları**: yalnız alan adlarını, kutuları, takma adları ve gönderim hizmetini getirir; bugünkü postalara dokunmaz. Yanlışlıkla sildiğiniz bir kutunun adresi ve parolası böyle döner, içindeki postalar dönmez.
+- **Docker › atc-mail**: posta sunucusunun tamamını (postalar, kutular, parolalar, imza anahtarları) o günkü hâline döndürür. Yedekten sonra gelen postalar ve yedekten sonra açılan kutu, takma ad ve alan adları gider.
+- **Panel › Posta kutuları**: yedekteki alan adlarını, kutuları, takma adları ve gönderim hizmetini bugünkülere ekler; aynı adrestekinin yerine yedekteki geçer. Yedekte olmayan kayıtlara ve bugünkü postalara dokunulmaz: yedekte gönderim hizmeti yoksa bugünkü kalır. Yanlışlıkla sildiğiniz bir kutunun adresi ve parolası böyle döner, içindeki postalar dönmez.
 
 Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü DNS kaydınız onu gösterir. Başka bir sunucuya geri yüklüyorsanız sunucu adresi (A) kaydını yeni IP adresine çevirin.
 
@@ -104,7 +105,7 @@ Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü
 
 Panel on dakikada bir bakar ve şunları bildirir:
 
-- Posta sunucusu açık olması gerekirken çalışmıyor.
+- Posta sunucusu açık olması gerekirken çalışmıyor ya da çalıştığı hâlde sağlık kontrolünden geçmiyor (art arda iki bakışta). "Yeniden çalışıyor" bildirimi ancak sağlık kontrolü geçince gelir.
 - Sertifikanın bitmesine 7 günden az kaldı.
 - Boyut sınırı olan bir kutu %90 doldu.
 - Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.

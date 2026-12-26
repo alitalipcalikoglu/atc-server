@@ -34,6 +34,7 @@ import {
 	mailRows,
 	setUpMail
 } from './store.js';
+import { inMailTurn } from './turn.js';
 
 export const MAIL_JOB = 'mail.server';
 export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
@@ -121,7 +122,7 @@ export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Pr
 }
 
 async function start(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
-	await writeMailFiles(db, via);
+	await inMailTurn(() => writeMailFiles(db, via));
 	emit(m.mail_step_cert({ host: getMail(db)?.hostname ?? '' }));
 	// a name whose certificate cannot be had must not keep the mail server from starting
 	await applyCaddy(db).catch((err: unknown) =>
@@ -148,25 +149,32 @@ const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job =>
 		{ exclusive: true }
 	);
 
-/** Makes the mail server and starts it; what could not be made is taken back before this throws. */
-export async function installMail(
+/**
+ * Makes the mail server and starts it; what could not be made is taken back before this throws. All
+ * of it in one turn: a second set-up finds the first one's setting and touches nothing of it.
+ */
+export const installMail = (
 	input: Parameters<typeof setUpMail>[0],
 	db: Db = getDb(),
 	via: AgentLike = agent
-): Promise<Job> {
-	await setUpMail(input, db);
-	let row: StackRow | undefined;
-	try {
-		row = await createStack(MAIL_STACK, composeNow(db), undefined, via);
-		const made = row;
-		return work((emit) => start(made, emit, db, via));
-	} catch (e) {
-		if (row) await dropStack(row, via);
-		// the mailboxes an earlier removal kept stay; the one just made goes with the setting
-		forgetMail(input.first !== null, db);
-		throw e;
-	}
-}
+): Promise<Job> =>
+	inMailTurn(async () => {
+		if (mailWorkRunning()) throw new Error(m.mail_error_busy());
+		const takeBack = await setUpMail(input, db);
+		let row: StackRow | undefined;
+		try {
+			row = await createStack(MAIL_STACK, composeNow(db), undefined, via);
+			const made = row;
+			return work((emit) => start(made, emit, db, via));
+		} catch (e) {
+			try {
+				if (row) await dropStack(row, via);
+			} finally {
+				takeBack();
+			}
+			throw e;
+		}
+	});
 
 export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent): Job {
 	const row = stackRow(db);
@@ -190,7 +198,7 @@ export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = age
 	const row = stackRow(db);
 	return work(async (emit) => {
 		if (row) await follow(deleteStack(row, data, { via }), emit);
-		forgetMail(data, db);
+		await inMailTurn(() => Promise.resolve(forgetMail(data, db)));
 		await applyCaddy(db);
 	});
 }

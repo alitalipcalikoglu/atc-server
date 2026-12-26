@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { retryPause } from './retry.js';
-import { routeApp, standbyPort } from './standby.js';
+import { keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
+import { tendStandbys } from './standby-tend.js';
+import { releasePort, reservePort, setAsideFor, setAsidePorts } from './host-ports.js';
 import { parseStatusList } from '#lib/apps.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
-import { deploy, gitAccount } from './db/schema.js';
+import { app, deploy, gitAccount } from './db/schema.js';
 import {
 	appInput,
 	createApp,
@@ -1300,12 +1302,13 @@ describe('a deploy without a gap', () => {
 					settleMs: 0,
 					drainMs: 0,
 					freePort: () => Promise.resolve(3999),
+					guard: () => Promise.resolve(null),
 					route: (id: string, port: number | null) =>
 						routeApp(id, port, () => Promise.resolve(order.push(`route ${port ?? 'own'}`))),
 					...over
 				}
 			);
-		return { db, calls, order, lines, run };
+		return { db, agent, calls, order, lines, run };
 	};
 	/** Answers per port. */
 	const byPort = (answers: Record<number, typeof fetch>) =>
@@ -1399,7 +1402,7 @@ describe('a deploy without a gap', () => {
 	});
 
 	it('keeps the stand-in while Caddy does not take the way back; the next deploy ends it', async () => {
-		const { order, lines, run } = setup();
+		const { db, order, lines, run } = setup();
 		const oneWay = (id: string, port: number | null) =>
 			routeApp(id, port, () =>
 				port === null ? Promise.reject(new Error('caddy is away')) : Promise.resolve()
@@ -1409,13 +1412,158 @@ describe('a deploy without a gap', () => {
 		expect(lines.some((l) => l.includes('app-shop:atc-standby stays'))).toBe(true);
 		expect(standbyPort('shop')).toBe(3999);
 		order.length = 0;
+		// the visitors are with it still: the app is started anew under them, and then it goes
 		expect((await run()).status).toBe('ok');
-		expect(order.slice(0, 3)).toEqual([
-			'route own',
-			'delete app-shop:atc-standby',
-			'start app-shop:atc-standby'
-		]);
+		expect(order).toEqual(['start app-shop', 'route own', 'delete app-shop:atc-standby']);
 		expect(standbyPort('shop')).toBeUndefined();
+		expect(keptStandbys(db)).toEqual({});
+	});
+
+	describe('when neither release answers on the port of the app', () => {
+		/** Healthy beside the live one, dead on the port of the app; `own`: what is there now. */
+		const dead = async () => {
+			const s = setup();
+			const port = getApp('shop', s.db)!.port;
+			const own = { fetch: downFetch };
+			const f = byPort({ 3999: okFetch, [port]: (...a) => own.fetch(...a) });
+			const out = await s.run({ fetch: f });
+			return { ...s, own, f, out };
+		};
+		const tend = (s: Awaited<ReturnType<typeof dead>>, over = {}) =>
+			tendStandbys({
+				agent: s.agent,
+				db: s.db,
+				fetch: s.f,
+				drainMs: 0,
+				guard: () => Promise.resolve(null),
+				route: (id, port) =>
+					routeApp(id, port, () => Promise.resolve(s.order.push(`route ${port ?? 'own'}`))),
+				...over
+			});
+
+		it('leaves the visitors with the checked one, until the app answers twice', async () => {
+			const s = await dead();
+			expect(s.out.status).toBe('failed');
+			expect(s.out.error).toContain('the visitors stay with the new release');
+			expect(s.lines.filter((l) => l.includes('the visitors stay with /'))).toHaveLength(1);
+			// neither the way back nor the stand-in or the folder it runs from went
+			expect(s.order).toEqual([
+				'start app-shop:atc-standby',
+				'route 3999',
+				'start app-shop',
+				'start app-shop'
+			]);
+			expect(standbyPort('shop')).toBe(3999);
+			expect(Object.keys(keptStandbys(s.db))).toEqual(['shop']);
+			s.order.length = 0;
+			await tend(s);
+			s.own.fetch = okFetch;
+			await tend(s);
+			expect(s.order).toEqual([]);
+			await tend(s);
+			expect(s.order).toEqual(['route own', 'delete app-shop:atc-standby']);
+			expect(standbyPort('shop')).toBeUndefined();
+			expect(keptStandbys(s.db)).toEqual({});
+		});
+
+		it('is remembered by a panel that starts anew', async () => {
+			const s = await dead();
+			await routeApp('shop', null, () => Promise.resolve());
+			releasePort('shop');
+			expect(resumeStandbys(s.db)).toBe(1);
+			expect(standbyPort('shop')).toBe(3999);
+			expect(setAsidePorts()).toEqual([{ id: 'shop', port: 3999 }]);
+			s.own.fetch = okFetch;
+			await tend(s);
+			await tend(s);
+			expect(standbyPort('shop')).toBeUndefined();
+		});
+
+		it('stays through the next deploy that fails, and ends with one that works', async () => {
+			const s = await dead();
+			s.order.length = 0;
+			expect((await s.run({ fetch: s.f })).status).toBe('failed');
+			// nothing is tried beside it, and the visitors never leave it
+			expect(s.order.filter((o) => o.startsWith('route') || o.includes('standby'))).toEqual([]);
+			s.own.fetch = okFetch;
+			expect((await s.run({ fetch: s.f })).status).toBe('ok');
+			expect(s.order.slice(-2)).toEqual(['route own', 'delete app-shop:atc-standby']);
+			expect(standbyPort('shop')).toBeUndefined();
+		});
+
+		it('goes when it is no longer there itself, or its app is not', async () => {
+			const s = await dead();
+			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
+			const gone = ((op: string, ...a: unknown[]) =>
+				op === 'pm2.describe' ? Promise.resolve({ processes: [] }) : call(op, ...a)) as never;
+			await tend(s, { agent: { call: gone } });
+			expect(standbyPort('shop')).toBeUndefined();
+			const other = await dead();
+			other.db.delete(app).run();
+			await tend(other);
+			expect(standbyPort('shop')).toBeUndefined();
+		});
+	}, 60_000);
+
+	it('starts in place when its port cannot be closed like the one of the app', async () => {
+		const { order, lines, run } = setup();
+		setAsideFor('shop', 3999);
+		expect((await run({ guard: () => Promise.resolve('the firewall is off') })).status).toBe('ok');
+		expect(order).toEqual(['start app-shop']);
+		expect(lines.some((l) => l.includes('the firewall is off'))).toBe(true);
+		expect(setAsidePorts()).toEqual([]);
+	});
+
+	it('does not take the answer of another program on its port for the app', async () => {
+		const { agent, order, run } = setup();
+		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
+		agent.call = ((op: string, ...a: unknown[]) =>
+			op === 'net.listener' ? Promise.resolve({ users: ['app-other'] }) : call(op, ...a)) as never;
+		const out = await run();
+		expect(out.status).toBe('failed');
+		expect(out.error).toContain('answered by a program of app-other');
+		expect(order).not.toContain('route 3999');
+	});
+
+	it('gives several apps deployed at once a port each and mixes nothing up', async () => {
+		const worlds = ['One', 'Two', 'Three'].map((name) => {
+			const db = freshDb();
+			const id = name.toLowerCase();
+			const input = { name, source: { kind: 'archive' }, script: 'index.js', healthPath: '/' };
+			createApp(appInput.parse(input), db);
+			setCurrentRelease(id, `/srv/apps/${id}/releases/old`, db);
+			setZeroDowntime(id, true, db);
+			return { db, id, ...fakeAgent({ running: [`app-${id}`] }) };
+		});
+		const routed: string[] = [];
+		const outs = await Promise.all(
+			worlds.map(({ db, id, agent }) =>
+				runDeploy(
+					getApp(id, db)!,
+					{ kind: 'archive', actor: 'admin', archivePath: `/srv/apps/${id}/uploads/a.zip` },
+					{
+						...{ agent, db, fetch: okFetch, arch: 'x64', nodeExec: '/opt/node' },
+						...{ settleMs: 0, drainMs: 0, guard: () => Promise.resolve(null) },
+						freePort: (to) => reservePort(to, db),
+						route: (to, port) =>
+							routeApp(to, port, () => Promise.resolve(routed.push(`${to} ${port ?? 'own'}`)))
+					}
+				)
+			)
+		);
+		expect(outs.map((o) => o.status)).toEqual(['ok', 'ok', 'ok']);
+		const ports = worlds.map(({ id, calls }) => {
+			const beside = calls.find(
+				(c) => c.op === 'pm2.start' && (c.params as { name: string }).name.endsWith('standby')
+			)!.params as { env: { PORT: string } };
+			expect(routed.filter((r) => r.startsWith(`${id} `))).toEqual([
+				`${id} ${beside.env.PORT}`,
+				`${id} own`
+			]);
+			return beside.env.PORT;
+		});
+		expect(new Set(ports).size).toBe(3);
+		expect(setAsidePorts()).toEqual([]);
 	});
 });
 

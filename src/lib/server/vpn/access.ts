@@ -65,6 +65,15 @@ export function siteRule(site: SiteLike, rules: readonly VpnRuleRow[]): VpnRuleR
 	);
 }
 
+/** Whether a rule closes the port of the app: one for it, or one for a site that shows it. */
+export const appGuarded = (
+	appId: string,
+	sites: readonly SiteLike[],
+	rules: readonly VpnRuleRow[]
+): boolean =>
+	rules.some((r) => r.kind === 'app' && r.target === appId) ||
+	sites.some((s) => s.kind === 'app' && s.appId === appId && siteRule(s, rules) !== undefined);
+
 /** A port rule's target: `8080/tcp`. */
 export const PORT_TARGET = /^(\d{1,5})\/(tcp|udp)$/;
 export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp' } | null {
@@ -103,11 +112,11 @@ export function vpnGuards(o: {
 				: [...new Set([...(had?.devices ?? []), ...lets])].sort();
 		out.set(key, { port, proto, via, devices });
 	};
-	const appPort = new Map(o.apps.map((a) => [a.id, a.port]));
+	// an app has two while a deploy tries its new release beside the live one
+	const appPorts = (id: string) => o.apps.flatMap((a) => (a.id === id && a.port ? [a.port] : []));
 	for (const r of o.rules) {
 		if (r.kind === 'app') {
-			const p = appPort.get(r.target);
-			if (p) add(p, 'tcp', 'host', r);
+			for (const p of appPorts(r.target)) add(p, 'tcp', 'host', r);
 		} else if (r.kind === 'ssh') {
 			for (const p of o.sshPorts) add(p, 'tcp', 'host', r);
 		} else if (r.kind === 'port') {
@@ -119,8 +128,7 @@ export function vpnGuards(o: {
 		const rule = siteRule(s, o.rules);
 		if (!rule) continue;
 		if (s.kind === 'app' && s.appId) {
-			const p = appPort.get(s.appId);
-			if (p) add(p, 'tcp', 'host', rule);
+			for (const p of appPorts(s.appId)) add(p, 'tcp', 'host', rule);
 		} else if (s.kind === 'proxy' && s.upstream) {
 			const m = /^(?:https:\/\/)?(127\.0\.0\.1|localhost):(\d+)$/.exec(s.upstream);
 			if (m) add(Number(m[2]), 'tcp', 'host', rule);

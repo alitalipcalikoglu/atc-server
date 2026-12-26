@@ -39,6 +39,7 @@ function server() {
 		list: [taker('mysql', 473), taker('pdf', 735)],
 		killed: [] as string[],
 		stopped: [] as string[],
+		stopFails: false,
 		ends: [] as MemoryEnd[]
 	};
 	const watch = new MemoryWatch({
@@ -51,7 +52,10 @@ function server() {
 		}),
 		takers: () => s.list,
 		end: (t) => void s.killed.push(t.name),
-		stop: (t) => void s.stopped.push(t.name),
+		stop: (t) => {
+			s.stopped.push(t.name);
+			return s.stopFails ? Promise.reject(new Error('no answer')) : Promise.resolve();
+		},
 		ended: (e) => void s.ends.push(e),
 		enabled: () => s.on,
 		now: () => s.at
@@ -88,16 +92,42 @@ describe('the memory of the server runs out', () => {
 		expect(s.killed).toHaveLength(2);
 	});
 
-	it('stops for good what comes back and does it a third time', () => {
+	it('forgets who grew more than a minute ago, however long the memory stays low', () => {
 		const { s, look } = server();
-		for (let round = 0; round < 3; round++) {
-			for (let i = 0; i < 3; i++) look(28);
-			s.at += 60_000;
-		}
-		expect(s.killed).toEqual(['pdf', 'pdf', 'pdf']);
-		expect(s.stopped).toEqual(['pdf']);
-		expect(s.ends.map((e) => e.stopped)).toEqual([false, false, true]);
+		s.list = [taker('mysql', 2500), taker('pdf', 100)];
+		look(1000);
+		// it grew then, and rests since; mysql takes the memory now
+		s.list = [taker('mysql', 2500), taker('pdf', 900)];
+		s.on = false;
+		s.at += 61_000;
+		s.on = true;
+		look(28);
+		look(28);
+		expect(s.killed).toEqual(['mysql']);
 	});
+
+	it.each([false, true])(
+		'stops for good what does it a third time (refused: %s)',
+		async (fails) => {
+			const { s, look } = server();
+			s.stopFails = fails;
+			for (let round = 0; round < 3; round++) {
+				for (let i = 0; i < 3; i++) look(28);
+				s.at += 60_000;
+			}
+			expect(s.killed).toEqual(['pdf', 'pdf', 'pdf']);
+			expect(s.stopped).toEqual(['pdf']);
+			// told once it is known, not before
+			expect(s.ends).toHaveLength(2);
+			await Promise.resolve();
+			await Promise.resolve();
+			expect(s.ends.map((e) => [e.stopped, e.stopFailed ?? false])).toEqual([
+				[false, false],
+				[false, false],
+				[!fails, fails]
+			]);
+		}
+	);
 
 	it('ends nothing for one low look, with swap left, or when it is switched off', () => {
 		const one = server();

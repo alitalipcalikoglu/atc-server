@@ -3,6 +3,7 @@
 // longer needed. Pure helpers here are shared with the actions that delete them.
 import { agent } from '#lib/server/agent/client.js';
 import type { DeployRow } from '#lib/server/apps.js';
+import { keptStandbys } from '#lib/server/standby.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
 export type ReleaseDir = {
@@ -73,7 +74,10 @@ export function totalBytes(dirs: readonly ReleaseDir[], paths?: ReadonlySet<stri
 }
 
 /** Removes the directories; one that is already gone is not an error. */
-export async function removeReleaseDirs(paths: readonly string[]): Promise<number> {
+export async function removeReleaseDirs(all: readonly string[]): Promise<number> {
+	// one a stand-in runs from has the visitors of its app
+	const live = new Set(Object.values(keptStandbys()).map((s) => s.dir));
+	const paths = all.filter((p) => !live.has(p));
 	let removed = 0;
 	for (const path of paths) {
 		try {

@@ -6861,7 +6861,8 @@
 	"mail_account_remove_desc": "{address} and all the mail in it are deleted for good. Mail to this address is refused. The other mailboxes of {domain} stay.",
 	"mail_account_removed": "Mailbox deleted",
 	"mail_delete_submit": "Delete",
-	"mail_account_mail_left": "{address} was deleted, but its mail could not be removed from the disk: {reason}",
+	"mail_account_mail_left": "{address} was deleted, but its mail could not be removed from the disk: {reason}. The panel tries again every hour; until then no new mailbox can have this address.",
+	"mail_error_address_removing": "The old mail of {address} is not deleted yet. The panel tries again every hour; after that a new mailbox can have this address.",
 	"mail_alias": "Alias",
 	"mail_aliases_desc": "Addresses without a mailbox; their mail is passed on to the addresses you choose. postmaster@ and abuse@ go to the first mailbox unless you choose otherwise.",
 	"mail_aliases_filter": "Search aliases",
@@ -7120,6 +7121,8 @@
 	"notif_event_mail_burst": "Unusual amount of mail sent",
 	"event_mail_down": "The mail server is not running: {host}",
 	"event_mail_down_body": "No mail comes in or goes out. Sending servers usually keep trying for a few days. Start it again on the Server tab of the Mail page.",
+	"event_mail_unhealthy": "The mail server runs but does not work properly: {host}",
+	"event_mail_unhealthy_body": "Its health check has failed for at least 10 minutes; mail may not come in or go out. Look at the log of the atc-mail stack on the Docker page, then switch it off and on on the Server tab of the Mail page.",
 	"event_mail_up": "The mail server is running again: {host}",
 	"event_mail_cert_ends": [
 		{
@@ -7164,6 +7167,7 @@
 	"notif_event_memory_ended": "Ended for want of memory",
 	"event_memory_ended": "{name} was ended: the server was running out of memory",
 	"event_memory_ended_body": "The server had {free} of memory left and this app held {used}. It was ended so that the server does not freeze; it starts again by its own rule. Give the app a memory limit, or add memory or swap to the server.",
+	"event_memory_ended_not_stopped": "The server had {free} of memory left and this app held {used}. It happened for the third time in 10 minutes, but it could not be stopped for good: it may start again and take all memory once more. Stop it by hand on the Docker page.",
 	"event_memory_ended_stopped": "The server had {free} of memory left and this app held {used}. It happened for the third time in 10 minutes, so it was stopped and does not start by itself. Start it by hand once it has a memory limit or there is more room.",
 	"server_settings_memory_guard": "Protection when memory runs out",
 	"server_settings_memory_guard_desc": "When free memory is about to run out, the app or container that filled it most is ended and you are told. Without it a server that is out of memory may not answer for minutes.",

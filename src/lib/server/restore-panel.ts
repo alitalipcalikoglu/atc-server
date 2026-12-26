@@ -42,7 +42,7 @@ import { applyCaddy } from '#lib/server/sites.js';
 import { syncRegistries } from '#lib/server/registry-accounts.js';
 import { wantedWildcards } from '#lib/server/dns/wildcard.js';
 import type { RestoreContext } from '#lib/server/restore-context.js';
-import { getSetting, setSetting, type SettingKey } from '#lib/server/settings.js';
+import { deleteSetting, getSetting, setSetting, type SettingKey } from '#lib/server/settings.js';
 
 /** What the owner chose; what the panel found out by itself belongs to this server. */
 const OWN_SETTINGS = [
@@ -113,7 +113,7 @@ const PART_SETTINGS: Record<PanelPart, readonly SettingKey[]> = {
 	tasks: [],
 	vpn: ['vpn'],
 	dns: ['dns_provider', 'trusted_proxies'],
-	mail: ['mail'],
+	mail: ['mail', 'mail_boxes_left'],
 	templates: []
 };
 /** Tables each part writes beside its own. */
@@ -504,10 +504,27 @@ const usedDomain = (domain: string, t: DbOrTx): boolean =>
 	[mailAccount, mailAlias].some((x) => t.select().from(x).where(eq(x.domain, domain)).get());
 
 /**
- * The domains, mailboxes and aliases of the mail server. `server`: its own setting too, when the
- * stack with the mail comes back; without one here the mailboxes wait for a new set-up.
+ * The domains, mailboxes and aliases of the mail server. `server`: the stack with the mail comes
+ * back, so its setting does too and the records are those of the backup, no more: a mailbox made
+ * since has no mail in the volume that was put back (review 2026-12-26: it stayed). Without it the
+ * records of the backup are added to those here, and wait for a new set-up when there is none.
  */
 function restoreMail(archive: RestoreContext['archive'], t: DbOrTx, server: boolean): void {
+	if (server) {
+		const domains = archive.db.select({ d: mailDomain.domain }).from(mailDomain).all();
+		t.delete(mailAlias).run();
+		t.delete(mailAccount).run();
+		t.delete(mailDomain)
+			.where(
+				notInArray(
+					mailDomain.domain,
+					domains.map((r) => r.d)
+				)
+			)
+			.run();
+		// what was still to be deleted lay in the volume that went
+		deleteSetting('mail_boxes_left', t);
+	}
 	for (const row of archive.db.select().from(mailDomain).all()) {
 		const here = t.select().from(mailDomain).where(eq(mailDomain.domain, row.domain)).get();
 		// the DNS record of the domain says the key this server signs with: that one stays
@@ -542,6 +559,9 @@ function restoreMail(archive: RestoreContext['archive'], t: DbOrTx, server: bool
 		: null;
 	if (server)
 		setSetting('mail', { hostname: saved.hostname, enabled: saved.enabled, cert: null, relay }, t);
+	// The records alone are added to those here, as the page says: what the backup does not have is
+	// left as it is, the sending service too. Without it a server that may not send by itself would
+	// stop sending because a mailbox was brought back
 	else if (here && relay) setSetting('mail', { ...here, relay }, t);
 }
 

@@ -356,7 +356,8 @@ export async function createAppAction(event: RequestEvent): Promise<AppOutcome> 
 	if (diskProblem) return invalid('create', { diskLimit: diskProblem });
 	let id = '';
 	return guarded(event, 'create', input.name, async () => {
-		const row = createApp(input, undefined, await busyPorts(appPorts()));
+		const busy = await busyPorts(appPorts());
+		const row = createApp(input, undefined, [...appPorts(), ...busy]);
 		id = row.id;
 		try {
 			await provisionApp(row);

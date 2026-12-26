@@ -1,16 +1,19 @@
 // The stand-in of an app during a deploy without a gap: the new release runs next to the live one on
 // a port of its own, is checked there, and gets the visitors while the app's own process is started
-// anew on the app's port. The app ends up as after any deploy (same process name, same port).
-import { allocatePort, pm2Name } from '#lib/server/apps.js';
-import { appPorts, busyPorts } from '#lib/server/host-ports.js';
+// anew on the app's port. The app ends up as after any deploy (same process name, same port), unless
+// neither release answers there: then the stand-in keeps the visitors (standby-tend.ts).
+import { pm2Name } from '#lib/server/apps.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { releasePort, setAsideFor } from '#lib/server/host-ports.js';
+import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 
 /** Its pm2 name counts as the app's own, so removing or stopping the app takes it along. */
 export const standbyName = (appId: string): string => `${pm2Name(appId)}:atc-standby`;
 
 /**
- * Where the visitors of an app are sent now instead of its own port. In memory only: a panel that
- * starts anew writes Caddy's configuration without it, and the stand-in is removed with the cut
- * deploy (deploy-recovery.ts).
+ * Where the visitors of an app are sent now instead of its own port. Of a deploy at work in memory
+ * only: a panel that starts anew writes Caddy's configuration without it, and the stand-in is
+ * removed with the cut deploy (deploy-recovery.ts). One that is kept is in the settings too.
  */
 const serving = new Map<string, number>();
 export const standbyPort = (appId: string): number | undefined => serving.get(appId);
@@ -33,8 +36,33 @@ export async function routeApp(
 	}
 }
 
-/** A port no app, and nothing else on the server, uses. */
-export async function freeAppPort(): Promise<number> {
-	const taken = [...appPorts(), ...serving.values()];
-	return allocatePort([...taken, ...(await busyPorts(taken))]);
+/** The stand-ins that keep the visitors, by app, with the release each runs from. */
+export const keptStandbys = (db: Db = getDb()): Record<string, { port: number; dir: string }> =>
+	getSetting('standbys', db) ?? {};
+
+/** The app does not answer on its own port: its stand-in stays, over a restart of the panel too. */
+export function keepStandby(appId: string, dir: string, db: Db = getDb()): void {
+	const port = serving.get(appId);
+	if (port !== undefined)
+		setSetting('standbys', { ...keptStandbys(db), [appId]: { port, dir } }, db);
+}
+
+/** The stand-in is gone: its port is free again. */
+export function forgetStandby(appId: string, db: Db = getDb()): void {
+	serving.delete(appId);
+	releasePort(appId);
+	const { [appId]: known, ...others } = keptStandbys(db);
+	if (!known) return;
+	if (Object.keys(others).length) setSetting('standbys', others, db);
+	else deleteSetting('standbys', db);
+}
+
+/** Boot, before Caddy's configuration is written: the kept ones have the visitors still. */
+export function resumeStandbys(db: Db = getDb()): number {
+	const kept = Object.entries(keptStandbys(db));
+	for (const [appId, { port }] of kept) {
+		serving.set(appId, port);
+		setAsideFor(appId, port);
+	}
+	return kept.length;
 }

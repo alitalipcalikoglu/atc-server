@@ -46,6 +46,8 @@ export type MemoryEnd = {
 	freeBytes: number;
 	/** It kept coming back and was stopped for good. */
 	stopped: boolean;
+	/** It should have been, and still runs or may come back. */
+	stopFailed?: boolean;
 };
 
 /** Milliseconds to the next look: seldom while there is plenty, closely when it gets tight. */
@@ -71,8 +73,8 @@ export type WatchDeps = {
 	takers: () => Taker[];
 	/** Ends all its processes now. */
 	end: (t: Taker) => void;
-	/** Has it stay stopped. */
-	stop: (t: Taker) => void;
+	/** Has it stay stopped; settles when it is, rejects when it is not. */
+	stop: (t: Taker) => Promise<unknown>;
 	ended: (e: MemoryEnd) => void;
 	enabled: () => boolean;
 	now?: () => number;
@@ -90,7 +92,8 @@ export class MemoryWatch {
 	}
 
 	look(): number {
-		const now = (this.d.now ?? Date.now)();
+		const clock = this.d.now ?? Date.now;
+		const now = clock();
 		const m = this.d.memory();
 		const free = m.availableBytes + m.swapFreeBytes;
 		const wait = nextLook(m.totalBytes > 0 ? free / m.totalBytes : 1);
@@ -103,11 +106,16 @@ export class MemoryWatch {
 			return wait;
 		}
 		if (++this.low < ROUNDS || now < this.restUntil) return wait;
+		// nothing is added while the memory stays low, so nothing went either: who had grown long ago
+		// was taken for the one that grows (review 2026-12-26)
+		this.forgetOld(now);
 		const before = new Map<string, number>();
 		for (const s of this.seen)
 			for (const [id, bytes] of s.bytes)
 				before.set(id, Math.min(before.get(id) ?? Infinity, bytes));
-		const taker = chooseTaker(this.d.takers(), before);
+		const takers = this.d.takers();
+		const taker = chooseTaker(takers, before);
+		this.seen.push({ at: now, bytes: new Map(takers.map((t) => [t.id, t.bytes])) });
 		if (!taker) return wait;
 		this.d.end(taker);
 		this.restUntil = now + REST_MS;
@@ -116,22 +124,36 @@ export class MemoryWatch {
 		this.ends.push({ at: now, name: taker.name });
 		const stopped =
 			taker.kind === 'container' && this.ends.filter((e) => e.name === taker.name).length >= AGAIN;
-		if (stopped) this.d.stop(taker);
-		this.d.ended({
+		const end: MemoryEnd = {
 			at: new Date(now).toISOString(),
 			kind: taker.kind,
 			name: taker.name,
 			bytes: taker.bytes,
 			freeBytes: free,
-			stopped
-		});
+			stopped: false
+		};
+		if (!stopped) this.d.ended(end);
+		else {
+			// told when it is known how it ended, and with that time: the panel asks for what is newer
+			// than the last it heard of, and another end may be told while this one waits
+			const say = (how: Partial<MemoryEnd>) =>
+				this.d.ended({ ...end, at: new Date(clock()).toISOString(), ...how });
+			this.d.stop(taker).then(
+				() => say({ stopped: true }),
+				() => say({ stopFailed: true })
+			);
+		}
 		return wait;
+	}
+
+	private forgetOld(now: number): void {
+		while (this.seen[0] && this.seen[0].at < now - GROWTH_MS) this.seen.shift();
 	}
 
 	private remember(now: number): void {
 		const last = this.seen.at(-1);
 		if (last && now - last.at < 1_000) return;
-		while (this.seen[0] && this.seen[0].at < now - GROWTH_MS) this.seen.shift();
+		this.forgetOld(now);
 		this.seen.push({ at: now, bytes: new Map(this.d.takers().map((t) => [t.id, t.bytes])) });
 	}
 }
@@ -258,7 +280,7 @@ export function memoryEnds(file = ENDS_FILE): MemoryEnd[] {
 /** Looks after the server's memory until the process ends. `onEnd` is told of each end. */
 export function watchServerMemory(o: {
 	names: Names;
-	stop: (t: Taker) => void;
+	stop: (t: Taker) => Promise<unknown>;
 	onEnd: (e: MemoryEnd) => void;
 	onError: (err: unknown) => void;
 }): void {

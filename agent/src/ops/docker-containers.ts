@@ -13,6 +13,7 @@ import { log } from '../log.ts';
 import { localImage, sameImage } from './docker-images.ts';
 import { lockResolvers } from '../resource-lock.ts';
 import type { Names } from '../memory-watch.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
@@ -396,9 +397,33 @@ export function containerNames(): Names {
 		}
 	};
 }
-/** Stops a container so that its restart rule does not bring it back. */
-export const stopContainer = (id: string): Promise<unknown> =>
-	api('POST', `/containers/${id}/stop?t=2`, undefined, 60_000);
+/**
+ * Stops a container so that its restart rule does not bring it back, and looks whether it is: a
+ * stop that met the start of its restart rule can end well and leave it running.
+ */
+export async function stopContainer(
+	id: string,
+	ask: typeof api = api,
+	waitMs = 1_000
+): Promise<void> {
+	let why: unknown;
+	for (let i = 0; i < 3; i++) {
+		if (i > 0) await sleep(waitMs);
+		try {
+			await ask('POST', `/containers/${id}/stop?t=2`, undefined, 30_000);
+			const c = json<{ State?: { Running?: boolean; Restarting?: boolean } }>(
+				await ask('GET', `/containers/${id}/json`, undefined, 10_000)
+			);
+			if (!c.State?.Running && !c.State?.Restarting) return;
+			why = new Error('it runs again after the stop');
+		} catch (e) {
+			// removed meanwhile: it does not come back either
+			if (e instanceof AgentError && e.code === 'not_found') return;
+			why = e;
+		}
+	}
+	throw why;
+}
 
 defineOp('docker.logs', async ({ id, tail, since }) => {
 	const own = await fileTail(id, tail);

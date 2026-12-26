@@ -44,7 +44,7 @@ import {
 } from '#lib/server/maintenance-settings.js';
 import { prune as pruneMetrics } from '#lib/server/metrics.js';
 import { pruneEvents, pruneOutbox } from '#lib/server/notify/events.js';
-import { refreshMail } from '#lib/server/mail/edit.js';
+import { finishRemovals, refreshMail } from '#lib/server/mail/edit.js';
 import { measureMailNightly } from '#lib/server/mail/measure.js';
 import { syncMailCert } from '#lib/server/mail/service.js';
 import { schedule } from '#lib/server/scheduler.js';
@@ -430,6 +430,7 @@ export function registerMaintenance(db: Db = getDb()): void {
 		'mail.cert',
 		'17 * * * *',
 		async () => {
+			await finishRemovals(db);
 			await syncMailCert(db);
 			await refreshMail(db);
 		},

@@ -16,6 +16,7 @@ import {
 	type AppRow,
 	releaseRoot
 } from '#lib/server/apps.js';
+import { setAsidePorts } from '#lib/server/host-ports.js';
 import type { Archive } from '#lib/server/archive.js';
 import { SET_ASIDE, type AgentLike } from '#lib/server/backups.js';
 import { followContainers } from '#lib/server/container-sites.js';
@@ -300,8 +301,13 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	if (blocked) throw new Error(blocked);
 	const current = getApp(id, db);
 	const others = listApps(db).filter((r) => r.id !== id);
-	const busy = others.some((r) => r.port === saved.port);
-	const port = busy ? allocatePort(others.map((r) => r.port)) : saved.port;
+	const taken = [
+		...others.map((r) => r.port),
+		// the stand-in of another app's deploy may have it for the moment
+		...setAsidePorts().flatMap((p) => (p.id === id ? [] : [p.port]))
+	];
+	const busy = taken.includes(saved.port);
+	const port = busy ? allocatePort(taken) : saved.port;
 	if (busy) emit(`-- ${m.restore_note_port({ old: saved.port, port })}`);
 	const release = saved.currentRelease;
 	const hasRelease = release !== null && (await exists(a, `${archive.root}${release}`));

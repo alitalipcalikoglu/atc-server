@@ -16,7 +16,7 @@ import { log as logger } from '#lib/server/log.js';
 import { splitArgs } from '#lib/server/argv.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { withoutPm2Names } from '#lib/shared/pm2-env.js';
-import { releaseChecks } from '#lib/server/deploy-checks.js';
+import { answersOnce, releaseChecks } from '#lib/server/deploy-checks.js';
 export { healthCheck } from '#lib/server/deploy-checks.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/env-file.js';
 import {
@@ -37,7 +37,15 @@ import {
 } from '#lib/server/start-plan.js';
 
 import { retried } from '#lib/server/retry.js';
-import { freeAppPort, routeApp, standbyName, standbyPort } from '#lib/server/standby.js';
+import { releasePort, reservePort } from '#lib/server/host-ports.js';
+import {
+	forgetStandby,
+	keepStandby,
+	keptStandbys,
+	routeApp,
+	standbyName,
+	standbyPort
+} from '#lib/server/standby.js';
 
 export { splitArgs };
 import {
@@ -83,7 +91,10 @@ export type DeployDeps = {
 	settleMs?: number;
 	/** Sends the visitors of the app to a port, or back to its own (null). */
 	route: (appId: string, port: number | null) => Promise<void>;
-	freePort: () => Promise<number>;
+	/** The port the app's stand-in gets, set aside for it. */
+	freePort: (appId: string) => Promise<number>;
+	/** Closes that port like the app's own (VPN); says what keeps it from being closed. */
+	guard: (appId: string, db?: Db) => Promise<string | null>;
 	/** What requests on their way are given to end before the process they are with goes. */
 	drainMs: number;
 	/** Saves the app's databases before the steps run (deploy-db.ts). */
@@ -787,7 +798,9 @@ export function makeStarter(
  */
 export async function restartCurrent(
 	row: AppRow,
-	deps: Partial<Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db' | 'route' | 'drainMs'>> = {}
+	deps: Partial<
+		Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db' | 'route' | 'drainMs' | 'guard' | 'fetch'>
+	> = {}
 ): Promise<string[]> {
 	if (!row.currentRelease) throw new Error('the app has no release yet: deploy it first');
 	const agent = deps.agent ?? realAgent;
@@ -805,7 +818,8 @@ export async function restartCurrent(
 		path: appPath(nodeBin),
 		emit
 	});
-	await endStandby(row.id, { ...standbyDefaults, ...deps, agent }, emit);
+	// a stand-in that has the visitors keeps them until the app answers on its own port
+	const beside = standbyPort(row.id) !== undefined;
 	const names = await makeStarter(
 		row,
 		agent,
@@ -815,6 +829,14 @@ export async function restartCurrent(
 		(dir) => releaseRoot(row, dir, deps.db),
 		deps.db
 	)(row.currentRelease);
+	if (beside) {
+		const f = deps.fetch ?? globalThis.fetch;
+		const until = Date.now() + row.healthTimeoutMs;
+		let works = row.healthPath === null || (await answersOnce(row, f));
+		while (!works && Date.now() < until) works = await answersOnce(row, f);
+		if (works) await endStandby(row.id, { ...standbyDefaults, ...deps, agent }, emit);
+		else throw new Error('the app does not answer; the visitors stay with the stand-in');
+	}
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 	return names;
 }
@@ -966,22 +988,39 @@ async function runRecipe(
 	await runSteps('deploy', recipeToSteps(recipe, work), env);
 }
 
-type StandbyDeps = Pick<DeployDeps, 'agent' | 'route' | 'drainMs'>;
-const standbyDefaults: Pick<DeployDeps, 'route' | 'drainMs'> = {
+export type StandbyDeps = Pick<DeployDeps, 'agent' | 'route' | 'drainMs' | 'guard'> & { db?: Db };
+export const standbyDefaults: Pick<DeployDeps, 'route' | 'drainMs' | 'guard'> = {
 	route: (appId, port) =>
 		routeApp(appId, port, async () =>
-			// the port rules of the VPN name the app's own port, which does not change
+			// the port rules of the VPN are set by `guard`, before anything listens there
 			(await import('#lib/server/sites.js')).applyCaddy(undefined, undefined, { vpn: false })
 		),
+	guard: async (appId, db) => (await import('#lib/server/vpn/apply.js')).guardStandby(appId, db),
 	drainMs: 5000
 };
+
+/** Takes the process away; its port is free, and its rules go, once it is really gone. */
+async function removeStandby(
+	id: string,
+	d: StandbyDeps,
+	emit: (line: string) => void
+): Promise<void> {
+	try {
+		await deleteProcess(standbyName(id), d.agent);
+	} catch (e) {
+		return emit(`!! ${errMessage(e)}`);
+	}
+	forgetStandby(id, d.db);
+	const left = await d.guard(id, d.db);
+	if (left) emit(`-- the rules of the VPN: ${left}`);
+}
 
 /**
  * Sends the visitors back to the app's own port and takes the stand-in away; nothing to do without
  * one. Never throws: false when Caddy did not take the change. The stand-in stays then, as removing
  * it would be the gap, and the next deploy or restart of the app tries again.
  */
-async function endStandby(
+export async function endStandby(
 	id: string,
 	d: StandbyDeps,
 	emit: (line: string) => void
@@ -995,7 +1034,7 @@ async function endStandby(
 		return false;
 	}
 	await new Promise((r) => setTimeout(r, d.drainMs));
-	await deleteProcess(name, d.agent).catch((e: unknown) => emit(`!! ${errMessage(e)}`));
+	await removeStandby(id, d, emit);
 	emit('-- the visitors are on the port of the app');
 	return true;
 }
@@ -1013,20 +1052,30 @@ async function standIn(
 ): Promise<void> {
 	if (!row.healthPath)
 		return emit('-- no health check: started in place, not beside the live release');
-	// one an earlier deploy could not take away still has the visitors
-	if (!(await endStandby(row.id, d, emit))) return;
-	const port = await d.freePort();
-	const name = standbyName(row.id);
-	const { verifyStarted, checkHealth } = releaseChecks(row, d, emit);
-	const remove = (): Promise<void> =>
-		deleteProcess(name, d.agent).catch((e: unknown) => emit(`!! ${errMessage(e)}`));
+	// One an earlier deploy left still has the visitors: they stay there while the app is started on
+	// its own port, which may not answer now (that is why it was left)
+	if (standbyPort(row.id) !== undefined)
+		return emit('-- the visitors stay with the stand-in of an earlier deploy: started in place');
+	const { verifyStarted, verifyListener, checkHealth } = releaseChecks(row, d, emit);
+	const remove = (): Promise<void> => removeStandby(row.id, d, emit);
+	const giveUpPort = async (): Promise<void> => {
+		releasePort(row.id);
+		await d.guard(row.id, d.db);
+	};
+	const port = await d.freePort(row.id);
+	const open = await d.guard(row.id, d.db);
+	if (open) {
+		emit(`-- port ${port} could not be closed like the app's own (${open}): started in place`);
+		return giveUpPort();
+	}
 	emit(`-- beside the live release: starting the new one on port ${port}`);
 	try {
 		const start = makeStarter(row, d.agent, nodeBin, runSteps, emit, rootOf, d.db, port);
 		const names = await start(releaseDir);
-		if (names.length === 0) return;
+		if (names.length === 0) return await giveUpPort();
 		await verifyStarted(names);
 		await checkHealth(names, opts.signal, port);
+		await verifyListener(port);
 	} catch (e) {
 		await remove();
 		if (opts.signal?.aborted) throw e;
@@ -1062,7 +1111,7 @@ export async function runDeploy(
 		pinNode: deps.nodeExec ? null : process.version,
 		saveDatabases,
 		...standbyDefaults,
-		freePort: freeAppPort,
+		freePort: (appId) => reservePort(appId, deps.db),
 		...deps
 	};
 	// before the record and the pause of the app: a rollback needs no room and is never refused
@@ -1152,6 +1201,24 @@ export async function runDeploy(
 	let switched = false;
 	let wasRunning = true;
 	let unfinished: Unfinished | undefined;
+	/**
+	 * Whether the app is known to work on its own port. While it is not, the visitors stay with the
+	 * stand-in, whoever left it there: they were sent to a port nobody answered on when both the new
+	 * and the previous release failed there (review 2026-12-26).
+	 */
+	let ownWorks = standbyPort(row.id) === undefined;
+	let stayTold = false;
+	/** Ends the stand-in, or keeps it. True when nothing runs from the new release's folder for it. */
+	const settleStandby = async (): Promise<boolean> => {
+		if (standbyPort(row.id) === undefined) return true;
+		if (ownWorks) return endStandby(row.id, d, emit);
+		const dir = keptStandbys(d.db)[row.id]?.dir ?? releaseDir;
+		keepStandby(row.id, dir, d.db);
+		if (!stayTold)
+			emit(`-- the visitors stay with ${dir} until the app answers on its own port again`);
+		stayTold = true;
+		return dir !== releaseDir;
+	};
 	try {
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		// a version picked from the repository may not be on this server yet
@@ -1198,16 +1265,24 @@ export async function runDeploy(
 		// from here on the next start of the panel has to know what to put right
 		await onDisk(d.db);
 		switched = true;
+		const workedBefore = ownWorks;
+		ownWorks = false;
 		await switchTo(releaseDir);
 		if (opts.leaveStopped) await removeProcesses(row.id, d.agent);
-		if (leaveStopped) emit('-- start: off for this app; start or restart it from the overview');
-		else {
+		if (leaveStopped) {
+			emit('-- start: off for this app; start or restart it from the overview');
+			// its stand-in went with the processes
+			ownWorks = opts.leaveStopped === true || workedBefore;
+		} else {
 			started = await startFor(releaseDir);
 			await verifyStarted(started);
 			heedStop();
 			await checkHealth(started, opts.signal);
+			ownWorks = true;
 			heedStop();
 		}
+		// before old releases go: one of them may be what the stand-in runs from
+		await settleStandby();
 		setCurrentRelease(row.id, releaseDir, d.db);
 		// the clone went through the account: the key in the repository is no longer used
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
@@ -1217,7 +1292,7 @@ export async function runDeploy(
 					getMaintenance(d.db).appReleases,
 					failedReleases('app', row.id, releaseDir, d.db),
 					{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) },
-					[releaseDir, previous]
+					[releaseDir, previous, keptStandbys(d.db)[row.id]?.dir]
 				)
 			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
@@ -1255,9 +1330,11 @@ export async function runDeploy(
 					// "rolled back" means the previous release answers again
 					await verifyStarted(started);
 					await checkHealth(started);
+					ownWorks = true;
 				} else {
 					emit('-- it was stopped before the deploy and stays stopped');
 					await removeProcesses(row.id, d.agent);
+					ownWorks = true;
 				}
 				if (!stopped) status = 'rolled_back';
 				emit('-- rollback done');
@@ -1277,7 +1354,7 @@ export async function runDeploy(
 			}
 		}
 		// before the folder goes: the stand-in runs from it
-		const free = await endStandby(row.id, d, emit);
+		const free = await settleStandby();
 		if (
 			free &&
 			(opts.kind === 'git' || opts.kind === 'archive') &&
@@ -1292,8 +1369,10 @@ export async function runDeploy(
 					() => undefined
 				);
 	}
-	// whatever became of the deploy, the app's own process is the one that stays
-	await endStandby(row.id, d, emit);
+	// whatever became of the deploy, the app's own process is the one that stays, once it works
+	await settleStandby();
+	if (error && keptStandbys(d.db)[row.id])
+		error = `${error}; the visitors stay with the new release until the app answers on its own port`;
 	d.db
 		.update(deploy)
 		.set({ status, finishedAt: d.now().toISOString(), commit, log: log.join('\n'), error })

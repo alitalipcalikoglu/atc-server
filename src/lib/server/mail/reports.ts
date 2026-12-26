@@ -47,7 +47,11 @@ export function batches(mails: readonly Listed[]): { folder: string; uids: numbe
 async function collectDomain(domain: string, box: string, db: Db, via: AgentLike): Promise<void> {
 	const to = `${MAIL_REPORTS_NAME}@${domain}`;
 	const { mails } = await via.call('mail.reports', { box, to, days: MAIL_REPORT_DAYS }, OP);
-	const keyOf = (folder: string, uid: number) => `${box} ${folder} ${uid}`;
+	// By the mail's own name: its number in a folder is given anew after a mailbox came back out of a
+	// backup, and a new report was taken for one read before (review 2026-12-26). Those noted by their
+	// number, before that, still count as read; none is older than MAIL_REPORT_DAYS + 5.
+	const keyOf = (m: Listed) => `${box} ${m.guid}`;
+	const numberOf = (m: Listed) => `${box} ${m.folder} ${m.uid}`;
 	const known = new Set(
 		db
 			.select({ key: mailReport.key })
@@ -56,15 +60,19 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 			.all()
 			.map((r) => r.key)
 	);
-	const fresh = mails.filter((x) => x.size <= MAIL_MAX && !known.has(keyOf(x.folder, x.uid)));
+	const fresh = mails.filter(
+		(x) => x.size <= MAIL_MAX && !known.has(keyOf(x)) && !known.has(numberOf(x))
+	);
 	for (const { folder, uids } of batches(fresh)) {
 		const read = await via.call('mail.reports.read', { box, folder, uids }, OP);
 		for (const { uid, text } of read.mails) {
+			const mail = fresh.find((x) => x.folder === folder && x.uid === uid);
+			if (!mail) continue;
 			const r = reportIn(text, domain);
 			// a mail without one is noted too, so it is not opened again every night
 			db.insert(mailReport)
 				.values({
-					key: keyOf(folder, uid),
+					key: keyOf(mail),
 					domain,
 					org: r?.org ?? null,
 					endedAt: r?.endedAt ?? null,

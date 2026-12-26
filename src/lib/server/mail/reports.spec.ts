@@ -79,7 +79,12 @@ describe('a DMARC report', () => {
 
 describe('mail is asked for in pieces', () => {
 	it('of one folder that fit into one answer', () => {
-		const mail = (folder: string, uid: number, size: number) => ({ folder, uid, size });
+		const mail = (folder: string, uid: number, size: number) => ({
+			folder,
+			uid,
+			guid: `${folder}${uid}`,
+			size
+		});
 		expect(
 			batches([mail('a', 1, 250_000), mail('a', 2, 250_000), mail('b', 1, 10), mail('a', 3, 10)])
 		).toEqual([
@@ -98,11 +103,18 @@ describe('the reports of a domain', () => {
 		2: 'Subject: hello\n\nno report',
 		3: bare(zip('r.xml', XML))
 	};
-	const via = () => {
+	const via = (host = 'here') => {
 		const call = vi.fn((op: string, p: { uids: number[] }) =>
 			Promise.resolve(
 				op === 'mail.reports'
-					? { mails: [1, 2, 3].map((uid) => ({ folder: 'f', uid, size: 900 })) }
+					? {
+							mails: [1, 2, 3].map((uid) => ({
+								folder: 'f',
+								uid,
+								guid: `${uid}.${host}`,
+								size: 900
+							}))
+						}
 					: { mails: p.uids.map((uid) => ({ uid, text: texts[uid] })) }
 			)
 		);
@@ -159,5 +171,22 @@ describe('the reports of a domain', () => {
 		db.update(mailReport).set({ readAt: createdAt }).run();
 		await collectReports(db, { call: () => Promise.resolve({ mails: [] }) } as never);
 		expect(db.select().from(mailReport).all()).toEqual([]);
+	});
+
+	it('are read when a restored mailbox gives their numbers anew, and old notes still count', async () => {
+		await collectReports(db, via().agent);
+		const first = mailReports(null, db)[0].reports;
+		// the same folder and numbers, other mails
+		await collectReports(db, via('after-the-restore').agent);
+		expect(mailReports(null, db)[0].reports).toBe(first * 2);
+		// noted by the panel before it knew the names
+		db.delete(mailReport).run();
+		const old = { domain: 'x.test', rows: '[]', readAt: new Date().toISOString() };
+		const box = db.select().from(mailAccount).get()!.address;
+		db.insert(mailReport)
+			.values([1, 2, 3].map((uid) => ({ ...old, key: `${box} f ${uid}` })))
+			.run();
+		await collectReports(db, via().agent);
+		expect(db.select().from(mailReport).all()).toHaveLength(3);
 	});
 });

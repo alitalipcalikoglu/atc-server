@@ -17,7 +17,7 @@ export async function listReports(
 ): Promise<OpResult<'mail.reports'>> {
 	const query = ['mailbox', '*', 'HEADER', 'To', p.to, 'SAVEDSINCE', `${p.days}d`];
 	const out = await run([
-		...['doveadm', '-f', 'json', 'fetch', '-u', p.box, 'mailbox-guid uid size.physical'],
+		...['doveadm', '-f', 'json', 'fetch', '-u', p.box, 'mailbox-guid uid guid size.physical'],
 		...query
 	]);
 	return {
@@ -25,6 +25,7 @@ export async function listReports(
 			.map((r) => ({
 				folder: r['mailbox-guid'] ?? '',
 				uid: Number(r.uid),
+				guid: r.guid ?? '',
 				size: Number(r['size.physical'])
 			}))
 			.slice(-LISTED)

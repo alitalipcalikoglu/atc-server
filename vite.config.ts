@@ -29,6 +29,7 @@ export default defineConfig({
 	],
 	test: {
 		expect: { requireAssertions: true },
+		globalSetup: ['scripts/lib/test-tmp.mjs'],
 		projects: [
 			{
 				extends: './vite.config.ts',

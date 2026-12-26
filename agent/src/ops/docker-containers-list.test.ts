@@ -30,7 +30,8 @@ vi.mock('./docker-engine.ts', async (actual) => ({
 }));
 
 const { callOp } = await import('./op-call.ts');
-await import('./docker-containers.ts');
+
+const { stopContainer } = await import('./docker-containers.ts');
 const inspects = () => engine.asked.filter((p) => /^\/containers\/a+\d*\/json$/.test(p)).length;
 
 beforeEach(() => {
@@ -58,5 +59,32 @@ describe('the list of containers', () => {
 		const second = await callOp('docker.containers', { all: true, managed: false });
 		expect(second.containers[0]?.image).toBe('nginx:1');
 		expect(inspects()).toBe(0);
+	});
+});
+
+describe('a container that is stopped for good', () => {
+	const asked = (states: { Running: boolean; Restarting?: boolean }[], refuse = 0) => {
+		const calls: string[] = [];
+		const ask = ((method: string) => {
+			calls.push(method);
+			if (method === 'POST' && calls.filter((c) => c === 'POST').length <= refuse)
+				return Promise.reject(new Error('no answer'));
+			if (method === 'POST') return Promise.resolve({ status: 204, body: '' });
+			const State = states.length > 1 ? states.shift() : states[0];
+			return Promise.resolve({ status: 200, body: JSON.stringify({ State }) });
+		}) as unknown as NonNullable<Parameters<typeof stopContainer>[1]>;
+		return { calls, ask };
+	};
+	it('is looked at after the stop, which is repeated when its restart rule was faster', async () => {
+		const once = asked([{ Running: false }]);
+		await stopContainer('a', once.ask, 0);
+		expect(once.calls).toEqual(['POST', 'GET']);
+		const again = asked([{ Running: false, Restarting: true }, { Running: false }]);
+		await stopContainer('a', again.ask, 0);
+		expect(again.calls).toEqual(['POST', 'GET', 'POST', 'GET']);
+	});
+	it('is said not to be when it runs on or Docker refuses', async () => {
+		await expect(stopContainer('a', asked([{ Running: true }]).ask, 0)).rejects.toThrow('again');
+		await expect(stopContainer('a', asked([{ Running: false }], 3).ask, 0)).rejects.toThrow('no');
 	});
 });

@@ -30,6 +30,7 @@ import './restic.ts';
 import './runtime.ts';
 import './security.ts';
 import './services.ts';
+import './net-listener.ts';
 import './sqlite.ts';
 import './stats.ts';
 import './system.ts';

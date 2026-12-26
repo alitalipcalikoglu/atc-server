@@ -162,9 +162,10 @@ if (process.getuid?.() === 0 && process.env.INVOCATION_ID) {
 	watchServerMemory({
 		names: containerNames(),
 		stop: (t) =>
-			void stopContainer(t.id).catch((err: unknown) =>
-				log.error({ err, name: t.name }, 'a container that takes all memory could not be stopped')
-			),
+			stopContainer(t.id).catch((err: unknown) => {
+				log.error({ err, name: t.name }, 'a container that takes all memory could not be stopped');
+				throw err;
+			}),
 		onEnd: (e) => log.warn(e, 'the server ran out of memory: what took it was ended'),
 		onError: (err) => log.error({ err }, 'the memory of the server was not looked after')
 	});

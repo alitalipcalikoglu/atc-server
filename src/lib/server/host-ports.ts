@@ -1,6 +1,7 @@
 // Which host ports are taken: published by containers, reserved by hosted apps, or simply in use.
 import { connect, createServer } from 'node:net';
 import { allocatePort, listApps } from '#lib/server/apps.js';
+import type { Db } from '#lib/server/db/index.js';
 
 /** Whether something listens on a TCP port of this server. Privileged ports cannot be bound by the
  * panel account, so a refused bind falls back to a connection attempt. */
@@ -41,4 +42,32 @@ export async function busyPorts(taken: readonly number[]): Promise<number[]> {
 	}
 }
 
-export const appPorts = (): number[] => listApps().map((a) => a.port);
+/**
+ * Ports set aside for the stand-ins of deploys, by app: from the moment one is chosen, not from the
+ * moment something listens there. Two deploys at once were given the same (review 2026-12-26).
+ */
+const setAside = new Map<string, number>();
+export const setAsidePorts = (): { id: string; port: number }[] =>
+	[...setAside].map(([id, port]) => ({ id, port }));
+export const setAsideFor = (appId: string, port: number): void => void setAside.set(appId, port);
+export const releasePort = (appId: string): void => void setAside.delete(appId);
+
+/** A port no app, and nothing else on the server, uses; the app's until `releasePort`. */
+export async function reservePort(appId: string, db?: Db): Promise<number> {
+	const tried: number[] = [];
+	for (;;) {
+		const others = setAsidePorts().filter((p) => p.id !== appId);
+		const own = listApps(db).map((a) => a.port);
+		const port = allocatePort([...own, ...others.map((p) => p.port), ...tried]);
+		// before the look, which others do not wait for
+		setAsideFor(appId, port);
+		if (!(await portListening(port))) return port;
+		tried.push(port);
+	}
+}
+
+/** The ports of the apps, and those set aside for their stand-ins. */
+export const appPorts = (): number[] => [
+	...listApps().map((a) => a.port),
+	...setAsidePorts().map((p) => p.port)
+];

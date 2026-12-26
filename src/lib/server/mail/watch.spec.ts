@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
 import { openEvents } from '#lib/server/notify/events.js';
+import * as m from '#lib/paraglide/messages.js';
 import { changeMail } from './store.js';
 import { setSetting } from '#lib/server/settings.js';
 import { evaluateMailboxes, evaluateMailServer, evaluateSending, MAIL_BURST } from './watch.js';
@@ -41,6 +42,22 @@ describe('the watch on the mail server', () => {
 		changeMail({ enabled: false }, db);
 		evaluateMailServer('off', { db, now });
 		expect(open()).toEqual([]);
+	});
+
+	it('tells one that runs and does not work, and good news only once it works', () => {
+		evaluateMailServer('unhealthy', { db, now });
+		expect(open()).toEqual([]);
+		evaluateMailServer('unhealthy', { db, now });
+		expect(open()).toEqual(['mail.down:mail.a.test:critical']);
+		expect(openEvents(db)[0].title).toBe(m.event_mail_unhealthy({ host: 'mail.a.test' }));
+		// started again: not known to work yet
+		evaluateMailServer('starting', { db, now });
+		expect(open()).toHaveLength(1);
+		evaluateMailServer('running', { db, now });
+		expect(open()).toEqual([]);
+		// one that starts and falls over again and again
+		for (const s of ['stopped', 'starting', 'stopped'] as const) evaluateMailServer(s, { db, now });
+		expect(open()).toHaveLength(1);
 	});
 
 	it('tells a certificate that was not renewed in time', () => {

@@ -130,6 +130,7 @@ import {
 } from './restore-docker.js';
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
+import { listAccounts, listAliases, listDomains } from '#lib/server/mail/store.js';
 import { eq } from 'drizzle-orm';
 import { getSite } from './sites.js';
 import { rowHashes } from './undo-merge.js';
@@ -1440,6 +1441,41 @@ describe('the mail server', () => {
 		expect(mail.switched).toEqual([true]);
 	});
 
+	/** What was made on this server after the backup. */
+	const since = () => {
+		db.insert(mailDomain)
+			.values(['a.test', 'new.test'].map((domain) => ({ domain, createdAt: NOW })))
+			.run();
+		db.insert(mailAccount)
+			.values({ address: 'yeni@new.test', domain: 'new.test', passwordHash: 'h', createdAt: NOW })
+			.run();
+		db.insert(mailAlias)
+			.values({ source: 'x@a.test', domain: 'a.test', target: 'yeni@new.test', createdAt: NOW })
+			.run();
+		setSetting('mail_boxes_left', ['veli@b.test'], db);
+	};
+	const names = () => [
+		listDomains(db).map((d) => d.domain),
+		listAccounts(db).map((a) => a.address),
+		listAliases(db).map((a) => a.source)
+	];
+
+	it('is as it was at the backup: what was made since has no mail in it and goes', async () => {
+		since();
+		await place('docker', 'stack:atc-mail');
+		expect(names()).toEqual([['a.test', 'b.test'], ['ali@a.test', 'veli@b.test'], ['info@b.test']]);
+		expect(getSetting('mail_boxes_left', db)).toBeUndefined();
+	});
+
+	it('gives back what was made since when the restore fails', async () => {
+		since();
+		const before = names();
+		world.failUp = 1;
+		await expect(place('docker', 'stack:atc-mail')).rejects.toThrow();
+		expect(names()).toEqual(before);
+		expect(getSetting('mail_boxes_left', db)).toEqual(['veli@b.test']);
+	});
+
 	it('leaves no mailbox behind when it could not be started', async () => {
 		world.failUp = 1;
 		await expect(place('docker', 'stack:atc-mail')).rejects.toThrow();
@@ -2438,6 +2474,15 @@ describe('panel data', () => {
 		).toEqual(['info@b.test']);
 		// no mail server is set up here: the mailboxes wait for one
 		expect(getSetting('mail', db)).toBeUndefined();
+	});
+
+	it('leaves the sending service alone when the records of the backup have none', async () => {
+		mailOf(saved, OTHER_KEY);
+		setSetting('mail', { ...getSetting('mail', saved)!, relay: null }, saved);
+		const relay = { host: 'smtp.y.test', port: 587, user: 'u', passwordEnc: encryptSecret('p') };
+		setSetting('mail', { hostname: 'mx.here.test', enabled: false, cert: null, relay }, db);
+		await place('panel', 'mail');
+		expect(getSetting('mail', db)).toMatchObject({ hostname: 'mx.here.test', relay });
 	});
 
 	it('brings own store templates back with their sources', async () => {

@@ -421,3 +421,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 114 | Bellek bitince koruma | Belleği dolduran kapsayıcı ya da uygulama sunucu kilitlenmeden sonlandırılır ve bildirilir; panel, ajan, SSH, Caddy ve Docker'ın belleği korunur. Aynı yük canlıda koruma yokken kilitler, koruma varken kilitlemez. |
+
+## Faz 115 (2026-12-26, v1.68.3 incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 115 | Posta kayıtlarında eşzamanlılık, kesintisiz dağıtımın uç durumları, bellek korumasının sonucu | İncelemenin 16 maddesi kodla karşılaştırılır, doğru çıkanlar gerileme testiyle düzelir. Posta sunucusu gerçek motorda uçtan uca denenir (`e2e-real/mail-server.real.spec.ts`): SMTP, IMAP, imza, aktarma, spam, sertifika, rapor, kutu silme, yedekten dönme. |

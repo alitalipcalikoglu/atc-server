@@ -34,7 +34,7 @@ import { measureMail } from './measure.js';
 import { collectReports } from './reports.js';
 import { liftBan } from './watch.js';
 import { mailWorkRunning } from './service.js';
-import { getMail, listAccounts, listAliases, listDomains } from './store.js';
+import { boxesLeft, getMail, listAccounts, listAliases, listDomains } from './store.js';
 
 const AREA = 'mail';
 const name = z.string().trim().toLowerCase().max(254);
@@ -115,6 +115,7 @@ export async function mailAccountAddAction(event: RequestEvent): Promise<Outcome
 	const address = `${data.name}@${data.domain}`;
 	const quota = readQuota(data);
 	const errors = { ...newAddress(address), ...passwordError(data.password), ...quota.errors };
+	if (boxesLeft().includes(address)) errors.name = m.mail_error_address_removing({ address });
 	return (
 		badFields(kind, errors) ??
 		guarded(event, AREA, kind, address, () =>

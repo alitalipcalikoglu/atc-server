@@ -6,12 +6,24 @@ const FOLDER = '1005a51d7cc82e6bbb060000ef3f8157';
 describe('the mail with reports', () => {
 	it('is looked for in every folder of the mailbox by the address it was sent to', async () => {
 		const run = vi.fn(() =>
-			Promise.resolve(`[{"mailbox-guid":"${FOLDER}","uid":"7","size.physical":"1556"}]`)
+			Promise.resolve(
+				`[{"mailbox-guid":"${FOLDER}","uid":"7","guid":"17.M1P2.host","size.physical":"1556"}]`
+			)
 		);
 		const p = { box: 'a@x.test', to: 'mailreports@x.test', days: 30 };
-		expect(await listReports(p, run)).toEqual({ mails: [{ folder: FOLDER, uid: 7, size: 1556 }] });
+		expect(await listReports(p, run)).toEqual({
+			mails: [{ folder: FOLDER, uid: 7, guid: '17.M1P2.host', size: 1556 }]
+		});
 		expect(run).toHaveBeenCalledWith([
-			...['doveadm', '-f', 'json', 'fetch', '-u', 'a@x.test', 'mailbox-guid uid size.physical'],
+			...[
+				'doveadm',
+				'-f',
+				'json',
+				'fetch',
+				'-u',
+				'a@x.test',
+				'mailbox-guid uid guid size.physical'
+			],
 			...['mailbox', '*', 'HEADER', 'To', 'mailreports@x.test', 'SAVEDSINCE', '30d']
 		]);
 	});

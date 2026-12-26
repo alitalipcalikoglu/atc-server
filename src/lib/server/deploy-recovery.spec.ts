@@ -6,6 +6,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from './agent/client.js';
 import { appInput, createApp, getApp, setCurrentRelease, type AppRow } from './apps.js';
 import { resetJobs, startJob } from './jobs.js';
+import { routeApp } from './standby.js';
 import {
 	deployEnded,
 	deployLeftUnfinished,
@@ -266,5 +267,20 @@ describe('deploys cut by a stop of the panel', () => {
 			wasRunning: false,
 			state: 'waiting'
 		});
+	});
+
+	it('takes the stand-in of the cut deploy away, not one the visitors were left with', async () => {
+		const removed = async () => {
+			cut(`${row.dir}/releases/new`, false);
+			noteCutDeploys(db, now);
+			db.update(deploy).set({ status: 'failed' }).run();
+			const a = agentWith(up);
+			await tendRecoveries(deps(a.agent));
+			return a.calls.filter((c) => JSON.stringify(c.params).includes(':atc-standby')).length > 0;
+		};
+		expect(await removed()).toBe(true);
+		await routeApp(row.id, 3999, () => Promise.resolve());
+		expect(await removed()).toBe(false);
+		await routeApp(row.id, null, () => Promise.resolve());
 	});
 });

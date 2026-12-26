@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
-import { stack } from '#lib/server/db/schema.js';
+import { mailAccount, mailDomain, stack } from '#lib/server/db/schema.js';
+import { setSetting } from '#lib/server/settings.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { resetJobs, settled } from '#lib/server/jobs.js';
 import { composeDangers } from '#lib/shared/compose-risk.js';
@@ -45,6 +46,8 @@ import {
 import {
 	addAccount,
 	addDomain,
+	filesRefresh,
+	finishRemovals,
 	refreshMail,
 	removeAccount,
 	removeAlias,
@@ -55,7 +58,9 @@ import {
 	setRelay
 } from './edit.js';
 import {
+	boxesLeft,
 	changeMail,
+	changeMailRows,
 	countAccounts,
 	getMail,
 	listAccounts,
@@ -111,6 +116,7 @@ beforeEach(() => {
 	state.db = createDb(':memory:');
 	runMigrations(state.db);
 	state.applied = [];
+	Object.assign(filesRefresh, { done: false, job: null, fails: 0, notBefore: 0 });
 	Object.assign(certWait, { ms: 20, everyMs: 5 });
 	Object.assign(stackWatch, { ms: 1, healthMs: 1, everyMs: 1 });
 });
@@ -257,6 +263,30 @@ describe('setting up, switching and removing', () => {
 		expect(state.db!.select().from(stack).all()).toEqual([]);
 	});
 
+	it('sets up one server for two set-ups at once; the refused one takes nothing back', async () => {
+		const a = agentOf();
+		const other = {
+			hostname: 'mx.other.test',
+			first: { address: 'z@other.test', password: PASSWORD }
+		};
+		const [one, two] = await Promise.allSettled([
+			installMail(input, state.db!, a.via),
+			installMail(other, state.db!, a.via)
+		]);
+		expect(two.status).toBe('rejected');
+		expect(one.status === 'fulfilled' && (await done(one.value))).toBe('ok');
+		expect(getMail(state.db!)?.hostname).toBe('mail.example.test');
+		expect(listAccounts(state.db!).map((x) => x.address)).toEqual(['a@example.test']);
+	});
+
+	it('keeps the domains of an earlier server, with their keys, when a new one is refused', async () => {
+		const a = agentOf({ fail: (_op, p: { verb?: string }) => p.verb === 'config' });
+		const kept = { domain: 'old.test', dkimKeyEnc: 'v1:kept', createdAt: '2026-01-01' };
+		state.db!.insert(mailDomain).values(kept).run();
+		await expect(installMail(input, state.db!, a.via)).rejects.toThrow();
+		expect(listDomains(state.db!)).toMatchObject([kept]);
+	});
+
 	it('takes the container away when switched off, and brings it back', async () => {
 		const a = agentOf();
 		await done(await installMail(input, state.db!, a.via));
@@ -322,6 +352,31 @@ describe('the way out', () => {
 		expect(a.verbs().filter((v) => v === 'up')).toHaveLength(2);
 		expect(getMail(state.db!)?.started).toBe(runStamp(state.db!));
 		expect(await refreshMail(state.db!, a.via)).toEqual({});
+	});
+});
+
+describe('the files after a start of the panel', () => {
+	it('are tried again when the job failed, ever more seldom, until it ends well', async () => {
+		let refuse = false;
+		const a = agentOf({ fail: (_op, p: { verb?: string }) => refuse && p.verb === 'up' });
+		await settled((await installMail(input, state.db!, a.via)).id, 5000);
+		changeMail({ started: 'an earlier one' }, state.db!);
+		refuse = true;
+		const hour = 3_600_000;
+		const at = async (h: number) => {
+			const { jobId } = await refreshMail(state.db!, a.via, h * hour);
+			if (jobId) await settled(jobId, 5000);
+			return jobId !== undefined;
+		};
+		const tried: number[] = [];
+		for (let h = 1; h <= 20; h++) if (await at(h)) tried.push(h);
+		expect(tried).toEqual([1, 2, 6, 19]);
+		refuse = false;
+		expect(await at(43)).toBe(false);
+		expect(await at(44)).toBe(true);
+		expect(getMail(state.db!)?.started).toBe(runStamp(state.db!));
+		expect([await at(45), await at(46)]).toEqual([false, false]);
+		expect(filesRefresh.done).toBe(true);
 	});
 });
 
@@ -445,6 +500,86 @@ describe('domains, mailboxes and aliases', () => {
 		);
 		expect(deleted(a)).toEqual([]);
 		expect(listAccounts(state.db!)).toHaveLength(1);
+	});
+
+	it('gives an address out again only when its old mail is gone, over a restart too', async () => {
+		let refuse = true;
+		const a = agentOf({
+			answer: { ...volumes, ...same },
+			fail: (op) => refuse && op === 'fs.delete'
+		});
+		await setUp(a);
+		const b = { address: 'b@example.test', password: PASSWORD, quotaMb: null };
+		await addAccount(b, state.db!, a.via);
+		expect((await removeAccount(b.address, state.db!, a.via)).warning).toBeDefined();
+		expect(boxesLeft(state.db!)).toEqual([b.address]);
+		await expect(addAccount(b, state.db!, a.via)).rejects.toThrow(b.address);
+		await finishRemovals(state.db!, a.via);
+		expect(boxesLeft(state.db!)).toEqual([b.address]);
+		refuse = false;
+		await finishRemovals(state.db!, a.via);
+		expect(boxesLeft(state.db!)).toEqual([]);
+		await addAccount(b, state.db!, a.via);
+		expect(listAccounts(state.db!)).toHaveLength(2);
+	});
+
+	it('does not delete the mail of a mailbox a restore brought back meanwhile', async () => {
+		const a = agentOf({ answer: { ...volumes, ...same } });
+		await setUp(a);
+		setSetting('mail_boxes_left', ['a@example.test'], state.db!);
+		await finishRemovals(state.db!, a.via);
+		expect(deleted(a)).toEqual([]);
+		expect(boxesLeft(state.db!)).toEqual([]);
+	});
+
+	it('keeps the last mailbox when two are removed at once', async () => {
+		const a = agentOf({ answer: { ...volumes, ...same } });
+		await setUp(a);
+		await addAccount(
+			{ address: 'b@example.test', password: PASSWORD, quotaMb: null },
+			state.db!,
+			a.via
+		);
+		const both = await Promise.allSettled(
+			['a@example.test', 'b@example.test'].map((x) => removeAccount(x, state.db!, a.via))
+		);
+		expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+		expect(listAccounts(state.db!)).toHaveLength(1);
+		expect(boxesLeft(state.db!)).toEqual([]);
+	});
+
+	it('gives two askers at once the same key of a new domain', async () => {
+		state.db!.insert(mailDomain).values({ domain: 'k.test', createdAt: '2026-01-01' }).run();
+		const [one, two] = await Promise.all([mailRows(state.db!), mailRows(state.db!)]);
+		expect(one.domains[0].dkimKey).toBe(two.domains[0].dkimKey);
+	});
+
+	it('takes back its own change and leaves what others wrote meanwhile', async () => {
+		const a = agentOf();
+		await setUp(a);
+		const at = '2026-01-01T00:00:00.000Z';
+		const putBack = changeMailRows(state.db!, () => {
+			state.db!.insert(mailDomain).values({ domain: 'mine.test', createdAt: at }).run();
+			state.db!.update(mailAccount).set({ quotaMb: 5 }).run();
+		});
+		// a key made for it, a mailbox of a restore, a password changed since
+		await mailRows(state.db!);
+		const key = listDomains(state.db!).find((d) => d.domain === 'example.test')!.dkimKeyEnc;
+		state
+			.db!.insert(mailAccount)
+			.values({
+				address: 'r@example.test',
+				domain: 'example.test',
+				passwordHash: 'h',
+				createdAt: at
+			})
+			.run();
+		putBack();
+		expect(listDomains(state.db!)).toMatchObject([{ domain: 'example.test', dkimKeyEnc: key }]);
+		expect(listAccounts(state.db!).map((x) => [x.address, x.quotaMb])).toEqual([
+			['r@example.test', null],
+			['a@example.test', null]
+		]);
 	});
 
 	it('starts again only when the domain of its notices goes', async () => {

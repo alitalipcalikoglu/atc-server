@@ -35,30 +35,33 @@ export async function liftBan(address: string, via: AgentLike = agent): Promise<
 }
 
 type Deps = { db?: Db; now?: () => Date };
-let stoppedLooks = 0;
+let badLooks = 0;
 
 /** `state`: null while the mail server is being changed or Docker does not answer. */
 export function evaluateMailServer(state: MailState | null, deps: Deps = {}): void {
 	const s = getMail(deps.db ?? getDb());
-	if (!s?.enabled) stoppedLooks = 0;
 	if (s?.enabled && (state === null || state === 'unknown')) return;
-	stoppedLooks = s?.enabled && state === 'stopped' ? stoppedLooks + 1 : 0;
+	const bad = s?.enabled && (state === 'stopped' || state === 'unhealthy');
+	const up = !s?.enabled || state === 'running';
+	// one that is starting says neither: what stopped again and again was never seen twice in a row
+	if (bad) badLooks++;
+	else if (up) badLooks = 0;
 	const host = s?.hostname ?? '';
 	// one look may fall into a restart
-	const down = stoppedLooks >= 2 ? [host] : [];
-	if (down.length)
+	if (bad && badLooks >= 2)
 		fire(
 			'mail.down',
 			host,
 			{
 				severity: 'critical',
-				title: say('mail_down', { host }),
-				body: say('mail_down_body'),
+				title: say(state === 'stopped' ? 'mail_down' : 'mail_unhealthy', { host }),
+				body: say(state === 'stopped' ? 'mail_down_body' : 'mail_unhealthy_body'),
 				data: { host }
 			},
 			deps
 		);
-	resolveMissing('mail.down', down, (k) => say('mail_up', { host: k }), deps);
+	// over only when it works: a container that is there again and answers nobody is no good news
+	if (up) resolveMissing('mail.down', [], (k) => say('mail_up', { host: k }), deps);
 
 	const now = (deps.now ?? (() => new Date()))().getTime();
 	const days = s?.cert ? Math.floor((Date.parse(s.cert.notAfter) - now) / 86_400_000) : Infinity;

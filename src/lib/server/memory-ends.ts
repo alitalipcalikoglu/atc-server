@@ -9,6 +9,13 @@ import type { OpResult } from '#lib/shared/agent/ops.js';
 
 type End = NonNullable<OpResult<'agent.ping'>['memoryEnds']>[number];
 
+const bodyOf = (e: End) =>
+	e.stopped
+		? 'memory_ended_stopped'
+		: e.stopFailed
+			? 'memory_ended_not_stopped'
+			: 'memory_ended_body';
+
 /** Tells the ends that are newer than the last one told; returns their names. */
 export function tellMemoryEnds(ends: readonly End[], db: Db = getDb()): string[] {
 	const told = getSetting('memory_ends_told', db) ?? '';
@@ -20,7 +27,7 @@ export function tellMemoryEnds(ends: readonly End[], db: Db = getDb()): string[]
 				key: e.name,
 				severity: 'critical',
 				title: say('memory_ended', { name: e.name }),
-				body: say(e.stopped ? 'memory_ended_stopped' : 'memory_ended_body', {
+				body: say(bodyOf(e), {
 					free: formatBytes(e.freeBytes),
 					used: formatBytes(e.bytes)
 				})

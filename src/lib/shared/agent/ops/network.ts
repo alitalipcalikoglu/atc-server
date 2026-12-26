@@ -4,6 +4,11 @@ import { nonNeg, ipAddress, fail2banConfig } from './schemas.ts';
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
 
 export const networkOps = {
+	/** The accounts whose programs listen on a TCP port of this server. */
+	'net.listener': {
+		params: z.object({ port: z.number().int().min(1).max(65535) }).strict(),
+		result: z.object({ users: z.array(z.string()) })
+	},
 	// ---- disk limits (user quota) ---------------------------------------------------------
 	'quota.status': {
 		// The file system holding /srv/apps: `on` enforces limits; `off` can be switched on with

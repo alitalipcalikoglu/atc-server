@@ -24,3 +24,16 @@ Değerler geçerli isteklerin p95 süresidir (ms), turlar sırayla yazılmışt�
 Boştaki bellek, ölçüm süresindeki en yüksek değerdir. 1.62.0'dan beri panel, veritabanının yedek alanını açılıştan sonraki ilk beş dakika içinde ayrı bir iş parçacığında yeniler; biten iş parçacığı sürecin belleğinde yaklaşık 15 saniye 5–8 MB, sonrasında yaklaşık 1,5 MB bırakır (2026-12-23'te ölçüldü). 1.62.0 satırındaki 65 MB bu anlık tepeyi içerir; kalıcı fark 1,5 MB kadardır ve giderilmesi planlıdır.
 
 Yalnızca aynı koşunun satırları birbiriyle karşılaştırılır. Yeni bir karşılaştırma: `gh workflow run perf-compare.yml -f versions="1.58.0 1.59.0" -f rounds=3`; sonucu bu tabloya eklenir.
+
+## Dolu bir sunucuda anlık ölçüm
+
+Yukarıdaki tablo 1.62.0'da durur: aynı makinede iki sürümü karşılaştıran uzun koşu ertelenmiştir, bu yüzden sonraki sürümlerin hız farkı **ölçülmemiştir**. Aşağıdaki değerler bir karşılaştırma değildir; 1.68.4'ün 43 kapsayıcı ve 6 Node uygulaması çalışan deneme sunucusundaki (Ubuntu 26.04, arm64, 4 çekirdek, 8 GB, 2026-12-26) tüketimidir. Saniyede bir örnek alınmıştır; bellek süreçlerin kendi belleğidir (dosya önbelleği sayılmaz). Panel, ajan ve posta işlemcisi tek çekirdeğin, sunucununki dört çekirdeğin yüzdesidir.
+
+| Ne | Boşta (60 sn) işlemci, ort. / en yüksek | Boşta bellek, ort. / en yüksek | Kesintisiz dağıtımda (75 sn) işlemci, ort. / en yüksek | Dağıtımda bellek, ort. / en yüksek |
+| --- | --- | --- | --- | --- |
+| Panel | %0,5 / %8,4 | 74 / 80 MB | %0,8 / %11,5 | 94 / 95 MB |
+| Ajan | %1,1 / %10,3 | 116 / 125 MB | %1,1 / %12,6 | 120 / 121 MB |
+| Posta sunucusu kapsayıcısı | %1,4 / %17,6 | 161 / 161 MB | %1,5 / %18,1 | 162 / 162 MB |
+| Bütün sunucu | %1,7 / %7,3 | – | %2,8 / %17,2 | boş bellek 2165 MB'tan en az 1747 MB'a indi |
+
+Dağıtılan uygulama küçük bir SvelteKit sitesidir (derleme 2 saniye). Boş bellekteki 418 MB'lık iniş derlemeyi ve kısa süre birlikte çalışan iki kopyayı içerir; ikisi de ajanın dışında, kendi gruplarında çalışır. Dağıtım boyunca siteye giden 352 isteğin hepsi yanıt aldı.

@@ -101,6 +101,8 @@ import {
 	noteCutDeploys,
 	tendRecoveries
 } from '#lib/server/deploy-recovery.js';
+import { resumeStandbys, standbyPort } from '#lib/server/standby.js';
+import { tendStandbys } from '#lib/server/standby-tend.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
@@ -128,11 +130,14 @@ if (!building && !preflight) {
 	startSampler();
 	closeInterruptedRuns();
 	noteCutDeploys();
+	const kept = resumeStandbys();
+	if (kept) log.warn({ apps: kept }, 'deploy: visitors stay with the stand-ins of these apps');
 	deployHooks.finished.push((target, _name, outcome, id) => {
 		if (outcome.status === 'ok') void purgeAfterDeploy(target, id);
 		if (target !== 'app') return;
 		deployEnded(id, outcome);
 		deployLeftUnfinished(id, outcome);
+		if (standbyPort(id) !== undefined) void tendStandbys();
 	});
 	const ended = sessionsFollowScheme(config.SESSION_SECURE);
 	if (ended) log.info({ ended }, 'the panel moved to HTTPS: sessions of plain http ended');
@@ -251,6 +256,7 @@ if (!building && !preflight) {
 			} catch (err) {
 				log.warn({ err }, 'store: cut updates not put back');
 			}
+			void tendStandbys();
 			void tendRecoveries().catch((err: unknown) =>
 				log.error({ err }, 'deploy: interrupted deploys not recovered')
 			);
