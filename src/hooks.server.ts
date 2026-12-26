@@ -104,6 +104,7 @@ import {
 import { setAsidePorts } from '#lib/server/host-ports.js';
 import { resumeStandbys } from '#lib/server/standby.js';
 import { tendStandbys } from '#lib/server/standby-tend.js';
+import { agentAnswers } from '#lib/server/agent/answers.js';
 import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
 import '#lib/server/deploy-hooks.js';
@@ -144,7 +145,10 @@ if (!building && !preflight) {
 	if (ended) log.info({ ended }, 'the panel moved to HTTPS: sessions of plain http ended');
 	interruptOnBoot();
 	setJobStore(dbJobStore());
-	resumeQueueOnBoot();
+	const agentUp = agentAnswers();
+	void agentUp
+		.then(() => resumeQueueOnBoot())
+		.catch((err: unknown) => log.error({ err }, 'the queued work was not started again'));
 	registerSchedules();
 	void ensureDefaultRepoOnBoot();
 	startNotifications();
@@ -183,57 +187,76 @@ if (!building && !preflight) {
 			);
 			// after a restore or a move the agent's copy of the logins is another server's or missing
 			void applyCaddyOnBoot(() => syncRegistries(), undefined, 'image registry accounts');
-			void endInterruptedPause().catch((err: unknown) =>
-				log.error({ err }, 'backup: stopped apps not started again')
-			);
-			void endInterruptedStarts().catch((err: unknown) =>
-				log.error({ err }, 'backup: databases started for their dump not stopped')
-			);
-			void sweepRestoreFolders().then(
-				(r) =>
-					r.removed.length + r.adopted.length > 0 && log.warn(r, 'opened backups put in order'),
-				(err: unknown) => log.warn({ err }, 'opened backups not looked at')
-			);
-			void endInterruptedPersists().then(
-				(apps) =>
-					apps.length > 0 && log.warn({ apps }, 'apps stopped for a kept path started again'),
-				(err: unknown) => log.error({ err }, 'apps stopped for a kept path not started again')
-			);
+			void agentUp
+				.then(() => endInterruptedPause())
+				.catch((err: unknown) => log.error({ err }, 'backup: stopped apps not started again'));
+			void agentUp
+				.then(() => endInterruptedStarts())
+				.catch((err: unknown) =>
+					log.error({ err }, 'backup: databases started for their dump not stopped')
+				);
+			void agentUp
+				.then(() => sweepRestoreFolders())
+				.then(
+					(r) =>
+						r.removed.length + r.adopted.length > 0 && log.warn(r, 'opened backups put in order'),
+					(err: unknown) => log.warn({ err }, 'opened backups not looked at')
+				);
+			void agentUp
+				.then(() => endInterruptedPersists())
+				.then(
+					(apps) =>
+						apps.length > 0 && log.warn({ apps }, 'apps stopped for a kept path started again'),
+					(err: unknown) => log.error({ err }, 'apps stopped for a kept path not started again')
+				);
 			// files of sites whose delete was cut: no delete of before this start is still going
-			void sweepSiteLeftovers().then(
-				(r) => r.removed.length + r.failed.length > 0 && log.warn(r, 'files of deleted sites'),
-				(err: unknown) => log.warn({ err }, 'files of deleted sites not looked at')
-			);
+			void agentUp
+				.then(() => sweepSiteLeftovers())
+				.then(
+					(r) => r.removed.length + r.failed.length > 0 && log.warn(r, 'files of deleted sites'),
+					(err: unknown) => log.warn({ err }, 'files of deleted sites not looked at')
+				);
 			// archives uploaded for a deploy that never began: no job of before this start is left
-			void sweepDeployUploads().then(
-				(n) => n > 0 && log.warn({ files: n }, 'deploy archives nothing waits for removed'),
-				(err: unknown) => log.warn({ err }, 'deploy archives not swept')
-			);
+			void agentUp
+				.then(() => sweepDeployUploads())
+				.then(
+					(n) => n > 0 && log.warn({ files: n }, 'deploy archives nothing waits for removed'),
+					(err: unknown) => log.warn({ err }, 'deploy archives not swept')
+				);
 			// half dumps and whole copies of SQLite files of a backup the panel ended in
-			void sweepBackupLeftovers().then(
-				(gone) => gone.length > 0 && log.warn({ gone }, 'backup: leftovers of a cut run removed'),
-				(err: unknown) => log.warn({ err }, 'backup: leftovers of a cut run not removed')
-			);
+			void agentUp
+				.then(() => sweepBackupLeftovers())
+				.then(
+					(gone) => gone.length > 0 && log.warn({ gone }, 'backup: leftovers of a cut run removed'),
+					(err: unknown) => log.warn({ err }, 'backup: leftovers of a cut run not removed')
+				);
 			// a database of before 1.33.1 may have its data in another volume than its record names
-			void syncDataVolumes().then(
-				(n) => n > 0 && log.warn({ databases: n }, 'databases: records now name their volume'),
-				(err: unknown) => log.warn({ err }, 'databases: the volumes could not be read')
-			);
+			void agentUp
+				.then(() => syncDataVolumes())
+				.then(
+					(n) => n > 0 && log.warn({ databases: n }, 'databases: records now name their volume'),
+					(err: unknown) => log.warn({ err }, 'databases: the volumes could not be read')
+				);
 			// the copy a restore of a key/value store was loading when the panel ended
-			void sweepRdbRestores().then(
-				(n) => n > 0 && log.warn({ copies: n }, 'databases: copies of a cut restore removed'),
-				(err: unknown) => log.warn({ err }, 'databases: copies of a cut restore not removed')
-			);
-			void recoverSwaps(undefined, {
-				finishUpgrade,
-				answers: (name) => answers({ containerName: name }),
-				// the record still names the old volume and image: the version change never finished
-				rebuild: async (u) => {
-					const row = getDatabase(u.database);
-					if (!row) throw new Error(`database ${u.database} has no record`);
-					await untilDone(() => rebuildDatabase(row));
-				}
-			})
+			void agentUp
+				.then(() => sweepRdbRestores())
+				.then(
+					(n) => n > 0 && log.warn({ copies: n }, 'databases: copies of a cut restore removed'),
+					(err: unknown) => log.warn({ err }, 'databases: copies of a cut restore not removed')
+				);
+			void agentUp
+				.then(() =>
+					recoverSwaps(undefined, {
+						finishUpgrade,
+						answers: (name) => answers({ containerName: name }),
+						// the record still names the old volume and image: the version change never finished
+						rebuild: async (u) => {
+							const row = getDatabase(u.database);
+							if (!row) throw new Error(`database ${u.database} has no record`);
+							await untilDone(() => rebuildDatabase(row));
+						}
+					})
+				)
 				.catch((err: unknown) =>
 					log.warn({ err }, 'docker: interrupted container replacements not checked')
 				)

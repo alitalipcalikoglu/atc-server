@@ -7,7 +7,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AUTO_DEPLOY_ACTOR } from '#lib/apps.js';
-import { appSource, getApp, lastOkCommit, type AppSource } from '#lib/server/apps.js';
+import { appSource, getApp, liveCommit, type AppSource } from '#lib/server/apps.js';
 import { audit } from '#lib/server/audit.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -401,7 +401,7 @@ export function receiveHook(
 		return { status: 202, body: { result: 'ignored', branch: event.branch } };
 	}
 	const jobKind = deployJobKind(kind, row.targetId);
-	if (!runningJob(jobKind) && lastOkCommit(row.targetId, kind, db) === event.commit) {
+	if (!runningJob(jobKind) && liveCommit(row.targetId, kind, db) === event.commit) {
 		record(row.id, 'skipped', event.commit, db);
 		return { status: 202, body: { result: 'skipped', reason: 'already deployed' } };
 	}

@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryPause } from './retry.js';
+import { eq } from 'drizzle-orm';
+import { ENV_KEYS_VAR } from './env-file.js';
 import { forgetStandby, keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
 import { appTurnLater, inAppTurn } from './app-turn.js';
 import { tendStandbys } from './standby-tend.js';
@@ -148,6 +150,30 @@ const upAfterStarts = (calls: { op: string }[], n: number) =>
 			: downFetch(...a)) as typeof fetch;
 
 describe('deploy helpers', () => {
+	// audit 2026-12-26: "&&" and what follows went to the build as arguments, and the step was green
+	it('runs a step that only a shell understands in one', () => {
+		const argv = (command: string) => {
+			const [s] = recipeToSteps([{ name: 's', command, timeoutMs: 1000 }], '/r');
+			return [s.cmd, ...s.args];
+		};
+		for (const line of [
+			'npm run build && npm run seed',
+			'NODE_ENV=test npm run build',
+			'cat a > b',
+			'node x.js | tee log',
+			'npm run build -- --base "$BASE"',
+			'echo `date`'
+		])
+			expect(argv(line)).toEqual(['bash', '-c', line]);
+		for (const line of [
+			'node build.js "a && b"',
+			"node -e 'x; $y'",
+			'node a\\&b --price 5$ --x=y',
+			'npx prisma migrate deploy'
+		])
+			expect(argv(line)[0]).not.toBe('bash');
+	});
+
 	it('splits command lines like a shell', () => {
 		expect(splitArgs(`npm run build -- --flag "two words" 'single' esc\\ aped`)).toEqual([
 			'npm',
@@ -1268,6 +1294,13 @@ describe('runDeploy', () => {
 		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
 		expect(start.replace).toBe(true);
 		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
+		// audit 2026-12-26: a variable that was deleted came back out of the file of the release
+		const wrote = calls.find((c) => JSON.stringify(c.params).includes(ENV_KEYS_VAR))!;
+		expect(calls.indexOf(wrote)).toBeLessThan(calls.findIndex((c) => c.op === 'pm2.start'));
+		expect(wrote.params).toMatchObject({
+			env: { [ENV_KEYS_VAR]: 'A,B' },
+			steps: [{ cwd: '/srv/apps/shop/releases/r1' }]
+		});
 	});
 });
 
@@ -1294,13 +1327,14 @@ describe('a deploy without a gap', () => {
 				order.push('delete release');
 			return call(op, p, o);
 		}) as typeof agent.call;
-		const run = (over: Record<string, unknown> = {}) =>
+		const run = (over: Record<string, unknown> = {}, signal?: AbortSignal) =>
 			runDeploy(
 				getApp('shop', db)!,
 				{
 					kind: 'archive',
 					actor: 'admin',
 					archivePath: '/srv/apps/shop/uploads/a.zip',
+					signal,
 					emit: (l) => lines.push(l)
 				},
 				{
@@ -1396,6 +1430,64 @@ describe('a deploy without a gap', () => {
 			]);
 		}
 	);
+
+	// audit 2026-12-26: "stop" in the last check left the note that the app works on its own port,
+	// from the release that goes: the visitors were sent to a port the previous one is dead on
+	it('keeps the visitors with the stand-in when a stop is followed by a dead previous release', async () => {
+		const { db, order, run } = setup();
+		const port = getApp('shop', db)!.port;
+		const stop = new AbortController();
+		let own = 0;
+		const answers = byPort({
+			3999: okFetch,
+			[port]: (...a: Parameters<typeof fetch>) => {
+				if (own++ > 0) return downFetch(...a);
+				stop.abort();
+				return okFetch(...a);
+			}
+		});
+		const out = await run({ fetch: answers }, stop.signal);
+		expect(out.error).toContain('stopped by the user');
+		expect(order).not.toContain('route own');
+		expect(standbyPort('shop')).toBe(3999);
+	}, 20_000);
+
+	// audit 2026-12-26
+	it('asks the health path that is saved when it starts, not when the build began', async () => {
+		const { db, agent, run } = setup('/wrong');
+		const asked: string[] = [];
+		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
+		agent.call = ((op: string, ...a: unknown[]) => {
+			if (op === 'fs.extract')
+				db.update(app).set({ healthPath: '/right' }).where(eq(app.id, 'shop')).run();
+			return call(op, ...a);
+		}) as typeof agent.call;
+		const f = ((url: string | URL) => {
+			asked.push(new URL(url).pathname);
+			return Promise.resolve(new Response('', { status: 200 }));
+		}) as typeof fetch;
+		expect((await run({ fetch: f })).status).toBe('ok');
+		expect([...new Set(asked)]).toEqual(['/right']);
+	});
+
+	// audit 2026-12-26: "start after deploy" off, five deploys later its folder was gone
+	it('keeps the release the app still runs from when a deploy does not start it', async () => {
+		const { db, agent, calls, run } = setup();
+		db.update(app).set({ startAfterDeploy: false }).where(eq(app.id, 'shop')).run();
+		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
+		agent.call = ((op: string, p: { paths?: string[] }, o: unknown) => {
+			if (op === 'pm2.list')
+				return Promise.resolve({ processes: [{ name: 'app-shop', status: 'online', pid: 77 }] });
+			if (op === 'fs.realpath')
+				return Promise.resolve({
+					paths: p.paths!.map((x) => x.replace('/proc/77/cwd', '/srv/apps/shop/releases/r1/web'))
+				});
+			return call(op, p, o);
+		}) as typeof agent.call;
+		expect((await run()).status).toBe('ok');
+		const last = calls.filter((c) => c.op === 'job.runSteps').at(-1)!;
+		expect(JSON.stringify(last.params)).toContain("'releases/r1/'");
+	});
 
 	it('goes on in place without a health check, and when Caddy does not take the change', async () => {
 		const bare = setup(null);

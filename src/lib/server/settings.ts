@@ -116,6 +116,8 @@ export const settingSchemas = {
 	runtime_newer: z.record(z.string().max(40), z.string().max(40)),
 	/** Apps a "keep this path" stopped and still owes a start (release-writes.ts). */
 	persist_restart: z.array(z.string().max(80)).max(1000),
+	/** Paths being moved under shared/ (release-writes.ts), by app: a move the panel ended in goes on. */
+	persist_moves: z.record(z.string().max(80), z.string().max(200)),
 	/** Deleted sites whose files may still be on the disk (site-leftovers.ts). */
 	site_leftovers: z.object({ ids: z.array(z.string().max(80)).max(2000).default([]) }),
 	/** How the panel's own address redirects (Sites › Panel address); absent: HTTPS on, no twin. */

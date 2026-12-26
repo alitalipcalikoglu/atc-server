@@ -43,7 +43,7 @@ import {
 	appRecipe,
 	appSharedPaths,
 	appSource,
-	lastOkCommit,
+	liveCommit,
 	lastStartedWith,
 	listDeploySummaries,
 	currentRoot,
@@ -181,7 +181,7 @@ export const load: PageServerLoad = async (event) => {
 		recovery: recoveryView(row.id),
 		health: healthNote(row),
 		startedWith: tab === 'deploy' ? lastStartedWith(row.id) : null,
-		lastCommit: tab === 'deploy' ? lastOkCommit(row.id, 'app') : null,
+		lastCommit: tab === 'deploy' ? liveCommit(row.id, 'app') : null,
 		hook: tab === 'deploy' ? hookView('app', row.id, event.url.origin) : null,
 		releases:
 			tab === 'releases'

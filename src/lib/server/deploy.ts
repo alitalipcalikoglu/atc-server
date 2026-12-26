@@ -1,7 +1,7 @@
 // Deploy pipeline for hosted apps: fetch the source into a new release directory (as the app user),
 // run the recipe, switch the `current` symlink, (re)start pm2, check health and roll back when it
 // fails. Every server action goes through the agent; `deps` can be swapped in tests.
-import { pm2Name } from '#lib/server/app-names.js';
+import { ownsProcess, pm2Name } from '#lib/server/app-names.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/room.js';
 import { getMaintenance } from '#lib/server/maintenance-settings.js';
@@ -14,7 +14,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { app, deploy } from '#lib/server/db/schema.js';
 import { log as logger } from '#lib/server/log.js';
-import { splitArgs } from '#lib/server/argv.js';
+import { needsShell, splitArgs } from '#lib/server/argv.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { withoutPm2Names } from '#lib/shared/pm2-env.js';
 import { answersOnce, releaseChecks } from '#lib/server/deploy-checks.js';
@@ -58,6 +58,7 @@ import {
 	appSource,
 	inRoot,
 	releaseRoots,
+	releaseOf,
 	releaseRoot,
 	removeProcesses,
 	deleteProcess,
@@ -266,6 +267,15 @@ const stepRuns = (r: RecipeStep): boolean => r.enabled !== false;
 
 export function recipeToSteps(recipe: RecipeStep[], cwd: string): JobStep[] {
 	return recipe.filter(stepRuns).map((r) => {
+		if (needsShell(r.command))
+			return {
+				name: r.name,
+				cwd,
+				timeoutMs: r.timeoutMs,
+				okCodes: [0],
+				cmd: 'bash',
+				args: ['-c', r.command]
+			};
 		const [cmd, ...args] = splitArgs(r.command);
 		if (!cmd) throw new Error(`recipe step ${r.name}: empty command`);
 		const step = { name: r.name, cwd, timeoutMs: r.timeoutMs, okCodes: [0] };
@@ -823,6 +833,22 @@ async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 		path: appPath(nodeBin),
 		emit
 	});
+	// a program that reads `.env` itself got back a variable that was deleted since the deploy (audit
+	// 2026-12-26). It must start all the same when the file cannot be written
+	const env = appEnv(row);
+	await runSteps(
+		'env',
+		[
+			envFileStep(
+				nodeBin,
+				inRoot(row.currentRelease, releaseRoot(row, row.currentRelease, deps.db))
+			)
+		],
+		{
+			...env,
+			[ENV_KEYS_VAR]: Object.keys(env).join(',')
+		}
+	).catch((err: unknown) => logger.warn({ err, app: row.id }, '.env not written at a restart'));
 	// a stand-in that has the visitors keeps them until the app answers on its own port
 	const beside = standbyPort(row.id) !== undefined;
 	const names = await makeStarter(
@@ -1121,6 +1147,18 @@ export async function runDeploy(
 	return appTurnLater(row.id, (take) => deployNow(row, opts, deps, take));
 }
 
+/**
+ * The releases the processes of the app work in. pm2 names `current`, which has moved on: the folder
+ * a process was started in is asked of the process itself (audit 2026-12-26).
+ */
+async function workedIn(row: AppRow, a: AgentLike): Promise<string[]> {
+	const { processes } = await a.call('pm2.list', {}, { timeoutMs: 15_000 });
+	const pids = processes.flatMap((p) => (ownsProcess(row.id, p.name) && p.pid ? [p.pid] : []));
+	if (pids.length === 0) return [];
+	const { paths } = await a.call('fs.realpath', { paths: pids.map((p) => `/proc/${p}/cwd`) });
+	return paths.flatMap((p) => releaseOf(row.dir, p) ?? []);
+}
+
 /** `takeTurn`: from then on nobody else changes the processes of the app; the build needs none. */
 async function deployNow(
 	row: AppRow,
@@ -1219,7 +1257,7 @@ async function deployNow(
 	const heedStop = (): void => {
 		if (opts.signal?.aborted) throw new Error('stopped');
 	};
-	const { isRunning, verifyStarted, verifyListener, checkHealth } = releaseChecks(row, d, emit);
+	let checks = releaseChecks(row, d, emit);
 
 	const ctx: StepContext = { row, opts, d, emit, runSteps, nodeBin, baseEnv };
 	let status: DeployOutcome['status'] = 'ok';
@@ -1237,7 +1275,7 @@ async function deployNow(
 	let ownWorks = standbyPort(row.id) === undefined;
 	/** The visitors leave the stand-in for the app only, never for a program that took its port. */
 	const verifyOwn = async (): Promise<void> => {
-		if (standbyPort(row.id) !== undefined) await verifyListener(row.port);
+		if (standbyPort(row.id) !== undefined) await checks.verifyListener(saved().port);
 	};
 	let stayTold = false;
 	/** Ends the stand-in, or keeps it. True when nothing runs from the new release's folder for it. */
@@ -1283,7 +1321,10 @@ async function deployNow(
 		heedStop();
 		await takeTurn();
 		heedStop();
-		wasRunning = await isRunning();
+		// what is saved now is what is started, and what is asked: a health path put right during the
+		// build did not count, and the deploy went back (audit 2026-12-26)
+		checks = releaseChecks(saved(), d, emit);
+		wasRunning = await checks.isRunning();
 		// a git or archive deploy can leave the start to the user; rollbacks and restores always start
 		const leaveStopped =
 			opts.leaveStopped ??
@@ -1309,9 +1350,9 @@ async function deployNow(
 			ownWorks = opts.leaveStopped === true || workedBefore;
 		} else {
 			started = await startFor(releaseDir);
-			await verifyStarted(started);
+			await checks.verifyStarted(started);
 			heedStop();
-			await checkHealth(started, opts.signal);
+			await checks.checkHealth(started, opts.signal);
 			await verifyOwn();
 			ownWorks = true;
 			heedStop();
@@ -1322,14 +1363,18 @@ async function deployNow(
 		// the clone went through the account: the key in the repository is no longer used
 		if (opts.kind === 'git') await dropDeployKey(row, d.db);
 		if (opts.kind !== 'rollback')
-			await unbroken('prune', [
-				pruneStep(
-					getMaintenance(d.db).appReleases,
-					failedReleases('app', row.id, releaseDir, d.db),
-					{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) },
-					[releaseDir, previous, keptStandbys(d.db)[row.id]?.dir]
-				)
-			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
+			await (async () => {
+				// not started: what runs is the release of some deploys ago, and it reads its files on
+				const running = leaveStopped && wasRunning ? await workedIn(row, d.agent) : [];
+				await unbroken('prune', [
+					pruneStep(
+						getMaintenance(d.db).appReleases,
+						failedReleases('app', row.id, releaseDir, d.db),
+						{ paths: appSharedPaths(row), roots: releaseRoots(row, d.db) },
+						[releaseDir, previous, keptStandbys(d.db)[row.id]?.dir, ...running]
+					)
+				]);
+			})().catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {
 		// it may have failed before its turn: what comes now touches the processes and the stand-in
@@ -1359,14 +1404,17 @@ async function deployNow(
 			);
 		} else if (previous !== releaseDir) {
 			emit(`-- rolling back to ${previous}`);
+			// a stop asked for in the last check leaves this from the release that goes: the visitors
+			// were sent to a port the one that comes back never answered on
+			ownWorks = false;
 			try {
 				await switchTo(previous);
 				if (wasRunning) {
 					started = await startFor(previous);
 					// the release gone back to passes the same checks, or the deploy says it did not:
 					// "rolled back" means the previous release answers again
-					await verifyStarted(started);
-					await checkHealth(started);
+					await checks.verifyStarted(started);
+					await checks.checkHealth(started);
 					await verifyOwn();
 					ownWorks = true;
 				} else {

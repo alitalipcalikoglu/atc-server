@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.10] - 2026-12-26
+
+### Düzeltilenler
+
+- **Dağıtım adımında `&&`.** `npm run build && npm run seed` gibi bir adımın ikinci komutu sessizce atlanıyordu; artık kabukta çalışır.
+- **Önceki sürüme dönünce** panel çalışan commit'i doğru gösterir. GitHub'dan yeniden gönderilen push "zaten yayında" diye atlanmaz.
+- **Kalıcı yap.** Panel taşımanın ortasında kapanırsa iş açılışta tamamlanır; yüklenen dosyalar sonraki dağıtımda kaybolmuş görünmez.
+- **Sunucu yeniden başladığında** yarım kalan push dağıtımı ajan hazır olana kadar bekler; önceden başarısız olup unutuluyordu.
+- **Silinen ortam değişkeni** yeniden başlatmada `.env` dosyasından geri gelmez.
+- **"Dağıtımdan sonra başlat" kapalıyken** çalışan sürümün klasörü eski sürüm diye silinmez.
+- **Uygulama ayarları** kaydedilirken başka sekmede değiştirilen değişkenler, adımlar ve sabitlenen Node sürümü korunur.
+- **Sürüm klasörlerini silme.** Hiçbir silme düğmesi yayındaki klasöre dokunmaz; kalan klasörün kaydı da kalır.
+- **Dağıtım sırasında düzeltilen sağlık yolu** o dağıtımda geçerli olur. Kesintisiz dağıtım son anda durdurulur ve önceki sürüm açılmazsa ziyaretçiler çalışan kopyada kalır.
+
 ## [1.68.9] - 2026-12-26
 
 ### Güvenlik

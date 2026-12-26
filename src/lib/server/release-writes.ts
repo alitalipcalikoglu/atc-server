@@ -9,6 +9,7 @@ import { eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
 import { appAction, appProcesses } from '#lib/server/app-runtime.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import { isAgentDown } from '#lib/server/failure.js';
 import { log } from '#lib/server/log.js';
 import {
 	appSharedPaths,
@@ -132,6 +133,18 @@ const setOwed = (ids: string[], db: Db): void => void setSetting('persist_restar
 export async function endInterruptedPersists(deps: Deps = {}): Promise<string[]> {
 	const db = deps.db ?? getDb();
 	const started: string[] = [];
+	// the files may lie under shared/ already with nothing that says so: the next deploy then made a
+	// release without the link, and the uploads looked gone (audit 2026-12-26)
+	for (const [id, path] of Object.entries(moves(db))) {
+		const row = getApp(id, db);
+		const starts = owed(db).includes(id);
+		if (!row) setMove(id, null, db);
+		else
+			await persistWrite(row, path, deps).then(
+				() => starts && started.push(id),
+				(err: unknown) => log.warn({ err, app: id, path }, 'a path was not made persistent')
+			);
+	}
 	for (const id of owed(db)) {
 		const row = getApp(id, db);
 		try {
@@ -147,6 +160,12 @@ export async function endInterruptedPersists(deps: Deps = {}): Promise<string[]>
 		}
 	}
 	return started;
+}
+/** The move under way of an app, or none. */
+const moves = (db: Db): Record<string, string> => getSetting('persist_moves', db) ?? {};
+function setMove(id: string, path: string | null, db: Db): void {
+	const rest = Object.fromEntries(Object.entries(moves(db)).filter(([of]) => of !== id));
+	setSetting('persist_moves', path === null ? rest : { ...rest, [id]: path }, db);
 }
 type LogLine = { step: string; stream: string; line: string };
 
@@ -249,16 +268,28 @@ export const persistWrite = (row: AppRow, path: string, deps: Deps = {}): Promis
 
 async function persistNow(row: AppRow, path: string, deps: Deps): Promise<void> {
 	const db = deps.db ?? getDb();
-	const paths = outerPaths([...appSharedPaths(row), path]);
+	const list = (): void => {
+		const now = getApp(row.id, db);
+		if (!now) throw new Error('app vanished');
+		db.update(app)
+			.set({
+				sharedPaths: JSON.stringify(outerPaths([...appSharedPaths(now), path])),
+				updatedAt: new Date().toISOString()
+			})
+			.where(eq(app.id, row.id))
+			.run();
+		setMove(row.id, null, db);
+	};
 	const cwd = currentRoot(row, db);
 	if (!fake() && cwd) {
 		const a = deps.agent ?? defaultAgent;
 		const act = deps.action ?? appAction;
 		// an app that was stopped before stays stopped; one that ran is owed a start from here on,
 		// written down before the stop so that an end of the panel in between does not lose it
-		const ran = await (deps.running ?? runsNow)(row);
+		const ran = owed(db).includes(row.id) || (await (deps.running ?? runsNow)(row));
 		if (ran) setOwed([...new Set([...owed(db), row.id])], db);
 		await act(row, 'stop');
+		setMove(row.id, path, db);
 		try {
 			const run = makeStepRunner({ agent: a, user: row.user, dir: row.dir, emit: () => undefined });
 			await run(
@@ -268,6 +299,12 @@ async function persistNow(row: AppRow, path: string, deps: Deps): Promise<void> 
 					release: basename(row.currentRelease ?? cwd)
 				})
 			);
+			// moved: on the list before anything else can fail
+			list();
+		} catch (err) {
+			// refused by the server: nothing to go on with. Without an answer the move may be done
+			if (!isAgentDown(err)) setMove(row.id, null, db);
+			throw err;
 		} finally {
 			if (ran) {
 				await act(row, 'restart');
@@ -277,10 +314,5 @@ async function persistNow(row: AppRow, path: string, deps: Deps): Promise<void> 
 				);
 			}
 		}
-	}
-	db.update(app)
-		.set({ sharedPaths: JSON.stringify(paths), updatedAt: new Date().toISOString() })
-		.where(eq(app.id, row.id))
-		.run();
-	if (!getApp(row.id, db)) throw new Error('app vanished');
+	} else list();
 }

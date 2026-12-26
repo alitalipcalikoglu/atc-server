@@ -38,7 +38,7 @@ import {
 	getApp,
 	keptPath,
 	listApps,
-	lastOkCommit,
+	liveCommit,
 	listDeploySummaries,
 	parseSharedPaths,
 	provisionApp,
@@ -258,6 +258,7 @@ const FORM_FIELDS = new Set<string>([
 	'script',
 	'args',
 	'nodeVersion',
+	'nodeVersionWas',
 	'instances',
 	'execMode',
 	'healthPath',
@@ -315,7 +316,9 @@ function overlay(raw: Record<string, string>, base: Partial<AppInput>): unknown 
 	if (raw.instances !== undefined) input.instances = instances;
 	if (raw.execMode !== undefined || raw.instances !== undefined)
 		input.execMode = instances > 1 && raw.execMode === 'cluster' ? 'cluster' : 'fork';
-	if (raw.nodeVersion !== undefined) input.nodeVersion = raw.nodeVersion || null;
+	// not touched in the form: the first deploy may have pinned one since the page was opened
+	if (raw.nodeVersion !== undefined && raw.nodeVersion !== raw.nodeVersionWas)
+		input.nodeVersion = raw.nodeVersion || null;
 	if (raw.sharedPaths !== undefined) input.sharedPaths = parseSharedPaths(raw.sharedPaths);
 	if (raw.env !== undefined) input.env = parseEnv(raw.env).env;
 	if (raw.healthPath !== undefined) input.healthPath = raw.healthPath.trim() || null;
@@ -401,7 +404,10 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 	return guarded(event, 'update', row.id, async () => {
 		// the limit first: a refused limit leaves the saved settings as they were
 		await applyDiskLimit(row.user, next, row.diskLimitMb);
-		updateApp(row.id, result.data);
+		// read again: the looks above take seconds, and what another tab saved meanwhile (variables,
+		// steps) was written over with what was there before (audit 2026-12-26)
+		const late = appInput.omit({ source: true }).safeParse(overlay(raw, inputOf(ownApp(row.id))));
+		updateApp(row.id, late.success ? late.data : result.data);
 		await syncAppTasks(row.id);
 	});
 }
@@ -557,7 +563,7 @@ export async function checkAction(event: RequestEvent): Promise<AppOutcome> {
 	} catch {
 		head = null;
 	}
-	const deployed = lastOkCommit(row.id, 'app');
+	const deployed = liveCommit(row.id, 'app');
 	audit(signedIn(event).username, 'apps.check', row.id, undefined, event.getClientAddress());
 	return { kind: 'check', ok: true, head, deployed };
 }
@@ -646,26 +652,6 @@ export async function rollbackAction(event: RequestEvent): Promise<AppOutcome> {
 
 const releaseDirSchema = z.object({ releaseDir: z.string().max(500) }).strict();
 
-/**
- * The release folder `current` points at on the disk. The record and the link can differ after a
- * deploy that could not be finished: what the link shows is what runs, and it is never deleted,
- * whatever the record says (audit 2026-12-23). Throws when it cannot be read: then nothing goes.
- */
-export async function linkedRelease(
-	row: Pick<AppRow, 'dir' | 'currentRelease'>,
-	a: Pick<typeof agent, 'call'> = agent
-): Promise<string | null> {
-	if (fake() && a === agent) return row.currentRelease;
-	const { paths } = await a.call('fs.realpath', { paths: [`${row.dir}/current`] });
-	const real = paths[0] ?? '';
-	return real.startsWith(`${row.dir}/releases/`)
-		? real
-				.split('/')
-				.slice(0, row.dir.split('/').length + 2)
-				.join('/')
-		: null;
-}
-
 /** Removes one release directory and the deploy records that point at it; never the live one. */
 export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutcome> {
 	requireSudo(event);
@@ -683,8 +669,8 @@ export async function deleteReleaseAction(event: RequestEvent): Promise<AppOutco
 	)
 		return invalid('deleteRelease');
 	return guarded(event, 'deleteRelease', row.id, async () => {
-		if ((await linkedRelease(row)) === dir) throw new Error(m.apps_release_linked());
-		await removeReleaseDirs([dir]);
+		if ((await removeReleaseDirs(row, [dir])).length === 0)
+			throw new Error(m.apps_release_linked());
 		deleteDeployRows(rows.map((d) => d.id));
 		return { releaseDir: dir, records: rows.length };
 	});
@@ -699,18 +685,20 @@ export async function deleteFailedReleasesAction(event: RequestEvent): Promise<A
 		const failed = all.filter((d) => d.status === 'failed');
 		// a directory a later successful deploy reused (a rollback target) stays
 		const keep = new Set(all.filter((d) => d.status !== 'failed').map((d) => d.releaseDir));
-		const linked = await linkedRelease(row);
 		const dirs = [
 			...new Set(
 				failed
 					.map((d) => d.releaseDir)
 					.filter((p): p is string => p !== null && isReleaseDir(row.dir, p))
-					.filter((p) => p !== row.currentRelease && p !== linked && !keep.has(p))
+					.filter((p) => !keep.has(p))
 			)
 		];
-		const removed = await removeReleaseDirs(dirs);
-		deleteDeployRows(failed.map((d) => d.id));
-		return { records: failed.length, dirs: removed };
+		const gone = await removeReleaseDirs(row, dirs);
+		// a folder that stays keeps its record
+		const stay = new Set(dirs.filter((d) => !gone.includes(d)));
+		const records = failed.filter((d) => !stay.has(d.releaseDir ?? ''));
+		deleteDeployRows(records.map((d) => d.id));
+		return { records: records.length, dirs: gone.length };
 	});
 }
 
@@ -735,8 +723,11 @@ export async function deleteOrphanDirsAction(event: RequestEvent): Promise<AppOu
 			listDeploySummaries(row.id, ALL_DEPLOYS, undefined, 'app'),
 			row.currentRelease
 		).filter((d) => isReleaseDir(row.dir, d.path));
-		const removed = await removeReleaseDirs(dirs.map((d) => d.path));
-		return { dirs: removed };
+		const gone = await removeReleaseDirs(
+			row,
+			dirs.map((d) => d.path)
+		);
+		return { dirs: gone.length };
 	});
 }
 

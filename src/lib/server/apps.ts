@@ -584,27 +584,44 @@ export function lastStartedWith(appId: string, db: Db = getDb()): string | null 
 	return null;
 }
 
-export function lastOkCommit(
+/**
+ * The commit that runs: that of the newest good deploy, or of the one that made the release it went
+ * back to. After a going back the last commit deployed was taken for it: "up to date", and a push
+ * sent again was passed over as deployed already (audit 2026-12-26). Null when it is not known.
+ */
+export function liveCommit(
 	targetId: string,
 	targetKind: DeployRow['targetKind'],
 	db: Db = getDb()
 ): string | null {
+	const good = and(
+		eq(deploy.targetId, targetId),
+		eq(deploy.targetKind, targetKind),
+		eq(deploy.status, 'ok')
+	);
+	const newest = db
+		.select({ commit: deploy.commit, releaseDir: deploy.releaseDir })
+		.from(deploy)
+		.where(good)
+		.orderBy(desc(deploy.id))
+		.limit(1)
+		.get();
+	if (!newest || newest.commit || !newest.releaseDir) return newest?.commit ?? null;
 	return (
 		db
 			.select({ commit: deploy.commit })
 			.from(deploy)
-			.where(
-				and(
-					eq(deploy.targetId, targetId),
-					eq(deploy.targetKind, targetKind),
-					eq(deploy.status, 'ok'),
-					isNotNull(deploy.commit)
-				)
-			)
+			.where(and(good, eq(deploy.releaseDir, newest.releaseDir), isNotNull(deploy.commit)))
 			.orderBy(desc(deploy.id))
 			.limit(1)
 			.get()?.commit ?? null
 	);
+}
+/** The release folder a real path lies in; null for one that is in none. */
+export function releaseOf(dir: string, real: string): string | null {
+	const base = `${dir}/releases/`;
+	const name = real.startsWith(base) ? real.slice(base.length).split('/')[0] : '';
+	return name ? base + name : null;
 }
 /** One deploy's log and the fields its dialog shows. */
 export function deployLog(

@@ -2,7 +2,8 @@
 // creates one, so the Releases tab lists them with their size and lets the user remove the ones no
 // longer needed. Pure helpers here are shared with the actions that delete them.
 import { agent } from '#lib/server/agent/client.js';
-import type { DeployRow } from '#lib/server/apps.js';
+import { releaseOf, type AppRow, type DeployRow } from '#lib/server/apps.js';
+import { fake } from '#lib/server/fake.js';
 import { keptStandbys } from '#lib/server/standby.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
@@ -73,19 +74,48 @@ export function totalBytes(dirs: readonly ReleaseDir[], paths?: ReadonlySet<stri
 	return dirs.reduce((a, d) => a + (paths && !paths.has(d.path) ? 0 : (d.bytes ?? 0)), 0);
 }
 
-/** Removes the directories; one that is already gone is not an error. */
-export async function removeReleaseDirs(all: readonly string[]): Promise<number> {
-	// one a stand-in runs from has the visitors of its app
-	const live = new Set(Object.values(keptStandbys()).map((s) => s.dir));
-	const paths = all.filter((p) => !live.has(p));
-	let removed = 0;
-	for (const path of paths) {
+type Agent = Pick<typeof agent, 'call'>;
+
+/**
+ * The release folder `current` points at on the disk. The record and the link can differ after a
+ * deploy that could not be finished: what the link shows is what runs, and it is never deleted,
+ * whatever the record says (audit 2026-12-23). Throws when it cannot be read: then nothing goes.
+ */
+export async function linkedRelease(
+	row: Pick<AppRow, 'dir' | 'currentRelease'>,
+	a: Agent = agent
+): Promise<string | null> {
+	if (fake() && a === agent) return row.currentRelease;
+	const { paths } = await a.call('fs.realpath', { paths: [`${row.dir}/current`] });
+	return releaseOf(row.dir, paths[0] ?? '');
+}
+
+/**
+ * Removes those of the directories that nothing runs from: not the live release, by its record and by
+ * the link, and not one a stand-in serves the visitors from. Returns the ones that are gone now
+ * (already gone counts): the records of the others stay, or they looked like nobody's folders and
+ * the next button offered them (audit 2026-12-26).
+ */
+export async function removeReleaseDirs(
+	row: Pick<AppRow, 'dir' | 'currentRelease'>,
+	all: readonly string[],
+	a: Agent = agent
+): Promise<string[]> {
+	if (all.length === 0) return [];
+	const live = new Set([
+		row.currentRelease,
+		await linkedRelease(row, a),
+		...Object.values(keptStandbys()).map((s) => s.dir)
+	]);
+	const gone: string[] = [];
+	for (const path of all) {
+		if (live.has(path)) continue;
 		try {
-			await agent.call('fs.delete', { paths: [path], recursive: true });
-			removed++;
+			await a.call('fs.delete', { paths: [path], recursive: true });
 		} catch (err) {
 			if (!(err instanceof AgentError && err.code === 'not_found')) throw err;
 		}
+		gone.push(path);
 	}
-	return removed;
+	return gone;
 }

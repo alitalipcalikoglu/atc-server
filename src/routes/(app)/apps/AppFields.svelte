@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import SizeField from '#lib/components/app/SizeField.svelte';
 	import { formatBytes } from '#lib/format.js';
@@ -61,6 +62,9 @@
 			: undefined;
 	});
 
+	/** As the page showed it: the action tells by it whether the field was changed. */
+	const nodeVersionWas = untrack(() => values.nodeVersion);
+
 	const startOptions = [
 		{ value: 'auto' as const, label: m.apps_start_auto() },
 		{ value: 'script' as const, label: m.apps_start_script() },
@@ -118,6 +122,9 @@
 		<div class="flex min-w-0 flex-col gap-1.5">
 			<Label for="{idPrefix}-node">{m.apps_field_node()}</Label>
 			<input type="hidden" name="nodeVersion" value={values.nodeVersion} />
+			{#if mode === 'edit'}
+				<input type="hidden" name="nodeVersionWas" value={nodeVersionWas} />
+			{/if}
 			<Select.Root
 				type="single"
 				bind:value={

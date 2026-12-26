@@ -15,6 +15,7 @@ import {
 	unmovedPaths,
 	writesFindArgs
 } from './release-writes.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { getSetting } from './settings.js';
 
 const held: { db: unknown } = vi.hoisted(() => ({ db: null }));
@@ -253,6 +254,47 @@ describe('what the running release holds', () => {
 			});
 			expect(still.done).toEqual(['stop']);
 			expect(owed()).toEqual([]);
+		});
+
+		// audit 2026-12-26: moved and linked, but not on the list: the next release had no link
+		it('has the path on the list before the start, and goes on with a move the panel ended in', async () => {
+			const listed = (): string[] => JSON.parse(getApp(row.id, db)!.sharedPaths) as string[];
+			const seen: string[][] = [];
+			await persistWrite(row, 'uploads', {
+				db,
+				agent: quiet,
+				action: (_r, a) => Promise.resolve(void (a === 'restart' && seen.push(listed()))),
+				running: () => Promise.resolve(true)
+			});
+			expect(seen).toEqual([['uploads']]);
+			const away: AgentLike = {
+				call: () =>
+					Promise.reject(new AgentError('internal', 'connection closed', { unreachable: true }))
+			};
+			const cut = (_r: AppRow, a: 'stop' | 'restart') =>
+				a === 'restart' ? Promise.reject(new Error('gone')) : Promise.resolve();
+			const running = () => Promise.resolve(true);
+			await expect(
+				persistWrite(row, 'data', { db, agent: away, action: cut, running })
+			).rejects.toThrow('gone');
+			expect(listed()).toEqual(['uploads']);
+			const later = acts();
+			const next = {
+				db,
+				agent: quiet,
+				action: later.action,
+				running: () => Promise.resolve(false)
+			};
+			expect(await endInterruptedPersists(next)).toEqual([row.id]);
+			expect(listed()).toEqual(['uploads', 'data']);
+			expect(later.done).toEqual(['stop', 'restart']);
+			expect(getSetting('persist_moves', db)).toEqual({});
+			// one the server refused is over
+			const no: AgentLike = { call: () => Promise.reject(new AgentError('exec_failed', 'mv')) };
+			await expect(
+				persistWrite(row, 'more', { db, agent: no, action: acts().action, running })
+			).rejects.toThrow('mv');
+			expect(getSetting('persist_moves', db)).toEqual({});
 		});
 
 		it('starts the app at the next panel start when the start after the move did not happen', async () => {

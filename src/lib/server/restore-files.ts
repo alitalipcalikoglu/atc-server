@@ -9,7 +9,7 @@ import {
 	appSource,
 	destroyApp,
 	getApp,
-	lastOkCommit,
+	liveCommit,
 	listApps,
 	provisionApp,
 	removeProcesses,
@@ -379,7 +379,7 @@ async function putApp(
 	await replaceDeploys(ctx, 'app', id, live);
 	await provisionApp(row, a);
 	if (release !== null) {
-		const commit = live[0]?.commit ?? lastOkCommit(id, 'app', archive.db);
+		const commit = live[0]?.commit ?? liveCommit(id, 'app', archive.db);
 		if (!hasRelease) emit(`-- ${m.restore_note_fetch()}`);
 		const r = await ctx.runners.app(
 			row,

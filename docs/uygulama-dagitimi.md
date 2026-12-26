@@ -29,6 +29,10 @@ Uygulama deponun bir alt klasöründeyse (ör. `apps/web`) Uygulama › Ayarlar 
 - Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur. Dosyalar yerine yazıldıktan sonra sürüm klasöründeki `.git/lfs/objects` silinir; her sürümde büyük dosyaların tek kopyası durur.
 - Biri indirilemezse dağıtım sürer; günlükte `!!` ile başlayan satır nedenini söyler.
 
+### Dağıtım adımları
+
+Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`, `$DEGISKEN` ya da başta `AD=değer` geçen adım kabukta (`bash`) çalışır; `npm run build && npm run seed` ikisini de sırayla çalıştırır.
+
 ## Başlatma biçimi
 
 | Seçenek | Ne yapar |
@@ -112,6 +116,8 @@ Uygulamanın ortam değişkenleri sekmesinde her satıra bir `ANAHTAR=değer` ya
 - `PORT` panel tarafından verilir ve buraya yazılamaz; uygulama bu portu dinlemelidir.
 - `NODE_ENV` çalışma modundan gelir, o da buraya yazılamaz.
 - Derlemeye giren değerler (ör. `VITE_…`, `NEXT_PUBLIC_…`) ancak bir sonraki dağıtımda değişir.
+
+- **Silinen değişken** bir sonraki "Şimdi yeniden başlat" ile gider: panel, sürümün içine yazdığı `.env` dosyasını da yeniler. Sizin yazdığınız `.env` dosyasına dokunulmaz.
 
 ## Otomatik dağıtımı kurmak
 

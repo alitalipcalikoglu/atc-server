@@ -23,7 +23,7 @@ import {
 	releaseRoots,
 	updateApp,
 	deployLog,
-	lastOkCommit,
+	liveCommit,
 	listDeploySummaries,
 	deployCounts,
 	appUser,
@@ -135,6 +135,7 @@ describe('apps', () => {
 			actor: 'admin',
 			startedAt: new Date(Date.UTC(2026, 0, n)).toISOString(),
 			commit,
+			releaseDir: `/srv/a1/releases/r${status === 'ok' ? 1 : n}`,
 			log: `log ${n}`.repeat(1000)
 		});
 		db.insert(deploy)
@@ -143,12 +144,38 @@ describe('apps', () => {
 		const list = listDeploySummaries('a1', 50, db, 'app');
 		expect(list.map((d) => d.commit)).toEqual(['cccc', null, 'aaaa']);
 		expect('log' in list[0]).toBe(false);
-		// the newest *successful* deploy with a commit, not the newest record
-		expect(lastOkCommit('a1', 'app', db)).toBe('aaaa');
-		expect(lastOkCommit('a1', 'site', db)).toBeNull();
+		// the newest good record went back to the release of the first
+		expect(liveCommit('a1', 'app', db)).toBe('aaaa');
+		expect(liveCommit('a1', 'site', db)).toBeNull();
 		expect(deployLog(list[2].id, db)?.log.startsWith('log 1')).toBe(true);
 		expect(deployLog(999, db)).toBeUndefined();
 	});
+});
+
+// audit 2026-12-26: C2 counted as deployed while the app had gone back to C1
+it('knows the commit that runs after a going back, and none for an uploaded release', () => {
+	const db = freshDb();
+	const add = (kind: 'git' | 'rollback' | 'archive', release: string, commit: string | null) =>
+		db
+			.insert(deploy)
+			.values({
+				targetKind: 'site',
+				targetId: 'blog',
+				kind,
+				status: 'ok',
+				actor: 'admin',
+				startedAt: new Date().toISOString(),
+				releaseDir: `/srv/sites/blog/releases/${release}`,
+				commit
+			})
+			.run();
+	add('git', 'r1', 'c1');
+	add('git', 'r2', 'c2');
+	expect(liveCommit('blog', 'site', db)).toBe('c2');
+	add('rollback', 'r1', null);
+	expect(liveCommit('blog', 'site', db)).toBe('c1');
+	add('archive', 'r3', null);
+	expect(liveCommit('blog', 'site', db)).toBeNull();
 });
 
 // audit 2026-12-23: the releases tab read up to 10 000 records to count a few of them
