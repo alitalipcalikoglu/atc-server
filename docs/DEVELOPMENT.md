@@ -34,6 +34,13 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 4. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.
 5. Ajanın testi işlemi `callOp` ile çağırır, panelin testi `agent` yerine küçük bir taklit alır.
 
+## Yeni bir veritabanı motoru ya da bildirim kanalı
+
+- **Motor:** `src/lib/databases.ts` içindeki tabloya ve `src/lib/server/databases/engines/` klasörüne bir dosya ekleyin. Dosya `DatabaseEngine` sözleşmesindeki her soruyu yanıtlar; başka yerde motor adına bakılmaz.
+- **Kanal:** Adını `src/lib/shared/notify.ts` içindeki `CHANNEL_KINDS` listesine ekleyin. Ayarların şeması `notify/channels/types.ts`, formu okuyan ve iletiyi gönderen bağdaştırıcı aynı klasörde kendi dosyasındadır.
+
+Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
+
 ## Yeni bir sayfa ya da pencere
 
 1. Metinleri `messages/tr.json` ve `messages/en.json` dosyalarına ekleyin; terimler için [GLOSSARY.md](GLOSSARY.md).

@@ -144,9 +144,16 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 126 | Kalite incelemesi, sekizinci küme: izleme, arayüz, API | bitti (2026-12-26, 1.68.11) |
 | 127 | Kalite incelemesi, dokuzuncu küme: içe aktarma döngüleri, tek yazılan kurallar, test taklitleri | bitti (2026-12-26, 1.68.11) |
 | 128 | Kalite incelemesi, onuncu küme: adıyla sınanan modüller, telefonda bildirim ve VPN, yarıda kesilen geçiş, geliştirme belgesi | bitti (2026-12-26, 1.68.12) |
+| 129 | Kalite incelemesi, son küme: konu klasörleri, motor sürücüleri, dağıtımın aşamaları, kanal tanımı | bitti (2026-12-26, 1.68.13) |
 
 ## Karar kaydı
 
+- 2026-12-26 — Kalite incelemesi, son küme (Faz 129, 1.68.13):
+  1. `src/lib/server` has one folder per topic; only config, crypto, log, settings and the stand-in switch stay at its root. The move was done by a script, contents unchanged except import paths.
+  2. Engine knowledge lives in `databases/engines/*`, one file per engine behind `DatabaseEngine`, looked up in a typed record. No `else` branch means "it is redis" any more.
+  3. A deploy is `begin`, `prepare`, `activate`, `goBack` and `end` over one `Run` record (`apps/deploy.ts`); its order of steps did not change.
+  4. A channel adapter reads and checks its own form; `CHANNEL_KINDS` feeds the database column too.
+  5. The browser download in CI is broken off after 4 minutes and tried up to three times: one stood still for 25 minutes and held 1.68.11 back, which was never tagged and went out inside 1.68.12.
 - 2026-12-26 — Kalite incelemesi, onuncu küme (Faz 128, 1.68.12):
   1. 300 satırı geçen her kaynak dosyayı bir test adıyla anar ya da `scripts/tested-by-name.test.mjs` içinde onu neyin koşturduğu yazılıdır; bu sırada yedekten Git hesabı, imaj deposu hesabı ve bildirim kanalı geri yüklemenin hiç testi olmadığı görüldü ve yazıldı.
   2. Her geçiş yarıda kesilerek denenir: veritabanı olduğu gibi kalır, sonraki açılış tamamlar.
