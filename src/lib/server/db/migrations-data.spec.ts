@@ -1,4 +1,12 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -253,4 +261,24 @@ describe('migrations over a database that holds rows', () => {
 			{ id: 'old', health_statuses: '200-499' }
 		]);
 	});
+});
+
+// audit 2026-12-26: a power cut in the middle of an update had no test. Each migration is broken off
+// at its end once: nothing of it may stay, and the next start goes through
+it('a migration that is cut off leaves the database as it was, and the next start finishes it', () => {
+	const db = createDb(':memory:');
+	const shape = () =>
+		all<{ sql: string | null }>(db, 'select sql from sqlite_master order by name, sql');
+	for (let count = 1; count <= journal.entries.length; count++) {
+		const { tag } = journal.entries[count - 1];
+		const cut = folderOf(count);
+		appendFileSync(join(cut, `${tag}.sql`), '\n--> statement-breakpoint\nselect * from no_such;');
+		const was = shape();
+		expect(() => runMigrations(db, cut), tag).toThrow('no_such');
+		if (count > 1) expect(shape(), tag).toEqual(was);
+		runMigrations(db, folderOf(count));
+	}
+	const whole = createDb(':memory:');
+	runMigrations(whole);
+	expect(shape()).toEqual(all(whole, 'select sql from sqlite_master order by name, sql'));
 });

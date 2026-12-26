@@ -1,7 +1,7 @@
 // Mounts of a stack that have come to lead out of its folder: Docker follows the links on the way at
 // every start of a container, so a start needs the same look as the file had.
 import { readlink, realpath } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { resolveIn } from '../../../src/lib/shared/compose-risk.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { api, json } from './docker-engine.ts';
@@ -9,22 +9,35 @@ import { api, json } from './docker-engine.ts';
 export type Mount = { Type?: string; Name?: string; Source?: string };
 
 /**
- * Where a path leads once every link in it is followed. What is not there yet counts from its
- * nearest folder that is: Docker makes a missing folder of a mount itself, as root, behind whatever
- * link stands on the way. Null: a link that leads round in a circle.
+ * Where a path leads once every link in it is followed, one name at a time as the kernel does: `..`
+ * counts from the folder really stood in. A name that is not there yet is taken as it is and the
+ * walk goes on: Docker makes a missing folder of a mount itself, as root, behind whatever link
+ * stands on the way. Null: a link that leads round in a circle, or a name that cannot be looked at.
  */
-async function leadsTo(path: string, links = 40): Promise<string | null> {
-	const real = await realpath(path).catch(() => null);
-	if (real !== null) return real;
-	if (links === 0) return null;
-	const target = await readlink(path).catch(() => null);
-	if (target?.startsWith('/')) return leadsTo(target, links - 1);
-	const up = dirname(path);
-	if (up === path) return path;
-	// a link and `..` both count from the folder really stood in, not from the one written
-	const parent = await leadsTo(up, target === null ? links : links - 1);
-	if (parent === null) return null;
-	return target === null ? join(parent, basename(path)) : leadsTo(`${parent}/${target}`, links - 1);
+async function leadsTo(path: string): Promise<string | null> {
+	const names = path.split('/');
+	let at = '/';
+	for (let links = 0; names.length > 0;) {
+		const name = names.shift()!;
+		if (name === '' || name === '.') continue;
+		if (name === '..') {
+			at = dirname(at);
+			continue;
+		}
+		const next = join(at, name);
+		try {
+			const target = await readlink(next);
+			if (++links > 40) return null;
+			if (target.startsWith('/')) at = '/';
+			names.unshift(...target.split('/'));
+		} catch (e) {
+			// EINVAL: there, and no link
+			if (!['EINVAL', 'ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? ''))
+				return null;
+			at = next;
+		}
+	}
+	return at;
 }
 
 /**

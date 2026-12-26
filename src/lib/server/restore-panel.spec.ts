@@ -1,0 +1,167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import {
+	gitAccount,
+	notificationChannel,
+	pushSubscription,
+	registryAccount
+} from '#lib/server/db/schema.js';
+import type { RestoreContext } from '#lib/server/restore-context.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
+import { PANEL_PARTS } from '#lib/restore.js';
+
+const host = vi.hoisted(() => ({ synced: 0, refuse: false }));
+vi.mock('#lib/server/registry-accounts.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	syncRegistries: () => {
+		host.synced++;
+		return host.refuse && host.synced === 1
+			? Promise.reject(new Error('the disk is full'))
+			: Promise.resolve();
+	}
+}));
+
+import { panelPartSize, putRowsBack, restorePanelPart } from './restore-panel.js';
+
+// audit 2026-12-26: the parts below were the only ones no test ever put back
+const open = () => {
+	const db = createDb(':memory:');
+	runMigrations(db);
+	return db;
+};
+let here = open();
+let old = open();
+type Step = {
+	part: string;
+	rows: Parameters<typeof putRowsBack>[1];
+	changed: Parameters<typeof putRowsBack>[2];
+};
+const steps: Step[] = [];
+/** Encrypted for this server: what the backup holds was encrypted with the key of the old one. */
+const ctx = () =>
+	({
+		archive: { db: old, secret: (v: string) => v.replace('old-key', 'this-key') },
+		db: here,
+		emit: () => undefined,
+		undo: { saved: () => Promise.resolve(), write: (_: string, step: Step) => steps.push(step) }
+	}) as unknown as RestoreContext;
+const AT = '2026-01-02T03:04:05.000Z';
+const times = { createdAt: AT, updatedAt: AT };
+
+beforeEach(() => {
+	here = open();
+	old = open();
+	steps.length = 0;
+	host.synced = 0;
+	host.refuse = false;
+});
+
+describe('records of the panel out of a backup', () => {
+	const account = (id: string, tokenEnc: string) => ({
+		id,
+		login: id,
+		tokenEnc,
+		tokenKind: 'pat' as const,
+		...times
+	});
+
+	it('writes Git accounts over their own, with tokens this server can read, and keeps the others', async () => {
+		old
+			.insert(gitAccount)
+			.values([account('ali', 'old-key:a'), account('new', 'old-key:n')])
+			.run();
+		here
+			.insert(gitAccount)
+			.values([account('ali', 'stale'), account('own', 'mine')])
+			.run();
+		await restorePanelPart(ctx(), 'git');
+		const rows = here.select().from(gitAccount).all();
+		expect(Object.fromEntries(rows.map((r) => [r.id, r.tokenEnc]))).toEqual({
+			ali: 'this-key:a',
+			new: 'this-key:n',
+			own: 'mine'
+		});
+		expect(panelPartSize('git', here)).toBe(3);
+		expect(steps).toMatchObject([{ op: 'panel', part: 'git' }]);
+	});
+
+	const registry = (host: string, passwordEnc: string) => ({
+		host,
+		user: 'ali',
+		passwordEnc,
+		checkedAt: AT,
+		...times
+	});
+
+	it('gives Docker the registry accounts it put back, and takes both back when that fails', async () => {
+		old.insert(registryAccount).values(registry('ghcr.io', 'old-key:g')).run();
+		here.insert(registryAccount).values(registry('ghcr.io', 'before')).run();
+		host.refuse = true;
+		await expect(restorePanelPart(ctx(), 'registries')).rejects.toThrow('the disk is full');
+		// what the failed restore does with the step it wrote down
+		const { part, rows, changed } = steps[0];
+		await putRowsBack(part, rows, changed, here);
+		expect(here.select().from(registryAccount).get()?.passwordEnc).toBe('before');
+		// the old accounts were given to Docker again
+		expect(host.synced).toBe(2);
+		await restorePanelPart(ctx(), 'registries');
+		expect(here.select().from(registryAccount).get()?.passwordEnc).toBe('this-key:g');
+	});
+
+	const channel = (id: string, more: object = {}) => ({
+		id,
+		kind: 'webhook' as const,
+		name: id,
+		configEnc: `old-key:${id}`,
+		...times,
+		...more
+	});
+	const browser = (id: string) => ({
+		id,
+		endpoint: `https://push.test/${id}`,
+		p256dh: 'p',
+		auth: 'a',
+		createdAt: AT
+	});
+
+	it('leaves a channel its record on this server, and starts a new one without a record', async () => {
+		old
+			.insert(notificationChannel)
+			.values([channel('hook', { lastError: 'then' }), channel('new', { lastOkAt: AT })])
+			.run();
+		here
+			.insert(notificationChannel)
+			.values(channel('hook', { configEnc: 'stale', lastError: 'now' }))
+			.run();
+		await restorePanelPart(ctx(), 'notifications');
+		expect(here.select().from(notificationChannel).all()).toMatchObject([
+			{ id: 'hook', configEnc: 'this-key:hook', lastError: 'now' },
+			{ id: 'new', configEnc: 'this-key:new', lastOkAt: null, lastError: null }
+		]);
+	});
+
+	it('brings the browsers along with the key they are subscribed to, or neither', async () => {
+		setSetting('vapid_keys_enc', 'old-key:pair', old);
+		setSetting('heartbeat_url_enc', 'old-key:beat', old);
+		old.insert(pushSubscription).values(browser('phone')).run();
+		await restorePanelPart(ctx(), 'notifications');
+		expect(getSetting('vapid_keys_enc', here)).toBe('this-key:pair');
+		expect(getSetting('heartbeat_url_enc', here)).toBe('this-key:beat');
+		expect(here.select().from(pushSubscription).all()).toHaveLength(1);
+
+		here = open();
+		setSetting('vapid_keys_enc', 'own', here);
+		setSetting('heartbeat_url_enc', 'own', here);
+		await restorePanelPart(ctx(), 'notifications');
+		expect(getSetting('vapid_keys_enc', here)).toBe('own');
+		expect(getSetting('heartbeat_url_enc', here)).toBe('own');
+		expect(here.select().from(pushSubscription).all()).toEqual([]);
+	});
+
+	it('takes a backup that holds nothing of a part', async () => {
+		for (const part of PANEL_PARTS) expect(panelPartSize(part, old), part).toBe(0);
+		await restorePanelPart(ctx(), 'git');
+		await restorePanelPart(ctx(), 'notifications');
+		expect(here.select().from(gitAccount).all()).toEqual([]);
+	});
+});

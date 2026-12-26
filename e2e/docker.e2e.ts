@@ -586,7 +586,7 @@ ownTest('edits a container from its page and recreates it as a job', async ({ ow
 	// the container gets a new id, so the list page follows the job
 	await expect(page).toHaveURL(/\/docker(\?|$)/);
 	const job = page.getByTestId('job-dialog');
-	await expect(job).toContainText('Removing e2e-web');
+	await expect(job).toContainText('Removing the previous e2e-web');
 	await expect(job).toContainText('Creating e2e-web');
 	await expect(job).toContainText('Tamamlandı');
 	await job.getByRole('button', { name: 'Kapat' }).click();

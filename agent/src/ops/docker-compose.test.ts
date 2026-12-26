@@ -568,6 +568,13 @@ describe('the files a service takes its values from', () => {
 		expect(await strayPaths(device('low/../fine'), dir)).toEqual([]);
 		expect(await strayPaths(device('later/../x'), dir)).toHaveLength(1);
 		expect(await strayPaths(device('low/up'), dir)).toHaveLength(1);
+		// a link by way of a folder that is not there, and one written with a slash at its end
+		symlinkSync('/etc/not-there-yet', join(dir, 'x'));
+		symlinkSync('missing/../x', join(dir, 'way'));
+		symlinkSync('x/', join(dir, 'slash'));
+		symlinkSync(`${dir}/x/`, join(dir, 'whole'));
+		for (const path of ['way', 'slash', 'whole', 'way/', 'slash/deep', 'missing/../way'])
+			expect(await strayPaths(device(path), dir), path).toHaveLength(1);
 		// security review: written in another way it is the same path
 		for (const odd of [
 			`${dir}//conf`,
