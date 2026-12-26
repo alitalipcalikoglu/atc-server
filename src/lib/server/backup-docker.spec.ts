@@ -1,6 +1,6 @@
 import { outsideVolumes } from './restore-docker.js';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +9,8 @@ import type { DockerContainer, OpResult } from '#lib/shared/agent/ops.js';
 type Detail = OpResult<'docker.container.inspect'>;
 import {
 	DUMP_SCRIPT,
+	OTHER_SCHEMAS_SCRIPT,
+	otherSchemas,
 	dockerSources,
 	dumpStdin,
 	engineOf,
@@ -324,6 +326,41 @@ describe('which login dumps a MySQL or MariaDB', () => {
 		expect(run({ ...env, MYSQL_RANDOM_ROOT_PASSWORD: '1' })).toMatch(
 			/^pw -uwp .*--databases blog$/
 		);
+	});
+});
+
+// audit 2026-12-26
+describe('the schemas a dump leaves out', () => {
+	it('are named out of the data folder, empty ones and the server own aside', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'atc-schemas-'));
+		try {
+			for (const d of [
+				'mysql',
+				'sys',
+				'performance_schema',
+				'#innodb_temp',
+				'blog',
+				'shop@002done',
+				'none'
+			])
+				mkdirSync(join(dir, d));
+			for (const d of ['blog', 'shop@002done', 'sys']) writeFileSync(join(dir, d, 't.ibd'), 'x');
+			writeFileSync(join(dir, 'none', 'db.opt'), 'x');
+			const run = (env: Record<string, string>) => {
+				const r = spawnSync('sh', ['-c', OTHER_SCHEMAS_SCRIPT], {
+					env: { PATH: '/usr/bin:/bin', MYSQL_DATA_DIRS: `/nowhere ${dir}`, ...env },
+					encoding: 'utf8'
+				});
+				return otherSchemas(r.stdout.split('\n'));
+			};
+			const login = { MYSQL_USER: 'wp', MYSQL_PASSWORD: 'pw', MYSQL_DATABASE: 'Blog' };
+			expect(run(login)).toEqual(['shop-one']);
+			expect(run({ MYSQL_ROOT_PASSWORD: 'known', MYSQL_DATA_DIRS: '' })).toEqual([]);
+			// no data folder to look into: not known
+			expect(run({ ...login, MYSQL_DATA_DIRS: '/nowhere' })).toBeNull();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 

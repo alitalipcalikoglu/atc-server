@@ -4,6 +4,7 @@ import {
 	MANIFEST_TAG,
 	manifestFile,
 	manifestFor,
+	manifestParts,
 	manifestText,
 	partsInManifest
 } from './backup-manifest.js';
@@ -38,11 +39,26 @@ describe('the list of a backup', () => {
 	// review: a restore read the first three lists after the file snapshot and missed the right one
 	it('finds the list of a file snapshot by its file name, among any number', () => {
 		const list = (files: string) => ({
+			id: files,
 			paths: [`/${manifestFile(id(files))}`],
 			tags: [MANIFEST_TAG]
 		});
 		const all = ['b', 'c', 'd', 'e', 'a'].map(list);
-		expect(manifestFor(all, id('a'))).toBe(all[4]);
-		expect(manifestFor(all, id('f'))).toBeUndefined();
+		expect(manifestFor(all, { id: id('a') })?.list).toBe(all[4]);
+		expect(manifestFor(all, { id: id('f') })).toBeUndefined();
+	});
+
+	// audit 2026-12-26: after "repair the damaged snapshots" the list named ids nothing had any more
+	it('finds the list and the parts of a backup that was written again by a repair', () => {
+		const list = { id: 'm', paths: [`/${manifestFile(id('a'))}`], tags: [MANIFEST_TAG] };
+		const files = { id: id('1'), original: id('a'), paths: [], tags: ['files'] };
+		const part = { id: id('2'), original: id('b'), paths: [], tags: ['db'] };
+		const all = [files, part, list, { id: id('c'), paths: [], tags: [] }];
+		expect(manifestFor(all, files)).toEqual({ list, path: `/${manifestFile(id('a'))}` });
+		const text = manifestText(id('a'), [id('b'), id('c')]);
+		expect(manifestParts(text, files.id, all)).toEqual({
+			found: new Set([id('2'), id('c')]),
+			missing: 0
+		});
 	});
 });

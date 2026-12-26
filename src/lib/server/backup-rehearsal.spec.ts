@@ -65,7 +65,6 @@ const run = (list: ResticSnapshot[], a = agent(), check = () => Promise.resolve(
 		a,
 		signal: new AbortController().signal,
 		emit: (l) => lines.push(l),
-		includesData: true,
 		check
 	});
 
@@ -129,16 +128,14 @@ describe('the rehearsal of a restore', () => {
 		expect((await run([...other, ...newest])).filesId).toBe(id('ffff'));
 	});
 
-	it('does not ask for the panel database where the plan leaves the data folder out', async () => {
+	// audit 2026-12-26: a repaired dump has a hole and may still load without an error
+	it('finds a database dump that lost data in a repair', async () => {
 		record();
-		const r = await rehearse(repo, newest, {
-			db,
-			a: agent(),
-			signal: new AbortController().signal,
-			emit: () => undefined,
-			includesData: false
-		});
-		expect(r.problems).toEqual([]);
-		expect(calls).toEqual([]);
+		const r = await run(
+			newest.map((s) => (s.id === id('dddd') ? { ...s, original: id('d0') } : s))
+		);
+		expect(r.problems).toEqual([
+			'the database dump dddd0000 (/shop.sql) lost data in a repair: it is not restored'
+		]);
 	});
 });

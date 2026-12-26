@@ -10,7 +10,7 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { VIEW_DIR } from '#lib/server/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup-runs.js';
-import { STACK_TAG_PREFIX } from '#lib/backups.js';
+import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
 import { PANEL_COPY } from '#lib/server/backup-selection.js';
 import { fake } from '#lib/server/fake.js';
 import { ownHostnames } from '#lib/server/own-hostnames.js';
@@ -31,8 +31,7 @@ export type Rehearsal = {
 const short = (id: string) => id.slice(0, 8);
 
 /**
- * `snapshots`: the list of the repository, newest first. `includesData`: whether the plan backs up
- * the panel's data folder, where the copy of its database lies.
+ * `snapshots`: the list of the repository, newest first.
  */
 export async function rehearse(
 	repo: BackupRepo,
@@ -42,14 +41,12 @@ export async function rehearse(
 		a,
 		signal,
 		emit,
-		includesData,
 		check = quickCheckAside
 	}: {
 		db: Db;
 		a: AgentLike;
 		signal: AbortSignal;
 		emit: (line: string) => void;
-		includesData: boolean;
 		check?: (file: string) => Promise<string[]>;
 	}
 ): Promise<Rehearsal> {
@@ -83,13 +80,17 @@ export async function rehearse(
 		// a dump is one file read from a command: an empty one is a database that was not saved
 		if (part.tags.includes('db') && part.summary && part.summary.totalBytesProcessed === 0)
 			problems.push(`the database dump ${short(id)} (${part.paths.join(', ')}) is empty`);
+		if (damagedDump(part))
+			problems.push(
+				`the database dump ${short(id)} (${part.paths.join(', ')}) lost data in a repair: it is not restored`
+			);
 	}
 	checked.push(`${parts?.size ?? 0} parts`);
 
 	// the copy of the panel's database: read out of the backup and opened
 	// the stand-in for restic of the browser tests keeps no files: the copy on the disk is read
 	const standIn = fake() && check === quickCheckAside;
-	if (includesData && (!standIn || existsSync(PANEL_COPY()))) {
+	if (!standIn || existsSync(PANEL_COPY())) {
 		const dir = VIEW_DIR();
 		const out = `${dir}/rehearsal-${repo.id}.db`;
 		mkdirSync(dir, { recursive: true, mode: 0o700 });

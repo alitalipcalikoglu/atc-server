@@ -218,13 +218,15 @@ export function resetUploads(): void {
  * backups made there are on this server only, and nobody was told (audit 2026-12-23).
  */
 export function evaluateUploads(
-	disks: { name: string; mount: string; pending: number }[],
+	disks: { name: string; mount: string; pending: number | null }[],
 	deps: Deps = {}
 ): void {
 	const now = (deps.now ?? (() => new Date()))().getTime();
 	for (const d of disks) {
 		const known = stuck.get(d.name);
-		if (d.pending === 0) {
+		// not known is not none: it goes on as it was
+		const pending = d.pending ?? known?.least ?? 1;
+		if (pending === 0) {
 			stuck.delete(d.name);
 			resolve(
 				'disk.uploads',
@@ -234,8 +236,8 @@ export function evaluateUploads(
 			);
 			continue;
 		}
-		if (!known || d.pending < known.least) {
-			stuck.set(d.name, { least: d.pending, since: now });
+		if (!known || pending < known.least) {
+			stuck.set(d.name, { least: pending, since: now });
 			continue;
 		}
 		if (now - known.since >= UPLOADS_STUCK_MS)
@@ -244,11 +246,11 @@ export function evaluateUploads(
 				d.name,
 				{
 					severity: 'warning',
-					title: say('remote_disk_uploads', { mount: d.mount, count: d.pending }),
+					title: say('remote_disk_uploads', { mount: d.mount, count: pending }),
 					body: say('remote_disk_uploads_body', {
 						minutes: Math.round((now - known.since) / 60_000)
 					}),
-					data: { mount: d.mount, pending: d.pending }
+					data: { mount: d.mount, pending }
 				},
 				deps
 			);

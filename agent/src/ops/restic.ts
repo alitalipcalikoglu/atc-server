@@ -139,6 +139,7 @@ type RawSnapshot = {
 	hostname: string;
 	paths?: string[];
 	tags?: string[];
+	original?: string;
 	summary?: { total_bytes_processed?: number; total_files_processed?: number; data_added?: number };
 };
 
@@ -150,6 +151,7 @@ export function toSnapshot(s: RawSnapshot): ResticSnapshot {
 		hostname: s.hostname,
 		paths: s.paths ?? [],
 		tags: s.tags ?? [],
+		...(s.original ? { original: s.original } : {}),
 		summary: s.summary
 			? {
 					totalBytesProcessed: s.summary.total_bytes_processed ?? 0,

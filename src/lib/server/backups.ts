@@ -39,7 +39,7 @@ import { listApps } from '#lib/server/apps.js';
 import { ensureDefaultRepo } from '#lib/server/backup-connect.js';
 import { remoteDiskOf, uploadsLeft } from '#lib/server/backup-uploads.js';
 import { rehearse, type Rehearsal } from '#lib/server/backup-rehearsal.js';
-import { pauseTargets, pause } from '#lib/server/backup-pause.js';
+import { lastSources, pauseTargets, pause } from '#lib/server/backup-pause.js';
 import { setStatus } from '#lib/server/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/scheduler.js';
@@ -358,6 +358,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
 				// travels in the copy of the panel database: a restore has to know what belongs together.
 				// Unread, the last known list stays rather than claiming there is no Docker at all
+				const known = stack ? lastSources(db) : [];
 				if (dockerError === undefined)
 					setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
 				// a setting that cannot be read is no reason to go without a backup: the last copy stays
@@ -367,8 +368,17 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 						])
 					: [];
 				for (const note of unreadSettings) emit(`server settings: ${note}`);
-				if (includeData || stack)
-					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+				emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
+				// the copy names the one stack; the plan page goes on knowing all the others (audit
+				// 2026-12-26: chosen containers looked deleted until the next whole backup)
+				if (stack) {
+					const others = known.filter((s) => s.kind !== 'stack' || s.name !== stack);
+					setSetting(
+						'docker_sources_enc',
+						encryptSecret(JSON.stringify([...others, ...docker])),
+						db
+					);
+				}
 				const run: Run = {
 					db,
 					a,
@@ -402,7 +412,7 @@ async function rehearsal(
 ): Promise<Rehearsal> {
 	const list = await listSnapshots(repo, [], { db: run.db, agent: run.a }, run.signal);
 	try {
-		return await rehearse(repo, list, { ...run, includesData: getPlan(run.db).includeData });
+		return await rehearse(repo, list, run);
 	} finally {
 		releaseList(list);
 	}
@@ -443,11 +453,13 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 						);
 						// the check says the packs are whole; the rehearsal, that the newest backup can be
 						// put back. A repository that cannot be listed is told by the check itself.
+						let undone: string | null = null;
 						const practice = r.errors
 							? null
 							: await rehearsal(repo, { db, a, signal, emit }).catch((e: unknown) => {
 									signal.throwIfAborted();
-									emit(`rehearsal not done: ${message(e)}`);
+									undone = `rehearsal not done: ${message(e)}`;
+									emit(undone);
 									return null;
 								});
 						const bad = practice?.problems ?? [];
@@ -457,12 +469,14 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 								status:
 									r.errors || bad.length
 										? 'failed'
-										: r.suggestPrune || r.suggestRepairIndex
+										: r.suggestPrune || r.suggestRepairIndex || undone !== null
 											? 'warning'
 											: 'ok',
 								log: [
 									`errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
 									...checkHints(r),
+									// audit 2026-12-26: the record of the check said nothing of it
+									...(undone !== null ? [undone] : []),
 									...(practice
 										? bad.length
 											? bad.map((p) => `rehearsal: ${p}`)

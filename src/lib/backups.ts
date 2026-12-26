@@ -347,3 +347,7 @@ export function pausePage(
  */
 export const pendingRetryMs = (asked: number): number =>
 	Math.min(3000 * 2 ** Math.min(asked, 10), 30_000);
+
+/** A part that is a database dump and was written again by a repair: a hole in it is not to be seen. */
+export const damagedDump = (s: { tags: readonly string[]; original?: string }): boolean =>
+	s.original !== undefined && s.tags.some((t) => t === 'db' || t.startsWith('service:'));

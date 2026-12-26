@@ -300,8 +300,8 @@ export const remoteDiskStatus = z.object({
 	totalBytes: nonNeg.nullable(),
 	usedBytes: nonNeg.nullable(),
 	availableBytes: nonNeg.nullable(),
-	/** Files written here that the remote side has not received yet. */
-	pending: nonNeg,
+	/** Files written here that the remote side has not received yet; null when nobody can tell. */
+	pending: nonNeg.nullable(),
 	error: z.string().nullable(),
 	/** A stopped disk: when it is tried again; null when it is not, because the server refuses it. */
 	retryAt: z.string().nullable().optional()
@@ -324,6 +324,8 @@ export const resticSnapshot = z.object({
 	hostname: z.string(),
 	paths: z.array(z.string()),
 	tags: z.array(z.string()),
+	/** The id it had before restic wrote it again (a repair, a change of tags by hand). */
+	original: z.string().optional(),
 	summary: z
 		.object({ totalBytesProcessed: nonNeg, totalFilesProcessed: nonNeg, dataAdded: nonNeg })
 		.nullable()

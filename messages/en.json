@@ -714,6 +714,8 @@
 	"rdisk_remove": "Remove…",
 	"rdisk_removed": "{name} removed",
 	"rdisk_remove_title": "Remove the remote disk?",
+	"rdisk_pending_unknown": "Waiting uploads not known",
+	"rdisk_remove_desc_unknown": "The mount {mount} and its stored credentials are deleted. Whether files still wait for their upload could not be read; any that do are lost. The remote files stay, but apps and containers using this folder lose access to them.",
 	"rdisk_remove_desc": "The mount {mount} and its stored credentials are deleted. The remote files stay, but apps and containers using this folder lose access to them.",
 	"rdisk_remove_desc_pending": [
 		{
@@ -3595,7 +3597,7 @@
 	"backup_schedule_on": "Automatic backups turned on",
 	"backup_schedule_off": "Automatic backups turned off",
 	"backup_src_data": "Panel data",
-	"backup_src_data_desc": "A consistent copy of the panel database and the data directory.",
+	"backup_src_data_desc": "The data directory of the panel: stack files, uploads. The copy of the panel database is backed up even when this is off; without it a backup cannot be restored.",
 	"backup_src_apps": "Apps",
 	"backup_src_apps_desc": "The live release, uploaded files and settings of the apps. Older releases are left out.",
 	"backup_src_sites": "Sites",

@@ -363,11 +363,14 @@ const dockerChoice = <K extends DockerSource['kind']>(kind: K, name: string) => 
 	kind,
 	name
 });
+/** What the last backup found of Docker. */
+export function lastSources(db: Db): DockerSource[] {
+	const saved = getSetting('docker_sources_enc', db);
+	return saved ? parseDockerSources(decryptSecret(saved)) : [];
+}
 /** The panel's single containers as the last backup found them: the page does not ask Docker. */
 function knownContainers(db: Db): string[] {
-	const saved = getSetting('docker_sources_enc', db);
-	if (!saved) return [];
-	return parseDockerSources(decryptSecret(saved))
+	return lastSources(db)
 		.filter((s) => s.kind === 'container')
 		.map((s) => s.name);
 }
@@ -380,9 +383,7 @@ export function liveCopied(
 	chosen: readonly string[],
 	db: Db = getDb()
 ): { name: string; kind: DockerSource['kind']; services: string[] }[] {
-	const saved = getSetting('docker_sources_enc', db);
-	if (!saved) return [];
-	return parseDockerSources(decryptSecret(saved))
+	return lastSources(db)
 		.filter((s) => (s.live?.length ?? 0) > 0 && !chosen.includes(sourceTag(s)))
 		.map((s) => ({ name: s.name, kind: s.kind, services: s.live ?? [] }));
 }

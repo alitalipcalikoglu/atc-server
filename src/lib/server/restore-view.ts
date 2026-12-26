@@ -17,7 +17,7 @@ import { listSites, parseDomains } from '#lib/server/sites.js';
 import { defaultAgent } from '#lib/server/restore-context.js';
 import { archivedSources, databaseBlocked, dockerBlocked } from '#lib/server/restore-docker.js';
 import { appBlocked, siteBlocked } from '#lib/server/restore-files.js';
-import { partsOfBackup, sameBackup } from '#lib/server/restore-item.js';
+import { partsOfBackup, sameBackup, usableParts } from '#lib/server/restore-item.js';
 import { panelPartSize } from '#lib/server/restore-panel.js';
 import { archiveRoot } from '#lib/server/archive.js';
 import { engineTitle } from '#lib/databases.js';
@@ -86,20 +86,27 @@ async function partsIn(
 	run: BackupRunRow
 ): Promise<{ snapshots: ResticSnapshot[]; takenAt: string | null; error: string | null }> {
 	let error: string | null = null;
-	const find = async (all: ResticSnapshot[]) => ({
-		error,
-		takenAt: all.find((s) => s.id === run.snapshotId)?.time ?? null,
-		snapshots: sameBackup(
-			all,
-			run.snapshotId ?? '',
-			await partsOfBackup(all, run.snapshotId ?? '', {
+	const find = async (all: ResticSnapshot[]) => {
+		const takenAt = all.find((s) => s.id === run.snapshotId)?.time ?? null;
+		try {
+			const parts = await partsOfBackup(all, run.snapshotId ?? '', {
 				db: getDb(),
 				restic: defaultAgent,
 				a: defaultAgent,
 				repo
-			})
-		)
-	});
+			});
+			const snapshots = usableParts(sameBackup(all, run.snapshotId ?? '', parts));
+			return { error, takenAt, snapshots };
+		} catch (e) {
+			// Databases and Docker wait for the list. Sites, apps and the panel's records lie in the
+			// file snapshot: the page showed nothing at all (audit 2026-12-26)
+			log.warn(
+				{ repo: repo.id, err: errMessage(e) },
+				'restore: the parts of a backup are not known'
+			);
+			return { error: error ?? errText(e), takenAt, snapshots: [] };
+		}
+	};
 	let all: ResticSnapshot[] | null;
 	let done: () => void;
 	try {

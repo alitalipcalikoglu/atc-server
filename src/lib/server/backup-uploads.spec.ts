@@ -121,6 +121,11 @@ describe('a repository on a remote disk', () => {
 		expect(await uploadsLeft('nas', run(disk([0], 'unreachable')))).toBe(1);
 		const dead = { call: () => Promise.reject(new Error('no agent')) } as unknown as AgentLike;
 		expect(await uploadsLeft('nas', run(dead))).toBe(1);
+		// audit 2026-12-26: connected, but its cache could not be read: that is not "nothing waits"
+		const unknown = {
+			call: () => Promise.resolve({ disks: [{ name: 'nas', state: 'connected', pending: null }] })
+		};
+		expect(await uploadsLeft('nas', run(unknown as unknown as AgentLike))).toBe(1);
 	});
 
 	it('stops waiting when the backup is stopped', async () => {

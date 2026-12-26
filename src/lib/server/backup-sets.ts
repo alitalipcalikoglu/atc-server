@@ -2,7 +2,8 @@
 // or its nightly trim leaves them, so retention and restores keep putting the same parts together.
 import { and, eq, inArray } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
-import { backupSet } from '#lib/server/db/schema.js';
+import { backupRun, backupSet } from '#lib/server/db/schema.js';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 
 /** A backup's outcome; null when only its list of parts is known (another server's backup). */
 export type SetStatus = 'ok' | 'warning' | 'partial' | 'failed' | null;
@@ -139,15 +140,54 @@ export function letGoOfParts(
 }
 
 /**
- * Makes the parts written down agree with the repository (`present`: every snapshot in it): a
+ * A repair writes a damaged snapshot again under a new id, without what could not be read. The parts
+ * written down follow it, or the backup fell to pieces: its list of parts counted as lost and
+ * nothing of it could be restored (audit 2026-12-26). It lost data: it is no whole backup any more.
+ */
+function followRewritten(
+	repoId: string,
+	snapshots: readonly Pick<ResticSnapshot, 'id' | 'original'>[],
+	db: Db
+): void {
+	const here = new Set(snapshots.map((s) => s.id));
+	const now = new Map(
+		snapshots.flatMap((s) => (s.original && !here.has(s.original) ? [[s.original, s.id]] : []))
+	);
+	if (now.size === 0) return;
+	const own = (id: string) => and(eq(backupSet.repoId, repoId), eq(backupSet.partId, id));
+	db.transaction((tx) => {
+		const rows = tx.select().from(backupSet).where(eq(backupSet.repoId, repoId)).all();
+		const written = new Set(rows.map((r) => r.partId));
+		const moved = rows.filter((r) => now.has(r.partId) && !written.has(now.get(r.partId)!));
+		if (moved.length === 0) return;
+		for (const r of moved) {
+			const id = now.get(r.partId)!;
+			tx.update(backupSet).set({ partId: id }).where(own(r.partId)).run();
+			tx.update(backupRun)
+				.set({ snapshotId: id })
+				.where(and(eq(backupRun.repoId, repoId), eq(backupRun.snapshotId, r.partId)))
+				.run();
+		}
+		for (const filesId of new Set(moved.map((r) => r.filesId)))
+			tx.update(backupSet)
+				.set({ filesId: now.get(filesId) ?? filesId, status: 'partial' })
+				.where(and(eq(backupSet.repoId, repoId), eq(backupSet.filesId, filesId)))
+				.run();
+	});
+}
+
+/**
+ * Makes the parts written down agree with the repository (`snapshots`: every one in it): a
  * snapshot let go elsewhere (by hand, by restic, by another panel) is no part any more, and a
  * backup that lost a part that way is no longer whole. The number of parts dropped.
  */
 export function reconcileSets(
 	repoId: string,
-	present: ReadonlySet<string>,
+	snapshots: readonly Pick<ResticSnapshot, 'id' | 'original'>[],
 	db: Db = getDb()
 ): number {
+	followRewritten(repoId, snapshots, db);
+	const present = new Set(snapshots.map((s) => s.id));
 	const gone = db
 		.select()
 		.from(backupSet)

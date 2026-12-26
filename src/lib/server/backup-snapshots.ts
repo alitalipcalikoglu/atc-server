@@ -91,8 +91,7 @@ export async function listForPage(repo: BackupRepo, deps: Deps = {}): Promise<Re
 	const turn = repoTurns(repo.id);
 	const compare = hasUnchecked(repo.id, db) && !repoBusy(repo.id);
 	const list = await listSnapshots(repo, [], deps);
-	if (compare && repoTurns(repo.id) === turn)
-		reconcileSets(repo.id, new Set(list.map((s) => s.id)), db);
+	if (compare && repoTurns(repo.id) === turn) reconcileSets(repo.id, list, db);
 	return list;
 }
 
@@ -344,7 +343,7 @@ export function forgetSnapshots(
 								// it may have let go of some of them: the repository says which
 								await listSnapshots(repo, [], { db, agent: a }, undefined, true).then(
 									(list) => {
-										reconcileSets(repo.id, new Set(list.map((x) => x.id)), db);
+										reconcileSets(repo.id, list, db);
 										releaseList(list);
 									},
 									(err: unknown) =>
@@ -467,7 +466,7 @@ async function keepWhole(
 	// review: every snapshot of the repository, not the last ones of each path (a list cut short
 	// left parts without their backup, and pending ones unseen)
 	// parts let go elsewhere (by hand, by another panel) are no parts any more
-	reconcileSets(repo.id, new Set(snapshots.map((s) => s.id)), db);
+	reconcileSets(repo.id, snapshots, db);
 	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
 	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
 	// only those still there are asked for
@@ -567,7 +566,12 @@ async function keepWhole(
 				if (parts.has(s.id) && !setOfPart.has(s.id)) setOfPart.set(s.id, head.id);
 		status.set(head.id, getSetStatus(repo.id, head.id, db));
 	}
-	const byShort = new Map([...byId.values()].map((s) => [s.id.slice(0, 16), s.id]));
+	const byShort = new Map(
+		[...byId.values()].flatMap((s) => [
+			...(s.original ? [[s.original.slice(0, 16), s.id] as const] : []),
+			[s.id.slice(0, 16), s.id] as const
+		])
+	);
 	const setOf: SetOf = (s) => {
 		const listed = manifestOf(s);
 		const filesId = listed ? byShort.get(listed.slice(0, 16)) : setOfPart.get(s.id);

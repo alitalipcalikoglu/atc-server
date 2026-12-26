@@ -10,6 +10,7 @@
 //   --undo     finishes the way back from a restore that did not end (a crash, a power cut)
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
@@ -20,6 +21,7 @@ import {
 	needsConfig,
 	newestMigration,
 	problemOf,
+	pickSnapshot,
 	repoSnapshots,
 	unpackCopy,
 	unpackSnapshot
@@ -200,7 +202,7 @@ try {
 				process.env.RESTIC_PASSWORD ??
 				(repo === DEFAULT_REPO ? '' : (await askSecret('Depo parolası: '))[0]);
 			const all = repoSnapshots(repo, password);
-			const s = snapshot ? all.find((x) => x.id === snapshot.slice(0, 8)) : all[0];
+			const s = pickSnapshot(all, { id: snapshot, host: hostname() });
 			if (!s) throw new Error(`${repo}: panel kayıtlarını içeren yedek bulunamadı`);
 			dir = fromRepo(repo, s, password);
 		} else dir = tryCopy(archive, (d) => unpackCopy(archive, d));

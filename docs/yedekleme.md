@@ -6,9 +6,9 @@ Bu sayfa panelin yedeklerinin neyi garanti ettiğini, neyi etmediğini anlatır.
 
 Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
-1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi (veritabanının tutarlı kopyası dahil), uygulamalar, siteler ve plana eklenen klasörler.
+1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi, uygulamalar, siteler ve plana eklenen klasörler. Panel veritabanının kopyası “Panel verileri” kapalıyken ve `*.db` gibi bir hariç tutma kuralı varken de alınır; yedek onsuz açılamaz. Docker yedekleniyorsa yığınların dosyaları da her zaman alınır.
 2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
-3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Çalışan bir PostgreSQL, MySQL ya da MariaDB varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır. Veritabanı imajın adından ve birimdeki dosyalardan tanınır: adı farklı imajlar (`bitnami/postgresql`, kendi imajınız) ve verisini başka bir yolda tutanlar (`/config`) da dökülür. Dökümü olmayan veri depoları (MongoDB, Elasticsearch, LevelDB, RocksDB, LMDB dosyaları tutan her kapsayıcı) çalışırken kopyalanır ve kopya “Tutarsız olabilir” etiketini taşır; tutarlı kopya için kapsayıcıyı plandaki durdurma listesine ekleyin.
+3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Çalışan bir PostgreSQL, MySQL ya da MariaDB varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır. Kök parolasını imajın rastgele ürettiği MySQL ve MariaDB'de (`MYSQL_RANDOM_ROOT_PASSWORD`) yalnız uygulamanın kendi veritabanı dökülebilir. Aynı sunucuda başka bir veritabanı da varsa panel onu adıyla uyarır ve birimin tamamını da kopyalar; yedek “uyarıyla” kapanır. Veritabanı imajın adından ve birimdeki dosyalardan tanınır: adı farklı imajlar (`bitnami/postgresql`, kendi imajınız) ve verisini başka bir yolda tutanlar (`/config`) da dökülür. Dökümü olmayan veri depoları (MongoDB, Elasticsearch, LevelDB, RocksDB, LMDB dosyaları tutan her kapsayıcı) çalışırken kopyalanır ve kopya “Tutarsız olabilir” etiketini taşır; tutarlı kopya için kapsayıcıyı plandaki durdurma listesine ekleyin.
 4. **Parça listesi**: bu yedeğin hangi anlık görüntülerden oluştuğunu yazan küçük bir anlık görüntü (`manifest` etiketli). Panel bunu kendi kayıtlarında da tutar; liste, panelin kayıtları olmadığında (başka bir sunucuya taşınma, kaybolan panel) parçaları doğru bir araya getirmek içindir. Anlık görüntüler listesinde görünmez, saklama politikası onu da diğerleri gibi siler.
 
 Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme yöntemiyle, uygulama yazarken bile tutarlı kopyalanır. Sürekli yazılan bir veritabanı birkaç denemeden sonra tek seferde kopyalanır. Günlüğü WAL olan veritabanında uygulama bu sırada yazmaya devam eder. Günlüğü WAL olmayan (`delete`, `truncate`) veritabanında tek seferlik kopya bitene kadar hiçbir yazma tamamlanamaz; panel bu yüzden kopyanın süresini ölçer ve iki saniyeyi aşacaksa o dosyayı tek seferde kopyalamaz, yedeği uyarıyla kapatır ve nedenini yazar. Böyle bir uygulamada veritabanını WAL kipine alın (`PRAGMA journal_mode=WAL`).
@@ -129,7 +129,7 @@ Komutlar root olarak çalışır (`sudo atc restore …`); panelin açılıyor o
 | `atc restore --latest` | En yeni sağlam kopyayı bulur ve geri yükler. |
 | `atc restore <yedek.tar.gz>` | Belirli bir arşivi veritabanı ve ayarlarıyla geri yükler. |
 | `atc restore <kopya.db>` | Yalnızca veritabanını geri yükler; ayarlar yerinde kalır. |
-| `atc restore --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
+| `atc restore --repo <adres> [--snapshot <kimlik>]` | Başka bir yedek deposundan (restic adresi) panelin kayıtlarını alır. Depoyu birkaç sunucu paylaşıyorsa bu sunucunun en yeni yedeği alınır; bu sunucunun yedeği yoksa komut durur ve seçmeniz için sunucuları listeler. Parola sorulur; S3 gibi depoların anahtarları ortam değişkenlerinden okunur. |
 | `atc restore --undo` | Yarım kalan geri yüklemeyi geri alır. Geri dönülecek kopya artık yerinde değilse hiçbir şeye dokunmadan durur. |
 | `--verify` (bir kopyayla birlikte) | Kopyayı yalnızca denetler, hiçbir şeyi değiştirmez. |
 | `--ignore-key` (bir kopyayla birlikte) | Gizli değerleri eldeki anahtarla açılmayan bir kopyayı yine de geri yükler. |
@@ -204,7 +204,7 @@ Doğrulamanın günlüğü ne yapılacağını söyler. İşlemlerin hepsi Yedek
 | --- | --- |
 | Dizin onarımı öneriyor | **Dizini yeniden oluştur**. Yedekleriniz değişmez. |
 | Temizlik (budama) öneriyor | **Kullanılmayan veriyi temizle**. Yedekleriniz değişmez. |
-| Hata bulundu | Önce **Dizini yeniden oluştur**, sonra **Bozuk anlık görüntüleri onar**: okunamayan dosyalar o yedeklerden çıkarılır, geri kalanı kullanılabilir kalır. Ardından depoyu yeniden doğrulayın. |
+| Hata bulundu | Önce **Dizini yeniden oluştur**, sonra **Bozuk anlık görüntüleri onar**: okunamayan dosyalar o yedeklerden çıkarılır, geri kalanı kullanılabilir kalır. Onarılan yedek “eksik” sayılır. Veri yitirmiş bir veritabanı dökümü geri yüklenmez: ortasında boşluk olan döküm hata vermeden yüklenebilir. Ardından depoyu yeniden doğrulayın. |
 | Hata sürüyor | Başka bir depo bağlayın ve hemen yeni bir yedek alın; bozuk depoyu yeni yedekler birikene kadar silmeyin. |
 
 ## Zamanlama, saat dilimi ve yaz saati

@@ -126,6 +126,35 @@ const MYSQL_LOGIN = [
 	'user="$(val USER)"; what="--databases $(val DATABASE)"; MYSQL_PWD="$(val PASSWORD)"; fi',
 	'export MYSQL_PWD'
 ];
+/**
+ * Prints the schemas in the data folder that a dump made with another login than root leaves out:
+ * `schema:<folder>` for each that holds something, `own:<name>` for the one that is dumped, and
+ * `done` at the end. With root there is nothing to say: everything is dumped.
+ */
+export const OTHER_SCHEMAS_SCRIPT = [
+	...MYSQL_LOGIN,
+	'[ "$user" = root ] && { echo done; exit 0; }',
+	'dir=; for d in ${MYSQL_DATA_DIRS:-/var/lib/mysql /bitnami/mariadb/data /bitnami/mysql/data}; do',
+	'[ -z "$dir" ] && [ -d "$d/mysql" ] && dir="$d"; done',
+	'[ -n "$dir" ] && cd "$dir" || exit 1',
+	'for s in */; do s="${s%/}"; case "$s" in',
+	'mysql|performance_schema|information_schema|sys|lost+found|"#"*) continue;; esac',
+	'[ -z "$(ls -A "$s" | grep -vx db.opt)" ] || echo "schema:$s"; done',
+	'echo "own:$(val DATABASE)"; echo done'
+].join('\n');
+/** What the script said: the schemas in no dump; null when it did not come to its end. */
+export function otherSchemas(lines: readonly string[]): string[] | null {
+	if (!lines.includes('done')) return null;
+	const after = (p: string) => lines.flatMap((l) => (l.startsWith(p) ? [l.slice(p.length)] : []));
+	// the server spells other characters than letters and digits as @ and four hex digits
+	const name = (folder: string) =>
+		folder.replace(/@([0-9a-f]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+	const own = after('own:').map((n) => n.toLowerCase());
+	return after('schema:')
+		.map(name)
+		.filter((n) => !own.includes(n.toLowerCase()));
+}
+
 /** Shell lines run inside the database's container, so no password ever leaves it. */
 export const DUMP_SCRIPT: Record<DockerEngine, string> = {
 	postgres: [

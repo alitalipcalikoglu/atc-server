@@ -5,7 +5,15 @@ import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { PARTIAL_TAG } from '#lib/backups.js';
 import { formatBytes } from '#lib/format.js';
 import { openRepo } from '#lib/server/backup-connect.js';
-import { dumpStdin, serviceTag, sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
+import {
+	dumpStdin,
+	OTHER_SCHEMAS_SCRIPT,
+	otherSchemas,
+	serviceTag,
+	sourceTag,
+	type DockerDatabase,
+	type DockerSource
+} from '#lib/server/backup-docker.js';
 import { forgetStarted, noteStarted } from '#lib/server/backup-pause.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup-repos.js';
 import {
@@ -90,6 +98,40 @@ export async function whileRunning<T>(
 }
 
 /**
+ * What a dump that went well leaves out, in words; null when it has everything. With a root password
+ * the image made up, only the application's own database can be dumped: a second one in the same
+ * server was in no backup, and a restore removed the volume that held it (audit 2026-12-26).
+ */
+async function notDumped({ a, signal }: Run, d: DockerDatabase): Promise<string | null> {
+	if (d.engine !== 'mysql') return null;
+	const lines: string[] = [];
+	const others = await a
+		.call(
+			'docker.exec',
+			{
+				id: d.containerName,
+				cmd: ['sh', '-c', OTHER_SCHEMAS_SCRIPT],
+				env: [],
+				timeoutMs: 60_000
+			},
+			{
+				timeoutMs: 90_000,
+				signal,
+				onEvent: (e, data) => e === 'log' && lines.push((data as { line: string }).line)
+			}
+		)
+		.then(
+			() => otherSchemas(lines),
+			() => (signal.throwIfAborted(), null)
+		);
+	if (others === null)
+		return 'whether the dump holds every database could not be told, its files are copied too';
+	return others.length > 0
+		? `its login may not dump ${others.join(', ')}, the files of the server are copied too`
+		: null;
+}
+
+/**
  * One Docker source: a dump of each of its databases, then its volumes and folders.
  * `ranAgain`: stopped for the copy, but the time limit started it again before it was read.
  */
@@ -104,6 +146,8 @@ export async function takeSource(
 	const tag = sourceTag(source);
 	const dumped = new Set<string>();
 	const undumped = new Set<string>();
+	/** Why the files of a database that was dumped come along. */
+	const more: string[] = [];
 	for (const d of source.databases) {
 		const s = dumpStdin(d);
 		const ok = await attempt(tag, `docker ${source.name}/${d.service}`, {
@@ -113,8 +157,14 @@ export async function takeSource(
 			stdinCommand: s.command,
 			stdinFilename: s.filename
 		});
-		for (const v of d.volumes) (ok ? dumped : undumped).add(v);
-		if (!ok) for (const f of d.folders ?? []) undumped.add(f);
+		const beyond = ok ? await notDumped(run, d) : null;
+		if (beyond) {
+			emit(`docker ${source.name}/${d.service}: ${beyond}`);
+			more.push(`${d.service}: ${beyond}`);
+		}
+		const whole = ok && !beyond;
+		for (const v of d.volumes) (whole ? dumped : undumped).add(v);
+		if (!whole) for (const f of d.folders ?? []) undumped.add(f);
 	}
 	// a database that gave no dump is copied as it is: kept, but its dump still counts as
 	// failed and the copy is marked as possibly inconsistent
@@ -157,7 +207,7 @@ export async function takeSource(
 						...partial
 					]
 				},
-				{ inconsistent: undumped.size > 0 || unsafe, notes }
+				{ inconsistent: undumped.size > 0 || unsafe, notes: [...more, ...notes] }
 			)
 		);
 	} finally {

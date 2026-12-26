@@ -82,7 +82,7 @@ import {
 	pruneRuns,
 	registerSchedules,
 	closeInterruptedRuns,
-	runBackup,
+	runBackup as runWith,
 	partsOf,
 	filesOfParts,
 	runCheck,
@@ -109,6 +109,9 @@ import { uploadTiming } from './backup-uploads.js';
 import { saveRemoteDisk } from './remote-disks.js';
 
 const repo = { kind: 'local' as const, path: '/srv/backups/restic', password: 'secret-password' };
+/** With a stand-in for the copy of the panel's database: here it lies in memory. */
+const runBackup: typeof runWith = (trigger, deps) =>
+	runWith(trigger, { copyPanel: () => Promise.resolve('/copy'), ...deps });
 const done = (job: Job) =>
 	new Promise<Job>((r) => {
 		const t = setInterval(() => {
@@ -197,6 +200,9 @@ function fakeAgent(
 					return { bytes: 2048, files: 3 } as never;
 				case 'sqlite.copies':
 					return { files: [] } as never;
+				case 'docker.exec':
+					o?.onEvent?.('log', { stream: 'out', line: 'done' });
+					return { exitCode: 0 } as never;
 				default:
 					return { ok: true } as never;
 			}
@@ -1547,6 +1553,85 @@ describe('backups', () => {
 		expect(r.keep).toEqual(['/srv/apps/shop/releases/2']);
 	});
 
+	// audit 2026-12-26: a second database beside the application's own was in no backup
+	it('copies the files too where the login of a dump does not see every database', async () => {
+		const source = {
+			kind: 'stack' as const,
+			name: 'blog',
+			volumes: [{ name: 'blog_db', path: '/v/blog_db' }],
+			databases: [
+				{
+					service: 'db',
+					containerName: 'blog-db-1',
+					engine: 'mysql' as const,
+					volumes: ['blog_db']
+				}
+			]
+		};
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls, new Set(), false);
+		let says = ['schema:blog', 'own:blog', 'done'];
+		const agent: AgentLike = {
+			call: (op, params, o) => {
+				if (op !== 'docker.exec') return inner.call(op, params, o);
+				for (const line of says) o?.onEvent?.('log', { stream: 'out', line });
+				return Promise.resolve({ exitCode: 0 } as never);
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false }, db);
+		const docker = () => Promise.resolve([source]);
+		const run = async () => {
+			calls.length = 0;
+			await done(runBackup('manual', { db, agent, docker }));
+			return calls.flatMap((c) => {
+				const p = c.params as { tags: string[]; paths: string[] };
+				return c.op === 'restic.backup' && p.tags[0] === 'docker' ? [p.paths] : [];
+			});
+		};
+		expect(await run()).toEqual([[]]);
+		expect(lastBackup(db)?.status).toBe('ok');
+		says = ['schema:blog', 'schema:shop@002done', 'own:blog', 'done'];
+		expect(await run()).toEqual([[], ['/v/blog_db']]);
+		expect(lastBackup(db)?.status).toBe('warning');
+		expect(listRuns(5, db).find((r) => r.kind === 'stack:blog')?.log).toContain('shop-one');
+		// nobody can tell: the files come along
+		says = [];
+		expect(await run()).toEqual([[], ['/v/blog_db']]);
+	});
+
+	// audit 2026-12-26: after the backup of one stack the plan page took the others for deleted
+	it('goes on knowing the other sources after a backup of one stack', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		const of = (kind: 'stack' | 'container', name: string) => ({
+			kind,
+			name,
+			volumes: [],
+			databases: []
+		});
+		const names = () =>
+			(JSON.parse(decryptSecret(getSetting('docker_sources_enc', db)!)) as { name: string }[]).map(
+				(s) => s.name
+			);
+		const all = [of('container', 'cache'), of('stack', 'shop')];
+		await done(runBackup('manual', { db, agent, docker: () => Promise.resolve(all) }));
+		let copied: string[] = [];
+		await done(
+			runBackup('manual', {
+				db,
+				agent,
+				stack: 'shop',
+				docker: () => Promise.resolve([all[1]]),
+				copyPanel: () => Promise.resolve(((copied = names()), '/copy'))
+			})
+		);
+		// the copy of that backup knows the one stack it holds
+		expect(copied).toEqual(['shop']);
+		expect(names()).toEqual(['cache', 'shop']);
+	});
+
 	describe('a stack that is stopped while it is copied', () => {
 		const source = {
 			kind: 'stack' as const,
@@ -1788,6 +1873,13 @@ describe('backups', () => {
 	});
 
 	it('takes the live release along, without its modules', () => {
+		// audit 2026-12-26: without the panel's records a backup could not be opened at all
+		const bare = filesSelection({ ...getPlan(db), includeData: false, exclude: ['*.db'] });
+		expect(bare.paths).toEqual(
+			expect.arrayContaining(['/var/lib/atc-test/backup', '/var/lib/atc-test/stacks'])
+		);
+		expect(bare.paths).not.toContain('/var/lib/atc-test');
+		expect(bare.exclude.slice(-2)).toEqual(['*.db', '!/var/lib/atc-test/backup/panel.db']);
 		const { exclude } = filesSelection(getPlan(db), [], ['/srv/apps/shop/releases/2']);
 		const at = (p: string) => exclude.indexOf(p);
 		expect(at('/srv/apps/*/releases/*')).toBeGreaterThan(-1);
@@ -2137,8 +2229,65 @@ describe('backups', () => {
 		expect(calls.filter((c) => c.op.startsWith('restic.')).map((c) => [c.op, c.params])).toEqual([
 			['restic.repair', { repo: saved.spec, what: 'index' }],
 			['restic.forget-snapshots', { repo: saved.spec, snapshots: [], prune: true }],
-			['restic.repair', { repo: saved.spec, what: 'snapshots' }]
+			['restic.repair', { repo: saved.spec, what: 'snapshots' }],
+			['restic.snapshot-list', { repo: saved.spec, tags: [] }]
 		]);
+	});
+
+	// audit 2026-12-26: the repaired snapshots have new ids; the backup fell to pieces
+	it('keeps the parts of a backup together when a repair writes them again', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const inner = fakeAgent(calls, new Set(), false);
+		const again = (id: string) => `f${id.slice(1)}`;
+		const agent: AgentLike = {
+			call: (op, params, options) => {
+				if (op !== 'restic.repair') return inner.call(op, params, options);
+				made.set(
+					calls,
+					made
+						.get(calls)!
+						.map((s) =>
+							s.tags.includes('manifest') ? s : { ...s, id: again(s.id), original: s.id }
+						)
+				);
+				return Promise.resolve({ ok: true } as never);
+			}
+		};
+		const { repo: saved } = await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeDocker: false }, db);
+		addDatabase(db);
+		expect((await done(runBackup('manual', { db, agent }))).status).toBe('ok');
+		const files = made.get(calls)!.find((s) => s.tags.includes('files'))!.id;
+		const [dump] = partsOf(saved.id, files, db)!;
+		await done(repairRepo(saved, 'snapshots', { db, agent }));
+		expect(partsOf(saved.id, files, db)).toBeNull();
+		expect(partsOf(saved.id, again(files), db)).toEqual(new Set([again(dump)]));
+		// it lost data: no whole backup any more
+		expect(getSetStatus(saved.id, again(files), db)).toBe('partial');
+		expect(listRuns(10, db).find((r) => r.kind === 'db:db1')?.snapshotId).toBe(again(dump));
+	});
+
+	// audit 2026-12-26: only the log of the job said so
+	it('says in the record of a check that the rehearsal could not be done', async () => {
+		const inner = fakeAgent([]);
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.check'
+					? Promise.resolve({
+							ok: true,
+							errors: 0,
+							suggestPrune: false,
+							suggestRepairIndex: false
+						} as never)
+					: op === 'restic.snapshot-list'
+						? Promise.reject(new Error('repository away'))
+						: inner.call(op, params, options)
+		};
+		const { repo: saved } = await connectRepo(repo, '', { db, agent });
+		await done(runCheck('manual', { db, agent, repoIds: [saved.id] }));
+		const check = lastRun('check', db);
+		expect(check?.status).toBe('warning');
+		expect(check?.log).toContain('rehearsal not done: repository away');
 	});
 
 	it('refuses the same target twice and tells repositories with one name apart', async () => {

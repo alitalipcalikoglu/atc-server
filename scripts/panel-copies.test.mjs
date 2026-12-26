@@ -8,12 +8,14 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import {
+	keepOf,
 	keyProblemOf,
 	localCopies,
 	needsConfig,
 	NEWER_RELEASE,
 	OTHER_KEY,
 	newestMigration,
+	pickSnapshot,
 	problemOf,
 	unpackCopy
 } from './lib/panel-copies.mjs';
@@ -162,4 +164,30 @@ test('a copy whose secrets the key at hand does not open is not a copy to restor
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+// audit 2026-12-26: the newest of all gave a server the records and the key of another
+test('takes the newest snapshot of this server out of a repository several servers share', () => {
+	const all = [
+		{ id: 'bbbb1111', at: '2026-12-26T03:00:00Z', host: 'b' },
+		{ id: 'aaaa1111', at: '2026-12-25T03:00:00Z', host: 'a' },
+		{ id: 'aaaa2222', at: '2026-12-24T03:00:00Z', host: 'a' }
+	];
+	const pick = (list, id) => pickSnapshot(list, { id, host: 'a' })?.id ?? null;
+	assert.equal(pick(all), 'aaaa1111');
+	assert.equal(pick(all, 'bbbb1111ffff'), 'bbbb1111');
+	assert.equal(pick(all, 'cccc'), null);
+	assert.equal(pick([all[0]]), 'bbbb1111');
+	assert.equal(pick([]), null);
+	assert.throws(
+		() => pickSnapshot(all, { host: 'new' }),
+		/--snapshot bbbb1111[^]*--snapshot aaaa1111/
+	);
+});
+
+// audit 2026-12-26: 0, nothing or a word deleted every archive, the new one too
+test('keeps at least one archive', () => {
+	assert.equal(keepOf(undefined), 14);
+	assert.equal(keepOf('3'), 3);
+	for (const bad of ['', '0', '-1', '2.5', 'all', 'NaN']) assert.equal(keepOf(bad), null);
 });

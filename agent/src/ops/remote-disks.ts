@@ -743,7 +743,8 @@ export async function refuseWaitingUploads(
 
 async function statusOf(name: string, countPending = true): Promise<RemoteDiskStatus> {
 	const none = { totalBytes: null, usedBytes: null, availableBytes: null };
-	const pending = countPending ? await pendingUploads(name).catch(() => 0) : 0;
+	// not known is not none: a backup counted as arrived while its files lay here (audit 2026-12-26)
+	const pending = countPending ? await pendingUploads(name).catch(() => null) : 0;
 	const path = mountPath(name);
 	if (!(await isMounted(path))) {
 		const r = await systemctl(['show', '-p', 'ActiveState', unitName(name)]);

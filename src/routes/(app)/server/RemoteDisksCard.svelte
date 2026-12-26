@@ -84,7 +84,9 @@
 			/>
 		</span>
 		{#if d.readOnly}<StatusBadge tone="muted" text={m.rdisk_readonly()} />{/if}
-		{#if d.pending > 0}
+		{#if d.pending === null}
+			<StatusBadge tone="warn" text={m.rdisk_pending_unknown()} />
+		{:else if d.pending > 0}
 			<StatusBadge tone="warn" text={m.rdisk_pending({ count: d.pending })} />
 		{/if}
 	</RowTitle>
@@ -182,9 +184,11 @@
 	label={m.rdisk_remove()}
 	bind:open={removeOpen}
 	title={m.rdisk_remove_title()}
-	description={(target?.pending ?? 0) > 0
-		? m.rdisk_remove_desc_pending({ mount: target?.mount ?? '', count: target?.pending ?? 0 })
-		: m.rdisk_remove_desc({ mount: target?.mount ?? '' })}
+	description={target?.pending === null
+		? m.rdisk_remove_desc_unknown({ mount: target.mount })
+		: (target?.pending ?? 0) > 0
+			? m.rdisk_remove_desc_pending({ mount: target?.mount ?? '', count: target?.pending ?? 0 })
+			: m.rdisk_remove_desc({ mount: target?.mount ?? '' })}
 	confirmLabel={m.rdisk_remove_confirm()}
 	onconfirm={() => (target ? remove(target.name) : undefined)}
 />

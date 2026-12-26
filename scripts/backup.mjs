@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { CliError, parseArgs } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
+import { keepOf } from './lib/panel-copies.mjs';
 import { SENSITIVE_PATHS } from '../src/lib/shared/sensitive-paths.ts';
 
 try {
@@ -33,7 +34,11 @@ const Database = require('better-sqlite3');
 const panel = readEnv('panel');
 const db = panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
 const outDir = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
-const keep = Number(process.env.BACKUP_KEEP ?? 14);
+const keep = keepOf(process.env.BACKUP_KEEP);
+if (keep === null) {
+	console.error(`BACKUP_KEEP 1 ya da daha büyük bir tam sayı olmalı: "${process.env.BACKUP_KEEP}"`);
+	process.exit(1);
+}
 
 mkdirSync(outDir, { recursive: true, mode: 0o750 });
 // What a run that was killed left behind: its work folder (the configuration with the key of the

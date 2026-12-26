@@ -75,7 +75,10 @@ export function filesSelection(
 	live: readonly string[] = []
 ): { paths: string[]; exclude: string[] } {
 	const paths = ['/etc/atc-server', '/etc/caddy'];
+	// Nothing is restored without the panel's records of it, nor a stack without its files: they come
+	// along whatever is switched off (audit 2026-12-26: such a backup could not be opened at all)
 	if (plan.includeData) paths.push(config.DATA_DIR);
+	else paths.push(dirname(PANEL_COPY()), ...(plan.includeDocker ? [STACKS_DIR()] : []));
 	if (plan.includeApps) paths.push(APPS_DIR);
 	if (plan.includeSites) paths.push(SITES_DIR);
 	paths.push(...plan.extraPaths);
@@ -102,7 +105,9 @@ export function filesSelection(
 		'**/.cache',
 		'**/.npm',
 		...repoExcludes(repos),
-		...plan.exclude
+		...plan.exclude,
+		// the last match counts: a pattern like `*.db` does not take the panel's records out
+		`!${PANEL_COPY()}`
 	];
 	return { paths: [...new Set(paths)], exclude };
 }
@@ -113,7 +118,7 @@ export function sqliteRoots(
 	live: readonly string[]
 ): Pick<OpParams<'sqlite.copies'>, 'roots' | 'exclude' | 'keep'> {
 	const roots = [
-		...(plan.includeData ? [STACKS_DIR()] : []),
+		...(plan.includeData || plan.includeDocker ? [STACKS_DIR()] : []),
 		...(plan.includeApps ? [APPS_DIR] : []),
 		...(plan.includeSites ? [SITES_DIR] : []),
 		...plan.extraPaths

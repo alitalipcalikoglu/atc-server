@@ -139,9 +139,11 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 121 | Kalite incelemesi, üçüncü küme: kilit tablosu, zorlayan denetim, birbirini beklemeyen işler | bitti (2026-12-26, 1.68.9) |
 | 122 | Kalite incelemesi, dördüncü küme: site, sertifika, VPN, posta | bitti (2026-12-26, 1.68.9) |
 | 123 | Kalite incelemesi, beşinci küme: uygulama ve dağıtım | bitti (2026-12-26, 1.68.9) |
+| 124 | Kalite incelemesi, altıncı küme: yedekleme | bitti (2026-12-26, 1.68.10) |
 
 ## Karar kaydı
 
+- 2026-12-26 — Kalite incelemesi, altıncı küme (Faz 124, 1.68.10): (1) panel veritabanının kopyası her yedektedir; (2) restic'in onarımda yazdığı `original` kimliği izlenir, parçalar yeni kimliğe taşınır ve yedek `partial` olur; (3) `original` taşıyan döküm kullanılmaz (`damagedDump`); (4) kök parolası bilinmeyen MySQL'de dökümde olmayan şemalar varsa birim de kopyalanır; (5) bilinmeyen bekleyen yükleme sayısı `null`dır, sıfır değildir.
 - 2026-12-26 — Kalite incelemesi, beşinci küme (Faz 123, 1.68.9): (1) çalışan commit `liveCommit`; (2) kabuk işareti içeren adım `bash -c` ile çalışır (`needsShell`); (3) süren taşıma `persist_moves` ayarında durur, açılışta tamamlanır; (4) açılışta ajanı isteyen işler `agentAnswers` ile bekler; (5) sürüm klasörünü yalnız `removeReleaseDirs` siler ve gideni döndürür.
 - 2026-12-26 — Kalite incelemesi, dördüncü küme (Faz 122, 1.68.9): (1) sunulan adların tek listesi `served` (`sites.ts`); (2) özel DNS'te tam ad `address` + `local` + `server=/*.ad/#` üçlüsüyle yazılır (dnsmasq 2.90–2.92 ile denendi); (3) yeni sitede HTTPS kendiliğinden kapatılmaz, çalışan sitede açılırsa sertifika beklenir; (4) son VPN kuralından sonra bir uygulama daha yapılır (`guardsMayStand`).
 - 2026-12-26 — Kalite incelemesi, üçüncü küme (Faz 121, 1.68.9): (1) sıralar tek yapıdan gelir (`turns.ts`, `keyedTurns`); hangi kilidin neyi koruduğu ve hangi sırayla alındığı `docs/DEVELOPMENT.md`'de, `turns.spec.ts` tabloyu kaynakla karşılaştırır; (2) pm2 süreçlerini yalnız `changeProcess` değiştirir, uygulamanın sırası yoksa testte hata verir, sunucuda günlüğe yazar; (3) `backup.run` ile geri yükleme aynı anda çalışmaz (`backup-gate.ts`); (4) dışarıdan gelen döküm, istemcisi kısıtlanamayan eski imajda yüklenmez.

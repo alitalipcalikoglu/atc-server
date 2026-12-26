@@ -15,6 +15,9 @@ import {
 	updateRepo,
 	getRepo
 } from '#lib/server/backup-repos.js';
+import { listSnapshots } from '#lib/server/backup-snapshots.js';
+import { reconcileSets } from '#lib/server/backup-sets.js';
+import { releaseList } from '#lib/server/snapshot-list.js';
 import { type Deps, depsOf, inTurn, progressLines } from '#lib/server/backup-runs.js';
 import { type Job, startJob } from '#lib/server/jobs.js';
 import { type ResticRepo, DEFAULT_REPO_PATH } from '#lib/shared/agent/ops.js';
@@ -133,7 +136,7 @@ export type Repair = (typeof REPAIRS)[number];
  * password the panel does not show (audit 2026-12-23).
  */
 export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job {
-	const { a } = depsOf(deps);
+	const { a, db } = depsOf(deps);
 	return startJob(
 		'backup.repair',
 		async (emit, signal) => {
@@ -149,6 +152,15 @@ export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job
 				} else {
 					emit(`restic repair ${what}`);
 					await a.call('restic.repair', { repo: repo.spec, what }, opts);
+					if (what === 'snapshots') {
+						// the ones written again have new ids: the backups they are parts of follow them
+						const list = await listSnapshots(repo, [], { db, agent: a }, signal, true);
+						try {
+							reconcileSets(repo.id, list, db);
+						} finally {
+							releaseList(list);
+						}
+					}
 				}
 			});
 			emit('done; check the repository again');

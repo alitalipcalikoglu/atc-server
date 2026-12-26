@@ -70,7 +70,7 @@ export async function uploadsLeft(
 				() => null
 			);
 		const waiting =
-			status?.state === 'connected' ? status.pending : Math.max(status?.pending ?? 0, 1);
+			status?.state === 'connected' ? (status.pending ?? 1) : Math.max(status?.pending ?? 0, 1);
 		if (waiting === 0) return 0;
 		if (waiting < least) {
 			least = waiting;

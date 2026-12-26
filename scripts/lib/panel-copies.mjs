@@ -104,6 +104,10 @@ export function problemOf(Database, file, newest = null) {
 	}
 }
 
+/** How many archives stay: 14 unless said; null for what is no whole number of 1 or more. */
+export const keepOf = (value) =>
+	value === undefined ? 14 : /^[1-9]\d{0,5}$/.test(value.trim()) ? Number(value) : null;
+
 /** Puts a copy into `work` the way a restore reads it: `panel.db`, and `etc/` when it has one. */
 export function unpackCopy(path, work) {
 	mkdirSync(work, { recursive: true, mode: 0o700 });
@@ -133,6 +137,26 @@ export function repoSnapshots(repo, password = '') {
 	)
 		.map((s) => ({ id: s.short_id ?? s.id.slice(0, 8), at: s.time, host: s.hostname }))
 		.sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
+/**
+ * The snapshot to restore: the one named, else the newest of this server. Servers may share a
+ * repository: the newest of all gave one the records and the key of another (audit 2026-12-26). With
+ * none of its own (a new server) the newest is taken only when all are of one server.
+ */
+export function pickSnapshot(all, { id, host }) {
+	if (id) return all.find((s) => s.id === id.slice(0, 8)) ?? null;
+	const own = all.find((s) => s.host === host);
+	if (own) return own;
+	const hosts = [...new Set(all.map((s) => s.host))];
+	if (hosts.length > 1)
+		throw new Error(
+			`depoda bu sunucunun (${host}) yedeği yok, birden çok sunucununki var. Birini --snapshot ile seçin:\n${hosts
+				.map((h) => all.find((s) => s.host === h))
+				.map((s) => `  ${s.host}: --snapshot ${s.id} (${s.at.slice(0, 16)})`)
+				.join('\n')}`
+		);
+	return all[0] ?? null;
 }
 
 /** Takes the panel's database and configuration out of one snapshot into `work`. */

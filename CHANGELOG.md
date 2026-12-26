@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.10] - 2026-12-26
+
+### Düzeltilenler
+
+- **"Panel verileri" kapalı yedek planı.** Böyle alınan yedekten hiçbir şey geri yüklenemiyordu. Panel veritabanının kopyası ve yığın dosyaları artık her yedeğe girer; `*.db` gibi bir hariç tutma kuralı da onu çıkarmaz.
+- **MySQL ve MariaDB'de ikinci veritabanı.** Kök parolası rastgele üretilmiş bir sunucuda yalnız uygulamanın veritabanı yedekleniyordu. Panel ötekileri adıyla söyler ve sunucunun dosyalarını da kopyalar.
+- **Bozuk anlık görüntülerin onarımı.** Onarılan yedeğin parçaları birbirinden kopuyordu; artık birlikte kalır. Veri yitirmiş bir veritabanı dökümü geri yüklenmez.
+- **Parça listesi kaybolan yedek.** İçindekiler sayfası boş görünüyordu; siteler, uygulamalar ve panel kayıtları geri yüklenebilir.
+- **`atc restore --repo`.** Birkaç sunucunun paylaştığı depoda bu sunucunun yedeğini alır; başka sunucununkini kendiliğinden seçmez.
+- **`BACKUP_KEEP`.** Boş, sıfır ya da sayı olmayan değer bütün arşivleri siliyordu; artık reddedilir.
+- **Uzak disk.** Yüklenmeyi bekleyen dosyalar okunamıyorsa yedek uzak diske ulaşmış sayılmaz.
+- **Yapılamayan geri yükleme provası** doğrulama kaydına uyarı olarak yazılır.
+- **Tek yığın yedeği** yedek planındaki öteki kapsayıcıları silinmiş gibi göstermez.
+
 ## [1.68.9] - 2026-12-26
 
 ### Güvenlik

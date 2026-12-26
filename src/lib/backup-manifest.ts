@@ -22,12 +22,22 @@ export const MANIFEST_READ_MAX = 512 * 1024;
 export const manifestFile = (filesId: string): string =>
 	`atc-backup-manifest-${filesId.slice(0, SHORT)}.json`;
 
+/** Whether `short` of a list names the snapshot, also by the id it had before a repair. */
+const names = (s: { id: string; original?: string }, short: string): boolean =>
+	s.id.startsWith(short) || (s.original?.startsWith(short) ?? false);
+
 /** The list of the backup a file snapshot belongs to, among `all`, by its file name. */
 export const manifestFor = <T extends { paths: readonly string[]; tags: readonly string[] }>(
 	all: readonly T[],
-	filesId: string
-): T | undefined =>
-	all.find((s) => s.tags.includes(MANIFEST_TAG) && s.paths.includes(`/${manifestFile(filesId)}`));
+	files: { id: string; original?: string }
+): { list: T; path: string } | undefined => {
+	for (const id of [files.id, files.original]) {
+		const path = id && `/${manifestFile(id)}`;
+		const list = path && all.find((s) => s.tags.includes(MANIFEST_TAG) && s.paths.includes(path));
+		if (list) return { list, path };
+	}
+	return undefined;
+};
 
 const shortId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const manifest = z.object({
@@ -70,7 +80,7 @@ export function manifestText(
 export function partsInManifest(
 	text: string,
 	filesId: string,
-	all: readonly { id: string }[]
+	all: readonly { id: string; original?: string }[]
 ): Set<string> | null {
 	return manifestParts(text, filesId, all)?.found ?? null;
 }
@@ -82,7 +92,7 @@ export function partsInManifest(
 export function manifestParts(
 	text: string,
 	filesId: string,
-	all: readonly { id: string }[]
+	all: readonly { id: string; original?: string }[]
 ): { found: Set<string>; missing: number } | null {
 	let data: z.infer<typeof manifest>;
 	try {
@@ -90,11 +100,10 @@ export function manifestParts(
 	} catch {
 		return null;
 	}
-	if (!filesId.startsWith(data.files)) return null;
-	const found = new Set(
-		all.filter((s) => data.parts.some((p) => s.id.startsWith(p))).map((s) => s.id)
-	);
-	const missing = data.parts.filter((p) => !all.some((s) => s.id.startsWith(p))).length;
+	const files = all.find((s) => s.id === filesId) ?? { id: filesId };
+	if (!names(files, data.files)) return null;
+	const found = new Set(all.filter((s) => data.parts.some((p) => names(s, p))).map((s) => s.id));
+	const missing = data.parts.filter((p) => !all.some((s) => names(s, p))).length;
 	return { found, missing };
 }
 

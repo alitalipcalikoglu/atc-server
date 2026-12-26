@@ -42,7 +42,7 @@ import { holdMail } from '#lib/server/mail/turn.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
-import { LISTED_TAG } from '#lib/backups.js';
+import { damagedDump, LISTED_TAG } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import type { Runners } from '#lib/server/deploy-jobs.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -52,7 +52,6 @@ import {
 	MANIFEST_FILE,
 	MANIFEST_READ_MAX,
 	MANIFEST_TAG,
-	manifestFile,
 	manifestFor,
 	manifestParts,
 	manifestStatus
@@ -171,7 +170,7 @@ export function partsOfBackup(
 	const at = (s: ResticSnapshot) => Date.parse(s.time);
 	// since 1.45.0 the list is named after its file snapshot; one written before is found by its
 	// time: the first ones after the file snapshot, of the same server
-	const named = manifestFor(all, filesId);
+	const named = manifestFor(all, files);
 	// review: a server that names its lists wrote one for this backup too: without it the parts are
 	// not guessed by their time, they could be another backup's
 	// review: the file snapshot says so itself (since 1.47.0), whatever happened to older lists
@@ -187,7 +186,7 @@ export function partsOfBackup(
 			));
 	if (naming) return Promise.reject(new PartsLost());
 	const candidates = named
-		? [{ s: named, path: `/${manifestFile(filesId)}` }]
+		? [{ s: named.list, path: named.path }]
 		: all
 				.filter(
 					(s) =>
@@ -227,7 +226,11 @@ export function partsOfBackup(
 							repo.id,
 							filesId,
 							[...listed.found],
-							listed.missing ? 'partial' : manifestStatus(content),
+							// a repaired part lacks what could not be read
+							listed.missing ||
+								all.some((x) => x.original && (x.id === filesId || listed.found.has(x.id)))
+								? 'partial'
+								: manifestStatus(content),
 							db
 						);
 					return listed.found;
@@ -302,6 +305,13 @@ export function filesCandidate(
 		.reduce<ResticSnapshot | null>((best, s) => (best && at(best) >= at(s) ? best : s), null);
 }
 
+/**
+ * The parts a restore may use. A dump that was written again by a repair lacks rows in the middle
+ * and can still load without an error: it counts as no dump, and what needs it is refused.
+ */
+export const usableParts = (parts: readonly ResticSnapshot[]): ResticSnapshot[] =>
+	parts.filter((s) => !damagedDump(s));
+
 const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<void>> = {
 	site: restoreSite,
 	app: restoreApp,
@@ -318,6 +328,16 @@ const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<voi
 		return putServerPart(part, serverCopyOf(ctx.archive.db), ctx.emit);
 	}
 };
+
+/**
+ * Only databases and Docker have parts of their own. Everything else lies in the file snapshot: a
+ * list of parts that is lost does not hold it back (audit 2026-12-26).
+ */
+const partsNeeded = (
+	kind: RestoreKind,
+	read: () => Promise<Set<string> | null>
+): Promise<Set<string> | null> =>
+	kind === 'database' || kind === 'docker' ? read() : read().catch(() => new Set<string>());
 
 type Deps = { db?: Db; agent?: AgentLike; runners?: Runners; now?: () => Date };
 export const RESTORE_ITEM_JOB = 'backup.restore-item';
@@ -386,15 +406,19 @@ async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 		a: agentOfPlace,
 		restic: agentOf(deps),
 		repo,
-		snapshots: sameBackup(
-			all,
-			run.snapshotId ?? '',
-			await partsOfBackup(all, run.snapshotId ?? '', {
-				db,
-				restic: agentOf(deps),
-				a: agentOfPlace,
-				repo
-			})
+		snapshots: usableParts(
+			sameBackup(
+				all,
+				run.snapshotId ?? '',
+				await partsNeeded(item.kind, () =>
+					partsOfBackup(all, run.snapshotId ?? '', {
+						db,
+						restic: agentOf(deps),
+						a: agentOfPlace,
+						repo
+					})
+				)
+			)
 		),
 		actor: o.actor,
 		newerImages: item.newerImages ?? false,
