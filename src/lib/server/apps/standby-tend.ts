@@ -11,7 +11,7 @@ import {
 	removeStandby,
 	standbyDefaults,
 	type StandbyDeps
-} from '#lib/server/apps/deploy.js';
+} from '#lib/server/apps/deploy-standby.js';
 import { recoveryOf } from '#lib/server/apps/deploy-recovery.js';
 import { answersOnce } from '#lib/server/apps/deploy-checks.js';
 import { setAsidePorts } from '#lib/server/host/host-ports.js';

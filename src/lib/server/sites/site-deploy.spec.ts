@@ -5,7 +5,7 @@ import { createSite, getSite, siteInput } from './sites.js';
 import { gitAccount } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { currentSiteRelease, runSiteDeploy, setSiteSource, siteSource } from './site-deploy.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 
 function freshDb() {
 	const db = createDb(':memory:');

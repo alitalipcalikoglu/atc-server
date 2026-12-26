@@ -11,21 +11,22 @@ import { deploy, site } from '#lib/server/db/schema.js';
 import { sourceSchema, type AppSource } from '#lib/server/apps/apps.js';
 import {
 	cloneSteps,
-	extractArchive,
 	gitSshCommand,
 	makeStepRunner,
-	LOG_CAP,
-	failedReleases,
 	pruneStep,
+	switchSteps
+} from '#lib/server/apps/deploy-steps.js';
+import {
+	extractArchive,
+	failedReleases,
 	latest,
 	needRelease,
 	newestRelease,
-	nextReleaseName,
-	switchSteps,
-	type AgentLike,
-	type DeployKind,
-	type DeployOutcome
-} from '#lib/server/apps/deploy.js';
+	nextReleaseName
+} from '#lib/server/apps/deploy-release.js';
+import { LOG_CAP } from '#lib/server/apps/deploy-context.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git/git-access.js';
 import { fetchExtras } from '#lib/server/git/git-fetch.js';

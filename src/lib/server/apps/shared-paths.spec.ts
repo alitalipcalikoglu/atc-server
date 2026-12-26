@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { pruneStep } from './deploy.js';
+import { pruneStep } from '#lib/server/apps/deploy-steps.js';
 import { sharedSteps, unmovedIn, unmovedStep, type SharedMode } from './shared-paths.js';
 
 // The scripts themselves, run by bash on real folders: what they must never do is remove what an

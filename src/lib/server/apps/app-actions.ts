@@ -69,7 +69,9 @@ import {
 import { appWorkRunning, listPackageScripts, startScript } from '#lib/server/apps/app-scripts.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
-import { remoteHead, restartCurrent, splitArgs } from '#lib/server/apps/deploy.js';
+import { remoteHead } from '#lib/server/apps/deploy-steps.js';
+import { restartCurrent } from '#lib/server/apps/restart.js';
+import { splitArgs } from '#lib/server/platform/argv.js';
 import { syncAppTasks, syncTasks, TaskError } from '#lib/server/host/tasks.js';
 import { dropHook, leaveRepository } from '#lib/server/apps/deploy-hooks.js';
 import { parseForm } from '#lib/server/platform/forms.js';

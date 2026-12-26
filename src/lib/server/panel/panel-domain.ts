@@ -25,7 +25,7 @@ import { getSetting, setSetting } from '#lib/server/settings.js';
 import { endAllSessions } from '#lib/server/auth/sessions.js';
 import { interfaceIp } from '#lib/server/panel/server-identity.js';
 import { canonicalHost, CANONICAL_CHOICES } from '#lib/site-rules.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const panelDomainInput = z.object({

@@ -6,7 +6,7 @@ import { agent } from '#lib/server/agent/client.js';
 import { type AppRow, listApps } from '#lib/server/apps/apps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { deployJobKind } from '#lib/server/apps/deploy-jobs.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { fake } from '#lib/server/fake.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';

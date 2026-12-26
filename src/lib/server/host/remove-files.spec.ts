@@ -5,7 +5,7 @@ import { createDatabase, databaseInput } from '#lib/server/databases/rows.js';
 import { deleteDump, listDumps } from '#lib/server/databases/dumps.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { removeMirror } from '#lib/server/git/git-access.js';
 import { removeGone } from './remove-files.js';
 

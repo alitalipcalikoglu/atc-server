@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MIRROR_SCRIPT, syncMirror } from './git-access.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { LFS_CHECK, MODULES_SCRIPT } from './git-fetch.js';
 
 const BASE = 'https://git.test:8443';

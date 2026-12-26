@@ -2,7 +2,7 @@
 import { ENGINES } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { recreateContainer } from '#lib/server/databases/containers.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';

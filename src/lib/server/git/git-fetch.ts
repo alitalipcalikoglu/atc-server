@@ -3,7 +3,8 @@
 // fetched: many projects never need theirs. The log says it loudly, and a build that does need them
 // fails right after with the reason above it.
 import { errMessage } from '#lib/shared/error-message.js';
-import type { AgentLike, StepRunner } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
 import { INSPECT_STEP } from '#lib/server/apps/start-plan.js';
 
 /** $1 = folder of the clone. One commit deep where the server allows it. */

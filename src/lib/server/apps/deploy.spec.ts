@@ -37,21 +37,19 @@ import {
 } from './apps.js';
 import {
 	failedReleases,
-	healthCheck,
 	neverGood,
-	nodeBinFor,
-	pruneStep,
 	needRelease,
 	nextReleaseName,
 	latest,
-	recipeToSteps,
-	releaseName,
-	restartCurrent,
-	runDeploy,
-	splitArgs,
-	buildRetry,
-	type AgentLike
-} from './deploy.js';
+	releaseName
+} from '#lib/server/apps/deploy-release.js';
+import { healthCheck } from '#lib/server/apps/deploy-checks.js';
+import { nodeBinFor } from '#lib/server/apps/deploy-context.js';
+import { pruneStep, recipeToSteps, buildRetry } from '#lib/server/apps/deploy-steps.js';
+import { restartCurrent } from '#lib/server/apps/restart.js';
+import { runDeploy } from '#lib/server/apps/deploy.js';
+import { splitArgs } from '#lib/server/platform/argv.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 
 function freshDb() {
 	const db = createDb(':memory:');

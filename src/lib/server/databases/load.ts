@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { engineRepo, ENGINES, imageVersion } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import {
 	containerNamed,
 	createContainerOf,

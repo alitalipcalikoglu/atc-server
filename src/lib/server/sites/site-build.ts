@@ -11,13 +11,8 @@ import { envSchema, sharedPath, type RecipeStep } from '#lib/server/apps/apps.js
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
-import {
-	appPath,
-	makeStepRunner,
-	nodeBinFor,
-	recipeToSteps,
-	type JobStep
-} from '#lib/server/apps/deploy.js';
+import { appPath, nodeBinFor } from '#lib/server/apps/deploy-context.js';
+import { makeStepRunner, recipeToSteps, type JobStep } from '#lib/server/apps/deploy-steps.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
 import type { SiteRow } from '#lib/server/sites/sites.js';
 import { buildCommands } from '#lib/site-build.js';

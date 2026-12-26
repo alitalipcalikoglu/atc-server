@@ -13,7 +13,7 @@ import {
 	setPanelDomain
 } from './panel-domain.js';
 import { panelRouting, panelTwin } from './panel-routing.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 
 const env = vi.hoisted(() => ({ origin: 'http://10.0.0.5' }));
 vi.mock('#lib/server/config.js', async (importActual) => {

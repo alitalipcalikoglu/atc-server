@@ -50,7 +50,7 @@ import { readOr, runSteps } from '#lib/server/platform/steps.js';
 import type { Stats } from '#lib/shared/stats.js';
 import { say } from './text.js';
 import { beat } from './heartbeat.js';
-import type { DeployOutcome } from '#lib/server/apps/deploy.js';
+import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 
 type Deps = { db?: Db; now?: () => Date };
 const pct = (used: number, total: number) => (total > 0 ? Math.round((used / total) * 100) : 0);

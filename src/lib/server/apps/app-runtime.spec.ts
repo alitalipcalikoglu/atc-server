@@ -14,7 +14,7 @@ import {
 	type AppProcess
 } from './app-runtime.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
-import { parseLsRemote } from './deploy.js';
+import { parseLsRemote } from '#lib/server/apps/deploy-steps.js';
 
 describe('app runtime fake seam', () => {
 	beforeEach(() => {

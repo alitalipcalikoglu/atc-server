@@ -16,7 +16,7 @@ import {
 } from '#lib/server/backup/backups.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { releaseName } from '#lib/server/apps/deploy.js';
+import { releaseName } from '#lib/server/apps/deploy-release.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import {

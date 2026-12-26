@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BUILD_TRIES, buildRetry, makeStepRunner } from '#lib/server/apps/deploy.js';
+import { BUILD_TRIES, buildRetry, makeStepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import type { StepRunner } from '#lib/server/apps/deploy.js';
+import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
 
 type JobStep = Parameters<StepRunner>[1][number];
 

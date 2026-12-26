@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { dataPathOf, ENGINES, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { deleteDump, dumpDatabase, listDumps } from '#lib/server/databases/dumps.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, provisionJobKind, updateJobKind } from '#lib/server/databases/holds.js';

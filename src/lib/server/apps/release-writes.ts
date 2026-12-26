@@ -21,7 +21,8 @@ import {
 } from '#lib/server/apps/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
-import { makeStepRunner, type AgentLike, type JobStep } from '#lib/server/apps/deploy.js';
+import { makeStepRunner, type JobStep } from '#lib/server/apps/deploy-steps.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { sharedSteps, unmovedStep } from '#lib/server/apps/shared-paths.js';
 
 const MAX_FILES = 2000;

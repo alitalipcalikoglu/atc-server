@@ -18,7 +18,8 @@ import {
 	sweepDeployUploads,
 	uploadAndDeploy
 } from './deploy-jobs.js';
-import type { AgentLike, DeployOutcome } from './deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 
 const db = createDb(':memory:');
 runMigrations(db);

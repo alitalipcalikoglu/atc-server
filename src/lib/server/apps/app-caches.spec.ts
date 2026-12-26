@@ -3,7 +3,7 @@ import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { appInput, createApp } from './apps.js';
 import { cacheUsage, clearCaches, PM_CACHES, sweepAppCaches } from './app-caches.js';
 import { deployJobKind } from './deploy-jobs.js';
-import type { AgentLike } from './deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { setSetting } from '#lib/server/settings.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/panel/maintenance-settings.js';

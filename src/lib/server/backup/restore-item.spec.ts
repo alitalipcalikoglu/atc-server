@@ -113,7 +113,7 @@ import {
 	vpnDevice,
 	vpnRule
 } from '#lib/server/db/schema.js';
-import type { DeployOutcome } from '#lib/server/apps/deploy.js';
+import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { follow, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import {
 	inOrder,

@@ -2,7 +2,7 @@
 // gets a link to them. The scripts here never remove what an app wrote: of two copies the one that
 // gives way goes to shared/.replaced/<release>/, and a release that is deleted hands over what it
 // still held of its own.
-import type { JobStep } from '#lib/server/apps/deploy.js';
+import type { JobStep } from '#lib/server/apps/deploy-steps.js';
 import { shellQuote as shq } from '#lib/shared/shell-quote.js';
 
 /** Under shared/ these names are the panel's: the deploy key, copies made before a deploy, copies set aside. */

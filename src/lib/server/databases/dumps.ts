@@ -2,7 +2,7 @@
 import { basename } from 'node:path';
 import { UPLOAD_EXTENSIONS } from '#lib/databases.js';
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, dumpJobKind } from '#lib/server/databases/holds.js';

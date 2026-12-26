@@ -3,7 +3,7 @@
 // only "not there" counts as gone. Whoever calls keeps its record on any other answer, so that
 // what is still on the disk stays listed and can be deleted again.
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 
 export async function removeGone(
 	a: Pick<AgentLike, 'call'>,

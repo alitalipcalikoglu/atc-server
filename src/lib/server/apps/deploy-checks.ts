@@ -7,7 +7,7 @@ import { app } from '#lib/server/db/schema.js';
 import { because, retried } from '#lib/server/platform/retry.js';
 import { standbyName } from '#lib/server/apps/standby.js';
 import { eq } from 'drizzle-orm';
-import type { DeployDeps } from '#lib/server/apps/deploy.js';
+import type { DeployDeps } from '#lib/server/apps/deploy-context.js';
 
 /**
  * Polls the app on loopback until an answer with one of the accepted codes arrives or the timeout

@@ -1,7 +1,7 @@
 // "Test the connection": what an app needs to reach a managed database.
 import { connect } from 'node:net';
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/apps/deploy.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { ENGINES } from '#lib/databases.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
