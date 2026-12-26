@@ -73,6 +73,8 @@ import {
 	listReleases,
 	type AgentLike
 } from './updates.js';
+import * as m from '#lib/paraglide/messages.js';
+import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
 
 describe('updates', () => {
 	let db: ReturnType<typeof createDb>;
@@ -284,6 +286,19 @@ describe('updates', () => {
 		await switchRelease('/opt/atc-server/releases/1.1.0-x', { agent: a, db });
 		expect(lastUpdate(db)).toMatchObject({ version: '1.1.0' });
 		expect((await listReleases({ agent: a })).current).toBe('/r');
+	});
+
+	it('says in its own language that an update was stopped', async () => {
+		const of = async (error: string | null) =>
+			(
+				await updateStatus('u1', {
+					agent: { call: () => Promise.resolve({ status: 'failed', error }) } as never
+				})
+			).error;
+		expect(await of(UPDATE_STOPPED)).toBe(m.selfupdate_error_stopped());
+		expect(await of(UPDATE_CUT)).toBe(m.selfupdate_error_cut());
+		expect(await of('derleme durdu')).toBe('derleme durdu');
+		expect(await of(null)).toBeNull();
 	});
 
 	// audit 2026-12-23: an update started beside a package upgrade restarts the agent under it

@@ -21,6 +21,7 @@ import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { platform } from '../os/index.ts';
 import { sessionSecure } from '../../../scripts/lib/env.mjs';
+import { UPDATE_CUT, UPDATE_STOPPED } from '../../../src/lib/shared/update-errors.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
 export const PANEL_ENV_FILE = process.env.PANEL_ENV_FILE ?? '/etc/atc-server/panel.env';
@@ -140,6 +141,9 @@ export type UpdateDeps = {
 	logDir: string;
 	record: string;
 };
+/** A runner that is being stopped still writes its last word: its unit is `deactivating` then. */
+export const stillRuns = (state: string): boolean =>
+	['active', 'activating', 'deactivating'].includes(state.trim());
 export const updateDeps: UpdateDeps = {
 	// (`flock -n -E 75` ends with 75 when somebody holds it; the file is made when it is not there)
 	locked: async () =>
@@ -150,12 +154,14 @@ export const updateDeps: UpdateDeps = {
 			})
 		).code === 1,
 	unitRuns: async (id) =>
-		(
-			await exec('systemctl', ['is-active', '--quiet', `atc-update-${id}.service`], {
-				timeoutMs: 10_000,
-				okCodes: [0, 1, 2, 3, 4]
-			})
-		).code === 0,
+		stillRuns(
+			(
+				await exec('systemctl', ['is-active', `atc-update-${id}.service`], {
+					timeoutMs: 10_000,
+					okCodes: [0, 1, 2, 3, 4]
+				})
+			).stdout
+		),
 	recover: async () => {
 		await exec('systemctl', ['reset-failed', RECOVER_UNIT], { timeoutMs: 10_000 }).catch(
 			() => undefined
@@ -205,9 +211,7 @@ export async function updateState(
 	const ended: UpdateState = {
 		...again,
 		status: 'failed',
-		error: cut
-			? 'the update was stopped in the middle of the switch; the server goes back to the release that ran'
-			: 'the update was stopped before it ended; the release in use did not change',
+		error: cut ? UPDATE_CUT : UPDATE_STOPPED,
 		at: new Date().toISOString()
 	};
 	await writeDurable(file, JSON.stringify(ended), { mode: 0o600 });

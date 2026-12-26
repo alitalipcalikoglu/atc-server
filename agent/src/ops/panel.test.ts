@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+	stillRuns,
 	updateState,
 	versionIn,
 	type UpdateDeps,
@@ -231,6 +232,19 @@ describe('the state of an update whose runner is gone', () => {
 		} finally {
 			rmSync(t.dir, { recursive: true, force: true });
 		}
+	});
+
+	// atc-canli, 2026-12-26: an update stopped by hand was called failed while its runner was still
+	// writing why, so the page showed the agent's words instead of the runner's
+	it('waits for the last word of a runner that is being stopped', () => {
+		expect(['active\n', 'activating\n', 'deactivating\n'].map(stillRuns)).toEqual([
+			true,
+			true,
+			true
+		]);
+		expect(['inactive\n', 'failed\n', 'unknown\n', ''].map(stillRuns)).toEqual(
+			Array(4).fill(false)
+		);
 	});
 
 	it('starts the recovery when the switch was cut off, once', async () => {

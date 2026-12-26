@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.3] - 2026-12-26
+
+### Düzeltilenler
+
+- **Durdurulan güncelleme.** Sunucuda durdurulan bir güncelleme, kapanırken yazdığı neden beklenmeden başarısız sayılıyordu ve nedeni Türkçe panelde İngilizce görünüyordu.
+- **Compose dosyaları.** Proje ve servis adı birleşince panelin veritabanlarının adını (`atc-db-…`) veren dosyalar da kabul edilmez.
+
 ## [1.68.2] - 2026-12-26
 
 ### Düzeltilenler

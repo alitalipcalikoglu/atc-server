@@ -4711,6 +4711,8 @@
 	"cache_busy": "Aynı anda çok fazla okuma sürüyor. Birkaç saniye sonra yeniden deneyin.",
 	"selfupdate_error_unsigned": "Bu sürüm imzalı değil ya da SHA-256 dosyası yok; kurulmaz.",
 	"selfupdate_error_rate_limit": "GitHub'ın saatlik istek sınırı doldu; sınır {time} itibarıyla kalkar. Beklemek istemiyorsanız kaynak kartında bir erişim anahtarı tanımlayın.",
+	"selfupdate_error_stopped": "Güncelleme bitmeden durduruldu; çalışan sürüm değişmedi.",
+	"selfupdate_error_cut": "Güncelleme sürüm geçişinin ortasında durduruldu; sunucu önceki sürüme dönüyor.",
 	"selfupdate_error_busy": "Sunucuda başka bir kurulum, güncelleme ya da geri yükleme sürüyor. Bitmesini bekleyip yeniden deneyin.",
 	"selfupdate_error_upgrading": "Sunucuda bir paket yükseltmesi sürüyor. Bitmesini bekleyip yeniden deneyin.",
 	"backup_status_partial": "Eksik",

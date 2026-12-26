@@ -2,6 +2,7 @@
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
 // Under ATC_E2E_FAKE_STATS=1 updates-fake.ts stands in for the agent.
 import { errMessage } from '#lib/shared/error-message.js';
+import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
 import { agentOr } from '#lib/server/agent/checked.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errText } from '#lib/server/error-text.js';
@@ -465,8 +466,16 @@ export async function switchRelease(
 	);
 	return { id: r.id };
 }
-export const updateStatus = (id: string, deps: { agent?: AgentLike } = {}) =>
-	agentOf(deps).call('panel.update.status', { id }, { timeoutMs: 10_000 });
+const endedText = (error: string | null): string | null =>
+	error === UPDATE_CUT
+		? m.selfupdate_error_cut()
+		: error === UPDATE_STOPPED
+			? m.selfupdate_error_stopped()
+			: error;
+export const updateStatus = async (id: string, deps: { agent?: AgentLike } = {}) => {
+	const st = await agentOf(deps).call('panel.update.status', { id }, { timeoutMs: 10_000 });
+	return { ...st, error: endedText(st.error) };
+};
 export const removeRelease = (path: string, deps: { agent?: AgentLike } = {}) =>
 	agentOf(deps).call('panel.release.remove', { path }, { timeoutMs: 150_000 }).catch(notWhileBusy);
 export const listReleases = (deps: { agent?: AgentLike } = {}) =>
