@@ -6810,6 +6810,7 @@
 	"mail_error_exists": "A mail server is already set up",
 	"mail_error_none": "No mail server is set up",
 	"mail_error_restoring": "The mail server is being restored from a backup; wait for it to end",
+	"mail_error_removing": "The mail server is being removed; wait for it to end",
 	"mail_error_busy": "Work on the mail server is under way; wait for it to end",
 	"mail_error_no_account": "The mail server needs at least one mailbox",
 	"mail_error_hostname": "Enter a full name with a subdomain (e.g. mail.yourdomain.com)",

@@ -90,6 +90,7 @@ import {
 	forgetRunningRestore,
 	pendingRestore
 } from './restore-journal.js';
+import { resetAppTurns } from './app-turn.js';
 import { decryptSecret, encryptSecret } from './crypto.js';
 import {
 	app,
@@ -393,6 +394,12 @@ const outcome = (patch: Partial<DeployOutcome> = {}): DeployOutcome => ({
 	error: null,
 	...patch
 });
+
+/** Whatever hung in the panel that ended runs no more. */
+const panelStartsAgain = () => {
+	forgetRunningRestore();
+	resetAppTurns();
+};
 
 beforeEach(() => {
 	state.root = mkdtempSync(join(tmpdir(), 'atc-place-'));
@@ -972,7 +979,7 @@ describe('a site', () => {
 		void place('site', 'home').catch(() => undefined);
 		await vi.waitFor(() => expect(read('/srv/sites/home/releases/2/index.html')).toBeNull());
 		world.hang = null;
-		forgetRunningRestore();
+		panelStartsAgain();
 		expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toEqual([
 			'caddy',
 			'remove',
@@ -1011,7 +1018,7 @@ describe('a site', () => {
 		await vi.waitFor(() => expect(read('/srv/sites/home/releases/2/index.html')).toBeNull());
 		world.hang = null;
 		// the panel starts again: the restore that hung is no more
-		forgetRunningRestore();
+		panelStartsAgain();
 		resetJobs();
 	};
 	const journalDone = () =>
@@ -1256,7 +1263,7 @@ describe('an app', () => {
 			}
 		};
 		const journal = (step: Record<string, unknown>) => {
-			forgetRunningRestore();
+			panelStartsAgain();
 			setSetting(
 				'restore_journal',
 				{
@@ -1286,7 +1293,7 @@ describe('an app', () => {
 	it('lets the admin give up on steps that cannot be taken back', async () => {
 		put('/srv/x.before-1/f', 'old');
 		put('/srv/x/f', 'somebody else');
-		forgetRunningRestore();
+		panelStartsAgain();
 		setSetting(
 			'restore_journal',
 			{
@@ -1333,7 +1340,7 @@ describe('an app', () => {
 			expect(getSetting('restore_journal', db)?.steps.map((s) => s.op)).toContain('deploys')
 		);
 		await vi.waitFor(() => expect(getApp('shop', db)?.name).not.toBe('Current'));
-		forgetRunningRestore();
+		panelStartsAgain();
 		const started: { kind: string; releaseDir?: string }[] = [];
 		const back = await endInterruptedRestore({
 			db,
@@ -1735,7 +1742,7 @@ describe('a stack', () => {
 			expect(read(`${volumeDir('shop_data')}/file`)).toBe('volume of the backup')
 		);
 		world.hang = null;
-		forgetRunningRestore();
+		panelStartsAgain();
 		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
 		expect(back).toEqual({ failed: [], look: [] });
 		expect(read(`${volumeDir('shop_data')}/file`)).toBe('current data');
@@ -2394,7 +2401,7 @@ describe('panel data', () => {
 			).toContain('backup')
 		);
 		world.hang = null;
-		forgetRunningRestore();
+		panelStartsAgain();
 		// written with the records: only the one the restore added
 		const step = getSetting('restore_journal', db)?.steps[0];
 		expect(step).toMatchObject({ op: 'panel', rows: [{ key: 'backup', before: null }] });
@@ -2437,7 +2444,7 @@ describe('panel data', () => {
 		void place('panel', 'tasks').catch(() => undefined);
 		await vi.waitFor(() => expect(db.select().from(task).all()).toHaveLength(2));
 		world.hang = null;
-		forgetRunningRestore();
+		panelStartsAgain();
 		db.update(task).set({ schedule: '0 4 * * *' }).where(eq(task.id, 'edited')).run();
 		// systemd does not answer while it is taken back: the step stays to do
 		let syncs = 0;

@@ -3,6 +3,7 @@
 // reverse: the folders that were set aside come back, the half-copied ones go, the records are the
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { MAIL_STACK } from '#lib/docker.js';
 import { holdMail } from '#lib/server/mail/turn.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -228,7 +229,7 @@ export async function takeBack(
 			);
 			return;
 		case 'pm2-remove':
-			return removeProcesses(step.app, a);
+			return inAppTurn(step.app, () => removeProcesses(step.app, a));
 		default:
 			return;
 	}

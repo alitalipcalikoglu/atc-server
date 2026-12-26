@@ -10,14 +10,16 @@ export const MAIL_JOB = 'mail.server';
 
 const turns = oneAtATime();
 let held: symbol | null = null;
+/** What those are told who want to change something meanwhile. */
+let why = (): string => m.mail_error_restoring();
 /** Set in all the holder of the mail server does, the jobs it starts included. */
 const holder = new AsyncLocalStorage<symbol>();
 const beside = new Set<Promise<unknown>>();
 
-/** Whether a restore, and not this caller, has the mail server now. */
+/** Whether a restore or the removal, and not this caller, has the mail server now. */
 export const mailHeld = (): boolean => held !== null && holder.getStore() !== held;
 export function refuseHeldMail(): void {
-	if (mailHeld()) throw new Error(m.mail_error_restoring());
+	if (mailHeld()) throw new Error(why());
 }
 
 /** Never wait for a job of the mail server inside a turn: the job takes a turn of its own. */
@@ -43,14 +45,18 @@ export async function besideMail<T>(work: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** The mail server for this work alone, once the edit and the deletions under way have ended. */
-export async function holdMail<T>(work: () => Promise<T>): Promise<T> {
+/**
+ * The mail server for this work alone, once the edit and the deletions under way have ended.
+ * `removing`: the work is the job of the mail server that removes it.
+ */
+export async function holdMail<T>(work: () => Promise<T>, removing = false): Promise<T> {
 	if (held !== null && holder.getStore() === held) return work();
 	const mine = Symbol('restore');
 	await turns(() => {
 		refuseHeldMail();
-		if (runningJob(MAIL_JOB)) throw new Error(m.mail_error_busy());
+		if (!removing && runningJob(MAIL_JOB)) throw new Error(m.mail_error_busy());
 		held = mine;
+		why = removing ? () => m.mail_error_removing() : () => m.mail_error_restoring();
 		return Promise.resolve();
 	});
 	try {

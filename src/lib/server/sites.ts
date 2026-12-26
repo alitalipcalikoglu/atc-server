@@ -811,7 +811,7 @@ export async function lookForProxies(
 	if (changedOnly && key === lookedFor) return;
 	lookedFor = key;
 	const look = await lookForCloudflare(names, db);
-	if (look.changed) await applyCaddy(db);
+	if (look.changed) await applyCaddy(db).catch((err: unknown) => caddyLater(err));
 	if (!look.unanswered) looksAgain = 0;
 	else if (looksAgain++ < LOOKS_AGAIN)
 		setTimeout(
@@ -901,6 +901,21 @@ export async function keepCaddyLoaded(
 		await new Promise((r) => setTimeout(r, ms).unref());
 	}
 	return false;
+}
+
+let catchingUp: Promise<unknown> | null = null;
+/**
+ * After a load that failed although what it says is saved, and nothing would load it again: tried
+ * until it succeeds, with one alert when that takes long. A panel that ends meanwhile loads it at
+ * its next start (`keepCaddyLoaded`).
+ */
+export function caddyLater(
+	err: unknown,
+	apply: () => Promise<unknown> = () => applyCaddy(),
+	waits?: readonly number[]
+): void {
+	log.warn({ err }, 'caddy did not take a change that is saved: tried again');
+	catchingUp ??= keepCaddyLoaded({ apply, waits }).finally(() => (catchingUp = null));
 }
 
 /**

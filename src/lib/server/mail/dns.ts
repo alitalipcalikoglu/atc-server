@@ -12,7 +12,7 @@ import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { resolveRecords, type RecordType } from '#lib/server/names.js';
 import { serverAddresses } from '#lib/server/server-identity.js';
-import { applyCaddy } from '#lib/server/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/sites.js';
 import type { MailDnsChange, MailDnsView, MailRecordId } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
 import { mailDnsNames, planMailDns, plainTxt, type Change, type Judged } from './dns-plan.js';
@@ -133,7 +133,8 @@ async function learnWebNames(domain: string, { judged, of }: Plan, db: Db): Prom
 	};
 	if (next.mtaSts === row.mtaSts && next.autoconfig === row.autoconfig) return;
 	db.update(mailDomain).set(next).where(eq(mailDomain.domain, domain)).run();
-	await applyCaddy(db);
+	// saved already, so the next look finds nothing new and would not tell Caddy again
+	await applyCaddy(db).catch((err: unknown) => caddyLater(err, () => applyCaddy(db)));
 }
 
 export async function mailDns(domain: string, db: Db = getDb()): Promise<MailDnsView> {

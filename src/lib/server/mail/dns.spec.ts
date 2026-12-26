@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { mailDomain, site } from '#lib/server/db/schema.js';
 
-const state = vi.hoisted(() => ({ db: null as Db | null, applied: 0 }));
+const state = vi.hoisted(() => ({ db: null as Db | null, applied: 0, refuse: 0 }));
 vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<object>()),
 	getDb: () => state.db
@@ -12,6 +12,7 @@ vi.mock('#lib/server/db/index.js', async (orig) => ({
 vi.mock('#lib/server/sites.js', async (orig) => ({
 	...(await orig<object>()),
 	applyCaddy: () => {
+		if (state.refuse-- > 0) return Promise.reject(new Error('caddy is away'));
 		state.applied++;
 		return Promise.resolve([]);
 	}
@@ -177,6 +178,7 @@ describe('writing the records', () => {
 		state.db = createDb(':memory:');
 		runMigrations(state.db);
 		state.applied = 0;
+		state.refuse = 0;
 		for (const r of [...fakeRecords()]) await fakeDns('t').remove(ZONE, r.id);
 		await setUpMail(
 			{ hostname: HOST, first: { address: `a@${DOMAIN}`, password: 'a long enough one' } },
@@ -210,6 +212,16 @@ describe('writing the records', () => {
 		expect(servedNames(state.db!, panel)).toEqual(names);
 		expect(domainConflicts(names, [], undefined, panel, state.db!)).toEqual(names);
 	});
+
+	// regression: the names were saved, Caddy never heard of them, and no later look told it again
+	it('tells Caddy of the new names again when it did not take them', async () => {
+		await saveToken('t');
+		state.refuse = 1;
+		const v = await mailDns(DOMAIN);
+		await writeMailDns(DOMAIN, v.stamp);
+		expect(state.applied).toBe(0);
+		await vi.waitFor(() => expect(state.applied).toBe(1), { timeout: 8000, interval: 100 });
+	}, 15_000);
 
 	it('writes nothing when the records moved on since they were shown', async () => {
 		await saveToken('t');

@@ -5353,6 +5353,7 @@
 	"mail_error_exists": "Posta sunucusu zaten kurulu",
 	"mail_error_none": "Posta sunucusu kurulu değil",
 	"mail_error_restoring": "Posta sunucusu yedekten geri yükleniyor; bitmesini bekleyin",
+	"mail_error_removing": "Posta sunucusu kaldırılıyor; bitmesini bekleyin",
 	"mail_error_busy": "Posta sunucusunda bir işlem sürüyor; bitmesini bekleyin",
 	"mail_error_no_account": "Posta sunucusunun en az bir posta kutusu olmalı",
 	"mail_error_hostname": "Alt alan adıyla birlikte tam bir ad girin (ör. mail.alanadiniz.com)",

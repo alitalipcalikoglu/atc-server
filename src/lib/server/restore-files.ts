@@ -1,4 +1,5 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import type { Undo } from '#lib/server/undo.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { installRuntime, listRuntimes } from '#lib/server/app-runtime.js';
@@ -294,7 +295,7 @@ export async function appBlocked(
 }
 
 export async function restoreApp(ctx: RestoreContext, id: string): Promise<void> {
-	const { archive, db, a, undo, emit, actor } = ctx;
+	const { archive, db, a, emit } = ctx;
 	const saved = getApp(id, archive.db);
 	if (!saved) throw new Error(m.restore_error_gone());
 	const blocked = await appBlocked(archive, saved, a, db);
@@ -325,6 +326,25 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	}
 
 	const folder = await bringFolder(ctx, row.dir);
+	// from here on the processes change: no stop, start or deploy of somebody else in between
+	await inAppTurn(id, () => putApp(ctx, { saved, current, row, hasRelease, folder }));
+	await restoreLinkedSites(ctx, (s) => s.kind === 'app' && s.appId === id);
+}
+
+async function putApp(
+	ctx: RestoreContext,
+	o: {
+		saved: AppRow;
+		current: AppRow | undefined;
+		row: AppRow;
+		hasRelease: boolean;
+		folder: Awaited<ReturnType<typeof bringFolder>>;
+	}
+): Promise<void> {
+	const { archive, db, a, undo, emit, actor } = ctx;
+	const { saved, current, row, hasRelease, folder } = o;
+	const { id } = row;
+	const release = saved.currentRelease;
 	// the app starts again on the release it ran, also when the panel ends first (the start runs
 	// the same rollback from the journal)
 	if (current?.currentRelease) {
@@ -352,7 +372,7 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 	// written before the deploy below starts any: the processes it starts go, from the journal too
 	// (the files of a new app go with the folder's own step)
 	await undo.add('processes', { op: 'pm2-remove', app: id }, () =>
-		current ? removeProcesses(id, a) : destroyApp(row, db, a)
+		current ? inAppTurn(id, () => removeProcesses(id, a)) : destroyApp(row, db, a)
 	);
 	await putRow(undo, 'record', appTable(db), current, row);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
@@ -376,5 +396,4 @@ export async function restoreApp(ctx: RestoreContext, id: string): Promise<void>
 		if (r.status !== 'ok') throw new Error(r.error ?? r.status);
 		if (hasRelease && commit) setReleaseCommit(release, commit, db);
 	}
-	await restoreLinkedSites(ctx, (s) => s.kind === 'app' && s.appId === id);
 }

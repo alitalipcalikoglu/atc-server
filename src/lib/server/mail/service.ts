@@ -8,8 +8,7 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { portListening } from '#lib/server/host-ports.js';
 import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
-import { log } from '#lib/server/log.js';
-import { applyCaddy } from '#lib/server/sites.js';
+import { applyCaddy, caddyLater } from '#lib/server/sites.js';
 import {
 	createStack,
 	deleteStack,
@@ -34,7 +33,7 @@ import {
 	mailRows,
 	setUpMail
 } from './store.js';
-import { inMailTurn, inMailTurnOrNot, MAIL_JOB, refuseHeldMail } from './turn.js';
+import { holdMail, inMailTurn, inMailTurnOrNot, MAIL_JOB, refuseHeldMail } from './turn.js';
 
 export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
 
@@ -126,19 +125,18 @@ export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Pr
 		// the encryption policy Caddy publishes asks for more once the certificate is an authority's
 		otherPolicy = source !== s.cert?.source && listDomains(db).some((d) => d.mtaSts);
 	});
-	if (otherPolicy)
-		await applyCaddy(db).catch((err: unknown) =>
-			log.warn({ err }, 'caddy not told of the mail policy')
-		);
+	if (otherPolicy) await tellCaddy(db);
 }
+
+/** What is saved stands: a configuration Caddy did not take is loaded as soon as it does. */
+const tellCaddy = (db: Db): Promise<unknown> =>
+	applyCaddy(db).catch((err: unknown) => caddyLater(err, () => applyCaddy(db)));
 
 async function start(row: StackRow, emit: (l: string) => void, db: Db, via: AgentLike) {
 	await inMailTurn(() => writeMailFiles(db, via));
 	emit(m.mail_step_cert({ host: getMail(db)?.hostname ?? '' }));
 	// a name whose certificate cannot be had must not keep the mail server from starting
-	await applyCaddy(db).catch((err: unknown) =>
-		log.warn({ err }, 'caddy not told of the mail name')
-	);
+	await tellCaddy(db);
 	await syncMailCert(db, via);
 	const until = Date.now() + (fake() ? 0 : certWait.ms);
 	while (getMail(db)?.cert?.source === 'self' && Date.now() < until) {
@@ -202,7 +200,7 @@ export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent
 		}
 		await follow(stackJob(row, 'down', false, via), emit);
 		changeMail({ enabled: false }, db);
-		await applyCaddy(db);
+		await tellCaddy(db);
 	});
 }
 
@@ -210,8 +208,12 @@ export function switchMail(on: boolean, db: Db = getDb(), via: AgentLike = agent
 export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = agent): Job {
 	const row = stackRow(db);
 	return work(async (emit) => {
-		if (row) await follow(deleteStack(row, data, { via }), emit);
-		await inMailTurn(() => Promise.resolve(forgetMail(data, db)));
-		await applyCaddy(db);
+		// Nothing writes into the folder or the mail while they go: the hourly certificate made the
+		// folder anew, and an edit its files (review 2026-12-26)
+		await holdMail(async () => {
+			if (row) await follow(deleteStack(row, data, { via }), emit);
+			forgetMail(data, db);
+		}, true);
+		await tellCaddy(db);
 	});
 }

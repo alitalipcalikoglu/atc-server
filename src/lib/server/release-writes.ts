@@ -2,6 +2,7 @@
 // release, so they are lost. Found by modification time (newer than the deploy that made the
 // release), grouped by folder, and made persistent on request: moved under shared/ and linked back,
 // as the deploy does for the paths it is told about.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { basename } from 'node:path';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
@@ -242,7 +243,11 @@ export async function unmovedPaths(
 }
 
 /** Keeps `path` under shared/ from now on: stop, move and link, start again. */
-export async function persistWrite(row: AppRow, path: string, deps: Deps = {}): Promise<void> {
+export const persistWrite = (row: AppRow, path: string, deps: Deps = {}): Promise<void> =>
+	// from the stop to the start again nobody else has the app; read anew once its turn has come
+	inAppTurn(row.id, () => persistNow(getApp(row.id, deps.db) ?? row, path, deps));
+
+async function persistNow(row: AppRow, path: string, deps: Deps): Promise<void> {
 	const db = deps.db ?? getDb();
 	const paths = outerPaths([...appSharedPaths(row), path]);
 	const cwd = currentRoot(row, db);

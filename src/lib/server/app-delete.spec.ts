@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDb, runMigrations } from './db/index.js';
 import { app } from './db/schema.js';
+import { inAppTurn } from './app-turn.js';
 import { destroyApp, getApp } from './apps.js';
 
 function withApp() {
@@ -57,6 +58,26 @@ describe('app delete', () => {
 		await expect(run).rejects.toThrow();
 		expect(getApp('shop', db)).toBeDefined();
 		expect(lines).toContain('deleting /srv/apps/shop');
+	});
+
+	// regression: a restart at work started the processes again after they had been removed
+	it('waits for a restart under way before it takes the processes away', async () => {
+		const db = withApp();
+		const calls: string[] = [];
+		const call = (op: string) => {
+			calls.push(op);
+			return Promise.resolve(op === 'pm2.list' ? { processes: [] } : {});
+		};
+		let end = () => undefined as void;
+		const restart = inAppTurn('shop', () => new Promise<void>((r) => (end = r)));
+		await new Promise((r) => setTimeout(r, 0));
+		const gone = destroyApp(getApp('shop', db)!, db, { call } as never);
+		await new Promise((r) => setTimeout(r, 5));
+		expect(calls).toEqual([]);
+		end();
+		await Promise.all([restart, gone]);
+		expect(calls[0]).toBe('pm2.list');
+		expect(getApp('shop', db)).toBeUndefined();
 	});
 
 	it('removes the record once the files are gone', async () => {

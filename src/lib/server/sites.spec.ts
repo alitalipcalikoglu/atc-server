@@ -15,6 +15,7 @@ import {
 	loadSites,
 	refusedSiteIds,
 	resetRefusedSites,
+	caddyLater,
 	keepCaddyLoaded,
 	applyVpnOnBoot,
 	buildCaddyConfig,
@@ -486,6 +487,18 @@ describe('sites', () => {
 				db
 			})
 		).toBe(false);
+	});
+
+	it('loads a change Caddy did not take until it does, once for all that failed', async () => {
+		let calls = 0;
+		const apply = () => (++calls < 3 ? Promise.reject(new Error('away')) : Promise.resolve([]));
+		for (let i = 0; i < 3; i++) caddyLater(new Error('away'), apply, [1, 1, 1, 1]);
+		await vi.waitFor(() => expect(calls).toBe(3));
+		await new Promise((r) => setTimeout(r, 20));
+		expect(calls).toBe(3);
+		// the next failure is followed up again
+		caddyLater(new Error('away'), apply, [1]);
+		await vi.waitFor(() => expect(calls).toBe(4));
 	});
 
 	// regression: after a full restore or on a new server the VPN came back only when its settings

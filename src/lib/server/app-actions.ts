@@ -1,5 +1,6 @@
 // Form-action bodies of /apps and /apps/[id]: parse, mutate the `app` row or its process, audit.
 // Pages re-export the ones they need; each returns an outcome the FormDialog/enhance wrappers show.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { cacheInUse, clearCaches } from '#lib/server/app-caches.js';
 import { retryPausedNow } from '#lib/server/backup-pause.js';
@@ -755,6 +756,8 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 	if (!parsed.data) return invalid('process');
 	const row = ownApp(parsed.data.id);
 	const { action } = parsed.data;
+	if (runningJob(deleteJobKind('app', row.id)))
+		return { kind: action, ok: false, error: m.apps_delete_running() };
 	return guarded(event, action, row.id, async () => {
 		// a start or restart applies the saved settings (environment first); without a release, or in
 		// the test fake, pm2 restarts what it has
@@ -763,8 +766,10 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
 		// start looks the start file up again
 		else if (action === 'remove') {
-			await appAction(row, 'delete');
-			setProcessExpected(row.id, false);
+			await inAppTurn(row.id, async () => {
+				await appAction(row, 'delete');
+				setProcessExpected(row.id, false);
+			});
 			// one a backup had stopped and could not start again is not waited for any longer
 			void retryPausedNow();
 		} else await appAction(row, action === 'start' ? 'restart' : action);
@@ -781,6 +786,8 @@ export async function persistAction(event: RequestEvent): Promise<AppOutcome> {
 	// it stops the app, moves a folder and starts it: not under a deploy that does the same
 	if (deployRunning('app', row.id))
 		return { kind: 'persist', ok: false, error: m.apps_persist_busy() };
+	if (runningJob(deleteJobKind('app', row.id)))
+		return { kind: 'persist', ok: false, error: m.apps_delete_running() };
 	return guarded(event, 'persist', `${row.id}:${path}`, () => persistWrite(row, path));
 }
 

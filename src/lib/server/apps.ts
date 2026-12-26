@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { removeGone } from '#lib/server/remove-files.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 import { removeRule } from '#lib/server/vpn/store.js';
@@ -744,6 +745,17 @@ export async function destroyApp(
 	{ emit = () => undefined, signal }: { emit?: (line: string) => void; signal?: AbortSignal } = {}
 ): Promise<void> {
 	emit('stopping the processes');
+	// a deploy or a restart at its last steps would start them again
+	await inAppTurn(row.id, () => removeNow(row, db, a, emit, signal));
+}
+
+async function removeNow(
+	row: AppRow,
+	db: Db,
+	a: Pick<typeof agent, 'call'>,
+	emit: (line: string) => void,
+	signal?: AbortSignal
+): Promise<void> {
 	await removeProcesses(row.id, a);
 	emit(`removing the user ${row.user}`);
 	await a

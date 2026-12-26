@@ -1,6 +1,7 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
 // in-memory fake so the UI can be exercised without pm2.
+import { inAppTurn } from '#lib/server/app-turn.js';
 import { stripVTControlCharacters } from 'node:util';
 import { errMessage } from '#lib/server/error-text.js';
 import { fake } from '#lib/server/fake.js';
@@ -210,7 +211,11 @@ export async function appRuntimeEnv(row: AppRow): Promise<RuntimeEnv[]> {
 	return out;
 }
 
-export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> {
+/** In the turn of the app: not between the steps of a deploy or a restart (review 2026-12-26). */
+export const appAction = (row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> =>
+	inAppTurn(row.id, () => actNow(row, action));
+
+async function actNow(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> {
 	const names = (await appProcessList(row)).map((p) => p.name);
 	if (names.length === 0) names.push(pm2Name(row.id));
 	if (fake()) {
@@ -226,15 +231,16 @@ export async function appAction(row: Pick<AppRow, 'id'>, action: AppAction): Pro
 }
 
 /** Restarts (or stops) what serves the app; jobs that run on a schedule are left alone. */
-export async function controlServing(
+export const controlServing = (
 	row: Pick<AppRow, 'id'>,
 	action: 'restart' | 'stop'
-): Promise<void> {
-	const serving = (await appProcessList(row)).filter((p) => !p.scheduled);
-	if (serving.length === 0) throw new Error('the app has no process yet');
-	for (const { name } of serving)
-		await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
-}
+): Promise<void> =>
+	inAppTurn(row.id, async () => {
+		const serving = (await appProcessList(row)).filter((p) => !p.scheduled);
+		if (serving.length === 0) throw new Error('the app has no process yet');
+		for (const { name } of serving)
+			await agent.call('pm2.action', { name, action }, { timeoutMs: 60_000 });
+	});
 
 export async function appLogs(
 	row: Pick<AppRow, 'id'>,

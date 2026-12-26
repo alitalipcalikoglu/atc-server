@@ -2,6 +2,15 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.7] - 2026-12-26
+
+### Düzeltilenler
+
+- **Uygulamayı durdurma, yenileme, kaldırma ve silme.** Bu işlemler artık dağıtımın son adımlarını ve süren yeniden başlatmayı bekler; önceden durdurulan ya da silinen uygulama arada yeniden açılabiliyordu. Yedek sırasındaki kısa durdurma, yedekten geri yükleme, klasörü kalıcı yapma ve betiklerin istediği yeniden başlatma da aynı sıraya girer. Silinmekte olan uygulama başlatılamaz.
+- **Yarıda kalan dağıtım.** Derlemesi başarısız olan dağıtım, önceki dağıtımdan kalan geçici kopyaya artık yalnız sırası gelince dokunur.
+- **Posta sunucusunu kaldırma.** Kaldırma sürerken sertifika yazılmaz ve kutu, alan adı ya da ayar değiştirilemez; süren bir kutu silme işi varsa önce onun bitmesi beklenir.
+- **Web sunucusunun almadığı değişiklik.** Posta sunucusunun web adresleri ya da Cloudflare adresleri kaydedildikten sonra Caddy değişikliği almazsa panel başarana kadar yeniden dener; uzarsa bildirir. Önceden değişiklik, başka bir ayar kaydedilene kadar uygulanmayabiliyordu.
+
 ## [1.68.6] - 2026-12-26
 
 ### Düzeltilenler

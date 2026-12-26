@@ -1341,6 +1341,8 @@ async function deployNow(
 			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
 		emit('== done');
 	} catch (e) {
+		// it may have failed before its turn: what comes now touches the processes and the stand-in
+		await takeTurn();
 		const stopped = opts.signal?.aborted === true;
 		error = stopped ? 'stopped by the user' : errMessage(e);
 		emit(`!! ${error}`);

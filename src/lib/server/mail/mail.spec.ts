@@ -70,7 +70,7 @@ import {
 	listDomains,
 	mailRows
 } from './store.js';
-import { holdMail } from './turn.js';
+import { besideMail, holdMail } from './turn.js';
 
 const PASSWORD = 'a long enough one';
 const input = {
@@ -306,6 +306,39 @@ describe('setting up, switching and removing', () => {
 		expect(a.calls.length).toBe(before);
 		expect(await done(switchMail(true, state.db!, a.via))).toBe('ok');
 		expect(a.verbs().at(-1)).toBe('up');
+	});
+
+	// regression: the hourly certificate wrote into the folder that was being removed
+	it('is removed alone: no certificate, no edit, and only after a deletion under way', async () => {
+		let down = () => undefined as void;
+		const slow = new Promise<void>((r) => (down = r));
+		let removing = false;
+		const a = agentOf({
+			answer: {
+				'docker.compose': (p: { verb: string }) =>
+					p.verb === 'down' ? ((removing = true), slow.then(() => ({ ok: true }))) : { ok: true }
+			}
+		});
+		await done(await installMail(input, state.db!, a.via));
+		let boxGone = () => undefined as void;
+		const box = besideMail(() => new Promise<void>((r) => (boxGone = r)));
+		const job = removeMail(true, state.db!, a.via);
+		await new Promise((r) => setTimeout(r, 20));
+		expect(removing).toBe(false);
+		boxGone();
+		await box;
+		await vi.waitFor(() => expect(removing).toBe(true));
+		const before = a.calls.length;
+		await syncMailCert(state.db!, a.via);
+		await expect(addDomain('new.test', state.db!, a.via)).rejects.toThrow(
+			/kaldırılıyor|being removed/
+		);
+		expect(a.calls.length).toBe(before);
+		down();
+		expect(await done(job)).toBe('ok');
+		expect(getMail(state.db!)).toBeUndefined();
+		// free again
+		expect(await done(await installMail(input, state.db!, a.via))).toBe('ok');
 	});
 
 	// regression: a restore that began while the certificate was brought got the setting of before

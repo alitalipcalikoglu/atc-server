@@ -4,7 +4,8 @@
 // middle starts it again at its next start.
 import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
-import { listApps, type AppRow } from '#lib/server/apps.js';
+import { inAppTurn } from '#lib/server/app-turn.js';
+import { appOfProcess, listApps, type AppRow } from '#lib/server/apps.js';
 import { appProcessList, fakeSetProcess } from '#lib/server/app-runtime.js';
 import { parseDockerSources, sourceTag, type DockerSource } from '#lib/server/backup-docker.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -74,7 +75,9 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 	for (const name of held.processes)
 		await each(name, async () => {
 			if (fake()) return fakeSetProcess(name, 'online');
-			await a.call('pm2.action', { name, action: 'restart' }, { timeoutMs: 60_000 });
+			await inAppTurn(appOfProcess(name) ?? name, () =>
+				a.call('pm2.action', { name, action: 'restart' }, { timeoutMs: 60_000 })
+			);
 		});
 	if (failed.length === 0) {
 		deleteSetting('backup_paused', db);
@@ -242,13 +245,17 @@ export async function pause(
 	};
 	try {
 		for (const row of targets.apps)
-			for (const p of await appProcessList(row)) {
-				if (p.status !== 'online' || held.processes.includes(p.name)) continue;
-				await stopOne(held.processes, p.name, async () => {
-					if (fake()) fakeSetProcess(p.name, 'stopped');
-					else await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
-				});
-			}
+			// what runs is looked at in the turn: a deploy may be starting other processes
+			await inAppTurn(row.id, async () => {
+				for (const p of await appProcessList(row)) {
+					if (p.status !== 'online' || held.processes.includes(p.name)) continue;
+					await stopOne(held.processes, p.name, async () => {
+						if (fake()) fakeSetProcess(p.name, 'stopped');
+						else
+							await a.call('pm2.action', { name: p.name, action: 'stop' }, { timeoutMs: 60_000 });
+					});
+				}
+			});
 		if (targets.docker.length > 0 && !fake()) {
 			const all = (await a.call('docker.containers', { all: false, managed: false }, SLOW))
 				.containers;

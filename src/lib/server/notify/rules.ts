@@ -3,7 +3,7 @@
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
 import { mailTurn } from '#lib/server/mail/watch.js';
 import { fake } from '#lib/server/fake.js';
-import { applyCaddy, lookForProxies } from '#lib/server/sites.js';
+import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/sites.js';
 import { siteTries, type SiteTries } from '#lib/server/site-password.js';
 import { ensureWildcards, isWildcard } from '#lib/server/dns/wildcard.js';
 import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
@@ -817,7 +817,8 @@ function startTimedRules(): void {
 		await dropEndedCerts(() => applyCaddy(), 6);
 	});
 	schedule('caddy.cloudflare', '41 4 * * 1', async () => {
-		if (await refreshCloudflareRanges()) await applyCaddy();
+		if (await refreshCloudflareRanges())
+			await applyCaddy().catch((err: unknown) => caddyLater(err));
 	});
 	// a name moved behind Cloudflare, or away from it, at its DNS: nothing here was changed
 	schedule('caddy.cloudflare-names', '11,41 * * * *', () => lookForProxies(), LIGHT);

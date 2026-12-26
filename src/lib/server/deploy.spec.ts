@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryPause } from './retry.js';
 import { forgetStandby, keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
-import { inAppTurn } from './app-turn.js';
+import { appTurn, inAppTurn } from './app-turn.js';
 import { tendStandbys } from './standby-tend.js';
 import { releasePort, reservePort, setAsideFor, setAsidePorts } from './host-ports.js';
 import { parseStatusList } from '#lib/apps.js';
@@ -1622,25 +1622,46 @@ describe('a deploy without a gap', () => {
 			const s = setup();
 			const old = getApp('shop', s.db)!;
 			const deps = { agent: s.agent, db: s.db, fetch: okFetch, nodeExec: '/opt/node' };
-			let restart: Promise<unknown> = Promise.resolve();
-			await inAppTurn('shop', async () => {
-				restart = restartCurrent(old, deps);
-				await new Promise((r) => setTimeout(r, 5));
-				expect(s.order).toEqual([]);
-				s.db.update(app).set({ port: 4555 }).run();
-			});
+			const deploy = appTurn('shop');
+			await deploy.take();
+			const restart = restartCurrent(old, deps);
+			await new Promise((r) => setTimeout(r, 5));
+			expect(s.order).toEqual([]);
+			s.db.update(app).set({ port: 4555 }).run();
+			deploy.free();
 			await restart;
 			expect(s.order).toEqual(['start app-shop']);
 			const start = s.calls.find((c) => c.op === 'pm2.start');
 			expect(start?.params).toMatchObject({ env: { PORT: '4555' } });
-			await inAppTurn('shop', () => {
-				restart = restartCurrent(old, deps);
-				restart.catch(() => undefined);
-				s.db.delete(app).run();
-				return Promise.resolve();
-			});
-			await expect(restart).rejects.toThrow('the app is gone');
+			const removal = appTurn('shop');
+			await removal.take();
+			const late = restartCurrent(old, deps);
+			s.db.delete(app).run();
+			removal.free();
+			await expect(late).rejects.toThrow('the app is gone');
 			expect(s.order).toEqual(['start app-shop']);
+		});
+
+		// regression: a deploy that failed while it was built looked after the stand-in without a turn
+		it('is left to who has the app when a deploy fails before its own turn', async () => {
+			const s = await dead();
+			const restart = appTurn('shop');
+			await restart.take();
+			let over = false;
+			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
+			const broken = ((op: string, ...a: unknown[]) =>
+				op === 'job.runSteps' || op === 'fs.extract'
+					? Promise.reject(new Error('the build broke'))
+					: call(op, ...a)) as never;
+			const deploy = s.run({ agent: { call: broken } }).finally(() => (over = true));
+			await new Promise((r) => setTimeout(r, 100));
+			expect(over).toBe(false);
+			// the restart sent the visitors back meanwhile: the deploy must not note the stand-in again
+			forgetStandby('shop', s.db);
+			restart.free();
+			expect((await deploy).status).toBe('failed');
+			expect(keptStandbys(s.db)).toEqual({});
+			expect(standbyPort('shop')).toBeUndefined();
 		});
 
 		it('is remembered by a panel that starts anew', async () => {

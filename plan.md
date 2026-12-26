@@ -439,3 +439,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 117 | Sertifika ve DNS yazımının posta sırasına girmesi, uygulama başına tek iş, posta sunucusunun sağlığı, eski raporların içerikle eşleşmesi | İncelemenin 5 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
+
+## Faz 118 (2026-12-26, v1.68.6 incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 118 | Uygulama süreçlerini değiştiren bütün işlerin aynı sıraya girmesi, posta sunucusunun tek başına kaldırılması, Caddy'nin almadığı değişikliğin yeniden denenmesi | İncelemenin 4 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
