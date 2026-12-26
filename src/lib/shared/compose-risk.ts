@@ -182,9 +182,11 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 		}
 	};
 
-	// its containers would be named like the panel's databases
-	if (typeof top.name === 'string' && top.name.startsWith('atc-db-'))
-		out.push(`name: a database of the panel (${top.name})`);
+	// the name Compose makes from project and service (`atc` and `db-shop` do it too)
+	const project = typeof top.name === 'string' ? top.name : '';
+	for (const name of [...Object.keys(dict(top.services)), ...Object.keys(dict(top.jobs))])
+		if (`${project}-${name}-`.startsWith('atc-db-'))
+			out.push(`${name}: named like a database of the panel (${project}-${name})`);
 	for (const key of unknownKeys(top, TOP_KEYS))
 		out.push(`unknown setting at the top of the file: ${key}`);
 	for (const [name, svc] of Object.entries(dict(top.services))) workload(name, svc);

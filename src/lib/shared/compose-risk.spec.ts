@@ -17,9 +17,16 @@ describe('a Compose file as it is resolved', () => {
 		expect(of({ container_name: 'atc-db-shop' })).toEqual([
 			's: container_name: a database of the panel (atc-db-shop)'
 		]);
-		expect(of({}, { name: 'atc-db-shop' })).toEqual([
-			'name: a database of the panel (atc-db-shop)'
-		]);
+		for (const [project, service] of [
+			['atc-db-shop', 'web'],
+			['atc-db', 'shop'],
+			['atc', 'db-shop'],
+			['atc', 'db']
+		] as const)
+			expect(composeDangers({ name: project, services: { [service]: {} } }, DIR)).toEqual([
+				`${service}: named like a database of the panel (${project}-${service})`
+			]);
+		expect(composeDangers({ name: 'atc', services: { web: {}, dbx: {} } }, DIR)).toEqual([]);
 		expect(of({ container_name: 'shop-db' })).toEqual([]);
 	});
 
