@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ noted: [] as string[][] }));
-vi.mock('#lib/server/audit.js', () => ({
+vi.mock('#lib/server/platform/audit.js', () => ({
 	audit: (_actor: string, action: string, target?: string) =>
 		state.noted.push([action, target ?? ''])
 }));
@@ -16,8 +16,8 @@ vi.mock('#lib/server/agent/client.js', async (orig) => ({
 					: Promise.reject(new Error(op))
 	}
 }));
-vi.mock('#lib/server/files.js', async (orig) => ({
-	...(await orig<typeof import('#lib/server/files.js')>()),
+vi.mock('#lib/server/host/files.js', async (orig) => ({
+	...(await orig<typeof import('#lib/server/host/files.js')>()),
 	downloadStream: () => new ReadableStream({ start: (c) => c.close() })
 }));
 

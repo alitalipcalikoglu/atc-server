@@ -2,7 +2,7 @@
 // DELETE: the dialog was closed; the server stops asking GitHub for this attempt.
 import { json, error, type RequestHandler } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { cancelDeviceFlow, getDeviceSession } from '#lib/server/git-accounts.js';
+import { cancelDeviceFlow, getDeviceSession } from '#lib/server/git/git-accounts.js';
 
 export const GET: RequestHandler = (event) => {
 	requireSudoApi(event);

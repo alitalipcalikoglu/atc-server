@@ -19,7 +19,7 @@
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import Muted from '#lib/components/app/Muted.svelte';
 	import QuotaDialog from '#lib/components/disk/QuotaDialog.svelte';
-	import type { QuotaStatus } from '#lib/server/disk-quota.js';
+	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 	import RepoSuggestions from './RepoSuggestions.svelte';
 
 	const SYSTEM = 'system';

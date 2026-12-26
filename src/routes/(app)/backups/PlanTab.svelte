@@ -30,7 +30,7 @@
 		type PolicyValues
 	} from '#lib/backups.js';
 	import { retentionPresetOptions } from '#lib/backup-labels.js';
-	import type { BackupData, PlanView } from '#lib/server/backup-view.js';
+	import type { BackupData, PlanView } from '#lib/server/backup/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { syncForm } from '#lib/form-sync.svelte.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';

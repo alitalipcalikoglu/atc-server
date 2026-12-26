@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import type { Place } from '#lib/files.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { listRemoteDisks } from '#lib/server/remote-disks.js';
+import { listRemoteDisks } from '#lib/server/host/remote-disks.js';
 
 /** GET /api/files/places — the disks a path picker starts from: this server, then every mounted one. */
 export const GET: RequestHandler = async (event) => {

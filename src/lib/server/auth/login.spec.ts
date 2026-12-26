@@ -6,7 +6,7 @@ import { encryptSecret } from '../crypto.js';
 import { generateTotpSecret } from '../security/totp.js';
 import { createDb, runMigrations, type Db } from '../db/index.js';
 import { loginAttempt, session, user } from '../db/schema.js';
-import { BusyError } from '../busy.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import { getUserByUsername, nextAuthVersion, USERNAME_RE, verifySecondFactor } from './users.js';
 import { hashPassword } from '../security/password.js';
 import { loginByIp, loginByUsername } from '../security/ratelimit.js';

@@ -3,7 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
-import { schedule } from '#lib/server/scheduler.js';
+import { schedule } from '#lib/server/platform/scheduler.js';
 import { log } from '#lib/server/log.js';
 import {
 	channelConfigs,

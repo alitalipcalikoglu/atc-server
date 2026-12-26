@@ -1,6 +1,6 @@
 <script lang="ts">
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
-	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
+	import type { SystemUpdatesView } from '#lib/server/host/system-updates-view.js';
 	import SystemUpdatesDialog from '#lib/components/system/SystemUpdatesDialog.svelte';
 	// Proof that the daily security patching works: every run with what it installed and what it
 	// left out, and the patches that still wait.

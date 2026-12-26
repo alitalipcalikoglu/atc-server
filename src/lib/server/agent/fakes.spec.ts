@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { appProcess, fakeSetProcess, listRuntimes } from '#lib/server/app-runtime.js';
-import { loadDisks, loadInfo } from '#lib/server/monitor.js';
-import { getService, listProcesses, listServices, listUpdates } from '#lib/server/system.js';
-import { loadSystemSettings } from '#lib/server/system-settings.js';
-import { listCrontab } from '#lib/server/tasks.js';
+import { appProcess, fakeSetProcess, listRuntimes } from '#lib/server/apps/app-runtime.js';
+import { loadDisks, loadInfo } from '#lib/server/host/monitor.js';
+import { getService, listProcesses, listServices, listUpdates } from '#lib/server/host/system.js';
+import { loadSystemSettings } from '#lib/server/host/system-settings.js';
+import { listCrontab } from '#lib/server/host/tasks.js';
 
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 

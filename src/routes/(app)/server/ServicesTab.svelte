@@ -7,7 +7,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import PageTabs from '#lib/components/app/PageTabs.svelte';
 	import SystemUpdates from '#lib/components/system/SystemUpdates.svelte';
-	import type { ServicesView } from '#lib/server/services-view.js';
+	import type { ServicesView } from '#lib/server/host/services-view.js';
 	import ProcessesTab from './services/ProcessesTab.svelte';
 	import ServiceList from './services/ServiceList.svelte';
 

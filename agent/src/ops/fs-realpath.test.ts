@@ -10,7 +10,7 @@ import {
 	claimRealPaths,
 	resetPathClaims,
 	type RealPaths
-} from '../../../src/lib/server/path-claims.ts';
+} from '../../../src/lib/server/apps/path-claims.ts';
 
 let root: string;
 beforeAll(() => {

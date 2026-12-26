@@ -24,17 +24,17 @@ import Database from 'better-sqlite3';
 import { changeKey } from '../scripts/lib/rekey-core.mjs';
 import { parseEnvFile } from '../scripts/lib/env.mjs';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { wholeOnDisk } from '#lib/server/restore-context.js';
+import { wholeOnDisk } from '#lib/server/backup/restore-context.js';
 import {
 	endInterruptedRestore,
 	forgetRunningRestore,
 	restoreJournal,
 	takeBack
-} from '#lib/server/restore-journal.js';
-import { Undo } from '#lib/server/undo.js';
+} from '#lib/server/backup/restore-journal.js';
+import { Undo } from '#lib/server/platform/undo.js';
 import { attemptPassword } from '#lib/server/auth/login.js';
 import { createSession, validateSession } from '#lib/server/auth/sessions.js';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { growLog, keepReserve } from '#lib/server/db/reserve.js';
 import { careForDb } from '#lib/server/db/care.js';
 import { user } from '#lib/server/db/schema.js';

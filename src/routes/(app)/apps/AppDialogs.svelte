@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { QuotaStatus } from '#lib/server/disk-quota.js';
+	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from '#lib/toast.js';

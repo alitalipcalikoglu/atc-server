@@ -215,7 +215,7 @@ export const appsOps = {
 		})
 	},
 	// ---- unix users for hosted apps ------------------------------------------------------------
-	// Scheduled tasks (src/lib/server/tasks.ts): one systemd service + timer per task.
+	// Scheduled tasks (src/lib/server/host/tasks.ts): one systemd service + timer per task.
 	'tasks.sync': {
 		params: z
 			.object({

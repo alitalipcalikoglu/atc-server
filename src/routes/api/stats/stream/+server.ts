@@ -1,7 +1,7 @@
 // Server-sent events: the latest resource sample every 5 s (session required by the hooks).
 import type { RequestHandler } from './$types';
-import { latestStats, subscribeStats } from '#lib/server/monitor.js';
-import { sseResponse } from '#lib/server/sse.js';
+import { latestStats, subscribeStats } from '#lib/server/host/monitor.js';
+import { sseResponse } from '#lib/server/platform/sse.js';
 
 export const GET: RequestHandler = ({ request }) =>
 	sseResponse(

@@ -4,7 +4,7 @@
 // fell with a restart of the server, was never told (audit 2026-12-23).
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
-import { updateStatus } from '#lib/server/updates.js';
+import { updateStatus } from '#lib/server/panel/updates.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { notify } from './events.js';
 import { say } from './text.js';

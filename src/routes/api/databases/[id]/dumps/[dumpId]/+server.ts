@@ -1,13 +1,13 @@
 // GET: one dump of a managed database as an attachment, streamed through the agent.
-import { agentFailure } from '#lib/server/failure.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import { fake } from '#lib/server/fake.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { auditRead } from '#lib/server/action-kit.js';
+import { auditRead } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { getDatabase, getDump } from '#lib/server/databases.js';
-import { contentDisposition, downloadStream } from '#lib/server/files.js';
+import { getDatabase, getDump } from '#lib/server/databases/databases.js';
+import { contentDisposition, downloadStream } from '#lib/server/host/files.js';
 
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);

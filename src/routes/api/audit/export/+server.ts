@@ -1,6 +1,6 @@
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { auditRead } from '#lib/server/action-kit.js';
-import { auditCsvStream, parseAuditFilter } from '#lib/server/audit-view.js';
+import { auditRead } from '#lib/server/platform/action-kit.js';
+import { auditCsvStream, parseAuditFilter } from '#lib/server/platform/audit-view.js';
 import type { RequestHandler } from './$types';
 
 /** The audit log with the page's filter, as a CSV download. */

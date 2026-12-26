@@ -13,7 +13,7 @@
 	import { routeAction } from '#lib/action-url.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { formatVersion } from '#lib/updates.js';
-	import type { UpdatesData } from '#lib/server/update-view.js';
+	import type { UpdatesData } from '#lib/server/panel/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';

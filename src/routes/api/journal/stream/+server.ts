@@ -2,8 +2,8 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { sseResponse } from '#lib/server/sse.js';
-import { followJournal } from '#lib/server/system.js';
+import { sseResponse } from '#lib/server/platform/sse.js';
+import { followJournal } from '#lib/server/host/system.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 
 const query = z

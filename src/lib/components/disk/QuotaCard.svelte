@@ -2,7 +2,7 @@
 	// The user quota that per-app disk limits need: Server › Disks, and the app form's dialog when it
 	// is off. Off → one confirmed job turns it on (posts to /server); unsupported → why, in words.
 	import { routeAction } from '#lib/action-url.js';
-	import type { QuotaStatus } from '#lib/server/disk-quota.js';
+	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';

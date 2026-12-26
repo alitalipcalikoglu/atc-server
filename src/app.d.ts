@@ -18,7 +18,7 @@ declare global {
 			session: SessionInfo | null;
 			/** A REST API request: the key it came with (no session, no cookies). */
 			apiKey?: { id: string; name: string; scopes: string[] } | null;
-			/** The request failed because too much is under way (src/lib/server/busy.ts). */
+			/** The request failed because too much is under way (src/lib/server/platform/busy.ts). */
 			busy?: boolean;
 		}
 	}

@@ -4,8 +4,8 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { pauseChoices } from '#lib/server/backup-pause.js';
-import { getPlan } from '#lib/server/backups.js';
+import { pauseChoices } from '#lib/server/backup/backup-pause.js';
+import { getPlan } from '#lib/server/backup/backups.js';
 import { PAUSE_KINDS, pausePage } from '#lib/backups.js';
 
 const query = z

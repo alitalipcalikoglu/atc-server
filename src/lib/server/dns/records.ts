@@ -1,9 +1,9 @@
 // The address records of a site's domains at the DNS provider: what each name points at compared
 // with this server's public address, and pointing a name at this server (A for IPv4, AAAA for IPv6,
 // never through Cloudflare's proxy).
-import { errText } from '#lib/server/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { isIP } from 'node:net';
-import { serverAddresses, type ServerAddresses } from '#lib/server/server-identity.js';
+import { serverAddresses, type ServerAddresses } from '#lib/server/panel/server-identity.js';
 import { currentProvider, zoneOf } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 import { DnsError, type DnsProvider, type DnsRecord, type DnsZone } from './types.js';

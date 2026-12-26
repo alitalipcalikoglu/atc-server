@@ -47,12 +47,12 @@ import {
 	restoreFiles,
 	runBackup,
 	setPlan
-} from '#lib/server/backups.js';
-import type { BackupRepo } from '#lib/server/backup-repos.js';
-import { sourceTag } from '#lib/server/backup-docker.js';
-import { createStack, deleteStack, getStack, stackJob } from '#lib/server/stacks.js';
-import { follow, type Job } from '#lib/server/jobs.js';
-import { restoreItem } from '#lib/server/restore-item.js';
+} from '#lib/server/backup/backups.js';
+import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { sourceTag } from '#lib/server/backup/backup-docker.js';
+import { createStack, deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
+import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { restoreItem } from '#lib/server/backup/restore-item.js';
 
 const ready = existsSync(SOCKET) && process.getuid?.() === 0;
 needs(ready, `live-writes.real: skipped, it needs root and the agent socket ${SOCKET}`);

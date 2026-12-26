@@ -1,13 +1,13 @@
 // Form actions and data of the mail page.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { getDb } from '#lib/server/db/index.js';
-import { listContainers } from '#lib/server/docker.js';
-import { statusFor } from '#lib/server/docker-actions.js';
-import { parseForm } from '#lib/server/forms.js';
-import { domainConflicts, listSites, panelSite } from '#lib/server/sites.js';
+import { listContainers } from '#lib/server/docker/docker.js';
+import { statusFor } from '#lib/server/docker/docker-actions.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { domainConflicts, listSites, panelSite } from '#lib/server/sites/sites.js';
 import {
 	isMailAddress,
 	MAIL_PASSWORD_MAX,

@@ -24,7 +24,7 @@ describe('affected tests', () => {
 		assert.equal(routeOf('src/routes/(app)/apps/[id]/+page.svelte'), '/apps/[id]');
 		assert.equal(routeOf('src/routes/(app)/+page.svelte'), '/');
 		assert.equal(routeOf('src/routes/api/jobs/+server.ts'), '/api/jobs');
-		assert.equal(routeOf('src/lib/server/docker.ts'), null);
+		assert.equal(routeOf('src/lib/server/docker/docker.ts'), null);
 		assert.equal(sectionOf('/apps/[id]'), 'apps');
 		assert.equal(sectionOf('/api/files/view'), 'api/files');
 		assert.equal(sectionOf('/'), '');
@@ -84,10 +84,10 @@ describe('affected tests', () => {
 
 	it('stands the boot tests for server code the hooks or the shell reach', () => {
 		const by = new Map([
-			['src/lib/server/scheduler.ts', new Set(['src/hooks.server.ts'])],
-			['src/lib/server/jobs.ts', new Set(['src/routes/(app)/+layout.svelte'])]
+			['src/lib/server/platform/scheduler.ts', new Set(['src/hooks.server.ts'])],
+			['src/lib/server/platform/jobs.ts', new Set(['src/routes/(app)/+layout.svelte'])]
 		]);
-		for (const f of ['src/lib/server/scheduler.ts', 'src/lib/server/jobs.ts']) {
+		for (const f of ['src/lib/server/platform/scheduler.ts', 'src/lib/server/platform/jobs.ts']) {
 			const r = reach([f], by);
 			assert.equal(r.full, false, f);
 			assert.deepEqual([...r.sections].sort(), BOOT_SPECS.map((s) => `spec:${s}`).sort());
@@ -200,7 +200,7 @@ describe('sweepGrep', () => {
 		])
 			assert.equal(isClient(f), true, f);
 		for (const f of [
-			'src/lib/server/sites.ts',
+			'src/lib/server/sites/sites.ts',
 			'src/routes/(app)/sites/+page.server.ts',
 			'src/routes/api/health/+server.ts',
 			'src/hooks.server.ts',

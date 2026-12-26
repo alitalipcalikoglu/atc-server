@@ -30,7 +30,7 @@ import { mailQueue } from '#lib/server/mail/sending.js';
 import { boxSizes, mailBans } from '#lib/server/mail/watch.js';
 import { webmailView } from '#lib/server/mail/webmail.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import { pageReads } from '#lib/server/reads.js';
+import { pageReads } from '#lib/server/platform/reads.js';
 import { REFRESH } from '#lib/refresh.js';
 import type { Actions, PageServerLoad } from './$types';
 

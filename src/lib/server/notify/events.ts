@@ -1,7 +1,7 @@
 // Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
-import { storedList } from '#lib/server/stored-list.js';
+import { storedList } from '#lib/server/platform/stored-list.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, count, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';

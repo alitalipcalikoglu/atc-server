@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import pkg from '../../../../package.json' with { type: 'json' };
 import { isSetupDone } from '#lib/server/auth/users.js';
 import { dbHealthy } from '#lib/server/db/index.js';
-import { deepHealth, isLoopback } from '#lib/server/deep-health.js';
+import { deepHealth, isLoopback } from '#lib/server/apps/deep-health.js';
 import { selfUsage } from '#lib/shared/node/self-usage.js';
 import { DIRECT_HEADER } from '../../../../server/client-address.mjs';
 import type { RequestHandler } from './$types';

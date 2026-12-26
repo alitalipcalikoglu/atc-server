@@ -33,8 +33,8 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 	};
 });
 import { agent } from '#lib/server/agent/client.js';
-import { listSnapshots } from '#lib/server/backups.js';
-import type { BackupRepo } from '#lib/server/backup-repos.js';
+import { listSnapshots } from '#lib/server/backup/backups.js';
+import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 
 const run = promisify(execFile);
 const RESTIC = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';

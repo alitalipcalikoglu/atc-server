@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { audit } from './audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { createDb, runMigrations, type Db } from './db/index.js';
 import { auditLog } from './db/schema.js';
 import {

@@ -1,4 +1,4 @@
-import { escapeHtml } from '#lib/server/html.js';
+import { escapeHtml } from '#lib/server/platform/html.js';
 import { describe, expect, it } from 'vitest';
 import { checkTarget, isPublicAddress, pinnedLookup, UnsafeTargetError } from './safe-fetch.js';
 import { mailHtml, plainText, subject, telegramHtml, truncate } from './render.js';

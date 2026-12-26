@@ -21,14 +21,14 @@ const step = vi.hoisted(() => (name: string, ...rest: unknown[]) => {
 	if (state.fail) throw state.fail;
 });
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
-vi.mock('#lib/server/audit.js', () => ({
+vi.mock('#lib/server/platform/audit.js', () => ({
 	audit: (_who: string, action: string, target: string, detail: unknown) =>
 		state.audits.push({ action, target, detail })
 }));
-vi.mock('#lib/server/backup-repos.js', () => ({
+vi.mock('#lib/server/backup/backup-repos.js', () => ({
 	listRepos: () => Array.from({ length: state.repos })
 }));
-vi.mock('#lib/server/docker-actions.js', () => ({
+vi.mock('#lib/server/docker/docker-actions.js', () => ({
 	statusFor: () =>
 		state.docker ? Promise.resolve(state.docker) : Promise.reject(new Error('gone'))
 }));
@@ -79,9 +79,9 @@ vi.mock('./sources.js', async (orig) => ({
 import * as actions from './actions.js';
 import { ImportError, SourceError } from './sources.js';
 import { StoreError } from './store.js';
-import { StackError } from '#lib/server/stacks.js';
-import { JobConflictError } from '#lib/server/jobs.js';
-import { BusyError } from '#lib/server/busy.js';
+import { StackError } from '#lib/server/docker/stacks.js';
+import { JobConflictError } from '#lib/server/platform/jobs.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const event = (fields: Record<string, string>) =>

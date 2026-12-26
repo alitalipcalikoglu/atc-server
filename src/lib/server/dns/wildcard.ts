@@ -7,14 +7,14 @@ import { eq } from 'drizzle-orm';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { dnsCert } from '#lib/server/db/schema.js';
-import { runningJob, startJob, type Job } from '#lib/server/jobs.js';
+import { runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
-import { listSites, parseDomains } from '#lib/server/site-rows.js';
+import { listSites, parseDomains } from '#lib/server/sites/site-rows.js';
 import type { CertFile } from '#lib/certs.js';
 import { issueWildcard } from './acme.js';
 import { currentProvider } from './provider.js';
-import { uploadedFor } from '#lib/server/uploaded-certs.js';
+import { uploadedFor } from '#lib/server/sites/uploaded-certs.js';
 
 export const WILDCARD_JOB = 'dns.cert';
 /** Renewed this long before the end (Let's Encrypt certificates last 90 days). */

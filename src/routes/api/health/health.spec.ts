@@ -8,8 +8,8 @@ import {
 
 vi.mock('#lib/server/db/index.js', () => ({ dbHealthy: () => true }));
 vi.mock('#lib/server/auth/users.js', () => ({ isSetupDone: () => true }));
-vi.mock('#lib/server/deep-health.js', async (original) => ({
-	...(await original<typeof import('#lib/server/deep-health.js')>()),
+vi.mock('#lib/server/apps/deep-health.js', async (original) => ({
+	...(await original<typeof import('#lib/server/apps/deep-health.js')>()),
 	deepHealth: () => Promise.resolve({ ok: false, failed: ['agent'] })
 }));
 

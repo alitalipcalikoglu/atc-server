@@ -1,8 +1,8 @@
 // Server-sent events for one job: replays the retained lines, follows, then sends `end`.
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { observeJob } from '#lib/server/jobs.js';
-import { sseResponse } from '#lib/server/sse.js';
+import { observeJob } from '#lib/server/platform/jobs.js';
+import { sseResponse } from '#lib/server/platform/sse.js';
 
 const ID = /^[0-9a-f-]{36}$/;
 

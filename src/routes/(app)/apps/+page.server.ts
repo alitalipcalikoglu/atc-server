@@ -1,5 +1,5 @@
-import { pageReads } from '#lib/server/reads.js';
-import { quotaStatus } from '#lib/server/disk-quota.js';
+import { pageReads } from '#lib/server/platform/reads.js';
+import { quotaStatus } from '#lib/server/host/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -10,25 +10,25 @@ import {
 	processAction,
 	removeRuntimeAction,
 	resolveRuntimeAction
-} from '#lib/server/app-actions.js';
+} from '#lib/server/apps/app-actions.js';
 import {
 	appProcesses,
 	listRuntimes,
 	newerRuntimes,
 	summarizeProcess,
 	type Runtime
-} from '#lib/server/app-runtime.js';
-import { appSource, listApps } from '#lib/server/apps.js';
+} from '#lib/server/apps/app-runtime.js';
+import { appSource, listApps } from '#lib/server/apps/apps.js';
 import {
 	addGitAccountAction,
 	countByAccount,
 	deviceStartAction,
 	recheckGitAccountAction,
 	removeGitAccountAction
-} from '#lib/server/git-account-actions.js';
-import { listSites } from '#lib/server/sites.js';
-import { siteSource } from '#lib/server/site-deploy.js';
-import { listGitAccounts, summarizeAccount } from '#lib/server/git-accounts.js';
+} from '#lib/server/git/git-account-actions.js';
+import { listSites } from '#lib/server/sites/sites.js';
+import { siteSource } from '#lib/server/sites/site-deploy.js';
+import { listGitAccounts, summarizeAccount } from '#lib/server/git/git-accounts.js';
 import { healthNote, runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';

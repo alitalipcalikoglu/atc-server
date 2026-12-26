@@ -1,4 +1,4 @@
-import { getMaintenance } from '#lib/server/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	monitorCreateAction,
@@ -8,7 +8,7 @@ import {
 	monitorToggleAction,
 	uptimeTargets,
 	uptimeViews
-} from '#lib/server/uptime-actions.js';
+} from '#lib/server/uptime/uptime-actions.js';
 import { REFRESH } from '#lib/refresh.js';
 import type { Actions, PageServerLoad } from './$types';
 

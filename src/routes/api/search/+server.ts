@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { searchFound } from '#lib/server/search.js';
+import { searchFound } from '#lib/server/panel/search.js';
 import type { RequestHandler } from './$types';
 
 const query = z.string().max(200).default('');

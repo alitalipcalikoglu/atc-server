@@ -1,10 +1,10 @@
 // Form actions of the mail page for domains, mailboxes and aliases.
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { guarded, invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { parseForm } from '#lib/server/forms.js';
+import { parseForm } from '#lib/server/platform/forms.js';
 import {
 	isMailAddress,
 	MAIL_ALIAS_TARGETS,

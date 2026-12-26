@@ -5,7 +5,7 @@ import { CADDY_DOWN_FILE } from './fake-agent';
 import { expect, openNav, ownTest, test } from './fixtures';
 
 // The web server runs with ATC_E2E_FAKE_STATS=1: services, processes, journal and apt are the
-// deterministic fakes of src/lib/server/system-fake.ts (shared by both projects, so tests that
+// deterministic fakes of src/lib/server/host/system-fake.ts (shared by both projects, so tests that
 // mutate fake state run on the desktop project only and restore what they changed).
 
 const row = (page: Page, unit: string) => page.locator(`[data-unit="${unit}"]`);

@@ -1,4 +1,4 @@
-import { splitArgs } from './server/argv.js';
+import { splitArgs } from '#lib/server/platform/argv.js';
 import { describe, expect, it } from 'vitest';
 import {
 	networksCombine,

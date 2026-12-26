@@ -28,7 +28,7 @@
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatDateTime } from '#lib/format.js';
-	import type { BackupData } from '#lib/server/backup-view.js';
+	import type { BackupData } from '#lib/server/backup/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { href } from '#lib/href.js';
 	import FilesDialog from '#lib/components/files/FilesDialog.svelte';

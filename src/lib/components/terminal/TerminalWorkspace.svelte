@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Everything of the terminal: the shell, the account it runs as and the shells left open.
 	import type { TerminalList } from '#lib/terminal-list.js';
-	import type { TerminalSession } from '#lib/server/terminal.js';
+	import type { TerminalSession } from '#lib/server/host/terminal.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';

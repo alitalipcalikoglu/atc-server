@@ -4,7 +4,7 @@
 // response is capped. Research: docs/research/notifications.md §6.
 import { BlockList, isIP } from 'node:net';
 import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
-import { NameError, resolveName, type NameLane } from '#lib/server/names.js';
+import { NameError, resolveName, type NameLane } from '#lib/server/platform/names.js';
 
 export const blocked = new BlockList();
 for (const [net, prefix] of [

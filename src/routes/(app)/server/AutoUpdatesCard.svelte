@@ -15,7 +15,7 @@
 	import { timeOptions } from '#lib/host-settings.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { Edited } from '#lib/edited.svelte.js';
-	import type { SystemSettings } from '#lib/server/system-settings.js';
+	import type { SystemSettings } from '#lib/server/host/system-settings.js';
 
 	let { auto }: { auto: SystemSettings['autoUpdates'] } = $props();
 

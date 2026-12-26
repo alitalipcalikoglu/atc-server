@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
-import { auditRead } from '#lib/server/action-kit.js';
+import { auditRead } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { readForEdit } from '#lib/server/file-edit.js';
+import { readForEdit } from '#lib/server/host/file-edit.js';
 import type { RequestHandler } from './$types';
 
 /** GET /api/files/read?path= — a file as the editor shows it. */

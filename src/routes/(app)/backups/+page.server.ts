@@ -23,8 +23,8 @@ import {
 	runAction,
 	testAction,
 	unlockAction
-} from '#lib/server/backup-actions.js';
-import { loadBackups } from '#lib/server/backup-view.js';
+} from '#lib/server/backup/backup-actions.js';
+import { loadBackups } from '#lib/server/backup/backup-view.js';
 import { BACKUP_TABS, SNAPSHOT_FILTERS } from '#lib/backups.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';

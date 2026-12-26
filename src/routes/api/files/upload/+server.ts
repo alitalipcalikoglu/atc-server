@@ -1,11 +1,11 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { auditedApi } from '#lib/server/action-kit.js';
-import { agentFailure } from '#lib/server/failure.js';
+import { auditedApi } from '#lib/server/platform/action-kit.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { uploadFromBody, uploadQuery } from '#lib/server/files.js';
-import { invalidateListings } from '#lib/server/files-view.js';
+import { uploadFromBody, uploadQuery } from '#lib/server/host/files.js';
+import { invalidateListings } from '#lib/server/host/files-view.js';
 
 /**
  * PUT /api/files/upload?path=/abs/target[&overwrite=1] with the raw file as the body.

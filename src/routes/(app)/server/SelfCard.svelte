@@ -11,8 +11,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SelfUsage } from '#lib/shared/agent/ops.js';
 	import type { MinuteFigures } from '#lib/shared/node/minute-window.js';
-	import type { SelfView } from '#lib/server/self.js';
-	import type { EndText } from '#lib/server/unit-restarts.js';
+	import type { SelfView } from '#lib/server/panel/self.js';
+	import type { EndText } from '#lib/server/host/unit-restarts.js';
 
 	let { self }: { self: SelfView } = $props();
 

@@ -16,7 +16,7 @@
 		severityLabels
 	} from '#lib/notification-labels.js';
 	import { formatDateTime } from '#lib/format.js';
-	import type { EventView } from '#lib/server/notification-view.js';
+	import type { EventView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 	import EraserIcon from '@lucide/svelte/icons/eraser';

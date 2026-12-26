@@ -4,7 +4,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 
 const body = z

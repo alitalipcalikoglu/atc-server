@@ -2,7 +2,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { untrack } from 'svelte';
 	import { OnOpen } from '#lib/on-open.svelte.js';
-	import type { HomeParts } from '#lib/server/home-parts.js';
+	import type { HomeParts } from '#lib/server/panel/home-parts.js';
 	import DialogLoading from '#lib/components/app/DialogLoading.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';

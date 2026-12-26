@@ -319,7 +319,7 @@ export const deployHook = sqliteTable(
 
 /**
  * Uptime check of a site (through its domain) or an app (on its local port); one per target,
- * created for every target by `syncChecks` (src/lib/server/uptime.ts).
+ * created for every target by `syncChecks` (src/lib/server/uptime/uptime.ts).
  */
 export const uptimeCheck = sqliteTable('uptime_check', {
 	/** Random id (older rows: `site:<id>` or `app:<id>`). */

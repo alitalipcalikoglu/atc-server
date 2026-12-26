@@ -73,13 +73,13 @@ describe('event texts', () => {
 	it('has no sentence written into a producer', () => {
 		const files = [
 			'notify/rules',
-			'app-usage',
-			'tasks',
-			'uptime',
-			'updates',
+			'apps/app-usage',
+			'host/tasks',
+			'uptime/uptime',
+			'panel/updates',
 			'store/sources',
 			'store/store',
-			'schedule-ledger',
+			'platform/schedule-ledger',
 			'db/care',
 			'dns/wildcard'
 		];

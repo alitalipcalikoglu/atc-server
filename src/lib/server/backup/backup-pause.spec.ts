@@ -1,0 +1,296 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDb, MIGRATIONS_FOLDER, runMigrations } from '#lib/server/db/index.js';
+import {
+	endInterruptedStarts,
+	forgetStarted,
+	liveCopied,
+	noteStarted,
+	pause,
+	resetRestartTries,
+	retryPausedNow
+} from './backup-pause.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+import { encryptSecret } from '#lib/server/crypto.js';
+import { getSetting, setSetting } from '#lib/server/settings.js';
+import { notificationEvent } from '#lib/server/db/schema.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import { COMPOSE_LABEL } from '#lib/docker.js';
+
+describe('stopping apps for a backup', () => {
+	afterEach(() => {
+		resetRestartTries();
+		vi.useRealTimers();
+	});
+
+	// regression: a stop answering after the time limit stayed stopped, and the loop went on stopping
+	it('after the time limit nothing more stops, and a stop under way is undone', async () => {
+		vi.useFakeTimers();
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const calls: string[] = [];
+		let release = () => {};
+		const container = (name: string) => ({
+			name,
+			state: 'running',
+			labels: { [COMPOSE_LABEL]: 'shop' }
+		});
+		const a = {
+			call: (op: string, params: { id?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({ containers: [container('shop-web'), container('shop-worker')] });
+				calls.push(`${params.action} ${params.id}`);
+				// the first stop hangs past the limit
+				if (params.action === 'stop' && params.id === 'shop-web')
+					return new Promise<void>((done) => (release = done));
+				return Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const run = pause(
+			{
+				apps: [],
+				docker: [{ kind: 'stack', name: 'shop', volumes: [], databases: [] }]
+			},
+			{ db, agent: a }
+		);
+		await vi.advanceTimersByTimeAsync(11 * 60_000);
+		// the limit started everything again; it waits for the stop that is still answering
+		expect(calls).toEqual(['stop shop-web']);
+		release();
+		const { end } = await run;
+		const ended = await end();
+		expect(ended.cut).toBe(true);
+		expect(calls).toEqual(['stop shop-web', 'start shop-web']);
+	});
+
+	// security review of 1.68.11: a container whose start the agent refuses must not be stopped for
+	// the copy and then stay down
+	it('leaves one running that could not be started again, and says its copy is a live one', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const calls: string[] = [];
+		const a = {
+			call: (op: string, params: { id?: string; action?: string; comesBack?: boolean }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: ['shop-web', 'shop-worker'].map((name) => ({
+							name,
+							state: 'running',
+							labels: { [COMPOSE_LABEL]: 'shop' }
+						}))
+					});
+				calls.push(`${params.action} ${params.id}`);
+				return params.comesBack && params.id === 'shop-web'
+					? Promise.reject(new AgentError('forbidden', 'a link out of the project'))
+					: Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const docker = [{ kind: 'stack' as const, name: 'shop', volumes: [], databases: [] }];
+		const run = await pause({ apps: [], docker }, { db, agent: a });
+		expect(run.cut()).toBe(true);
+		expect(await run.end()).toMatchObject({ cut: false, failed: [] });
+		expect(calls).toEqual(['stop shop-web', 'stop shop-worker', 'start shop-worker']);
+	});
+
+	// regression: what could not be started after a backup was tried again only at the next panel
+	// start, and nobody was told
+	it('tries again, longer and longer apart, tells once and says when all runs again', async () => {
+		vi.useFakeTimers();
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const starts: string[] = [];
+		let refuse = 3;
+		const a = {
+			call: (op: string, params: { id?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{ name: 'shop-web', state: 'running', labels: { [COMPOSE_LABEL]: 'shop' } }
+						]
+					});
+				if (params.action !== 'start') return Promise.resolve();
+				starts.push(params.id!);
+				return refuse-- > 0 ? Promise.reject(new Error('no such image')) : Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const { end } = await pause(
+			{ apps: [], docker: [{ kind: 'stack', name: 'shop', volumes: [], databases: [] }] },
+			{ db, agent: a }
+		);
+		expect((await end()).failed).toEqual(['shop-web']);
+		const events = () =>
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.state]);
+		expect(events()).toEqual([['backup.restart', 'firing']]);
+		// 1 minute, then 2 more: still refused, still one alert
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(starts).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(119_000);
+		expect(starts).toHaveLength(2);
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(starts).toHaveLength(3);
+		expect(events()).toEqual([['backup.restart', 'firing']]);
+		// 5 minutes later it starts: the alert is closed and nothing is left to start
+		await vi.advanceTimersByTimeAsync(300_000);
+		expect(starts).toHaveLength(4);
+		expect(getSetting('backup_paused', db)).toBeUndefined();
+		expect(events()).toEqual([['backup.restart', 'resolved']]);
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(starts).toHaveLength(4);
+	});
+
+	// audit 2026-12-23: an app or container removed while it was on the list of what a backup
+	// stopped was tried every hour for ever; the alert stayed and every backup ended incomplete
+	it('lets go of what is no longer there, and closes the alert', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		let removed = false;
+		const a = {
+			call: (op: string, params: { id?: string; name?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{ name: 'shop-web', state: 'running', labels: { [COMPOSE_LABEL]: 'shop' } }
+						]
+					});
+				if (params.action !== 'start') return Promise.resolve();
+				return Promise.reject(
+					removed ? new AgentError('not_found', 'no such container') : new Error('no such image')
+				);
+			}
+		} as unknown as AgentLike;
+		const { end } = await pause(
+			{ apps: [], docker: [{ kind: 'stack', name: 'shop', volumes: [], databases: [] }] },
+			{ db, agent: a }
+		);
+		expect((await end()).failed).toEqual(['shop-web']);
+		expect(getSetting('backup_paused', db)?.containers).toEqual(['shop-web']);
+		// the admin removes it
+		removed = true;
+		const lines: string[] = [];
+		await retryPausedNow({ db, agent: a, emit: (l) => lines.push(l) });
+		expect(getSetting('backup_paused', db)).toBeUndefined();
+		expect(lines).toEqual(['shop-web is no longer there: nothing to start again']);
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.state])
+		).toEqual([['backup.restart', 'resolved']]);
+		// nothing on the list: nothing is asked
+		await retryPausedNow({ db, agent: a });
+	});
+
+	// audit 2026-12-23: a database kept stopped was started for its dump; a panel that ended then
+	// never stopped it, and with the restart rule of its container it ran for good
+	it('stops at the start of the panel the databases the last run had started for a dump', async () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const stopped: string[] = [];
+		const a = {
+			call: (_op: string, params: { id: string; action: string }) => {
+				if (params.id === 'atc-db-gone')
+					return Promise.reject(new AgentError('not_found', 'no such container'));
+				if (params.id === 'atc-db-stuck') return Promise.reject(new Error('docker is down'));
+				stopped.push(`${params.action} ${params.id}`);
+				return Promise.resolve({ ok: true });
+			}
+		} as unknown as AgentLike;
+		expect(await endInterruptedStarts({ db, agent: a })).toEqual([]);
+		await noteStarted('atc-db-shop', db);
+		await noteStarted('atc-db-gone', db);
+		await noteStarted('atc-db-shop', db);
+		expect(getSetting('backup_started', db)).toEqual(['atc-db-shop', 'atc-db-gone']);
+		forgetStarted('atc-db-gone', db);
+		await noteStarted('atc-db-gone', db);
+		await noteStarted('atc-db-stuck', db);
+		expect(await endInterruptedStarts({ db, agent: a })).toEqual(['atc-db-stuck']);
+		expect(stopped).toEqual(['stop atc-db-shop']);
+		expect(getSetting('backup_started', db)).toBeUndefined();
+		// the one that still runs is told
+		expect(
+			db
+				.select()
+				.from(notificationEvent)
+				.all()
+				.map((e) => [e.kind, e.key, e.state])
+		).toEqual([['backup.restart', 'started', 'firing']]);
+	});
+
+	// regression: the later try for what an earlier backup could not start read the same list a new
+	// backup writes; it started the apps that backup had stopped on purpose, in the middle of its copy
+	it('does not start what a running backup stopped', async () => {
+		vi.useFakeTimers();
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		const calls: string[] = [];
+		let refuse = true;
+		const a = {
+			call: (op: string, params: { id?: string; action?: string }) => {
+				if (op === 'docker.containers')
+					return Promise.resolve({
+						containers: [
+							{ name: 'shop-web', state: 'running', labels: { [COMPOSE_LABEL]: 'shop' } }
+						]
+					});
+				calls.push(`${params.action} ${params.id}`);
+				if (params.action === 'start' && refuse) return Promise.reject(new Error('no such image'));
+				return Promise.resolve();
+			}
+		} as unknown as AgentLike;
+		const targets = {
+			apps: [],
+			docker: [{ kind: 'stack' as const, name: 'shop', volumes: [], databases: [] }]
+		};
+		const first = await pause(targets, { db, agent: a });
+		expect((await first.end()).failed).toEqual(['shop-web']);
+		refuse = false;
+		// the next backup stops it again before the later try is due
+		const second = await pause(targets, { db, agent: a });
+		calls.length = 0;
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+		expect(calls).toEqual([]);
+		expect(getSetting('backup_paused', db)?.containers).toEqual(['shop-web']);
+		expect((await second.end()).failed).toEqual([]);
+		expect(calls).toEqual(['start shop-web']);
+		expect(getSetting('backup_paused', db)).toBeUndefined();
+	});
+});
+
+// audit 2026-12-23: a database known only by its files is copied while it runs; the plan did not
+// say which ones, so nobody knew what to put on the stop list
+describe('databases copied as files while they run', () => {
+	it('are named on the plan until they are stopped for the copy', () => {
+		const db = createDb(':memory:');
+		runMigrations(db, MIGRATIONS_FOLDER);
+		expect(liveCopied([], db)).toEqual([]);
+		const source = (kind: 'stack' | 'container', name: string, live?: string[]) => ({
+			kind,
+			name,
+			volumes: [],
+			databases: [],
+			...(live ? { live } : {})
+		});
+		setSetting(
+			'docker_sources_enc',
+			encryptSecret(
+				JSON.stringify([
+					source('stack', 'shop', ['mongo']),
+					source('stack', 'blog'),
+					source('container', 'cache', ['cache'])
+				])
+			),
+			db
+		);
+		expect(liveCopied([], db)).toEqual([
+			{ name: 'shop', kind: 'stack', services: ['mongo'] },
+			{ name: 'cache', kind: 'container', services: ['cache'] }
+		]);
+		expect(liveCopied(['stack:shop'], db)).toEqual([
+			{ name: 'cache', kind: 'container', services: ['cache'] }
+		]);
+	});
+});

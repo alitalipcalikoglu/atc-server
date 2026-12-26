@@ -20,7 +20,7 @@
 		savePush
 	} from '#lib/push-client.js';
 	import { formatDateTime } from '#lib/format.js';
-	import type { PushView } from '#lib/server/notification-view.js';
+	import type { PushView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';

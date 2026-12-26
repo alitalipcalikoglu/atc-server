@@ -6,7 +6,7 @@
 	import type { AppValues } from '#lib/apps.js';
 	import { generatePassword } from '#lib/backups.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
-	import type { RepoProfile } from '#lib/server/repo-profile.js';
+	import type { RepoProfile } from '#lib/server/apps/repo-profile.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import JobLog from '#lib/components/app/JobLog.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';

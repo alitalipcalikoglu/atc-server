@@ -2,7 +2,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
 	import AutoDeployCard from '#lib/components/app/AutoDeployCard.svelte';
-	import type { HookView } from '#lib/server/deploy-hook-actions.js';
+	import type { HookView } from '#lib/server/apps/deploy-hook-actions.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import type { DeploySource } from '#lib/apps.js';
 	import type { AccountOption } from '#lib/git-accounts.js';

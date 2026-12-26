@@ -11,7 +11,7 @@
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemSettings } from '#lib/server/system-settings.js';
+	import type { SystemSettings } from '#lib/server/host/system-settings.js';
 
 	let { settings }: { settings: SystemSettings } = $props();
 

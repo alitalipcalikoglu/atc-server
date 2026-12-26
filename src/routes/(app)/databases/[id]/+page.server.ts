@@ -16,7 +16,7 @@ import {
 	updateDatabaseAction,
 	upgradeAction,
 	versionAction
-} from '#lib/server/database-actions.js';
+} from '#lib/server/databases/database-actions.js';
 import {
 	connectionInfo,
 	countDumps,
@@ -24,15 +24,15 @@ import {
 	provisionJobKind,
 	type DatabaseRow,
 	secretsOf
-} from '#lib/server/databases.js';
-import { runningJob } from '#lib/server/jobs.js';
+} from '#lib/server/databases/databases.js';
+import { runningJob } from '#lib/server/platform/jobs.js';
 
 /** The dumps tab lists this many of the newest dumps and says how many there are in all. */
 const DUMPS_SHOWN = 50;
-import { listContainers } from '#lib/server/docker.js';
+import { listContainers } from '#lib/server/docker/docker.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { pageReads } from '#lib/server/reads.js';
+import { pageReads } from '#lib/server/platform/reads.js';
 
 const TABS = ['overview', 'dumps', 'settings'] as const;
 

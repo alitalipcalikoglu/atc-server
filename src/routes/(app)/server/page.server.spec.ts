@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeDisks, fakeInfo, fakeNow } from '#lib/server/metrics-fake.js';
+import { fakeDisks, fakeInfo, fakeNow } from '#lib/server/host/metrics-fake.js';
 
 const monitor = vi.hoisted(() => ({
 	agentReady: vi.fn(),
@@ -7,15 +7,15 @@ const monitor = vi.hoisted(() => ({
 	loadDisks: vi.fn(),
 	loadInfo: vi.fn()
 }));
-vi.mock('#lib/server/monitor.js', () => monitor);
+vi.mock('#lib/server/host/monitor.js', () => monitor);
 vi.mock('#lib/server/config.js', () => ({
 	config: { AGENT_SOCKET: '/run/atc/agent.sock', LOG_LEVEL: 'silent' }
 }));
-vi.mock('#lib/server/self.js', () => ({ loadSelf: vi.fn(() => Promise.resolve(null)) }));
+vi.mock('#lib/server/panel/self.js', () => ({ loadSelf: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
 const settings = vi.hoisted(() => ({ loadSystemSettings: vi.fn() }));
-vi.mock('#lib/server/system-settings.js', () => settings);
-vi.mock('#lib/server/system-settings-actions.js', () => ({
+vi.mock('#lib/server/host/system-settings.js', () => settings);
+vi.mock('#lib/server/host/system-settings-actions.js', () => ({
 	timezoneAction: vi.fn(),
 	ntpAction: vi.fn(),
 	dnsAction: vi.fn(),
@@ -33,26 +33,26 @@ vi.mock('#lib/server/system-settings-actions.js', () => ({
 	quotaEnableAction: vi.fn()
 }));
 
-vi.mock('#lib/server/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
-vi.mock('#lib/server/maintenance-settings.js', () => ({
+vi.mock('#lib/server/host/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
+vi.mock('#lib/server/panel/maintenance-settings.js', () => ({
 	getMaintenance: () => ({ metricsDays: 30 })
 }));
-vi.mock('#lib/server/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
+vi.mock('#lib/server/host/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
 vi.mock('#lib/server/vpn/actions.js', () => ({ vpnActions: {} }));
 vi.mock('#lib/server/vpn/view.js', () => ({ loadVpn: vi.fn() }));
 const order = vi.hoisted(() => [] as string[]);
-vi.mock('#lib/server/system-updates-view.js', () => ({
+vi.mock('#lib/server/host/system-updates-view.js', () => ({
 	systemUpdatesView: () => {
 		order.push('updates');
 		return Promise.resolve({ updates: { packages: [] }, upgradeJobId: null });
 	}
 }));
 // the tasks tab reads the database: the page's other tabs are tested here
-vi.mock('#lib/server/task-actions.js', () => ({
+vi.mock('#lib/server/host/task-actions.js', () => ({
 	loadTasks: vi.fn(),
 	taskActions: {}
 }));
-vi.mock('#lib/server/remote-disk-actions.js', () => ({
+vi.mock('#lib/server/host/remote-disk-actions.js', () => ({
 	diskSaveAction: vi.fn(),
 	diskReconnectAction: vi.fn(),
 	diskRemoveAction: vi.fn()

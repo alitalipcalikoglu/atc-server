@@ -3,7 +3,7 @@
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { getDb } from '#lib/server/db/index.js';
-import { listContainers } from '#lib/server/docker.js';
+import { listContainers } from '#lib/server/docker/docker.js';
 import { fake } from '#lib/server/fake.js';
 import { fire, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';

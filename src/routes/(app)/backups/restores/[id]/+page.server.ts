@@ -1,12 +1,12 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errMessage } from '#lib/server/error-text.js';
+import { errMessage } from '#lib/server/platform/error-text.js';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { invalid, startAudited, type Outcome } from '#lib/server/action-kit.js';
+import { invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { parseForm } from '#lib/server/forms.js';
-import { restoreAll, restoreItem } from '#lib/server/restore-item.js';
-import { loadArchive, openedBackup } from '#lib/server/restore-view.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { restoreAll, restoreItem } from '#lib/server/backup/restore-item.js';
+import { loadArchive, openedBackup } from '#lib/server/backup/restore-view.js';
 import { REFRESH } from '#lib/refresh.js';
 import { inWhole, RESTORE_KINDS, RESTORE_TABS } from '#lib/restore.js';
 import * as m from '#lib/paraglide/messages.js';

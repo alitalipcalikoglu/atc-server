@@ -4,16 +4,16 @@
 import { eq } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
+import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
-import { errMessage } from '#lib/server/error-text.js';
-import { parseForm } from '#lib/server/forms.js';
+import { errMessage } from '#lib/server/platform/error-text.js';
+import { parseForm } from '#lib/server/platform/forms.js';
 import { log } from '#lib/server/log.js';
-import { readSiteRules } from '#lib/server/site-rules.js';
-import { getSite, parseDomains, type SiteRow } from '#lib/server/sites.js';
+import { readSiteRules } from '#lib/server/sites/site-rules.js';
+import { getSite, parseDomains, type SiteRow } from '#lib/server/sites/sites.js';
 import { currentProvider, DnsError, zoneOf, type DnsZone } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 

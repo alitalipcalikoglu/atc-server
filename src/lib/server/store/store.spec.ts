@@ -31,7 +31,7 @@ import {
 	type UpdateSteps
 } from './store.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/jobs.js';
+import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { pinImages } from './compose-import.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 
@@ -383,7 +383,7 @@ describe('image updates', () => {
 
 	// removing a store app while it was still installing deleted its rows and files under the job
 	it('names an install, update or stack job still at work on a stack', async () => {
-		const { resetJobs, startJob } = await import('#lib/server/jobs.js');
+		const { resetJobs, startJob } = await import('#lib/server/platform/jobs.js');
 		resetJobs();
 		let finish = (): void => undefined;
 		const open = new Promise<void>((r) => (finish = r));

@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { usageHistory } from '#lib/server/usage.js';
+import { usageHistory } from '#lib/server/host/usage.js';
 import { USAGE_RANGES } from '#lib/app-usage.js';
 import type { RequestHandler } from './$types';
 

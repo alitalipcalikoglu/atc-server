@@ -4,7 +4,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { untrack } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { UpdatesData } from '#lib/server/update-view.js';
+	import type { UpdatesData } from '#lib/server/panel/update-view.js';
 	import ReleasesCard from '#lib/components/update/ReleasesCard.svelte';
 	import SourceCard from '#lib/components/update/SourceCard.svelte';
 	import UpdateDialog from '#lib/components/update/UpdateDialog.svelte';

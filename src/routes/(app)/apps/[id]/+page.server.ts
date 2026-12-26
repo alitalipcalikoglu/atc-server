@@ -1,10 +1,10 @@
-import { storedList } from '#lib/server/stored-list.js';
-import { pageReads } from '#lib/server/reads.js';
-import { cacheUsage } from '#lib/server/app-caches.js';
+import { storedList } from '#lib/server/platform/stored-list.js';
+import { pageReads } from '#lib/server/platform/reads.js';
+import { cacheUsage } from '#lib/server/apps/app-caches.js';
 import { getRules } from '#lib/server/notify/events.js';
-import { releaseWrites } from '#lib/server/release-writes.js';
+import { releaseWrites } from '#lib/server/apps/release-writes.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
-import { userDiskUse, quotaStatus } from '#lib/server/disk-quota.js';
+import { userDiskUse, quotaStatus } from '#lib/server/host/disk-quota.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -28,7 +28,7 @@ import {
 	rollbackAction,
 	sourceAction,
 	updateAppAction
-} from '#lib/server/app-actions.js';
+} from '#lib/server/apps/app-actions.js';
 import {
 	aggregateProcesses,
 	appLogs,
@@ -36,7 +36,7 @@ import {
 	entryName,
 	listRuntimes,
 	summarizeProcess
-} from '#lib/server/app-runtime.js';
+} from '#lib/server/apps/app-runtime.js';
 import {
 	deployCounts,
 	appEnv,
@@ -48,14 +48,14 @@ import {
 	listDeploySummaries,
 	currentRoot,
 	startsWithNpm
-} from '#lib/server/apps.js';
+} from '#lib/server/apps/apps.js';
 import { envToText } from '#lib/env-text.js';
-import { fileActions } from '#lib/server/file-actions.js';
-import { configFiles, loadFileList } from '#lib/server/files-view.js';
-import { listPackageScripts } from '#lib/server/app-scripts.js';
-import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/release-dirs.js';
-import { linkedSite } from '#lib/server/container-sites.js';
-import { listSites } from '#lib/server/sites.js';
+import { fileActions } from '#lib/server/host/file-actions.js';
+import { configFiles, loadFileList } from '#lib/server/host/files-view.js';
+import { listPackageScripts } from '#lib/server/apps/app-scripts.js';
+import { listReleaseDirs, orphanDirs, totalBytes } from '#lib/server/apps/release-dirs.js';
+import { linkedSite } from '#lib/server/sites/container-sites.js';
+import { listSites } from '#lib/server/sites/sites.js';
 import {
 	archiveSource,
 	diskLimitValue,
@@ -64,13 +64,13 @@ import {
 	memoryToMb,
 	startValues
 } from '#lib/apps.js';
-import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
-import { accountOptions, sourceView } from '#lib/server/source-input.js';
+import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
+import { accountOptions, sourceView } from '#lib/server/apps/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-import { databaseSteps, parseDbChange } from '#lib/server/deploy-db.js';
-import { recoveryView } from '#lib/server/deploy-recovery.js';
+import { databaseSteps, parseDbChange } from '#lib/server/apps/deploy-db.js';
+import { recoveryView } from '#lib/server/apps/deploy-recovery.js';
 
 const TABS = ['overview', 'deploy', 'releases', 'logs', 'env', 'files', 'settings'] as const;
 const LOG_LINES = 200;

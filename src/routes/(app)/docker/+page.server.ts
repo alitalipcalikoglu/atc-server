@@ -17,7 +17,7 @@ import {
 	removeVolumeAction,
 	statusFor,
 	updateContainerAction
-} from '#lib/server/docker-actions.js';
+} from '#lib/server/docker/docker-actions.js';
 import {
 	containerSummaries,
 	imageSummaries,
@@ -25,19 +25,19 @@ import {
 	pruneImpact,
 	stackSummaries,
 	volumeSummaries
-} from '#lib/server/docker-view.js';
-import { registryViews } from '#lib/server/registry-accounts.js';
-import { networkNames } from '#lib/server/docker.js';
+} from '#lib/server/docker/docker-view.js';
+import { registryViews } from '#lib/server/docker/registry-accounts.js';
+import { networkNames } from '#lib/server/docker/docker.js';
 import {
 	createStackAction,
 	deleteStackAction,
 	stackVerbAction,
 	updateStackAction
-} from '#lib/server/stack-actions.js';
-import { createSiteAction } from '#lib/server/site-actions.js';
+} from '#lib/server/docker/stack-actions.js';
+import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { pageReads } from '#lib/server/reads.js';
+import { pageReads } from '#lib/server/platform/reads.js';
 
 const TABS = ['containers', 'images', 'volumes', 'networks', 'stacks', 'settings'] as const;
 

@@ -1,27 +1,31 @@
 // The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
 // (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
-import { errMessage } from '#lib/server/error-text.js';
+import { errMessage } from '#lib/server/platform/error-text.js';
 import { log } from '#lib/server/log.js';
-import { FAILURE_STATUS, failureHeaders, type FailureReason } from '#lib/server/failure.js';
+import {
+	FAILURE_STATUS,
+	failureHeaders,
+	type FailureReason
+} from '#lib/server/platform/failure.js';
 import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
 import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import pkg from '../../../../../package.json' with { type: 'json' };
 import { type ApiScope } from '#lib/api.js';
-import { deployAction, processAction } from '#lib/server/app-actions.js';
-import { appProcesses } from '#lib/server/app-runtime.js';
-import { appsPage, getApp, type listApps } from '#lib/server/apps.js';
-import { runAction } from '#lib/server/backup-actions.js';
-import { describeRepo, listRepos } from '#lib/server/backup-repos.js';
-import { listRuns } from '#lib/server/backups.js';
-import { containerActionAction } from '#lib/server/docker-actions.js';
-import { listContainers } from '#lib/server/docker.js';
-import { getJob, JOB_MAX_LINES } from '#lib/server/jobs.js';
-import { latestStats } from '#lib/server/monitor.js';
-import { getSite, parseDomains, sitesPage, type listSites } from '#lib/server/sites.js';
-import { deploySiteAction } from '#lib/server/site-actions.js';
+import { deployAction, processAction } from '#lib/server/apps/app-actions.js';
+import { appProcesses } from '#lib/server/apps/app-runtime.js';
+import { appsPage, getApp, type listApps } from '#lib/server/apps/apps.js';
+import { runAction } from '#lib/server/backup/backup-actions.js';
+import { describeRepo, listRepos } from '#lib/server/backup/backup-repos.js';
+import { listRuns } from '#lib/server/backup/backups.js';
+import { containerActionAction } from '#lib/server/docker/docker-actions.js';
+import { listContainers } from '#lib/server/docker/docker.js';
+import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
+import { latestStats } from '#lib/server/host/monitor.js';
+import { getSite, parseDomains, sitesPage, type listSites } from '#lib/server/sites/sites.js';
+import { deploySiteAction } from '#lib/server/sites/site-actions.js';
 
 type Action = (event: RequestEvent) => unknown;
 

@@ -9,7 +9,7 @@ vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<object>()),
 	getDb: () => state.db
 }));
-vi.mock('#lib/server/sites.js', async (orig) => ({
+vi.mock('#lib/server/sites/sites.js', async (orig) => ({
 	...(await orig<object>()),
 	applyCaddy: () => {
 		if (state.refuse-- > 0) return Promise.reject(new Error('caddy is away'));
@@ -17,7 +17,7 @@ vi.mock('#lib/server/sites.js', async (orig) => ({
 		return Promise.resolve([]);
 	}
 }));
-vi.mock('#lib/server/server-identity.js', async (orig) => ({
+vi.mock('#lib/server/panel/server-identity.js', async (orig) => ({
 	...(await orig<object>()),
 	serverAddresses: () => Promise.resolve({ v4: '203.0.113.7', v6: '2001:db8::7' })
 }));
@@ -25,7 +25,7 @@ vi.mock('#lib/server/server-identity.js', async (orig) => ({
 import { fakeDns, fakeRecords } from '#lib/server/dns/fake.js';
 import { saveToken } from '#lib/server/dns/provider.js';
 import type { DnsRecord } from '#lib/server/dns/types.js';
-import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
+import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites/sites.js';
 import { mailDns, writeMailDns } from './dns.js';
 import { mergeSpf, planMailDns, plainTxt, quotedTxt } from './dns-plan.js';
 import { changeMail, getMail, setUpMail } from './store.js';

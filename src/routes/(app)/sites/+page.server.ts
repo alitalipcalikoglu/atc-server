@@ -1,11 +1,11 @@
 import { getRules } from '#lib/server/notify/events.js';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { listApps } from '#lib/server/apps.js';
-import { listCertRows } from '#lib/server/certs.js';
+import { listApps } from '#lib/server/apps/apps.js';
+import { listCertRows } from '#lib/server/sites/certs.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { config } from '#lib/server/config.js';
-import { currentPanelDomain } from '#lib/server/panel-domain.js';
+import { currentPanelDomain } from '#lib/server/panel/panel-domain.js';
 import {
 	createSiteAction,
 	deleteSiteAction,
@@ -15,7 +15,7 @@ import {
 	renewCertAction,
 	toggleSiteAction,
 	updateSiteAction
-} from '#lib/server/site-actions.js';
+} from '#lib/server/sites/site-actions.js';
 import {
 	caddyEmailAction,
 	caddyHeadersAction,
@@ -25,14 +25,14 @@ import {
 	proxyLookAction,
 	proxyRangesAction,
 	uploadCertAction
-} from '#lib/server/site-front-actions.js';
-import { proxyView } from '#lib/server/trusted-proxies.js';
+} from '#lib/server/sites/site-front-actions.js';
+import { proxyView } from '#lib/server/sites/trusted-proxies.js';
 import { caddyOptions } from '#lib/server/caddy/options.js';
-import { containerTargets } from '#lib/server/container-sites.js';
-import { listSites, parseDomains, siteView } from '#lib/server/sites.js';
+import { containerTargets } from '#lib/server/sites/container-sites.js';
+import { listSites, parseDomains, siteView } from '#lib/server/sites/sites.js';
 import { certStatus } from '#lib/sites.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import { listChecks } from '#lib/server/uptime.js';
+import { listChecks } from '#lib/server/uptime/uptime.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 

@@ -1,11 +1,11 @@
-import { agentFailure } from '#lib/server/failure.js';
-import { errText } from '#lib/server/error-text.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { auditedApi } from '#lib/server/action-kit.js';
+import { auditedApi } from '#lib/server/platform/action-kit.js';
 import { newDockerName } from '#lib/shared/agent/ops.js';
-import { createVolume, listVolumes } from '#lib/server/docker.js';
+import { createVolume, listVolumes } from '#lib/server/docker/docker.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { RequestHandler } from './$types';
 

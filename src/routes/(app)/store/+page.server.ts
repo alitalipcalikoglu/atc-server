@@ -1,8 +1,8 @@
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { REFRESH } from '#lib/refresh.js';
-import { listRepos } from '#lib/server/backup-repos.js';
-import { listStacks } from '#lib/server/stacks.js';
-import { statusFor } from '#lib/server/docker-actions.js';
+import { listRepos } from '#lib/server/backup/backup-repos.js';
+import { listStacks } from '#lib/server/docker/stacks.js';
+import { statusFor } from '#lib/server/docker/docker-actions.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import {
 	storeAddressAction,

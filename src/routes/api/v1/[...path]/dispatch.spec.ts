@@ -20,9 +20,9 @@ vi.mock('#lib/server/agent/client.js', async (orig) => {
 });
 
 const { AgentError } = await import('#lib/shared/agent/protocol.js');
-const { appInput, createApp } = await import('#lib/server/apps.js');
+const { appInput, createApp } = await import('#lib/server/apps/apps.js');
 const { createDb, runMigrations } = await import('#lib/server/db/index.js');
-const { createSite, siteInput } = await import('#lib/server/sites.js');
+const { createSite, siteInput } = await import('#lib/server/sites/sites.js');
 const { GET, POST } = await import('./+server.js');
 const uptime = await import('../../uptime/[id]/+server.js');
 

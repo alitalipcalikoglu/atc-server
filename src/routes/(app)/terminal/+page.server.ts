@@ -1,5 +1,5 @@
-import { closeAllSessionsAction, closeSessionAction } from '#lib/server/terminal-actions.js';
-import { toWindow } from '#lib/server/tool-window.js';
+import { closeAllSessionsAction, closeSessionAction } from '#lib/server/host/terminal-actions.js';
+import { toWindow } from '#lib/server/platform/tool-window.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = (event) => toWindow(event, 'terminal');

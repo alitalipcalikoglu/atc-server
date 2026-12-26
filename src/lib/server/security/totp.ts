@@ -1,5 +1,5 @@
 import * as OTPAuth from 'otpauth';
-import { qrSvg } from '#lib/server/qr.js';
+import { qrSvg } from '#lib/server/platform/qr.js';
 
 const PERIOD = 30;
 const DIGITS = 6;

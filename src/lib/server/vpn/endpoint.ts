@@ -2,7 +2,7 @@
 // the server: an address behind Cloudflare's proxy (a proxied domain) or a private one never gets
 // a packet through, and the device just stays "not connected" with nothing to say why.
 import { fake } from '#lib/server/fake.js';
-import { resolveName } from '#lib/server/names.js';
+import { resolveName } from '#lib/server/platform/names.js';
 import { isIP } from 'node:net';
 import { allowList } from '#lib/server/api/keys.js';
 import { isPublicAddress } from '#lib/server/notify/safe-fetch.js';

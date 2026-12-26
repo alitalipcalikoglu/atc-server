@@ -6,16 +6,16 @@ import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { auditedApi } from '#lib/server/action-kit.js';
-import { agentFailure } from '#lib/server/failure.js';
+import { auditedApi } from '#lib/server/platform/action-kit.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import {
 	DUMPS_DIR,
 	getDatabase,
 	registerUploadedDump,
 	uploadExtension,
 	uploadedDumpPath
-} from '#lib/server/databases.js';
-import { uploadFromBody } from '#lib/server/files.js';
+} from '#lib/server/databases/databases.js';
+import { uploadFromBody } from '#lib/server/host/files.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
 const MAX_UPLOAD = 64 * 1024 ** 3;

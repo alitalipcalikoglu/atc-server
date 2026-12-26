@@ -7,8 +7,8 @@ const docker = vi.hoisted(() => ({
 	status: vi.fn()
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
-vi.mock('#lib/server/database-actions.js', () => ({ createDatabaseAction: vi.fn() }));
-vi.mock('#lib/server/databases.js', () => ({
+vi.mock('#lib/server/databases/database-actions.js', () => ({ createDatabaseAction: vi.fn() }));
+vi.mock('#lib/server/databases/databases.js', () => ({
 	listDatabases: () => [
 		{
 			id: 'shop',
@@ -28,8 +28,8 @@ vi.mock('#lib/server/databases.js', () => ({
 		}
 	]
 }));
-vi.mock('#lib/server/docker.js', () => ({ listContainers: docker.list }));
-vi.mock('#lib/server/docker-actions.js', () => ({ statusFor: docker.status }));
+vi.mock('#lib/server/docker/docker.js', () => ({ listContainers: docker.list }));
+vi.mock('#lib/server/docker/docker-actions.js', () => ({ statusFor: docker.status }));
 
 const { load } = await import('./+page.server.js');
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void> & {

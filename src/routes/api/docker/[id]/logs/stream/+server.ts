@@ -2,8 +2,8 @@
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { followContainerLogs } from '#lib/server/docker.js';
-import { sseResponse } from '#lib/server/sse.js';
+import { followContainerLogs } from '#lib/server/docker/docker.js';
+import { sseResponse } from '#lib/server/platform/sse.js';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 

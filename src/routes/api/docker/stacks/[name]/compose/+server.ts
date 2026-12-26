@@ -2,8 +2,8 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { stackCompose } from '#lib/server/docker-view.js';
-import { getStack, StackError } from '#lib/server/stacks.js';
+import { stackCompose } from '#lib/server/docker/docker-view.js';
+import { getStack, StackError } from '#lib/server/docker/stacks.js';
 import { STACK_NAME } from '#lib/docker.js';
 
 export const GET: RequestHandler = async (event) => {

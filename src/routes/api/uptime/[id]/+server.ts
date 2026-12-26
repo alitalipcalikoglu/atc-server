@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { getCheck, uptimeRange } from '#lib/server/uptime.js';
+import { getCheck, uptimeRange } from '#lib/server/uptime/uptime.js';
 import { UPTIME_HISTORY_RANGES } from '#lib/uptime.js';
 import type { RequestHandler } from './$types';
 

@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ run: null as (() => Promise<unknown>) | null, passes: 0 }));
-vi.mock('#lib/server/scheduler.js', () => ({
+vi.mock('#lib/server/platform/scheduler.js', () => ({
 	schedule: (_name: string, _expr: string, run: () => Promise<unknown>) => (state.run = run)
 }));
 vi.mock('./rules.js', () => ({ startRules: () => undefined }));

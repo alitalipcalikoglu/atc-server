@@ -1,6 +1,6 @@
 // State of one self-update run, polled by the progress dialog (also while the panel restarts).
 import { error, json } from '@sveltejs/kit';
-import { lastUpdate, updateStatus } from '#lib/server/updates.js';
+import { lastUpdate, updateStatus } from '#lib/server/panel/updates.js';
 import type { RequestHandler } from './$types';
 
 const ID = /^[0-9a-z-]{1,40}$/;

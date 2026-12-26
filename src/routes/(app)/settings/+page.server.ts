@@ -1,5 +1,5 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errText } from '#lib/server/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -20,13 +20,13 @@ import {
 	twoFactorSummary,
 	unchanged
 } from '#lib/server/auth/users.js';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { SESSION_DAYS, SESSION_MAX } from '#lib/session-lifetime.js';
-import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
+import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { getDb } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
-import { parseForm, type FieldErrors } from '#lib/server/forms.js';
+import { parseForm, type FieldErrors } from '#lib/server/platform/forms.js';
 import { checkPasswordPolicy, hashPassword, verifyHash } from '#lib/server/security/password.js';
 import { secondFactorBySession } from '#lib/server/security/ratelimit.js';
 import { clearSecondFactor } from '#lib/server/security/second-factor-lock.js';
@@ -38,16 +38,16 @@ import {
 	pruneRecords,
 	recordStatus,
 	runMaintenance
-} from '#lib/server/maintenance.js';
+} from '#lib/server/panel/maintenance.js';
 import {
 	getNightly,
 	type MaintenanceSettings,
 	type NightlyTimes
-} from '#lib/server/maintenance-settings.js';
-import { startUpdateChecks } from '#lib/server/updates.js';
-import { clearLogsAction } from '#lib/server/log-actions.js';
-import { resticCacheBytes, restoresUsage } from '#lib/server/backups.js';
-import { applyLogLimits, logUsage } from '#lib/server/log-maintenance.js';
+} from '#lib/server/panel/maintenance-settings.js';
+import { startUpdateChecks } from '#lib/server/panel/updates.js';
+import { clearLogsAction } from '#lib/server/panel/log-actions.js';
+import { resticCacheBytes, restoresUsage } from '#lib/server/backup/backups.js';
+import { applyLogLimits, logUsage } from '#lib/server/panel/log-maintenance.js';
 import {
 	DAY_TIME,
 	LOG_KINDS,
@@ -64,8 +64,8 @@ import {
 	DEPS_CHECK_JOB,
 	loadDependencies,
 	upgradeDependency
-} from '#lib/server/deps.js';
-import { handOver, JobConflictError, runningJob } from '#lib/server/jobs.js';
+} from '#lib/server/panel/deps.js';
+import { handOver, JobConflictError, runningJob } from '#lib/server/platform/jobs.js';
 import {
 	checkAction,
 	clearAction,
@@ -76,15 +76,15 @@ import {
 	sourceFlagAction,
 	startAction,
 	switchAction
-} from '#lib/server/update-actions.js';
-import { loadUpdates } from '#lib/server/update-view.js';
+} from '#lib/server/panel/update-actions.js';
+import { loadUpdates } from '#lib/server/panel/update-view.js';
 import { dnsCheckAction, dnsRemoveAction, dnsSaveAction } from '#lib/server/dns/actions.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { generateTotpSecret, totpQrSvg, totpUri, verifyTotp } from '#lib/server/security/totp.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { appName } from '#lib/brand.js';
 import * as m from '#lib/paraglide/messages.js';
-import { auditActors, listAudit, parseAuditFilter } from '#lib/server/audit-view.js';
+import { auditActors, listAudit, parseAuditFilter } from '#lib/server/platform/audit-view.js';
 import { apiKeyCreateAction, apiKeyRevokeAction } from '#lib/server/api/actions.js';
 import { apiKeyView, listApiKeys } from '#lib/server/api/keys.js';
 import type { ApiEndpointView } from '#lib/api.js';

@@ -1,20 +1,20 @@
 // Brings the server to what the panel holds: wg0 with the enabled devices, the private DNS names,
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
-import { errMessage, errText } from '#lib/server/error-text.js';
+import { errMessage, errText } from '#lib/server/platform/error-text.js';
 import { agentOr } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { eq } from 'drizzle-orm';
 import { app } from '#lib/server/db/schema.js';
-import { inspectContainer, listContainers } from '#lib/server/docker.js';
+import { inspectContainer, listContainers } from '#lib/server/docker/docker.js';
 import { containerRef } from '#lib/docker.js';
-import { firewallStatus, firewallTurn } from '#lib/server/security.js';
-import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
+import { firewallStatus, firewallTurn } from '#lib/server/security/security.js';
+import { listSites, panelSite, parseDomains } from '#lib/server/sites/sites.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
-import { setAsidePorts } from '#lib/server/host-ports.js';
+import { setAsidePorts } from '#lib/server/host/host-ports.js';
 import { vpnGuards, vpnNames } from './access.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
 import {

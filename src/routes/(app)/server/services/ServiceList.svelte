@@ -11,7 +11,7 @@
 	import { activeTone } from '#lib/services.js';
 	import { live } from '#lib/live.svelte.js';
 	import { enabledLabel, stateLabel } from '#lib/service-labels.js';
-	import type { ServiceRow } from '#lib/server/system.js';
+	import type { ServiceRow } from '#lib/server/host/system.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';

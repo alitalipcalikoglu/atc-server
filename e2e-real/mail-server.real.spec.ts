@@ -53,18 +53,18 @@ import {
 	restoreFiles,
 	runBackup,
 	setPlan
-} from '#lib/server/backups.js';
-import type { BackupRepo } from '#lib/server/backup-repos.js';
-import { sourceTag } from '#lib/server/backup-docker.js';
+} from '#lib/server/backup/backups.js';
+import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { sourceTag } from '#lib/server/backup/backup-docker.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { follow, type Job } from '#lib/server/jobs.js';
-import { listContainers } from '#lib/server/docker.js';
-import { restoreItem } from '#lib/server/restore-item.js';
+import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { listContainers } from '#lib/server/docker/docker.js';
+import { restoreItem } from '#lib/server/backup/restore-item.js';
 import { addAccount, addDomain, removeAccount, setRelay } from '#lib/server/mail/edit.js';
 import { collectReports } from '#lib/server/mail/reports.js';
 import { certWait, installMail, mailState } from '#lib/server/mail/service.js';
 import { getMail, listAccounts, listDomains, mailRows } from '#lib/server/mail/store.js';
-import { STACKS_DIR } from '#lib/server/stacks.js';
+import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 
 const HOST = 'mail.real.test';
 const [ALI, VELI] = ['ali@real.test', 'veli@real.test'];

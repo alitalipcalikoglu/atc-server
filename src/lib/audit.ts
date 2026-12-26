@@ -1,4 +1,4 @@
-// Audit log vocabulary shared by the server (src/lib/server/audit-view.ts) and Settings › Audit log.
+// Audit log vocabulary shared by the server (src/lib/server/platform/audit-view.ts) and Settings › Audit log.
 import * as m from '#lib/paraglide/messages.js';
 
 /** Areas the action ids are grouped by: the first segment of an action names its area. */

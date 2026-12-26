@@ -617,12 +617,15 @@ export function checkBarePolls(path, text) {
 	);
 }
 
-// own-lookup: the panel resolves names in one place (src/lib/server/names.ts: a limit, a bounded
+// own-lookup: the panel resolves names in one place (src/lib/server/platform/names.ts: a limit, a bounded
 // number at a time, shared questions) and asks other servers through safeFetch (an allowlist, a
 // body limit). A `dns.lookup` or a bare `fetch` of the server anywhere else has neither.
 const OWN_DNS = /from\s+['"](?:node:)?dns(?:\/promises)?['"]/;
 const OWN_FETCH = /(?<![\w.$])fetch\(\s*(?:['"`]https?:|new URL\()/;
-const LOOKUP_HOMES = new Set(['src/lib/server/names.ts', 'src/lib/server/notify/safe-fetch.ts']);
+const LOOKUP_HOMES = new Set([
+	'src/lib/server/platform/names.ts',
+	'src/lib/server/notify/safe-fetch.ts'
+]);
 export function checkOwnLookups(path, text) {
 	const p = norm(path);
 	if (!/^src\/(?:lib\/server\/|hooks\.server\.ts$|routes\/.*[.+]server\.ts$)/.test(p)) return [];

@@ -21,7 +21,7 @@
 		triggerLabels
 	} from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import type { BackupData } from '#lib/server/backup-view.js';
+	import type { BackupData } from '#lib/server/backup/backup-view.js';
 	import { scheduleText } from '#lib/cron-text.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';

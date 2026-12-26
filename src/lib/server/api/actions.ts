@@ -3,8 +3,8 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
-import { parseForm } from '#lib/server/forms.js';
+import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
+import { parseForm } from '#lib/server/platform/forms.js';
 import { API_EXPIRY_DAYS, API_SECTIONS, READ_ONLY_SECTIONS, type ApiScope } from '#lib/api.js';
 import * as m from '#lib/paraglide/messages.js';
 import {

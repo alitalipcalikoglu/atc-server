@@ -1,8 +1,8 @@
-import { pageReads } from '#lib/server/reads.js';
+import { pageReads } from '#lib/server/platform/reads.js';
 import { config } from '#lib/server/config.js';
-import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/monitor.js';
-import { loadSystemSettings } from '#lib/server/system-settings.js';
-import { systemUpdatesView } from '#lib/server/system-updates-view.js';
+import { agentReady, latestStats, loadDisks, loadInfo } from '#lib/server/host/monitor.js';
+import { loadSystemSettings } from '#lib/server/host/system-settings.js';
+import { systemUpdatesView } from '#lib/server/host/system-updates-view.js';
 import {
 	autoUpdatesAction,
 	dnsAction,
@@ -19,22 +19,22 @@ import {
 	memoryGuardAction,
 	swappinessAction,
 	timezoneAction
-} from '#lib/server/system-settings-actions.js';
-import { listRemoteDisks } from '#lib/server/remote-disks.js';
+} from '#lib/server/host/system-settings-actions.js';
+import { listRemoteDisks } from '#lib/server/host/remote-disks.js';
 import {
 	diskReconnectAction,
 	diskRemoveAction,
 	diskSaveAction
-} from '#lib/server/remote-disk-actions.js';
+} from '#lib/server/host/remote-disk-actions.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { loadTasks, taskActions } from '#lib/server/task-actions.js';
+import { loadTasks, taskActions } from '#lib/server/host/task-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { getMaintenance } from '#lib/server/maintenance-settings.js';
-import { quotaStatus } from '#lib/server/disk-quota.js';
+import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { quotaStatus } from '#lib/server/host/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
-import { loadSelf } from '#lib/server/self.js';
-import { loadJournal, loadServices, serviceActions } from '#lib/server/services-view.js';
+import { loadSelf } from '#lib/server/panel/self.js';
+import { loadJournal, loadServices, serviceActions } from '#lib/server/host/services-view.js';
 import { loadVpn } from '#lib/server/vpn/view.js';
 
 const TABS = ['overview', 'disks', 'tasks', 'vpn', 'services', 'journal', 'settings'] as const;

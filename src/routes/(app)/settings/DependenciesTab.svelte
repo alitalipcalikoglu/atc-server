@@ -18,7 +18,7 @@
 	import { isSystemPackage } from '#lib/shared/deps.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { DependenciesData } from '#lib/server/deps.js';
+	import type { DependenciesData } from '#lib/server/panel/deps.js';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import PackageSearchIcon from '@lucide/svelte/icons/package-search';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';

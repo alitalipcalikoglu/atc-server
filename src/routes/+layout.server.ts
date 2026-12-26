@@ -1,7 +1,7 @@
 import pkg from '../../package.json' with { type: 'json' };
 import { appName } from '#lib/brand.js';
 import { isLaunch } from '#lib/pwa-launch.js';
-import { loadDateTimePrefs } from '#lib/server/datetime-prefs.js';
+import { loadDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import { getSetting } from '#lib/server/settings.js';
 import { openAlertCount } from '#lib/server/notify/events.js';
 import type { LayoutServerLoad } from './$types';

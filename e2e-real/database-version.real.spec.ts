@@ -14,9 +14,9 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 });
 
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { recoverSwaps } from '#lib/server/container-swap.js';
+import { recoverSwaps } from '#lib/server/docker/container-swap.js';
 import { setSetting } from '#lib/server/settings.js';
-import { changeVersion, finishUpgrade } from '#lib/server/database-upgrade.js';
+import { changeVersion, finishUpgrade } from '#lib/server/databases/database-upgrade.js';
 import {
 	connectionInfo,
 	createDatabase,
@@ -32,9 +32,9 @@ import {
 	secretsOf,
 	sweepRdbRestores,
 	volumeFor
-} from '#lib/server/databases.js';
+} from '#lib/server/databases/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
-import { follow } from '#lib/server/jobs.js';
+import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
 import { sql } from './sql.js';
 

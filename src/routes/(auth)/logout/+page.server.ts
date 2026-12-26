@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { clearSessionCookie } from '#lib/server/auth/cookies.js';
 import { deleteSession } from '#lib/server/auth/sessions.js';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
 

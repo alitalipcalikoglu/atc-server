@@ -5,7 +5,7 @@ import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailDomain, stack } from '#lib/server/db/schema.js';
 import { setSetting } from '#lib/server/settings.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { resetJobs, settled } from '#lib/server/jobs.js';
+import { resetJobs, settled } from '#lib/server/platform/jobs.js';
 import { composeDangers } from '#lib/shared/compose-risk.js';
 import { isMailAddress, mailDomainOf } from '#lib/mail.js';
 
@@ -14,15 +14,15 @@ vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<object>()),
 	getDb: () => state.db
 }));
-vi.mock('#lib/server/container-sites.js', async (orig) => ({
+vi.mock('#lib/server/sites/container-sites.js', async (orig) => ({
 	...(await orig<object>()),
 	followContainers: () => Promise.resolve()
 }));
-vi.mock('#lib/server/room.js', async (orig) => ({
+vi.mock('#lib/server/platform/room.js', async (orig) => ({
 	...(await orig<object>()),
 	needRoom: () => Promise.resolve()
 }));
-vi.mock('#lib/server/sites.js', async (orig) => ({
+vi.mock('#lib/server/sites/sites.js', async (orig) => ({
 	...(await orig<object>()),
 	applyCaddy: () => {
 		const s = getMail(state.db!);
@@ -32,8 +32,8 @@ vi.mock('#lib/server/sites.js', async (orig) => ({
 }));
 
 import { encryptSecret } from '#lib/server/crypto.js';
-import { stackWatch } from '#lib/server/stacks.js';
-import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites.js';
+import { stackWatch } from '#lib/server/docker/stacks.js';
+import { buildCaddyConfig, domainConflicts, servedNames } from '#lib/server/sites/sites.js';
 import { mailCompose, mailFiles, roleAliases } from './files.js';
 import {
 	certWait,

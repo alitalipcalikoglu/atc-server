@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { besideMail, holdMail, inMailTurn, mailHeld } from './turn.js';
-import { gate, settledNow } from '../turns-testing.js';
+import { gate, settledNow } from '#lib/server/platform/turns-testing.js';
 
 // regression: a deletion still at work took the mail a restore had just put back, and an edit
 // changed the records in the middle of it

@@ -22,7 +22,7 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { track } from '#lib/loading.svelte.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { EditFile } from '#lib/server/file-edit.js';
+	import type { EditFile } from '#lib/server/host/file-edit.js';
 
 	let {
 		path = $bindable(null),

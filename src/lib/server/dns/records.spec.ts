@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
 	own: { v4: null as string | null, v6: null as string | null },
 	asked: [] as boolean[]
 }));
-vi.mock('#lib/server/server-identity.js', () => ({
+vi.mock('#lib/server/panel/server-identity.js', () => ({
 	serverAddresses: (fresh = false) => {
 		state.asked.push(fresh);
 		return Promise.resolve(state.own);

@@ -1,9 +1,9 @@
-import { endInterruptedPersists } from '#lib/server/release-writes.js';
-import { sweepSiteLeftovers } from '#lib/server/site-leftovers.js';
-import { sweepDeployUploads } from '#lib/server/deploy-jobs.js';
+import { endInterruptedPersists } from '#lib/server/apps/release-writes.js';
+import { sweepSiteLeftovers } from '#lib/server/sites/site-leftovers.js';
+import { sweepDeployUploads } from '#lib/server/apps/deploy-jobs.js';
 import { building } from '$app/env';
 import { sequence, type Handle, type HandleServerError } from '@sveltejs/kit/hooks';
-import { asOrigin, asPageRead } from '#lib/server/page-read.js';
+import { asOrigin, asPageRead } from '#lib/server/platform/page-read.js';
 import { log } from '#lib/server/log.js';
 import {
 	cookieMaxAge,
@@ -31,7 +31,7 @@ import { isSetupDone } from '#lib/server/auth/users.js';
 import { config } from '#lib/server/config.js';
 import { getDb, migrateOnBoot } from '#lib/server/db/index.js';
 import { turnOnIncrementalVacuum } from '#lib/server/db/care.js';
-import { applyDateTimePrefs } from '#lib/server/datetime-prefs.js';
+import { applyDateTimePrefs } from '#lib/server/platform/datetime-prefs.js';
 import {
 	isForeignWrite,
 	isGuestOnlyPath,
@@ -41,49 +41,49 @@ import {
 } from '#lib/server/security/routes.js';
 import { randomBytes } from 'node:crypto';
 import { cspFor, mergeKitScriptSrc } from '#lib/server/security/csp.js';
-import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel-domain.js';
+import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel/panel-domain.js';
 import { fixedHeaders, pageCaching } from '#lib/server/security/headers.js';
-import { sessionRounds, whileWatched } from '#lib/server/sse.js';
-import { busyError, handleBusy } from '#lib/server/busy.js';
-import { reportFailure } from '#lib/server/request-error.js';
-import { parseTheme, THEME_COOKIE } from '#lib/server/theme.js';
-import { startSampler } from '#lib/server/metrics.js';
-import { startContainerSites } from '#lib/server/container-sites.js';
-import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/sites.js';
-import { syncRegistries } from '#lib/server/registry-accounts.js';
+import { sessionRounds, whileWatched } from '#lib/server/platform/sse.js';
+import { busyError, handleBusy } from '#lib/server/platform/busy.js';
+import { reportFailure } from '#lib/server/platform/request-error.js';
+import { parseTheme, THEME_COOKIE } from '#lib/server/panel/theme.js';
+import { startSampler } from '#lib/server/host/metrics.js';
+import { startContainerSites } from '#lib/server/sites/container-sites.js';
+import { applyCaddyOnBoot, applyVpnOnBoot, keepCaddyLoaded } from '#lib/server/sites/sites.js';
+import { syncRegistries } from '#lib/server/docker/registry-accounts.js';
 import { applyVpnSaid } from '#lib/server/vpn/apply.js';
-import { syncTasksOnBoot } from '#lib/server/tasks.js';
+import { syncTasksOnBoot } from '#lib/server/host/tasks.js';
 import { checkSettings, getSetting, setSetting } from '#lib/server/settings.js';
 import { watchLoopDelay } from '#lib/shared/node/self-usage.js';
-import { startScheduler } from '#lib/server/scheduler.js';
+import { startScheduler } from '#lib/server/platform/scheduler.js';
 import { tellDowntime } from '#lib/server/notify/downtime.js';
-import { dbLedger } from '#lib/server/schedule-ledger.js';
-import { requestWindow } from '#lib/server/self-stats.js';
-import { startSelfSampler } from '#lib/server/self.js';
+import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
+import { requestWindow } from '#lib/server/panel/self-stats.js';
+import { startSelfSampler } from '#lib/server/panel/self.js';
 import {
 	closeInterruptedRuns,
 	ensureDefaultRepoOnBoot,
 	registerSchedules,
 	sweepBackupLeftovers,
 	sweepRestoreFolders
-} from '#lib/server/backups.js';
+} from '#lib/server/backup/backups.js';
 import { startNotifications } from '#lib/server/notify/index.js';
-import { startUpdateChecks } from '#lib/server/updates.js';
+import { startUpdateChecks } from '#lib/server/panel/updates.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
-import { registerMaintenance } from '#lib/server/maintenance.js';
-import { flushGuests } from '#lib/server/audit-guest.js';
-import { answerSiteAuth } from '#lib/server/site-password.js';
+import { registerMaintenance } from '#lib/server/panel/maintenance.js';
+import { flushGuests } from '#lib/server/platform/audit-guest.js';
+import { answerSiteAuth } from '#lib/server/sites/site-password.js';
 import { SITE_AUTH_PATH } from '../server/site-rule.mjs';
-import { setJobStore, untilDone } from '#lib/server/jobs.js';
-import { dbJobStore, interruptOnBoot } from '#lib/server/job-store.js';
+import { setJobStore, untilDone } from '#lib/server/platform/jobs.js';
+import { dbJobStore, interruptOnBoot } from '#lib/server/platform/job-store.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup-pause.js';
-import { endInterruptedRestoreOnBoot } from '#lib/server/restore-journal.js';
-import { recoverSwaps } from '#lib/server/container-swap.js';
+import { endInterruptedPause, endInterruptedStarts } from '#lib/server/backup/backup-pause.js';
+import { endInterruptedRestoreOnBoot } from '#lib/server/backup/restore-journal.js';
+import { recoverSwaps } from '#lib/server/docker/container-swap.js';
 import { sweepChallenges } from '#lib/server/dns/acme.js';
 import { currentProvider } from '#lib/server/dns/provider.js';
-import { finishUpgrade } from '#lib/server/database-upgrade.js';
+import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
 import {
 	answers,
 	getDatabase,
@@ -91,8 +91,8 @@ import {
 	settlePendingDatabases,
 	sweepRdbRestores,
 	syncDataVolumes
-} from '#lib/server/databases.js';
-import { deployHooks } from '#lib/server/deploy-jobs.js';
+} from '#lib/server/databases/databases.js';
+import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
 import { recoverStoreUpdates } from '#lib/server/store/store.js';
 import {
@@ -100,14 +100,14 @@ import {
 	deployLeftUnfinished,
 	noteCutDeploys,
 	tendRecoveries
-} from '#lib/server/deploy-recovery.js';
-import { setAsidePorts } from '#lib/server/host-ports.js';
-import { resumeStandbys } from '#lib/server/standby.js';
-import { tendStandbys } from '#lib/server/standby-tend.js';
+} from '#lib/server/apps/deploy-recovery.js';
+import { setAsidePorts } from '#lib/server/host/host-ports.js';
+import { resumeStandbys } from '#lib/server/apps/standby.js';
+import { tendStandbys } from '#lib/server/apps/standby-tend.js';
 import { agentAnswers } from '#lib/server/agent/answers.js';
-import { resumeQueueOnBoot } from '#lib/server/job-queue.js';
+import { resumeQueueOnBoot } from '#lib/server/platform/job-queue.js';
 // registers its queue handler: queued pushes start again after a restart
-import '#lib/server/deploy-hooks.js';
+import '#lib/server/apps/deploy-hooks.js';
 /** The sign-ins that have an event stream open: asked about together (sse.ts). */
 const openStreams = sessionRounds((ids) => sessionsOpen(ids));
 

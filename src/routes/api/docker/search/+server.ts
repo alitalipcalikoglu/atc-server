@@ -1,8 +1,8 @@
-import { agentFailure } from '#lib/server/failure.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { searchImages } from '#lib/server/docker.js';
+import { searchImages } from '#lib/server/docker/docker.js';
 import type { RequestHandler } from './$types';
 
 const term = z.string().trim().min(1).max(200);

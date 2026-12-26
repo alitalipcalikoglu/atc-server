@@ -15,7 +15,7 @@ vi.mock('#lib/server/config.js', () => ({
 }));
 
 import { agent, deadDiskText, resourceBusyText, signatureText } from './client.js';
-import { asPageRead } from '#lib/server/page-read.js';
+import { asPageRead } from '#lib/server/platform/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 
 let server: Server;

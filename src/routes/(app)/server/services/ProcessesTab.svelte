@@ -7,7 +7,7 @@
 	import { formatBytes, formatPercent } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { defaultOrder, shortCommand, type ProcessSort, type SortOrder } from '#lib/processes.js';
-	import type { ProcessRow } from '#lib/server/system.js';
+	import type { ProcessRow } from '#lib/server/host/system.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import RowMenu from '#lib/components/app/RowMenu.svelte';

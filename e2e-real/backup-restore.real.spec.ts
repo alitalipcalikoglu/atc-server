@@ -52,15 +52,15 @@ import {
 	restoreFiles,
 	runBackup,
 	setPlan
-} from '#lib/server/backups.js';
-import type { BackupRepo } from '#lib/server/backup-repos.js';
-import { sourceTag } from '#lib/server/backup-docker.js';
-import { createDatabase, getDatabase, provisionDatabase } from '#lib/server/databases.js';
-import { createContainer } from '#lib/server/docker.js';
-import { follow, type Job } from '#lib/server/jobs.js';
-import { restoreItem } from '#lib/server/restore-item.js';
-import { provisionSite, runSiteDeploy, siteDir } from '#lib/server/site-deploy.js';
-import { createSite, getSite } from '#lib/server/sites.js';
+} from '#lib/server/backup/backups.js';
+import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
+import { sourceTag } from '#lib/server/backup/backup-docker.js';
+import { createDatabase, getDatabase, provisionDatabase } from '#lib/server/databases/databases.js';
+import { createContainer } from '#lib/server/docker/docker.js';
+import { follow, type Job } from '#lib/server/platform/jobs.js';
+import { restoreItem } from '#lib/server/backup/restore-item.js';
+import { provisionSite, runSiteDeploy, siteDir } from '#lib/server/sites/site-deploy.js';
+import { createSite, getSite } from '#lib/server/sites/sites.js';
 
 const ready = existsSync(SOCKET) && process.getuid?.() === 0;
 needs(

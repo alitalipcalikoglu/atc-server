@@ -1,5 +1,5 @@
 import type { RequestHandler } from './$types';
-import { manifest } from '#lib/server/pwa.js';
+import { manifest } from '#lib/server/panel/pwa.js';
 
 export const GET: RequestHandler = () =>
 	new Response(JSON.stringify(manifest()), {

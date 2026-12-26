@@ -2,8 +2,8 @@
 // it. An app's account gets the app's own Node and variables, like its package.json scripts.
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { appShell } from '#lib/server/app-scripts.js';
-import { listApps } from '#lib/server/apps.js';
+import { appShell } from '#lib/server/apps/app-scripts.js';
+import { listApps } from '#lib/server/apps/apps.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 
 export const GET: RequestHandler = (event) => {

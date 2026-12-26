@@ -6,8 +6,8 @@ import { areasOf, filesOf, report } from './lib/coverage-table.mjs';
 const lines = (total, covered) => ({ lines: { total, covered, skipped: 0, pct: 0 } });
 const summary = {
 	total: lines(1000, 500),
-	'/repo/src/lib/server/file-actions.ts': lines(106, 0),
-	'/repo/src/lib/server/apps.ts': lines(200, 180),
+	'/repo/src/lib/server/host/file-actions.ts': lines(106, 0),
+	'/repo/src/lib/server/apps/apps.ts': lines(200, 180),
 	'/repo/agent/src/ops/vpn.ts': lines(276, 221),
 	'/repo/src/routes/api/health/+server.ts': lines(40, 10),
 	'/repo/src/lib/format.ts': lines(20, 20),
@@ -19,10 +19,10 @@ test('files come relative to the repository, the least covered first', () => {
 	assert.deepEqual(
 		files.map((f) => [f.file, f.pct]),
 		[
-			['src/lib/server/file-actions.ts', 0],
+			['src/lib/server/host/file-actions.ts', 0],
 			['src/routes/api/health/+server.ts', 25],
 			['agent/src/ops/vpn.ts', 80.1],
-			['src/lib/server/apps.ts', 90],
+			['src/lib/server/apps/apps.ts', 90],
 			['src/lib/format.ts', 100],
 			['src/lib/empty.ts', 100]
 		]

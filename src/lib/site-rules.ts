@@ -1,4 +1,4 @@
-// Site access and redirect rules as the site page shows them (server side: src/lib/server/site-rules.ts).
+// Site access and redirect rules as the site page shows them (server side: src/lib/server/sites/site-rules.ts).
 export const CANONICAL_CHOICES = ['none', 'www', 'apex'] as const;
 export type Canonical = (typeof CANONICAL_CHOICES)[number];
 

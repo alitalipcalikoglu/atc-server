@@ -20,7 +20,7 @@
 	import { repoDisk, runState } from '#lib/backup-labels.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
-	import type { BackupData, RepoView } from '#lib/server/backup-view.js';
+	import type { BackupData, RepoView } from '#lib/server/backup/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SwitchControl from '#lib/components/app/SwitchControl.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';

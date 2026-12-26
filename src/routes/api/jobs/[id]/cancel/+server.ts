@@ -2,9 +2,9 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { cancelJob, getJob } from '#lib/server/jobs.js';
+import { cancelJob, getJob } from '#lib/server/platform/jobs.js';
 
 export const POST: RequestHandler = (event) => {
 	requireSudoApi(event);

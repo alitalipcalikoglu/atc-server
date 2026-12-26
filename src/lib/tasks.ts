@@ -1,4 +1,4 @@
-// Scheduled task vocabulary shared by the server (src/lib/server/tasks.ts) and the pages.
+// Scheduled task vocabulary shared by the server (src/lib/server/host/tasks.ts) and the pages.
 export const TASK_NOTIFY = ['fail', 'always', 'never'] as const;
 export type TaskNotify = (typeof TASK_NOTIFY)[number];
 

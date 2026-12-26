@@ -1,6 +1,6 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
-import { escapeHtml } from '#lib/server/html.js';
+import { escapeHtml } from '#lib/server/platform/html.js';
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { DOMAIN } from '#lib/shared/domain.js';
 import { z } from 'zod';

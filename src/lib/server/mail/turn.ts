@@ -2,8 +2,8 @@
 // set-up with its taking back, the writing of the files at a start, the forgetting after a removal.
 // A restore out of a backup has the mail server to itself: whatever else would change it is refused.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { runningJob } from '#lib/server/jobs.js';
-import { oneAtATime } from '#lib/server/one-at-a-time.js';
+import { runningJob } from '#lib/server/platform/jobs.js';
+import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const MAIL_JOB = 'mail.server';

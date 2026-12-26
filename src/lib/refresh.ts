@@ -28,7 +28,7 @@ export const REFRESH = {
 
 export type RefreshScope = keyof typeof REFRESH;
 
-/** Drops the server caches of `scope` (src/lib/server/cache.ts); a failure only means stale data. */
+/** Drops the server caches of `scope` (src/lib/server/platform/cache.ts); a failure only means stale data. */
 export async function bustCaches(scope: RefreshScope): Promise<void> {
 	await track(
 		fetch('/api/refresh', {

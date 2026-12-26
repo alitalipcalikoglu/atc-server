@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import type { AgentLike } from '#lib/server/deploy.js';
+import type { AgentLike } from '#lib/server/apps/deploy.js';
 import { getCaddyInfo } from './status.js';
 
 const fakeAgent = (handlers: Record<string, () => unknown>): AgentLike =>

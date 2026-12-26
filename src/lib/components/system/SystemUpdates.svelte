@@ -16,7 +16,7 @@
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Updates } from '#lib/server/system.js';
+	import type { Updates } from '#lib/server/host/system.js';
 	import type { LogRow } from '#lib/services.js';
 	import { live } from '#lib/live.svelte.js';
 	import { LiveLines } from '#lib/live-lines.svelte.js';

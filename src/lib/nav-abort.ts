@@ -1,6 +1,6 @@
 // When the user moves on to another page before the last one finished loading, the browser
 // stops waiting for that page's data (`__data.json`): the request is cancelled and the server
-// stops its work for it (src/lib/server/page-read.ts). SvelteKit already ignores the old answer;
+// stops its work for it (src/lib/server/platform/page-read.ts). SvelteKit already ignores the old answer;
 // this saves the server producing it. It must not see a failure though: it answers one by loading
 // the page anew from the server, over the one the user went to. The data of the page being opened is kept, also when it
 // was fetched ahead (link preloading).

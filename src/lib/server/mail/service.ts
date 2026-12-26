@@ -6,9 +6,9 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { stack } from '#lib/server/db/schema.js';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { portListening } from '#lib/server/host-ports.js';
-import { follow, runningJob, startJob, type Job } from '#lib/server/jobs.js';
-import { applyCaddy, caddyLater } from '#lib/server/sites.js';
+import { portListening } from '#lib/server/host/host-ports.js';
+import { follow, runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
+import { applyCaddy, caddyLater } from '#lib/server/sites/sites.js';
 import {
 	createStack,
 	deleteStack,
@@ -17,7 +17,7 @@ import {
 	STACKS_DIR,
 	updateStack,
 	type StackRow
-} from '#lib/server/stacks.js';
+} from '#lib/server/docker/stacks.js';
 import { MAIL_STACK } from '#lib/docker.js';
 import { MAIL_PORTS, type MailState } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';

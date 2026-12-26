@@ -1,11 +1,11 @@
 // Server-sent events: new stdout/stderr lines of one app's pm2 process.
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { appLogs, followAppLogs } from '#lib/server/app-runtime.js';
-import { getApp } from '#lib/server/apps.js';
+import { appLogs, followAppLogs } from '#lib/server/apps/app-runtime.js';
+import { getApp } from '#lib/server/apps/apps.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { sseResponse } from '#lib/server/sse.js';
-import { replayThenFollow } from '#lib/server/log-replay.js';
+import { sseResponse } from '#lib/server/platform/sse.js';
+import { replayThenFollow } from '#lib/server/platform/log-replay.js';
 
 export const GET: RequestHandler = (event) => {
 	requireSudoApi(event);

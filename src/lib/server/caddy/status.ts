@@ -1,9 +1,9 @@
 // Read-only Caddy facts for the sites page: is it running, which version, which certificates it
 // holds. Each call is independent, so a failing certificate listing never hides the status line.
 import { agent } from '#lib/server/agent/client.js';
-import type { AgentLike } from '#lib/server/deploy.js';
+import type { AgentLike } from '#lib/server/apps/deploy.js';
 import { wildcardCertFiles } from '#lib/server/dns/wildcard.js';
-import { uploadedCertFiles } from '#lib/server/uploaded-certs.js';
+import { uploadedCertFiles } from '#lib/server/sites/uploaded-certs.js';
 import type { CertFile } from '#lib/certs.js';
 
 export type CaddyInfo = {

@@ -34,11 +34,11 @@ import {
 	provisionDatabase,
 	secretsOf,
 	updateDatabase
-} from '#lib/server/databases.js';
+} from '#lib/server/databases/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
-import { createContainer, recreateContainer } from '#lib/server/docker.js';
-import { follow } from '#lib/server/jobs.js';
+import { createContainer, recreateContainer } from '#lib/server/docker/docker.js';
+import { follow } from '#lib/server/platform/jobs.js';
 
 const ready = process.getuid?.() === 0 && existsSync(SOCKET);
 needs(ready, `container-swap.real: skipped, it needs root and ${SOCKET}`);

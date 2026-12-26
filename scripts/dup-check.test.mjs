@@ -797,7 +797,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/lib/server/a.ts', 'await fetch(new URL(path, base));'), [
 			'own-lookup'
 		]);
-		assert.deepEqual(rules('src/lib/server/names.ts', dns), []);
+		assert.deepEqual(rules('src/lib/server/platform/names.ts', dns), []);
 		assert.deepEqual(rules('src/lib/server/notify/safe-fetch.ts', dns), []);
 		assert.deepEqual(rules('src/lib/server/a.spec.ts', dns), []);
 		assert.deepEqual(rules('src/lib/server/a.ts', 'await safeFetch(url, {});'), []);
@@ -838,7 +838,7 @@ describe('checkSource() unit cases', () => {
 			[]
 		);
 		for (const server of [
-			'src/lib/server/files.ts',
+			'src/lib/server/host/files.ts',
 			'src/routes/(app)/files/+page.server.ts',
 			'src/routes/api/files/list/+server.ts',
 			'src/lib/shared/stats.ts',
@@ -933,7 +933,7 @@ describe('checkSource() unit cases', () => {
 			rules('src/lib/server/notify/index.spec.ts', "title: 'Test notification'"),
 			[]
 		);
-		assert.deepEqual(rules('src/lib/server/sites.ts', "error: 'two words'"), []);
+		assert.deepEqual(rules('src/lib/server/sites/sites.ts', "error: 'two words'"), []);
 	});
 
 	// audit 2026-12-23: three removals named no `secure`; on plain http the cookies stayed
@@ -976,7 +976,7 @@ describe('checkSource() unit cases', () => {
 			['strict-input:1']
 		);
 		assert.deepEqual(
-			rules('src/lib/server/files.ts', 'const q = z.object({ a: z.string() });'),
+			rules('src/lib/server/host/files.ts', 'const q = z.object({ a: z.string() });'),
 			[]
 		);
 	});

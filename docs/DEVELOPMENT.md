@@ -10,7 +10,11 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `src/routes/api/v1` | REST API; sayfalarla aynı işlevleri çağırır. |
 | `src/lib/components/ui` | shadcn-svelte bileşenleri; elle değiştirilmez. |
 | `src/lib/components/app` | Panelin kendi bileşenleri (başlık, kart, tablo, onay penceresi…). |
-| `src/lib/server` | Panelin iş kuralları, konu başına bir modül ya da klasör. |
+| `src/lib/server` | Panelin iş kuralları, konu başına bir klasör. Kökte yalnız herkesin kullandığı ayar, günlük ve şifreleme durur. |
+| `src/lib/server/platform` | Konusu olmayan ortak parçalar: işler, zamanlayıcı, sıralar, form ve hata yanıtları, denetim günlüğü. |
+| `src/lib/server/panel` | Panelin kendisi: güncelleme, bakım, adres, arama, ana sayfa. |
+| `src/lib/server/host` | Sunucu: dosyalar, diskler, hizmetler, görevler, uçbirim, ölçümler. |
+| `src/lib/server/<konu>` | `apps`, `sites`, `docker`, `databases`, `backup`, `git`, `mail`, `vpn`, `dns`, `notify`, `store`, `uptime`, `security`, `auth`, `caddy`. |
 | `src/lib/server/db` | Veritabanı şeması (`schema.ts`); geçişler `drizzle/` içindedir. |
 | `src/lib/shared` | Panelin ve ajanın birlikte kullandığı saf kod. |
 | `src/lib/shared/agent/ops` | Ajanın yapabildiği her işlem: adı, parametre ve sonuç şeması. |
@@ -46,29 +50,29 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 
 | Ne | Koruma | İkinci iş | Kendi içinden çağrılırsa |
 | --- | --- | --- | --- |
-| Derleme, yedek, geri yükleme, büyük dosya işleri | ağır iş yerleri (`jobs.ts`), aynı anda iki iş | bekler | ilk işin parçasıdır |
-| Yedek alma ve yedekten geri yükleme | `besideNoBackup` (`backup-gate.ts`) | bekler | ilk işin parçasıdır |
-| Yedek deposu | `inTurn` (`backup-runs.ts`) | bekler | **çağrılmaz**, kendini bekler |
+| Derleme, yedek, geri yükleme, büyük dosya işleri | ağır iş yerleri (`platform/jobs.ts`), aynı anda iki iş | bekler | ilk işin parçasıdır |
+| Yedek alma ve yedekten geri yükleme | `besideNoBackup` (`backup/backup-gate.ts`) | bekler | ilk işin parçasıdır |
+| Yedek deposu | `inTurn` (`backup/backup-runs.ts`) | bekler | **çağrılmaz**, kendini bekler |
 | Posta sunucusunu tek başına isteyen iş | `holdMail` (`mail/turn.ts`) | reddedilir | ilk işin parçasıdır |
 | Posta sunucusunda değişiklik | `inMailTurn` (`mail/turn.ts`) | bekler | **çağrılmaz**, kendini bekler |
-| Uygulamanın süreçleri ve ziyaretçilerinin gittiği yer | `inAppTurn`, `appTurnLater`, `changeProcess` (`app-turn.ts`) | bekler | ilk işin parçasıdır |
-| Git deposunun kopyası | `mirrorTurns` (`git-access.ts`) | bekler | ilk işin parçasıdır |
-| Veritabanı | `withDatabase`, `databaseJob`, `shareDatabase` (`databases.ts`) | reddedilir; yedek bekler | ilk işin parçasıdır |
-| Sitenin kuralları | `ruleTurns` (`site-rules-actions.ts`) | bekler | **çağrılmaz** |
-| Güvenilen vekil sunucular | `proxyTurn` (`site-front-actions.ts`) | bekler | **çağrılmaz** |
-| Caddy ayarları | `optionsTurn` (`site-front-actions.ts`) | bekler | **çağrılmaz** |
-| Panelin adresi | `addressTurn` (`panel-domain.ts`) | bekler | **çağrılmaz** |
-| Caddy'nin dosyaları ve yapılandırması | `caddyTurn` (`sites.ts`) | bekler | **çağrılmaz** |
-| Sertifika isteme | `certTurn` (`certs.ts`) | bekler | **çağrılmaz** |
-| Güvenlik duvarı ve VPN | `firewallTurn` (`security.ts`) | bekler | **çağrılmaz** |
-| Kapsayıcı kayıt hesapları | `accountsTurn` (`registry-accounts.ts`) | bekler | **çağrılmaz** |
-| Görev kayıtlarını okuma | `collectTurn` (`tasks.ts`) | bekler | **çağrılmaz** |
+| Uygulamanın süreçleri ve ziyaretçilerinin gittiği yer | `inAppTurn`, `appTurnLater`, `changeProcess` (`apps/app-turn.ts`) | bekler | ilk işin parçasıdır |
+| Git deposunun kopyası | `mirrorTurns` (`git/git-access.ts`) | bekler | ilk işin parçasıdır |
+| Veritabanı | `withDatabase`, `databaseJob`, `shareDatabase` (`databases/databases.ts`) | reddedilir; yedek bekler | ilk işin parçasıdır |
+| Sitenin kuralları | `ruleTurns` (`sites/site-rules-actions.ts`) | bekler | **çağrılmaz** |
+| Güvenilen vekil sunucular | `proxyTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
+| Caddy ayarları | `optionsTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
+| Panelin adresi | `addressTurn` (`panel/panel-domain.ts`) | bekler | **çağrılmaz** |
+| Caddy'nin dosyaları ve yapılandırması | `caddyTurn` (`sites/sites.ts`) | bekler | **çağrılmaz** |
+| Sertifika isteme | `certTurn` (`sites/certs.ts`) | bekler | **çağrılmaz** |
+| Güvenlik duvarı ve VPN | `firewallTurn` (`security/security.ts`) | bekler | **çağrılmaz** |
+| Kapsayıcı kayıt hesapları | `accountsTurn` (`docker/registry-accounts.ts`) | bekler | **çağrılmaz** |
+| Görev kayıtlarını okuma | `collectTurn` (`host/tasks.ts`) | bekler | **çağrılmaz** |
 
 **Sıra.** Birden fazlasını isteyen iş, korumaları tablonun üstünden altına doğru alır; tersi yapılmaz. Aynı ikisini ters sırayla alan iki iş birbirini sonsuza kadar bekler. Bir sıranın içinden başlatılıp beklenmeyen iş o sıraya sahip değildir, kendi sırasını alır.
 
 Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/resource-lock.ts`). Bu son savunmadır: o reddi gören iş, panelin korumasından geçmemiş demektir.
 
-`src/lib/server/turns.spec.ts`, bu tabloda olmayan bir koruma yazılınca hata verir ve sırayı gerçek korumalarla dener. `app-turn.spec.ts`, bir uygulamanın sürecini `changeProcess` dışında başlatan ya da durduran kodda hata verir.
+`src/lib/server/platform/turns.spec.ts`, bu tabloda olmayan bir koruma yazılınca hata verir ve sırayı gerçek korumalarla dener. `app-turn.spec.ts`, bir uygulamanın sürecini `changeProcess` dışında başlatan ya da durduran kodda hata verir.
 
 ## Testler
 

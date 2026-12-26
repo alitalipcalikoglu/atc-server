@@ -2,8 +2,8 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { IMAGE_REF } from '#lib/docker.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { imageInfo } from '#lib/server/image-info.js';
-import { agentFailure } from '#lib/server/failure.js';
+import { imageInfo } from '#lib/server/docker/image-info.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import type { RequestHandler } from './$types';
 
 const ref = z.string().trim().regex(IMAGE_REF);

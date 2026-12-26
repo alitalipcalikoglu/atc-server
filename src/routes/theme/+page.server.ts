@@ -1,8 +1,8 @@
 import { redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { setReadableCookie } from '#lib/server/auth/cookies.js';
-import { parseForm } from '#lib/server/forms.js';
-import { THEME_COOKIE } from '#lib/server/theme.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { THEME_COOKIE } from '#lib/server/panel/theme.js';
 import { safeNext } from '#lib/server/security/routes.js';
 import type { Actions, PageServerLoad } from './$types';
 

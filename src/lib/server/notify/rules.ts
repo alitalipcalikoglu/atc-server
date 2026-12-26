@@ -3,37 +3,37 @@
 // logins, updates) and the deploy/backup hooks. Thresholds live in the `notify_rules` setting.
 import { mailTurn } from '#lib/server/mail/watch.js';
 import { fake } from '#lib/server/fake.js';
-import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/sites.js';
-import { siteTries, type SiteTries } from '#lib/server/site-password.js';
+import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/sites/sites.js';
+import { siteTries, type SiteTries } from '#lib/server/sites/site-password.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { ensureWildcards, isWildcard } from '#lib/server/dns/wildcard.js';
-import { dropEndedCerts } from '#lib/server/uploaded-certs.js';
-import { refreshCloudflareRanges } from '#lib/server/trusted-proxies.js';
-import { retryQueued } from '#lib/server/job-queue.js';
+import { dropEndedCerts } from '#lib/server/sites/uploaded-certs.js';
+import { refreshCloudflareRanges } from '#lib/server/sites/trusted-proxies.js';
+import { retryQueued } from '#lib/server/platform/job-queue.js';
 import { and, eq, gte } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { loginAttempt } from '#lib/server/db/schema.js';
-import { agentReady, loadDisks, subscribeStats } from '#lib/server/monitor.js';
-import { listServices, updatesSummary, updateHooks } from '#lib/server/system.js';
-import { listCertRows } from '#lib/server/certs.js';
-import { listRemoteDisks, remoteDisks, watchedRemoteDisks } from '#lib/server/remote-disks.js';
-import { quotaUsage } from '#lib/server/disk-quota.js';
+import { agentReady, loadDisks, subscribeStats } from '#lib/server/host/monitor.js';
+import { listServices, updatesSummary, updateHooks } from '#lib/server/host/system.js';
+import { listCertRows } from '#lib/server/sites/certs.js';
+import { listRemoteDisks, remoteDisks, watchedRemoteDisks } from '#lib/server/host/remote-disks.js';
+import { quotaUsage } from '#lib/server/host/disk-quota.js';
 import { diskMount } from '#lib/remote-disks.js';
 import { HYSTERESIS_POINTS } from '#lib/notifications.js';
-import { listApps } from '#lib/server/apps.js';
-import { backupHooks, scheduledRepos } from '#lib/server/backups.js';
-import { getRepo } from '#lib/server/backup-repos.js';
+import { listApps } from '#lib/server/apps/apps.js';
+import { backupHooks, scheduledRepos } from '#lib/server/backup/backups.js';
+import { getRepo } from '#lib/server/backup/backup-repos.js';
 import type { RunError } from '#lib/backups.js';
-import { refreshFindings } from '#lib/server/security-view.js';
-import { deployHooks } from '#lib/server/deploy-jobs.js';
-import { schedule } from '#lib/server/scheduler.js';
+import { refreshFindings } from '#lib/server/security/security-view.js';
+import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
+import { schedule } from '#lib/server/platform/scheduler.js';
 import { checkStoreUpdates } from '#lib/server/store/store.js';
-import { runDueChecks } from '#lib/server/uptime.js';
-import { sampleApps } from '#lib/server/app-usage.js';
-import { sampleContainers } from '#lib/server/container-usage.js';
-import { rollup } from '#lib/server/usage.js';
+import { runDueChecks } from '#lib/server/uptime/uptime.js';
+import { sampleApps } from '#lib/server/apps/app-usage.js';
+import { sampleContainers } from '#lib/server/docker/container-usage.js';
+import { rollup } from '#lib/server/host/usage.js';
 import { sampleVpn } from '#lib/server/vpn/traffic.js';
-import { collectRuns, pruneRuns } from '#lib/server/tasks.js';
+import { collectRuns, pruneRuns } from '#lib/server/host/tasks.js';
 import {
 	fire,
 	getRules,
@@ -46,11 +46,11 @@ import {
 } from '#lib/server/notify/events.js';
 import { log } from '#lib/server/log.js';
 import { agent } from '#lib/server/agent/client.js';
-import { readOr, runSteps } from '#lib/server/steps.js';
+import { readOr, runSteps } from '#lib/server/platform/steps.js';
 import type { Stats } from '#lib/shared/stats.js';
 import { say } from './text.js';
 import { beat } from './heartbeat.js';
-import type { DeployOutcome } from '#lib/server/deploy.js';
+import type { DeployOutcome } from '#lib/server/apps/deploy.js';
 
 type Deps = { db?: Db; now?: () => Date };
 const pct = (used: number, total: number) => (total > 0 ? Math.round((used / total) * 100) : 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { composeServices } from '#lib/server/stacks.js';
+import { composeServices } from '#lib/server/docker/stacks.js';
 import { addExpose, composeFields, containerPort, importCompose } from './compose-import.js';
 
 const ok = (yaml: string) => {

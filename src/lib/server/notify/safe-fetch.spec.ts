@@ -1,11 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
-import { NameError } from '#lib/server/names.js';
+import { NameError } from '#lib/server/platform/names.js';
 
 const names = vi.hoisted(() => ({ resolveName: vi.fn() }));
-vi.mock('#lib/server/names.js', async (actual) => ({
-	...(await actual<typeof import('#lib/server/names.js')>()),
+vi.mock('#lib/server/platform/names.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/platform/names.js')>()),
 	resolveName: names.resolveName
 }));
 

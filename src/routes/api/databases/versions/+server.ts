@@ -1,8 +1,8 @@
-import { agentFailure } from '#lib/server/failure.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { listImageVersions } from '#lib/server/image-tags.js';
+import { listImageVersions } from '#lib/server/docker/image-tags.js';
 import { ENGINE_IDS, engineDefaultVersion, engineRepo } from '#lib/databases.js';
 import type { RequestHandler } from './$types';
 

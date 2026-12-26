@@ -1,5 +1,5 @@
 // Run by uninstall.sh when the panel goes and its sites stay. The password of a site was checked
-// by the panel (src/lib/server/site-password.ts): Caddy asked it before it served anything of the
+// by the panel (src/lib/server/sites/site-password.ts): Caddy asked it before it served anything of the
 // site, and with the panel gone such a site would answer nobody. From here on Caddy checks those
 // passwords itself, as it did before the panel took that over; the limits the panel kept (one hash
 // at a time, a lock after ten wrong tries) go with the panel.

@@ -1,7 +1,7 @@
 // The log of one deploy (app or site), read when its dialog opens; the release lists ship no logs.
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { deployLog } from '#lib/server/apps.js';
+import { deployLog } from '#lib/server/apps/apps.js';
 
 /** The dialog shows the end of a long log; the full text stays in the database. */
 const LOG_TAIL = 32 * 1024;

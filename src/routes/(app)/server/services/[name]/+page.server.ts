@@ -1,9 +1,9 @@
 import { error } from '@sveltejs/kit';
 import { config } from '#lib/server/config.js';
-import { journalClearAction } from '#lib/server/log-actions.js';
-import { logUsage } from '#lib/server/log-maintenance.js';
-import { serviceActionHandler } from '#lib/server/service-form.js';
-import { agentReady, getService, queryJournal } from '#lib/server/system.js';
+import { journalClearAction } from '#lib/server/panel/log-actions.js';
+import { logUsage } from '#lib/server/panel/log-maintenance.js';
+import { serviceActionHandler } from '#lib/server/apps/service-form.js';
+import { agentReady, getService, queryJournal } from '#lib/server/host/system.js';
 import { unitName } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { Actions, PageServerLoad } from './$types';

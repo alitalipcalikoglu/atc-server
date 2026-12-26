@@ -26,8 +26,8 @@
 	import { formatBytes, formatDateTime, formatNumber } from '#lib/format.js';
 	import { clearedText } from '#lib/log-clear.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { LogUsage } from '#lib/server/log-maintenance.js';
-	import type { RecordStatus } from '#lib/server/maintenance.js';
+	import type { LogUsage } from '#lib/server/panel/log-maintenance.js';
+	import type { RecordStatus } from '#lib/server/panel/maintenance.js';
 	import EraserIcon from '@lucide/svelte/icons/eraser';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';

@@ -6,7 +6,7 @@
 	import StarIcon from '@lucide/svelte/icons/star';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
-	import type { ImageHit } from '#lib/server/docker.js';
+	import type { ImageHit } from '#lib/server/docker/docker.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import Muted from '#lib/components/app/Muted.svelte';
 

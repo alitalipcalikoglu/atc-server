@@ -10,7 +10,7 @@
 	import { REFRESH } from '#lib/refresh.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { ConfigFile, FileListData } from '#lib/server/files-view.js';
+	import type { ConfigFile, FileListData } from '#lib/server/host/files-view.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 

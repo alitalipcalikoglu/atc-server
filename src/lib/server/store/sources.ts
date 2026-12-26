@@ -8,7 +8,7 @@ import { eq, isNotNull } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { storeTemplate } from '#lib/server/db/schema.js';
 import { notify } from '#lib/server/notify/events.js';
-import { composeServices } from '#lib/server/stacks.js';
+import { composeServices } from '#lib/server/docker/stacks.js';
 import {
 	STORE_ID,
 	templateSchema,

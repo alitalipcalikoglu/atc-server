@@ -5,7 +5,7 @@
 	import { formatBytes, formatDateTime, formatDuration } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { enabledLabel, resultLabel, stateLabel } from '#lib/service-labels.js';
-	import type { ServiceDetail } from '#lib/server/system.js';
+	import type { ServiceDetail } from '#lib/server/host/system.js';
 
 	let { service }: { service: ServiceDetail } = $props();
 

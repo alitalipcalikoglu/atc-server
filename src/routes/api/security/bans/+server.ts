@@ -3,7 +3,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { fail2banStatus } from '#lib/server/security.js';
+import { fail2banStatus } from '#lib/server/security/security.js';
 import { bansPage } from '#lib/security.js';
 
 const query = z

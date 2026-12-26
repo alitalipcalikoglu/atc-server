@@ -1,47 +1,47 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeDisks, fakeNow } from '#lib/server/metrics-fake.js';
+import { fakeDisks, fakeNow } from '#lib/server/host/metrics-fake.js';
 
 const monitor = vi.hoisted(() => ({
 	agentReady: vi.fn(),
 	latestStats: vi.fn(),
 	rootDisk: vi.fn()
 }));
-vi.mock('#lib/server/monitor.js', () => monitor);
-vi.mock('#lib/server/system.js', () => ({
+vi.mock('#lib/server/host/monitor.js', () => monitor);
+vi.mock('#lib/server/host/system.js', () => ({
 	summarize: () => ({ count: 3, security: 1 }),
 	getService: () => Promise.reject(new Error('the page does not read a service'))
 }));
-vi.mock('#lib/server/backups.js', () => ({
+vi.mock('#lib/server/backup/backups.js', () => ({
 	getPlan: () => ({ enabled: true, cron: '0 3 * * *', checkCron: '0 5 * * 0' })
 }));
 vi.mock('#lib/server/auth/users.js', () => ({
 	getUserById: () => ({ totpEnabled: false }),
 	twoFactorSummary: () => ({ totpEnabled: false, recoveryRemaining: 0 })
 }));
-vi.mock('#lib/server/system-updates-view.js', () => ({
+vi.mock('#lib/server/host/system-updates-view.js', () => ({
 	systemUpdatesView: () => Promise.resolve({ updates: { packages: [] }, upgradeJobId: null })
 }));
-vi.mock('#lib/server/security-view.js', () => ({
+vi.mock('#lib/server/security/security-view.js', () => ({
 	cachedFindings: () => Promise.resolve(['firewall_off', 'ssh_password_on'])
 }));
 const alerts = vi.hoisted(() => ({
 	openAlertCount: vi.fn(),
 	brokenChannels: vi.fn(() => [] as string[])
 }));
-vi.mock('#lib/server/notification-view.js', () => alerts);
+vi.mock('#lib/server/notify/notification-view.js', () => alerts);
 const panel = vi.hoisted(() => ({
 	updateAttention: vi.fn(),
 	loadUpdates: vi.fn(() => Promise.resolve({ current: '1.0.0' }))
 }));
-vi.mock('#lib/server/update-view.js', () => panel);
-vi.mock('#lib/server/backup-view.js', () => ({
+vi.mock('#lib/server/panel/update-view.js', () => panel);
+vi.mock('#lib/server/backup/backup-view.js', () => ({
 	backupAttention: () => ['failed'],
 	upcoming: () => ['2026-12-19T03:00:00.000Z']
 }));
-vi.mock('#lib/server/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
+vi.mock('#lib/server/panel/self-usage.js', () => ({ selfUsage: () => Promise.resolve(null) }));
 vi.mock('#lib/server/settings.js', () => ({ unreadableSettings: () => ['maintenance'] }));
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/run/atc/agent.sock' } }));
-vi.mock('#lib/server/setup-status.js', () => ({
+vi.mock('#lib/server/panel/setup-status.js', () => ({
 	setupStatus: () => Promise.resolve({ checks: [] })
 }));
 

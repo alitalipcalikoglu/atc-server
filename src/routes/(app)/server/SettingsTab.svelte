@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { everyVisible } from '#lib/visible.js';
-	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
+	import type { SystemUpdatesView } from '#lib/server/host/system-updates-view.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
 	import ConfirmButton from '#lib/components/app/ConfirmButton.svelte';
@@ -14,7 +14,7 @@
 	import { act } from '#lib/action-url.js';
 	import { formatBytes, formatZonedDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemSettings } from '#lib/server/system-settings.js';
+	import type { SystemSettings } from '#lib/server/host/system-settings.js';
 	import InlineSave from '#lib/components/app/InlineSave.svelte';
 	import { Edited } from '#lib/edited.svelte.js';
 	import SelectField from '#lib/components/app/SelectField.svelte';

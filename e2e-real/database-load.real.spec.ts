@@ -28,9 +28,9 @@ import {
 	restoreDatabase,
 	uploadedDumpPath,
 	type DatabaseRow
-} from '#lib/server/databases.js';
+} from '#lib/server/databases/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
-import { follow } from '#lib/server/jobs.js';
+import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
 import { sql } from './sql.js';
 

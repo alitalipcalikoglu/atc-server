@@ -2,7 +2,7 @@
 // page knows already.
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import { listStacks } from '#lib/server/stacks.js';
+import { listStacks } from '#lib/server/docker/stacks.js';
 import { installViews, storeItem } from '#lib/server/store/store.js';
 import type { WebmailView } from '#lib/mail.js';
 import { getMail, listDomains } from './store.js';

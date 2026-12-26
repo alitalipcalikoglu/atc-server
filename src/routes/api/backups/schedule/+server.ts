@@ -3,8 +3,8 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { upcoming } from '#lib/server/backup-view.js';
-import { isValidCron } from '#lib/server/cron.js';
+import { upcoming } from '#lib/server/backup/backup-view.js';
+import { isValidCron } from '#lib/server/platform/cron.js';
 
 const query = z
 	.object({ cron: z.string().max(200), count: z.coerce.number().int().min(1).max(5).default(2) })

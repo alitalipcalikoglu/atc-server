@@ -2,9 +2,9 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { guarded, invalid, type Outcome } from '#lib/server/action-kit.js';
-import { parseForm } from '#lib/server/forms.js';
-import { getSite, parseDomains } from '#lib/server/sites.js';
+import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
+import { parseForm } from '#lib/server/platform/forms.js';
+import { getSite, parseDomains } from '#lib/server/sites/sites.js';
 import { pointAtServer } from './records.js';
 import * as m from '#lib/paraglide/messages.js';
 

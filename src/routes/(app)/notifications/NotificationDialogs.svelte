@@ -9,7 +9,7 @@
 	import { type ActiveNotice } from '#lib/notifications.js';
 	import { severityOptions } from '#lib/notification-labels.js';
 	import type { Severity } from '#lib/shared/notify.js';
-	import type { ChannelView } from '#lib/server/notification-view.js';
+	import type { ChannelView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 

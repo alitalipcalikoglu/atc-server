@@ -3,8 +3,8 @@
 // every other /api route.
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { listJobs } from '#lib/server/jobs.js';
-import { panelUpdateJobs } from '#lib/server/panel-update-job.js';
+import { listJobs } from '#lib/server/platform/jobs.js';
+import { panelUpdateJobs } from '#lib/server/panel/panel-update-job.js';
 
 export const GET: RequestHandler = async () =>
 	json({ jobs: [...(await panelUpdateJobs()), ...listJobs()] });

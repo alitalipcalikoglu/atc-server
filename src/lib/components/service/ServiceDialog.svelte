@@ -14,7 +14,7 @@
 	import { stateLabel } from '#lib/service-labels.js';
 	import { activeTone } from '#lib/services.js';
 	import { live } from '#lib/live.svelte.js';
-	import type { ServiceDetail } from '#lib/server/system.js';
+	import type { ServiceDetail } from '#lib/server/host/system.js';
 
 	let {
 		open = $bindable(false),

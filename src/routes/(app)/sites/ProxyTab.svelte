@@ -16,7 +16,7 @@
 	import { formatDate } from '#lib/format.js';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import type { CloudflareMode } from '#lib/cloudflare.js';
-	import type { ProxyView } from '#lib/server/trusted-proxies.js';
+	import type { ProxyView } from '#lib/server/sites/trusted-proxies.js';
 	import type { CaddyOptions } from '#lib/server/caddy/options.js';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import * as m from '#lib/paraglide/messages.js';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A QR code drawn on the server (`#lib/server/qr.js`) from the panel's own text: a 2FA URI, a
+	// A QR code drawn on the server (`#lib/server/platform/qr.js`) from the panel's own text: a 2FA URI, a
 	// VPN device's file. The SVG paints its own white background, as scanners expect.
 	let { svg, label, testid }: { svg: string; label: string; testid?: string } = $props();
 </script>

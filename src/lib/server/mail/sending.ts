@@ -1,7 +1,7 @@
 // The way out of the mail server: what waits to go out, and one mail to try the way.
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { fake } from '#lib/server/fake.js';
-import { startJob, type Job } from '#lib/server/jobs.js';
+import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import type { MailQueueView } from '#lib/mail.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';

@@ -3,15 +3,15 @@
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { eq } from 'drizzle-orm';
-import { firewallStatus } from '#lib/server/security.js';
+import { firewallStatus } from '#lib/server/security/security.js';
 import { getSetting } from '#lib/server/settings.js';
-import { listSites, panelSite } from '#lib/server/sites.js';
+import { listSites, panelSite } from '#lib/server/sites/sites.js';
 import { inSubnet, VPN_CONNECTED_SECONDS } from '#lib/shared/vpn.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import type { VpnAccessView, VpnGuardsView, VpnRuleView, VpnView } from '#lib/vpn.js';
 import { vpnAgent } from './apply.js';
 import { endpointProblem } from './endpoint.js';
-import { lookupPublicIp } from '#lib/server/server-identity.js';
+import { lookupPublicIp } from '#lib/server/panel/server-identity.js';
 import { parsePortTarget } from './access.js';
 import { recordPeers } from './traffic.js';
 import { getRule, getVpn, listDevices, listRules, ruleDevices, serverAddress } from './store.js';

@@ -16,7 +16,7 @@
 	import { formatDate, formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { supportTone } from '#lib/patches.js';
-	import type { SystemSettings } from '#lib/server/system-settings.js';
+	import type { SystemSettings } from '#lib/server/host/system-settings.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import { act } from '#lib/action-url.js';

@@ -2,8 +2,8 @@
 import { json, error, type RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { gitMessage } from '#lib/server/git-account-actions.js';
-import { accountRepos, getGitAccount } from '#lib/server/git-accounts.js';
+import { gitMessage } from '#lib/server/git/git-account-actions.js';
+import { accountRepos, getGitAccount } from '#lib/server/git/git-accounts.js';
 
 const query = z
 	.object({ account: z.string().min(1).max(64), force: z.enum(['0', '1']).optional() })

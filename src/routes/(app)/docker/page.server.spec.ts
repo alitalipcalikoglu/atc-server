@@ -15,8 +15,8 @@ const stubs = (own: Record<string, unknown> = {}) =>
 		get: (t, k) => (typeof k === 'string' && k !== 'then' ? (t[k] ?? vi.fn()) : undefined),
 		has: () => true
 	});
-vi.mock('#lib/server/docker-actions.js', () => stubs({ statusFor: docker.status }));
-vi.mock('#lib/server/docker-view.js', () => ({
+vi.mock('#lib/server/docker/docker-actions.js', () => stubs({ statusFor: docker.status }));
+vi.mock('#lib/server/docker/docker-view.js', () => ({
 	containerSummaries: docker.containers,
 	imageSummaries: () => Promise.resolve([]),
 	networkSummaries: () => Promise.resolve([]),
@@ -24,10 +24,10 @@ vi.mock('#lib/server/docker-view.js', () => ({
 	stackSummaries: () => Promise.resolve([]),
 	volumeSummaries: () => Promise.resolve([])
 }));
-vi.mock('#lib/server/registry-accounts.js', () => ({ registryViews: () => [] }));
-vi.mock('#lib/server/docker.js', () => ({ networkNames: () => Promise.resolve(['atc']) }));
-vi.mock('#lib/server/stack-actions.js', () => stubs());
-vi.mock('#lib/server/site-actions.js', () => stubs());
+vi.mock('#lib/server/docker/registry-accounts.js', () => ({ registryViews: () => [] }));
+vi.mock('#lib/server/docker/docker.js', () => ({ networkNames: () => Promise.resolve(['atc']) }));
+vi.mock('#lib/server/docker/stack-actions.js', () => stubs());
+vi.mock('#lib/server/sites/site-actions.js', () => stubs());
 
 const { load } = await import('./+page.server.js');
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;

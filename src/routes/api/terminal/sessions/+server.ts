@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { listLoginUsers } from '#lib/server/security.js';
-import { listTerminalSessions } from '#lib/server/terminal.js';
+import { listLoginUsers } from '#lib/server/security/security.js';
+import { listTerminalSessions } from '#lib/server/host/terminal.js';
 import type { RequestHandler } from './$types';
 
 /** GET /api/terminal/sessions — what the terminal window opens with: the open shells and the accounts. */

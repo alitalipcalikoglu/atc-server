@@ -40,7 +40,7 @@ vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
 import { getSetting } from '../settings.js';
 import { cloudflare } from './cloudflare.js';
 import { auditLog, site } from '../db/schema.js';
-import { getSite } from '../sites.js';
+import { getSite } from '#lib/server/sites/sites.js';
 import { purgeAfterDeploy, purgeSite } from './purge.js';
 import { DnsError, dnsSettings, recheck, removeToken, saveToken, zoneOf } from './provider.js';
 

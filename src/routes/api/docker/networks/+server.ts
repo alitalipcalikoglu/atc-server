@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { networkNames } from '#lib/server/docker.js';
-import { agentFailure } from '#lib/server/failure.js';
+import { networkNames } from '#lib/server/docker/docker.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import type { RequestHandler } from './$types';
 
 /**

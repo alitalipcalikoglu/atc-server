@@ -18,8 +18,8 @@ import {
 	sshAction,
 	sudoAction,
 	undoChangeAction
-} from '#lib/server/security-actions.js';
-import { loadSecurity, refreshingFindings } from '#lib/server/security-view.js';
+} from '#lib/server/security/security-actions.js';
+import { loadSecurity, refreshingFindings } from '#lib/server/security/security-view.js';
 import { SECURITY_TABS } from '#lib/security.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';

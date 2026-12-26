@@ -1,35 +1,35 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errText } from '#lib/server/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { redirect } from '@sveltejs/kit';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
-import { audit } from '#lib/server/audit.js';
+import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { listApps, listDeploySummaries } from '#lib/server/apps.js';
-import { parseForm } from '#lib/server/forms.js';
+import { listApps, listDeploySummaries } from '#lib/server/apps/apps.js';
+import { parseForm } from '#lib/server/platform/forms.js';
 import {
 	currentSiteRelease,
 	ensureSiteDeployKey,
 	setSiteSource,
 	siteDir,
 	siteSource
-} from '#lib/server/site-deploy.js';
+} from '#lib/server/sites/site-deploy.js';
 import {
 	deleteSiteAction,
 	deploySiteAction,
 	ownStaticSite as ownSite,
 	startSiteDeploy,
 	updateSiteAction
-} from '#lib/server/site-actions.js';
-import { containerTargets } from '#lib/server/container-sites.js';
-import { getSite, siteView, type SiteRow } from '#lib/server/sites.js';
-import { listRuntimes } from '#lib/server/app-runtime.js';
+} from '#lib/server/sites/site-actions.js';
+import { containerTargets } from '#lib/server/sites/container-sites.js';
+import { getSite, siteView, type SiteRow } from '#lib/server/sites/sites.js';
+import { listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
 	setSiteBuild,
 	siteBuild,
 	siteBuildSchema,
 	type SiteBuild
-} from '#lib/server/site-build.js';
+} from '#lib/server/sites/site-build.js';
 import { DEFAULT_BUILD, type SiteBuildView } from '#lib/site-build.js';
 import { envToText, parseEnv } from '#lib/env-text.js';
 import { dnsPointAction } from '#lib/server/dns/site-actions.js';
@@ -37,12 +37,12 @@ import { cachePurgeAction } from '#lib/server/dns/purge.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
-import { deployHookActions, hookView } from '#lib/server/deploy-hook-actions.js';
-import { rulesView } from '#lib/server/site-rules.js';
-import { siteRulesActions } from '#lib/server/site-rules-actions.js';
+import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
+import { rulesView } from '#lib/server/sites/site-rules.js';
+import { siteRulesActions } from '#lib/server/sites/site-rules-actions.js';
 import { agent } from '#lib/server/agent/client.js';
-import { leaveRepository } from '#lib/server/deploy-hooks.js';
-import { removeMirror, siteMirrorId } from '#lib/server/git-access.js';
+import { leaveRepository } from '#lib/server/apps/deploy-hooks.js';
+import { removeMirror, siteMirrorId } from '#lib/server/git/git-access.js';
 import {
 	accountOptions,
 	cleanFolder,
@@ -51,9 +51,9 @@ import {
 	replaceSource,
 	sourceForm,
 	sourceView
-} from '#lib/server/source-input.js';
+} from '#lib/server/apps/source-input.js';
 import type { Actions, PageServerLoad } from './$types';
-import type { FailureReason } from '#lib/server/failure.js';
+import type { FailureReason } from '#lib/server/platform/failure.js';
 import { REFRESH } from '#lib/refresh.js';
 
 const buildForm = z

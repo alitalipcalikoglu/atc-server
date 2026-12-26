@@ -5,7 +5,7 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import SystemUpdates from '#lib/components/system/SystemUpdates.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SystemUpdatesView } from '#lib/server/system-updates-view.js';
+	import type { SystemUpdatesView } from '#lib/server/host/system-updates-view.js';
 
 	let {
 		open = $bindable(false),

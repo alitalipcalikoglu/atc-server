@@ -5,7 +5,7 @@ import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { bustScope } from '#lib/server/cache.js';
+import { bustScope } from '#lib/server/platform/cache.js';
 
 const body = z
 	.object({

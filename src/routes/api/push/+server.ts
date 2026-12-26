@@ -2,8 +2,8 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
-import { audit } from '#lib/server/audit.js';
-import { auditedApi } from '#lib/server/action-kit.js';
+import { audit } from '#lib/server/platform/audit.js';
+import { auditedApi } from '#lib/server/platform/action-kit.js';
 import {
 	listSubscriptions,
 	removeSubscription,

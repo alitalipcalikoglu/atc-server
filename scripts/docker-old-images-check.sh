@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real Docker check of how a rollback starts an old stack (src/lib/server/restore-docker.ts): made and
+# Real Docker check of how a rollback starts an old stack (src/lib/server/backup/restore-docker.ts): made and
 # started from a file beside the stack's own, with the images its services ran pinned by id, the
 # containers run the old image even after the tag has moved on; started from the stack's own file
 # (what 1.48.0 did after the create) they run the tag's new image.

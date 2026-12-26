@@ -4,12 +4,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
 import { decryptSecret } from '#lib/server/crypto.js';
-import { follow, HEAVY_JOB_MAX, HEAVY_QUEUE_MAX, resetJobs, startJob } from '#lib/server/jobs.js';
-import { BusyError } from '#lib/server/busy.js';
-import { listVolumes, removeVolume } from '#lib/server/docker.js';
-import { getStack, stackJob } from '#lib/server/stacks.js';
+import {
+	follow,
+	HEAVY_JOB_MAX,
+	HEAVY_QUEUE_MAX,
+	resetJobs,
+	startJob
+} from '#lib/server/platform/jobs.js';
+import { BusyError } from '#lib/server/platform/busy.js';
+import { listVolumes, removeVolume } from '#lib/server/docker/docker.js';
+import { getStack, stackJob } from '#lib/server/docker/stacks.js';
 import { saveOwnTemplate } from './sources.js';
-import { createSite, siteInput } from '#lib/server/sites.js';
+import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
 import {
 	getInstall,
@@ -29,11 +35,11 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => db
 }));
-vi.mock('#lib/server/sites.js', async (importActual) => ({
+vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
 	...(await importActual<object>()),
 	applyCaddy: () => Promise.resolve([])
 }));
-vi.mock('#lib/server/container-sites.js', async (importActual) => ({
+vi.mock('#lib/server/sites/container-sites.js', async (importActual) => ({
 	...(await importActual<object>()),
 	followContainers: () => Promise.resolve(),
 	resolveContainerSites: () => Promise.resolve()
@@ -127,10 +133,10 @@ describe('an app removed with its data kept', () => {
 		db.insert(stack)
 			.values({ name: 'byhand', dir: '/x/byhand', createdAt: '', updatedAt: '' })
 			.run();
-		const { fakeCompose } = await import('#lib/server/docker-fake.js');
+		const { fakeCompose } = await import('#lib/server/docker/docker-fake.js');
 		fakeCompose().set('byhand', 'services:\n  db:\n    image: postgres:18\n');
 		await done(stackJob(getStack('byhand'), 'up'));
-		const { deleteStack } = await import('#lib/server/stacks.js');
+		const { deleteStack } = await import('#lib/server/docker/stacks.js');
 		await done(deleteStack(getStack('byhand'), false));
 		const refused = await installTemplate(input('byhand'), 'en', db).catch((e: unknown) => e);
 		expect(refused).toBeInstanceOf(StoreError);

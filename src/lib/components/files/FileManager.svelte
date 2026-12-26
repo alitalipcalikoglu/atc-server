@@ -49,7 +49,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { FS_SORT_MAX } from '#lib/shared/fs-limits.js';
 	import type { FsEntry } from '#lib/shared/agent/ops.js';
-	import type { FileListData } from '#lib/server/files-view.js';
+	import type { FileListData } from '#lib/server/host/files-view.js';
 	import FileDialogs from './FileDialogs.svelte';
 	import UploadDialog from './UploadDialog.svelte';
 	import { bustCaches, REFRESH, type RefreshScope } from '#lib/refresh.js';

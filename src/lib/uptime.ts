@@ -1,4 +1,4 @@
-// Uptime monitoring vocabulary shared by the server (src/lib/server/uptime.ts) and the pages.
+// Uptime monitoring vocabulary shared by the server (src/lib/server/uptime/uptime.ts) and the pages.
 import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 

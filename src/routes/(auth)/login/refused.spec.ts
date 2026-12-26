@@ -14,7 +14,7 @@ vi.mock('#lib/server/auth/users.js', () => ({
 	getUserByUsername: (name: string) => (name === 'admin' ? { username: 'admin' } : undefined),
 	isSetupDone: () => true
 }));
-vi.mock('#lib/server/audit-guest.js', () => ({
+vi.mock('#lib/server/platform/audit-guest.js', () => ({
 	auditGuest: (actor: string, action: string, detail: unknown, ip: string) =>
 		state.lines.push(`line ${actor} ${action} ${JSON.stringify(detail)} ${ip}`),
 	countGuest: (action: string, ip: string) => state.lines.push(`count ${action} ${ip}`)

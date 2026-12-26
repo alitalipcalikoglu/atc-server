@@ -75,7 +75,7 @@ export default defineConfig({
 			SESSION_SECURE: 'false',
 			LOG_LEVEL: 'warn',
 			AGENT_SOCKET: resolve(dataDir, 'agent.sock'),
-			// test-only seam: deterministic fake monitoring data (src/lib/server/metrics-fake.ts)
+			// test-only seam: deterministic fake monitoring data (src/lib/server/host/metrics-fake.ts)
 			ATC_E2E_FAKE_STATS: '1'
 		}
 	},

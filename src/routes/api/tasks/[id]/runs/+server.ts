@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
-import { getTask, taskRuns } from '#lib/server/tasks.js';
+import { getTask, taskRuns } from '#lib/server/host/tasks.js';
 import type { TaskRunView } from '#lib/tasks.js';
 import type { RequestHandler } from './$types';
 

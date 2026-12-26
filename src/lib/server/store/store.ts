@@ -9,7 +9,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting } from '#lib/server/settings.js';
 import { stack, storeInstall, storeKept, storeTemplate } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { listContainers, listVolumes } from '#lib/server/docker.js';
+import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
 import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
@@ -23,7 +23,12 @@ import {
 } from '#lib/server/store/compose-import.js';
 import { learnReview, reviewOf as reviewOfFile } from '#lib/server/store/compose-review.js';
 import * as m from '#lib/paraglide/messages.js';
-import { digestOf, runningDigests, stackPins, type ImagePins } from '#lib/server/image-pins.js';
+import {
+	digestOf,
+	runningDigests,
+	stackPins,
+	type ImagePins
+} from '#lib/server/docker/image-pins.js';
 import {
 	cancelJob,
 	follow,
@@ -32,13 +37,13 @@ import {
 	runningJob,
 	startJob,
 	type Job
-} from '#lib/server/jobs.js';
+} from '#lib/server/platform/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { log } from '#lib/server/log.js';
-import { errMessage } from '#lib/server/error-text.js';
+import { errMessage } from '#lib/server/platform/error-text.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { listRepos } from '#lib/server/backup-repos.js';
-import { runBackup } from '#lib/server/backups.js';
+import { listRepos } from '#lib/server/backup/backup-repos.js';
+import { runBackup } from '#lib/server/backup/backups.js';
 import {
 	applyCaddy,
 	createSite,
@@ -49,8 +54,8 @@ import {
 	getSite,
 	parseDomains,
 	type SiteRow
-} from '#lib/server/sites.js';
-import { resolveContainerSites } from '#lib/server/container-sites.js';
+} from '#lib/server/sites/sites.js';
+import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
 import {
 	createStack,
 	deleteStack,
@@ -66,7 +71,7 @@ import {
 	updateStack,
 	type StackRow,
 	STACK_JOB
-} from '#lib/server/stacks.js';
+} from '#lib/server/docker/stacks.js';
 import {
 	answerProblems,
 	fillIn,

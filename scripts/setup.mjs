@@ -19,7 +19,7 @@ import { CliError, parseArgs, underAdminLock } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { agentEnvLines, firstAnswers, hostFromUrl, panelEnvLines } from './lib/setup-answers.mjs';
 import { savedBackupCron, secretsWithoutKey } from './lib/setup-core.mjs';
-import { isValidCron } from '../src/lib/server/cron.ts';
+import { isValidCron } from '../src/lib/server/platform/cron.ts';
 
 let args;
 try {

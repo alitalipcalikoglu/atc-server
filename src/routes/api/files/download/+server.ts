@@ -1,10 +1,10 @@
-import { agentFailure } from '#lib/server/failure.js';
+import { agentFailure } from '#lib/server/platform/failure.js';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { auditRead } from '#lib/server/action-kit.js';
+import { auditRead } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { downloadStream, drawnInline, fileHeaders, pathParam } from '#lib/server/files.js';
+import { downloadStream, drawnInline, fileHeaders, pathParam } from '#lib/server/host/files.js';
 
 /** GET /api/files/download?path=/abs/file[&inline=1] — streams a file through the agent. */
 export const GET: RequestHandler = async (event) => {

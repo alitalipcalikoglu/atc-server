@@ -16,7 +16,7 @@
 	} from '#lib/backups.js';
 	import { filterLabels, tagLabel, tagTone } from '#lib/backup-labels.js';
 	import { formatBytes, formatDateTime } from '#lib/format.js';
-	import type { BackupData } from '#lib/server/backup-view.js';
+	import type { BackupData } from '#lib/server/backup/backup-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
 	import { act } from '#lib/action-url.js';

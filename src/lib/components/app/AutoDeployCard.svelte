@@ -1,6 +1,6 @@
 <script lang="ts">
 	// "Automatic deploy" on the deploy tab of an app and of a static site: a git push to the
-	// deployed branch starts a deploy through a signed webhook (src/lib/server/deploy-hooks.ts).
+	// deployed branch starts a deploy through a signed webhook (src/lib/server/apps/deploy-hooks.ts).
 	import { enhance } from '$app/forms';
 	import { toast } from '#lib/toast.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -20,7 +20,7 @@
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { shortCommit } from '#lib/sites.js';
-	import type { HookView } from '#lib/server/deploy-hook-actions.js';
+	import type { HookView } from '#lib/server/apps/deploy-hook-actions.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	let { hook, branch }: { hook: HookView; branch: string | null } = $props();

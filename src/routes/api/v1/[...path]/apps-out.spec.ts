@@ -3,12 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pm2 = vi.hoisted(() => ({ processes: vi.fn() }));
-vi.mock('#lib/server/app-runtime.js', async (actual) => ({
-	...(await actual<typeof import('#lib/server/app-runtime.js')>()),
+vi.mock('#lib/server/apps/app-runtime.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/apps/app-runtime.js')>()),
 	appProcesses: pm2.processes
 }));
-vi.mock('#lib/server/apps.js', async (actual) => ({
-	...(await actual<typeof import('#lib/server/apps.js')>()),
+vi.mock('#lib/server/apps/apps.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/apps/apps.js')>()),
 	appsPage: () => ({
 		rows: [{ id: 'shop', name: 'Shop', port: 4000, currentRelease: '/srv/apps/shop/releases/r1' }],
 		total: 1

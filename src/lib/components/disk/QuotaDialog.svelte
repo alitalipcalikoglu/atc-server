@@ -3,7 +3,7 @@
 	import ViewDialog from '#lib/components/app/ViewDialog.svelte';
 	import QuotaCard from '#lib/components/disk/QuotaCard.svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { QuotaStatus } from '#lib/server/disk-quota.js';
+	import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
 
 	let { open = $bindable(false), quota }: { open?: boolean; quota: QuotaStatus } = $props();
 </script>

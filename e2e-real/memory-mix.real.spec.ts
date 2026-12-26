@@ -30,8 +30,8 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 	};
 });
 import { agent } from '#lib/server/agent/client.js';
-import { listSnapshots } from '#lib/server/backups.js';
-import { BusyError } from '#lib/server/busy.js';
+import { listSnapshots } from '#lib/server/backup/backups.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import { hashPassword, verifyHash } from '#lib/server/security/password.js';
 import { WORKER_SLICE } from '../agent/src/worker.js';
 

@@ -6,7 +6,7 @@
 	import SecretField from '#lib/components/app/SecretField.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import { routeAction } from '#lib/action-url.js';
-	import type { UpdatesData } from '#lib/server/update-view.js';
+	import type { UpdatesData } from '#lib/server/panel/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';

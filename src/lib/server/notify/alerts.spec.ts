@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { notificationChannel, notificationOutbox } from '#lib/server/db/schema.js';
 import { setSetting, settingSchemas } from '#lib/server/settings.js';
-import { dbLedger } from '#lib/server/schedule-ledger.js';
+import { dbLedger } from '#lib/server/platform/schedule-ledger.js';
 import { tellDowntime } from './downtime.js';
 import { enqueue, fire, openEvents, recentEvents, repeatOpen, resolve, sendAt } from './events.js';
 import { evaluateAgent, evaluateBackups, evaluateReboot, evaluateServices } from './rules.js';

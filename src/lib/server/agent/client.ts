@@ -1,7 +1,7 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
 import { formatBytes } from '#lib/format.js';
-import { noSpaceText } from '#lib/server/room.js';
-import { pageReadSignal } from '#lib/server/page-read.js';
+import { noSpaceText } from '#lib/server/platform/room.js';
+import { pageReadSignal } from '#lib/server/platform/page-read.js';
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentHooks } from '#lib/server/agent/hooks.js';
@@ -16,7 +16,7 @@ import {
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
-import { agentCallTimes } from '#lib/server/self-stats.js';
+import { agentCallTimes } from '#lib/server/panel/self-stats.js';
 
 /** The agent refused an op because another one changes the same resource: said for the page. */
 export function resourceBusyText(detail: unknown): string | null {

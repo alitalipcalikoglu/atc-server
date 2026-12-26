@@ -1,4 +1,4 @@
-import { gate, settledNow } from '../turns-testing.js';
+import { gate, settledNow } from '#lib/server/platform/turns-testing.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fakeAgent = vi.hoisted(() => ({ call: vi.fn() }));
@@ -17,9 +17,9 @@ import {
 	startVpnApply
 } from './apply.js';
 import { app, site } from '#lib/server/db/schema.js';
-import { appInput, createApp } from '#lib/server/apps.js';
-import { releasePort, setAsideFor } from '#lib/server/host-ports.js';
-import { listSites } from '#lib/server/sites.js';
+import { appInput, createApp } from '#lib/server/apps/apps.js';
+import { releasePort, setAsideFor } from '#lib/server/host/host-ports.js';
+import { listSites } from '#lib/server/sites/sites.js';
 import {
 	addDevice,
 	forgetVpn,
@@ -38,7 +38,7 @@ import {
 	setupVpn,
 	updateVpn
 } from './store.js';
-import { follow } from '#lib/server/jobs.js';
+import { follow } from '#lib/server/platform/jobs.js';
 
 let db: Db;
 beforeEach(() => {

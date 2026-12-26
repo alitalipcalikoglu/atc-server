@@ -1,0 +1,274 @@
+// Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
+// release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
+// for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
+import { errMessage } from '#lib/shared/error-message.js';
+import { needRoom } from '#lib/server/platform/room.js';
+import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { and, desc, eq } from 'drizzle-orm';
+import { agent as realAgent } from '#lib/server/agent/client.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { deploy, site } from '#lib/server/db/schema.js';
+import { sourceSchema, type AppSource } from '#lib/server/apps/apps.js';
+import {
+	cloneSteps,
+	extractArchive,
+	gitSshCommand,
+	makeStepRunner,
+	LOG_CAP,
+	failedReleases,
+	pruneStep,
+	latest,
+	needRelease,
+	newestRelease,
+	nextReleaseName,
+	switchSteps,
+	type AgentLike,
+	type DeployKind,
+	type DeployOutcome
+} from '#lib/server/apps/deploy.js';
+import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
+import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git/git-access.js';
+import { fetchExtras } from '#lib/server/git/git-fetch.js';
+import { SITES_DIR, type SiteRow } from '#lib/server/sites/sites.js';
+import { buildRelease, halfBuilt, siteBuild } from '#lib/server/sites/site-build.js';
+import * as m from '#lib/paraglide/messages.js';
+
+export const SITE_USER = 'caddy';
+
+export const siteDir = (id: string) => `${SITES_DIR}/${id}`;
+
+export function siteSource(row: Pick<SiteRow, 'source'>): AppSource | null {
+	return row.source ? sourceSchema.parse(JSON.parse(row.source)) : null;
+}
+
+export function setSiteSource(id: string, source: AppSource | null, db: Db = getDb()): void {
+	db.update(site)
+		.set({ source: source ? JSON.stringify(source) : null, updatedAt: new Date().toISOString() })
+		.where(eq(site.id, id))
+		.run();
+}
+
+/** Release directory of the last successful deploy, if any. */
+export function currentSiteRelease(id: string, db: Db = getDb()): string | null {
+	const row = db
+		.select({ releaseDir: deploy.releaseDir })
+		.from(deploy)
+		.where(and(eq(deploy.targetKind, 'site'), eq(deploy.targetId, id), eq(deploy.status, 'ok')))
+		.orderBy(desc(deploy.id))
+		.get();
+	return row?.releaseDir ?? null;
+}
+
+/** The folder of the repository a release of the site was deployed with. */
+function releaseFolder(id: string, releaseDir: string, db: Db): string {
+	const row = db
+		.select({ rootDir: deploy.rootDir })
+		.from(deploy)
+		.where(
+			and(
+				eq(deploy.targetKind, 'site'),
+				eq(deploy.targetId, id),
+				eq(deploy.releaseDir, releaseDir),
+				eq(deploy.status, 'ok')
+			)
+		)
+		.orderBy(deploy.id)
+		.get();
+	return row?.rootDir ?? '';
+}
+
+export async function provisionSite(row: SiteRow, agent: AgentLike = realAgent): Promise<void> {
+	const dir = siteDir(row.id);
+	for (const sub of ['', '/releases', '/shared', '/shared/.ssh']) {
+		await agent.call('fs.mkdir', { path: `${dir}${sub}` }).catch(() => undefined);
+	}
+	await agent.call('fs.chown', { path: dir, user: SITE_USER, group: SITE_USER, recursive: true });
+	await agent.call('fs.chmod', { path: `${dir}/shared/.ssh`, mode: 0o700, recursive: false });
+}
+
+export async function ensureSiteDeployKey(
+	row: SiteRow,
+	db: Db = getDb(),
+	agent: AgentLike = realAgent
+): Promise<string> {
+	const source = siteSource(row);
+	if (!source || source.kind !== 'git') throw new Error('not a git source');
+	if (source.publicKey) return source.publicKey;
+	const pub = await generateDeployKey(agent, SITE_USER, siteDir(row.id));
+	setSiteSource(row.id, { ...source, publicKey: pub }, db);
+	return pub;
+}
+
+export type SiteDeployOptions = {
+	kind: DeployKind;
+	actor: string;
+	archivePath?: string;
+	releaseDir?: string;
+	emit?: (line: string) => void;
+	signal?: AbortSignal;
+};
+
+/**
+ * The web server follows links: one in the repository or archive that leads out of the release would
+ * put other files of the server on the site, and one that ends at a name the site does not serve
+ * (`page.txt -> .env`) would serve it under another name.
+ */
+async function assertOwnFiles(agent: AgentLike, releaseDir: string): Promise<void> {
+	const { links } = await agent.call(
+		'fs.strayLinks',
+		{ path: releaseDir, site: true },
+		{ timeoutMs: 120_000 }
+	);
+	if (links.length > 0)
+		throw new Error(
+			m.sites_error_links({ list: links.map((l) => `${l.path} → ${l.target}`).join(', ') })
+		);
+}
+
+export async function runSiteDeploy(
+	row: SiteRow,
+	opts: SiteDeployOptions,
+	deps: { agent?: AgentLike; db?: Db; now?: () => Date } = {}
+): Promise<DeployOutcome> {
+	const agent = deps.agent ?? realAgent;
+	const db = deps.db ?? getDb();
+	const now = deps.now ?? (() => new Date());
+	const dir = siteDir(row.id);
+	if (opts.kind !== 'rollback') await needRoom(dir);
+	await needRelease(opts, agent);
+	const source = siteSource(row);
+	const log: string[] = [];
+	let logBytes = 0;
+	const emit = (line: string) => {
+		if (logBytes < LOG_CAP) {
+			log.push(line);
+			logBytes += line.length + 1;
+		}
+		opts.emit?.(line);
+	};
+	/** What is live before this deploy: never pruned by it. */
+	const before = currentSiteRelease(row.id, db);
+	const releaseDir =
+		opts.kind === 'rollback'
+			? opts.releaseDir!
+			: `${dir}/releases/${nextReleaseName(now(), latest(before, newestRelease('site', row.id, db)))}`;
+	// an older release publishes the folder it was deployed with, whatever the site uses now
+	const build = opts.kind === 'git' || opts.kind === 'archive' ? siteBuild(row) : null;
+	// a release that was built holds the output alone
+	const folder = build
+		? ''
+		: opts.kind === 'rollback'
+			? releaseFolder(row.id, releaseDir, db)
+			: opts.kind === 'git' && source?.kind === 'git'
+				? (source.folder ?? '')
+				: '';
+	const [inserted] = db
+		.insert(deploy)
+		.values({
+			targetKind: 'site',
+			targetId: row.id,
+			kind: opts.kind,
+			status: 'running',
+			actor: opts.actor,
+			startedAt: now().toISOString(),
+			releaseDir,
+			rootDir: folder,
+			ref: source?.kind === 'git' ? source.branch : null
+		})
+		.returning({ id: deploy.id })
+		.all();
+	const id = inserted.id;
+	const runSteps = makeStepRunner({ agent, user: SITE_USER, dir, emit, signal: opts.signal });
+	let status: DeployOutcome['status'] = 'ok';
+	let error: string | null = null;
+	let commit: string | null = null;
+	try {
+		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
+		if (opts.kind === 'git') {
+			if (!source || source.kind !== 'git') throw new Error('site has no git source');
+			const access = accountAccess(source, db);
+			const gitEnv = access
+				? await syncMirror(
+						{ id: siteMirrorId(row.id), user: SITE_USER },
+						access,
+						source.branch,
+						agent,
+						(user, at) => makeStepRunner({ agent, user, dir: at, emit, signal: opts.signal }),
+						emit
+					)
+				: { GIT_SSH_COMMAND: gitSshCommand(dir) };
+			const from = access ? { url: access.url, branch: source.branch } : source;
+			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
+			await fetchExtras(agent, runSteps, releaseDir, gitEnv, emit);
+		} else if (opts.kind === 'archive') {
+			if (!opts.archivePath) throw new Error('archive path missing');
+			await extractArchive(agent, opts.archivePath, releaseDir, SITE_USER, emit, opts.signal);
+		} else {
+			emit(`-- rollback to ${releaseDir}`);
+		}
+		if (build)
+			await buildRelease(row.id, build, releaseDir, {
+				agent,
+				owner: SITE_USER,
+				siteDir: dir,
+				emit,
+				signal: opts.signal
+			});
+		const published = folder ? `${releaseDir}/${folder}` : releaseDir;
+		if (folder) {
+			// a link on the way there would put another folder of the server on the site
+			const { paths } = await agent.call('fs.realpath', { paths: [releaseDir, published] });
+			const st = await agent.call('fs.stat', { path: published }).catch(() => null);
+			if (st?.type !== 'dir' || paths[1] !== `${paths[0]}/${folder}`)
+				throw new Error(m.sites_error_folder_missing({ folder }));
+		}
+		await assertOwnFiles(agent, published);
+		if (opts.signal?.aborted) throw new Error('stopped');
+		// from here on it is live: the last steps are not cut in the middle
+		const unbroken = makeStepRunner({ agent, user: SITE_USER, dir, emit });
+		await unbroken('switch', switchSteps(dir, published));
+		if (opts.kind !== 'rollback')
+			await unbroken('prune', [
+				pruneStep(
+					getMaintenance(db).appReleases,
+					failedReleases('site', row.id, releaseDir, db),
+					undefined,
+					[releaseDir, before]
+				)
+			]).catch((e: Error) => emit(`-- prune skipped: ${e.message}`));
+		emit('== done');
+	} catch (e) {
+		const stopped = opts.signal?.aborted === true;
+		error = stopped ? 'stopped by the user' : errMessage(e);
+		emit(`!! ${error}`);
+		status = stopped ? 'cancelled' : 'failed';
+		// The switch is the last thing that can fail, and it can fail after it was made: the
+		// answer lost with the connection. The folder `current` shows is what is served, so the
+		// link is read before the new release is removed (audit 2026-12-23: it was removed
+		// unread, and the site was left without files).
+		if (opts.kind !== 'rollback') {
+			const live = await agent.call('fs.realpath', { paths: [`${dir}/current`] }).then(
+				(r) => r.paths[0] ?? null,
+				() => null
+			);
+			if (live === null)
+				emit('-- the link could not be read: the new release stays, a later deploy removes it');
+			else if (live === releaseDir || live.startsWith(`${releaseDir}/`)) {
+				emit('-- the new release is what is served: the switch had been made');
+				if (!stopped) {
+					status = 'ok';
+					error = null;
+				}
+			} else
+				for (const path of [releaseDir, ...(build ? halfBuilt(releaseDir) : [])])
+					await agent
+						.call('fs.delete', { paths: [path], recursive: true }, { timeoutMs: 300_000 })
+						.catch(() => undefined);
+		}
+	}
+	db.update(deploy)
+		.set({ status, finishedAt: now().toISOString(), commit, log: log.join('\n'), error })
+		.where(eq(deploy.id, id))
+		.run();
+	return { id, status, releaseDir: status === 'ok' ? releaseDir : null, commit, error };
+}

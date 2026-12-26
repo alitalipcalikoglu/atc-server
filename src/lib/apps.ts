@@ -279,7 +279,7 @@ export const fetchDeployLog = (id: number): Promise<FetchedLog> =>
 /** The two NODE_ENV values offered as presets; anything else is a custom value. */
 export const NODE_ENV_PRESETS = ['production', 'development'] as const;
 
-/** The actor of deploys a git push started (`src/lib/server/deploy-hooks.ts`). */
+/** The actor of deploys a git push started (`src/lib/server/apps/deploy-hooks.ts`). */
 export const AUTO_DEPLOY_ACTOR = 'auto-deploy';
 
 /** Variables pm2 itself puts into a process's environment (its own bookkeeping, not the app's). */

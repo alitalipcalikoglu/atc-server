@@ -12,7 +12,7 @@
 	import { formatDateTime, formatDateTimeSeconds } from '#lib/format.js';
 	import { checkErrorText } from '#lib/update-labels.js';
 	import { formatVersion, keptPrevious } from '#lib/updates.js';
-	import type { UpdatesData } from '#lib/server/update-view.js';
+	import type { UpdatesData } from '#lib/server/panel/update-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { RowActions } from '#lib/row-actions.svelte.js';

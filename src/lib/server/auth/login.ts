@@ -15,11 +15,11 @@ import {
 	setCookie,
 	setSessionCookie
 } from './cookies.js';
-import { audit } from '../audit.js';
-import { BusyError } from '#lib/server/busy.js';
+import { audit } from '#lib/server/platform/audit.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Cookies } from '@sveltejs/kit';
-import { getMaintenance } from '#lib/server/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
 
 /** Short-lived signed cookie that carries a user between the password and the second-factor step. */
 export const LOGIN_COOKIE = 'atc_login';

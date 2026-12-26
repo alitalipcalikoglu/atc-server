@@ -12,7 +12,7 @@
 	import FormError from '#lib/components/app/FormError.svelte';
 	import GitSourceCard from '#lib/components/app/GitSourceCard.svelte';
 	import AutoDeployCard from '#lib/components/app/AutoDeployCard.svelte';
-	import type { HookView } from '#lib/server/deploy-hook-actions.js';
+	import type { HookView } from '#lib/server/apps/deploy-hook-actions.js';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -20,7 +20,7 @@
 	import { commitState, moveStep, type RecipeDraft } from '#lib/apps.js';
 	import type { DeploySource } from '#lib/apps.js';
 	import type { AccountOption } from '#lib/git-accounts.js';
-	import type { PackageScript } from '#lib/server/app-scripts.js';
+	import type { PackageScript } from '#lib/server/apps/app-scripts.js';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import * as m from '#lib/paraglide/messages.js';
 	import { shortCommit } from '#lib/sites.js';

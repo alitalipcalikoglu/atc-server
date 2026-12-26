@@ -1,5 +1,5 @@
 import argon2 from 'argon2';
-import { BusyError } from '#lib/server/busy.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import { HashLine } from './hash-line.js';
 import * as m from '#lib/paraglide/messages.js';
 

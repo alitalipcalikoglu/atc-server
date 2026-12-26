@@ -7,7 +7,7 @@
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { formatDateTime } from '#lib/format.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import type { SetupStatus } from '#lib/server/setup-status.js';
+	import type { SetupStatus } from '#lib/server/panel/setup-status.js';
 	import type { SetupCheck, SetupCheckId, SetupState } from '#lib/setup-checks.js';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';

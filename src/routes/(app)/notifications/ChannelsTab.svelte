@@ -12,7 +12,7 @@
 	import { deliveryState, deliveryTone, type ActiveNotice } from '#lib/notifications.js';
 	import { channelKindIcons } from '#lib/notification-icons.js';
 	import { channelKindLabels, deliveryText, severityLabels } from '#lib/notification-labels.js';
-	import type { ChannelView } from '#lib/server/notification-view.js';
+	import type { ChannelView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import AddButton from '#lib/components/app/AddButton.svelte';

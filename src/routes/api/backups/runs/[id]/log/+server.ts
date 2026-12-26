@@ -1,7 +1,7 @@
 // The log of one backup run, read when its dialog opens (the run list ships without logs).
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getRun } from '#lib/server/backups.js';
+import { getRun } from '#lib/server/backup/backups.js';
 
 export const GET: RequestHandler = ({ params }) => {
 	const id = Number(params.id);

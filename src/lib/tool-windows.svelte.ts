@@ -6,7 +6,7 @@ import type { TerminalList } from '#lib/terminal-list.js';
 import type TerminalDialog from '#lib/components/terminal/TerminalDialog.svelte';
 import type FilesDialog from '#lib/components/files/FilesDialog.svelte';
 import type SearchDialog from '#lib/components/search/SearchDialog.svelte';
-import type { FileListData } from '#lib/server/files-view.js';
+import type { FileListData } from '#lib/server/host/files-view.js';
 
 /** What a tool needs from the server; without a valid sign-in the sign-in page leads back to it. */
 async function read<T>(url: string, back: string): Promise<T> {

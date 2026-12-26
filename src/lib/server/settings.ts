@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { journalStep } from '#lib/server/undo-steps.js';
+import { journalStep } from '#lib/server/platform/undo-steps.js';
 import { z } from 'zod';
 import { log } from '#lib/server/log.js';
 import { PROJECT_REPO } from '#lib/docs-links.js';
