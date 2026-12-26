@@ -55,11 +55,6 @@
 </script>
 
 <SectionCard title={m.sites_source_title()} {description} layout="stack">
-	{#if source?.kind === 'archive'}
-		<Muted>{m.sites_source_archive()}</Muted>
-	{:else if !git}
-		<Muted>{m.sites_source_none()}</Muted>
-	{/if}
 	<form
 		method="POST"
 		action={act('source')}
@@ -87,6 +82,12 @@
 			</LoadingButton>
 		</div>
 	</form>
+	<!-- below the form: gone from above it, it moved the page under the finger once a source was saved -->
+	{#if source?.kind === 'archive'}
+		<Muted>{m.sites_source_archive()}</Muted>
+	{:else if !git}
+		<Muted>{m.sites_source_none()}</Muted>
+	{/if}
 	{#if git?.repo}
 		<div class="flex min-w-0 flex-wrap items-center gap-2 text-sm" data-testid="source-repo">
 			<span class="text-muted-foreground">{m.apps_source_repo()}</span>

@@ -428,8 +428,13 @@ ownTest(
 		await page.goto(`/sites/${id}`);
 		await page.getByLabel('Depo adresi').fill('https://github.com/acme/docs.git');
 		await page.getByLabel('Dal').fill('main');
-		await page.getByRole('button', { name: 'Kaynağı kaydet' }).click();
+		const save = page.getByRole('button', { name: 'Kaynağı kaydet' });
+		const place = () => save.evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+		const before = await place();
+		await save.click();
 		await expect(page.getByTestId('deploy-key')).toBeVisible();
+		// a note above the form went with the first save, and the next tap missed its switch
+		expect(await place()).toBe(before);
 
 		const card = page.getByTestId('site-build');
 		await expect(card.getByLabel('Komutlar')).toHaveCount(0);

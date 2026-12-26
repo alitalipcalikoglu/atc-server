@@ -7,12 +7,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Düzeltilenler
 
 - **Panel yeniden başlarken parolalı siteler.** Açık bir panel sekmesi panelin kapanışını 10 saniye bekletiyordu; bu sırada parolayla korunan siteler 502 yanıtı verebiliyordu. Panel artık canlı akışları hemen kapatır ve güncellemede çok daha kısa süre erişilemez kalır.
+- **Kaynak kaydedilince kayan sayfa.** İlk kaynak kaydedilince formun üstündeki not kalkıyor, sayfa kayıyordu; iPhone'da hemen ardından basılan düğme elden kaçabiliyordu. Not artık formun altında.
 - **Compose dosyaları.** `cgroup_parent` ayarı ve `atc-db-` ile başlayan proje adı kabul edilmez: bellek koruması kapsayıcıyı ve panelin veritabanlarını bunlarla ayırt eder.
-
-## [1.68.1] - 2026-12-26
-
-### Düzeltilenler
-
 - **Bellek korumasında yanlış uygulama.** Kendi üst grubunu seçen (`cgroup_parent`) bir kapsayıcı görülmüyordu, yerine başka bir uygulama sonlandırılabiliyordu. Adı henüz bilinmeyen bir kapsayıcı da artık veritabanı olabilir diye en sona bırakılır.
 - **Veritabanı adları.** Bir Compose dosyası kapsayıcısına panelin veritabanlarının adını (`atc-db-…`) veremez.
 
