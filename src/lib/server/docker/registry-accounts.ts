@@ -1,7 +1,6 @@
 // Accounts of private image registries: one per registry, the password encrypted at rest. The agent
 // gets the whole list after every change and when the panel starts; it signs in with it for pulls,
 // stacks and the checks for new versions.
-import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { asc, eq } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
@@ -32,7 +31,6 @@ export function syncRegistries(db: Db = getDb(), a: AgentLike = agent): Promise<
 }
 
 async function handOver(db: Db, a: AgentLike): Promise<void> {
-	if (fake()) return;
 	const accounts = listRegistryAccounts(db).map((r) => ({
 		host: r.host,
 		user: r.user,
@@ -62,9 +60,7 @@ export async function addRegistryAccount(
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
-	if (fake()) {
-		if (input.password === 'wrong-password') throw new Error('the registry refused the login');
-	} else await a.call('docker.registry.check', input, { timeoutMs: 60_000 });
+	await a.call('docker.registry.check', input, { timeoutMs: 60_000 });
 	await accountsTurn(() => storeAccount(input, db, a));
 }
 

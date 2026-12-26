@@ -1,9 +1,7 @@
 // Self-update: check GitHub releases, start the agent's update runner (install/update.sh as a
 // transient systemd unit), follow its state across the panel restart, list and switch releases.
-// Under ATC_E2E_FAKE_STATS=1 updates-fake.ts stands in for the agent.
 import { errMessage } from '#lib/shared/error-message.js';
 import { UPDATE_CUT, UPDATE_STOPPED } from '#lib/shared/update-errors.js';
-import { agentOr } from '#lib/server/agent/checked.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { fake } from '#lib/server/fake.js';
@@ -32,7 +30,7 @@ import * as m from '#lib/paraglide/messages.js';
 export type UpdateSource = SettingValue<'update_source'>;
 export type UpdateStatus = OpResult<'panel.update.status'>;
 export type Releases = OpResult<'panel.releases'>;
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export type ReleaseInfo = {
 	version: string;
@@ -379,8 +377,7 @@ export const startUpdateChecks = (db: Db = getDb()): void => {
 		schedule('updates.check', dailyCron(getNightly(db).updateCheck), () => runScheduledCheck());
 };
 
-const standIn = () => import('./updates-fake.js').then((f) => f.fakeAgent);
-export const agentOf = (deps: { agent?: AgentLike }) => agentOr(standIn, deps.agent);
+export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? agent;
 
 // ---- running an update -------------------------------------------------------------------------
 /**
@@ -419,7 +416,6 @@ export async function startUpdate(
 	// install.sh and update.sh refuse it as well; said here before anything starts
 	if (!target.sha256 || !target.signatureUrl) throw new Error(m.selfupdate_error_unsigned());
 	await refuseWhileUpgrading(deps);
-	if (fake()) (await import('./updates-fake.js')).steerNextRun(source.repo);
 	const r = await agentOf(deps)
 		.call(
 			'panel.update.start',

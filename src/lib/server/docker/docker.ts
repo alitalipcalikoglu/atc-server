@@ -1,9 +1,7 @@
 // Docker as the panel sees it: status, containers, logs, images/volumes and the install job, all
 // through the agent (docker-fake.ts stands in for it in the browser tests).
 import { stripVTControlCharacters } from 'node:util';
-import { fake } from '#lib/server/fake.js';
-import { agentOr } from '#lib/server/agent/checked.js';
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
@@ -23,20 +21,18 @@ export type LogLine = { stream: 'out' | 'err'; line: string; at: string };
 export const DOCKER_INSTALL_JOB = 'docker.install';
 export const DOCKER_PULL_JOB = 'docker.pull';
 
-const standIn = () => import('#lib/server/docker/docker-fake.js').then((f) => f.fakeAgent);
 /** The agent; in the browser tests a stand-in with an engine in memory, held to the same answers. */
-const engine: AgentLike = { call: (op, params, opts) => agentOr(standIn).call(op, params, opts) };
 
 // ---- status / install --------------------------------------------------------------------------
 export async function dockerStatus(): Promise<DockerStatus> {
-	return engine.call('docker.status', {}, { timeoutMs: 20_000 });
+	return agent.call('docker.status', {}, { timeoutMs: 20_000 });
 }
 
 export function installDocker(): Job {
 	return startJob(
 		DOCKER_INSTALL_JOB,
 		async (emit) => {
-			return engine.call(
+			return agent.call(
 				'docker.install',
 				{},
 				{
@@ -55,7 +51,7 @@ export function installDocker(): Job {
 /** `images: false`: without the name behind a bare image id and the update flag (addresses only). */
 export async function listContainers(all = true, images = true): Promise<DockerContainer[]> {
 	return (
-		await engine.call(
+		await agent.call(
 			'docker.containers',
 			{ all, managed: false, ...(images ? {} : { images: false }) },
 			{ timeoutMs: 20_000 }
@@ -64,11 +60,11 @@ export async function listContainers(all = true, images = true): Promise<DockerC
 }
 
 export async function inspectContainer(id: string): Promise<ContainerDetail> {
-	return engine.call('docker.container.inspect', { id }, { timeoutMs: 20_000 });
+	return agent.call('docker.container.inspect', { id }, { timeoutMs: 20_000 });
 }
 
 export async function containerAction(id: string, action: ContainerAction): Promise<void> {
-	await engine.call(
+	await agent.call(
 		'docker.container.action',
 		{ id, action, timeoutSec: 10 },
 		{ timeoutMs: 180_000 }
@@ -79,7 +75,7 @@ export async function containerLogs(
 	id: string,
 	tail = 200
 ): Promise<{ stream: 'out' | 'err'; line: string }[]> {
-	const { lines } = await engine.call('docker.logs', { id, tail }, { timeoutMs: 60_000 });
+	const { lines } = await agent.call('docker.logs', { id, tail }, { timeoutMs: 60_000 });
 	return lines.map((l) => ({ ...l, line: stripVTControlCharacters(l.line) }));
 }
 
@@ -88,14 +84,6 @@ export function followContainerLogs(
 	onLine: (l: LogLine) => void,
 	onEnd?: (end: FollowEnd) => void
 ): () => void {
-	if (fake()) {
-		let n = 0;
-		const t = setInterval(
-			() => onLine({ stream: 'out', line: `tick ${++n}`, at: new Date().toISOString() }),
-			500
-		);
-		return () => clearInterval(t);
-	}
 	return followOp(
 		'docker.logs.follow',
 		{ id, tail: 50 },
@@ -115,7 +103,7 @@ export function followContainerLogs(
 
 /** Every running container's stats, from the engine. */
 async function readStats(): Promise<ContainerStats[]> {
-	return (await engine.call('docker.stats', {}, { timeoutMs: 30_000 })).stats;
+	return (await agent.call('docker.stats', {}, { timeoutMs: 30_000 })).stats;
 }
 
 /**
@@ -135,34 +123,34 @@ export async function containerStats(ids?: string[]): Promise<ContainerStats[]> 
 
 // ---- images / volumes / prune ------------------------------------------------------------------
 export async function listImages(): Promise<DockerImage[]> {
-	return (await engine.call('docker.images', {}, { timeoutMs: 30_000 })).images;
+	return (await agent.call('docker.images', {}, { timeoutMs: 30_000 })).images;
 }
 
 export async function listVolumes(): Promise<DockerVolume[]> {
-	return (await engine.call('docker.volumes', {}, { timeoutMs: 60_000 })).volumes;
+	return (await agent.call('docker.volumes', {}, { timeoutMs: 60_000 })).volumes;
 }
 
 export async function removeImage(id: string): Promise<void> {
-	await engine.call('docker.image.remove', { id }, { timeoutMs: 120_000 });
+	await agent.call('docker.image.remove', { id }, { timeoutMs: 120_000 });
 }
 
 export async function createVolume(name: string): Promise<void> {
-	await engine.call('docker.volume.create', { name }, { timeoutMs: 60_000 });
+	await agent.call('docker.volume.create', { name }, { timeoutMs: 60_000 });
 }
 
 export async function listNetworks(): Promise<DockerNetwork[]> {
-	return (await engine.call('docker.networks', { containers: true }, { timeoutMs: 60_000 }))
+	return (await agent.call('docker.networks', { containers: true }, { timeoutMs: 60_000 }))
 		.networks;
 }
 /** Only the network names (for pickers): no inspect per network. */
 export async function networkNames(): Promise<string[]> {
 	return (
-		await engine.call('docker.networks', { containers: false }, { timeoutMs: 60_000 })
+		await agent.call('docker.networks', { containers: false }, { timeoutMs: 60_000 })
 	).networks.map((n) => n.name);
 }
 
 export async function createNetwork(name: string, internal: boolean): Promise<void> {
-	await engine.call('docker.network.create', { name, internal }, { timeoutMs: 60_000 });
+	await agent.call('docker.network.create', { name, internal }, { timeoutMs: 60_000 });
 }
 
 export async function updateNetwork(
@@ -170,7 +158,7 @@ export async function updateNetwork(
 	internal: boolean,
 	newName: string = name
 ): Promise<void> {
-	await engine.call(
+	await agent.call(
 		'docker.network.update',
 		{ name, internal, ...(newName !== name ? { newName } : {}) },
 		{ timeoutMs: 60_000 }
@@ -182,7 +170,7 @@ export type ImageTag = OpResult<'docker.image.tags'>['tags'][number];
 
 /** Docker Hub tags of a repository, newest first; cached for ten minutes per repository. */
 const tagsCache = new Cached('docker.tags', ['docker'], 10 * 60_000, async (name: string) => {
-	return (await engine.call('docker.image.tags', { name, limit: 50 }, { timeoutMs: 30_000 })).tags;
+	return (await agent.call('docker.image.tags', { name, limit: 50 }, { timeoutMs: 30_000 })).tags;
 });
 export const listImageTags = (name: string): Promise<ImageTag[]> => tagsCache.get(name);
 
@@ -193,27 +181,27 @@ const configCache = new Cached(
 	['docker'],
 	30 * 60_000,
 	async (image: string) => {
-		return engine.call('docker.image.config', { image }, { timeoutMs: 45_000 });
+		return agent.call('docker.image.config', { image }, { timeoutMs: 45_000 });
 	}
 );
 export const imageConfig = (image: string): Promise<ImageConfig> => configCache.get(image);
 
 export async function searchImages(term: string): Promise<ImageHit[]> {
-	return (await engine.call('docker.image.search', { term, limit: 15 }, { timeoutMs: 30_000 }))
+	return (await agent.call('docker.image.search', { term, limit: 15 }, { timeoutMs: 30_000 }))
 		.images;
 }
 
 export async function removeNetwork(name: string): Promise<void> {
-	await engine.call('docker.network.remove', { name }, { timeoutMs: 60_000 });
+	await agent.call('docker.network.remove', { name }, { timeoutMs: 60_000 });
 }
 
 export async function removeVolume(name: string): Promise<void> {
-	await engine.call('docker.volume.remove', { name }, { timeoutMs: 120_000 });
+	await agent.call('docker.volume.remove', { name }, { timeoutMs: 120_000 });
 }
 
 /** Build cache no build is using: what cleaning it up would free. */
 export async function buildCacheUsage(): Promise<{ count: number; bytes: number }> {
-	return engine.call('docker.buildCache', {}, { timeoutMs: 130_000 });
+	return agent.call('docker.buildCache', {}, { timeoutMs: 130_000 });
 }
 
 /** `volumes`: the names of the ones to remove (`cleanableVolumes`), for `volumes` and `all`. */
@@ -232,7 +220,7 @@ export async function prune(
 			kept: parts.reduce((n, p) => n + p.kept, 0)
 		};
 	}
-	const r = await engine.call(
+	const r = await agent.call(
 		'docker.prune',
 		what === 'volumes' ? { what, names: volumes } : { what },
 		{ timeoutMs: 600_000 }
@@ -261,7 +249,7 @@ export const DOCKER_RECREATE_JOB = 'docker.recreate';
 export function placeContainer(
 	input: ContainerCreateInput,
 	start = true,
-	a: AgentLike = engine
+	a: AgentLike = agent
 ): Promise<{ id: string }> {
 	return a.call(
 		'docker.container.create',
@@ -289,10 +277,10 @@ export function createContainer(input: ContainerCreateInput): Job {
 	return startJob(
 		`${DOCKER_CREATE_JOB}:${input.name}`,
 		async (emit, signal) => {
-			await engine.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
+			await agent.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			emit(`Pulling ${input.image}`);
 			let last = '';
-			await engine.call(
+			await agent.call(
 				'docker.image.pull',
 				{ image: input.image },
 				{
@@ -347,20 +335,20 @@ export function recreateContainer(
 		`${DOCKER_RECREATE_JOB}:${current.name}`,
 		async (emit, signal) => {
 			emit(`Pulling ${input.image}`);
-			await engine.call(
+			await agent.call(
 				'docker.image.pull',
 				{ image: input.image },
 				{ timeoutMs: 30 * 60_000, signal }
 			);
 			// the image is here: from now on the container is being replaced
 			noStopFromHere(signal);
-			const { state, mounts } = await engine.call(
+			const { state, mounts } = await agent.call(
 				'docker.container.inspect',
 				{ id: current.id },
 				{ timeoutMs: 20_000 }
 			);
 			const r = await swapContainer(
-				engine,
+				agent,
 				{ name: current.name, state },
 				() =>
 					placeContainer({
@@ -382,7 +370,7 @@ export function pullImage(image: string): Job {
 		`${DOCKER_PULL_JOB}:${image}`,
 		async (emit, signal) => {
 			let last = '';
-			return engine.call(
+			return agent.call(
 				'docker.image.pull',
 				{ image },
 				{

@@ -1,9 +1,13 @@
 // In-memory restic for the E2E runs (ATC_E2E_FAKE_STATS=1): repositories that remember their password
 // and snapshots, instant jobs.
 import type { AgentLike } from '#lib/server/backup/backups.js';
+import { agent } from '#lib/server/agent/client.js';
 import { describeRepo } from '#lib/server/backup/backup-repos.js';
+import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import type { OpParams, OpResult, ResticRepo, ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 
 const fakeState = {
 	installed: false,
@@ -19,6 +23,8 @@ function openStore(repo: ResticRepo) {
 	if (store.password !== repo.password) throw new Error('wrong password or no key found');
 	return store;
 }
+/** The copy of the panel's database the last backup took: the only file it keeps. */
+let savedPanel: Buffer | null = null;
 export function fakeRestic(): typeof fakeState {
 	return fakeState;
 }
@@ -83,6 +89,8 @@ export const fakeAgent: AgentLike = {
 				return { ok: true, mount: null } as OpResult<typeof op>;
 			case 'restic.backup': {
 				const p = params as OpParams<'restic.backup'>;
+				if (p.paths.some((path) => PANEL_COPY().startsWith(`${path}/`)) && existsSync(PANEL_COPY()))
+					savedPanel = readFileSync(PANEL_COPY());
 				opts?.onEvent?.('progress', { percent: 50, filesDone: 600, bytesDone: 1, totalBytes: 2 });
 				const s = fakeSnapshot(
 					p.tags,
@@ -124,8 +132,6 @@ export const fakeAgent: AgentLike = {
 				} as OpResult<typeof op>;
 			case 'sqlite.copies':
 				return { files: [] } as OpResult<typeof op>;
-			case 'fs.du':
-				return { bytes: 3 * 1024 * 1024, files: 42 } as OpResult<typeof op>;
 			case 'restic.forget-snapshots': {
 				const { snapshots: ids, repo } = params as OpParams<'restic.forget-snapshots'>;
 				const store = openStore(repo);
@@ -150,10 +156,35 @@ export const fakeAgent: AgentLike = {
 				return { ok: true, errors: 0, suggestPrune: false, suggestRepairIndex: false } as OpResult<
 					typeof op
 				>;
-			case 'restic.restore':
+			case 'restic.restore': {
+				// one file stands for all that came out of the backup
+				const { target } = params as OpParams<'restic.restore'>;
+				await agent.call('fs.mkdir', { path: target });
+				await agent.call('fs.write', {
+					path: `${target}/restored.txt`,
+					content: 'x'.repeat(3072),
+					encoding: 'utf8',
+					mode: 0o600,
+					createOnly: false
+				});
 				return { ok: true, filesRestored: 1200, bytesRestored: 50_331_648 } as OpResult<typeof op>;
-			case 'restic.dump':
+			}
+			case 'restic.dump': {
+				const { path, outFile } = params as OpParams<'restic.dump'>;
+				if (path === PANEL_COPY()) {
+					if (!savedPanel) throw new AgentError('not_found', `${path} is not in the snapshot`);
+					// read by the panel itself: a file on the disk
+					writeFileSync(outFile, savedPanel);
+				} else
+					await agent.call('fs.write', {
+						path: outFile,
+						content: 'fake dump\n',
+						encoding: 'utf8',
+						mode: 0o600,
+						createOnly: false
+					});
 				return { ok: true, bytes: 3_145_728 } as OpResult<typeof op>;
+			}
 			case 'restic.stats':
 				return {
 					totalSize: 50_331_648,
@@ -163,11 +194,8 @@ export const fakeAgent: AgentLike = {
 				} as OpResult<typeof op>;
 			case 'restic.unlock':
 				return { ok: true } as OpResult<typeof op>;
-			// the folder of an opened backup, removed: the agent says how many entries went
-			case 'fs.delete':
-				return { ok: true, deleted: 1 } as OpResult<typeof op>;
 			default:
-				return { ok: true } as OpResult<typeof op>;
+				throw new AgentError('unknown_op', `no stand-in for ${op}`);
 		}
 	}
 };

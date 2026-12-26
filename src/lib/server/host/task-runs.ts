@@ -18,26 +18,7 @@ export type TaskRunRow = typeof taskRun.$inferSelect;
 export const RUNS_KEPT = 50;
 
 /** "Run now": the same unit the timer starts, so the run lands in the history the same way. */
-export async function startTask(row: TaskRow, db: Db = getDb()): Promise<void> {
-	if (fake()) {
-		const now = new Date().toISOString();
-		// E2E: a command that sleeps is still going when the page comes back
-		if (/\bsleep\b/.test(row.command)) return void activeTasks.add(row.id);
-		const failing = /\bexit [1-9]/.test(row.command);
-		recordRun(
-			row,
-			{
-				inv: crypto.randomUUID().replace(/-/g, ''),
-				startedAt: now,
-				finishedAt: now,
-				result: failing ? 'exit-code' : 'success',
-				code: failing ? 1 : 0
-			},
-			failing ? 'fake run failed' : 'fake run output',
-			db
-		);
-		return;
-	}
+export async function startTask(row: TaskRow): Promise<void> {
 	await agent.call('tasks.start', { id: row.id });
 	activeTasks.add(row.id);
 }
@@ -48,13 +29,6 @@ export const taskRunning = (id: string): boolean => activeTasks.has(id);
 
 /** Ends the run that is going; the task stays as it is and runs again at its next time. */
 export async function stopTask(row: TaskRow, db: Db = getDb()): Promise<void> {
-	if (fake()) {
-		if (!activeTasks.delete(row.id)) return;
-		const now = new Date().toISOString();
-		const inv = crypto.randomUUID().replace(/-/g, '');
-		const r = { inv, startedAt: now, finishedAt: now, result: 'signal', code: null };
-		return recordRun(row, r, 'fake run stopped', db);
-	}
 	await agent.call('tasks.stop', { id: row.id }, { timeoutMs: 130_000 });
 	activeTasks.delete(row.id);
 	await collectRuns(db).catch(() => 0);
@@ -202,7 +176,6 @@ export async function waitForRun(
 }
 
 async function collectNow(db: Db): Promise<number> {
-	if (fake()) return 0;
 	const rows = listTasks(db);
 	if (rows.length === 0) return 0;
 	const byId = new Map(rows.map((t) => [t.id, t]));

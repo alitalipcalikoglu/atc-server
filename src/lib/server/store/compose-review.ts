@@ -7,7 +7,6 @@
 // true}` nor a setting that came through an anchor (audit 2026-12-23).
 import { createHash } from 'node:crypto';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { fake } from '#lib/server/fake.js';
 import { composeDangers, composeOutside, isRootCap } from '#lib/shared/compose-risk.js';
 import { parseCompose } from '#lib/shared/compose-raw.js';
 import type { ComposeFinding } from '#lib/store.js';
@@ -203,7 +202,6 @@ export async function learnReview(
 	const key = hashOf(compose);
 	const known = reviews.get(key);
 	if (known) return known;
-	if (fake() && via === agent) return reviewText(compose);
 	const r = await via.call('docker.compose.review', { yaml: compose, env }, { timeoutMs: 90_000 });
 	let found: ComposeFinding[];
 	if (r.resolved !== null) found = findingsOf(JSON.parse(r.resolved), r.dir);

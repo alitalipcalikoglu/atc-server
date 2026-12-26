@@ -91,7 +91,7 @@
 			description={proxies.ca
 				? m.sites_proxy_ca_on({
 						subject: proxies.ca.subject,
-						date: formatDate(proxies.ca.notAfter.slice(0, 10))
+						date: formatDate(proxies.ca.notAfter)
 					})
 				: proxies.caUnusable
 					? m.sites_proxy_ca_unusable()

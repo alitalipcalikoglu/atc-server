@@ -88,7 +88,6 @@ export const configDir = (): string => `${STACKS_DIR()}/${MAIL_STACK}/config`;
 /** Writes the files the mail server reads; it takes them up by itself within seconds. */
 export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const rows = await mailRows(db);
-	if (fake()) return;
 	const dir = configDir();
 	// `x` for everyone: the services of the container reach their own files through them
 	for (const d of ['', '/rspamd', '/rspamd/dkim', '/rspamd/override.d'])
@@ -110,7 +109,6 @@ export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): 
  * a restore that began meanwhile had its files and its setting changed by it (review 2026-12-26).
  */
 export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
-	if (fake()) return;
 	let otherPolicy = false;
 	await inMailTurnOrNot(async () => {
 		const s = getMail(db);
@@ -138,7 +136,7 @@ async function start(row: StackRow, emit: (l: string) => void, db: Db, via: Agen
 	// a name whose certificate cannot be had must not keep the mail server from starting
 	await tellCaddy(db);
 	await syncMailCert(db, via);
-	const until = Date.now() + (fake() ? 0 : certWait.ms);
+	const until = Date.now() + certWait.ms;
 	while (getMail(db)?.cert?.source === 'self' && Date.now() < until) {
 		await sleep(certWait.everyMs);
 		await syncMailCert(db, via);

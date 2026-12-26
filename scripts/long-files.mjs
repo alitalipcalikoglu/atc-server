@@ -18,7 +18,6 @@ export const LONG_FILES = {
 	'scripts/os-test/features.mjs': 'one scenario, played in order',
 	'scripts/os-test/memory.mjs': 'one scenario, played in order',
 	'scripts/soak.mjs': 'one run: the load and what is measured under it',
-	'src/lib/server/apps/app-actions.ts': 'the actions of one page, short and apart from each other',
 	'src/lib/server/apps/apps.ts': 'the applications: what one is, and making, changing, removing it',
 	'src/lib/server/backup/backup-actions.ts': 'the actions of one page, apart from each other',
 	'src/lib/server/backup/backup-view.ts': 'what one page shows, a short part for each card',

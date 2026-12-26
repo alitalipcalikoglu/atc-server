@@ -5,7 +5,8 @@ import {
 	formatPercent,
 	formatRate,
 	formatTime,
-	formatZonedDateTime
+	formatZonedDateTime,
+	formatDate
 } from './format.js';
 
 describe('formatBytes', () => {
@@ -65,5 +66,14 @@ describe('formatZonedDateTime', () => {
 		expect(formatZonedDateTime('2026-12-15T11:29:05.000Z', 'Mars/Olympus')).toBe(
 			'2026-12-15 11:29:05 UTC'
 		);
+	});
+});
+
+// The Server tab of the mail gave the whole time of its certificate: "Invalid time value", and the
+// page did not open once the certificate was an authority's
+describe('formatDate', () => {
+	it('takes a day and a whole time alike', () => {
+		expect(formatDate('2027-02-24T23:43:46.542Z')).toBe(formatDate('2027-02-24'));
+		expect(formatDate('2027-02-24')).toContain('2027');
 	});
 });

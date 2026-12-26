@@ -1,55 +1,25 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
-// agent keeps under /opt/atc-server/runtimes. Under ATC_E2E_FAKE_STATS=1 everything is an
-// in-memory fake so the UI can be exercised without pm2.
+// agent keeps under /opt/atc-server/runtimes.
 import { appOfProcess, ownsProcess, pm2Name } from '#lib/server/apps/app-names.js';
 import { changeProcess, inAppTurn, PM2_OPS } from '#lib/server/apps/app-turn.js';
 import { stripVTControlCharacters } from 'node:util';
 import { errMessage } from '#lib/server/platform/error-text.js';
-import { fake } from '#lib/server/fake.js';
-import { APPS_DIR } from '#lib/shared/paths.js';
 import type { ProcessSummary } from '#lib/apps.js';
-import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
-import { appEnv, type AppRow } from '#lib/server/apps/apps.js';
+import { type AppRow } from '#lib/server/apps/apps.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
-import { pickNodeRelease, type NodeRelease } from '#lib/shared/node-range.js';
 
 export type AppProcess = OpResult<'pm2.describe'>['processes'][number];
 export type AppAction = 'restart' | 'reload' | 'stop' | 'delete';
 export type LogLine = { stream: 'out' | 'err' | 'event'; line: string; at: string };
 export type Runtime = OpResult<'runtime.list'>['runtimes'][number];
 export const RUNTIME_INSTALL_JOB = 'runtime.install';
-
-// ---- fake state --------------------------------------------------------------------------------
-const fakeProcesses = new Map<string, AppProcess>();
-// what nodejs.org lists, pre-release and lines past their end included
-const FAKE_DIST: NodeRelease[] = [
-	{ version: 'v27.0.0-alpha.0.4.0', lts: false, date: new Date().toISOString() },
-	{ version: 'v26.15.0', lts: false, date: new Date().toISOString() },
-	// v16.11.0 … v25.11.0: even lines are LTS; 22 and up still get releases
-	...Array.from({ length: 10 }, (_, i): NodeRelease => {
-		const major = 25 - i;
-		return {
-			version: `v${major}.11.0`,
-			lts: major % 2 === 0 ? `lts-${major}` : false,
-			date: major >= 22 ? new Date().toISOString() : '2025-03-01'
-		};
-	})
-];
-
-const fakeRuntimes: Runtime[] = [
-	{
-		version: 'v26.15.0',
-		path: '/opt/atc-server/runtimes/v26.15.0',
-		bin: '/opt/atc-server/runtimes/v26.15.0/bin/node'
-	}
-];
 
 /** The fields the UI shows, as plain data for page loads. */
 export const summarizeProcess = (p: AppProcess): ProcessSummary => ({
@@ -63,37 +33,6 @@ export const summarizeProcess = (p: AppProcess): ProcessSummary => ({
 	instances: p.instances,
 	interpreter: p.interpreter
 });
-
-export function fakeProcessFor(name: string, status = 'online'): AppProcess {
-	return {
-		name,
-		pmId: 0,
-		pid: status === 'online' ? 4242 : null,
-		status,
-		restarts: 1,
-		unstableRestarts: 0,
-		uptimeMs: status === 'online' ? 3_600_000 : null,
-		cpuPct: 0.4,
-		memoryBytes: 61_000_000,
-		execMode: 'fork',
-		instances: 1,
-		cwd: `${APPS_DIR}/${name.replace(/^app-/, '')}/current`,
-		script: 'server.js',
-		user: name,
-		interpreter: fakeRuntimes[0].bin,
-		outLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/out.log`,
-		errLog: `${APPS_DIR}/${name.replace(/^app-/, '')}/logs/err.log`,
-		version: '1.0.0'
-	};
-}
-
-/** Test seam: the E2E fake marks an app as started (what a deploy would do). */
-export function fakeSetProcess(name: string, status: string | null): void {
-	if (status === null) fakeProcesses.delete(name);
-	else fakeProcesses.set(name, fakeProcessFor(name, status));
-}
-export const fakeProcessNames = (id: string): string[] =>
-	[...fakeProcesses.keys()].filter((n) => ownsProcess(id, n));
 
 // ---- process -----------------------------------------------------------------------------------
 /** Worst status first: one errored worker makes the app errored, one stopped one makes it stopped. */
@@ -145,11 +84,7 @@ agentHooks.done.push((op) => {
 	if ((PM2_OPS[op as keyof typeof PM2_OPS] ?? 'reads') !== 'reads') pm2List.invalidate();
 });
 
-// the E2E fake changes in memory and costs nothing to read: never cached
-const allProcesses = (): Promise<AppProcess[]> =>
-	fake()
-		? Promise.resolve(standsFor('pm2.list', { processes: [...fakeProcesses.values()] }).processes)
-		: pm2List.get();
+const allProcesses = (): Promise<AppProcess[]> => pm2List.get();
 
 /** Every pm2 process of the app (one, or one per ecosystem entry), entry names first. */
 export async function appProcessList(row: Pick<AppRow, 'id'>): Promise<AppProcess[]> {
@@ -193,19 +128,6 @@ export async function appRuntimeEnv(row: AppRow): Promise<RuntimeEnv[]> {
 		[...new Map(env.map((e) => [e.slice(0, e.indexOf('=')), e] as const).reverse()).values()].sort(
 			(a, b) => a.localeCompare(b)
 		);
-	if (fake())
-		return running.map((p) => ({
-			process: p.name,
-			entry: entryName(row.id, p.name),
-			pid: p.pid ?? 0,
-			env: sorted([
-				'NODE_ENV=production',
-				`PORT=${row.port}`,
-				'PATH=/usr/local/bin:/usr/bin:/bin',
-				'pm_id=0',
-				...Object.entries(appEnv(row)).map(([k, v]) => `${k}=${v}`)
-			])
-		}));
 	const out: RuntimeEnv[] = [];
 	for (const name of [...new Set(running.map((p) => p.name))]) {
 		const r = await agent.call('pm2.env', { name }, { timeoutMs: 15_000 });
@@ -222,13 +144,6 @@ export const appAction = (row: Pick<AppRow, 'id'>, action: AppAction): Promise<v
 async function actNow(row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> {
 	const names = (await appProcessList(row)).map((p) => p.name);
 	if (names.length === 0) names.push(pm2Name(row.id));
-	if (fake()) {
-		for (const name of names) {
-			if (action === 'delete') fakeProcesses.delete(name);
-			else fakeSetProcess(name, action === 'stop' ? 'stopped' : 'online');
-		}
-		return;
-	}
 	for (const name of names) await changeProcess(agent, 'pm2.action', { name, action });
 	// the saved list is what pm2 brings back after a reboot: a removed process must leave it too
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
@@ -252,11 +167,6 @@ export async function appLogs(
 ): Promise<{ out: string[]; err: string[] }> {
 	const names = [...new Set((processes ?? (await appProcessList(row))).map((p) => p.name))];
 	if (names.length === 0) names.push(pm2Name(row.id));
-	if (fake())
-		return {
-			out: names.flatMap((n) => [`${n} listening on port 4000`, 'GET / 200 3ms']),
-			err: names.some((n) => fakeProcesses.get(n)?.status === 'errored') ? ['Error: boom'] : []
-		};
 	// colours meant for a terminal would be read as text
 	const read = async (name: string) => {
 		const r = await agent.call('pm2.logs', { name, lines }, { timeoutMs: 15_000 });
@@ -288,14 +198,6 @@ export function followAppLogs(
 	onEnd?: (end: FollowEnd) => void
 ): () => void {
 	const name = pm2Name(row.id);
-	if (fake()) {
-		let n = 0;
-		const t = setInterval(() => {
-			n++;
-			onLine({ stream: 'out', line: `tick ${n}`, at: new Date().toISOString() });
-		}, 500);
-		return () => clearInterval(t);
-	}
 	return followOp(
 		'pm2.follow',
 		{ name },
@@ -316,7 +218,6 @@ export function followAppLogs(
 }
 
 export async function flushAppLogs(row: Pick<AppRow, 'id'>): Promise<void> {
-	if (fake()) return;
 	for (const p of await appProcessList(row))
 		await agent.call('pm2.flush', { name: p.name }, { timeoutMs: 15_000 });
 }
@@ -368,14 +269,12 @@ const newerThan = (a: string, b: string): boolean => {
 export const newerRuntimes = (db: Db = getDb()): Record<string, string> =>
 	getSetting('runtime_newer', db) ?? {};
 export async function listRuntimes(): Promise<Runtime[]> {
-	if (fake()) return standsFor('runtime.list', { runtimes: [...fakeRuntimes] }).runtimes;
 	return (await agent.call('runtime.list', {}, { timeoutMs: 15_000 })).runtimes;
 }
 
 export async function resolveRuntime(
 	range: string
 ): Promise<{ version: string | null; lts: string | null }> {
-	if (fake()) return standsFor('runtime.resolve', pickNodeRelease(FAKE_DIST, range));
 	return agent.call('runtime.resolve', { range }, { timeoutMs: 30_000 });
 }
 
@@ -384,17 +283,6 @@ export function installRuntime(version: string): Job {
 	return startJob(
 		RUNTIME_INSTALL_JOB,
 		async (emit) => {
-			if (fake()) {
-				emit(`downloading ${version}`);
-				if (!fakeRuntimes.some((r) => r.version === version))
-					fakeRuntimes.push({
-						version,
-						path: `/opt/atc-server/runtimes/${version}`,
-						bin: `/opt/atc-server/runtimes/${version}/bin/node`
-					});
-				emit('verified sha256');
-				return { ok: true, version };
-			}
 			const r = await agent.call(
 				'runtime.install',
 				{ version },
@@ -417,10 +305,5 @@ export function installRuntime(version: string): Job {
 }
 
 export async function removeRuntime(version: string): Promise<void> {
-	if (fake()) {
-		const i = fakeRuntimes.findIndex((r) => r.version === version);
-		if (i >= 0) fakeRuntimes.splice(i, 1);
-		return;
-	}
 	await agent.call('runtime.remove', { version }, { timeoutMs: 60_000 });
 }

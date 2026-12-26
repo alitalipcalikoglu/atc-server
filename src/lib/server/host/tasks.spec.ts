@@ -14,22 +14,46 @@ const state = vi.hoisted(() => ({
 		startedAt: string;
 		finishedAt: string;
 		result: string;
-		code: number;
+		code: number | null;
 	}[],
 	agentCursors: Object.fromEntries<{ file: string; offset: number }>([]),
 	sentCursors: [] as Record<string, unknown>[],
 	/** Set: the agent does not give the output of a run. */
-	outputError: null as string | null
+	outputError: null as string | null,
+	/** The task whose run is going. */
+	going: null as string | null,
+	/** A run of the task ends now. */
+	ended(id: string, result: string, code: number | null): void {
+		const at = new Date().toISOString();
+		state.agentRuns.push({
+			id,
+			inv: `inv-${state.agentRuns.length}`,
+			startedAt: at,
+			finishedAt: at,
+			result,
+			code
+		});
+	}
 }));
 vi.mock('#lib/server/agent/client.js', () => ({
 	agent: {
-		call: (op: string, params: { cursors?: Record<string, unknown> }) => {
+		call: (op: string, params: { id?: string; cursors?: Record<string, unknown> }) => {
+			if (op === 'tasks.start') return Promise.resolve({});
+			if (op === 'tasks.stop') {
+				state.going = null;
+				state.ended(params.id!, 'signal', null);
+				return Promise.resolve({});
+			}
 			if (op !== 'tasks.runs')
 				return state.outputError
 					? Promise.reject(new Error(state.outputError))
 					: Promise.resolve({ output: 'said hello' });
 			state.sentCursors.push(params.cursors ?? {});
-			return Promise.resolve({ runs: state.agentRuns, cursors: state.agentCursors });
+			return Promise.resolve({
+				runs: state.agentRuns,
+				cursors: state.agentCursors,
+				active: state.going ? [state.going] : []
+			});
 		}
 	}
 }));
@@ -81,8 +105,8 @@ const input = {
 
 beforeEach(() => {
 	state.db = testDb();
+	Object.assign(state, { agentRuns: [], agentCursors: {}, going: null });
 	for (const l of [state.fired, state.resolved, state.notified]) l.length = 0;
-	process.env.ATC_E2E_FAKE_STATS = '1';
 });
 
 /** The tool of systemd: not there on a Mac or in a small container. */
@@ -138,32 +162,39 @@ describe('a crontab line moved to the panel', () => {
 	});
 });
 
+/** "Run now" of a task that ends at once: `exit N` in its command is its code. */
+async function ranOnce(t: Awaited<ReturnType<typeof createTask>>): Promise<void> {
+	await startTask(t);
+	const code = Number(/exit (\d+)/.exec(t.command)?.[1] ?? 0);
+	state.ended(t.id, code ? 'exit-code' : 'success', code);
+	await collectRuns();
+}
+
 describe('task runs', () => {
 	it('keeps the last runs and tells about failures until one succeeds', async () => {
 		const ok = createTask(input);
-		for (let i = 0; i < RUNS_KEPT + 5; i++) await startTask(ok);
+		for (let i = 0; i < RUNS_KEPT + 5; i++) await ranOnce(ok);
 		expect(taskRuns(ok.id)).toHaveLength(RUNS_KEPT);
 		expect(state.resolved).toContain(`task.failed ${ok.id}`);
 
 		const bad = createTask({ ...input, name: 'Broken', command: 'exit 3' });
-		await startTask(bad);
+		await ranOnce(bad);
 		expect(state.fired).toEqual([`task.failed ${bad.id}`]);
-		expect(taskRuns(bad.id)[0]).toMatchObject({ ok: false, result: 'exit-code', code: 1 });
+		expect(taskRuns(bad.id)[0]).toMatchObject({ ok: false, result: 'exit-code', code: 3 });
 	});
 
 	it('announces every run only when asked', async () => {
 		const loud = createTask({ ...input, name: 'Loud', notify: 'always' });
-		await startTask(loud);
+		await ranOnce(loud);
 		expect(state.notified).toEqual([`task.done ${loud.id}`]);
 		const quiet = createTask({ ...input, name: 'Quiet', notify: 'never', command: 'exit 2' });
-		await startTask(quiet);
+		await ranOnce(quiet);
 		expect(state.fired).toEqual([]);
 	});
 
 	// regression (user report): the agent's log keeps more runs than the history; a run the history
 	// had already let go was taken again as new, and announced again, every minute
 	it('never takes again a run it recorded, even after the history let it go', async () => {
-		process.env.ATC_E2E_FAKE_STATS = '0';
 		const loud = createTask({ ...input, name: 'Loud', notify: 'always' });
 		const run = (i: number) => {
 			const at = new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString();
@@ -193,7 +224,6 @@ describe('task runs', () => {
 	// audit 2026-12-23: one failed read stored the run for good with no output; the run was never
 	// looked at again and its failure was announced without a reason
 	it('does not record a run whose output did not come, and reads it again at the next look', async () => {
-		process.env.ATC_E2E_FAKE_STATS = '0';
 		const t = createTask({ ...input, name: 'Output' });
 		const at = '2026-12-02T00:00:00.000Z';
 		state.agentRuns = [
@@ -212,7 +242,6 @@ describe('task runs', () => {
 	});
 
 	it('records the run with the reason once its output failed to come three times', async () => {
-		process.env.ATC_E2E_FAKE_STATS = '0';
 		const t = createTask({ ...input, name: 'Lost output' });
 		const at = '2026-12-03T00:00:00.000Z';
 		state.agentRuns = [
@@ -230,7 +259,6 @@ describe('task runs', () => {
 	});
 
 	it('asks the agent only for what its run logs gained since the last look', async () => {
-		process.env.ATC_E2E_FAKE_STATS = '0';
 		const t = createTask({ ...input, name: 'Cursor' });
 		state.agentRuns = [];
 		state.sentCursors = [];
@@ -244,7 +272,6 @@ describe('task runs', () => {
 	// regression (user report): "run now" said the task ran, but its run reached the history only at
 	// the next minute's look
 	it('waits for the run a "run now" started and finds it at once when it ends', async () => {
-		process.env.ATC_E2E_FAKE_STATS = '0';
 		const t = createTask({ ...input, name: 'Quick' });
 		state.agentRuns = [];
 		state.agentCursors = {};
@@ -285,8 +312,8 @@ describe('task list', () => {
 		const { lastRuns } = await import('./task-runs.js');
 		const a = createTask(input);
 		const b = createTask({ ...input, name: 'Other', command: 'exit 4' });
-		for (let i = 0; i < 5; i++) await startTask(a);
-		await startTask(b);
+		for (let i = 0; i < 5; i++) await ranOnce(a);
+		await ranOnce(b);
 		const last = lastRuns();
 		expect([...last.keys()].sort()).toEqual([a.id, b.id].sort());
 		expect(last.get(b.id)).toMatchObject({ ok: false, result: 'exit-code' });
@@ -343,7 +370,6 @@ describe('what the agent is given to write', () => {
 
 	// audit 2026-12-23: a saved variable reached the tasks of the app only when some task was saved
 	it('writes the tasks again when the app they belong to changed, and only then', async () => {
-		delete process.env.ATC_E2E_FAKE_STATS;
 		const calls: Sent[] = [];
 		const { agent } = await import('#lib/server/agent/client.js');
 		const before = agent.call.bind(agent);
@@ -411,6 +437,7 @@ describe('tasks too many for one call', () => {
 describe('a run that is going, and a run that left no record', () => {
 	it('ends a run and writes how it ended', async () => {
 		const t = createTask({ ...input, command: 'sleep 600' });
+		state.going = t.id;
 		await startTask(t);
 		expect(taskRunning(t.id)).toBe(true);
 		expect(taskRuns(t.id)).toHaveLength(0);
@@ -448,7 +475,7 @@ describe('a run that is going, and a run that left no record', () => {
 
 	it('does not report a time whose run is in the history', async () => {
 		const t = createTask(input);
-		await startTask(t);
+		await ranOnce(t);
 		const run = taskRuns(t.id)[0];
 		const now = Date.parse(run.startedAt!) + 10 * 60_000;
 		expect(unrecorded(t, run.startedAt!, false, state.db!, now)).toBe(false);

@@ -1,7 +1,6 @@
 // The panel's own footprint on the server (home page card): CPU and memory of the panel, agent and
 // Caddy units from their cgroups, and the disk the installation, its data and logs take. The disk
 // part walks /opt/atc-server, so the answer is cached; the unit part is cheap and refreshed with it.
-import { fake } from '#lib/server/fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentReady } from '#lib/server/host/monitor.js';
 import { config } from '#lib/server/config.js';
@@ -50,16 +49,6 @@ function shape(r: OpResult<'system.selfUsage'>, at: Date): Omit<SelfUsage, 'disk
 
 /** Null when the agent is down (the card is then left out). */
 export async function selfUsage(now = new Date()): Promise<SelfUsage | null> {
-	if (fake())
-		return {
-			at: now.toISOString(),
-			units: {
-				'atc-panel.service': { running: true, memoryBytes: 62 * 1024 * 1024, cpuPct: 0.4 },
-				'atc-agent.service': { running: true, memoryBytes: 58 * 1024 * 1024, cpuPct: 0.1 },
-				'caddy.service': { running: true, memoryBytes: 24 * 1024 * 1024, cpuPct: 0 }
-			},
-			disk: { install: 1_622_052_744, data: 5_816_897, logs: 82_881 }
-		};
 	if (!agentReady()) return null;
 	try {
 		// units are live (cheap cgroup reads); the disk walk comes from the cache

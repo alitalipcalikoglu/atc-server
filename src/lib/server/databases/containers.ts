@@ -20,9 +20,7 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { swapContainer } from '#lib/server/docker/container-swap.js';
-import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker/docker-fake.js';
 import { listContainers } from '#lib/server/docker/docker.js';
-import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { follow, type Job, settled } from '#lib/server/platform/jobs.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -152,20 +150,6 @@ export function provisionDatabase(
 					.set({ made: true })
 					.where(eq(database.id, row.id))
 					.run();
-			if (fake()) {
-				emit(`pulling ${row.image}`);
-				emit(`created ${row.containerName}`);
-				fakeAddManaged({
-					name: row.containerName,
-					image: row.image,
-					volume: row.volume,
-					port: row.port,
-					containerPort: ENGINES[row.engine].port,
-					labels: { 'atc.database': row.id, 'atc.engine': row.engine }
-				});
-				setUp();
-				return { ok: true };
-			}
 			if (!row.made) await refuseForeignVolume(a, row);
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			if (!deps.pulled) await pullWithProgress(a, row.image, emit);
@@ -210,7 +194,6 @@ export async function databaseBack(
 	aside: string | undefined,
 	deps: { agent?: AgentLike; db?: Db; waitMs?: number; emit?: (line: string) => void } = {}
 ): Promise<void> {
-	if (fake()) return;
 	const a = deps.agent ?? agent;
 	const emit = deps.emit ?? (() => undefined);
 	const row = getDatabase(id, deps.db ?? getDb());
@@ -295,7 +278,6 @@ export async function withDataVolume(
 	a: AgentLike = agent,
 	db: Db = getDb()
 ): Promise<DatabaseRow> {
-	if (fake()) return row;
 	const current = await containerNamed(a, row.containerName);
 	if (!current) return row;
 	const volume = dataVolume(current.mounts, dataPathOf(row.engine, current.imageEnv));
@@ -337,18 +319,6 @@ export async function recreateContainer(
 	opts: { appendonly?: boolean; volume?: string; newImage?: boolean } = {}
 ): Promise<string> {
 	emit(`== recreating ${row.containerName}`);
-	if (fake()) {
-		fakeRemoveManaged(row.containerName, null);
-		fakeAddManaged({
-			name: next.containerName,
-			image: next.image,
-			volume: next.volume,
-			port: next.port,
-			containerPort: ENGINES[next.engine].port,
-			labels: { 'atc.database': next.id, 'atc.engine': next.engine }
-		});
-		return row.volume;
-	}
 	const current = await a.call(
 		'docker.container.inspect',
 		{ id: row.containerName },
@@ -414,7 +384,7 @@ export function rebuildDatabase(
 			const all = await (deps.containers ?? listContainers)(true);
 			if (all.some((c) => c.name === row.containerName)) throw new Error(m.db_error_not_lost());
 			// never set up (its image did not come): there is no data to look for, it is tried again
-			if (fake() || !row.made) {
+			if (!row.made) {
 				await follow(provisionDatabase(row, deps), emit);
 				return { ok: true };
 			}
@@ -448,7 +418,6 @@ export async function answers(
 	a: AgentLike = agent,
 	waitMs = 1000
 ): Promise<boolean> {
-	if (fake()) return true;
 	for (let i = 0; i < HEALTH_TRIES; i++) {
 		const { health } = await a.call(
 			'docker.container.inspect',
@@ -477,8 +446,7 @@ export function upgradeDatabase(
 		'alone',
 		updateJobKind(row.id),
 		async (emit) => {
-			if (fake()) emit(`pulling ${row.image}`);
-			else await pullWithProgress(a, row.image, emit);
+			await pullWithProgress(a, row.image, emit);
 			const current = await own();
 			if (!current) throw new Error(`${row.containerName} not found`);
 			if (!current.imageUpdate) {
@@ -497,7 +465,6 @@ export function upgradeDatabase(
 			await recreateContainer(deps.db ?? getDb(), a, row, row, secretsOf(row), emit, {
 				newImage: true
 			});
-			if (fake()) return { ok: true, changed: true };
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
 				throw new Error(`the new version does not answer; the dump taken before it: ${path}`);
@@ -521,27 +488,22 @@ export async function destroyDatabase(
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
-	if (fake()) fakeRemoveManaged(row.containerName, opts.removeVolume ? row.volume : null);
-	else {
-		// asked before the container goes: afterwards nothing says where its data was
-		const failed = (e: unknown): void => {
-			if (opts.forget || (e instanceof AgentError && e.code === 'not_found')) return;
-			throw new Error(m.db_error_delete({ why: errMessage(e) }), { cause: e });
-		};
-		if (opts.removeVolume)
-			row = await withDataVolume(row, a, db).catch((e: unknown) => (failed(e), row));
-		await a
-			.call(
-				'docker.container.action',
-				{ id: row.containerName, action: 'remove', timeoutSec: 10 },
-				{ timeoutMs: 120_000 }
-			)
-			.catch(failed);
-		if (opts.removeVolume)
-			await a
-				.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 })
-				.catch(failed);
-	}
+	// asked before the container goes: afterwards nothing says where its data was
+	const failed = (e: unknown): void => {
+		if (opts.forget || (e instanceof AgentError && e.code === 'not_found')) return;
+		throw new Error(m.db_error_delete({ why: errMessage(e) }), { cause: e });
+	};
+	if (opts.removeVolume)
+		row = await withDataVolume(row, a, db).catch((e: unknown) => (failed(e), row));
+	await a
+		.call(
+			'docker.container.action',
+			{ id: row.containerName, action: 'remove', timeoutSec: 10 },
+			{ timeoutMs: 120_000 }
+		)
+		.catch(failed);
+	if (opts.removeVolume)
+		await a.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 }).catch(failed);
 	if (opts.dumps) for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
 	deleteDatabaseRow(row.id, db);
 }

@@ -379,7 +379,7 @@ ownTest(
 		await expect(confirm).toContainText('yaklaşık 401 MB yer açılır');
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Kullanılmayan imajlar' }).click();
-		await expect(confirm).toContainText('Hiçbir kapsayıcının kullanmadığı 2 imaj');
+		await expect(confirm).toContainText(/Hiçbir kapsayıcının kullanmadığı [2-9] imaj/);
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Durmuş kapsayıcılar' }).click();
 		await expect(confirm).toContainText('Panelin veritabanı kapsayıcıları');

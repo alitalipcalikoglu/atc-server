@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.19] - 2026-12-27
+
+### Değişenler
+
+- **Testler.** Tarayıcı testleri artık panelin kendi kodunu çalıştırıyor; yalnızca ajanın yanıtları taklit ediliyor. Eskiden Docker yığınları, veritabanları, posta, görevler ve dağıtımın bazı adımları testlerde atlanıyordu.
+
+### Düzeltilenler
+
+- **Posta › Sunucu sekmesi**, posta sunucusuna gerçek (Let's Encrypt gibi bir otoriteden) sertifika geldikten sonra açılmıyor, hata veriyordu. Artık açılıyor ve sertifikanın bitiş gününü gösteriyor.
+
 ## [1.68.18] - 2026-12-27
 
 ### Değişenler

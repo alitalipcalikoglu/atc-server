@@ -16,7 +16,6 @@ import { agentOf, RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
 import type { BackupRunRow } from '#lib/server/backup/backups.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -132,7 +131,7 @@ export async function sweepRestoreFolders(
 ): Promise<{ removed: string[]; adopted: string[] }> {
 	const { db, a, now } = depsOf(deps);
 	const out = { removed: [] as string[], adopted: [] as string[] };
-	if (fake() || runningJob('backup.restore')) return out;
+	if (runningJob('backup.restore')) return out;
 	const listed = await a.call('fs.list', { path: RESTORE_DIR(), hidden: true }).catch(() => null);
 	const known = new Set(listRestores(db).map((r) => r.log.split('\n')[0]));
 	for (const e of listed?.entries ?? []) {

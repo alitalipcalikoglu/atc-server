@@ -6,7 +6,6 @@ import { engineOf } from '#lib/server/databases/engines/index.js';
 import { ENGINES } from '#lib/databases.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
-import { fake } from '#lib/server/fake.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
 /** How an app reaches the database, from another container and from the server itself. */
@@ -57,7 +56,6 @@ export async function testConnection(
 	row: DatabaseRow,
 	a: AgentLike = agent
 ): Promise<ConnectionTest> {
-	if (fake()) return { login: true, hostPort: row.port === null ? null : true, detail: null };
 	const { cmd, env } = engineOf(row).signIn(row, secretsOf(row));
 	const lines: string[] = [];
 	const [r, hostPort] = await Promise.all([

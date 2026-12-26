@@ -1,7 +1,6 @@
 // Reads a repository before an app is made of it: a shallow clone into a throw-away directory, as
 // a user of its own (never root or the panel's, never inside an app's directory), that sends back the file
 // list and the files `PROFILE_FILES` names. Nothing is written to the repository.
-import { fake } from '#lib/server/fake.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { GIT_USER } from '#lib/shared/agent/ops.js';
 import type { GitAccess } from '#lib/server/git/git-access.js';
@@ -40,27 +39,6 @@ export function parseProbe(out: string): { list: string[]; files: Record<string,
 	return { list, files };
 }
 
-/** E2E: a repository that asks for Node 22, three variables and an uploads folder. */
-function fakeProbe(url: string, rootDir = ''): ProbeResult {
-	if (url.includes('unreachable')) return { ok: false, reason: 'unreachable' };
-	// E2E: `monorepo` in the address has its projects in folders
-	if (url.includes('monorepo') && !rootDir)
-		return {
-			ok: true,
-			profile: profileRepo(['apps/api/package.json', 'apps/web/package.json'], {})
-		};
-	return {
-		ok: true,
-		profile: profileRepo(['package-lock.json', 'public/uploads/.gitkeep'], {
-			'package.json': '{"scripts":{"start":"node server.js"}}',
-			// E2E: `node-<major>` in the address asks for that version (one the server lacks)
-			'.nvmrc': `${/node-(\d+)/.exec(url)?.[1] ?? '22'}\n`,
-			'.env.example':
-				'DATABASE_URL=file:./data/app.db\nSESSION_SECRET=\nMAIL_FROM=noreply@example.com\n'
-		})
-	};
-}
-
 export type ProbeResult =
 	{ ok: true; profile: RepoProfile } | { ok: false; reason: 'needs_key' | 'unreachable' };
 
@@ -75,7 +53,6 @@ export async function probeRepo(
 ): Promise<ProbeResult> {
 	const url = access?.url ?? source.url;
 	if (!/^https?:\/\//.test(url)) return { ok: false, reason: 'needs_key' };
-	if (fake()) return fakeProbe(url, source.rootDir);
 	let out = '';
 	const r = await agent
 		.call(

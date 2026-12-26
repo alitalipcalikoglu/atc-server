@@ -1,15 +1,13 @@
 // One entry point for monitoring data used by the pages and endpoints: the real sampler and agent,
-// or (only when ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic fakes.
+// or made-up measurements in the browser tests, where nothing samples the server.
 import { fake } from '#lib/server/fake.js';
 import { statfs } from 'node:fs/promises';
-import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { history, isAgentUp, latest, subscribe } from '#lib/server/host/metrics.js';
 import {
 	FAKE_INTERVAL_MS,
 	fakeDisks,
 	fakeHistory,
-	fakeInfo,
 	fakeNow
 } from '#lib/server/host/metrics-fake.js';
 import type { DiskInfo, MetricPoint, RangeValue, Stats, SystemInfo } from '#lib/shared/stats.js';
@@ -46,8 +44,7 @@ export async function rootDisk(): Promise<RootDisk> {
 }
 
 export async function loadDisks(): Promise<DiskInfo[] | null> {
-	if (fake()) return standsFor('system.disks', { disks: fakeDisks }).disks;
-	if (!isAgentUp()) return null;
+	if (!agentReady()) return null;
 	try {
 		return (await agent.call('system.disks', {})).disks;
 	} catch {
@@ -56,8 +53,7 @@ export async function loadDisks(): Promise<DiskInfo[] | null> {
 }
 
 export async function loadInfo(): Promise<SystemInfo | null> {
-	if (fake()) return standsFor('system.info', fakeInfo);
-	if (!isAgentUp()) return null;
+	if (!agentReady()) return null;
 	try {
 		return await agent.call('system.info', {});
 	} catch {

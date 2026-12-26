@@ -17,6 +17,7 @@ import {
 	checkGlossary,
 	checkGlossaryDoc,
 	checkOpTable,
+	checkFakeBranches,
 	checkLongFiles,
 	checkLostDocs,
 	checkRecordKey,
@@ -869,6 +870,24 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(
 			checkLongFiles(files, reasons, 5).map((f) => f.path),
 			['src/a.ts', 'src/c.ts', 'src/gone.ts']
+		);
+	});
+
+	test('fake-branch: a branch for the browser tests is counted, and the count only goes down', () => {
+		const files = new Map([
+			['src/a.ts', 'if (fake()) return;\n// not fake() here\n'],
+			['src/b.ts', 'if (fake()) return;\n'],
+			['src/c.ts', 'const x = 1;\n'],
+			['src/a.spec.ts', 'fake();\n']
+		]);
+		const may = {
+			'src/b.ts': [1, 'the internet'],
+			'src/c.ts': [1, 'a clock'],
+			'src/d.ts': [1, 'x']
+		};
+		assert.deepEqual(
+			checkFakeBranches(files, may).map((f) => f.path),
+			['src/a.ts', 'src/c.ts', 'src/d.ts']
 		);
 	});
 

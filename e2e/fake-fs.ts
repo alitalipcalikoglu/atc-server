@@ -2,6 +2,9 @@
 // agent's semantics where the file manager depends on them: createOnly / expectedMtime / expectedVersion conflicts,
 // refuse-to-overwrite renames and copies, non-recursive deletes of full folders, chunked uploads.
 import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { DATA_DIR } from './auth.ts';
 import { sortEntries, type SortKey, type SortOrder } from '../src/lib/shared/fs-sort.ts';
 
 type Node = {
@@ -13,6 +16,8 @@ type Node = {
 	mtime: number;
 	/** Stands for the inode: a node is a new one after each write, as after the agent's rename. */
 	ino: number;
+	/** Bytes it is said to take, for one too large to keep in memory. */
+	bytes?: number;
 };
 
 export class FsFail extends Error {
@@ -25,9 +30,14 @@ export class FsFail extends Error {
 	}
 }
 
+const PANEL_COPY = join(DATA_DIR, 'backup/panel.db');
+
 let clock = Date.now();
 const tick = () => ++clock; // strictly increasing, so two writes never share an mtime
 const tree = new Map<string, Node>();
+/** `current` of each app, by its path: only `fs.realpath` follows them. */
+const links = new Map<string, string>();
+const sizeOfNode = (n: Node): number => n.bytes ?? n.data.length;
 let inodes = 0;
 /** The agent's `inode:mtime in ns:size` (agent/src/ops/fs-write.ts fileVersion). */
 const nodeVersion = (n: Node): string =>
@@ -114,6 +124,24 @@ type P = Record<string, unknown>;
 const str = (v: unknown): string =>
 	typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
 
+/** What a step of a job leaves behind, for the stand-in that runs the jobs. */
+export const leave = {
+	link: (path: string, to: string): void => void links.set(path, to),
+	renameLink(from: string, to: string): void {
+		const target = links.get(from);
+		if (target) links.set(to, target);
+		links.delete(from);
+	},
+	dir: mkdirs,
+	file(path: string, content: string, bytes?: number): void {
+		mkdirs(parentOf(path));
+		tree.set(path, { ...fileNode(Buffer.from(content)), ...(bytes ? { bytes } : {}) });
+	},
+	nothing(path: string): void {
+		for (const k of [...tree.keys()]) if (under(path, k)) tree.delete(k);
+	}
+};
+
 export function handleFs(op: string, p: P, emit: Emit): unknown {
 	switch (op) {
 		case 'fs.list': {
@@ -133,9 +161,13 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		}
 		case 'fs.stat':
 			return entry(str(p.path));
-		// the fake tree has no links: every path is where it is written
 		case 'fs.realpath':
-			return { paths: (p.paths as string[]).map((x) => x.replace(/\/{2,}/g, '/')) };
+			return {
+				paths: (p.paths as string[]).map((x) => {
+					const path = x.replace(/\/{2,}/g, '/');
+					return links.get(path) ?? path;
+				})
+			};
 		case 'fs.read': {
 			const path = str(p.path);
 			const n = need(path);
@@ -185,6 +217,12 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'fs.rename': {
 			const from = str(p.from);
 			const to = str(p.to);
+			// the panel opens this one itself: a file on the disk, as the last backup took it
+			if (op === 'fs.transfer' && from.endsWith(PANEL_COPY) && !tree.has(from)) {
+				if (!existsSync(PANEL_COPY)) throw new FsFail('not_found', `${from}: not found`);
+				copyFileSync(PANEL_COPY, to);
+				return { ok: true, bytes: statSync(to).size, files: 1 };
+			}
 			need(from);
 			if (!p.overwrite && tree.has(to)) throw new FsFail('conflict', `${to}: already exists`);
 			if (!tree.has(parentOf(to))) throw new FsFail('not_found', `${parentOf(to)}: not found`);
@@ -214,6 +252,8 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'fs.chmod':
 		case 'fs.chown': {
 			const path = str(p.path);
+			// a file the stand-ins wrote on the disk for the panel, which owns it already
+			if (under(DATA_DIR, path) && existsSync(path)) return { ok: true };
 			need(path);
 			for (const k of [...tree.keys()].filter((k) => (p.recursive ? under(path, k) : k === path))) {
 				const n = tree.get(k)!;
@@ -293,7 +333,7 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 		case 'disk.parts': {
 			const sizeOf = (path: string) =>
 				[...tree.entries()].reduce(
-					(sum, [k, n]) => sum + (under(path, k) && n.type === 'file' ? n.data.length : 0),
+					(sum, [k, n]) => sum + (under(path, k) && n.type === 'file' ? sizeOfNode(n) : 0),
 					0
 				);
 			return {
@@ -311,7 +351,7 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			const path = str(p.path);
 			need(path);
 			const files = [...tree.entries()].filter(([k, n]) => under(path, k) && n.type === 'file');
-			return { bytes: files.reduce((a, [, n]) => a + n.data.length, 0), files: files.length };
+			return { bytes: files.reduce((a, [, n]) => a + sizeOfNode(n), 0), files: files.length };
 		}
 		case 'fs.search': {
 			const path = str(p.path);

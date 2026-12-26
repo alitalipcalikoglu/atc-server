@@ -7,7 +7,6 @@ import { type AppRow, listApps } from '#lib/server/apps/apps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { deployJobKind } from '#lib/server/apps/deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { fake } from '#lib/server/fake.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
@@ -32,13 +31,8 @@ export const PM_CACHES = [
 
 type Target = Pick<AppRow, 'id' | 'dir' | 'user'>;
 type Deps = { db?: Db; agent?: AgentLike };
-/** The fake of the browser tests: one size for every app, until that app is cleared. */
-const FAKE_BYTES = 310 * MB;
-const fakeCleared = new Set<string>();
-
 /** Bytes the caches of an app take now. */
 export async function cacheUsage(row: Pick<AppRow, 'dir'>, a: AgentLike = agent): Promise<number> {
-	if (fake()) return fakeCleared.has(row.dir) ? 0 : FAKE_BYTES;
 	const sizes = await Promise.all(
 		PM_CACHES.map((c) =>
 			a.call('fs.du', { path: `${row.dir}/${c}`, files: false }, { timeoutMs: 120_000 }).then(
@@ -64,10 +58,6 @@ export const cacheInUse = (row: Pick<AppRow, 'id'>): boolean =>
  */
 export async function clearCaches(row: Target, a: AgentLike = agent): Promise<number> {
 	const before = await cacheUsage(row, a);
-	if (fake()) {
-		fakeCleared.add(row.dir);
-		return before;
-	}
 	const r = await a.call(
 		'job.runSteps',
 		{
@@ -104,7 +94,6 @@ export async function sweepAppCaches(deps: Deps = {}): Promise<{ cleared: number
 	const a = deps.agent ?? agent;
 	const limit = getMaintenance(db).appCacheMb * MB;
 	const out = { cleared: 0, bytes: 0 };
-	if (fake()) return out;
 	for (const row of listApps(db)) {
 		if (cacheInUse(row)) continue;
 		try {

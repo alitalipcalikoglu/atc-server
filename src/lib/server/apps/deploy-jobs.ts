@@ -2,7 +2,6 @@
 // (`/api/jobs/[id]/stream`), the deploy row written by the pipeline itself. Archive deploys first
 // receive the upload in a folder only root enters, then run like any other deploy.
 import { fake } from '#lib/server/fake.js';
-import { fakeProcessNames, fakeSetProcess } from '#lib/server/apps/app-runtime.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getApp, type AppRow } from '#lib/server/apps/apps.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
@@ -79,30 +78,20 @@ export type Runners = {
 	site: (row: SiteRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
 };
 export const defaultRunners: Runners = {
-	app: async (row, opts, emit) => {
-		// E2E: no app listens on the port and no pm2 runs, so the health check answers 200 and the
-		// in-process process table learns about the app the way pm2.start would have told it
-		const standIn = fake();
-		const outcome = await runDeploy(
+	app: (row, opts, emit) =>
+		runDeploy(
 			row,
 			{ ...opts, emit },
-			// nothing can crash right after the start either, so the settle wait is skipped
-			standIn
+			// E2E: no app listens on the port, so the health check answers 200, and nothing can crash
+			// right after the start, so the settle wait is skipped
+			fake()
 				? {
 						fetch: () => Promise.resolve(new Response(null, { status: 200 })),
 						settleMs: 0,
 						drainMs: 0
 					}
 				: {}
-		);
-		if (standIn && outcome.status === 'ok') {
-			const names = outcome.processNames ?? [];
-			for (const stale of fakeProcessNames(row.id))
-				if (!names.includes(stale)) fakeSetProcess(stale, null);
-			for (const name of names) fakeSetProcess(name, 'online');
-		}
-		return outcome;
-	},
+		),
 	site: (row, opts, emit) => runSiteDeploy(row, { ...opts, emit })
 };
 
@@ -163,7 +152,7 @@ export function startDeploy(
 
 /** Removes an uploaded archive; only ever a file in the folder they wait in. */
 async function dropArchive(path: string, a: AgentLike): Promise<void> {
-	if (fake() || !path.startsWith(`${DEPLOY_UPLOADS}/`)) return;
+	if (!path.startsWith(`${DEPLOY_UPLOADS}/`)) return;
 	await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
 }
 
@@ -228,7 +217,6 @@ export function deployable(target: DeployTarget, id: string): void {
  * next archive for the same target came (audit 2026-12-23). Returns how many files went.
  */
 export async function sweepDeployUploads(a: AgentLike = agent): Promise<number> {
-	if (fake()) return 0;
 	const top = await a.call('fs.list', { path: DEPLOY_UPLOADS, hidden: true }).catch(() => null);
 	let gone = 0;
 	for (const d of top?.entries ?? []) {

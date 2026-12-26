@@ -2,6 +2,7 @@
 // a list in memory. The configured repository says how the next run goes.
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { CURRENT_VERSION, type UpdateStatus } from './updates.js';
 
 const FIRST_RELEASE = `/opt/atc-server/releases/${CURRENT_VERSION}-20261214100000`;
@@ -23,15 +24,15 @@ const fakeState = {
 	pm2: FIRST_RELEASE
 };
 export const fakeUpdates = () => fakeState;
-export function steerNextRun(repo: string): void {
-	if (repo === 'e2e/failing') fakeState.failNext = true;
-	if (repo === 'e2e/slow') fakeState.slowNext = true;
-}
 
 export const fakeAgent: AgentLike = {
 	async call(op, params) {
 		await new Promise((r) => setTimeout(r, 10));
 		if (op === 'panel.update.start') {
+			const { source } = params as OpParams<'panel.update.start'>;
+			const repo = source.kind === 'url' ? source.chain?.repo : undefined;
+			if (repo === 'e2e/failing') fakeState.failNext = true;
+			if (repo === 'e2e/slow') fakeState.slowNext = true;
 			const id = `fake-${fakeState.updates.size + 1}`;
 			const st: UpdateStatus = {
 				id,
@@ -108,6 +109,6 @@ export const fakeAgent: AgentLike = {
 			fakeState.releases = fakeState.releases.filter((r) => r.path !== p.path);
 			return { ok: true } as OpResult<typeof op>;
 		}
-		return { ok: true } as OpResult<typeof op>;
+		throw new AgentError('unknown_op', `no stand-in for ${op}`);
 	}
 };

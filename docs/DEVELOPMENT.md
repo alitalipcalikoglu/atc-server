@@ -34,7 +34,11 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Hatayı `AgentError` ile, sabit kodlardan biriyle verir. Belirli bir kaynağı değiştiren işlem `agent/src/resource-lock.ts` tablosuna, değiştirmeyen aynı dosyanın testindeki listeye yazılır; ikisinde de olmayan işlem testi düşürür.
 3. İşlemin nasıl çalışacağına aşağıdaki tabloyla karar verin; hiçbiri kendiliğinden sorulmaz.
 4. Panelde `agent.call(…)` ile çağırın. Aynı kaynakta başka iş sürebiliyorsa [Sıralar ve kilitler](#sıralar-ve-kilitler) tablosundaki korumadan geçirin.
-5. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.
+5. Tarayıcı testleri için sahte yanıtını ekleyin. Panelin kodu bunu bilmez, ajanı her zamanki gibi çağırır. Yanıtın yeri tuttuğu duruma göre seçilir:
+   - Bir konunun durumunu tutan işlem (Docker, yedek, güvenlik, hizmetler) konunun `*-fake.ts` dosyasında yanıtlanır ve `src/lib/server/agent/stand-ins.ts` tablosuna yazılır.
+   - Dosya ağacına, süreçlere, işlere ya da postaya bağlı işlem `e2e/fake-*.ts` dosyalarında yanıtlanır; ortak giriş `e2e/fake-ops.ts` dosyasıdır.
+   - Birim testi iki kümenin tamamını `src/lib/server/agent/stand-ins-testing.ts` ile kullanır.
+   Sahte yanıt da aynı şemayla denetlenir.
 6. Ajanın testi işlemi `callOp` ile çağırır, panelin testi `agent` yerine küçük bir taklit alır.
 
 | İşlem… | Yazılacağı yer (`agent/src` içinde) |
@@ -152,6 +156,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `duplicate-key` | Bir metin anahtarı dosyada bir kez bulunur. |
 | `early-load` | Az sunucunun kullandığı kitaplık ilk gerektiğinde yüklenir. |
 | `error-message` | Hata metni `errMessage` ile alınır. |
+| `fake-branch` | Panel kodu tarayıcı testinde çalışıp çalışmadığını sormaz; kalan yerler gerekçesiyle `scripts/fake-branches.mjs` içindedir ve sayıları yalnızca azalır. |
 | `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
 | `glossary` | Metinlerde sözlükteki terimler kullanılır. |
 | `header-actions` | Kart başlığındaki düğmeler hep aynı türde ve sıradadır. |

@@ -2,9 +2,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { ops } from '#lib/shared/agent/ops.js';
-import { appAction, appProcess, fakeSetProcess } from './app-runtime.js';
+import { appAction, appProcess } from './app-runtime.js';
 import { appBusy, appTurnLater, changeProcess, inAppTurn, PM2_OPS } from './app-turn.js';
+import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { gate, holdTurn, settledNow } from '#lib/server/platform/turns-testing.js';
+
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 
 it('gives the processes of an app to one at a time, in the order they came', async () => {
 	const seen: string[] = [];
@@ -60,8 +66,7 @@ it('lets a turn do more of its own work, and nothing it left behind', async () =
 
 // regression: a stop between the steps of a deploy was undone by the start that followed it
 it('makes a stop wait for the deploy at its last steps', async () => {
-	vi.stubEnv('ATC_E2E_FAKE_STATS', '1');
-	fakeSetProcess('app-shop', 'online');
+	await startFakeApp('app-shop');
 	const deploy = await holdTurn(appTurnLater, 'shop');
 	const stop = appAction({ id: 'shop' }, 'stop');
 	await settledNow();
@@ -69,8 +74,6 @@ it('makes a stop wait for the deploy at its last steps', async () => {
 	await deploy.free();
 	await stop;
 	expect((await appProcess({ id: 'shop' }))?.status).toBe('stopped');
-	fakeSetProcess('app-shop', null);
-	vi.unstubAllEnvs();
 });
 
 // audit 2026-12-26: four releases in a row found one more place that changed the processes of an app

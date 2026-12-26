@@ -1,13 +1,18 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { appProcess, fakeSetProcess, listRuntimes } from '#lib/server/apps/app-runtime.js';
+import { appProcess, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import { loadDisks, loadInfo } from '#lib/server/host/monitor.js';
 import { getService, listProcesses, listServices, listUpdates } from '#lib/server/host/system.js';
 import { loadSystemSettings } from '#lib/server/host/system-settings.js';
 import { listCrontab } from '#lib/server/host/crontab.js';
 
+import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const db = testDb();
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 vi.mock('#lib/server/db/index.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	getDb: () => db
@@ -29,8 +34,8 @@ it.each([
 	['runtimes', listRuntimes],
 	[
 		'an app',
-		() => {
-			fakeSetProcess('app-shop', 'online');
+		async () => {
+			await startFakeApp('app-shop');
 			return appProcess({ id: 'shop' });
 		}
 	],

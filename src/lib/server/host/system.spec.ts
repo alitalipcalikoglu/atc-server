@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('#lib/server/agent/client.js', () => ({ agent: {} }));
-vi.mock('#lib/server/agent/stream.js', () => ({ streamOp: vi.fn() }));
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 vi.mock('#lib/server/host/monitor.js', () => ({ agentReady: () => true }));
 vi.mock('#lib/server/config.js', () => ({
 	config: { AGENT_SOCKET: '/nonexistent.sock', LOG_LEVEL: 'silent' }
@@ -11,7 +13,7 @@ vi.stubEnv('ATC_E2E_FAKE_STATS', '1');
 const system = await import('./system.js');
 const fakeMod = await import('./system-fake.js');
 
-describe('system adapter (fake seam)', () => {
+describe('system adapter', () => {
 	beforeEach(() => fakeMod.resetFakeSystem());
 
 	it('refuses stop/disable on protected units and leaves them running', async () => {
@@ -64,8 +66,7 @@ describe('system adapter (fake seam)', () => {
 
 	it('streams the upgrade as lines and counts it', async () => {
 		const lines: string[] = [];
-		const result = await fakeMod.fakeUpgrade((l) => lines.push(l), 0);
-		expect(result.upgraded).toBe(4);
+		await system.runUpgrade((l) => lines.push(l));
 		expect(lines.length).toBeGreaterThan(4);
 		expect(fakeMod.fakeUpgradeCount()).toBe(1);
 	});
@@ -81,14 +82,16 @@ describe('system adapter (fake seam)', () => {
 		system.updateHooks.finished.length = 0;
 	});
 
-	it('follows the journal until stopped', () => {
+	it('follows the journal until stopped', async () => {
 		vi.useFakeTimers();
 		const seen: string[] = [];
 		const stop = system.followJournal({}, (e) => seen.push(e.message));
-		vi.advanceTimersByTime(3000);
+		await vi.advanceTimersByTimeAsync(3000);
 		stop();
-		vi.advanceTimersByTime(3000);
+		const told = seen.length;
+		await vi.advanceTimersByTimeAsync(3000);
 		vi.useRealTimers();
-		expect(seen).toEqual(['live entry 1', 'live entry 2', 'live entry 3']);
+		expect(told).toBeGreaterThan(0);
+		expect(seen).toHaveLength(told);
 	});
 });

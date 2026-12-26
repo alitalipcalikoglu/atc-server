@@ -42,9 +42,17 @@ export function formatDateTime(iso: string): string {
 	return formatInstant(iso, dateTimePrefs(), { zoneName: true });
 }
 
-/** A calendar day ("2027-06-01") in the preferred date order; no zone can shift it. */
+/**
+ * A calendar day ("2027-06-01", or the day of a whole time in UTC) in the preferred date order; no
+ * zone can shift it. A whole time given here broke the page: the Server tab of the mail did not open
+ * once its certificate was an authority's.
+ */
 export function formatDate(day: string): string {
-	return formatInstant(`${day}T00:00:00Z`, { ...dateTimePrefs(), zone: 'UTC' }, { dateOnly: true });
+	return formatInstant(
+		`${day.slice(0, 10)}T00:00:00Z`,
+		{ ...dateTimePrefs(), zone: 'UTC' },
+		{ dateOnly: true }
+	);
 }
 
 /** The wall-clock time of a given zone (the server's own clock), with seconds and the zone name;

@@ -23,7 +23,6 @@ import {
 import type { DatabaseRow, DbStep } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { type Job } from '#lib/server/platform/jobs.js';
 import { eq } from 'drizzle-orm';
@@ -87,7 +86,6 @@ async function runSteps(
 		);
 	for (const step of steps) {
 		emit(`== ${step.label}`);
-		if (fake()) continue;
 		let r = await run(step);
 		if (r.exitCode !== 0 && step.or) r = await run(step.or);
 		if (r.exitCode !== 0) throw new Error(`${step.label}: exited with ${r.exitCode}`);
@@ -126,7 +124,6 @@ async function takes(
 	row: Pick<DatabaseRow, 'engine' | 'dbName' | 'dbUser' | 'containerName'>,
 	password: string
 ): Promise<boolean> {
-	if (fake()) return true;
 	const { cmd, env } = engineOf(row).signIn(row, { password });
 	const r = await a
 		.call(
@@ -331,7 +328,7 @@ export function rotatePassword(row: DatabaseRow, deps: { db?: Db; agent?: AgentL
 			const password = generatePassword();
 			const steps = engineOf(row).setPassword(row, secrets, password);
 			// SQL needs a server that answers; without one nothing could say afterwards which password holds
-			if (steps.length > 0 && !fake()) {
+			if (steps.length > 0) {
 				const now = await a.call(
 					'docker.container.inspect',
 					{ id: row.containerName },

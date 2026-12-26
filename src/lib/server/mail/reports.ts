@@ -4,7 +4,6 @@ import { eq, inArray, lt } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { mailReport } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { MAIL_REPORT_DAYS, MAIL_REPORTS_NAME, type MailReportsView } from '#lib/mail.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { reportIn, type DmarcRow } from './dmarc.js';
@@ -115,7 +114,7 @@ export async function collectReports(db: Db = getDb(), via: AgentLike = agent): 
 	db.delete(mailReport)
 		.where(lt(mailReport.readAt, daysAgo(MAIL_REPORT_DAYS + 5)))
 		.run();
-	if (fake() || !getMail(db)?.enabled) return;
+	if (!getMail(db)?.enabled) return;
 	for (const { domain } of listDomains(db))
 		for (const box of boxesOf(domain, db)) await collectDomain(domain, box, db, via);
 }

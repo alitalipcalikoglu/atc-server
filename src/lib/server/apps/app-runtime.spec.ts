@@ -1,27 +1,27 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 import {
 	aggregateProcesses,
 	appAction,
 	appLogs,
 	appProcess,
 	entryName,
-	fakeProcessFor,
-	fakeSetProcess,
 	installRuntime,
 	listRuntimes,
 	runningOn,
 	usesRuntime,
 	type AppProcess
 } from './app-runtime.js';
+import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { parseLsRemote } from '#lib/server/apps/deploy-steps.js';
 
-describe('app runtime fake seam', () => {
-	beforeEach(() => {
-		process.env.ATC_E2E_FAKE_STATS = '1';
-	});
+describe('app runtime', () => {
 	afterEach(() => {
-		delete process.env.ATC_E2E_FAKE_STATS;
 		resetJobs();
 	});
 
@@ -34,14 +34,14 @@ describe('app runtime fake seam', () => {
 		expect(usesRuntime(bin, 'v2.11.0')).toBe(false);
 		expect(usesRuntime('/opt/atc-server/runtime/node/bin/node', 'v22.11.0')).toBe(false);
 		expect(usesRuntime(null, 'v22.11.0')).toBe(false);
-		fakeSetProcess('app-runs-old', 'online');
+		await startFakeApp('app-runs-old');
 		expect(await runningOn('v26.15.0')).toContain('app-runs-old');
 		expect(await runningOn('v20.1.0')).toEqual([]);
 	});
 
 	it('tracks process state through actions', async () => {
 		expect(await appProcess({ id: 'shop' })).toBeNull();
-		fakeSetProcess('app-shop', 'online');
+		await startFakeApp('app-shop');
 		expect((await appProcess({ id: 'shop' }))?.status).toBe('online');
 		await appAction({ id: 'shop' }, 'stop');
 		expect((await appProcess({ id: 'shop' }))?.status).toBe('stopped');
@@ -69,7 +69,23 @@ describe('parseLsRemote', () => {
 
 describe('aggregateProcesses', () => {
 	const proc = (name: string, status: string, memoryBytes: number): AppProcess => ({
-		...fakeProcessFor(name, status),
+		name,
+		status,
+		pid: status === 'online' ? 4242 : null,
+		pmId: 0,
+		uptimeMs: null,
+		unstableRestarts: 0,
+		cpuPct: 0,
+		execMode: 'fork',
+		instances: 1,
+		cwd: null,
+		script: null,
+		user: name,
+		interpreter: null,
+		outLog: null,
+		errLog: null,
+		version: null,
+		scheduled: false,
 		memoryBytes,
 		restarts: 2
 	});

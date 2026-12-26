@@ -14,7 +14,8 @@ const DB_ID = 'bk-desktop';
 async function finishJob(page: Page, expected: string): Promise<void> {
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText(expected);
-	await expect(job).toContainText('Tamamlandı');
+	// a container made anew is watched for three seconds before it counts as up
+	await expect(job).toContainText('Tamamlandı', { timeout: 20_000 });
 	await job.getByRole('button', { name: 'Kapat' }).click();
 	await expect(job).toHaveCount(0);
 }
@@ -350,7 +351,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await page.getByRole('option', { name: 'Valkey' }).click();
 		await create.getByLabel('Ad', { exact: true }).fill(DB_ID);
 		await create.getByRole('button', { name: 'Veritabanını oluştur' }).click();
-		await finishJob(page, `created atc-db-${DB_ID}`);
+		await finishJob(page, `started atc-db-${DB_ID}`);
 		await page
 			.getByTestId('credentials-dialog')
 			.getByRole('button', { name: 'Tamam, kaydettim' })
@@ -626,7 +627,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await page.goto('/settings?tab=maintenance');
 		const restoresRow = page.getByTestId('restores-row');
 		await expect(restoresRow).toHaveAttribute('data-count', '1');
-		await expect(restoresRow).toContainText('3.0 MB');
+		await expect(restoresRow).toContainText('3.0 KB');
 		await restoresRow.getByRole('button', { name: 'Temizle…' }).click();
 		const wipe = page.getByRole('alertdialog');
 		await expect(wipe).toContainText('1 açılmış yedeğin dizini');

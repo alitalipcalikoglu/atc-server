@@ -46,7 +46,7 @@ ownTest(
 		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
 		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
 		await expect(page.getByRole('option')).toHaveText(['18', '17', '16', '15']);
-		await page.getByRole('option', { name: '18' }).click();
+		await page.getByRole('option', { name: '17' }).click();
 
 		await dialog.getByLabel('Ad', { exact: true }).fill(idOf(t));
 		await dialog.getByLabel('Veritabanı adı').fill('Bad Name');
@@ -55,12 +55,12 @@ ownTest(
 			dialog.getByText('Küçük harf, rakam ve alt çizgi kullanın; harfle başlayın.')
 		).toBeVisible();
 		await expect(dialog.getByLabel('Ad', { exact: true })).toHaveValue(idOf(t));
-		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('17');
 		await dialog.getByLabel('Veritabanı adı').fill('shop');
 		await dialog.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 
 		const job = page.getByTestId('job-dialog');
-		await expect(job).toContainText(`created atc-db-${idOf(t)}`);
+		await expect(job).toContainText(`started atc-db-${idOf(t)}`);
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat' }).click();
 
@@ -92,7 +92,7 @@ ownTest('lists the database and walks its tabs', { tag: '@phone' }, async ({ own
 	const { page } = own;
 	await page.goto('/databases');
 	const row = page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`);
-	await expect(row).toContainText('PostgreSQL 18');
+	await expect(row).toContainText('PostgreSQL 17');
 	await expect(row.getByTestId('database-state')).toHaveAttribute('data-state', 'running');
 	await expectNoOverflow(page);
 	const search = page.getByRole('searchbox', { name: 'Veritabanı ara' });
@@ -104,7 +104,7 @@ ownTest('lists the database and walks its tabs', { tag: '@phone' }, async ({ own
 	await row.getByRole('link', { name: idOf(t) }).click();
 	await expect(page.getByRole('tab', { name: 'Genel bakış' })).toBeVisible();
 	await expect(page.getByText(`atc-db-${idOf(t)}-data`)).toBeVisible();
-	await expect(page.getByText('postgres:18')).toBeVisible();
+	await expect(page.getByText('postgres:17')).toBeVisible();
 	await expectNoOverflow(page);
 	// regression: the connection had a tab of its own; it is a card of the overview now
 	await expect(page.getByRole('tab', { name: 'Bağlantı' })).toHaveCount(0);
@@ -308,24 +308,24 @@ ownTest(
 		await page.goto(`/databases/${idOf(t)}`);
 		await page.getByRole('button', { name: 'Başka sürüme geçir…' }).click();
 		const dialog = page.getByRole('alertdialog');
-		await expect(dialog).toContainText('şu an 18 sürümünü');
+		await expect(dialog).toContainText('şu an 17 sürümünü');
 		await expect(dialog).toContainText('Eski veri silinmez');
 		// the same version is refused at the field
-		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('18');
+		await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText('17');
 		await dialog.getByRole('button', { name: 'Sürümü değiştir' }).click();
 		await expect(dialog.getByText('Veritabanı zaten bu sürümü çalıştırıyor.')).toBeVisible();
 		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
-		await page.getByRole('option', { name: '17', exact: true }).click();
+		await page.getByRole('option', { name: '18', exact: true }).click();
 		await dialog.getByRole('button', { name: 'Sürümü değiştir' }).click();
 		const job = page.getByTestId('job-dialog');
-		await expect(job).toContainText(':17');
+		await expect(job).toContainText(':18');
 		await expect(job).toContainText('Tamamlandı');
 		await job.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toContain('databases.version');
 
 		// the old data is a database of its own, stopped; deleting it leaves the moved one alone
 		await page.goto('/databases');
-		const old = page.getByTestId('database-row').filter({ hasText: `${idOf(t)} (eski 18)` });
+		const old = page.getByTestId('database-row').filter({ hasText: `${idOf(t)} (eski 17)` });
 		await expect(old).toHaveCount(1);
 		await old.getByRole('link').first().click();
 		await page.getByRole('tab', { name: 'Ayarlar' }).click();

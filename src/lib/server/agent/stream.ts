@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError, FrameReader, frameIdOf, serverFrame } from '#lib/shared/agent/protocol.js';
 import { config } from '#lib/server/config.js';
+import { standInFor } from '#lib/server/agent/stand-ins.js';
+import { fake } from '#lib/server/fake.js';
 
 export type AgentStream<N extends OpName> = {
 	/** Settles when the op ends (or the stream is closed, which rejects with `internal`). */
@@ -19,6 +21,16 @@ export function streamOp<N extends OpName>(
 	onEvent: (event: string, data: unknown) => void
 ): AgentStream<N> {
 	ops[op].params.parse(params);
+	const standIn = fake() ? standInFor(op) : null;
+	if (standIn) {
+		const stop = new AbortController();
+		const { signal } = stop;
+		const done = standIn.then((a) =>
+			a.call(op, params, { signal, onEvent: (e, d) => void (signal.aborted || onEvent(e, d)) })
+		);
+		done.catch(() => {});
+		return { done, close: () => stop.abort() };
+	}
 	const id = randomUUID();
 	const sock = createConnection(config.AGENT_SOCKET);
 	sock.setEncoding('utf8');

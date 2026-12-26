@@ -1,7 +1,6 @@
 // Disk limits of apps: the kernel's user quota on the file system that holds /srv/apps, one
-// hard limit per app user. Under ATC_E2E_FAKE_STATS=1 disk-quota-fake.ts stands in for the agent.
-import { agentOr } from '#lib/server/agent/checked.js';
-import type { AgentLike } from '#lib/server/agent/client.js';
+// hard limit per app user.
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 
@@ -10,8 +9,7 @@ export type QuotaUsage = OpResult<'quota.usage'>['users'][string];
 export const QUOTA_ENABLE_JOB = 'quota.enable';
 
 type Deps = { agent?: AgentLike };
-const standIn = () => import('./disk-quota-fake.js').then((f) => f.fakeAgent);
-const agentOf = (d: Deps) => agentOr(standIn, d.agent);
+const agentOf = (d: Deps) => d.agent ?? agent;
 
 export const quotaStatus = (d: Deps = {}) =>
 	agentOf(d).call('quota.status', {}, { timeoutMs: 30_000 });

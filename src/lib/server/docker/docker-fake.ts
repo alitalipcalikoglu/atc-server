@@ -1,8 +1,11 @@
 // The Docker engine of the browser tests: containers, images, volumes and networks in memory, behind
 // the agent's own operations. The code of the panel runs the same as on a server, and `checked`
 // holds every answer to the table of the agent.
+import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { answering, following, type Handlers } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { fileHandlers } from '#lib/server/docker/compose-fake.js';
 import type {
 	DockerImage,
 	DockerNetwork,
@@ -187,9 +190,7 @@ const fakeState = {
 			builtin: false,
 			managed: true
 		}
-	] as DockerNetwork[],
-	/** Compose files of the fake stacks, by project name. */
-	compose: new Map<string, string>()
+	] as DockerNetwork[]
 };
 
 /** Ids of fake containers never repeat, even after removals. */
@@ -201,7 +202,10 @@ export function fakeDocker(): typeof fakeState {
 }
 
 /** The volumes of each container, by its name: the engine keeps a volume a container uses. */
-const mounted = new Map<string, string[]>([['atc-pg', ['atc-pg-data']]]);
+const mounted = new Map<string, string[]>([
+	['atc-pg', ['atc-pg-data']],
+	['e2e-web', ['atc-pg-data']]
+]);
 /** A container is gone: its networks let go of it, and its volumes when no other uses them. */
 function forget(c: DockerContainer): void {
 	fakeState.containers.delete(c.id);
@@ -223,8 +227,8 @@ function fakeFind(ref: string): DockerContainer | undefined {
 	);
 }
 
-/** Fake seam for provisioning: a managed container (and its volume) appears like after `create`. */
-export function fakeAddManaged(spec: {
+/** A container (and its volume) appears, running. */
+function addContainer(spec: {
 	name: string;
 	image: string;
 	volume: string | null;
@@ -271,18 +275,8 @@ export function fakeAddManaged(spec: {
 		});
 }
 
-/** Fake seam for destroying a managed database. */
-export function fakeRemoveManaged(name: string, volume: string | null): void {
-	const c = fakeFind(name);
-	if (c) forget(c);
-	if (volume) fakeState.volumes = fakeState.volumes.filter((v) => v.name !== volume);
-}
-
-/** Fake seams for compose stacks: containers of a project appear and disappear with up/down. */
-export function fakeCompose(): Map<string, string> {
-	return fakeState.compose;
-}
-export function fakeComposeUp(project: string, services: string[]): void {
+/** Compose stacks: containers of a project appear and disappear with up/down. */
+function composeUp(project: string, services: string[]): void {
 	// the data of the project, which stays when it is taken down without its volumes
 	const data = `${project}_data`;
 	if (services.length && !fakeState.volumes.some((v) => v.name === data))
@@ -296,7 +290,7 @@ export function fakeComposeUp(project: string, services: string[]): void {
 		});
 	for (const svc of services)
 		if (!fakeFind(`${project}-${svc}-1`))
-			fakeAddManaged({
+			addContainer({
 				name: `${project}-${svc}-1`,
 				image: `${svc}:latest`,
 				volume: null,
@@ -310,11 +304,11 @@ export function fakeComposeUp(project: string, services: string[]): void {
 			});
 }
 /** What an update does: no container of the project runs an old image any more. */
-export function fakeImagesCurrent(project: string): void {
+function imagesCurrent(project: string): void {
 	for (const c of fakeState.containers.values())
 		if (c.composeProject === project) c.imageUpdate = false;
 }
-export function fakeComposeDown(project: string, volumes = false): void {
+function composeDown(project: string, volumes: boolean): void {
 	for (const c of [...fakeState.containers.values()])
 		if (c.composeProject === project) fakeState.containers.delete(c.id);
 	fakeState.volumes = fakeState.volumes.flatMap((v) =>
@@ -340,6 +334,8 @@ const FAKE_CONFIGS: Record<string, Partial<ImageConfig>> = {
 		ports: [{ port: 5432, proto: 'tcp' }],
 		volumes: ['/var/lib/postgresql']
 	},
+	mariadb: { ports: [{ port: 3306, proto: 'tcp' }], volumes: ['/var/lib/mysql'] },
+	valkey: { ports: [{ port: 6379, proto: 'tcp' }], volumes: ['/data'] },
 	alpine: { shellOnly: true },
 	'acme/amd64-only': { supported: false, architectures: ['amd64'] }
 };
@@ -364,6 +360,14 @@ function found(id: string): DockerContainer {
 }
 const running = () => [...fakeState.containers.values()].filter((c) => c.state === 'running');
 
+/** What an image says of itself: PostgreSQL names its major and where it keeps its files. */
+function imageEnv(image: string): string[] {
+	const major = /(?:^|\/)postgres:(\d+)/.exec(image)?.[1];
+	return major ? [`PG_MAJOR=${major}`, `PGDATA=/var/lib/postgresql/${major}/docker`] : [];
+}
+const imageId = (image: string): string | undefined =>
+	fakeState.images.find((i) => i.id === image || i.tags.includes(tagged(image)))?.id;
+
 function inspect(id: string): OpResult<'docker.container.inspect'> {
 	const c = found(id);
 	const made = fakeMade.get(c.name);
@@ -379,11 +383,16 @@ function inspect(id: string): OpResult<'docker.container.inspect'> {
 		exitCode: up ? null : 0,
 		restartPolicy: 'unless-stopped',
 		env: ['POSTGRES_PASSWORD=***', 'PGDATA=/var/lib/postgresql/18/docker'],
-		imageEnv: ['PGDATA=/var/lib/postgresql/18/docker'],
+		imageEnv: imageEnv(c.image),
+		imageId: imageId(c.image),
 		cmd: [],
 		labels: c.labels,
 		ports: c.ports,
-		mounts: [{ type: 'volume', source: 'atc-pg-data', destination: '/var/lib/postgresql' }],
+		mounts: (mounted.get(c.name) ?? []).map((source) => ({
+			type: 'volume',
+			source,
+			destination: made?.volumes?.[0]?.path ?? '/var/lib/postgresql'
+		})),
 		networks: made?.network ? [made.network, ...(made.extraNetworks ?? [])] : ['atc'],
 		memoryBytes: made?.memoryBytes,
 		nanoCpus: made?.nanoCpus,
@@ -424,7 +433,7 @@ function create(p: OpParams<'docker.container.create'>): { id: string } {
 	if (fakeFind(p.name)) throw taken(`container ${p.name}`);
 	const nets = [p.network ?? 'atc', ...(p.extraNetworks ?? [])].map(network);
 	const port = p.ports?.[0];
-	fakeAddManaged({
+	addContainer({
 		name: p.name,
 		image: p.image,
 		volume: p.volumes?.[0]?.name ?? null,
@@ -503,41 +512,6 @@ function addNetwork(name: string, internal: boolean): DockerNetwork {
 	return n;
 }
 
-type Handlers = {
-	[N in keyof OpsHere]: (
-		params: OpParams<N>,
-		say: (event: string, data: unknown) => void
-	) => OpResult<N> | Promise<OpResult<N>>;
-};
-type OpsHere = Pick<
-	{ [N in Parameters<AgentLike['call']>[0]]: true },
-	| 'docker.status'
-	| 'docker.install'
-	| 'docker.containers'
-	| 'docker.container.inspect'
-	| 'docker.container.action'
-	| 'docker.container.rename'
-	| 'docker.container.create'
-	| 'docker.logs'
-	| 'docker.stats'
-	| 'docker.images'
-	| 'docker.image.pull'
-	| 'docker.image.remove'
-	| 'docker.image.tags'
-	| 'docker.image.config'
-	| 'docker.image.search'
-	| 'docker.volumes'
-	| 'docker.volume.create'
-	| 'docker.volume.remove'
-	| 'docker.networks'
-	| 'docker.network.ensure'
-	| 'docker.network.create'
-	| 'docker.network.update'
-	| 'docker.network.remove'
-	| 'docker.buildCache'
-	| 'docker.prune'
->;
-
 const handlers: Handlers = {
 	'docker.status': () => ({
 		installed: fakeState.installed,
@@ -555,9 +529,10 @@ const handlers: Handlers = {
 		say('log', { line: 'docker 29.10.2 installed' });
 		return { ...OK, version: '29.10.2' };
 	},
-	'docker.containers': ({ all }) => ({
-		containers: all ? [...fakeState.containers.values()] : running()
-	}),
+	'docker.containers': ({ all }) => {
+		if (!fakeState.installed) throw new AgentError('exec_failed', 'cannot connect to Docker');
+		return { containers: all ? [...fakeState.containers.values()] : running() };
+	},
 	'docker.container.inspect': ({ id }) => inspect(id),
 	'docker.container.action': (p) => (act(p), OK),
 	'docker.container.rename': ({ id, name }) => {
@@ -598,7 +573,7 @@ const handlers: Handlers = {
 		const tag = tagged(image);
 		if (!fakeState.images.some((i) => i.tags.includes(tag)))
 			fakeState.images.push({
-				id: `pull${fakeState.images.length}`.padEnd(12, '0'),
+				id: createHash('sha256').update(tag).digest('hex').slice(0, 12),
 				tags: [tag],
 				size: 12_000_000,
 				created: new Date().toISOString(),
@@ -620,14 +595,17 @@ const handlers: Handlers = {
 			updatedAt: '2026-12-01T00:00:00.000Z'
 		}))
 	}),
-	'docker.image.config': ({ image }) => {
-		const config = FAKE_CONFIGS[shortName(image)];
+	'docker.image.config': ({ image, local }) => {
+		const id = imageId(image);
+		if (local && !id) throw missing(`image ${image}`);
+		const config = FAKE_CONFIGS[shortName(image)] ?? (id ? {} : undefined);
 		if (!config) throw missing(`image ${image}`);
 		return {
 			supported: true,
 			architectures: ['arm64'],
 			shellOnly: false,
-			env: [],
+			env: imageEnv(image),
+			id,
 			ports: [],
 			volumes: [],
 			...config
@@ -688,15 +666,39 @@ const handlers: Handlers = {
 		return OK;
 	},
 	'docker.buildCache': () => fakeState.buildCache,
-	'docker.prune': prune
+	'docker.prune': prune,
+	'docker.registries.set': () => OK,
+	'docker.registry.check': ({ password }) => {
+		if (password === 'wrong-password')
+			throw new AgentError('exec_failed', 'the registry refused the login');
+		return OK;
+	},
+	'docker.dataKinds': () => ({ kinds: [] }),
+	'docker.volume.hold': () => ({ held: true }),
+	...fileHandlers({ found, up: composeUp, down: composeDown, current: imagesCurrent }),
+	'docker.events.follow': (_p, say, signal) =>
+		following(signal, () => {
+			const tell = (): void => say('log', { type: 'container' });
+			watchers.add(tell);
+			return () => watchers.delete(tell);
+		}),
+	'docker.logs.follow': (_p, say, signal) =>
+		following(signal, () => {
+			let n = 0;
+			const t = setInterval(() => say('log', { stream: 'out', line: `tick ${++n}` }), 500);
+			return () => clearInterval(t);
+		})
 };
+
+/** Who follows what happens to the containers. */
+const watchers = new Set<() => void>();
+const CHANGES = /^docker\.(?:container\.(?:action|create|rename)|compose|prune)$/;
+const engine = answering(handlers);
 
 export const fakeAgent: AgentLike = {
 	async call(op, params, opts) {
-		const handler = (
-			handlers as Record<string, ((p: unknown, say: unknown) => unknown) | undefined>
-		)[op];
-		if (!handler) throw new AgentError('unknown_op', `no stand-in for ${op}`);
-		return (await handler(params, opts?.onEvent ?? (() => undefined))) as never;
+		const answer = await engine.call(op, params, opts);
+		if (CHANGES.test(op)) for (const tell of watchers) tell();
+		return answer;
 	}
 };

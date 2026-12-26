@@ -1,6 +1,7 @@
 // UI rule lint for .svelte (and .ts/.js for confirm-native) under src/.
 // Zero dependencies. Usage: node scripts/dup-check.mjs [rootDir]
 // Exit 1 and one line per finding: path:line: rule: message
+import { FAKE_BRANCHES } from './fake-branches.mjs';
 import { LONG_FILES, LONG_LIMIT } from './long-files.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -800,6 +801,30 @@ export function checkLongFiles(files, reasons = LONG_FILES, limit = LONG_LIMIT) 
 	return out;
 }
 
+// fake-branch: the panel's code does not ask whether a browser test runs it: a branch for the tests is
+// code no test runs. 60 files had 150 of them (quality review 2026-12-26). What has to stay is counted
+// in scripts/fake-branches.mjs, and the count only goes down.
+export function checkFakeBranches(files, allowed = FAKE_BRANCHES) {
+	const out = [];
+	const add = (path, message) => out.push({ path, line: 1, rule: 'fake-branch', message });
+	for (const [path, text] of files) {
+		if (!/^src\/.*\.(ts|svelte)$/.test(path) || /\.spec\.ts$|server\/fake\.ts$/.test(path))
+			continue;
+		const code = text.replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '');
+		const n = [...code.matchAll(/\bfake\(\)/g)].length;
+		const may = allowed[path]?.[0] ?? 0;
+		if (n > may)
+			add(
+				path,
+				`${n} branches for the browser tests, ${may} allowed; call the agent and let a stand-in answer (agent/stand-ins.ts)`
+			);
+		if (n < may) add(path, `${n} branches are left; lower the figure in scripts/fake-branches.mjs`);
+	}
+	for (const path of Object.keys(allowed))
+		if (!files.has(path)) add(path, 'not there; take its line out of scripts/fake-branches.mjs');
+	return out;
+}
+
 // danger-direct: the click of a DangerIconButton only opens the confirm (it sets a state). The
 // component leaves the question to its caller, and one caller sent the removal from the click
 // itself (audit 2026-12-23). An action that asks by itself is a ConfirmButton with an icon.
@@ -1380,6 +1405,7 @@ function checkProject(rootDir) {
 		...checkLoads(files),
 		...checkTestTwins(files),
 		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
+		...checkFakeBranches(files),
 		...checkLongFiles(new Map([...files, ...shellFiles(rootDir)]))
 	];
 }

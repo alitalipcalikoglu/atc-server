@@ -90,7 +90,7 @@ ownTest(
 			.getByRole('button', { name: `${name} görevini şimdi çalıştır…` })
 			.click();
 		await page.getByRole('dialog').getByRole('button', { name: 'Şimdi çalıştır' }).click();
-		await expect(row(page, name).getByTestId('task-last')).toContainText('Çıkış kodu 1');
+		await expect(row(page, name).getByTestId('task-last')).toContainText('Çıkış kodu 3');
 
 		// stopped tasks say so and have no next run
 		await menu(page, name, 'Durdur');

@@ -3,7 +3,6 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { pageReads, type Reads } from '#lib/server/platform/reads.js';
 import { errMessage, errText } from '#lib/server/platform/error-text.js';
-import { fake } from '#lib/server/fake.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -115,8 +114,6 @@ const fail = (kind: string, error: string, fieldErrors?: Record<string, string>)
 
 /** The task user, made the first time a task needs it (no login shell, no rights of its own). */
 async function ensureTaskUser(): Promise<void> {
-	// E2E: no agent; the tasks are only rows
-	if (fake()) return;
 	const { users } = await agent.call('users.list', {});
 	if (users.some((u) => u.name === TASK_USER)) return;
 	await agent.call('users.create', {

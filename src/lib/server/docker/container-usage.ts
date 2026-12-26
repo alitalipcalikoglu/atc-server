@@ -1,14 +1,8 @@
 // CPU and memory of every running Docker container over time, stored through the shared usage
 // history (usage.ts) under the container's name: a container recreated by an update or a compose
 // redeploy keeps its history.
-import { fake } from '#lib/server/fake.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import {
-	containerStats,
-	dockerStatus,
-	inspectContainer,
-	listContainers
-} from '#lib/server/docker/docker.js';
+import { containerStats, inspectContainer, listContainers } from '#lib/server/docker/docker.js';
 import { evaluateContainerCrashes, evaluateContainerHealth } from '#lib/server/notify/crashes.js';
 import { storeSamples, type Sample } from '#lib/server/host/usage.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
@@ -22,17 +16,16 @@ export async function sampleContainers(
 	// the stopped ones too: one that ended by itself is told
 	const containers = await list();
 	if (!containers) return 0;
-	if (!fake())
-		await evaluateContainerCrashes(
-			containers,
-			(name) =>
-				inspectContainer(name).then(
-					(c) => c.oomKilled === true,
-					() => false
-				),
-			{ db, now: () => now }
-		);
-	if (!fake()) evaluateContainerHealth(containers, { db, now: () => now });
+	await evaluateContainerCrashes(
+		containers,
+		(name) =>
+			inspectContainer(name).then(
+				(c) => c.oomKilled === true,
+				() => false
+			),
+		{ db, now: () => now }
+	);
+	evaluateContainerHealth(containers, { db, now: () => now });
 	if (!containers.some((c) => c.state === 'running')) return 0;
 	const stats = await containerStats();
 	const names = new Map(containers.map((c) => [c.id, c.name]));
@@ -51,7 +44,5 @@ export async function sampleContainers(
  * for which dockerd starts its runtime and its init with `--version` each time (audit 2026-12-23).
  */
 async function listed(): Promise<DockerContainer[] | null> {
-	// the stand-in of the tests has no engine to refuse
-	if (fake()) return (await dockerStatus()).running ? listContainers() : null;
 	return listContainers().catch(() => null);
 }

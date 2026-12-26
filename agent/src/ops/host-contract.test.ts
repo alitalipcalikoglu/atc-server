@@ -84,7 +84,9 @@ vi.mock('node:module', async (actual) => {
 	};
 });
 
+import { handleApps } from '../../../e2e/fake-apps.ts';
 import { handleHost } from '../../../e2e/fake-host.ts';
+import { fakeAgent as security } from '../../../src/lib/server/security/security-fake.ts';
 import type { OpName } from '../../../src/lib/shared/agent/ops.ts';
 import { callOp } from './op-call.ts';
 import './pm2.ts';
@@ -133,13 +135,15 @@ async function answer(run: () => unknown, show: Step[2]): Promise<string> {
 
 describe('the stand-in for accounts and processes', () => {
 	it('answers every step as the agent does', async () => {
-		handleHost('pm2.start', { name: 'shop', script: 'server.js' }, () => undefined);
+		handleApps('pm2.start', { name: 'shop', script: 'server.js' }, () => undefined);
+		const other = (op: OpName, params: Record<string, unknown>) =>
+			op.startsWith('users.') ? security.call(op, params) : handleApps(op, params, () => undefined);
 		const agent: string[] = [];
 		const standIn: string[] = [];
 		for (const [op, params, show] of steps) {
 			const line = `${op} ${JSON.stringify(params)}: `;
 			agent.push(line + (await answer(() => callOp(op, params as never), show)));
-			standIn.push(line + (await answer(() => handleHost(op, params, () => undefined), show)));
+			standIn.push(line + (await answer(() => other(op, params), show)));
 		}
 		expect(standIn).toEqual(agent);
 		// the steps reach what they are for: some are refused, each for its own reason

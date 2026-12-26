@@ -14,7 +14,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 vi.mock('#lib/server/notify/events.js', () => ({
 	getRules: () => ({ appMemoryPercent: state.memoryPercent }),
 	fire: (kind: string, key: string) => state.fired.push(`${kind} ${key}`),
-	resolve: (kind: string, key: string) => state.resolved.push(`${kind} ${key}`)
+	resolve: (kind: string, key: string) => state.resolved.push(`${kind} ${key}`),
+	resolveMissing: () => undefined
 }));
 
 import { app, usageSample } from '#lib/server/db/schema.js';

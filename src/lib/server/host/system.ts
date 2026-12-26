@@ -1,26 +1,11 @@
-// One entry point for the services/system pages: the root agent, or (only when
-// ATC_E2E_FAKE_STATS=1, set by the Playwright web server) deterministic in-memory fakes.
-import { fake } from '#lib/server/fake.js';
+// One entry point for the services/system pages: what they ask the root agent.
 import { runningJob, startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
-import { standsFor } from '#lib/server/agent/checked.js';
 import { agent } from '#lib/server/agent/client.js';
 import { followOp, type FollowEnd } from '#lib/server/agent/stream.js';
 import { agentReady } from '#lib/server/host/monitor.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { publishUnit } from '#lib/server/platform/live.js';
-import {
-	FAKE_CHECKED_AT,
-	fakeFollow,
-	fakeGetService,
-	fakeJournal,
-	fakeKill,
-	fakeListServices,
-	fakePackages,
-	fakeProcesses,
-	fakeServiceAction,
-	fakeUpgrade
-} from '#lib/server/host/system-fake.js';
 import { isActionAllowed, type ServiceAction } from '#lib/services.js';
 import type { ProcessSort, SortOrder } from '#lib/processes.js';
 import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
@@ -51,14 +36,12 @@ export type UpdatesSummary = { count: number; security: number; rebootRequired: 
 export async function listServices({ enabled = true }: { enabled?: boolean } = {}): Promise<
 	ServiceRow[]
 > {
-	if (fake()) return standsFor('service.list', { services: fakeListServices() }).services;
 	return (
 		await agent.call('service.list', enabled ? {} : { enabled: false }, { timeoutMs: 20_000 })
 	).services;
 }
 
 export async function getService(name: string): Promise<ServiceDetail> {
-	if (fake()) return standsFor('service.get', fakeGetService(name));
 	return agent.call('service.get', { name });
 }
 
@@ -69,10 +52,8 @@ export async function serviceAction(
 	if (!isActionAllowed(name, action)) {
 		throw new AgentError('forbidden', `${name} is protected: ${action} is not allowed`);
 	}
-	const r: { active: string; enabled: string; pending?: boolean } = fake()
-		? standsFor('service.action', { ok: true, ...fakeServiceAction(name, action) })
-		: // longer than the agent waits for systemd: past its wait the answer is "still going"
-			await agent.call('service.action', { name, action }, { timeoutMs: 120_000 });
+	// longer than the agent waits for systemd: past its wait the answer is "still going"
+	const r = await agent.call('service.action', { name, action }, { timeoutMs: 120_000 });
 	// every open page showing the unit takes the new state; a later crash comes from the agent
 	publishUnit({ name, active: r.active, sub: '', enabled: r.enabled });
 	return { active: r.active, enabled: r.enabled, ...(r.pending ? { pending: true } : {}) };
@@ -84,14 +65,10 @@ export async function listProcesses(
 	order: SortOrder,
 	limit: number
 ): Promise<ProcessRow[]> {
-	if (fake())
-		return standsFor('system.processes', { processes: fakeProcesses(sort, order, limit) })
-			.processes;
 	return (await agent.call('system.processes', { sort, order, limit })).processes;
 }
 
 export async function killProcess(pid: number, signal: 'TERM' | 'KILL'): Promise<void> {
-	if (fake()) return fakeKill(pid);
 	await agent.call('process.kill', { pid, signal });
 }
 
@@ -99,7 +76,6 @@ export async function killProcess(pid: number, signal: 'TERM' | 'KILL'): Promise
 export async function queryJournal(
 	f: JournalFilter
 ): Promise<{ entries: JournalEntry[]; cursor: string | null }> {
-	if (fake()) return fakeJournal(f);
 	const params: OpParams<'journal.query'> = {
 		lines: f.lines,
 		boot: f.boot,
@@ -116,7 +92,6 @@ export function followJournal(
 	onEntry: (e: JournalEntry) => void,
 	onEnd?: (end: FollowEnd) => void
 ): () => void {
-	if (fake()) return fakeFollow(f, onEntry);
 	return followOp(
 		'journal.follow',
 		f,
@@ -139,15 +114,8 @@ const updatesCache = new Cached<Updates>(
 	() => agent.call('packages.updates', { refresh: false }, { timeoutMs: 120_000 })
 );
 
-const fakeUpdates = (): Updates => ({
-	packages: fakePackages(),
-	checkedAt: FAKE_CHECKED_AT,
-	rebootRequired: true
-});
-
 /** The cached list (10 min) or, with `refresh`, newly read package lists that replaces it. */
 export async function listUpdates(refresh: boolean): Promise<Updates> {
-	if (fake()) return standsFor('packages.updates', fakeUpdates());
 	if (!refresh) return updatesCache.get();
 	const value = await agent.call('packages.updates', { refresh: true }, { timeoutMs: 120_000 });
 	updatesCache.set(value);
@@ -162,7 +130,6 @@ export const summarize = (u: Updates): UpdatesSummary => ({
 
 /** Cached for 10 minutes, never refreshes the package index; null when unknown or the agent is down. */
 export async function updatesSummary(): Promise<UpdatesSummary | null> {
-	if (fake()) return summarize(fakeUpdates());
 	if (!agentReady()) return null;
 	try {
 		return summarize(await updatesCache.get());
@@ -203,7 +170,6 @@ export async function runUpgrade(
 ): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
 	const pauseMs = deps.pauseMs ?? 2000;
 	try {
-		if (fake()) return await fakeUpgrade(emit);
 		const call = deps.call ?? agent.call.bind(agent);
 		let lines = 0;
 		let attach = resume;
@@ -246,7 +212,6 @@ export async function runUpgrade(
 
 /** Whether a package upgrade runs on the server, started by this panel or not. */
 export async function upgradeRunning(): Promise<boolean> {
-	if (fake()) return runningJob(APT_JOB) !== undefined;
 	// an agent that does not know the question, or does not answer: nothing known to run
 	return agent.call('packages.upgrading', {}, { timeoutMs: 10_000 }).then(
 		(r) => r.running,
@@ -260,14 +225,13 @@ export async function upgradeRunning(): Promise<boolean> {
  * Returns whether one was taken over.
  */
 export async function resumeUpgrade(): Promise<boolean> {
-	if (fake() || runningJob(APT_JOB) || !(await upgradeRunning())) return false;
+	if (runningJob(APT_JOB) || !(await upgradeRunning())) return false;
 	if (runningJob(APT_JOB)) return false;
 	startJob(APT_JOB, (emit) => runUpgrade(emit, undefined, true), { exclusive: true });
 	return true;
 }
 
 export async function reboot(): Promise<void> {
-	if (fake()) return;
 	try {
 		await agent.call('system.reboot', {}, { timeoutMs: 10_000 });
 	} catch (err) {

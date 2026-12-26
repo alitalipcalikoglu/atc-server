@@ -4,10 +4,9 @@
 // middle starts it again at its next start.
 import { appOfProcess } from '#lib/server/apps/app-names.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { fake } from '#lib/server/fake.js';
 import { changeProcess, inAppTurn } from '#lib/server/apps/app-turn.js';
 import { listApps, type AppRow } from '#lib/server/apps/apps.js';
-import { appProcessList, fakeSetProcess } from '#lib/server/apps/app-runtime.js';
+import { appProcessList } from '#lib/server/apps/app-runtime.js';
 import {
 	parseDockerSources,
 	sourceTag,
@@ -79,7 +78,6 @@ async function startAgain(held: Stopped, { db = getDb(), agent: a = agent, emit 
 		);
 	for (const name of held.processes)
 		await each(name, async () => {
-			if (fake()) return fakeSetProcess(name, 'online');
 			await inAppTurn(appOfProcess(name) ?? name, () =>
 				changeProcess(a, 'pm2.action', { name, action: 'restart' })
 			);
@@ -256,13 +254,12 @@ export async function pause(
 			await inAppTurn(row.id, async () => {
 				for (const p of await appProcessList(row)) {
 					if (p.status !== 'online' || held.processes.includes(p.name)) continue;
-					await stopOne(held.processes, p.name, async () => {
-						if (fake()) fakeSetProcess(p.name, 'stopped');
-						else await changeProcess(a, 'pm2.action', { name: p.name, action: 'stop' });
-					});
+					await stopOne(held.processes, p.name, () =>
+						changeProcess(a, 'pm2.action', { name: p.name, action: 'stop' })
+					);
 				}
 			});
-		if (targets.docker.length > 0 && !fake()) {
+		if (targets.docker.length > 0) {
 			const all = (await a.call('docker.containers', { all: false, managed: false }, SLOW))
 				.containers;
 			for (const s of targets.docker) {
@@ -341,7 +338,7 @@ export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: D
 	string[]
 > {
 	const names = getSetting('backup_started', db);
-	if (!names || fake()) return [];
+	if (!names) return [];
 	log.warn({ names }, 'backup: the last run ended with stopped databases started; stopping them');
 	const failed: string[] = [];
 	for (const name of names)

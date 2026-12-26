@@ -50,8 +50,7 @@
 	};
 	const certLabel = (c: CertState): string => {
 		const labels: Record<CertKind, () => string> = {
-			valid: () =>
-				m.sites_cert_valid({ date: c.notAfter ? formatDate(c.notAfter.slice(0, 10)) : '' }),
+			valid: () => m.sites_cert_valid({ date: c.notAfter ? formatDate(c.notAfter) : '' }),
 			renewal_due: m.sites_cert_renewal_due,
 			expired: m.sites_cert_expired,
 			none: m.sites_cert_none,
@@ -71,7 +70,7 @@
 			data-testid="site-cert"
 			data-kind={s.cert.kind}
 			title={s.cert.kind === 'valid' && s.cert.notAfter
-				? m.setup_https_until({ date: formatDate(s.cert.notAfter.slice(0, 10)) })
+				? m.setup_https_until({ date: formatDate(s.cert.notAfter) })
 				: undefined}
 		>
 			<StatusBadge tone={certTone(s.cert.kind)} text={certLabel(s.cert)} />

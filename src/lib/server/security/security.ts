@@ -1,7 +1,6 @@
 // Host access controls for the Security page: ufw firewall, sshd settings and authorized keys,
 // fail2ban and the shell users (password / sudo). Thin, typed wrappers over the agent ops with an
 // in-process fake (security-fake.ts) under ATC_E2E_FAKE_STATS=1 so the UI can be tested without root.
-import { agentOr } from '#lib/server/agent/checked.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { log } from '#lib/server/log.js';
 import type { SecurityFindingCode } from '#lib/security.js';
@@ -19,19 +18,12 @@ export type ShellUser = OpResult<'users.list'>['users'][number] & {
 	keys: number;
 	keyList: OpResult<'ssh.keys.list'>['keys'];
 };
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 export type { AgentLike };
 export const FAIL2BAN_INSTALL_JOB = 'fail2ban.install';
-export const DEFAULT_FAIL2BAN: Fail2banConfig = {
-	maxretry: 5,
-	findtime: '10m',
-	bantime: '1h',
-	ignoreip: []
-};
 
 type Deps = { agent?: AgentLike };
-const standIn = () => import('./security-fake.js').then((f) => f.fakeAgent);
-const agentOf = (d: Deps) => agentOr(standIn, d.agent);
+const agentOf = (d: Deps) => d.agent ?? agent;
 
 // ---- firewall ----------------------------------------------------------------------------------
 /**

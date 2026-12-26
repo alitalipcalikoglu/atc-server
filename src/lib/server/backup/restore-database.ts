@@ -24,7 +24,6 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
-import { fake } from '#lib/server/fake.js';
 import { errMessage } from '#lib/server/platform/error-text.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
@@ -105,7 +104,7 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 
 	// Before anything is stopped: with the registry out of reach the database in use goes on
 	// (audit 2026-12-23: it was removed first, and neither the new nor the old one came up).
-	if (!fake()) await pullWithProgress(a, row.image, emit);
+	await pullWithProgress(a, row.image, emit);
 
 	const dropVolume = (name: string) =>
 		a.call('docker.volume.remove', { name }, { timeoutMs: 60_000 }).catch((e: unknown) => {
@@ -120,8 +119,7 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 			databaseBack(id, current.containerName, aside, { agent: a, db, emit })
 		);
 		emit(`-- stop ${current.containerName}`);
-		if (fake()) await takeAway(ctx, current.containerName);
-		else await stopAside(a, current.containerName, aside);
+		await stopAside(a, current.containerName, aside);
 		ctx.finish.push(async () => {
 			await takeAway(ctx, aside);
 			if (current.volume !== row.volume) await dropVolume(current.volume);

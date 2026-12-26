@@ -23,7 +23,6 @@ import {
 import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
@@ -76,7 +75,7 @@ export function restoreDatabase(
 			// A load that cannot be taken back as a whole, or a file from elsewhere (it may hold one
 			// table, and takes the place of all): what is there now is saved first, and without that
 			// copy nothing is loaded. Audit 2026-12-23: the window only advised it.
-			const checked = deps.scratch || deps.safety === false || fake();
+			const checked = deps.scratch || deps.safety === false;
 			if (!checked && (isUploaded(dump) || !(await loadsWhole(a, row, dump)))) {
 				emit('== saving the database as it is first');
 				try {
@@ -87,7 +86,6 @@ export function restoreDatabase(
 				}
 			}
 			emit(`$ load ${dump.path} into ${row.containerName}`);
-			if (fake()) return { ok: true };
 			const r = await a
 				.call(
 					'docker.exec',
@@ -189,14 +187,6 @@ function rdbServer(
 		quiet = false
 	): Promise<string[]> => {
 		if (label) emit(`== ${label}`);
-		if (fake())
-			return [
-				'PONG',
-				'aof_enabled:1',
-				'aof_rewrite_in_progress:0',
-				'aof_rewrite_scheduled:0',
-				'aof_last_bgrewrite_status:ok'
-			];
 		const lines: string[] = [];
 		const r = await a.call(
 			'docker.exec',
@@ -236,7 +226,7 @@ function rdbServer(
 				);
 				if (pong.some((l) => l.includes('PONG'))) return;
 				// a server that ended over the file is started again and again: no use waiting a minute
-				const state = i >= 5 && !fake() ? (await containerNamed(a, name))?.state : 'running';
+				const state = i >= 5 ? (await containerNamed(a, name))?.state : 'running';
 				if (i >= 60 || (state !== 'running' && state !== 'created')) throw new Error(why);
 				await sleep(1000);
 			}
@@ -307,7 +297,6 @@ export const RDB_RESTORE_LABEL = 'atc.database.restoring';
  * with their volumes: the database in use was never touched by them. `id`: of one database only.
  */
 export async function sweepRdbRestores(a: AgentLike = agent, id?: string): Promise<number> {
-	if (fake()) return 0;
 	const { containers } = await a.call(
 		'docker.containers',
 		{ all: true, managed: false },
@@ -351,8 +340,6 @@ async function restoreRdb(
 	dump: DumpRow,
 	emit: (line: string) => void
 ): Promise<void> {
-	// the stand-in has no volumes to tell apart
-	if (fake()) return loadRdbInPlace(db, a, row, secrets, dump, emit);
 	const copy: DatabaseRow = {
 		...row,
 		containerName: `${row.containerName}-restoring`,

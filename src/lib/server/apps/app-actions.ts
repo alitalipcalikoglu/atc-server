@@ -12,10 +12,8 @@ import {
 	issueErrors,
 	ownApp
 } from '#lib/server/apps/action-outcome.js';
-import { pm2Name } from '#lib/server/apps/app-names.js';
 import {
 	appAction,
-	fakeSetProcess,
 	flushAppLogs,
 	listRuntimes,
 	resolveRuntime
@@ -63,7 +61,6 @@ import {
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { retryPausedNow } from '#lib/server/backup/backup-pause.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
-import { fake } from '#lib/server/fake.js';
 import { accountAccess, dropDeployKey, removeMirror } from '#lib/server/git/git-access.js';
 import { appPorts, busyPorts } from '#lib/server/host/host-ports.js';
 import { syncAppTasks, syncTasks } from '#lib/server/host/tasks.js';
@@ -367,9 +364,7 @@ export async function processAction(event: RequestEvent): Promise<AppOutcome> {
 		// a start or restart applies the saved settings (environment first); without a release pm2
 		// restarts what it has
 		if ((action === 'restart' || action === 'start') && row.currentRelease) {
-			const names = await restartCurrent(row);
-			// the table of processes the browser tests see
-			if (fake()) for (const name of names) fakeSetProcess(name, 'online');
+			await restartCurrent(row);
 		}
 		// remove: pm2 forgets the app's processes; files, releases and settings stay, and the next
 		// start looks the start file up again
@@ -429,7 +424,6 @@ export async function deleteAppAction(event: RequestEvent): Promise<AppOutcome> 
 					await removeMirror(row.id, agent);
 					await destroyApp(row, undefined, undefined, { emit, signal });
 					void retryPausedNow();
-					fakeSetProcess(pm2Name(row.id), null);
 					// The record is gone; what could not follow it is said, and fails the job with its
 					// reason: before, timers and a proxy to the dead port stayed where no page shows them
 					const left: string[] = [];

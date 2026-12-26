@@ -1,10 +1,13 @@
 // Panel-side client for the root agent. One lazily opened socket, request/response by id.
+import type { AgentLike } from './agent-like.js';
 import { formatBytes } from '#lib/format.js';
 import { noSpaceText } from '#lib/server/platform/room.js';
 import { pageReadSignal } from '#lib/server/platform/page-read.js';
 import { createConnection, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { agentHooks } from '#lib/server/agent/hooks.js';
+import { standInFor } from '#lib/server/agent/stand-ins.js';
+import { fake } from '#lib/server/fake.js';
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
 import {
 	AgentError,
@@ -81,19 +84,7 @@ export function signatureText(detail: unknown): string | null {
 	return m.agent_error_node_signature_bad({ version });
 }
 
-/** What code that calls the agent needs of it: tests pass a fake with this shape. */
-export type AgentLike = {
-	call<N extends OpName>(
-		op: N,
-		params: OpParams<N>,
-		opts?: {
-			timeoutMs?: number;
-			idleMs?: number;
-			onEvent?: (event: string, data: unknown) => void;
-			signal?: AbortSignal;
-		}
-	): Promise<OpResult<N>>;
-};
+export type { AgentLike };
 
 type Pending = {
 	resolve: (v: unknown) => void;
@@ -240,6 +231,12 @@ class AgentClient {
 			throw new AgentError('bad_request', `agent op ${op}: request too large`);
 		// a page read the browser gave up on stops its agent work too (page-read.ts)
 		opts = { ...opts, signal: opts.signal ?? pageReadSignal() };
+		const standIn = fake() ? standInFor(op) : null;
+		if (standIn) {
+			const answer = await (await standIn).call(op, params, opts);
+			for (const hook of agentHooks.done) hook(op);
+			return answer;
+		}
 		const sock = await this.connect();
 		const sent = performance.now();
 		const onAbort = () => {

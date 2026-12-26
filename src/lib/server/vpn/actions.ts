@@ -26,7 +26,8 @@ import {
 } from '#lib/vpn.js';
 import * as m from '#lib/paraglide/messages.js';
 import { allowedAddresses, strandedBy, type VpnChange } from './access.js';
-import { removeVpn, startVpnApply, vpnAgent } from './apply.js';
+import { agent } from '#lib/server/agent/client.js';
+import { removeVpn, startVpnApply } from './apply.js';
 import {
 	addDevice,
 	changeDevice,
@@ -122,7 +123,7 @@ export function installVpn(): Job {
 	return startJob(
 		VPN_INSTALL_JOB,
 		async (emit) => {
-			await vpnAgent().call(
+			await agent.call(
 				'vpn.install',
 				{},
 				{
@@ -161,9 +162,7 @@ export async function vpnSetupAction(event: RequestEvent): Promise<Outcome> {
 	const unreachable = await endpointError(input.endpoint);
 	if (unreachable) return invalid('vpnSetup', unreachable, { endpoint: unreachable });
 	if (getVpn()) return invalid('vpnSetup', m.vpn_error_exists());
-	const status = await vpnAgent()
-		.call('vpn.status', {})
-		.catch(() => null);
+	const status = await agent.call('vpn.status', {}).catch(() => null);
 	if (!status?.installed) return invalid('vpnSetup', m.vpn_error_not_installed());
 	return guarded(
 		event,
@@ -365,12 +364,7 @@ export async function vpnRuleSaveAction(event: RequestEvent): Promise<Outcome> {
 			vpn
 		);
 		const here = allowed.includes(event.getClientAddress());
-		const status =
-			kind === 'ssh'
-				? await vpnAgent()
-						.call('vpn.status', {})
-						.catch(() => null)
-				: null;
+		const status = kind === 'ssh' ? await agent.call('vpn.status', {}).catch(() => null) : null;
 		const now = Math.floor(Date.now() / 1000);
 		const keys = new Set(
 			listDevices(db)

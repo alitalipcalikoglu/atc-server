@@ -1,7 +1,7 @@
 // The agent of the browser tests for the Security page: a firewall, an SSH server, its keys, the
 // users and fail2ban in memory, with the refusals of the real one.
 import { createHash } from 'node:crypto';
-import type { AgentLike } from '#lib/server/agent/client.js';
+import type { AgentLike } from '#lib/server/agent/agent-like.js';
 import type { FirewallRule, OpParams, OpResult, SshConfig, SshKey } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { locksOut, type SshChange } from '#lib/shared/ssh-access.js';
@@ -14,13 +14,22 @@ import {
 	type UndoDone,
 	type UndoWaiting
 } from '#lib/shared/undo.js';
-import { DEFAULT_FAIL2BAN, type Fail2banConfig, type SshConfigPatch } from './security.js';
+
+type Fail2banConfig = OpParams<'fail2ban.config.set'>;
+type SshConfigPatch = OpParams<'ssh.config.set'>;
+/** What fail2ban is set to when the panel installs it. */
+const DEFAULT_FAIL2BAN: Fail2banConfig = {
+	maxretry: 5,
+	findtime: '10m',
+	bantime: '1h',
+	ignoreip: []
+};
 
 type FakeState = {
 	firewall: { installed: boolean; active: boolean; rules: FirewallRule[] };
 	ssh: Omit<SshConfig, 'sudoUsersWithKeys' | 'rootHasKey' | 'admins'>;
 	keys: Record<string, SshKey[]>;
-	users: { name: string; uid: number; sudo: boolean }[];
+	users: { name: string; uid: number; sudo: boolean; home?: string; shell?: string }[];
 	fail2ban: {
 		installed: boolean;
 		active: boolean;
@@ -142,6 +151,11 @@ function fakeUser(name: string, code: 'not_found' | 'exec_failed' = 'exec_failed
 	const u = fakeState.users.find((x) => x.name === name);
 	if (!u) throw new AgentError(code, `user ${name} not found`);
 	return u;
+}
+/** Accounts of the system: never made or removed by the panel. */
+const RESERVED = new Set(['root', 'atc-panel', 'caddy', 'www-data', 'nobody', 'sshd']);
+function notReserved(name: string): void {
+	if (RESERVED.has(name)) throw new AgentError('forbidden', `${name} is reserved`);
 }
 /** root is not the panel's to change. */
 function notRoot(name: string): void {
@@ -278,11 +292,12 @@ export const fakeAgent: AgentLike = {
 				const m = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256)\s+(\S+)(?:\s+(.*))?$/.exec(
 					p.key.trim()
 				);
-				if (!m) throw new AgentError('bad_request', 'not a valid public key');
+				const blob = m?.[2];
+				if (!m || !blob) throw new AgentError('bad_request', 'not a valid public key');
 				fakeUser(p.user, 'not_found');
 				// as ssh-keygen -l: the SHA-256 of the key blob (every ed25519 blob starts alike)
 				const fingerprint = `SHA256:${createHash('sha256')
-					.update(Buffer.from(m[2], 'base64'))
+					.update(Buffer.from(blob, 'base64'))
 					.digest('base64')
 					.replace(/=+$/, '')}`;
 				// like the agent: the same key twice is refused
@@ -312,9 +327,9 @@ export const fakeAgent: AgentLike = {
 						name: u.name,
 						uid: u.uid,
 						gid: u.uid,
-						home: u.uid === 0 ? '/root' : `/home/${u.name}`,
-						shell: '/bin/bash',
-						system: false
+						home: u.home ?? (u.uid === 0 ? '/root' : `/home/${u.name}`),
+						shell: u.shell ?? '/bin/bash',
+						system: u.uid > 0 && u.uid < 1000
 					}))
 				} as OpResult<typeof op>;
 			case 'users.groups': {
@@ -332,16 +347,20 @@ export const fakeAgent: AgentLike = {
 			}
 			case 'users.create': {
 				const p = params as OpParams<'users.create'>;
-				notRoot(p.name);
+				notReserved(p.name);
 				if (f.users.some((u) => u.name === p.name))
 					throw new AgentError('conflict', `user ${p.name} already exists`);
-				const uid = Math.max(...f.users.map((u) => u.uid)) + 1;
-				f.users.push({ name: p.name, uid, sudo: false });
+				const ids = f.users.map((u) => u.uid);
+				// as useradd: the accounts of programs count down from 999, those of people up from 1000
+				const uid = p.system
+					? Math.min(1000, ...ids.filter((id) => id > 0)) - 1
+					: Math.max(999, ...ids) + 1;
+				f.users.push({ name: p.name, uid, sudo: false, home: p.home, shell: p.shell });
 				return { ok: true, uid, gid: uid, homeMade: true } as OpResult<typeof op>;
 			}
 			case 'users.delete': {
 				const p = params as OpParams<'users.delete'>;
-				notRoot(p.name);
+				notReserved(p.name);
 				fakeUser(p.name);
 				fakeKeepSomebodyIn({ removeAdmin: p.name });
 				delete f.keys[p.name];
@@ -407,7 +426,7 @@ export const fakeAgent: AgentLike = {
 				return { ok: true } as OpResult<typeof op>;
 			}
 			default:
-				return { ok: true } as OpResult<typeof op>;
+				throw new AgentError('unknown_op', `no stand-in for ${op}`);
 		}
 	}
 };

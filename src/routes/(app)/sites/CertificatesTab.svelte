@@ -58,7 +58,6 @@
 	let jobId = $state<string | null>(null);
 	let jobDomain = $state('');
 
-	const day = (iso: string): string => formatDate(iso.slice(0, 10));
 	const stateText = (c: CertRow): string => {
 		if (c.daysLeft === null) return m.certs_state_waiting();
 		if (c.state === 'expired') return m.certs_state_expired();
@@ -100,11 +99,15 @@
 	</RowTitle>
 	<div class="text-sm break-words text-muted-foreground">
 		{#if c.notBefore && c.notAfter}
-			{m.certs_dates({ issuer: c.issuer ?? '', from: day(c.notBefore), to: day(c.notAfter) })}
+			{m.certs_dates({
+				issuer: c.issuer ?? '',
+				from: formatDate(c.notBefore),
+				to: formatDate(c.notAfter)
+			})}
 			{#if c.uploaded}
 				{m.certs_uploaded_note()}
 			{:else if c.used && c.renewsAt}
-				{m.certs_renews({ date: day(c.renewsAt) })}
+				{m.certs_renews({ date: formatDate(c.renewsAt) })}
 			{/if}
 		{:else if wild(c)}
 			{m.certs_wildcard_desc()}

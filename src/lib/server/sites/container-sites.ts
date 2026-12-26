@@ -174,8 +174,6 @@ export const followContainers = (): Promise<void> => syncContainerSites().catch(
  * that is older than the panel, a stream that ended unseen) is found by then.
  */
 export const SAFETY_SYNC_MS = 5 * 60_000;
-/** The stand-in of the tests has no events: it is asked as often as the real one used to be. */
-const FAKE_SYNC_MS = 5_000;
 /** Docker tells a restart as several events (die, stop, start): the list is read once after them. */
 const SETTLE_MS = 500;
 /** After the panel's start: the containers may have moved while it was away. */
@@ -273,20 +271,18 @@ export function startContainerSites(): void {
 			failing = true;
 		}
 	};
-	if (!fake())
-		watch = watchContainers({
-			wanted: hasContainerSites,
-			sync,
-			follow: (onEvent) =>
-				streamOp('docker.events.follow', {}, (event) => {
-					if (event === 'log') onEvent();
-				})
-		});
-	const every = fake() ? FAKE_SYNC_MS : SAFETY_SYNC_MS;
+	watch = watchContainers({
+		wanted: hasContainerSites,
+		sync,
+		follow: (onEvent) =>
+			streamOp('docker.events.follow', {}, (event) => {
+				if (event === 'log') onEvent();
+			})
+	});
 	const round = async () => {
 		watch?.look();
 		await sync();
-		timer = setTimeout(() => void round(), every);
+		timer = setTimeout(() => void round(), SAFETY_SYNC_MS);
 		timer.unref();
 	};
 	timer = setTimeout(() => void round(), FIRST_ROUND_MS);

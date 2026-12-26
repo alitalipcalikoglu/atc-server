@@ -2,7 +2,6 @@
 // job that ends) and the server's own (a unit that crashes after a start, a container that dies)
 // are published to, and that `/api/live` passes on. The agent's event stream runs only while at
 // least one browser listens and stops a little after the last one leaves; nothing is polled.
-import { fake } from '#lib/server/fake.js';
 import { requestOrigin } from '#lib/server/platform/page-read.js';
 import { z } from 'zod';
 import { streamOp, type AgentStream } from '#lib/server/agent/stream.js';
@@ -75,7 +74,7 @@ function emit(e: LiveEvent): void {
 }
 
 function startStream(): void {
-	if (stream || fake() || listeners.size === 0) return;
+	if (stream || listeners.size === 0) return;
 	const s = streamOp('events.follow', {}, (event, data) => {
 		if (event !== 'log') return;
 		const parsed = agentEvent.safeParse(data);

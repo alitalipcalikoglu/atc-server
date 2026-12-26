@@ -1,6 +1,5 @@
 // PUT: upload a dump file for a managed database; the raw body streams to the agent and the file
 // is listed with the panel's own dumps so it can be restored.
-import { fake } from '#lib/server/fake.js';
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
@@ -37,14 +36,8 @@ export const PUT: RequestHandler = async (event) => {
 	try {
 		return json(
 			await auditedApi(event, 'databases.dump.upload', row.id, async () => {
-				let written = size;
-				if (fake()) {
-					// the fake engine has no dumps dir: drain the body and record the row
-					await body.pipeTo(new WritableStream());
-				} else {
-					await agent.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-					written = await uploadFromBody(body, { path, size, overwrite: false });
-				}
+				await agent.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+				const written = await uploadFromBody(body, { path, size, overwrite: false });
 				const dumpId = registerUploadedDump(row, path, written);
 				return {
 					answer: { ok: true, id: dumpId, size: written },

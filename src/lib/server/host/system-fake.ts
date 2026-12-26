@@ -1,11 +1,13 @@
-// Deterministic stand-ins for the services/system agent ops, used only under ATC_E2E_FAKE_STATS=1.
-// State lives in memory so E2E tests can assert that actions flip it.
-import { publishUnit } from '#lib/server/platform/live.js';
+// The server of the browser tests: its units, processes, journal, packages and settings in memory,
+// behind the agent's own operations.
+import { answering, following, type Handlers } from '#lib/server/agent/checked.js';
+import { fakeDisks, fakeInfo } from '#lib/server/host/metrics-fake.js';
+import { settingsHandlers } from '#lib/server/host/settings-fake.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import type { JournalEntry } from '#lib/shared/agent/ops.js';
-import { sortProcesses, type ProcessSort, type SortOrder } from '#lib/processes.js';
+import type { JournalEntry, OpParams, OpResult } from '#lib/shared/agent/ops.js';
+import { sortProcesses } from '#lib/processes.js';
 
-export type FakeService = {
+type FakeService = {
 	name: string;
 	description: string;
 	load: string;
@@ -13,7 +15,7 @@ export type FakeService = {
 	sub: string;
 	enabled: string;
 };
-export type FakeProcess = {
+type FakeProcess = {
 	pid: number;
 	ppid: number;
 	user: string;
@@ -25,7 +27,7 @@ export type FakeProcess = {
 	command: string;
 	args: string;
 };
-export type FakePackage = { name: string; current: string; candidate: string; security: boolean };
+type FakePackage = { name: string; current: string; candidate: string; security: boolean };
 
 const svc = (name: string, description: string, over: Partial<FakeService> = {}): FakeService => ({
 	name,
@@ -62,7 +64,7 @@ const initialServices = (): FakeService[] => [
 ];
 
 /** How long `flaky.service` runs before it fails (E2E). */
-export const FLAKY_MS = 1500;
+const FLAKY_MS = 1500;
 
 const initialProcesses = (): FakeProcess[] => {
 	const mk = (
@@ -107,6 +109,7 @@ const initialPackages = (): FakePackage[] => [
 let services = initialServices();
 let processes = initialProcesses();
 let upgrades = 0;
+let upgrading = false;
 const restarts = new Map<string, number>();
 
 /** Test hook: back to the initial state. */
@@ -118,7 +121,8 @@ export function resetFakeSystem(): void {
 }
 export const fakeUpgradeCount = (): number => upgrades;
 
-export const fakeListServices = (): FakeService[] => services.map((s) => ({ ...s }));
+/** Who follows what changes on the server by itself. */
+const followers = new Set<(data: unknown) => void>();
 
 function find(name: string): FakeService {
 	const s = services.find((x) => x.name === name);
@@ -126,7 +130,7 @@ function find(name: string): FakeService {
 	return s;
 }
 
-export function fakeGetService(name: string) {
+function detail(name: string): OpResult<'service.get'> {
 	const s = find(name);
 	const running = s.active === 'active';
 	return {
@@ -141,10 +145,7 @@ export function fakeGetService(name: string) {
 	};
 }
 
-export function fakeServiceAction(
-	name: string,
-	action: string
-): { active: string; enabled: string } {
+function act({ name, action }: OpParams<'service.action'>): OpResult<'service.action'> {
 	const s = find(name);
 	if ((action === 'stop' || action === 'disable') && name === 'atc-agent.service') {
 		throw new AgentError('forbidden', `${name} is protected`);
@@ -156,7 +157,8 @@ export function fakeServiceAction(
 			setTimeout(() => {
 				s.active = 'failed';
 				s.sub = 'failed';
-				publishUnit({ name, active: s.active, sub: s.sub, enabled: s.enabled });
+				const { active, sub, enabled } = s;
+				for (const say of followers) say({ type: 'unit', name, active, sub, enabled });
 			}, FLAKY_MS);
 		if (action === 'restart') restarts.set(name, (restarts.get(name) ?? 0) + 1);
 	} else if (action === 'stop') {
@@ -166,14 +168,10 @@ export function fakeServiceAction(
 		if (s.active !== 'active') throw new AgentError('conflict', `${name} is not running`);
 	} else if (action === 'enable') s.enabled = 'enabled';
 	else if (action === 'disable') s.enabled = 'disabled';
-	return { active: s.active, enabled: s.enabled };
+	return { ok: true, active: s.active, enabled: s.enabled };
 }
 
-export function fakeProcesses(sort: ProcessSort, order: SortOrder, limit: number): FakeProcess[] {
-	return sortProcesses(processes, sort, order).slice(0, limit);
-}
-
-export function fakeKill(pid: number): void {
+function kill(pid: number): void {
 	if (!processes.some((p) => p.pid === pid)) throw new AgentError('not_found', `no process ${pid}`);
 	processes = processes.filter((p) => p.pid !== pid);
 }
@@ -201,31 +199,15 @@ const entry = (i: number): JournalEntry => {
 };
 const ALL_ENTRIES = Array.from({ length: 300 }, (_, i) => entry(i));
 
-export type FakeJournalFilter = {
-	unit?: string;
-	priority?: number;
-	grep?: string;
-	lines: number;
-};
-const matches = (e: JournalEntry, f: Omit<FakeJournalFilter, 'lines'>): boolean =>
+type Filter = Pick<OpParams<'journal.query'>, 'unit' | 'priority' | 'grep'>;
+const matches = (e: JournalEntry, f: Filter): boolean =>
 	(f.unit === undefined || e.unit === f.unit) &&
 	(f.priority === undefined || e.priority <= f.priority) &&
 	(f.grep === undefined || e.message.toLowerCase().includes(f.grep.toLowerCase()));
 
-export function fakeJournal(f: FakeJournalFilter): {
-	entries: JournalEntry[];
-	cursor: string | null;
-} {
-	const entries = ALL_ENTRIES.filter((e) => matches(e, f)).slice(-f.lines);
-	return { entries, cursor: entries.at(-1)?.cursor ?? null };
-}
-
-export const FAKE_FOLLOW_INTERVAL_MS = 1000;
+const FOLLOW_INTERVAL_MS = 1000;
 /** One new entry per second until the returned stop function is called. */
-export function fakeFollow(
-	f: { unit?: string; priority?: number },
-	onEntry: (e: JournalEntry) => void
-): () => void {
+function liveEntries(f: Filter, say: (event: string, data: unknown) => void): () => void {
 	let n = 0;
 	const timer = setInterval(() => {
 		n++;
@@ -238,25 +220,82 @@ export function fakeFollow(
 			pid: 4242,
 			message: `live entry ${n}`
 		};
-		if (matches(e, f)) onEntry(e);
-	}, FAKE_FOLLOW_INTERVAL_MS);
+		if (matches(e, f)) say('log', e);
+	}, FOLLOW_INTERVAL_MS);
 	return () => clearInterval(timer);
 }
 
-// ---- apt ---------------------------------------------------------------------------------------
-export const fakePackages = (): FakePackage[] => initialPackages();
-export const FAKE_CHECKED_AT = '2026-12-14T05:30:00.000Z';
+// ---- packages ----------------------------------------------------------------------------------
+const CHECKED_AT = '2026-12-14T05:30:00.000Z';
+const STEP_MS = 120;
 
-export async function fakeUpgrade(
-	emit: (line: string) => void,
-	stepMs = 120
-): Promise<{ ok: true; upgraded: number; rebootRequired: boolean }> {
+/** What an upgrade of single packages brought up to date. */
+export const upgradedPackages = new Set<string>();
+
+async function upgrade(names: readonly string[], say: (event: string, data: unknown) => void) {
+	for (const n of names) upgradedPackages.add(n);
 	const pkgs = initialPackages();
-	emit('Reading package lists...');
+	upgrading = true;
+	say('log', { line: 'Reading package lists...' });
 	for (const p of pkgs) {
-		await new Promise((r) => setTimeout(r, stepMs));
-		emit(`Setting up ${p.name} (${p.candidate}) ...`);
+		await new Promise((r) => setTimeout(r, STEP_MS));
+		say('log', { line: `Setting up ${p.name} (${p.candidate}) ...` });
 	}
 	upgrades++;
-	return { ok: true, upgraded: pkgs.length, rebootRequired: true };
+	upgrading = false;
+	return { ok: true, upgraded: pkgs.length, rebootRequired: true } as const;
 }
+
+// ---- the panel's own footprint -----------------------------------------------------------------
+const MB = 1024 * 1024;
+const OWN_UNITS: Record<string, [number, number]> = {
+	'atc-panel.service': [62 * MB, 0.4],
+	'atc-agent.service': [58 * MB, 0.1],
+	'caddy.service': [24 * MB, 0]
+};
+const ownFolder = (path: string): number =>
+	path.startsWith('/opt/') ? 1_622_052_744 : path.startsWith('/var/log/') ? 82_881 : 5_816_897;
+
+const handlers: Handlers = {
+	...settingsHandlers,
+	'system.info': () => fakeInfo,
+	'system.disks': () => ({ disks: fakeDisks }),
+	'system.reboot': () => ({ ok: true }),
+	'system.selfUsage': ({ units, paths }) => ({
+		units: units.map((unit) => {
+			const [memoryBytes, cpuPct] = OWN_UNITS[unit] ?? [0, 0];
+			return { unit, running: memoryBytes > 0, memoryBytes, cpuPct };
+		}),
+		paths: paths.map((path) => ({ path, bytes: ownFolder(path) }))
+	}),
+	'service.list': () => ({ services: services.map((s) => ({ ...s })) }),
+	'service.get': ({ name }) => detail(name),
+	'service.action': act,
+	'system.processes': ({ sort, order, limit }) => ({
+		processes: sortProcesses(processes, sort, order).slice(0, limit)
+	}),
+	'process.kill': ({ pid }) => {
+		kill(pid);
+		return { ok: true };
+	},
+	'journal.query': (f) => {
+		const entries = ALL_ENTRIES.filter((e) => matches(e, f)).slice(-f.lines);
+		return { entries, cursor: entries.at(-1)?.cursor ?? null };
+	},
+	'journal.follow': (f, say, signal) => following(signal, () => liveEntries(f, say)),
+	'events.follow': (_p, say, signal) =>
+		following(signal, () => {
+			const tell = (data: unknown): void => say('log', data);
+			followers.add(tell);
+			return () => followers.delete(tell);
+		}),
+	'packages.updates': () => ({
+		packages: initialPackages(),
+		checkedAt: CHECKED_AT,
+		rebootRequired: true
+	}),
+	'packages.upgrade': ({ packages = [] }, say) => upgrade(packages, say),
+	'packages.upgrading': () => ({ running: upgrading })
+};
+
+export const fakeAgent = answering(handlers);

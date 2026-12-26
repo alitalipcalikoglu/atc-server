@@ -418,7 +418,6 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	ensureWildcards(() => applyCaddy(db, panel), db);
 	const files = keptCerts(db);
 	lastAppliedCaddyConfig = buildCaddyConfig(db, panel);
-	if (fake()) return [];
 	const r = await loadSites(db, panel, files);
 	lastAppliedCaddyConfig = r.cfg;
 	if (r.warnings.length)

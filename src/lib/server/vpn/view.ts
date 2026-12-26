@@ -16,7 +16,7 @@ import {
 	type VpnRuleView,
 	type VpnView
 } from '#lib/vpn.js';
-import { vpnAgent } from './apply.js';
+import { agent } from '#lib/server/agent/client.js';
 import { endpointProblem } from './endpoint.js';
 import { lookupPublicIp } from '#lib/server/panel/server-identity.js';
 import { recordPeers } from './traffic.js';
@@ -48,11 +48,7 @@ const guardsView = (status: OpResult<'vpn.status'> | null): VpnGuardsView => ({
 /** For the security findings: the same, asked only where a VPN is set up. */
 export async function vpnGuards(db: Db = getDb()): Promise<VpnGuardsView> {
 	if (!getVpn(db)) return { unguarded: [], shut: [], known: true };
-	return guardsView(
-		await vpnAgent()
-			.call('vpn.status', {}, { timeoutMs: 20_000 })
-			.catch(() => null)
-	);
+	return guardsView(await agent.call('vpn.status', {}, { timeoutMs: 20_000 }).catch(() => null));
 }
 
 export async function loadVpn(
@@ -62,9 +58,7 @@ export async function loadVpn(
 ): Promise<VpnView> {
 	const vpn = getVpn(db);
 	const [status, fw] = await Promise.all([
-		vpnAgent()
-			.call('vpn.status', {}, { timeoutMs: 20_000 })
-			.catch(() => null),
+		agent.call('vpn.status', {}, { timeoutMs: 20_000 }).catch(() => null),
 		firewallStatus().catch(() => null)
 	]);
 	if (status?.active) recordPeers(status.peers, db);

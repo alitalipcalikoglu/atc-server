@@ -4,7 +4,7 @@
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { vpnDevice } from '#lib/server/db/schema.js';
-import { vpnAgent } from './apply.js';
+import { agent } from '#lib/server/agent/client.js';
 import { getVpn, listDevices } from './store.js';
 
 export type Peer = { publicKey: string; latestHandshake: number; rx: number; tx: number };
@@ -43,6 +43,6 @@ export function recordPeers(peers: readonly Peer[], db: Db = getDb()): void {
 export async function sampleVpn(db: Db = getDb()): Promise<void> {
 	if (!getVpn(db)?.enabled || listDevices(db).length === 0) return;
 	// the devices alone: the whole status starts five programs for what the page shows
-	const status = await vpnAgent().call('vpn.peers', {}, { timeoutMs: 20_000 });
+	const status = await agent.call('vpn.peers', {}, { timeoutMs: 20_000 });
 	if (status.active) recordPeers(status.peers, db);
 }

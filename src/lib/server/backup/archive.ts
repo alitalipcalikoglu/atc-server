@@ -1,10 +1,8 @@
 // An opened backup as a source of records: the copy of the panel database inside it is brought to
 // today's schema in a file of its own, and secrets written with another server's key are readable
 // through that server's panel.env, which is in the same backup.
-import { fake } from '#lib/server/fake.js';
 import {
 	chmodSync,
-	copyFileSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -58,13 +56,10 @@ async function copyDatabase(run: BackupRunRow, a: AgentLike): Promise<void> {
 	mkdirSync(VIEW_DIR(), { recursive: true, mode: 0o700 });
 	forgetView(run.id);
 	try {
-		if (fake()) copyFileSync(PANEL_COPY(), file);
-		else {
-			const from = `${archiveRoot(run)}${PANEL_COPY()}`;
-			await a.call('fs.transfer', { from, to: file, move: false }, { timeoutMs: UNLIMITED_MS });
-			// the agent writes as root; the panel opens it
-			await a.call('fs.chown', { path: file, user: userInfo().username, recursive: false });
-		}
+		const from = `${archiveRoot(run)}${PANEL_COPY()}`;
+		await a.call('fs.transfer', { from, to: file, move: false }, { timeoutMs: UNLIMITED_MS });
+		// the agent writes as root; the panel opens it
+		await a.call('fs.chown', { path: file, user: userInfo().username, recursive: false });
 		chmodSync(file, 0o600);
 		const db = createDb(file);
 		try {
@@ -105,7 +100,6 @@ export function sweepViews(now = Date.now()): number {
 }
 
 async function keyOf(run: BackupRunRow, a: AgentLike): Promise<string> {
-	if (fake()) return config.APP_KEY;
 	const r = await a
 		.call('fs.read', { path: `${archiveRoot(run)}/etc/atc-server/panel.env`, maxBytes: 65_536 })
 		.catch(() => null);

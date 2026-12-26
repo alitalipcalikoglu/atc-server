@@ -638,8 +638,9 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		const on = getMail(db)?.enabled ?? false;
 		await follow(switchMail(on, db), emit);
 		// not `settledDown`: a mail server that ended without a fault is no helper that did its work
-		if (on && !fake()) await until(name, async () => mailRuns(await listContainers(true)));
+		if (on) await until(name, async () => mailRuns(await listContainers(true)));
 	};
+	// the stand-in for restic keeps no files, and all below is about them (the real tests run it)
 	if (fake()) {
 		if (source.kind === 'stack') {
 			await putStack();

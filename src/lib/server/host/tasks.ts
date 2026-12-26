@@ -7,7 +7,6 @@ import { appTaskEnv } from '#lib/server/apps/app-scripts.js';
 import { slugify } from '#lib/server/apps/slug.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, task } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { type Cron, type CronField, parseCron } from '#lib/server/platform/cron.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -163,7 +162,6 @@ export async function syncTasks(
 	changed: readonly string[] = [],
 	deps: { call: typeof agent.call } = agent
 ): Promise<TaskProblem[]> {
-	if (fake() && deps === agent) return [];
 	const rows = listTasks(db);
 	const apps = new Map(
 		db

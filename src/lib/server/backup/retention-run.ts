@@ -26,7 +26,6 @@ import { listDatabases } from '#lib/server/databases/rows.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
@@ -303,7 +302,6 @@ const OWN_DUMP = /^(restic-.+|((deploy|load)-)?\d{8}T\d{6}Z(-\d+)?)\.[a-z0-9]+$/
  */
 export async function sweepBackupLeftovers(deps: Deps = {}): Promise<string[]> {
 	const { db, a } = depsOf(deps);
-	if (fake()) return [];
 	const gone: string[] = [];
 	const remove = (path: string, recursive: boolean) =>
 		a.call('fs.delete', { paths: [path], recursive }, { timeoutMs: UNLIMITED_MS }).then(

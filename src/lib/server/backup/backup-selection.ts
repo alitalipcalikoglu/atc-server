@@ -1,6 +1,5 @@
 // What a backup takes: the plan, the folders, the live releases, Docker's sources and the databases
 // that are dumped. Part of backups.ts, which everything imports.
-import { agentOr } from '#lib/server/agent/checked.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -12,7 +11,6 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { currentSiteRelease } from '#lib/server/sites/site-deploy.js';
 import { dirname } from 'node:path';
-import { fake } from '#lib/server/fake.js';
 import {
 	getRepo,
 	isDefaultRepo,
@@ -53,8 +51,7 @@ export const backupHooks: {
 /** The plan or the repositories it runs for have changed. */
 export const planChanged = (db: Db): void => backupHooks.planned.forEach((fn) => fn(db));
 
-const standIn = () => import('#lib/server/backup/backup-fake.js').then((f) => f.fakeAgent);
-export const agentOf = (deps: { agent?: AgentLike }) => agentOr(standIn, deps.agent);
+export const agentOf = (deps: { agent?: AgentLike }) => deps.agent ?? agent;
 
 // ---- settings ----------------------------------------------------------------------------------
 /** Forgets the connection; what is stored in the repository stays there. */
@@ -160,7 +157,7 @@ const INSPECT_PARALLEL = 4;
  * an update) leaves the names of the images to go by, as it was.
  */
 async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
-	if (paths.length === 0 || fake()) return new Map();
+	if (paths.length === 0) return new Map();
 	const answer = await agent
 		.call('docker.dataKinds', { paths: paths.slice(0, 2000) }, { timeoutMs: 120_000 })
 		.catch((err: unknown) => {

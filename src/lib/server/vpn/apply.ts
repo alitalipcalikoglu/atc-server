@@ -2,8 +2,7 @@
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
 import { errMessage, errText } from '#lib/server/platform/error-text.js';
-import { agentOr } from '#lib/server/agent/checked.js';
-import type { AgentLike } from '#lib/server/agent/client.js';
+import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { eq } from 'drizzle-orm';
 import { app } from '#lib/server/db/schema.js';
@@ -29,9 +28,6 @@ import {
 	vpnPrivateKey,
 	type VpnSettings
 } from './store.js';
-
-const standIn = () => import('./fake.js').then((f) => f.fakeVpnAgent);
-export const vpnAgent = (): AgentLike => agentOr(standIn);
 
 /**
  * The containers of container sites with the ports they open, under the reference the site keeps
@@ -99,7 +95,7 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
  */
 export function applyVpn(
 	db: Db = getDb(),
-	a: AgentLike = vpnAgent(),
+	a: AgentLike = agent,
 	signal?: AbortSignal
 ): Promise<boolean> {
 	return firewallTurn(async () => {
@@ -128,7 +124,7 @@ export function applyVpn(
  * started set its firewall rules after the removal had cleared them, and a rule for SSH then closed
  * it to everybody (audit 2026-12-26). One that comes after finds no VPN.
  */
-export const removeVpn = (db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> =>
+export const removeVpn = (db: Db = getDb(), a: AgentLike = agent): Promise<void> =>
 	firewallTurn(async () => {
 		await a.call('vpn.remove', {}, { timeoutMs: 120_000 });
 		noteGuards(false);
@@ -159,7 +155,7 @@ export function guardProblem(s: OpResult<'vpn.status'>): string | null {
  */
 export async function applyVpnSaid(
 	db: Db = getDb(),
-	a: AgentLike = vpnAgent(),
+	a: AgentLike = agent,
 	signal?: AbortSignal
 ): Promise<string | null> {
 	const active = await applyVpn(db, a, signal);
@@ -185,7 +181,7 @@ export async function applyVpnSaid(
 export async function guardStandby(
 	appId: string,
 	db: Db = getDb(),
-	a: AgentLike = vpnAgent()
+	a: AgentLike = agent
 ): Promise<string | null> {
 	const vpn = getVpn(db);
 	const own = db.select({ port: app.port }).from(app).where(eq(app.id, appId)).get()?.port;
@@ -201,7 +197,7 @@ export async function guardStandby(
 }
 
 /** The same for a caller that tries again until it stands. */
-export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = vpnAgent()): Promise<void> {
+export async function applyVpnChecked(db: Db = getDb(), a: AgentLike = agent): Promise<void> {
 	const problem = await applyVpnSaid(db, a);
 	if (problem) throw new Error(problem);
 }
@@ -223,7 +219,7 @@ async function restorePrevious(
 ): Promise<string | null> {
 	const signal = new AbortController().signal;
 	try {
-		const problem = await applyVpnSaid(db, vpnAgent(), signal);
+		const problem = await applyVpnSaid(db, agent, signal);
 		await then?.(signal);
 		emit('the previous state is applied');
 		if (!problem) return null;
@@ -250,7 +246,7 @@ export function startVpnApply(
 		async (emit, signal) => {
 			emit('applying the VPN devices and their firewall guards');
 			try {
-				const said = vpnWarning(await applyVpnSaid(db, vpnAgent(), signal));
+				const said = vpnWarning(await applyVpnSaid(db, agent, signal));
 				await then?.(signal);
 				emit('applied');
 				if (said.warning) {

@@ -1,14 +1,15 @@
 // TEST ONLY: a stand-in for the root agent on the E2E socket. It speaks the NDJSON protocol for the
 // terminal ops (a shell that echoes `echo` lines) so the WebSocket bridge in server/index.mjs can be
-// exercised end to end without a pty, for the fs.* ops over an in-memory tree (e2e/fake-fs.ts), and
-// for the caddy / panel / job.runSteps ops behind the sites page.
-// Every other op answers unknown_op.
+// exercised end to end without a pty, for the fs.* ops over an in-memory tree (e2e/fake-fs.ts), for
+// the caddy / panel ops behind the sites page, and for jobs (fake-jobs.ts), processes, tasks, remote disks
+// and mail (fake-apps.ts, fake-host.ts, fake-mail.ts). What is not here is answered in the panel's
+// process (src/lib/server/agent/stand-ins.ts), or is unknown_op.
 import { createServer, type Server, type Socket } from 'node:net';
 import { existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DATA_DIR } from './auth';
-import { FsFail, handleFs } from './fake-fs';
-import { handleHost } from './fake-host';
+import { FsFail } from './fake-fs';
+import { answerOp } from './fake-ops';
 import { ops } from '../src/lib/shared/agent/ops';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
@@ -57,19 +58,6 @@ function input(s: Session, text: string): void {
 		}
 	}
 }
-
-const FAKE_PUBLIC_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5FAKEKEY caddy@atc-server\n';
-/** What the "workers" repository's ecosystem file evaluates to (apps left without a start file). */
-const FAKE_ECOSYSTEM = JSON.stringify([
-	{ name: 'web', script: 'server.js' },
-	{ name: 'worker', script: 'worker.js', instances: 2, exec_mode: 'cluster' }
-]);
-
-/** The package.json every other fake clone carries: three scripts the Deploy tab can run. */
-const FAKE_PACKAGE = JSON.stringify({
-	name: 'fake-app',
-	scripts: { start: 'node index.js', build: 'vite build', test: 'vitest run' }
-});
 
 /** A certificate that ends `days` from now, so the sites page can show valid and overdue states. */
 const fakeCert = (domain: string, days: number, age = 30) => ({
@@ -210,17 +198,6 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		case 'caddy.status':
 			return ok({ running: !existsSync(CADDY_DOWN_FILE), version: 'v2.fake', configLoaded: true });
-		case 'system.disks':
-			return ok({
-				disks: ['/', '/mnt/usb'].map((mount, i) => ({
-					mount,
-					device: `/dev/sd${'ab'[i]}1`,
-					fstype: 'ext4',
-					totalBytes: 1e11,
-					usedBytes: 4e10,
-					availableBytes: 6e10
-				}))
-			});
 		case 'caddy.certs':
 			return ok({ certs: [...fakeCerts.values()] });
 		case 'caddy.cert.renew': {
@@ -248,6 +225,10 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 		}
 		case 'caddy.certs.sync':
 			return ok({ ok: true, dir: '/etc/caddy/atc-certs' });
+		case 'caddy.certs.prune':
+			return ok({ ok: true, removed: 0 });
+		case 'caddy.config.part':
+			return ok({ ok: true });
 		case 'caddy.authority':
 			return ok({ pem: '-----BEGIN CERTIFICATE-----\nZmFrZQ==\n-----END CERTIFICATE-----\n' });
 		case 'panel.config.set':
@@ -261,10 +242,6 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ links: [] });
 		case 'apps.secure':
 			return ok({ ok: true });
-		case 'pm2.save':
-			return ok({ ok: true });
-		case 'pm2.logs':
-			return ok({ out: [`${str(p.name)} listening`], err: [] });
 		case 'logs.usage':
 			return ok({
 				appsBytes: 3 * 1024 * 1024,
@@ -279,147 +256,29 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			return ok({ truncated: 0 });
 		case 'logs.clear':
 			return ok({ ok: true, freedBytes: 1024 * 1024 });
-		case 'pm2.flush':
-			return ok({ ok: true });
-		case 'runtime.list':
-			return ok({ runtimes: [] });
-		case 'runtime.resolve':
-			return ok({ version: 'v24.11.0', lts: 'v24.11.0' });
-		case 'runtime.install':
-			return ok({
-				ok: true,
-				path: `/opt/atc-server/runtimes/${str(p.version)}`,
-				bin: `/opt/atc-server/runtimes/${str(p.version)}/bin/node`
-			});
-		case 'runtime.remove':
-			return ok({ ok: true });
-		case 'job.runSteps': {
-			const steps = (p.steps as { name: string; cmd: string; args?: string[]; cwd?: string }[]).map(
-				(st) => st
-			);
-			const log = (step: string, line: string) =>
-				send({ id: frame.id, event: 'log', data: { step, stream: 'out', line } });
-			for (const st of steps) {
-				send({ id: frame.id, event: 'progress', data: { step: st.name, status: 'running' } });
-				// a clone of the "broken" repository fails after git created the release directory
-				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/broken'))) {
-					const dir = (st.args ?? []).at(-1)!;
-					try {
-						handleFs('fs.mkdir', { path: dir }, () => undefined);
-					} catch {
-						/* exists */
-					}
-					handleFs(
-						'fs.write',
-						{ path: `${dir}/.git-partial`, content: 'x'.repeat(2048), encoding: 'utf8' },
-						() => undefined
-					);
-					log(st.name, 'fatal: repository not found');
+		case 'pm2.follow': {
+			let n = 0;
+			const tick = setInterval(
+				() =>
 					send({
 						id: frame.id,
-						event: 'progress',
-						data: { step: st.name, status: 'failed', code: 128, ms: 5 }
-					});
-					return ok({
-						ok: false,
-						steps: steps.map((s) => ({
-							name: s.name,
-							code: s.name === 'clone' ? 128 : null,
-							ms: 5,
-							status: s.name === 'clone' ? 'failed' : 'skipped'
-						}))
-					});
-				}
-				log(
-					st.name,
-					st.name === 'commit'
-						? 'deadbeef'
-						: st.name === 'ls-remote'
-							? `${'a'.repeat(40)}\trefs/heads/main`
-							: st.name === 'inspect'
-								? FAKE_ECOSYSTEM
-								: // the copies a deploy takes of the SQLite files first: the step prints their names
-									st.name === 'db-copy'
-									? 'data/app.db'
-									: `fake: ${st.cmd} ${(st.args ?? []).join(' ')}`
-				);
-				// every other clone brings a package.json with scripts (the Deploy tab lists and runs them)
-				if (st.name === 'clone' && !(st.args ?? []).some((a) => a.includes('/workers'))) {
-					const dir = (st.args ?? []).at(-1)!;
-					const quiet = () => undefined;
-					try {
-						handleFs('fs.mkdir', { path: dir }, quiet);
-					} catch {
-						/* exists */
-					}
-					handleFs(
-						'fs.write',
-						{ path: `${dir}/package.json`, content: FAKE_PACKAGE, encoding: 'utf8' },
-						quiet
-					);
-				}
-				// the build of a static site leaves its output (`dist`) beside the sources
-				if (st.name === 'build' && st.cwd) {
-					try {
-						handleFs('fs.mkdir', { path: `${st.cwd}/dist` }, () => undefined);
-					} catch {
-						/* exists */
-					}
-				}
-				// a clone of the "workers" repository brings an ecosystem file with it
-				if (st.name === 'clone' && (st.args ?? []).some((a) => a.includes('/workers'))) {
-					const dir = (st.args ?? []).at(-1)!;
-					const quiet = () => undefined;
-					try {
-						handleFs('fs.mkdir', { path: dir }, quiet);
-					} catch {
-						/* exists */
-					}
-					handleFs(
-						'fs.write',
-						{
-							path: `${dir}/ecosystem.config.cjs`,
-							content: 'module.exports={apps:[]}',
-							encoding: 'utf8'
-						},
-						quiet
-					);
-				}
-				if (st.name === 'keygen') {
-					const key = (st.args ?? [])[(st.args ?? []).indexOf('-f') + 1];
-					if (key)
-						handleFs(
-							'fs.write',
-							{ path: `${key}.pub`, content: FAKE_PUBLIC_KEY, encoding: 'utf8' },
-							() => undefined
-						);
-				}
-				send({
-					id: frame.id,
-					event: 'progress',
-					data: { step: st.name, status: 'ok', code: 0, ms: 5 }
-				});
-			}
-			return ok({
-				ok: true,
-				steps: steps.map((st) => ({ name: st.name, code: 0, ms: 5, status: 'ok' }))
-			});
+						event: 'log',
+						data: { stream: 'out', line: `tick ${++n}`, at: new Date().toISOString() }
+					}),
+				500
+			);
+			sock.once('close', () => clearInterval(tick));
+			return;
 		}
 		default:
 			try {
 				const event = (name: string, data: unknown) => send({ id: frame.id, event: name, data });
-				if (frame.op.startsWith('fs.') || frame.op === 'disk.parts')
-					return ok(handleFs(frame.op, p, event));
-				const answer = handleHost(frame.op, p, event);
+				const answer = answerOp(frame.op, p, event);
 				if (answer) return ok(answer);
 			} catch (e) {
 				if (e instanceof FsFail) return fail(e.code, e.message);
-				throw e;
+				return fail('internal', String(e));
 			}
-			// this agent has no Docker behind it (the panel's own fake holds the containers): what a
-			// restore takes away here is simply not there, which is what a real Docker would answer
-			if (frame.op === 'docker.container.action' || frame.op === 'docker.volume.remove')
-				return fail('not_found', `no such object: ${String(p.id ?? p.name)}`);
 			return fail('unknown_op', `unknown op ${frame.op}`);
 	}
 }

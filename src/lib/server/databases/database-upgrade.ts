@@ -4,7 +4,6 @@
 // password do not change: whatever is connected finds the new version where the old one was.
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { encryptSecret } from '#lib/server/crypto.js';
 import {
@@ -30,9 +29,8 @@ import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { fakeAddManaged, fakeRemoveManaged } from '#lib/server/docker/docker-fake.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
-import { dataPathOf, engineRepo, ENGINES, imageVersion, pgMajorOf } from '#lib/databases.js';
+import { dataPathOf, engineRepo, imageVersion, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { log } from '#lib/server/log.js';
 
@@ -102,21 +100,6 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 		'alone',
 		updateJobKind(row.id),
 		async (emit) => {
-			if (fake()) {
-				emit(`pulling ${next.image}`);
-				const old = save(row.volume);
-				fakeRemoveManaged(row.containerName, null);
-				for (const r of [next, old])
-					fakeAddManaged({
-						name: r.containerName,
-						image: r.image,
-						volume: r.volume,
-						port: r.port,
-						containerPort: ENGINES[r.engine].port,
-						labels: { 'atc.database': r.id, 'atc.engine': r.engine }
-					});
-				return { ok: true, keptAs: old.id };
-			}
 			const secrets = secretsOf(row);
 			const remove = (name: string) =>
 				a.call('docker.container.action', { id: name, action: 'remove', timeoutSec: 10 }, SLOW);

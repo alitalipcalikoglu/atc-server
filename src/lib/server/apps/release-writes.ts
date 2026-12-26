@@ -4,7 +4,6 @@
 // as the deploy does for the paths it is told about.
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
 import { basename } from 'node:path';
-import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
 import { agent as defaultAgent } from '#lib/server/agent/client.js';
 import { appAction, appProcesses } from '#lib/server/apps/app-runtime.js';
@@ -206,8 +205,6 @@ async function ask(
 }
 
 /** E2E: an app named "… writes" keeps its uploads in the release. */
-const fakeUploads = (row: AppRow): boolean =>
-	/writes/i.test(row.name) && !appSharedPaths(row).includes('uploads');
 const keptLines = (lines: readonly string[] | undefined): Set<string> =>
 	new Set((lines ?? []).filter((l) => l.startsWith('kept:')).map((l) => l.slice(5)));
 
@@ -220,7 +217,6 @@ export async function releaseWrites(row: AppRow, deps: Deps = {}): Promise<Relea
 	const since = releaseFinished(row, db);
 	const cwd = currentRoot(row, db);
 	if (!since || !cwd) return [];
-	if (fake()) return fakeUploads(row) ? [{ path: 'uploads', files: 3 }] : [];
 	const kept = appSharedPaths(row);
 	const steps: JobStep[] = [
 		{ name: 'writes', cmd: 'find', args: writesFindArgs(since), timeoutMs: 20_000, okCodes: [0, 1] }
@@ -255,7 +251,6 @@ export async function unmovedPaths(
 ): Promise<string[]> {
 	const cwd = currentRoot(row, deps.db ?? getDb());
 	if (!cwd || paths.length === 0) return [];
-	if (fake()) return fakeUploads(row) ? paths.filter((p) => p === 'uploads') : [];
 	const out = await ask(row, cwd, [unmovedStep(row.dir, paths)], deps.agent ?? defaultAgent);
 	if (!out) throw new Error('the release could not be looked at');
 	const seen = keptLines(out.get('unmoved'));
@@ -282,7 +277,7 @@ async function persistNow(row: AppRow, path: string, deps: Deps): Promise<void> 
 		setMove(row.id, null, db);
 	};
 	const cwd = currentRoot(row, db);
-	if (!fake() && cwd) {
+	if (cwd) {
 		const a = deps.agent ?? defaultAgent;
 		const act = deps.action ?? appAction;
 		// an app that was stopped before stays stopped; one that ran is owed a start from here on,

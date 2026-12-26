@@ -142,8 +142,7 @@ function startTimedRules(): void {
 	schedule('vpn.traffic', '*/5 * * * *', () => sampleVpn(), LIGHT);
 	schedule('queue.retry', '* * * * *', () => Promise.resolve(retryQueued()), LIGHT);
 	schedule('tasks.prune', '17 3 * * *', () => pruneRuns());
-	// not under the E2E fake: a tick must not change what the tests see
-	if (!fake()) schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
+	schedule('store.updates', '41 4 * * *', () => checkStoreUpdates());
 	subscribeStats(
 		(s) => {
 			try {

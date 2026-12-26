@@ -4,7 +4,6 @@
 import { agent } from '#lib/server/agent/client.js';
 import { releaseOf, type DeployRow } from '#lib/server/apps/deploy-records.js';
 import type { AppRow } from '#lib/server/apps/apps.js';
-import { fake } from '#lib/server/fake.js';
 import { keptStandbys } from '#lib/server/apps/standby.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
@@ -86,7 +85,6 @@ export async function linkedRelease(
 	row: Pick<AppRow, 'dir' | 'currentRelease'>,
 	a: Agent = agent
 ): Promise<string | null> {
-	if (fake() && a === agent) return row.currentRelease;
 	const { paths } = await a.call('fs.realpath', { paths: [`${row.dir}/current`] });
 	return releaseOf(row.dir, paths[0] ?? '');
 }

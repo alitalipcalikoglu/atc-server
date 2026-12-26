@@ -19,8 +19,7 @@ import {
 } from '#lib/server/security/security.js';
 import { agent as liveAgent } from '#lib/server/agent/client.js';
 import { quotaStatus, quotaUsage, setDiskLimit } from '#lib/server/host/disk-quota.js';
-import { fake } from '#lib/server/fake.js';
-import { followTimezone, loadSystemSettings } from '#lib/server/host/system-settings.js';
+import { followTimezone } from '#lib/server/host/system-settings.js';
 import { getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
@@ -120,18 +119,15 @@ type SavedUser = NonNullable<ServerCopy['users']>[number];
 
 /** Who signs in to the server now, with the keys as their files have them and the disk limits. */
 async function usersNow(d: Deps): Promise<SavedUser[]> {
-	const a = d.agent ?? (fake() ? undefined : liveAgent);
+	const a = d.agent ?? liveAgent;
 	const none: Awaited<ReturnType<typeof quotaUsage>> = {};
 	const [people, limits] = await Promise.all([listShellUsers(d), quotaUsage(d).catch(() => none)]);
 	return Promise.all(
 		people.map(async (u) => {
 			// the list the page shows has fingerprints only: the keys themselves are asked for here
 			// keys that could not be read are not "no keys": the whole part counts as unread then
-			const keys = a
-				? (await a.call('ssh.keys.list', { user: u.name, lines: true })).keys.flatMap((k) =>
-						k.line ? [k.line] : []
-					)
-				: [];
+			const { keys: there } = await a.call('ssh.keys.list', { user: u.name, lines: true });
+			const keys = there.flatMap((k) => (k.line ? [k.line] : []));
 			const limitKb = limits[u.name]?.limitKb ?? 0;
 			return {
 				name: u.name,
@@ -144,12 +140,7 @@ async function usersNow(d: Deps): Promise<SavedUser[]> {
 }
 
 async function systemNow(d: Deps): Promise<NonNullable<ServerCopy['system']>> {
-	const s = d.agent
-		? await d.agent.call('system.settings', {})
-		: fake()
-			? await loadSystemSettings()
-			: await liveAgent.call('system.settings', {});
-	if (!s) throw new Error('no system settings');
+	const s = await (d.agent ?? liveAgent).call('system.settings', {});
 	return {
 		timezone: s.timezone,
 		swapBytes: s.swap.totalBytes,
@@ -266,10 +257,6 @@ async function putUsers(
 ): Promise<void> {
 	if (!saved) throw gone();
 	const a = d.agent ?? liveAgent;
-	if (!d.agent && fake()) {
-		emit('-- users: nothing is changed on the stand-in server');
-		return;
-	}
 	const now = await listShellUsers(d);
 	const quota = saved.some((u) => u.limitMb !== null)
 		? await quotaStatus(d).catch(() => null)
@@ -321,10 +308,6 @@ async function putSystem(
 	gone: () => Error
 ): Promise<void> {
 	if (!saved) throw gone();
-	if (!d.agent && fake()) {
-		emit('-- system: nothing is changed on the stand-in server');
-		return;
-	}
 	const a = d.agent ?? liveAgent;
 	const now = await systemNow(d);
 	if (saved.timezone !== now.timezone) {

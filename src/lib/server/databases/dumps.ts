@@ -10,7 +10,6 @@ import { secretsOf } from '#lib/server/databases/rows.js';
 import type { AutoDump, DatabaseRow, DumpRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dbDump } from '#lib/server/db/schema.js';
-import { fake } from '#lib/server/fake.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
 import { log } from '#lib/server/log.js';
 import type { Job } from '#lib/server/platform/jobs.js';
@@ -184,24 +183,18 @@ export async function takeDump(
 		.all();
 	const dumpId = inserted.id;
 	try {
-		let bytes = 0;
-		if (fake()) {
-			emit(`$ ${cmd[0]} … > ${path}`);
-			bytes = 1234;
-		} else {
-			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
-			emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
-			const r = await a.call(
-				'docker.exec',
-				{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
-				{
-					timeoutMs: UNLIMITED_MS,
-					onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
-				}
-			);
-			if (r.exitCode !== 0) throw new Error(`dump exited with ${r.exitCode}`);
-			bytes = r.bytes;
-		}
+		await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
+		emit(`$ docker exec ${row.containerName} ${cmd.join(' ')} > ${path}`);
+		const r = await a.call(
+			'docker.exec',
+			{ id: row.containerName, cmd, env, stdoutFile: path, timeoutMs: UNLIMITED_MS },
+			{
+				timeoutMs: UNLIMITED_MS,
+				onEvent: (e, d) => e === 'log' && emit(String((d as { line: string }).line))
+			}
+		);
+		if (r.exitCode !== 0) throw new Error(`dump exited with ${r.exitCode}`);
+		const { bytes } = r;
 		db.update(dbDump)
 			.set({ status: 'ok', size: bytes, finishedAt: now().toISOString() })
 			.where(eq(dbDump.id, dumpId))
@@ -218,8 +211,7 @@ export async function takeDump(
 			.set({ status: 'failed', error: msg, finishedAt: now().toISOString() })
 			.where(eq(dbDump.id, dumpId))
 			.run();
-		if (!fake())
-			await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
+		await a.call('fs.delete', { paths: [path], recursive: false }).catch(() => undefined);
 		throw e;
 	}
 }
@@ -230,6 +222,6 @@ export async function deleteDump(
 	a: AgentLike = agent
 ): Promise<void> {
 	// the record goes only with its file: a dump the disk or the agent kept stays listed
-	if (!fake()) await removeGone(a, dump.path, { recursive: false });
+	await removeGone(a, dump.path, { recursive: false });
 	db.delete(dbDump).where(eq(dbDump.id, dump.id)).run();
 }

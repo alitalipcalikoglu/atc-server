@@ -4,7 +4,7 @@
 // database is read out of it and opened, and every database dump is seen not to be empty. Without
 // it the first restore anybody tried was the one that was needed (audit 2026-12-23).
 import { errMessage } from '#lib/shared/error-message.js';
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { VIEW_DIR } from '#lib/server/backup/archive-use.js';
@@ -12,7 +12,6 @@ import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
 import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
-import { fake } from '#lib/server/fake.js';
 import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
 import { quickCheckAside } from '#lib/server/db/care.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -88,38 +87,30 @@ export async function rehearse(
 	checked.push(`${parts?.size ?? 0} parts`);
 
 	// the copy of the panel's database: read out of the backup and opened
-	// the stand-in for restic of the browser tests keeps no files: the copy on the disk is read
-	const standIn = fake() && check === quickCheckAside;
-	if (!standIn || existsSync(PANEL_COPY())) {
-		const dir = VIEW_DIR();
-		const out = `${dir}/rehearsal-${repo.id}.db`;
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const dir = VIEW_DIR();
+	const out = `${dir}/rehearsal-${repo.id}.db`;
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	rmSync(out, { force: true });
+	try {
+		await a.call(
+			'restic.dump',
+			{ repo: repo.spec, snapshot: files.id, path: PANEL_COPY(), outFile: out },
+			{ timeoutMs: UNLIMITED_MS, signal }
+		);
+		// the agent writes as root; the panel opens it
+		await a.call('fs.chown', { path: out, user: userInfo().username, recursive: false });
+		const answer = await check(out);
+		if (answer.length !== 1 || answer[0] !== 'ok')
+			problems.push(`the copy of the panel database does not open whole: ${answer.join('; ')}`);
+		checked.push('panel database');
+	} catch (e) {
+		signal.throwIfAborted();
+		problems.push(
+			`the copy of the panel database cannot be read out of the backup: ${errMessage(e)}`
+		);
+	} finally {
 		rmSync(out, { force: true });
-		try {
-			if (standIn) copyFileSync(PANEL_COPY(), out);
-			else {
-				await a.call(
-					'restic.dump',
-					{ repo: repo.spec, snapshot: files.id, path: PANEL_COPY(), outFile: out },
-					{ timeoutMs: UNLIMITED_MS, signal }
-				);
-				// the agent writes as root; the panel opens it
-				await a.call('fs.chown', { path: out, user: userInfo().username, recursive: false });
-			}
-			const answer = await check(out);
-			if (answer.length !== 1 || answer[0] !== 'ok')
-				problems.push(`the copy of the panel database does not open whole: ${answer.join('; ')}`);
-			checked.push('panel database');
-		} catch (e) {
-			signal.throwIfAborted();
-			problems.push(
-				`the copy of the panel database cannot be read out of the backup: ${errMessage(e)}`
-			);
-		} finally {
-			rmSync(out, { force: true });
-			if (!standIn)
-				await a.call('fs.delete', { paths: [out], recursive: false }).catch(() => undefined);
-		}
+		await a.call('fs.delete', { paths: [out], recursive: false }).catch(() => undefined);
 	}
 	for (const p of problems) emit(`rehearsal: ${p}`);
 	if (problems.length === 0) emit(`rehearsal: ${checked.join(', ')} can be put back`);

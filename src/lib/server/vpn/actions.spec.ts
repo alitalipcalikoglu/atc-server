@@ -26,8 +26,10 @@ vi.mock('#lib/server/config.js', async (importActual) => ({
 vi.mock('#lib/server/security/security.js', () => ({
 	firewallStatus: () => Promise.resolve({ active: state.firewall })
 }));
+vi.mock('#lib/server/agent/client.js', () => ({
+	agent: { call: () => Promise.resolve({ installed: true, peers: state.peers }) }
+}));
 vi.mock('./apply.js', () => ({
-	vpnAgent: () => ({ call: () => Promise.resolve({ installed: true, peers: state.peers }) }),
 	removeVpn: () => Promise.resolve(),
 	startVpnApply: (_db: Db, { undo }: { undo: () => void }) =>
 		startJob('vpn.apply', () => {

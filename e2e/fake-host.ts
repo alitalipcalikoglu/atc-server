@@ -1,51 +1,13 @@
-// TEST ONLY: the accounts, the pm2 processes and the remote disks of the stand-in for the agent
-// (e2e/fake-agent.ts). They keep what they were given and refuse what the agent refuses, with its
-// codes: agent/src/ops/host-contract.test.ts sends the same steps to both.
+// TEST ONLY: the remote disks of the stand-in for the agent (e2e/fake-agent.ts), and what its other
+// parts share. They refuse what the agent refuses, with its codes.
 import { FsFail } from './fake-fs.ts';
-
-type Account = {
-	name: string;
-	uid: number;
-	gid: number;
-	home: string;
-	shell: string;
-	system: boolean;
-};
-const users = new Map<string, Account>();
-let nextId = 2001;
-/** Accounts of the system: never made or removed by the panel. */
-const RESERVED = new Set(['root', 'atc-panel', 'caddy', 'www-data', 'nobody', 'sshd']);
-
-type Proc = ReturnType<typeof process>;
-const pm2 = new Map<string, Proc>();
-function process(name: string, status: string, script: string | null) {
-	return {
-		name,
-		pmId: 0,
-		pid: status === 'online' ? 4242 : null,
-		status,
-		restarts: 0,
-		unstableRestarts: 0,
-		uptimeMs: status === 'online' ? 1000 : null,
-		cpuPct: 0,
-		memoryBytes: 1_000_000,
-		execMode: 'fork',
-		instances: 1,
-		cwd: null,
-		script,
-		user: name,
-		interpreter: null,
-		outLog: null,
-		errLog: null,
-		version: null
-	};
-}
 
 /** Remote disk name → host: `wrong.test` refuses the password, `asleep.test` stops answering. */
 const disks = new Map<string, string>();
 
-const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-const refuse = (code: FsFail['code'], message: string): never => {
+export const str = (v: unknown) =>
+	typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+export const refuse = (code: FsFail['code'], message: string): never => {
 	throw new FsFail(code, message);
 };
 
@@ -57,35 +19,8 @@ export function handleHost(
 ): Record<string, unknown> | null {
 	const name = str(p.name);
 	switch (op) {
-		case 'users.list':
-			return { users: [...users.values()] };
-		case 'users.create': {
-			if (RESERVED.has(name)) refuse('forbidden', `${name} is reserved`);
-			if (users.has(name)) refuse('conflict', `user ${name} already exists`);
-			const id = nextId++;
-			const system = p.system === true;
-			users.set(name, { name, uid: id, gid: id, home: str(p.home), shell: str(p.shell), system });
-			return { ok: true, uid: id, gid: id };
-		}
-		case 'users.delete':
-			if (RESERVED.has(name)) refuse('forbidden', `${name} is reserved`);
-			if (!users.delete(name)) refuse('exec_failed', `userdel: user '${name}' does not exist`);
-			return { ok: true };
-		case 'pm2.start':
-			pm2.set(name, process(name, 'online', str(p.script) || null));
-			return { ok: true, processes: [pm2.get(name)] };
 		case 'net.listener':
 			return { listening: 1, strangers: [] };
-		case 'pm2.describe':
-			return { processes: [pm2.get(name)].filter(Boolean) };
-		case 'pm2.list':
-			return { processes: [...pm2.values()] };
-		case 'pm2.action': {
-			const old = pm2.get(name) ?? refuse('not_found', 'pm2: process or namespace not found');
-			if (p.action === 'delete') pm2.delete(name);
-			else pm2.set(name, process(name, p.action === 'stop' ? 'stopped' : 'online', old.script));
-			return { ok: true, processes: [pm2.get(name)].filter(Boolean) };
-		}
 		case 'remotedisk.apply': {
 			const disk = p.disk as { name: string; host?: string };
 			if (p.create === true && disks.has(disk.name))

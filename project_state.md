@@ -150,10 +150,12 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 132 | İkinci kalite incelemesi: uzun dosyalar, işlem kilitleri, tek süreç yöneticisi | bitti (2026-12-27, 1.68.16) |
 | 133 | İkinci kalite incelemesi: pencere başına bileşen, tipli istekler, rotalardaki iş kuralları | bitti (2026-12-27, 1.68.17) |
 | 134 | İkinci kalite incelemesi: ortak test kurulumu, uzun test dosyaları, taklitlerin sözleşmesi | bitti (2026-12-27, 1.68.18) |
+| 135 | İkinci kalite incelemesi: test taklidi yalnız ajan sınırında | bitti (2026-12-27, 1.68.19) |
 
 ## Karar kaydı
 
 - 2026-12-27 — Faz 134 kararları: tarayıcı testlerinin sahte Docker'ı ve sahte hesapları gerçek sunucuyla aynı adımlardan geçer (`e2e-real/*-contract.real.spec.ts`); fark çıkarsa taklit gerçeğe uydurulur. Her isteğin geçtiği denetim `auth/handle-auth.ts` dosyasındadır ve kendi testi vardır. `databases.spec.ts` bölünmedi (tek konu). Tarayıcı testlerinde ekrandaki metin elle yazılı kalır: istenmeden değişen metni de yakalar. CI'ın iş düzeni değişmedi: süresini en uzun gerçek testler belirler.
+- 2026-12-27 — Faz 135 kararları: panel kodu tarayıcı testinde çalıştığını bilmez; ajan çağrısını `agent/stand-ins.ts` tablosundaki taklit ya da `e2e/fake-*.ts` yanıtlar. Panelde kalan taklit dalları (dış servis, saat, test makinesinin diski ve kapıları) gerekçesiyle `scripts/fake-branches.mjs` içindedir, sayı yalnızca azalır (191 → 50). Docker'ın yedekten geri yüklenmesi tarayıcı testinde atlanmaya devam eder: sahte restic dosya tutmaz, bu yol gerçek testlerle sınanır.
 - 2026-12-26 — Düşük önemdeki hataların kararları (Faz 131): SSH'nin izlediği bağlantı ajan okurken de izlenir, ama dosya hesabın ya da root'un düz dosyası olmalıdır. SIGTERM'e uymayan restic 5 dakika sonra SIGKILL alır; bıraktığı kilidi sonraki çalışma temizler. Otomatik dağıtım yalnız silinmiş uygulama ve siteyle yedekten döner: duranda kapatılmışsa eski yedek gizli değeri geri açmamalıdır. Yarım kalan veritabanı değişikliği elle başlatmadan sonra bir dakika boyunca sorulur.
 - 2026-12-26 — İkinci kalite incelemesi, ilk küme (Faz 130, 1.68.14):
   1. The user approved phases 130–136 and added 137: a tour of the whole interface on demand, with timings and API calls, never part of CI or a release.

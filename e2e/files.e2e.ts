@@ -233,7 +233,7 @@ ownTest('renames an item', async ({ own }, testInfo) => {
 async function pickFolder(page: Page, path: string): Promise<void> {
 	await page.getByRole('textbox', { name: 'Hedef klasör' }).click();
 	const picker = page.getByRole('dialog', { name: 'Hedef klasör seç' });
-	await expect(picker.getByRole('button', { name: /^usb 56 GB boş/ })).toBeVisible();
+	await expect(picker.getByRole('button', { name: /^data 7[.0]* GB boş/ })).toBeVisible();
 	await picker.getByRole('button', { name: /^Bu sunucu/ }).click();
 	for (const part of path.split('/').filter(Boolean))
 		await picker.getByRole('button', { name: part, exact: true }).click();

@@ -12,7 +12,7 @@ import {
 } from '#lib/server/platform/jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import { listVolumes, removeVolume } from '#lib/server/docker/docker.js';
-import { getStack, stackJob } from '#lib/server/docker/stacks.js';
+import { createStack, deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
 import { saveOwnTemplate } from './sources.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { eq } from 'drizzle-orm';
@@ -30,6 +30,10 @@ import { testDb } from '#lib/server/db/db-testing.js';
 
 const caddy = vi.hoisted(() => ({ away: false, later: 0 }));
 const db = testDb();
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<object>()),
 	getDb: () => db
@@ -145,13 +149,8 @@ describe('an app removed with its data kept', () => {
 
 	it('is not installed over with new passwords when the panel does not have the old ones', async () => {
 		// a stack of that name made by hand left its volume behind
-		db.insert(stack)
-			.values({ name: 'byhand', dir: '/x/byhand', createdAt: '', updatedAt: '' })
-			.run();
-		const { fakeCompose } = await import('#lib/server/docker/docker-fake.js');
-		fakeCompose().set('byhand', 'services:\n  db:\n    image: postgres:18\n');
+		await createStack('byhand', 'services:\n  db:\n    image: postgres:18\n');
 		await done(stackJob(getStack('byhand'), 'up'));
-		const { deleteStack } = await import('#lib/server/docker/stacks.js');
 		await done(deleteStack(getStack('byhand'), false));
 		const refused = await installTemplate(input('byhand'), 'en', db).catch((e: unknown) => e);
 		expect(refused).toBeInstanceOf(StoreError);

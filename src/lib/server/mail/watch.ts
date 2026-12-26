@@ -4,7 +4,6 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { getDb } from '#lib/server/db/index.js';
 import { listContainers } from '#lib/server/docker/docker.js';
-import { fake } from '#lib/server/fake.js';
 import { fire, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import type { MailState } from '#lib/mail.js';
@@ -18,21 +17,18 @@ export const MAIL_FULL_PERCENT = 90;
 export const MAIL_BURST = 200;
 const CERT_DAYS = 7;
 const ASK = { timeoutMs: 45_000 };
-const fakeBans = ['203.0.113.9'];
 
 /** Bytes each mailbox holds. */
 export async function boxSizes(via: AgentLike = agent): Promise<Map<string, number>> {
-	if (fake()) return new Map(listAccounts().map((a) => [a.address, 12 * 1024 * 1024]));
 	const { boxes } = await via.call('mail.boxes', {}, ASK);
 	return new Map(boxes.map((b) => [b.address, b.usedKb * 1024]));
 }
 
 export const mailBans = async (via: AgentLike = agent): Promise<string[]> =>
-	fake() ? [...fakeBans] : (await via.call('mail.bans', {}, ASK)).addresses;
+	(await via.call('mail.bans', {}, ASK)).addresses;
 
 export async function liftBan(address: string, via: AgentLike = agent): Promise<void> {
-	if (fake()) fakeBans.splice(0);
-	else await via.call('mail.unban', { address }, ASK);
+	await via.call('mail.unban', { address }, ASK);
 }
 
 type Deps = { db?: Db; now?: () => Date };

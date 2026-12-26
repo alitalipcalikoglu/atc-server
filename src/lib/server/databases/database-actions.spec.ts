@@ -10,6 +10,10 @@ vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
 vi.mock('#lib/server/platform/audit.js', () => ({
 	audit: (_actor: string, action: string) => state.audits.push(action)
 }));
+vi.mock('#lib/server/agent/client.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	agent: (await import('#lib/server/agent/stand-ins-testing.js')).standInAgent
+}));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
@@ -107,7 +111,10 @@ describe('database actions', () => {
 		expect(await deleteDumpAction(event({ id: 'flow', dumpId: String(dump.id) }))).toMatchObject({
 			ok: true
 		});
-		expect(listDumps('flow')).toHaveLength(0);
+		// what was there before the load was saved by itself, and stays
+		expect(listDumps('flow').map((d) => d.path)).toEqual([
+			expect.stringMatching(/\/load-[^/]+$/) as string
+		]);
 		expect(await deleteDatabaseAction(event({ id: 'flow' }))).toMatchObject({ ok: true });
 		expect(getDatabase('flow')).toBeUndefined();
 		expect((await listContainers()).some((c) => c.name === 'atc-db-flow')).toBe(false);

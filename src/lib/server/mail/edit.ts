@@ -1,7 +1,6 @@
 // Domains, mailboxes and aliases of the mail server: each change is kept in the panel and written to
 // the files of the mail server, which takes them up without a restart.
 import { eq } from 'drizzle-orm';
-import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
@@ -128,7 +127,6 @@ export async function removeDomain(
 		() => void db.delete(mailDomain).where(eq(mailDomain.domain, domain)).run(),
 		// in the same turn: the same domain added again has a new key in this file
 		async () => {
-			if (fake()) return;
 			await via
 				.call(
 					'fs.delete',
@@ -199,7 +197,6 @@ export const setAccountQuota = (
 
 /** Deletes the mail of a mailbox: a new mailbox of the same address must not open with it. */
 async function removeBox(address: string, via: AgentLike): Promise<void> {
-	if (fake()) return;
 	const { volumes } = await via.call('docker.volumes', {}, { timeoutMs: 30_000 });
 	const root = volumes.find((v) => v.name === `${MAIL_STACK}_mail-data`)?.mountpoint;
 	if (!root) return;
