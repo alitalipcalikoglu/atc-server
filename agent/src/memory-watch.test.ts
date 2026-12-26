@@ -15,6 +15,7 @@ import {
 	nextLook,
 	noteEnd,
 	pm2Name,
+	runningTakers,
 	type Taker
 } from './memory-watch.ts';
 
@@ -139,10 +140,26 @@ describe('the control groups', () => {
 		mkdirSync(join(dir, `system.slice/docker-${id}.scope`), { recursive: true });
 		mkdirSync(join(dir, 'system.slice/ssh.service'));
 		mkdirSync(join(dir, `docker/${'b'.repeat(64)}`), { recursive: true });
-		expect(containerGroups(dir).map((g) => g.id[0])).toEqual(['a', 'b']);
+		// a parent chosen in the compose file: such a container was not seen, and another was ended
+		mkdirSync(join(dir, `own.slice/own-sub.slice/docker-${'c'.repeat(64)}.scope/init`), {
+			recursive: true
+		});
+		const ids = containerGroups(dir).map((g) => g.id[0]);
+		expect(ids.sort()).toEqual(['a', 'b', 'c']);
 		endTaker({ ...taker('x', 1), id }, dir);
 		const kill = join(dir, `system.slice/docker-${id}.scope/cgroup.kill`);
 		expect(readFileSync(kill, 'utf8')).toBe('1');
+	});
+
+	it('of a container whose name is not known yet is not ended before the others', () => {
+		mkdirSync(join(dir, `docker/${id}`), { recursive: true });
+		let asked = 0;
+		const names = (name?: string) => ({ of: () => name, ask: () => void asked++ });
+		expect(runningTakers(names(), dir)[0]).toMatchObject({ last: true, name: 'a'.repeat(12) });
+		expect(asked).toBe(1);
+		expect(runningTakers(names('atc-db-shop'), dir)[0]?.last).toBe(true);
+		expect(runningTakers(names('shop'), dir)[0]?.last).toBe(false);
+		expect(asked).toBe(1);
 	});
 
 	it('count what cannot be thrown away, not the page cache', () => {

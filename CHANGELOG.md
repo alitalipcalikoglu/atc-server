@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.1] - 2026-12-26
+
+### Düzeltilenler
+
+- **Bellek korumasında yanlış uygulama.** Kendi üst grubunu seçen (`cgroup_parent`) bir kapsayıcı görülmüyordu, yerine başka bir uygulama sonlandırılabiliyordu. Adı henüz bilinmeyen bir kapsayıcı da artık veritabanı olabilir diye en sona bırakılır.
+- **Veritabanı adları.** Bir Compose dosyası kapsayıcısına panelin veritabanlarının adını (`atc-db-…`) veremez.
+
 ## [1.68.0] - 2026-12-26
 
 ### Eklenenler

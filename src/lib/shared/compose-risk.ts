@@ -165,6 +165,9 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 		// no container at all: a program of the server, started by whoever runs Compose
 		if (svc.provider !== undefined) out.push(`${name}: provider`);
 		container(name, svc);
+		// the names of the panel's databases: the memory watch ends those last
+		if (typeof svc.container_name === 'string' && svc.container_name.startsWith('atc-db-'))
+			out.push(`${name}: container_name: a database of the panel (${svc.container_name})`);
 		if (svc.build !== undefined && svc.build !== null) build(name, svc.build);
 		for (const hook of ['post_start', 'pre_stop'])
 			if (list(svc[hook]).some((h) => dict(h).privileged)) out.push(`${name}: ${hook}: privileged`);

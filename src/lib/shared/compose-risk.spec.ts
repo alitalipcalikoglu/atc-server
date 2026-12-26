@@ -13,6 +13,13 @@ const of = (svc: Record<string, unknown>, more: Record<string, unknown> = {}) =>
 	composeDangers({ services: { s: svc }, ...more }, DIR);
 
 describe('a Compose file as it is resolved', () => {
+	it('may not name its container like a database of the panel', () => {
+		expect(of({ container_name: 'atc-db-shop' })).toEqual([
+			's: container_name: a database of the panel (atc-db-shop)'
+		]);
+		expect(of({ container_name: 'shop-db' })).toEqual([]);
+	});
+
 	it('passes when it asks for nothing but containers of its own', () => {
 		expect(
 			composeDangers(

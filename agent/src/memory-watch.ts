@@ -162,25 +162,28 @@ export function heldBytes(stat: string): number {
 	return part('anon') + part('shmem');
 }
 
-const DOCKER_SCOPE = /^docker-([0-9a-f]{64})\.scope$/;
-/** The control groups of the running containers, with systemd's layout and with Docker's own. */
+const CONTAINER_DIR = /^(?:docker-)?([0-9a-f]{64})(?:\.scope)?$/;
+/** How deep a container's group may lie: a compose file can choose its parent (`cgroup_parent`). */
+const DEPTH = 6;
+/** The control groups of the running containers, wherever they lie. */
 export function containerGroups(cgroup = CGROUP): { id: string; dir: string }[] {
-	const list = (dir: string): string[] => {
+	const found: { id: string; dir: string }[] = [];
+	const walk = (dir: string, depth: number): void => {
+		let entries;
 		try {
-			return readdirSync(dir);
+			entries = readdirSync(dir, { withFileTypes: true });
 		} catch {
-			return [];
+			return; // gone meanwhile
+		}
+		for (const e of entries) {
+			if (!e.isDirectory()) continue;
+			const id = CONTAINER_DIR.exec(e.name)?.[1];
+			if (id) found.push({ id, dir: `${dir}/${e.name}` });
+			else if (depth < DEPTH) walk(`${dir}/${e.name}`, depth + 1);
 		}
 	};
-	return [
-		...list(`${cgroup}/system.slice`).flatMap((n) => {
-			const id = DOCKER_SCOPE.exec(n)?.[1];
-			return id ? [{ id, dir: `${cgroup}/system.slice/${n}` }] : [];
-		}),
-		...list(`${cgroup}/docker`)
-			.filter((n) => /^[0-9a-f]{64}$/.test(n))
-			.map((id) => ({ id, dir: `${cgroup}/docker/${id}` }))
-	];
+	walk(cgroup, 1);
+	return found;
 }
 
 /** The name pm2 gave a process, from its environment; null for pm2 itself and for a child. */
@@ -215,7 +218,8 @@ export const runningTakers = (names: Names, cgroup = CGROUP): Taker[] => {
 			id,
 			name: name ?? id.slice(0, 12),
 			bytes: heldBytes(text(`${dir}/memory.stat`)),
-			last: name?.startsWith('atc-db-') ?? false
+			// one without a name yet may be a database
+			last: name?.startsWith('atc-db-') ?? true
 		};
 	});
 	if (unknown) names.ask();
@@ -258,6 +262,7 @@ export function watchServerMemory(o: {
 	onEnd: (e: MemoryEnd) => void;
 	onError: (err: unknown) => void;
 }): void {
+	o.names.ask(); // known before they are needed
 	const watch = new MemoryWatch({
 		memory: readMemory,
 		takers: () => runningTakers(o.names),
