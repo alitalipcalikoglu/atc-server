@@ -37,14 +37,15 @@ import {
 } from '#lib/server/start-plan.js';
 
 import { retried } from '#lib/server/retry.js';
-import { releasePort, reservePort } from '#lib/server/host-ports.js';
+import { isSetAside, releasePort, reservePort } from '#lib/server/host-ports.js';
 import {
 	forgetStandby,
 	keepStandby,
 	keptStandbys,
 	routeApp,
 	standbyName,
-	standbyPort
+	standbyPort,
+	unkeep
 } from '#lib/server/standby.js';
 
 export { splitArgs };
@@ -1002,33 +1003,39 @@ export const standbyDefaults: Pick<DeployDeps, 'route' | 'drainMs' | 'guard'> = 
 	drainMs: 5000
 };
 
-/** Takes the process away; its port is free, and its rules go, once it is really gone. */
-async function removeStandby(
+/**
+ * Takes the process away; its port is free, and its rules go, once it is really gone. False when it
+ * may be there still: the port stays set aside, and standby-tend.ts tries again.
+ */
+export async function removeStandby(
 	id: string,
 	d: StandbyDeps,
 	emit: (line: string) => void
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		await deleteProcess(standbyName(id), d.agent);
 	} catch (e) {
-		return emit(`!! ${errMessage(e)}`);
+		emit(`!! ${errMessage(e)}`);
+		return false;
 	}
 	forgetStandby(id, d.db);
 	const left = await d.guard(id, d.db);
 	if (left) emit(`-- the rules of the VPN: ${left}`);
+	return true;
 }
 
 /**
  * Sends the visitors back to the app's own port and takes the stand-in away; nothing to do without
- * one. Never throws: false when Caddy did not take the change. The stand-in stays then, as removing
- * it would be the gap, and the next deploy or restart of the app tries again.
+ * one. Also for one that outlived the panel: the web server may still lead to it. Never throws: false when Caddy did not take the change, or the process is there still. In the
+ * first case the stand-in stays, as removing it would be the gap, and the next deploy or restart of
+ * the app tries again.
  */
 export async function endStandby(
 	id: string,
 	d: StandbyDeps,
 	emit: (line: string) => void
 ): Promise<boolean> {
-	if (standbyPort(id) === undefined) return true;
+	if (standbyPort(id) === undefined && !isSetAside(id)) return true;
 	const name = standbyName(id);
 	try {
 		await retried(() => d.route(id, null));
@@ -1036,10 +1043,11 @@ export async function endStandby(
 		emit(`!! the web server did not take the way back (${errMessage(e)}): ${name} stays`);
 		return false;
 	}
-	await new Promise((r) => setTimeout(r, d.drainMs));
-	await removeStandby(id, d, emit);
+	// a panel that starts anew must not send them back to it, whatever becomes of the process
+	unkeep(id, d.db);
 	emit('-- the visitors are on the port of the app');
-	return true;
+	await new Promise((r) => setTimeout(r, d.drainMs));
+	return removeStandby(id, d, emit);
 }
 
 /**
@@ -1060,11 +1068,14 @@ async function standIn(
 	if (standbyPort(row.id) !== undefined)
 		return emit('-- the visitors stay with the stand-in of an earlier deploy: started in place');
 	const { verifyStarted, verifyListener, checkHealth } = releaseChecks(row, d, emit);
-	const remove = (): Promise<void> => removeStandby(row.id, d, emit);
+	const remove = (): Promise<boolean> => removeStandby(row.id, d, emit);
 	const giveUpPort = async (): Promise<void> => {
-		releasePort(row.id);
+		releasePort(row.id, d.db);
 		await d.guard(row.id, d.db);
 	};
+	// one an earlier deploy could not remove: its port must not lose its rules while it runs
+	if (!(await endStandby(row.id, d, emit)))
+		return emit('-- the stand-in of an earlier deploy is there still: started in place');
 	const port = await d.freePort(row.id);
 	const open = await d.guard(row.id, d.db);
 	if (open) {

@@ -63,12 +63,18 @@ vi.mock('#lib/server/agent/client.js', () => ({
 }));
 
 /** What the end of a restore asks of the mail server: switched on or off. */
-const mail = vi.hoisted(() => ({ switched: [] as boolean[] }));
+const mail = vi.hoisted(() => ({
+	switched: [] as boolean[],
+	during: (): Promise<unknown> => Promise.resolve()
+}));
 vi.mock('#lib/server/mail/service.js', async (importActual) => ({
 	...(await importActual<typeof import('./mail/service.js')>()),
 	switchMail: (on: boolean) => {
 		mail.switched.push(on);
-		return startJob('mail.server', () => Promise.resolve({ ok: true }));
+		return startJob('mail.server', async () => {
+			await mail.during();
+			return { ok: true };
+		});
 	}
 }));
 
@@ -131,6 +137,9 @@ import {
 import { scheduledTasks, unschedule } from '#lib/server/scheduler.js';
 import { getSetting, setSetting } from './settings.js';
 import { listAccounts, listAliases, listDomains } from '#lib/server/mail/store.js';
+import { removeAccount } from '#lib/server/mail/edit.js';
+import { holdMail } from '#lib/server/mail/turn.js';
+import { AsyncResource } from 'node:async_hooks';
 import { eq } from 'drizzle-orm';
 import { getSite } from './sites.js';
 import { rowHashes } from './undo-merge.js';
@@ -1417,10 +1426,15 @@ const mailOf = (into: Db, key?: string) => {
 	setSetting('mail', { hostname: 'mail.a.test', enabled: true, cert: null, relay }, into);
 };
 
+/** Made outside any restore: what runs in it is a stranger to the one at work. */
+const stranger = new AsyncResource('stranger');
+const outside = { run: <T>(work: () => T): T => stranger.runInAsyncScope(work) };
+
 describe('the mail server', () => {
 	const dir = () => `${state.root}/data/stacks/atc-mail`;
 	beforeEach(() => {
 		mail.switched = [];
+		mail.during = () => Promise.resolve();
 		world.project = 'atc-mail';
 		mailOf(saved, OTHER_KEY);
 		saved
@@ -1472,6 +1486,50 @@ describe('the mail server', () => {
 		setSetting('mail_boxes_left', ['eski@b.test', 'veli@b.test'], saved);
 		await place('docker', 'stack:atc-mail');
 		expect(getSetting('mail_boxes_left', db)).toEqual(['eski@b.test']);
+	});
+
+	// regression: the restore had ended by then, and the failure was a line of its clean-up
+	it('is taken back when the mail server does not start with the files of this server', async () => {
+		since();
+		const before = names();
+		mail.during = () => Promise.reject(new Error('port 25 is taken'));
+		await expect(place('docker', 'stack:atc-mail')).rejects.toThrow('port 25 is taken');
+		expect(names()).toEqual(before);
+	});
+
+	it('is taken back after a cut only when nothing else has the mail server', async () => {
+		const cut = (item: string) =>
+			setSetting(
+				'restore_journal',
+				{ item, startedAt: '2026-12-26T00:00:00.000Z', steps: [{ op: 'note', label: 'look' }] },
+				db
+			);
+		const back = () => endInterruptedRestore({ db, agent: { call: state.call } as AgentLike });
+		cut('place:docker:stack:atc-mail');
+		await holdMail(async () => {
+			await expect(outside.run(back)).rejects.toThrow(/geri yükleniyor|being restored/);
+		});
+		expect(await back()).toMatchObject({ failed: [], look: ['look'] });
+		cut('place:docker:stack:other');
+		await holdMail(async () => {
+			expect(await outside.run(back)).toMatchObject({ look: ['look'] });
+		});
+	});
+
+	it('lets nobody change a mailbox while it comes back', async () => {
+		let said: unknown;
+		mail.during = () =>
+			new Promise((go) => {
+				// from outside the restore, as a request is
+				outside.run(() => {
+					void removeAccount('ali@a.test', db)
+						.catch((e: unknown) => (said = e))
+						.finally(() => go(undefined));
+				});
+			});
+		await place('docker', 'stack:atc-mail');
+		expect(String(said)).toMatch(/yedekten geri yükleniyor|being restored/);
+		expect(names()[1]).toContain('ali@a.test');
 	});
 
 	it('gives back what was made since when the restore fails', async () => {

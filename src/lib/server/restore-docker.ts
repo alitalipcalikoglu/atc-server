@@ -846,6 +846,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 			? { kind: 'stack', name, dir }
 			: { kind: 'container', name, spec: source.spec! };
 	const currentRow = db.select().from(stack).where(eq(stack.name, name)).get();
+	let mailCame = false;
 	const putStack = async () => {
 		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
 		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
@@ -859,15 +860,26 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		putStoreLink(ctx, name);
 		if (name === MAIL_STACK && getSetting('mail', archive.db)) {
 			putMailRecords(ctx);
-			// its files are made from the records of this server, its certificate is this server's
-			ctx.finish.push(() => follow(switchMail(getMail(db)?.enabled ?? false, db), emit));
+			mailCame = true;
 		}
 		await undo.saved();
+	};
+	/**
+	 * The mail server is started anew with files made from the records of this server and with this
+	 * server's certificate. Part of the restore: one that does not run with them is taken back
+	 * (review 2026-12-26: it was a step of the clean-up, whose failure was only a line in the log).
+	 */
+	const startMail = async (settled: () => Promise<unknown>) => {
+		if (!mailCame) return;
+		const on = getMail(db)?.enabled ?? false;
+		await follow(switchMail(on, db), emit);
+		if (on) await settled();
 	};
 	if (fake()) {
 		if (source.kind === 'stack') {
 			await putStack();
 			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
+			await startMail(() => Promise.resolve());
 		}
 		return;
 	}
@@ -1010,7 +1022,9 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		await loadDump(ctx, d, own.name, file);
 	}
 	await up(ctx, next);
-	await until(name, async () => settledDown(await containersOf(next)));
+	const settled = () => until(name, async () => settledDown(await containersOf(next)));
+	await settled();
+	await startMail(settled);
 	await restoreLinkedSites(
 		ctx,
 		(s) =>

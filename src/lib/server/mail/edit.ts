@@ -26,7 +26,7 @@ import {
 	noteBoxLeft,
 	type MailSettings
 } from './store.js';
-import { inMailTurn } from './turn.js';
+import { besideMail, inMailTurn, mailHeld } from './turn.js';
 
 const now = (): string => new Date().toISOString();
 
@@ -81,7 +81,8 @@ export async function refreshMail(
 ): Promise<{ jobId?: string }> {
 	const s = getMail(db);
 	const r = filesRefresh;
-	if (r.done || !s?.enabled || !listAccounts(db).length || mailWorkRunning()) return {};
+	if (r.done || !s?.enabled || !listAccounts(db).length || mailWorkRunning() || mailHeld())
+		return {};
 	if (r.job?.status === 'failed')
 		r.notBefore = now + REFRESH_WAITS[Math.min(r.fails++, REFRESH_WAITS.length - 1)] * 3_600_000;
 	r.job = null;
@@ -221,8 +222,13 @@ async function finishRemoval(address: string, db: Db, via: AgentLike): Promise<v
 	if (deleting.has(address)) return;
 	deleting.add(address);
 	try {
-		await removeBox(address, via);
-		noteBoxLeft(address, false, db);
+		// a restore waits for the deletion, and none begins while the restore is at work: it would
+		// take the mail that was just put back (review 2026-12-26)
+		await besideMail(async () => {
+			// brought back meanwhile: its mail is its own again
+			if (!listAccounts(db).some((a) => a.address === address)) await removeBox(address, via);
+			noteBoxLeft(address, false, db);
+		});
 	} finally {
 		deleting.delete(address);
 	}
@@ -230,14 +236,11 @@ async function finishRemoval(address: string, db: Db, via: AgentLike): Promise<v
 
 /** Hourly: the mail of removed mailboxes that could not be deleted, or whose deletion was cut. */
 export async function finishRemovals(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
-	for (const address of boxesLeft(db)) {
-		// a restore brought the mailbox back: its mail is its own again
-		if (listAccounts(db).some((a) => a.address === address)) noteBoxLeft(address, false, db);
-		else
-			await finishRemoval(address, db, via).catch((err: unknown) =>
-				log.warn({ err: errMessage(err) }, 'the mail of a removed mailbox is still there')
-			);
-	}
+	if (mailHeld()) return;
+	for (const address of boxesLeft(db))
+		await finishRemoval(address, db, via).catch((err: unknown) =>
+			log.warn({ err: errMessage(err) }, 'the mail of a removed mailbox is still there')
+		);
 }
 
 /**

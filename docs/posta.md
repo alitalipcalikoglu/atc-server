@@ -101,6 +101,10 @@ Gece yedeği kutuları, postaları ve ayarları kapsar. Bunun için planda Docke
 
 Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü DNS kaydınız onu gösterir. Başka bir sunucuya geri yüklüyorsanız sunucu adresi (A) kaydını yeni IP adresine çevirin.
 
+- Geri yükleme sürerken posta sunucusunda başka değişiklik yapılamaz; panel bunu söyler. Süren bir kutu silme işi varsa önce onun bitmesi beklenir.
+- Geri yükleme, posta sunucusu bu sunucunun dosyalarıyla açılıp sağlık denetiminden geçince biter. Açılamazsa her şey önceki durumuna döndürülür.
+- Yedek başka bir sunucuya da geri yüklenebilir. İmza anahtarları ve gönderim servisinin parolası yeni panelin anahtarıyla yeniden şifrelenir.
+
 ## Bildirimler
 
 Panel on dakikada bir bakar ve şunları bildirir:

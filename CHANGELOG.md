@@ -6,17 +6,19 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
-- **Yalnız VPN'den açılan uygulamalar.** Kesintisiz dağıtım sırasında yeni sürümün denendiği geçici port, uygulamanın kendi portu gibi kapatılmıyordu; sunucunun güvenlik duvarında o port açıksa uygulama kısa süre dışarıdan görülebilirdi. Geçici port artık kopya açılmadan önce kapatılır. Kesintisiz dağıtımı VPN'e özel uygulamalarda kullanıyorsanız Güncelleyin.
+- **Yalnız VPN'den açılan uygulamalar.** Kesintisiz dağıtım sırasında yeni sürümün denendiği geçici port, uygulamanın kendi portu gibi kapatılmıyordu; sunucunun güvenlik duvarında o port açıksa uygulama kısa süre dışarıdan görülebilirdi. Geçici port artık kopya açılmadan önce kapatılır. Panel dağıtımın ortasında kapanırsa da port, geçici kopya gerçekten kapanana kadar kapalı kalır. Kesintisiz dağıtımı VPN'e özel uygulamalarda kullanıyorsanız Güncelleyin.
 
 ### Düzeltilenler
 
 - **Kesintisiz dağıtım, iki sürüm de açılmazsa.** Yeni ve önceki sürüm uygulamanın kendi portunda yanıt vermezse ziyaretçiler çalışan geçici kopyada kalır; uygulama düzelince kendiliğinden geri dönerler. Önceden yanıt vermeyen porta yönlendiriliyorlardı.
-- **Aynı anda kesintisiz dağıtım.** Birlikte dağıtılan uygulamalar aynı geçici portu seçebiliyordu. Port artık seçildiği anda ayrılır ve orada yanıt verenin uygulamanın kendisi olduğu denetlenir.
+- **Aynı anda kesintisiz dağıtım.** Birlikte dağıtılan uygulamalar aynı geçici portu seçebiliyordu. Port artık seçildiği anda ayrılır ve orada yanıt verenin uygulamanın kendi süreci olduğu denetlenir; aynı hesapla çalışan başka bir program uygulama sayılmaz.
+- **Kaldırılamayan geçici kopya.** Ziyaretçiler uygulamaya döndükten sonra geçici kopya kapatılamazsa panel bunu unutmaz, yarım dakikada bir yeniden dener; yeniden başlayan panel ziyaretçileri o kopyaya geri göndermez.
 - **Silinen posta kutusu.** Postaları silinemeyen bir kutunun adresiyle yeni kutu açılabiliyor, yeni kutu eski postaları gösterebiliyordu. Silme artık yarıda kalmaz: panel saatte bir yeniden dener ve bitene kadar adresi vermez.
 - **Posta sunucusu kurulumu.** Aynı anda başlatılan iki kurulumdan geri çevrileni ötekinin ayarlarını silebiliyordu. Başarısız bir kurulum, önceki posta sunucusundan saklanan alan adlarını ve imza anahtarlarını da silebiliyordu.
 - **Posta ayarlarında geri alma.** Yazılamayan bir değişiklik geri alınırken aynı sırada yapılan başka değişiklikler de gidebiliyordu; artık yalnız o değişiklik geri alınır. İmza anahtarı aynı anda iki kez üretilemez.
 - **Posta sunucusunun güncel dosyaları.** Panel güncellendikten sonra posta sunucusu yeniden başlatılamazsa panel bunu artık aralıklarla yeniden dener.
 - **Posta sunucusunu yedekten geri yükleme.** Yedekten sonra açılan kutular listede kalıyordu; artık kutular, takma adlar ve alan adları yedekteki gibidir; yedek alındığında silinmeyi bekleyen kutular da silinmeye devam eder.
+- **Geri yüklenirken posta sunucusu.** Posta sunucusu geri yüklenirken kutu, alan adı ya da ayar değiştirilemez ve kutu silme işi başlamaz; yeni gelen postaların silinmesi olasılığı kalktı. Geri yüklenen posta sunucusu açılamazsa geri yükleme artık başarılı sayılmaz, her şey önceki durumuna döner.
 - **Sağlıksız posta sunucusu.** Çalışıyor görünüp sağlık kontrolünden geçmeyen posta sunucusu bildirilir; "yeniden çalışıyor" bildirimi ancak gerçekten çalışınca gelir.
 - **Alıcıların raporları.** Yedekten geri yüklenen bir kutuya gelen yeni raporlar okunmuş sayılıp atlanabiliyordu.
 - **Bellek koruması.** Kalıcı durdurulan kapsayıcının gerçekten durduğu denetlenir, durmadıysa bildirimde yazar. Uzun süren bellek darlığında bir dakikadan eski ölçümler artık seçimi etkilemez.

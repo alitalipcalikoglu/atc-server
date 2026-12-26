@@ -1,13 +1,18 @@
 // What the agent can be asked about disk limits and the VPN. Part of ops.ts, which everything imports.
 import { z } from 'zod';
-import { nonNeg, ipAddress, fail2banConfig } from './schemas.ts';
+import { nonNeg, ipAddress, fail2banConfig, pm2Name } from './schemas.ts';
 import { ipv4, peerStatus, VPN_MAX_DEVICES, vpnSubnet, wgKey } from '../../vpn.ts';
 
 export const networkOps = {
-	/** The accounts whose programs listen on a TCP port of this server. */
+	/**
+	 * Who listens on a TCP port of this server: how many sockets, and the accounts of those that no
+	 * pm2 process of these names, nor what it started, holds.
+	 */
 	'net.listener': {
-		params: z.object({ port: z.number().int().min(1).max(65535) }).strict(),
-		result: z.object({ users: z.array(z.string()) })
+		params: z
+			.object({ port: z.number().int().min(1).max(65535), names: z.array(pm2Name).max(100) })
+			.strict(),
+		result: z.object({ listening: z.number().int(), strangers: z.array(z.string()) })
 	},
 	// ---- disk limits (user quota) ---------------------------------------------------------
 	'quota.status': {

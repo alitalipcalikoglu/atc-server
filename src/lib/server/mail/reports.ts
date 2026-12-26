@@ -44,14 +44,40 @@ export function batches(mails: readonly Listed[]): { folder: string; uids: numbe
 	return out.map(({ folder, uids }) => ({ folder, uids }));
 }
 
+/**
+ * Reports noted before 1.68.4 have the number of their mail as key. At the first look those whose
+ * mail is there get its name, and the others a key no mail has: a number given anew matches none.
+ */
+function nameByMail(domain: string, box: string, names: ReadonlyMap<string, string>, db: Db): void {
+	const all = db
+		.select({ key: mailReport.key })
+		.from(mailReport)
+		.where(eq(mailReport.domain, domain))
+		.all()
+		.map((r) => r.key);
+	const numbered = all.filter((k) => k.startsWith(`${box} `) && /^\S+ [0-9a-f]+ \d+$/.test(k));
+	if (!numbered.length) return;
+	const taken = new Set(all);
+	db.transaction((tx) => {
+		for (const key of numbered) {
+			const name = names.get(key);
+			const free = name !== undefined && !taken.has(name);
+			if (free) taken.add(name);
+			tx.update(mailReport)
+				.set({ key: free ? name : `${key} gone` })
+				.where(eq(mailReport.key, key))
+				.run();
+		}
+	});
+}
+
 async function collectDomain(domain: string, box: string, db: Db, via: AgentLike): Promise<void> {
 	const to = `${MAIL_REPORTS_NAME}@${domain}`;
 	const { mails } = await via.call('mail.reports', { box, to, days: MAIL_REPORT_DAYS }, OP);
 	// By the mail's own name: its number in a folder is given anew after a mailbox came back out of a
-	// backup, and a new report was taken for one read before (review 2026-12-26). Those noted by their
-	// number, before that, still count as read; none is older than MAIL_REPORT_DAYS + 5.
+	// backup, and a new report was taken for one read before (review 2026-12-26).
 	const keyOf = (m: Listed) => `${box} ${m.guid}`;
-	const numberOf = (m: Listed) => `${box} ${m.folder} ${m.uid}`;
+	nameByMail(domain, box, new Map(mails.map((x) => [`${box} ${x.folder} ${x.uid}`, keyOf(x)])), db);
 	const known = new Set(
 		db
 			.select({ key: mailReport.key })
@@ -60,9 +86,7 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 			.all()
 			.map((r) => r.key)
 	);
-	const fresh = mails.filter(
-		(x) => x.size <= MAIL_MAX && !known.has(keyOf(x)) && !known.has(numberOf(x))
-	);
+	const fresh = mails.filter((x) => x.size <= MAIL_MAX && !known.has(keyOf(x)));
 	for (const { folder, uids } of batches(fresh)) {
 		const read = await via.call('mail.reports.read', { box, folder, uids }, OP);
 		for (const { uid, text } of read.mails) {

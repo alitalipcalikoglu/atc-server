@@ -403,6 +403,8 @@ export const settingSchemas = {
 	}),
 	/** Stand-ins that keep the visitors of an app: neither release answers on its own port (standby.ts). */
 	standbys: z.record(z.string().max(64), z.object({ port: z.number().int(), dir: z.string() })),
+	/** Ports set aside for stand-ins, by app: until their process is known to be gone (host-ports.ts). */
+	standby_ports: z.record(z.string().max(64), z.number().int()),
 	/** Mailboxes that were removed while their mail could not be deleted yet (mail/edit.ts). */
 	mail_boxes_left: z.array(z.string().max(254)).max(10_000),
 	/** The delivery score of the mail server as it was measured last. */

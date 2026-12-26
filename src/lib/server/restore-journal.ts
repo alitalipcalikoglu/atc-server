@@ -3,6 +3,8 @@
 // reverse: the folders that were set aside come back, the half-copied ones go, the records are the
 // old ones again and the web server follows. Steps that are not data (containers, a database to
 // provision again) are named in a notification for the admin to look at.
+import { MAIL_STACK } from '#lib/docker.js';
+import { holdMail } from '#lib/server/mail/turn.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
@@ -246,6 +248,11 @@ const gone = (e: unknown): void => {
 
 let running: Promise<unknown> = Promise.resolve();
 
+const MAIL_ITEMS = [`docker:stack:${MAIL_STACK}`, 'panel:mail'];
+/** Whether the restore of this item changes the mail server: nothing else may do so meanwhile. */
+export const touchesMail = (item: string | undefined): boolean =>
+	MAIL_ITEMS.some((i) => item === `place:${i}`);
+
 /**
  * Panel start, and before each restore: takes back a restore the panel's end cut short. Each step
  * taken back is written down as done before the next one: a panel that ends during this does not
@@ -256,7 +263,13 @@ let running: Promise<unknown> = Promise.resolve();
 export function endInterruptedRestore(
 	deps: Deps & { tell?: boolean } = {}
 ): Promise<{ failed: string[]; look: string[] } | null> {
-	const next = running.then(() => takeBackJournal(deps));
+	const next = running.then(() => {
+		const journal = getSetting('restore_journal', deps.db ?? getDb());
+		const cut = journal !== undefined && journal.startedAt !== live;
+		return cut && touchesMail(journal.item)
+			? holdMail(() => takeBackJournal(deps))
+			: takeBackJournal(deps);
+	});
 	running = next.catch(() => undefined);
 	return next;
 }
@@ -381,7 +394,12 @@ export async function endInterruptedRestoreOnBoot(
 ): Promise<void> {
 	for (const [i, wait] of waits.entries()) {
 		if (wait > 0) await sleep(wait);
-		const r = await endInterruptedRestore({ ...deps, tell: i === waits.length - 1 });
+		const last = i === waits.length - 1;
+		// also when it could not begin: work on the mail server is under way
+		const r = await endInterruptedRestore({ ...deps, tell: last }).catch((err: unknown) => {
+			if (last) throw err;
+			return { failed: [errMessage(err)] };
+		});
 		if (!r || r.failed.length === 0) return;
 	}
 }

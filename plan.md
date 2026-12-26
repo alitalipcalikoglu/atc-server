@@ -427,3 +427,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 115 | Posta kayıtlarında eşzamanlılık, kesintisiz dağıtımın uç durumları, bellek korumasının sonucu | İncelemenin 16 maddesi kodla karşılaştırılır, doğru çıkanlar gerileme testiyle düzelir. Posta sunucusu gerçek motorda uçtan uca denenir (`e2e-real/mail-server.real.spec.ts`): SMTP, IMAP, imza, aktarma, spam, sertifika, rapor, kutu silme, yedekten dönme. |
+
+## Faz 116 (2026-12-26, v1.68.4 incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 116 | Posta geri yüklemesinin tek başına çalışması, geçici kopyaların kalıcı kaydı, portu dinleyenin süreçten tanınması | İncelemenin 9 kod maddesi gerileme testiyle düzelir; posta sunucusu gerçek motorda aynı sunucuya ve anahtarı başka bir sunucuya geri yüklenir; atc-canli'de panel dağıtımın ortasında kapatılıp geçici portun kapalı kaldığı ölçülür. Aynı makinede sürüm karşılaştırması ertelenmiş durumda kalır. |

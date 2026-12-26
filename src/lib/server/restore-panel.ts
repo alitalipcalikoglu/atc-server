@@ -3,6 +3,7 @@
 // passwords, sessions and API keys are never touched, so nobody can lock themselves out and no
 // revoked key works again. History (samples, runs, logs) stays the one of this server: records are
 // written over in place, never deleted and made again (that would delete their history with them).
+import { errMessage } from '#lib/server/error-text.js';
 import { storedList } from '#lib/server/stored-list.js';
 import { startUpdateChecks } from '#lib/server/updates.js';
 import { registerMaintenance } from '#lib/server/maintenance.js';
@@ -250,7 +251,11 @@ async function applyPart(
 		if (problem) emit(`!! ${m.vpn_applied_warning({ problem })}`);
 	} else if (part === 'dns') await applyCaddy(db);
 	else if (part === 'registries') await syncRegistries(db);
-	else if (part === 'mail') await followMailRows(db);
+	else if (part === 'mail') {
+		await followMailRows(db);
+		// the names Caddy answers for the domains
+		await applyCaddy(db).catch((e: unknown) => emit(`!! Caddy: ${errMessage(e)}`));
+	}
 }
 
 /**

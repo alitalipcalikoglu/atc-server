@@ -10,6 +10,7 @@ import { say } from '#lib/server/notify/text.js';
 import type { MailState } from '#lib/mail.js';
 import { mailState, mailWorkRunning } from './service.js';
 import { roleAliases } from './files.js';
+import { mailHeld } from './turn.js';
 import { getMail, listAccounts, listAliases, listDomains } from './store.js';
 
 export const MAIL_FULL_PERCENT = 90;
@@ -159,7 +160,8 @@ export async function mailTurn(db: Db = getDb(), via: AgentLike = agent): Promis
 		evaluateMailboxes(new Map(), deps);
 		return evaluateSending([], deps);
 	}
-	const containers = mailWorkRunning() ? null : await listContainers(true, false).catch(() => null);
+	const containers =
+		mailWorkRunning() || mailHeld() ? null : await listContainers(true, false).catch(() => null);
 	const state = containers && mailState(true, containers);
 	evaluateMailServer(state, deps);
 	// nothing can be asked of one that is not up: what is open stays

@@ -68,7 +68,8 @@ Bilinmesi gerekenler:
 - Sağlık denetimi yolu yazılı olmalıdır. Yoksa dağıtım uygulamayı yerinde yeniden başlatır ve bunu günlüğe yazar.
 - Uygulama `PORT` değişkenindeki portu dinlemelidir. Portu komutunda sabit yazan bir uygulamada geçici kopya açılamaz ve dağıtım başarısız olur; böyle bir uygulamada ayarı kapatın.
 - Kısa bir süre **iki kopya birlikte çalışır**: bellek iki katına çıkar, ikisi de aynı veritabanına bağlanır. Aynı anda tek kopyası çalışabilen uygulamalarda (sohbet botu, kendi zamanlanmış işleri olan uygulama) açmayın.
-- Yalnız VPN'den açılan bir uygulamanın geçici portu da kopya açılmadan önce aynı kuralla kapatılır. Kapatılamazsa (güvenlik duvarı kapalıysa) uygulama yerinde yeniden başlatılır.
+- Yalnız VPN'den açılan bir uygulamanın geçici portu da kopya açılmadan önce aynı kuralla kapatılır. Kapatılamazsa (güvenlik duvarı kapalıysa) uygulama yerinde yeniden başlatılır. Port, geçici kopyanın süreci gerçekten kapanana kadar kapalı kalır; panel bu arada yeniden başlasa da değişmez.
+- Geçici kopya kapatılamazsa ziyaretçiler yine uygulamanın kendi portundadır; panel kopyayı kapatmayı yarım dakikada bir yeniden dener.
 - Birden çok süreç ya da zamanlanmış süreç başlatan uygulamalar (`ecosystem.config.cjs`) yerinde yeniden başlatılır.
 - Veritabanını değiştiren adımlar yeni kopya açılmadan önce çalışır; o sırada eski sürüm hâlâ hizmet verir. Değişiklik eski sürümü bozmamalıdır (önce sütun ekleyin, eskisini sonraki dağıtımda kaldırın).
 - Açık WebSocket bağlantıları geçişte kopabilir; istemci yeniden bağlanmalıdır.

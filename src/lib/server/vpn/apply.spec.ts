@@ -396,21 +396,21 @@ describe('the port a new release is tried on', () => {
 		} as unknown as AgentLike;
 		createApp(appInput.parse({ name: 'Shop', source: { kind: 'archive' }, script: 'i.js' }), db);
 		setupVpn({ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: false }, db);
-		setAsideFor('shop', 4077);
+		setAsideFor('shop', 4077, db);
 		// open to everyone: nothing to close, and nobody is asked
 		expect(await guardStandby('shop', db, a)).toBeNull();
 		expect(sent).toEqual([]);
 		saveRule('app', 'shop', null, db);
 		const own = db.select().from(app).get()!.port;
 		expect(await guardStandby('shop', db, a)).toBeNull();
-		releasePort('shop');
+		releasePort('shop', db);
 		expect(await guardStandby('shop', db, a)).toBeNull();
 		expect(sent.map((g) => g.map((x) => x.port))).toEqual([[own, 4077], [own]]);
 		const away = { call: () => Promise.reject(new Error('the firewall is off')) };
 		expect(await guardStandby('shop', db, away as unknown as AgentLike)).toContain('firewall');
 		// regression: a rule for the port itself, or for a site that passes on to it, was not seen
 		removeRule('app', 'shop', db);
-		setAsideFor('shop', 4077);
+		setAsideFor('shop', 4077, db);
 		sent.length = 0;
 		saveRule('port', `${own}/tcp`, [], db);
 		expect(await guardStandby('shop', db, a)).toBeNull();
@@ -420,6 +420,6 @@ describe('the port a new release is tried on', () => {
 				[4077, []]
 			]
 		]);
-		releasePort('shop');
+		releasePort('shop', db);
 	});
 });

@@ -31,7 +31,13 @@ import { restoreDatabaseItem, restoreDockerItem } from '#lib/server/restore-dock
 import { restoreApp, restoreSite } from '#lib/server/restore-files.js';
 import { restorePanelPart } from '#lib/server/restore-panel.js';
 import { Undo } from '#lib/server/undo.js';
-import { endInterruptedRestore, restoreJournal, takeBack } from '#lib/server/restore-journal.js';
+import {
+	endInterruptedRestore,
+	restoreJournal,
+	takeBack,
+	touchesMail
+} from '#lib/server/restore-journal.js';
+import { holdMail } from '#lib/server/mail/turn.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { putServerPart, serverCopyOf } from '#lib/server/server-copy.js';
 import { PANEL_PARTS, SERVER_PARTS, type PanelPart, type RestoreKind } from '#lib/restore.js';
@@ -349,7 +355,12 @@ export function snapshotsOnce(
 }
 
 /** One item back in its place, as a run of its own; it is all there afterwards or all as before. */
-async function place(o: Opened, item: Item): Promise<{ ok: true }> {
+const place = (o: Opened, item: Item): Promise<{ ok: true }> =>
+	touchesMail(`place:${item.kind}:${item.id}`)
+		? holdMail(() => placeNow(o, item))
+		: placeNow(o, item);
+
+async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 	const { run, archive, emit, deps } = o;
 	const db = deps.db ?? getDb();
 	const now = deps.now ?? (() => new Date());

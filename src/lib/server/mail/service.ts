@@ -34,9 +34,8 @@ import {
 	mailRows,
 	setUpMail
 } from './store.js';
-import { inMailTurn } from './turn.js';
+import { inMailTurn, MAIL_JOB, mailHeld, refuseHeldMail } from './turn.js';
 
-export const MAIL_JOB = 'mail.server';
 export const mailWorkRunning = (): Job | undefined => runningJob(MAIL_JOB);
 
 /** How long a start waits for the certificate of a name Caddy was just told of. */
@@ -106,7 +105,7 @@ export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): 
 /** Brings the certificate Caddy has for the mail server's name; hourly, and at every start. */
 export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	const s = getMail(db);
-	if (!s?.enabled || fake()) return;
+	if (!s?.enabled || fake() || mailHeld()) return;
 	const { source, notAfter } = await via.call(
 		'mail.cert.sync',
 		{ dir: `${STACKS_DIR()}/${MAIL_STACK}`, domain: s.hostname },
@@ -139,8 +138,9 @@ async function start(row: StackRow, emit: (l: string) => void, db: Db, via: Agen
 	changeMail({ started: runStamp(db) }, db);
 }
 
-const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job =>
-	startJob(
+const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job => {
+	refuseHeldMail();
+	return startJob(
 		MAIL_JOB,
 		async (emit) => {
 			await run(emit);
@@ -148,6 +148,7 @@ const work = (run: (emit: (l: string) => void) => Promise<unknown>): Job =>
 		},
 		{ exclusive: true }
 	);
+};
 
 /**
  * Makes the mail server and starts it; what could not be made is taken back before this throws. All

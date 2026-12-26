@@ -1,9 +1,10 @@
 // Whether a release works once it is started: its processes stay up, its address answers.
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
-import { ownsProcess, type AppRow } from '#lib/server/apps.js';
+import { ownProcessNames, ownsProcess, type AppRow } from '#lib/server/apps.js';
 import { app } from '#lib/server/db/schema.js';
 import { because, retried } from '#lib/server/retry.js';
+import { standbyName } from '#lib/server/standby.js';
 import { eq } from 'drizzle-orm';
 import type { DeployDeps } from '#lib/server/deploy.js';
 
@@ -40,18 +41,21 @@ export async function healthCheck(
 
 /**
  * What answers on the port is the app: another program that took it first would pass the health
- * check in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app. A
- * port nobody could tell the owner of is not the app's.
+ * check in its place. By its processes, not by its account: another program may run under the same.
+ * A port nobody could tell the owner of is not the app's.
  */
 export async function ownsPort(row: AppRow, a: AgentLike, port: number): Promise<void> {
-	const { users } = await a.call('net.listener', { port }, { timeoutMs: 15_000 });
-	const own = row.execMode === 'cluster' ? [row.user, 'root'] : [row.user];
-	const others = users.filter((u) => !own.includes(u));
-	if (others.length)
+	const beside = standbyName(row.id);
+	const names =
+		port === row.port
+			? (await ownProcessNames(row.id, a)).filter((name) => name !== beside)
+			: [beside];
+	const r = await a.call('net.listener', { port, names }, { timeoutMs: 15_000 });
+	if (r.strangers.length)
 		throw new Error(
-			`port ${port} is answered by a program of ${others.join(', ')}, not by the app`
+			`port ${port} is answered by a program that is not the app (account ${r.strangers.join(', ')})`
 		);
-	if (users.length === 0) throw new Error(`no program listens on port ${port} any more`);
+	if (r.listening === 0) throw new Error(`no program listens on port ${port} any more`);
 }
 
 /** Whether the app itself, and no other program, answers on its own port now; healthy if it says so. */

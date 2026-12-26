@@ -4,7 +4,7 @@
 // neither release answers there: then the stand-in keeps the visitors (standby-tend.ts).
 import { pm2Name } from '#lib/server/apps.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { releasePort, setAsideFor } from '#lib/server/host-ports.js';
+import { releasePort, resumeSetAside, setAsideFor } from '#lib/server/host-ports.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 
 /** Its pm2 name counts as the app's own, so removing or stopping the app takes it along. */
@@ -50,19 +50,28 @@ export function keepStandby(appId: string, dir: string, db: Db = getDb()): void 
 /** The stand-in is gone: its port is free again. */
 export function forgetStandby(appId: string, db: Db = getDb()): void {
 	serving.delete(appId);
-	releasePort(appId);
+	releasePort(appId, db);
+	unkeep(appId, db);
+}
+
+/** The visitors are with the app again; the process and its port may be there for a while yet. */
+export function unkeep(appId: string, db: Db = getDb()): void {
 	const { [appId]: known, ...others } = keptStandbys(db);
 	if (!known) return;
 	if (Object.keys(others).length) setSetting('standbys', others, db);
 	else deleteSetting('standbys', db);
 }
 
-/** Boot, before Caddy's configuration is written: the kept ones have the visitors still. */
+/**
+ * Boot, before Caddy's configuration and the rules of the VPN are written: the kept ones have the
+ * visitors still, and every port set aside stays as closed as it was (standby-tend.ts frees it).
+ */
 export function resumeStandbys(db: Db = getDb()): number {
+	resumeSetAside(db);
 	const kept = Object.entries(keptStandbys(db));
 	for (const [appId, { port }] of kept) {
 		serving.set(appId, port);
-		setAsideFor(appId, port);
+		setAsideFor(appId, port, db);
 	}
 	return kept.length;
 }

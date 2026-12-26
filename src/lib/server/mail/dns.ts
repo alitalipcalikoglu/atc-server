@@ -1,5 +1,6 @@
 // The DNS records of the mail domains: read at the DNS provider of the panel (or from public DNS for a
 // zone it does not have), held against what mail needs, and written there once the owner said so.
+import { mailHeld } from './turn.js';
 import { createHash, createPublicKey } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -114,7 +115,7 @@ const stampOf = (changes: Change[]): string =>
 /** Caddy answers for the names of the domain that point here, and orders certificates for no other. */
 async function learnWebNames(domain: string, judged: readonly Judged[], db: Db): Promise<void> {
 	const row = listDomains(db).find((d) => d.domain === domain);
-	if (!row) return;
+	if (!row || mailHeld()) return;
 	const here = (id: string, now: boolean): boolean => {
 		const state = judged.find((j) => j.view.id === id)?.view.state;
 		return state === 'unknown' ? now : state === 'ok';

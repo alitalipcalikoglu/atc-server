@@ -14,7 +14,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
-import { docker, needs, quietly, type State } from './lib.js';
+import { PANEL_ENV, docker, needs, quietly, type State } from './lib.js';
 import { checkDkim, inbox, mail, send, shownCert } from './mail-wire.js';
 
 const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
@@ -56,14 +56,14 @@ import {
 } from '#lib/server/backups.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
 import { sourceTag } from '#lib/server/backup-docker.js';
-import { encryptSecret } from '#lib/server/crypto.js';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { follow, type Job } from '#lib/server/jobs.js';
 import { listContainers } from '#lib/server/docker.js';
 import { restoreItem } from '#lib/server/restore-item.js';
 import { addAccount, addDomain, removeAccount, setRelay } from '#lib/server/mail/edit.js';
 import { collectReports } from '#lib/server/mail/reports.js';
 import { certWait, installMail, mailState } from '#lib/server/mail/service.js';
-import { getMail, listAccounts, mailRows } from '#lib/server/mail/store.js';
+import { getMail, listAccounts, listDomains, mailRows } from '#lib/server/mail/store.js';
 import { STACKS_DIR } from '#lib/server/stacks.js';
 
 const HOST = 'mail.real.test';
@@ -88,6 +88,7 @@ needs(
 let base = '';
 let db: Db;
 let repo: BackupRepo;
+const repoPassword = randomBytes(12).toString('hex');
 const lines: string[] = [];
 const run = (job: Job) => follow(job, (l) => lines.push(l));
 const login = (user: string) => ({ user, password: PASSWORD });
@@ -158,7 +159,10 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		base = mkdtempSync(join(tmpdir(), 'atc-real-test-mail-'));
 		db = createDb(`${base}/panel.db`);
 		runMigrations(db);
-		Object.assign(state, { dataDir: base, appKey: randomBytes(32).toString('base64'), db });
+		// where a panel is installed, its key goes with the backup: the restore reads the secrets with it
+		const env = existsSync(PANEL_ENV) ? readFileSync(PANEL_ENV, 'utf8') : '';
+		const appKey = /^APP_KEY=["']?([^"'\s]+)/m.exec(env)?.[1] ?? randomBytes(32).toString('base64');
+		Object.assign(state, { dataDir: base, appKey, db });
 		certWait.ms = 0;
 		await run(await installMail({ hostname: HOST, first: { address: ALI, password: PASSWORD } }));
 		await healthy();
@@ -172,13 +176,18 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		);
 	}, 15 * MINUTE);
 
-	afterAll(() => {
+	/** Nothing of the mail server is left: neither containers nor its volumes. */
+	const removeAll = () => {
 		for (const c of [RELAY, OUTSIDE]) quietly(() => docker('rm', '-f', c));
 		for (const c of docker('ps', '-aq', '--filter', `name=${MAIL_STACK}`).split('\n'))
 			if (c) quietly(() => docker('rm', '-f', c));
 		for (const v of docker('volume', 'ls', '-q').split('\n'))
 			if (v.startsWith(`${MAIL_STACK}_`)) quietly(() => docker('volume', 'rm', '-f', v));
 		quietly(() => docker('network', 'rm', `${MAIL_STACK}_default`));
+	};
+
+	afterAll(() => {
+		removeAll();
 		quietly(() => db?.$client.close());
 		if (base) rmSync(base, { recursive: true, force: true });
 	});
@@ -339,7 +348,7 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		if (!(await agent.call('restic.status', {})).installed)
 			await agent.call('restic.install', {}, { timeoutMs: 10 * MINUTE });
 		({ repo } = await connectRepo(
-			{ kind: 'local', path: `${base}/repo`, password: randomBytes(12).toString('hex') },
+			{ kind: 'local', path: `${base}/repo`, password: repoPassword },
 			'atc-real-test-mail'
 		));
 		setPlan({
@@ -387,4 +396,46 @@ describe.skipIf(!ready)('the mail server, on the real engine', () => {
 		expect(sent).toMatchObject({ code: 250 });
 		await has(VELI, 'after the restore');
 	});
+
+	// the secrets in the backup are made with the key of the server it was taken on, which goes with
+	// it only where a panel is installed
+	it.skipIf(!existsSync(PANEL_ENV))(
+		'comes to another server, whose panel has a key of its own',
+		async () => {
+			const { snapshotId } = lastRun('files', db, repo.id)!;
+			const [before] = (await mailRows()).domains;
+			const oldKey = listDomains(db)[0].dkimKeyEnc;
+
+			removeAll();
+			rmSync(`${STACKS_DIR()}/${MAIL_STACK}`, { recursive: true, force: true });
+			const other = createDb(`${base}/other.db`);
+			runMigrations(other);
+			quietly(() => db.$client.close());
+			db = other;
+			Object.assign(state, { appKey: randomBytes(32).toString('base64'), db });
+			expect(getMail()).toBeUndefined();
+
+			const there = await connectRepo(
+				{ kind: 'local', path: `${base}/repo`, password: repoPassword },
+				'atc-real-test-mail'
+			);
+			expect(there.existed).toBe(true);
+			await run(restoreFiles(there.repo, snapshotId!, [], { db }));
+			const [opened] = listRestores(db);
+			const what = { kind: 'docker', id: sourceTag({ kind: 'stack', name: MAIL_STACK }) } as const;
+			await run(restoreItem(opened, what, 'test', { db }));
+			// the restore itself waited for the mail server
+			expect(mailState(true, await listContainers(true, false))).toBe('running');
+			expect(listAccounts().map((a) => a.address)).toContain(VELI);
+			await has(VELI, 'inside 465');
+			// the same signature, kept with this server's key; the word of the sending service too
+			expect((await mailRows()).domains[0]).toEqual(before);
+			expect(listDomains(db)[0].dkimKeyEnc).not.toBe(oldKey);
+			expect(decryptSecret(getMail()!.relay!.passwordEnc)).toBe('relay-word');
+			const again = { port: 465, login: login(ALI), from: ALI, to: VELI } as const;
+			const sent = await send({ ...again, mail: mail(ALI, VELI, 'on the other server') });
+			expect(sent).toMatchObject({ code: 250 });
+			await has(VELI, 'on the other server');
+		}
+	);
 });

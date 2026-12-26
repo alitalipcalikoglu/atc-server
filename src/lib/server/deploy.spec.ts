@@ -3,15 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { retryPause } from './retry.js';
-import { keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
+import { forgetStandby, keptStandbys, resumeStandbys, routeApp, standbyPort } from './standby.js';
 import { tendStandbys } from './standby-tend.js';
 import { releasePort, reservePort, setAsideFor, setAsidePorts } from './host-ports.js';
 import { parseStatusList } from '#lib/apps.js';
+import { getSetting } from './settings.js';
 import { encryptSecret } from './crypto.js';
 import { createDb, runMigrations } from './db/index.js';
-import { app, deploy, gitAccount } from './db/schema.js';
+import { app, deploy, deployRecovery, gitAccount } from './db/schema.js';
 import {
 	appInput,
 	createApp,
@@ -100,11 +101,7 @@ function fakeAgent(
 				return Promise.resolve({ ok, steps: results });
 			}
 			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
-			// the user of the app that was started last: the one a deploy of it asks about
-			if (op === 'net.listener') {
-				const last = calls.findLast((c) => c.op === 'pm2.start')!.params as { name: string };
-				return Promise.resolve({ users: last.name.split(':', 1) });
-			}
+			if (op === 'net.listener') return Promise.resolve({ listening: 1, strangers: [] });
 			// what ran before the deploy, and what it started since
 			if (op === 'pm2.list')
 				return Promise.resolve({
@@ -1271,6 +1268,10 @@ describe('runDeploy', () => {
 });
 
 describe('a deploy without a gap', () => {
+	// what a test before left in memory is not this one's
+	beforeEach(() => {
+		for (const { id } of setAsidePorts()) forgetStandby(id, freshDb());
+	});
 	const OLD = '/srv/apps/shop/releases/old';
 	const setup = (healthPath: string | null = '/') => {
 		const db = freshDb();
@@ -1306,7 +1307,10 @@ describe('a deploy without a gap', () => {
 					nodeExec: '/opt/node',
 					settleMs: 0,
 					drainMs: 0,
-					freePort: () => Promise.resolve(3999),
+					freePort: (id: string) => {
+						setAsideFor(id, 3999, db);
+						return Promise.resolve(3999);
+					},
 					guard: () => Promise.resolve(null),
 					route: (id: string, port: number | null) =>
 						routeApp(id, port, () => Promise.resolve(order.push(`route ${port ?? 'own'}`))),
@@ -1477,14 +1481,14 @@ describe('a deploy without a gap', () => {
 			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
 			s.agent.call = ((op: string, ...a: unknown[]) =>
 				op === 'net.listener'
-					? Promise.resolve({ users: ['app-other'] })
+					? Promise.resolve({ listening: 1, strangers: ['app-other'] })
 					: call(op, ...a)) as never;
 			s.own.fetch = okFetch;
 			for (let i = 0; i < 3; i++) await tend(s);
 			expect(standbyPort('shop')).toBe(3999);
 			const out = await s.run({ fetch: s.f });
 			expect(out.status).toBe('failed');
-			expect(out.error).toContain('answered by a program of app-other');
+			expect(out.error).toContain('answered by a program that is not the app');
 			s.db.update(app).set({ healthTimeoutMs: 1000 }).run();
 			const again = { agent: s.agent, db: s.db, fetch: s.f, nodeExec: '/opt/node' };
 			await expect(restartCurrent(getApp('shop', s.db)!, again)).rejects.toThrow('visitors stay');
@@ -1495,10 +1499,79 @@ describe('a deploy without a gap', () => {
 			expect(standbyPort('shop')).toBeUndefined();
 		});
 
+		// regression: a process pm2 did not let go of was forgotten with its port and its rules, or kept
+		// as the one that has the visitors, which the next start of the panel sent back to it
+		it('keeps its port while its process cannot be removed, and tries again', async () => {
+			const s = await dead();
+			s.own.fetch = okFetch;
+			const call = s.agent.call.bind(s.agent) as (...a: unknown[]) => Promise<unknown>;
+			const stuck = ((op: string, p: { action?: string }, ...a: unknown[]) =>
+				op === 'pm2.action' && p.action === 'delete'
+					? Promise.reject(new AgentError('exec_failed', 'pm2 is stuck'))
+					: call(op, p, ...a)) as never;
+			await tend(s, { agent: { call: stuck } });
+			await tend(s, { agent: { call: stuck } });
+			expect(s.order).toContain('route own');
+			expect(standbyPort('shop')).toBeUndefined();
+			expect(keptStandbys(s.db)).toEqual({});
+			expect(setAsidePorts()).toEqual([{ id: 'shop', port: 3999 }]);
+			// the panel starts anew: the visitors stay with the app, the port stays closed
+			releasePort('shop', freshDb());
+			expect(resumeStandbys(s.db)).toBe(0);
+			expect(setAsidePorts()).toEqual([{ id: 'shop', port: 3999 }]);
+			expect(standbyPort('shop')).toBeUndefined();
+			const guarded: string[] = [];
+			const guard = (id: string) => Promise.resolve((guarded.push(id), null));
+			await tend(s, { guard });
+			expect(setAsidePorts()).toEqual([]);
+			expect(guarded).toEqual(['shop']);
+			releasePort('shop', freshDb());
+			resumeStandbys(s.db);
+			expect(setAsidePorts()).toEqual([]);
+		});
+
+		// regression: only the memory of the panel knew the port of a deploy it ended in, and the rules
+		// of the VPN no longer closed it at the next start while the process was still there
+		it('stays closed after a panel that ended in the middle, until the process is gone', async () => {
+			const s = setup();
+			setAsideFor('shop', 3999, s.db);
+			releasePort('shop', freshDb());
+			resumeStandbys(s.db);
+			expect(setAsidePorts()).toEqual([{ id: 'shop', port: 3999 }]);
+			// the cut deploy is put right first
+			const cut = {
+				appId: 'shop',
+				releaseDir: '/srv/apps/shop/releases/new',
+				switched: true,
+				wasRunning: true,
+				state: 'waiting' as const,
+				nextAt: '2026-12-26T00:00:00.000Z',
+				createdAt: '2026-12-26T00:00:00.000Z'
+			};
+			s.db.insert(deployRecovery).values(cut).run();
+			const deps = {
+				agent: s.agent,
+				db: s.db,
+				fetch: okFetch,
+				drainMs: 0,
+				guard: () => Promise.resolve(null),
+				route: (_: string, port: number | null) =>
+					Promise.resolve(void s.order.push(`route ${port ?? 'own'}`))
+			};
+			await tendStandbys(deps);
+			expect(s.order).toEqual([]);
+			s.db.delete(deployRecovery).run();
+			await tendStandbys(deps);
+			// the web server may still lead to it: first the way back
+			expect(s.order).toEqual(['route own', 'delete app-shop:atc-standby']);
+			expect(setAsidePorts()).toEqual([]);
+			expect(getSetting('standby_ports', s.db)).toBeUndefined();
+		});
+
 		it('is remembered by a panel that starts anew', async () => {
 			const s = await dead();
 			await routeApp('shop', null, () => Promise.resolve());
-			releasePort('shop');
+			releasePort('shop', freshDb());
 			expect(resumeStandbys(s.db)).toBe(1);
 			expect(standbyPort('shop')).toBe(3999);
 			expect(setAsidePorts()).toEqual([{ id: 'shop', port: 3999 }]);
@@ -1536,7 +1609,6 @@ describe('a deploy without a gap', () => {
 
 	it('starts in place when its port cannot be closed like the one of the app', async () => {
 		const { order, lines, run } = setup();
-		setAsideFor('shop', 3999);
 		expect((await run({ guard: () => Promise.resolve('the firewall is off') })).status).toBe('ok');
 		expect(order).toEqual(['start app-shop']);
 		expect(lines.some((l) => l.includes('the firewall is off'))).toBe(true);
@@ -1544,19 +1616,23 @@ describe('a deploy without a gap', () => {
 	});
 
 	it.each([
-		['another program', ['app-other'], 'answered by a program of app-other'],
+		[
+			'another program',
+			{ listening: 1, strangers: ['app-other'] },
+			'not the app (account app-other)'
+		],
 		// regression: one of the app beside it, or an answer nobody could check, passed for the app
-		['another program beside the app', ['app-shop', 'app-other'], 'a program of app-other'],
-		['nobody', [], 'no program listens on port 3999'],
+		['another program beside the app', { listening: 2, strangers: ['app-shop'] }, 'is not the app'],
+		['nobody', { listening: 0, strangers: [] }, 'no program listens on port 3999'],
 		['somebody the agent cannot tell', null, 'the agent is away']
-	])('does not take the answer of %s on its port for the app', async (_, users, said) => {
+	])('does not take the answer of %s on its port for the app', async (_, holds, said) => {
 		const { agent, order, run } = setup();
 		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
 		agent.call = ((op: string, ...a: unknown[]) =>
 			op !== 'net.listener'
 				? call(op, ...a)
-				: users
-					? Promise.resolve({ users })
+				: holds
+					? Promise.resolve(holds)
 					: Promise.reject(new Error('the agent is away'))) as never;
 		const out = await run();
 		expect(out.status).toBe('failed');

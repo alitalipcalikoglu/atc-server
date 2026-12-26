@@ -299,6 +299,13 @@ defineOp('pm2.list', async () => {
 	if (limited(list).length > 0) watchLimits();
 	return { processes: await measured(list) };
 });
+/** The processes pm2 started under these names and that run now. */
+export async function pidsOf(names: readonly string[]): Promise<number[]> {
+	if (await resting()) return [];
+	const list = await call('list', (a) => cb2<Description[]>((cb) => a.list(cb)));
+	return list.map(toProcess).flatMap((p) => (names.includes(p.name) && p.pid ? [p.pid] : []));
+}
+
 defineOp('pm2.describe', async ({ name }) => ({
 	processes: (await resting())
 		? []

@@ -188,5 +188,14 @@ describe('the reports of a domain', () => {
 			.run();
 		await collectReports(db, via().agent);
 		expect(db.select().from(mailReport).all()).toHaveLength(3);
+		// regression: such a note went on hiding a new mail that got its number after a restore
+		db.delete(mailReport).run();
+		db.insert(mailReport)
+			.values([1, 9].map((uid) => ({ ...old, key: `${box} f ${uid}` })))
+			.run();
+		await collectReports(db, via().agent);
+		expect(db.select().from(mailReport).all()).toHaveLength(4);
+		await collectReports(db, via('after-the-restore').agent);
+		expect(db.select().from(mailReport).all()).toHaveLength(7);
 	});
 });

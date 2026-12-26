@@ -74,9 +74,8 @@ export function handleHost(
 		case 'pm2.start':
 			pm2.set(name, process(name, 'online', str(p.script) || null));
 			return { ok: true, processes: [pm2.get(name)] };
-		// the app started last is the one a deploy asks about; its process has the name of its user
 		case 'net.listener':
-			return { users: [...pm2.keys()].slice(-1).flatMap((k) => k.split(':', 1)) };
+			return { listening: 1, strangers: [] };
 		case 'pm2.describe':
 			return { processes: [pm2.get(name)].filter(Boolean) };
 		case 'pm2.list':
