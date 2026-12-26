@@ -20,6 +20,7 @@ export const EVENT_KINDS = [
 	'task.done',
 	'cpu.high',
 	'memory.high',
+	'memory.ended',
 	'service.failed',
 	'app.crashed',
 	'container.crashed',

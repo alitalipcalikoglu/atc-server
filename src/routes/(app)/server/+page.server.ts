@@ -16,6 +16,7 @@ import {
 	rebootAction,
 	swapAction,
 	quotaEnableAction,
+	memoryGuardAction,
 	swappinessAction,
 	timezoneAction
 } from '#lib/server/system-settings-actions.js';
@@ -84,6 +85,7 @@ export const actions: Actions = {
 	dns: dnsAction,
 	patchTime: patchTimeAction,
 	swappiness: swappinessAction,
+	memoryGuard: memoryGuardAction,
 	hostname: hostnameAction,
 	note: noteAction,
 	publicIp: publicIpAction,

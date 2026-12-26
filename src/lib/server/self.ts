@@ -15,6 +15,7 @@ import { heavyJobs } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
+import { tellMemoryEnds } from '#lib/server/memory-ends.js';
 import { reapplyVpn, tellUndone } from '#lib/server/security-undone.js';
 import { tellLastUpdate } from '#lib/server/notify/panel-update.js';
 import { resumeUpgrade } from '#lib/server/system.js';
@@ -207,6 +208,7 @@ export async function sampleSelf(
 	const ping = await agent.call('agent.ping', {}, { timeoutMs: 3000 }).catch(() => null);
 	if (ping?.workers) tellWorkers(ping.workers, db);
 	if (ping) tellFolders(ping.unsecured ?? [], db);
+	if (ping?.memoryEnds?.length) tellMemoryEnds(ping.memoryEnds, db);
 	if (ping?.undone?.length) await tellUndone(ping.undone, { db, now });
 	else if (ping)
 		await reapplyVpn({ db, now }).catch((err: unknown) =>

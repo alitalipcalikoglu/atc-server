@@ -7,6 +7,7 @@ import { realpath, rm } from 'node:fs/promises';
 import { exec } from '../exec.ts';
 import { read, write } from '../os/files.ts';
 import { platform } from '../os/index.ts';
+import { GUARD_OFF, guardOn } from '../memory-watch.ts';
 import { forgetStarts } from '../os/units.ts';
 import { defineOp } from './registry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -131,6 +132,13 @@ defineOp('system.setSwappiness', async ({ value }) => {
 	return { ok: true as const };
 });
 
+// ---- the memory watch ----------------------------------------------------------------------------
+defineOp('system.setMemoryGuard', async ({ enabled }) => {
+	if (enabled) await rm(GUARD_OFF, { force: true });
+	else await write(GUARD_OFF, 'Written by ATC Server (Server > Settings)\n');
+	return { ok: true as const };
+});
+
 // ---- language -----------------------------------------------------------------------------------
 /** `locale -a` prints `tr_TR.utf8` for `tr_TR.UTF-8`. */
 export const localeKey = (name: string): string => name.toLowerCase().replace('utf-8', 'utf8');
@@ -165,11 +173,14 @@ defineOp('system.setLocale', async ({ locale }) => {
 });
 
 /** The part of `system.settings` this file answers for. */
-export async function hostSettings(): Promise<Pick<Settings, 'dns' | 'swappiness' | 'locale'>> {
+export async function hostSettings(): Promise<
+	Pick<Settings, 'dns' | 'swappiness' | 'memoryGuard' | 'locale'>
+> {
 	const [d, swappiness, l] = await Promise.all([dns(), read('/proc/sys/vm/swappiness'), locales()]);
 	return {
 		dns: d,
 		swappiness: Number(swappiness.trim() || 60),
+		memoryGuard: guardOn(),
 		locale: { current: l.current, all: l.all }
 	};
 }

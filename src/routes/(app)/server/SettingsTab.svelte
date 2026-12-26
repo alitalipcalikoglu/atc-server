@@ -175,7 +175,11 @@
 								file: settings.swap.file,
 								used: formatBytes(settings.swap.usedBytes)
 							})
-						: m.server_settings_swap_none_desc()}
+						: settings.swap.totalBytes > 0
+							? m.server_settings_swap_partition_desc({
+									used: formatBytes(settings.swap.usedBytes)
+								})
+							: m.server_settings_swap_none_desc()}
 				>
 					{#snippet control()}
 						<div class="flex flex-wrap items-center justify-end gap-2">
@@ -223,6 +227,20 @@
 						bind:value={swappiness.value}
 					/>
 				</InlineSave>
+				{#if settings.memoryGuard !== undefined}
+					<SwitchRow
+						id="server-memory-guard"
+						label={m.server_settings_memory_guard()}
+						description={m.server_settings_memory_guard_desc()}
+						checked={settings.memoryGuard}
+						live={{
+							action: 'memoryGuard',
+							fields: (on) => ({ enabled: String(on) }),
+							done: (on) =>
+								on ? m.server_settings_memory_guard_on() : m.server_settings_memory_guard_off()
+						}}
+					/>
+				{/if}
 			</SectionCard>
 
 			<SectionCard

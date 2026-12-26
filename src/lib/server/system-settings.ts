@@ -63,6 +63,7 @@ const fakeState = {
 	},
 	dns: { available: true, own: [] as string[], network: ['10.211.55.1'] },
 	swappiness: 60,
+	memoryGuard: true,
 	locale: {
 		current: 'en_US.UTF-8',
 		all: ['C.UTF-8', 'en_US.UTF-8', 'de_DE.UTF-8', 'tr_TR.UTF-8']
@@ -163,6 +164,11 @@ export async function setPatchTime(p: {
 export async function setSwappiness(value: number): Promise<void> {
 	if (fake()) fakeState.swappiness = value;
 	else await agent.call('system.setSwappiness', { value });
+}
+
+export async function setMemoryGuard(enabled: boolean): Promise<void> {
+	if (fake()) fakeState.memoryGuard = enabled;
+	else await agent.call('system.setMemoryGuard', { enabled });
 }
 
 export const LOCALE_JOB = 'system.locale';

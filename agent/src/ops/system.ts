@@ -21,11 +21,13 @@ import { AGENT_VERSION } from '../version.ts';
 import { selfUsage } from '../../../src/lib/shared/node/self-usage.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { serverMemory } from '../os/memory.ts';
+import { memoryEnds } from '../memory-watch.ts';
 
 const startedAt = Date.now();
 
 defineOp('agent.ping', async () => {
 	const [unsecured, undone] = [await unsecuredApps(), await undoneNow()];
+	const ends = memoryEnds();
 	return {
 		version: AGENT_VERSION,
 		protocol: PROTOCOL_VERSION,
@@ -36,7 +38,8 @@ defineOp('agent.ping', async () => {
 		limitsWatched: loopArmed(LIMITS_LOOP),
 		spawned: spawnCount(),
 		...(unsecured.length ? { unsecured } : {}),
-		...(undone.length ? { undone } : {})
+		...(undone.length ? { undone } : {}),
+		...(ends.length ? { memoryEnds: ends } : {})
 	};
 });
 
@@ -309,12 +312,26 @@ defineOp('system.settings', async () => {
 		localTime: new Date().toISOString(),
 		timezones: zones,
 		network: parseIpAddr(ip.stdout),
-		swap: parseProcSwaps(swaps),
+		swap: swapOfServer(parseProcSwaps(swaps), await serverMemory()),
 		autoUpdates: { ...auto, rebootRequired },
 		identity: self,
 		...host
 	};
 });
+
+/** Inside a container /proc/swaps lists the swap of the machine below, of which this server may
+ * have none. */
+export function swapOfServer(
+	listed: OpResult<'system.settings'>['swap'],
+	own: { swapTotalBytes: number; swapFreeBytes: number }
+): OpResult<'system.settings'>['swap'] {
+	if (own.swapTotalBytes >= listed.totalBytes) return listed;
+	return {
+		totalBytes: own.swapTotalBytes,
+		usedBytes: own.swapTotalBytes - own.swapFreeBytes,
+		file: own.swapTotalBytes > 0 ? listed.file : null
+	};
+}
 
 /** Where the next swap file goes: never the name in use, so the old one can stay on meanwhile. */
 export const nextSwapFile = (current: string | null): string =>

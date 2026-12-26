@@ -1,0 +1,175 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+	chooseTaker,
+	containerGroups,
+	endTaker,
+	floorBytes,
+	guardOn,
+	heldBytes,
+	memoryEnds,
+	type MemoryEnd,
+	MemoryWatch,
+	nextLook,
+	noteEnd,
+	pm2Name,
+	type Taker
+} from './memory-watch.ts';
+
+const MB = 1024 ** 2;
+const GB = 1024 * MB;
+const taker = (name: string, mb: number, last = false): Taker => ({
+	kind: 'container',
+	id: name,
+	name,
+	bytes: mb * MB,
+	last
+});
+
+/** A server of 8 GB whose free memory and containers the test sets. */
+function server() {
+	const s = {
+		at: 0,
+		free: 3000,
+		swap: 0,
+		on: true,
+		list: [taker('mysql', 473), taker('pdf', 735)],
+		killed: [] as string[],
+		stopped: [] as string[],
+		ends: [] as MemoryEnd[]
+	};
+	const watch = new MemoryWatch({
+		memory: () => ({
+			totalBytes: 8 * GB,
+			availableBytes: s.free * MB,
+			swapTotalBytes: s.swap * MB,
+			swapFreeBytes: s.swap * MB,
+			limited: true
+		}),
+		takers: () => s.list,
+		end: (t) => void s.killed.push(t.name),
+		stop: (t) => void s.stopped.push(t.name),
+		ended: (e) => void s.ends.push(e),
+		enabled: () => s.on,
+		now: () => s.at
+	});
+	return { s, look: (free: number) => ((s.free = free), (s.at += watch.look())) };
+}
+
+describe('the memory of the server runs out', () => {
+	// measured 2026-12-26: 1544, 856, 478, 97 and 28 MB free, half a second apart, then a server that
+	// answered nobody for minutes
+	it('ends the container that grew, not the one that is bigger', () => {
+		const { s, look } = server();
+		s.list = [taker('mysql', 2500), taker('pdf', 735)];
+		for (const free of [1544, 1544, 1544]) look(free);
+		s.list = [taker('mysql', 2500), taker('pdf', 2191)];
+		look(97);
+		expect(s.killed).toEqual([]);
+		look(28);
+		expect(s.killed).toEqual(['pdf']);
+		expect(s.ends[0]).toMatchObject({ name: 'pdf', freeBytes: 28 * MB, stopped: false });
+	});
+
+	it('looks closely once it gets tight, and waits less than a second to act', () => {
+		expect(nextLook(0.8)).toBe(2000);
+		expect(nextLook(0.2)).toBe(1000);
+		expect(nextLook(0.1)).toBe(250);
+	});
+
+	it('gives the memory time to come back before it ends another', () => {
+		const { s, look } = server();
+		for (let i = 0; i < 10; i++) look(28);
+		expect(s.killed).toHaveLength(1);
+		for (let i = 0; i < 16; i++) look(28);
+		expect(s.killed).toHaveLength(2);
+	});
+
+	it('stops for good what comes back and does it a third time', () => {
+		const { s, look } = server();
+		for (let round = 0; round < 3; round++) {
+			for (let i = 0; i < 3; i++) look(28);
+			s.at += 60_000;
+		}
+		expect(s.killed).toEqual(['pdf', 'pdf', 'pdf']);
+		expect(s.stopped).toEqual(['pdf']);
+		expect(s.ends.map((e) => e.stopped)).toEqual([false, false, true]);
+	});
+
+	it('ends nothing for one low look, with swap left, or when it is switched off', () => {
+		const one = server();
+		for (const free of [100, 2000, 100, 2000]) one.look(free);
+		const swap = server();
+		swap.s.swap = 2000;
+		for (let i = 0; i < 5; i++) swap.look(28);
+		const off = server();
+		off.s.on = false;
+		for (let i = 0; i < 5; i++) off.look(28);
+		expect([one, swap, off].map((x) => x.s.killed)).toEqual([[], [], []]);
+	});
+
+	it('has a floor that fits small and big servers', () => {
+		expect(floorBytes(1 * GB)).toBe(48 * MB);
+		expect(Math.round(floorBytes(8 * GB) / MB)).toBe(328);
+		expect(floorBytes(64 * GB)).toBe(400 * MB);
+	});
+});
+
+describe('who is ended', () => {
+	it('is the biggest when nobody is known to have grown', () => {
+		expect(chooseTaker([taker('a', 100), taker('b', 900)], new Map())?.name).toBe('b');
+	});
+	it('is a database of the panel only when nothing else runs', () => {
+		const db = taker('atc-db-shop', 3000, true);
+		expect(chooseTaker([db, taker('a', 100)], new Map())?.name).toBe('a');
+		expect(chooseTaker([db], new Map())?.name).toBe('atc-db-shop');
+		expect(chooseTaker([], new Map())).toBeNull();
+	});
+});
+
+describe('the control groups', () => {
+	let dir: string;
+	const id = 'a'.repeat(64);
+	beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'cg-'))));
+	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+	it('are found in both layouts, and a container is ended through its own', () => {
+		mkdirSync(join(dir, `system.slice/docker-${id}.scope`), { recursive: true });
+		mkdirSync(join(dir, 'system.slice/ssh.service'));
+		mkdirSync(join(dir, `docker/${'b'.repeat(64)}`), { recursive: true });
+		expect(containerGroups(dir).map((g) => g.id[0])).toEqual(['a', 'b']);
+		endTaker({ ...taker('x', 1), id }, dir);
+		const kill = join(dir, `system.slice/docker-${id}.scope/cgroup.kill`);
+		expect(readFileSync(kill, 'utf8')).toBe('1');
+	});
+
+	it('count what cannot be thrown away, not the page cache', () => {
+		expect(heldBytes('anon 100\nfile 900\nshmem 20\nactive_file 900\n')).toBe(120);
+	});
+
+	it('name an app of pm2, and not pm2 itself or a child of the app', () => {
+		expect(pm2Name('PATH=/bin\0name=app-shop\0pm_id=3\0')).toBe('app-shop');
+		expect(pm2Name('PATH=/bin\0name=app-shop\0')).toBeNull();
+	});
+
+	it('keep what was ended for the panel, the last twenty', () => {
+		const file = join(dir, 'ends.json');
+		expect(memoryEnds(file)).toEqual([]);
+		const end = { at: '', kind: 'app' as const, bytes: 1, freeBytes: 1, stopped: false };
+		for (let i = 0; i < 25; i++) noteEnd({ ...end, name: `n${i}` }, file);
+		expect(memoryEnds(file).map((e) => e.name)).toEqual(
+			Array.from({ length: 20 }, (_, i) => `n${i + 5}`)
+		);
+		writeFileSync(file, 'cut o');
+		expect(memoryEnds(file)).toEqual([]);
+	});
+
+	it('are left alone while the switch is off', () => {
+		const file = join(dir, 'off');
+		expect(guardOn(file)).toBe(true);
+		writeFileSync(file, '');
+		expect(guardOn(file)).toBe(false);
+	});
+});

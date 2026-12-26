@@ -88,6 +88,8 @@ export const settingSchemas = {
 		tries: z.number().int().nonnegative(),
 		nextAt: z.string()
 	}),
+	/** The newest end for want of memory that was told (memory-ends.ts). */
+	memory_ends_told: z.string().max(40),
 	/** The last end of the panel and of the agent that nobody asked for. */
 	unit_ends: z.partialRecord(
 		z.enum(['panel', 'agent']),

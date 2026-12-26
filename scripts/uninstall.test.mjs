@@ -24,6 +24,8 @@ const SCRIPT = resolve(import.meta.dirname, '../install/uninstall.sh');
 const PANEL = [
 	'etc/systemd/system/atc-panel.service',
 	'etc/systemd/system/atc-agent.service',
+	'etc/systemd/system/ssh.service.d/atc-memory.conf',
+	'etc/systemd/system/system.slice.d/atc-memory.conf',
 	// the command of the panel's scripts (audit 2026-12-23)
 	'usr/local/sbin/atc'
 ];

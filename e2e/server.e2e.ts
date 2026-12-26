@@ -233,6 +233,14 @@ test('settings tab changes DNS, the patch time, use of swap and the system langu
 	await pick('Takas kullanımı', 'Az: yalnızca bellek dolmaya yaklaşınca (10)');
 	await save.click();
 	await expect(page.getByText('Takas kullanımı değiştirildi')).toBeVisible();
+
+	const guard = page.getByRole('switch', { name: 'Bellek bitince koruma' });
+	await expect(guard).toBeChecked();
+	await guard.click();
+	await expect(page.getByText('Bellek koruması kapatıldı')).toBeVisible();
+	await expect(guard).not.toBeChecked();
+	await guard.click();
+	await expect(page.getByText('Bellek koruması açıldı')).toBeVisible();
 	await expect(save).toBeDisabled();
 
 	await page.getByRole('tab', { name: 'Genel', exact: true }).click();
@@ -242,7 +250,13 @@ test('settings tab changes DNS, the patch time, use of swap and the system langu
 	await page.getByRole('button', { name: 'Dili kaydet' }).click();
 	await expect(page.getByText('Sistem dili tr_TR.UTF-8 oldu')).toBeVisible();
 	expect(auditActions()).toEqual(
-		expect.arrayContaining(['server.dns', 'server.patchTime', 'server.swappiness', 'server.locale'])
+		expect.arrayContaining([
+			'server.dns',
+			'server.patchTime',
+			'server.swappiness',
+			'server.memoryGuard',
+			'server.locale'
+		])
 	);
 });
 

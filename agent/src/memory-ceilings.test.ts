@@ -6,6 +6,7 @@ import {
 	ceilingsFor,
 	OWN_MEMORY_ROUNDS,
 	PANEL_DROP_IN,
+	reservedMb,
 	watchOwnMemory,
 	writePanelCeiling
 } from './memory-ceilings.ts';
@@ -67,6 +68,23 @@ describe("the panel's ceiling as a drop-in of its unit", () => {
 		expect(reload).toHaveBeenCalledTimes(1);
 		expect(await writePanelCeiling({ totalBytes: 960 * MB, dir, reload })).toBe(false);
 		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
+	// measured 2026-12-26: with 28 MB left the panel, SSH and the watchdog waited minutes for their
+	// own programs to be read from the disk again
+	it('keeps memory for what must answer, a tenth of the server at most', async () => {
+		await writePanelCeiling({ totalBytes: 8 * GB, dir, reload: () => Promise.resolve() });
+		const min = async (name: string) =>
+			Number(/^MemoryMin=(\d+)M$/m.exec(await readFile(join(dir, name), 'utf8'))?.[1]);
+		const units = ['atc-panel', 'atc-agent', 'caddy', 'docker', 'containerd', 'ssh'];
+		const each = await Promise.all(units.map((u) => min(`${u}.service.d/atc-memory.conf`)));
+		expect(each.every((mb) => mb >= 30)).toBe(true);
+		// a group is protected no further than the slice it lies in
+		expect(await min('system.slice.d/atc-memory.conf')).toBe(each.reduce((a, b) => a + b, 0));
+		for (const total of [512 * MB, GB, 4 * GB, 64 * GB]) {
+			const sum = Object.values(reservedMb(total)).reduce((a, b) => a + b, 0);
+			expect(sum).toBeLessThanOrEqual((total / MB) * 0.13);
+		}
 	});
 
 	it('follows a server whose memory was changed', async () => {

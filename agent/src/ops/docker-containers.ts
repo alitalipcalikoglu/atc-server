@@ -12,6 +12,7 @@ import { cleanup, currentSignal } from '../cancel.ts';
 import { log } from '../log.ts';
 import { localImage, sameImage } from './docker-images.ts';
 import { lockResolvers } from '../resource-lock.ts';
+import type { Names } from '../memory-watch.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
@@ -373,6 +374,31 @@ async function fileTail(id: string, count: number): Promise<LogRecord[] | null> 
 		? tailJsonLog(c.LogPath, count)
 		: null;
 }
+
+/** The names of the running containers by their full id, for the memory watch: asked in the
+ * background, at most once in five seconds. */
+export function containerNames(): Names {
+	const names = new Map<string, string>();
+	let asked = 0;
+	return {
+		of: (id) => names.get(id),
+		ask: () => {
+			if (Date.now() - asked < 5_000) return;
+			asked = Date.now();
+			void api('GET', '/containers/json', undefined, 10_000).then(
+				(r) => {
+					names.clear();
+					for (const c of json<RawContainer[]>(r))
+						names.set(c.Id, (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, ''));
+				},
+				() => undefined
+			);
+		}
+	};
+}
+/** Stops a container so that its restart rule does not bring it back. */
+export const stopContainer = (id: string): Promise<unknown> =>
+	api('POST', `/containers/${id}/stop?t=2`, undefined, 60_000);
 
 defineOp('docker.logs', async ({ id, tail, since }) => {
 	const own = await fileTail(id, tail);

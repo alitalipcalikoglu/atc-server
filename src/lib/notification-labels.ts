@@ -54,6 +54,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'task.done': m.notif_event_task_done,
 	'cpu.high': m.notif_event_cpu_high,
 	'memory.high': m.notif_event_memory_high,
+	'memory.ended': m.notif_event_memory_ended,
 	'service.failed': m.notif_event_service_failed,
 	'site.down': m.notif_event_site_down,
 	'cert.late': m.notif_event_cert_late,

@@ -14,6 +14,7 @@ const TAKEN: Record<string, string> = {
 	'/etc/atc-server/keys/sftp': 'the host key of the file server: clients know the server by it',
 	'/etc/atc-server/keys/backup': 'the key remote repositories know this server by',
 	'/etc/atc-server/known_hosts': 'the servers of remote repositories, public keys',
+	'/etc/atc-server/memory-guard.off': 'whether the memory watch is off, no secret',
 	'/etc/atc-server/tasks': 'the scripts of the scheduled tasks',
 	'/etc/atc-server/vpn-dns.conf': 'the name server of the VPN, no secret'
 };

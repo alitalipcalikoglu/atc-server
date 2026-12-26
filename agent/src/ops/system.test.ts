@@ -7,6 +7,7 @@ import {
 	parseIpAddr,
 	parseMounts,
 	parseProcSwaps,
+	swapOfServer,
 	dmiValue,
 	hostsWithName,
 	parseTimedatectl
@@ -189,6 +190,16 @@ describe('the switch of the daily patches', () => {
 });
 
 describe('parseProcSwaps and parseAutoUpgrades', () => {
+	// a server of 8 GB without swap showed the 17 GB of the machine it lies on, beside "no swap"
+	it('says what swap this server may use, not what the machine below has', () => {
+		const listed = { totalBytes: 17_000, usedBytes: 130, file: null };
+		expect(swapOfServer(listed, { swapTotalBytes: 0, swapFreeBytes: 0 })).toEqual({
+			totalBytes: 0,
+			usedBytes: 0,
+			file: null
+		});
+		expect(swapOfServer(listed, { swapTotalBytes: 17_000, swapFreeBytes: 16_870 })).toBe(listed);
+	});
 	it('sums swap devices and finds the swap file', () => {
 		const text =
 			'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/swap.img                               file\t\t4003836\t\t126208\t\t-2\n';

@@ -148,6 +148,8 @@ drop_unit atc-watchdog.timer
 for name in atc-watchdog atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
 # the panel's memory ceiling for this server, written by the agent
 rm -rf -- "${UNITS:?}/atc-panel.service.d"
+# and the memory it had kept for the panel, SSH, Caddy and Docker
+rm -f -- "${UNITS:?}"/*.d/atc-memory.conf
 keep_pending_changes
 keep_vpn_guards
 [ -n "$hosting" ] || keep_site_passwords

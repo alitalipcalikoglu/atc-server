@@ -4,6 +4,8 @@ import { within } from './disk-alive.ts';
 import { releaseHeldVolumes } from './volume-hold.ts';
 import { endFollowers, opsRunning, startServer } from './server.ts';
 import { watchOwnMemory, writePanelCeiling } from './memory-ceilings.ts';
+import { watchServerMemory } from './memory-watch.ts';
+import { containerNames, stopContainer } from './ops/docker-containers.ts';
 import { terminalCount } from './ops/terminal.ts';
 import { ensureWatchdog } from './watchdog-units.ts';
 import { guardProcess } from '../../server/process-guard.mjs';
@@ -156,6 +158,16 @@ if (process.getuid?.() === 0 && process.env.INVOCATION_ID) {
 		(written) => written && log.info("the panel's memory ceiling written for this server"),
 		(err: unknown) => log.error({ err }, "the panel's memory ceiling could not be written")
 	);
+	// what takes the last memory of the server is ended before the server stops answering
+	watchServerMemory({
+		names: containerNames(),
+		stop: (t) =>
+			void stopContainer(t.id).catch((err: unknown) =>
+				log.error({ err, name: t.name }, 'a container that takes all memory could not be stopped')
+			),
+		onEnd: (e) => log.warn(e, 'the server ran out of memory: what took it was ended'),
+		onError: (err) => log.error({ err }, 'the memory of the server was not looked after')
+	});
 	// what starts the panel or this agent again when one of them hangs (install/watchdog.mjs)
 	void ensureWatchdog().then(
 		(changed) => changed && log.info('the watchdog of the panel and the agent is in place'),

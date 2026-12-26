@@ -36,8 +36,28 @@ export const systemOps = {
 			/** Apps (folder names) whose folder could not be brought to its safe layout; none: left out. */
 			unsecured: z.array(z.string().max(255)).max(10_000).optional(),
 			/** Changes to SSH or the firewall that nobody kept and that were put back; none: left out. */
-			undone: undoneList.optional()
+			undone: undoneList.optional(),
+			/** What was ended because the server had no memory left, oldest first; none: left out. */
+			memoryEnds: z
+				.array(
+					z.object({
+						at: z.string(),
+						kind: z.enum(['container', 'app']),
+						name: z.string().max(255),
+						bytes: nonNeg,
+						freeBytes: nonNeg,
+						/** It kept coming back and was stopped for good. */
+						stopped: z.boolean()
+					})
+				)
+				.max(20)
+				.optional()
 		})
+	},
+	'system.setMemoryGuard': {
+		// Whether what takes the last memory of the server is ended (agent/src/memory-watch.ts).
+		params: z.object({ enabled: z.boolean() }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	},
 	'system.info': {
 		params: z.object({}).strict(),
@@ -359,6 +379,8 @@ export const systemOps = {
 				network: z.array(z.string())
 			}),
 			swappiness: z.number().int(),
+			/** Absent from an agent older than the panel. */
+			memoryGuard: z.boolean().optional(),
 			locale: z.object({ current: z.string(), all: z.array(z.string()) })
 		})
 	},

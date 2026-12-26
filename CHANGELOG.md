@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.0] - 2026-12-26
+
+### Eklenenler
+
+- **Bellek bitince koruma.** Belleği bir anda dolduran bir uygulama artık sunucuyu dakikalarca kilitlemez. Boş bellek bitmek üzereyken belleği dolduran uygulama ya da kapsayıcı sonlandırılır, kendi kuralına göre yeniden başlar ve size bildirilir. Aynı kapsayıcı 10 dakikada üç kez aynı şeyi yaparsa durdurulur. Sunucu › Ayarlar › Bellek ve güç sayfasından kapatılabilir.
+- **Panel için ayrılmış bellek.** Bellek daralınca da panel, SSH, web sunucusu ve Docker yanıt verebilsin diye kullandıkları bellek korunur.
+
+### Düzeltilenler
+
+- **Takas alanının boyutu.** Kapsayıcı içinde çalışan sunucuda üstünde durduğu makinenin takas alanı gösteriliyordu; disk bölümündeki takas alanı için de "yok" yazıyordu.
+
 ## [1.67.2] - 2026-12-26
 
 ### Düzeltilenler

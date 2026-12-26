@@ -1,0 +1,287 @@
+// Ends what takes the last memory of the server, before the server stops answering.
+//
+// Without swap the kernel does not end a process when memory runs out as long as it can still throw
+// away pages of programs it reads again a moment later. Measured on a server of 8 GB (2026-12-26): a
+// container grew by 1.5 GB within 1.5 seconds, 28 MB were left, no process was ended, and for minutes
+// every program was read from the disk a thousand times a second: no site, no panel, no SSH. Ending
+// that one container brought the server back at once.
+//
+// So the free memory is looked at here (three small files, less than a millisecond) and at the floor
+// the one that grew most in the last seconds is ended. What it belongs to starts it again: Docker by
+// the container's restart rule, pm2 for an app. One that comes back and does it again is stopped.
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { memoryOf, type ServerMemory } from './os/memory.ts';
+
+const MB = 1024 ** 2;
+/** Memory and swap left at which something is ended: 4 % of the server, 48 to 400 MB. */
+export const floorBytes = (total: number): number =>
+	Math.min(Math.max(total * 0.04, 48 * MB), 400 * MB);
+/** Looks in a row at the floor before it counts. */
+const ROUNDS = 2;
+/** After an end, the time the memory gets to come back before anything else is ended. */
+const REST_MS = 5_000;
+/** Ended this often within `AGAIN_MS`, a container is stopped and stays so. */
+const AGAIN = 3;
+const AGAIN_MS = 10 * 60_000;
+/** How far back "grew" looks. */
+const GROWTH_MS = 60_000;
+/** A growth below this says nothing about who did it. */
+const GROWTH_MIN = 64 * MB;
+const ENDS_KEPT = 20;
+
+export type Taker = {
+	kind: 'container' | 'app';
+	/** The container's id, or the app's process id. */
+	id: string;
+	name: string;
+	bytes: number;
+	/** A database the panel runs: ended only when nothing else is left. */
+	last: boolean;
+};
+export type MemoryEnd = {
+	at: string;
+	kind: Taker['kind'];
+	name: string;
+	bytes: number;
+	freeBytes: number;
+	/** It kept coming back and was stopped for good. */
+	stopped: boolean;
+};
+
+/** Milliseconds to the next look: seldom while there is plenty, closely when it gets tight. */
+export const nextLook = (freeShare: number): number =>
+	freeShare > 0.5 ? 2_000 : freeShare > 0.15 ? 1_000 : 250;
+
+/** Who is ended: the one that grew most, else the biggest; a database only when it is alone. */
+export function chooseTaker(
+	now: readonly Taker[],
+	before: ReadonlyMap<string, number>
+): Taker | null {
+	const grown = (t: Taker): number => t.bytes - (before.get(t.id) ?? 0);
+	const pick = (list: Taker[]): Taker | null => {
+		const byGrowth = [...list].sort((a, b) => grown(b) - grown(a))[0];
+		if (byGrowth && before.size > 0 && grown(byGrowth) >= GROWTH_MIN) return byGrowth;
+		return [...list].sort((a, b) => b.bytes - a.bytes)[0] ?? null;
+	};
+	return pick(now.filter((t) => !t.last)) ?? pick([...now]);
+}
+
+export type WatchDeps = {
+	memory: () => ServerMemory;
+	takers: () => Taker[];
+	/** Ends all its processes now. */
+	end: (t: Taker) => void;
+	/** Has it stay stopped. */
+	stop: (t: Taker) => void;
+	ended: (e: MemoryEnd) => void;
+	enabled: () => boolean;
+	now?: () => number;
+};
+
+/** One look at a time; `look` returns the milliseconds to the next one. */
+export class MemoryWatch {
+	private low = 0;
+	private restUntil = 0;
+	private readonly seen: { at: number; bytes: Map<string, number> }[] = [];
+	private readonly ends: { at: number; name: string }[] = [];
+	private readonly d: WatchDeps;
+	constructor(d: WatchDeps) {
+		this.d = d;
+	}
+
+	look(): number {
+		const now = (this.d.now ?? Date.now)();
+		const m = this.d.memory();
+		const free = m.availableBytes + m.swapFreeBytes;
+		const wait = nextLook(m.totalBytes > 0 ? free / m.totalBytes : 1);
+		if (!this.d.enabled() || m.totalBytes === 0) return 2_000;
+		if (free >= floorBytes(m.totalBytes)) {
+			this.low = 0;
+			// who holds how much is read only when it may be needed soon
+			if (free < m.totalBytes * 0.35) this.remember(now);
+			else this.seen.length = 0;
+			return wait;
+		}
+		if (++this.low < ROUNDS || now < this.restUntil) return wait;
+		const before = new Map<string, number>();
+		for (const s of this.seen)
+			for (const [id, bytes] of s.bytes)
+				before.set(id, Math.min(before.get(id) ?? Infinity, bytes));
+		const taker = chooseTaker(this.d.takers(), before);
+		if (!taker) return wait;
+		this.d.end(taker);
+		this.restUntil = now + REST_MS;
+		this.low = 0;
+		while (this.ends[0] && this.ends[0].at < now - AGAIN_MS) this.ends.shift();
+		this.ends.push({ at: now, name: taker.name });
+		const stopped =
+			taker.kind === 'container' && this.ends.filter((e) => e.name === taker.name).length >= AGAIN;
+		if (stopped) this.d.stop(taker);
+		this.d.ended({
+			at: new Date(now).toISOString(),
+			kind: taker.kind,
+			name: taker.name,
+			bytes: taker.bytes,
+			freeBytes: free,
+			stopped
+		});
+		return wait;
+	}
+
+	private remember(now: number): void {
+		const last = this.seen.at(-1);
+		if (last && now - last.at < 1_000) return;
+		while (this.seen[0] && this.seen[0].at < now - GROWTH_MS) this.seen.shift();
+		this.seen.push({ at: now, bytes: new Map(this.d.takers().map((t) => [t.id, t.bytes])) });
+	}
+}
+
+// ---- the server this runs on ----------------------------------------------------------------------
+// Read without waiting for anything: at the floor a promise that waits for a thread may wait long.
+const CGROUP = '/sys/fs/cgroup';
+const text = (path: string): string => {
+	try {
+		return readFileSync(path, 'utf8');
+	} catch {
+		return '';
+	}
+};
+export const readMemory = (cgroup = CGROUP): ServerMemory =>
+	memoryOf({
+		meminfo: text('/proc/meminfo'),
+		max: text(`${cgroup}/memory.max`),
+		current: text(`${cgroup}/memory.current`),
+		stat: text(`${cgroup}/memory.stat`),
+		swapMax: text(`${cgroup}/memory.swap.max`),
+		swapCurrent: text(`${cgroup}/memory.swap.current`)
+	});
+
+/** What cannot be thrown away: the page cache is nobody's fault. */
+export function heldBytes(stat: string): number {
+	const part = (key: string) => Number(new RegExp(`^${key} (\\d+)`, 'm').exec(stat)?.[1] ?? 0);
+	return part('anon') + part('shmem');
+}
+
+const DOCKER_SCOPE = /^docker-([0-9a-f]{64})\.scope$/;
+/** The control groups of the running containers, with systemd's layout and with Docker's own. */
+export function containerGroups(cgroup = CGROUP): { id: string; dir: string }[] {
+	const list = (dir: string): string[] => {
+		try {
+			return readdirSync(dir);
+		} catch {
+			return [];
+		}
+	};
+	return [
+		...list(`${cgroup}/system.slice`).flatMap((n) => {
+			const id = DOCKER_SCOPE.exec(n)?.[1];
+			return id ? [{ id, dir: `${cgroup}/system.slice/${n}` }] : [];
+		}),
+		...list(`${cgroup}/docker`)
+			.filter((n) => /^[0-9a-f]{64}$/.test(n))
+			.map((id) => ({ id, dir: `${cgroup}/docker/${id}` }))
+	];
+}
+
+/** The name pm2 gave a process, from its environment; null for pm2 itself and for a child. */
+export const pm2Name = (environ: string): string | null =>
+	/(?:^|\0)pm_id=\d+(?:\0|$)/.test(environ)
+		? (/(?:^|\0)name=([^\0]{1,200})/.exec(environ)?.[1] ?? null)
+		: null;
+
+const PM2_GROUP = 'system.slice/pm2-root.service';
+export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
+	return text(`${cgroup}/${PM2_GROUP}/cgroup.procs`)
+		.split('\n')
+		.filter(Boolean)
+		.flatMap((pid) => {
+			const name = pm2Name(text(`${proc}/${pid}/environ`));
+			const rss = Number(/^RssAnon:\s+(\d+)/m.exec(text(`${proc}/${pid}/status`))?.[1] ?? 0) * 1024;
+			return name && rss > 0
+				? [{ kind: 'app' as const, id: pid, name, bytes: rss, last: false }]
+				: [];
+		});
+}
+
+/** Names by container id; asked for again when a container appears that is not among them. */
+export type Names = { of: (id: string) => string | undefined; ask: () => void };
+export const runningTakers = (names: Names, cgroup = CGROUP): Taker[] => {
+	let unknown = false;
+	const containers = containerGroups(cgroup).map(({ id, dir }): Taker => {
+		const name = names.of(id);
+		unknown ||= name === undefined;
+		return {
+			kind: 'container',
+			id,
+			name: name ?? id.slice(0, 12),
+			bytes: heldBytes(text(`${dir}/memory.stat`)),
+			last: name?.startsWith('atc-db-') ?? false
+		};
+	});
+	if (unknown) names.ask();
+	return [...containers, ...runningApps(cgroup)];
+};
+
+/** Ends all processes of a taker at once, without asking Docker, which may be stuck like the rest. */
+export function endTaker(t: Taker, cgroup = CGROUP): void {
+	if (t.kind === 'app') {
+		process.kill(Number(t.id), 'SIGKILL');
+		return;
+	}
+	const group = containerGroups(cgroup).find((g) => g.id === t.id);
+	if (group) writeFileSync(`${group.dir}/cgroup.kill`, '1');
+}
+
+// ---- the switch and what happened -------------------------------------------------------------------
+export const GUARD_OFF = '/etc/atc-server/memory-guard.off';
+export function guardOn(file = GUARD_OFF): boolean {
+	try {
+		statSync(file);
+		return false;
+	} catch {
+		return true;
+	}
+}
+const ENDS_FILE = '/run/atc-server/memory-ends.json';
+/** What was ended since the server started; kept over a restart of the agent. */
+export function memoryEnds(file = ENDS_FILE): MemoryEnd[] {
+	try {
+		return JSON.parse(text(file) || '[]') as MemoryEnd[];
+	} catch {
+		return [];
+	}
+}
+/** Looks after the server's memory until the process ends. `onEnd` is told of each end. */
+export function watchServerMemory(o: {
+	names: Names;
+	stop: (t: Taker) => void;
+	onEnd: (e: MemoryEnd) => void;
+	onError: (err: unknown) => void;
+}): void {
+	const watch = new MemoryWatch({
+		memory: readMemory,
+		takers: () => runningTakers(o.names),
+		end: endTaker,
+		stop: o.stop,
+		ended: (e) => {
+			noteEnd(e);
+			o.onEnd(e);
+		},
+		enabled: guardOn
+	});
+	const next = (ms: number): void => {
+		setTimeout(() => {
+			let wait = 2_000;
+			try {
+				wait = watch.look();
+			} catch (err) {
+				o.onError(err);
+			}
+			next(wait);
+		}, ms).unref();
+	};
+	next(2_000);
+}
+export function noteEnd(e: MemoryEnd, file = ENDS_FILE): void {
+	writeFileSync(file, JSON.stringify([...memoryEnds(file), e].slice(-ENDS_KEPT)), { mode: 0o600 });
+}

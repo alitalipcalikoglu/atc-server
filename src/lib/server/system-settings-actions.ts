@@ -15,6 +15,7 @@ import {
 	setHostname,
 	LOCALE_JOB,
 	setLocale,
+	setMemoryGuard,
 	setNtp,
 	setPatchTime,
 	setSwap,
@@ -128,6 +129,20 @@ export async function ntpAction(event: RequestEvent): Promise<Outcome> {
 	const enabled = parsed.data.enabled === 'true';
 	return guarded(event, AREA, 'ntp', String(enabled), async () => {
 		await setNtp(enabled);
+		return { enabled };
+	});
+}
+
+export async function memoryGuardAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z.object({ enabled: z.enum(['true', 'false']) }).strict()
+	);
+	if (!parsed.data) return invalid('memoryGuard', m.server_settings_error_invalid());
+	const enabled = parsed.data.enabled === 'true';
+	return guarded(event, AREA, 'memoryGuard', String(enabled), async () => {
+		await setMemoryGuard(enabled);
 		return { enabled };
 	});
 }

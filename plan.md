@@ -415,3 +415,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 111 | Teslim puanı | 100 üzerinden puan; PTR, sunucu adı, giden 25, TLS, kara liste, DNS; her eksiğin nedeni ve düzeltme adımı; gelen DMARC raporlarının özeti. |
 | 112 | Web posta | Roundcube, isteğe bağlı, kendi adresinde, tek tıkla açılır ve kapanır. |
 | 113 | İzleme, yedek, gerçek deneme | Kutular yedeğe girer ve geri yüklenir; ani gönderim artışı, dolan kutu, biten sertifika ve duran sunucu bildirimi; kaba kuvvet koruması; sahibinin sunucusunda gerçek alan adıyla uçtan uca deneme; belgeler. |
+
+## Faz 114 (2026-12-26, canlı denemede bulundu)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 114 | Bellek bitince koruma | Belleği dolduran kapsayıcı ya da uygulama sunucu kilitlenmeden sonlandırılır ve bildirilir; panel, ajan, SSH, Caddy ve Docker'ın belleği korunur. Aynı yük canlıda koruma yokken kilitler, koruma varken kilitlemez. |
