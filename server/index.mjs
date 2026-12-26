@@ -11,6 +11,7 @@ import { connectAgent } from './agent.mjs';
 import { bridge } from './terminal-bridge.mjs';
 import { sessionWatch } from './session-watch.mjs';
 import { terminalUpgrade } from './upgrade.mjs';
+import { eventStreams } from './event-streams.mjs';
 import { guardProcess } from './process-guard.mjs';
 import { sessionSecure } from '../scripts/lib/env.mjs';
 import {
@@ -47,9 +48,11 @@ const nextWorker =
 			}
 		: () => false;
 
+const streams = eventStreams();
 const server = http.createServer(SERVER_OPTIONS, (req, res) => {
 	withClientAddress(req.headers, req.socket.remoteAddress, PROXY_TOKEN);
 	watchBody(req, res);
+	streams.watch(req, res);
 	if (tooLarge(req, res) || nextWorker(req, res)) return;
 	handler(req, res);
 });
@@ -144,6 +147,7 @@ function shutdown(signal, code = 0) {
 	console.log(`${signal}: shutting down`);
 	for (const ws of wss.clients) ws.close(1001, 'server restart');
 	server.close(() => process.exit(code));
+	streams.end();
 	setTimeout(() => {
 		server.closeAllConnections();
 		process.exit(code);

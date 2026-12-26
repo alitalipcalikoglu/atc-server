@@ -399,8 +399,9 @@ const redirect = (location: string, status: number): Route => ({
 	headers: { Location: [location] }
 });
 
-/** How long Caddy goes on asking a panel that does not answer: a restart of it takes a few seconds. */
-const PASSWORD_TRY = '10s';
+/** How long Caddy goes on asking a panel that does not answer: longer than a stopping panel waits
+ * for its last answers (`SHUTDOWN_MS` in server/index.mjs) and the start after it. */
+const PASSWORD_TRY = '15s';
 
 /**
  * The password of a site is checked by the panel (site-password.ts): Caddy asks it before anything

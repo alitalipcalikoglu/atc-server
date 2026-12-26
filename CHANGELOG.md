@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.2] - 2026-12-26
+
+### Düzeltilenler
+
+- **Panel yeniden başlarken parolalı siteler.** Açık bir panel sekmesi panelin kapanışını 10 saniye bekletiyordu; bu sırada parolayla korunan siteler 502 yanıtı verebiliyordu. Panel artık canlı akışları hemen kapatır ve güncellemede çok daha kısa süre erişilemez kalır.
+- **Compose dosyaları.** `cgroup_parent` ayarı ve `atc-db-` ile başlayan proje adı kabul edilmez: bellek koruması kapsayıcıyı ve panelin veritabanlarını bunlarla ayırt eder.
+
 ## [1.68.1] - 2026-12-26
 
 ### Düzeltilenler

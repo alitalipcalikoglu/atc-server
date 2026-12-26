@@ -408,7 +408,7 @@ describe('site rules in the Caddy config', () => {
 			// only a 2xx goes on to the site; anything else is the answer the visitor gets
 			expect(ask.handle_response).toEqual([{ match: { status_code: [2] }, routes: [] }]);
 			// a panel that starts again is waited for
-			expect(ask.load_balancing.try_duration).toBe('10s');
+			expect(ask.load_balancing.try_duration).toBe('15s');
 		});
 
 		it('sends the rule signed, in letters that mean nothing to Caddy', () => {

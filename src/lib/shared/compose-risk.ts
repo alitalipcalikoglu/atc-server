@@ -103,6 +103,8 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 		if (list(c.cap_add).some((cap) => typeof cap === 'string' && isRootCap(cap)))
 			out.push(`${name}: cap_add`);
 		if (filled(c.devices)) out.push(`${name}: devices`);
+		// a group of its own choosing lies outside the limits and the memory watch of the server
+		if (c.cgroup_parent) out.push(`${name}: cgroup_parent`);
 		if (filled(c.device_cgroup_rules)) out.push(`${name}: device_cgroup_rules`);
 		if (c.use_api_socket) out.push(`${name}: use_api_socket`);
 		// what another container has mounted (the Docker socket, folders of the server)
@@ -180,6 +182,9 @@ export function composeDangers(config: unknown, projectDir: string): string[] {
 		}
 	};
 
+	// its containers would be named like the panel's databases
+	if (typeof top.name === 'string' && top.name.startsWith('atc-db-'))
+		out.push(`name: a database of the panel (${top.name})`);
 	for (const key of unknownKeys(top, TOP_KEYS))
 		out.push(`unknown setting at the top of the file: ${key}`);
 	for (const [name, svc] of Object.entries(dict(top.services))) workload(name, svc);

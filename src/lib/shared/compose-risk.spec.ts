@@ -17,7 +17,14 @@ describe('a Compose file as it is resolved', () => {
 		expect(of({ container_name: 'atc-db-shop' })).toEqual([
 			's: container_name: a database of the panel (atc-db-shop)'
 		]);
+		expect(of({}, { name: 'atc-db-shop' })).toEqual([
+			'name: a database of the panel (atc-db-shop)'
+		]);
 		expect(of({ container_name: 'shop-db' })).toEqual([]);
+	});
+
+	it('may not choose the control group its container lies in', () => {
+		expect(of({ cgroup_parent: 'own.slice' })).toEqual(['s: cgroup_parent']);
 	});
 
 	it('passes when it asks for nothing but containers of its own', () => {
