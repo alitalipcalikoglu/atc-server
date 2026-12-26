@@ -2,6 +2,44 @@
 
 ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür belgelerdedir.
 
+## Kod nerede
+
+| Klasör | İçinde ne var |
+| --- | --- |
+| `src/routes/(app)/<sayfa>` | Sayfalar. `+page.server.ts` okur ve form işlemlerini `src/lib/server` içindeki işlevlere verir. |
+| `src/routes/api/v1` | REST API; sayfalarla aynı işlevleri çağırır. |
+| `src/lib/components/ui` | shadcn-svelte bileşenleri; elle değiştirilmez. |
+| `src/lib/components/app` | Panelin kendi bileşenleri (başlık, kart, tablo, onay penceresi…). |
+| `src/lib/server` | Panelin iş kuralları, konu başına bir modül ya da klasör. |
+| `src/lib/server/db` | Veritabanı şeması (`schema.ts`); geçişler `drizzle/` içindedir. |
+| `src/lib/shared` | Panelin ve ajanın birlikte kullandığı saf kod. |
+| `src/lib/shared/agent/ops` | Ajanın yapabildiği her işlem: adı, parametre ve sonuç şeması. |
+| `agent/src/ops` | O işlemlerin root yetkisiyle çalışan kısmı. |
+| `agent/src/os` | Dağıtıma özgü her şey (paket yöneticisi, güvenlik duvarı, yollar). |
+| `messages` | Arayüz metinleri, Türkçe ve İngilizce. |
+| `e2e` | Sahte sunucuya karşı tarayıcı testleri; bulundukları makinede bir şey değiştirmez. |
+| `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. |
+
+Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda `x.test.ts`).
+
+## Root yetkisi isteyen yeni bir işlem
+
+1. `src/lib/shared/agent/ops/<konu>.ts` içine adını, `.strict()` parametre şemasını ve sonuç şemasını yazın.
+2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Bir kaynağı değiştiriyorsa kilidini orada bildirir (`lockResolvers`). Hatayı `AgentError` ile, sabit kodlardan biriyle verir.
+3. Panelde `agent.call(…)` ile çağırın. Aynı kaynakta başka iş sürebiliyorsa aşağıdaki tablodaki korumadan geçirin.
+4. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.
+5. Ajanın testi işlemi `callOp` ile çağırır, panelin testi `agent` yerine küçük bir taklit alır.
+
+## Yeni bir sayfa ya da pencere
+
+1. Metinleri `messages/tr.json` ve `messages/en.json` dosyalarına ekleyin; terimler için [GLOSSARY.md](GLOSSARY.md).
+2. Sayfa `PageHeader` ile başlar, konuları sekmelere ayrılır. Sayfadaki bir işi sunan pencere o sayfanın bileşenini kullanır, ikincisi yazılmaz.
+3. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
+4. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
+5. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
+6. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
+7. Yeni sayfa ya da pencere `scripts/screenshots/shoot.mjs` içindeki `SHOTS` listesine satırını alır.
+
 ## Sıralar ve kilitler
 
 Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan iki işten çıktı. Bu yüzden her şeyin tek bir koruması vardır. O şeye dokunan yeni iş aynı korumadan geçer; aynı şey için ikinci bir koruma yazılmaz.
@@ -31,3 +69,102 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/resource-lock.ts`). Bu son savunmadır: o reddi gören iş, panelin korumasından geçmemiş demektir.
 
 `src/lib/server/turns.spec.ts`, bu tabloda olmayan bir koruma yazılınca hata verir ve sırayı gerçek korumalarla dener. `app-turn.spec.ts`, bir uygulamanın sürecini `changeProcess` dışında başlatan ya da durduran kodda hata verir.
+
+## Testler
+
+`npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar.
+
+Her gönderimde GitHub Actions bütün testleri aynı anda çalışan işlere bölerek koşar: tarayıcı testleri 6 parçada; kurulum, güncelleme, geri alma ve yedekten dönüş ayrı makinelerde. Yaklaşık on dakika sürer ve yayın onları geçmeden çıkmaz. Yük denemesi, 1 GB bellek denemesi ve öbür dağıtımlar uzun sürer: `nightly.yml` ve `os-matrix.yml` içindedir, yayını bekletmez.
+
+Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, öbür testlerden `@phone` etiketliler koşar.
+
+## Bir değişiklik ne zaman biter
+
+- `npm run check`, `npm run lint` ve `npm run test:unit` geçer, etkilenen sayfaların uçtan uca testleri de.
+- Bulunan her hatanın, düzeltme olmadan düşen bir testi vardır.
+- Görünüş değiştiyse sayfaya 390 ve 1440 piksel genişlikte, koyu temada bakılır.
+- `CHANGELOG.md` ve ilgili belge aynı commit içinde güncellenir. Kalıcı bir karar `project_state.md` karar kaydına, her karar kendi satırında yazılır.
+- Yeni tablo `backup-coverage.ts` dosyasına, yeni kurulan paket **Bağımlılıklar** listesine, yeni gece işi `maintenance.spec.ts` dosyasına eklenir; testler eksik olanı söyler.
+- Geçişler yalnızca ileri gider: `npx drizzle-kit generate --name <ad>`. Panel onları açılışta uygular; yarıda kesilen geçiş veritabanını olduğu gibi bırakır.
+
+## Sürüm çıkarma
+
+1. Sürüm numarasını `package.json` ve `package-lock.json` içinde yükseltin, `CHANGELOG.md` dosyasına aynı sürümün başlığını ekleyin. `### Güvenlik` bölümü varsa "Güncelleyin." demelidir.
+2. `main` dalına gönderin ve `ci.yml` ile `webkit.yml` bitene kadar bekleyin.
+3. `scripts/release.sh --publish` etiketi gönderir. Paketi GitHub derler, yalnızca oradaki anahtarla imzalar ve yayınlar; testleri geçmemiş commit yayınlanmaz. İmza için [surum-imzasi.md](surum-imzasi.md).
+
+## Bağımlılıklar
+
+`pins.yml` her gün sabitlenen Node, restic ve rclone sürümlerine ve bilinen açıklara, `outdated.yml` her hafta aralığımızın ulaşamadığı yeni ana sürümlere bakar. Düşen çalışma hatırlatmadır, yayını durdurmaz. Bilerek tutulanlar:
+
+| Paket | Neden | Ne zaman kalkar |
+| --- | --- | --- |
+| `yaml` | Compose dosyasını Docker'dan önce bu paket okur ve güvenlik kararı ona göre verilir; okuma biçimini değiştiren bir sürüm fark edilmeden girmemelidir. | Kalkmaz; yükseltirken `compose-raw.spec.ts` ve `compose-risk.spec.ts` koşulur. |
+| `typescript` | typescript-eslint 6.0'dan yenisini kabul etmiyor. | typescript-eslint yeni ana sürümü desteklediğinde. |
+| `pm2 > semver` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
+| `@esbuild-kit/core-utils > esbuild` | drizzle-kit'in yükleyicisi, açığı bilinen eski bir esbuild getiriyor. | drizzle-kit bu yükleyiciyi bıraktığında. |
+
+## Lint kuralları
+
+`npm run lint` içindeki `scripts/dup-check.mjs` bu kuralları denetler. Gereken bir istisna, satırın üstüne nedeniyle birlikte `dup-check: allow <kural>` yazılarak verilir.
+
+| Kural | Neyi sağlar |
+| --- | --- |
+| `agent-imports` | Ajan panelden yalnızca `src/lib/shared` içindekini alır. |
+| `app-link` | Panel içi bağlantılar dil önekini kendisi koyan bileşenden geçer. |
+| `bare-poll` | Sayfayı aralıkla yenileyen kod `visible.ts` kullanır; görünmeyen sekme sunucuyu yormaz. |
+| `card-refresh` | Sunucuda değişen veriyi gösteren kartta yenileme düğmesi olur. |
+| `checkbox-label` | Onay kutusu etiketiyle birlikte ortak bileşenden gelir. |
+| `class-const` | Sınıf listesi sabitte tutulmaz, bileşen yapılır. |
+| `confirm-native` | Tarayıcının `confirm` ve `alert` pencereleri kullanılmaz. |
+| `cookie-options` | Çerezler tek yerden yazılır; `secure` ayarı unutulamaz. |
+| `danger-direct` | Silen düğme onaysız iş yapmaz. |
+| `dark-variant` | Renkler tema değişkeninden gelir, `dark:` ile iki kez yazılmaz. |
+| `db-cast` | Veritabanı işlemi içinden çağrılan işlev `DbOrTx` alır. |
+| `duplicate-key` | Bir metin anahtarı dosyada bir kez bulunur. |
+| `early-load` | Az sunucunun kullandığı kitaplık ilk gerektiğinde yüklenir. |
+| `error-message` | Hata metni `errMessage` ile alınır. |
+| `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
+| `glossary` | Metinlerde sözlükteki terimler kullanılır. |
+| `header-actions` | Kart başlığındaki düğmeler hep aynı türde ve sıradadır. |
+| `hint-misuse` | Soru işareti yalnızca ek bilgi içindir; gerekli bilgi görünür yazılır. |
+| `import-cycle` | Modüller birbirini halka hâlinde yüklemez. |
+| `label-dash` | Etiket tire ya da eksi simgesiyle başlamaz. |
+| `label-wrapper` | Alan etiketi elle yazılmaz. |
+| `lonely-form` | Tek anahtarlı ayar form değil, değişince uygulanan anahtardır. |
+| `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
+| `multi-primary` | Bir formda ve sayfa başlığında tek ana düğme olur. |
+| `notice-literal` | Bildirim metni de çevrilen bir metindir. |
+| `one-way-open` | Pencerenin açık olup olmadığı iki yönlü bağlanır; yoksa kapanan pencere bir daha açılmaz. |
+| `op-table` | Ajanın işlem tablosu tarayıcıya gönderilmez. |
+| `os-specific` | Tek dağıtıma özgü ad yalnızca `agent/src/os` içindedir. |
+| `own-lookup` | Ad çözümleme tek yerden, süre sınırıyla yapılır. |
+| `page-tabs` | Üç ya da daha çok konulu sayfa sekmelere ayrılır. |
+| `palette-tone` | Renk tonu yerine tema değişkeni kullanılır. |
+| `raw-action` | Satır düğmeleri `RowActions` ile gönderir. |
+| `raw-action-url` | Form adresi `act()` ile yazılır; açık sekme korunur. |
+| `raw-alert` | Uyarı kutusu `Notice` ya da `FormError` bileşenidir. |
+| `raw-card` | Kart `SectionCard` bileşenidir. |
+| `raw-element` | Bileşeni olan HTML öğesi doğrudan yazılmaz. |
+| `raw-filter` | Liste süzgeci `RecordTable` içindedir. |
+| `raw-muted` | Soluk metin `<Muted>` ile yazılır. |
+| `raw-row-menu` | Satır menüsü ortak bileşendir. |
+| `raw-submit` | Form `FormSubmit` ile gönderilir; düğme beklerken kapanır. |
+| `raw-switch` | Anahtar ortak bileşendir. |
+| `raw-table` | Tablo ortak bileşendir. |
+| `raw-tabs` | Sekmeler `PageTabs` bileşenidir. |
+| `record-key` | Bir kaydın sayfası `{#key}` ile sarılır; başka kayda geçince eskisinden bir şey kalmaz. |
+| `record-table` | Kayıt listesi elle çizilmez. |
+| `remove-checkbox` | Kaldırma, kaydet düğmesinin yanındaki bir kutu değil, ayrı bir işlemdir. |
+| `search-address` | Listede arama adreste tutulur; bağlantı paylaşılabilir. |
+| `signed-in` | Oturumdaki kullanıcı `signedIn()` ile alınır. |
+| `small-control` | Dokunulan öğe 36 pikselden kısa olmaz. |
+| `solid-danger` | Kırmızı zemindeki yazı koyu temada okunur. |
+| `strict-input` | İstekle gelen her şey `.strict()` şemadan geçer. |
+| `tab-cards` | Bir sekmede en çok altı kart olur. |
+| `text-white` | Vurgu renginin üstündeki yazı tema değişkeniyle yazılır. |
+| `tiny-text` | Yazı 12 pikselden küçük olmaz. |
+| `ui-literal` | Bileşende çevrilmemiş metin bulunmaz. |
+| `undeclared-package` | Kullanılan paket `package.json` içinde yazılıdır. |
+| `unnamed-field` | Her alanın görünen bir etiketi vardır. |
+| `unused` | Kullanılmayan işlev, bileşen ve metin silinir. |

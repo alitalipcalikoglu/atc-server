@@ -1,11 +1,10 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // Server › VPN runs on the in-process fake WireGuard (ATC_E2E_FAKE_STATS=1): installing only flips
-// a flag, the first device reads as connected. The VPN is shared state, so the flow runs on the
-// desktop project only; the phone project checks the layout of the same page.
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
+// a flag, the first device reads as connected. The VPN is shared state: each project starts
+// without one.
 const SITE = 'vpn-e2e';
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -37,144 +36,138 @@ function forgetVpn(): void {
 
 ownTest.describe.configure({ mode: 'serial' });
 
-ownTest(
-	'the VPN is installed, set up and hands a device its file once',
-	{ tag: '@phone' },
-	async ({ own }, t) => {
-		const { page } = own;
-		if (!isPhone(t)) forgetVpn();
-		await page.goto('/server?tab=vpn');
-		await expect(page.locator('h1')).toHaveCount(1);
-		await expect(page).toHaveTitle(/VPN/);
-		await expect(page.getByRole('tab', { name: 'VPN' })).toHaveAttribute('aria-selected', 'true');
-		await expectNoOverflow(page);
-		if (isPhone(t)) return;
+ownTest('the VPN is installed, set up and hands a device its file once', async ({ own }) => {
+	const { page } = own;
+	forgetVpn();
+	await page.goto('/server?tab=vpn');
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expect(page).toHaveTitle(/VPN/);
+	await expect(page.getByRole('tab', { name: 'VPN' })).toHaveAttribute('aria-selected', 'true');
+	await expectNoOverflow(page);
 
-		const install = page.getByTestId('vpn-install');
-		if (await install.isVisible()) {
-			await install.getByRole('button', { name: "WireGuard'ı kur…" }).click();
-			const confirm = page.getByRole('dialog');
-			await expect(confirm).toContainText('wireguard-tools ve dnsmasq-base');
-			await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
-			await expect(page.getByText('WireGuard tools and dnsmasq installed')).toBeVisible();
-			await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).last().click();
-		}
-
-		await page.getByTestId('vpn-setup').getByRole('button', { name: "VPN'i kur…" }).click();
-		const setup = page.getByRole('dialog');
-		await expect(setup.getByLabel('UDP portu')).toHaveValue('51820');
-		await expect(setup.getByLabel('Alt ağ')).toHaveValue('10.88.0.0/24');
-		// the server's public IP is offered, never the panel's domain (it may sit behind a proxy)
-		await expect(setup.getByLabel('Bağlantı adresi')).toHaveValue('8.8.4.4');
-		// regression: an address behind Cloudflare's proxy is refused, devices could never connect
-		await setup.getByLabel('Bağlantı adresi').fill('172.67.172.159');
-		await setup.getByRole('button', { name: 'Kur', exact: true }).click();
-		await expect(setup.getByText("Bu adres Cloudflare proxy'sine çıkıyor").first()).toBeVisible();
-		await setup.getByLabel('Alt ağ').fill('8.8.8.0/24');
-		await setup.getByLabel('Bağlantı adresi').fill('vpn.example.test');
-		await setup.getByRole('button', { name: 'Kur', exact: true }).click();
-		await expect(setup.getByText('Özel bir IPv4 ağı girin').first()).toBeVisible();
-		await expect(setup.getByLabel('Bağlantı adresi')).toHaveValue('vpn.example.test');
-		await setup.getByLabel('Alt ağ').fill('10.88.0.0/24');
-		await setup.getByRole('button', { name: 'Kur', exact: true }).click();
-		await expect(page.getByText('VPN kuruldu')).toBeVisible();
-
-		const server = page.getByTestId('vpn-server');
-		await expect(server).toContainText('Çalışıyor');
-		await expect(server).toContainText('10.88.0.1');
-		await expect(server).toContainText('vpn.example.test:51820');
-		await expect(page.getByRole('switch', { name: 'VPN açık' })).toBeChecked();
-
-		// a device: its file and QR code are shown once, the private key is never stored
-		await page.getByTestId('vpn-device-add').click();
-		const add = page.getByRole('dialog');
-		await add.getByLabel('Ad').fill('Dizüstü');
-		await add.getByRole('button', { name: 'Ekle', exact: true }).click();
-		const file = page.getByTestId('vpn-device-file');
-		await expect(file).toContainText('Bu dosya bir daha gösterilmez');
-		await expect(page.getByTestId('vpn-qr').locator('svg')).toBeVisible();
-		const conf = (await page.getByTestId('vpn-conf').textContent()) ?? '';
-		expect(conf).toContain('Address = 10.88.0.2/32');
-		expect(conf).toContain('Endpoint = vpn.example.test:51820');
-		expect(conf).toContain('AllowedIPs = 10.88.0.0/24');
-		expect(conf).toContain('DNS = 10.88.0.1');
-		const privateKey = /PrivateKey = (\S+)/.exec(conf)?.[1] ?? '';
-		expect(privateKey).toHaveLength(44);
-		const download = page.waitForEvent('download');
-		await page.getByRole('button', { name: 'Dizustu.conf dosyasını indir' }).click();
-		expect((await download).suggestedFilename()).toBe('Dizustu.conf');
-		await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
-		const stored = withDb((db) => JSON.stringify(db.prepare(`select * from vpn_device`).all()));
-		expect(stored).not.toContain(privateKey);
-		expect(JSON.stringify(auditActions())).not.toContain(privateKey);
-
-		const row = page.locator('[data-testid="vpn-device-row"][data-name="Dizüstü"]');
-		await expect(row).toContainText('10.88.0.2');
-		await expect(row.getByTestId('vpn-device-state')).toContainText('Bağlı');
-		await expect(row.getByTestId('vpn-device-state')).toContainText('Son el sıkışma');
-
-		// user report (2026-12-22): on a phone the state column took the whole width, the name
-		// beside it broke letter by letter and the card scrolled sideways
-		const desktop = page.viewportSize();
-		await page.setViewportSize({ width: 390, height: 844 });
-		await expect(row.getByTestId('vpn-device-state')).toBeHidden();
-		await expect(row.getByTestId('vpn-device-state-phone')).toContainText('Son el sıkışma');
-		const name = await row.getByText('Dizüstü', { exact: true }).boundingBox();
-		expect(name?.height ?? 99).toBeLessThan(32);
-		const fits = await row.evaluate((r) => {
-			const box = r.closest('[data-slot="table-container"]');
-			return box ? box.scrollWidth <= box.clientWidth : false;
-		});
-		expect(fits).toBe(true);
-		if (desktop) await page.setViewportSize(desktop);
-
-		// a second device takes the next address; a taken name is refused
-		await page.getByTestId('vpn-device-add').click();
-		await page.getByRole('dialog').getByLabel('Ad').fill('Dizüstü');
-		await page.getByRole('dialog').getByRole('button', { name: 'Ekle', exact: true }).click();
-		await expect(page.getByRole('dialog').getByText('Bu adda bir cihaz var').first()).toBeVisible();
-		await page.getByRole('dialog').getByLabel('Ad').fill('Telefon');
-		await page.getByRole('dialog').getByRole('button', { name: 'Ekle', exact: true }).click();
-		await expect(page.getByTestId('vpn-conf')).toContainText('Address = 10.88.0.3/32');
-		await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
-		const phone = page.locator('[data-testid="vpn-device-row"][data-name="Telefon"]');
-		await expect(phone.getByTestId('vpn-device-state')).toContainText('Hiç bağlanmadı');
-		// packets reach the port (the laptop connected): the phone's configuration is to blame
-		await expect(page.getByText('Bağlanamayan cihazlar')).toBeVisible();
-		await expect(
-			page.getByText(/Telefon hiç bağlanmadı, ama sunucuya VPN portundan paket ulaşıyor/)
-		).toBeVisible();
-
-		// disabling a device asks first and says what happens
-		await phone.getByRole('button', { name: 'Telefon için işlemler' }).click();
-		await page.getByRole('menuitem', { name: 'Devre dışı bırak…' }).click();
-		const off = page.getByRole('alertdialog');
-		await expect(off).toContainText('bağlantısı kesilir');
-		await off.getByRole('button', { name: 'Devre dışı bırak' }).click();
-		await expect(page.getByText('Telefon devre dışı bırakıldı')).toBeVisible();
-		await expect(phone.getByTestId('vpn-device-state')).toContainText('Devre dışı');
-
-		// new keys make a new file with the same address
-		await row.getByRole('button', { name: 'Dizüstü için işlemler' }).click();
-		await page.getByRole('menuitem', { name: 'Yeni anahtar ver…' }).click();
-		await page.getByRole('dialog').getByRole('button', { name: 'Yeni anahtar ver' }).click();
-		await expect(page.getByTestId('vpn-conf')).toContainText('Address = 10.88.0.2/32');
-		expect(await page.getByTestId('vpn-conf').textContent()).not.toContain(privateKey);
-		await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
-
-		expect(auditActions()).toEqual(
-			expect.arrayContaining([
-				'vpn.setup',
-				'vpn.device.add',
-				'vpn.device.disable',
-				'vpn.device.renew'
-			])
-		);
+	const install = page.getByTestId('vpn-install');
+	if (await install.isVisible()) {
+		await install.getByRole('button', { name: "WireGuard'ı kur…" }).click();
+		const confirm = page.getByRole('dialog');
+		await expect(confirm).toContainText('wireguard-tools ve dnsmasq-base');
+		await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
+		await expect(page.getByText('WireGuard tools and dnsmasq installed')).toBeVisible();
+		await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).last().click();
 	}
-);
 
-ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared fake host state');
+	await page.getByTestId('vpn-setup').getByRole('button', { name: "VPN'i kur…" }).click();
+	const setup = page.getByRole('dialog');
+	await expect(setup.getByLabel('UDP portu')).toHaveValue('51820');
+	await expect(setup.getByLabel('Alt ağ')).toHaveValue('10.88.0.0/24');
+	// the server's public IP is offered, never the panel's domain (it may sit behind a proxy)
+	await expect(setup.getByLabel('Bağlantı adresi')).toHaveValue('8.8.4.4');
+	// regression: an address behind Cloudflare's proxy is refused, devices could never connect
+	await setup.getByLabel('Bağlantı adresi').fill('172.67.172.159');
+	await setup.getByRole('button', { name: 'Kur', exact: true }).click();
+	await expect(setup.getByText("Bu adres Cloudflare proxy'sine çıkıyor").first()).toBeVisible();
+	await setup.getByLabel('Alt ağ').fill('8.8.8.0/24');
+	await setup.getByLabel('Bağlantı adresi').fill('vpn.example.test');
+	await setup.getByRole('button', { name: 'Kur', exact: true }).click();
+	await expect(setup.getByText('Özel bir IPv4 ağı girin').first()).toBeVisible();
+	await expect(setup.getByLabel('Bağlantı adresi')).toHaveValue('vpn.example.test');
+	await setup.getByLabel('Alt ağ').fill('10.88.0.0/24');
+	await setup.getByRole('button', { name: 'Kur', exact: true }).click();
+	await expect(page.getByText('VPN kuruldu')).toBeVisible();
+
+	const server = page.getByTestId('vpn-server');
+	await expect(server).toContainText('Çalışıyor');
+	await expect(server).toContainText('10.88.0.1');
+	await expect(server).toContainText('vpn.example.test:51820');
+	await expect(page.getByRole('switch', { name: 'VPN açık' })).toBeChecked();
+
+	// a device: its file and QR code are shown once, the private key is never stored
+	await page.getByTestId('vpn-device-add').click();
+	const add = page.getByRole('dialog');
+	await add.getByLabel('Ad').fill('Dizüstü');
+	await add.getByRole('button', { name: 'Ekle', exact: true }).click();
+	const file = page.getByTestId('vpn-device-file');
+	await expect(file).toContainText('Bu dosya bir daha gösterilmez');
+	await expect(page.getByTestId('vpn-qr').locator('svg')).toBeVisible();
+	const conf = (await page.getByTestId('vpn-conf').textContent()) ?? '';
+	expect(conf).toContain('Address = 10.88.0.2/32');
+	expect(conf).toContain('Endpoint = vpn.example.test:51820');
+	expect(conf).toContain('AllowedIPs = 10.88.0.0/24');
+	expect(conf).toContain('DNS = 10.88.0.1');
+	const privateKey = /PrivateKey = (\S+)/.exec(conf)?.[1] ?? '';
+	expect(privateKey).toHaveLength(44);
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Dizustu.conf dosyasını indir' }).click();
+	expect((await download).suggestedFilename()).toBe('Dizustu.conf');
+	await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
+	const stored = withDb((db) => JSON.stringify(db.prepare(`select * from vpn_device`).all()));
+	expect(stored).not.toContain(privateKey);
+	expect(JSON.stringify(auditActions())).not.toContain(privateKey);
+
+	const row = page.locator('[data-testid="vpn-device-row"][data-name="Dizüstü"]');
+	await expect(row).toContainText('10.88.0.2');
+	await expect(row.getByTestId('vpn-device-state')).toContainText('Bağlı');
+	await expect(row.getByTestId('vpn-device-state')).toContainText('Son el sıkışma');
+
+	// user report (2026-12-22): on a phone the state column took the whole width, the name
+	// beside it broke letter by letter and the card scrolled sideways
+	const desktop = page.viewportSize();
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(row.getByTestId('vpn-device-state')).toBeHidden();
+	await expect(row.getByTestId('vpn-device-state-phone')).toContainText('Son el sıkışma');
+	const name = await row.getByText('Dizüstü', { exact: true }).boundingBox();
+	expect(name?.height ?? 99).toBeLessThan(32);
+	const fits = await row.evaluate((r) => {
+		const box = r.closest('[data-slot="table-container"]');
+		return box ? box.scrollWidth <= box.clientWidth : false;
+	});
+	expect(fits).toBe(true);
+	if (desktop) await page.setViewportSize(desktop);
+
+	// a second device takes the next address; a taken name is refused
+	await page.getByTestId('vpn-device-add').click();
+	await page.getByRole('dialog').getByLabel('Ad').fill('Dizüstü');
+	await page.getByRole('dialog').getByRole('button', { name: 'Ekle', exact: true }).click();
+	await expect(page.getByRole('dialog').getByText('Bu adda bir cihaz var').first()).toBeVisible();
+	await page.getByRole('dialog').getByLabel('Ad').fill('Telefon');
+	await page.getByRole('dialog').getByRole('button', { name: 'Ekle', exact: true }).click();
+	await expect(page.getByTestId('vpn-conf')).toContainText('Address = 10.88.0.3/32');
+	await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
+	const phone = page.locator('[data-testid="vpn-device-row"][data-name="Telefon"]');
+	await expect(phone.getByTestId('vpn-device-state')).toContainText('Hiç bağlanmadı');
+	// packets reach the port (the laptop connected): the phone's configuration is to blame
+	await expect(page.getByText('Bağlanamayan cihazlar')).toBeVisible();
+	await expect(
+		page.getByText(/Telefon hiç bağlanmadı, ama sunucuya VPN portundan paket ulaşıyor/)
+	).toBeVisible();
+
+	// disabling a device asks first and says what happens
+	await phone.getByRole('button', { name: 'Telefon için işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Devre dışı bırak…' }).click();
+	const off = page.getByRole('alertdialog');
+	await expect(off).toContainText('bağlantısı kesilir');
+	await off.getByRole('button', { name: 'Devre dışı bırak' }).click();
+	await expect(page.getByText('Telefon devre dışı bırakıldı')).toBeVisible();
+	await expect(phone.getByTestId('vpn-device-state')).toContainText('Devre dışı');
+
+	// new keys make a new file with the same address
+	await row.getByRole('button', { name: 'Dizüstü için işlemler' }).click();
+	await page.getByRole('menuitem', { name: 'Yeni anahtar ver…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Yeni anahtar ver' }).click();
+	await expect(page.getByTestId('vpn-conf')).toContainText('Address = 10.88.0.2/32');
+	expect(await page.getByTestId('vpn-conf').textContent()).not.toContain(privateKey);
+	await page.getByRole('button', { name: 'Dosyayı aldım, kapat' }).click();
+
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'vpn.setup',
+			'vpn.device.add',
+			'vpn.device.disable',
+			'vpn.device.renew'
+		])
+	);
+});
+
+ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({ own }) => {
 	const { page } = own;
 	await firewallOn(page);
 	const now = new Date().toISOString();

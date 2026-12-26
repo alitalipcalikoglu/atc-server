@@ -446,7 +446,7 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | --- | --- | --- |
 | 118 | Uygulama süreçlerini değiştiren bütün işlerin aynı sıraya girmesi, posta sunucusunun tek başına kaldırılması, Caddy'nin almadığı değişikliğin yeniden denenmesi | İncelemenin 4 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
 
-## Faz 119–127 (2026-12-26, kalite incelemesi)
+## Faz 119–128 (2026-12-26, kalite incelemesi)
 
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
@@ -459,3 +459,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 125 | Docker, mağaza ve veritabanı bulguları | Her bulgunun testi vardır; alan adı bağlama ve kurulumu yeniden deneme uçtan uca denenir; CI ve WebKit yeşildir. |
 | 126 | İzleme, arayüz ve API bulguları | Her bulgunun testi vardır ya da neden değiştirilmediği yazılıdır; CI ve WebKit yeşildir. |
 | 127 | Yapı: birbirini yükleyen modüller, iki kez yazılmış kurallar, denetlenmeyen test taklitleri | Panelde ve ajanda içe aktarma döngüsü kalmaz, `dup-check` yenisini reddeder; taklitlerin yanıtları ajanın tablosuna uyar; CI ve WebKit yeşildir. |
+| 128 | Testler ve devralma: adıyla sınanmayan modüller, telefonda davranış, yarıda kesilen geçiş, bağımlılık takibi, geliştirme belgesi | Projeye yeni gelen biri kuralları depoda bulur; belge testle denetlenir; CI ve WebKit yeşildir. |

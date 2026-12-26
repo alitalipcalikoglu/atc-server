@@ -1,14 +1,12 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The Notifications page runs on the fake senders (ATC_E2E_FAKE_STATS=1): a test send succeeds
 // without network access and the browser-push subscribe flow (which needs a real permission prompt)
 // is not exercised; subscriptions are added through the API instead. The flows change shared state
-// (channels, events), so they run on the desktop project only, in file order; the phone project
-// checks layout on every tab and dialog.
+// (channels, events), so they run in file order, and each project starts from none of it.
 
-const isPhone = (t: TestInfo) => t.project.name === 'phone';
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/e2e-subscription-endpoint';
 const SECRET = 'e2e-webhook-signing-key';
 
@@ -23,6 +21,15 @@ async function openRowMenu(page: Page, name: string, item: string | RegExp): Pro
 }
 
 ownTest.describe.configure({ mode: 'serial' });
+ownTest.beforeAll(() =>
+	withDb((db) => {
+		for (const table of ['outbox', 'event', 'channel'])
+			db.prepare(`delete from notification_${table}`).run();
+		db.prepare(`delete from push_subscription`).run();
+		db.prepare(`delete from setting where key in ('notify_rules', 'heartbeat_url_enc')`).run();
+		db.prepare(`delete from audit_log where action like 'notify.%'`).run();
+	})
+);
 
 ownTest(
 	'the notifications page open right after sign-in without a second code',
@@ -34,8 +41,7 @@ ownTest(
 
 ownTest(
 	'the panel home adds a channel in the same dialog and tests it from the toast',
-	async ({ own }, t) => {
-		ownTest.skip(isPhone(t), 'shared channel state');
+	async ({ own }) => {
 		const { page } = own;
 		await page.goto('/');
 		const row = page.locator('[data-testid="setup-check"][data-id="notifications"]');
@@ -67,97 +73,90 @@ ownTest(
 	}
 );
 
-ownTest(
-	'adds a webhook channel with validation, tests, edits and disables it',
-	async ({ own }, t) => {
-		ownTest.skip(isPhone(t), 'shared channel state');
-		const { page } = own;
-		await page.goto('/notifications');
-		await expect(page.locator('h1')).toHaveText('Bildirimler');
-		await expect(page.locator('h1')).toHaveCount(1);
-		await expect(page.getByTestId('no-channels')).toContainText('Henüz kanal yok');
-		await expectNoOverflow(page);
+ownTest('adds a webhook channel with validation, tests, edits and disables it', async ({ own }) => {
+	const { page } = own;
+	await page.goto('/notifications');
+	await expect(page.locator('h1')).toHaveText('Bildirimler');
+	await expect(page.locator('h1')).toHaveCount(1);
+	await expect(page.getByTestId('no-channels')).toContainText('Henüz kanal yok');
+	await expectNoOverflow(page);
 
-		await page.getByRole('button', { name: 'Kanal ekle…' }).click();
-		const dialog = page.getByRole('dialog');
-		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
-		await page.getByRole('option', { name: 'Telegram' }).click();
-		await expect(dialog.getByTestId('telegram-help')).toContainText('@BotFather');
-		await expect(dialog.getByTestId('telegram-help')).toContainText('@userinfobot');
-		await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
-		await page.getByRole('option', { name: 'Webhook' }).click();
-		await expect(dialog.getByTestId('webhook-help')).toContainText('X-ATC-Signature-256');
-		await expect(dialog.getByTestId('webhook-help')).toContainText(
-			'HMAC_SHA256(secret, "<ts>.<body>")'
-		);
-		await expect(dialog.getByLabel('İmza anahtarı')).toHaveAttribute('type', 'password');
-		await expect(dialog.getByTestId('kinds-group').getByRole('checkbox').first()).toBeChecked();
+	await page.getByRole('button', { name: 'Kanal ekle…' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+	await page.getByRole('option', { name: 'Telegram' }).click();
+	await expect(dialog.getByTestId('telegram-help')).toContainText('@BotFather');
+	await expect(dialog.getByTestId('telegram-help')).toContainText('@userinfobot');
+	await dialog.getByRole('combobox', { name: 'Kanal türü' }).click();
+	await page.getByRole('option', { name: 'Webhook' }).click();
+	await expect(dialog.getByTestId('webhook-help')).toContainText('X-ATC-Signature-256');
+	await expect(dialog.getByTestId('webhook-help')).toContainText(
+		'HMAC_SHA256(secret, "<ts>.<body>")'
+	);
+	await expect(dialog.getByLabel('İmza anahtarı')).toHaveAttribute('type', 'password');
+	await expect(dialog.getByTestId('kinds-group').getByRole('checkbox').first()).toBeChecked();
 
-		await dialog.getByLabel('Ad', { exact: true }).fill('Hook');
-		await dialog.getByLabel('Adres', { exact: true }).fill('http://hooks.example.com/atc');
-		await dialog.getByLabel('İmza anahtarı').fill(SECRET);
-		await dialog.getByRole('button', { name: 'Kaydet' }).click();
-		await expect(
-			dialog.getByText('Yalnızca https:// adresleri kabul edilir.').first()
-		).toBeVisible();
-		await expect(dialog.getByLabel('Adres', { exact: true })).toHaveValue(
-			'http://hooks.example.com/atc'
-		);
+	await dialog.getByLabel('Ad', { exact: true }).fill('Hook');
+	await dialog.getByLabel('Adres', { exact: true }).fill('http://hooks.example.com/atc');
+	await dialog.getByLabel('İmza anahtarı').fill(SECRET);
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(dialog.getByText('Yalnızca https:// adresleri kabul edilir.').first()).toBeVisible();
+	await expect(dialog.getByLabel('Adres', { exact: true })).toHaveValue(
+		'http://hooks.example.com/atc'
+	);
 
-		await dialog.getByLabel('Adres', { exact: true }).fill('https://hooks.example.com/atc');
-		await dialog.getByRole('button', { name: 'Kaydet' }).click();
-		await expect(page.getByText('Hook kanalı eklendi')).toBeVisible();
-		const row = page.getByTestId('channel-row').filter({ hasText: 'Hook' });
-		await expect(row).toContainText('Webhook');
-		await expect(page.getByRole('switch', { name: 'Hook kanalı etkin' })).toBeChecked();
-		expect(auditActions()).toContain('notify.channel.create');
+	await dialog.getByLabel('Adres', { exact: true }).fill('https://hooks.example.com/atc');
+	await dialog.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Hook kanalı eklendi')).toBeVisible();
+	const row = page.getByTestId('channel-row').filter({ hasText: 'Hook' });
+	await expect(row).toContainText('Webhook');
+	await expect(page.getByRole('switch', { name: 'Hook kanalı etkin' })).toBeChecked();
+	expect(auditActions()).toContain('notify.channel.create');
 
-		// verbs act immediately and the toast names the channel kind
-		await openRowMenu(page, 'Hook', 'Test gönder');
-		await expect(page.getByText('Webhook kanalı testi gönderildi')).toBeVisible();
-		await expect.poll(() => auditActions()).toContain('notify.channel.test');
+	// verbs act immediately and the toast names the channel kind
+	await openRowMenu(page, 'Hook', 'Test gönder');
+	await expect(page.getByText('Webhook kanalı testi gönderildi')).toBeVisible();
+	await expect.poll(() => auditActions()).toContain('notify.channel.test');
 
-		// edit: the secret is never echoed, a blank field keeps it, the rest changes
-		await openRowMenu(page, 'Hook', 'Düzenle…');
-		const edit = page.getByRole('dialog');
-		await expect(edit.getByTestId('ch-secret-state')).toHaveText('Ayarlı · Değiştir');
-		await expect(edit.getByLabel('İmza anahtarı')).toHaveValue('');
-		await expect(edit.getByLabel('Adres', { exact: true })).toHaveValue(
-			'https://hooks.example.com/atc'
-		);
-		await edit.getByLabel('Ad', { exact: true }).fill('Hook 2');
-		await edit.getByRole('combobox', { name: 'En düşük önem' }).click();
-		await page.getByRole('option', { name: 'Uyarı' }).click();
-		await edit.getByRole('button', { name: 'Kaydet' }).click();
-		await expect(page.getByText('Hook 2 kanalı güncellendi')).toBeVisible();
-		await expect(page.getByTestId('channel-row').filter({ hasText: 'Hook 2' })).toContainText(
-			'Uyarı'
-		);
-		await openRowMenu(page, 'Hook 2', 'Düzenle…');
-		await expect(page.getByRole('dialog').getByTestId('ch-secret-state')).toHaveText(
-			'Ayarlı · Değiştir'
-		);
-		await expect(page.getByRole('dialog')).not.toContainText(SECRET);
-		await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
+	// edit: the secret is never echoed, a blank field keeps it, the rest changes
+	await openRowMenu(page, 'Hook', 'Düzenle…');
+	const edit = page.getByRole('dialog');
+	await expect(edit.getByTestId('ch-secret-state')).toHaveText('Ayarlı · Değiştir');
+	await expect(edit.getByLabel('İmza anahtarı')).toHaveValue('');
+	await expect(edit.getByLabel('Adres', { exact: true })).toHaveValue(
+		'https://hooks.example.com/atc'
+	);
+	await edit.getByLabel('Ad', { exact: true }).fill('Hook 2');
+	await edit.getByRole('combobox', { name: 'En düşük önem' }).click();
+	await page.getByRole('option', { name: 'Uyarı' }).click();
+	await edit.getByRole('button', { name: 'Kaydet' }).click();
+	await expect(page.getByText('Hook 2 kanalı güncellendi')).toBeVisible();
+	await expect(page.getByTestId('channel-row').filter({ hasText: 'Hook 2' })).toContainText(
+		'Uyarı'
+	);
+	await openRowMenu(page, 'Hook 2', 'Düzenle…');
+	await expect(page.getByRole('dialog').getByTestId('ch-secret-state')).toHaveText(
+		'Ayarlı · Değiştir'
+	);
+	await expect(page.getByRole('dialog')).not.toContainText(SECRET);
+	await page.getByRole('dialog').getByRole('button', { name: 'Vazgeç' }).click();
 
-		// the enabled switch applies on change
-		const toggle = page.getByRole('switch', { name: 'Hook 2 kanalı etkin' });
-		await toggle.click();
-		await expect(page.getByText('Hook 2 kanalı kapatıldı')).toBeVisible();
-		await expect(toggle).not.toBeChecked();
-		await page.reload();
-		await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).not.toBeChecked();
-		await page.getByRole('switch', { name: 'Hook 2 kanalı etkin' }).click();
-		await expect(page.getByText('Hook 2 kanalı açıldı')).toBeVisible();
-		await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).toBeChecked();
-		expect(auditActions()).toEqual(
-			expect.arrayContaining(['notify.channel.update', 'notify.channel.flag'])
-		);
-	}
-);
+	// the enabled switch applies on change
+	const toggle = page.getByRole('switch', { name: 'Hook 2 kanalı etkin' });
+	await toggle.click();
+	await expect(page.getByText('Hook 2 kanalı kapatıldı')).toBeVisible();
+	await expect(toggle).not.toBeChecked();
+	await page.reload();
+	await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).not.toBeChecked();
+	await page.getByRole('switch', { name: 'Hook 2 kanalı etkin' }).click();
+	await expect(page.getByText('Hook 2 kanalı açıldı')).toBeVisible();
+	await expect(page.getByRole('switch', { name: 'Hook 2 kanalı etkin' })).toBeChecked();
+	expect(auditActions()).toEqual(
+		expect.arrayContaining(['notify.channel.update', 'notify.channel.flag'])
+	);
+});
 
-ownTest('saves the alert rules with validation and applies the switches', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared rule state');
+ownTest('saves the alert rules with validation and applies the switches', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=rules');
 	await expectNoOverflow(page);
@@ -196,8 +195,7 @@ ownTest('saves the alert rules with validation and applies the switches', async 
 	);
 });
 
-ownTest('quiet hours need two different hours and stay after a reload', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared rules');
+ownTest('quiet hours need two different hours and stay after a reload', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=rules');
 	const choose = async (label: string, option: string) => {
@@ -223,8 +221,7 @@ ownTest('quiet hours need two different hours and stay after a reload', async ({
 	await expect(crashes).toBeChecked();
 });
 
-ownTest('the outside watcher takes a working https address only', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared rules');
+ownTest('the outside watcher takes a working https address only', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=rules');
 	const card = page.getByTestId('heartbeat');
@@ -248,8 +245,7 @@ ownTest('the outside watcher takes a working https address only', async ({ own }
 	await expect(card.getByTestId('heartbeat-state')).toHaveCount(0);
 });
 
-ownTest('sends a test notification and resolves an open alert', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared event state');
+ownTest('sends a test notification and resolves an open alert', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=events');
 	await expect(page.getByText('Açık uyarı yok')).toBeVisible();
@@ -303,8 +299,7 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }, 
 	expect(auditActions()).toContain('notify.event.resolve');
 });
 
-ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared subscription state');
+ownTest('lists and removes browser subscriptions', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=browser');
 	await expect(page.getByText('Abone tarayıcı yok')).toBeVisible();
@@ -357,60 +352,53 @@ ownTest('lists and removes browser subscriptions', async ({ own }, t) => {
 	expect(auditActions()).toContain('notify.push.remove');
 });
 
-ownTest(
-	'clears a channel queue only after the confirm, keeping the channel',
-	async ({ own }, t) => {
-		ownTest.skip(isPhone(t), 'shared channel state');
-		const { page } = own;
-		const id = withDb(
-			(db) =>
-				(
-					db.prepare(`select id from notification_channel where name = 'Hook 2'`).get() as {
-						id: string;
-					}
-				).id
-		);
-		withDb((db) => {
-			// rows earlier tests left on this channel may be sent or given up on while this test runs
-			// (regression: the count changed between the confirm and the clear)
-			db.prepare(`delete from notification_outbox where channel_id = ?`).run(id);
-			const ev = db
-				.prepare(
-					`insert into notification_event (kind, key, severity, state, title, fired_at)
+ownTest('clears a channel queue only after the confirm, keeping the channel', async ({ own }) => {
+	const { page } = own;
+	const id = withDb(
+		(db) =>
+			(
+				db.prepare(`select id from notification_channel where name = 'Hook 2'`).get() as {
+					id: string;
+				}
+			).id
+	);
+	withDb((db) => {
+		// rows earlier tests left on this channel may be sent or given up on while this test runs
+		// (regression: the count changed between the confirm and the clear)
+		db.prepare(`delete from notification_outbox where channel_id = ?`).run(id);
+		const ev = db
+			.prepare(
+				`insert into notification_event (kind, key, severity, state, title, fired_at)
 				 values ('test', 'e2e-clear', 'info', 'resolved', 'Kuyruk testi', ?)`
-				)
-				.run(new Date().toISOString()).lastInsertRowid;
-			const row = db.prepare(
-				`insert into notification_outbox (event_id, channel_id, payload, status, attempts, next_at, last_error, created_at)
+			)
+			.run(new Date().toISOString()).lastInsertRowid;
+		const row = db.prepare(
+			`insert into notification_outbox (event_id, channel_id, payload, status, attempts, next_at, last_error, created_at)
 			 values (?, ?, '{}', ?, ?, ?, 'HTTP 400', ?)`
-			);
-			const later = new Date(Date.now() + 3_600_000).toISOString();
-			const now = new Date().toISOString();
-			row.run(ev, id, 'pending', 1, later, now);
-			row.run(ev, id, 'dead', 5, later, now);
-		});
-		const q = { pending: 1, dead: 1 };
-		await page.goto('/notifications');
-		await openRowMenu(page, 'Hook 2', 'Bekleyenleri temizle…');
-		const confirm = page.getByRole('alertdialog');
-		await expect(confirm).toContainText(
-			`bekleyen ${q.pending} ve gönderilemeyen ${q.dead} bildirim`
 		);
-		await confirm.getByRole('button', { name: 'Kuyruğu temizle' }).click();
-		await expect(
-			page.getByText(`Hook 2 kanalı: ${q.pending + q.dead} bildirim kuyruktan silindi`)
-		).toBeVisible();
-		await expect(page.getByTestId('channel-row')).toContainText('Hook 2');
-		await expect(page.getByTestId('channel-row')).not.toContainText('bekliyor');
-		await page.getByRole('button', { name: 'Hook 2 kanalı işlemleri' }).click();
-		await expect(page.getByRole('menuitem', { name: 'Bekleyenleri temizle…' })).toHaveCount(0);
-		await page.keyboard.press('Escape');
-		expect(auditActions()).toContain('notify.channel.clear');
-	}
-);
+		const later = new Date(Date.now() + 3_600_000).toISOString();
+		const now = new Date().toISOString();
+		row.run(ev, id, 'pending', 1, later, now);
+		row.run(ev, id, 'dead', 5, later, now);
+	});
+	const q = { pending: 1, dead: 1 };
+	await page.goto('/notifications');
+	await openRowMenu(page, 'Hook 2', 'Bekleyenleri temizle…');
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText(`bekleyen ${q.pending} ve gönderilemeyen ${q.dead} bildirim`);
+	await confirm.getByRole('button', { name: 'Kuyruğu temizle' }).click();
+	await expect(
+		page.getByText(`Hook 2 kanalı: ${q.pending + q.dead} bildirim kuyruktan silindi`)
+	).toBeVisible();
+	await expect(page.getByTestId('channel-row')).toContainText('Hook 2');
+	await expect(page.getByTestId('channel-row')).not.toContainText('bekliyor');
+	await page.getByRole('button', { name: 'Hook 2 kanalı işlemleri' }).click();
+	await expect(page.getByRole('menuitem', { name: 'Bekleyenleri temizle…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	expect(auditActions()).toContain('notify.channel.clear');
+});
 
-ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
-	ownTest.skip(isPhone(t), 'shared channel state');
+ownTest('deletes a channel only after the confirm', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications');
 	await openRowMenu(page, 'Hook 2', 'Sil…');
@@ -429,7 +417,6 @@ ownTest('deletes a channel only after the confirm', async ({ own }, t) => {
 
 ownTest(
 	'every notifications tab and dialog fits the screen without sideways scrolling',
-	{ tag: '@phone' },
 	async ({ own }) => {
 		const { page } = own;
 		for (const tab of ['channels', 'rules', 'events', 'browser']) {

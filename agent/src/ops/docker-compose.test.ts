@@ -568,6 +568,9 @@ describe('the files a service takes its values from', () => {
 		expect(await strayPaths(device('low/../fine'), dir)).toEqual([]);
 		expect(await strayPaths(device('later/../x'), dir)).toHaveLength(1);
 		expect(await strayPaths(device('low/up'), dir)).toHaveLength(1);
+		// a name that is no text: read as one it would be another file
+		symlinkSync(Buffer.from([0x6f, 0x64, 0x64, 0xff]), join(dir, 'bytes'));
+		expect(await strayPaths(device('bytes'), dir)).toHaveLength(1);
 		// a link by way of a folder that is not there, and one written with a slash at its end
 		symlinkSync('/etc/not-there-yet', join(dir, 'x'));
 		symlinkSync('missing/../x', join(dir, 'way'));

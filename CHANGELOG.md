@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.12] - 2026-12-26
+
+### Güvenlik
+
+- **Yığınların bağlama yolları.** Adı metin olarak okunamayan bir bağlantı, denetimde başka bir dosya sanılabiliyordu; artık reddedilir. Güncelleyin.
+
+### Eklenenler
+
+- **Geliştirme belgesi.** Kodun düzeni, yeni bir işlem ya da sayfa ekleme, lint kuralları, sürüm çıkarma ve bilerek tutulan bağımlılıklar `docs/DEVELOPMENT.md` içindedir.
+
 ## [1.68.11] - 2026-12-26
 
 ### Güvenlik

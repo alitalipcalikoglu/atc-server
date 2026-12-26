@@ -4,9 +4,11 @@ import { defineConfig, devices } from '@playwright/test';
 import { shardOf } from './scripts/lib/e2e-shards.mjs';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
-const PHONE_TESTS = /layout\.e2e|sweep\.e2e|header-standard\.e2e|@phone/;
+const PHONE_TESTS =
+	/layout\.e2e|sweep\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
 /** The same, and the installable app, in WebKit. */
-const WEBKIT_TESTS = /layout\.e2e|sweep\.e2e|pwa\.e2e|header-standard\.e2e|@phone/;
+const WEBKIT_TESTS =
+	/layout\.e2e|sweep\.e2e|pwa\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
 
 // E2E_SHARD=2/6 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
 const shard = shardOf(
@@ -92,7 +94,8 @@ export default defineConfig({
 			name: 'phone',
 			...filesOf('phone'),
 			use: { ...devices[webkit ? 'iPhone 14' : 'Pixel 7'], viewport: { width: 390, height: 844 } },
-			// The phone run checks what differs on a phone: the layout files whole, and every other test
+			// The phone run checks what differs on a phone: the layout files whole, alerts and the VPN (what
+			// somebody does from a phone; both start from an empty state of their own), and every other test
 			// tagged `@phone` (sideways overflow, the menu sheet, phone-only branches). Flows that look the
 			// same at any width run on the desktop only. A new test that asserts phone layout gets the tag.
 			grep: webkit ? WEBKIT_TESTS : PHONE_TESTS

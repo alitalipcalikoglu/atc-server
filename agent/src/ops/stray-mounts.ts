@@ -1,5 +1,6 @@
 // Mounts of a stack that have come to lead out of its folder: Docker follows the links on the way at
 // every start of a container, so a start needs the same look as the file had.
+import { isUtf8 } from 'node:buffer';
 import { readlink, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { resolveIn } from '../../../src/lib/shared/compose-risk.ts';
@@ -26,7 +27,10 @@ async function leadsTo(path: string): Promise<string | null> {
 		}
 		const next = join(at, name);
 		try {
-			const target = await readlink(next);
+			const raw = await readlink(next, { encoding: 'buffer' });
+			// read as text it would name another file than the one the kernel goes to
+			if (!isUtf8(raw)) return null;
+			const target = raw.toString();
 			if (++links > 40) return null;
 			if (target.startsWith('/')) at = '/';
 			names.unshift(...target.split('/'));
