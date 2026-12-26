@@ -44,7 +44,11 @@
 				noDocker={!data.dockerReady && data.dockerInstalled !== null}
 			/>
 		{:else if t === 'installed' && data.installs}
-			<InstalledTab installs={data.installs} backupRepos={data.backupRepos} />
+			<InstalledTab
+				installs={data.installs}
+				backupRepos={data.backupRepos}
+				dnsReady={data.dnsReady}
+			/>
 		{:else if t === 'templates' && data.templates}
 			<TemplatesTab templates={data.templates} />
 		{/if}

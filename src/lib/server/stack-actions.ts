@@ -95,6 +95,9 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 	if (storeWorkRunning(name)) return invalid('updateStack', m.docker_stack_error_running());
 	try {
 		const row = getStack(name);
+		// before the file is written: with the line full the page said it failed, and the new file was
+		// in place all the same for the next start (audit 2026-12-26)
+		needHeavyPlace(`${STACK_JOB}:${name}`);
 		await updateStack(row, compose);
 		const outcome = startAudited(
 			event,

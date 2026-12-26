@@ -2,6 +2,28 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.11] - 2026-12-26
+
+### Güvenlik
+
+- **Yığın klasöründeki bağlantılar.** Klasörü kapsayıcıya bağlı bir yığında, ele geçirilmiş bir kapsayıcı kendi dosyalarının yerine `/etc` gibi bir sunucu klasörüne giden bağlantı koyabiliyor, sonraki başlatma o klasörü ona veriyordu. Bağlama, gizli dosya ve derleme yolları artık bağlantıları izlenerek denetlenir; proje klasöründen çıkan yol reddedilir. Kendi koyduğunuz böyle bir bağlantı varsa yığın başlamaz, nedeni kayıtta yazar. Güncelleyin.
+- **Mağaza uygulamalarının imaj güncellemeleri.** Aynı imajı kullanan uygulamalardan biri güncellenince ötekiler güncel sanılıyor, eski ve açıkları kapatılmamış imajla çalışmaya devam ediyordu. Panel artık her uygulamanın çalıştırdığı imaja bakar. Güncelleyin.
+
+### Eklenenler
+
+- **Mağaza uygulamasına sonradan alan adı.** **Kurulu** sekmesindeki **Alan adı bağla…** siteyi açar, adresi uygulamanın ayarlarına yazar ve onu yeniden başlatır. Elle açtığınız site de bağlanabilir. Sitenin adresi değişirse satırda görünür ve **Adresi uygulamaya yaz…** ile uygulamaya bildirilir.
+
+### Düzeltilenler
+
+- **Geri dönen mağaza güncellemesinden sonra** uygulama eski imajlara sabitli kalıyor, **Güncelle…** hiçbir şey getirmeden başarılı görünüyordu. Sonraki güncelleme artık sabitlemeyi kaldırır; satırda da "Eski imajlara sabitlendi" yazar. Elle değiştirdiğiniz dosya geri dönüşten sonra da değiştirilmiş sayılır.
+- **Veritabanı silme.** Docker yanıt vermezse kayıt ve yedekler silinip kapsayıcı geride kalıyordu; artık veritabanı listede kalır ve neden yazılır. Kaydı yine de silmek isterseniz pencerede seçeneği vardır.
+- **İmajı indirilemeyen yeni veritabanı** verisi kaybolmuş gibi gösteriliyordu; artık **Kurulumu yeniden dene…** ile sürdürülür. İmaj deposunun geçici hatasında indirme kendiliğinden yeniden denenir.
+- **Var olan birim.** Yeni veritabanı, aynı adlı eski bir birimin üstüne kurulmaz.
+- **"MySQL" adlı MariaDB** sunucunun kendi `mysql` şemasını kullanıyordu. Sunucuların kendine ayırdığı adlar artık reddedilir.
+- **Docker sayfasından kapsayıcı oluştururken** panelin veritabanlarına ait birimler seçilemez.
+- **Docker kapalıyken** silinmeyi bekleyen eski kapsayıcılar listeden düşmez.
+- **Yığın dosyasını düzenleme.** İş sırası doluysa dosya değişmeden kalır.
+
 ## [1.68.10] - 2026-12-26
 
 ### Düzeltilenler

@@ -22,13 +22,15 @@ import {
 	destroyDatabase,
 	getDatabase,
 	loadsWhole,
+	provisionDatabase,
+	rebuildDatabase,
 	restoreDatabase,
 	syncDataVolumes,
 	withDataVolume,
 	type DatabaseRow,
 	type DumpRow
 } from './databases.js';
-import { dbDump } from './db/schema.js';
+import { database, dbDump } from './db/schema.js';
 import { untilDone } from './jobs.js';
 import { createDb, MIGRATIONS_FOLDER, type Db } from './db/index.js';
 import { restoreDatabaseItem, takeAway } from './restore-docker.js';
@@ -118,13 +120,19 @@ const own = (volume: string, patch: Partial<Container> = {}): Container => ({
 	health: 'healthy',
 	...patch
 });
+/** A database that was set up once, as every one in a backup was. */
+function setUp(into: Db): DatabaseRow {
+	const made = createDatabase({ name: 'Shop', engine: 'postgres', expose: false }, into);
+	into.update(database).set({ made: true }).run();
+	return { ...made, made: true };
+}
 const names = () => [...containers.keys()].sort();
 const did = (op: string) => calls.filter((c) => c.startsWith(op));
 
 beforeEach(() => {
 	db = createDb(':memory:');
 	migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-	row = createDatabase({ name: 'Shop', engine: 'postgres', expose: false }, db);
+	row = setUp(db);
 	containers = new Map();
 	calls = [];
 	fail = {};
@@ -138,7 +146,7 @@ describe('a database restored from a backup', () => {
 	const ctxOf = (undo: Undo): RestoreContext => {
 		const saved = createDb(':memory:');
 		migrate(saved, { migrationsFolder: MIGRATIONS_FOLDER });
-		createDatabase({ name: 'Shop', engine: 'postgres', expose: false }, saved);
+		setUp(saved);
 		const snapshot = {
 			id: 'dump1',
 			tags: ['db', `db:${row.id}`],
@@ -407,5 +415,92 @@ describe('taking a container away for a restore', () => {
 			'atc-db-x was not removed: driver failed to remove'
 		);
 		expect(lines).toEqual(['-- atc-db-x was not stopped: driver failed to remove']);
+	});
+});
+
+// audit 2026-12-26: both removals passed their failure over and the record went all the same. The
+// container started again with Docker, held its port, and was listed nowhere
+describe('a database that is deleted', () => {
+	const destroy = (opts: { forget?: boolean } = {}) =>
+		destroyDatabase(row, { removeVolume: true, dumps: true, ...opts }, db, agent);
+	const dump = () =>
+		db
+			.insert(dbDump)
+			.values({
+				databaseId: row.id,
+				path: '/var/lib/atc-server/dumps/shop/1.dump',
+				status: 'ok',
+				createdAt: '2026-12-26T00:00:00Z'
+			})
+			.run();
+
+	it('keeps its record and its backups while Docker does not answer', async () => {
+		dump();
+		containers.set(row.containerName, own(row.volume));
+		fail['docker.container.inspect'] = new AgentError('unavailable', 'connect ECONNREFUSED');
+		await expect(destroy()).rejects.toThrow('ECONNREFUSED');
+		expect(getDatabase(row.id, db)).toBeDefined();
+		expect(did('fs.delete')).toEqual([]);
+		// a volume another container uses
+		fail = { 'docker.volume.remove': new AgentError('conflict', 'volume is in use') };
+		await expect(destroy()).rejects.toThrow('volume is in use');
+		expect(getDatabase(row.id, db)).toBeDefined();
+		// what is not there any more is gone: the next try ends it
+		fail = { 'docker.volume.remove': new AgentError('not_found', 'no such volume') };
+		await destroy();
+		expect(getDatabase(row.id, db)).toBeUndefined();
+	});
+
+	it('is given up when the admin asks for that', async () => {
+		fail['docker.container.action'] = new AgentError('unavailable', 'connect ECONNREFUSED');
+		fail['docker.volume.remove'] = fail['docker.container.action'];
+		await destroy({ forget: true });
+		expect(getDatabase(row.id, db)).toBeUndefined();
+	});
+});
+
+// audit 2026-12-26: a database whose image did not come was said to have lost its data, and could
+// not be tried again
+describe('the first setup of a database', () => {
+	beforeEach(() => {
+		db.update(database).set({ made: false }).run();
+		row = getDatabase(row.id, db)!;
+	});
+	const again = () =>
+		untilDone(() =>
+			rebuildDatabase(getDatabase(row.id, db)!, {
+				db,
+				agent,
+				waitMs: 0,
+				containers: () => Promise.resolve([])
+			})
+		);
+
+	it('is tried again after its image did not come', async () => {
+		fail['docker.image.pull'] = new AgentError('exec_failed', 'toomanyrequests');
+		await expect(again()).rejects.toThrow('toomanyrequests');
+		expect(getDatabase(row.id, db)?.made).toBe(false);
+		fail = {};
+		await again();
+		expect(names()).toEqual([row.containerName]);
+		expect(getDatabase(row.id, db)?.made).toBe(true);
+	});
+
+	it('does not start on a volume from before it, but on one of its own earlier try', async () => {
+		const volume = (created: string) => {
+			state.call = (op, params) =>
+				op === 'docker.volumes'
+					? Promise.resolve({ volumes: [{ name: row.volume, created }] })
+					: agent.call(op as never, params as never);
+		};
+		const via = { call: (op: string, params: unknown) => state.call(op, params) } as never;
+		const provision = () => untilDone(() => provisionDatabase(row, { db, agent: via, waitMs: 0 }));
+		volume('2020-01-01T00:00:00Z');
+		await expect(provision()).rejects.toThrow(row.volume);
+		expect(did('docker.container.create')).toEqual([]);
+		// Docker writes whole seconds, the record has parts of them
+		volume(`${row.createdAt.slice(0, 19)}Z`);
+		await provision();
+		expect(names()).toEqual([row.containerName]);
 	});
 });

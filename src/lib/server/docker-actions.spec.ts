@@ -19,6 +19,7 @@ vi.mock('#lib/server/db/index.js', async (original) => ({
 
 import {
 	containerActionAction,
+	createContainerAction,
 	FAKE_OFF_COOKIE,
 	installAction,
 	pruneAction,
@@ -105,6 +106,17 @@ describe('docker actions', () => {
 			ok: false
 		});
 		expect((await listContainers()).some((c) => c.name === 'atc-pg')).toBe(true);
+	});
+
+	// audit 2026-12-26: only Compose files were kept off the data of the panel's databases
+	it('does not give a container the volume of a database of the panel', async () => {
+		const r = await createContainerAction(
+			event({ name: 'spy', image: 'alpine:3', volumes: 'atc-db-shop-data:/x', networks: 'atc' })
+		);
+		expect(r).toMatchObject({
+			ok: false,
+			fieldErrors: { volumes: m.docker_error_volume_panel() }
+		});
 	});
 
 	it('validates the image name before pulling and pulls as a job', async () => {

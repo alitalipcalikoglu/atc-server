@@ -235,7 +235,7 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 			await dropVolume(row.volume);
 		}
 	);
-	await follow(provisionDatabase(row, { agent: a, pulled: true }), emit);
+	await follow(provisionDatabase(row, { db, agent: a, pulled: true }), emit);
 	emit('-- load');
 	const dump = {
 		id: 0,

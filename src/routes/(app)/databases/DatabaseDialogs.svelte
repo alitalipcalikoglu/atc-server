@@ -4,6 +4,7 @@
 	import { toast } from '#lib/toast.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ForgetField from '#lib/components/app/ForgetField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
@@ -173,7 +174,9 @@
 			toast.success(m.db_delete_done({ name: d.name }));
 			void goto(href('/databases'));
 		}}
-	/>
+	>
+		<ForgetField id="db-forget" label={m.db_delete_forget()} help={m.db_delete_forget_help()} />
+	</FormDialog>
 {:else if active?.kind === 'upgrade'}
 	{@const d = active.database}
 	<FormDialog
@@ -212,15 +215,18 @@
 			/>
 		{/snippet}
 	</FormDialog>
-{:else if active?.kind === 'rebuild'}
+{:else if active?.kind === 'rebuild' || active?.kind === 'retry'}
 	{@const d = active.database}
+	{@const again = active.kind === 'retry'}
 	<FormDialog
-		bind:open={dialogs.rebuild.open}
-		title={m.db_rebuild_title({ name: d.name })}
-		description={m.db_rebuild_desc({ container: d.containerName })}
+		bind:open={dialogs[again ? 'retry' : 'rebuild'].open}
+		title={again ? m.db_retry_title({ name: d.name }) : m.db_rebuild_title({ name: d.name })}
+		description={again
+			? m.db_retry_desc({ container: d.containerName })
+			: m.db_rebuild_desc({ container: d.containerName })}
 		action={act('rebuild')}
 		fields={{ id: d.id }}
-		submitLabel={m.db_rebuild_submit()}
+		submitLabel={again ? m.db_retry_submit() : m.db_rebuild_submit()}
 		onsuccess={(data: Record<string, unknown>) => {
 			jobTitle = m.db_job_rebuild({ name: d.name });
 			jobId = String(data.jobId);

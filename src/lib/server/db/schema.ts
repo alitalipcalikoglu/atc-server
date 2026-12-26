@@ -570,6 +570,11 @@ export const database = sqliteTable('database', {
 	pending: text('pending'),
 	/** Memory limit of the container in MiB; null = none. */
 	memoryMb: integer('memory_mb'),
+	/**
+	 * Its container was started once, so its volume holds data. False from the moment it is asked
+	 * for until then: an image that did not come can be asked for again.
+	 */
+	made: integer('made', { mode: 'boolean' }).notNull().default(true),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });
@@ -956,6 +961,13 @@ export const storeInstall = sqliteTable('store_install', {
 	 * ends half way knows at its next start what to put back.
 	 */
 	pendingUpdate: text('pending_update'),
+	/**
+	 * The image lines a failed update left pinned by digest in the compose file, JSON `PinnedLine[]`:
+	 * the next update writes the lines from before back first, or it would bring nothing.
+	 */
+	pinned: text('pinned'),
+	/** The address in the app's `.env` (empty: none); null: written before the panel kept it. */
+	siteUrl: text('site_url'),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

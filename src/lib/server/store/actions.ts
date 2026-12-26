@@ -22,7 +22,9 @@ import {
 	findTemplate,
 	getInstall,
 	installTemplate,
+	installViews,
 	removeInstall,
+	setInstallAddress,
 	StoreError,
 	updateInstall,
 	storeWorkRunning
@@ -132,14 +134,8 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 				return invalid('storeInstall', m.error_form_invalid(), {
 					stack: m.docker_stack_error_exists()
 				});
-			if (e.code === 'domain_taken') {
-				const taken = m.sites_error_domain_taken({ domains: e.message });
-				return invalid('storeInstall', taken, { domain: taken });
-			}
-			if (e.code === 'domain')
-				return invalid('storeInstall', m.store_error_site({ detail: e.message }), {
-					domain: m.store_error_site({ detail: e.message })
-				});
+			const domainText = domainProblem(e);
+			if (domainText) return invalid('storeInstall', domainText, { domain: domainText });
 			if (e.code === 'old_data') {
 				const old = m.store_error_old_data({ volumes: e.message });
 				return invalid('storeInstall', old, { stack: old });
@@ -152,6 +148,64 @@ export async function storeInstallAction(event: RequestEvent): Promise<Outcome> 
 			return { ...invalid('storeInstall', m.store_error_busy()), reason: 'conflict' };
 		// the line of heavy work is full: nothing was made
 		if (e instanceof BusyError) return { ...invalid('storeInstall', e.message), reason: 'busy' };
+		throw e;
+	}
+}
+
+/** What a domain that cannot be used is told as, at its field; null for another kind of trouble. */
+function domainProblem(e: StoreError): string | null {
+	if (e.code === 'domain_taken') return m.sites_error_domain_taken({ domains: e.message });
+	if (e.code === 'domain') return m.store_error_site({ detail: e.message });
+	return null;
+}
+
+/** The address an installed app is reached at: a site of its own, or the one it has. */
+export async function storeAddressAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const p = await parseForm(
+		event.request,
+		z
+			.object({
+				stack: z.string().regex(STACK_NAME),
+				domain: z.string().max(300).default(''),
+				https: z.literal('on').optional(),
+				dns: z.enum(['0', '1']).optional()
+			})
+			.strict()
+	);
+	const row = p.data && getInstall(p.data.stack);
+	if (!p.data || !row) return invalid('storeAddress', m.store_error_install_gone());
+	const view = (await installViews()).find((v) => v.stack === row.stack);
+	const domain = view?.site?.domain ?? p.data.domain.trim().toLowerCase();
+	const https = p.data.https === 'on';
+	const wrong = !isDomain(domain)
+		? m.store_error_domain()
+		: view?.web?.httpsRequired && !(view.site?.https ?? https)
+			? m.store_error_https_required()
+			: null;
+	if (wrong) return invalid('storeAddress', wrong, { domain: wrong });
+	try {
+		const r = await setInstallAddress(row, { domain, https });
+		audit(
+			signedIn(event).username,
+			`${AREA}.address`,
+			row.stack,
+			{ domain: r.domain, site: r.made ? 'made' : 'there' },
+			event.getClientAddress()
+		);
+		const dns = r.made && p.data.dns === '1' ? await pointDomains([domain]) : null;
+		return { kind: 'storeAddress', ok: true, jobId: r.job.id, dns };
+	} catch (e) {
+		if (e instanceof StoreError) {
+			const text = domainProblem(e);
+			if (text) return invalid('storeAddress', text, { domain: text });
+			return invalid(
+				'storeAddress',
+				e.code === 'running' ? m.store_error_busy() : m.store_error_template_gone()
+			);
+		}
+		if (e instanceof JobConflictError) return invalid('storeAddress', m.store_error_busy());
+		if (e instanceof BusyError) return { ...invalid('storeAddress', e.message), reason: 'busy' };
 		throw e;
 	}
 }

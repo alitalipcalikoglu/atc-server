@@ -17,7 +17,15 @@ import {
 	upgradeAction,
 	versionAction
 } from '#lib/server/database-actions.js';
-import { connectionInfo, countDumps, listDumps, secretsOf } from '#lib/server/databases.js';
+import {
+	connectionInfo,
+	countDumps,
+	listDumps,
+	provisionJobKind,
+	type DatabaseRow,
+	secretsOf
+} from '#lib/server/databases.js';
+import { runningJob } from '#lib/server/jobs.js';
 
 /** The dumps tab lists this many of the newest dumps and says how many there are in all. */
 const DUMPS_SHOWN = 50;
@@ -27,6 +35,10 @@ import { REFRESH } from '#lib/refresh.js';
 import { pageReads } from '#lib/server/reads.js';
 
 const TABS = ['overview', 'dumps', 'settings'] as const;
+
+/** How far the first setup of a database got; see `Overview` of the tab. */
+const setupOf = (row: DatabaseRow): 'done' | 'making' | 'failed' =>
+	row.made ? 'done' : runningJob(provisionJobKind(row.id)) ? 'making' : 'failed';
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.database);
@@ -60,6 +72,7 @@ export const load: PageServerLoad = async (event) => {
 		memorySuggestMb: suggestedDbMemoryMb(totalmem()),
 		overview: {
 			volume: row.volume,
+			setup: setupOf(row),
 			createdAt: row.createdAt
 		},
 		// the password is only sent with the tab that shows it (behind "Show")

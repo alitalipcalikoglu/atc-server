@@ -301,6 +301,7 @@ describe('managed databases', () => {
 				calls.push(op);
 				// what the real agent would refuse must not pass here either
 				ops[op].params.parse(params);
+				if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
 				if (op === 'docker.container.create') return Promise.resolve({ ok: true, id: 'abc' });
 				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 777 });
 				// still setting itself up at the first look
@@ -309,9 +310,10 @@ describe('managed databases', () => {
 				return Promise.resolve({ ok: true });
 			})
 		} as never;
-		const job = provisionDatabase(row, { agent, waitMs: 0 });
+		const job = provisionDatabase(row, { db, agent, waitMs: 0 });
 		await vi.waitFor(() => expect(getJob(job.id)?.status).toBe('ok'));
 		expect(calls).toEqual([
+			'docker.volumes',
 			'docker.network.ensure',
 			'docker.image.pull',
 			'docker.image.config',
@@ -483,6 +485,7 @@ describe('database settings patch', () => {
 		rootPasswordEnc: null,
 		pending: null,
 		memoryMb: null,
+		made: true,
 		createdAt: '2026-01-01T00:00:00.000Z',
 		updatedAt: '2026-01-01T00:00:00.000Z'
 	};
@@ -636,6 +639,7 @@ describe('restoring into a new database', () => {
 			call: vi.fn((op: OpName, params: { id?: string; name?: string; cmd?: string[] }) => {
 				touched.push({ op, target: params.id ?? params.name ?? '' });
 				if (op === 'docker.exec') return Promise.resolve({ ok: true, exitCode: 0, bytes: 1 });
+				if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
 				if (op === 'docker.container.inspect') return Promise.resolve({ health: 'healthy' });
 				return Promise.resolve({ ok: true, id: 'c1' });
 			})
@@ -974,6 +978,7 @@ describe('the port of a database', () => {
 					return Promise.resolve({ env: ['PG_MAJOR=18', 'PGDATA=/var/lib/postgresql/18/docker'] });
 				if (op === 'docker.container.inspect')
 					return Promise.resolve({ state: 'running', health: 'healthy' });
+				if (op === 'docker.volumes') return Promise.resolve({ volumes: [] });
 				if (op !== 'docker.container.create') return Promise.resolve({ id: 'x' });
 				ports.push(params.ports?.[0]?.host);
 				return ports.length === 1
@@ -1049,5 +1054,22 @@ describe('the memory limit of a database', () => {
 		expect(suggestedDbMemoryMb(8 * 1024 ** 3)).toBe(2048);
 		expect(suggestedDbMemoryMb(7.7 * 1024 ** 3)).toBe(2048);
 		expect(suggestedDbMemoryMb(64 * 1024 ** 3)).toBe(16384);
+	});
+});
+
+// audit 2026-12-26: a MariaDB called "MySQL" got the server's own schema as the app's database
+describe('names the database server keeps for itself', () => {
+	it('are refused when they are typed, and get an ending when they come from the label', () => {
+		const typed = (engine: string, over: object) =>
+			databaseInput.safeParse({ name: 'x', engine, ...over }).success;
+		expect(typed('mariadb', { dbName: 'mysql' })).toBe(false);
+		expect(typed('mariadb', { dbUser: 'root' })).toBe(false);
+		expect(typed('postgres', { dbUser: 'pg_admin' })).toBe(false);
+		expect(typed('postgres', { dbName: 'template1' })).toBe(false);
+		expect(typed('postgres', { dbName: 'mysql', dbUser: 'root' })).toBe(true);
+		const db = createDb(':memory:');
+		runMigrations(db);
+		const made = createDatabase(databaseInput.parse({ name: 'MySQL', engine: 'mariadb' }), db);
+		expect(made).toMatchObject({ id: 'mysql', dbName: 'mysql_db', dbUser: 'mysql_db' });
 	});
 });

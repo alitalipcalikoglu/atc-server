@@ -41,6 +41,32 @@ export function pinsOf(
 	return out;
 }
 
+/** The digest of a reference (`sha256:…`), or null. */
+export const digestOf = (ref: string): string | null =>
+	/@(sha256:[a-f0-9]{64})$/.exec(ref)?.[1] ?? null;
+
+/**
+ * Every digest the image of each running service is known under, per compose project. The tag of
+ * the image may name a newer one here already: another project's update brought it.
+ */
+export async function runningDigests(
+	projects: readonly string[]
+): Promise<Map<string, Record<string, string[]>>> {
+	const out = new Map<string, Record<string, string[]>>();
+	for (const c of await listContainers(true)) {
+		if (!c.composeProject || !projects.includes(c.composeProject)) continue;
+		// one that went meanwhile says nothing
+		const d = await inspectContainer(c.id).catch(() => null);
+		const service = d?.labels[SERVICE_LABEL];
+		const digests = (d?.imageDigests ?? []).map(digestOf).filter((x) => x !== null);
+		if (!service || digests.length === 0) continue;
+		const own = out.get(c.composeProject) ?? {};
+		own[service] ??= digests;
+		out.set(c.composeProject, own);
+	}
+	return out;
+}
+
 /** What the containers of a compose project run right now. */
 export async function stackPins(project: string): Promise<ImagePins> {
 	const own = (await listContainers(true)).filter((c) => c.composeProject === project);

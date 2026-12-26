@@ -6,6 +6,7 @@
 	import { fetchStackCompose } from '#lib/docker.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import ForgetField from '#lib/components/app/ForgetField.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
 	import TextareaField from '#lib/components/app/TextareaField.svelte';
@@ -584,13 +585,11 @@
 				<Muted>{m.docker_stack_delete_volumes_help()}</Muted>
 			</div>
 		</div>
-		<div class="flex items-start gap-3">
-			<Checkbox id="docker-stack-forget" name="forget" value="1" class="mt-0.5" />
-			<div class="min-w-0">
-				<Label for="docker-stack-forget">{m.docker_stack_delete_forget()}</Label>
-				<Muted>{m.docker_stack_delete_forget_help()}</Muted>
-			</div>
-		</div>
+		<ForgetField
+			id="docker-stack-forget"
+			label={m.docker_stack_delete_forget()}
+			help={m.docker_stack_delete_forget_help()}
+		/>
 	</FormDialog>
 {:else if active?.kind === 'pull'}
 	<FormDialog

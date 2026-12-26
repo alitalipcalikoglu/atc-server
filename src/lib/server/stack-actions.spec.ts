@@ -25,7 +25,9 @@ vi.mock('#lib/server/audit.js', () => ({
 }));
 vi.mock('#lib/server/jobs.js', async (actual) => ({
 	...(await actual<typeof import('./jobs.js')>()),
-	needHeavyPlace: () => undefined
+	needHeavyPlace: () => {
+		if (state.fail.has('place')) throw state.fail.get('place');
+	}
 }));
 vi.mock('#lib/server/store/store.js', () => ({
 	storeWorkRunning: () => state.storeBusy,
@@ -64,6 +66,7 @@ import {
 } from './stack-actions.js';
 import { StackError } from './stacks.js';
 import { JobConflictError } from './jobs.js';
+import { BusyError } from './busy.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const event = (fields: Record<string, string>) =>
@@ -161,6 +164,16 @@ describe('changing, running and removing a stack', () => {
 			ok: false,
 			error: m.docker_error_not_found()
 		});
+	});
+
+	// audit 2026-12-26: the page said it failed, and the new file was in place for the next start
+	it('leaves the file alone while the line of heavy work is full', async () => {
+		state.fail.set('place', new BusyError('the line is full'));
+		expect(await updateStackAction(event({ name: 'shop', compose }))).toMatchObject({
+			ok: false,
+			error: 'the line is full'
+		});
+		expect(state.calls.filter((c) => c.startsWith('updateStack'))).toEqual([]);
 	});
 
 	it('runs only the verbs it knows, and removes volumes only when asked', async () => {

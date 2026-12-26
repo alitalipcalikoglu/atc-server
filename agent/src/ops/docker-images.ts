@@ -1,6 +1,7 @@
 // Images, volumes and cleaning up; what registries say about an image. Part of docker.ts, which everything imports.
 import { fetchOut } from '../fetch-out.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
+import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
 import { holdVolume, releaseVolume, type VolumeInfo } from '../volume-hold.ts';
@@ -22,6 +23,8 @@ import {
 	withTimeout
 } from './docker-engine.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
+import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 /** What the engine's pull takes: the repository, and the tag or the digest. */
 export function pullRef(image: string): { fromImage: string; tag: string } {
@@ -33,7 +36,10 @@ export function pullRef(image: string): { fromImage: string; tag: string } {
 }
 
 // ---- images / volumes / prune ------------------------------------------------------------------
-defineOp('docker.image.pull', async ({ image }, ctx) => {
+async function pullOnce(
+	image: string,
+	ctx: { signal: AbortSignal; emit: (event: 'progress', data: unknown) => void }
+): Promise<{ ok: true; image: string }> {
 	const { fromImage, tag } = pullRef(image);
 	const v = await version();
 	const res = await rawRequest('POST', `/v${v}/images/create?${q({ fromImage, tag })}`, {
@@ -76,6 +82,19 @@ defineOp('docker.image.pull', async ({ image }, ctx) => {
 	if (ctx.signal.aborted) throw new AgentError('cancelled', 'pull cancelled');
 	if (error) throw new AgentError('exec_failed', error);
 	return { ok: true as const, image: `${fromImage}:${tag}` };
+}
+
+/** One image, asked for again when the registry's trouble passes, as for the images of a stack. */
+defineOp('docker.image.pull', async ({ image }, ctx) => {
+	for (let turn = 0; ; turn++)
+		try {
+			return await pullOnce(image, ctx);
+		} catch (e) {
+			const wait = pullPause.ms[turn];
+			if (ctx.signal.aborted || wait === undefined || !PASSING.test(errMessage(e))) throw e;
+			ctx.emit('progress', { status: pullAgain(wait) });
+			await sleep(wait, undefined, { signal: ctx.signal });
+		}
 });
 
 defineOp('docker.images', async () => {

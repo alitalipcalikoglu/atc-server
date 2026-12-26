@@ -30,6 +30,7 @@ import {
 	ENGINES,
 	IMAGE_TAG,
 	imageVersion,
+	isReservedName,
 	UPLOAD_EXTENSIONS,
 	kvMaxMemoryMb
 } from '#lib/databases.js';
@@ -155,21 +156,29 @@ export function databaseJob(
 }
 
 const ident = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
-export const databaseInput = z.object({
-	name: z.string().trim().min(1).max(80),
-	engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
-	dbName: ident.optional().or(z.literal('').transform(() => undefined)),
-	dbUser: ident.optional().or(z.literal('').transform(() => undefined)),
-	/** Image version tag of the engine's official repository; empty = the pinned default. */
-	version: z
-		.string()
-		.trim()
-		.regex(IMAGE_TAG)
-		.optional()
-		.or(z.literal('').transform(() => undefined)),
-	/** Publish a loopback port for host apps. */
-	expose: z.boolean().default(true)
-});
+/** What `databaseInput` says of a name the server keeps for itself. */
+export const RESERVED_NAME = 'reserved';
+export const databaseInput = z
+	.object({
+		name: z.string().trim().min(1).max(80),
+		engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
+		dbName: ident.optional().or(z.literal('').transform(() => undefined)),
+		dbUser: ident.optional().or(z.literal('').transform(() => undefined)),
+		/** Image version tag of the engine's official repository; empty = the pinned default. */
+		version: z
+			.string()
+			.trim()
+			.regex(IMAGE_TAG)
+			.optional()
+			.or(z.literal('').transform(() => undefined)),
+		/** Publish a loopback port for host apps. */
+		expose: z.boolean().default(true)
+	})
+	.superRefine((v, ctx) => {
+		for (const key of ['dbName', 'dbUser'] as const)
+			if (v[key] !== undefined && isReservedName(v.engine, key, v[key]))
+				ctx.addIssue({ code: 'custom', path: [key], message: RESERVED_NAME });
+	});
 export type DatabaseInput = z.infer<typeof databaseInput>;
 
 export class DatabaseError extends Error {
@@ -482,6 +491,12 @@ export function secretsOf(row: Pick<DatabaseRow, 'passwordEnc' | 'rootPasswordEn
 	};
 }
 
+/** The name derived from the label, with an ending when the server keeps it for itself. */
+const freeName = (engine: Engine, name: string): string =>
+	isReservedName(engine, 'dbName', name) || isReservedName(engine, 'dbUser', name)
+		? `${name}_db`
+		: name;
+
 export function createDatabase(
 	input: DatabaseInput,
 	db: DbOrTx = getDb(),
@@ -498,6 +513,7 @@ export function createDatabase(
 	const port = input.expose
 		? allocateDbPort([...rows.map((r) => r.port).filter((p): p is number => p !== null), ...busy])
 		: null;
+	const inner = freeName(input.engine, id.replace(/-/g, '_'));
 	const password = generatePassword();
 	const rootPassword = input.engine === 'mariadb' ? generatePassword() : null;
 	const row: DatabaseRow = {
@@ -508,12 +524,13 @@ export function createDatabase(
 		containerName: containerNameFor(id),
 		volume: volumeFor(id),
 		port,
-		dbName: engine.hasUsers ? (input.dbName ?? id.replace(/-/g, '_')) : null,
-		dbUser: engine.hasUsers ? (input.dbUser ?? id.replace(/-/g, '_')) : null,
+		dbName: engine.hasUsers ? (input.dbName ?? inner) : null,
+		dbUser: engine.hasUsers ? (input.dbUser ?? inner) : null,
 		passwordEnc: encryptSecret(password),
 		rootPasswordEnc: rootPassword ? encryptSecret(rootPassword) : null,
 		pending: null,
 		memoryMb: null,
+		made: false,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -729,6 +746,20 @@ async function createOnFreePort(
 	}
 }
 
+/**
+ * A volume of that name from before this database was asked for holds somebody's data, made with a
+ * password nobody here knows: a new server started on it answered no login (audit 2026-12-26). One
+ * made since then is of an earlier try of this database.
+ */
+async function refuseForeignVolume(a: AgentLike, row: DatabaseRow): Promise<void> {
+	const { volumes } = await a.call('docker.volumes', {}, { timeoutMs: 60_000 });
+	const there = volumes.find((v) => v.name === row.volume);
+	// Docker writes whole seconds
+	const second = (at: string): number => Math.floor(Date.parse(at) / 1000);
+	if (there && !(there.created !== null && second(there.created) >= second(row.createdAt)))
+		throw new Error(m.db_error_volume_taken({ volume: row.volume }));
+}
+
 export function provisionDatabase(
 	row: DatabaseRow,
 	/** `pulled`: the image is here already (a restore gets it before it stops anything). */
@@ -740,6 +771,12 @@ export function provisionDatabase(
 		'alone',
 		provisionJobKind(row.id),
 		async (emit) => {
+			const setUp = (): void =>
+				void (deps.db ?? getDb())
+					.update(database)
+					.set({ made: true })
+					.where(eq(database.id, row.id))
+					.run();
 			if (fake()) {
 				emit(`pulling ${row.image}`);
 				emit(`created ${row.containerName}`);
@@ -751,8 +788,10 @@ export function provisionDatabase(
 					containerPort: ENGINES[row.engine].port,
 					labels: { 'atc.database': row.id, 'atc.engine': row.engine }
 				});
+				setUp();
 				return { ok: true };
 			}
+			if (!row.made) await refuseForeignVolume(a, row);
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			if (!deps.pulled) await pullWithProgress(a, row.image, emit);
 			const r = await createOnFreePort(
@@ -763,6 +802,7 @@ export function provisionDatabase(
 				emit
 			);
 			emit(`started ${row.containerName} (${r.id})`);
+			setUp();
 			// the first start sets the data directory up; a dump or an app would fail until then
 			emit('== waiting until it answers');
 			if (!(await answers(row, a, deps.waitMs)))
@@ -826,7 +866,8 @@ export async function databaseBack(
 		there = null;
 	}
 	if (!there) {
-		if (row) await follow(provisionDatabase(row, { agent: a, waitMs: deps.waitMs }), emit);
+		if (row)
+			await follow(provisionDatabase(row, { db: deps.db, agent: a, waitMs: deps.waitMs }), emit);
 		return;
 	}
 	if (there.state !== 'running')
@@ -1367,7 +1408,7 @@ function dataMark(
  */
 export function rebuildDatabase(
 	row: DatabaseRow,
-	deps: { agent?: AgentLike; waitMs?: number; containers?: typeof listContainers } = {}
+	deps: { db?: Db; agent?: AgentLike; waitMs?: number; containers?: typeof listContainers } = {}
 ): Job {
 	const a = deps.agent ?? agent;
 	return databaseJob(
@@ -1377,7 +1418,8 @@ export function rebuildDatabase(
 		async (emit) => {
 			const all = await (deps.containers ?? listContainers)(true);
 			if (all.some((c) => c.name === row.containerName)) throw new Error(m.db_error_not_lost());
-			if (fake()) {
+			// never set up (its image did not come): there is no data to look for, it is tried again
+			if (fake() || !row.made) {
 				await follow(provisionDatabase(row, deps), emit);
 				return { ok: true };
 			}
@@ -1570,28 +1612,41 @@ export function renameDatabase(row: DatabaseRow, name: string, db: Db = getDb())
 		.run();
 }
 
+/**
+ * Removes the container, the volume and the record. What Docker says it does not have is gone; any
+ * other answer keeps the record. With both failures passed over, a Docker that did not answer left
+ * the container behind: it started again later, held its port, and was listed nowhere (audit
+ * 2026-12-26). `forget` gives the record up all the same. `dumps`: its backups go too, last, so a
+ * database that could not be removed keeps them.
+ */
 export async function destroyDatabase(
 	row: DatabaseRow,
-	opts: { removeVolume: boolean },
+	opts: { removeVolume: boolean; forget?: boolean; dumps?: boolean },
 	db: Db = getDb(),
 	a: AgentLike = agent
 ): Promise<void> {
 	if (fake()) fakeRemoveManaged(row.containerName, opts.removeVolume ? row.volume : null);
 	else {
 		// asked before the container goes: afterwards nothing says where its data was
-		if (opts.removeVolume) row = await withDataVolume(row, a, db).catch(() => row);
+		const failed = (e: unknown): void => {
+			if (opts.forget || (e instanceof AgentError && e.code === 'not_found')) return;
+			throw new Error(m.db_error_delete({ why: errMessage(e) }), { cause: e });
+		};
+		if (opts.removeVolume)
+			row = await withDataVolume(row, a, db).catch((e: unknown) => (failed(e), row));
 		await a
 			.call(
 				'docker.container.action',
 				{ id: row.containerName, action: 'remove', timeoutSec: 10 },
 				{ timeoutMs: 120_000 }
 			)
-			.catch(() => undefined);
+			.catch(failed);
 		if (opts.removeVolume)
 			await a
 				.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 })
-				.catch(() => undefined);
+				.catch(failed);
 	}
+	if (opts.dumps) for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
 	deleteDatabaseRow(row.id, db);
 }
 

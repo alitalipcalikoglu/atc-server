@@ -97,7 +97,8 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
-import { pullPause, rawDangers } from './docker-compose.ts';
+import { rawDangers, strayPaths } from './docker-compose.ts';
+import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -470,5 +471,60 @@ describe('the files a service takes its values from', () => {
 		await expect(callOp('docker.compose', stack(dir))).rejects.toThrow(
 			'web: env_file: has a variable in it, and this Docker Compose does not say which file it reads'
 		);
+	});
+
+	// audit 2026-12-26: a container that has the folder of its stack mounted could put a link in the
+	// place of another mount, and the next start gave it the folder of the server
+	it('are looked at for links out of the project wherever a path is handed over', async () => {
+		const dir = project('services: {}\n');
+		mkdirSync(join(dir, 'data'));
+		symlinkSync(join(dir, '..'), join(dir, 'conf'));
+		symlinkSync('/etc/not-there-yet', join(dir, 'later'));
+		symlinkSync('data', join(dir, 'alias'));
+		symlinkSync('round', join(dir, 'round'));
+		const bind = (path: string) => ({ type: 'bind', source: join(dir, path) });
+		const fine = {
+			services: {
+				web: {
+					image: 'a',
+					volumes: [
+						bind('data'),
+						bind('alias/new/deep'),
+						bind(''),
+						{ type: 'volume', source: 'v' }
+					],
+					build: { context: 'https://example.com/a.git', dockerfile: 'Dockerfile' }
+				}
+			},
+			volumes: { v: {}, nfs: { driver_opts: { type: 'nfs', device: ':/srv' } } }
+		};
+		expect(await strayPaths(fine, dir)).toEqual([]);
+		const bad = {
+			services: {
+				web: {
+					volumes: [bind('conf'), bind('conf/new/deep'), bind('later'), bind('round')],
+					build: {
+						context: dir,
+						dockerfile: 'conf/Dockerfile',
+						additional_contexts: { x: './conf' }
+					}
+				},
+				job: { pre_start: [{ volumes: [bind('conf')] }], label_file: ['conf/x'] }
+			},
+			volumes: { v: { driver_opts: { type: 'none', o: 'bind', device: join(dir, 'conf') } } },
+			secrets: { key: { file: './conf/key' } }
+		};
+		expect((await strayPaths(bad, dir)).map((d) => d.split(' is a link')[0])).toEqual([
+			'web: bind mount',
+			'web: bind mount',
+			'web: bind mount',
+			'web: bind mount',
+			'web: build context',
+			'web: dockerfile',
+			'job: bind mount',
+			'volume v',
+			'secrets key: file',
+			'job: label_file'
+		]);
 	});
 });

@@ -23,6 +23,7 @@ import {
 	composeImages,
 	envFile,
 	findTemplate,
+	getInstall,
 	panelValues,
 	resolveAnswers,
 	searchStore,
@@ -30,7 +31,8 @@ import {
 	type UpdateSteps
 } from './store.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { cancelJob, follow, resetJobs, startJob } from '#lib/server/jobs.js';
+import { cancelJob, follow, listJobs, resetJobs, startJob } from '#lib/server/jobs.js';
+import { pinImages } from './compose-import.js';
 import { removeOwnTemplate, saveOwnTemplate, SourceError, templateProblem } from './sources.js';
 
 let db: Db;
@@ -280,6 +282,66 @@ describe('image updates', () => {
 		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(false);
 	});
 
+	// audit 2026-12-26: another app's update brought the image of the tag, and this one was said to
+	// be current while it ran the old one
+	it('compares what the app runs, not what the tag names here', async () => {
+		const at = new Date().toISOString();
+		const [old, now] = ['a', 'b'].map((c) => `sha256:${c.repeat(64)}`);
+		for (const [name, images] of [
+			['runs-old', null],
+			['runs-new', null],
+			['recorded-old', JSON.stringify({ ghost: `ghost@${old}` })]
+		] as const) {
+			db.insert(stack)
+				.values({ name, dir: `/x/${name}`, createdAt: at, updatedAt: at })
+				.run();
+			db.insert(storeInstall)
+				.values({
+					stack: name,
+					source: 'builtin',
+					templateId: 'ghost',
+					name: 'Ghost',
+					color: '#000000',
+					version: '1.0.0',
+					valuesEnc: 'x',
+					images,
+					createdAt: at,
+					updatedAt: at
+				})
+				.run();
+		}
+		const ask = (images: string[]) =>
+			Promise.resolve({
+				images: images.map((image) => ({
+					image,
+					local: now,
+					remote: now,
+					update: false,
+					error: null
+				}))
+			});
+		await checkStoreUpdates(
+			db,
+			new Date(),
+			() => Promise.resolve(0),
+			ask,
+			() =>
+				Promise.resolve(
+					new Map([
+						['runs-old', { ghost: [old] }],
+						// an image known under two digests is current when one of them is the registry's
+						['runs-new', { ghost: [old, now] }]
+					])
+				)
+		);
+		const marked = (name: string) => getInstall(name, db)?.imageUpdate;
+		expect([marked('runs-old'), marked('runs-new'), marked('recorded-old')]).toEqual([
+			true,
+			false,
+			true
+		]);
+	});
+
 	// the daily check asked the registry again for every install that used the same image
 	it('asks about an image several installs share once', async () => {
 		const at = new Date().toISOString();
@@ -488,6 +550,74 @@ describe('image updates', () => {
 			await end(updateInstall(install({ version, fileHash: 'not-this-file' }), false, db, s));
 			expect(did).toEqual(['update']);
 			expect(saved().fileHash).toBe('not-this-file');
+		});
+
+		// audit 2026-12-26: "Update…" ran on the pinned file, brought nothing, and said it was done
+		it('follows the tags again after a failed update had pinned the images', async () => {
+			resetJobs();
+			const { version } = findTemplate('builtin/ghost', db)!.template;
+			install({ version, fileHash: fileHash(NOW), imageUpdate: true });
+			const disk = { compose: NOW, env: "A='1'\n" };
+			const kept: Partial<UpdateSteps> = {
+				current: () => Promise.resolve({ ...disk }),
+				write: (compose, env) => (Object.assign(disk, { compose, env }), Promise.resolve())
+			};
+			const bad = steps(kept, ['no start']);
+			await expect(end(updateInstall(saved(), false, db, bad.s))).rejects.toThrow('rolled back');
+			expect(disk.compose).toBe(NOW.replace('ghost:5', `ghost@${D}`));
+			expect(saved().imageUpdate).toBe(true);
+			// given up while the images come: the pins are back
+			resetJobs();
+			const slow = steps({
+				...kept,
+				run: () =>
+					startJob(
+						'slow',
+						(_e, signal) =>
+							new Promise((_d, no) =>
+								signal.addEventListener('abort', () => no(new Error('cancelled')))
+							),
+						{ cancellable: true }
+					)
+			});
+			const j = updateInstall(saved(), false, db, slow.s);
+			await vi.waitFor(() => expect(disk.compose).toBe(NOW));
+			cancelJob(j.id);
+			cancelJob(listJobs().find((x) => x.kind === 'slow')!.id);
+			await expect(end(j)).rejects.toThrow();
+			expect(disk.compose).toContain(D);
+			expect(saved().pinned).not.toBeNull();
+			// the next one brings the images of the tags
+			resetJobs();
+			const good = steps(kept);
+			await end(updateInstall(saved(), false, db, good.s));
+			expect(good.did).toEqual(['update']);
+			expect(disk.compose).toBe(NOW);
+			expect(saved()).toMatchObject({ pinned: null, imageUpdate: false });
+			expect(editedByHand(saved(), NOW)).toBe(false);
+		});
+
+		it('finds the pins of an update that failed before the panel kept their lines', async () => {
+			resetJobs();
+			const t = findTemplate('builtin/ghost', db)!.template;
+			const pins = { ghost: `ghost@${D}` };
+			const compose = pinImages(t.compose, pins).yaml;
+			install({ version: t.version, fileHash: fileHash(compose) });
+			const { s, did } = steps({ current: () => Promise.resolve({ compose, env: '' }) });
+			await end(updateInstall(saved(), false, db, s));
+			expect(did.at(-1)).toBe('update');
+			expect(did[0]).toMatch(/^write ghost:6/);
+			expect(editedByHand(saved(), t.compose)).toBe(false);
+		});
+
+		it('still knows a file as edited by hand after a failed update', async () => {
+			resetJobs();
+			const { version } = findTemplate('builtin/ghost', db)!.template;
+			install({ version, fileHash: 'of-the-template' });
+			const { s } = steps({}, ['no start']);
+			await expect(end(updateInstall(saved(), false, db, s))).rejects.toThrow('rolled back');
+			expect(saved().fileHash).toBe('of-the-template');
+			expect(saved().pinned).not.toBeNull();
 		});
 
 		// audit 2026-12-23: a file edited by hand was replaced without a word

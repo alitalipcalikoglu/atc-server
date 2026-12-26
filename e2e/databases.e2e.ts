@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { auditActions, noHorizontalOverflow } from './auth';
+import { auditActions, noHorizontalOverflow, withDb } from './auth';
 import { expect, ownTest } from './fixtures';
 
 // The databases pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1): provisioning adds a
@@ -343,6 +343,36 @@ ownTest(
 		await expect(page.locator(`[data-testid="database-row"][data-id="${idOf(t)}"]`)).toHaveCount(1);
 	}
 );
+
+// audit 2026-12-26: it was said to have lost its data, with no way to try again
+ownTest('tries the setup of a database again whose image did not come', async ({ own }, t) => {
+	const { page } = own;
+	const id = `${idOf(t)}-unmade`;
+	withDb((db) => {
+		db.prepare(`delete from database where id = ?`).run(id);
+		db.prepare(
+			`insert into database (id, name, engine, image, container_name, volume, password_enc, made, created_at, updated_at)
+			 select ?, ?, engine, image, ?, ?, password_enc, 0, created_at, updated_at from database where id = ?`
+		).run(id, id, `atc-db-${id}`, `atc-db-${id}-data`, idOf(t));
+	});
+	await page.goto(`/databases/${id}`);
+	await expect(page.getByTestId('database-unmade')).toContainText('Kurulum tamamlanmadı');
+	await expect(page.getByTestId('database-lost')).toHaveCount(0);
+	await expectNoOverflow(page);
+	await page.getByRole('button', { name: 'Kurulumu yeniden dene…' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Yeniden dene', exact: true }).click();
+	const job = page.getByTestId('job-dialog');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(page.getByTestId('database-unmade')).toHaveCount(0);
+	// deleted also when Docker would not have it
+	await page.goto(`/databases/${id}?tab=settings`);
+	await page.getByRole('button', { name: 'Veritabanını sil…' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await confirm.getByLabel('Docker silemese de kaydı sil').click();
+	await confirm.getByRole('button', { name: 'Veritabanını sil', exact: true }).click();
+	await expect(page).toHaveURL(/\/databases$/);
+});
 
 ownTest('deletes the database with a confirm that names what disappears', async ({ own }, t) => {
 	const { page } = own;

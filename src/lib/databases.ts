@@ -83,6 +83,25 @@ export type DatabaseSummary = {
 	memoryMb?: number | null;
 };
 
+/**
+ * Names the server keeps for itself: a MariaDB called "MySQL" got its own schema `mysql` as the
+ * app's database, account tables included. PostgreSQL refuses `pg_…` as a role.
+ */
+export function isReservedName(engine: Engine, field: 'dbName' | 'dbUser', name: string): boolean {
+	if (engine === 'mariadb')
+		return field === 'dbName'
+			? ['mysql', 'sys', 'information_schema', 'performance_schema'].includes(name)
+			: ['root', 'healthcheck', 'public'].includes(name);
+	if (engine === 'postgres')
+		return (
+			name.startsWith('pg_') ||
+			(field === 'dbName'
+				? ['template0', 'template1'].includes(name)
+				: ['public', 'none'].includes(name))
+		);
+	return false;
+}
+
 /** The smallest memory limit a database can be given, in MiB: below it the engines do not start. */
 export const DB_MEMORY_MIN_MB = 128;
 /**
@@ -102,7 +121,7 @@ export type ActiveDatabase =
 	| null
 	| { kind: 'create' }
 	| {
-			kind: 'restart' | 'stop' | 'start' | 'upgrade' | 'version' | 'rebuild';
+			kind: 'restart' | 'stop' | 'start' | 'upgrade' | 'version' | 'rebuild' | 'retry';
 			database: DatabaseSummary;
 	  }
 	| { kind: 'delete'; database: DatabaseSummary };

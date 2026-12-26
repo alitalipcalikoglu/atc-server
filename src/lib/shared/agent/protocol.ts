@@ -20,6 +20,7 @@ export const agentErrorCode = z.enum([
 	'cancelled', // the caller aborted (agent.cancel or connection loss)
 	'no_space', // the disk has no room for work that fills it
 	'no_memory', // the server has too little memory left to begin this work
+	'unavailable', // Docker does not answer on its socket: nothing is known of what was asked for
 	'busy', // too much heavy work is already waiting
 	'exec_failed', // a child process exited non-zero
 	'internal'

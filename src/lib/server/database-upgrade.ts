@@ -61,6 +61,8 @@ function keepOld(row: DatabaseRow, volume: string, db: DbOrTx): DatabaseRow {
 	const own = {
 		image: row.image,
 		volume,
+		// its data is there already
+		made: true,
 		passwordEnc: encryptSecret(password),
 		rootPasswordEnc: rootPassword === null ? null : encryptSecret(rootPassword)
 	};

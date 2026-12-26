@@ -55,6 +55,7 @@ import {
 import { appPorts, containerPorts, portListening } from '#lib/server/host-ports.js';
 import { followContainers } from '#lib/server/container-sites.js';
 import { splitArgs } from '#lib/server/argv.js';
+import { isPanelVolume } from '#lib/shared/compose-risk.js';
 import { newDockerName, registryHost } from '#lib/shared/agent/ops.js';
 import { addRegistryAccount, removeRegistryAccount } from '#lib/server/registry-accounts.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -284,6 +285,9 @@ async function parseContainerFields(
 	if (env.some((e) => e === null)) fieldErrors.env = m.docker_error_env();
 	const volumes = textareaLines(f.volumes).map(parseVolumeLine);
 	if (volumes.some((v) => v === null)) fieldErrors.volumes = m.docker_error_volumes();
+	// two servers on one data folder damage it; Compose files are refused the same
+	else if (volumes.some((v) => v !== null && isPanelVolume(v.name)))
+		fieldErrors.volumes = m.docker_error_volume_panel();
 	const cmd = splitArgs(f.command);
 	if (cmd.length > 50 || cmd.some((a) => a.length > 8192))
 		fieldErrors.command = m.docker_error_command();

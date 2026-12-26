@@ -246,7 +246,8 @@ export function rawRequest(
 				signal?.aborted
 					? new AgentError('cancelled', 'docker request cancelled')
 					: new AgentError(
-							e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? 'not_found' : 'exec_failed',
+							// "no such container" is an answer of Docker; without Docker nothing is known
+							e.code === 'ENOENT' || e.code === 'ECONNREFUSED' ? 'unavailable' : 'exec_failed',
 							`docker: ${e.message}`
 						)
 			)

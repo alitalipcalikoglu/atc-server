@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { imageRepo, pinnedRef, pinsOf } from './image-pins.js';
-import { notPinned, pinImages, pullsAnew, resolvedImages } from './store/compose-import.js';
+import {
+	notPinned,
+	pinImages,
+	pullsAnew,
+	resolvedImages,
+	serviceImages,
+	unpinned
+} from './store/compose-import.js';
 import { sameImage } from './restore-docker.js';
 
 const D = (c: string) => `sha256:${c.repeat(64)}`;
@@ -42,10 +49,21 @@ services:
 		const out = pinImages(yaml, { web: `nginx@${D('d')}` });
 		expect(out).toEqual({
 			yaml: yaml.replace(`    image: "nginx:\${TAG:-1}" # the site`, `    image: nginx@${D('d')}`),
-			missed: []
+			missed: [],
+			lines: [
+				{ was: `    image: "nginx:\${TAG:-1}" # the site`, now: `    image: nginx@${D('d')}` }
+			]
 		});
+		// and back, with what was edited meanwhile left as it is
+		expect(unpinned(out.yaml, out.lines)).toBe(yaml);
+		const edited = out.yaml.replace("ports: ['80']", "ports: ['81']");
+		expect(unpinned(edited, out.lines)).toBe(yaml.replace("'80'", "'81'"));
 		// compose makes nothing for a service the file does not have
-		expect(pinImages('volumes: {}\n', { web: 'x' })).toEqual({ yaml: 'volumes: {}\n', missed: [] });
+		expect(pinImages('volumes: {}\n', { web: 'x' })).toEqual({
+			yaml: 'volumes: {}\n',
+			missed: [],
+			lines: []
+		});
 	});
 
 	// review: a service whose image comes from an anchor (`<<: *base`) or `extends` has no image
@@ -67,6 +85,14 @@ services:
   inline: *base
   flow: { <<: *base }
 `;
+		const own = pinImages(yaml, { web: `shop@${D('a')}`, built: `shop@${D('a')}` });
+		expect(unpinned(own.yaml, own.lines)).toBe(yaml);
+		expect(serviceImages(yaml)).toEqual({});
+		expect(serviceImages("services:\n  a:\n    image: 'x:1' # y\n  b:\n    image: ${I}\n")).toEqual(
+			{
+				a: 'x:1'
+			}
+		);
 		const out = pinImages(yaml, {
 			web: `shop@${D('a')}`,
 			worker: `shop@${D('b')}`,

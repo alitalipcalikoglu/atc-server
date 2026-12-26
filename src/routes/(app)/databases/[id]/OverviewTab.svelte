@@ -26,6 +26,8 @@
 
 	type Overview = {
 		volume: string;
+		/** `making`: its first setup runs; `failed`: that never got as far as a container. */
+		setup: 'done' | 'making' | 'failed';
 		createdAt: string;
 	};
 	let {
@@ -91,16 +93,25 @@
 					icon={RotateCcwIcon}
 					onclick={() => (active = { kind: 'restart', database })}
 				/>
-			{:else}
+			{:else if overview.setup !== 'making'}
 				<HeaderIconButton
-					label={m.db_rebuild()}
+					label={overview.setup === 'failed' ? m.db_retry() : m.db_rebuild()}
 					icon={HammerIcon}
-					onclick={() => (active = { kind: 'rebuild', database })}
+					onclick={() =>
+						(active = { kind: overview.setup === 'failed' ? 'retry' : 'rebuild', database })}
 				/>
 			{/if}
 		{/snippet}
 
-		{#if key === 'missing'}
+		{#if key === 'missing' && overview.setup === 'making'}
+			<Notice tone="info" title={m.db_making_title()} testid="database-making">
+				{m.db_making_desc()}
+			</Notice>
+		{:else if key === 'missing' && overview.setup === 'failed'}
+			<Notice tone="err" title={m.db_unmade_title()} testid="database-unmade">
+				{m.db_unmade_desc()}
+			</Notice>
+		{:else if key === 'missing'}
 			<Notice tone="err" title={m.db_lost_title()} testid="database-lost">
 				{m.db_lost_desc({ container: database.containerName, volume: overview.volume })}
 			</Notice>

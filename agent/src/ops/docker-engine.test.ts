@@ -346,3 +346,14 @@ describe('the cleanup of volumes nobody uses', () => {
 		expect(calls.filter((c) => c.startsWith('DELETE') || c.startsWith('POST'))).toEqual([]);
 	});
 });
+
+// audit 2026-12-26: a Docker that did not answer was reported as "no such container", and old
+// containers it still had were struck off the list
+describe('an engine that does not answer', () => {
+	it('is not taken for one that does not know the container', async () => {
+		const { rawRequest } = await import('./docker-engine.ts');
+		await expect(
+			rawRequest('GET', '/x', { socketPath: join(tmpdir(), 'no-such-docker.sock') })
+		).rejects.toMatchObject({ code: 'unavailable' });
+	});
+});

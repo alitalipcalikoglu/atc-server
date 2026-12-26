@@ -245,6 +245,12 @@ export type StoreInstallView = {
 	/** `busy`: a job of the store works on it (an install still fetches its images). */
 	state: 'running' | 'partial' | 'stopped' | 'busy';
 	site: { id: string; domain: string; https: boolean } | null;
+	/** The app has pages of its own; `offer`: the domain of a site made for it by hand, or empty. */
+	web: { httpsRequired: boolean; offer: string } | null;
+	/** The domain or HTTPS of its site changed since its address was written into the app. */
+	addressOld: boolean;
+	/** A failed update left its images pinned to the ones from before. */
+	pinned: boolean;
 	installedAt: string;
 	/** Security review of the compose file an update would write (own templates). */
 	review: ComposeFinding[];

@@ -14,10 +14,16 @@ import { agent } from '#lib/server/agent/client.js';
 import { notify } from '#lib/server/notify/events.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import { checkTemplateSources } from '#lib/server/store/sources.js';
-import { notPinned, pinImages } from '#lib/server/store/compose-import.js';
+import {
+	notPinned,
+	pinImages,
+	serviceImages,
+	unpinned,
+	type PinnedLine
+} from '#lib/server/store/compose-import.js';
 import { learnReview, reviewOf as reviewOfFile } from '#lib/server/store/compose-review.js';
 import * as m from '#lib/paraglide/messages.js';
-import { stackPins, type ImagePins } from '#lib/server/image-pins.js';
+import { digestOf, runningDigests, stackPins, type ImagePins } from '#lib/server/image-pins.js';
 import {
 	cancelJob,
 	follow,
@@ -381,6 +387,29 @@ async function leftBehind(
 	};
 }
 
+const webRef = (stackName: string, t: Pick<StoreTemplate, 'web'>): string =>
+	`${stackName}/${t.web?.service ?? ''}`;
+/** Makes the site of an app: its domain leads to the web service of the stack. */
+const siteFor = (
+	t: StoreTemplate,
+	stackName: string,
+	domain: string,
+	https: boolean,
+	db: Db
+): SiteRow =>
+	createSite(
+		{
+			name: `${t.name} (${stackName})`,
+			domains: [domain],
+			kind: 'container',
+			container: webRef(stackName, t),
+			containerPort: t.web?.port,
+			tls: https ? 'auto' : 'none',
+			spa: false
+		},
+		db
+	);
+
 export async function installTemplate(
 	input: InstallInput,
 	locale: string,
@@ -419,18 +448,7 @@ export async function installTemplate(
 	try {
 		if (domain && t.web) {
 			try {
-				site = createSite(
-					{
-						name: `${t.name} (${input.stack})`,
-						domains: [domain],
-						kind: 'container',
-						container: `${input.stack}/${t.web.service}`,
-						containerPort: t.web.port,
-						tls: input.https ? 'auto' : 'none',
-						spa: false
-					},
-					db
-				);
+				site = siteFor(t, input.stack, domain, input.https, db);
 				await applyCaddy();
 			} catch (e) {
 				throw new StoreError('domain', errMessage(e));
@@ -448,6 +466,7 @@ export async function installTemplate(
 				valuesEnc: encryptSecret(JSON.stringify(values)),
 				siteId: site?.id ?? null,
 				fileHash: fileHash(t.compose),
+				siteUrl: panelValues(input.stack, domain, input.https).ATC_URL,
 				createdAt: now,
 				updatedAt: now
 			})
@@ -517,6 +536,15 @@ const siteHttps = (row: InstallRow, db: Db): boolean => {
 	return s ? s.tls !== 'none' : true;
 };
 
+/** The address of the install's site as the app is to know it; empty without one. */
+const siteAddress = (row: InstallRow, db: Db): string =>
+	panelValues(row.stack, siteDomain(row, db), siteHttps(row, db)).ATC_URL;
+/** Sites somebody made for the web service of this install and the panel did not tie to it. */
+const looseSites = (row: InstallRow, t: Pick<StoreTemplate, 'web'>, db: Db): SiteRow[] =>
+	t.web
+		? listSites(db).filter((s) => s.kind === 'container' && s.container === webRef(row.stack, t))
+		: [];
+
 export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]> {
 	const rows = listInstalls(db);
 	if (rows.length === 0) return [];
@@ -560,6 +588,15 @@ export async function installViews(db: Db = getDb()): Promise<StoreInstallView[]
 						? 'partial'
 						: 'running',
 			site: r.siteId && domain ? { id: r.siteId, domain, https: siteHttps(r, db) } : null,
+			web: t?.web
+				? {
+						httpsRequired: t.web.https === 'required',
+						// a site made by hand for this app is offered first
+						offer: domain ? '' : (looseSites(r, t, db).flatMap(parseDomains)[0] ?? '')
+					}
+				: null,
+			addressOld: domain !== null && r.siteUrl !== null && r.siteUrl !== siteAddress(r, db),
+			pinned: r.pinned !== null,
 			installedAt: r.createdAt,
 			review: t ? reviewOf(r.source as StoreSource, t) : [],
 			edited: edits.get(r.stack) ?? null
@@ -641,19 +678,24 @@ export type UpdateJournal = {
 	env: string;
 	pins: ImagePins;
 	at: string;
+	/** The file was edited by hand: what comes back stays known as edited. None: before 1.68.11. */
+	edited?: boolean;
 };
 const journalOf = (row: Pick<InstallRow, 'pendingUpdate'>): UpdateJournal | null =>
 	row.pendingUpdate ? (JSON.parse(decryptSecret(row.pendingUpdate)) as UpdateJournal) : null;
 
 /**
  * Puts the files of the journal back with their images pinned by digest and brings the stack up
- * (its services are watched like after any start). Returns the compose file as written.
+ * (its services are watched like after any start). Returns what the record of the install says of
+ * the file from here on: the lines from before the pins, and its hash. One that was edited by hand
+ * keeps the earlier hash, or the next version would replace the edits without a word.
  */
 async function putBack(
 	s: UpdateSteps,
-	j: Pick<UpdateJournal, 'compose' | 'env' | 'pins'>,
+	j: Pick<UpdateJournal, 'compose' | 'env' | 'pins' | 'edited'>,
+	row: Pick<InstallRow, 'fileHash'>,
 	emit: (line: string) => void
-): Promise<string> {
+): Promise<Pick<InstallRow, 'fileHash' | 'pinned'>> {
 	const services = Object.keys(j.pins);
 	if (services.length)
 		emit(`-- images pinned: ${services.map((k) => `${k} ${j.pins[k]}`).join(', ')}`);
@@ -665,7 +707,28 @@ async function putBack(
 	const wrong = notPinned((await s.resolved()) ?? {}, j.pins);
 	if (wrong.length > 0) throw new Error(`images not pinned: ${wrong.join(', ')}`);
 	await follow(s.run('up'), emit);
-	return pinned.yaml;
+	return {
+		fileHash: (j.edited ?? editedByHand(row, j.compose)) ? row.fileHash : fileHash(pinned.yaml),
+		pinned: pinned.lines.length ? JSON.stringify(pinned.lines) : null
+	};
+}
+
+/**
+ * The compose file without the pins a failed update left in it. An update on the pinned file
+ * brought nothing, cleared the mark of the newer images and called that a success; the app stayed on
+ * its old images until the template's version rose (audit 2026-12-26). `t`: for an install whose
+ * update failed before the panel kept the lines, whose file is the template's own with these pins.
+ */
+function withoutPins(
+	row: InstallRow,
+	compose: string,
+	t: Pick<StoreTemplate, 'compose' | 'version'>,
+	pins: ImagePins
+): string {
+	if (row.pinned) return unpinned(compose, JSON.parse(row.pinned) as PinnedLine[]);
+	return t.version === row.version && pinImages(t.compose, pins).yaml === compose
+		? t.compose
+		: compose;
 }
 
 /** Whether the compose file of an install is no longer the one the panel wrote. */
@@ -724,26 +787,29 @@ export function updateInstall(
 				...panelValues(row.stack, siteDomain(row, db), siteHttps(row, db))
 			});
 			const current = await s.current();
+			const pins = {
+				...savedPins(row),
+				...(await s.pins().catch((e: unknown) => {
+					emit(`-- the running images could not be read: ${errorText(e)}`);
+					return {};
+				}))
+			};
+			const edited = editedByHand(row, current.compose);
+			const bare = withoutPins(row, current.compose, t, pins);
 			// The way back: the files as they are and the exact images running now. An update that
 			// began earlier and never ended has written it down already, and what is on the disk and
 			// running now is its half-done work, not "the previous version".
 			const journal: UpdateJournal = journalOf(row) ?? {
 				version: row.version,
-				compose: current.compose,
+				compose: bare,
 				env: current.env,
-				pins: {
-					...savedPins(row),
-					...(await s.pins().catch((e: unknown) => {
-						emit(`-- the running images could not be read: ${errorText(e)}`);
-						return {};
-					}))
-				},
-				at: new Date().toISOString()
+				pins,
+				at: new Date().toISOString(),
+				edited
 			};
 			// newer images of the installed version: the files stay as they are, edits included
 			const rewrite = newerVersion(t.version, row.version) || row.pendingUpdate !== null;
-			if (rewrite && editedByHand(row, current.compose) && !opts.overwrite)
-				throw new Error(m.store_error_edited());
+			if (rewrite && edited && !opts.overwrite) throw new Error(m.store_error_edited());
 			emit(`== ${t.name} ${row.version} → ${t.version}`);
 			if (rewrite) await s.prepare(t.compose, env, emit, signal);
 			stopped();
@@ -755,25 +821,32 @@ export function updateInstall(
 					await s.keep(current.compose, current.env);
 					await s.write(t.compose, env);
 					await follow(s.run('up'), emit);
-				} else await follow(s.run('update', signal), emit);
+				} else {
+					if (bare !== current.compose) {
+						emit('-- the images a failed update had pinned follow their tags again');
+						await s.write(bare, current.env);
+					}
+					await follow(s.run('update', signal), emit);
+				}
 			} catch (e) {
-				// given up while the images came: nothing was changed, there is nothing to put back
+				// given up while the images came: nothing was changed but the pins taken out
 				if (signal.aborted) {
+					if (!rewrite && bare !== current.compose) await s.write(current.compose, current.env);
 					set({ pendingUpdate: null });
 					throw e;
 				}
 				emit(`!! update failed: ${errorText(e)}`);
 				emit(`== rollback to ${journal.version}`);
-				let written: string;
+				let back: Awaited<ReturnType<typeof putBack>>;
 				try {
-					written = await putBack(s, journal, emit);
-				} catch (back) {
+					back = await putBack(s, journal, row, emit);
+				} catch (err) {
 					throw new Error(
-						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(back)}`,
-						{ cause: back }
+						`update failed (${errorText(e)}) and the rollback failed too: ${errorText(err)}`,
+						{ cause: err }
 					);
 				}
-				set({ pendingUpdate: null, fileHash: fileHash(written) });
+				set({ pendingUpdate: null, ...back });
 				throw new Error(
 					`update failed and was rolled back to ${journal.version} with its previous images: ${errorText(e)}`,
 					{ cause: e }
@@ -787,7 +860,12 @@ export function updateInstall(
 				// the images were just pulled
 				imageUpdate: false,
 				images: Object.keys(now).length ? JSON.stringify(now) : null,
-				...(rewrite ? { fileHash: fileHash(t.compose) } : {}),
+				...(rewrite
+					? { fileHash: fileHash(t.compose), siteUrl: siteAddress(row, db) }
+					: bare !== current.compose && !edited
+						? { fileHash: fileHash(bare) }
+						: {}),
+				pinned: null,
 				pendingUpdate: null,
 				updatedAt: new Date().toISOString()
 			});
@@ -795,6 +873,83 @@ export function updateInstall(
 		},
 		{ exclusive: true, cancellable: true }
 	);
+}
+
+/** The `.env` with the panel's own keys written anew; every other line stays as it is. */
+export function withPanelValues(env: string, values: Record<string, string>): string {
+	const others = env
+		.split('\n')
+		.filter((l) => !Object.keys(values).some((k) => l.startsWith(`${k}=`)))
+		.join('\n')
+		.trimEnd();
+	return `${others}${others ? '\n' : ''}${envFile(values)}`;
+}
+
+/**
+ * Tells an installed app the address it is reached at: the site is made, or tied to it when
+ * somebody made it by hand, the address goes into the `.env`, and the app is started with it. An
+ * app whose domain came after its installation never learnt it: its links and webhooks had none,
+ * and it was removed without its site (audit 2026-12-26). With a site already, its own domain and
+ * HTTPS are written.
+ */
+export async function setInstallAddress(
+	row: InstallRow,
+	given: { domain: string; https: boolean },
+	db: Db = getDb(),
+	steps?: UpdateSteps
+): Promise<{ job: Job; domain: string; made: boolean }> {
+	const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
+	if (!t) throw new StoreError('not_found', 'template not found');
+	if (!t.web) throw new StoreError('domain', 'no web service');
+	const kind = `${STORE_JOB}.update:${row.stack}`;
+	needHeavyPlace(kind);
+	if (storeWorkRunning(row.stack)) throw new StoreError('running', row.stack);
+	let made: SiteRow | null = null;
+	if (siteDomain(row, db) === null) {
+		const loose = looseSites(row, t, db).find((s) => parseDomains(s).includes(given.domain));
+		if (!loose && domainConflicts([given.domain], listSites(db), undefined, panelSite(), db).length)
+			throw new StoreError('domain_taken', given.domain);
+		try {
+			made = loose ? null : siteFor(t, row.stack, given.domain, given.https, db);
+			if (made) await applyCaddy();
+		} catch (e) {
+			if (made) deleteSite(made.id, db);
+			throw new StoreError('domain', errMessage(e));
+		}
+		row = { ...row, siteId: made?.id ?? loose?.id ?? null };
+		db.update(storeInstall)
+			.set({ siteId: row.siteId })
+			.where(eq(storeInstall.stack, row.stack))
+			.run();
+	}
+	const values = panelValues(row.stack, siteDomain(row, db), siteHttps(row, db));
+	const s = steps ?? defaultSteps(row, getStack(row.stack), db);
+	const job = startJob(
+		kind,
+		async (emit, signal) => {
+			const { compose, env } = await s.current();
+			noStopFromHere(signal);
+			emit(`== ${values.ATC_URL}`);
+			await s.write(compose, withPanelValues(env, values));
+			try {
+				await follow(s.run('up'), emit);
+			} catch (e) {
+				// the app runs on with the address it had
+				emit(`!! ${errorText(e)}`);
+				await s.write(compose, env);
+				await follow(s.run('up'), emit);
+				throw e;
+			}
+			db.update(storeInstall)
+				.set({ siteUrl: values.ATC_URL, updatedAt: new Date().toISOString() })
+				.where(eq(storeInstall.stack, row.stack))
+				.run();
+			await resolveContainerSites().then(() => applyCaddy());
+			return { ok: true };
+		},
+		{ exclusive: true, cancellable: true }
+	);
+	return { job, domain: values.ATC_DOMAIN, made: made !== null };
 }
 
 /**
@@ -834,9 +989,9 @@ export function recoverStoreUpdates(
 					async (emit) => {
 						emit(`== the update begun at ${journal.at} did not end: back to ${journal.version}`);
 						try {
-							const written = await putBack(stepsOf(row), journal, emit);
+							const back = await putBack(stepsOf(row), journal, row, emit);
 							db.update(storeInstall)
-								.set({ pendingUpdate: null, fileHash: fileHash(written) })
+								.set({ pendingUpdate: null, ...back })
 								.where(eq(storeInstall.stack, row.stack))
 								.run();
 							told(true, '');
@@ -916,26 +1071,51 @@ export async function checkStoreUpdates(
 	now = new Date(),
 	sources: (db: Db) => Promise<unknown> = checkTemplateSources,
 	ask: (images: string[]) => Promise<OpResult<'docker.image.updates'>> = (images) =>
-		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 })
+		agent.call('docker.image.updates', { images }, { timeoutMs: 120_000 }),
+	running: typeof runningDigests = runningDigests
 ): Promise<{ checked: number; updates: number }> {
 	await sources(db).catch(() => undefined);
 	const installs = listInstalls(db).map((row) => {
 		const t = findTemplate(templateRef(row.source as StoreSource, row.templateId), db)?.template;
-		return { row, images: t ? composeImages(t.compose).slice(0, 50) : [] };
+		return {
+			row,
+			compose: t?.compose ?? '',
+			images: t ? composeImages(t.compose).slice(0, 50) : []
+		};
 	});
 	const unique = [...new Set(installs.flatMap((i) => i.images))];
-	const answers = new Map<string, OpResult<'docker.image.updates'>['images'][number]>();
+	type ImageAnswer = OpResult<'docker.image.updates'>['images'][number];
+	const answers = new Map<string, ImageAnswer>();
 	for (let i = 0; i < unique.length; i += IMAGES_PER_CALL) {
 		const r = await ask(unique.slice(i, i + IMAGES_PER_CALL)).catch(() => null);
 		for (const a of r?.images ?? []) answers.set(a.image, a);
 	}
+	// What each app runs, not what the tag names here: of two apps on one tag the first one's update
+	// brought the image, and the other was said to be current while it ran the old one, security
+	// fixes left out (audit 2026-12-26). The tag's copy is asked where nothing better is known.
+	const runs = await running(installs.map((i) => i.row.stack)).catch((err: unknown) => {
+		log.warn({ err }, 'store: what the apps run could not be read');
+		return new Map<string, Record<string, string[]>>();
+	});
+	const newer = (row: InstallRow, compose: string, a: ImageAnswer): boolean => {
+		if (a.remote === null) return a.update;
+		const saved = savedPins(row);
+		const own = Object.entries(serviceImages(compose))
+			.filter(([, image]) => image === a.image)
+			.flatMap(([service]) => {
+				const recorded = digestOf(saved[service] ?? '');
+				const digests = runs.get(row.stack)?.[service] ?? (recorded ? [recorded] : null);
+				return digests ? [digests] : [];
+			});
+		return own.length ? own.some((digests) => !digests.includes(a.remote!)) : a.update;
+	};
 	let checked = 0;
 	let updates = 0;
-	for (const { row, images } of installs) {
+	for (const { row, compose, images } of installs) {
 		// a registry that did not answer says nothing about its image
 		const known = images.flatMap((i) => {
 			const a = answers.get(i);
-			return a && a.error === null ? [a] : [];
+			return a && a.error === null ? [{ image: i, update: newer(row, compose, a) }] : [];
 		});
 		if (known.length === 0) continue;
 		const update = known.some((i) => i.update);

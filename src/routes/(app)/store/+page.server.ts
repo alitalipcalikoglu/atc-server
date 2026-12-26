@@ -5,6 +5,7 @@ import { listStacks } from '#lib/server/stacks.js';
 import { statusFor } from '#lib/server/docker-actions.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import {
+	storeAddressAction,
 	storeInstallAction,
 	storeRemoveAction,
 	storeUpdateAction,
@@ -43,7 +44,7 @@ export const load: PageServerLoad = async (event) => {
 		dockerReady: docker?.installed === true && docker.running,
 		catalog: tab === 'catalog' ? searchStore(getLocale(), query) : null,
 		stacks: tab === 'catalog' ? listStacks().map((s) => s.name) : [],
-		dnsReady: tab === 'catalog' && dnsSettings() !== null,
+		dnsReady: tab !== 'templates' && dnsSettings() !== null,
 		installs: tab === 'installed' ? await installViews() : null,
 		backupRepos: tab === 'installed' ? listRepos().length : 0,
 		templates:
@@ -58,6 +59,7 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	install: storeInstallAction,
 	update: storeUpdateAction,
+	address: storeAddressAction,
 	remove: storeRemoveAction,
 	templateSave: templateSaveAction,
 	templateRemove: templateRemoveAction,

@@ -9,7 +9,17 @@ import { BusyError } from '#lib/server/busy.js';
 import { listVolumes, removeVolume } from '#lib/server/docker.js';
 import { getStack, stackJob } from '#lib/server/stacks.js';
 import { saveOwnTemplate } from './sources.js';
-import { getInstall, installTemplate, removeInstall, StoreError } from './store.js';
+import { createSite, siteInput } from '#lib/server/sites.js';
+import { eq } from 'drizzle-orm';
+import {
+	getInstall,
+	installTemplate,
+	installViews,
+	removeInstall,
+	setInstallAddress,
+	StoreError,
+	type UpdateSteps
+} from './store.js';
 import { templateSchema } from '#lib/store.js';
 
 const db = createDb(':memory:');
@@ -184,5 +194,98 @@ describe('an install that cannot go on', () => {
 				.all()
 				.map((i) => i.stack)
 		).toEqual(['twin']);
+	});
+});
+
+// audit 2026-12-26: an app whose domain came after its installation never learnt it, and was
+// removed without its site
+describe('the address of an installed app', () => {
+	const add = (over = {}) => ({ domain: 'notes.example.com', https: true, ...over });
+	const steps = (env: string, fails: (string | undefined)[] = []) => {
+		const disk = { compose: 'services: {}\n', env };
+		return {
+			disk,
+			steps: {
+				current: () => Promise.resolve({ ...disk }),
+				write: (compose: string, next: string) => (
+					Object.assign(disk, { compose, env: next }),
+					Promise.resolve()
+				),
+				run: () => {
+					const why = fails.shift();
+					return startJob(`t-${Math.random()}`, () =>
+						why ? Promise.reject(new Error(why)) : Promise.resolve()
+					);
+				}
+			} as unknown as UpdateSteps
+		};
+	};
+	const view = async (name: string) => (await installViews(db)).find((v) => v.stack === name)!;
+
+	it('gets a site and learns its address, and only that changes in its settings', async () => {
+		await done((await installTemplate(input('addr'), 'en', db)).job);
+		expect(await view('addr')).toMatchObject({ site: null, web: { offer: '' }, addressOld: false });
+		const { disk, steps: s } = steps("MINE='1'\nATC_DOMAIN=''\nATC_URL=''\nATC_HTTPS='false'\n");
+		const r = await setInstallAddress(getInstall('addr', db)!, add(), db, s);
+		expect(r.made).toBe(true);
+		await done(r.job);
+		expect(disk.env).toBe(
+			"MINE='1'\nATC_STACK='addr'\nATC_DOMAIN='notes.example.com'\nATC_URL='https://notes.example.com'\nATC_HTTPS='true'\n"
+		);
+		expect(await view('addr')).toMatchObject({
+			site: { domain: 'notes.example.com', https: true },
+			addressOld: false
+		});
+		// the domain of the site changes: the app is told when the admin says so
+		const id = getInstall('addr', db)!.siteId!;
+		db.update(site).set({ domains: '["n2.example.com"]' }).where(eq(site.id, id)).run();
+		expect((await view('addr')).addressOld).toBe(true);
+		resetJobs();
+		const again = await setInstallAddress(getInstall('addr', db)!, add(), db, s);
+		expect(again).toMatchObject({ made: false, domain: 'n2.example.com' });
+		await done(again.job);
+		expect(disk.env).toContain("ATC_URL='https://n2.example.com'");
+		expect((await view('addr')).addressOld).toBe(false);
+	});
+
+	it('is tied to a site made for it by hand, and refuses the domain of another', async () => {
+		await done((await installTemplate(input('hand'), 'en', db)).job);
+		const mine = createSite(
+			siteInput.parse({
+				name: 'By hand',
+				domains: 'hand.example.com',
+				kind: 'container',
+				container: 'hand/web',
+				containerPort: 80,
+				tls: 'none'
+			}),
+			db
+		);
+		expect((await view('hand')).web?.offer).toBe('hand.example.com');
+		const { disk, steps: s } = steps('');
+		const row = getInstall('hand', db)!;
+		await expect(
+			setInstallAddress(row, add({ domain: 'n2.example.com' }), db, s)
+		).rejects.toMatchObject({ code: 'domain_taken' });
+		const r = await setInstallAddress(row, add({ domain: 'hand.example.com' }), db, s);
+		await done(r.job);
+		expect(r.made).toBe(false);
+		expect(getInstall('hand', db)?.siteId).toBe(mine.id);
+		// the site decides about HTTPS, not the form
+		expect(disk.env).toContain("ATC_URL='http://hand.example.com'");
+	});
+
+	it('leaves the app with the address it had when it does not start with the new one', async () => {
+		await done((await installTemplate(input('stays'), 'en', db)).job);
+		const { disk, steps: s } = steps("ATC_URL=''\n", ['no start']);
+		const r = await setInstallAddress(
+			getInstall('stays', db)!,
+			add({ domain: 'stays.example.com' }),
+			db,
+			s
+		);
+		await expect(done(r.job)).rejects.toThrow('no start');
+		expect(disk.env).toBe("ATC_URL=''\n");
+		expect((await view('stays')).addressOld).toBe(true);
 	});
 });

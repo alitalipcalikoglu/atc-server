@@ -13,7 +13,7 @@ Panelle birlikte 23 şablon gelir: code-server, Directus, FreshRSS, Ghost, Gitea
 **Kur…** ile açılan pencerede:
 
 - **Yığın adı**: küçük harf, rakam, tire ve alt çizgi; kapsayıcı ve birim adlarının başına gelir.
-- **Alan adı**: isteğe bağlı. Verirsen bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir.
+- **Alan adı**: isteğe bağlı. Verirsen bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir (bkz. **Web erişimi**).
 - Şablonun soruları. Boş bıraktığın parola alanları için güçlü bir parola üretilir.
 
 Üretilen parolalar kurulumdan sonra **bir kez** gösterilir; pencereyi kapatmadan kopyala. Yığın **Docker › Yığınlar** altında görünür.
@@ -25,6 +25,8 @@ Cevaplar yığının `.env` dosyasında tek tırnak içinde durur (Compose `$` i
 ### Web erişimi
 
 Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıcıya bağlanır ve HTTPS ile açılır. Şablonlar web portunu sunucunun portlarına yayımlamaz. Şablonun kendine ait ek ortam değişkenleri `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` ya da `false`) ve `ATC_STACK` panel tarafından verilir.
+
+Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın menüsünden **Alan adı bağla…** seçilir. Panel siteyi açar (o uygulama için elle açtığın bir site varsa onu bağlar), adresi `.env` dosyasına yazar ve uygulamayı yeniden başlatır. Sitenin alan adını ya da HTTPS ayarını sonradan değiştirirsen satırda **Uygulama yeni adresi bilmiyor** yazar; aynı menüdeki **Adresi uygulamaya yaz…** uygulamayı yeni adresle yeniden başlatır. Uygulama yeni adresle açılmazsa eski ayarı geri gelir.
 
 ## Kaynaktan ekle
 

@@ -1,8 +1,6 @@
 <script lang="ts">
 	// Installs one store template: its questions, the stack name and an optional site domain; then
 	// the job log, then the notes and the generated passwords, shown once.
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -12,11 +10,11 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import TextField from '#lib/components/app/TextField.svelte';
+	import DomainFields from '#lib/components/store/DomainFields.svelte';
 	import StoreFields from '#lib/components/store/StoreFields.svelte';
 	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
 	import * as m from '#lib/paraglide/messages.js';
-	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import { showDnsResult } from '#lib/site-warning.js';
 	import type { StoreItem } from '#lib/store.js';
 
@@ -38,8 +36,6 @@
 		/** Where the form goes, when another page shows the dialog. */
 		action?: string;
 	} = $props();
-	// with a DNS provider: the domain is pointed at this server, as in the new site window
-	let dns = $state(true);
 
 	type Result = {
 		name: string;
@@ -111,42 +107,14 @@
 				required
 			/>
 			{#if shown.hasWeb}
-				<TextField
-					id="store-domain"
-					name="domain"
+				<DomainFields
 					value={domain}
-					label={m.store_domain()}
-					help={shown.httpsRequired
-						? m.store_domain_help_https()
-						: shown.domainRequired
-							? m.store_domain_help_required()
-							: m.store_domain_help()}
+					{https}
+					httpsRequired={shown.httpsRequired}
 					required={shown.domainRequired}
-					placeholder={m.store_domain_placeholder()}
-					maxlength={253}
+					{dnsReady}
 					error={errors.domain}
-				>
-					{#snippet action()}
-						<div class="flex shrink-0 items-center gap-2">
-							<Checkbox
-								id="store-https"
-								name="https"
-								value="on"
-								checked={https || shown.httpsRequired}
-							/>
-							<Label for="store-https">{m.store_https()}</Label>
-						</div>
-					{/snippet}
-				</TextField>
-				{#if dnsReady}
-					<SwitchField
-						id="store-dns"
-						name="dns"
-						values={['1', '0']}
-						label={m.sites_field_dns()}
-						bind:checked={dns}
-					/>
-				{/if}
+				/>
 			{/if}
 			<StoreFields fields={shown.fields} {errors} />
 		{/snippet}

@@ -2,6 +2,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	// Store › Installed: the stacks made from templates, their state, site and template updates.
 	import ArrowUpCircleIcon from '@lucide/svelte/icons/circle-arrow-up';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -16,18 +17,25 @@
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
+	import DomainFields from '#lib/components/store/DomainFields.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
 	import ComposeReview from '#lib/components/store/ComposeReview.svelte';
 	import { act } from '#lib/action-url.js';
+	import { showDnsResult } from '#lib/site-warning.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import { formatDateTime } from '#lib/format.js';
 	import { href } from '#lib/href.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import type { StoreInstallView } from '#lib/store.js';
 
-	let { installs, backupRepos }: { installs: StoreInstallView[]; backupRepos: number } = $props();
+	let {
+		installs,
+		backupRepos,
+		dnsReady
+	}: { installs: StoreInstallView[]; backupRepos: number; dnsReady: boolean } = $props();
 
-	type Active = { kind: 'update' | 'remove'; app: StoreInstallView } | null;
+	type Kind = 'update' | 'address' | 'remove';
+	type Active = { kind: Kind; app: StoreInstallView } | null;
 	let active = $state<Active>(null);
 	const dialogs = dialogsOf(
 		() => active,
@@ -37,7 +45,7 @@
 	let jobTitle = $state('');
 	let backup = $state(true);
 	let removeData = $state(false);
-	const open = (kind: 'update' | 'remove', app: StoreInstallView): void => {
+	const open = (kind: Kind, app: StoreInstallView): void => {
 		backup = backupRepos > 0;
 		removeData = false;
 		active = { kind, app };
@@ -72,9 +80,13 @@
 			<StatusBadge tone="info" text={m.store_update_available({ version: a.update })} />
 		{:else if a.imageUpdate}
 			<StatusBadge tone="info" text={m.store_image_update()} />
+		{:else if a.pinned}
+			<StatusBadge tone="warn" text={m.store_pinned()} />
 		{:else if a.orphan}
 			<StatusBadge tone="muted" text={m.store_orphan()} />
 		{/if}
+		<!-- here, not beside the site: that column is left out on a phone -->
+		{#if a.addressOld}<StatusBadge tone="warn" text={m.store_address_old()} />{/if}
 	</div>
 {/snippet}
 
@@ -121,11 +133,18 @@
 	>
 		{#snippet actions(a: StoreInstallView)}
 			<RowMenu label={m.store_menu({ name: a.stack })}>
-				{#if a.update || a.imageUpdate}
+				{#if a.update || a.imageUpdate || a.pinned}
 					<RowMenuItem
 						icon={ArrowUpCircleIcon}
 						label={m.store_update()}
 						onselect={() => open('update', a)}
+					/>
+				{/if}
+				{#if a.web && (!a.site || a.addressOld)}
+					<RowMenuItem
+						icon={GlobeIcon}
+						label={a.site ? m.store_address_write() : m.store_address_add()}
+						onselect={() => open('address', a)}
 					/>
 				{/if}
 				<RowMenuItem
@@ -189,6 +208,36 @@
 				{m.store_update_no_backup_desc()}
 			</Notice>
 		{/if}
+	</FormDialog>
+{:else if active?.kind === 'address'}
+	{@const a = active.app}
+	{@const written = follow(m.store_address_job({ name: a.stack }))}
+	<FormDialog
+		bind:open={dialogs.address.open}
+		title={m.store_address_title({ name: a.name })}
+		description={a.site
+			? m.store_address_desc_site({ domain: a.site.domain })
+			: m.store_address_desc()}
+		action={act('address')}
+		fields={{ stack: a.stack }}
+		submitLabel={m.store_address_submit()}
+		onsuccess={(data: Record<string, unknown>) => {
+			showDnsResult(data.dns);
+			written(data);
+		}}
+	>
+		{#snippet children(errors: Record<string, string>)}
+			{#if !a.site}
+				<DomainFields
+					value={a.web?.offer}
+					https
+					httpsRequired={a.web?.httpsRequired}
+					required
+					{dnsReady}
+					error={errors.domain}
+				/>
+			{/if}
+		{/snippet}
 	</FormDialog>
 {:else if active?.kind === 'remove'}
 	{@const a = active.app}

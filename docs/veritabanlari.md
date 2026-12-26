@@ -31,7 +31,8 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 
 ## Sık karşılaşılanlar
 
+- **"Kurulum tamamlanmadı"**: imaj indirilemediği için kapsayıcı hiç oluşturulamamıştır, içinde veri yoktur. Karttaki **Kurulumu yeniden dene…** aynı ad, port ve parolayla sürdürür.
 - **"Kapsayıcı bulunamadı"**: kapsayıcı panelin dışında silinmiştir. Verisi birimde duruyorsa karttaki düğme kapsayıcıyı aynı birim, port ve parolayla yeniden kurar.
 - **Parola yenilenemiyor**: PostgreSQL ve MariaDB parolası yalnızca veritabanı çalışırken değişir; önce başlatın.
 - **Parola yenilendikten sonra uygulama bağlanamıyor**: eski parola hemen geçersiz olur. Yeni bağlantı dizesini uygulamanın ortam değişkenlerine yazıp uygulamayı yeniden başlatın.
-- **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur.
+- **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur. Docker kapsayıcıyı ya da birimi silemezse veritabanı listede kalır; **Docker silemese de kaydı sil** seçeneği kaydı ve dökümleri yine de kaldırır, geride kalanı sunucuda kendin silersin.

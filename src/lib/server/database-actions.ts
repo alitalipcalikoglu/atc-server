@@ -20,10 +20,10 @@ import {
 	getDatabase,
 	listDatabases,
 	getDump,
-	listDumps,
 	passwordJobKind,
 	provisionDatabase,
 	rebuildDatabase,
+	RESERVED_NAME,
 	renameDatabase,
 	restoreDatabase,
 	restoreToNewDatabase,
@@ -38,7 +38,13 @@ import { changeVersion } from '#lib/server/database-upgrade.js';
 import { containerAction, dockerStatus } from '#lib/server/docker.js';
 import { parseForm } from '#lib/server/forms.js';
 import { runningJob } from '#lib/server/jobs.js';
-import { DB_MEMORY_MIN_MB, ENGINES, IMAGE_TAG, imageVersion } from '#lib/databases.js';
+import {
+	DB_MEMORY_MIN_MB,
+	ENGINES,
+	IMAGE_TAG,
+	imageVersion,
+	isReservedName
+} from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -84,7 +90,10 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 		const fieldErrors: Record<string, string> = {};
 		for (const issue of result.error.issues) {
 			const key = String(issue.path[0] ?? '_form');
-			fieldErrors[key] ??= fieldMessage[key]?.() ?? m.db_error_invalid();
+			fieldErrors[key] ??=
+				issue.message === RESERVED_NAME
+					? m.db_error_ident_reserved()
+					: (fieldMessage[key]?.() ?? m.db_error_invalid());
 		}
 		return invalid('create', m.db_error_invalid(), fieldErrors);
 	}
@@ -274,14 +283,17 @@ export async function deleteDumpAction(event: RequestEvent): Promise<Outcome> {
 
 export async function deleteDatabaseAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const parsed = await parseForm(event.request, z.object({ id: idSchema }).strict());
+	const parsed = await parseForm(
+		event.request,
+		z.object({ id: idSchema, forget: z.literal('1').optional() }).strict()
+	);
 	if (!parsed.data) return invalid('delete', m.db_error_invalid());
+	const forget = parsed.data.forget === '1';
 	const row = ownDatabase(parsed.data.id);
 	// a job under way would go on after it and leave a container the panel no longer knows
 	return guarded(event, AREA, 'delete', row.id, () =>
 		withDatabase(row.id, async () => {
-			for (const dump of listDumps(row.id, 10_000)) await deleteDump(dump);
-			await destroyDatabase(row, { removeVolume: true });
+			await destroyDatabase(row, { removeVolume: true, forget, dumps: true });
 			return { name: row.name };
 		})
 	);
@@ -328,6 +340,12 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 	const hasUsers = ENGINES[row.engine].hasUsers;
 	if (hasUsers && row.engine === 'mariadb' && f.dbName !== undefined && f.dbName !== row.dbName)
 		return invalid('update', m.db_error_invalid(), { dbName: m.db_error_dbname_fixed() });
+	// a name it has already stays usable
+	for (const key of ['dbName', 'dbUser'] as const) {
+		const name = f[key];
+		if (hasUsers && name && name !== row[key] && isReservedName(row.engine, key, name))
+			return invalid('update', m.db_error_invalid(), { [key]: m.db_error_ident_reserved() });
+	}
 	const patch = {
 		name: f.name,
 		dbName: hasUsers ? f.dbName : undefined,

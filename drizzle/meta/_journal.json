@@ -512,6 +512,13 @@
       "when": 1798235774827,
       "tag": "0072_mail_report",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1798306102224,
+      "tag": "0073_db_made_store_address",
+      "breakpoints": true
     }
   ]
 }

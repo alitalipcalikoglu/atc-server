@@ -11,11 +11,12 @@ import {
 	RAW_MAX_BYTES,
 	standsAlone
 } from '../../../src/lib/shared/compose-raw.ts';
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readlink, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
+import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
 import { stream } from './stream.ts';
 
 export { composeDangers };
@@ -159,25 +160,83 @@ export async function rawDangers(
 	return dangers;
 }
 
-/** The files of the resolved file whose values go into a container: links out of the project. */
-async function strayEnvFiles(config: unknown, dir: string): Promise<string[]> {
+/**
+ * Where a path leads once every link in it is followed. What is not there yet counts from its
+ * nearest folder that is: Docker makes a missing folder of a mount itself, as root, behind whatever
+ * link stands on the way. Null: a link that leads round in a circle.
+ */
+async function leadsTo(path: string, links = 40): Promise<string | null> {
+	const real = await realpath(path).catch(() => null);
+	if (real !== null) return real;
+	if (links === 0) return null;
+	const target = await readlink(path).catch(() => null);
+	if (target !== null) return leadsTo(resolveIn(dirname(path), target), links - 1);
+	const up = dirname(path);
+	if (up === path) return path;
+	const parent = await leadsTo(up, links);
+	return parent === null ? null : join(parent, basename(path));
+}
+
+/**
+ * The files and folders of the project the resolved file hands to a container or a build, and that
+ * are links out of it. `composeDangers` judges the paths by their text alone: a container that has
+ * the folder of its stack mounted could put a link to `/etc` in the place of another mount, and the
+ * next start gave it the folder of the server (audit 2026-12-26).
+ */
+export async function strayPaths(config: unknown, dir: string): Promise<string[]> {
 	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
 	const out: string[] = [];
-	const top = config as { services?: Record<string, unknown>; jobs?: Record<string, unknown> };
+	type Dict = Record<string, unknown>;
+	const dict = (v: unknown): Dict =>
+		typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Dict) : {};
+	const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
+	const top = dict(config);
+	/** `what` is said of a path of the server (no address, no named volume) that leaves the project. */
+	const look = async (what: string, path: unknown, base = root): Promise<void> => {
+		if (typeof path !== 'string' || /^[a-z][a-z0-9+.-]*:/i.test(path)) return;
+		const real = await leadsTo(resolveIn(base, path));
+		if (real === null || (real !== root && !real.startsWith(`${root}/`)))
+			out.push(`${what} is a link out of the project (${path})`);
+	};
 	for (const [name, raw] of [
-		...Object.entries(top.services ?? {}),
-		...Object.entries(top.jobs ?? {})
+		...Object.entries(dict(top.services)),
+		...Object.entries(dict(top.jobs))
 	]) {
-		const svc = (raw ?? {}) as Record<string, unknown>;
+		const svc = dict(raw);
+		for (const c of [svc, ...list(svc.pre_start).map(dict)])
+			for (const v of list(c.volumes).map(dict))
+				if (v.type === 'bind') await look(`${name}: bind mount`, v.source);
+		if (svc.build === undefined || svc.build === null) continue;
+		const build = typeof svc.build === 'string' ? { context: svc.build } : dict(svc.build);
+		const context = typeof build.context === 'string' ? build.context : '.';
+		await look(`${name}: build context`, context);
+		for (const more of Object.values(dict(build.additional_contexts)))
+			await look(`${name}: build context`, more);
+		await look(`${name}: dockerfile`, build.dockerfile, resolveIn(root, context));
+		for (const entry of [...list(build.cache_from), ...list(build.cache_to)]) {
+			if (typeof entry !== 'string' || !/(^|,)type=local(,|$)/.test(entry)) continue;
+			await look(`${name}: build cache`, /(?:^|,)(?:src|dest)=([^,]*)/.exec(entry)?.[1]);
+		}
+	}
+	for (const [name, raw] of Object.entries(dict(top.volumes))) {
+		const opts = dict(dict(raw).driver_opts);
+		const type = typeof opts.type === 'string' ? opts.type.toLowerCase() : '';
+		const o = typeof opts.o === 'string' ? opts.o : '';
+		if (type === 'none' || type === '' || /(^|,)r?bind(,|$)/.test(o))
+			await look(`volume ${name}`, opts.device);
+	}
+	for (const section of ['secrets', 'configs'])
+		for (const [name, raw] of Object.entries(dict(top[section])))
+			await look(`${section} ${name}: file`, dict(raw).file);
+	for (const [name, raw] of [
+		...Object.entries(dict(top.services)),
+		...Object.entries(dict(top.jobs))
+	]) {
+		const svc = dict(raw);
 		for (const key of ['env_file', 'label_file']) {
 			const v = svc[key];
-			for (const f of Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v]) {
-				const path = typeof f === 'string' ? f : (f as { path?: unknown } | null)?.path;
-				if (typeof path !== 'string') continue;
-				const real = await realpath(resolveIn(root, path)).catch(() => null);
-				if (real !== null && !real.startsWith(`${root}/`))
-					out.push(`${name}: ${key} is a link out of the project (${path})`);
-			}
+			for (const f of Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v])
+				await look(`${name}: ${key}`, typeof f === 'string' ? f : dict(f).path);
 		}
 	}
 	return out;
@@ -374,7 +433,7 @@ defineOp('docker.compose', async (params, ctx) => {
 	} catch {
 		throw new AgentError('bad_request', 'compose config is not JSON');
 	}
-	const dangers = [...composeDangers(parsed, dir), ...(await strayEnvFiles(parsed, dir))];
+	const dangers = [...composeDangers(parsed, dir), ...(await strayPaths(parsed, dir))];
 	if (dangers.length) refuse(dangers);
 	const bind = bindLoopback(parsed);
 	const named = bind.ports.map((p) => `${p.service} ${p.port}`).slice(0, 2000);
@@ -493,9 +552,7 @@ defineOp('docker.compose', async (params, ctx) => {
 			);
 			const wait = pullPause.ms[turn];
 			if (code === 0 || wait === undefined || !said.some((l) => PASSING.test(l))) break;
-			ctx.emit('log', {
-				line: `-- the registry did not serve it; tried again in ${wait / 1000} s`
-			});
+			ctx.emit('log', { line: pullAgain(wait) });
 			await sleep(wait, undefined, { signal: ctx.signal });
 		}
 	} else if (verb === 'up') code = await run(['up', '-d', '--remove-orphans']);
@@ -526,15 +583,6 @@ defineOp('docker.compose', async (params, ctx) => {
 	}
 	return { ok: true as const, output: '', ...left };
 });
-
-/**
- * What a registry or the line to it says of a trouble that passes. One such answer among the
- * hundreds of a pull ended the installation of an app (2026-12-25); what is there already is not
- * fetched again.
- */
-const PASSING =
-	/retry-after|toomanyrequests|too many requests|\b(429|500|502|503|504)\b|timeout|timed out|connection (reset|refused)|unexpected EOF|temporary failure|no route to host/i;
-export const pullPause = { ms: [3_000, 15_000] };
 
 /**
  * A step that brings or builds images has no time limit of its own: a big image on a slow line,

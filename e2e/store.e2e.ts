@@ -311,6 +311,56 @@ ownTest(
 	}
 );
 
+// audit 2026-12-26: a domain added after the installation never reached the app
+ownTest('an installed app gets its domain later', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	cleanUp();
+	const dialog = page.getByRole('dialog');
+	const job = page.getByTestId('job-dialog');
+	await page.goto('/store');
+	await page
+		.getByTestId('store-item')
+		.filter({ hasText: 'Grafana' })
+		.getByRole('button', { name: 'Kur…' })
+		.click();
+	await dialog.getByLabel('Yığın adı').fill('e2e-store-addr');
+	await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await page.goto('/store?tab=installed');
+	const installed = row(page, 'store-install-row', 'stack', 'e2e-store-addr');
+	await expect(installed).toContainText('Site yok');
+	await rowMenu(installed, 'Alan adı bağla…');
+	await dialog.getByLabel('Alan adı').fill('not a domain');
+	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
+	await expect(dialog).toContainText('Geçerli bir alan adı girin');
+	await dialog.getByLabel('Alan adı').fill('addr.store.e2e.test');
+	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
+	await expect(job).toContainText('https://addr.store.e2e.test');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(installed).toContainText('addr.store.e2e.test');
+	// the domain of the site changes: the row says that the app does not know
+	withDb((db) =>
+		db
+			.prepare(
+				`update site set domains = '["addr2.store.e2e.test"]' where domains like '%addr.store%'`
+			)
+			.run()
+	);
+	await page.reload();
+	await expect(installed).toContainText('Uygulama yeni adresi bilmiyor');
+	await noHorizontalOverflow(page);
+	await rowMenu(installed, 'Adresi uygulamaya yaz…');
+	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
+	await expect(job).toContainText('https://addr2.store.e2e.test');
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat' }).click();
+	await expect(installed).not.toContainText('Uygulama yeni adresi bilmiyor');
+	expect(auditActions().slice(-2)).toEqual(['store.address', 'store.address']);
+	cleanUp();
+});
+
 ownTest(
 	'writes an own template with a live preview, installs it and updates it to a new version',
 	async ({ own }, t) => {
