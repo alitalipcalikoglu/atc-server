@@ -29,10 +29,22 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 ## Root yetkisi isteyen yeni bir işlem
 
 1. `src/lib/shared/agent/ops/<konu>.ts` içine adını, `.strict()` parametre şemasını ve sonuç şemasını yazın.
-2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Bir kaynağı değiştiriyorsa kilidini orada bildirir (`lockResolvers`). Hatayı `AgentError` ile, sabit kodlardan biriyle verir.
-3. Panelde `agent.call(…)` ile çağırın. Aynı kaynakta başka iş sürebiliyorsa aşağıdaki tablodaki korumadan geçirin.
-4. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.
-5. Ajanın testi işlemi `callOp` ile çağırır, panelin testi `agent` yerine küçük bir taklit alır.
+2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Hatayı `AgentError` ile, sabit kodlardan biriyle verir.
+3. İşlemin nasıl çalışacağına aşağıdaki tabloyla karar verin; hiçbiri kendiliğinden sorulmaz.
+4. Panelde `agent.call(…)` ile çağırın. Aynı kaynakta başka iş sürebiliyorsa [Sıralar ve kilitler](#sıralar-ve-kilitler) tablosundaki korumadan geçirin.
+5. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.
+6. Ajanın testi işlemi `callOp` ile çağırır, panelin testi `agent` yerine küçük bir taklit alır.
+
+| İşlem… | Yazılacağı yer (`agent/src` içinde) |
+| --- | --- |
+| bir kapsayıcıyı, imajı, birimi, yığını, uygulamayı ya da hizmeti değiştiriyor | `resource-lock.ts`, `resourcesOf`: hangi kaynağı tuttuğu |
+| uzun süren bir okuma | `limiter.ts`, `HEAVY_OPS`: sırayla koşar |
+| eski bir ajanın bıraktığı işle çakışabilir | `limiter.ts`, `LEFTOVER_CONFLICTS`: o iş bitene kadar reddedilir |
+| çok bellek ya da işlemci harcıyor | `worker-process.ts`, `WORKER_OPS`: ayrı, sınırlı süreçte koşar; `memory-guard.ts`, `HUNGRY`: boş bellek yoksa başlamaz |
+| diski dolduruyor | `disk-guard.ts`, `GROWING`: yer bitmeden durdurulur |
+| kullanıcının verdiği yolu okuyor | `disk-alive.ts`, `USER_READS`: yanıt vermeyen diskte beklemez |
+
+Güvenlik duvarı, SSH, fail2ban ve uzak disk işlemlerinin ajanda kilidi yoktur; sırayı panel tutar.
 
 ## Yeni bir veritabanı motoru ya da bildirim kanalı
 

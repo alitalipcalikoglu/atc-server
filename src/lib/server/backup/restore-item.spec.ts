@@ -108,6 +108,7 @@ import {
 	storeTemplate,
 	task,
 	taskRun,
+	deployHook,
 	uptimeCheck,
 	uptimeSample,
 	vpnDevice,
@@ -177,6 +178,8 @@ const world = {
 	services: {} as Record<string, string>,
 	volumes: [] as string[],
 	failUp: 0,
+	/** Volumes made by hand, as they were asked for. */
+	made: [] as unknown[],
 	/** The stack the containers belong to. */
 	project: 'shop',
 	calls: [] as string[],
@@ -295,6 +298,13 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 			rmSync(real(dirname(volumeDir(name))), { recursive: true, force: true });
 			return {};
 		}
+		case 'docker.volume.create': {
+			const { name } = params as { name: string };
+			world.made.push(params);
+			world.volumes.push(name);
+			put(`${volumeDir(name)}/fresh`, '');
+			return { ok: true, name };
+		}
 		case 'docker.compose': {
 			const { verb, dir, file } = params as { verb: string; dir: string; file: string };
 			if (verb === 'config') return { ok: true, output: resolve(read(`${dir}/${file}`) ?? '') };
@@ -340,7 +350,8 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 		}
 		case 'restic.restore': {
 			const { target } = params as { target: string };
-			put(`${target}${volumeDir('shop_data')}/file`, 'volume of the backup');
+			for (const v of ['shop_data', 'shop_old'])
+				put(`${target}${volumeDir(v)}/file`, 'volume of the backup');
 			return {};
 		}
 		default:
@@ -352,9 +363,19 @@ const snap = (id: string, time: string, tags: string[], paths: string[] = [], ho
 	({ id, shortId: id, time, tags, hostname, paths, summary: null }) as ResticSnapshot;
 const snapshots = [
 	snap('files1', '2026-12-01T03:00:00Z', ['files']),
-	snap('stack1', '2026-12-01T03:05:00Z', ['docker', 'stack:shop'], [volumeDir('shop_data')]),
+	snap(
+		'stack1',
+		'2026-12-01T03:05:00Z',
+		['docker', 'stack:shop'],
+		[volumeDir('shop_data'), volumeDir('shop_old')]
+	),
 	snap('files2', '2026-12-02T03:00:00Z', ['files']),
-	snap('stack2', '2026-12-02T03:05:00Z', ['docker', 'stack:shop'], [volumeDir('shop_data')]),
+	snap(
+		'stack2',
+		'2026-12-02T03:05:00Z',
+		['docker', 'stack:shop'],
+		[volumeDir('shop_data'), volumeDir('shop_old')]
+	),
 	snap('foreign', '2026-12-01T03:06:00Z', ['db', 'db:x'], [], 'another')
 ];
 
@@ -433,6 +454,7 @@ beforeEach(() => {
 		services: {},
 		volumes: [],
 		inUse: [],
+		made: [],
 		failUp: 0,
 		project: 'shop',
 		calls: []
@@ -1205,6 +1227,27 @@ describe('an app', () => {
 		expect(db.select().from(deploy).all()).toMatchObject([{ commit: 'abc123' }]);
 	});
 
+	// quality review 2026-12-26: the table of what a backup covers said so, and nothing did it
+	it('comes back with its automatic deploy, and without it when the restore is taken back', async () => {
+		const hook = {
+			id: 'hook-1',
+			targetKind: 'app' as const,
+			targetId: 'shop',
+			secretEnc: encryptSecret('push-secret', OTHER_KEY),
+			githubHookId: 42,
+			createdAt: NOW
+		};
+		saved.insert(deployHook).values(hook).run();
+		const fails = { ...ok, app: () => Promise.reject(new Error('does not start')) };
+		await expect(place('app', 'shop', { runners: fails })).rejects.toThrow('does not start');
+		expect(db.select().from(deployHook).all()).toEqual([]);
+
+		await place('app', 'shop', { runners: ok });
+		const [row] = db.select().from(deployHook).all();
+		expect(row).toMatchObject({ id: 'hook-1', targetId: 'shop', githubHookId: null });
+		expect(decryptSecret(row.secretEnc, KEY)).toBe('push-secret');
+	});
+
 	it('is the old one again when the restored one does not start', async () => {
 		createApp(input('shop'), db);
 		db.update(app).set({ name: 'Current', currentRelease: '/srv/apps/shop/releases/9' }).run();
@@ -1605,6 +1648,34 @@ describe('a stack', () => {
 		expect(read(file())).toBe('compose of the backup');
 		expect(world.containers).toEqual(['shop-web-1']);
 		expect(db.select().from(stack).all()).toHaveLength(1);
+	});
+
+	// quality review 2026-12-26: Compose makes the volumes of the services it starts and no others.
+	// The data of any other was passed over, its last copy deleted, and the restore ended as done
+	it('brings back a volume no service of it uses, with the label of the stack', async () => {
+		current();
+		world.volumes.push('shop_old');
+		put(`${volumeDir('shop_old')}/file`, 'current old');
+		const names = ['shop_data', 'shop_old'];
+		const source = {
+			kind: 'stack',
+			name: 'shop',
+			volumes: names.map((name) => ({ name, path: volumeDir(name) })),
+			databases: []
+		};
+		setSetting('docker_sources_enc', encryptSecret(JSON.stringify([source]), OTHER_KEY), saved);
+		await place('docker', 'stack:shop');
+		for (const v of names) expect(read(`${volumeDir(v)}/file`)).toBe('volume of the backup');
+		expect(world.made).toEqual([{ name: 'shop_old', stack: 'shop' }]);
+	});
+
+	it('leaves a volume the backup does not know as it is', async () => {
+		current();
+		world.volumes.push('shop_new');
+		put(`${volumeDir('shop_new')}/file`, 'made after the backup');
+		const lines = await place('docker', 'stack:shop');
+		expect(read(`${volumeDir('shop_new')}/file`)).toBe('made after the backup');
+		expect(lines).toContain('-- volume shop_new is not in the backup: left as it is');
 	});
 
 	// a store app restored as a bare stack could no longer be updated from its template
@@ -2267,10 +2338,16 @@ describe('panel data', () => {
 		};
 		saved
 			.insert(uptimeCheck)
-			.values({ ...check, name: 'Shop (backup)', state: 'down' })
+			.values({ ...check, name: 'Shop (backup)', state: 'down', measuredAt: NOW, lastMs: 900 })
 			.run();
 		db.insert(uptimeCheck)
-			.values({ ...check, state: 'up', failures: 0 })
+			.values({
+				...check,
+				state: 'up',
+				failures: 0,
+				measuredAt: '2026-12-20T00:00:00.000Z',
+				lastMs: 12
+			})
 			.run();
 		db.insert(uptimeSample).values({ checkId: 'u1', at: NOW, ok: true, ms: 12 }).run();
 		const job = {
@@ -2296,7 +2373,10 @@ describe('panel data', () => {
 		await place('panel', 'tasks');
 		expect(db.select().from(uptimeCheck).get()).toMatchObject({
 			name: 'Shop (backup)',
-			state: 'up'
+			state: 'up',
+			// quality review 2026-12-26: from the backup, it made all measured since then a gap
+			measuredAt: '2026-12-20T00:00:00.000Z',
+			lastMs: 12
 		});
 		expect(db.select().from(uptimeSample).all()).toHaveLength(1);
 		expect(db.select().from(task).get()).toMatchObject({

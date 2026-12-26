@@ -717,6 +717,9 @@ const containersOf = async (d: Pick<Definition, 'kind' | 'name'>) =>
 	(await listContainers(true)).filter((c) =>
 		d.kind === 'stack' ? c.composeProject === d.name : c.name === d.name
 	);
+/** Makes a volume; one of a stack with its label, by which backups and clean-ups know it. */
+const makeVolume = (ctx: DockerCtx, name: string, stack?: string) =>
+	ctx.a.call('docker.volume.create', { name, ...(stack ? { stack } : {}) }, { timeoutMs: 60_000 });
 /** Volumes that belong to the definition on this server, by name. */
 async function volumesOf(
 	source: Pick<DockerSource, 'name'> & { volumes: readonly { name: string }[] }
@@ -929,7 +932,14 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	const work = `${dockerRoot}/atc-restore-${stamp}`;
 	// where each volume waits while the new one is made, named before anything moves: the panel's
 	// start finds every one of them, also when it ended in the middle of the moves
-	const aside = Object.fromEntries([...before.keys()].map((v) => [v, `${work}/before/${v}`]));
+	// Only what the backup brings is exchanged. A volume made after the backup has no other copy: it
+	// was set aside with the rest and then deleted, without a word
+	const brought = new Set(source.volumes.map((v) => v.name));
+	const exchanged = [...before].filter(([v]) => brought.has(v));
+	const aside = Object.fromEntries(exchanged.map(([v]) => [v, `${work}/before/${v}`]));
+	const labelled = (await listVolumes())
+		.filter((v) => before.has(v.name) && v.labels[COMPOSE_LABEL] === name)
+		.map((v) => v.name);
 	// the only copy of the old data: never deleted while a volume still waits in there
 	await undo.add('temporary files', {
 		op: 'remove',
@@ -1025,6 +1035,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		volumes: source.volumes.map((v) => v.name),
 		before: Object.fromEntries(before),
 		aside,
+		labelled,
 		old: old && (old.kind === 'stack' ? old : journalDefinition(old))
 	});
 	if (old) {
@@ -1032,7 +1043,9 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		await down(ctx, old);
 	}
 	await a.call('fs.mkdir', { path: `${work}/before`, mode: 0o700 });
-	for (const [v, path] of before) {
+	for (const v of before.keys())
+		if (!brought.has(v)) emit(`-- volume ${v} is not in the backup: left as it is`);
+	for (const [v, path] of exchanged) {
 		emit(`-- set aside volume ${v}`);
 		// from here on the data is there and nowhere else
 		await a.call('fs.rename', { from: path, to: aside[v], overwrite: false });
@@ -1048,8 +1061,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		for (const f of d.folders ?? [])
 			await freshFolder(ctx, f, dumps.some((x) => x.database === d) ? null : `${work}/files${f}`);
 	// made by hand, not by the compose file: it has to be there before the services are
-	for (const v of source.volumes)
-		if (v.external) await a.call('docker.volume.create', { name: v.name }, { timeoutMs: 60_000 });
+	for (const v of source.volumes) if (v.external) await makeVolume(ctx, v.name);
 	await undo.add(
 		'new containers',
 		next.kind === 'stack'
@@ -1058,12 +1070,22 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		() => down(ctx, next)
 	);
 	await createPinned(ctx, next, pins);
-	const made = await volumesOf(source);
+	// Compose makes the volumes of the services it starts and no others: the data of a service that
+	// is gone from the file, or waits behind a profile, was passed over and its last copy deleted
+	let made = await volumesOf(source);
+	for (const v of source.volumes) {
+		if (made.has(v.name)) continue;
+		emit(`-- volume ${v.name} is used by no service that starts: made by itself`);
+		await makeVolume(ctx, v.name, source.kind === 'stack' && !v.external ? name : undefined);
+	}
+	made = await volumesOf(source);
 	for (const v of source.volumes) {
 		const from = `${work}/files${v.path}`;
-		if (!made.has(v.name) || !(await exists(a, from))) continue;
+		if (!(await exists(a, from))) continue;
+		const at = made.get(v.name);
+		if (at === undefined) throw new Error(m.restore_error_no_data_of({ names: v.name }));
 		emit(`-- fill volume ${v.name}`);
-		await fillVolume(ctx, made.get(v.name)!, from);
+		await fillVolume(ctx, at, from);
 	}
 	for (const { database: d, file } of dumps) {
 		const own = (await containersOf(next)).find((c) =>
@@ -1112,7 +1134,7 @@ export async function putDockerBack(
 			await createOld(ctx, old);
 		const now = await volumesOf(source);
 		for (const [v, path] of waiting) {
-			if (!now.has(v)) await ctx.a.call('docker.volume.create', { name: v }, { timeoutMs: 60_000 });
+			if (!now.has(v)) await makeVolume(ctx, v, step.labelled?.includes(v) ? step.name : undefined);
 			await fillVolume(ctx, before.get(v)!, path);
 		}
 		if (old) await startOld(ctx, old);

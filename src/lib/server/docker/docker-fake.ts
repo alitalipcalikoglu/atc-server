@@ -10,7 +10,7 @@ import type {
 	ImageConfig,
 	ImageHit
 } from '#lib/server/docker/docker.js';
-import { imageInUse } from '#lib/docker.js';
+import { COMPOSE_LABEL, imageInUse } from '#lib/docker.js';
 import type { DockerContainer, OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { shortName } from '#lib/shared/image-ref.js';
@@ -559,7 +559,7 @@ const handlers: Handlers = {
 		images: FAKE_HITS.filter((i) => i.name.includes(term.toLowerCase()))
 	}),
 	'docker.volumes': () => ({ volumes: [...fakeState.volumes] }),
-	'docker.volume.create': ({ name }) => {
+	'docker.volume.create': ({ name, stack }) => {
 		// the engine takes a name that is there for the same volume and says so with a yes
 		if (!fakeState.volumes.some((v) => v.name === name))
 			fakeState.volumes.push({
@@ -567,7 +567,7 @@ const handlers: Handlers = {
 				driver: 'local',
 				mountpoint: `/var/lib/docker/volumes/${name}/_data`,
 				created: new Date().toISOString(),
-				labels: {},
+				labels: stack ? { [COMPOSE_LABEL]: stack } : {},
 				inUse: false
 			});
 		return { ...OK, name };

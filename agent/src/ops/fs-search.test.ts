@@ -4,11 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { SEARCH_WAIT_MAX, searchCollector, searchCommand, searchTurn } from './fs.ts';
+import { heavy, inLine, SEARCH_WAIT_MAX } from '../limiter.ts';
+import { searchCollector, searchCommand } from './fs.ts';
 import { execLines } from '../exec.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'search-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+/** A search in its line, as the server runs it. */
+const turn = <T>(signal: AbortSignal, work: () => Promise<T>) => inLine('fs.search', work, signal);
 
 /** What the op answers: the walk's records fed to the collector until it has enough. */
 const run = (dir: string, pattern: string, limit: number, most = 1000) => {
@@ -101,19 +105,21 @@ describe('fs.search', () => {
 		const release: (() => void)[] = [];
 		const hold = () => new Promise<void>((done) => release.push(done));
 		const free = new AbortController().signal;
-		const walking = [searchTurn(free, hold), searchTurn(free, hold)];
+		const walking = [turn(free, hold), turn(free, hold)];
 		const leaving = new AbortController();
-		const given = searchTurn(leaving.signal, () => Promise.resolve('ran'));
+		const given = turn(leaving.signal, () => Promise.resolve('ran'));
 		const waiting = Array.from({ length: SEARCH_WAIT_MAX - 1 }, () =>
-			searchTurn(free, () => Promise.resolve('ran'))
+			turn(free, () => Promise.resolve('ran'))
 		);
-		await expect(searchTurn(free, () => Promise.resolve('ran'))).rejects.toMatchObject({
+		await expect(turn(free, () => Promise.resolve('ran'))).rejects.toMatchObject({
 			code: 'busy'
 		});
+		// quality review 2026-12-26: the waiting ones each held a place of the heavy reads
+		expect(heavy.active).toBe(2);
 		leaving.abort();
 		await expect(given).rejects.toBeInstanceOf(AgentError);
 		// its place is free again
-		const late = searchTurn(free, () => Promise.resolve('ran'));
+		const late = turn(free, () => Promise.resolve('ran'));
 		for (const done of release) done();
 		await Promise.all(walking);
 		expect(await Promise.all([...waiting, late])).toEqual(Array(SEARCH_WAIT_MAX).fill('ran'));

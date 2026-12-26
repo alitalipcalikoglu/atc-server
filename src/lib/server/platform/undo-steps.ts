@@ -59,7 +59,7 @@ export const journalStep = z.discriminatedUnion('op', [
 	z.object({
 		...base,
 		op: z.literal('delete'),
-		table: z.enum(['stack', 'storeInstall', 'storeTemplate']),
+		table: z.enum(['stack', 'storeInstall', 'storeTemplate', 'deployHook']),
 		key: z.string()
 	}),
 	/** A database's container made again from its record (after the record is the old one). */
@@ -112,6 +112,8 @@ export const journalStep = z.discriminatedUnion('op', [
 		volumes: z.array(z.string()),
 		before: z.record(z.string(), z.string()),
 		aside: z.record(z.string(), z.string()),
+		/** The ones that carried the label of the stack, made again with it (since 1.68.14). */
+		labelled: z.array(z.string()).optional(),
 		old: z
 			.discriminatedUnion('kind', [
 				z.object({

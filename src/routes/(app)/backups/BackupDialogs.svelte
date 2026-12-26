@@ -50,7 +50,11 @@
 		() => (active = null)
 	);
 	const jobOf = (d: Record<string, unknown>): string => String(d.jobId);
+	/** Each kind of repair is chosen anew: one of them gives the snapshots new ids. */
 	let repairWhat = $state('index');
+	$effect(() => {
+		if (active?.kind === 'repair') repairWhat = 'index';
+	});
 
 	// which repositories a backup or check runs on: the one whose menu was used, else the scheduled ones
 	let targets = $state<string[]>([]);

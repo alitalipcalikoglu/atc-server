@@ -25,7 +25,7 @@ import {
 	type SiteRules
 } from '#lib/server/sites/site-rules.js';
 import { listApps } from '#lib/server/apps/apps.js';
-import { applyCaddy, getSite, parseDomains } from '#lib/server/sites/sites.js';
+import { applyCaddy, caddyAfterUndo, getSite, parseDomains } from '#lib/server/sites/sites.js';
 import { hashSitePassword } from '#lib/server/sites/site-password.js';
 import { CANONICAL_CHOICES } from '#lib/site-rules.js';
 import { EMPTY_RULES } from '#lib/server/caddy/config.js';
@@ -108,6 +108,7 @@ async function applyNow(
 	} catch (err) {
 		// only what this save wrote is taken back, never what somebody wrote after it
 		if (getSite(row.id)?.rules === written) saveSiteRules(row.id, before);
+		caddyAfterUndo(err);
 		const error = errMessage(err);
 		audit(actor, `sites.rules.${kind}.failed`, row.id, { error }, event.getClientAddress());
 		return { kind, ok: false, error: m.sites_error_caddy({ error }) };
@@ -137,6 +138,7 @@ export function siteRulesActions() {
 			} catch (err) {
 				// as it was: still closed, and still there to be looked at
 				putRulesBack(row.id, kept);
+				caddyAfterUndo(err);
 				const error = errMessage(err);
 				audit(actor, 'sites.rules.reset.failed', row.id, { error }, event.getClientAddress());
 				return { kind: 'reset', ok: false, error: m.sites_error_caddy({ error }) };

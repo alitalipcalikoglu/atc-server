@@ -3,6 +3,7 @@ import { matchesQuery } from '#lib/filter.js';
 // Pure helpers for the Security page: finding metadata, input validation shared by the forms and
 // the actions, the sudo/lockout guards and the dialog states.
 import type { Tone } from '#lib/components/app/tone.js';
+import { isIpv4 } from '#lib/shared/vpn-net.js';
 import type { Reach } from '#lib/shared/firewall.js';
 import type { UndoDone, UndoWaiting } from '#lib/shared/undo.js';
 
@@ -74,10 +75,6 @@ export function validPortSpec(spec: string): boolean {
 	});
 }
 
-const IPV4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
-export function isIpv4(value: string): boolean {
-	return IPV4.test(value);
-}
 export function isIpv6(value: string): boolean {
 	if (!/^[0-9a-fA-F:.]+$/.test(value) || !value.includes(':')) return false;
 	const halves = value.split('::');

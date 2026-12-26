@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.14] - 2026-12-26
+
+### Güvenlik
+
+- **Site ayarı kaydedilemediğinde.** Web sunucusunun yanıtı kaybolursa sayfa eski ayarı gösteriyor, sunucu yenisiyle çalışabiliyordu: parolalı görünen bir site açık kalabilirdi. Eski ayar artık yeniden yüklenir. Güncelleyin.
+- **Mağazaya Compose dosyası aktarma.** Liste öğeleri anahtarla aynı hizada yazılmış dosyalarda portlar görülmüyor, uygulamanın portu dışarıya açık kalıyordu. Güncelleyin.
+
+### Düzeltilenler
+
+- **Yığını geri yükleme.** Hiçbir hizmetin kullanmadığı birim (kaldırılmış ya da kapalı bir hizmetinki) atlanıyor, sunucudaki kopyası da siliniyordu. Artık yedekten geri gelir. Yedekte olmayan birime dokunulmaz.
+- **Otomatik dağıtım** uygulamayla ve siteyle birlikte yedekten döner.
+- **Hazırlanırken iptal edilen yedek işi** artık başlamaz. Sırasını beklerken iptal edilen öbür işlemler de başlamaz.
+- **Uzak diskin ayarı kaydedilemezse** yüklenmeyi bekleyen dosyalar silinmez.
+- **Dosya silme ve taşıma**, yolun üzerindeki bağlantıları izler: bağlantının arkasındaki bağlı disk ve korunan klasör silinmez. Birkaç dosyadan biri silinemiyorsa hiçbiri silinmez.
+- **SSH ve fail2ban ayarları** denetimleri yarıda kalırsa geri alınır; denenmemiş ayar diskte kalmaz.
+- **Dosya aramaları** beklerken öbür listeleri bekletmez.
+- **Erişim denetimlerini geri yükleme** geçmişte sahte bir ölçülmemiş aralık oluşturmaz.
+- **Çökme bildirimi** kapatılıp açılınca, kapalıyken olan yeniden başlatmalar için uyarı gelmez.
+- **Depo onarımı** penceresi her açılışta ilk seçenekle gelir.
+- **Güvenlik duvarı** `10.0.0.01` gibi başında sıfır olan adresi kabul etmez.
+
+### Değişenler
+
+- **Geliştirme belgesi** bir işlemin kilidinin ve sınırlarının nerede yazıldığını doğru anlatır.
+
 ## [1.68.13] - 2026-12-26
 
 ### Değişenler

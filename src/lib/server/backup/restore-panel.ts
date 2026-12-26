@@ -329,7 +329,20 @@ export async function restorePanelPart(ctx: RestoreContext, part: PanelPart): Pr
 					})
 					.onConflictDoUpdate({
 						target: uptimeCheck.id,
-						set: without(row, 'state', 'failures', 'since')
+						// what the check found here stays: the time of the last measurement from the backup
+						// made everything measured since then a stretch without data
+						set: without(
+							row,
+							'state',
+							'failures',
+							'since',
+							'lastAt',
+							'lastStatus',
+							'lastMs',
+							'lastError',
+							'measuredAt',
+							'delayMs'
+						)
 					})
 					.run();
 			}

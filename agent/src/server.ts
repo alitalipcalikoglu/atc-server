@@ -205,6 +205,9 @@ export async function handleLine(
 		guard = await guardDisk(op, p.data as never, () => ac.abort(), {
 			docker: async () => [await dockerRoot(), '/var/lib/containerd']
 		});
+		// the wait for the resources and the guards take seconds: what was told to stop meanwhile was
+		// begun all the same, and an op that writes a file by itself does not look at the signal
+		if (ac.signal.aborted) throw new AgentError('cancelled', 'cancelled before it began');
 		const follower = isFollower(op);
 		const ctx = {
 			id,

@@ -4,6 +4,8 @@ const state = vi.hoisted(() => ({
 	rules: null as string | null,
 	caddy: (): Promise<string[]> => Promise.resolve([]),
 	applied: 0,
+	/** Loads asked for after a change was taken back. */
+	again: 0,
 	audits: [] as string[]
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
@@ -18,7 +20,8 @@ vi.mock('#lib/server/sites/sites.js', () => ({
 	applyCaddy: () => {
 		state.applied++;
 		return state.caddy();
-	}
+	},
+	caddyAfterUndo: () => void state.again++
 }));
 vi.mock('#lib/server/sites/site-rules.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/sites/site-rules.js')>()),
@@ -51,6 +54,7 @@ beforeEach(() => {
 	state.rules = DAMAGED;
 	state.caddy = () => Promise.resolve([]);
 	state.applied = 0;
+	state.again = 0;
 	state.audits = [];
 });
 

@@ -20,7 +20,8 @@ import {
 	json,
 	api,
 	type RawContainer,
-	withTimeout
+	withTimeout,
+	COMPOSE_LABEL
 } from './docker-engine.ts';
 import { LINE_PARSED, Lines } from '../lines.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
@@ -185,9 +186,18 @@ defineOp('docker.volume.remove', async ({ name }) => {
 	return { ok: true as const };
 });
 
-defineOp('docker.volume.create', async ({ name }) => {
+defineOp('docker.volume.create', async ({ name, stack }) => {
+	const Labels = stack && {
+		[COMPOSE_LABEL]: stack,
+		'com.docker.compose.volume': name.startsWith(`${stack}_`) ? name.slice(stack.length + 1) : name
+	};
 	const r = json<{ Name: string }>(
-		await api('POST', '/volumes/create', { Name: name, Driver: 'local' }, 60_000)
+		await api(
+			'POST',
+			'/volumes/create',
+			{ Name: name, Driver: 'local', ...(Labels ? { Labels } : {}) },
+			60_000
+		)
 	);
 	return { ok: true as const, name: r.Name };
 });

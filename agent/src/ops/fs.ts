@@ -474,11 +474,9 @@ defineOp('fs.sync', async ({ paths }) => {
 });
 
 defineOp('fs.rename', async ({ from, to, overwrite }) => {
-	for (const p of [from, to])
-		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
+	if (isProtected(await entryAt(to))) throw new AgentError('forbidden', `${to}: protected path`);
 	// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks
-	const [mounted] = mountsWithin(await mountPoints(), resolve(from));
-	if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
+	await assertMayGo(from);
 	await (overwrite ? rename(from, to) : placeNew(from, to)).catch((e) => {
 		throw e instanceof AgentError ? e : fsError(e, from);
 	});
@@ -516,14 +514,30 @@ export function isProtected(path: string): boolean {
 	);
 }
 
+/**
+ * Where an entry really is: the links on the way to it followed, its own name kept, since what is
+ * renamed or deleted is the link itself. By the path as written, `/srv/media/remote` with
+ * `/srv/media` leading to `/mnt` named no mounted disk, and a delete went on to empty it.
+ */
+const entryAt = async (path: string): Promise<string> => {
+	const p = resolve(path);
+	return join(await realPathOf(dirname(p)), basename(p));
+};
+
+/** Throws for an entry that may be neither deleted nor moved away, wherever its path leads. */
+export async function assertMayGo(path: string): Promise<void> {
+	const real = await entryAt(path);
+	if (isProtected(path) || isProtected(real))
+		throw new AgentError('forbidden', `${path}: protected path`);
+	const [mounted] = mountsWithin(await mountPoints(), real);
+	if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
+}
+
 defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
 	let deleted = 0;
-	const points = await mountPoints();
+	// all of them before the first one goes: a refusal of the third had deleted two already
+	for (const p of paths) await assertMayGo(p);
 	for (const p of paths) {
-		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
-		// a recursive delete walks into mounted disks and would empty a remote one
-		const [mounted] = mountsWithin(points, resolve(p));
-		if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
 		const st = await lstat(p).catch((e) => {
 			throw fsError(e, p);
 		});
@@ -950,10 +964,6 @@ export const searchCommand = (root: string, pattern: string) => ({
 /** Entries one search looks at, at most: about a well-filled server's system and sites. */
 export const SEARCH_SCAN_MAX = 250_000;
 const SEARCH_TIMEOUT_MS = 120_000;
-/** Searches walking the disk at once; more wait for their turn. */
-const SEARCHES_AT_ONCE = 2;
-/** Searches waiting for their turn, at most; one more is told the server is busy. */
-export const SEARCH_WAIT_MAX = 8;
 const SEARCH_TYPES: Record<string, 'file' | 'dir' | 'symlink'> = {
 	f: 'file',
 	d: 'dir',
@@ -985,62 +995,25 @@ export function searchCollector(root: string, limit: number, most = SEARCH_SCAN_
 	};
 }
 
-let searching = 0;
-const searchQueue: (() => void)[] = [];
-/**
- * Runs a search when fewer than SEARCHES_AT_ONCE walk the disk. At most SEARCH_WAIT_MAX wait; one
- * whose caller gives up while it waits leaves the queue.
- */
-export async function searchTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-	if (searching >= SEARCHES_AT_ONCE) {
-		if (searchQueue.length >= SEARCH_WAIT_MAX)
-			throw new AgentError('busy', 'too many file searches are waiting');
-		signal.throwIfAborted();
-		await new Promise<void>((go, no) => {
-			const turn = () => {
-				signal.removeEventListener('abort', leave);
-				go();
-			};
-			const leave = () => {
-				const i = searchQueue.indexOf(turn);
-				if (i >= 0) searchQueue.splice(i, 1);
-				no(new AgentError('cancelled', 'the search was given up while it waited'));
-			};
-			searchQueue.push(turn);
-			signal.addEventListener('abort', leave, { once: true });
-		});
-	} else searching++;
-	try {
-		return await work();
-	} finally {
-		// the turn goes straight to the next one waiting: the count stays
-		const next = searchQueue.shift();
-		if (next) next();
-		else searching--;
-	}
-}
-
-defineOp('fs.search', ({ path, query, limit }, ctx) =>
-	searchTurn(ctx.signal, async () => {
-		const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
-		const found = searchCollector(path, limit);
-		const { cmd, args } = searchCommand(path, pattern);
-		const started = Date.now();
-		// review: find's complaints (a folder it may not read) went in with the records and came out
-		// as matches; they are counted apart, with an exit code that says the walk did not end well
-		let complaints = 0;
-		const code = await execLines(cmd, args, {
-			timeoutMs: SEARCH_TIMEOUT_MS,
-			signal: ctx.signal,
-			worker: {},
-			separator: '\0',
-			onLine: (record) => found.take(record),
-			onError: () => void complaints++
-		});
-		ctx.signal.throwIfAborted();
-		if (Date.now() - started >= SEARCH_TIMEOUT_MS) found.cut();
-		const result = found.result();
-		// a walk ended here (enough found, out of time) has an exit code of its own
-		return { ...result, incomplete: complaints > 0 || (code !== 0 && !result.truncated) };
-	})
-);
+defineOp('fs.search', async ({ path, query, limit }, ctx) => {
+	const pattern = `*${query.replace(/[*?[\]\\]/g, '\\$&')}*`;
+	const found = searchCollector(path, limit);
+	const { cmd, args } = searchCommand(path, pattern);
+	const started = Date.now();
+	// review: find's complaints (a folder it may not read) went in with the records and came out
+	// as matches; they are counted apart, with an exit code that says the walk did not end well
+	let complaints = 0;
+	const code = await execLines(cmd, args, {
+		timeoutMs: SEARCH_TIMEOUT_MS,
+		signal: ctx.signal,
+		worker: {},
+		separator: '\0',
+		onLine: (record) => found.take(record),
+		onError: () => void complaints++
+	});
+	ctx.signal.throwIfAborted();
+	if (Date.now() - started >= SEARCH_TIMEOUT_MS) found.cut();
+	const result = found.result();
+	// a walk ended here (enough found, out of time) has an exit code of its own
+	return { ...result, incomplete: complaints > 0 || (code !== 0 && !result.truncated) };
+});

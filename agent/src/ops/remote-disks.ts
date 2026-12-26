@@ -817,17 +817,22 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		await restartAndWait(name);
 	} catch (e) {
 		const failed = await cleanup(async () => {
-			if (backup && oldUnit !== null) {
-				await systemctl(['stop', unitName(name)]);
-				await rm(dir, { recursive: true, force: true });
-				await cp(backup, dir, { recursive: true });
-				await chmod(dir, 0o700);
-				await writeFile(unit, oldUnit, { mode: 0o644 });
-				await systemctlDo(['daemon-reload']);
-				await systemctl(['reset-failed', unitName(name)]);
-				await systemctl(['restart', '--no-block', unitName(name)]);
-				ctx.emit('log', { line: 'the previous settings are back in use' });
-			} else await teardown(name);
+			if (!backup) return teardown(name);
+			// a known disk always gets its settings back, also one whose unit file is missing: the
+			// teardown it got then deleted its cache too, with the files that wait for their upload
+			await systemctl(['stop', unitName(name)]);
+			await rm(dir, { recursive: true, force: true });
+			await cp(backup, dir, { recursive: true });
+			await chmod(dir, 0o700);
+			if (oldUnit === null) {
+				await systemctl(['disable', unitName(name)]);
+				await rm(unit, { force: true });
+			} else await writeFile(unit, oldUnit, { mode: 0o644 });
+			await systemctlDo(['daemon-reload']);
+			await systemctl(['reset-failed', unitName(name)]);
+			if (oldUnit === null) return;
+			await systemctl(['restart', '--no-block', unitName(name)]);
+			ctx.emit('log', { line: 'the previous settings are back in use' });
 		}).then(
 			() => null,
 			(err: unknown) => ({ err })
@@ -835,7 +840,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		if (failed === null) throw e;
 		// The copy of the settings of before is the only one left: it stays where it is, named in
 		// the error, instead of going with the `finally` below (audit 2026-12-23).
-		const kept = backup && oldUnit !== null ? backup : null;
+		const kept = backup;
 		backupKept = kept !== null;
 		throw notUndone(e, [
 			{

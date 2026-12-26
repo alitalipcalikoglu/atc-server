@@ -142,6 +142,17 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	const repaired = page.getByRole('dialog').filter({ hasText: 'Depo onarımı' });
 	await expect(repaired).toContainText('check the repository again');
 	await repaired.getByRole('button', { name: 'Kapat' }).first().click();
+	// quality review 2026-12-26: the kind chosen last time was still chosen in the next window, also
+	// the one that gives every snapshot a new id
+	await repoMenu(page, 'srv', 'Depoyu onar…');
+	await repair.getByLabel('Yapılacak işlem').click();
+	await page.getByRole('option').nth(2).click();
+	await expect(repair.getByLabel('Yapılacak işlem')).not.toContainText('Dizini yeniden oluştur');
+	await page.keyboard.press('Escape');
+	await expect(repair).toBeHidden();
+	await repoMenu(page, 'srv', 'Depoyu onar…');
+	await expect(repair.getByLabel('Yapılacak işlem')).toContainText('Dizini yeniden oluştur');
+	await page.keyboard.press('Escape');
 
 	await repoMenu(page, 'srv', 'Bağlantıyı kaldır…');
 	const remove = page.getByRole('alertdialog');

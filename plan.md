@@ -461,3 +461,16 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 127 | Yapı: birbirini yükleyen modüller, iki kez yazılmış kurallar, denetlenmeyen test taklitleri | Panelde ve ajanda içe aktarma döngüsü kalmaz, `dup-check` yenisini reddeder; taklitlerin yanıtları ajanın tablosuna uyar; CI ve WebKit yeşildir. |
 | 128 | Testler ve devralma: adıyla sınanmayan modüller, telefonda davranış, yarıda kesilen geçiş, bağımlılık takibi, geliştirme belgesi | Projeye yeni gelen biri kuralları depoda bulur; belge testle denetlenir; CI ve WebKit yeşildir. |
 | 129 | Yapı: konu klasörleri, veritabanı motorlarının sürücüleri, aşamalara ayrılan dağıtım, bildirim kanallarının tek tanımı | Davranış değişmez: bütün birim testleri ve ilgili uçtan uca testler aynı beklentilerle geçer; eksik motor ya da kanal yanıtı derlemede hata verir; CI ve WebKit yeşildir. |
+
+## Faz 130–137 (2026-12-26, ikinci kalite incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 130 | Yüksek ve orta önemdeki hatalar: geri yüklemede atlanan birim, iptal edilip yine de başlayan iş, yarıda kalan ayar denemesi, bağlantının arkasındaki disk | Her biri gerileme testiyle düzelir; CI ve WebKit yeşildir. |
+| 131 | Düşük önemdeki hatalar | Her biri doğrulanır; doğru olan testiyle düzelir, yanlış olan gerekçesiyle yazılır. |
+| 132 | Sunucu ve ajanın uzun dosyaları, işlem tablolarının türü, tek süreç yöneticisi, dosya boyu kuralı | Davranış değişmez; lint 500 satırı aşan dosyada gerekçe ister. |
+| 133 | Arayüz: pencere başına bileşen, tipli istekler, rotalardaki iş kuralları | Uçtan uca testler aynı beklentilerle geçer. |
+| 134 | Testler: ortak kurulum, uzun test dosyaları, taklitlerin sözleşmesi | Aynı testler, daha kısa dosyalar; taklitler gerçeğiyle aynı adımlardan geçer. |
+| 135 | Test taklidinin ajan sınırına çekilmesi | Ürün kodunda taklit dalı kalmaz ya da kalanın gerekçesi yazılıdır. |
+| 136 | Kalan tekrarlar, belgeler, betikler | İncelemede açık madde kalmaz. |
+| 137 | İstendiğinde çalışan arayüz turu: menüler, sayfalar, sekmeler, pencereler; süreler ve API çağrıları | Tek komutla koşar, rapor yazar; CI'a ve sürüm denetimine girmez. |

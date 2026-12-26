@@ -145,9 +145,16 @@ Ayrıntı `plan.md` satırlarında; sıra kullanıcı kararıdır. Her faz: hede
 | 127 | Kalite incelemesi, dokuzuncu küme: içe aktarma döngüleri, tek yazılan kurallar, test taklitleri | bitti (2026-12-26, 1.68.11) |
 | 128 | Kalite incelemesi, onuncu küme: adıyla sınanan modüller, telefonda bildirim ve VPN, yarıda kesilen geçiş, geliştirme belgesi | bitti (2026-12-26, 1.68.12) |
 | 129 | Kalite incelemesi, son küme: konu klasörleri, motor sürücüleri, dağıtımın aşamaları, kanal tanımı | bitti (2026-12-26, 1.68.13) |
+| 130 | İkinci kalite incelemesi, ilk küme: yüksek ve orta önemdeki hatalar | bitti (2026-12-26, 1.68.14) |
 
 ## Karar kaydı
 
+- 2026-12-26 — İkinci kalite incelemesi, ilk küme (Faz 130, 1.68.14):
+  1. The user approved phases 130–136 and added 137: a tour of the whole interface on demand, with timings and API calls, never part of CI or a release.
+  2. A restore exchanges only the volumes the backup brings. One Compose does not make is made by the panel with the label of the stack; one the backup does not know is left as it is.
+  3. Whoever takes a record back after a failed load calls `caddyAfterUndo`: only a refusal says that Caddy still runs on the old config.
+  4. Refusals for a path judge where it leads (`assertMayGo`), and all paths of a delete are judged before the first one goes.
+  5. An automatic deploy comes back with its address and secret, not as the panel's own webhook: that one went with the delete.
 - 2026-12-26 — Kalite incelemesi, son küme (Faz 129, 1.68.13):
   1. `src/lib/server` has one folder per topic; only config, crypto, log, settings and the stand-in switch stay at its root. The move was done by a script, contents unchanged except import paths.
   2. Engine knowledge lives in `databases/engines/*`, one file per engine behind `DatabaseEngine`, looked up in a typed record. No `else` branch means "it is redis" any more.

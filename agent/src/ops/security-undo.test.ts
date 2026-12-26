@@ -13,7 +13,9 @@ const host = vi.hoisted(() => ({
 	restartFails: false,
 	opened: [] as number[],
 	/** What `fail2ban-client -t` and `reload` say, and what was asked of it. */
-	jail: { refuses: '', reloadFails: false, asked: [] as string[] },
+	jail: { refuses: '', reloadFails: false, testEnds: false, asked: [] as string[] },
+	/** `sshd -t` ends without an answer (out of time, cancelled). */
+	sshdTestEnds: false,
 	firewall: {
 		active: true,
 		rules: [] as {
@@ -46,6 +48,7 @@ vi.mock('../exec.ts', async (actual) => {
 			}
 			if (cmd !== 'fail2ban-client') return real.exec(cmd, args, opts);
 			host.jail.asked.push(args.join(' '));
+			if (args[0] === '-t' && host.jail.testEnds) return Promise.reject(new Error('timed out'));
 			if (args[0] === '-t') return host.jail.refuses ? said(255, host.jail.refuses) : said(0);
 			if (args[0] === 'reload' && host.jail.reloadFails)
 				return Promise.reject(new Error('reload failed'));
@@ -97,7 +100,9 @@ vi.mock('../os/sshd.ts', () => {
 	};
 	return {
 		sshd: (args: string[]) =>
-			Promise.resolve({ code: 0, stderr: '', stdout: args[0] === '-T' ? sshdT() : '' }),
+			args[0] === '-t' && host.sshdTestEnds
+				? Promise.reject(new Error('timed out'))
+				: Promise.resolve({ code: 0, stderr: '', stdout: args[0] === '-T' ? sshdT() : '' }),
 		restartSsh,
 		restartSshOrGoBack: async (portChanged: boolean, restore: () => Promise<void>) => {
 			try {
@@ -202,8 +207,8 @@ beforeEach(async () => {
 		join(host.root, 'home/admin/.ssh/authorized_keys'),
 		readFileSync(join(host.root, 'key.pub'))
 	);
-	Object.assign(host, { restarts: [], restartFails: false, opened: [] });
-	host.jail = { refuses: '', reloadFails: false, asked: [] };
+	Object.assign(host, { restarts: [], restartFails: false, opened: [], sshdTestEnds: false });
+	host.jail = { refuses: '', reloadFails: false, testEnds: false, asked: [] };
 	host.firewall = {
 		active: true,
 		rules: [],
@@ -219,6 +224,16 @@ const dropin = () => {
 };
 
 describe('SSH settings on trial', () => {
+	// quality review 2026-12-26: only a refusal took the file back. A check that ran out of time left
+	// settings nobody had tried on disk, and the next start of SSH would have used them
+	it('leave no file behind when their check ends without an answer', async () => {
+		host.sshdTestEnds = true;
+		await expect(callOp('ssh.config.set', { port: 2222 })).rejects.toThrow('timed out');
+		expect(dropin()).toBeNull();
+		expect(host.restarts).toEqual([]);
+		expect((await callOp('ssh.config', {})).undo).toBeUndefined();
+	});
+
 	it('come back as they were when the new port is not kept', async () => {
 		const set = await callOp('ssh.config.set', { port: 2222 });
 		expect(set.port).toBe(2222);
@@ -395,5 +410,11 @@ describe('fail2ban settings that are refused', () => {
 			'fail2ban.service failed'
 		);
 		expect(jail()).toBe(kept);
+	});
+
+	it('leave no file behind when their check ends without an answer', async () => {
+		host.jail.testEnds = true;
+		await expect(callOp('fail2ban.config.set', settings)).rejects.toThrow('timed out');
+		expect(jail()).toBeNull();
 	});
 });

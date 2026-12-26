@@ -29,7 +29,8 @@ vi.mock('#lib/server/sites/sites.js', async (importActual) => ({
 		state.applied++;
 		return state.refuse ? Promise.reject(new Error('caddy is away')) : Promise.resolve([]);
 	},
-	caddyLater: () => void state.later++
+	caddyLater: () => void state.later++,
+	caddyAfterUndo: () => void state.later++
 }));
 vi.mock('#lib/server/sites/certs.js', async (importActual) => ({
 	...(await importActual<typeof import('./certs.js')>()),
@@ -84,6 +85,18 @@ it('follows the certificate when the form switches HTTPS on, and only then', asy
 	});
 	expect(state.followed).toEqual(['shop']);
 	expect(getSite('shop')?.tls).toBe('auto');
+});
+
+// quality review 2026-12-26: a load that failed after Caddy had taken it left the new site in force
+// while the list showed the one of before
+it('loads what was put back when a save did not reach Caddy for sure', async () => {
+	expect(await createSiteAction(post(form))).toMatchObject({ ok: true });
+	state.refuse = true;
+	expect(
+		await updateSiteAction(post({ ...form, id: 'shop', domains: 'b.test' }))
+	).not.toMatchObject({ ok: true });
+	expect(getSite('shop')?.domains).toBe('["shop.test"]');
+	expect(state.later).toBe(1);
 });
 
 it('loads Caddy after the DNS provider goes, and goes on trying when Caddy is away', async () => {

@@ -944,6 +944,16 @@ export function caddyLater(
 }
 
 /**
+ * After a change was taken back because its load failed. Only a refusal says that Caddy runs on
+ * with the old config: an answer that was lost, or a load that took longer than the panel waits,
+ * may have put the change in force. A site then stood open while its page showed a password, or
+ * was gone while the list showed it. The records of before are loaded once more.
+ */
+export function caddyAfterUndo(err: unknown, apply?: () => Promise<unknown>): void {
+	if (!isRefusal(err)) caddyLater(err, apply);
+}
+
+/**
  * The VPN from the database when the panel starts: after a full restore or on a new server its
  * files are not there yet. Unchanged, the agent only syncs the devices and the link stays up.
  */

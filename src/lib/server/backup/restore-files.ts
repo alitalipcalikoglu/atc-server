@@ -22,7 +22,8 @@ import type { Archive } from '#lib/server/backup/archive.js';
 import { SET_ASIDE, type AgentLike } from '#lib/server/backup/backups.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { app, deploy, site } from '#lib/server/db/schema.js';
+import { app, deploy, deployHook, site } from '#lib/server/db/schema.js';
+import { getHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
 import { getGitAccount } from '#lib/server/git/git-accounts.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { bringFolder, exists, type RestoreContext } from '#lib/server/backup/restore-context.js';
@@ -160,6 +161,24 @@ export async function putRow<T extends { id: string }>(
 	if (current) write.update(next);
 	else write.insert(next);
 }
+/**
+ * The automatic deploy of an app or a site comes back with it: the same address and secret, so a
+ * webhook still set in the repository works on. The one the panel had added went when the item was
+ * deleted, so it is no longer known as the panel's. An address that is there is left alone.
+ */
+async function putHook(ctx: RestoreContext, kind: Target, id: string): Promise<void> {
+	const { archive, db, undo, emit } = ctx;
+	const saved = getHookFor(kind, id, archive.db);
+	if (!saved || getHookFor(kind, id, db) || getHook(saved.id, db)) return;
+	db.transaction((tx) => {
+		tx.insert(deployHook)
+			.values({ ...saved, secretEnc: archive.secret(saved.secretEnc), githubHookId: null })
+			.run();
+		undo.write('record', { op: 'delete', table: 'deployHook', key: saved.id });
+	});
+	await undo.saved();
+	emit(`-- ${m.restore_note_push_deploy()}`);
+}
 const siteTable = (db: Db) => ({
 	table: 'site' as const,
 	insert: (row: SiteRow) => void db.insert(site).values(row).run(),
@@ -227,6 +246,7 @@ export async function restoreSite(ctx: RestoreContext, id: string): Promise<void
 	}
 	emit('-- record');
 	await putRow(undo, 'record', siteTable(db), getSite(id, db), row);
+	await putHook(ctx, 'site', id);
 	await replaceDeploys(
 		ctx,
 		'site',
@@ -380,6 +400,7 @@ async function putApp(
 		current ? inAppTurn(id, () => removeProcesses(id, a)) : destroyApp(row, db, a)
 	);
 	await putRow(undo, 'record', appTable(db), current, row);
+	await putHook(ctx, 'app', id);
 	const live = hasRelease ? liveDeploy('app', id, release, archive.db) : [];
 	await replaceDeploys(ctx, 'app', id, live);
 	await provisionApp(row, a);

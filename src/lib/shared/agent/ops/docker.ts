@@ -220,7 +220,13 @@ export const dockerOps = {
 		result: z.object({ ok: z.literal(true) })
 	},
 	'docker.volume.create': {
-		params: z.object({ name: dockerName }).strict(),
+		params: z
+			.object({
+				name: dockerName,
+				/** The stack it belongs to: labelled as Compose does, or its next backup misses it. */
+				stack: dockerName.optional()
+			})
+			.strict(),
 		result: z.object({ ok: z.literal(true), name: z.string() })
 	},
 	'docker.networks': {

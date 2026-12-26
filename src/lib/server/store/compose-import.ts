@@ -39,10 +39,18 @@ const toLines = (yaml: string): Line[] =>
 			};
 		});
 
-/** Index of the line ending the block that starts at `from` (lines deeper than `indent`). */
+const ITEM = /^\s*-(\s|$)/;
+/**
+ * Index of the line ending the block that starts at `from` (lines deeper than `indent`). The items
+ * of a list may stand in the column of their key (`ports:` above `- "80:80"`): YAML reads them as
+ * its list, and most files are written so.
+ */
 function blockEnd(lines: Line[], from: number, indent: number): number {
+	const opens = keyOf(lines[from]) !== null && valueOf(lines[from]) === '';
+	const inside = (l: Line) =>
+		l.blank || l.indent > indent || (opens && l.indent === indent && ITEM.test(l.text));
 	let i = from + 1;
-	while (i < lines.length && (lines[i].blank || lines[i].indent > indent)) i++;
+	while (i < lines.length && inside(lines[i])) i++;
 	// trailing blank lines belong to what follows
 	while (i - 1 > from && lines[i - 1].blank) i--;
 	return i;
@@ -89,7 +97,7 @@ function listItems(lines: Line[], at: number): { start: number; end: number; tex
 	const end = blockEnd(lines, at, lines[at].indent);
 	const out: { start: number; end: number; text: string }[] = [];
 	for (let i = at + 1; i < end; i++) {
-		if (lines[i].blank || !/^\s*-(\s|$)/.test(lines[i].text)) continue;
+		if (lines[i].blank || !ITEM.test(lines[i].text)) continue;
 		const e = blockEnd(lines, i, lines[i].indent);
 		out.push({
 			start: i,
@@ -308,12 +316,29 @@ export function importCompose(
 			if (exposeAt === undefined) edits.push({ start: svc.end, end: svc.end, with: expose });
 		}
 		if (exposeAt !== undefined) {
-			const listed = listItems(lines, exposeAt).some(
-				(i) => containerPort(i.text)?.port === web.port
+			const items = listItems(lines, exposeAt);
+			const listed = items.some((i) => containerPort(i.text)?.port === web.port);
+			const inline = valueOf(lines[exposeAt]).startsWith('[');
+			// in the column of the items that are there: another one would end the list
+			const ip = ' '.repeat(
+				!inline && items[0] ? lines[items[0].start].indent : lines[exposeAt].indent + 2
 			);
-			const ip = ' '.repeat(lines[exposeAt].indent + 2);
+			const own = `${ip}- '${web.port}'`;
+			// `expose: ["3000"]` holds its items in the line itself: written out, one a line
 			if (!listed)
-				edits.push({ start: exposeAt + 1, end: exposeAt + 1, with: [`${ip}- '${web.port}'`] });
+				edits.push(
+					inline
+						? {
+								start: exposeAt,
+								end: exposeAt + 1,
+								with: [
+									`${' '.repeat(lines[exposeAt].indent)}expose:`,
+									own,
+									...items.map((i) => `${ip}- ${i.text}`)
+								]
+							}
+						: { start: exposeAt + 1, end: exposeAt + 1, with: [own] }
+				);
 		}
 	}
 	const out = lines.map((l) => l.text);

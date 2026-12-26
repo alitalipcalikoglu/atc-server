@@ -115,6 +115,41 @@ volumes:
 		expect(v.services).toEqual(['web', 'db']);
 	});
 
+	// quality review 2026-12-26: items in the column of their key are the most common style, and
+	// every list written so looked empty: no web port was found and it stayed published on the host
+	it('reads and edits lists whose items stand in the column of their key', () => {
+		const v = ok(`services:
+  web:
+    image: nginx:1
+    expose:
+    - "9000"
+    ports:
+    - "80:8080"
+    - "53:53/udp"
+    volumes:
+    - ./data:/data
+`);
+		expect(v.web).toEqual({ service: 'web', port: 8080 });
+		expect(v.compose).toContain('    expose:\n    - \'8080\'\n    - "9000"');
+		expect(v.compose).toContain('    ports:\n    - "53:53/udp"');
+		expect(v.compose).not.toContain('80:8080');
+		expect(composeServices(v.compose)).toEqual(['web']);
+		expect(
+			importCompose('services:\n  web:\n    image: a:1\n    env_file:\n    - app.env\n')
+		).toMatchObject({ ok: false, problems: [{ code: 'env_file', service: 'web' }] });
+	});
+
+	it('adds the web port to an expose list written in one line', () => {
+		const v = ok(`services:
+  web:
+    image: nginx:1
+    expose: ["3000"]
+    ports: ["8080:80"]
+`);
+		expect(v.compose).toContain('    expose:\n      - \'80\'\n      - "3000"');
+		expect(v.compose).not.toContain('8080');
+	});
+
 	it('takes an exposed port when nothing is published, and long port syntax', () => {
 		expect(ok('services:\n  api:\n    image: a/b\n    expose:\n      - 4000\n').web).toEqual({
 			service: 'api',

@@ -3668,6 +3668,7 @@
 	"restore_error_kept": "Eski veriler burada duruyor: {path}",
 	"restore_error_undo": "{error} Eski haline dönüş de tamamlanamadı: {steps}. Ayrıntılar iş kaydında.",
 	"restore_unsettled": "Geri yükleme yerine kondu, ancak bittiği diske yazılamadı ({error}). Kenara alınan eski klasörler silinmedi.",
+	"restore_note_push_deploy": "Otomatik dağıtım yeniden açık, adresi ve gizli değeri aynı. Panelin depoya eklediği webhook silindiyse Dağıtım sekmesinden yeniden ekleyin.",
 	"restore_note_fetch": "Yedekte sürüm dosyaları yok, kaynak Git'ten yeniden çekiliyor",
 	"restore_note_port": "{old} portu dolu, {port} verildi",
 	"restore_note_site": "Bağlı site geri getiriliyor: {name}",

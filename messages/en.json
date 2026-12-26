@@ -4603,6 +4603,7 @@
 	"restore_error_kept": "The old data is kept here: {path}",
 	"restore_error_undo": "{error} The old state could not be fully brought back either: {steps}. See the job log for details.",
 	"restore_unsettled": "The restore is in place, but its end could not be written to the disk ({error}). The old folders set aside were not deleted.",
+	"restore_note_push_deploy": "automatic deploy is on again with the same address and secret. If the webhook the panel had added to the repository is gone, add it again on the Deploy tab.",
 	"restore_note_fetch": "the backup has no release files, fetching the source from Git again",
 	"restore_note_port": "port {old} is taken, {port} is used instead",
 	"restore_note_site": "bringing back the linked site {name}",

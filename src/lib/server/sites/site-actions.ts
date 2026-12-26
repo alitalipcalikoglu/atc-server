@@ -35,6 +35,7 @@ import { removeGone } from '#lib/server/host/remove-files.js';
 import { dropHook } from '#lib/server/apps/deploy-hooks.js';
 import {
 	applyCaddy,
+	caddyAfterUndo,
 	createSite,
 	siteIdFor,
 	deleteSite,
@@ -178,6 +179,7 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 			await applyCaddy();
 		} catch (err) {
 			putSiteBack(id, undefined, row);
+			caddyAfterUndo(err);
 			throw err;
 		}
 		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
@@ -244,6 +246,7 @@ export async function updateSiteAction(event: RequestEvent): Promise<SiteOutcome
 			await applyCaddy();
 		} catch (err) {
 			putSiteBack(id.data, previous, row);
+			caddyAfterUndo(err);
 			throw err;
 		}
 		// visitors came over http until now: as with the switch, HTTPS goes off again when the issuer
@@ -273,6 +276,7 @@ export async function toggleSiteAction(event: RequestEvent): Promise<SiteOutcome
 			await applyCaddy();
 		} catch (err) {
 			putSiteBack(id, previous, written);
+			caddyAfterUndo(err);
 			throw err;
 		}
 	});
@@ -298,6 +302,7 @@ export async function httpsAction(event: RequestEvent): Promise<SiteOutcome> {
 			return on ? { jobId: firstCerts(previous).id } : undefined;
 		} catch (err) {
 			putSiteBack(id, previous, written);
+			caddyAfterUndo(err);
 			throw err;
 		}
 	});
@@ -334,6 +339,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					} catch (err) {
 						// put back unless a site of that name was made meanwhile
 						putBack();
+						caddyAfterUndo(err);
 						clearLeftover(previous.id);
 						throw err;
 					}

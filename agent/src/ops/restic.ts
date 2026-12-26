@@ -355,25 +355,28 @@ async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	const { repository, env, args: repoArgs } = repoEnv(o.repo);
 	const dir = `${RESTIC_RUN}/restic-${randomBytes(6).toString('hex')}`;
 	await mkdir(dir, { recursive: true, mode: 0o700 });
-	const pwEnv = await passwordEnv(dir, o.repo.password);
-	await mkdir(RESTIC_CACHE, { recursive: true, mode: 0o700 });
-	if (o.envFile) {
-		const envPath = `${dir}/env`;
-		await writeFile(
-			envPath,
-			Object.entries(o.envFile)
-				.map(([k, v]) => `${k}=${v}\n`)
-				.join(''),
-			{ mode: 0o600 }
-		);
-		args = args.map((a) => a.replaceAll('{envFile}', envPath));
-	}
-	if (o.stdinFile !== undefined) {
-		const stdinPath = `${dir}/stdin`;
-		await writeFile(stdinPath, o.stdinFile, { mode: 0o600 });
-		args = args.map((a) => a.replaceAll('{stdinFile}', stdinPath));
-	}
 	try {
+		const pwEnv = await passwordEnv(dir, o.repo.password);
+		await mkdir(RESTIC_CACHE, { recursive: true, mode: 0o700 });
+		if (o.envFile) {
+			const envPath = `${dir}/env`;
+			await writeFile(
+				envPath,
+				Object.entries(o.envFile)
+					.map(([k, v]) => `${k}=${v}\n`)
+					.join(''),
+				{ mode: 0o600 }
+			);
+			args = args.map((a) => a.replaceAll('{envFile}', envPath));
+		}
+		if (o.stdinFile !== undefined) {
+			const stdinPath = `${dir}/stdin`;
+			await writeFile(stdinPath, o.stdinFile, { mode: 0o600 });
+			args = args.map((a) => a.replaceAll('{stdinFile}', stdinPath));
+		}
+		// asked again: the unlock above can take two minutes and its failure stops nothing, so a run
+		// cancelled meanwhile was started all the same, and by then nobody could stop it
+		if (signal?.aborted) throw new AgentError('cancelled', 'restic cancelled');
 		return await new Promise<RunResult>((resolve, reject) => {
 			const own = resticCommand(
 				[...cacheArgs(o.repo), ...repoArgs, ...passwordArgs(o.repo.password), ...args],

@@ -25,6 +25,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	notification_channel: part('notifications'),
 	push_subscription: part('notifications'),
 	app: item('app'),
+	// of an app or a site, whichever it belongs to
 	deploy_hook: item('app'),
 	site: item('site'),
 	database: item('database'),

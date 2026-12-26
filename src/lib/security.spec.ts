@@ -28,6 +28,8 @@ describe('addresses', () => {
 		expect(isIpAddress('::ffff:1.2.3.4')).toBe(true);
 		expect(isIpAddress('256.1.1.1')).toBe(false);
 		expect(isIpAddress('1.2.3')).toBe(false);
+		// read as octal by some programs; the VPN refused it and the firewall did not
+		expect(isIpAddress('10.0.0.01')).toBe(false);
 		expect(isIpAddress('1::2::3')).toBe(false);
 		expect(isIpAddress('hello')).toBe(false);
 	});

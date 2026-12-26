@@ -11,21 +11,29 @@ vi.mock('./resource-lock.ts', async (orig) => {
 	};
 });
 
+// what the guards do before an op begins, as long as a test wants it to take
+let guarding: Promise<void> | null = null;
+vi.mock('./memory-guard.ts', async (orig) => ({
+	...(await orig<typeof import('./memory-guard.ts')>()),
+	guardMemory: () => guarding ?? Promise.resolve()
+}));
+
 const { endFollowers, handleLine } = await import('./server.ts');
 const { defineOp } = await import('./ops/registry.ts');
+let ran = false;
+defineOp(
+	'journal.follow' as never,
+	(() => {
+		ran = true;
+		return Promise.resolve({ ended: true });
+	}) as never
+);
 
 describe('agent.cancel before the resources are known', () => {
 	// review: the op was registered only after its resources were resolved, so a cancel in between
 	// found nothing and the op ran for nobody
 	it('reaches the op, which then never starts', async () => {
-		let ran = false;
-		defineOp(
-			'journal.follow' as never,
-			(() => {
-				ran = true;
-				return Promise.resolve({ ended: true });
-			}) as never
-		);
+		ran = false;
 		const sock = new Socket();
 		const written: string[] = [];
 		sock.write = (chunk: string) => {
@@ -61,6 +69,40 @@ describe('agent.cancel before the resources are known', () => {
 			])
 		);
 		expect(inflight.size).toBe(0);
+	});
+});
+
+// quality review 2026-12-26: a cancel during the guards was told "cancelled" and the op began
+describe('agent.cancel while the guards look', () => {
+	it('reaches the op, which then never starts', async () => {
+		ran = false;
+		let pass: () => void = () => undefined;
+		guarding = new Promise((go) => (pass = go));
+		const sock = new Socket();
+		const written: string[] = [];
+		sock.write = (chunk: string) => {
+			written.push(String(chunk));
+			return true;
+		};
+		Object.defineProperty(sock, 'writable', { value: true });
+		const inflight = new Map<string, AbortController>();
+		const frame = JSON.stringify({ id: 'g1', op: 'journal.follow', params: {} });
+		const run = handleLine(sock, frame, inflight);
+		await vi.waitFor(() => expect(inflight.has('g1')).toBe(true));
+		release();
+		await new Promise((r) => setTimeout(r, 20));
+		inflight.get('g1')!.abort();
+		pass();
+		await run;
+		guarding = null;
+		expect(ran).toBe(false);
+		expect(written.map((w) => JSON.parse(w) as object)).toEqual([
+			expect.objectContaining({
+				id: 'g1',
+				ok: false,
+				error: expect.objectContaining({ code: 'cancelled' }) as unknown
+			})
+		]);
 	});
 });
 

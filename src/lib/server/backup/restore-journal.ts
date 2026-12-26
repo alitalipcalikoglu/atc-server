@@ -12,7 +12,15 @@ import { eq } from 'drizzle-orm';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
-import { app, database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import {
+	app,
+	database,
+	deployHook,
+	site,
+	stack,
+	storeInstall,
+	storeTemplate
+} from '#lib/server/db/schema.js';
 import { databaseBack } from '#lib/server/databases/containers.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { getApp, removeProcesses } from '#lib/server/apps/apps.js';
@@ -240,7 +248,8 @@ export async function takeBack(
 const DELETABLE = {
 	stack: [stack, stack.name],
 	storeInstall: [storeInstall, storeInstall.stack],
-	storeTemplate: [storeTemplate, storeTemplate.id]
+	storeTemplate: [storeTemplate, storeTemplate.id],
+	deployHook: [deployHook, deployHook.id]
 } as const;
 
 /** Taken back already, or never there: a step run a second time finds nothing to do. */

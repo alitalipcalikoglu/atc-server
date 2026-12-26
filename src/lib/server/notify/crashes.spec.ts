@@ -93,6 +93,18 @@ describe('apps', () => {
 		look('errored', 1);
 		expect(open()).toEqual([]);
 	});
+
+	// quality review 2026-12-26: the restarts of the weeks it was off counted as the last minutes'
+	it('does not tell the restarts of the time it was off when it is turned on again', () => {
+		const rule = (notifyCrashes: boolean) =>
+			setSetting('notify_rules', settingSchemas.notify_rules.parse({ notifyCrashes }), db);
+		look('online', 0);
+		rule(false);
+		look('online', 5);
+		rule(true);
+		look('online', 5);
+		expect(open()).toEqual([]);
+	});
 });
 
 describe('containers', () => {

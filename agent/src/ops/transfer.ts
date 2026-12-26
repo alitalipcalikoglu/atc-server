@@ -16,10 +16,9 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import type { Stats } from 'node:fs';
 import { defineOp } from './registry.ts';
-import { fsError, isProtected } from './fs.ts';
+import { assertMayGo, fsError } from './fs.ts';
 import { reserveOf, roomAt, type Room } from '../../../src/lib/shared/disk-room.ts';
-import { mountPoints, REMOTE_DISK_CACHE } from '../mounts.ts';
-import { mountsWithin } from '../../../src/lib/shared/node/disk-ask.ts';
+import { REMOTE_DISK_CACHE } from '../mounts.ts';
 import { createIn, held, HeldTree, makeDirIn, openSeen, pinDir, removeIn } from '../pinned.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { exec } from '../exec.ts';
@@ -168,11 +167,7 @@ export async function transfer(
 	if (target === source) throw new AgentError('conflict', `${target}: already exists`);
 	if (target.startsWith(source === '/' ? '/' : `${source}/`))
 		throw new AgentError('bad_request', `${target}: is inside ${source}`);
-	if (move) {
-		if (isProtected(source)) throw new AgentError('forbidden', `${source}: protected path`);
-		const [mounted] = mountsWithin(await mountPoints(), source);
-		if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
-	}
+	if (move) await assertMayGo(source);
 	const name = basename(target);
 	// the folder the copy goes into is held from here on, and for a move the one the source leaves:
 	// their paths are not looked up a second time

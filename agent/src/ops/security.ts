@@ -3,6 +3,7 @@
 // password login off without a sudo user that has a key) live in the agent, not in the UI. Research:
 // docs/research/security-misc.md.
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
+import { cleanup } from '../cancel.ts';
 import { undoAll } from '../undone.ts';
 import { writeDurable } from '../os/system-file.ts';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
@@ -377,6 +378,24 @@ async function writeOnTrial(
 	};
 }
 
+/**
+ * The checks of a settings file on trial. Whatever ends them (a refusal, their time limit, a
+ * cancelled operation), the file of before comes back: left on disk, settings nobody had tried
+ * would have been the ones of the next start. Under `cleanup`: a cancelled operation starts no
+ * command and no write any more.
+ */
+async function orTakenBack<T>(
+	path: string,
+	restore: () => Promise<void>,
+	checks: () => Promise<T>
+): Promise<T> {
+	try {
+		return await checks();
+	} catch (e) {
+		throw await cleanup(() => undoAll(e, [{ what: path, run: restore }]));
+	}
+}
+
 async function writeRootFile(path: string, content: string, mode = 0o644): Promise<void> {
 	await writeDurable(path, content, { mode });
 }
@@ -575,29 +594,27 @@ defineOp('ssh.config.set', async (p) => {
 		});
 	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
 	const { previous, restore } = await writeOnTrial(SSHD_DROPIN, sshdDropin(next));
-	const test = await sshd(['-t'], { okCodes: [0, 255] });
-	if (test.code !== 0) {
-		await restore();
-		throw new AgentError('bad_request', `sshd rejected the config: ${test.stderr.trim()}`);
-	}
-	// the test says the file is valid, not that its settings are the ones in force
-	const inForce = await sshdConfig();
-	const [ignored] = ignoredSettings(next, inForce);
-	if (ignored) {
-		// `Port` lines add up; only a ListenAddress with a port of its own leaves ours out
-		const by = await whoSets(ignored === 'port' ? 'listenaddress' : ignored);
-		await restore();
-		throw new AgentError('conflict', `sshd does not use the setting, another file sets it: ${by}`, {
-			reason: 'sshd_ignores',
-			by
-		});
-	}
 	const portChanged = next.port !== current.port;
-	// on trial from before SSH moves: what the checks above cannot see (a firewall in front of the
-	// server, a key that is not the administrator's) shows only once somebody tries to get in
-	const trial = sshTightens(current, next)
-		? await arm('ssh', await sshBefore(previous, current.port))
-		: null;
+	const trial = await orTakenBack(SSHD_DROPIN, restore, async () => {
+		const test = await sshd(['-t'], { okCodes: [0, 255] });
+		if (test.code !== 0)
+			throw new AgentError('bad_request', `sshd rejected the config: ${test.stderr.trim()}`);
+		// the test says the file is valid, not that its settings are the ones in force
+		const inForce = await sshdConfig();
+		const [ignored] = ignoredSettings(next, inForce);
+		if (ignored) {
+			// `Port` lines add up; only a ListenAddress with a port of its own leaves ours out
+			const by = await whoSets(ignored === 'port' ? 'listenaddress' : ignored);
+			throw new AgentError(
+				'conflict',
+				`sshd does not use the setting, another file sets it: ${by}`,
+				{ reason: 'sshd_ignores', by }
+			);
+		}
+		// on trial from before SSH moves: what the checks above cannot see (a firewall in front of
+		// the server, a key that is not the administrator's) shows only once somebody tries to get in
+		return sshTightens(current, next) ? arm('ssh', await sshBefore(previous, current.port)) : null;
+	});
 	let shut: (() => Promise<void>) | null = null;
 	try {
 		// keep the door open on the new port before sshd moves there; no door, no move
@@ -816,19 +833,21 @@ defineOp('fail2ban.config.set', async (c) => {
 	// audit 2026-12-23: a refused file stayed on disk while the service ran on with the old one, and
 	// its next start would not have come up
 	const { restore } = await writeOnTrial(JAIL_FILE, jailLocal(c, ports));
-	const test = await exec('fail2ban-client', ['-t'], { timeoutMs: 30_000, okCodes: [0, 255] });
-	if (test.code !== 0) {
-		await restore();
-		throw new AgentError('bad_request', `fail2ban rejected the config: ${test.stderr.trim()}`);
-	}
+	await orTakenBack(JAIL_FILE, restore, async () => {
+		const test = await exec('fail2ban-client', ['-t'], { timeoutMs: 30_000, okCodes: [0, 255] });
+		if (test.code !== 0)
+			throw new AgentError('bad_request', `fail2ban rejected the config: ${test.stderr.trim()}`);
+	});
 	try {
 		await reloadFail2ban();
 	} catch (e) {
 		// it did not come up with the new file: back to the one it ran with, and up again
-		await restore();
-		await reloadFail2ban().catch((err: unknown) =>
-			log.error({ err }, 'fail2ban: not running after its settings were put back')
-		);
+		await cleanup(async () => {
+			await restore();
+			await reloadFail2ban().catch((err: unknown) =>
+				log.error({ err }, 'fail2ban: not running after its settings were put back')
+			);
+		});
 		throw e;
 	}
 	// an address put on the list is let in now, not only from its next ban on

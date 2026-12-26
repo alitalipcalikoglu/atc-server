@@ -51,6 +51,11 @@ const LOST_LOOKS = 2;
 
 export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): void {
 	if (!getRules(deps.db).notifyCrashes) {
+		// restarts while nobody looked are not restarts of the last minutes: counted at the next
+		// look, two weeks of them were told as an app that keeps restarting
+		counters.clear();
+		restarts.clear();
+		missing.clear();
 		resolveMissing('app.crashed', [], () => say('crash_rule_off'), deps);
 		return;
 	}

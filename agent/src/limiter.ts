@@ -156,9 +156,19 @@ export const heavy = new Limiter(HEAVY_PARALLEL, HEAVY_QUEUE_MAX);
 export const RESTIC_READS = 2;
 const resticReads = new Limiter(RESTIC_READS, HEAVY_QUEUE_MAX);
 
+/**
+ * Searches walking the disk at once, and how many wait. Their line is in front of the heavy one:
+ * inside it, two searches that only waited held half of its places, and every list of containers
+ * and packages waited with them.
+ */
+const SEARCHES_AT_ONCE = 2;
+export const SEARCH_WAIT_MAX = 8;
+const searches = new Limiter(SEARCHES_AT_ONCE, SEARCH_WAIT_MAX);
+
 /** Runs `fn` as the op asks for: at once, or in line with the other heavy ones. */
 export function inLine<T>(op: OpName, fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
 	if (!HEAVY_OPS.has(op)) return fn();
 	const run = () => heavy.run(fn, signal);
+	if (op === 'fs.search') return searches.run(run, signal);
 	return op.startsWith('restic.') ? resticReads.run(run, signal) : run();
 }

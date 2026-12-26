@@ -207,6 +207,13 @@ describe('images and volumes', () => {
 			name: 'data'
 		});
 		expect(engine.asked[0]?.body).toEqual({ Name: 'data', Driver: 'local' });
+		answer('POST', /^\/volumes\/create$/, { body: { Name: 'shop_data' } });
+		await callOp('docker.volume.create', { name: 'shop_data', stack: 'shop' });
+		expect(engine.asked[1]?.body).toEqual({
+			Name: 'shop_data',
+			Driver: 'local',
+			Labels: { 'com.docker.compose.project': 'shop', 'com.docker.compose.volume': 'data' }
+		});
 		answer('DELETE', /^\/volumes\//, engineSays(409, 'conflict', 'volume is in use'));
 		await expect(callOp('docker.volume.remove', { name: 'data' })).rejects.toMatchObject({
 			code: 'conflict'

@@ -16,6 +16,7 @@ import {
 	loadSites,
 	refusedSiteIds,
 	resetRefusedSites,
+	caddyAfterUndo,
 	caddyLater,
 	keepCaddyLoaded,
 	applyVpnOnBoot,
@@ -547,6 +548,21 @@ describe('sites', () => {
 		// the next failure is followed up again
 		caddyLater(new Error('away'), apply, [1]);
 		await vi.waitFor(() => expect(calls).toBe(4));
+	});
+
+	it('loads the records of before after a failure that is no refusal', async () => {
+		vi.useFakeTimers();
+		try {
+			const apply = vi.fn(() => Promise.resolve([]));
+			caddyAfterUndo(new AgentError('bad_request', 'caddy rejected the config: tls'), apply);
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(apply).not.toHaveBeenCalled();
+			caddyAfterUndo(new AgentError('timeout', 'no answer'), apply);
+			await vi.advanceTimersByTimeAsync(120_000);
+			expect(apply).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	// regression: after a full restore or on a new server the VPN came back only when its settings

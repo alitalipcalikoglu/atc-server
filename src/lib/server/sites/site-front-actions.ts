@@ -19,7 +19,12 @@ import type { Db } from '#lib/server/db/index.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { parseAllow } from '#lib/server/sites/site-rules.js';
 import { lineError } from '#lib/server/sites/site-rules-actions.js';
-import { applyCaddy, lookAtNames, lookForProxies } from '#lib/server/sites/sites.js';
+import {
+	applyCaddy,
+	caddyAfterUndo,
+	lookAtNames,
+	lookForProxies
+} from '#lib/server/sites/sites.js';
 import {
 	ClientCaError,
 	proxySettings,
@@ -92,6 +97,7 @@ export function changeProxies(
 			await apply();
 		} catch (e) {
 			if (JSON.stringify(proxySettings(db)) === JSON.stringify(next)) saveProxySettings(before, db);
+			caddyAfterUndo(e, apply);
 			throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
 		}
 		return next;
@@ -206,6 +212,7 @@ function changeOptions(
 				await applyCaddy();
 			} catch (e) {
 				if (JSON.stringify(caddyOptions()) === JSON.stringify(next)) saveCaddyOptions(before);
+				caddyAfterUndo(e);
 				throw new Error(m.sites_error_caddy({ error: errMessage(e) }), { cause: e });
 			}
 		})
