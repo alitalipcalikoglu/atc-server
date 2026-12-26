@@ -70,6 +70,8 @@ Bir siteyi, uygulamayı, veritabanını ya da Docker yığınını ötekilere do
 
 Veritabanının verisini yerindekine dokunmadan görmek için **Veritabanları → (veritabanı) → Yedekler** sekmesindeki **Yeni veritabanına geri yükle…** kullanılır.
 
+Bir yığının yedeğinde veritabanlarından birinin ne dökümü ne dosyaları varsa geri yükleme başlamaz ve eksik olanı adıyla söyler; şimdiki veri yerinde kalır. Geri yüklenecek klasörün içine bir disk bağlıysa da başlamaz: diski ayır, geri yükle, yeniden bağla.
+
 ## Başka bir sunucuya geri yükleme
 
 Yedek, başka bir sunucuda (yeni kurulmuş panel, başka `APP_KEY`) açılıp geri yüklenebilir: yedekteki gizli değerler yedeğin içindeki `panel.env` anahtarıyla okunur ve yeni sunucunun anahtarıyla yazılır. Yeni sunucuda olmayan veritabanı ve kapsayıcılar yedekten kurulur. Bunun için iki sunucunun veri klasörü (`DATA_DIR`, varsayılan `/var/lib/atc-server`) aynı olmalıdır.

@@ -8,6 +8,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { generateCaddyConfig } from './caddy/config.js';
 import { ownAddresses } from './caddy/panel-target.js';
 import { saveProxySettings } from './trusted-proxies.js';
+import { getRule, saveRule } from './vpn/store.js';
 import {
 	applyCaddyOnBoot,
 	CADDY_PIECE,
@@ -456,6 +457,53 @@ describe('sites', () => {
 		expect(refusedSiteIds()).toEqual([]);
 	});
 
+	// audit 2026-12-26: a reason all sites share (the certificate files, the panel's own part) made
+	// each of them look refused; they stayed closed after it was gone
+	it('closes no site for a reason that is not the site’s', async () => {
+		resetRefusedSites();
+		const db = freshDb();
+		for (const name of ['One', 'Two'])
+			createSite(siteInput.parse({ name, domains: `${name}.test`, kind: 'static' }), db);
+		const panel = { domain: null, port: 3900, tls: false };
+		let bad = false;
+		// takes a config with no site in it, and still refuses every load
+		let alone = false;
+		const refusal = new AgentError('bad_request', 'caddy rejected the config: tls');
+		const a = {
+			call: ((op: string, params: unknown) => {
+				if (op === 'caddy.config.load')
+					return bad ? Promise.reject(refusal) : Promise.resolve({ ok: true, warnings: [] });
+				if (op !== 'caddy.config.check') return Promise.resolve({ ok: true, removed: 0 });
+				const site = JSON.stringify(params).includes('"@id":"site-');
+				return Promise.resolve(
+					bad && (site || !alone) ? { ok: false, error: 'tls' } : { ok: true }
+				);
+			}) as never
+		};
+		await loadSites(db, panel, [], a);
+		for (alone of [false, true]) {
+			bad = true;
+			await expect(loadSites(db, panel, [], a)).rejects.toThrow('tls');
+			expect(refusedSiteIds()).toEqual([]);
+			bad = false;
+			const { cfg } = await loadSites(db, panel, [], a);
+			expect(JSON.stringify(cfg)).not.toContain('"status_code":503');
+		}
+	});
+
+	// audit 2026-12-26: only the record came back, and a site for the VPN alone was open to everybody
+	it('brings a deleted site back together with its VPN rule', () => {
+		const db = freshDb();
+		createSite(siteInput.parse({ name: 'In', domains: 'in.test', kind: 'static' }), db);
+		saveRule('site', 'in', null, db);
+		const rule = getRule('site', 'in', db);
+		expect(rule).toBeDefined();
+		const back = deleteSite('in', db);
+		expect(getRule('site', 'in', db)).toBeUndefined();
+		expect(back()).toBe(true);
+		expect(getRule('site', 'in', db)).toEqual(rule);
+	});
+
 	// audit 2026-12-23: after five tries in two minutes the load was given up and nobody was told
 	it('goes on trying the load at start, with one alert open until it succeeds', async () => {
 		const db = freshDb();
@@ -544,8 +592,9 @@ describe('sites', () => {
 		expect(putSiteBack(before.id, before, now, db)).toBe(true);
 		expect(getSite(before.id, db)?.name).toBe('Shop');
 		// after a delete: back, unless a site of that id was made meanwhile
-		deleteSite(before.id, db);
-		expect(putSiteBack(before.id, before, undefined, db)).toBe(true);
+		const back = deleteSite(before.id, db);
+		expect(back()).toBe(true);
+		expect(back()).toBe(false);
 		expect(getSite(before.id, db)?.name).toBe('Shop');
 	});
 

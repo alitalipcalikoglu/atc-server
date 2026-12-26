@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import type { DockerSource } from './backup-docker.js';
+import { assertNoMounts } from './restore-context.js';
+import { missingData } from './restore-docker.js';
+
+const snapshot = (tags: string[], paths: string[] = []): ResticSnapshot => ({
+	id: tags.join(),
+	shortId: 'x',
+	time: '2026-12-26T00:00:00Z',
+	hostname: 'h',
+	paths,
+	tags: ['docker', 'stack:shop', ...tags],
+	summary: null
+});
+const source: DockerSource = {
+	kind: 'stack',
+	name: 'shop',
+	volumes: [
+		{ name: 'files', path: '/v/files' },
+		{ name: 'pg', path: '/v/pg' }
+	],
+	databases: [
+		{ service: 'db', containerName: 'shop-db-1', engine: 'postgres', volumes: ['pg'] },
+		{
+			service: 'old',
+			containerName: 'shop-old-1',
+			engine: 'mysql',
+			volumes: [],
+			folders: ['/srv/mysql']
+		}
+	]
+};
+
+// audit 2026-12-26: a backup without the dump of a database was put back all the same, because the
+// other files of the stack were there: the present database was replaced by an empty one
+describe('what a backup lacks of a stack', () => {
+	it('is nothing when each database has its dump or its files', () => {
+		const files = snapshot([], ['/v/files', '/srv/mysql']);
+		expect(missingData(source, [files, snapshot(['service:db'])])).toEqual([]);
+		const all = snapshot([], ['/v/files', '/v/pg', '/srv/mysql']);
+		expect(missingData(source, [all])).toEqual([]);
+	});
+
+	it('names a database with neither, whatever else is there', () => {
+		const files = snapshot([], ['/v/files']);
+		expect(missingData(source, [files])).toEqual(['pg', 'db', 'old']);
+		expect(missingData(source, [files, snapshot(['service:db'])])).toEqual(['old']);
+		expect(missingData(source, [snapshot(['service:db']), snapshot(['service:old'])])).toEqual([
+			'files'
+		]);
+	});
+
+	it('counts a database whose place is not known as lost only when no file could hold it', () => {
+		const db = { ...source.databases[0], volumes: [] };
+		expect(missingData({ ...source, volumes: [], databases: [db] }, [])).toEqual(['db']);
+		const files = snapshot([], ['/v/files']);
+		const one = { ...source, volumes: [source.volumes[0]], databases: [db] };
+		expect(missingData(one, [files])).toEqual([]);
+	});
+});
+
+// audit 2026-12-26: the disk of an app moved away with the old folder, and the restore ended as done
+describe('a disk mounted inside a folder to be restored', () => {
+	const table = () =>
+		Promise.resolve(
+			[
+				'22 1 8:1 / / rw - ext4 /dev/sda1 rw',
+				'40 22 8:2 / /apps/shop/shared/files rw - ext4 /dev/sdb1 rw'
+			].join('\n')
+		);
+	it('ends the restore before anything changes', async () => {
+		await expect(assertNoMounts(['/apps/shop'], table)).rejects.toThrow('/apps/shop/shared/files');
+		await expect(assertNoMounts(['/apps/shop2', '/apps/shop/shared/x'], table)).resolves.toBe(
+			undefined
+		);
+	});
+	it('is looked for, not guessed, when the table cannot be read', async () => {
+		const fail = (code: string) => () => Promise.reject(Object.assign(new Error(code), { code }));
+		await expect(assertNoMounts(['/apps/shop'], fail('EIO'))).rejects.toThrow('EIO');
+		await expect(assertNoMounts(['/apps/shop'], fail('ENOENT'))).resolves.toBe(undefined);
+	});
+});

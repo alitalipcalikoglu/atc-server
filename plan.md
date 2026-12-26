@@ -445,3 +445,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 118 | Uygulama süreçlerini değiştiren bütün işlerin aynı sıraya girmesi, posta sunucusunun tek başına kaldırılması, Caddy'nin almadığı değişikliğin yeniden denenmesi | İncelemenin 4 maddesi gerileme testiyle düzelir; CI ve WebKit yeşildir. |
+
+## Faz 119 (2026-12-26, kalite incelemesi)
+
+| Faz | Konu | Bitti sayılması için |
+| --- | --- | --- |
+| 119 | Veri kaybı ve açık kalan site: Docker temizliği, eksik yedekten geri yükleme, içine disk bağlı klasör, silinemeyen sitenin VPN kuralı, ortak nedenle kapanan siteler, ön denemenin gizli değerleri | Altı madde gerileme testiyle düzelir; CI ve WebKit yeşildir; atc-canli'de denenir. |

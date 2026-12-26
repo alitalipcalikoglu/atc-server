@@ -8,7 +8,8 @@ import { lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from './exec.ts';
 import { log } from './log.ts';
-import { mountPoints, mountsWithin } from './mounts.ts';
+import { mountPoints } from './mounts.ts';
+import { mountsWithin } from '../../src/lib/shared/node/disk-ask.ts';
 
 export const RUN_DIR = '/run/atc-server';
 /** `restic-`, `disk-` and `disk-old-` with the twelve hex digits they are made with: nothing else. */

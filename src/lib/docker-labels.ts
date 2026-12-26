@@ -58,14 +58,14 @@ export function pruneImpactText(what: PruneKind, impact: PruneImpact | null): st
 		case 'containers':
 			return m.docker_prune_containers_impact({ count: impact.containers.count });
 		case 'volumes':
-			return m.docker_prune_volumes_impact({ count: impact.volumes.count });
+			return m.docker_prune_volumes_impact({ count: impact.volumes.names.length });
 		case 'all':
 			return m.docker_prune_all_impact({
 				containers: impact.containers.count,
 				images: impact.images.count,
 				bytes: formatBytes(impact.images.bytes),
 				cache: formatBytes(impact.buildCache.bytes),
-				volumes: impact.volumes.count
+				volumes: impact.volumes.names.length
 			});
 	}
 }

@@ -11,10 +11,6 @@ export const parseMountPoints = (text: string): string[] => parseMounts(text).ma
 export const mountPoints = async (): Promise<string[]> =>
 	parseMountPoints(await readFile('/proc/self/mountinfo', 'utf8'));
 
-/** The mounts at or below `path`: a recursive delete would empty them. */
-export const mountsWithin = (points: readonly string[], path: string): string[] =>
-	points.filter((p) => p === path || p.startsWith(path === '/' ? '/' : `${path}/`));
-
 /** The mounted disk `path` is on; null for the system disk. */
 export function mountOf(points: readonly string[], path: string): string | null {
 	const own = points.filter((p) => p !== '/' && (path === p || path.startsWith(`${p}/`)));

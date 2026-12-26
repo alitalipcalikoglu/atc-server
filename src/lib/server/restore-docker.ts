@@ -57,6 +57,7 @@ import {
 	exists,
 	idOf,
 	remove,
+	assertNoMounts,
 	setAside,
 	wholeSqlite,
 	type RestoreContext
@@ -289,19 +290,47 @@ export function outsideVolumes(
 	return source.volumes.filter((v) => v.outside === true || here.has(v.name)).map((v) => v.name);
 }
 
+/** The copy of the volumes and folders of a source: its snapshot that is no dump. */
+const filesOf = (snapshots: readonly ResticSnapshot[], source: DockerSource) =>
+	snapshots.find(
+		(s) => s.tags.includes(sourceTag(source)) && !s.tags.some((t) => t.startsWith('service:'))
+	);
+
+/**
+ * Volumes and databases of a source the backup has nothing of. A database counts when its dump or
+ * its own files are there. One lacking both used to be hidden by any other part of the stack: the
+ * restore went on and put an empty database in the place of the present one (audit 2026-12-26).
+ */
+export function missingData(source: DockerSource, snapshots: readonly ResticSnapshot[]): string[] {
+	const tag = sourceTag(source);
+	const copied = new Set(filesOf(snapshots, source)?.paths ?? []);
+	const dumped = source.databases.filter((d) => withTags(snapshots, tag, serviceTag(d.service)));
+	const covered = new Set(dumped.flatMap((d) => d.volumes));
+	const lost = new Set(
+		source.volumes.filter((v) => !covered.has(v.name) && !copied.has(v.path)).map((v) => v.name)
+	);
+	return [
+		...lost,
+		...source.databases
+			.filter((d) => !dumped.includes(d))
+			.filter((d) => {
+				const folders = d.folders ?? [];
+				// where its data lies is not known: only the files of the source could hold it
+				if (d.volumes.length + folders.length === 0) return source.volumes.length === 0;
+				return d.volumes.some((v) => lost.has(v)) || folders.some((f) => !copied.has(f));
+			})
+			.map((d) => d.service)
+	];
+}
+
 export function dockerBlocked(
 	source: DockerSource,
 	snapshots: readonly ResticSnapshot[],
 	containers: readonly DockerContainer[],
 	db: Db = getDb()
 ): string | null {
-	const tag = sourceTag(source);
-	const files = snapshots.some(
-		(s) => s.tags.includes(tag) && !s.tags.some((t) => t.startsWith('service:'))
-	);
-	const dumped = source.databases.filter((d) => withTags(snapshots, tag, serviceTag(d.service)));
-	const covered = new Set(dumped.flatMap((d) => d.volumes));
-	if (!files && source.volumes.some((v) => !covered.has(v.name))) return m.restore_error_no_data();
+	const missing = missingData(source, snapshots);
+	if (missing.length) return m.restore_error_no_data_of({ names: missing.join(', ') });
 	if (source.kind === 'container') {
 		if (!source.spec) return m.restore_error_no_data();
 		const there = containers.find((c) => c.name === source.name);
@@ -839,6 +868,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		throw new Error(
 			m.restore_error_outside_volume({ names: elsewhere.join(', '), count: elsewhere.length })
 		);
+	await assertNoMounts(source.databases.flatMap((d) => d.folders ?? []));
 	const { name } = source;
 	const dir = `${STACKS_DIR()}/${name}`;
 	const next: Definition =
@@ -902,9 +932,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	await a.call('fs.mkdir', { path: work, mode: 0o700 });
 	ctx.finish.push(() => remove(a, work));
 	const tag = sourceTag(source);
-	const files = ctx.snapshots.find(
-		(s) => s.tags.includes(tag) && !s.tags.some((t) => t.startsWith('service:'))
-	);
+	const files = filesOf(ctx.snapshots, source);
 	if (files) {
 		emit(`-- files ${files.id.slice(0, 8)}`);
 		if (files.tags.includes(INCONSISTENT_TAG))
@@ -939,6 +967,21 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	}
 	const folder = source.kind === 'stack' ? await bringFolder(ctx, dir) : null;
 	if (folder && !folder.found) throw new Error(m.restore_error_no_data());
+
+	// what came out is looked at once more while the present one still runs
+	const dumpedVolumes = new Set(dumps.flatMap((x) => x.database.volumes));
+	const lacking: string[] = [];
+	for (const v of source.volumes)
+		if (!dumpedVolumes.has(v.name) && !(await exists(a, `${work}/files${v.path}`)))
+			lacking.push(v.name);
+	for (const d of source.databases)
+		if (!dumps.some((x) => x.database === d))
+			for (const f of d.folders ?? []) if (!(await exists(a, `${work}/files${f}`))) lacking.push(f);
+	for (const { database: d, file } of dumps)
+		if ((await a.call('fs.stat', { path: file }, { timeoutMs: 20_000 })).size === 0)
+			lacking.push(d.service);
+	if (lacking.length)
+		throw new Error(m.restore_error_no_data_of({ names: [...new Set(lacking)].join(', ') }));
 
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);

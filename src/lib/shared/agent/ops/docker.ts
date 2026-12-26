@@ -319,14 +319,16 @@ export const dockerOps = {
 		// `images` removes untagged (dangling) images only; `unusedImages` every image no container uses.
 		params: z
 			.object({
-				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks'])
+				what: z.enum(['containers', 'images', 'unusedImages', 'volumes', 'buildCache', 'networks']),
+				/** `volumes`: the ones to remove. Never all: the panel knows whose data an unused one is. */
+				names: z.array(z.string().min(1).max(255)).max(10_000).optional()
 			})
 			.strict(),
 		result: z.object({
 			ok: z.literal(true),
 			reclaimedBytes: nonNeg,
 			deleted: nonNeg,
-			/** Unused volumes left alone: they hold a PostgreSQL cluster no container uses. */
+			/** Unused volumes left alone: unnamed, and they hold the data of a database. */
 			kept: nonNeg.optional()
 		})
 	},

@@ -379,6 +379,8 @@ ownTest(
 		await confirm.getByRole('combobox').click();
 		await page.getByRole('option', { name: 'Tümü' }).click();
 		await expect(confirm).toContainText('Durmuş 1 kapsayıcı, etiketsiz 1 imaj');
+		// audit 2026-12-26: a count did not tell whose data goes
+		await expect(confirm.getByTestId('prune-volumes')).toContainText('orphan');
 		await expect(confirm).toContainText('derleme önbelleği (yaklaşık 401 MB)');
 		// audit 2026-12-23: the agent could clean the build cache, and nothing in the panel asked it to
 		await confirm.getByRole('combobox').click();

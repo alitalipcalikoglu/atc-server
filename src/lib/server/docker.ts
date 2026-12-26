@@ -638,14 +638,16 @@ export async function buildCacheUsage(): Promise<{ count: number; bytes: number 
 	return agent.call('docker.buildCache', {}, { timeoutMs: 130_000 });
 }
 
+/** `volumes`: the names of the ones to remove (`cleanableVolumes`), for `volumes` and `all`. */
 export async function prune(
-	what: PruneWhat | 'all'
+	what: PruneWhat | 'all',
+	volumes: string[] = []
 ): Promise<{ reclaimedBytes: number; deleted: number; kept: number }> {
 	if (what === 'all') {
 		// stopped containers first so their images and volumes count as unused
 		const parts = [];
 		for (const w of ['containers', 'images', 'buildCache', 'volumes'] as const)
-			parts.push(await prune(w));
+			parts.push(await prune(w, volumes));
 		return {
 			reclaimedBytes: parts.reduce((n, p) => n + p.reclaimedBytes, 0),
 			deleted: parts.reduce((n, p) => n + p.deleted, 0),
@@ -674,9 +676,9 @@ export async function prune(
 			};
 		}
 		if (what === 'volumes') {
-			const n = fakeState.volumes.filter((v) => !v.inUse).length;
-			fakeState.volumes = fakeState.volumes.filter((v) => v.inUse);
-			return { reclaimedBytes: 0, deleted: n, kept: 0 };
+			const n = fakeState.volumes.length;
+			fakeState.volumes = fakeState.volumes.filter((v) => v.inUse || !volumes.includes(v.name));
+			return { reclaimedBytes: 0, deleted: n - fakeState.volumes.length, kept: 0 };
 		}
 		if (what === 'containers') {
 			let n = 0;
@@ -689,7 +691,11 @@ export async function prune(
 		}
 		return { reclaimedBytes: 0, deleted: 0, kept: 0 };
 	}
-	const r = await agent.call('docker.prune', { what }, { timeoutMs: 600_000 });
+	const r = await agent.call(
+		'docker.prune',
+		what === 'volumes' ? { what, names: volumes } : { what },
+		{ timeoutMs: 600_000 }
+	);
 	return { reclaimedBytes: r.reclaimedBytes, deleted: r.deleted, kept: r.kept ?? 0 };
 }
 

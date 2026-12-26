@@ -134,6 +134,8 @@
 	};
 	// the impact text names what disappears right now; unknown when it could not be read
 	const pruneImpact = $derived(pruneImpactText(what, impact));
+	/** The volumes this clean-up deletes, by name: a count alone does not tell whose data goes. */
+	const pruneVolumes = $derived(what === 'volumes' || what === 'all' ? impact?.volumes : undefined);
 
 	// the form starts over when a dialog opens, never when the page data reloads under it
 	// (a live refresh while the dialog is open would otherwise wipe what was typed)
@@ -740,6 +742,19 @@
 					<p class="text-sm text-destructive">{errors.what}</p>
 				{/if}
 			</div>
+			{#if pruneVolumes?.names.length}
+				<div class="flex min-w-0 flex-col gap-1.5" data-testid="prune-volumes">
+					<p class="text-sm font-medium">{m.docker_prune_volumes_names()}</p>
+					<ul class="max-h-40 overflow-y-auto font-mono text-sm">
+						{#each pruneVolumes.names as name (name)}
+							<li class="break-all">{name}</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#if pruneVolumes?.owned}
+				<Muted>{m.docker_prune_volumes_owned({ count: pruneVolumes.owned })}</Muted>
+			{/if}
 		{/snippet}
 	</FormDialog>
 {/if}

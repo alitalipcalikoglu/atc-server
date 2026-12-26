@@ -308,12 +308,13 @@ describe('the cleanup of volumes nobody uses', () => {
 			return { Name: name, Mountpoint: join(root, name), UsageData: { Size: 100, RefCount: 0 } };
 		};
 		const volumes = [
-			volume('a'.repeat(64), ['18/docker/PG_VERSION']),
-			volume('b'.repeat(64), ['PG_VERSION']),
+			volume('a'.repeat(64), ['18/docker/PG_VERSION', '18/docker/base/1']),
+			volume('b'.repeat(64), ['PG_VERSION', 'base/1']),
 			volume('c'.repeat(64), ['mysql/db.opt', 'ibdata1']),
 			volume('d'.repeat(64), ['index.html']),
-			// one with a name is somebody's own choice to remove
-			volume('named', ['PG_VERSION'])
+			volume('named', ['PG_VERSION', 'base/1']),
+			// audit 2026-12-26: the data of a stack that is stopped is in use by nobody just now
+			volume('shop_data', ['index.html'])
 		];
 		calls.length = 0;
 		routes = [
@@ -327,11 +328,21 @@ describe('the cleanup of volumes nobody uses', () => {
 					? (reply(res, 204, {}), true)
 					: false
 		];
-		const result = await getOp('docker.prune')!.handler({ what: 'volumes' } as never, ctx);
+		const result = await getOp('docker.prune')!.handler(
+			{
+				what: 'volumes',
+				names: volumes.map((v) => v.Name).filter((n) => n !== 'shop_data')
+			} as never,
+			ctx
+		);
 		expect(result).toMatchObject({ kept: 3, deleted: 2, reclaimedBytes: 200 });
 		expect(calls.filter((c) => c.startsWith('DELETE')).sort()).toEqual([
 			`DELETE /volumes/${'d'.repeat(64)}`,
 			'DELETE /volumes/named'
 		]);
+		// nothing named, nothing removed
+		calls.length = 0;
+		await getOp('docker.prune')!.handler({ what: 'volumes' } as never, ctx);
+		expect(calls.filter((c) => c.startsWith('DELETE') || c.startsWith('POST'))).toEqual([]);
 	});
 });

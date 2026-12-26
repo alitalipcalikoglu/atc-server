@@ -29,6 +29,9 @@ describe('the kind of database in a folder', () => {
 		expect(await dataKind(join(dir, 'c'))).toBe('mysql');
 		await touch('d/mysql.ibd', 'd/performance_schema/');
 		expect(await dataKind(join(dir, 'd'))).toBe('mysql');
+		// PostgreSQL 18 and later: one level down, by the major version
+		await touch('e/18/docker/PG_VERSION', 'e/18/docker/base/');
+		expect(await dataKind(join(dir, 'e'))).toBe('postgres');
 	});
 
 	it('names stores without a dump of their own as such', async () => {

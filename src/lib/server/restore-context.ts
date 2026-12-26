@@ -1,4 +1,5 @@
 // What every restore in place works with, and the folder swap sites, apps and stacks share.
+import { readFile } from 'node:fs/promises';
 import { agent } from '#lib/server/agent/client.js';
 import type { Archive } from '#lib/server/archive.js';
 import type { BackupRepo } from '#lib/server/backup-repos.js';
@@ -8,6 +9,8 @@ import { defaultRunners, type Runners } from '#lib/server/deploy-jobs.js';
 import type { Undo } from '#lib/server/undo.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { mountsWithin, parseMounts } from '#lib/shared/node/disk-ask.js';
+import * as m from '#lib/paraglide/messages.js';
 
 export type RestoreContext = {
 	archive: Archive;
@@ -86,6 +89,27 @@ export async function wholeOnDisk(ctx: Pick<RestoreContext, 'a' | 'undo'>): Prom
 	if (paths.length) await ctx.a.call('fs.sync', { paths }, { timeoutMs: 600_000 });
 }
 
+/**
+ * Ends the restore while nothing is changed yet when a disk is mounted in one of the folders it
+ * sets aside: the mount would move along with the old folder (audit 2026-12-26: the restore ended
+ * as done, and the disk of the app was under a name nobody looks at).
+ */
+export async function assertNoMounts(
+	folders: readonly string[],
+	table: () => Promise<string> = () => readFile('/proc/self/mountinfo', 'utf8')
+): Promise<void> {
+	const points = parseMounts(
+		await table().catch((e: NodeJS.ErrnoException) => {
+			// no such table outside Linux
+			if (e.code === 'ENOENT') return '';
+			throw e;
+		})
+	).map((x) => x.point);
+	const mounted = [...new Set(folders.flatMap((f) => mountsWithin(points, f)))];
+	if (mounted.length)
+		throw new Error(m.restore_error_mounted({ paths: mounted.join(', '), count: mounted.length }));
+}
+
 /** Moves a folder away under a name of its own until everything succeeded; an undo brings it back. */
 export async function setAside(ctx: RestoreContext, dir: string): Promise<void> {
 	const { a, undo, emit } = ctx;
@@ -109,6 +133,7 @@ export async function bringFolder(
 	const { a, undo, emit, archive, stamp } = ctx;
 	const from = `${archive.root}${dir}`;
 	const fresh = `${dir}${RESTORING}${stamp}`;
+	await assertNoMounts([dir]);
 	const found = await exists(a, from);
 	if (found) {
 		emit(`-- copy ${from}`);

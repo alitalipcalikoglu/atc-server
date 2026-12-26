@@ -346,14 +346,14 @@ async function call(op: string, params: unknown, opts?: unknown): Promise<unknow
 	}
 }
 
-const snap = (id: string, time: string, tags: string[], hostname = 'me') =>
-	({ id, shortId: id, time, tags, hostname, paths: [], summary: null }) as ResticSnapshot;
+const snap = (id: string, time: string, tags: string[], paths: string[] = [], hostname = 'me') =>
+	({ id, shortId: id, time, tags, hostname, paths, summary: null }) as ResticSnapshot;
 const snapshots = [
 	snap('files1', '2026-12-01T03:00:00Z', ['files']),
-	snap('stack1', '2026-12-01T03:05:00Z', ['docker', 'stack:shop']),
+	snap('stack1', '2026-12-01T03:05:00Z', ['docker', 'stack:shop'], [volumeDir('shop_data')]),
 	snap('files2', '2026-12-02T03:00:00Z', ['files']),
-	snap('stack2', '2026-12-02T03:05:00Z', ['docker', 'stack:shop']),
-	snap('foreign', '2026-12-01T03:06:00Z', ['db', 'db:x'], 'another')
+	snap('stack2', '2026-12-02T03:05:00Z', ['docker', 'stack:shop'], [volumeDir('shop_data')]),
+	snap('foreign', '2026-12-01T03:06:00Z', ['db', 'db:x'], [], 'another')
 ];
 
 const ROOT = '/opened';

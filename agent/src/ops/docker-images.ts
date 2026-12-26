@@ -3,12 +3,10 @@ import { fetchOut } from '../fetch-out.ts';
 import type { OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { defineOp } from './registry.ts';
-import { dataKind } from '../data-kinds.ts';
 import { holdVolume, releaseVolume, type VolumeInfo } from '../volume-hold.ts';
 import { mapLimit } from '../../../src/lib/shared/limit.ts';
 import { engineAuth, saveAccounts, accountFor, registryOf } from '../registry-accounts.ts';
-import { existsSync, readdirSync } from 'node:fs';
-import { dataEngineOf } from '../../../src/lib/shared/db-data-marks.ts';
+import { dataKind } from '../data-kinds.ts';
 import { readConfig, checkLogin, registryConfig, registryDigest } from '../registry-config.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { jsonBounded } from '../bounded-body.ts';
@@ -339,17 +337,6 @@ defineOp('docker.image.search', async ({ term, limit }) => {
 	};
 });
 
-/** Whether the folder of a volume holds the data of a database engine. */
-export function holdsDatabase(dir: string): boolean {
-	let names: string[];
-	try {
-		names = readdirSync(dir);
-	} catch {
-		return false;
-	}
-	return dataEngineOf(names, (path) => existsSync(`${dir}/${path}`)) !== null;
-}
-
 /** Unnamed volumes holding a database: what a container left there may be the only copy. */
 async function forgottenClusters(): Promise<string[]> {
 	const list = json<{ Volumes?: { Name: string; Mountpoint: string }[] | null }>(
@@ -357,19 +344,23 @@ async function forgottenClusters(): Promise<string[]> {
 	);
 	const out: string[] = [];
 	for (const v of list.Volumes ?? [])
-		if (/^[a-f0-9]{64}$/.test(v.Name) && holdsDatabase(v.Mountpoint)) out.push(v.Name);
+		if (/^[a-f0-9]{64}$/.test(v.Name) && (await dataKind(v.Mountpoint)) !== null) out.push(v.Name);
 	return out;
 }
 
-/** Volume cleanup that leaves some alone: the engine's own has no filter by name. */
-async function pruneVolumesBut(kept: readonly string[]) {
+/**
+ * Removes the volumes named, those still unused. The engine's own clean-up takes every unused one:
+ * the data of a stack that is stopped went with it (audit 2026-12-26).
+ */
+async function pruneVolumes(names: ReadonlySet<string>) {
+	const kept = (await forgottenClusters()).filter((v) => names.has(v));
 	const usage = json<{
 		Volumes?: { Name: string; UsageData?: { Size: number; RefCount: number } | null }[] | null;
 	}>(await api('GET', '/system/df?type=volume', undefined, 120_000));
 	let reclaimedBytes = 0;
 	let deleted = 0;
 	for (const v of usage.Volumes ?? []) {
-		if (v.UsageData?.RefCount !== 0 || kept.includes(v.Name)) continue;
+		if (v.UsageData?.RefCount !== 0 || !names.has(v.Name) || kept.includes(v.Name)) continue;
 		// taken by a container meanwhile: refused by the engine, and rightly so
 		const gone = await api('DELETE', `/volumes/${encodeURIComponent(v.Name)}`).then(
 			() => true,
@@ -379,7 +370,12 @@ async function pruneVolumesBut(kept: readonly string[]) {
 		deleted++;
 		reclaimedBytes += Math.max(0, v.UsageData.Size);
 	}
-	return { ok: true as const, reclaimedBytes, deleted };
+	return {
+		ok: true as const,
+		reclaimedBytes,
+		deleted,
+		...(kept.length ? { kept: kept.length } : {})
+	};
 }
 
 defineOp('docker.buildCache', async () => {
@@ -390,17 +386,13 @@ defineOp('docker.buildCache', async () => {
 	return { count: free.length, bytes: free.reduce((n, c) => n + Math.max(0, c.Size ?? 0), 0) };
 });
 
-defineOp('docker.prune', async ({ what }) => {
-	if (what === 'volumes') {
-		const kept = await forgottenClusters();
-		if (kept.length) return { ...(await pruneVolumesBut(kept)), kept: kept.length };
-	}
+defineOp('docker.prune', async ({ what, names }) => {
+	if (what === 'volumes') return pruneVolumes(new Set(names));
 	const paths = {
 		// the panel's databases stay: one that is stopped is not one that is not needed
 		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
 		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
 		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
-		volumes: `/volumes/prune?${q({ filters: JSON.stringify({ all: ['true'] }) })}`,
 		buildCache: '/build/prune',
 		networks: '/networks/prune'
 	} as const;
@@ -408,14 +400,12 @@ defineOp('docker.prune', async ({ what }) => {
 		SpaceReclaimed?: number;
 		ContainersDeleted?: unknown[] | null;
 		ImagesDeleted?: unknown[] | null;
-		VolumesDeleted?: unknown[] | null;
 		NetworksDeleted?: unknown[] | null;
 		CachesDeleted?: unknown[] | null;
 	}>(await api('POST', paths[what], undefined, 600_000));
 	const deleted = (
 		r.ContainersDeleted ??
 		r.ImagesDeleted ??
-		r.VolumesDeleted ??
 		r.NetworksDeleted ??
 		r.CachesDeleted ??
 		[]

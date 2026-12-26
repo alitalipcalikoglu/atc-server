@@ -3,7 +3,7 @@
 import { standbyPort } from '#lib/server/standby.js';
 import { fake } from '#lib/server/fake.js';
 import { oneAtATime } from '#lib/server/one-at-a-time.js';
-import { listRules, removeRule } from '#lib/server/vpn/store.js';
+import { changeRule, listRules, removeRule } from '#lib/server/vpn/store.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
 import { uploadedFor, uploadedForCaddy } from '#lib/server/uploaded-certs.js';
@@ -343,8 +343,8 @@ export function setSiteTls(
 
 /**
  * Puts a row back exactly as it was (or removes it when there was none), but only while it is
- * still what the failed action wrote (`written`; undefined after a delete): a change saved while
- * Caddy was busy is not undone. Whether it was put back.
+ * still what the failed action wrote (`written`): a change saved while Caddy was busy is not
+ * undone. Whether it was put back.
  */
 export function putSiteBack(
 	id: string,
@@ -359,9 +359,25 @@ export function putSiteBack(
 	return true;
 }
 
-export function deleteSite(id: string, db: Db = getDb()): void {
-	removeRule('site', id, db);
-	db.delete(site).where(eq(site.id, id)).run();
+/**
+ * Removes the record of a site and its VPN rule. The answer puts both back, unless a site of that
+ * name was made meanwhile (then false). A delete Caddy did not take used to bring the record back
+ * without its rule: a site only the VPN could reach was open to the internet from the next load on.
+ */
+export function deleteSite(id: string, db: Db = getDb()): () => boolean {
+	const row = getSite(id, db);
+	const ruleBack = db.transaction(() => {
+		const back = changeRule('site', id, () => removeRule('site', id, db), db);
+		db.delete(site).where(eq(site.id, id)).run();
+		return back;
+	});
+	return () =>
+		db.transaction(() => {
+			if (!row || getSite(id, db)) return false;
+			db.insert(site).values(row).run();
+			ruleBack();
+			return true;
+		});
 }
 
 /** A row as the pages show it. */
@@ -645,18 +661,26 @@ const siteHash = (s: CaddySite): string =>
 const isRefusal = (e: unknown): boolean =>
 	e instanceof AgentError && e.code === 'bad_request' && e.message.includes('caddy rejected');
 
-/** Each site alone with the panel: the ones Caddy does not take, with its words. */
+/**
+ * Each site alone with the panel: the ones Caddy does not take, with its words. None when it does
+ * not even take the panel without any site: the reason lies in what all sites share, and every one
+ * of them would look refused.
+ */
 async function sitesCaddyRefuses(
 	db: Db,
 	panel: PanelSite,
 	sites: CaddySite[],
 	a: Pick<typeof agent, 'call'>
 ): Promise<{ id: string; error: string }[]> {
+	const check = async (only: string) => {
+		const cfg = buildCaddyConfig(db, panel, { only, sites });
+		return a.call('caddy.config.check', await handOver(cfg, a), { timeoutMs: 90_000 });
+	};
 	const out: { id: string; error: string }[] = [];
+	if (!(await check('')).ok) return out;
 	for (const s of sites) {
 		if (!s.enabled || s.closed) continue;
-		const cfg = buildCaddyConfig(db, panel, { only: s.id, sites });
-		const r = await a.call('caddy.config.check', await handOver(cfg, a), { timeoutMs: 90_000 });
+		const r = await check(s.id);
 		if (!r.ok) out.push({ id: s.id, error: r.error ?? '' });
 	}
 	return out;
@@ -695,6 +719,11 @@ export async function loadSites(
 		const accepted = getSetting('caddy_accepted', db) ?? {};
 		const changed = bad.find((b) => accepted[b.id] !== hashes.get(b.id));
 		if (changed) throw new AgentError('bad_request', `site "${changed.id}": ${changed.error}`);
+		const closed = new Set([...refusedSites.keys(), ...bad.map((b) => b.id)]);
+		const without = buildCaddyConfig(db, panel, { sites, closed });
+		const warnings = await sendCaddy(without, files, a);
+		// remembered only now that the load without them went through: one that failed all the same
+		// was not about these sites, and they stayed closed after its reason was gone
 		for (const b of bad) {
 			refusedSites.set(b.id, { hash: hashes.get(b.id) ?? '', error: b.error.slice(0, 500) });
 			log.error(
@@ -702,8 +731,6 @@ export async function loadSites(
 				'caddy refuses a site it took before: it answers 503'
 			);
 		}
-		const without = buildCaddyConfig(db, panel, { sites, closed: new Set(refusedSites.keys()) });
-		const warnings = await sendCaddy(without, files, a);
 		accept();
 		return { cfg: without, warnings };
 	}

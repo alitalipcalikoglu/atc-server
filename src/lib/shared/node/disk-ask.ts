@@ -40,6 +40,9 @@ export const parseMounts = (text: string): Mount[] =>
 			? [{ point: unescaped(f[4]), id: f[2], type, source: unescaped(source) }]
 			: [];
 	});
+/** The mounts at or below `path`: moving or deleting the folder takes them along. */
+export const mountsWithin = (points: readonly string[], path: string): string[] =>
+	points.filter((p) => p === path || p.startsWith(path === '/' ? '/' : `${path}/`));
 /** The mount a path lies on: the deepest, and of two on one place the later one. */
 export const mountAt = (mounts: readonly Mount[], path: string): Mount | null =>
 	mounts.reduce<Mount | null>(

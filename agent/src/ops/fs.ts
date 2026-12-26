@@ -30,14 +30,8 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
-import {
-	fileSystemAt,
-	mountPoints,
-	mountsWithin,
-	sameFileSystem,
-	type FileSystem
-} from '../mounts.ts';
-import { askDisk, isNetwork } from '../../../src/lib/shared/node/disk-ask.ts';
+import { fileSystemAt, mountPoints, sameFileSystem, type FileSystem } from '../mounts.ts';
+import { askDisk, isNetwork, mountsWithin } from '../../../src/lib/shared/node/disk-ask.ts';
 import { exec, execLines } from '../exec.ts';
 import { AgentError, UNLIMITED_MS } from '../../../src/lib/shared/agent/protocol.ts';
 import {
@@ -482,6 +476,9 @@ defineOp('fs.sync', async ({ paths }) => {
 defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	for (const p of [from, to])
 		if (isProtected(p)) throw new AgentError('forbidden', `${p}: protected path`);
+	// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks
+	const [mounted] = mountsWithin(await mountPoints(), resolve(from));
+	if (mounted) throw new AgentError('forbidden', `${mounted}: a disk is mounted here`);
 	await (overwrite ? rename(from, to) : placeNew(from, to)).catch((e) => {
 		throw e instanceof AgentError ? e : fsError(e, from);
 	});

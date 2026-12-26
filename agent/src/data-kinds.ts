@@ -23,7 +23,7 @@ export function kindOfEntries(names: ReadonlySet<string>): DataKind | null {
 	)
 		return 'mysql';
 	// MongoDB
-	if (names.has('WiredTiger') || names.has('WiredTiger.wt')) return 'other';
+	if (['WiredTiger', 'WiredTiger.wt', 'storage.bson'].some((f) => names.has(f))) return 'other';
 	// LevelDB and RocksDB: the name of the current list of files, and one such list
 	if (names.has('CURRENT') && [...names].some((n) => n.startsWith('MANIFEST-'))) return 'other';
 	// LMDB

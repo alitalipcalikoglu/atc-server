@@ -384,7 +384,8 @@ export type PruneImpact = {
 	/** What builds left behind and none is using now. */
 	buildCache: { count: number; bytes: number };
 	containers: { count: number };
-	volumes: { count: number };
+	/** The unused ones by name, and how many unused ones stay: they belong to an app or a database. */
+	volumes: { names: string[]; owned: number };
 };
 
 /** One "host:container[/udp]" line → a port mapping; null when the line is not one. */

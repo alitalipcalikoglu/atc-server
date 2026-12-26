@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.8] - 2026-12-26
+
+### Güvenlik
+
+- **Güncelleme sırasında panelin gizli değerleri.** Yeni sürümün ön denemesi, panelin şifreleme anahtarını komut satırında taşıyordu; sunucudaki başka hesaplar deneme süresince süreç listesinden okuyabiliyordu. Değerler artık yalnız sürecin ortamında durur. Güncelleyin. Sunucuda güvenmediğiniz kişilerin hesabı ya da uygulaması varsa güncellemeden sonra anahtarı `sudo atc recover new-key` ile yenileyin.
+- **Silinemeyen sitenin VPN kuralı.** Caddy silmeyi kabul etmezse site geri gelirdi ama “yalnız VPN'den” kuralı kaybolur, site herkese açılırdı. Artık ikisi birlikte geri gelir. Güncelleyin.
+
+### Düzeltilenler
+
+- **Docker temizliği.** “Kullanılmayan birimler” ve “Tümü”, durdurulmuş bir yığının, verisi saklanarak kaldırılmış bir mağaza uygulamasının ya da kapsayıcısı kaybolmuş bir veritabanının verisini de siliyordu. Bunlar artık korunur; pencere silinecek birimleri adlarıyla gösterir.
+- **Eksik yedekten geri yükleme.** Yedekte bir veritabanının ne dökümü ne dosyaları varsa geri yükleme başlamaz ve eksik olanı adıyla söyler. Önceden yığının başka dosyaları varsa sürer, şimdiki veritabanının yerine boşu gelirdi.
+- **İçine disk bağlı klasörler.** Uygulama, site ya da yığın klasörünün içine bağlı bir disk varsa geri yükleme hiçbir şeye dokunmadan durur; önceden disk eski klasörle birlikte taşınırdı. Dosyalar sayfası da böyle bir klasörün adını değiştirmez.
+- **Kapanan siteler.** Caddy'nin bütün siteleri ilgilendiren bir nedenle reddettiği ayar, her siteyi tek tek hatalı gösterip kapatabiliyordu; neden ortadan kalkınca da kapalı kalıyorlardı.
+
 ## [1.68.7] - 2026-12-26
 
 ### Düzeltilenler

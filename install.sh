@@ -426,7 +426,7 @@ answers() { # answers <port> <version> [deep]
 # Starts a release on a free port with a copy of the database, as the panel user, with the trial
 # flag (migrations only, nothing that reaches outside); succeeds when it answers in time.
 preflight() { # preflight <release dir>
-	local dir port pid ok=1 envs
+	local dir port pid ok=1 envs node="$NODE_DIR/bin/node"
 	# under the installation's own folder, which only root writes: in the data folder the panel's
 	# account could put a link under the name before root wrote the copy there (review). The log
 	# stays beside it, root's, for the same reason.
@@ -436,9 +436,13 @@ preflight() { # preflight <release dir>
 	chown -R "$PANEL_USER:$PANEL_USER" "$dir"
 	port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 	mapfile -t envs < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$CONF_DIR/panel.env")
-	(cd "$1" && exec runuser -u "$PANEL_USER" -- env "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" \
-		PORT="$port" HOST=127.0.0.1 ATC_PREFLIGHT=1 "$NODE_DIR/bin/node" --max-old-space-size=256 --use-system-ca \
-		server/index.mjs) >"$dir.log" 2>&1 &
+	# the keys of the panel go through the environment, never as arguments: every account of the
+	# server reads the arguments of every process
+	(
+		cd "$1" && export "${envs[@]}" DATABASE_URL="$dir/panel.db" DATA_DIR="$dir" PORT="$port" \
+			HOST=127.0.0.1 ATC_PREFLIGHT=1 &&
+			exec runuser -u "$PANEL_USER" -- "$node" --max-old-space-size=256 --use-system-ca server/index.mjs
+	) >"$dir.log" 2>&1 &
 	pid=$!
 	for _ in $(seq 1 60); do
 		sleep 1

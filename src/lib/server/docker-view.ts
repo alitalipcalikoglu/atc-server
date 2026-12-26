@@ -8,7 +8,8 @@ import {
 	listNetworks,
 	buildCacheUsage,
 	listVolumes,
-	type DockerStatus
+	type DockerStatus,
+	type DockerVolume
 } from '#lib/server/docker.js';
 import {
 	composeServices,
@@ -33,6 +34,10 @@ import {
 	type VolumeSummary
 } from '#lib/docker.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import { isPanelVolume } from '#lib/shared/compose-risk.js';
+import { getDb } from '#lib/server/db/index.js';
+import { storeKept } from '#lib/server/db/schema.js';
+import { listDatabases } from '#lib/server/databases.js';
 
 export type { DockerStatus };
 
@@ -139,6 +144,48 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 	});
 }
 
+/**
+ * The unused volumes a clean-up may take, and how many it leaves because they belong to something:
+ * a stack of the panel that is stopped, a store app removed with its data kept, a database. All of
+ * them count as unused while no container is there, and a clean-up deleted their data for good
+ * (audit 2026-12-26).
+ */
+export async function cleanableVolumes(
+	known?: readonly DockerVolume[]
+): Promise<{ names: string[]; owned: number }> {
+	const db = getDb();
+	const stacks = listStacks(db);
+	const projects = new Set([
+		...stacks.map((s) => s.name),
+		...db
+			.select({ stack: storeKept.stack })
+			.from(storeKept)
+			.all()
+			.map((r) => r.stack)
+	]);
+	const databases = new Set(listDatabases(db).map((d) => d.volume));
+	const unused = (known ?? (await listVolumes())).filter((v) => !v.inUse);
+	// a volume made by hand carries no label: the file of the stack names it
+	let unread = false;
+	const files =
+		unused.length === 0
+			? []
+			: await mapLimit(stacks, COMPOSE_READS, (row) =>
+					stackCompose(row).catch(() => {
+						unread = true;
+						return '';
+					})
+				);
+	const named = new Set(files.flatMap((f) => f.match(/[A-Za-z0-9][A-Za-z0-9_.-]*/g) ?? []));
+	const owned = (v: DockerVolume): boolean => {
+		const project = v.labels['com.docker.compose.project'];
+		if (project ? projects.has(project) : unread && !/^[0-9a-f]{64}$/.test(v.name)) return true;
+		return databases.has(v.name) || isPanelVolume(v.name) || named.has(v.name);
+	};
+	const names = unused.filter((v) => !owned(v)).map((v) => v.name);
+	return { names, owned: unused.length - names.length };
+}
+
 /** What each prune would remove right now; shown in the confirm so the impact is concrete. */
 export async function pruneImpact(): Promise<PruneImpact> {
 	const [images, containers, volumes, buildCache] = await Promise.all([
@@ -156,7 +203,7 @@ export async function pruneImpact(): Promise<PruneImpact> {
 		unusedImages: { count: unused.length, bytes: unused.reduce((n, i) => n + i.size, 0) },
 		buildCache,
 		containers: { count: stopped.filter((c) => !c.labels['atc.database']).length },
-		volumes: { count: volumes.filter((v) => !v.inUse).length }
+		volumes: await cleanableVolumes(volumes)
 	};
 }
 

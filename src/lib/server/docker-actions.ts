@@ -35,6 +35,7 @@ import {
 	removeVolume,
 	type ContainerCreateInput
 } from '#lib/server/docker.js';
+import { cleanableVolumes } from '#lib/server/docker-view.js';
 import { parseForm } from '#lib/server/forms.js';
 import { clearLogs } from '#lib/server/log-maintenance.js';
 import {
@@ -204,7 +205,8 @@ export const pruneAction = readingFirst('prune', async (event: RequestEvent): Pr
 		return invalid('prune', m.docker_error_invalid(), { what: m.docker_error_invalid() });
 	const { what } = parsed.data;
 	return guarded(event, AREA, 'prune', what, async () => {
-		const r = await prune(what);
+		const takes = what === 'volumes' || what === 'all';
+		const r = await prune(what, takes ? (await cleanableVolumes()).names : []);
 		return { what, ...r };
 	});
 });

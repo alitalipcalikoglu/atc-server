@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDb, runMigrations } from './db/index.js';
+import { storeKept } from './db/schema.js';
 
 const rows = Array.from({ length: 30 }, (_, i) => ({
 	name: `s${i}`,
@@ -17,8 +19,14 @@ vi.mock('#lib/server/docker.js', async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	listContainers: () => Promise.resolve([])
 }));
+const db = createDb(':memory:');
+runMigrations(db);
+vi.mock('#lib/server/db/index.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getDb: () => db
+}));
 
-const { stackCompose, stackSummaries } = await import('./docker-view.js');
+const { cleanableVolumes, stackCompose, stackSummaries } = await import('./docker-view.js');
 const { bustScope } = await import('./cache.js');
 type Row = Parameters<typeof stackCompose>[0];
 
@@ -43,5 +51,53 @@ describe('the list of stacks', () => {
 		expect((await stackSummaries())[0].services).toEqual([]);
 		// an empty text would be edited and saved over the real file
 		await expect(stackCompose(rows[0] as unknown as Row)).rejects.toThrow('gone');
+	});
+});
+
+// audit 2026-12-26: "stop" of a stack removes its containers, and the next clean-up deleted its data
+describe('the volumes a clean-up may take', () => {
+	const volume = (name: string, project?: string, inUse = false) => ({
+		name,
+		driver: 'local',
+		mountpoint: `/v/${name}`,
+		created: null,
+		labels: project ? { 'com.docker.compose.project': project } : ({} as Record<string, string>),
+		inUse
+	});
+	beforeEach(() => {
+		bustScope('docker');
+		readCompose.mockReset();
+	});
+
+	it('are the unused ones that belong to nothing', async () => {
+		readCompose.mockResolvedValue('volumes:\n  files:\n    external: true\n    name: by-hand\n');
+		db.insert(storeKept)
+			.values({
+				stack: 'wiki',
+				source: 'builtin',
+				templateId: 'wiki',
+				valuesEnc: '',
+				removedAt: ''
+			})
+			.onConflictDoNothing()
+			.run();
+		const unnamed = 'a'.repeat(64);
+		const r = await cleanableVolumes([
+			volume('running', undefined, true),
+			volume('s3_data', 's3'), // a stack that is stopped
+			volume('wiki_db', 'wiki'), // removed from the store with its data kept
+			volume('by-hand'), // made by hand, named in the file of a stack
+			volume('atc-db-shop-data'), // a database whose container is gone
+			volume('old_data', 'old'), // of a project nobody has any more
+			volume('orphan'),
+			volume(unnamed)
+		]);
+		expect(r).toEqual({ names: ['old_data', 'orphan', unnamed], owned: 4 });
+	});
+
+	it('leave one made by hand alone while the file of a stack cannot be read', async () => {
+		readCompose.mockRejectedValue(new Error('gone'));
+		const r = await cleanableVolumes([volume('by-hand'), volume('old_data', 'old')]);
+		expect(r).toEqual({ names: ['old_data'], owned: 1 });
 	});
 });

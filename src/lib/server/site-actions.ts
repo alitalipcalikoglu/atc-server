@@ -325,12 +325,12 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 					// written down before the record goes: a stop or a restart from here on leaves
 					// files that the next start of the panel removes
 					noteLeftover(previous.id);
-					deleteSite(previous.id);
+					const putBack = deleteSite(previous.id);
 					try {
 						await applyCaddy();
 					} catch (err) {
 						// put back unless a site of that name was made meanwhile
-						putSiteBack(previous.id, previous, undefined);
+						putBack();
 						clearLeftover(previous.id);
 						throw err;
 					}

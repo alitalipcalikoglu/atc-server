@@ -7,6 +7,14 @@ vi.mock('#lib/server/audit.js', () => ({
 	audit: (_actor: string, action: string, target?: string) => audits.push({ action, target })
 }));
 
+import { createDb, runMigrations } from './db/index.js';
+const db = createDb(':memory:');
+runMigrations(db);
+vi.mock('#lib/server/db/index.js', async (original) => ({
+	...(await original<Record<string, unknown>>()),
+	getDb: () => db
+}));
+
 import {
 	containerActionAction,
 	FAKE_OFF_COOKIE,

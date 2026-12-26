@@ -3,7 +3,8 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remoteDisk, type RemoteDisk } from '../../../src/lib/shared/agent/ops.ts';
-import { mountsWithin, parseMountPoints } from '../mounts.ts';
+import { parseMountPoints } from '../mounts.ts';
+import { mountsWithin } from '../../../src/lib/shared/node/disk-ask.ts';
 import {
 	parseActiveStates,
 	endpointOf,

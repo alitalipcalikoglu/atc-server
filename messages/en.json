@@ -2644,6 +2644,17 @@
 			}
 		}
 	],
+	"docker_prune_volumes_names": "Volumes to be deleted",
+	"docker_prune_volumes_owned": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} volume that belongs to a stopped app, an app whose data was kept, or a database stays.",
+				"countPlural=*": "{count} volumes that belong to stopped apps, apps whose data was kept, or databases stay."
+			}
+		}
+	],
 	"docker_prune_submit": "Clean up",
 	"docker_prune_done": [
 		{
@@ -4540,6 +4551,17 @@
 	"restore_unread_repo_title": "The backup repository could not be read",
 	"restore_unread_docker_title": "Docker could not be read",
 	"restore_error_no_data": "The data of the same backup was not found.",
+	"restore_error_no_data_of": "This backup has no data for {names} (neither a dump nor its files). The restore would put empty data in the place of the present one, so it was not started and nothing was changed. Try another backup.",
+	"restore_error_mounted": [
+		{
+			"declarations": ["input paths", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{paths}: a disk is mounted inside the folder to be restored. It would move along when the old folder is set aside; nothing was changed. Unmount the disk, start the restore again, and mount it back afterwards.",
+				"countPlural=*": "{paths}: disks are mounted inside the folders to be restored. They would move along when the old folders are set aside; nothing was changed. Unmount the disks, start the restore again, and mount them back afterwards."
+			}
+		}
+	],
 	"restore_error_outside_volume": [
 		{
 			"declarations": ["input names", "input count", "local countPlural = count: plural"],

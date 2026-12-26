@@ -113,7 +113,7 @@ test('the panel trusts the certificate authorities the system trusts', () => {
 	);
 	assert.match(unit, /^ExecStart=\S+node .*--use-system-ca .*server\/index\.mjs$/m);
 	// the trial start before the switch runs the same way
-	assert.match(install, /node" --max-old-space-size=256 --use-system-ca \\\n\t+server\/index\.mjs/);
+	assert.match(install, /"\$node" --max-old-space-size=256 --use-system-ca server\/index\.mjs/);
 });
 
 /** A function of install.sh as text (they end with a brace at the start of a line). */
