@@ -326,7 +326,9 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		const withPort = { ...row, port: 5950 };
 		const containers = async () =>
 			(await agent.call('docker.containers', { all: true, managed: false })).containers;
-		await expect(follow(rebuildDatabase(withPort, { db, agent, containers }), say)).rejects.toThrow();
+		await expect(
+			follow(rebuildDatabase(withPort, { db, agent, containers }), say)
+		).rejects.toThrow();
 		docker('rm', '-f', row.containerName);
 		await follow(rebuildDatabase(withPort, { db, agent, containers }), say);
 		expect(sql(withPort, 'select count(*) from t')).toBe('2');
