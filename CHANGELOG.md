@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.5] - 2026-12-26
+
+### Düzeltilenler
+
+- **Yedekler sayfasının belge bağlantısı.** Bağlantı, panelin değil restic'in sürümünü taşıdığı için olmayan bir sayfaya gidiyordu.
+
 ## [1.68.4] - 2026-12-26
 
 ### Güvenlik
@@ -21,7 +27,6 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Geri yüklenirken posta sunucusu.** Posta sunucusu geri yüklenirken kutu, alan adı ya da ayar değiştirilemez ve kutu silme işi başlamaz; yeni gelen postaların silinmesi olasılığı kalktı. Geri yüklenen posta sunucusu açılamazsa geri yükleme artık başarılı sayılmaz, her şey önceki durumuna döner.
 - **Sağlıksız posta sunucusu.** Çalışıyor görünüp sağlık kontrolünden geçmeyen posta sunucusu bildirilir; "yeniden çalışıyor" bildirimi ancak gerçekten çalışınca gelir.
 - **Alıcıların raporları.** Yedekten geri yüklenen bir kutuya gelen yeni raporlar okunmuş sayılıp atlanabiliyordu.
-- **Yedekler sayfasının belge bağlantısı.** Bağlantı, panelin değil restic'in sürümünü taşıdığı için olmayan bir sayfaya gidiyordu.
 - **Bellek koruması.** Kalıcı durdurulan kapsayıcının gerçekten durduğu denetlenir, durmadıysa bildirimde yazar. Uzun süren bellek darlığında bir dakikadan eski ölçümler artık seçimi etkilemez.
 
 ## [1.68.3] - 2026-12-26
