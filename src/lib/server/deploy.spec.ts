@@ -1236,7 +1236,9 @@ describe('runDeploy', () => {
 			}),
 			db
 		);
-		await expect(restartCurrent(row, { agent: fakeAgent().agent })).rejects.toThrow('no release');
+		await expect(restartCurrent(row, { agent: fakeAgent().agent, db })).rejects.toThrow(
+			'no release'
+		);
 		setCurrentRelease('shop', '/srv/apps/shop/releases/r1', db);
 		const saved = getApp('shop', db)!;
 		updateApp(
@@ -1613,6 +1615,32 @@ describe('a deploy without a gap', () => {
 			expect(s.order).toEqual(['route own', 'delete app-shop:atc-standby']);
 			expect(setAsidePorts()).toEqual([]);
 			expect(getSetting('standby_ports', s.db)).toBeUndefined();
+		});
+
+		// regression: a restart that waited for a deploy started the app as it had been before it
+		it('is not in the way of a restart, which starts the app as it is at its turn', async () => {
+			const s = setup();
+			const old = getApp('shop', s.db)!;
+			const deps = { agent: s.agent, db: s.db, fetch: okFetch, nodeExec: '/opt/node' };
+			let restart: Promise<unknown> = Promise.resolve();
+			await inAppTurn('shop', async () => {
+				restart = restartCurrent(old, deps);
+				await new Promise((r) => setTimeout(r, 5));
+				expect(s.order).toEqual([]);
+				s.db.update(app).set({ port: 4555 }).run();
+			});
+			await restart;
+			expect(s.order).toEqual(['start app-shop']);
+			const start = s.calls.find((c) => c.op === 'pm2.start');
+			expect(start?.params).toMatchObject({ env: { PORT: '4555' } });
+			await inAppTurn('shop', () => {
+				restart = restartCurrent(old, deps);
+				restart.catch(() => undefined);
+				s.db.delete(app).run();
+				return Promise.resolve();
+			});
+			await expect(restart).rejects.toThrow('the app is gone');
+			expect(s.order).toEqual(['start app-shop']);
 		});
 
 		it('is remembered by a panel that starts anew', async () => {

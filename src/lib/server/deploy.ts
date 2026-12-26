@@ -799,7 +799,12 @@ export function makeStarter(
  * a plain `pm2 restart` would keep the environment it was first started with.
  */
 export const restartCurrent = (row: AppRow, deps: RestartDeps = {}): Promise<string[]> =>
-	inAppTurn(row.id, () => restartNow(row, deps));
+	inAppTurn(row.id, () => {
+		// read once its turn has come: a deploy it waited for may have changed the release
+		const now = getApp(row.id, deps.db);
+		if (!now) throw new Error('the app is gone');
+		return restartNow(now, deps);
+	});
 
 type RestartDeps = Partial<
 	Pick<DeployDeps, 'agent' | 'arch' | 'nodeExec' | 'db' | 'route' | 'drainMs' | 'guard' | 'fetch'>
