@@ -30,7 +30,8 @@
 		active = $bindable(null)
 	}: { database: DatabaseSummary; memorySuggestMb: number; active: ActiveDatabase } = $props();
 
-	const hasUsers = $derived(ENGINES[database.engine].hasUsers);
+	const engine = $derived(ENGINES[database.engine]);
+	const hasUsers = $derived(engine.hasUsers);
 	// the form starts from the saved values and follows them after a save
 	const name = new Edited(() => database.name);
 	const dbName = new Edited(() => database.dbName ?? '');
@@ -86,11 +87,9 @@
 				id="db-settings-dbname"
 				name="dbName"
 				label={m.db_field_dbname()}
-				help={database.engine === 'mariadb'
-					? m.db_error_dbname_fixed()
-					: m.db_settings_ident_help()}
+				help={engine.renamesDatabase ? m.db_settings_ident_help() : m.db_error_dbname_fixed()}
 				error={send.fieldErrors.dbName}
-				readonly={database.engine === 'mariadb'}
+				readonly={!engine.renamesDatabase}
 				bind:value={dbName.value}
 			/>
 			<TextField

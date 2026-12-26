@@ -6,7 +6,8 @@ import type { RequestHandler } from './$types';
 import { auditRead } from '#lib/server/platform/action-kit.js';
 import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { agent } from '#lib/server/agent/client.js';
-import { getDatabase, getDump } from '#lib/server/databases/databases.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
+import { getDump } from '#lib/server/databases/dumps.js';
 import { contentDisposition, downloadStream } from '#lib/server/host/files.js';
 
 export const GET: RequestHandler = async (event) => {

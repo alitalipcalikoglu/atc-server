@@ -63,7 +63,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # a download that stands still is broken off and tried again: one held a run for 25 minutes
+      - run: for try in 1 2 3; do timeout -k 10 240 npx playwright install --with-deps chromium && exit 0; done; exit 1
       # the files are dealt by the time they take, not by their number (scripts/lib/e2e-shards.mjs)
       - run: npx playwright test --reporter=line
         env:

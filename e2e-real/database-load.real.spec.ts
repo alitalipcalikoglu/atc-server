@@ -15,20 +15,18 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 });
 
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { engineOf } from '#lib/server/databases/engines/index.js';
+import { createDatabase, databaseInput, listDatabases } from '#lib/server/databases/rows.js';
 import {
-	connectionTestCommand,
-	createDatabase,
-	databaseInput,
 	dumpDatabase,
 	getDump,
-	listDatabases,
 	listDumps,
-	provisionDatabase,
 	registerUploadedDump,
-	restoreDatabase,
-	uploadedDumpPath,
-	type DatabaseRow
-} from '#lib/server/databases/databases.js';
+	uploadedDumpPath
+} from '#lib/server/databases/dumps.js';
+import { provisionDatabase } from '#lib/server/databases/containers.js';
+import { restoreDatabase } from '#lib/server/databases/load.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
@@ -221,7 +219,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 		// audit 2026-12-26: the image lets everybody in on 127.0.0.1, so any password "worked"
 		it('tells a wrong password from the right one', () => {
 			const test = (password: string): boolean => {
-				const { cmd } = connectionTestCommand(row, { password });
+				const { cmd } = engineOf(row).signIn(row, { password });
 				try {
 					docker('exec', '-e', `PGPASSWORD=${password}`, row.containerName, ...cmd);
 					return true;

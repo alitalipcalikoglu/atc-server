@@ -16,20 +16,18 @@ vi.mock('#lib/server/agent/client.js', () => ({
 
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Archive } from './archive.js';
+import { createDatabase, getDatabase } from '#lib/server/databases/rows.js';
 import {
-	createDatabase,
 	databaseBack,
 	destroyDatabase,
-	getDatabase,
-	loadsWhole,
 	provisionDatabase,
 	rebuildDatabase,
-	restoreDatabase,
 	syncDataVolumes,
-	withDataVolume,
-	type DatabaseRow,
-	type DumpRow
-} from '#lib/server/databases/databases.js';
+	withDataVolume
+} from '#lib/server/databases/containers.js';
+import { loadsWhole } from '#lib/server/databases/load.js';
+import { restoreDatabase } from '#lib/server/databases/load.js';
+import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
 import { untilDone } from '#lib/server/platform/jobs.js';
 import { createDb, MIGRATIONS_FOLDER, type Db } from '#lib/server/db/index.js';

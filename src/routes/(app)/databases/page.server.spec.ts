@@ -8,7 +8,7 @@ const docker = vi.hoisted(() => ({
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: vi.fn() }));
 vi.mock('#lib/server/databases/database-actions.js', () => ({ createDatabaseAction: vi.fn() }));
-vi.mock('#lib/server/databases/databases.js', () => ({
+vi.mock('#lib/server/databases/rows.js', () => ({
 	listDatabases: () => [
 		{
 			id: 'shop',

@@ -4,36 +4,35 @@ import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
+import { applyPatch, rotatePassword, updateDatabase } from '#lib/server/databases/changes.js';
+import { connectionInfo } from '#lib/server/databases/connection.js';
 import {
-	applyPatch,
-	connectionInfo,
 	createDatabase,
 	databaseInput,
-	type DatabaseRow,
 	deleteDatabaseRow,
-	deleteDump,
 	busyDbPorts,
-	destroyDatabase,
-	withDatabase,
-	dumpDatabase,
-	dumpJobKind,
 	getDatabase,
 	listDatabases,
-	getDump,
-	passwordJobKind,
-	provisionDatabase,
-	rebuildDatabase,
 	RESERVED_NAME,
 	renameDatabase,
-	restoreDatabase,
-	restoreToNewDatabase,
-	rotatePassword,
-	secretsOf,
-	updateDatabase,
-	upgradeDatabase,
-	updateJobKind,
-	testConnection
-} from '#lib/server/databases/databases.js';
+	secretsOf
+} from '#lib/server/databases/rows.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
+import { deleteDump, dumpDatabase, getDump } from '#lib/server/databases/dumps.js';
+import {
+	destroyDatabase,
+	provisionDatabase,
+	rebuildDatabase,
+	upgradeDatabase
+} from '#lib/server/databases/containers.js';
+import {
+	withDatabase,
+	dumpJobKind,
+	passwordJobKind,
+	updateJobKind
+} from '#lib/server/databases/holds.js';
+import { restoreDatabase, restoreToNewDatabase } from '#lib/server/databases/load.js';
+import { testConnection } from '#lib/server/databases/connection.js';
 import { changeVersion } from '#lib/server/databases/database-upgrade.js';
 import { containerAction, dockerStatus } from '#lib/server/docker/docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -337,8 +336,8 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	const f = parsed.data;
 	const row = ownDatabase(f.id);
-	const hasUsers = ENGINES[row.engine].hasUsers;
-	if (hasUsers && row.engine === 'mariadb' && f.dbName !== undefined && f.dbName !== row.dbName)
+	const { hasUsers, renamesDatabase } = ENGINES[row.engine];
+	if (hasUsers && !renamesDatabase && f.dbName !== undefined && f.dbName !== row.dbName)
 		return invalid('update', m.db_error_invalid(), { dbName: m.db_error_dbname_fixed() });
 	// a name it has already stays usable
 	for (const key of ['dbName', 'dbUser'] as const) {

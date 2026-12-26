@@ -13,7 +13,8 @@ import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js'
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { onDisk } from '#lib/server/db/durable.js';
 import { app, database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
-import { databaseBack, getDatabase } from '#lib/server/databases/databases.js';
+import { databaseBack } from '#lib/server/databases/containers.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { getApp, removeProcesses } from '#lib/server/apps/apps.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/backup/restore-docker.js';

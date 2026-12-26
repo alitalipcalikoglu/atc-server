@@ -10,11 +10,11 @@ import { auditedApi } from '#lib/server/platform/action-kit.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import {
 	DUMPS_DIR,
-	getDatabase,
 	registerUploadedDump,
 	uploadExtension,
 	uploadedDumpPath
-} from '#lib/server/databases/databases.js';
+} from '#lib/server/databases/dumps.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { uploadFromBody } from '#lib/server/host/files.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 

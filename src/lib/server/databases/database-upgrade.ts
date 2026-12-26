@@ -2,6 +2,7 @@
 // older one, and an engine that can changes them for good: so the data goes through a dump into a new
 // volume, and the old volume stays as it was, as a database of its own. The name, the port and the
 // password do not change: whatever is connected finds the new version where the old one was.
+import { engineOf } from '#lib/server/databases/engines/index.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { eq } from 'drizzle-orm';
@@ -16,19 +17,15 @@ import {
 import {
 	answers,
 	createContainerOf,
-	createDatabase,
 	dataPathIn,
-	databaseJob,
 	dataVolume,
-	dumpDatabase,
-	getDatabase,
-	pullWithProgress,
-	restoreDatabase,
-	secretsOf,
-	updateJobKind,
-	volumeFor,
-	type DatabaseRow
-} from '#lib/server/databases/databases.js';
+	pullWithProgress
+} from '#lib/server/databases/containers.js';
+import { createDatabase, getDatabase, secretsOf, volumeFor } from '#lib/server/databases/rows.js';
+import { databaseJob, updateJobKind } from '#lib/server/databases/holds.js';
+import { dumpDatabase } from '#lib/server/databases/dumps.js';
+import { restoreDatabase } from '#lib/server/databases/load.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db, type DbOrTx } from '#lib/server/db/index.js';
 import { database, dbDump } from '#lib/server/db/schema.js';
@@ -148,7 +145,7 @@ export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}
 			if (current.state !== 'running') throw new Error(m.db_error_version_stopped());
 			const env = current.imageEnv ?? [];
 			const path = await dataPathIn(a, next);
-			if (row.engine === 'postgres') {
+			if (engineOf(row).filesOfMajor) {
 				const { env: nextEnv = [] } = await a.call(
 					'docker.image.config',
 					{ image: next.image, local: true },

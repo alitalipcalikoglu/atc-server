@@ -1,6 +1,7 @@
 // A database client inside the container of a managed database. Apart from lib.ts: that one is read
 // while the configuration is still being replaced, and this brings the panel's modules with it.
-import { secretsOf, type DatabaseRow } from '#lib/server/databases/databases.js';
+import { secretsOf } from '#lib/server/databases/rows.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { docker } from './lib.js';
 
 /** A client over TCP with the app's own login, as an app connects. */

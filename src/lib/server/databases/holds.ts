@@ -1,0 +1,113 @@
+// The jobs of a managed database, and who holds it while one runs.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import * as m from '#lib/paraglide/messages.js';
+import { type Job, startJob } from '#lib/server/platform/jobs.js';
+
+export const dumpJobKind = (id: string) => `db.dump:${id}`;
+export const restoreJobKind = (id: string) => `db.restore:${id}`;
+export const provisionJobKind = (id: string) => `db.provision:${id}`;
+export const updateJobKind = (id: string) => `db.update:${id}`;
+export const passwordJobKind = (id: string) => `db.password:${id}`;
+
+// A restore, a change of settings, a new password, an update and a removal each stop, replace or
+// rewrite the container or what it holds; two of them at once cut each other in the middle (a port
+// change recreated the container under a running restore; audit 2026-12-23). The job kinds differ, so
+// "one job of a kind" never saw it. Every such piece of work holds its database alone; a dump only
+// reads and holds it shared (two dumps of one database are still refused by their kind). A job
+// started from inside one that holds the database (the dump an update takes first) is part of it.
+export type DatabaseHold = 'alone' | 'shared';
+export class DatabaseBusyError extends Error {
+	constructor() {
+		super(m.db_error_busy());
+	}
+}
+const holds = new Map<string, { alone: boolean; shared: number }>();
+const insideDatabase = new AsyncLocalStorage<ReadonlySet<string>>();
+/** Whether work on the database is under way. */
+export const databaseBusy = (id: string): boolean => holds.has(id);
+
+/** Holds the database until the returned release is called; throws DatabaseBusyError otherwise. */
+export function claimDatabase(id: string, mode: DatabaseHold): () => void {
+	const held = holds.get(id);
+	if (held && (held.alone || mode === 'alone')) throw new DatabaseBusyError();
+	if (mode === 'alone') holds.set(id, { alone: true, shared: 0 });
+	else holds.set(id, { alone: false, shared: (held?.shared ?? 0) + 1 });
+	let released = false;
+	return () => {
+		if (released) return;
+		released = true;
+		const now = holds.get(id);
+		if (!now) return;
+		if (now.alone || now.shared <= 1) holds.delete(id);
+		else now.shared--;
+	};
+}
+
+/** Runs `work` with the database held alone: what is no job (start, stop, removal). */
+export async function withDatabase<T>(id: string, work: () => Promise<T>): Promise<T> {
+	const held = insideDatabase.getStore();
+	if (held?.has(id)) return work();
+	const release = claimDatabase(id, 'alone');
+	try {
+		return await insideDatabase.run(new Set([...(held ?? []), id]), work);
+	} finally {
+		release();
+	}
+}
+
+/**
+ * Reads a database as a dump does, beside others that only read. Work that changes it (a load, a new
+ * password) is waited for: a copy of it half way through would look like a good one.
+ */
+export async function shareDatabase<T>(
+	id: string,
+	signal: AbortSignal,
+	work: () => Promise<T>,
+	{ waitMs = 10 * 60_000, stepMs = 1000 } = {}
+): Promise<T> {
+	if (insideDatabase.getStore()?.has(id)) return work();
+	const until = Date.now() + waitMs;
+	let release: (() => void) | null = null;
+	while (!release) {
+		try {
+			release = claimDatabase(id, 'shared');
+		} catch (e) {
+			if (Date.now() >= until) throw e;
+			await new Promise((r) => setTimeout(r, stepMs));
+			signal.throwIfAborted();
+		}
+	}
+	try {
+		return await work();
+	} finally {
+		release();
+	}
+}
+
+/** `startJob` for work on one database, which it holds from now until the job ends. */
+export function databaseJob(
+	id: string,
+	mode: DatabaseHold,
+	kind: string,
+	run: Parameters<typeof startJob>[1],
+	opts?: Parameters<typeof startJob>[2]
+): Job {
+	const held = insideDatabase.getStore();
+	if (held?.has(id)) return startJob(kind, run, opts);
+	const release = claimDatabase(id, mode);
+	try {
+		return startJob(
+			kind,
+			(emit, signal) =>
+				insideDatabase
+					.run(new Set([...(held ?? []), id]), () => run(emit, signal))
+					.finally(release),
+			opts
+		);
+	} catch (e) {
+		release();
+		throw e;
+	}
+}
+
+export const copyJobKind = (id: string) => `db.copy:${id}`;

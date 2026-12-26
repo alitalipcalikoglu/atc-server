@@ -1,6 +1,6 @@
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { createDatabaseAction } from '#lib/server/databases/database-actions.js';
-import { listDatabases } from '#lib/server/databases/databases.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { statusFor } from '#lib/server/docker/docker-actions.js';
 import type { DatabaseSummary } from '#lib/databases.js';

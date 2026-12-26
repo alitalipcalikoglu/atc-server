@@ -25,7 +25,9 @@ import { listApps } from '#lib/server/apps/apps.js';
 import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker/docker.js';
 import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backups.js';
-import { type DatabaseRow, dumpCommand, secretsOf } from '#lib/server/databases/databases.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
+import { engineOf } from '#lib/server/databases/engines/index.js';
+import { secretsOf } from '#lib/server/databases/rows.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import {
 	type DataKind,
@@ -222,7 +224,7 @@ export function databaseStdin(row: DatabaseRow): {
 	env: Record<string, string>;
 	filename: string;
 } {
-	const d = dumpCommand(row, secretsOf(row));
+	const d = engineOf(row).dump(row, secretsOf(row));
 	const env: Record<string, string> = {};
 	for (const kv of d.env) {
 		const i = kv.indexOf('=');

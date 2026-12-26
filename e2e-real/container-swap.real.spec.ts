@@ -26,15 +26,14 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 
 import { agent } from '#lib/server/agent/client.js';
+import { answers, provisionDatabase } from '#lib/server/databases/containers.js';
 import {
-	answers,
 	createDatabase,
 	databaseInput,
 	getDatabase,
-	provisionDatabase,
-	secretsOf,
-	updateDatabase
-} from '#lib/server/databases/databases.js';
+	secretsOf
+} from '#lib/server/databases/rows.js';
+import { updateDatabase } from '#lib/server/databases/changes.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { createContainer, recreateContainer } from '#lib/server/docker/docker.js';

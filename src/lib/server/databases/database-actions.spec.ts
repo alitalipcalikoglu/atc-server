@@ -31,11 +31,10 @@ import {
 	databaseBusy,
 	DatabaseBusyError,
 	databaseJob,
-	getDatabase,
-	listDatabases,
-	listDumps,
 	withDatabase
-} from './databases.js';
+} from '#lib/server/databases/holds.js';
+import { getDatabase, listDatabases } from '#lib/server/databases/rows.js';
+import { listDumps } from '#lib/server/databases/dumps.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { follow, getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';

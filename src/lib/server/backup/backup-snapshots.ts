@@ -55,13 +55,9 @@ import {
 	message,
 	WARM_TAG
 } from '#lib/server/backup/backup-runs.js';
-import {
-	type DumpRow,
-	type DatabaseRow,
-	DUMPS_DIR,
-	deleteDump,
-	listDatabases
-} from '#lib/server/databases/databases.js';
+import type { DumpRow, DatabaseRow } from '#lib/server/databases/types.js';
+import { DUMPS_DIR, deleteDump } from '#lib/server/databases/dumps.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { type ResticSnapshot, resticSnapshot, type ResticPolicy } from '#lib/shared/agent/ops.js';
 import {

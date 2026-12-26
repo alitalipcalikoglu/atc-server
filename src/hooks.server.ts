@@ -84,14 +84,10 @@ import { recoverSwaps } from '#lib/server/docker/container-swap.js';
 import { sweepChallenges } from '#lib/server/dns/acme.js';
 import { currentProvider } from '#lib/server/dns/provider.js';
 import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
-import {
-	answers,
-	getDatabase,
-	rebuildDatabase,
-	settlePendingDatabases,
-	sweepRdbRestores,
-	syncDataVolumes
-} from '#lib/server/databases/databases.js';
+import { answers, rebuildDatabase, syncDataVolumes } from '#lib/server/databases/containers.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
+import { settlePendingDatabases } from '#lib/server/databases/changes.js';
+import { sweepRdbRestores } from '#lib/server/databases/load.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
 import { recoverStoreUpdates } from '#lib/server/store/store.js';

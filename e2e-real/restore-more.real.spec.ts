@@ -44,7 +44,8 @@ import {
 } from '#lib/server/backup/backups.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { sourceTag } from '#lib/server/backup/backup-docker.js';
-import { createDatabase, getDatabase, provisionDatabase } from '#lib/server/databases/databases.js';
+import { createDatabase, getDatabase } from '#lib/server/databases/rows.js';
+import { provisionDatabase } from '#lib/server/databases/containers.js';
 import { createStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
 import { decryptSecret } from '#lib/server/crypto.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';

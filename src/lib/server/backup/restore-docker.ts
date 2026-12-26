@@ -32,19 +32,21 @@ import {
 } from '#lib/server/backup/backups.js';
 import {
 	answers,
-	containerNameFor,
 	databaseBack,
-	DUMPS_DIR,
+	provisionDatabase,
+	pullWithProgress,
+	withDataVolume
+} from '#lib/server/databases/containers.js';
+import {
+	containerNameFor,
 	getDatabase,
 	listDatabases,
-	provisionDatabase,
-	withDatabase,
-	pullWithProgress,
-	restoreDatabase,
-	volumeFor,
-	withDataVolume,
-	type DatabaseRow
-} from '#lib/server/databases/databases.js';
+	volumeFor
+} from '#lib/server/databases/rows.js';
+import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
+import { withDatabase } from '#lib/server/databases/holds.js';
+import { restoreDatabase } from '#lib/server/databases/load.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { database, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import {

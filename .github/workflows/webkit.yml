@@ -27,7 +27,8 @@ jobs:
           cache: npm
       - run: npm ci
       # the sign-in of the suite (global-setup) uses Chromium
-      - run: npx playwright install --with-deps chromium webkit
+      # a download that stands still is broken off and tried again: one held a run for 25 minutes
+      - run: for try in 1 2 3; do timeout -k 10 240 npx playwright install --with-deps chromium webkit && exit 0; done; exit 1
       - run: npx playwright test --project=phone --reporter=line
         env:
           PW_WEBKIT: '1'

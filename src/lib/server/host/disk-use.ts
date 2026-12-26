@@ -5,7 +5,7 @@ import { RESTORE_DIR } from '#lib/server/backup/backups.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { config } from '#lib/server/config.js';
-import { DUMPS_DIR } from '#lib/server/databases/databases.js';
+import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
 import { MIRRORS_DIR } from '#lib/server/git/git-access.js';
 import { PROGRAM_DIR } from '#lib/shared/paths.js';
 import { rootDisk } from '#lib/server/host/monitor.js';

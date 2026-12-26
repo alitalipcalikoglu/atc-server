@@ -57,7 +57,7 @@ import {
 	repoBusy
 } from '#lib/server/backup/backups.js';
 import { isValidCron } from '#lib/server/platform/cron.js';
-import { getDatabase } from '#lib/server/databases/databases.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';
 import { parseLines, POLICY_FIELDS, POLICY_MAX, SNAPSHOT_FILTERS } from '#lib/backups.js';
 import type { Job } from '#lib/server/platform/jobs.js';

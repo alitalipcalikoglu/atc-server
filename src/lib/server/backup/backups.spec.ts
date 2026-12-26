@@ -39,7 +39,7 @@ import { createDb, MIGRATIONS_FOLDER } from '#lib/server/db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { backupRun, backupSet, database, dbDump } from '#lib/server/db/schema.js';
-import { DUMPS_DIR } from '#lib/server/databases/databases.js';
+import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
 import { endInterruptedPause } from './backup-pause.js';
 import { cancelJob, observeJob, resetJobs, type Job } from '#lib/server/platform/jobs.js';
 import { cutBackupParts } from './backup-snapshots.js';
@@ -50,7 +50,7 @@ import {
 	tick
 } from '#lib/server/platform/scheduler.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { PG_DUMP } from '#lib/server/databases/databases.js';
+import { PG_DUMP } from '#lib/server/databases/engines/postgres.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { ListTooLong, snapshotBytes } from './snapshot-list.js';
 import { forgetSetParts, getSetStatus, recordSet, setsOfRepo } from './backup-sets.js';

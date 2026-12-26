@@ -13,6 +13,8 @@ export const ENGINES: Record<
 		port: number;
 		dataPath: string;
 		hasUsers: boolean;
+		/** Its database can get another name while it is in use. */
+		renamesDatabase: boolean;
 		license: string;
 	}
 > = {
@@ -22,6 +24,7 @@ export const ENGINES: Record<
 		port: 5432,
 		dataPath: '/var/lib/postgresql',
 		hasUsers: true,
+		renamesDatabase: true,
 		license: 'PostgreSQL'
 	},
 	mariadb: {
@@ -30,6 +33,7 @@ export const ENGINES: Record<
 		port: 3306,
 		dataPath: '/var/lib/mysql',
 		hasUsers: true,
+		renamesDatabase: false,
 		license: 'GPLv2'
 	},
 	redis: {
@@ -38,6 +42,7 @@ export const ENGINES: Record<
 		port: 6379,
 		dataPath: '/data',
 		hasUsers: false,
+		renamesDatabase: false,
 		license: 'AGPLv3 / RSALv2 / SSPLv1'
 	},
 	valkey: {
@@ -46,6 +51,7 @@ export const ENGINES: Record<
 		port: 6379,
 		dataPath: '/data',
 		hasUsers: false,
+		renamesDatabase: false,
 		license: 'BSD-3'
 	}
 };
@@ -57,7 +63,7 @@ export const ENGINES: Record<
  */
 export function dataPathOf(engine: Engine, imageEnv: readonly string[]): string {
 	const { dataPath } = ENGINES[engine];
-	if (engine !== 'postgres') return dataPath;
+	// no other image has the variable
 	const set = imageEnv.find((e) => e.startsWith('PGDATA='))?.slice('PGDATA='.length);
 	return set === `${dataPath}/data` ? set : dataPath;
 }
@@ -87,20 +93,21 @@ export type DatabaseSummary = {
  * Names the server keeps for itself: a MariaDB called "MySQL" got its own schema `mysql` as the
  * app's database, account tables included. PostgreSQL refuses `pg_…` as a role.
  */
-export function isReservedName(engine: Engine, field: 'dbName' | 'dbUser', name: string): boolean {
-	if (engine === 'mariadb')
-		return field === 'dbName'
-			? ['mysql', 'sys', 'information_schema', 'performance_schema'].includes(name)
-			: ['root', 'healthcheck', 'public'].includes(name);
-	if (engine === 'postgres')
-		return (
-			name.startsWith('pg_') ||
-			(field === 'dbName'
-				? ['template0', 'template1'].includes(name)
-				: ['public', 'none'].includes(name))
-		);
-	return false;
-}
+export const isReservedName = (engine: Engine, field: 'dbName' | 'dbUser', name: string): boolean =>
+	RESERVED[engine](field, name);
+const RESERVED: Record<Engine, (field: 'dbName' | 'dbUser', name: string) => boolean> = {
+	postgres: (field, name) =>
+		name.startsWith('pg_') ||
+		(field === 'dbName' ? ['template0', 'template1'] : ['public', 'none']).includes(name),
+	mariadb: (field, name) =>
+		(field === 'dbName'
+			? ['mysql', 'sys', 'information_schema', 'performance_schema']
+			: ['root', 'healthcheck', 'public']
+		).includes(name),
+	// neither has databases or users with a name
+	redis: () => false,
+	valkey: () => false
+};
 
 /** The smallest memory limit a database can be given, in MiB: below it the engines do not start. */
 export const DB_MEMORY_MIN_MB = 128;

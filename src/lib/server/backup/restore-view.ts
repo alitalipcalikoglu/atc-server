@@ -10,7 +10,7 @@ import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { getDb } from '#lib/server/db/index.js';
 import { snapshotsCache } from '#lib/server/backup/backup-view.js';
 import { sourceTag } from '#lib/server/backup/backup-docker.js';
-import { listDatabases } from '#lib/server/databases/databases.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { listSites, parseDomains } from '#lib/server/sites/sites.js';

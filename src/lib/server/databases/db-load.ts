@@ -1,5 +1,5 @@
 // The shell that loads a dump into a PostgreSQL or MariaDB, run inside its container with the dump on
-// standard input (`restoreCommand`). A dump replaces the database: a table made after it was taken
+// standard input (`DatabaseEngine.load`). A dump replaces the database: a table made after it was taken
 // stayed, and one that refers to an older table made the whole load fail, in the very case a dump
 // before a deploy is taken for (audit 2026-12-26). So a file a dump tool wrote is loaded into an
 // emptied database; any other SQL (a few statements of one's own) runs on what is there.

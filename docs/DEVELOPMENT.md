@@ -57,7 +57,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Posta sunucusunda değişiklik | `inMailTurn` (`mail/turn.ts`) | bekler | **çağrılmaz**, kendini bekler |
 | Uygulamanın süreçleri ve ziyaretçilerinin gittiği yer | `inAppTurn`, `appTurnLater`, `changeProcess` (`apps/app-turn.ts`) | bekler | ilk işin parçasıdır |
 | Git deposunun kopyası | `mirrorTurns` (`git/git-access.ts`) | bekler | ilk işin parçasıdır |
-| Veritabanı | `withDatabase`, `databaseJob`, `shareDatabase` (`databases/databases.ts`) | reddedilir; yedek bekler | ilk işin parçasıdır |
+| Veritabanı | `withDatabase`, `databaseJob`, `shareDatabase` (`databases/holds.ts`) | reddedilir; yedek bekler | ilk işin parçasıdır |
 | Sitenin kuralları | `ruleTurns` (`sites/site-rules-actions.ts`) | bekler | **çağrılmaz** |
 | Güvenilen vekil sunucular | `proxyTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
 | Caddy ayarları | `optionsTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |

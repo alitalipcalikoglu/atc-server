@@ -45,7 +45,7 @@ test('the page names the files no test runs and the least covered ones apart', (
 	const text = report(summary, '/repo', { least: 2, minLines: 30 });
 	const [, untouched, least] = text.split('### ');
 	assert.match(untouched, /^Files no test runs a line of \(1\)/);
-	assert.match(untouched, /`src\/lib\/server\/file-actions\.ts` \| 106/);
+	assert.match(untouched, /`src\/lib\/server\/host\/file-actions\.ts` \| 106/);
 	assert.match(least, /^The 2 least covered files of 30 lines and more/);
 	assert.match(least, /health\/\+server\.ts` \| 40 \| 25 %/);
 	assert.match(least, /vpn\.ts` \| 276 \| 80\.1 %/);

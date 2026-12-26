@@ -11,35 +11,32 @@ import { dataPathOf, suggestedDbMemoryMb } from '#lib/databases.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import {
 	allocateDbPort,
-	connectionInfo,
-	containerSpec,
 	createDatabase,
 	databaseInput,
-	dumpCommand,
+	getDatabase,
+	secretsOf,
+	busyDbPorts
+} from '#lib/server/databases/rows.js';
+import { engineOf } from '#lib/server/databases/engines/index.js';
+import { PG_DUMP } from './engines/postgres.js';
+import { rdbRestoreScript } from './engines/key-value.js';
+import { connectionInfo, portAnswers } from './connection.js';
+import {
 	dumpDatabase,
 	getDump,
 	pruneAutoDumps,
 	listDumps,
-	provisionDatabase,
-	upgradeDatabase,
+	uploadExtension
+} from '#lib/server/databases/dumps.js';
+import { provisionDatabase, upgradeDatabase } from '#lib/server/databases/containers.js';
+import {
 	updateDatabase,
-	getDatabase,
-	PG_DUMP,
-	restoreCommand,
-	secretsOf,
-	uploadExtension,
 	applyPatch,
-	renameCommands,
-	passwordCommands,
-	rdbRestoreScript,
-	restoreToNewDatabase,
-	busyDbPorts,
-	claimDatabase,
-	DatabaseBusyError,
 	rotatePassword,
-	shareDatabase,
 	settlePendingDatabases
-} from './databases.js';
+} from '#lib/server/databases/changes.js';
+import { restoreToNewDatabase } from '#lib/server/databases/load.js';
+import { claimDatabase, DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { database as databaseTable } from '#lib/server/db/schema.js';
 import { encryptSecret } from '#lib/server/crypto.js';
@@ -89,33 +86,35 @@ describe('managed databases', () => {
 	it('builds image env, dump and restore commands per engine', () => {
 		const secrets = { password: 'pw', rootPassword: 'root' };
 		expect(
-			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets).env
+			engineOf({ engine: 'postgres' }).container({ dbName: 'shop', dbUser: 'shop' }, secrets).env
 		).toMatchObject({ POSTGRES_PASSWORD: 'pw', POSTGRES_USER: 'shop', POSTGRES_DB: 'shop' });
 		// the health check targets the database: without -d pg_isready logs a FATAL every interval
 		expect(
-			containerSpec({ engine: 'postgres', dbName: 'shop', dbUser: 'fatality' }, secrets).healthcheck
-				.test
+			engineOf({ engine: 'postgres' }).container({ dbName: 'shop', dbUser: 'fatality' }, secrets)
+				.healthcheck.test
 		).toEqual(['pg_isready', '-h', '127.0.0.1', '-U', 'fatality', '-d', 'shop']);
 		expect(
-			containerSpec({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env
+			engineOf({ engine: 'mariadb' }).container({ dbName: 'shop', dbUser: 'shop' }, secrets).env
 				.MARIADB_ROOT_PASSWORD
 		).toBe('root');
-		const redis = containerSpec({ engine: 'redis', dbName: null, dbUser: null }, secrets);
+		const redis = engineOf({ engine: 'redis' }).container({ dbName: null, dbUser: null }, secrets);
 		expect(redis.cmd).toEqual(['redis-server', '--requirepass', 'pw', '--appendonly', 'yes']);
 		// run every ten seconds: its arguments are read by every account of the server
 		expect(redis.healthcheck.test).toEqual(['redis-cli', 'ping']);
 		expect(redis.env).toEqual({ REDISCLI_AUTH: 'pw' });
-		expect(dumpCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'shop' }, secrets)).toEqual({
+		expect(
+			engineOf({ engine: 'postgres' }).dump({ dbName: 'shop', dbUser: 'shop' }, secrets)
+		).toEqual({
 			cmd: ['sh', '-c', PG_DUMP, 'dump', 'shop', 'shop'],
 			env: ['PGPASSWORD=pw'],
 			ext: 'dump'
 		});
-		expect(dumpCommand({ engine: 'mariadb', dbName: 'shop', dbUser: 'shop' }, secrets).env).toEqual(
-			['MYSQL_PWD=root']
-		);
-		expect(restoreCommand({ engine: 'valkey', dbName: null, dbUser: null }, secrets)).toBeNull();
 		expect(
-			restoreCommand({ engine: 'postgres', dbName: 'shop', dbUser: 'app' }, secrets)?.cmd
+			engineOf({ engine: 'mariadb' }).dump({ dbName: 'shop', dbUser: 'shop' }, secrets).env
+		).toEqual(['MYSQL_PWD=root']);
+		expect(engineOf({ engine: 'valkey' }).load({ dbName: null, dbUser: null }, secrets)).toBeNull();
+		expect(
+			engineOf({ engine: 'postgres' }).load({ dbName: 'shop', dbUser: 'app' }, secrets)?.cmd
 		).toEqual([
 			'sh',
 			'-c',
@@ -126,7 +125,7 @@ describe('managed databases', () => {
 			expect.stringContaining('DROP SCHEMA'),
 			''
 		]);
-		const maria = restoreCommand({ engine: 'mariadb', dbName: 'shop', dbUser: 'app' }, secrets);
+		const maria = engineOf({ engine: 'mariadb' }).load({ dbName: 'shop', dbUser: 'app' }, secrets);
 		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop', '']);
 		// the agent takes no longer argument
 		for (const script of [PG_LOAD, MARIA_LOAD]) expect(script.length).toBeLessThan(16_000);
@@ -227,10 +226,10 @@ describe('managed databases', () => {
 			const secrets = { password: 'p', rootPassword: 'r' };
 			for (const engine of ['postgres', 'mariadb'] as const) {
 				const row = { engine, dbName: 'shop', dbUser: 'app' };
-				const foreign = go(restoreCommand(row, secrets, true)!.cmd);
+				const foreign = go(engineOf(row).load(row, secrets, true)!.cmd);
 				expect(foreign.status, engine).toBe(1);
 				expect(foreign.stderr).toContain('too old');
-				const own = go(restoreCommand(row, secrets)!.cmd);
+				const own = go(engineOf(row).load(row, secrets)!.cmd);
 				expect(own.stderr).not.toContain('too old');
 			}
 		});
@@ -434,8 +433,8 @@ describe('uploaded dumps', () => {
 	it('regression: redis and valkey dumps come from SAVE + the data file, never the --rdb stream', () => {
 		// `--rdb -` ends in a 40-byte EOF marker the server rejects with a CRC error on restore
 		for (const engine of ['redis', 'valkey'] as const) {
-			const d = dumpCommand(
-				{ engine, dbName: null, dbUser: null },
+			const d = engineOf({ engine }).dump(
+				{ dbName: null, dbUser: null },
 				{ password: 'pw', rootPassword: null }
 			);
 			expect(d.cmd.slice(0, 2)).toEqual(['sh', '-c']);
@@ -455,18 +454,18 @@ describe('uploaded dumps', () => {
 		expect(script).toContain('mv /data/dump.rdb.restore /data/dump.rdb');
 		const row = { engine: 'redis', dbName: null, dbUser: null } as const;
 		const secrets = { password: 'pw', rootPassword: null };
-		expect(containerSpec(row, secrets).cmd).toEqual([
+		expect(engineOf(row).container(row, secrets).cmd).toEqual([
 			'redis-server',
 			'--requirepass',
 			'pw',
 			'--appendonly',
 			'yes'
 		]);
-		expect(containerSpec(row, secrets, { appendonly: false }).cmd?.slice(-2)).toEqual([
+		expect(engineOf(row).container(row, secrets, { appendonly: false }).cmd?.slice(-2)).toEqual([
 			'--appendonly',
 			'no'
 		]);
-		expect(restoreCommand(row, secrets)).toBeNull();
+		expect(engineOf(row).load(row, secrets)).toBeNull();
 	});
 });
 
@@ -504,27 +503,27 @@ describe('database settings patch', () => {
 		expect(renamed.next.dbUser).toBe('owner');
 	});
 	it('sets the new password as the user itself on postgres, as root on mariadb, and not at all on redis', () => {
-		const pg = passwordCommands(row, { password: 'old', rootPassword: null }, 'new');
+		const pg = engineOf(row).setPassword(row, { password: 'old', rootPassword: null }, 'new');
 		expect(pg).toHaveLength(1);
 		expect(pg[0]?.cmd.at(-1)).toBe(`ALTER ROLE "shop" PASSWORD 'new'`);
 		expect(pg[0]?.env).toEqual(['PGPASSWORD=old']);
-		const maria = passwordCommands(
-			{ engine: 'mariadb', dbUser: 'app' },
+		const maria = engineOf({ engine: 'mariadb' }).setPassword(
+			{ dbName: 'app', dbUser: 'app' },
 			{ password: 'old', rootPassword: 'root' },
 			'new'
 		);
 		expect(maria[0]?.cmd.at(-1)).toBe(`ALTER USER 'app'@'%' IDENTIFIED BY 'new'`);
 		expect(maria[0]?.env).toEqual(['MYSQL_PWD=root']);
 		expect(
-			passwordCommands(
-				{ engine: 'redis', dbUser: null },
+			engineOf({ engine: 'redis' }).setPassword(
+				{ dbName: null, dbUser: null },
 				{ password: 'old', rootPassword: null },
 				'new'
 			)
 		).toEqual([]);
 	});
 	it('renames the postgres role through a temporary superuser and the database after it', () => {
-		const steps = renameCommands(
+		const steps = engineOf(row).rename(
 			row,
 			{ dbName: 'store', dbUser: 'owner' },
 			{ password: 'pw', rootPassword: null },
@@ -553,8 +552,8 @@ describe('database settings patch', () => {
 		expect(steps[4].cmd.join(' ')).toContain(
 			"IF EXISTS (SELECT 1 FROM pg_database WHERE datname = 'shop')"
 		);
-		const maria = renameCommands(
-			{ engine: 'mariadb', dbName: 'app', dbUser: 'app' },
+		const maria = engineOf({ engine: 'mariadb' }).rename(
+			{ dbName: 'app', dbUser: 'app' },
 			{ dbName: 'app', dbUser: 'owner' },
 			{ password: 'pw', rootPassword: 'root' },
 			'tmp'
@@ -592,11 +591,10 @@ describe('a backup of a database that is being changed', () => {
 
 // regression (user report): the connection screen had no way to check that the details work
 describe('connection test', () => {
-	it('signs in over TCP as the app user, with the password only in the environment', async () => {
-		const { connectionTestCommand } = await import('./databases.js');
+	it('signs in over TCP as the app user, with the password only in the environment', () => {
 		for (const engine of ['postgres', 'mariadb', 'redis', 'valkey'] as const) {
-			const { cmd, env } = connectionTestCommand(
-				{ engine, dbName: 'shop', dbUser: 'shop' },
+			const { cmd, env } = engineOf({ engine }).signIn(
+				{ dbName: 'shop', dbUser: 'shop' },
 				{ password: 's3cret-pw' }
 			);
 			expect(cmd.join(' ')).not.toContain('s3cret-pw');
@@ -604,15 +602,12 @@ describe('connection test', () => {
 			expect(env.join(' ')).toContain('s3cret-pw');
 		}
 		expect(
-			connectionTestCommand(
-				{ engine: 'postgres', dbName: 'shop', dbUser: 'shop' },
-				{ password: 'x' }
-			).cmd
+			engineOf({ engine: 'postgres' }).signIn({ dbName: 'shop', dbUser: 'shop' }, { password: 'x' })
+				.cmd
 		).toEqual(['sh', '-c', expect.stringContaining('exec psql -h'), 'test', 'shop', 'shop']);
 	});
 
 	it('tells an open loopback port from a closed one', async () => {
-		const { portAnswers } = await import('./databases.js');
 		const { createServer } = await import('node:net');
 		const srv = createServer((s) => s.end());
 		await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -1002,11 +997,11 @@ describe('the port of a database', () => {
 describe('the memory limit of a database', () => {
 	const limited = { engine: 'valkey', dbName: null, dbUser: null, memoryMb: 512 } as const;
 	it('is asked of the container, and a key/value store stops taking writes below it', async () => {
-		expect(containerSpec(limited, { password: 'x', rootPassword: null }).cmd).toEqual(
+		expect(engineOf(limited).container(limited, { password: 'x', rootPassword: null }).cmd).toEqual(
 			expect.arrayContaining(['--maxmemory', '384mb', '--maxmemory-policy', 'noeviction'])
 		);
 		// one without a limit is made as before
-		const free = containerSpec(
+		const free = engineOf(limited).container(
 			{ ...limited, memoryMb: null },
 			{ password: 'x', rootPassword: null }
 		);

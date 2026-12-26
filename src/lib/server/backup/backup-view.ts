@@ -10,7 +10,7 @@ import {
 	SNAPSHOT_LIST_MAX_BYTES,
 	useList
 } from '#lib/server/backup/snapshot-list.js';
-import { listDatabaseNames } from '#lib/server/databases/databases.js';
+import { listDatabaseNames } from '#lib/server/databases/rows.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisks } from '#lib/server/host/remote-disks.js';
 import { diskMount } from '#lib/remote-disks.js';

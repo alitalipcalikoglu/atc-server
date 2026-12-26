@@ -25,7 +25,8 @@ import {
 } from '#lib/server/backup/backup-runs.js';
 import { SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
 import type { BackupWriter } from '#lib/server/backup/backup-writer.js';
-import { answers, type DatabaseRow } from '#lib/server/databases/databases.js';
+import { answers } from '#lib/server/databases/containers.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { log } from '#lib/server/log.js';
 
 /**

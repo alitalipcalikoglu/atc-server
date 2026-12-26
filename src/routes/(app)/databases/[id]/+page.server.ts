@@ -17,14 +17,11 @@ import {
 	upgradeAction,
 	versionAction
 } from '#lib/server/databases/database-actions.js';
-import {
-	connectionInfo,
-	countDumps,
-	listDumps,
-	provisionJobKind,
-	type DatabaseRow,
-	secretsOf
-} from '#lib/server/databases/databases.js';
+import { connectionInfo } from '#lib/server/databases/connection.js';
+import { countDumps, listDumps } from '#lib/server/databases/dumps.js';
+import { provisionJobKind } from '#lib/server/databases/holds.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
+import { secretsOf } from '#lib/server/databases/rows.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 
 /** The dumps tab lists this many of the newest dumps and says how many there are in all. */

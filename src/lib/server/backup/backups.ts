@@ -45,12 +45,9 @@ import { setStatus } from '#lib/server/backup/backup-sets.js';
 import { say } from '#lib/server/notify/text.js';
 import { schedule } from '#lib/server/platform/scheduler.js';
 import { type BackupRepo, listRepos, describeRepo } from '#lib/server/backup/backup-repos.js';
-import {
-	DatabaseBusyError,
-	type DatabaseRow,
-	listDatabases,
-	shareDatabase
-} from '#lib/server/databases/databases.js';
+import { DatabaseBusyError, shareDatabase } from '#lib/server/databases/holds.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
 import {

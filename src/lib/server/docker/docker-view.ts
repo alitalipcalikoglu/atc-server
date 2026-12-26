@@ -37,7 +37,7 @@ import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { isPanelVolume } from '#lib/shared/compose-risk.js';
 import { getDb } from '#lib/server/db/index.js';
 import { storeKept } from '#lib/server/db/schema.js';
-import { listDatabases } from '#lib/server/databases/databases.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 
 export type { DockerStatus };
 

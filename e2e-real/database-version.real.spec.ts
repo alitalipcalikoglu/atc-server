@@ -17,22 +17,22 @@ import type { AgentLike } from '#lib/server/agent/client.js';
 import { recoverSwaps } from '#lib/server/docker/container-swap.js';
 import { setSetting } from '#lib/server/settings.js';
 import { changeVersion, finishUpgrade } from '#lib/server/databases/database-upgrade.js';
+import { connectionInfo } from '#lib/server/databases/connection.js';
 import {
-	connectionInfo,
 	createDatabase,
 	databaseInput,
-	dumpDatabase,
 	getDatabase,
 	listDatabases,
-	listDumps,
-	provisionDatabase,
-	RDB_RESTORE_LABEL,
-	rebuildDatabase,
-	restoreDatabase,
 	secretsOf,
-	sweepRdbRestores,
 	volumeFor
-} from '#lib/server/databases/databases.js';
+} from '#lib/server/databases/rows.js';
+import { dumpDatabase, listDumps } from '#lib/server/databases/dumps.js';
+import { provisionDatabase, rebuildDatabase } from '#lib/server/databases/containers.js';
+import {
+	RDB_RESTORE_LABEL,
+	restoreDatabase,
+	sweepRdbRestores
+} from '#lib/server/databases/load.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';

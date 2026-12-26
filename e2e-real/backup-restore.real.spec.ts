@@ -55,7 +55,8 @@ import {
 } from '#lib/server/backup/backups.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { sourceTag } from '#lib/server/backup/backup-docker.js';
-import { createDatabase, getDatabase, provisionDatabase } from '#lib/server/databases/databases.js';
+import { createDatabase, getDatabase } from '#lib/server/databases/rows.js';
+import { provisionDatabase } from '#lib/server/databases/containers.js';
 import { createContainer } from '#lib/server/docker/docker.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { restoreItem } from '#lib/server/backup/restore-item.js';
