@@ -49,16 +49,13 @@ export function withoutCaddy(
 }
 
 /**
- * The agent's Docker, file, SQLite and restic operations of this checkout, run in this process: a
+ * The agent's operations of this checkout, run in this process: a
  * suite that needs nothing else of the installed agent tests the code as it is here.
  */
 export async function checkoutAgent(): Promise<AgentLike> {
 	const { getOp } = await import('../agent/src/ops/registry.js');
-	await import('../agent/src/ops/docker.js');
-	await import('../agent/src/ops/fs.js');
-	await import('../agent/src/ops/transfer.js');
-	await import('../agent/src/ops/sqlite.js');
-	await import('../agent/src/ops/restic.js');
+	// (by the agent's own list: a file named here stopped defining half its operations when it was split)
+	await import('../agent/src/ops/all.js');
 	const call = (async (
 		op: OpName,
 		params: unknown,

@@ -104,15 +104,23 @@ async function serve(
 	const atc = config.apps.http.servers.atc;
 	atc.listen = atc.listen.map((l) => (l === ':443' ? `127.0.0.1:${HTTPS}` : `127.0.0.1:${HTTP}`));
 	writeFileSync(join(dir, 'caddy.json'), JSON.stringify(config));
-	caddy?.kill();
-	if (caddy) await new Promise((r) => caddy?.once('exit', r));
+	// (one that could not start has no exit to wait for)
+	const before = caddy;
+	if (before?.pid && before.exitCode === null) {
+		const ended = new Promise((r) => before.once('exit', r));
+		before.kill();
+		await ended;
+	}
 	let log = '';
 	caddy = spawn('caddy', ['run', '--config', join(dir, 'caddy.json')], {
 		env: { ...process.env, HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir },
 		stdio: ['ignore', 'ignore', 'pipe']
 	});
 	caddy.stderr?.on('data', (c: Buffer) => (log += c.toString()));
+	let missing: Error | undefined;
+	caddy.once('error', (e) => (missing = e));
 	for (let i = 0; i < 100; i++) {
+		if (missing) throw missing;
 		if (caddy.exitCode !== null) throw new Error(`caddy ended: ${log.slice(-2000)}`);
 		if (
 			await ask('x', '/').then(
