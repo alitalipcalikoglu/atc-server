@@ -100,6 +100,11 @@ function fakeAgent(
 				return Promise.resolve({ ok, steps: results });
 			}
 			if (op === 'pm2.start') return Promise.resolve({ ok: true, processes: [] });
+			// the user of the app that was started last: the one a deploy of it asks about
+			if (op === 'net.listener') {
+				const last = calls.findLast((c) => c.op === 'pm2.start')!.params as { name: string };
+				return Promise.resolve({ users: last.name.split(':', 1) });
+			}
 			// what ran before the deploy, and what it started since
 			if (op === 'pm2.list')
 				return Promise.resolve({
@@ -1514,14 +1519,24 @@ describe('a deploy without a gap', () => {
 		expect(setAsidePorts()).toEqual([]);
 	});
 
-	it('does not take the answer of another program on its port for the app', async () => {
+	it.each([
+		['another program', ['app-other'], 'answered by a program of app-other'],
+		// regression: one of the app beside it, or an answer nobody could check, passed for the app
+		['another program beside the app', ['app-shop', 'app-other'], 'a program of app-other'],
+		['nobody', [], 'no program listens on port 3999'],
+		['somebody the agent cannot tell', null, 'the agent is away']
+	])('does not take the answer of %s on its port for the app', async (_, users, said) => {
 		const { agent, order, run } = setup();
 		const call = agent.call.bind(agent) as (...a: unknown[]) => Promise<unknown>;
 		agent.call = ((op: string, ...a: unknown[]) =>
-			op === 'net.listener' ? Promise.resolve({ users: ['app-other'] }) : call(op, ...a)) as never;
+			op !== 'net.listener'
+				? call(op, ...a)
+				: users
+					? Promise.resolve({ users })
+					: Promise.reject(new Error('the agent is away'))) as never;
 		const out = await run();
 		expect(out.status).toBe('failed');
-		expect(out.error).toContain('answered by a program of app-other');
+		expect(out.error).toContain(said);
 		expect(order).not.toContain('route 3999');
 	});
 

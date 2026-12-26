@@ -5,6 +5,7 @@ import { errMessage, errText } from '#lib/server/error-text.js';
 import { agentOr } from '#lib/server/agent/checked.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { eq } from 'drizzle-orm';
 import { app } from '#lib/server/db/schema.js';
 import { inspectContainer, listContainers } from '#lib/server/docker.js';
 import { containerRef } from '#lib/docker.js';
@@ -12,7 +13,7 @@ import { firewallStatus, firewallTurn } from '#lib/server/security.js';
 import { listSites, panelSite, parseDomains } from '#lib/server/sites.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { setAsidePorts } from '#lib/server/host-ports.js';
-import { appGuarded, vpnGuards, vpnNames } from './access.js';
+import { vpnGuards, vpnNames } from './access.js';
 import { startJob, type Job } from '#lib/server/jobs.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -80,8 +81,8 @@ export async function vpnState(vpn: VpnSettings, db: Db = getDb()): Promise<OpPa
 			devices,
 			vpn,
 			sites: siteRows,
-			// the port a new release is tried on is as closed as the app's own
-			apps: [...apps, ...setAsidePorts()],
+			apps,
+			setAside: setAsidePorts(),
 			containers: containers.map((c) => ({ name: c.name, ports: c.ports })),
 			sshPorts
 		})
@@ -168,8 +169,17 @@ export async function guardStandby(
 	db: Db = getDb(),
 	a: AgentLike = vpnAgent()
 ): Promise<string | null> {
-	if (!getVpn(db) || !appGuarded(appId, listSites(db), listRules(db))) return null;
-	return applyVpnSaid(db, a).catch((e: unknown) => errText(e));
+	const vpn = getVpn(db);
+	const own = db.select({ port: app.port }).from(app).where(eq(app.id, appId)).get()?.port;
+	if (!vpn || own === undefined || listRules(db).length === 0) return null;
+	try {
+		// whichever rule closes the app's own port: one for the app, its site, or the port itself
+		const { guards } = await vpnState(vpn, db);
+		const closed = guards.some((g) => g.via === 'host' && g.proto === 'tcp' && g.port === own);
+		return closed ? await applyVpnSaid(db, a) : null;
+	} catch (e) {
+		return errText(e);
+	}
 }
 
 /** The same for a caller that tries again until it stands. */

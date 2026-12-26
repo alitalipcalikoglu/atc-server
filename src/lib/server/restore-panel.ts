@@ -522,8 +522,13 @@ function restoreMail(archive: RestoreContext['archive'], t: DbOrTx, server: bool
 				)
 			)
 			.run();
-		// what was still to be deleted lay in the volume that went
-		deleteSetting('mail_boxes_left', t);
+		// what is still to be deleted is what was so at the backup: that mail is in the volume again
+		const mine = archive.db.select({ a: mailAccount.address }).from(mailAccount).all();
+		const left = (getSetting('mail_boxes_left', archive.db) ?? []).filter(
+			(address) => !mine.some((r) => r.a === address)
+		);
+		if (left.length) setSetting('mail_boxes_left', left, t);
+		else deleteSetting('mail_boxes_left', t);
 	}
 	for (const row of archive.db.select().from(mailDomain).all()) {
 		const here = t.select().from(mailDomain).where(eq(mailDomain.domain, row.domain)).get();

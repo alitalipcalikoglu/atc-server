@@ -125,18 +125,18 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 
 	/**
 	 * What answered on the port is the app: another program that took it first would pass the check
-	 * in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app.
+	 * in its place. In cluster mode pm2 itself, which runs as root, holds the port for the app. A
+	 * port nobody could tell the owner of is not the app's.
 	 */
 	const verifyListener = async (port: number): Promise<void> => {
-		const users = await d.agent.call('net.listener', { port }, { timeoutMs: 15_000 }).then(
-			(r) => r.users ?? [],
-			() => []
-		);
+		const { users } = await d.agent.call('net.listener', { port }, { timeoutMs: 15_000 });
 		const own = row.execMode === 'cluster' ? [row.user, 'root'] : [row.user];
-		if (users.length && !users.some((u) => own.includes(u)))
+		const others = users.filter((u) => !own.includes(u));
+		if (others.length)
 			throw new Error(
-				`port ${port} is answered by a program of ${users.join(', ')}, not by the app`
+				`port ${port} is answered by a program of ${others.join(', ')}, not by the app`
 			);
+		if (users.length === 0) throw new Error(`no program listens on port ${port} any more`);
 	};
 
 	return { isRunning, verifyStarted, verifyListener, checkHealth };

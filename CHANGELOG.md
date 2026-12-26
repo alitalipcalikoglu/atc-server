@@ -16,7 +16,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - **Posta sunucusu kurulumu.** Aynı anda başlatılan iki kurulumdan geri çevrileni ötekinin ayarlarını silebiliyordu. Başarısız bir kurulum, önceki posta sunucusundan saklanan alan adlarını ve imza anahtarlarını da silebiliyordu.
 - **Posta ayarlarında geri alma.** Yazılamayan bir değişiklik geri alınırken aynı sırada yapılan başka değişiklikler de gidebiliyordu; artık yalnız o değişiklik geri alınır. İmza anahtarı aynı anda iki kez üretilemez.
 - **Posta sunucusunun güncel dosyaları.** Panel güncellendikten sonra posta sunucusu yeniden başlatılamazsa panel bunu artık aralıklarla yeniden dener.
-- **Posta sunucusunu yedekten geri yükleme.** Yedekten sonra açılan kutular listede kalıyordu; artık kutular, takma adlar ve alan adları yedekteki gibidir.
+- **Posta sunucusunu yedekten geri yükleme.** Yedekten sonra açılan kutular listede kalıyordu; artık kutular, takma adlar ve alan adları yedekteki gibidir; yedek alındığında silinmeyi bekleyen kutular da silinmeye devam eder.
 - **Sağlıksız posta sunucusu.** Çalışıyor görünüp sağlık kontrolünden geçmeyen posta sunucusu bildirilir; "yeniden çalışıyor" bildirimi ancak gerçekten çalışınca gelir.
 - **Alıcıların raporları.** Yedekten geri yüklenen bir kutuya gelen yeni raporlar okunmuş sayılıp atlanabiliyordu.
 - **Bellek koruması.** Kalıcı durdurulan kapsayıcının gerçekten durduğu denetlenir, durmadıysa bildirimde yazar. Uzun süren bellek darlığında bir dakikadan eski ölçümler artık seçimi etkilemez.

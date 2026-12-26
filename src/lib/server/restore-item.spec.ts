@@ -1467,6 +1467,13 @@ describe('the mail server', () => {
 		expect(getSetting('mail_boxes_left', db)).toBeUndefined();
 	});
 
+	// regression: the mail of a removed mailbox came back with the volume, and nobody knew of it
+	it('goes on deleting what was still to be deleted at the backup', async () => {
+		setSetting('mail_boxes_left', ['eski@b.test', 'veli@b.test'], saved);
+		await place('docker', 'stack:atc-mail');
+		expect(getSetting('mail_boxes_left', db)).toEqual(['eski@b.test']);
+	});
+
 	it('gives back what was made since when the restore fails', async () => {
 		since();
 		const before = names();

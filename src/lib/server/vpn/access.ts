@@ -65,15 +65,6 @@ export function siteRule(site: SiteLike, rules: readonly VpnRuleRow[]): VpnRuleR
 	);
 }
 
-/** Whether a rule closes the port of the app: one for it, or one for a site that shows it. */
-export const appGuarded = (
-	appId: string,
-	sites: readonly SiteLike[],
-	rules: readonly VpnRuleRow[]
-): boolean =>
-	rules.some((r) => r.kind === 'app' && r.target === appId) ||
-	sites.some((s) => s.kind === 'app' && s.appId === appId && siteRule(s, rules) !== undefined);
-
 /** A port rule's target: `8080/tcp`. */
 export const PORT_TARGET = /^(\d{1,5})\/(tcp|udp)$/;
 export function parsePortTarget(t: string): { port: number; proto: 'tcp' | 'udp' } | null {
@@ -94,6 +85,8 @@ export function vpnGuards(o: {
 	vpn: Pick<VpnSettings, 'enabled'> | undefined;
 	sites: readonly (SiteLike & { upstream: string | null; container: string | null })[];
 	apps: readonly { id: string; port: number }[];
+	/** The ports a new release of an app is tried on beside the live one. */
+	setAside?: readonly { id: string; port: number }[];
 	containers: readonly { name: string; ports: readonly { host: number | null; proto: string }[] }[];
 	/** Every port sshd listens on. */
 	sshPorts: readonly number[];
@@ -112,7 +105,6 @@ export function vpnGuards(o: {
 				: [...new Set([...(had?.devices ?? []), ...lets])].sort();
 		out.set(key, { port, proto, via, devices });
 	};
-	// an app has two while a deploy tries its new release beside the live one
 	const appPorts = (id: string) => o.apps.flatMap((a) => (a.id === id && a.port ? [a.port] : []));
 	for (const r of o.rules) {
 		if (r.kind === 'app') {
@@ -138,6 +130,12 @@ export function vpnGuards(o: {
 				if (p.host) add(p.host, p.proto === 'udp' ? 'udp' : 'tcp', 'docker', rule);
 		}
 	}
+	// where a new release is tried is as closed as the app's own port, whichever rule closed that
+	for (const { id, port } of o.setAside ?? [])
+		for (const own of appPorts(id)) {
+			const guard = out.get(`host:${own}/tcp`);
+			if (guard) out.set(`host:${port}/tcp`, { ...guard, port });
+		}
 	return [...out.values()];
 }
 

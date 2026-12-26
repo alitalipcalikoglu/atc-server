@@ -408,5 +408,18 @@ describe('the port a new release is tried on', () => {
 		expect(sent.map((g) => g.map((x) => x.port))).toEqual([[own, 4077], [own]]);
 		const away = { call: () => Promise.reject(new Error('the firewall is off')) };
 		expect(await guardStandby('shop', db, away as unknown as AgentLike)).toContain('firewall');
+		// regression: a rule for the port itself, or for a site that passes on to it, was not seen
+		removeRule('app', 'shop', db);
+		setAsideFor('shop', 4077);
+		sent.length = 0;
+		saveRule('port', `${own}/tcp`, [], db);
+		expect(await guardStandby('shop', db, a)).toBeNull();
+		expect(sent.map((g) => g.map((x) => [x.port, x.devices]))).toEqual([
+			[
+				[own, []],
+				[4077, []]
+			]
+		]);
+		releasePort('shop');
 	});
 });
