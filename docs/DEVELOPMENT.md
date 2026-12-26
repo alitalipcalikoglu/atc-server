@@ -29,7 +29,7 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 ## Root yetkisi isteyen yeni bir işlem
 
 1. `src/lib/shared/agent/ops/<konu>.ts` içine adını, `.strict()` parametre şemasını ve sonuç şemasını yazın.
-2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Hatayı `AgentError` ile, sabit kodlardan biriyle verir.
+2. `agent/src/ops/<konu>.ts` içinde `defineOp` ile yapın. Hatayı `AgentError` ile, sabit kodlardan biriyle verir. Belirli bir kaynağı değiştiren işlem `agent/src/resource-lock.ts` tablosuna, değiştirmeyen aynı dosyanın testindeki listeye yazılır; ikisinde de olmayan işlem testi düşürür.
 3. İşlemin nasıl çalışacağına aşağıdaki tabloyla karar verin; hiçbiri kendiliğinden sorulmaz.
 4. Panelde `agent.call(…)` ile çağırın. Aynı kaynakta başka iş sürebiliyorsa [Sıralar ve kilitler](#sıralar-ve-kilitler) tablosundaki korumadan geçirin.
 5. Tarayıcı testleri için yanıtını `e2e/fake-agent.ts` dosyasına ya da konunun `*-fake.ts` dosyasına ekleyin. Sahte yanıt da aynı şemayla denetlenir.

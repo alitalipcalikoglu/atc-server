@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.16] - 2026-12-27
+
+### Değişenler
+
+- **Kod düzeni.** Panelin ve ajanın uzun dosyaları konularına göre bölündü, uzun işlevler adımlarına ayrıldı. Görünen davranış değişmedi.
+- **Sunucuda çalışan bütün komutlar** aynı kurallarla durdurulur: önce kapanması istenir, kapanmazsa sonlandırılır, sonlanamayan beklenmez.
+
+### Düzeltilenler
+
+- **İptal edilen yedek işlemi** kendiliğinden kapanmayıp sonlandırılırsa artık "iptal edildi" der, hata göstermez.
+
 ## [1.68.15] - 2026-12-26
 
 ### Düzeltilenler
