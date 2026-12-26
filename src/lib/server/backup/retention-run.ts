@@ -65,71 +65,55 @@ export async function keepWholeBackups(
 	}
 }
 
-/**
- * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
- * same tags, and keep the files of one day and the databases of another. The parts of one backup
- * are the runs this panel recorded under it, and its list of parts; what no record names is grouped
- * by its tags, as restic groups it.
- */
-async function keepWhole(
+/** Whether the data of what was let go of still waits in the repository for a prune. */
+function pruneDue(repoId: string, due: boolean, db: Db): void {
+	const now = { ...(getSetting('retention_prune_due', db) ?? {}) };
+	if (due) now[repoId] = true;
+	else delete now[repoId];
+	setSetting('retention_prune_due', now, db);
+}
+
+/** Lets go of the snapshots, a hundred at a time; what is begun is written down until it is done. */
+async function letGoOf(
 	repo: BackupRepo,
-	snapshots: ResticSnapshot[],
-	policy: ResticPolicy,
-	prune: boolean,
+	ids: string[],
+	pruneLast: boolean,
 	{ db, a, signal, emit }: Keeping
-): Promise<Kept> {
-	// review: every snapshot of the repository, not the last ones of each path (a list cut short
-	// left parts without their backup, and pending ones unseen)
-	// parts let go elsewhere (by hand, by another panel) are no parts any more
-	reconcileSets(repo.id, snapshots, db);
-	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
-	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
-	// only those still there are asked for
-	const owed = getSetting('retention_pending', db)?.[repo.id] ?? [];
-	const listed = new Set(snapshots.map((s) => s.id));
-	const left = owed.filter((id) => listed.has(id));
-	const pruneDue = (due: boolean) => {
-		const now = { ...(getSetting('retention_prune_due', db) ?? {}) };
-		if (due) now[repo.id] = true;
-		else delete now[repo.id];
-		setSetting('retention_prune_due', now, db);
-	};
-	const forgetting = async (ids: string[], pruneLast: boolean) => {
-		const pending = getSetting('retention_pending', db) ?? {};
-		setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
-		// review: the data of what goes stays in the repository until a prune: owed until one ran,
-		// whatever ends the run in between
-		pruneDue(true);
-		// review: on the disk before the first is let go, or a power cut could lose what was begun
-		await onDisk(db);
-		for (let i = 0; i < ids.length; i += 100) {
-			signal.throwIfAborted();
-			const chunk = ids.slice(i, i + 100);
-			emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
-			await a.call(
-				'restic.forget-snapshots',
-				{ repo: repo.spec, snapshots: chunk, prune: pruneLast && i + 100 >= ids.length },
-				{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
-			);
-			forgetSetParts(repo.id, chunk, db);
-			const now = getSetting('retention_pending', db) ?? {};
-			setSetting('retention_pending', { ...now, [repo.id]: ids.slice(i + 100) }, db);
-		}
-		const done = { ...(getSetting('retention_pending', db) ?? {}) };
-		delete done[repo.id];
-		setSetting('retention_pending', done, db);
-	};
-	if (left.length) {
-		emit(`retention: finishing ${left.length} snapshots a run cut short began to let go of`);
-		await forgetting(left, false);
+): Promise<void> {
+	const pending = getSetting('retention_pending', db) ?? {};
+	setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
+	// review: the data of what goes stays in the repository until a prune: owed until one ran,
+	// whatever ends the run in between
+	pruneDue(repo.id, true, db);
+	// review: on the disk before the first is let go, or a power cut could lose what was begun
+	await onDisk(db);
+	for (let i = 0; i < ids.length; i += 100) {
+		signal.throwIfAborted();
+		const chunk = ids.slice(i, i + 100);
+		emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
+		await a.call(
+			'restic.forget-snapshots',
+			{ repo: repo.spec, snapshots: chunk, prune: pruneLast && i + 100 >= ids.length },
+			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
+		);
+		forgetSetParts(repo.id, chunk, db);
+		const now = getSetting('retention_pending', db) ?? {};
+		setSetting('retention_pending', { ...now, [repo.id]: ids.slice(i + 100) }, db);
 	}
-	const gone = new Set(left);
-	// under a name this server had before they are its own all the same: they used to count as
-	// another server's from the day of the new name, and were never thinned again (audit 2026-12-23)
-	const names = ownHostnames(db);
-	const mine = snapshots
-		.filter((s) => names.has(s.hostname) && !gone.has(s.id))
-		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
+	const done = { ...(getSetting('retention_pending', db) ?? {}) };
+	delete done[repo.id];
+	setSetting('retention_pending', done, db);
+}
+
+/**
+ * Which backup each snapshot belongs to, and how that one ended. `keep`: what stays whatever the
+ * policy says, because the list it is on was lost.
+ */
+async function wholeBackups(
+	repo: BackupRepo,
+	mine: ResticSnapshot[],
+	{ db, a, signal, emit }: Keeping
+): Promise<{ setOf: SetOf; keep: Set<string> }> {
 	const byId = new Map(mine.map((s) => [s.id, s]));
 	// the parts of each backup as written down; then the backups' own lists in the repository (read
 	// once, then written down too). A backup without a list (from before 1.45.0) is grouped by tags
@@ -210,6 +194,45 @@ async function keepWhole(
 		if (loose.length)
 			emit(`retention: ${loose.length} snapshots no backup names kept while a list is lost`);
 	}
+	return { setOf, keep };
+}
+
+/**
+ * Applies the policy to whole backups: restic would apply it to each group of snapshots with the
+ * same tags, and keep the files of one day and the databases of another. The parts of one backup
+ * are the runs this panel recorded under it, and its list of parts; what no record names is grouped
+ * by its tags, as restic groups it.
+ */
+async function keepWhole(
+	repo: BackupRepo,
+	snapshots: ResticSnapshot[],
+	policy: ResticPolicy,
+	prune: boolean,
+	o: Keeping
+): Promise<Kept> {
+	const { db, a, signal, emit } = o;
+	// review: every snapshot of the repository, not the last ones of each path (a list cut short
+	// left parts without their backup, and pending ones unseen)
+	// parts let go elsewhere (by hand, by another panel) are no parts any more
+	reconcileSets(repo.id, snapshots, db);
+	// a run cut short first finishes what it began; weighed again, the policy could keep the rest
+	// of a backup it had let go of in part. restic forgets none of a list with one that is gone:
+	// only those still there are asked for
+	const owed = getSetting('retention_pending', db)?.[repo.id] ?? [];
+	const listed = new Set(snapshots.map((s) => s.id));
+	const left = owed.filter((id) => listed.has(id));
+	if (left.length) {
+		emit(`retention: finishing ${left.length} snapshots a run cut short began to let go of`);
+		await letGoOf(repo, left, false, o);
+	}
+	const gone = new Set(left);
+	// under a name this server had before they are its own all the same: they used to count as
+	// another server's from the day of the new name, and were never thinned again (audit 2026-12-23)
+	const names = ownHostnames(db);
+	const mine = snapshots
+		.filter((s) => names.has(s.hostname) && !gone.has(s.id))
+		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
+	const { setOf, keep } = await wholeBackups(repo, mine, o);
 	// The first pass of a backup that stops apps is of use to that backup only. One that is still
 	// there is of a backup that did not end (audit 2026-12-23: only the success path took it away).
 	const warm = mine.filter((s) => s.tags.includes(WARM_TAG) && !keep.has(s.id));
@@ -219,7 +242,7 @@ async function keepWhole(
 		...retentionForget(rest, hostname(), setOf, policy, keep)
 	];
 	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;
-	if (forget.length) await forgetting(forget, prune);
+	if (forget.length) await letGoOf(repo, forget, prune, o);
 	// review: what an earlier run let go of is dropped from the repository too, even with nothing
 	// new to let go of
 	else if (prune && due) {
@@ -230,7 +253,7 @@ async function keepWhole(
 			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 		);
 	}
-	if (prune && (forget.length > 0 || due)) pruneDue(false);
+	if (prune && (forget.length > 0 || due)) pruneDue(repo.id, false, db);
 	return {
 		kept: mine.length - forget.length,
 		removed: left.length + forget.length,

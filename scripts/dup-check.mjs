@@ -1,6 +1,7 @@
 // UI rule lint for .svelte (and .ts/.js for confirm-native) under src/.
 // Zero dependencies. Usage: node scripts/dup-check.mjs [rootDir]
 // Exit 1 and one line per finding: path:line: rule: message
+import { LONG_FILES, LONG_LIMIT } from './long-files.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -735,6 +736,24 @@ export function checkLostDocs(path, text) {
 	return out;
 }
 
+// long-file: a file grows past the limit only with a reason beside it (scripts/long-files.mjs): five of
+// them had passed a thousand lines without anybody deciding it (quality review 2026-12-26).
+export function checkLongFiles(files, reasons = LONG_FILES, limit = LONG_LIMIT) {
+	const out = [];
+	const add = (path, message) => out.push({ path, line: 1, rule: 'long-file', message });
+	for (const [path, text] of files) {
+		if (/\.(test|spec|e2e)\.(ts|mjs)$|^e2e|\.html$/.test(path)) continue;
+		const lines = text.split('\n').length - 1;
+		if (lines > limit && !reasons[path])
+			add(path, `${lines} lines; part it by topic, or say in scripts/long-files.mjs why it is one`);
+		if (lines <= limit && reasons[path])
+			add(path, 'no longer long; take its line out of scripts/long-files.mjs');
+	}
+	for (const path of Object.keys(reasons))
+		if (!files.has(path)) add(path, 'not there; take its line out of scripts/long-files.mjs');
+	return out;
+}
+
 // danger-direct: the click of a DangerIconButton only opens the confirm (it sets a state). The
 // component leaves the question to its caller, and one caller sent the removal from the click
 // itself (audit 2026-12-23). An action that asks by itself is a ConfirmButton with an icon.
@@ -1281,8 +1300,15 @@ function checkProject(rootDir) {
 	return [
 		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
 		...checkPackages(files, readFileSync(manifest, 'utf8')),
-		...checkLoads(files)
+		...checkLoads(files),
+		...checkLongFiles(new Map([...files, ...shellFiles(rootDir)]))
 	];
+}
+function shellFiles(rootDir) {
+	const inside = existsSync(join(rootDir, 'install')) ? readdirSync(join(rootDir, 'install')) : [];
+	return ['install.sh', ...inside.filter((n) => n.endsWith('.sh')).map((n) => `install/${n}`)]
+		.filter((rel) => existsSync(join(rootDir, rel)))
+		.map((rel) => [rel, readFileSync(join(rootDir, rel), 'utf8')]);
 }
 function walkAll(dir, out) {
 	if (!existsSync(dir)) return;

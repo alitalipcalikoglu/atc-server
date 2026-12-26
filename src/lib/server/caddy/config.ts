@@ -532,143 +532,107 @@ export const CADDY_LOGGING = {
 /** A certificate the panel keeps (a wildcard it got, one the owner uploaded), loaded from the files the agent wrote. */
 export type LoadedCert = { certificate: string; key: string };
 
-export function generateCaddyConfig(
-	panel: PanelSite,
-	sites: Site[],
-	loaded: readonly LoadedCert[] = [],
-	{
-		trusted = [],
-		proven = null,
-		uploaded = () => false,
-		uploadedTrusted = () => false,
-		email,
-		headers = [],
-		mail,
-		mailWeb = []
-	}: {
-		/** Addresses of the proxies in front of this server. */
-		trusted?: readonly string[];
-		/**
-		 * Addresses whose connections must show a certificate one of these authorities signed
-		 * (base64 DER): Cloudflare's, with its "Authenticated Origin Pulls".
-		 */
-		proven?: { ranges: readonly string[]; cas: readonly string[] } | null;
-		/** Whether one of the loaded certificates is the owner's for this name. */
-		uploaded?: (domain: string) => boolean;
-		/** The same, of those everybody accepts: the only ones that will do for the mail server. */
-		uploadedTrusted?: (domain: string) => boolean;
-		/** The address given to the certificate authorities. */
-		email?: string;
-		/** Request header names with `_` or `.` that are passed on. */
-		headers?: readonly string[];
-		/** The mail server's name: it has no page, Caddy keeps its certificate. */
-		mail?: string;
-		/** One text each under a name of a mail domain. */
-		mailWeb?: readonly { host: string; path: string; type: string; body: string }[];
-	} = {}
-): Record<string, unknown> {
-	const active = sites.filter((s) => s.enabled);
-	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
-	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;
-	const routes: Route[] = siteRoutes(sites, panel, trusted);
-	const panelUpstream = `127.0.0.1:${panel.port}`;
+type CaddyExtras = {
+	/** Addresses of the proxies in front of this server. */
+	trusted?: readonly string[];
+	/**
+	 * Addresses whose connections must show a certificate one of these authorities signed
+	 * (base64 DER): Cloudflare's, with its "Authenticated Origin Pulls".
+	 */
+	proven?: { ranges: readonly string[]; cas: readonly string[] } | null;
+	/** Whether one of the loaded certificates is the owner's for this name. */
+	uploaded?: (domain: string) => boolean;
+	/** The same, of those everybody accepts: the only ones that will do for the mail server. */
+	uploadedTrusted?: (domain: string) => boolean;
+	/** The address given to the certificate authorities. */
+	email?: string;
+	/** Request header names with `_` or `.` that are passed on. */
+	headers?: readonly string[];
+	/** The mail server's name: it has no page, Caddy keeps its certificate. */
+	mail?: string;
+	/** One text each under a name of a mail domain. */
+	mailWeb?: readonly { host: string; path: string; type: string; body: string }[];
+};
+/** The addresses whose connections must show a certificate, and the authorities that sign it. */
+type Proven = { ranges: readonly string[]; cas: readonly string[] };
+
+/** The panel's own routes: under its name, or for every name no site has. */
+function panelRoutes(panel: PanelSite, ownTls: string | null, trusted: readonly string[]): Route[] {
 	// No `encode` in front of the panel, on purpose (decided 2026-12-24): its script and style files
 	// leave the panel compressed already, made so once at build time, and what is left are pages and
 	// answers for a handful of signed-in people. Compressing those would cost the server CPU at every
 	// request to save them little, and a compressed page that carries a secret beside something the
 	// asker chose gives its length away (BREACH). The sites of the server are compressed: ENCODE.
-	const panelHandle = (): Route[] => {
-		const proxy = proxyHandler(panelUpstream, {
-			websocketFriendly: true,
-			proxyToken: panel.proxyToken
-		});
-		const guard = vpnRoutes(panel.vpn);
-		return guard.length
-			? [{ handler: 'subroute', routes: [...guard, { handle: [proxy] }] }]
-			: [proxy];
-	};
-	if (panel.domain)
-		routes.unshift(
-			...(panel.twin
-				? [
-						{
-							'@id': 'panel-twin',
-							match: [{ host: [panel.twin] }],
-							handle: [
-								redirect(`${panel.tls ? 'https' : 'http'}://${panel.domain}{http.request.uri}`, 301)
-							],
-							terminal: true
-						}
-					]
-				: []),
-			...(panel.tls && (panel.https ?? true)
-				? [httpsRoute('panel-https', [panel.domain], trusted)]
-				: []),
-			{
-				'@id': 'panel',
-				match: [{ host: [panel.domain] }],
-				handle: panelHandle(),
-				terminal: true
-			}
-		);
-	else
-		routes.push(
+	const proxy = proxyHandler(`127.0.0.1:${panel.port}`, {
+		websocketFriendly: true,
+		proxyToken: panel.proxyToken
+	});
+	const guard = vpnRoutes(panel.vpn);
+	const handle = guard.length
+		? [{ handler: 'subroute', routes: [...guard, { handle: [proxy] }] }]
+		: [proxy];
+	if (!panel.domain)
+		return [
 			// over HTTPS without a domain: the sign-in travels over TLS only, so plain http has no page
 			...(ownTls ? [httpsRoute('panel-https', [], trusted)] : []),
-			{
-				'@id': 'panel',
-				handle: panelHandle(),
-				terminal: true
-			}
-		);
-
-	const mailNames = mail ? [mail, ...mailWeb.map((w) => w.host)] : [];
-	if (mail)
-		routes.unshift(
-			...mailWeb.map((w) => ({
-				'@id': `mail-${w.host}`,
-				match: [{ host: [w.host], path: [w.path] }],
-				handle: [
+			{ '@id': 'panel', handle, terminal: true }
+		];
+	return [
+		...(panel.twin
+			? [
 					{
-						handler: 'static_response',
-						status_code: 200,
-						headers: { 'Content-Type': [w.type] },
-						body: w.body
+						'@id': 'panel-twin',
+						match: [{ host: [panel.twin] }],
+						handle: [
+							redirect(`${panel.tls ? 'https' : 'http'}://${panel.domain}{http.request.uri}`, 301)
+						],
+						terminal: true
 					}
-				],
-				terminal: true
-			})),
-			{ '@id': 'mail', match: [{ host: mailNames }], handle: [NOT_FOUND], terminal: true }
-		);
-
-	const prove = proven && proven.ranges.length > 0 && proven.cas.length > 0 ? proven : null;
-	// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
-	// any site, its address list or the panel sees it (a certificate order is answered by Caddy
-	// ahead of every route, so a name behind Cloudflare still gets its certificate)
-	if (prove)
-		routes.unshift({
-			'@id': 'proven-plain',
-			match: [{ remote_ip: { ranges: [...prove.ranges] }, protocol: 'http' }],
-			handle: [redirect('https://{http.request.host}{http.request.uri}', 308)],
-			terminal: true
-		});
-
-	const anyTls =
-		(panel.domain && panel.tls) ||
-		ownTls !== null ||
-		mail !== undefined ||
-		active.some((s) => s.tls === 'auto');
-	const skip = [
-		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
-		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains),
-		// a site that is off answers 503 and orders no certificate
-		...sites.filter((s) => !s.enabled).flatMap((s) => s.domains)
+				]
+			: []),
+		...(panel.tls && (panel.https ?? true)
+			? [httpsRoute('panel-https', [panel.domain], trusted)]
+			: []),
+		{ '@id': 'panel', match: [{ host: [panel.domain] }], handle, terminal: true }
 	];
-	// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
-	if (panel.domain) routes.push({ '@id': 'no-site', handle: [NOT_FOUND], terminal: true });
+}
+
+/** The mail server has no page: only the texts mail programs ask for under its names. */
+function mailRoutes(
+	names: readonly string[],
+	mailWeb: NonNullable<CaddyExtras['mailWeb']>
+): Route[] {
+	if (!names.length) return [];
+	return [
+		...mailWeb.map((w) => ({
+			'@id': `mail-${w.host}`,
+			match: [{ host: [w.host], path: [w.path] }],
+			handle: [
+				{
+					handler: 'static_response',
+					status_code: 200,
+					headers: { 'Content-Type': [w.type] },
+					body: w.body
+				}
+			],
+			terminal: true
+		})),
+		{ '@id': 'mail', match: [{ host: names }], handle: [NOT_FOUND], terminal: true }
+	];
+}
+
+/** The server that answers on the ports of the web, without its routes. */
+function webServer(o: {
+	anyTls: boolean;
+	ownTls: string | null;
+	prove: Proven | null;
+	trusted: readonly string[];
+	headers: readonly string[];
+}): Record<string, unknown> {
+	const { anyTls, ownTls, prove, trusted, headers } = o;
 	const underscore = headers.filter((h) => h.includes('_'));
 	const dotted = headers.filter((h) => h.includes('.'));
-	const server: Record<string, unknown> = {
+	return {
 		listen: anyTls ? [':80', ':443'] : [':80'],
 		// behind Cloudflare's proxy or a load balancer the connecting address is the proxy's; the
 		// visitor's is the last one the proxies added to X-Forwarded-For (rate limits, audit, allow
@@ -716,10 +680,27 @@ export function generateCaddyConfig(
 		// it is named here; an app that reads such a header got nothing, and nobody was told
 		...(underscore.length ? { expected_underscore_headers: underscore } : {}),
 		...(dotted.length ? { expected_dot_headers: dotted } : {}),
-		routes,
 		errors: { routes: ERROR_ROUTES },
 		logs: { default_logger_name: 'access' }
 	};
+}
+
+/** The names Caddy orders no certificate for, and those it does not even serve over HTTPS. */
+function automaticHttps(o: {
+	panel: PanelSite;
+	sites: Site[];
+	mailNames: readonly string[];
+	uploaded: (domain: string) => boolean;
+	uploadedTrusted: (domain: string) => boolean;
+}): Record<string, unknown> | null {
+	const { panel, sites, mailNames, uploaded, uploadedTrusted } = o;
+	const active = sites.filter((s) => s.enabled);
+	const skip = [
+		...(panel.domain && !panel.tls ? [panel.domain, ...(panel.twin ? [panel.twin] : [])] : []),
+		...active.filter((s) => s.tls === 'none').flatMap((s) => s.domains),
+		// a site that is off answers 503 and orders no certificate
+		...sites.filter((s) => !s.enabled).flatMap((s) => s.domains)
+	];
 	// a wildcard name needs the DNS challenge, which Caddy cannot do here: the panel gets its
 	// certificate (loaded below), as it does one the owner uploaded; Caddy serves it over HTTPS but
 	// never orders one itself
@@ -735,18 +716,20 @@ export function generateCaddyConfig(
 	// a certificate of the owner's that only a proxy or a company accepts is no reason not to order
 	// one for the mail server; Caddy orders none for a name a loaded one covers unless told to
 	const orderAnyway = mailNames.some((d) => uploaded(d) && !uploadedTrusted(d));
-	if (skip.length || loadedNames.length || orderAnyway)
-		server.automatic_https = {
-			...(orderAnyway ? { ignore_loaded_certificates: true } : {}),
-			...(skip.length ? { skip } : {}),
-			...(loadedNames.length ? { skip_certificates: loadedNames } : {})
-		};
-	const apps: Record<string, unknown> = {
-		// After a load Caddy lets the old server finish what is open, without end by default: every
-		// load left a server behind for as long as one stream stayed open. Streams get the time
-		// proxied WebSockets are given; a download or upload longer than that is cut by a load.
-		http: { grace_period: STREAM_CLOSE_DELAY, servers: { atc: server } }
+	if (!skip.length && !loadedNames.length && !orderAnyway) return null;
+	return {
+		...(orderAnyway ? { ignore_loaded_certificates: true } : {}),
+		...(skip.length ? { skip } : {}),
+		...(loadedNames.length ? { skip_certificates: loadedNames } : {})
 	};
+}
+
+/** The certificates: the loaded ones, the one Caddy signs itself, and who is asked for the others. */
+function tlsApp(
+	loaded: readonly LoadedCert[],
+	ownTls: string | null,
+	email: string | undefined
+): Record<string, unknown> | null {
 	// Without an address Caddy asks Let's Encrypt alone; with one, a second authority stands in
 	// when the first refuses or is away, and both can write before a certificate ends. The policy
 	// without subjects is the one for every name no other policy takes.
@@ -763,23 +746,84 @@ export function generateCaddyConfig(
 				]
 			: [])
 	];
-	if (loaded.length || ownTls || policies.length)
-		apps.tls = {
-			...(loaded.length || ownTls
-				? {
-						certificates: {
-							...(loaded.length
-								? { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
-								: {}),
-							...(ownTls ? { automate: [ownTls] } : {})
-						}
+	if (!loaded.length && !ownTls && !policies.length) return null;
+	return {
+		...(loaded.length || ownTls
+			? {
+					certificates: {
+						...(loaded.length
+							? { load_files: loaded.map((c) => ({ certificate: c.certificate, key: c.key })) }
+							: {}),
+						...(ownTls ? { automate: [ownTls] } : {})
 					}
-				: {}),
-			...(policies.length ? { automation: { policies } } : {})
-		};
+				}
+			: {}),
+		...(policies.length ? { automation: { policies } } : {})
+	};
+}
+
+export function generateCaddyConfig(
+	panel: PanelSite,
+	sites: Site[],
+	loaded: readonly LoadedCert[] = [],
+	{
+		trusted = [],
+		proven = null,
+		uploaded = () => false,
+		uploadedTrusted = () => false,
+		email,
+		headers = [],
+		mail,
+		mailWeb = []
+	}: CaddyExtras = {}
+): Record<string, unknown> {
+	const active = sites.filter((s) => s.enabled);
+	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
+	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;
+	const mailNames = mail ? [mail, ...mailWeb.map((w) => w.host)] : [];
+	const prove = proven && proven.ranges.length > 0 && proven.cas.length > 0 ? proven : null;
+	const anyTls =
+		(panel.domain && panel.tls) ||
+		ownTls !== null ||
+		mail !== undefined ||
+		active.some((s) => s.tls === 'auto');
+	const own = panelRoutes(panel, ownTls, trusted);
+	const routes: Route[] = [
+		// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
+		// any site, its address list or the panel sees it (a certificate order is answered by Caddy
+		// ahead of every route, so a name behind Cloudflare still gets its certificate)
+		...(prove
+			? [
+					{
+						'@id': 'proven-plain',
+						match: [{ remote_ip: { ranges: [...prove.ranges] }, protocol: 'http' }],
+						handle: [redirect('https://{http.request.host}{http.request.uri}', 308)],
+						terminal: true
+					}
+				]
+			: []),
+		...mailRoutes(mailNames, mailWeb),
+		...(panel.domain ? own : []),
+		...siteRoutes(sites, panel, trusted),
+		// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
+		...(panel.domain ? [{ '@id': 'no-site', handle: [NOT_FOUND], terminal: true }] : own)
+	];
+	const automatic = automaticHttps({ panel, sites, mailNames, uploaded, uploadedTrusted });
+	const server = {
+		...webServer({ anyTls, ownTls, prove, trusted, headers }),
+		routes,
+		...(automatic ? { automatic_https: automatic } : {})
+	};
+	const tls = tlsApp(loaded, ownTls, email);
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },
 		logging: CADDY_LOGGING,
-		apps
+		apps: {
+			// After a load Caddy lets the old server finish what is open, without end by default: every
+			// load left a server behind for as long as one stream stayed open. Streams get the time
+			// proxied WebSockets are given; a download or upload longer than that is cut by a load.
+			http: { grace_period: STREAM_CLOSE_DELAY, servers: { atc: server } },
+			...(tls ? { tls } : {})
+		}
 	};
 }

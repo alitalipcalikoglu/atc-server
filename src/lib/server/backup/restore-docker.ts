@@ -374,68 +374,27 @@ export function putStoreLink(
 	});
 }
 
-export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
-	const { archive, db, a, undo, emit, stamp } = ctx;
-	const source = archivedSources(archive).find((s) => sourceTag(s) === id);
-	if (!source) throw new Error(m.restore_error_gone());
-	const blocked = dockerBlocked(source, ctx.snapshots, await listContainers(true), db);
-	if (blocked) throw new Error(blocked);
-	// A volume whose data Docker mounts from elsewhere cannot be set aside and put back like a
-	// folder of its own: the files would land under the mount and be covered by it at the first
-	// start (audit 2026-12-23: that restore ended as done with the old data in place).
-	const elsewhere = outsideVolumes(source, await listVolumes());
-	if (elsewhere.length > 0)
-		throw new Error(
-			m.restore_error_outside_volume({ names: elsewhere.join(', '), count: elsewhere.length })
-		);
-	await assertNoMounts(source.databases.flatMap((d) => d.folders ?? []));
-	const { name } = source;
-	const dir = `${STACKS_DIR()}/${name}`;
-	const next: Definition =
-		source.kind === 'stack'
-			? { kind: 'stack', name, dir }
-			: { kind: 'container', name, spec: source.spec! };
-	const currentRow = db.select().from(stack).where(eq(stack.name, name)).get();
-	let mailCame = false;
-	const putStack = async () => {
-		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
-		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
-		if (!currentRow)
-			db.transaction((tx) => {
-				tx.insert(stack)
-					.values({ ...row, dir })
-					.run();
-				undo.write('record', { op: 'delete', table: 'stack', key: name });
-			});
-		putStoreLink(ctx, name);
-		if (name === MAIL_STACK && getSetting('mail', archive.db)) {
-			putMailRecords(ctx);
-			mailCame = true;
-		}
-		await undo.saved();
-	};
-	/**
-	 * The mail server is started anew with files made from the records of this server and with this
-	 * server's certificate. Part of the restore: one that does not run with them is taken back
-	 * (review 2026-12-26: it was a step of the clean-up, whose failure was only a line in the log).
-	 */
-	const startMail = async () => {
-		if (!mailCame) return;
-		const on = getMail(db)?.enabled ?? false;
-		await follow(switchMail(on, db), emit);
-		// not `settledDown`: a mail server that ended without a fault is no helper that did its work
-		if (on && !fake()) await until(name, async () => mailRuns(await listContainers(true)));
-	};
-	if (fake()) {
-		if (source.kind === 'stack') {
-			await putStack();
-			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
-			await startMail();
-		}
-		return;
-	}
+/** What stands ready before the present one is stopped. */
+type Brought = {
+	work: string;
+	dumps: { database: DockerDatabase; file: string }[];
+	folder: Awaited<ReturnType<typeof bringFolder>> | null;
+	pins: Awaited<ReturnType<typeof bringImages>>;
+	/** The volumes there are now, with their folders. */
+	before: Map<string, string>;
+	/** The volumes the backup has. */
+	brought: Set<string>;
+	exchanged: [string, string][];
+	/** Where each of them waits while the new one is made. */
+	aside: Record<string, string>;
+	/** The ones Compose had made. */
+	labelled: string[];
+};
 
-	// 1. everything out of the repository, on the disk the volumes are on
+/** First: everything out of the repository, on the disk the volumes are on, and looked at. */
+async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string): Promise<Brought> {
+	const { a, undo, emit, stamp } = ctx;
+	const { name } = source;
 	const before = await volumesOf(source);
 	const anyPath = [...before.values()][0] ?? source.volumes[0]?.path;
 	const dockerRoot = anyPath?.split('/volumes/')[0] ?? '/var/lib/docker';
@@ -512,13 +471,24 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);
+	return { work, dumps, folder, pins, before, brought, exchanged, aside, labelled };
+}
 
-	// 2. the current one goes; its volumes move aside
+/** Second: the current one goes; its volumes move aside. */
+async function setPresentAside(
+	ctx: RestoreContext,
+	source: DockerSource,
+	dir: string,
+	had: boolean,
+	{ work, before, brought, exchanged, aside, labelled }: Brought
+): Promise<void> {
+	const { a, undo, emit } = ctx;
+	const { name } = source;
 	const there = await containersOf(source);
 	await assertNotShared(there, before);
 	const old: Definition | null =
 		source.kind === 'stack'
-			? currentRow
+			? had
 				? {
 						kind: 'stack',
 						name,
@@ -561,8 +531,18 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 		await a.call('fs.rename', { from: path, to: aside[v], overwrite: false });
 		await a.call('docker.volume.remove', { name: v }, { timeoutMs: 60_000 });
 	}
+}
 
-	// 3. the one from the backup
+/** Third: the one from the backup, with its data in it, until it runs. */
+async function putNew(
+	ctx: RestoreContext,
+	source: DockerSource,
+	next: Definition,
+	putStack: () => Promise<void>,
+	{ work, dumps, folder, pins }: Brought
+): Promise<void> {
+	const { a, undo, emit } = ctx;
+	const { name } = source;
 	if (folder) {
 		await folder.put();
 		await putStack();
@@ -606,6 +586,72 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	}
 	await up(ctx, next);
 	await until(name, async () => settledDown(await containersOf(next)));
+}
+
+export async function restoreDockerItem(ctx: RestoreContext, id: string): Promise<void> {
+	const { archive, db, undo, emit, stamp } = ctx;
+	const source = archivedSources(archive).find((s) => sourceTag(s) === id);
+	if (!source) throw new Error(m.restore_error_gone());
+	const blocked = dockerBlocked(source, ctx.snapshots, await listContainers(true), db);
+	if (blocked) throw new Error(blocked);
+	// A volume whose data Docker mounts from elsewhere cannot be set aside and put back like a
+	// folder of its own: the files would land under the mount and be covered by it at the first
+	// start (audit 2026-12-23: that restore ended as done with the old data in place).
+	const elsewhere = outsideVolumes(source, await listVolumes());
+	if (elsewhere.length > 0)
+		throw new Error(
+			m.restore_error_outside_volume({ names: elsewhere.join(', '), count: elsewhere.length })
+		);
+	await assertNoMounts(source.databases.flatMap((d) => d.folders ?? []));
+	const { name } = source;
+	const dir = `${STACKS_DIR()}/${name}`;
+	const next: Definition =
+		source.kind === 'stack'
+			? { kind: 'stack', name, dir }
+			: { kind: 'container', name, spec: source.spec! };
+	const currentRow = db.select().from(stack).where(eq(stack.name, name)).get();
+	let mailCame = false;
+	const putStack = async () => {
+		const saved = archive.db.select().from(stack).where(eq(stack.name, name)).get();
+		const row: StackRow = saved ?? { name, dir, createdAt: stamp, updatedAt: stamp };
+		if (!currentRow)
+			db.transaction((tx) => {
+				tx.insert(stack)
+					.values({ ...row, dir })
+					.run();
+				undo.write('record', { op: 'delete', table: 'stack', key: name });
+			});
+		putStoreLink(ctx, name);
+		if (name === MAIL_STACK && getSetting('mail', archive.db)) {
+			putMailRecords(ctx);
+			mailCame = true;
+		}
+		await undo.saved();
+	};
+	/**
+	 * The mail server is started anew with files made from the records of this server and with this
+	 * server's certificate. Part of the restore: one that does not run with them is taken back
+	 * (review 2026-12-26: it was a step of the clean-up, whose failure was only a line in the log).
+	 */
+	const startMail = async () => {
+		if (!mailCame) return;
+		const on = getMail(db)?.enabled ?? false;
+		await follow(switchMail(on, db), emit);
+		// not `settledDown`: a mail server that ended without a fault is no helper that did its work
+		if (on && !fake()) await until(name, async () => mailRuns(await listContainers(true)));
+	};
+	if (fake()) {
+		if (source.kind === 'stack') {
+			await putStack();
+			await follow(stackJob({ name, dir, createdAt: '', updatedAt: '' }, 'up'), emit);
+			await startMail();
+		}
+		return;
+	}
+
+	const got = await bringOut(ctx, source, dir);
+	await setPresentAside(ctx, source, dir, currentRow !== undefined, got);
+	await putNew(ctx, source, next, putStack, got);
 	await startMail();
 	await restoreLinkedSites(
 		ctx,

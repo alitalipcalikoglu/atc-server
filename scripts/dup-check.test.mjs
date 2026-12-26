@@ -15,6 +15,7 @@ import {
 	checkGlossary,
 	checkGlossaryDoc,
 	checkOpTable,
+	checkLongFiles,
 	checkLostDocs,
 	checkRecordKey,
 	checkDangerDirect,
@@ -846,6 +847,20 @@ describe('checkSource() unit cases', () => {
 			'src/lib/files.spec.ts'
 		])
 			assert.deepEqual(rules(server, value), []);
+	});
+
+	test('long-file: a file past the limit has a reason, and no reason outlives its file', () => {
+		const files = new Map([
+			['src/a.ts', 'x\n'.repeat(6)],
+			['src/b.ts', 'x\n'.repeat(6)],
+			['src/c.ts', 'x\n'.repeat(5)],
+			['src/a.spec.ts', 'x\n'.repeat(9)]
+		]);
+		const reasons = { 'src/b.ts': 'one list', 'src/c.ts': 'was long', 'src/gone.ts': 'one list' };
+		assert.deepEqual(
+			checkLongFiles(files, reasons, 5).map((f) => f.path),
+			['src/a.ts', 'src/c.ts', 'src/gone.ts']
+		);
 	});
 
 	test('lost-doc: a doc comment stands over what it describes', () => {

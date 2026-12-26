@@ -155,6 +155,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `label-dash` | Etiket tire ya da eksi simgesiyle başlamaz. |
 | `label-wrapper` | Alan etiketi elle yazılmaz. |
 | `lonely-form` | Tek anahtarlı ayar form değil, değişince uygulanan anahtardır. |
+| `long-file` | 500 satırı aşan kaynak dosyanın `scripts/long-files.mjs` içinde gerekçesi vardır; konusu birden çoksa bölünür. |
 | `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
 | `lost-doc` | Üst üste iki açıklama yorumu olmaz; yorum anlattığı şeyin üstünde durur. |
 | `multi-primary` | Bir formda ve sayfa başlığında tek ana düğme olur. |
