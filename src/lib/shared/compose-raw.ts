@@ -55,11 +55,16 @@ function strayPath(path: unknown, from: string, root: string, yaml: boolean): st
 	return null;
 }
 
+const dirOf = (path: string): string => path.slice(0, path.lastIndexOf('/'));
+
 export type RawRefs = {
 	/** What is refused, in the words of `composeDangers`. */
 	dangers: string[];
-	/** Other Compose files of the project this one takes in, resolved: to be read the same way. */
-	files: string[];
+	/**
+	 * Other Compose files of the project this one takes in, resolved: to be read the same way.
+	 * `base`: the folder the relative paths in it start at, which an `include` may choose.
+	 */
+	files: { path: string; base: string }[];
 	/** Files whose values are put into the file, resolved: they must be files of the project too. */
 	envFiles: string[];
 	/**
@@ -70,28 +75,41 @@ export type RawRefs = {
 };
 
 /**
- * What one document of a Compose file takes from other files. `fileDir`: the folder of the file it
- * is from, which its relative paths start at; `projectDir`: the folder nothing may leave.
+ * What one document of a Compose file takes from other files. `base`: the folder its relative paths
+ * start at; `projectDir`: the folder nothing may leave.
  */
-export function composeRefs(doc: unknown, fileDir: string, projectDir: string): RawRefs {
+export function composeRefs(doc: unknown, base: string, projectDir: string): RawRefs {
 	const root = projectDir.replace(/\/+$/, '') + '/';
 	const out: RawRefs = { dangers: [], files: [], envFiles: [], vague: [] };
 	const top = dict(doc);
-	const take = (what: string, path: unknown, from: string, kind: 'yaml' | 'env' | 'dir'): void => {
-		const why = strayPath(path, from, root, kind === 'yaml');
-		if (why) out.dangers.push(`${what}: ${why} (${typeof path === 'string' ? path : typeof path})`);
-		else if (kind === 'yaml') out.files.push(resolveIn(from, path as string));
-		else if (kind === 'env') out.envFiles.push(resolveIn(from, path as string));
+	/** The path resolved; null when it is refused. */
+	const take = (what: string, path: unknown, yaml = false): string | null => {
+		const why = strayPath(path, base, root, yaml);
+		if (!why) return resolveIn(base, path as string);
+		out.dangers.push(`${what}: ${why} (${typeof path === 'string' ? path : typeof path})`);
+		return null;
+	};
+	const takeValues = (what: string, path: unknown): void => {
+		const at = take(what, path);
+		if (at !== null) out.envFiles.push(at);
 	};
 	for (const entry of list(top.include)) {
 		const long = typeof entry === 'object' && entry !== null;
 		const inc = dict(entry);
-		for (const path of long ? list(inc.path) : [entry]) take('include', path, fileDir, 'yaml');
-		if (long && list(inc.path).length === 0) out.dangers.push('include: names no file');
-		// the folder the paths of the included file start at: it changes what "in the project" means
-		if (inc.project_directory !== undefined)
-			take('include: project_directory', inc.project_directory, fileDir, 'dir');
-		for (const path of list(inc.env_file)) take('include: env_file', path, fileDir, 'env');
+		const paths = (long ? list(inc.path) : [entry]).map((path) => take('include', path, true));
+		if (long && paths.length === 0) out.dangers.push('include: names no file');
+		// the folder the paths of the included files start at: the one named, or that of the first
+		const [first] = paths;
+		const from =
+			inc.project_directory === undefined
+				? first && dirOf(first)
+				: take('include: project_directory', inc.project_directory);
+		if (!from) continue;
+		for (const path of paths) if (path) out.files.push({ path, base: from });
+		const values = list(inc.env_file);
+		for (const path of values) takeValues('include: env_file', path);
+		// without a file of its own it gets the values of that folder
+		if (values.length === 0) out.envFiles.push(`${from}/.env`);
 	}
 	for (const section of ['services', 'jobs'])
 		for (const [name, raw] of Object.entries(dict(top[section]))) {
@@ -101,13 +119,15 @@ export function composeRefs(doc: unknown, fileDir: string, projectDir: string): 
 				for (const entry of list(dict(raw)[key])) {
 					const path = typeof entry === 'object' && entry !== null ? dict(entry).path : entry;
 					if (typeof path === 'string' && path.includes('$')) out.vague.push(`${name}: ${key}`);
-					else take(`${name}: ${key}`, path, fileDir, 'env');
+					else takeValues(`${name}: ${key}`, path);
 				}
 			const ext = dict(raw).extends;
 			// a service of the same file, by its name
 			if (ext === undefined || ext === null || typeof ext === 'string') continue;
 			const file = dict(ext).file;
-			if (file !== undefined && file !== null) take(`${name}: extends`, file, fileDir, 'yaml');
+			if (file === undefined || file === null) continue;
+			const path = take(`${name}: extends`, file, true);
+			if (path) out.files.push({ path, base: dirOf(path) });
 		}
 	return out;
 }

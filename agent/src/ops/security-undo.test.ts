@@ -92,6 +92,8 @@ function sshdT(): string {
 		`permitrootlogin ${get('PermitRootLogin', 'yes')}`,
 		`passwordauthentication ${get('PasswordAuthentication', 'yes')}`,
 		'pubkeyauthentication yes',
+		// the files of the test belong to whoever runs it
+		'strictmodes no',
 		''
 	].join('\n');
 }

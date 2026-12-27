@@ -25,6 +25,8 @@ const NO_LINKS = new Set([
 	'ENOSYS',
 	'EMLINK',
 	'EACCES',
+	// what the mounts of older rclones answer
+	'EIO',
 	'EISDIR'
 ]);
 /**

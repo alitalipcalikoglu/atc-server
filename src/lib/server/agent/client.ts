@@ -84,6 +84,16 @@ export function signatureText(detail: unknown): string | null {
 	return m.agent_error_node_signature_bad({ version });
 }
 
+/** An account could not be deleted: whether it can sign in as before or is left shut out. */
+export function accountKeptText(detail: unknown): string | null {
+	const k = (detail as { accountKept?: { name: string; why: string; shut: string | null } } | null)
+		?.accountKept;
+	if (!k) return null;
+	return k.shut === null
+		? m.agent_error_account_kept({ name: k.name, why: k.why })
+		: m.agent_error_account_shut({ name: k.name, why: k.why, left: k.shut });
+}
+
 /** Some of what was to be deleted is gone and some is not: which, as far as names fit in a message. */
 export function partlyDeletedText(detail: unknown): string | null {
 	const p = (detail as { partly?: Partly } | null | undefined)?.partly;
@@ -209,6 +219,7 @@ class AgentClient {
 								deadDiskText(frame.data.error.detail) ??
 								signatureText(frame.data.error.detail) ??
 								partlyDeletedText(frame.data.error.detail) ??
+								accountKeptText(frame.data.error.detail) ??
 								frame.data.error.message),
 					frame.data.error.detail
 				)

@@ -5,29 +5,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
 	passwd: '',
+	shadow: '',
+	/** The command that fails, and whether it was done all the same. */
+	fails: null as { cmd: string; arg?: string; done?: true } | null,
 	calls: [] as string[][],
 	lastAdmin: null as string | null,
 	/** Two administrators: the second one to go is refused. */
 	onlyOneLeft: false,
 	onRemove: undefined as (() => Promise<void>) | undefined,
-	onUserdel: undefined as (() => void) | undefined
+	onUserdel: undefined as (() => void) | undefined,
+	onUsermod: undefined as (() => void) | undefined
 }));
 vi.mock('node:fs/promises', async (actual) => {
 	const real = await actual<typeof import('node:fs/promises')>();
 	return {
 		...real,
 		readFile: (path: string, ...rest: never[]) =>
-			path === '/etc/passwd' ? Promise.resolve(host.passwd) : real.readFile(path, ...rest)
+			path === '/etc/passwd'
+				? Promise.resolve(host.passwd)
+				: path === '/etc/shadow'
+					? Promise.resolve(host.shadow)
+					: real.readFile(path, ...rest)
 	};
 });
 vi.mock('../exec.ts', () => ({
 	exec: async (cmd: string, args: string[]) => {
 		host.calls.push([cmd, ...args]);
+		const { fails } = host;
+		const failed = fails?.cmd === cmd && (!fails.arg || args.includes(fails.arg));
+		if (cmd === 'usermod') host.onUsermod?.();
+		if (failed && !fails.done) throw new Error(`${cmd} exited with 1`);
 		if (cmd === 'rm') await host.onRemove?.();
 		if (cmd === 'userdel') {
 			host.onUserdel?.();
 			host.passwd = host.passwd.replace(new RegExp(`^${args.at(-1)}:.*\\n`, 'm'), '');
 		}
+		if (failed) throw new Error(`${cmd} exited with 10`);
 		if (cmd === 'useradd')
 			host.passwd += `${args.at(-1)}:x:998:997::${args[args.indexOf('--home-dir') + 1]}:/usr/sbin/nologin\n`;
 		// pkill: 1 when nothing of the account runs any more
@@ -52,10 +65,13 @@ import { parsePasswd } from '../passwd.ts';
 beforeEach(() => {
 	host.calls = [];
 	Object.assign(host, {
+		fails: null,
+		shadow: 'ali:$y$j9T$a$b:20000:0:99999:7:::\n',
 		lastAdmin: null,
 		onlyOneLeft: false,
 		onRemove: undefined,
-		onUserdel: undefined
+		onUserdel: undefined,
+		onUsermod: undefined
 	});
 	host.passwd =
 		'root:x:0:0:root:/root:/bin/bash\nali:x:1000:1000:Ali,,,:/home/ali:/bin/bash\nnobody:x:65534:65534::/:/usr/sbin/nologin\nbroken line\n';
@@ -119,14 +135,63 @@ describe('users', () => {
 			['usermod', '--lock', '--expiredate', '1', '--', 'ali'],
 			// regression: without the namespace the containers whose programs have the same number died too
 			['pkill', '-KILL', '--ns', '1', '--nslist', 'pid', '-u', 'ali'],
-			['dropQuota', 'ali'],
-			['userdel', '--', 'ali']
+			['userdel', '--', 'ali'],
+			// by the number: the name is gone
+			['dropQuota', '1000']
 		]);
 		host.calls = [];
 		// regression: the folder never goes with `userdel --remove`, which had a time limit
 		await callOp('users.delete', { name: 'ali', removeHome: true });
-		expect(host.calls[3]).toEqual(['userdel', '--', 'ali']);
+		expect(host.calls).toContainEqual(['userdel', '--', 'ali']);
 		expect(host.calls.some((c) => c.includes('--remove'))).toBe(false);
+	});
+
+	// regression: an account that could not be deleted stayed locked and expired, and nothing said so
+	it('lets an account that could not be deleted in again as it was, and says so', async () => {
+		const usermod = () => host.calls.filter(([cmd]) => cmd === 'usermod').at(-1);
+		for (const [fields, back] of [
+			['$y$j9T$a$b:20000:0:99999:7:::', ['--unlock', '--expiredate', '']],
+			['$y$j9T$a$b:20000:0:99999:7::20900:', ['--unlock', '--expiredate', '20900']],
+			['*:20000:0:99999:7:::', ['--unlock', '--expiredate', '']],
+			// it was locked before, or cannot be unlocked: neither locked nor unlocked here
+			['!$y$j9T$a$b:20000:0:99999:7:::', ['--expiredate', '']],
+			[':20000:0:99999:7:::', ['--expiredate', '']]
+		] as const)
+			for (const cmd of ['pkill', 'userdel']) {
+				host.shadow = `ali:${fields}\n`;
+				host.fails = { cmd };
+				await expect(
+					callOp('users.delete', { name: 'ali', removeHome: false }),
+					fields
+				).rejects.toMatchObject({
+					message: expect.stringContaining('it can sign in as before') as string,
+					detail: { accountKept: { name: 'ali', shut: null } }
+				});
+				expect(usermod(), fields).toEqual(['usermod', ...back, '--', 'ali']);
+			}
+		// its disk limit was not touched
+		expect(host.calls.some(([cmd]) => cmd === 'dropQuota')).toBe(false);
+	});
+
+	it('says that the account is left shut out when the way back fails too', async () => {
+		host.fails = { cmd: 'usermod' };
+		host.onUsermod = () => (host.shadow = 'ali:!$y$j9T$a$b:20000:0:99999:7::1:\n');
+		await expect(callOp('users.delete', { name: 'ali', removeHome: false })).rejects.toMatchObject({
+			message: expect.stringContaining('stays locked and expired') as string,
+			detail: { accountKept: { name: 'ali', shut: 'usermod exited with 1' } }
+		});
+		// nothing was changed at all: nothing to say of a way back
+		host.onUsermod = undefined;
+		host.shadow = 'ali:$y$j9T$a$b:20000:0:99999:7:::\n';
+		await expect(callOp('users.delete', { name: 'ali', removeHome: false })).rejects.toMatchObject({
+			detail: { accountKept: { name: 'ali', shut: null } }
+		});
+	});
+
+	it('counts an account that is gone as deleted, whatever userdel says besides', async () => {
+		host.fails = { cmd: 'userdel', done: true };
+		expect(await callOp('users.delete', { name: 'ali', removeHome: false })).toEqual({ ok: true });
+		expect(host.calls.at(-1)).toEqual(['dropQuota', '1000']);
 	});
 
 	it('touches nothing when the account is the last that can sign in, or reserved', async () => {

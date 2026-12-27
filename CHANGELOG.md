@@ -2,6 +2,20 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.25] - 2026-12-27
+
+### Güvenlik
+
+- **Compose yığınının bütün dosyaları birlikte sabitlenir.** Panel yalnızca ana dosyayı ve değişken dosyasını koruyordu. `include`, `extends`, `env_file` ve `label_file` ile alınan dosyalar denetimden sonra değiştirilebiliyordu. Artık hepsi bir kez okunur, denetlenen kopyalar Compose'a verilir; sonradan değişen ya da ortaya çıkan dosya görülmez. `include` bir `project_directory` seçiyorsa dosyalar o klasörde denetlenir; eskiden yanlış klasöre bakılıyordu. Güncelleyin.
+- **Silme, yeniden adlandırma ve taşıma** denetlenen klasörün kendisinde yapılır. Bu sırada yoldaki bir klasör bağlantıyla değiştirilse de işlem başka yere gitmez. Klasör silinirken sonradan bağlanan diskin içeriğine dokunulmaz. Güncelleyin.
+- **Yarım yüklenen dosya**, yalnızca root'un girebildiği geçici bir klasörde durur; yerine konmadan önce başkası değiştiremez. Ağ disklerinde de dosyanın aynı dosya olduğu denetlenir. Güncelleyin.
+- **SSH'den herkesi dışarıda bırakmama denetimi**, gerçekten girebilen yöneticileri sayar. Süresi dolmuş, SSH ayarlarının dışarıda bıraktığı ya da anahtar dosyası kabul edilmeyen hesap artık "girebilir" sayılmaz. Güncelleyin.
+
+### Düzeltilenler
+
+- **Silinemeyen kullanıcı** kilitli kalıyordu. Silme yarıda kalırsa hesap önceki giriş durumuna döner; dönemezse hesabın kapalı kaldığı yazılır. Disk sınırı da ancak hesap silinince kalkar.
+- **255 karaktere kadar uzun adlı dosyalar** yüklenebilir; eskiden geçici ad sınırı aştığı için yükleme başlamıyordu.
+
 ## [1.68.24] - 2026-12-27
 
 ### Güvenlik

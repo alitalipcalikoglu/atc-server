@@ -4,7 +4,15 @@
 // as Compose resolves it, whichever way a setting is written; a service that does not stay up can
 // be told from one that does. Everything made here carries the `atc-real-test-` prefix and is
 // removed at the end, also on failure.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -165,6 +173,78 @@ describe('a stack on the real Docker Compose', () => {
 		const dot = project({ 'compose.yaml': sleeper() });
 		symlinkSync(join(base, 'outside.env'), join(dot, '.env'));
 		await expect(compose(dot, 'config')).rejects.toThrow('.env: a link out of the project');
+	});
+
+	// The files a stack is put together from are read several times by Compose: what is swapped
+	// between two of them must not get in. A program goes on swapping while the stack is started.
+	it('starts what was judged, whatever its files are changed to meanwhile', async () => {
+		const good = {
+			'compose.yaml': `include:\n  - parts/extra.yaml\n${sleeper('    env_file: [envs/app.env]\n    environment: ["DOT=${DOT}"]\n    extends: { file: parts/base.yaml, service: base }\n    volumes: ["./data:/data"]\n')}`,
+			'parts/extra.yaml': `services:\n  extra:\n    image: ${IMAGE}\n    command: ["sleep", "600"]\n    environment: ["LATE=\${LATE:-none}"]\n`,
+			'parts/base.yaml': `services:\n  base:\n    image: ${IMAGE}\n    env_file: base.env\n`,
+			'parts/base.env': 'BASE=good\n',
+			'envs/app.env': 'APP=good\n',
+			'.env': 'DOT=good\n',
+			'data/here': 'yes\n'
+		};
+		const evil: Record<string, string> = {
+			'compose.yaml': sleeper('    privileged: true\n'),
+			'parts/extra.yaml': `services:\n  extra:\n    image: ${IMAGE}\n    privileged: true\n`,
+			'parts/base.env': 'BASE=evil\n',
+			'envs/app.env': 'APP=evil\n',
+			'.env': 'DOT=evil\n',
+			// was not there
+			'parts/.env': 'LATE=evil\n'
+		};
+		let swapped = 0;
+		for (let turn = 0; turn < 4; turn++) {
+			const dir = project(good);
+			const later = setTimeout(
+				() => {
+					swapped++;
+					for (const [name, text] of Object.entries(evil)) {
+						rmSync(join(dir, name), { force: true });
+						writeFileSync(join(dir, name), text);
+					}
+				},
+				30 + turn * 60
+			);
+			const said = await compose(dir, 'up').then(
+				() => 'started',
+				(e: unknown) => (e as Error).message
+			);
+			clearTimeout(later);
+			if (said !== 'started') {
+				// read after the swap: refused, never started
+				expect(said).toMatch(/privileged|changed while it was read/);
+				continue;
+			}
+			const of = (service: string, format: string) =>
+				docker('inspect', '-f', format, `${PROJECT}-${service}-1`);
+			for (const service of ['web', 'extra'])
+				expect(of(service, '{{.HostConfig.Privileged}}')).toBe('false');
+			const env = of('web', '{{json .Config.Env}}') + of('extra', '{{json .Config.Env}}');
+			for (const v of ['APP=good', 'BASE=good', 'DOT=good', 'LATE=none']) expect(env).toContain(v);
+			expect(docker('exec', `${PROJECT}-web-1`, 'cat', '/data/here')).toBe('yes');
+			await compose(dir, 'down');
+		}
+		expect(swapped).toBeGreaterThan(0);
+		expect(readdirSync(tmpdir()).filter((f) => f.startsWith('atc-compose-'))).toEqual([]);
+	});
+
+	it('builds from the folder of the stack, the files it holds included', async () => {
+		const dir = project({
+			'compose.yaml': `services:\n  web:\n    image: atc-real-test-held\n    build: .\n    env_file: [app/a.env]\n    command: ["sleep", "600"]\n`,
+			Dockerfile: `FROM ${IMAGE}\nCOPY . /all\n`,
+			'app/a.env': 'A=1\n',
+			'app/code': 'code\n'
+		});
+		await compose(dir, 'build');
+		expect(docker('run', '--rm', 'atc-real-test-held', 'cat', '/all/app/code')).toBe('code');
+		expect(
+			docker('run', '--rm', 'atc-real-test-held', 'ls', '-A', '/all').split('\n').sort()
+		).toEqual(['Dockerfile', 'app', 'compose.yaml']);
+		docker('rmi', 'atc-real-test-held');
 	});
 
 	it('refuses what makes a container more than a container, by the name of the setting', async () => {

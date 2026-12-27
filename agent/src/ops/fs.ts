@@ -6,6 +6,7 @@ import {
 	access,
 	chmod,
 	chown,
+	type FileHandle,
 	lchown,
 	lstat,
 	mkdir,
@@ -34,8 +35,8 @@ import { ids, resolveGroup, resolveUser } from '../account-ids.ts';
 import { throwIfCancelled } from '../cancel.ts';
 import { exec } from '../exec.ts';
 import { fsError } from '../fs-error.ts';
-import { chmodTree, O_PATH } from '../pinned.ts';
-import { assertMayGo, entryAt, isProtected, realPathOf } from '../protected-paths.ts';
+import { chmodTree, held, O_PATH, pinDir, removeIn } from '../pinned.ts';
+import { assertMayGo, entryIn, isProtected, realPathOf } from '../protected-paths.ts';
 import { runInWorker } from '../worker-process.ts';
 import { fileVersion, placeNew } from './fs-write.ts';
 import { defineOp, type OpContext } from './registry.ts';
@@ -221,37 +222,64 @@ defineOp('fs.sync', async ({ paths }) => {
 	return { ok: true as const };
 });
 
-defineOp('fs.rename', async ({ from, to, overwrite }) => {
-	if (isProtected(await entryAt(to))) throw new AgentError('forbidden', `${to}: protected path`);
-	// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks
-	await assertMayGo(from);
-	await (overwrite ? rename(from, to) : placeNew(from, to)).catch((e) => {
-		throw e instanceof AgentError ? e : fsError(e, from);
+/** The folder an entry lies in, held: what is judged there is what is worked on. */
+const pinAbove = (path: string): Promise<FileHandle> =>
+	pinDir(dirname(path)).catch((e) => {
+		throw fsError(e, path);
 	});
+
+defineOp('fs.rename', async ({ from, to, overwrite }) => {
+	const out = await pinAbove(from);
+	const into = await pinAbove(to).catch(async (e) => {
+		await out.close();
+		throw e;
+	});
+	try {
+		if (isProtected(to) || isProtected(await entryIn(into, to)))
+			throw new AgentError('forbidden', `${to}: protected path`);
+		// a rename takes a disk mounted below the folder along: it would be somewhere nobody looks
+		await assertMayGo(from, out);
+		const [old, name] = [held(out, basename(from)), held(into, basename(to))];
+		await (overwrite ? rename(old, name) : placeNew(old, name, to)).catch((e) => {
+			throw e instanceof AgentError ? e : fsError(e, from);
+		});
+	} finally {
+		await out.close();
+		await into.close();
+	}
 	return { ok: true as const };
 });
 
+type Found = { path: string; above: FileHandle; folder: boolean };
 /** What can be known before anything goes: a refusal of the third had deleted two already. */
-async function lookBeforeDelete(paths: string[], recursive: boolean) {
-	for (const p of paths) await assertMayGo(p);
-	const found: { path: string; folder: boolean }[] = [];
+async function lookBeforeDelete(
+	paths: string[],
+	recursive: boolean,
+	/** The held folders by their paths; the caller closes them. */
+	pins: Map<string, FileHandle>
+) {
+	const found: Found[] = [];
 	const left: NotDeleted[] = [];
 	for (const path of paths) {
-		const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+		// (`/` and the like: they lie in no folder that could be held)
+		if (isProtected(path)) throw new AgentError('forbidden', `${path}: protected path`);
+		try {
+			const above = pins.get(dirname(path)) ?? (await pinDir(dirname(path)));
+			pins.set(dirname(path), above);
+			await assertMayGo(path, above);
+			const at = held(above, basename(path));
+			const folder = (await lstat(at)).isDirectory();
+			if (folder && !recursive && (await readdir(at)).length)
+				throw new AgentError('conflict', `${path}: directory not empty`);
+			// (root may write everywhere but on a disk that is read-only)
+			await access(held(above), fsConstants.W_OK);
+			found.push({ path, above, folder });
+		} catch (e) {
+			const error = e instanceof AgentError ? e : fsError(e, path);
 			// one that is not there keeps none of the others
-			if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw fsError(e, path);
-			left.push({ path, error: fsError(e, path) });
-			return null;
-		});
-		if (!st) continue;
-		const folder = st.isDirectory();
-		if (folder && !recursive && (await readdir(path)).length)
-			throw new AgentError('conflict', `${path}: directory not empty`);
-		// (root may write everywhere but on a disk that is read-only)
-		await access(dirname(path), fsConstants.W_OK).catch((e) => {
-			throw fsError(e, path);
-		});
-		found.push({ path, folder });
+			if (error.code !== 'not_found') throw error;
+			left.push({ path, error });
+		}
 	}
 	return { found, left };
 }
@@ -279,26 +307,28 @@ function partlyDeleted(deleted: string[], left: NotDeleted[]): AgentError {
 }
 
 defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
-	const { found, left } = await lookBeforeDelete(paths, recursive);
-	const deleted: string[] = [];
-	for (const { path, folder } of found)
-		try {
-			throwIfCancelled();
-			// a big folder goes in a worker: millions of small deletes would keep this process and the disk busy
-			if (recursive && folder)
-				await exec('rm', ['-rf', '--', path], {
-					timeoutMs: UNLIMITED_MS,
-					worker: true,
-					signal: ctx.signal
-				});
-			else if (folder) await rmdir(path);
-			else await rm(path);
-			deleted.push(path);
-		} catch (e) {
-			left.push({ path, error: e instanceof AgentError ? e : fsError(e, path) });
-		}
-	if (left.length) throw partlyDeleted(deleted, left);
-	return { ok: true as const, deleted: deleted.length };
+	const pins = new Map<string, FileHandle>();
+	try {
+		const { found, left } = await lookBeforeDelete(paths, recursive, pins);
+		const deleted: string[] = [];
+		for (const { path, above, folder } of found)
+			try {
+				throwIfCancelled();
+				const name = basename(path);
+				// A big folder goes in a worker: millions of small deletes would keep this process and
+				// the disk busy. A disk that is mounted in it by now stays, with what it holds.
+				if (recursive && folder) await removeIn(above, name, { worker: true, signal: ctx.signal });
+				else if (folder) await rmdir(held(above, name));
+				else await rm(held(above, name));
+				deleted.push(path);
+			} catch (e) {
+				left.push({ path, error: e instanceof AgentError ? e : fsError(e, path) });
+			}
+		if (left.length) throw partlyDeleted(deleted, left);
+		return { ok: true as const, deleted: deleted.length };
+	} finally {
+		for (const pin of pins.values()) await pin.close().catch(() => undefined);
+	}
 });
 
 /**

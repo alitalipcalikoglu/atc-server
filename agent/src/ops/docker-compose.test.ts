@@ -1,7 +1,7 @@
 // regression: a stack's `ports: "8080:80"` was open on every address of the server, past the
 // firewall, while the installation said published ports stay inside. The daemon's `ip` covers its
 // own bridge only; every Compose project has a network of its own.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
 	config: {},
@@ -13,20 +13,22 @@ const host = vi.hoisted(() => ({
 	readsBack: true,
 	/** What `docker compose pull --help` names. */
 	pullHelp: '--ignore-buildable --policy string',
+	/** Nothing can be mounted here. */
+	noView: false,
 	/** Whether the Compose at hand can leave the `env_file` entries in the resolved file. */
 	keepsEnvFiles: true,
 	/** The mounts of the project's containers. */
 	mounts: [] as { Type: string; Source: string }[],
-	/** What the stack's folder holds, by name. */
-	files: new Map<string, string>(),
+	/** Names held as "there is none". */
+	absent: [] as string[],
+	/** Root's folder of the held files, of each started command. */
+	folders: [] as string[],
 	/** The text of the copy each started command was given. */
 	copies: [] as (string | null)[],
 	/** Compose's answer by the text of the file it is asked about. */
 	configOf: undefined as ((text: string) => object) | undefined,
 	/** Something that happens while a command runs. */
 	onRun: undefined as (() => void) | undefined,
-	/** Something that happens when the hashes were asked for: right after the file was judged. */
-	onHash: undefined as (() => void) | undefined,
 	/** How the commands end, in turn, and what they say; 0 after them. */
 	ends: [] as { code: number; says: string }[],
 	asked: [] as { args: string[]; input?: string }[],
@@ -58,28 +60,24 @@ function together(config: Stack, second: string): Stack {
 		)
 	};
 }
-const STACK_DIR = '/srv/stacks/shop/';
-vi.mock('node:fs/promises', async (actual) => {
-	const real = await actual<typeof import('node:fs/promises')>();
-	return {
-		...real,
-		readFile: (path: string, ...rest: never[]) => {
-			if (!path.startsWith(STACK_DIR)) return real.readFile(path, ...rest);
-			const text = host.files.get(path.slice(STACK_DIR.length));
-			return text === undefined
-				? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
-				: Promise.resolve(text);
-		}
-	};
-});
-/** What the first file of a command holds: the stack's own, or root's copy of it. */
-function fileText(args: string[]): string | null {
+/** What the first file of a command holds: the one that is held for it, never the stack's own. */
+function fileText(args: string[], held: string): string | null {
 	const path = args.includes('-f') ? args[args.indexOf('-f') + 1]! : '-';
-	if (path.startsWith(STACK_DIR)) return host.files.get(path.slice(STACK_DIR.length)) ?? null;
-	return path === '-' ? null : readFileSync(path, 'utf8');
+	return path === '-' ? null : readFileSync(join(held, 'layer', basename(path)), 'utf8');
+}
+/** The command that runs over the held files, and root's folder of them. */
+function unwrap(args: string[]): { args: string[]; held: string } {
+	const [held, , ...rest] = args.slice(6);
+	return { args: rest.slice(rest.indexOf('--') + 2), held: held! };
 }
 vi.mock('../exec.ts', () => ({
-	exec: (_cmd: string, args: string[], opts: { input?: string } = {}) => {
+	exec: (cmd: string, all: string[], opts: { input?: string } = {}) => {
+		if (cmd === 'mknod' || all.at(-1) === 'true') {
+			if (cmd !== 'mknod' && host.noView) return Promise.reject(new Error('mount: denied'));
+			if (cmd === 'mknod') host.absent.push(basename(all[1]!));
+			return Promise.resolve({ code: 0, stderr: '', stdout: '' });
+		}
+		const { args, held } = cmd === 'unshare' ? unwrap(all) : { args: all, held: '' };
 		host.asked.push({ args, input: opts.input });
 		if (!host.keepsEnvFiles && args.includes('--no-env-resolution'))
 			return Promise.reject(
@@ -97,9 +95,9 @@ vi.mock('../exec.ts', () => ({
 				code: 0,
 				stderr: '',
 				stdout: opts.input === undefined || host.readsBack ? 'web 1a\ndb 2b\n' : 'web 9z\n'
-			}).finally(() => host.onHash?.());
+			});
 		const own = args.includes('config')
-			? (host.configOf?.(fileText(args) ?? '') ?? host.config)
+			? (host.configOf?.(fileText(args, held) ?? '') ?? host.config)
 			: {};
 		const config = opts.input === undefined ? own : together(own as Stack, opts.input);
 		return Promise.resolve({
@@ -120,10 +118,13 @@ vi.mock('./stream.ts', () => ({
 		ctx: { emit: (event: string, data: unknown) => void },
 		_ms: number,
 		_env: unknown,
-		input?: string
+		input?: string,
+		{ inside }: { inside?: (cmd: string, a: string[]) => { args: string[] } } = {}
 	) => {
 		host.ran.push({ args, input });
-		host.copies.push(fileText(args));
+		const held = inside ? unwrap(inside('docker', args).args).held : '';
+		host.folders.push(held);
+		host.copies.push(held ? fileText(args, held) : null);
 		host.onRun?.();
 		const end = host.ends.shift();
 		if (end) ctx.emit('log', { line: end.says });
@@ -137,6 +138,7 @@ vi.mock('../registry-accounts.ts', async (actual) => ({
 }));
 
 import { bindLoopback } from './docker.ts';
+import { HeldProject } from './compose-held.ts';
 import { rawDangers, strayPaths } from './compose-judge.ts';
 import { strayMounts } from './stray-mounts.ts';
 import { pullPause } from './pull-retry.ts';
@@ -146,6 +148,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync
@@ -171,12 +174,12 @@ const STACK = {
 		'my.svc': { image: 'x', ports: [port({ target: 1, published: '1', name: 'a$b' })] }
 	}
 };
-/** A file of root's own folder. */
-const COPY = (name: string) =>
-	expect.stringMatching(new RegExp(`/atc-compose-[^/]+/${name}$`)) as string;
+const SHOP = realpathSync(mkdtempSync(join(tmpdir(), 'atc-stack-')));
+afterAll(() => rmSync(SHOP, { recursive: true, force: true }));
+const put = (name: string, text: string) => writeFileSync(join(SHOP, name), text);
 const call = {
 	project: 'shop',
-	dir: '/srv/stacks/shop',
+	dir: SHOP,
 	file: 'compose.yaml',
 	removeVolumes: false
 };
@@ -191,10 +194,11 @@ beforeEach(() => {
 	host.asked = [];
 	host.ran = [];
 	host.ends = [];
-	host.files = new Map([['compose.yaml', 'services: {}\n']]);
+	host.absent = [];
+	host.folders = [];
+	put('compose.yaml', 'services: {}\n');
 	host.copies = [];
 	host.configOf = undefined;
-	host.onHash = undefined;
 });
 
 describe('published ports that name no address', () => {
@@ -253,16 +257,14 @@ describe('published ports that name no address', () => {
 			expect(r.open).toBeUndefined();
 			const [ran] = host.ran;
 			// the second file comes on the standard input, after the stack's own
-			expect(ran!.args.slice(0, 11)).toEqual([
+			expect(ran!.args.slice(0, 9)).toEqual([
 				'compose',
 				'-p',
 				'shop',
 				'--project-directory',
-				'/srv/stacks/shop',
-				'--env-file',
-				COPY('env'),
+				SHOP,
 				'-f',
-				COPY('compose.yaml'),
+				join(SHOP, 'compose.yaml'),
 				'-f',
 				'-'
 			]);
@@ -335,11 +337,11 @@ describe('a stack whose file is refused or broken', () => {
 			'-p',
 			'shop',
 			'--project-directory',
-			'/srv/stacks/shop',
+			SHOP,
 			'--env-file',
-			'/srv/stacks/shop/.env-new-0a1b',
+			join(SHOP, '.env-new-0a1b'),
 			'-f',
-			'/srv/stacks/shop/compose.yaml'
+			join(SHOP, 'compose.yaml')
 		]);
 		await expect(
 			callOp('docker.compose', { ...call, verb: 'config', envFile: '../x' })
@@ -393,7 +395,7 @@ describe('what is started', () => {
 		'-p',
 		'shop',
 		'--project-directory',
-		'/srv/stacks/shop',
+		SHOP,
 		'-f',
 		'-',
 		'--progress',
@@ -439,39 +441,42 @@ describe('what is started', () => {
 		await callOp('docker.compose', { ...call, verb: 'up' }, (_e, d) =>
 			lines.push((d as { line: string }).line)
 		);
-		const file = host.ran[0]!.args.at(host.ran[0]!.args.indexOf('-f') + 1)!;
-		expect(file).toEqual(COPY('compose.yaml'));
+		expect(host.ran[0]!.args).toContain(join(SHOP, 'compose.yaml'));
 		expect(host.copies).toEqual(['services: {}\n']);
 		// nothing of it stays
-		expect(existsSync(dirname(file))).toBe(false);
+		expect(existsSync(host.folders[0]!)).toBe(false);
 		expect(lines.join('\n')).toContain('does not read its own resolved file back the same way');
 	});
 
-	// regression: the hashes differ too when the file was changed after it was judged, and then the
-	// changed file was started without anybody having looked at it
-	it('is judged again when the file was changed meanwhile, and never read from there after that', async () => {
-		host.readsBack = false;
+	// regression: a changed file was started without anybody having looked at it; and the text that
+	// was judged was not always the one Compose resolved
+	it('is what was judged, whatever is put in the folder meanwhile', async () => {
 		const safe = { services: { web: { image: 'nginx' } } };
 		const root = { services: { web: { image: 'nginx', privileged: true } } };
-		host.configOf = (text) => (text.includes('privileged') ? root : safe);
-		const swap = () => void host.files.set('compose.yaml', 'privileged');
-		host.onHash = swap;
+		host.readsBack = false;
+		host.configOf = (text) => {
+			put('compose.yaml', 'privileged');
+			return text.includes('privileged') ? root : safe;
+		};
+		put('compose.yaml', 'fine');
+		await callOp('docker.compose', { ...call, verb: 'up' });
+		expect(readFileSync(join(SHOP, 'compose.yaml'), 'utf8')).toBe('privileged');
+		expect(host.copies).toEqual(['fine']);
+		host.ran = [];
 		await expect(callOp('docker.compose', { ...call, verb: 'up' })).rejects.toMatchObject({
 			code: 'forbidden'
 		});
 		expect(host.ran).toEqual([]);
+	});
 
-		// changed after the second look: what is started is the copy that was judged
-		host.files.set('compose.yaml', 'fine');
-		host.onHash = undefined;
-		let looks = 0;
-		host.configOf = (text) => {
-			if (++looks === 2) swap();
-			return text.includes('privileged') ? root : safe;
-		};
-		await callOp('docker.compose', { ...call, verb: 'up' });
-		expect(host.files.get('compose.yaml')).toBe('privileged');
-		expect(host.copies).toEqual(['fine']);
+	it('is refused where the files cannot be held', async () => {
+		host.noView = true;
+		await expect(callOp('docker.compose', { ...call, verb: 'up' })).rejects.toThrow(
+			'could not be held while Compose reads them'
+		);
+		host.noView = false;
+		expect(host.asked).toEqual([]);
+		expect(host.ran).toEqual([]);
 	});
 
 	it('brings images as a step of its own: all for an update, the missing ones for a start', async () => {
@@ -515,7 +520,7 @@ describe('what is started', () => {
 	it('builds as a step of its own, and only a file that builds something', async () => {
 		await callOp('docker.compose', { ...call, verb: 'build' });
 		expect(host.ran).toEqual([]);
-		host.config = { services: { app: { build: { context: '/srv/stacks/shop/app' } } } };
+		host.config = { services: { app: { build: { context: join(SHOP, 'app') } } } };
 		await callOp('docker.compose', { ...call, verb: 'build' });
 		expect(host.ran.map((r) => r.args.slice(onInput.length))).toEqual([['build']]);
 	});
@@ -534,24 +539,64 @@ describe('the files a service takes its values from', () => {
 		return join(base, 'p');
 	};
 	const stack = (dir: string) => ({ ...call, dir, verb: 'config' as const });
+	const raw = async (dir: string): Promise<string[]> => {
+		const held = await HeldProject.of(dir);
+		return rawDangers(held, ['compose.yaml', '.env']).finally(() => held.close());
+	};
 	afterEach(() => {
 		for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
 	it('are judged in the file itself: outside the project, or a link out of it', async () => {
 		const out = project('services:\n  web:\n    image: a\n    env_file: ../outside.env\n');
-		expect(await rawDangers(out, ['compose.yaml', '.env'])).toEqual([
-			'web: env_file: outside the project (../outside.env)'
-		]);
+		expect(await raw(out)).toEqual(['web: env_file: outside the project (../outside.env)']);
 		const linked = project('services:\n  web:\n    image: a\n    env_file: [app.env]\n');
 		symlinkSync(join(linked, '..', 'outside.env'), join(linked, 'app.env'));
-		expect(await rawDangers(linked, ['compose.yaml', '.env'])).toEqual([
-			'app.env: a link out of the project'
-		]);
+		expect(await raw(linked)).toEqual(['app.env: a link out of the project']);
 		host.keepsEnvFiles = false;
 		await expect(callOp('docker.compose', stack(linked))).rejects.toThrow(
 			'app.env: a link out of the project'
 		);
+	});
+
+	// regression: Compose starts the paths of an included file at its `project_directory`; the file
+	// of the same name beside it was looked at instead
+	it('are looked for where Compose looks for them, in every file the stack is made of', async () => {
+		const dir = project(
+			'include:\n  - path: parts/web.yaml\n    project_directory: alt\nservices: {}\n'
+		);
+		for (const d of ['parts', 'alt']) mkdirSync(join(dir, d));
+		writeFileSync(join(dir, 'parts/web.yaml'), 'services:\n  w:\n    env_file: v.env\n');
+		writeFileSync(join(dir, 'parts/v.env'), 'A=1\n');
+		symlinkSync('../../outside.env', join(dir, 'alt/v.env'));
+		expect(await raw(dir)).toEqual(['alt/v.env: a link out of the project']);
+		// the values an included file gets without naming any
+		rmSync(join(dir, 'alt/v.env'));
+		symlinkSync('../../outside.env', join(dir, 'alt/.env'));
+		expect(await raw(dir)).toEqual(['alt/.env: a link out of the project']);
+	});
+
+	it('are held as they were read: a link in the project too, and that one is not there', async () => {
+		const dir = project('services: {}\n');
+		mkdirSync(join(dir, 'envs'));
+		writeFileSync(join(dir, 'envs/prod'), 'A=1\n');
+		symlinkSync('envs', join(dir, 'now'));
+		const held = await HeldProject.of(dir);
+		const { root } = held;
+		expect(String(await held.take(`${root}/now/prod`))).toBe('A=1\n');
+		expect(await held.take(`${root}/now/none`)).toBeNull();
+		expect(host.absent).toEqual(['none']);
+		writeFileSync(join(dir, 'envs/prod'), 'A=2\n');
+		writeFileSync(join(dir, 'envs/none'), 'B=2\n');
+		expect(String(await held.take(`${root}/now/prod`))).toBe('A=1\n');
+		expect(await held.take(`${root}/now/none`)).toBeNull();
+		const layer = join(unwrap(held.inside('docker', []).args).held, 'layer');
+		expect(readFileSync(join(layer, 'now/prod'), 'utf8')).toBe('A=1\n');
+		symlinkSync('round', join(dir, 'round'));
+		await expect(held.take(`${root}/round`)).rejects.toThrow('leads nowhere');
+		await expect(held.take(`${root}/envs`)).rejects.toThrow('not a file');
+		await held.close();
+		expect(existsSync(layer)).toBe(false);
 	});
 
 	it('named by a variable, only for a Compose that says which file it read', async () => {

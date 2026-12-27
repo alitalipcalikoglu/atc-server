@@ -208,6 +208,62 @@ describe.skipIf(!ready)('an account that is deleted', () => {
 	});
 });
 
+// The guards that keep an administrator able to sign in count on what is read here; the tools that
+// change it and the server's own sshd write and read the same files
+describe.skipIf(!ready)('an administrator whose account has ended', () => {
+	const NAME = 'atcrealadmin';
+	const shadow = () => run('getent', 'shadow', NAME).trim().split(':');
+	afterAll(() => {
+		quietly(() => run('userdel', '-r', NAME));
+	});
+
+	it('is not counted as one who can sign in', async () => {
+		await runOp('users.create', {
+			name: NAME,
+			home: `/home/${NAME}`,
+			shell: '/bin/bash',
+			system: false
+		});
+		const [, group = ''] = /^(sudo|wheel):/m.exec(readFileSync('/etc/group', 'utf8')) ?? [];
+		run('usermod', '-aG', group, NAME);
+		const dir = mkdtempSync(join(tmpdir(), 'atc-key-'));
+		run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', join(dir, 'k'));
+		const key = readFileSync(join(dir, 'k.pub'), 'utf8');
+		rmSync(dir, { recursive: true });
+		await runOp('ssh.keys.add', { user: NAME, key });
+		const seen = async () => {
+			const { admins } = await runOp('ssh.config', {});
+			return admins.find((a) => a.name === NAME);
+		};
+		expect(await seen()).toEqual({ name: NAME, key: true, password: false });
+		run('chage', '-E', '1', NAME);
+		expect(await seen()).toEqual({ name: NAME, key: false, password: false });
+		run('chage', '-E', '-1', NAME);
+		run('chmod', 'g+w', `/home/${NAME}`);
+		expect(await seen()).toEqual({ name: NAME, key: false, password: false });
+		run('chmod', 'g-w', `/home/${NAME}`);
+		expect((await seen())?.key).toBe(true);
+	});
+
+	it('gets its way in back as it was when it could not be deleted', async () => {
+		// no administrator any more: here it may be the only one who could sign in, and stays then
+		run('usermod', '-G', '', '-p', '$6$abc$def', '--expiredate', '2099-01-02', NAME);
+		const before = shadow();
+		// `userdel` needs the file of the groups and finds it held; the steps before it do not
+		writeFileSync('/etc/group.lock', String(process.pid));
+		try {
+			await expect(runOp('users.delete', { name: NAME, removeHome: true })).rejects.toMatchObject({
+				detail: { accountKept: { name: NAME, shut: null } }
+			});
+		} finally {
+			rmSync('/etc/group.lock', { force: true });
+		}
+		expect(shadow()).toEqual(before);
+		run('usermod', '-p', '*', '--expiredate', '', NAME);
+		expect(await runOp('users.delete', { name: NAME, removeHome: true })).toEqual({ ok: true });
+	});
+});
+
 // `/home` on another disk is reached by a link on many servers; the folder of a deleted account is
 // judged and removed where it really is, and only that one
 describe.skipIf(!ready)('the folder of an account below a link', () => {

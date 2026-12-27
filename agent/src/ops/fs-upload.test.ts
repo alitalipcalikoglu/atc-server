@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 
 const GB = 1024 ** 3;
-const disk = vi.hoisted(() => ({ free: 0, dead: false, system: 0, remote: false }));
+const disk = vi.hoisted(() => ({ free: 0, dead: false, system: 0, remote: false, type: '' }));
 vi.mock('../../../src/lib/shared/node/disk-ask.ts', async (original) => ({
 	...(await original<object>()),
 	askDisk: (path: string) =>
@@ -31,6 +31,16 @@ vi.mock('../disk-guard.ts', async (original) => ({
 	...(await original<object>()),
 	uploadCaches: () => Promise.resolve(disk.remote ? ['/var/cache/atc-server/disks'] : [])
 }));
+vi.mock('../mounts.ts', async (original) => {
+	const real = await original<typeof import('../mounts.ts')>();
+	return {
+		...real,
+		fileSystemAt: async (path: string) => {
+			const at = await real.fileSystemAt(path);
+			return at && disk.type ? { ...at, type: disk.type } : at;
+		}
+	};
+});
 import { dropIdleUploads, sweepUploads, UPLOAD_IDLE_MS } from './fs-upload.ts';
 import { holds } from '../disk-guard.ts';
 import { getOp } from './registry.ts';
@@ -45,6 +55,12 @@ const call = (name: 'Begin' | 'Chunk' | 'End', params: object) => {
 	return op.handler(op.params.parse(params) as never, ctx) as Promise<{ uploadId: string }>;
 };
 const begin = (name: string, size: number) => call('Begin', { path: join(dir, name), size });
+/** The one unfinished file: in a folder of its own that nobody else may enter. */
+const unfinished = (): string => {
+	const [stage] = readdirSync(dir).filter((n) => n.startsWith('.atc-upload-'));
+	expect(lstatSync(join(dir, stage!)).mode & 0o777).toBe(0o700);
+	return join(dir, stage!, readdirSync(join(dir, stage!))[0]!);
+};
 const data = (bytes: number) => Buffer.alloc(bytes, 'x').toString('base64');
 beforeEach(() => {
 	rmSync(dir, { recursive: true, force: true });
@@ -98,7 +114,7 @@ it('removes what an agent that ended left, and only that', async () => {
 	const notes = join(base, 'notes');
 	const note = JSON.parse(readFileSync(join(notes, uploadId), 'utf8')) as {
 		tmp: string;
-		ino: number;
+		part: string;
 	};
 	// as the next agent finds them: a file of an upload, one put in its place, one of another name
 	const left = join(dir, '.b.atc-upload-0123abcd');
@@ -115,7 +131,7 @@ it('removes what an agent that ended left, and only that', async () => {
 	expect(existsSync(other)).toBe(true);
 	expect(existsSync(join(dir, 'mine'))).toBe(true);
 	expect(readdirSync(notes)).toEqual([uploadId]);
-	expect(existsSync(note.tmp)).toBe(true);
+	expect(existsSync(join(note.tmp, note.part))).toBe(true);
 	await call('Chunk', { uploadId, data: data(3) });
 	await call('End', { uploadId, abort: false });
 	expect(readFileSync(join(dir, 'kept'), 'utf8')).toBe('xxx');
@@ -128,7 +144,7 @@ it('keeps the note of a file on a disk that is away until the file is known to b
 	const { uploadId } = await begin('a', 3);
 	const text = readFileSync(join(notes, uploadId), 'utf8');
 	await call('End', { uploadId, abort: true });
-	const note = JSON.parse(text) as { tmp: string; ino: number; fs: object };
+	const note = JSON.parse(text) as { tmp: string; part: string; ino: number; fs: object };
 	expect(note.fs).toMatchObject({
 		point: expect.any(String) as string,
 		id: expect.any(String) as string
@@ -146,7 +162,8 @@ it('keeps the note of a file on a disk that is away until the file is known to b
 	expect(readdirSync(notes)).toEqual(['n']);
 	disk.dead = false;
 	// back, with the file on it
-	writeFileSync(note.tmp, 'x');
+	mkdirSync(note.tmp);
+	writeFileSync(join(note.tmp, note.part), 'x');
 	put({ ...note, ino: lstatSync(note.tmp).ino });
 	expect(await sweepUploads()).toBe(1);
 	expect(readdirSync(dir)).toEqual([]);
@@ -187,8 +204,7 @@ it('takes no more than was declared from pieces that come side by side', async (
 		[1, 2, 3, 4].map(() => call('Chunk', { uploadId, data: data(1000) }))
 	);
 	expect(all.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'rejected', 'rejected']);
-	const [tmp] = readdirSync(dir);
-	expect(lstatSync(join(dir, tmp!)).size).toBe(2000);
+	expect(lstatSync(unfinished()).size).toBe(2000);
 	// an end that is sent together with the last piece comes after it
 	const [, end] = await Promise.all([
 		call('Chunk', { uploadId, data: data(500) }),
@@ -200,9 +216,10 @@ it('takes no more than was declared from pieces that come side by side', async (
 
 // regression: the end renamed whatever had the name of the unfinished file by then
 it('puts nothing in place that it did not write, and removes nothing either', async () => {
+	// on a disk that lets others into the folder of the upload
 	const { uploadId } = await begin('a', 3);
 	await call('Chunk', { uploadId, data: data(3) });
-	const tmp = join(dir, readdirSync(dir)[0]!);
+	const tmp = unfinished();
 	writeFileSync(join(dir, 'theirs'), 'y');
 	renameSync(join(dir, 'theirs'), tmp);
 	await expect(call('End', { uploadId, abort: false })).rejects.toMatchObject({ code: 'conflict' });
@@ -219,7 +236,7 @@ it('writes to no other folder that got the name of its own meanwhile', async () 
 		mkdirSync(other);
 		const { uploadId } = await begin('a', 3);
 		await call('Chunk', { uploadId, data: data(3) });
-		const tmp = readdirSync(dir)[0]!;
+		const tmp = 'a';
 		writeFileSync(join(other, tmp), 'y');
 		renameSync(dir, moved);
 		symlinkSync(other, dir);
@@ -234,4 +251,48 @@ it('writes to no other folder that got the name of its own meanwhile', async () 
 		rmSync(other, { recursive: true });
 		renameSync(moved, dir);
 	}
+});
+
+// regression: on a network disk any file under the name counted as the unfinished one, at the end of
+// an upload and in the sweep after a restart
+it('tells its own file on a network disk, in the sweep too', async () => {
+	const notes = join(base, 'notes');
+	const { uploadId } = await begin('a', 3);
+	const note = JSON.parse(readFileSync(join(notes, uploadId), 'utf8')) as {
+		tmp: string;
+		part: string;
+		fs: { type: string };
+	};
+	await call('End', { uploadId, abort: true });
+	const put = (n: object) => writeFileSync(join(notes, 'n'), JSON.stringify(n));
+	disk.type = 'cifs';
+	const fs = { ...note.fs, type: 'cifs' };
+	// the number is another one by now
+	mkdirSync(note.tmp);
+	writeFileSync(join(note.tmp, note.part), 'x');
+	put({ ...note, ino: 1, fs });
+	expect(await sweepUploads()).toBe(1);
+	expect(readdirSync(dir)).toEqual([]);
+	// somebody else's file in a folder of that name
+	mkdirSync(note.tmp);
+	writeFileSync(join(note.tmp, 'theirs'), 'y');
+	put({ ...note, ino: 1, fs });
+	expect(await sweepUploads()).toBe(0);
+	expect(readdirSync(note.tmp)).toEqual(['theirs']);
+	expect(readdirSync(notes)).toEqual([]);
+	// and one an earlier agent left there, told by nothing but its name
+	const earlier = join(dir, '.b.atc-upload-0123abcd');
+	writeFileSync(earlier, 'y');
+	put({ tmp: earlier, ino: 1, fs });
+	expect(await sweepUploads()).toBe(0);
+	expect(existsSync(earlier)).toBe(true);
+	disk.type = '';
+});
+
+it('takes a name as long as the disk allows', async () => {
+	const name = 'n'.repeat(255);
+	const { uploadId } = await begin(name, 3);
+	await call('Chunk', { uploadId, data: data(3) });
+	await call('End', { uploadId, abort: false });
+	expect(readdirSync(dir)).toEqual([name]);
 });

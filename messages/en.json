@@ -5792,6 +5792,8 @@
 	"sites_delete_running": "This site is already being deleted. Its progress is in the job window.",
 	"server_settings_locale_running": "The system language is already being set. Its progress is in the job window.",
 	"deps_check_running": "The versions are already being checked. Its progress is in the job window.",
+	"agent_error_account_kept": "{name} could not be deleted: {why}. The account is still there and can sign in as before; its running programs may have been ended.",
+	"agent_error_account_shut": "{name} could not be deleted: {why}. The account is still there but is left unable to sign in: {left}. Try deleting it again.",
 	"agent_error_partly_deleted": "Some of the items could not be deleted. Deleted: {deleted}. Not deleted: {left}",
 	"agent_error_resource_busy": "Another operation on {name} is running. Try again when it has finished.",
 	"agent_error_node_key_unknown": "Node {version} was not installed: the key that signed its list of checksums ({key}) is not among the Node release keys this version of the panel knows. The key list comes with the panel: update the panel and try again, or pick another Node version.",

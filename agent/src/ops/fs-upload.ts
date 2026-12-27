@@ -9,6 +9,7 @@ import {
 	readlink,
 	rename,
 	rm,
+	rmdir,
 	stat,
 	writeFile
 } from 'node:fs/promises';
@@ -22,7 +23,7 @@ import { fsError } from '../fs-error.ts';
 import { log } from '../log.ts';
 import { type FileSystem, fileSystemAt, sameFileSystem } from '../mounts.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
-import { createIn, held, pinDir } from '../pinned.ts';
+import { createIn, entryIn, held, makeDirIn, pinDir, pinIn } from '../pinned.ts';
 import { placeNew } from './fs-write.ts';
 import { defineOp } from './registry.ts';
 
@@ -31,10 +32,8 @@ type Upload = {
 	path: string;
 	/** The folder it goes to, held open: what its path names may be another one by the end. */
 	folder: FileHandle;
-	/** The name of the unfinished file in that folder, the file itself, and which file it is. */
-	tmp: string;
+	stage: Stage;
 	file: FileHandle;
-	made: Made;
 	size: number;
 	received: number;
 	/** Whether the one who uploads agreed to replace what has the name. */
@@ -51,6 +50,22 @@ type Upload = {
 	/** When its disk was looked at last. */
 	looked: number;
 };
+/**
+ * The unfinished file has a folder of its own beside its place, which only root may enter: what is
+ * put in place at the end is what was written, nobody can exchange it in between. Some network
+ * disks let others in all the same (the mount decides who may); there the file is told by `mark`.
+ */
+type Stage = {
+	name: string;
+	dir: FileHandle;
+	/** The name of the file in it, which nobody else knows. */
+	part: string;
+	/**
+	 * The file itself, open without being read. A disk that numbers its files anew each time keeps the
+	 * number of one that is open (looked at on NFS, SMB and rclone's mounts).
+	 */
+	mark: FileHandle;
+};
 const uploads = new Map<string, Upload>();
 /**
  * One step of an upload at a time. Pieces sent side by side were each measured against what had
@@ -62,33 +77,50 @@ const inTurn = <T>(id: string, work: (u: Upload) => Promise<T>): Promise<T> =>
 		if (!u) throw new AgentError('not_found', 'upload not found');
 		return work(u);
 	});
-/** The number of a file; none on a network disk, some of which number their files anew each time. */
-type Made = { dev: number; ino: number } | null;
-/** Whether the unfinished file in the held folder is still the one that was made there. */
-async function stillOurs(u: Upload): Promise<boolean> {
-	const st = await lstat(held(u.folder, u.tmp));
-	return st.isFile() && (!u.made || (st.dev === u.made.dev && st.ino === u.made.ino));
+const sameFile = (a: { dev: number; ino: number }, b: { dev: number; ino: number }): boolean =>
+	a.dev === b.dev && a.ino === b.ino;
+/** Whether what has the name of the unfinished file is the one that was made there. */
+async function stillOurs({ dir, part, mark }: Stage): Promise<boolean> {
+	const [named, made] = await Promise.all([lstat(held(dir, part)), mark.stat()]);
+	return named.isFile() && sameFile(named, made);
 }
 /** Nobody sends any more: the browser went away with the panel. A slow one sends every few seconds. */
 export const UPLOAD_IDLE_MS = 30 * 60_000;
-const UPLOAD_NAME = /^\..+\.atc-upload-[0-9a-f]{8}$/;
+const STAGE_NAME = /^\.atc-upload-[0-9a-f]{8}$/;
+/** As agents before 1.68.25 named their unfinished files, which had no folder of their own. */
+const EARLIER_NAME = /^\..+\.atc-upload-[0-9a-f]{8}$/;
 /**
  * One file for each upload that runs: this agent's memory is all that knows of its unfinished file,
  * and an agent that ends leaves that where it is. Root's own folder.
  */
 const uploadNotes = () => process.env.ATC_UPLOAD_NOTES ?? '/var/cache/atc-server/uploads';
 
+/** Takes the emptied folder of an upload away; false when it could not go (a later sweep tries). */
+async function clearStage(folder: FileHandle, { name, dir, mark }: Stage): Promise<boolean> {
+	await mark.close().catch(() => undefined);
+	await dir.close().catch(() => undefined);
+	// (one that holds anything stays: that is not ours)
+	return rmdir(held(folder, name)).then(
+		() => true,
+		() => false
+	);
+}
+
 /** Ends an upload that will not be finished; within its turn. */
 async function letGo(u: Upload): Promise<void> {
 	uploads.delete(u.id);
 	u.hold.end();
 	await u.file.close().catch(() => undefined);
-	// by the held folder and only the very file: whoever may write there could have put another in place
-	if (await stillOurs(u).catch(() => false))
-		await rm(held(u.folder, u.tmp), { force: true }).catch(() => undefined);
+	// null: the disk does not say
+	const ours = await stillOurs(u.stage).catch(() => null);
+	if (ours) await rm(held(u.stage.dir, u.stage.part), { force: true }).catch(() => undefined);
+	const cleared = await clearStage(u.folder, u.stage);
 	await u.folder.close().catch(() => undefined);
-	// what could not be removed now is tried again later: its note stays
-	await settle(u.id).catch(() => false);
+	// what could not be removed now is tried again later: its note stays. What somebody else put in
+	// its place is not looked for again.
+	if (cleared || ours === false)
+		await rm(join(uploadNotes(), u.id), { force: true }).catch(() => undefined);
+	else await settle(u.id).catch(() => false);
 }
 export async function dropIdleUploads(now = Date.now()): Promise<void> {
 	const idle = (u: Upload): boolean => now - u.at > UPLOAD_IDLE_MS;
@@ -98,12 +130,13 @@ export async function dropIdleUploads(now = Date.now()): Promise<void> {
 }
 setInterval(() => void dropIdleUploads(), 60_000).unref();
 
-type Note = { tmp: string; ino: number; fs?: FileSystem };
+/** `tmp`: the folder of the upload and in it `part`; without `part` the file of an earlier agent. */
+type Note = { tmp: string; part?: string; ino: number; fs?: FileSystem };
 /**
  * Removes the unfinished file a note tells of. `later`: nobody can say yet. A disk that is not mounted
  * shows an empty folder in its place, so "not there" counts only on the file system it was made on.
  */
-async function removeLeft({ tmp, ino, fs }: Note): Promise<'removed' | 'gone' | 'later'> {
+async function removeLeft({ tmp, part, ino, fs }: Note): Promise<'removed' | 'gone' | 'later'> {
 	const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 	const dir = dirname(tmp);
 	const here = await fileSystemAt(dir);
@@ -116,11 +149,27 @@ async function removeLeft({ tmp, ino, fs }: Note): Promise<'removed' | 'gone' | 
 		try {
 			const at = held(folder, basename(tmp));
 			const st = await lstat(at);
-			// only the very file that was made here; some network disks number their files anew each time
-			const network = fs && isNetwork(fs);
-			if (!st.isFile() || (!network && st.ino !== ino)) return 'gone';
-			await rm(at);
-			return 'removed';
+			if (part === undefined) {
+				if (!st.isFile() || st.ino !== ino) return 'gone';
+				await rm(at);
+				return 'removed';
+			}
+			// Some network disks number their files anew each time. The file is known there by its name:
+			// nobody was told it, and nothing else in the folder is touched.
+			if (!st.isDirectory() || (st.ino !== ino && !(fs && isNetwork(fs)))) return 'gone';
+			const stage = await pinIn(folder, basename(tmp));
+			try {
+				await rm(held(stage, part), { force: true });
+			} finally {
+				await stage.close().catch(() => undefined);
+			}
+			return await rmdir(at).then(
+				() => 'removed' as const,
+				(e: NodeJS.ErrnoException) => {
+					if (e.code === 'ENOTEMPTY' || e.code === 'EEXIST') return 'gone' as const;
+					throw e;
+				}
+			);
 		} finally {
 			await folder.close().catch(() => undefined);
 		}
@@ -140,7 +189,8 @@ async function settle(id: string): Promise<boolean> {
 	} catch {
 		/* cut off while it was written: it names nothing */
 	}
-	const r = left?.tmp && UPLOAD_NAME.test(basename(left.tmp)) ? await removeLeft(left) : 'gone';
+	const known = left?.part === undefined ? EARLIER_NAME : STAGE_NAME;
+	const r = left?.tmp && known.test(basename(left.tmp)) ? await removeLeft(left) : 'gone';
 	if (r !== 'later') await rm(note, { force: true });
 	return r === 'removed';
 }
@@ -185,25 +235,17 @@ async function beginIn(
 	const hold = await holds.ask([dir], size);
 	if (isShort(hold)) throw noSpace(hold);
 	const id = randomUUID();
-	const tmp = `.${basename(path)}.atc-upload-${id.slice(0, 8)}`;
-	const file = await createIn(folder, tmp, mode ?? 0o644).catch((e) => {
+	const [stage, file] = await makeStage(folder, id, mode ?? 0o644).catch((e: unknown) => {
 		hold.end();
-		throw fsError(e, join(dir, tmp));
+		throw fsError(e, dir);
 	});
 	const fs = await fileSystemAt(real).catch(() => null);
-	const st = await file.stat().catch(async (e) => {
-		hold.end();
-		await file.close().catch(() => undefined);
-		await rm(held(folder, tmp), { force: true }).catch(() => undefined);
-		throw fsError(e, join(dir, tmp));
-	});
 	uploads.set(id, {
 		id,
 		path,
 		folder,
-		tmp,
+		stage,
 		file,
-		made: fs && isNetwork(fs) ? null : { dev: st.dev, ino: st.ino },
 		size,
 		received: 0,
 		overwrite: overwrite === true,
@@ -214,12 +256,35 @@ async function beginIn(
 	});
 	try {
 		await mkdir(uploadNotes(), { recursive: true, mode: 0o700 });
-		const note: Note = { tmp: join(real, tmp), ino: st.ino, fs: fs ?? undefined };
+		const { ino } = await stage.dir.stat();
+		const note: Note = { tmp: join(real, stage.name), part: stage.part, ino, fs: fs ?? undefined };
 		await writeFile(join(uploadNotes(), id), JSON.stringify(note), { mode: 0o600 });
 	} catch (err) {
 		log.warn({ err }, 'upload not noted: its file stays if the agent ends meanwhile');
 	}
 	return { uploadId: id };
+}
+
+/** Makes the folder of an upload and the empty file in it; leaves neither when it fails. */
+async function makeStage(
+	folder: FileHandle,
+	id: string,
+	mode: number
+): Promise<[Stage, FileHandle]> {
+	const name = `.atc-upload-${id.slice(0, 8)}`;
+	const dir = await makeDirIn(folder, name);
+	const part = randomUUID();
+	let file: FileHandle | undefined;
+	try {
+		file = await createIn(dir, part, mode);
+		return [{ name, dir, part, mark: await entryIn(dir, part) }, file];
+	} catch (e) {
+		await file?.close().catch(() => undefined);
+		await rm(held(dir, part), { force: true }).catch(() => undefined);
+		await dir.close().catch(() => undefined);
+		await rmdir(held(folder, name)).catch(() => undefined);
+		throw e;
+	}
 }
 
 defineOp('fs.uploadChunk', ({ uploadId, data }) =>
@@ -261,7 +326,7 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 			// closed first: a network disk says only then that the file did not get there
 			await u.file.close();
 			await sameAsBegun(u);
-			const [from, to] = [held(u.folder, u.tmp), held(u.folder, basename(u.path))];
+			const [from, to] = [held(u.stage.dir, u.stage.part), held(u.folder, basename(u.path))];
 			// asked again now, not when the upload began: the name may have been taken meanwhile
 			if (u.overwrite) await rename(from, to);
 			else await placeNew(from, to, u.path);
@@ -271,8 +336,10 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 		}
 		uploads.delete(uploadId);
 		u.hold.end();
+		// a folder that did not go keeps its note: the sweep takes it later
+		if (await clearStage(u.folder, u.stage))
+			await rm(join(uploadNotes(), uploadId), { force: true }).catch(() => undefined);
 		await u.folder.close().catch(() => undefined);
-		await rm(join(uploadNotes(), uploadId), { force: true }).catch(() => undefined);
 		return { ok: true as const, size: u.received };
 	})
 );
@@ -281,11 +348,9 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 async function sameAsBegun(u: Upload): Promise<void> {
 	const changed = (what: string) =>
 		new AgentError('conflict', `${what} was replaced while the file was uploaded`);
-	if (!(await stillOurs(u).catch(() => false))) throw changed(join(dirname(u.path), u.tmp));
-	const [begun, now] = await Promise.all([
-		u.folder.stat(),
-		stat(dirname(u.path)).catch(() => null)
-	]);
-	if (!now || (u.made && (now.dev !== begun.dev || now.ino !== begun.ino)))
-		throw changed(dirname(u.path));
+	if (!(await stillOurs(u.stage).catch(() => false)))
+		throw changed(`${u.path}: the unfinished file`);
+	const dir = dirname(u.path);
+	const [begun, now] = await Promise.all([u.folder.stat(), stat(dir).catch(() => null)]);
+	if (!now || !sameFile(now, begun)) throw changed(dir);
 }

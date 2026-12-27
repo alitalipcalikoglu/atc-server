@@ -1,21 +1,20 @@
 // Compose projects and what a compose file may not ask for. Part of docker.ts, which everything imports.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { exec } from '../exec.ts';
-import { fsError } from '../fs-error.ts';
 import { composeEnv } from '../registry-accounts.ts';
+import { HeldProject } from './compose-held.ts';
 import {
 	bindLoopback,
+	type Docker,
 	projectStaysIn,
 	rawDangers,
 	refuse,
 	resolvedConfig,
-	strayPaths
+	strayPaths,
+	takeNamed
 } from './compose-judge.ts';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { PASSING, pullAgain, pullPause } from './pull-retry.ts';
@@ -70,8 +69,6 @@ export function composeStates(text: string): {
 }
 
 type ComposeParams = OpParams<'docker.compose'>;
-/** The names of the copies in root's folder. */
-const COPY = { file: 'compose.yaml', env: 'env' };
 type ComposeRun = {
 	dir: string;
 	/** Compose with the files of the project. */
@@ -80,21 +77,17 @@ type ComposeRun = {
 	byName: string[];
 	/** `only`: the file comes on the standard input. `more`: a second file follows there. */
 	files: (input: 'only' | 'more') => string[];
-	/** The same project with its own file and its variables read from a folder of root's. */
-	from: (folder: string) => ComposeRun;
 };
 
-function composeRun(p: ComposeParams, folder?: string): ComposeRun {
-	const { project, dir } = p;
-	const file = folder ? `${folder}/${COPY.file}` : `${dir}/${p.file}`;
-	const values = folder ? `${folder}/${COPY.env}` : p.envFile && `${dir}/${p.envFile}`;
+function composeRun({ project, dir, file: name, envFile }: ComposeParams): ComposeRun {
+	const file = `${dir}/${name}`;
 	const head = [
 		'compose',
 		'-p',
 		project,
 		'--project-directory',
 		dir,
-		...(values ? ['--env-file', values] : [])
+		...(envFile ? ['--env-file', `${dir}/${envFile}`] : [])
 	];
 	const plain = ['--progress', 'plain'];
 	return {
@@ -102,10 +95,7 @@ function composeRun(p: ComposeParams, folder?: string): ComposeRun {
 		base: [...head, '-f', file, ...plain],
 		byName: ['compose', '-p', project, ...plain],
 		files: (input) =>
-			input === 'only'
-				? [...head, '-f', '-', ...plain]
-				: [...head, '-f', file, '-f', '-', ...plain],
-		from: (own) => composeRun(p, own)
+			input === 'only' ? [...head, '-f', '-', ...plain] : [...head, '-f', file, '-f', '-', ...plain]
 	};
 }
 
@@ -168,13 +158,15 @@ async function composeByName(
 async function judgedCompose(
 	{ dir, file, envFile }: ComposeParams,
 	base: string[],
-	env: Record<string, string>
+	project: HeldProject,
+	docker: Docker
 ): Promise<{ parsed: unknown; text: string }> {
 	// before Compose resolves anything: what the file takes in, and from where
 	const vague: string[] = [];
-	const raw = await rawDangers(dir, [file, envFile ?? '.env'], vague);
+	const raw = await rawDangers(project, [file, envFile ?? '.env'], vague);
 	if (raw.length) refuse(raw);
-	const cfg = await resolvedConfig(base, dir, env);
+	await project.ready();
+	const cfg = await resolvedConfig(base, dir, docker);
 	// this Compose resolved the `env_file` entries away: where a variable names the file, nothing
 	// is left that says which file was read as root
 	if (!cfg.kept && vague.length)
@@ -190,7 +182,11 @@ async function judgedCompose(
 	} catch {
 		throw new AgentError('bad_request', 'compose config is not JSON');
 	}
-	const dangers = [...composeDangers(parsed, dir), ...(await strayPaths(parsed, dir))];
+	const dangers = [
+		...composeDangers(parsed, dir),
+		...(await strayPaths(parsed, dir)),
+		...(await takeNamed(project, parsed))
+	];
 	if (dangers.length) refuse(dangers);
 	return { parsed, text: cfg.stdout };
 }
@@ -209,25 +205,22 @@ type ComposeSource = {
 	input: string | undefined;
 	left: { open?: string[]; loopback?: string[] };
 };
-type Judged = { bind: Bound; makes: boolean; env: Record<string, string>; ctx: OpContext };
+type Judged = { bind: Bound; makes: boolean; docker: Docker; ctx: OpContext };
 
 /**
  * What is started is what was judged: the resolved file itself, handed to Compose on its standard
- * input. Compose used to read the file a second time for the start, so a container that has the
- * folder of its stack mounted could put another file there between the two readings.
- * Null for a Compose that does not read its own resolved file back to the same services (the hashes
- * tell), and for a file that was changed since it was judged: the two look alike from here.
+ * input. Null for a Compose that does not read its own resolved file back to the same services (the
+ * hashes tell).
  */
 async function judgedSource(
 	c: ComposeRun,
 	parsed: unknown,
-	{ bind, makes, env, ctx }: Judged
+	{ bind, makes, docker, ctx }: Judged
 ): Promise<ComposeSource | null> {
 	const hashes = (args: string[], input?: string) =>
-		exec(DOCKER_BIN, [...args, 'config', '--hash', '*'], {
+		docker([...args, 'config', '--hash', '*'], {
 			timeoutMs: 60_000,
 			cwd: c.dir,
-			env,
 			...(input === undefined ? {} : { input })
 		}).then(
 			(r) => r.stdout.trim().split('\n').sort().join('\n'),
@@ -249,38 +242,22 @@ async function judgedSource(
 	};
 }
 
-/**
- * Copies the file of the stack and its variables to a folder of root's own. What is judged there is
- * what is started: nobody who may write to the folder of the stack reaches the copy.
- */
-async function ownCopy({ dir, file, envFile }: ComposeParams, folder: string): Promise<void> {
-	const text = (name: string) =>
-		readFile(join(dir, name)).catch((e: NodeJS.ErrnoException) => {
-			// one that is not there is copied as an empty one, so that it cannot turn up later
-			if (e.code === 'ENOENT' && name === '.env') return '';
-			throw fsError(e, join(dir, name));
-		});
-	await writeFile(join(folder, COPY.file), await text(file), { mode: 0o600 });
-	await writeFile(join(folder, COPY.env), await text(envFile ?? '.env'), { mode: 0o600 });
-}
-
-/** The file as it is, judged, with a second one that binds the ports where Compose can take it. */
+/** The held file itself, with a second one that binds the ports where Compose can take it. */
 async function fileSource(
 	c: ComposeRun,
-	{ bind, makes, env, ctx }: Judged
+	{ bind, makes, docker, ctx }: Judged
 ): Promise<ComposeSource> {
 	ctx.emit('log', {
-		line: 'this Docker Compose does not read its own resolved file back the same way, or the file was changed meanwhile: a copy of the file was checked again and is started'
+		line: 'this Docker Compose does not read its own resolved file back the same way: it is given the files of the stack as they were checked'
 	});
 	const asIs: ComposeSource = { from: c.base, input: undefined, left: {} };
 	if (!bind.override || !makes) return asIs;
 	// What Compose makes of the two files together is asked first: one that does not know
 	// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
 	// after the other, and every port would be published twice.
-	const together = await exec(DOCKER_BIN, [...c.files('more'), 'config', '--format', 'json'], {
+	const together = await docker([...c.files('more'), 'config', '--format', 'json'], {
 		timeoutMs: 60_000,
 		cwd: c.dir,
-		env,
 		input: bind.override
 	}).then(
 		(r) => JSON.parse(r.stdout) as unknown,
@@ -375,12 +352,37 @@ const portNames = (bind: Bound): string[] =>
 	bind.ports.map((p) => `${p.service} ${p.port}`).slice(0, 2000);
 
 defineOp('docker.compose', async (params, ctx) => {
-	const { verb, missing } = params;
+	const { verb } = params;
 	const c = composeRun(params);
 	if (verb === 'ps') return composePs(c.byName);
 	if (verb === 'down' || verb === 'restart') return composeByName(params, verb, c.byName, ctx);
+	const project = await HeldProject.of(params.dir);
+	try {
+		return await composeWithFiles(params, c, project, ctx);
+	} finally {
+		await project.close();
+	}
+});
+
+/** The verbs that read the files of the stack, all with the ones that are held. */
+async function composeWithFiles(
+	params: ComposeParams,
+	c: ComposeRun,
+	project: HeldProject,
+	ctx: OpContext
+) {
+	const { verb, missing } = params;
 	const env = await composeEnv();
-	const { parsed, text } = await judgedCompose(params, c.base, env);
+	const docker: Docker = (args, opts) => {
+		const run = project.inside(DOCKER_BIN, args);
+		return exec(run.cmd, run.args, { ...opts, env }).catch((e: unknown) => {
+			// the failure is Docker's, not that of what it was started through
+			throw e instanceof AgentError
+				? new AgentError(e.code, e.message.replace(run.cmd, DOCKER_BIN), e.detail)
+				: e;
+		});
+	};
+	const { parsed, text } = await judgedCompose(params, c.base, project, docker);
 	const bind = bindLoopback(parsed);
 	const named = portNames(bind);
 	if (verb === 'config')
@@ -397,7 +399,10 @@ defineOp('docker.compose', async (params, ctx) => {
 	const makes = verb === 'up' || verb === 'create';
 	const start = async ({ from, input, left }: ComposeSource) => {
 		const run = (args: string[], to = ctx) =>
-			stream(DOCKER_BIN, [...from, ...args], to, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
+			stream(DOCKER_BIN, [...from, ...args], to, COMPOSE_LIMIT_MS, env, input, {
+				idleMs: COMPOSE_IDLE_MS,
+				inside: (cmd, a) => project.inside(cmd, a)
+			});
 		const code =
 			verb === 'pull'
 				? await composePull(missing, run, ctx)
@@ -405,21 +410,9 @@ defineOp('docker.compose', async (params, ctx) => {
 		if (code !== 0) throw await composeFailed(verb, code, makes, c.byName, ctx);
 		return { ok: true as const, output: '', ...left };
 	};
-	const judged = await judgedSource(c, parsed, { bind, makes, env, ctx });
-	if (judged) return start(judged);
-	// The file itself then, but never as it lies there: it may be another one than was judged.
-	const folder = await mkdtemp(join(tmpdir(), 'atc-compose-'));
-	try {
-		await ownCopy(params, folder);
-		const copy = c.from(folder);
-		const again = await judgedCompose(params, copy.base, env);
-		return await start(
-			await fileSource(copy, { bind: bindLoopback(again.parsed), makes, env, ctx })
-		);
-	} finally {
-		await rm(folder, { recursive: true, force: true });
-	}
-});
+	const judged = { bind, makes, docker, ctx };
+	return start((await judgedSource(c, parsed, judged)) ?? (await fileSource(c, judged)));
+}
 
 /**
  * A step that brings or builds images has no time limit of its own: a big image on a slow line,

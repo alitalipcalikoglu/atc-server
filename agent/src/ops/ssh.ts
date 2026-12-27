@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import type { OpParams, OpResult, SshKey } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
-import { locksOut, type SshAdmin, type SshChange } from '../../../src/lib/shared/ssh-access.ts';
+import { locksOut, type SshChange } from '../../../src/lib/shared/ssh-access.ts';
 import { sshTightens } from '../../../src/lib/shared/undo.ts';
 import { exec } from '../exec.ts';
 import { log } from '../log.ts';
@@ -15,10 +15,8 @@ import { openSshPort, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts
 import { parsePasswd } from '../passwd.ts';
 import { orTakenBack, writeOnTrial, writeRootFile } from '../root-file.ts';
 import {
-	adminNames,
 	ignoredSettings,
 	parseKeygenLine,
-	passwordUsable,
 	settingLine,
 	SSHD_DROPIN,
 	sshdConfig,
@@ -29,6 +27,7 @@ import { undoAll } from '../undone.ts';
 import { inAccountsTurn } from './accounts-turn.ts';
 import { jailNotSynced, syncJailPorts } from './fail2ban.ts';
 import { defineOp } from './registry.ts';
+import { sshAdmins } from './ssh-admins.ts';
 import { VPN_TAG } from './vpn-guards.ts';
 
 async function authorizedKeysPath(
@@ -63,26 +62,13 @@ async function keysIn(text: string, lines = false): Promise<OpResult<'ssh.keys.l
 	return keys;
 }
 
-/** root and every administrator with a login shell, with what each could sign in with. */
-async function sshAdmins(): Promise<SshAdmin[]> {
-	const [group, passwd, shadow] = await Promise.all([
-		readFile('/etc/group', 'utf8'),
-		readFile('/etc/passwd', 'utf8'),
-		readFile('/etc/shadow', 'utf8').catch(() => '')
-	]);
-	return Promise.all(
-		adminNames(group, passwd).map(async (name) => ({
-			name,
-			key: (await listKeys(name).catch(() => [])).length > 0,
-			password: passwordUsable(shadow, name)
-		}))
-	);
-}
+const hasKey = async (user: string): Promise<boolean> =>
+	(await listKeys(user).catch(() => [])).length > 0;
 
 async function fullSshConfig(): Promise<OpResult<'ssh.config'>> {
 	const [settings, admins, trial] = await Promise.all([
 		sshdConfig(),
-		sshAdmins(),
+		sshAdmins(hasKey),
 		undoState('ssh')
 	]);
 	return {

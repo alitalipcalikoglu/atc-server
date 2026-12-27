@@ -9,6 +9,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { invalidateIds } from '../account-ids.ts';
+import { log } from '../log.ts';
 import { held, pinDir, removeIn } from '../pinned.ts';
 import { entryAt, isProtected as isProtectedPath, realPathOf } from '../protected-paths.ts';
 import { parsePasswd } from '../passwd.ts';
@@ -137,17 +138,61 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 	}
 });
 
+const exists = async (name: string): Promise<boolean> =>
+	parsePasswd(await readFile('/etc/passwd', 'utf8')).some((u) => u.name === name);
+
+/** Shuts an account out, and the way back to how it could sign in before. */
+async function shutOut(name: string) {
+	const entry = async () =>
+		(await readFile('/etc/shadow', 'utf8').catch(() => ''))
+			.split('\n')
+			.find((l) => l.startsWith(`${name}:`));
+	const line = await entry();
+	const [, password = 'x', , , , , , expires = ''] = line?.split(':') ?? [];
+	// One that is locked already stays so afterwards, and an empty one cannot be unlocked again: the
+	// day in the past shuts both out.
+	const lock = password !== '' && !password.startsWith('!');
+	const change = (args: string[]) => exec('usermod', [...args, '--', name], { timeoutMs: 30_000 });
+	return {
+		run: () => change([...(lock ? ['--lock'] : []), '--expiredate', '1']),
+		undo: () =>
+			change([...(lock ? ['--unlock'] : []), '--expiredate', expires]).catch(async (e: unknown) => {
+				// the change itself had failed, and there was nothing to take back
+				if (line === undefined || (await entry()) !== line) throw e;
+			})
+	};
+}
+
+/** An account that could not be deleted gets back in as before; the error says how it is left. */
+async function letInAgain(
+	name: string,
+	err: unknown,
+	undo: () => Promise<unknown>
+): Promise<AgentError> {
+	const why = errMessage(err);
+	const code = err instanceof AgentError ? err.code : 'exec_failed';
+	const left = await undo().then(
+		() => null,
+		(e: unknown) => errMessage(e)
+	);
+	return new AgentError(
+		code,
+		left === null
+			? `${name} was not deleted (${why}); it can sign in as before, its programs may have been ended`
+			: `${name} was not deleted (${why}) and stays locked and expired (${left})`,
+		{ accountKept: { name, why, shut: left } }
+	);
+}
+
 /** Everything but the removal of the folder, which is handed back held; null when none is to go. */
 async function deleteAccount(name: string, removeHome: boolean): Promise<HeldHome | null> {
 	await keepSomebodyIn({ removeAdmin: name });
 	const account = parsePasswd(await readFile('/etc/passwd', 'utf8')).find((u) => u.name === name);
 	const home = removeHome && account ? await holdHome(account.home, name, account.uid) : null;
+	const shut = account ? await shutOut(name) : null;
 	try {
 		// nobody signs in or starts anything under the name from here on; then what runs is ended
-		await exec('usermod', ['--lock', '--expiredate', '1', '--', name], {
-			timeoutMs: 30_000,
-			okCodes: [0, 6]
-		});
+		await shut?.run();
 		// Of the server itself only: a process in a container has a number of its image's choosing, often
 		// 1000, the first a person's account gets. Deleting that account killed every such container.
 		const own = ['--ns', '1', '--nslist', 'pid'];
@@ -156,15 +201,21 @@ async function deleteAccount(name: string, removeHome: boolean): Promise<HeldHom
 			if (left.code === 1) break;
 			await sleep(200);
 		}
-		// while the name still has its number: the limit is kept by the number and outlives the account
-		await dropQuota(name);
 		// the account first and without its folder: `userdel --remove` deleted a large home under a
 		// time limit, and cut off it left half a folder and, at times, the account
 		await exec('userdel', ['--', name], { timeoutMs: 60_000 });
 	} catch (err) {
-		await home?.above.close().catch(() => undefined);
-		throw err;
+		// it can fail over the group or the mail folder with the account gone already
+		const stays = !account || (await exists(name).catch(() => true));
+		if (stays) {
+			await home?.above.close().catch(() => undefined);
+			throw shut ? await cleanup(() => letInAgain(name, err, shut.undo)) : err;
+		}
+		log.warn({ err, user: name }, 'the account is deleted, not all that belongs to it');
 	}
+	// The limit is kept by the number and outlives the account. Last: an account that stays because a
+	// step failed keeps its limit.
+	if (account) await dropQuota(String(account.uid));
 	invalidateIds();
 	if (home) leaving.set(name, home.path);
 	return home;

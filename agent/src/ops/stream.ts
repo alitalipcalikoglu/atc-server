@@ -7,6 +7,13 @@ import { gapLine, LineMeter } from '../output-flow.ts';
 import type { Step } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 
+type StreamOptions = {
+	/** Ends the command when it wrote nothing for this long (then `timeoutMs` is its outer bound). */
+	idleMs?: number;
+	/** What the command is started through; the log names the command itself. */
+	inside?: (cmd: string, args: readonly string[]) => { cmd: string; args: string[] };
+};
+
 export function stream(
 	cmd: string,
 	args: readonly string[],
@@ -15,12 +22,12 @@ export function stream(
 	env?: Record<string, string>,
 	/** Written to the command's standard input. */
 	input?: string,
-	/** Ends the command when it wrote nothing for this long (then `timeoutMs` is its outer bound). */
-	idleMs?: number
+	{ idleMs, inside }: StreamOptions = {}
 ): Promise<number> {
 	ctx.emit('log', { line: `$ ${cmd} ${args.join(' ')}` });
 	const meter = jobLines(ctx);
-	return execLines(cmd, args, {
+	const run = inside?.(cmd, args) ?? { cmd, args };
+	return execLines(run.cmd, run.args, {
 		timeoutMs,
 		idleMs,
 		env,

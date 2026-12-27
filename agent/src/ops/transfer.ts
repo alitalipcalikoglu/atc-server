@@ -171,7 +171,6 @@ export async function transfer(
 	if (target === source) throw new AgentError('conflict', `${target}: already exists`);
 	if (target.startsWith(source === '/' ? '/' : `${source}/`))
 		throw new AgentError('bad_request', `${target}: is inside ${source}`);
-	if (move) await assertMayGo(source);
 	const name = basename(target);
 	// the folder the copy goes into is held from here on, and for a move the one the source leaves:
 	// their paths are not looked up a second time
@@ -185,6 +184,7 @@ export async function transfer(
 			})
 		: null;
 	try {
+		if (out) await assertMayGo(source, out);
 		if (await lstat(held(into, name)).catch(() => null))
 			throw new AgentError('conflict', `${target}: already exists`);
 		if (out && !forceCopy) {

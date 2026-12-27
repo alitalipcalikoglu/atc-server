@@ -102,7 +102,7 @@ export async function openSeen(
 export const removeIn = (
 	dir: { fd: number },
 	name: string,
-	opts: { worker?: true } = {}
+	opts: { worker?: true; signal?: AbortSignal } = {}
 ): Promise<unknown> =>
 	exec(
 		'rm',

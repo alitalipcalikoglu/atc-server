@@ -3,9 +3,9 @@
 
 export type SshAdmin = {
 	name: string;
-	/** Has an authorized key. */
+	/** Has an authorized key it can sign in with: the account is not past its day, sshd lets it in. */
 	key: boolean;
-	/** Has a password that can be typed (a locked or empty one cannot). */
+	/** Has a password that can be typed (a locked or empty one cannot), with the same meaning. */
 	password: boolean;
 };
 

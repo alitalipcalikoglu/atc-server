@@ -51,21 +51,24 @@ describe('a Compose file as it is written', () => {
 	it('takes in other files of the project only', () => {
 		expect(
 			refs(
-				'include:\n  - parts/db.yaml\n  - path: [parts/web.yml, ./more.yaml]\n    env_file: parts/.env\n    project_directory: parts\nservices:\n  a:\n    extends: { file: base/common.yaml, service: app }\n  b:\n    extends: a\n  c:\n    extends: { service: a }\n'
+				'include:\n  - parts/db.yaml\n  - path: [parts/web.yml, ./more.yaml]\n    env_file: parts/web.env\n    project_directory: alt\nservices:\n  a:\n    extends: { file: base/common.yaml, service: app }\n  b:\n    extends: a\n  c:\n    extends: { service: a }\n'
 			)
 		).toEqual({
 			dangers: [],
 			files: [
-				`${DIR}/parts/db.yaml`,
-				`${DIR}/parts/web.yml`,
-				`${DIR}/more.yaml`,
-				`${DIR}/base/common.yaml`
+				{ path: `${DIR}/parts/db.yaml`, base: `${DIR}/parts` },
+				{ path: `${DIR}/parts/web.yml`, base: `${DIR}/alt` },
+				{ path: `${DIR}/more.yaml`, base: `${DIR}/alt` },
+				{ path: `${DIR}/base/common.yaml`, base: `${DIR}/base` }
 			],
-			envFiles: [`${DIR}/parts/.env`],
+			// Compose gives an included file the values of its folder when it names none
+			envFiles: [`${DIR}/parts/.env`, `${DIR}/parts/web.env`],
 			vague: []
 		});
 		// from a file in a folder of the project: its own folder is where its paths start
-		expect(refs('include: [../db.yaml]\n', `${DIR}/parts`).files).toEqual([`${DIR}/db.yaml`]);
+		expect(refs('include: [../db.yaml]\n', `${DIR}/parts`).files).toEqual([
+			{ path: `${DIR}/db.yaml`, base: DIR }
+		]);
 	});
 
 	// found on the CI runner's Compose (1.62.14): one that resolves `env_file` away leaves nothing

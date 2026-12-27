@@ -1,7 +1,7 @@
 // What a compose file may not ask for: it is resolved by compose and judged before anything runs.
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import {
 	composeRefs,
@@ -11,7 +11,8 @@ import {
 } from '../../../src/lib/shared/compose-raw.ts';
 import { resolveIn } from '../../../src/lib/shared/compose-risk.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
-import { exec } from '../exec.ts';
+import { exec, type ExecOptions, type ExecResult } from '../exec.ts';
+import { type HeldProject, NotTaken } from './compose-held.ts';
 import { api, DOCKER_BIN, json } from './docker-engine.ts';
 import { defineOp } from './registry.ts';
 import { leavesFolder, type Mount, strayMounts } from './stray-mounts.ts';
@@ -83,75 +84,106 @@ const RAW_MAX_FILES = 50;
 /**
  * What a stack's file, and every file of the project it takes in, may not do: read before Compose
  * resolves anything, because resolving is what fetches a remote file and reads the values of
- * another one. A file that is a link out of the project is one outside it.
+ * another one. Every file is held as it is read here (compose-held.ts): the one judged is the one
+ * Compose gets.
  */
 export async function rawDangers(
-	dir: string,
-	files: string[],
+	project: HeldProject,
+	/** The file of the stack, and the one its variables are filled from. */
+	[file, values]: readonly [string, string],
 	/** Filled with the `env_file` entries only the resolved file can place (see `RawRefs.vague`). */
 	vague: string[] = []
 ): Promise<string[]> {
-	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
-	const at = (path: string): string => `${root}/${path}`;
-	const shown = (path: string): string =>
-		path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
-	/** The real place of a file of the project; null: it is not there. A string: why it is refused. */
-	const place = async (path: string): Promise<{ real: string } | { why: string } | null> => {
-		const real = await realpath(path).catch(() => null);
-		if (real === null) return null;
-		return real === root || real.startsWith(`${root}/`)
-			? { real }
-			: { why: `${shown(path)}: a link out of the project` };
-	};
+	const { root } = project;
 	const dangers: string[] = [];
-	const [first, ...values] = files.map(at);
-	// what Compose fills the variables of the file from
-	for (const path of values) {
-		const p = await place(path);
-		if (p && 'why' in p) dangers.push(p.why);
-	}
+	const first = `${root}/${file}`;
+	dangers.push(...(await takeValues(project, [`${root}/${values}`])));
 	const seen = new Set<string>();
-	const queue = first ? [first] : [];
-	for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-		if (seen.has(path)) continue;
-		seen.add(path);
+	const queue = [{ path: first, base: root }];
+	for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+		const { path, base } = next;
+		// the same file read from another folder takes in other files
+		if (seen.has(`${path}\0${base}`)) continue;
+		seen.add(`${path}\0${base}`);
 		if (seen.size > RAW_MAX_FILES) {
 			dangers.push(`takes in more than ${RAW_MAX_FILES} files`);
 			break;
 		}
-		const p = await place(path);
+		const shown = path.slice(root.length + 1);
+		const data = await project.take(path).catch(notTaken);
 		// a file that is not there: Compose says so itself
-		if (p === null) continue;
-		if ('why' in p) {
-			dangers.push(p.why);
+		if (data === null) continue;
+		if (typeof data === 'string') {
+			dangers.push(`${shown}: ${data}`);
 			continue;
 		}
-		const size = await stat(p.real).then(
-			(s) => (s.isFile() ? s.size : -1),
-			() => -1
-		);
-		if (size < 0 || size > RAW_MAX_BYTES) {
-			dangers.push(`${shown(path)}: not a file that can be read`);
+		if (data.length > RAW_MAX_BYTES) {
+			dangers.push(`${shown}: not a file that can be read`);
 			continue;
 		}
-		const { docs, error } = parseCompose(await readFile(p.real, 'utf8'));
+		const { docs, error } = parseCompose(data.toString('utf8'));
 		if (error !== null) {
-			dangers.push(`${shown(path)}: could not be read (${error})`);
+			dangers.push(`${shown}: could not be read (${error})`);
 			continue;
 		}
 		for (const doc of docs) {
-			const refs = composeRefs(doc, dirname(path), root);
-			dangers.push(...refs.dangers.map((d) => (path === first ? d : `${shown(path)}: ${d}`)));
+			const refs = composeRefs(doc, base, root);
+			dangers.push(...refs.dangers.map((d) => (path === first ? d : `${shown}: ${d}`)));
 			queue.push(...refs.files);
 			vague.push(...refs.vague);
-			for (const env of refs.envFiles) {
-				const e = await place(env);
-				if (e && 'why' in e) dangers.push(e.why);
-			}
+			dangers.push(...(await takeValues(project, refs.envFiles)));
 		}
 	}
 	return dangers;
 }
+
+const notTaken = (e: unknown): string => {
+	if (e instanceof NotTaken) return e.message;
+	throw e;
+};
+
+/** Holds files whose values are read as they are; what is said of the ones that are refused. */
+async function takeValues(project: HeldProject, paths: readonly string[]): Promise<string[]> {
+	const out: string[] = [];
+	for (const path of paths) {
+		const r = await project.take(path).catch(notTaken);
+		if (typeof r === 'string') out.push(`${path.slice(project.root.length + 1)}: ${r}`);
+	}
+	return out;
+}
+
+/**
+ * Holds the files a service gets its values from as the resolved file names them: a variable in the
+ * path is filled in there. One outside the project is refused by `composeDangers`.
+ */
+export async function takeNamed(project: HeldProject, config: unknown): Promise<string[]> {
+	const top = dict(config);
+	const paths = [...Object.values(dict(top.services)), ...Object.values(dict(top.jobs))].flatMap(
+		(svc) => valueFiles(dict(svc)).map(({ path }) => path)
+	);
+	const { dir, root } = project;
+	return takeValues(
+		project,
+		paths.flatMap((p) =>
+			typeof p === 'string' && p.startsWith(`${dir}/`) ? [root + p.slice(dir.length)] : []
+		)
+	);
+}
+
+type Dict = Record<string, unknown>;
+const dict = (v: unknown): Dict =>
+	typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Dict) : {};
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
+
+/** The files a service of the resolved file gets its values and labels from. */
+const valueFiles = (svc: Dict): { key: string; path: unknown }[] =>
+	['env_file', 'label_file'].flatMap((key) => {
+		const v = svc[key];
+		return (Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v]).map((f) => ({
+			key,
+			path: typeof f === 'string' ? f : dict(f).path
+		}));
+	});
 
 /**
  * The files and folders of the project the resolved file hands to a container or a build, and that
@@ -162,10 +194,6 @@ export async function rawDangers(
 export async function strayPaths(config: unknown, dir: string): Promise<string[]> {
 	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));
 	const out: string[] = [];
-	type Dict = Record<string, unknown>;
-	const dict = (v: unknown): Dict =>
-		typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Dict) : {};
-	const list = (v: unknown): unknown[] => (Array.isArray(v) ? (v as unknown[]) : []);
 	const top = dict(config);
 	/** `what` is said of a path of the server (no address, no named volume) that leaves the project. */
 	const look = async (what: string, path: unknown, base = root): Promise<void> => {
@@ -209,14 +237,8 @@ export async function strayPaths(config: unknown, dir: string): Promise<string[]
 	for (const [name, raw] of [
 		...Object.entries(dict(top.services)),
 		...Object.entries(dict(top.jobs))
-	]) {
-		const svc = dict(raw);
-		for (const key of ['env_file', 'label_file']) {
-			const v = svc[key];
-			for (const f of Array.isArray(v) ? (v as unknown[]) : v === undefined ? [] : [v])
-				await look(`${name}: ${key}`, typeof f === 'string' ? f : dict(f).path);
-		}
-	}
+	])
+		for (const { key, path } of valueFiles(dict(raw))) await look(`${name}: ${key}`, path);
 	return out;
 }
 
@@ -239,20 +261,22 @@ export async function projectStaysIn(project: string, dir: string): Promise<void
 	if (dangers.length) refuse(dangers);
 }
 
+export type Docker = (args: string[], opts: ExecOptions) => Promise<ExecResult>;
+
 /** `docker compose config` as JSON, with the `env_file` entries left as they are where it can. */
 export async function resolvedConfig(
 	args: string[],
 	dir: string,
-	env?: Record<string, string>
+	/** Runs Docker with these arguments; the held files of an installed stack are given here. */
+	docker: Docker = (a, opts) => exec(DOCKER_BIN, a, opts)
 ): Promise<{ stdout: string; kept: boolean }> {
 	// with the `env_file` entries left as they are: resolved, their content is in `environment` and
 	// nothing says which file it came from. A Compose that does not know the flag reads them as
 	// before; `kept` says which it was.
 	const read = (flags: string[]) =>
-		exec(DOCKER_BIN, [...args, 'config', '--format', 'json', ...flags], {
+		docker([...args, 'config', '--format', 'json', ...flags], {
 			timeoutMs: 60_000,
-			cwd: dir,
-			...(env ? { env } : {})
+			cwd: dir
 		}).then((r) => ({ stdout: r.stdout, kept: flags.length > 0 }));
 	return read(['--no-env-resolution'])
 		.catch((e: unknown) => {

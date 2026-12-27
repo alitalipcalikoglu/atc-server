@@ -3,7 +3,10 @@ import {
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
+	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync
@@ -12,10 +15,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 
-const points = vi.hoisted((): string[] => []);
+const points = vi.hoisted(() =>
+	Object.assign([] as string[], { onRead: undefined as (() => void) | undefined })
+);
 vi.mock('../mounts.ts', async (original) => ({
 	...(await original<Record<string, unknown>>()),
-	mountPoints: () => Promise.resolve(['/', ...points])
+	mountPoints: () => {
+		points.onRead?.();
+		return Promise.resolve(['/', ...points]);
+	}
 }));
 const { callOp } = await import('./op-call.ts');
 await import('./fs.ts');
@@ -105,4 +113,41 @@ it('refuses before the first one goes, and says what went when some could not', 
 	);
 	expect(alone).toMatchObject({ code: 'not_found' });
 	expect((alone as { detail?: unknown }).detail).toBeUndefined();
+});
+
+// regression: what was judged and what was worked on were two looks at one path. A folder on the
+// way swapped for a link in between led a delete or a rename to files nobody had looked at
+it('works in the folder it judged, whatever its path leads to by then', async () => {
+	const at = (name: string) => join(dir, name);
+	const swap = () => {
+		renameSync(at('site'), at('aside'));
+		symlinkSync(at('other'), at('site'));
+	};
+	const work = {
+		'fs.delete a file': () => callOp('fs.delete', { paths: [at('site/data/f')], recursive: false }),
+		'fs.delete a folder': () => callOp('fs.delete', { paths: [at('site/data')], recursive: true }),
+		'fs.rename': () =>
+			callOp('fs.rename', { from: at('site/data'), to: at('site/moved'), overwrite: false }),
+		'fs.rename over': () =>
+			callOp('fs.rename', { from: at('site/data'), to: at('site/moved'), overwrite: true }),
+		transfer: () => transfer(at('site/data'), at('moved'), true)
+	};
+	for (const [name, run] of Object.entries(work)) {
+		for (const d of ['site/data', 'other/data']) {
+			mkdirSync(at(d), { recursive: true });
+			writeFileSync(join(at(d), 'f'), d);
+		}
+		// the table of the mounts is read right after the folder is held
+		points.onRead = () => {
+			points.onRead = undefined;
+			swap();
+		};
+		await run();
+		expect(points.onRead, name).toBeUndefined();
+		expect(readFileSync(at('other/data/f'), 'utf8'), name).toBe('other/data');
+		expect(readdirSync(at('other')), name).toEqual(['data']);
+		expect(existsSync(at('aside/data/f')), name).toBe(false);
+		rmSync(dir, { recursive: true });
+		mkdirSync(dir);
+	}
 });
