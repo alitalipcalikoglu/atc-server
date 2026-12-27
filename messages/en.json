@@ -7557,5 +7557,6 @@
 	"servers_setup_show": "Show the setup key",
 	"servers_setup_page": "Open the setup page",
 	"servers_setup_copy": "Copy the setup key",
+	"servers_setup_unverified": "This server does not answer as itself right now, so the setup key was not shown. Try again in a moment.",
 	"servers_setup_done": "The first account of this server is open; there is no setup key any more."
 }

@@ -10,7 +10,7 @@ import { parseForm } from '#lib/server/platform/forms.js';
 import { netHost, remoteLogin, unixName } from '#lib/shared/agent/ops.js';
 import { installServer, sshText } from './install.js';
 import { AREA, noPlace, withServer } from './server-actions.js';
-import { setupTokenOf } from './servers.js';
+import { checkServer, getServer, setupTokenOf } from './servers.js';
 
 const kind = 'install';
 const form = z
@@ -97,8 +97,12 @@ export async function serverInstallAction(event: RequestEvent): Promise<Outcome>
 }
 
 /** The key that opens the first account of a panel installed from here. */
-export const serverSetupKeyAction = withServer('setupKey', (row) => {
-	const token = setupTokenOf(row);
-	if (!token) throw new Error(m.servers_setup_done());
+export const serverSetupKeyAction = withServer('setupKey', async (row) => {
+	// asked now: the minute's answer may be of the machine that was there before
+	await checkServer(row);
+	const now = getServer(row.id);
+	const token = now ? setupTokenOf(now) : null;
+	if (!token)
+		throw new Error(now?.setupSecret ? m.servers_setup_unverified() : m.servers_setup_done());
 	return { token, url: `${row.url}/setup` };
 });

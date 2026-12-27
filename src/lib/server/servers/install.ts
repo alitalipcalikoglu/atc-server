@@ -70,7 +70,15 @@ async function leaveNoKey(
 	const row = listServers().find((r) =>
 		made.machine ? r.machine === made.machine : r.url === made.url
 	);
-	if (row) return renewKey(row, made.token);
+	// the identity is what the other side says of itself: only the server at the row's own address may
+	// confirm it, or any machine could put a key of its own in the place of another server's
+	const same =
+		row &&
+		(await askServer(row.url, made.token).then(
+			(a) => a.figures.id === row.machine,
+			() => false
+		));
+	if (same) return renewKey(row, made.token);
 	try {
 		await agent.call('remote.unpair', key, { timeoutMs: 70_000 });
 	} catch (e) {

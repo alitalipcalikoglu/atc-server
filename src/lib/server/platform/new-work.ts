@@ -26,6 +26,9 @@ export const handleChanges: Handle = async ({ event, resolve }) => {
 	const { method } = event.request;
 	if (['GET', 'HEAD', 'OPTIONS'].includes(method) || event.route.id === OWN_ROUTE)
 		return resolve(event);
+	// a request nobody signed in for (a key of the API signs in too) holds up no update: anybody
+	// could send slow ones without end
+	if (!event.locals.user) return resolve(event);
 	// only uploads come this way: refused before the file is sent, not after it
 	if (method === 'PUT') needOpen();
 	changes++;

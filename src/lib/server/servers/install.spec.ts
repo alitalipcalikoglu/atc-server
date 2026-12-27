@@ -128,6 +128,17 @@ describe('installing the panel on another server', () => {
 			token: SETUP,
 			url: 'https://panel.example.com/setup'
 		});
+		// regression: it was given out by the answer of a minute ago, whatever is there now
+		for (const now of [
+			() => Promise.resolve({ ...answer(true), figures: { ...answer(true).figures, id: 'other' } }),
+			() => Promise.reject(new ServerProblem('down', 'no'))
+		]) {
+			state.ask.mockImplementationOnce(now);
+			const out = await serverSetupKeyAction(event({ id: row.id }));
+			expect(out).toMatchObject({ ok: false });
+			expect(JSON.stringify(out)).not.toContain(SETUP);
+			await checkServer(row, { ask: () => Promise.resolve(answer(true)) });
+		}
 		await checkServer(row, { ask: () => Promise.resolve(answer(false)) });
 		expect(listServers()[0].setupSecret).toBeNull();
 		expect(await serverSetupKeyAction(event({ id: row.id }))).toMatchObject({ ok: false });
@@ -199,6 +210,25 @@ describe('installing the panel on another server', () => {
 		expect(listServers().map((r) => [r.name, r.url, keyOf(r)])).toEqual([
 			['Web 2', 'https://panel.example.com', next]
 		]);
+	});
+
+	// regression: a machine that said it was a server of the list got its own key into that row
+	it('gives a row no key the server at its own address does not take', async () => {
+		await install();
+		const usual = state.call.getMockImplementation()!;
+		state.call.mockImplementation((op: string) =>
+			op === 'remote.pair'
+				? Promise.resolve({ token: 'atc_x', url: 'https://liar.example.com', setupToken: null })
+				: (usual(op) as unknown)
+		);
+		state.ask.mockImplementation((url: string) =>
+			url === 'https://liar.example.com'
+				? Promise.resolve(answer(false))
+				: Promise.reject(new ServerProblem('refused', 'no'))
+		);
+		expect((await install({ name: 'Again' })).status).toBe('failed');
+		expect(called()).toContain('remote.unpair');
+		expect(listServers().map(keyOf)).toEqual([TOKEN]);
 	});
 
 	it('names its key so that no other panel has the same name', () => {

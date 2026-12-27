@@ -6010,5 +6010,6 @@
 	"servers_setup_show": "Kurulum anahtarını göster",
 	"servers_setup_page": "Kurulum sayfasını aç",
 	"servers_setup_copy": "Kurulum anahtarını kopyala",
+	"servers_setup_unverified": "Bu sunucu şu anda kendi kimliğiyle yanıt vermiyor; kurulum anahtarı bu yüzden gösterilmedi. Biraz sonra yeniden deneyin.",
 	"servers_setup_done": "Bu sunucuda ilk hesap açılmış; kurulum anahtarı artık yok."
 }

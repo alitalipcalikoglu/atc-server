@@ -49,7 +49,11 @@ describe('an update beside running work', () => {
 		await vi.waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(3));
 		expect(other).toThrow(/güncelleniyor/);
 		state = 'silent';
-		const upload = { request: new Request('http://x/', { method: 'PUT' }), route: { id: '/api' } };
+		const upload = {
+			request: new Request('http://x/', { method: 'PUT' }),
+			route: { id: '/api' },
+			locals: { user: { id: 1 } }
+		};
 		await expect(
 			handleChanges({ event: upload as never, resolve: () => Promise.resolve(new Response()) })
 		).rejects.toThrow(/güncelleniyor/);
@@ -74,9 +78,13 @@ describe('an update beside running work', () => {
 		expect(runningWork()).toHaveLength(1);
 		release();
 		let end = (): void => undefined;
-		const request = (method: string, id: string) =>
+		const request = (method: string, id: string, user: unknown = { id: 1 }) =>
 			handleChanges({
-				event: { request: new Request('http://x/', { method }), route: { id } } as never,
+				event: {
+					request: new Request('http://x/', { method }),
+					route: { id },
+					locals: { user }
+				} as never,
 				resolve: () => new Promise((done) => (end = () => done(new Response())))
 			});
 		const put = Promise.resolve(request('PUT', '/api/files/upload'));
@@ -84,6 +92,11 @@ describe('an update beside running work', () => {
 		end();
 		await put;
 		expect(runningWork()).toEqual([]);
+		// regression: slow requests of anybody at the sign-in page held an update up without end
+		const guest = Promise.resolve(request('POST', '/login', null));
+		expect(runningWork()).toEqual([]);
+		end();
+		await guest;
 		// the page that starts the update does not wait for itself
 		const own = Promise.resolve(request('POST', '/(app)/settings'));
 		expect(runningWork()).toEqual([]);

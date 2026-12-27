@@ -187,6 +187,12 @@ describe('watching', () => {
 		});
 		expect(setupTokenOf(getServer(row.id)!)).toBeNull();
 		expect(openEvents(state.db!)).toHaveLength(1);
+		// regression: the other machine refused the key, or went quiet, and the setup key was free again
+		for (const kind of ['refused', 'down', 'down', 'down'] as const) {
+			await watchServers({ ask: () => Promise.reject(new ServerProblem(kind, 'no')) });
+			expect(setupTokenOf(getServer(row.id)!)).toBeNull();
+			expect((await serverViews())[1].firstAccount).toBe(false);
+		}
 		await watchServers({
 			ask: () => Promise.resolve({ ...answer, figures: { ...figures, needsSetup: true } })
 		});

@@ -35,8 +35,11 @@ function lastAnswer(row: ServerRow): Answer | null {
 	}
 }
 
-/** The key of the first account is for the machine it came from, not for what answers there now. */
-const setupOpen = (row: ServerRow): boolean => row.setupSecret !== null && row.state !== 'changed';
+/**
+ * The key of the first account is for the machine it came from. Only `up` says that this machine
+ * answers: another one may refuse the key or go quiet after it was found out.
+ */
+const setupOpen = (row: ServerRow): boolean => row.setupSecret !== null && row.state === 'up';
 
 const viewOf = (row: ServerRow): ServerView => {
 	const answer = lastAnswer(row);
@@ -181,9 +184,14 @@ export function removeServer(row: ServerRow, db: Db = getDb()): void {
 	resolve('server.down', row.id, { title: say('server_removed', { name: row.name }) }, { db });
 }
 
-/** The key that opens the first account there; null: it has one, or was not installed from here. */
+/**
+ * The key that opens the first account there; null: it has one, or was not installed from here, or
+ * the last question to it was not answered by the machine the key is of.
+ */
 export const setupTokenOf = (row: ServerRow): string | null =>
-	row.setupSecret && setupOpen(row) ? decryptSecret(row.setupSecret) : null;
+	row.setupSecret && setupOpen(row) && row.lastError === null
+		? decryptSecret(row.setupSecret)
+		: null;
 export const keyOf = (row: Pick<ServerRow, 'keySecret'>): string => decryptSecret(row.keySecret);
 
 /** What holds from the first time on: waiting does not mend it. The rest is `server_down`. */

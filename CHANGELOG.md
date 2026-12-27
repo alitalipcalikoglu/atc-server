@@ -6,7 +6,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
-- **Kurulum anahtarı yalnız kendi sunucusuna gider.** Listedeki bir adresin arkasına başka bir sunucu geçtiğinde panel bunu fark etmiyor, ilk hesabı açan anahtar o sunucuya gösterilebiliyordu. Artık her denetimde sunucunun kimliğine bakılır; değiştiyse liste **Başka bir sunucu** der, bildirim gelir ve anahtar verilmez. Güncelleyin.
+- **Kurulum anahtarı yalnız kendi sunucusuna gider.** Listedeki bir adresin arkasına başka bir sunucu geçtiğinde panel bunu fark etmiyor, ilk hesabı açan anahtar o sunucuya gösterilebiliyordu. Artık her denetimde sunucunun kimliğine bakılır; değiştiyse liste **Başka bir sunucu** der, bildirim gelir ve anahtar verilmez. Anahtar gösterilmeden hemen önce de kimlik yeniden sorulur. Güncelleyin.
 - Yarıda kalan bir sunucu ekleme, öteki sunucuda kullanılmayan bir API anahtarı bırakıyordu; artık o anahtar silinir. Güncelleyin.
 
 ### Değişenler
