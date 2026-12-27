@@ -260,8 +260,9 @@ ownTest(
 		await createStatic(page, `Visits ${project(t)}`, domain('visits', t));
 		await page.goto(`/sites/${id}?tab=log`);
 		const rows = page.getByTestId('visit-row');
-		await expect(rows).toHaveCount(3);
+		await expect(rows).toHaveCount(4);
 		await expect(rows.nth(2)).toContainText('502');
+		await expect(rows.nth(3)).toContainText('Engellendi');
 
 		const filter = page.getByTestId('visits-filter');
 		await filter.getByRole('combobox', { name: 'Yanıt' }).click();
@@ -286,6 +287,85 @@ ownTest(
 		await expect(page.getByRole('switch', { name: 'İstekleri kaydet' })).not.toBeChecked();
 		await expect(filter).toHaveCount(0);
 		expect(auditActions()).toContain('sites.rules.log.off');
+	}
+);
+
+ownTest(
+	'installs the protection component, limits requests, and turns the firewall on',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `shield-${project(t)}`;
+		await createStatic(page, `Shield ${project(t)}`, domain('shield', t));
+		await page.goto(`/sites/${id}?tab=shield`);
+		const card = page.getByTestId('site-shield');
+		// without the component there is nothing to set
+		await expect(card.getByRole('button', { name: 'İstek sınırını düzenle' })).toBeDisabled();
+		await card.getByRole('button', { name: 'Kur…' }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog).toContainText('1-2 saniye yanıt vermez');
+		await dialog.getByRole('button', { name: 'Kur ve yeniden başlat' }).click();
+		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Caddy is ready');
+		await job.getByRole('button', { name: 'Kapat' }).last().click();
+		await expect(job).toBeHidden();
+		await expect(card).toContainText('bütün siteler için ortak');
+
+		await card.getByRole('button', { name: 'İstek sınırını düzenle' }).click();
+		await dialog.getByLabel('Kurallar').fill('/login 10');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('Satır 1: ');
+		await dialog.getByLabel('Kurallar').fill('/login 10/1m');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(card).toContainText('1 kural');
+
+		await card.getByRole('button', { name: 'Web uygulama güvenlik duvarını düzenle' }).click();
+		await dialog.getByRole('combobox', { name: 'Davranış' }).click();
+		await page.getByRole('option', { name: 'Yalnızca izle' }).click();
+		await dialog.getByLabel('Atlanan kurallar').fill('949110');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('atlanabilecek bir kural numarası değil');
+		await dialog.getByLabel('Atlanan kurallar').fill('942100');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await expect(card).toContainText('1 kural atlanıyor');
+		await expectNoOverflow(page);
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['sites.filter.install', 'sites.rules.limits', 'sites.rules.waf'])
+		);
+
+		await card.getByRole('link', { name: 'Bulgular' }).click();
+		await expect(page.getByTestId('visit-row')).toHaveCount(1);
+		await page.getByTestId('visit-row').getByRole('button', { name: 'İsteğin ayrıntısı' }).click();
+		await expect(dialog).toContainText('Güvenlik duvarı kuralı 942100');
+		await dialog.getByRole('button', { name: 'Kapat' }).last().click();
+
+		// it stays while a site uses it, and goes afterwards
+		const remove = async () => {
+			await card.getByRole('button', { name: 'Kaldır…' }).click();
+			await page
+				.getByRole('alertdialog')
+				.getByRole('button', { name: 'Kaldır ve yeniden başlat' })
+				.click();
+		};
+		await page.goto(`/sites/${id}?tab=shield`);
+		await remove();
+		await expect(page.getByText('Önce onları kapatın')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await card.getByRole('button', { name: 'İstek sınırını düzenle' }).click();
+		await dialog.getByLabel('Kurallar').fill('');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await card.getByRole('button', { name: 'Web uygulama güvenlik duvarını düzenle' }).click();
+		await dialog.getByRole('combobox', { name: 'Davranış' }).click();
+		await page.getByRole('option', { name: 'Kapalı' }).click();
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toBeHidden();
+		await remove();
+		await expect(job).toBeVisible();
+		await job.getByRole('button', { name: 'Kapat' }).last().click();
+		await expect(card).toContainText('Kurulu değil');
 	}
 );
 
@@ -1087,6 +1167,7 @@ ownTest(
 		await expect(page).toHaveURL(new RegExp(`/sites/${proxy}$`));
 		await expect(page.getByRole('tab')).toHaveText([
 			'Erişim ve yönlendirme',
+			'Koruma',
 			'Önbellek',
 			'Erişim günlüğü',
 			'Ayarlar'

@@ -2,11 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [1.78.0] - 2026-12-28
+## [1.79.0] - 2026-12-28
 
 ### Eklenenler
 
 - **Site başına erişim günlüğü.** Sitenin **Erişim günlüğü** sekmesinde gelen istekler görünür; yanıt koduna göre süzülür, adreste, IP'de ve tarayıcıda aranır. Kayıtlar 14 gün, site başına en çok 110 MB tutulur. Çerezler ve parolalar yazılmaz. Günlük her sitede açıktır, sekmesinden kapatılır.
+- **İstek sınırı.** Sitenin yeni **Koruma** sekmesinde bir ziyaretçinin bir yola ne sıklıkta istek gönderebileceğini yazarsınız: `/login 10/1m`. Sınırı aşan 429 yanıtını ve kısa bir açıklama sayfasını görür.
+- **Web uygulama güvenlik duvarı (WAF).** Aynı sekmede OWASP kurallarıyla SQL enjeksiyonu ve XSS gibi saldırıları tanır. Önce yalnızca izleyebilir, sonra engelletebilirsiniz; takılan istekler ve kural numaraları erişim günlüğünde görünür. Her sitede kapalı gelir.
+- İkisi de Caddy'nin bu özellikleri içeren bir derlemesiyle çalışır. Panel onu siz isteyince kurar (yaklaşık 60 MB indirme, 100 MB bellek); istemeyen sunucuda paketin Caddy'si kalır. Kurulu derleme **Ayarlar › Bağımlılıklar**'da görünür ve geceleri yenilenir.
 
 ### Değişenler
 

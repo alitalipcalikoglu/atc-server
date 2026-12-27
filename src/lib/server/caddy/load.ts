@@ -11,6 +11,7 @@ import { config } from '#lib/server/config.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
+import { filterForLoad, filterReady } from '#lib/server/caddy/filter.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
@@ -172,6 +173,7 @@ export function buildCaddyConfig(
 			proven: provenProxies(db),
 			uploaded: uploadedFor(db),
 			uploadedTrusted: uploadedTrustedFor(db),
+			filter: filterReady(),
 			...mailNames(db, true),
 			...caddyOptions(db)
 		}
@@ -417,6 +419,7 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	// a wildcard name a site just got starts its certificate; one that ran out is forgotten. Before
 	// the config is made: the config and the files come from the same certificates then
 	ensureWildcards(() => applyCaddy(db, panel), db);
+	await filterForLoad(db);
 	const files = keptCerts(db);
 	lastAppliedCaddyConfig = buildCaddyConfig(db, panel);
 	const r = await loadSites(db, panel, files);

@@ -19,6 +19,8 @@ const share = (total: number, part: number, low: number, high: number): number =
 export const UPDATE_BYTES = 1792 * MB;
 /** Building an app or an image: small servers build small apps, so it goes by their size. */
 export const buildBytes = (total: number): number => share(total, 0.08, 96, 640);
+/** Caddy with the firewall holds 110 to 140 MB, the packaged one a fifth of it. */
+export const FILTER_BYTES = 256 * MB;
 /** Containers that start. */
 export const startBytes = (total: number): number => share(total, 0.04, 48, 320);
 
@@ -28,6 +30,8 @@ type Needs = {
 export const HUNGRY: Needs = {
 	// a server that may have swap gets a swap file for the build from the installer
 	'panel.update.start': (p, m) => (p.source.kind !== 'release' && m.limited ? UPDATE_BYTES : 0),
+	// the firewall's rules stay in Caddy's memory
+	'caddy.filter.install': () => FILTER_BYTES,
 	// a rollback runs the same operation without these steps
 	'job.runSteps': (p, m) =>
 		p.steps.some((s) => s.name === 'install' || s.name === 'build') ? buildBytes(m.totalBytes) : 0,

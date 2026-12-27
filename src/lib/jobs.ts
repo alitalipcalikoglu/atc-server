@@ -77,6 +77,7 @@ const FIXED: Record<string, () => string> = {
 	'runtime.install': m.jobkind_runtime_install,
 	'restic.install': m.jobkind_restic_install,
 	'rclone.install': m.jobkind_rclone_install,
+	'caddy.filter': m.jobkind_caddy_filter,
 	'backup.run': m.jobkind_backup_run,
 	'backup.check': m.jobkind_backup_check,
 	'backup.restore': m.jobkind_backup_restore,

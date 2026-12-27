@@ -30,6 +30,7 @@ export const EVENT_KINDS = [
 	'server.down',
 	'site.rules',
 	'caddy.behind',
+	'caddy.filter',
 	'site.password',
 	'uptime.late',
 	'cert.late',

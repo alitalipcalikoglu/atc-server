@@ -42,6 +42,7 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'app.folder': m.notif_event_app_folder,
 	'site.rules': m.notif_event_site_rules,
 	'caddy.behind': m.notif_event_caddy_behind,
+	'caddy.filter': m.notif_event_caddy_filter,
 	'site.password': m.notif_event_site_password,
 	'security.undone': m.notif_event_security_undone,
 	'agent.down': m.notif_event_agent_down,

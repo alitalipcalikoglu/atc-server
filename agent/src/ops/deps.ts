@@ -9,6 +9,8 @@ import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './p
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic-install.ts';
 import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
 import { platform } from '../os/index.ts';
+import { filterInUse } from '../caddy-bin.ts';
+import { CADDY_FILTER } from '../../../src/lib/shared/caddy-filter.ts';
 import {
 	ON_DEMAND_PACKAGE_IDS,
 	PACKAGED_IDS,
@@ -76,6 +78,7 @@ defineOp('deps.status', async ({ refresh }) => {
 	if (refresh) await platform().packages.refresh();
 	const restic = await resticVersion();
 	const rclone = await rcloneVersion();
+	const filter = await filterInUse();
 	const pm2Active = await pm2UnitActive();
 	const items: Item[] = [
 		{
@@ -132,6 +135,21 @@ defineOp('deps.status', async ({ refresh }) => {
 						installed: true,
 						version: rclone,
 						candidate: RCLONE_VERSION,
+						unit: null,
+						active: null
+					}
+				]),
+		// and once a site was given a request limit or the firewall
+		...(filter === null
+			? []
+			: [
+					{
+						id: 'caddy-filter',
+						source: 'release' as const,
+						package: null,
+						installed: true,
+						version: filter.version,
+						candidate: CADDY_FILTER.version,
 						unit: null,
 						active: null
 					}

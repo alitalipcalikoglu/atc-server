@@ -63,6 +63,40 @@ Sitenin **Erişim günlüğü** sekmesi siteye gelen istekleri gösterir: zaman,
 - Site bir vekilin arkasındaysa gerçek ziyaretçi adresi, vekile güvenildiğinde görünür: [Ön vekil](#ön-vekil).
 - Dosyalar sunucuda `/var/log/caddy/site-<kimlik>.log` adındadır. Adı hiçbir siteye ait olmayan istekler ve panelin kendi istekleri `/var/log/caddy/access.log` dosyasındadır.
 
+### Koruma
+
+Sitenin **Koruma** sekmesinde iki ayar vardır: istek sınırı ve web uygulama güvenlik duvarı (WAF). İkisi de Caddy'nin bu özellikleri içeren bir derlemesiyle, **koruma bileşeniyle** çalışır. Bileşen bütün siteler için bir kez kurulur.
+
+- **Kur…** yaklaşık 60 MB indirir ve Caddy'yi yeniden başlatır. Bütün siteler ve panel 1-2 saniye yanıt vermez. Caddy'nin belleği yaklaşık 100 MB artar; sunucuda 256 MB boş bellek yoksa kurulum başlamaz. Yeni derleme açılmazsa panel eskisine döner.
+- Yeni panel sürümü daha yeni bir derleme getirirse gece bakımında kurulur; yine 1-2 saniyelik bir kesinti olur. **Ayarlar › Bağımlılıklar**'dan hemen de yenileyebilirsiniz.
+- **Kaldır…** hiçbir sitede sınır ya da güvenlik duvarı açık değilken çalışır.
+- Kuralları olan bir site bileşensiz kalırsa (örneğin yeni bir sunucuya geri yüklemede) "Çalışmayan site koruması" bildirimi gelir; panel bileşeni gece kendisi de kurar.
+
+#### İstek sınırı
+
+Her satıra bir yol ve sınır yazılır. Yollar [önbellek kurallarındaki](#önbellek) gibidir.
+
+| Satır | Anlamı |
+|---|---|
+| `/login 10/1m` | Giriş sayfasına dakikada 10 istek |
+| `/api/* 100/10s` | API'ye 10 saniyede 100 istek |
+| `* 600/1m` | Bütün siteye dakikada 600 istek |
+
+- Bir istek uyduğu bütün satırlarda sayılır. Bir satır en çok 1000 istek ve 1 saat olabilir.
+- Sınırı aşan ziyaretçi, süre dolana kadar 429 kodunu, `Retry-After` başlığını ve kısa bir açıklama sayfasını alır.
+- Ziyaretçiler IP adresiyle ayrılır; IPv6'da /64 ağı sayılır. Bir ofisin bütün çalışanları tek adresten çıkabilir: bütün siteye konan sınırı geniş tutun. Site bir vekilin arkasındaysa önce [vekile güvenin](#ön-vekil), yoksa bütün ziyaretçiler tek kişi sayılır.
+- Bir sayfa resimleri ve betikleriyle birlikte onlarca istek gönderir.
+
+#### Web uygulama güvenlik duvarı
+
+SQL enjeksiyonu, XSS ve komut çalıştırma gibi bilinen saldırıları OWASP CRS kurallarıyla (birinci düzey) tanır. Bir ön süzgeçtir; uygulamayı güncel tutmanın yerini almaz.
+
+- **Yalnızca izle** şüpheli istekleri yazar ama geçirir. Birkaç gün böyle çalıştırın, **Bulgular** düğmesiyle takılanlara bakın.
+- **Engelle** saldırı sayılan isteği 403 koduyla ve kısa bir sayfayla geri çevirir.
+- Sıradan bir istek takılıyorsa erişim günlüğünde isteğin ayrıntısını açın ve yazan kural numarasını **Atlanan kurallar** alanına ekleyin. Yazı düzenleyen uygulamalar (WordPress gibi) kod parçaları gönderdiği için buna en çok onlarda gerek olur.
+- İsteğin adresine, başlıklarına ve gövdesinin ilk 128 KB'ına bakılır; gerisi denetlenmeden geçer. Yanıtlara ve resim, arşiv gibi ham dosyalara bakılmaz.
+- Bulgular `/var/log/caddy/waf.log` dosyasında en çok 14 gün, 20 MB tutulur ve isteğin takılan parçasını olduğu gibi içerir; bu bir parola da olabilir. Dosyayı yalnız root ve Caddy okur, panel o parçayı göstermez. Sitenin erişim günlüğü kapalıysa bulgular sekmede görünmez.
+
 ### Yanıt başlıkları
 
 Bir sitenin **Erişim ve yönlendirme** sekmesinde yazdığınız yanıt başlıkları uygulamanın gönderdiği aynı adlı başlığın yerine geçer. Aynı adı birden çok satıra yazarsanız değerler tek başlıkta birleştirilir. Tek değer alan başlıklar (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options` gibi) ikinci kez yazılamaz; kayıt, hangi satırın fazla olduğunu söyler.

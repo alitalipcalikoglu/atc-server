@@ -34,7 +34,8 @@ const HOSTING = [
 	'etc/systemd/system/atc-task-night.service',
 	'etc/systemd/system/atc-task-night.timer',
 	'etc/systemd/system/atc-disk-nas.service',
-	'etc/systemd/system/caddy.service.d/atc.conf'
+	'etc/systemd/system/caddy.service.d/atc.conf',
+	'etc/systemd/system/caddy.service.d/zz-atc-filter.conf'
 ];
 const KEPT = [
 	'etc/systemd/system/atc-vpn-dns.service',

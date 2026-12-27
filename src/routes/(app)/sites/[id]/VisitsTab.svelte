@@ -24,7 +24,7 @@
 	import { href } from '#lib/href.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.js';
-	import { visitTone, type VisitRow, type VisitsView } from '#lib/visits.js';
+	import { VISIT_FOUND, visitTone, type VisitRow, type VisitsView } from '#lib/visits.js';
 
 	let { siteId, visits, on }: { siteId: string; visits: VisitsView; on: boolean } = $props();
 
@@ -36,7 +36,8 @@
 		{ value: '2', label: m.sitelog_status_2() },
 		{ value: '3', label: m.sitelog_status_3() },
 		{ value: '4', label: m.sitelog_status_4() },
-		{ value: '5', label: m.sitelog_status_5() }
+		{ value: '5', label: m.sitelog_status_5() },
+		{ value: VISIT_FOUND, label: m.sitelog_status_found() }
 	];
 	const took = (r: VisitRow): string => m.sitelog_ms({ ms: r.ms });
 	const facts = (r: VisitRow) => [
@@ -48,7 +49,11 @@
 		{ label: m.sitelog_browser(), value: r.agent || m.docker_value_none() },
 		{ label: m.sitelog_referer(), value: r.referer || m.docker_value_none() },
 		{ label: m.sitelog_col_size(), value: formatBytes(r.size) },
-		{ label: m.sitelog_col_took(), value: took(r) }
+		{ label: m.sitelog_col_took(), value: took(r) },
+		...r.findings.map((f) => ({
+			label: m.sitelog_finding({ rule: String(f.rule) }),
+			value: f.text
+		}))
 	];
 </script>
 
@@ -56,7 +61,14 @@
 	<span class="whitespace-nowrap">{formatDateTimeSeconds(r.at)}</span>
 {/snippet}
 {#snippet statusCell(r: VisitRow)}
-	<StatusBadge tone={visitTone(r.status)} icon={false} text={String(r.status)} />
+	<span class="flex flex-wrap gap-1">
+		<StatusBadge tone={visitTone(r.status)} icon={false} text={String(r.status)} />
+		{#if r.blocked}
+			<StatusBadge tone="err" icon={false} text={m.sitelog_blocked()} />
+		{:else if r.findings.length}
+			<StatusBadge tone="warn" icon={false} text={m.sitelog_found()} />
+		{/if}
+	</span>
 {/snippet}
 {#snippet requestCell(r: VisitRow)}
 	<code class="line-clamp-2 text-sm break-all" title={r.uri}>{r.method} {r.uri}</code>

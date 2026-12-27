@@ -1,4 +1,6 @@
 // The access log of a site as its page shows it (server side: src/lib/server/sites/visits.ts).
+/** `found`: the firewall found something in them. */
+export const VISIT_FOUND = 'found';
 export const VISIT_STATUSES = ['2', '3', '4', '5'] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
@@ -15,10 +17,14 @@ export type VisitRow = {
 	ms: number;
 	agent: string;
 	referer: string;
+	/** What the web application firewall found in it. */
+	findings: { rule: number; text: string }[];
+	/** The firewall refused it. */
+	blocked: boolean;
 };
 
 export type VisitsView = {
-	filter: { status?: VisitStatus; q?: string };
+	filter: { status?: VisitStatus | typeof VISIT_FOUND; q?: string };
 	/** Null: the log could not be read. */
 	rows: VisitRow[] | null;
 	/** The look ended before every record had been gone through. */

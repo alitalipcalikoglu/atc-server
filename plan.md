@@ -493,3 +493,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 149 | 1.77.1 sorun listesi, öncelikliler | Altı sorun gerileme testiyle düzelir. |
 | 150 | 1.77.1 sorun listesi, diğerleri | Her madde kodda doğrulanır; doğru olan testiyle düzelir, veritabanı ve Caddy davranışı gerçek sunucularda denenir. |
 | 151 | Site başına erişim günlüğü | İstekler sitenin sekmesinde süzülür ve aranır; gerçek Caddy ile denenir. |
+| 152 | İstek sınırı ve web uygulama güvenlik duvarı | Gerçek Caddy'de sınır 429, saldırı 403 alır; yükleme, WebDAV ve akış engellenmez. Derleme her makinede aynı baytları verir. |

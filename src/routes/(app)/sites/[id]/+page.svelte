@@ -13,6 +13,7 @@
 	import SettingsTab from './SettingsTab.svelte';
 	import AccessTab from './AccessTab.svelte';
 	import VisitsTab from './VisitsTab.svelte';
+	import ShieldTab from './ShieldTab.svelte';
 	import CacheCard from './CacheCard.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
@@ -26,6 +27,7 @@
 		deploy: m.sites_tab_deploy,
 		releases: m.sites_tab_releases,
 		access: m.sites_tab_access,
+		shield: m.sites_tab_shield,
 		log: m.sites_tab_log,
 		cache: m.sitecache_title,
 		settings: m.sites_tab_settings
@@ -35,6 +37,12 @@
 	// the site as a visitor opens it; none for a site that is off or has no domain
 	const visitUrl = $derived(siteUrl(data.site));
 </script>
+
+{#snippet unreadable()}
+	<Notice tone="err" title={m.siterules_unreadable_title()}>
+		<p>{m.siterules_unreadable_desc()}</p>
+	</Notice>
+{/snippet}
 
 <PageTitle section={`${data.site.name} · ${tabLabels[data.tab]()} · ${m.nav_sites()}`} />
 
@@ -93,11 +101,20 @@
 				{:else}
 					<SiteDnsCard refreshScope="site" siteId={data.site.id} domains={data.site.domains} />
 				{/if}
+			{:else if t === 'shield'}
+				{#if data.rules?.unreadable}
+					{@render unreadable()}
+				{:else if data.rules && data.shield}
+					<ShieldTab
+						siteId={data.site.id}
+						rules={data.rules}
+						filter={data.shield}
+						onjob={(id: string) => (jobId = id)}
+					/>
+				{/if}
 			{:else if t === 'cache'}
 				{#if data.rules?.unreadable}
-					<Notice tone="err" title={m.siterules_unreadable_title()}>
-						<p>{m.siterules_unreadable_desc()}</p>
-					</Notice>
+					{@render unreadable()}
 				{:else if data.rules}
 					<CacheCard
 						cache={data.rules.cache}

@@ -41,6 +41,7 @@ import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { rulesView } from '#lib/server/sites/site-rules.js';
+import { filterActions, filterView } from '#lib/server/sites/filter-actions.js';
 import { visitsView } from '#lib/server/sites/visits.js';
 import { siteRulesActions } from '#lib/server/sites/site-rules-actions.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -82,10 +83,10 @@ function buildView(row: SiteRow): SiteBuildView {
 	};
 }
 
-const TABS = ['deploy', 'releases', 'access', 'cache', 'log', 'settings'] as const;
+const TABS = ['deploy', 'releases', 'access', 'shield', 'cache', 'log', 'settings'] as const;
 /** Only a static site has deploys and releases; every site has rules and settings. */
 const tabsFor = (kind: string): readonly (typeof TABS)[number][] =>
-	kind === 'static' ? TABS : ['access', 'cache', 'log', 'settings'];
+	kind === 'static' ? TABS : ['access', 'shield', 'cache', 'log', 'settings'];
 
 export const load: PageServerLoad = async (event) => {
 	event.depends(REFRESH.site);
@@ -102,7 +103,8 @@ export const load: PageServerLoad = async (event) => {
 	return {
 		tab,
 		tabs,
-		rules: tab === 'access' || tab === 'cache' || tab === 'log' ? rulesView(row) : null,
+		rules: ['access', 'shield', 'cache', 'log'].includes(tab) ? rulesView(row) : null,
+		shield: tab === 'shield' ? await filterView() : null,
 		visits: tab === 'log' ? await visitsView(row.id, event.url.searchParams) : null,
 		vpn:
 			tab === 'access'
@@ -157,6 +159,7 @@ export const actions: Actions = {
 	...siteRulesActions(),
 	dnsPoint: dnsPointAction,
 	cachePurge: cachePurgeAction,
+	...filterActions(),
 	...deployHookActions('site', (event) => {
 		const row = ownSite(event.params.id ?? '');
 		return { id: row.id, source: siteSource(row) };

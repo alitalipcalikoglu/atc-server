@@ -17,8 +17,10 @@ import {
 	parseAllow,
 	parseCache,
 	parseHeaders,
+	parseLimits,
 	parsePaths,
 	parseRedirects,
+	parseSkip,
 	putRulesBack,
 	readSiteRules,
 	saveSiteRules,
@@ -31,7 +33,8 @@ import { applyCaddy, caddyAfterUndo } from '#lib/server/caddy/load.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { parseDomains } from '#lib/server/sites/site-rows.js';
 import { hashSitePassword } from '#lib/server/sites/site-password.js';
-import { CANONICAL_CHOICES } from '#lib/site-rules.js';
+import { CANONICAL_CHOICES, WAF_MODES } from '#lib/site-rules.js';
+import { lookAtFilter } from '#lib/server/caddy/filter.js';
 import { EMPTY_RULES } from '#lib/server/caddy/site-schema.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -56,6 +59,8 @@ const problems: Record<LineProblem, () => string> = {
 	header_value: m.siterules_problem_header_value,
 	header_reserved: m.siterules_problem_header_reserved,
 	header_twice: m.siterules_problem_header_twice,
+	limit: m.siterules_problem_limit,
+	rule: m.siterules_problem_rule,
 	too_many: m.siterules_problem_too_many
 };
 
@@ -146,8 +151,56 @@ async function resetNow(event: RequestEvent): Promise<Outcome> {
 	return { kind: 'reset', ok: true };
 }
 
+/**
+ * What needs the panel's own build of Caddy is saved only once that runs: saved before, the page
+ * would show a protection that is not there. Taking it away is always possible.
+ */
+async function withFilter(
+	event: RequestEvent,
+	kind: string,
+	needed: boolean,
+	save: () => Promise<Outcome>
+): Promise<Outcome> {
+	requireSudo(event);
+	if (needed && !(await lookAtFilter().catch(() => null)))
+		return { kind, ok: false, error: m.siteshield_not_installed() };
+	return save();
+}
+
 export function siteRulesActions() {
 	return {
+		rulesLimits: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ limits: z.string().max(12_000) }).strict()
+			);
+			if (!parsed.data) return fail('limits');
+			const limits = parseLimits(parsed.data.limits);
+			if (!limits.ok) return fail('limits', { limits: lineError(limits) });
+			return withFilter(event, 'limits', limits.value.length > 0, () =>
+				apply(event, 'limits', (r) => ({ ...r, limits: limits.value }), {
+					limits: limits.value.map((l) => `${l.path} ${l.events}/${l.seconds}s`)
+				})
+			);
+		},
+
+		rulesWaf: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(
+				event.request,
+				z.object({ mode: z.enum(WAF_MODES), skip: z.string().max(4000) }).strict()
+			);
+			if (!parsed.data) return fail('waf');
+			const { mode } = parsed.data;
+			const skip = parseSkip(parsed.data.skip);
+			if (!skip.ok) return fail('waf', { skip: lineError(skip) });
+			return withFilter(event, 'waf', mode !== 'off', () =>
+				apply(event, 'waf', (r) => ({ ...r, waf: { mode, skip: skip.value } }), {
+					mode,
+					skip: skip.value
+				})
+			);
+		},
+
 		/**
 		 * The way out for rules that cannot be read: all of them go, the site opens as one without
 		 * rules. Only for such a site; readable rules are changed one by one.

@@ -3,6 +3,8 @@
 // known locally; per-row upgrades through the package job or the restic installer.
 import { agent } from '#lib/server/agent/client.js';
 import { Cached } from '#lib/server/platform/cache.js';
+import { FILTER_JOB, installFilter } from '#lib/server/caddy/filter.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
 import { installRestic } from '#lib/server/backup/backups.js';
 import { DISK_JOB, installRclone, RCLONE_JOB } from '#lib/server/host/remote-disks.js';
 import { jobHooks, runningJob, startJob, type Job } from '#lib/server/platform/jobs.js';
@@ -69,7 +71,10 @@ const depsCache = new Cached('deps.status', ['settings'], 30 * 60_000, () =>
 // a package upgrade or a restic install (from this tab or the backups page) changes the versions
 jobHooks.finished.push((j) => {
 	// and so does the first remote disk of a kind
-	if ([APT_JOB, RESTIC_JOB, RCLONE_JOB].includes(j.kind) || j.kind.startsWith(`${DISK_JOB}:`))
+	if (
+		[APT_JOB, RESTIC_JOB, RCLONE_JOB, FILTER_JOB].includes(j.kind) ||
+		j.kind.startsWith(`${DISK_JOB}:`)
+	)
 		depsCache.invalidate();
 });
 async function depsStatus(
@@ -110,12 +115,13 @@ export async function loadDependencies(
 	return {
 		items,
 		checkedAt: raw.checkedAt,
-		jobId: (runningJob(APT_JOB) ?? runningJob(RESTIC_JOB) ?? runningJob(RCLONE_JOB))?.id ?? null
+		jobId: [APT_JOB, RESTIC_JOB, RCLONE_JOB, FILTER_JOB].map(runningJob).find(Boolean)?.id ?? null
 	};
 }
 
 /** Starts the upgrade job of one dependency; the caller audits and follows the job. */
 export function upgradeDependency(item: DependencyView): Job {
+	if (item.id === 'caddy-filter') return installFilter(applyCaddy);
 	if (item.source === 'release') return item.id === 'rclone' ? installRclone() : installRestic();
 	if (item.source !== 'package' || !item.package)
 		throw new Error(`${item.id} is not upgradable here`);

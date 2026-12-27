@@ -1,6 +1,8 @@
 // Nightly cleanup of the panel's own records: notification events, the delivery history, the audit
 // log, login attempts, backup run records and metric samples. The limits come from the
 // `maintenance` setting; the Settings › Maintenance tab shows the counts and prunes on demand.
+import { renewFilter } from '#lib/server/caddy/filter.js';
+import { applyCaddy } from '#lib/server/caddy/load.js';
 import { pruneExpiredSessions } from '#lib/server/auth/sessions.js';
 import { noteNewerRuntimes } from '#lib/server/apps/app-runtime.js';
 import { sweepAppCaches } from '#lib/server/apps/app-caches.js';
@@ -119,6 +121,8 @@ export function nightlySteps(): Record<string, () => unknown> {
 		},
 		// a blocklist or a changed DNS record is noticed without anybody asking
 		'mail-score': () => measureMailNightly(),
+		// Caddy with the request limit and the firewall: a newer build, or one a site misses
+		'caddy-filter': () => renewFilter(applyCaddy),
 		// newer releases of the installed Node versions, for the list of versions
 		runtimes: () => noteNewerRuntimes(),
 		// opened backups: half ones go, whole ones no record knows are listed again

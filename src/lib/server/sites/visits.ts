@@ -1,13 +1,16 @@
 // The access log of a site: what the page asks for and what the agent reads from Caddy's file.
 import { z } from 'zod';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { VISIT_STATUSES, type VisitsView } from '#lib/visits.js';
+import { VISIT_FOUND, VISIT_STATUSES, type VisitsView } from '#lib/visits.js';
 
 /** Records on one look; a filter finds older ones. */
 const VISITS_SHOWN = 500;
 
 const filterSchema = z.object({
-	status: z.enum(VISIT_STATUSES).optional().catch(undefined),
+	status: z
+		.enum([...VISIT_STATUSES, VISIT_FOUND])
+		.optional()
+		.catch(undefined),
 	q: z.string().trim().min(1).max(200).optional().catch(undefined)
 });
 
@@ -21,8 +24,14 @@ export async function visitsView(
 		status: params.get('status') || undefined,
 		q: params.get('q') || undefined
 	});
+	const { status, q } = filter;
 	const read = await a
-		.call('caddy.access.read', { site, ...filter, limit: VISITS_SHOWN })
+		.call('caddy.access.read', {
+			site,
+			q,
+			...(status === VISIT_FOUND ? { found: true } : { status }),
+			limit: VISITS_SHOWN
+		})
 		.catch(() => null);
 	return {
 		filter,

@@ -27,6 +27,7 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `agent/src/ops` | O işlemlerin root yetkisiyle çalışan kısmı. |
 | `agent/src/os` | Dağıtıma özgü her şey (paket yöneticisi, güvenlik duvarı, yollar). |
 | `install`, `install.sh` | Kurulum, güncelleme ve kaldırma betikleri, systemd birimleri. |
+| `caddy` | Panelin kendi Caddy derlemesinin kaynağı (istek sınırı ve WAF ile); `scripts/caddy-build.sh` derler, özetleri `src/lib/shared/caddy-filter.ts` içindedir. |
 | `scripts` | `npm run` komutları, lint, sürüm ve bütün sistemi deneyen betikler. |
 | `drizzle` | Veritabanı geçişleri; elle değiştirilmez. |
 | `messages`, `project.inlang` | Arayüz metinleri, Türkçe ve İngilizce, ve onları derleyen aracın ayarı. |
@@ -199,7 +200,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 ## Bağımlılıklar
 
-`pins.yml` her gün sabitlenen Node, restic ve rclone sürümlerine ve bilinen açıklara, `outdated.yml` her hafta aralığımızın ulaşamadığı yeni ana sürümlere bakar. Düşen çalışma hatırlatmadır, yayını durdurmaz. Bilerek tutulanlar:
+`pins.yml` her gün sabitlenen Node, restic, rclone, Caddy ve WAF kurallarının sürümlerine ve bilinen açıklara, `outdated.yml` her hafta aralığımızın ulaşamadığı yeni ana sürümlere bakar. Düşen çalışma hatırlatmadır, yayını durdurmaz. Bilerek tutulanlar:
 
 | Paket | Neden | Ne zaman kalkar |
 | --- | --- | --- |
@@ -207,6 +208,8 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `typescript` | typescript-eslint 6.0'dan yenisini kabul etmiyor. | typescript-eslint yeni ana sürümü desteklediğinde. |
 | `pm2 > semver` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
 | `@esbuild-kit/core-utils > esbuild` | drizzle-kit'in yükleyicisi, açığı bilinen eski bir esbuild getiriyor. | drizzle-kit bu yükleyiciyi bıraktığında. |
+
+Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri yükseltin ve `go mod tidy` çalıştırın. `src/lib/shared/caddy-filter.ts` içinde derleme numarasını artırın, `release` değerine çıkacak sürümü yazın. `scripts/caddy-build.sh <klasör>` yeni özetleri söyler; onları da yazın. Yayın iş akışı dosyaları o sürüme ekler, `e2e-real/caddy-front.real.spec.ts` ile `caddy-filter.real.spec.ts` derlemeyi dener.
 
 ## Lint kuralları
 

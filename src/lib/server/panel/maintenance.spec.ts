@@ -334,6 +334,7 @@ describe('maintenance', () => {
 			'backup-views',
 			'app-caches',
 			'mail-score',
+			'caddy-filter',
 			'runtimes',
 			'opened-backups',
 			'site-leftovers',

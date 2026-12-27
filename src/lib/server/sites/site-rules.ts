@@ -13,7 +13,7 @@ import {
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { leadsToPanel, thisPanel, type Panel } from '#lib/server/caddy/panel-target.js';
 import { site } from '#lib/server/db/schema.js';
-import type { SiteRulesView } from '#lib/site-rules.js';
+import { LIMIT_MAX_EVENTS, type SiteRulesView } from '#lib/site-rules.js';
 
 export type { SiteRules };
 type Row = Pick<typeof site.$inferSelect, 'rules'>;
@@ -62,7 +62,9 @@ export function rulesView(row: Row): SiteRulesView {
 		paths: r.paths.map((p) => `${p.path} ${p.to}${p.strip ? '/' : ''}`).join('\n'),
 		cache: r.cache.map((c) => `${c.match.join(' ')} ${durationText(c.seconds)}`).join('\n'),
 		purge: r.purge,
-		log: r.log
+		log: r.log,
+		limits: r.limits.map((l) => `${l.path} ${l.events}/${durationText(l.seconds)}`).join('\n'),
+		waf: { mode: r.waf.mode, skip: r.waf.skip.join('\n') }
 	};
 }
 
@@ -85,6 +87,8 @@ export type LineProblem =
 	| 'panel'
 	| 'app'
 	| 'duplicate'
+	| 'limit'
+	| 'rule'
 	| 'too_many';
 
 const lines = (text: string): [number, string][] =>
@@ -283,6 +287,46 @@ export function parseCache(text: string, max = 50): Parsed<SiteRules['cache']> {
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ match, seconds });
 	}
+	return { ok: true, value: out };
+}
+
+/**
+ * `/login 10/1m`: a path (as in the cache rules) and how many requests one visitor may send within
+ * how long, up to an hour.
+ */
+export function parseLimits(text: string, max = 20): Parsed<SiteRules['limits']> {
+	const out: SiteRules['limits'] = [];
+	for (const [n, l] of lines(text)) {
+		const [path = '', limit = '', extra] = l.split(/\s+/);
+		if (!limit || extra !== undefined) return { ok: false, line: n, problem: 'format' };
+		if (path.length > 512 || !CACHE_PATH.test(path))
+			return { ok: false, line: n, problem: 'cache_path' };
+		const [count = '', time = ''] = limit.split('/');
+		const events = /^[1-9]\d{0,5}$/.test(count) ? Number(count) : 0;
+		const seconds = limit === `${count}/${time}` ? (parseDuration(time) ?? 0) : 0;
+		if (events < 1 || events > LIMIT_MAX_EVENTS || seconds < 1 || seconds > 3600)
+			return { ok: false, line: n, problem: 'limit' };
+		if (out.some((o) => o.path === path && o.seconds === seconds))
+			return { ok: false, line: n, problem: 'duplicate' };
+		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
+		out.push({ path, events, seconds });
+	}
+	return { ok: true, value: out };
+}
+
+/**
+ * Numbers of firewall rules, separated by lines, spaces or commas. Only those that look for an
+ * attack: without the ones that prepare and weigh (901, 949, 980…) the firewall would do nothing.
+ */
+export function parseSkip(text: string, max = 100): Parsed<number[]> {
+	const out: number[] = [];
+	for (const [n, l] of lines(text))
+		for (const word of l.split(/[\s,]+/).filter(Boolean)) {
+			if (!/^9(?:1[1-9]|2\d|3\d|4[0-8])\d{3}$/.test(word))
+				return { ok: false, line: n, problem: 'rule' };
+			if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
+			if (!out.includes(Number(word))) out.push(Number(word));
+		}
 	return { ok: true, value: out };
 }
 

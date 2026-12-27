@@ -43,7 +43,7 @@ Panelin biriktirdiği kayıtların ve dosyaların ne kadar tutulacağını belir
 
 ## Bağımlılıklar
 
-Panelin dayandığı yazılımları (Caddy, Docker, restic ve benzerleri) kurulu sürümleri ve bilinen en yeni sürümleriyle listeler. Birini güncellemek yalnız o paketi yükseltir; servisi kısa süre yeniden başlayabilir. Panel, ajan, Node ve pm2 burada ayrı ayrı güncellenmez: **Güncellemeler** sekmesinden birlikte gelirler.
+Panelin dayandığı yazılımları (Caddy, Docker, restic ve benzerleri) kurulu sürümleri ve bilinen en yeni sürümleriyle listeler. Birini güncellemek yalnız o paketi yükseltir; servisi kısa süre yeniden başlayabilir. Panel, ajan, Node ve pm2 burada ayrı ayrı güncellenmez: **Güncellemeler** sekmesinden birlikte gelirler. Caddy koruma derlemesi yalnız bir sitede [koruma](siteler.md#koruma) kurulduysa listelenir ve geceleri kendiliğinden de yenilenir.
 
 ## Güncellemeler
 

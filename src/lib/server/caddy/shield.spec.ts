@@ -1,0 +1,71 @@
+// The request limit and the firewall in the config: only for the Caddy that has them, and in the
+// place where they cost least.
+import { describe, expect, it } from 'vitest';
+import { generateCaddyConfig } from './config.js';
+import { needsFilter, wafDirectives } from './shield.js';
+import { siteRulesSchema, siteSchema } from './site-schema.js';
+
+const rules = siteRulesSchema.parse({
+	limits: [
+		{ path: '*', events: 600, seconds: 60 },
+		{ path: '/login', events: 10, seconds: 60 }
+	],
+	waf: { mode: 'block', skip: [942100] },
+	allow: ['198.51.100.7'],
+	auth: { user: 'u', hash: 'h' }
+});
+const config = (filter: boolean): string =>
+	JSON.stringify(
+		generateCaddyConfig(
+			{ domain: null, port: 3000, tls: false, passwordKey: 'k'.repeat(44) },
+			[
+				siteSchema.parse({
+					id: 'shop',
+					domains: ['shop.test'],
+					kind: 'proxy',
+					upstream: '127.0.0.1:4000',
+					rules
+				})
+			],
+			[],
+			{ filter }
+		)
+	);
+
+describe('the request limit and the firewall of a site', () => {
+	it('stay out of the config of a Caddy that does not have them', () => {
+		const plain = config(false);
+		expect(plain).not.toContain('"rate_limit"');
+		expect(plain).not.toContain('"handler":"waf"');
+		// the rest of its rules stays
+		expect(plain).toContain('198.51.100.7');
+	});
+
+	it('come after the address list; the firewall after the password', () => {
+		const c = config(true);
+		const at = (part: string): number => {
+			expect(c).toContain(part);
+			return c.indexOf(part);
+		};
+		expect(at('198.51.100.7')).toBeLessThan(at('"handler":"rate_limit"'));
+		expect(at('"handler":"rate_limit"')).toBeLessThan(at('Authorization'));
+		expect(at('Authorization')).toBeLessThan(at('"handler":"waf"'));
+		// a line for every path would match nothing as `*`
+		expect(c).toContain('"shop-0":{"key"');
+		expect(c).toContain('"shop-1":{"match":[{"path":["/login"]}]');
+	});
+
+	it('need the build only when one of them is on', () => {
+		const off = siteRulesSchema.parse({});
+		expect(needsFilter(off)).toBe(false);
+		expect(needsFilter(null)).toBe(false);
+		expect(needsFilter({ ...off, waf: { mode: 'watch', skip: [] } })).toBe(true);
+	});
+
+	it('only watch when told so, and leave out the rules named', () => {
+		expect(wafDirectives({ mode: 'watch', skip: [] })).toMatch(/SecRuleEngine DetectionOnly$/);
+		const block = wafDirectives({ mode: 'block', skip: [942100, 941160] });
+		expect(block).toMatch(/SecRuleEngine On$/);
+		expect(block).toContain('\nSecRuleRemoveById 942100 941160\n');
+	});
+});

@@ -9,7 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
 import { defineOp } from './registry.ts';
 
-const CADDY_LOG_DIR = process.env.CADDY_LOG_DIR ?? '/var/log/caddy';
+export const CADDY_LOG_DIR = process.env.CADDY_LOG_DIR ?? '/var/log/caddy';
 const CHUNK = 256 * 1024;
 /** A record longer than this is left out: a header or an address somebody made that long on purpose. */
 const LINE_MAX = 64 * 1024;
@@ -27,14 +27,57 @@ export type Visit = {
 	ms: number;
 	agent: string;
 	referer: string;
+	findings: { rule: number; text: string }[];
+	blocked: boolean;
 };
-type Wanted = { status?: string | undefined; q?: string | undefined; limit: number };
+type Findings = Map<string, { rules: Visit['findings']; blocked: boolean }>;
+type Wanted = {
+	status?: string | undefined;
+	q?: string | undefined;
+	/** Only visits the firewall found something in. */
+	found?: boolean | undefined;
+	limit: number;
+	findings?: Findings;
+};
 
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
+/** The rules that weigh what the others found; what they say is no finding of its own. */
+const WEIGHS = /^9(?:49|59|80)/;
+/** Up to the quoted request, which a visitor writes: nothing after it is believed but the end. */
+const RULE = /\[id "(\d{1,9})"\] \[rev "[^"]*"\] \[msg "([^"]*)"\]/;
+const REQUEST = /\[unique_id "([\w-]{1,64})"\]$/;
+
+/** What the firewall wrote down, by its number of the request. */
+export async function readFindings(dir = CADDY_LOG_DIR): Promise<Findings> {
+	const out: Findings = new Map();
+	const names = await readdir(dir).catch(() => [] as string[]);
+	for (const name of names.filter((n) => /^waf(-\d{4}-[\dT.-]+(-[a-z]+)?)?\.log$/.test(n))) {
+		const text = await readPlain(join(dir, name)).catch(() => '');
+		for (const line of text.split('\n')) {
+			let msg: unknown;
+			try {
+				msg = (JSON.parse(line) as { msg?: unknown }).msg;
+			} catch {
+				continue;
+			}
+			if (typeof msg !== 'string') continue;
+			const rule = RULE.exec(msg);
+			const id = REQUEST.exec(msg)?.[1];
+			if (!rule?.[1] || !id) continue;
+			const known = out.get(id) ?? { rules: [], blocked: false };
+			out.set(id, known);
+			if (msg.slice(0, 200).includes('Coraza: Access denied')) known.blocked = true;
+			if (!WEIGHS.test(rule[1]) && known.rules.length < 20)
+				known.rules.push({ rule: Number(rule[1]), text: (rule[2] ?? '').slice(0, 200) });
+		}
+	}
+	return out;
+}
+
 /** One line of the file as a visit; null for what is none. */
-export function visitOf(line: string): Visit | null {
+export function visitOf(line: string, findings?: Findings): Visit | null {
 	let r: Record<string, unknown>;
 	try {
 		r = JSON.parse(line) as Record<string, unknown>;
@@ -43,6 +86,7 @@ export function visitOf(line: string): Visit | null {
 	}
 	const q = r.request as Record<string, unknown> | undefined;
 	if (typeof q !== 'object' || q === null || typeof r.ts !== 'number') return null;
+	const found = typeof r.waf === 'string' ? findings?.get(r.waf) : undefined;
 	return {
 		at: Math.round(r.ts * 1000),
 		ip: text(q.client_ip, 64) || text(q.remote_ip, 64),
@@ -53,13 +97,16 @@ export function visitOf(line: string): Visit | null {
 		size: Math.max(0, Math.trunc(num(r.size))),
 		ms: Math.max(0, Math.round(num(r.duration) * 10_000) / 10),
 		agent: text(r.agent, 300),
-		referer: text(r.referer, 300)
+		referer: text(r.referer, 300),
+		findings: found?.rules ?? [],
+		blocked: found?.blocked ?? false
 	};
 }
 
 function wanted(line: string, w: Wanted): Visit | null {
 	if (line.length > LINE_MAX) return null;
-	const v = visitOf(line);
+	const v = visitOf(line, w.findings);
+	if (w.found && !v?.findings.length) return null;
 	if (!v || (w.status && String(v.status)[0] !== w.status)) return null;
 	const q = w.q?.toLowerCase();
 	return !q ||
@@ -84,6 +131,18 @@ async function filesOf(site: string, dir: string): Promise<string[]> {
 /** Caddy's own account owns the folder: a link it left there is not followed as root. */
 const openPlain = (path: string, flags = constants.O_RDONLY) =>
 	open(path, flags | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+
+/** A file of the firewall's findings; Caddy turns it over at 5 MB. */
+const FINDINGS_MAX = 16 * 1024 * 1024;
+async function readPlain(path: string): Promise<string> {
+	const f = await openPlain(path);
+	try {
+		const s = await f.stat();
+		return s.isFile() && s.size <= FINDINGS_MAX ? await f.readFile('utf8') : '';
+	} finally {
+		await f.close();
+	}
+}
 
 /** The matching lines of a plain file, read from its end. */
 async function fromEnd(path: string, w: Wanted, into: Visit[], late: () => boolean): Promise<void> {
@@ -187,8 +246,8 @@ export async function clearVisits(site: string, gone: boolean, dir = CADDY_LOG_D
 	}
 }
 
-defineOp('caddy.access.read', ({ site, status, q, limit }) =>
-	readVisits(site, { status, q, limit })
+defineOp('caddy.access.read', async ({ site, status, q, found, limit }) =>
+	readVisits(site, { status, q, found, limit, findings: await readFindings() })
 );
 defineOp('caddy.access.clear', async ({ site, gone }) => {
 	await clearVisits(site, gone ?? false);

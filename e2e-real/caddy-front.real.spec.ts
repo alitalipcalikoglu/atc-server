@@ -8,8 +8,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { clearVisits, readVisits } from '../agent/src/ops/caddy-access.ts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FILTER_BIN, needs } from './lib.ts';
+import { clearVisits, readFindings, readVisits } from '../agent/src/ops/caddy-access.ts';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
 import { siteRulesSchema, siteSchema, type Site } from '#lib/server/caddy/site-schema.js';
 
@@ -76,7 +77,11 @@ const raw = (
 /** Runs Caddy with the sites and waits for its port. */
 async function serve(
 	sites: Partial<Site>[],
-	opts: Parameters<typeof generateCaddyConfig>[3] & { port: number; passwordKey?: string }
+	opts: Parameters<typeof generateCaddyConfig>[3] & {
+		port: number;
+		passwordKey?: string;
+		bin?: string;
+	}
 ): Promise<void> {
 	const config = generateCaddyConfig(
 		{
@@ -117,7 +122,7 @@ async function serve(
 		await ended;
 	}
 	let log = '';
-	caddy = spawn('caddy', ['run', '--config', join(dir, 'caddy.json')], {
+	caddy = spawn(opts.bin ?? 'caddy', ['run', '--config', join(dir, 'caddy.json')], {
 		env: { ...process.env, HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir },
 		stdio: ['ignore', 'ignore', 'pipe']
 	});
@@ -517,3 +522,107 @@ describe('the generated Caddy configuration', () => {
 		expect(JSON.parse(sent)).toEqual({ bytes: size });
 	}, 60_000);
 });
+
+// the panel's own build of Caddy (scripts/caddy-build.sh)
+describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is not there'))(
+	'the request limit and the web application firewall',
+	() => {
+		const bin = FILTER_BIN ?? '';
+		const attack = "/?id=1'%20UNION%20SELECT%20password%20FROM%20users--";
+		const rules = (o: Record<string, unknown>) => siteRulesSchema.parse({ https: false, ...o });
+		const post = (host: string, type: string | null, body: Buffer, method = 'POST') =>
+			new Promise<number>((resolve, reject) => {
+				const req = http.request(
+					{
+						...{ host: '127.0.0.1', port: HTTP, path: '/form', method },
+						headers: {
+							host,
+							'content-length': body.length,
+							...(type ? { 'content-type': type } : {})
+						}
+					},
+					(res) => {
+						res.resume();
+						res.on('end', () => resolve(res.statusCode ?? 0));
+					}
+				);
+				req.on('error', reject);
+				req.end(body);
+			});
+
+		it('answers 429 past the limit of a path, for that visitor alone', async () => {
+			const limits = [
+				{ path: '/login', events: 3, seconds: 60 },
+				{ path: '*', events: 8, seconds: 60 }
+			];
+			await serve([site({ rules: rules({ limits }) }), site({ id: 'b', domains: ['b.test'] })], {
+				...{ port: main, filter: true, bin },
+				trusted: ['127.0.0.0/8']
+			});
+			const from = (ip: string, path: string, host = 'a.test') =>
+				raw(host, path, { 'x-forwarded-for': ip });
+			for (let i = 0; i < 3; i++) expect((await from('198.51.100.7', '/login')).status).toBe(200);
+			const over = await from('198.51.100.7', '/login');
+			expect(over.status).toBe(429);
+			expect(Number(over.headers['retry-after'])).toBeGreaterThan(0);
+			expect(over.text).toContain('Çok fazla istek');
+			expect((await from('198.51.100.7', '/')).status).toBe(200);
+			expect((await from('198.51.100.8', '/login')).status).toBe(200);
+			// the line of the whole site counted the requests of the path too
+			const rest = [];
+			for (let i = 0; i < 8; i++) rest.push((await from('198.51.100.7', '/')).status);
+			expect(rest.at(-1)).toBe(429);
+			expect((await from('198.51.100.7', '/', 'b.test')).status).toBe(200);
+		});
+
+		it('refuses an attack or only writes it down, and lets ordinary use through', async () => {
+			const waf = (mode: string, skip: number[] = []) => rules({ waf: { mode, skip } });
+			await serve(
+				[
+					site({ rules: waf('block') }),
+					site({ id: 'w', domains: ['w.test'], rules: waf('watch') }),
+					site({
+						id: 's',
+						domains: ['s.test'],
+						rules: waf('block', [942100, 942190, 942270, 942360])
+					}),
+					site({ id: 'o', domains: ['o.test'] })
+				],
+				{ port: main, filter: true, bin }
+			);
+			const refused = await raw('a.test', attack);
+			expect(refused.status).toBe(403);
+			expect(refused.text).toContain('Bu istek kabul edilmedi');
+			expect((await ask('w.test', attack)).status).toBe(200);
+			expect((await ask('s.test', attack)).status).toBe(200);
+			expect((await ask('o.test', attack)).status).toBe(200);
+			const form = 'application/x-www-form-urlencoded';
+			expect(
+				await post('a.test', form, Buffer.from("id=1' UNION SELECT password FROM users--"))
+			).toBe(403);
+			// what an app is asked for every day: uploads past the limit of the look, unusual methods
+			const big = Buffer.alloc(3_000_000, 'x');
+			expect(await post('a.test', 'application/octet-stream', big)).toBe(200);
+			expect(await post('a.test', form, Buffer.concat([Buffer.from('a='), big]))).toBe(200);
+			expect(await post('a.test', 'application/json', Buffer.from('{"a":"merhaba"}'))).toBe(200);
+			expect(await post('a.test', null, Buffer.from('ham veri'), 'PUT')).toBe(200);
+			expect(await post('a.test', null, Buffer.alloc(0), 'DELETE')).toBe(200);
+			expect(await post('a.test', 'text/xml', Buffer.from('<a/>'), 'PROPFIND')).toBe(200);
+
+			const found = async (id: string) =>
+				(
+					await readVisits(
+						id,
+						{ found: true, limit: 10, findings: await readFindings(dir) },
+						{ dir }
+					)
+				).rows;
+			await vi.waitFor(async () => expect(await found('w')).toHaveLength(1), 5000);
+			const [blocked] = (await found('a')).filter((r) => r.uri.startsWith('/?id'));
+			expect(blocked).toMatchObject({ status: 403, blocked: true });
+			expect(blocked?.findings.map((f) => f.rule)).toContain(942100);
+			expect((await found('w'))[0]).toMatchObject({ status: 200, blocked: false });
+			expect(await found('o')).toEqual([]);
+		});
+	}
+);

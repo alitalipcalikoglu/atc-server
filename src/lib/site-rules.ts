@@ -10,6 +10,25 @@ export function canonicalHost(domain: string, canonical: Canonical): string {
 	return domain;
 }
 
+/** What the web application firewall of a site does with what it finds. */
+export const WAF_MODES = ['off', 'watch', 'block'] as const;
+export type WafMode = (typeof WAF_MODES)[number];
+
+/** The Caddy that has the request limit and the firewall, as the page of a site shows it. */
+export type FilterView = {
+	/** Its version; null: the packaged Caddy runs. */
+	active: string | null;
+	/** The agent answered. */
+	reachable: boolean;
+	/** The build this panel release brings. */
+	newest: string;
+	/** Names of the sites that use it. */
+	sites: string[];
+};
+
+/** Caddy keeps the times of so many requests for every visitor: 24 bytes each. */
+export const LIMIT_MAX_EVENTS = 1000;
+
 export type SiteRulesView = {
 	/** What is stored cannot be read: the site is closed, and the fields below are empty. */
 	unreadable: boolean;
@@ -33,4 +52,8 @@ export type SiteRulesView = {
 	purge: boolean;
 	/** Its visits are written down. */
 	log: boolean;
+	/** `/path 10/1m` per line. */
+	limits: string;
+	/** `skip`: the numbers of the rules left out, one per line. */
+	waf: { mode: WafMode; skip: string };
 };

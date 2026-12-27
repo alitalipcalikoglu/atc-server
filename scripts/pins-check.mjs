@@ -16,6 +16,11 @@ const PINS = {
 		'agent/src/ops/restic-install.ts',
 		/^export const RESTIC_VERSION = '(\d+\.\d+\.\d+)';$/m
 	],
+	caddy: ['caddy/go.mod', /^\tgithub\.com\/caddyserver\/caddy\/v2 v(\d+\.\d+\.\d+)$/m],
+	'caddy-rules': [
+		'caddy/go.mod',
+		/^\tgithub\.com\/corazawaf\/coraza-coreruleset\/crs\/v4 v(\d+\.\d+\.\d+)(?: \/\/ indirect)?$/m
+	],
 	rclone: ['agent/src/ops/rclone.ts', /^export const RCLONE_VERSION = '(\d+\.\d+\.\d+)';$/m]
 };
 
@@ -76,11 +81,17 @@ const latest = async (/** @type {string} */ repo) =>
 		''
 	);
 
+/** The newest version the Go proxy knows of a module. */
+const newestModule = async (/** @type {string} */ path) =>
+	String((await json(`https://proxy.golang.org/${path}/@latest`)).Version).replace(/^v/, '');
+
 if (import.meta.url === `file://${process.argv[1]}`) {
 	const pins = readPins();
 	const newest = {
 		node: newestOfLine(await json('https://nodejs.org/dist/index.json'), pins.node),
 		restic: await latest('restic/restic'),
+		caddy: await latest('caddyserver/caddy'),
+		'caddy-rules': await newestModule('github.com/corazawaf/coraza-coreruleset/crs/v4'),
 		rclone: await latest('rclone/rclone')
 	};
 	for (const name of Object.keys(pins))

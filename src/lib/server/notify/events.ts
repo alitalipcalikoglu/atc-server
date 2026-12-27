@@ -245,6 +245,7 @@ const LASTING: EventKind[] = [
 	'app.folder',
 	'site.rules',
 	'caddy.behind',
+	'caddy.filter',
 	'mail.down',
 	'mail.cert',
 	'mail.full',

@@ -4,7 +4,7 @@
 import './archives.ts';
 import './caddy.ts';
 import './caddy-access.ts';
-import './caddy-access.ts';
+import './caddy-filter.ts';
 import './certs.ts';
 import './compose-judge.ts';
 import './deps.ts';

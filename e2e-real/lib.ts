@@ -2,7 +2,7 @@
 // throw-away folder, the real agent without the web server, and small helpers on the host.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -159,3 +159,7 @@ export async function answersOf(agent: AgentLike, steps: AgentStep[]): Promise<s
 	}
 	return out;
 }
+
+/** The panel's own build of Caddy, as scripts/caddy-build.sh made it; null where none was made. */
+const built = process.env.ATC_CADDY_FILTER ?? '/usr/local/bin/caddy-filter';
+export const FILTER_BIN = existsSync(built) ? built : null;

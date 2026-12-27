@@ -10,6 +10,7 @@ import { defineOp } from './registry.ts';
 import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
+import { caddyBin } from '../caddy-bin.ts';
 
 /**
  * Everything that changes the config Caddy runs takes this turn: a load by the panel, and the
@@ -61,7 +62,7 @@ export function adminRequest(
 
 async function caddyVersion(): Promise<string | null> {
 	try {
-		return (await exec('caddy', ['version'])).stdout.trim().split(' ')[0] ?? null;
+		return (await exec(await caddyBin(), ['version'])).stdout.trim().split(' ')[0] ?? null;
 	} catch {
 		return null;
 	}
@@ -121,7 +122,7 @@ const loadDeps: LoadDeps = {
 		const file = `${CADDY_CONFIG_FILE}.check`;
 		await writePrivate(file, withoutLogFiles(json), await caddyGid());
 		try {
-			const r = await exec('caddy', ['validate', '--config', file], {
+			const r = await exec(await caddyBin(), ['validate', '--config', file], {
 				timeoutMs: 60_000,
 				okCodes: [0, 1]
 			});

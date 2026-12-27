@@ -1,6 +1,7 @@
 // What a site is for Caddy: its names, its target and its rules, checked.
 import { domainToASCII, domainToUnicode } from 'node:url';
 import { DOMAIN } from '#lib/shared/domain.js';
+import { LIMIT_MAX_EVENTS, WAF_MODES } from '#lib/site-rules.js';
 import { z } from 'zod';
 
 /**
@@ -64,7 +65,26 @@ export const siteRulesSchema = z.object({
 	/** After a deploy Cloudflare is told to forget what it keeps of the site's names. */
 	purge: z.boolean().default(false),
 	/** Every visit is written down (`accessLogs` in config.ts). */
-	log: z.boolean().default(true)
+	log: z.boolean().default(true),
+	/** Requests of one visitor within a time, by path; past it the answer is 429 (shield.ts). */
+	limits: z
+		.array(
+			z.object({
+				path: z.string().max(512),
+				events: z.number().int().min(1).max(LIMIT_MAX_EVENTS),
+				seconds: z.number().int().min(1).max(3600)
+			})
+		)
+		.max(20)
+		.default([]),
+	/** The web application firewall: `watch` writes down what it finds, `block` refuses it. */
+	waf: z
+		.object({
+			mode: z.enum(WAF_MODES),
+			/** Rules of the set that are left out, by number. */
+			skip: z.array(z.number().int()).max(100)
+		})
+		.default({ mode: 'off', skip: [] })
 });
 export type SiteRules = z.infer<typeof siteRulesSchema>;
 export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});

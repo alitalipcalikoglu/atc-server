@@ -164,6 +164,8 @@ if [ -n "$hosting" ]; then
 	drop_units 'atc-disk-*.service'
 	log "Caddy"
 	rm -f -- "${UNITS:?}/caddy.service.d/atc.conf"
+	# and to the program of its package: the panel's own build names the panel's configuration
+	rm -f -- "${UNITS:?}/caddy.service.d/zz-atc-filter.conf"
 	systemctl daemon-reload
 	# back to the configuration Caddy came with
 	systemctl restart caddy || log "Caddy kendi yapılandırmasıyla açılamadı: journalctl -u caddy"

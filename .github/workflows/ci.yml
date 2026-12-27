@@ -339,9 +339,14 @@ jobs:
           if grep -q quota "$@"; then
             sudo modprobe quota_v2 || { sudo apt-get update -q && sudo apt-get install -yq "linux-modules-extra-$(uname -r)"; sudo modprobe quota_v2; }
           fi
+          # the panel's own build of Caddy; what a server downloads must be these very bytes
+          if grep -q FILTER_BIN "$@"; then
+            bash scripts/caddy-build.sh "$RUNNER_TEMP/caddy"
+            export ATC_CADDY_FILTER="$RUNNER_TEMP/caddy/$(ls "$RUNNER_TEMP/caddy" | grep amd64)"
+          fi
           # a suite whose precondition is missing fails here instead of skipping itself; the suites that
           # change the server itself run because this one is thrown away
-          sudo env PATH="$PATH" ATC_REAL_REQUIRED=1 ATC_THROWAWAY=1 npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
+          sudo env PATH="$PATH" ATC_CADDY_FILTER="${ATC_CADDY_FILTER:-}" ATC_REAL_REQUIRED=1 ATC_THROWAWAY=1 npm run test:real -- "$@" 2>&1 | tee "$RUNNER_TEMP/real.log"
           bash scripts/none-skipped.sh "$RUNNER_TEMP/real.log"
       - name: Keep the traces of a failure
         if: failure()

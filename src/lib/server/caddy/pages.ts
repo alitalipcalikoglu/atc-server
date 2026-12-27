@@ -63,20 +63,39 @@ export function maintenancePage(message: string): string {
 	);
 }
 
-/**
- * What a visitor sees when the server behind a site does not answer (502, 503, 504): a short page
- * in Turkish and English instead of an empty answer. Self-contained, as the maintenance page is.
- */
-export const UPSTREAM_ERROR_PAGE =
+/** A short page in Turkish and English instead of an empty answer. Self-contained, as the maintenance page is. */
+const shortPage = (o: { title: string; heading: string; tr: string; en: string }): string =>
 	'<!doctype html><html lang="tr"><head><meta charset="utf-8">' +
 	'<meta name="viewport" content="width=device-width,initial-scale=1">' +
-	'<meta name="robots" content="noindex"><title>Şu anda ulaşılamıyor · Temporarily unavailable</title><style>' +
+	`<meta name="robots" content="noindex"><title>${o.title}</title><style>` +
 	':root{color-scheme:dark}html,body{height:100%;margin:0}' +
 	'body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eef2f7;background:#0b1020;' +
 	'display:flex;align-items:center;justify-content:center;padding:2rem 1.25rem;text-align:center}' +
 	'main{max-width:34rem}h1{font-size:clamp(1.6rem,5vw,2.4rem);line-height:1.2;margin:0 0 1rem}' +
 	'p{margin:0 0 .75rem}.en{color:#9aa6b5}' +
-	'</style></head><body><main><h1>Site şu anda yanıt vermiyor</h1>' +
-	'<p>Sunucu kısa süreliğine ulaşılamaz durumda. Lütfen biraz sonra yeniden deneyin.</p>' +
-	'<p lang="en" class="en">The server behind this site does not answer right now. Please try again in a moment.</p>' +
-	'</main></body></html>';
+	`</style></head><body><main><h1>${o.heading}</h1>` +
+	`<p>${o.tr}</p><p lang="en" class="en">${o.en}</p></main></body></html>`;
+
+/** What a visitor sees when the server behind a site does not answer (502, 503, 504). */
+export const UPSTREAM_ERROR_PAGE = shortPage({
+	title: 'Şu anda ulaşılamıyor · Temporarily unavailable',
+	heading: 'Site şu anda yanıt vermiyor',
+	tr: 'Sunucu kısa süreliğine ulaşılamaz durumda. Lütfen biraz sonra yeniden deneyin.',
+	en: 'The server behind this site does not answer right now. Please try again in a moment.'
+});
+
+/** The request limit of a site (429). */
+export const TOO_MANY_PAGE = shortPage({
+	title: 'Çok fazla istek · Too many requests',
+	heading: 'Çok fazla istek gönderildi',
+	tr: 'Bu adresten kısa sürede çok fazla istek geldi. Lütfen biraz bekleyip yeniden deneyin.',
+	en: 'Too many requests came from this address in a short time. Please wait a moment and try again.'
+});
+
+/** Refused by the firewall of a site, or by the file server (403). */
+export const BLOCKED_PAGE = shortPage({
+	title: 'İstek kabul edilmedi · Request refused',
+	heading: 'Bu istek kabul edilmedi',
+	tr: 'Site bu isteği güvenlik nedeniyle geri çevirdi. Bir yanlışlık olduğunu düşünüyorsanız sitenin sahibine yazın.',
+	en: 'The site refused this request for security reasons. If you think this is a mistake, contact the owner of the site.'
+});

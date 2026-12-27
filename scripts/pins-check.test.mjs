@@ -6,7 +6,7 @@ import { behind, newestOfLine, older, readPins } from './pins-check.mjs';
 // a pin that moved to another file or form must fail here, not pass the daily check unseen
 test('every pinned version is found in the source', () => {
 	const pins = readPins();
-	assert.deepEqual(Object.keys(pins), ['node', 'restic', 'rclone']);
+	assert.deepEqual(Object.keys(pins), ['node', 'restic', 'caddy', 'caddy-rules', 'rclone']);
 	for (const v of Object.values(pins)) assert.match(v, /^\d+\.\d+\.\d+$/);
 });
 

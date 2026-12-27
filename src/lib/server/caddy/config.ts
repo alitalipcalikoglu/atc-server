@@ -1,6 +1,14 @@
 // Generates the whole Caddy JSON config from the panel's site list. Pure: no I/O, unit-tested.
 // The agent loads it atomically (`caddy.config.load`) and persists it to /etc/caddy/atc.json.
 import { maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
+import {
+	limitRoute,
+	needsFilter,
+	SHIELD_ERRORS,
+	SHIELD_LOGGERS,
+	WAF_LOG,
+	wafRoute
+} from '#lib/server/caddy/shield.js';
 import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
 import { isIpv4 } from '#lib/shared/vpn-net.js';
@@ -286,7 +294,8 @@ const ERROR_ROUTES: Route[] = [
 				body: UPSTREAM_ERROR_PAGE
 			}
 		]
-	}
+	},
+	...SHIELD_ERRORS
 ];
 
 /** A year: files whose name changes with their content; browsers do not even ask again. */
@@ -369,7 +378,7 @@ function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 	};
 }
 
-/** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
+/** The rule routes that run before the site's own handlers, in order: headers, IP, request limit, maintenance, redirects, password, firewall. */
 function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 	const out: Route[] = [];
 	if (rules.headers.length)
@@ -391,6 +400,8 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 			match: [{ not: [{ client_ip: { ranges: rules.allow } }] }],
 			handle: [{ handler: 'static_response', status_code: 403, body: 'Forbidden' }]
 		});
+	// before anything that costs work: the password is asked of the panel
+	out.push(...limitRoute(id, rules.limits));
 	if (rules.maintenance.on)
 		out.push({
 			handle: [
@@ -408,6 +419,7 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 		});
 	rules.redirects.forEach((r, i) => out.push(redirectRoute(r, `moved${i}`)));
 	if (rules.auth) out.push(passwordRoute(id, rules.auth, panel));
+	out.push(...wafRoute(rules.waf));
 	return out;
 }
 
@@ -536,7 +548,7 @@ function canonicalRoutes(site: Site): Route[] {
  * panel only from a warning on.
  */
 const CADDY_LOGS = {
-	default: { exclude: ['http.log.access', 'admin.api'] },
+	default: { exclude: ['http.log.access', 'admin.api', ...SHIELD_LOGGERS] },
 	admin: { level: 'WARN', include: ['admin.api'] },
 	access: {
 		writer: {
@@ -578,6 +590,7 @@ function accessLogs(sites: readonly Site[]): Record<string, unknown> {
 	if (!sites.length) return CADDY_LOGS;
 	return {
 		...CADDY_LOGS,
+		...(sites.some((s) => s.rules && s.rules.waf.mode !== 'off') ? { waf: WAF_LOG } : {}),
 		access: {
 			...CADDY_LOGS.access,
 			exclude: [NO_LOG, ...own].map((name) => `http.log.access.${name}`)
@@ -666,6 +679,8 @@ type CaddyExtras = {
 	headers?: readonly string[];
 	/** The mail server's name: it has no page, Caddy keeps its certificate. */
 	mail?: string;
+	/** The Caddy that runs has the request limit and the firewall (shield.ts). */
+	filter?: boolean;
 	/** One text each under a name of a mail domain. */
 	mailWeb?: readonly { host: string; path: string; type: string; body: string }[];
 };
@@ -879,9 +894,15 @@ function tlsApp(
 	};
 }
 
+/** A site as a Caddy without the two handlers can serve it. */
+const unshielded = (s: Site): Site =>
+	s.rules && needsFilter(s.rules)
+		? { ...s, rules: { ...s.rules, limits: [], waf: { mode: 'off', skip: [] } } }
+		: s;
+
 export function generateCaddyConfig(
 	panel: PanelSite,
-	sites: Site[],
+	given: Site[],
 	loaded: readonly LoadedCert[] = [],
 	{
 		trusted = [],
@@ -891,9 +912,11 @@ export function generateCaddyConfig(
 		email,
 		headers = [],
 		mail,
-		mailWeb = []
+		mailWeb = [],
+		filter = false
 	}: CaddyExtras = {}
 ): Record<string, unknown> {
+	const sites = filter ? given : given.map(unshielded);
 	const active = sites.filter((s) => s.enabled);
 	/** HTTPS without a domain: under the server's address, with a certificate Caddy signs itself. */
 	const ownTls = !panel.domain && panel.tls && panel.address ? panel.address : null;

@@ -2,6 +2,7 @@
 // is stored only after the agent connected and mounted it.
 import { eq } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
+import { toLines } from '#lib/server/agent/lines.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { remoteDisk as table } from '#lib/server/db/schema.js';
@@ -101,11 +102,6 @@ export function watchedRemoteDisks(
 }
 /** A disk was added, changed or removed, or the tests start over. */
 export const forgetWatchedDisks = (): void => void (watchedDisks = null);
-
-const toLines = (emit: (line: string) => void) => (event: string, data: unknown) => {
-	if (event === 'log') emit(String((data as { line?: string }).line ?? ''));
-	else if (event === 'progress') emit(`download ${(data as { pct: number }).pct}%`);
-};
 
 /** Connects, mounts and then stores the disk; a failure changes nothing. */
 export function applyRemoteDisk(disk: RemoteDisk, create: boolean): Job {

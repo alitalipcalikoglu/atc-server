@@ -11,6 +11,7 @@ import { DATA_DIR } from './auth';
 import { FsFail } from './fake-fs';
 import { answerOp } from './fake-ops';
 import { ops } from '../src/lib/shared/agent/ops';
+import { CADDY_FILTER } from '../src/lib/shared/caddy-filter';
 
 export const SOCKET_PATH = resolve(DATA_DIR, 'agent.sock');
 /** A test that needs Caddy down creates this file (the agent runs in another process). */
@@ -71,6 +72,8 @@ const fakeCert = (domain: string, days: number, age = 30) => ({
 });
 
 /** Per Playwright project (they share this agent): valid, nearly expired and two nobody uses. */
+/** The version of the panel's own Caddy build, once a test installed it. */
+let caddyFilter: string | null = null;
 const fakeCerts = new Map(
 	['desktop', 'phone']
 		.flatMap((project) => [
@@ -234,23 +237,38 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				size: 5120,
 				ms: 12.4,
 				agent: 'Mozilla/5.0',
-				referer: 'https://example.com/'
+				referer: 'https://example.com/',
+				findings: uri.includes('UNION')
+					? [{ rule: 942100, text: 'SQL Injection Attack Detected via libinjection' }]
+					: [],
+				blocked: uri.includes('UNION')
 			});
 			const all = [
 				visit('/', 200, '203.0.113.7'),
 				visit('/old-page', 404, '203.0.113.9'),
-				visit('/checkout', 502, '203.0.113.7')
+				visit('/checkout', 502, '203.0.113.7'),
+				visit('/?id=1%20UNION%20SELECT', 403, '203.0.113.66')
 			];
 			const q = str(p.q);
 			return ok({
 				rows: all.filter(
 					(v) =>
+						(!p.found || v.findings.length > 0) &&
 						(!p.status || String(v.status)[0] === p.status) &&
 						(!q || `${v.ip} ${v.uri}`.includes(q))
 				),
 				cut: false
 			});
 		}
+		case 'caddy.filter.status':
+			return ok({ active: caddyFilter });
+		case 'caddy.filter.install':
+			send({ id: frame.id, event: 'log', data: { line: 'Caddy is ready' } });
+			caddyFilter = CADDY_FILTER.version;
+			return ok({ ok: true, version: caddyFilter });
+		case 'caddy.filter.remove':
+			caddyFilter = null;
+			return ok({ ok: true });
 		case 'caddy.access.clear':
 			return ok({ ok: true });
 		case 'caddy.certs.sync':

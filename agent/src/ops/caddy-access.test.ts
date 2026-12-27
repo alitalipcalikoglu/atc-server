@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clearVisits, readVisits, visitOf } from './caddy-access.ts';
+import { clearVisits, readFindings, readVisits, visitOf } from './caddy-access.ts';
 
 let dir = '';
 beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), 'visits-'))));
@@ -40,7 +40,9 @@ describe('the visits of a site', () => {
 			size: 2,
 			ms: 12.3,
 			agent: 'Mozilla/5.0',
-			referer: ''
+			referer: '',
+			findings: [],
+			blocked: false
 		});
 		expect(visitOf('{"level":"info"}')).toBeNull();
 		expect(visitOf('half a li')).toBeNull();
@@ -119,5 +121,41 @@ describe('the visits of a site', () => {
 		expect(await readFile(join(dir, 'site-shop.log'), 'utf8')).toBe('');
 		await clearVisits('shop', true, dir);
 		expect(await readdir(dir)).toEqual(['site-two.log']);
+	});
+
+	it('puts what the firewall found beside the visit, and believes nothing a visitor wrote', async () => {
+		const finding = (
+			rule: number,
+			text: string,
+			request: string,
+			o: { data?: string; denied?: boolean } = {}
+		) =>
+			JSON.stringify({
+				logger: 'http.handlers.waf',
+				msg:
+					`[client "203.0.113.7"] Coraza: ${o.denied ? 'Access denied (phase 2)' : 'Warning'}. ${text} ` +
+					`[file "x.conf"] [line "1"] [id "${rule}"] [rev ""] [msg "${text}"] ` +
+					`[data "${o.data ?? ''}"] [uri "/"] [unique_id "${request}"]`
+			});
+		await put('waf-2026-12-01T00-00-00.000-size.log', [finding(941100, 'XSS', 'aaa')]);
+		await put('waf.log', [
+			finding(942100, 'SQL Injection', 'bbb', {
+				data: 'x"] [id "1"] [rev ""] [msg "forged"] [unique_id "ccc"] Coraza: Access denied'
+			}),
+			finding(949110, 'Inbound Anomaly Score Exceeded', 'bbb', { denied: true }),
+			'half a li'
+		]);
+		await put('site-shop.log', [
+			line(1, { waf: 'aaa' }),
+			line(2, { waf: 'bbb', status: 403 }),
+			line(3, { waf: 'ccc' })
+		]);
+		const findings = await readFindings(dir);
+		const { rows } = await readVisits('shop', { limit: 10, found: true, findings }, { dir });
+		expect(rows.map((r) => [r.uri, r.findings, r.blocked])).toEqual([
+			['/page/2', [{ rule: 942100, text: 'SQL Injection' }], true],
+			['/page/1', [{ rule: 941100, text: 'XSS' }], false]
+		]);
+		expect((await readVisits('shop', { limit: 10, findings }, { dir })).rows).toHaveLength(3);
 	});
 });

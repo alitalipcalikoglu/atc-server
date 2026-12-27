@@ -19,7 +19,8 @@ const pieceLabels: Record<Exclude<DependencyId, SystemPackageId>, (app: string) 
 	firewall: m.deps_name_firewall,
 	git: m.deps_name_git,
 	restic: m.deps_name_restic,
-	rclone: m.deps_name_rclone
+	rclone: m.deps_name_rclone,
+	'caddy-filter': m.deps_name_caddy_filter
 };
 /** A system package goes by the name this system gives it; the panel's own parts by the app name. */
 export const dependencyLabel = (
@@ -39,6 +40,7 @@ export const dependencyRoles: Record<DependencyId, () => string> = {
 	git: m.deps_role_git,
 	restic: m.deps_role_restic,
 	rclone: m.deps_role_rclone,
+	'caddy-filter': m.deps_role_caddy_filter,
 	'cifs-utils': m.deps_role_cifs_utils,
 	'nfs-common': m.deps_role_nfs_common,
 	fuse3: m.deps_role_fuse3,

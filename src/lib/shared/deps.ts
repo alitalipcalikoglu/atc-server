@@ -11,7 +11,8 @@ export const DEPENDENCY_IDS = [
 	'firewall',
 	'git',
 	'restic',
-	'rclone'
+	'rclone',
+	'caddy-filter'
 ] as const;
 /** System packages `install.sh` adds for the pieces above; each id is its package name on Debian and Ubuntu;
  * what another system calls it is in its profile (agent/src/os). */

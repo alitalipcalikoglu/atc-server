@@ -25,19 +25,23 @@ export const hydrated = (page: Page) =>
  * Navigations resolve only after the app has hydrated (the root layout sets `data-hydrated`), so a
  * `fill()` right after `goto()` never races the client takeover under load.
  */
-function awaitHydration(page: Page): void {
+function awaitHydration(page: Page): { leaving: () => boolean } {
 	const goto = page.goto.bind(page);
+	let leaving = false;
 	page.goto = async (url, options) => {
-		const response = await goto(url, options);
+		leaving = true;
+		const response = await goto(url, options).finally(() => (leaving = false));
 		await hydrated(page);
 		return response;
 	};
 	const reload = page.reload.bind(page);
 	page.reload = async (options) => {
-		const response = await reload(options);
+		leaving = true;
+		const response = await reload(options).finally(() => (leaving = false));
 		await hydrated(page);
 		return response;
 	};
+	return { leaving: () => leaving };
 }
 
 /**
@@ -55,9 +59,14 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 	/** The test cuts requests off itself: what the browser and the framework log about it is fine. */
 	requestsFail: [false, { option: true }],
 	page: async ({ page, requestsFail }, use) => {
-		awaitHydration(page);
+		const { leaving } = awaitHydration(page);
 		const problems: string[] = [];
-		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+		page.on('pageerror', (e) => {
+			// a part of the page (a chart, an editor) was still on its way when the test left it: WebKit
+			// reports that to the page that goes. On a page that stays the same words are a fault
+			if (leaving() && /Importing a module script failed/.test(e.message)) return;
+			problems.push(`pageerror: ${e.message}`);
+		});
 		page.on('console', (msg) => {
 			if (msg.type() === 'error' && !EXPECTED_4XX.test(msg.text()))
 				problems.push(`console.error: ${msg.text()}`);

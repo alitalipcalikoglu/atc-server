@@ -11,8 +11,10 @@ import {
 	parseAllow,
 	parseCache,
 	parseHeaders,
+	parseLimits,
 	parsePaths,
 	parseRedirects,
+	parseSkip,
 	rulesView,
 	readSiteRules
 } from './site-rules.js';
@@ -75,6 +77,37 @@ describe('site rule parsers', () => {
 		expect(parseCache('7d')).toMatchObject({ problem: 'format' });
 		expect(parseCache('*.js 1d\n/a *.js 2d')).toMatchObject({ line: 2, problem: 'duplicate' });
 		expect(parseCache('/a 1d\n/b 1d', 1)).toMatchObject({ line: 2, problem: 'too_many' });
+	});
+
+	it('reads request limits and writes them back as they were', () => {
+		const text = '/login 10/1m\n/login 60/1h\n*.php 5/10s\n* 600/1m';
+		const read = parseLimits(text);
+		expect(read).toMatchObject({
+			ok: true,
+			value: [{ path: '/login', events: 10, seconds: 60 }, {}, {}, {}]
+		});
+		if (read.ok)
+			expect(rulesView({ rules: JSON.stringify({ limits: read.value }) }).limits).toBe(text);
+		for (const bad of [
+			'/a 0/1m',
+			'/a 1001/1m',
+			'/a 10/2h',
+			'/a 10/off',
+			'/a 10',
+			'/a 10/0',
+			'/a 1/1m/1'
+		])
+			expect(parseLimits(bad)).toMatchObject({ ok: false, problem: 'limit' });
+		expect(parseLimits('login 10/1m')).toMatchObject({ problem: 'cache_path' });
+		expect(parseLimits('/a 10 / 1m')).toMatchObject({ problem: 'format' });
+		expect(parseLimits('/a 1/1m\n/a 2/60s')).toMatchObject({ line: 2, problem: 'duplicate' });
+	});
+
+	it('takes only the numbers of rules that look for an attack', () => {
+		expect(parseSkip('942100, 941160\n942100')).toEqual({ ok: true, value: [942100, 941160] });
+		// 901 prepares, 949 decides, 980 counts: without them nothing would be refused any more
+		for (const bad of ['901100', '949110', '980170', '1000001', '942', '942100"'])
+			expect(parseSkip(bad)).toMatchObject({ ok: false, problem: 'rule' });
 	});
 
 	it('reads addresses and networks', () => {

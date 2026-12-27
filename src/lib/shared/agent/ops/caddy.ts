@@ -125,6 +125,23 @@ export const caddyOps = {
 		params: z.object({}).strict(),
 		result: z.object({ pem: z.string().max(16_384).nullable() })
 	},
+	// ---- the panel's own build of Caddy (src/lib/shared/caddy-filter.ts) ------------------------
+	'caddy.filter.status': {
+		// The version Caddy's unit is told to run; null: the packaged Caddy.
+		params: z.object({}).strict(),
+		result: z.object({ active: z.string().nullable() })
+	},
+	'caddy.filter.install': {
+		// Downloads the pinned build and restarts Caddy with it; the one before comes back when it
+		// does not start.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true), version: z.string() })
+	},
+	'caddy.filter.remove': {
+		// Back to the packaged Caddy; the config it runs must not name the two handlers any more.
+		params: z.object({}).strict(),
+		result: z.object({ ok: z.literal(true) })
+	},
 	// ---- the visits of a site ------------------------------------------------------------------
 	'caddy.access.read': {
 		// The newest visits first. `status`: the first digit of the answer's code; `q`: part of the
@@ -134,6 +151,8 @@ export const caddyOps = {
 				site: siteId,
 				status: z.enum(['2', '3', '4', '5']).optional(),
 				q: z.string().min(1).max(200).optional(),
+				/** Only visits the web application firewall found something in. */
+				found: z.boolean().optional(),
 				limit: z.number().int().min(1).max(500)
 			})
 			.strict(),
@@ -149,7 +168,11 @@ export const caddyOps = {
 					size: nonNeg,
 					ms: z.number(),
 					agent: z.string(),
-					referer: z.string()
+					referer: z.string(),
+					/** What the firewall found in it: the rule and what the rule says. */
+					findings: z.array(z.object({ rule: z.number(), text: z.string() })),
+					/** The firewall refused it. */
+					blocked: z.boolean()
 				})
 			),
 			/** The look ended before it had gone through every record. */
