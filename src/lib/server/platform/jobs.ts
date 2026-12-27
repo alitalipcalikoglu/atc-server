@@ -9,6 +9,7 @@ import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/platform/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 import { BusyError } from '#lib/server/platform/busy.js';
+import { needOpen } from '#lib/server/platform/new-work.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 
@@ -252,6 +253,7 @@ async function inSlot<T>(
  * job that cannot start would leave behind.
  */
 export function needHeavyPlace(kind: string): void {
+	needOpen();
 	if (
 		isHeavyJob(kind) &&
 		!insideHeavy.getStore() &&
@@ -265,6 +267,7 @@ export function startJob(
 	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,
 	opts: { exclusive?: boolean; cancellable?: boolean } = {}
 ): Job {
+	needOpen();
 	const running = runningJob(kind);
 	if (opts.exclusive && running) throw new JobConflictError(kind, running.id);
 	if (isHeavyJob(kind) && !insideHeavy.getStore()) {

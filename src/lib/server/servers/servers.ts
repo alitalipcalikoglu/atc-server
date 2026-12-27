@@ -10,7 +10,9 @@ import { log } from '#lib/server/log.js';
 import { fire, resolve } from '#lib/server/notify/events.js';
 import { readReason, say, storeReason } from '#lib/server/notify/text.js';
 import { publishScopes } from '#lib/server/platform/live.js';
-import { SERVER_DOWN_AFTER, type ServerState, type ServerView } from '#lib/servers.js';
+import { ownIdentity } from '#lib/server/backup/backup-owner.js';
+import * as m from '#lib/paraglide/messages.js';
+import { SERVER_DOWN_AFTER, SERVERS_MAX, type ServerState, type ServerView } from '#lib/servers.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { askServer, ServerProblem, type Answer } from './ask.js';
 import { alertsOut, figuresOut, ownAlerts, ownFigures } from './figures.js';
@@ -33,6 +35,9 @@ function lastAnswer(row: ServerRow): Answer | null {
 	}
 }
 
+/** The key of the first account is for the machine it came from, not for what answers there now. */
+const setupOpen = (row: ServerRow): boolean => row.setupSecret !== null && row.state !== 'changed';
+
 const viewOf = (row: ServerRow): ServerView => {
 	const answer = lastAnswer(row);
 	return {
@@ -45,7 +50,7 @@ const viewOf = (row: ServerRow): ServerView => {
 		lastError: readReason(row.lastError),
 		figures: answer?.figures ?? null,
 		alerts: answer?.alerts ?? [],
-		firstAccount: row.setupSecret !== null
+		firstAccount: setupOpen(row)
 	};
 };
 
@@ -67,9 +72,36 @@ export async function serverViews(): Promise<ServerView[]> {
 	return [own, ...listServers().map(viewOf)];
 }
 
-/** The server of the list that is the machine with this identity. */
-export const knownMachine = (machine: string, except?: string): ServerRow | undefined =>
-	listServers().find((r) => r.id !== except && lastAnswer(r)?.figures.id === machine);
+/** Why a server is not taken into the list, and the field of the form that is to blame. */
+export class NotListed extends Error {
+	constructor(
+		message: string,
+		readonly field: 'name' | 'url' | null = null
+	) {
+		super(message);
+	}
+}
+
+/**
+ * Refuses a server the list has no place for. Looked at before the question to it goes out, and
+ * again with its answer in the transaction that writes it: meanwhile another form may have been
+ * faster.
+ */
+export function mustFit(
+	{ name, machine }: { name: string; machine?: string },
+	except?: string,
+	db: Db = getDb()
+): void {
+	const others = listServers(db).filter((r) => r.id !== except);
+	if (except === undefined && others.length >= SERVERS_MAX)
+		throw new NotListed(m.servers_error_max({ max: SERVERS_MAX }));
+	if (others.some((r) => r.name === name))
+		throw new NotListed(m.servers_error_name_taken(), 'name');
+	if (machine === undefined) return;
+	if (machine === ownIdentity(db).id) throw new NotListed(m.servers_error_self(), 'url');
+	const same = others.find((r) => r.machine === machine);
+	if (same) throw new NotListed(m.servers_error_known({ name: same.name }), 'url');
+}
 
 const answered = (answer: Answer, at: string) => ({
 	answer: JSON.stringify(answer),
@@ -87,34 +119,61 @@ export function addServer(
 	db: Db = getDb()
 ): ServerRow {
 	const at = new Date().toISOString();
-	return db
-		.insert(remoteServer)
-		.values({
-			id: randomUUID(),
-			name: input.name,
-			url: input.url,
-			keySecret: encryptSecret(input.key),
-			setupSecret: input.setupToken ? encryptSecret(input.setupToken) : null,
-			createdAt: at,
-			since: at,
-			...answered(answer, at)
-		})
-		.returning()
-		.get();
+	const machine = answer.figures.id;
+	return db.transaction(() => {
+		mustFit({ name: input.name, machine }, undefined, db);
+		return db
+			.insert(remoteServer)
+			.values({
+				id: randomUUID(),
+				name: input.name,
+				url: input.url,
+				keySecret: encryptSecret(input.key),
+				setupSecret: input.setupToken ? encryptSecret(input.setupToken) : null,
+				machine,
+				createdAt: at,
+				since: at,
+				...answered(answer, at)
+			})
+			.returning()
+			.get();
+	});
 }
 
-/** `answer`: what the server said to its new address and key. */
+/**
+ * `answer`: what the server said to its new address and key. When it is another machine, what was
+ * kept for the former one goes.
+ */
 export function changeServer(
 	row: ServerRow,
 	input: { name: string; url: string; key: string },
 	answer: Answer,
 	db: Db = getDb()
 ): void {
+	const machine = answer.figures.id;
+	db.transaction(() => {
+		const now = getServer(row.id, db);
+		if (!now) throw new NotListed(m.servers_error_gone());
+		mustFit({ name: input.name, machine }, row.id, db);
+		db.update(remoteServer)
+			.set({
+				name: input.name,
+				url: input.url,
+				keySecret: encryptSecret(input.key),
+				...(now.machine === machine ? {} : { machine, setupSecret: null })
+			})
+			.where(eq(remoteServer.id, row.id))
+			.run();
+	});
+	record(row.id, answer, new Date(), db);
+}
+
+/** A key made anew for a server of the list: the pairing that made it ended the one of before. */
+export function renewKey(row: ServerRow, key: string, db: Db = getDb()): void {
 	db.update(remoteServer)
-		.set({ name: input.name, url: input.url, keySecret: encryptSecret(input.key) })
+		.set({ keySecret: encryptSecret(key) })
 		.where(eq(remoteServer.id, row.id))
 		.run();
-	record(row.id, answer, new Date(), db);
 }
 
 export function removeServer(row: ServerRow, db: Db = getDb()): void {
@@ -124,20 +183,31 @@ export function removeServer(row: ServerRow, db: Db = getDb()): void {
 
 /** The key that opens the first account there; null: it has one, or was not installed from here. */
 export const setupTokenOf = (row: ServerRow): string | null =>
-	row.setupSecret && decryptSecret(row.setupSecret);
+	row.setupSecret && setupOpen(row) ? decryptSecret(row.setupSecret) : null;
 export const keyOf = (row: Pick<ServerRow, 'keySecret'>): string => decryptSecret(row.keySecret);
 
+/** What holds from the first time on: waiting does not mend it. The rest is `server_down`. */
+const titles: Partial<Record<ServerState, 'server_refused' | 'server_changed'>> = {
+	refused: 'server_refused',
+	changed: 'server_changed'
+};
+
 /** Writes down an answer or a problem and tells when the state changes. */
-function record(id: string, result: Answer | ServerProblem, now: Date, db: Db): void {
+function record(id: string, said: Answer | ServerProblem, now: Date, db: Db): void {
 	const row = getServer(id, db);
 	if (!row) return;
+	// a rebuilt server, or an address that leads elsewhere now: its figures are not this server's
+	const result =
+		!(said instanceof ServerProblem) && row.machine && said.figures.id !== row.machine
+			? new ServerProblem('changed', say('server_other_machine', { host: said.figures.hostname }))
+			: said;
 	const at = now.toISOString();
 	if (!(result instanceof ServerProblem)) {
 		db.update(remoteServer)
 			.set({ ...answered(result, at), ...(row.state === 'up' ? {} : { since: at }) })
 			.where(eq(remoteServer.id, id))
 			.run();
-		if (row.state === 'down' || row.state === 'refused')
+		if (row.state !== 'up' && row.state !== 'unknown')
 			resolve('server.down', id, { title: say('server_up', { name: row.name }) }, { db });
 		return;
 	}
@@ -148,7 +218,7 @@ function record(id: string, result: Answer | ServerProblem, now: Date, db: Db): 
 	}
 	const failures = row.failures + 1;
 	const state: ServerState =
-		result.kind === 'refused' ? 'refused' : failures >= SERVER_DOWN_AFTER ? 'down' : row.state;
+		result.kind !== 'down' ? result.kind : failures >= SERVER_DOWN_AFTER ? 'down' : row.state;
 	const changed = state !== row.state;
 	db.update(remoteServer)
 		.set({ state, failures, lastError, ...(changed ? { since: at } : {}) })
@@ -161,7 +231,7 @@ function record(id: string, result: Answer | ServerProblem, now: Date, db: Db): 
 		id,
 		{
 			severity: 'critical',
-			title: state === 'refused' ? say('server_refused', { name }) : say('server_down', { name }),
+			title: say(titles[state] ?? 'server_down', { name }),
 			body: say('reason_of', { subject: row.url, reason: result.reason }),
 			data: { url: row.url }
 		},

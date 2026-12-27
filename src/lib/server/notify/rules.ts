@@ -648,8 +648,8 @@ export function onBackupFinished(
 	const label =
 		run.kind === 'backup'
 			? say('run_backup')
-			: run.kind.startsWith('backup:stack:')
-				? say('run_backup_of', { name: run.kind.slice(13) })
+			: /^backup:(stack|before):/.test(run.kind)
+				? say('run_backup_of', { name: run.kind.split(':').at(-1) ?? '' })
 				: run.kind.startsWith('place:')
 					? say('run_place', { name: run.kind.split(':').at(-1) ?? '' })
 					: run.kind === 'check'
@@ -657,13 +657,15 @@ export function onBackupFinished(
 						: run.kind === 'restore'
 							? say('run_restore')
 							: say('run_retention');
+	// the repository is whole; what the rehearsal left out has its reason in the text
+	const untried = run.kind === 'check' && run.status === 'partial';
 	notify(
 		'backup.finished',
 		{
 			// one repository that works again says nothing about another one
 			key: run.repoId ? `${run.repoId}:${run.kind}` : run.kind,
 			severity:
-				run.status === 'ok'
+				run.status === 'ok' || untried
 					? 'info'
 					: run.status === 'warning' || run.status === 'partial'
 						? 'warning'
@@ -674,7 +676,7 @@ export function onBackupFinished(
 					: run.status === 'warning'
 						? say('run_warning', { run: label })
 						: run.status === 'partial'
-							? say('run_partial', { run: label })
+							? say(untried ? 'run_untried' : 'run_partial', { run: label })
 							: say('run_failed', { run: label }),
 			body:
 				run.error === ('interrupted' satisfies RunError)

@@ -45,13 +45,15 @@
 		unknown: m.servers_state_unknown,
 		up: m.servers_state_up,
 		down: m.servers_state_down,
-		refused: m.servers_state_refused
+		refused: m.servers_state_refused,
+		changed: m.servers_state_changed
 	};
 	const tones: Record<ServerState, Tone> = {
 		unknown: 'info',
 		up: 'ok',
 		down: 'err',
-		refused: 'err'
+		refused: 'err',
+		changed: 'err'
 	};
 
 	const verbs = new RowActions();

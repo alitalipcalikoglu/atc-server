@@ -261,6 +261,22 @@ describe('migrations over a database that holds rows', () => {
 			{ id: 'old', health_statuses: '200-499' }
 		]);
 	});
+
+	it('0076: a watched server keeps the identity it gave, one of two rows for a machine', () => {
+		const db = before('0076');
+		const of = (id: string) => JSON.stringify({ figures: { id }, alerts: [] });
+		seed(db, 'remote_server', { id: 'a', name: 'a', answer: of('m1') });
+		seed(db, 'remote_server', { id: 'b', name: 'b', answer: of('m1') });
+		seed(db, 'remote_server', { id: 'c', name: 'c', answer: '{}' });
+		seed(db, 'remote_server', { id: 'd', name: 'd', answer: of('m2') });
+		finish(db);
+		expect(all(db, 'select id, machine from remote_server order by id')).toEqual([
+			{ id: 'a', machine: 'm1' },
+			{ id: 'b', machine: null },
+			{ id: 'c', machine: null },
+			{ id: 'd', machine: 'm2' }
+		]);
+	});
 });
 
 // regression: a power cut in the middle of an update had no test. Each migration is broken off

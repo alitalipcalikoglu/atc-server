@@ -23,7 +23,7 @@ import type { BackupGap } from '#lib/backups.js';
 import { clearRuns, lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
-import { otherServers, ownerTag } from '#lib/server/backup/backup-owner.js';
+import { adoptServer, otherServers, ownerTag } from '#lib/server/backup/backup-owner.js';
 import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
 import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -188,7 +188,7 @@ describe('what retention keeps', () => {
 			time: at(h),
 			hostname: hostname(),
 			paths: ['/srv'],
-			tags,
+			tags: [...tags, ownerTag(db)],
 			summary: null
 		});
 		const list = [
@@ -243,7 +243,8 @@ describe('what retention keeps', () => {
 			time: at(h),
 			hostname: host,
 			paths: ['/srv'],
-			tags,
+			// what is taken under another name is from before there were identities
+			tags: host === hostname() ? [...tags, ownerTag(db)] : tags,
 			summary: null
 		});
 		const none = { keepHourly: 0, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
@@ -306,6 +307,11 @@ describe('what retention keeps', () => {
 			rememberHostname('old-name', db);
 			rememberHostname(hostname(), db);
 			expect([...ownHostnames(db)]).toEqual([hostname(), 'old-name']);
+			// known as a name of this server is not enough: another one may have had it too
+			const named = world(list);
+			await run(named.agent);
+			expect(forgets(named.calls)).toEqual([]);
+			adoptServer('old-name', null, db);
 			const after = world(list);
 			await run(after.agent);
 			expect(forgets(after.calls)).toMatchObject([

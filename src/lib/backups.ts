@@ -138,12 +138,14 @@ const dockerName = (tag: string): string | undefined => /^(?:stack|container):(.
  */
 export const LISTED_TAG = 'listed';
 /**
- * One stack's own backup; its file snapshot names the stack (since 1.49.0). Not `stack:<name>`:
- * that mark finds the stack's Docker parts in a restore.
+ * A backup of one part of the server; its file snapshot names the stack (since 1.49.0) or what a
+ * restore was about to replace. Not `stack:<name>`: that mark finds the stack's Docker parts in a
+ * restore.
  */
 export const PARTIAL_TAG = 'partial';
 export const STACK_TAG_PREFIX = 'only:';
-export const stackTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
+/** The mark of a backup of one part, by the name of its scope (`BackupScope`). */
+export const scopeTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
 /** The identity of the server a snapshot was made on (backup-owner.ts). */
 export const SERVER_TAG_PREFIX = 'server:';
 /** The identity a snapshot carries; null for one from before there were any. */
@@ -165,13 +167,13 @@ export function snapshotKind(tags: readonly string[]): SnapshotKind {
 
 export type RunKind =
 	| { kind: 'files' | 'forget' | 'check' | 'restore' | 'backup' }
-	| { kind: 'backupStack'; name: string }
+	| { kind: 'backupStack' | 'backupBefore'; name: string }
 	| { kind: 'db'; id: string }
 	| { kind: 'docker'; name: string }
 	| { kind: 'place'; name: string }
 	| { kind: 'other' };
 /**
- * `backup_run.kind`: backup | backup:stack:<name> | files | db:<id> | stack:<name> | container:<name>
+ * `backup_run.kind`: backup | backup:stack:<name> | backup:before:<item> | files | db:<id> | stack:<name> | container:<name>
  * | place:<item> | forget | check | restore.
  */
 export function runKind(kind: string): RunKind {
@@ -184,6 +186,8 @@ export function runKind(kind: string): RunKind {
 	)
 		return { kind };
 	if (kind.startsWith('backup:stack:')) return { kind: 'backupStack', name: kind.slice(13) };
+	if (kind.startsWith('backup:before:'))
+		return { kind: 'backupBefore', name: kind.split(':').at(-1)! };
 	// the last part is the name: place:site:<id>, place:docker:stack:<name>
 	if (kind.startsWith('place:')) return { kind: 'place', name: kind.split(':').at(-1)! };
 	const docker = dockerName(kind);
@@ -199,7 +203,7 @@ export const runTone = (s: RunStatus): Tone =>
 	s === 'ok' ? 'ok' : s === 'warning' || s === 'partial' ? 'warn' : s === 'failed' ? 'err' : 'info';
 /** A whole backup (the record that carries its outcome), not one of its parts. */
 export const isBackupRun = (kind: string): boolean =>
-	kind === 'backup' || kind.startsWith('backup:stack:');
+	kind === 'backup' || kind.startsWith('backup:stack:') || kind.startsWith('backup:before:');
 
 /** Seconds between two ISO timestamps; null while the run has no end. */
 export function runSeconds(startedAt: string, finishedAt: string | null): number | null {

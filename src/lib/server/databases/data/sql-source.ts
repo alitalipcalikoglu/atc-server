@@ -17,7 +17,7 @@ import {
 import * as m from '#lib/paraglide/messages.js';
 import type { Table } from './answers.js';
 import { isRoutine, onlyReads, readSql, type SqlDialect } from './sql-text.js';
-import { DataError, type DataSource, type Job } from './types.js';
+import { changedMeanwhile, DataError, type DataSource, type Job } from './types.js';
 
 export type SqlAnswer = Table & { cut: boolean; changed: number | null };
 export type Dialect = {
@@ -30,6 +30,8 @@ export type Dialect = {
 	value(value: string, type: string): string;
 	/** The column as text, whole. */
 	whole(column: DataColumn): string;
+	/** Whether an expression is exactly this text, byte for byte, whatever the column's collation. */
+	same(expression: string, value: string): string;
 	/** The first characters of an expression. */
 	first(expression: string, chars: number): string;
 	/** Whether the text of an expression has `value` in it, whatever the case. */
@@ -114,11 +116,16 @@ export function sqlSource(d: Dialect): DataSource {
 			if (column.generated) throw new DataError(m.db_data_column_generated({ name }));
 			return [d.name(name), value === null ? 'null' : d.value(value, column.type)];
 		});
-	/** A change of one row says how many it found; none is an error the person has to see. */
-	const changeOne = async (statement: string): Promise<void> => {
-		const { changed } = await d.run(statement, true);
-		if (changed === 0) throw new DataError(m.db_data_nothing_changed());
-	};
+	/** Whether the changed columns still hold what the person was shown. */
+	const stillAs = (columns: readonly DataColumn[], names: string[], was: Values): string =>
+		names
+			.map((name) => {
+				const before = was[name];
+				if (before === undefined) throw changedMeanwhile();
+				const now = d.whole(find(columns, name));
+				return before === null ? `${now} is null` : d.same(now, before);
+			})
+			.join(' and ');
 
 	return {
 		objects: async () => d.readObjects(await read(d.objects)),
@@ -182,17 +189,32 @@ export function sqlSource(d: Dialect): DataSource {
 				true
 			);
 		},
-		async update(object, key, values) {
+		async update(object, key, values, was) {
 			const columns = await columnsOf(object);
 			const parts = written(columns, values);
 			if (!parts.length) throw new DataError(m.db_data_nothing_changed());
-			await changeOne(
-				`update ${d.table(object)} set ${list(parts.map(([n, v]) => `${n} = ${v}`))}${whereKey(columns, key)}${d.oneRow}`
+			const table = d.table(object);
+			const row = whereKey(columns, key);
+			const same = stillAs(columns, Object.keys(values), was);
+			const { changed } = await d.run(
+				`update ${table} set ${list(parts.map(([n, v]) => `${n} = ${v}`))}${row} and ${same}${d.oneRow}`,
+				true
 			);
+			if (changed !== 0) return;
+			// none: gone, another by now, or (MySQL counts no such row) the same value written otherwise
+			const [found] = await read(
+				`select case when ${same} then 1 else 0 end as same from ${table}${row}`
+			);
+			if (!found) throw new DataError(m.db_data_row_gone());
+			throw found[0] === '1' ? new DataError(m.db_data_nothing_changed()) : changedMeanwhile();
 		},
 		async remove(object, key) {
 			const columns = await columnsOf(object);
-			await changeOne(`delete from ${d.table(object)}${whereKey(columns, key)}${d.oneRow}`);
+			const { changed } = await d.run(
+				`delete from ${d.table(object)}${whereKey(columns, key)}${d.oneRow}`,
+				true
+			);
+			if (changed === 0) throw new DataError(m.db_data_row_gone());
 		},
 		async query(_object, text, write) {
 			const sql = readSql(text, d.text);

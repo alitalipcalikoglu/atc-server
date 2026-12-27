@@ -13,11 +13,11 @@ import {
 	gapWarns,
 	PARTIAL_TAG,
 	LISTED_TAG,
-	stackTag,
+	scopeTag,
 	staleHours,
 	STALE_HOURS
 } from '#lib/backups.js';
-import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
+import { sourceTag } from '#lib/server/backup/backup-docker.js';
 import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -31,8 +31,8 @@ import { fire } from '#lib/server/notify/events.js';
 import {
 	getPlan,
 	liveReleases,
-	PANEL_COPY,
 	filesSelection,
+	scopeSelection,
 	sqliteRoots,
 	databaseStdin,
 	dbTag,
@@ -61,6 +61,7 @@ import { listDatabases } from '#lib/server/databases/rows.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { type Job, startJob, untilDone } from '#lib/server/platform/jobs.js';
 import {
+	type BackupScope,
 	type Run,
 	openRun,
 	backupKind,
@@ -95,7 +96,7 @@ import { setSetting } from '#lib/server/settings.js';
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const { db, a, emit, signal, trigger } = run;
 	const plan = getPlan(db);
-	const summary = openRun(db, repo.id, backupKind(run.stack), trigger, run.now());
+	const summary = openRun(db, repo.id, backupKind(run.only?.name), trigger, run.now());
 	// Before anything is paused or copied: a backup must not take the server's last space. With the
 	// run written down, so that the repository has its failed backup in the list and its notice
 	// (before: it failed before that, and the backup to another repository hid it).
@@ -116,22 +117,23 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const writer = backupWriter(repo, run, summary);
 	const { parts, mark, attempt, failedLabels } = writer;
 	try {
-		const partial = run.stack ? [PARTIAL_TAG] : [];
+		const { only } = run;
+		const partial = only ? [PARTIAL_TAG] : [];
 		const live = liveReleases(db);
-		const apps = run.stack || !plan.includeApps ? [] : listApps(db);
+		const apps = only || !plan.includeApps ? [] : listApps(db);
 		const held = pauseTargets(plan.pause, apps, run.docker);
 		const holds = held.apps.length + held.docker.length > 0;
 		// folders with a database that is dumped: a copy of the live files would only mislead
 		const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
-		// one stack: the panel's records and keys (a restore reads them) and the stack's own folder
-		const selection = run.stack
-			? {
-					paths: ['/etc/atc-server', dirname(PANEL_COPY()), `${STACKS_DIR()}/${run.stack}`],
-					exclude: [...SENSITIVE_PATHS]
-				}
+		const selection = only
+			? scopeSelection(only.folders, listRepos(db), live)
 			: filesSelection(plan, listRepos(db), live);
-		const sqlite = run.stack
-			? { roots: [`${STACKS_DIR()}/${run.stack}`], exclude: [], keep: [] }
+		const sqlite = only
+			? {
+					roots: [...only.folders],
+					exclude: [...new Set(live.map((dir) => dirname(dir)))],
+					keep: [...live]
+				}
 			: sqliteRoots(plan, live);
 		const exclude = [...selection.exclude, ...folders.map((f) => `${f}/*`)];
 		const takeFiles = () =>
@@ -142,8 +144,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					{
 						paths: [...new Set([...selection.paths, ...copies])],
 						exclude,
-						// the stack named, or the backups of two stacks made one series in retention
-						tags: ['files', LISTED_TAG, ...partial, ...(run.stack ? [stackTag(run.stack)] : [])]
+						// what it is of, or the backups of two stacks made one series in retention
+						tags: ['files', LISTED_TAG, ...partial, ...(only ? [scopeTag(only.name)] : [])]
 					},
 					{ files: true, notes }
 				)
@@ -175,7 +177,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				mark(`db ${row.name}: busy`, 'failed');
 			});
 		};
-		const databases = plan.includeDatabases && !run.stack ? listDatabases(db) : [];
+		const databases = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
 		const own = new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)));
 		if (holds) {
 			// everything is read once while the apps run; what is left for the stop is what changed since
@@ -209,7 +211,10 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		for (const row of databases) if (!holds || !own.has(row.id)) await takeDatabase(row);
 		// the server's own settings: a part that was not read is in this backup as it was before
 		if (run.unreadSettings?.length) {
-			mark(`server settings (${run.unreadSettings.length} not read now)`, 'warning');
+			mark(
+				`server settings (${run.unreadSettings.length} not read now)`,
+				only?.settings === 'needed' ? 'failed' : 'warning'
+			);
 		}
 		// a disk or a folder of what is saved that is not: a backup without it is no clean one
 		for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
@@ -333,6 +338,8 @@ type Targets = {
 	keepAll?: boolean;
 	/** Only this Docker stack, with the panel's records (whatever the plan includes). */
 	stack?: string;
+	/** Only what a restore is about to replace; what of it is not here is no failure. */
+	scope?: BackupScope;
 };
 
 /**
@@ -348,26 +355,35 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				const repos = chosen(db, deps.repoIds);
 				const { includeData, includeDocker } = getPlan(db);
 				const { stack } = deps;
+				const only: BackupScope | undefined = stack
+					? {
+							name: stack,
+							folders: [`${STACKS_DIR()}/${stack}`],
+							databases: [],
+							docker: new Set([`stack:${stack}`]),
+							settings: includeData
+						}
+					: deps.scope;
+				const settings = only ? only.settings !== false : includeData;
 				let dockerError: string | undefined;
-				const all =
-					includeDocker || stack
-						? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
-								// not skipped in silence: the Docker part counts as failed
-								dockerError = message(e);
-								return [];
-							})
-						: [];
-				if (stack && dockerError !== undefined)
+				const all = (only ? only.docker.size > 0 : includeDocker)
+					? await (deps.docker ?? listDockerSources)(db, stack).catch((e: unknown) => {
+							// not skipped in silence: the Docker part counts as failed
+							dockerError = message(e);
+							return [];
+						})
+					: [];
+				if (only && dockerError !== undefined)
 					throw new Error(`docker could not be read: ${dockerError}`);
-				const docker = stack ? all.filter((s) => s.kind === 'stack' && s.name === stack) : all;
+				const docker = only ? all.filter((s) => only.docker.has(sourceTag(s))) : all;
 				if (stack && docker.length === 0) throw new Error(`stack ${stack} not found`);
 				// travels in the copy of the panel database: a restore has to know what belongs together.
 				// Unread, the last known list stays rather than claiming there is no Docker at all
-				const known = stack ? lastSources(db) : [];
+				const known = only ? lastSources(db) : [];
 				if (dockerError === undefined)
 					setSetting('docker_sources_enc', encryptSecret(JSON.stringify(docker)), db);
 				// a setting that cannot be read is no reason to go without a backup: the last copy stays
-				const unreadSettings = includeData
+				const unreadSettings = settings
 					? await copyServerSettings(db, deps.agent, now()).catch((e: unknown) => [
 							`not copied: ${errMessage(e)}`
 						])
@@ -376,11 +392,11 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 				try {
 					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
 				} finally {
-					// the copy names the one stack; the plan page goes on knowing all the others, a copy
+					// the copy names only this part; the plan page goes on knowing all the others, a copy
 					// that failed included (before: chosen containers looked deleted until the
 					// next whole backup)
-					if (stack) {
-						const others = known.filter((s) => s.kind !== 'stack' || s.name !== stack);
+					if (only) {
+						const others = known.filter((s) => !only.docker.has(sourceTag(s)));
 						setSetting(
 							'docker_sources_enc',
 							encryptSecret(JSON.stringify([...others, ...docker])),
@@ -389,7 +405,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					}
 				}
 				// what cannot be found out is told, and is no reason to go without a backup
-				const missed = stack
+				const missed = only
 					? []
 					: await (deps.gaps ?? readGaps)(db, docker).then(
 							(gaps) => gaps.filter(gapWarns).map((g) => g.name),
@@ -408,7 +424,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					signal,
 					trigger,
 					docker,
-					stack,
+					only,
 					keepAll: deps.keepAll,
 					dockerError,
 					unreadSettings
@@ -429,11 +445,12 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 /** Takes the newest backup of the repository as a restore would: see backup-rehearsal.ts. */
 async function rehearsal(
 	repo: BackupRepo,
-	run: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void }
+	run: { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void },
+	practise = rehearse
 ): Promise<Rehearsal> {
 	const list = await listSnapshots(repo, [], { db: run.db, agent: run.a }, run.signal);
 	try {
-		return await rehearse(repo, list, run);
+		return await practise(repo, list, run);
 	} finally {
 		releaseList(list);
 	}
@@ -451,7 +468,10 @@ export const checkHints = (r: {
 ];
 
 /** Weekly structure check with a rotating read-data subset so every pack is read once in 12 weeks. */
-export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets = {}): Job {
+export function runCheck(
+	trigger: BackupRunRow['trigger'],
+	deps: Deps & Targets & { practise?: typeof rehearse } = {}
+): Job {
 	const { db, a, now } = depsOf(deps);
 	return startJob(
 		'backup.check',
@@ -477,13 +497,16 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 						let undone: string | null = null;
 						const practice = r.errors
 							? null
-							: await rehearsal(repo, { db, a, signal, emit }).catch((e: unknown) => {
-									signal.throwIfAborted();
-									undone = `rehearsal not done: ${message(e)}`;
-									emit(undone);
-									return null;
-								});
+							: await rehearsal(repo, { db, a, signal, emit }, deps.practise).catch(
+									(e: unknown) => {
+										signal.throwIfAborted();
+										undone = `rehearsal not done: ${message(e)}`;
+										emit(undone);
+										return null;
+									}
+								);
 						const bad = practice?.problems ?? [];
+						const untried = practice?.untried ?? [];
 						return {
 							result: { ...r, rehearsal: bad },
 							record: {
@@ -492,12 +515,15 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 										? 'failed'
 										: r.suggestPrune || r.suggestRepairIndex || undone !== null
 											? 'warning'
-											: 'ok',
+											: untried.length
+												? 'partial'
+												: 'ok',
 								log: [
 									`errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
 									...checkHints(r),
 									// before: the record of the check said nothing of it
 									...(undone !== null ? [undone] : []),
+									...untried.map((p) => `rehearsal: ${p}`),
 									...(practice
 										? bad.length
 											? bad.map((p) => `rehearsal: ${p}`)
@@ -508,7 +534,9 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 									? `${r.errors} errors`
 									: bad.length
 										? `rehearsal: ${bad.join('; ')}`
-										: null
+										: untried.length
+											? `rehearsal: ${untried.join('; ')}`
+											: null
 							}
 						};
 					}

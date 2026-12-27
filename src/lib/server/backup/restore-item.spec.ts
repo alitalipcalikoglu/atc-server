@@ -12,6 +12,7 @@ import {
 	ok
 } from './restore-item-testing.js';
 import { describe, expect, it } from 'vitest';
+import { besideNoBackup } from './backup-gate.js';
 import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { deploy, site } from '#lib/server/db/schema.js';
 import { follow, startJob } from '#lib/server/platform/jobs.js';
@@ -108,7 +109,7 @@ describe('the whole server', () => {
 		const backUp =
 			(fails: boolean): typeof runBackup =>
 			(trigger, deps) => {
-				asked.push([trigger, deps?.keepAll, deps?.stack]);
+				asked.push([trigger, deps?.keepAll, deps?.scope?.name, deps?.scope?.databases]);
 				return startJob('backup.run', () =>
 					fails ? Promise.reject(new Error('disk full')) : Promise.resolve({})
 				);
@@ -127,8 +128,65 @@ describe('the whole server', () => {
 		await go(false);
 		expect(getSite('home', db)).toBeDefined();
 		expect(asked).toEqual([
-			['manual', true, undefined],
-			['manual', true, undefined]
+			['manual', true, 'site:home', []],
+			['manual', true, 'site:home', []]
 		]);
+	});
+
+	// regression: the backup was taken before the restore had its turn: a deploy in between was
+	// neither in the backup nor on the server afterwards
+	it('replaces nothing that was changed while it was saved, and lets no backup in between', async () => {
+		const release = '/srv/sites/home/releases/1';
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		saved.insert(site).values(siteRow()).run();
+		saved
+			.insert(deploy)
+			.values(deployRow('site', 'home', release, null))
+			.run();
+		saved.$client.close();
+		db.insert(site).values(siteRow()).run();
+		const order: string[] = [];
+		const deployed = '2027-01-01T00:00:00.000Z';
+		const go = (backUp: typeof runBackup) =>
+			follow(
+				restoreItem(run, { kind: 'site', id: 'home' }, 'admin', {
+					runners: ok,
+					saveFirst: true,
+					backUp
+				}),
+				() => undefined
+			);
+		await expect(
+			go(() =>
+				startJob('backup.run', () => {
+					db.update(site).set({ updatedAt: deployed }).run();
+					return Promise.resolve({});
+				})
+			)
+		).rejects.toThrow(/değişiklik yapıldı/);
+		expect(getSite('home', db)?.updatedAt).toBe(deployed);
+
+		// another backup asks for its turn while this one is taken, from outside of the restore
+		let ask: () => void = () => undefined;
+		const asked = new Promise<void>((r) => (ask = r));
+		const other = asked.then(() =>
+			besideNoBackup(
+				() => undefined,
+				new AbortController().signal,
+				() => Promise.resolve(order.push(`other, site of ${getSite('home', db)?.updatedAt}`))
+			)
+		);
+		await go(() =>
+			startJob('backup.run', async () => {
+				ask();
+				await new Promise((r) => setTimeout(r, 20));
+				order.push('saved');
+				return {};
+			})
+		);
+		await other;
+		expect(order[0]).toBe('saved');
+		expect(order).toHaveLength(2);
+		expect(order[1]).not.toContain(deployed);
 	});
 });

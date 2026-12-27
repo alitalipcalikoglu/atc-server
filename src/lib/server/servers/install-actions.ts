@@ -7,11 +7,10 @@ import { agent } from '#lib/server/agent/client.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
-import { SERVERS_MAX } from '#lib/servers.js';
 import { netHost, remoteLogin, unixName } from '#lib/shared/agent/ops.js';
 import { installServer, sshText } from './install.js';
-import { AREA, nameTaken, withServer } from './server-actions.js';
-import { listServers, setupTokenOf } from './servers.js';
+import { AREA, noPlace, withServer } from './server-actions.js';
+import { setupTokenOf } from './servers.js';
 
 const kind = 'install';
 const form = z
@@ -53,9 +52,8 @@ export async function serverInstallAction(event: RequestEvent): Promise<Outcome>
 		]);
 		return invalid(kind, m.error_form_invalid(), Object.fromEntries(said));
 	}
-	if (listServers().length >= SERVERS_MAX)
-		return invalid(kind, m.servers_error_max({ max: SERVERS_MAX }));
-	if (nameTaken(data.name)) return bad('name', m.servers_error_name_taken());
+	const full = noPlace(kind, data.name);
+	if (full) return full;
 	if (data.login === 'password' && !data.password)
 		return bad('password', m.servers_ssh_password_missing());
 	if (data.login === 'key' && !/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(data.privateKey.trim()))

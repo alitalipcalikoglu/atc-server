@@ -214,7 +214,7 @@ async function keepWhole(
 	const gone = new Set(left);
 	// under a name this server had before they are its own all the same: they used to count as
 	// another server's from the day of the new name, and were never thinned again
-	const own = ownedBy(snapshots, db);
+	const own = ownedBy(db);
 	const mine = snapshots
 		.filter((s) => own(s) && !gone.has(s.id))
 		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));

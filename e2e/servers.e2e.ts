@@ -2,13 +2,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
 import { FAKE_PAIR_TOKEN, FAKE_SETUP_TOKEN } from './fake-remote';
-import { ownTest, project } from './fixtures';
+import { expectNoOverflow, ownTest, project } from './fixtures';
 
 // The panel of another server, as its REST API answers; `key` is what it accepts now.
 async function otherPanel(id: string, needsSetup = false) {
-	const state = { key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0, needsSetup };
+	const state = { id, key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0, needsSetup };
 	const figures = {
-		id,
 		version: '9.9.9',
 		hostname: 'web-2',
 		at: null,
@@ -30,7 +29,7 @@ async function otherPanel(id: string, needsSetup = false) {
 		const body = !known
 			? { error: 'x' }
 			: req.url === '/api/v1/server'
-				? { ...figures, needsSetup: state.needsSetup }
+				? { ...figures, id: state.id, needsSetup: state.needsSetup }
 				: alerts;
 		res.writeHead(known ? 200 : 401, { 'content-type': 'application/json' });
 		res.end(JSON.stringify(body));
@@ -87,6 +86,16 @@ ownTest(
 			await expect(details).toContainText('web-2');
 			await expect(details).toContainText('Yedek alınamadı');
 			await details.getByRole('button', { name: 'Kapat' }).click();
+
+			// regression: another machine behind the address went on as the one that was added
+			const { id } = other.state;
+			other.state.id = `${id}-replaced`;
+			await menu('Şimdi sor');
+			await expect(row).toContainText('Başka bir sunucu');
+			await expectNoOverflow(page);
+			other.state.id = id;
+			await menu('Şimdi sor');
+			await expect(row).toContainText('Yanıt veriyor');
 
 			other.state.key = 'revoked';
 			await menu('Şimdi sor');

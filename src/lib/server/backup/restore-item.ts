@@ -8,7 +8,10 @@ import { log } from '#lib/server/log.js';
 import { withArchive, type Archive } from '#lib/server/backup/archive.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import { dumpDatabase } from '#lib/server/databases/dumps.js';
+import { inAppTurn } from '#lib/server/apps/app-turn.js';
+import { withDatabase } from '#lib/server/databases/holds.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
+import { replacedDatabases, scopeOf, stateOf } from '#lib/server/backup/restore-scope.js';
 import { getRepo } from '#lib/server/backup/backup-repos.js';
 import { agentOf } from '#lib/server/backup/backup-selection.js';
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
@@ -290,19 +293,19 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 	return startJob(
 		RESTORE_ITEM_JOB,
 		async (emit, signal) => {
-			if (deps.saveFirst) await saveCurrent(run, item, deps, emit, signal);
 			return besideNoBackup(emit, signal, () =>
 				withArchive(
 					run,
-					async (archive) => {
-						const listed = snapshotsOnce(run, deps);
-						const result = await place(
-							{ run, archive, actor, deps, emit, signal, listed },
-							item
-						).finally(listed.release);
-						emit('== done');
-						return result;
-					},
+					(archive) =>
+						afterSaving(run, [item], deps, emit, signal, async () => {
+							const listed = snapshotsOnce(run, deps);
+							const result = await place(
+								{ run, archive, actor, deps, emit, signal, listed },
+								item
+							).finally(listed.release);
+							emit('== done');
+							return result;
+						}),
 					deps.agent ?? defaultAgent
 				)
 			);
@@ -312,13 +315,55 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 }
 
 /**
+ * `work` with all of `items` held at once, in the order of the guards (docs/DEVELOPMENT.md): the
+ * mail server, the apps, the databases. Nothing in the panel changes them between their backup and
+ * the end of the restore.
+ */
+function holding<T>(items: readonly Item[], db: Db, work: () => Promise<T>): Promise<T> {
+	const within = (
+		ids: readonly string[],
+		hold: (id: string, then: () => Promise<T>) => Promise<T>,
+		then: () => Promise<T>
+	): Promise<T> =>
+		ids.length === 0 ? then() : hold(ids[0], () => within(ids.slice(1), hold, then));
+	// two restores never run at once, so the order among the apps does not matter
+	const apps = items.filter((i) => i.kind === 'app').map((i) => i.id);
+	const all = () =>
+		within(apps, inAppTurn, () => within(replacedDatabases(items, db), withDatabase, work));
+	return items.some((i) => touchesMail(`place:${i.kind}:${i.id}`)) ? holdMail(all) : all();
+}
+
+/**
+ * The restore itself, after a backup of what it replaces when that is asked for. Both are one piece
+ * of work: no other backup or restore gets in between, what is replaced is held from before the
+ * backup on, and what was changed in the panel while it was taken ends the restore instead of being lost.
+ */
+async function afterSaving<T>(
+	run: BackupRunRow,
+	items: readonly Item[],
+	deps: Deps,
+	emit: (line: string) => void,
+	signal: AbortSignal,
+	work: () => Promise<T>
+): Promise<T> {
+	if (!deps.saveFirst) return work();
+	const db = deps.db ?? getDb();
+	return holding(items, db, async () => {
+		const before = await stateOf(items, db);
+		await saveCurrent(run, items, deps, emit, signal);
+		if ((await stateOf(items, db)) !== before) throw new Error(m.restore_error_changed_meanwhile());
+		return work();
+	});
+}
+
+/**
  * The state a restore replaces, kept where it can be brought back from: a database as a dump on its
- * page, a stack as a backup of its own, everything else in a whole backup. The replaced one used to
- * be deleted with nothing but a sentence in the window about it.
+ * page, everything else as a backup of just that, with what it needs, whatever the plan includes.
+ * The replaced one used to be deleted with nothing but a sentence in the window about it.
  */
 async function saveCurrent(
 	run: BackupRunRow,
-	item: Item | null,
+	items: readonly Item[],
 	deps: Deps,
 	emit: (line: string) => void,
 	signal: AbortSignal
@@ -333,12 +378,11 @@ async function saveCurrent(
 	};
 	emit(`== ${m.restore_saving_first()}`);
 	try {
-		const row = item?.kind === 'database' ? getDatabase(item.id, db) : null;
-		if (item?.kind === 'database') {
+		if (items.length === 1 && items[0].kind === 'database') {
+			const row = getDatabase(items[0].id, db);
 			if (row) await through(dumpDatabase(row, { db, agent: deps.agent, auto: 'load' }));
 			return;
 		}
-		const stack = item?.kind === 'docker' && /^stack:(.+)$/.exec(item.id)?.[1];
 		const repo = run.repoId ? getRepo(run.repoId, db) : null;
 		await through(
 			(deps.backUp ?? runBackup)('manual', {
@@ -347,7 +391,7 @@ async function saveCurrent(
 				keepAll: true,
 				// the disk the opened backup came from answers; else those of the plan
 				...(repo ? { repoIds: [repo.id] } : {}),
-				...(stack ? { stack } : {})
+				scope: await scopeOf(items, { db, a: deps.agent ?? defaultAgent })
 			})
 		);
 	} catch (e) {
@@ -398,31 +442,34 @@ export function restoreAll(
 	return startJob(
 		RESTORE_ITEM_JOB,
 		async (emit, signal) => {
-			if (deps.saveFirst) await saveCurrent(run, null, deps, emit, signal);
 			return besideNoBackup(emit, signal, () =>
 				withArchive(
 					run,
-					async (archive) => {
-						const failed: string[] = [];
-						const list = inOrder(items);
-						const listed = snapshotsOnce(run, deps);
-						for (const [n, item] of list.entries()) {
-							if (signal.aborted) {
-								listed.release();
-								throw new Error(JOB_STOPPED);
-							}
-							emit(`== ${n + 1}/${list.length} ${item.name}`);
-							await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
-								(e: unknown) => {
-									failed.push(`${item.name}: ${errMessage(e)}`);
+					(archive) =>
+						afterSaving(run, items, deps, emit, signal, async () => {
+							const failed: string[] = [];
+							const list = inOrder(items);
+							const listed = snapshotsOnce(run, deps);
+							for (const [n, item] of list.entries()) {
+								if (signal.aborted) {
+									listed.release();
+									throw new Error(JOB_STOPPED);
 								}
+								emit(`== ${n + 1}/${list.length} ${item.name}`);
+								await place({ run, archive, actor, deps, emit, signal, listed }, item).catch(
+									(e: unknown) => {
+										failed.push(`${item.name}: ${errMessage(e)}`);
+									}
+								);
+							}
+							listed.release();
+							emit(
+								m.restore_all_summary({ done: list.length - failed.length, total: list.length })
 							);
-						}
-						listed.release();
-						emit(m.restore_all_summary({ done: list.length - failed.length, total: list.length }));
-						if (failed.length) throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
-						return { ok: true };
-					},
+							if (failed.length)
+								throw new Error(m.restore_all_failed({ list: failed.join(' · ') }));
+							return { ok: true };
+						}),
 					deps.agent ?? defaultAgent
 				)
 			);

@@ -395,6 +395,11 @@ describe('notification rules', () => {
 			{ kind: 'forget', status: 'ok', error: null, bytes: 0, snapshotId: null },
 			deps
 		);
+		// nothing is wrong with the repository, but not everything was tried
+		onBackupFinished(
+			{ kind: 'check', status: 'partial', error: 'too large', bytes: 0, snapshotId: null },
+			deps
+		);
 		const payloads = db
 			.select()
 			.from(notificationOutbox)
@@ -404,7 +409,8 @@ describe('notification rules', () => {
 			['shop dağıtımı başarısız oldu ve geri alındı', 'critical'],
 			['blog dağıtıldı (abcdef1)', 'info'],
 			['Yedek başarısız oldu', 'critical'],
-			['Yedek eksik: bazı parçalar alınamadı', 'warning']
+			['Yedek eksik: bazı parçalar alınamadı', 'warning'],
+			[expect.stringContaining('tamamı denenemedi'), 'info']
 		]);
 	});
 });

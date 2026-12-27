@@ -57,34 +57,24 @@ export function ownIdentity(
 export const ownerTag = (db: Db = getDb()): string => SERVER_TAG_PREFIX + ownIdentity(db).id;
 
 /**
- * Which snapshots of the list are this server's. One without an identity is, when it has a name of
- * this server, is older than its identity and no other server of that name writes here.
+ * Which snapshots are this server's. One without an identity (from before there was one) is, once
+ * the administrator has said so: its name and its age fit another server of the same name that
+ * never wrote an identity just as well, and what is ours is thinned out.
  */
-export function ownedBy(
-	snapshots: readonly Marks[],
-	db: Db = getDb()
-): (snapshot: Marks) => boolean {
+export function ownedBy(db: Db = getDb()): (snapshot: Marks) => boolean {
 	const me = ownIdentity(db);
 	const ids = new Set([me.id, ...me.former]);
 	const names = ownHostnames(db);
 	const claimed = new Set(me.claimed);
-	const shared = new Set<string>();
-	for (const s of snapshots) {
-		const server = serverOf(s.tags);
-		if (server !== null && !ids.has(server)) shared.add(s.hostname);
-	}
-	const since = Date.parse(me.since);
 	return (s) => {
 		const server = serverOf(s.tags);
-		if (server !== null) return ids.has(server);
-		if (!names.has(s.hostname)) return false;
-		return claimed.has(s.hostname) || (!shared.has(s.hostname) && Date.parse(s.time) <= since);
+		return server !== null ? ids.has(server) : names.has(s.hostname) && claimed.has(s.hostname);
 	};
 }
 
 /** The other servers in a list of snapshots, with how many each has; the most first. */
 export function otherServers(snapshots: readonly Marks[], db: Db = getDb()): OtherServer[] {
-	const own = ownedBy(snapshots, db);
+	const own = ownedBy(db);
 	const found = new Map<string, OtherServer>();
 	for (const s of snapshots) {
 		if (own(s)) continue;

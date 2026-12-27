@@ -22,14 +22,14 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<Record<string, unknown>>()),
 	getDb: () => state.db
 }));
-import { addPairKey } from '../../../../scripts/lib/pair-core.mjs';
+import { addPairKey, removePairKey } from '../../../../scripts/lib/pair-core.mjs';
 import { authenticate } from '#lib/server/api/keys.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import { ServerProblem } from './ask.js';
-import { answerWait } from './install.js';
+import { answerWait, askerName } from './install.js';
 import { serverInstallAction, serverSetupKeyAction } from './install-actions.js';
-import { checkServer, listServers, serverViews } from './servers.js';
+import { checkServer, keyOf, listServers, serverViews } from './servers.js';
 
 const HOST_KEY = `ssh-ed25519 ${'A'.repeat(68)}`;
 const TOKEN = 'atc_abcdefghijklmnopqrstuvwxyz0123456789';
@@ -154,6 +154,62 @@ describe('installing the panel on another server', () => {
 		expect(state.ask).toHaveBeenCalledTimes(answerWait.tries);
 	});
 
+	// regression: whatever failed after the pairing left a key on the other server nobody used
+	it('takes the key back when nothing comes of it, and says when it cannot', async () => {
+		const pairedAs = () =>
+			(state.call.mock.calls as [string, { name: string }][])
+				.filter(([op]) => /pair$/.test(op))
+				.map(([op, p]) => [op, p.name]);
+		const both = [
+			['remote.pair', askerName()],
+			['remote.unpair', askerName()]
+		];
+		const plain = { token: TOKEN, url: 'http://203.0.113.7', setupToken: null };
+		const usual = state.call.getMockImplementation()!;
+		state.call.mockImplementation((op: string) =>
+			op === 'remote.pair' ? Promise.resolve(plain) : (usual(op) as unknown)
+		);
+		expect((await install()).error).toContain(plain.url);
+		expect(pairedAs()).toEqual(both);
+
+		state.call.mockClear();
+		state.call.mockImplementation((op: string) =>
+			op === 'remote.unpair'
+				? Promise.reject(new AgentError('unavailable', 'gone away'))
+				: (usual(op) as unknown)
+		);
+		state.ask.mockRejectedValue(new ServerProblem('refused', 'no'));
+		const job = await install();
+		expect(job.status).toBe('failed');
+		expect(pairedAs()).toEqual(both);
+		expect(getJob(job.id)?.lines.join('\n')).toContain(askerName());
+	});
+
+	it('gives the new key to the server that is in the list already: it replaced the old one', async () => {
+		await install();
+		const next = 'atc_nextnextnextnextnextnextnextnextnext0123';
+		const usual = state.call.getMockImplementation()!;
+		state.call.mockImplementation((op: string) =>
+			op === 'remote.pair'
+				? Promise.resolve({ token: next, url: 'https://other.example.com', setupToken: null })
+				: (usual(op) as unknown)
+		);
+		expect((await install({ name: 'Again' })).error).toContain('Web 2');
+		expect(called()).not.toContain('remote.unpair');
+		expect(listServers().map((r) => [r.name, r.url, keyOf(r)])).toEqual([
+			['Web 2', 'https://panel.example.com', next]
+		]);
+	});
+
+	it('names its key so that no other panel has the same name', () => {
+		const first = askerName();
+		expect(first).toMatch(/^[A-Za-z0-9._-]{1,40}$/);
+		expect(askerName()).toBe(first);
+		// another panel on a machine of the same name
+		state.db = testDb();
+		expect(askerName()).not.toBe(first);
+	});
+
 	it('stops before it changes anything without root, and words a refused login', async () => {
 		there.root = 'none';
 		expect((await install({ user: 'deploy' })).error).toContain('deploy');
@@ -191,6 +247,10 @@ describe('atc pair', () => {
 				ok: true,
 				scopes: ['server:read', 'alerts:read']
 			});
+			const other = addPairKey(raw, 'main-2');
+			expect([removePairKey(raw, 'main-1'), removePairKey(raw, 'main-1')]).toEqual([true, false]);
+			expect(authenticate(`Bearer ${second}`, '203.0.113.5', db)).toMatchObject({ status: 401 });
+			expect(authenticate(`Bearer ${other}`, '203.0.113.5', db)).toMatchObject({ ok: true });
 		} finally {
 			raw.close();
 		}

@@ -122,6 +122,29 @@ export function filesSelection(
 	return { paths: [...new Set(paths)], exclude };
 }
 
+/**
+ * The files of a backup of one part: its folders, with the panel's records and keys (a restore
+ * reads them). Of releases only the live ones, as in the backup of everything.
+ */
+export function scopeSelection(
+	folders: readonly string[],
+	repos: readonly BackupRepo[],
+	live: readonly string[]
+): { paths: string[]; exclude: string[] } {
+	return {
+		paths: ['/etc/atc-server', dirname(PANEL_COPY()), ...folders],
+		exclude: [
+			...SENSITIVE_PATHS,
+			...[APPS_DIR, SITES_DIR].flatMap((dir) => [
+				`${dir}/*/releases/*`,
+				...live.filter((l) => l.startsWith(`${dir}/`)).map((l) => `!${l}`),
+				`${dir}/**/node_modules`
+			]),
+			...repoExcludes(repos)
+		]
+	};
+}
+
 /** Where the apps, sites and stacks of the file part may keep SQLite files. */
 export function sqliteRoots(
 	plan: BackupPlan,

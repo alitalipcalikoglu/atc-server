@@ -191,6 +191,7 @@ defineOp('remote.install', async (o, ctx) => {
 	return { ok: true as const };
 });
 
+const PAIR = '/usr/local/sbin/atc pair';
 const paired = z.object({
 	token: z.string(),
 	url: z.string().nullable(),
@@ -201,8 +202,14 @@ defineOp('remote.pair', async (o, ctx) => {
 	const onLine = (line: string): void => {
 		if (line.startsWith(MARK)) answer = paired.parse(JSON.parse(line.slice(MARK.length)));
 	};
-	const command = `${asRoot(o)}/usr/local/sbin/atc pair --json ${quoted([o.name])}`;
+	const command = `${asRoot(o)}${PAIR} --json ${quoted([o.name])}`;
 	await onServer(o, { command, input: '', timeoutMs: 60_000, onLine }, ctx);
 	if (!answer) throw new AgentError('exec_failed', 'the panel there made no key');
 	return answer;
+});
+
+defineOp('remote.unpair', async (o, ctx) => {
+	const command = `${asRoot(o)}${PAIR} --remove ${quoted([o.name])}`;
+	await onServer(o, { command, input: '', timeoutMs: 60_000, onLine: () => undefined }, ctx);
+	return { ok: true as const };
 });

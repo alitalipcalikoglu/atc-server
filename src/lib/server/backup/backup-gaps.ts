@@ -202,12 +202,20 @@ export function findGaps(f: GapFacts): BackupGap[] {
 	);
 }
 
-const mountTable = (): Promise<Mount[]> =>
+export const mountTable = (): Promise<Mount[]> =>
 	readFile('/proc/self/mountinfo', 'utf8').then(parseMounts, (e: NodeJS.ErrnoException) => {
 		// no such table outside Linux
 		if (e.code === 'ENOENT') return [];
 		throw e;
 	});
+
+/** The disks mounted inside these folders: restic takes one only when it is named itself. */
+export const disksInside = (folders: readonly string[], mounts: readonly Mount[]): string[] =>
+	mounts
+		.filter(
+			(x) => !NO_FILES.test(x.type) && folders.some((f) => x.point !== f && inside(x.point, f))
+		)
+		.map((x) => x.point);
 
 /** Folders people keep things in: those of `parents` and `/root`, when they are not empty. */
 async function filledFolders(mounts: readonly Mount[]): Promise<string[]> {

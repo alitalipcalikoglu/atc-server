@@ -17,7 +17,7 @@ import {
 	startUpdate,
 	switchRelease
 } from '#lib/server/panel/updates.js';
-import { afterRunningWork, runningWork } from '#lib/server/panel/update-wait.js';
+import { afterRunningWork, beginUpdate, runningWork } from '#lib/server/panel/update-wait.js';
 import { renewPm2 } from '#lib/server/apps/pm2-renew.js';
 import { checkErrorText } from '#lib/update-labels.js';
 import { REPO_RE, SOURCE_FLAGS } from '#lib/updates.js';
@@ -42,7 +42,7 @@ async function startOrWait(
 	start: () => Promise<{ id: string }>
 ): Promise<Record<string, unknown>> {
 	if (waits && runningWork().length > 0) return { jobId: afterRunningWork(start).id, version };
-	return { updateId: (await start()).id, version };
+	return { updateId: (await beginUpdate(start)).id, version };
 }
 const flagForm = z.object({ flag: z.enum(SOURCE_FLAGS), value: bool }).strict();
 const sourceForm = () =>

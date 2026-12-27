@@ -7,6 +7,7 @@ import { exportRows, objectId, rowsQuery } from '#lib/server/databases/data-view
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { contentDisposition } from '#lib/server/host/files.js';
 import { auditRead } from '#lib/server/platform/action-kit.js';
+import { isBusy } from '#lib/server/platform/busy.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import type { RequestHandler } from './$types';
 
@@ -19,7 +20,10 @@ export const GET: RequestHandler = async (event) => {
 	if (!row || !object.success || !format.success) error(404, { message: 'not found' });
 	auditRead(event, 'databases.dataExport', `${row.id}: ${object.data}`);
 	const { body, size } = await exportRows(row, object.data, rowsQuery(params), format.data).catch(
-		(e: unknown) => error(400, { message: errText(e) })
+		(e: unknown) => {
+			if (isBusy(e)) throw e;
+			error(400, { message: errText(e) });
+		}
 	);
 	const name = `${object.data.replace(/["/\\]/g, '')}.${format.data === 'csv' ? 'csv' : 'jsonl'}`;
 	return new Response(body, {

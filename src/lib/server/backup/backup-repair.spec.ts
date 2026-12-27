@@ -121,4 +121,31 @@ describe('check and repair', () => {
 		expect(check?.status).toBe('warning');
 		expect(check?.log).toContain('rehearsal not done: repository away');
 	});
+
+	// regression: a rehearsal that left something out closed the check as a success
+	it('does not call a check a success whose rehearsal left something out', async () => {
+		const agent: AgentLike = {
+			call: (op, params, options) =>
+				op === 'restic.check'
+					? Promise.resolve({
+							ok: true,
+							errors: 0,
+							suggestPrune: false,
+							suggestRepairIndex: false
+						} as never)
+					: fakeAgent([]).call(op, params, options)
+		};
+		const { repo: saved } = await connectRepo(repo, '', { db, agent });
+		const untried = ['the dump of shop was not loaded: only 1 GB are free'];
+		const practise = () =>
+			Promise.resolve({ filesId: 'f', problems: [], untried, checked: ['panel database'] });
+		await done(runCheck('manual', { db, agent, repoIds: [saved.id], practise }));
+		const check = lastRun('check', db);
+		expect(check?.status).toBe('partial');
+		expect(check?.error).toContain(untried[0]);
+		expect(check?.log).toContain(untried[0]);
+		untried.length = 0;
+		await done(runCheck('manual', { db, agent, repoIds: [saved.id], practise }));
+		expect(lastRun('check', db)?.status).toBe('ok');
+	});
 });

@@ -37,6 +37,8 @@ export function handleRemote(
 				url: `http://127.0.0.1:${str(p.port)}`,
 				setupToken: FAKE_SETUP_TOKEN
 			};
+		case 'remote.unpair':
+			return { ok: true };
 		default:
 			return null;
 	}

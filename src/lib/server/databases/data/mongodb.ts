@@ -15,7 +15,7 @@ import { engineOf } from '#lib/server/databases/engines/index.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { READ_MS, runClient } from './run.js';
-import { DataError, type DataSource, type Job } from './types.js';
+import { changedMeanwhile, DataError, type DataSource, type Job } from './types.js';
 
 /** The one field of a document's window. */
 const DOCUMENT = 'document';
@@ -100,9 +100,21 @@ try {
 		const change = {};
 		if (Object.keys(set).length) change.$set = set;
 		if (Object.keys(gone).length) change.$unset = gone;
-		const odd = [...Object.keys(set), ...Object.keys(gone)].some((k) => k === '' || k.includes('.') || k.startsWith('$'));
-		if (odd) say({ n: c.replaceOne({ _id: read(q.key) }, now).matchedCount });
-		else say({ n: Object.keys(change).length ? c.updateOne({ _id: read(q.key) }, change).matchedCount : 0 });
+		const names = [...Object.keys(set), ...Object.keys(gone)];
+		const _id = read(q.key);
+		// every field that changes still holds what the person was shown, looked at in the same step
+		const field = (k) => ({ $getField: { field: { $literal: k }, input: '$$ROOT' } });
+		const same = names.map((k) => k in was
+			? { $eq: [field(k), { $literal: was[k] }] }
+			: { $eq: [{ $type: field(k) }, 'missing'] });
+		const odd = names.some((k) => k === '' || k.includes('.') || k.startsWith('$'));
+		// $set reads a dot as a path: such a name is written by an expression, and the rest of the
+		// document stays what it is now
+		const written = () => [{ $replaceWith: names.reduce((input, k) => ({
+			$setField: { field: { $literal: k }, input, value: k in gone ? '$$REMOVE' : { $literal: set[k] } }
+		}), '$$ROOT') }];
+		const n = names.length ? c.updateOne({ _id, $expr: { $and: same } }, odd ? written() : change).matchedCount : 0;
+		say({ n, there: n > 0 || c.countDocuments({ _id }) > 0, changes: names.length });
 	} else if (q.op === 'query') {
 		const command = read(q.text);
 		const name = Object.keys(command)[0];
@@ -221,8 +233,15 @@ export function mongoData(row: DatabaseRow, a?: AgentLike): DataSource {
 			return [{ name: DOCUMENT, type: 'json', value: found.text, nullable: false, editable: true }];
 		},
 		insert: (object, values) => one({ op: 'insert', object, text: typed(values) }),
-		update: (object, key, values, was) =>
-			one({ op: 'update', object, key, text: typed(values), was: typed(was) }),
+		async update(object, key, values, was) {
+			const { n, there, changes } = await ask<{ n: number; there: boolean; changes: number }>(
+				{ op: 'update', object, key, text: typed(values), was: typed(was) },
+				true
+			);
+			if (n) return;
+			if (!there) throw new DataError(m.db_data_row_gone());
+			throw changes ? changedMeanwhile() : new DataError(m.db_data_nothing_changed());
+		},
 		remove: (object, key) => one({ op: 'remove', object, key }),
 		async query(_object, text, write) {
 			const from = performance.now();

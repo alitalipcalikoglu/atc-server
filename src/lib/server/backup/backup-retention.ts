@@ -11,7 +11,7 @@ import {
 	PARTIAL_TAG,
 	SERVER_TAG_PREFIX,
 	STACK_TAG_PREFIX,
-	stackTag
+	scopeTag
 } from '#lib/backups.js';
 
 /** ISO 8601 week, as restic's `time.ISOWeek`: the year and week of the Thursday of that week. */
@@ -113,7 +113,7 @@ export const seriesOf = (tags: readonly string[], paths: readonly string[] = [])
 	const marks = tags.filter((t) => t !== LISTED_TAG && !t.startsWith(SERVER_TAG_PREFIX));
 	if (marks.includes(PARTIAL_TAG) && !marks.some((t) => t.startsWith(STACK_TAG_PREFIX))) {
 		const folder = paths.map((p) => /\/stacks\/([^/]+)$/.exec(p)?.[1]).find(Boolean);
-		if (folder) marks.push(stackTag(folder));
+		if (folder) marks.push(scopeTag(folder));
 	}
 	return marks.sort().join(',');
 };

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createDb } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+import { SERVERS_MAX } from '#lib/servers.js';
 import { openEvents } from './servers-testing.js';
 
 const state = vi.hoisted(() => ({
@@ -23,10 +24,12 @@ import { alertsOut, figuresOut, ownAlerts, ownFigures } from './figures.js';
 import { originOf, serverRemoveAction, serverSaveAction } from './server-actions.js';
 import {
 	addServer,
+	changeServer,
 	checkServer,
 	getServer,
 	listServers,
 	serverViews,
+	setupTokenOf,
 	watchServers
 } from './servers.js';
 
@@ -167,6 +170,31 @@ describe('watching', () => {
 		expect(getServer(row.id)?.state).toBe('up');
 	});
 
+	// regression: the figures of a rebuilt server, or of another one behind the address, were taken
+	// for those of the server in the list
+	it('tells when another machine answers, keeps the old figures, and takes it back', async () => {
+		const row = addServer(
+			{ name: 'Web 2', url: 'https://web2.example.com', key: KEY, setupToken: 'secret' },
+			{ ...answer, figures: { ...figures, needsSetup: true } }
+		);
+		const other = { ...answer, figures: { ...figures, id: 'other', cores: 64, needsSetup: true } };
+		await watchServers({ ask: () => Promise.resolve(other) });
+		expect((await serverViews())[1]).toMatchObject({
+			state: 'changed',
+			figures: { cores: 2 },
+			firstAccount: false,
+			lastError: expect.stringContaining('web-2') as string
+		});
+		expect(setupTokenOf(getServer(row.id)!)).toBeNull();
+		expect(openEvents(state.db!)).toHaveLength(1);
+		await watchServers({
+			ask: () => Promise.resolve({ ...answer, figures: { ...figures, needsSetup: true } })
+		});
+		expect(getServer(row.id)?.state).toBe('up');
+		expect(setupTokenOf(getServer(row.id)!)).toBe('secret');
+		expect(openEvents(state.db!)).toEqual([]);
+	});
+
 	it('closes the alert of a server that is taken off the list', async () => {
 		const row = add();
 		await watchServers({ ask: refused });
@@ -207,6 +235,53 @@ describe('adding and changing', () => {
 			expect(await save({ id: row.id, name: 'C', url, insecure: '1' })).toMatchObject({ ok: true });
 		});
 		expect(listServers()).toMatchObject([{ name: 'C' }]);
+	});
+
+	// regression: the key of the first account of one server was offered for the next one
+	it('keeps nothing of the former server when it becomes another one', () => {
+		const fresh = { ...answer, figures: { ...figures, needsSetup: true } };
+		const row = addServer({ name: 'A', url: 'https://a.test', key: KEY, setupToken: 's' }, fresh);
+		changeServer(row, { name: 'B', url: 'https://b.test', key: KEY }, fresh);
+		expect(setupTokenOf(getServer(row.id)!)).toBe('s');
+		const next = { ...fresh, figures: { ...fresh.figures, id: 'next' } };
+		changeServer(row, { name: 'B', url: 'https://b.test', key: KEY }, next);
+		expect(getServer(row.id)).toMatchObject({ machine: 'next', setupSecret: null, state: 'up' });
+	});
+
+	it('asks for a key again when another machine answers at the same address', async () => {
+		await withPanel(panel, async (url) => {
+			const row = addServer(
+				{ name: 'A', url, key: KEY },
+				{ ...answer, figures: { ...figures, id: 'former' } }
+			);
+			const fields = { id: row.id, name: 'A', url, insecure: '1' };
+			expect(await save(fields)).toMatchObject({
+				fieldErrors: { key: expect.stringMatching(/başka bir sunucu/) as string }
+			});
+			expect(getServer(row.id)?.machine).toBe('former');
+			expect(await save({ ...fields, key: KEY })).toMatchObject({ ok: true });
+			expect(getServer(row.id)?.machine).toBe(figures.id);
+		});
+	});
+
+	// regression: the limit and the identity were looked at before the question went out, so two forms
+	// sent together both passed
+	it('takes one of two forms sent together, and no server past the limit', async () => {
+		await withPanel(panel, async (url) => {
+			const both = await Promise.all(
+				['A', 'B'].map((name) => save({ name, url, key: KEY, insecure: '1' }))
+			);
+			expect(both.map((o) => o.ok).sort()).toEqual([false, true]);
+		});
+		expect(listServers()).toHaveLength(1);
+		const one = (i: number) =>
+			addServer(
+				{ name: `S${i}`, url: 'https://s.test', key: KEY },
+				{ ...answer, figures: { ...figures, id: `m${i}` } }
+			);
+		for (let i = 1; i < SERVERS_MAX; i++) one(i);
+		expect(() => one(SERVERS_MAX)).toThrow(String(SERVERS_MAX));
+		expect(listServers()).toHaveLength(SERVERS_MAX);
 	});
 
 	it('refuses its own address and saves nothing that does not answer', async () => {

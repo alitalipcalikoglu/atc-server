@@ -144,7 +144,7 @@ export async function takeSource(
 	{ stopped = false, ranAgain = false }: { stopped?: boolean; ranAgain?: boolean } = {}
 ): Promise<void> {
 	const { a, emit } = run;
-	const partial = run.stack ? [PARTIAL_TAG] : [];
+	const partial = run.only ? [PARTIAL_TAG] : [];
 	const tag = sourceTag(source);
 	const dumped = new Set<string>();
 	const undumped = new Set<string>();

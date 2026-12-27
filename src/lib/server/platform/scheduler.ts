@@ -7,6 +7,7 @@
 // on the next start; a task that is safe to repeat runs again at once, any other is reported.
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
+import { closedToNewWork } from '#lib/server/platform/new-work.js';
 import {
 	cronMatches,
 	minuteKey,
@@ -254,6 +255,8 @@ export function startScheduler(
 	const next = (): void => {
 		timer = setTimeout(
 			() => {
+				// what falls due while the panel updates is caught up after its restart
+				if (closedToNewWork()) return next();
 				const now = new Date();
 				try {
 					tick(now, lastTick);

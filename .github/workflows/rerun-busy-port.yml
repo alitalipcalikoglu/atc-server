@@ -1,0 +1,26 @@
+# Runs the failed jobs of a ci run again when the only reason was GitHub's own program on port 443 of
+# the machine they got (scripts/rerun-busy-port.mjs); any other failure stays as it is.
+name: Rerun after a busy port
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+jobs:
+  rerun:
+    # the first attempt only: this job itself waits for the ones it starts
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # of the default branch, never of the run
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: node scripts/rerun-busy-port.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

@@ -9,6 +9,7 @@ import { audit } from '#lib/server/platform/audit.js';
 import { JobConflictError, type Job } from '#lib/server/platform/jobs.js';
 import { failureReason, type FailureReason } from '#lib/server/platform/failure.js';
 import { log } from '#lib/server/log.js';
+import { needOpen } from '#lib/server/platform/new-work.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type Outcome =
@@ -67,6 +68,8 @@ export async function guarded(
 	const actor = signedIn(event).username;
 	const of = () => (typeof target === 'string' ? target : target());
 	try {
+		// an update is stopped, forgotten or looked at while it runs
+		if (area !== 'update') needOpen();
 		const extra = (await work()) ?? {};
 		audit(actor, `${area}.${kind}`, of(), detail, event.getClientAddress());
 		return { kind, ok: true, ...extra };

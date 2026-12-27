@@ -94,6 +94,10 @@ export function runKindLabel(kind: string, names: DbNames): string {
 			return m.backup_kind_backup();
 		case 'backupStack':
 			return m.backup_kind_backup_stack({ name: k.name });
+		case 'backupBefore':
+			return k.name === 'all'
+				? m.backup_kind_before_all()
+				: m.backup_kind_before({ name: names[k.name] ?? k.name });
 		case 'files':
 			return m.backup_kind_files();
 		case 'db':
@@ -118,8 +122,12 @@ export function tagLabel(tag: string, names: DbNames): string {
 	if (tag === 'inconsistent') return m.backup_tag_inconsistent();
 	if (tag === 'warm') return m.backup_tag_warm();
 	if (tag === 'partial') return m.backup_tag_one_stack();
-	if (tag.startsWith(STACK_TAG_PREFIX))
-		return m.backup_kind_docker({ name: tag.slice(STACK_TAG_PREFIX.length) });
+	if (tag.startsWith(STACK_TAG_PREFIX)) {
+		const name = tag.slice(STACK_TAG_PREFIX.length);
+		return name.includes(':')
+			? runKindLabel(`backup:before:${name}`, names)
+			: m.backup_kind_docker({ name });
+	}
 	if (tag.startsWith('db:')) return m.backup_kind_db({ name: names[tag.slice(3)] ?? tag.slice(3) });
 	const docker = runKind(tag);
 	if (docker.kind === 'docker') return m.backup_kind_docker({ name: docker.name });

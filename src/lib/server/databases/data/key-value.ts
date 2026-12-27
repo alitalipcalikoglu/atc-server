@@ -7,7 +7,7 @@ import { cliOf, type KeyValueEngine } from '#lib/server/databases/engines/key-va
 import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { runClient } from './run.js';
-import { DataError, type DataSource } from './types.js';
+import { changedMeanwhile, DataError, type DataSource } from './types.js';
 
 type Reply = string | number | boolean | null | Reply[] | { [key: string]: Reply };
 
@@ -71,6 +71,22 @@ if t == 'set' then return {t, ttl, redis.call('SCARD', k), redis.call('SSCAN', k
 if t == 'zset' then return {t, ttl, redis.call('ZCARD', k), redis.call('ZRANGE', k, 0, n - 1, 'WITHSCORES')} end
 if t == 'stream' then return {t, ttl, redis.call('XLEN', k), redis.call('XRANGE', k, '-', '+', 'COUNT', 100)} end
 return {t, ttl, 0, false}`;
+/**
+ * Value and lifetime in one step, with a look at what is there first: `text` or `-`, what it was, what
+ * it becomes, and the lifetime (`keep`, `none` or seconds). SET ends another kind of value without
+ * asking, and two commands could leave one of them done.
+ */
+const CHANGE = `local k, ttl = KEYS[1], ARGV[4]
+local t = redis.call('TYPE', k).ok
+if t == 'none' then return 'gone' end
+if ARGV[1] == 'text' then
+ if t ~= 'string' or redis.call('GET', k) ~= ARGV[2] then return 'changed' end
+ if ttl == 'keep' then redis.call('SET', k, ARGV[3], 'KEEPTTL')
+ elseif ttl == 'none' then redis.call('SET', k, ARGV[3])
+ else redis.call('SET', k, ARGV[3], 'EX', ttl) end
+elseif ttl == 'none' then redis.call('PERSIST', k)
+else redis.call('EXPIRE', k, ttl) end
+return 'ok'`;
 
 /**
  * The client escapes a text and then writes it as JSON, but leaves a quote in it as `\\"`, which
@@ -217,18 +233,20 @@ export function keyValueData(row: DatabaseRow, a?: AgentLike): DataSource {
 			);
 			if (r === null) throw new DataError(m.db_data_key_exists());
 		},
-		async update(object, key, values) {
+		async update(object, key, values, was) {
 			const name = keyArgument(key);
-			const lines: string[] = [];
-			if (typeof values.value === 'string')
-				lines.push(`SET ${name} ${argument(values.value)} XX KEEPTTL`);
-			if ('ttl' in values) {
-				const ttl = seconds(values.ttl);
-				lines.push(ttl ? `EXPIRE ${name} ${ttl}` : `PERSIST ${name}`);
-			}
-			if (!lines.length) throw new DataError(m.db_data_nothing_changed());
-			const replies = await ask(object, lines, true);
-			if (replies.some((r) => r === null || r === 0)) throw new DataError(m.db_data_row_gone());
+			const text = typeof values.value === 'string' ? values.value : null;
+			const ttl = 'ttl' in values ? String(seconds(values.ttl) ?? 'none') : 'keep';
+			if (text === null && ttl === 'keep') throw new DataError(m.db_data_nothing_changed());
+			if (text !== null && typeof was.value !== 'string') throw changedMeanwhile();
+			const args = [text === null ? '-' : 'text', was.value ?? '', text ?? '', ttl];
+			const [said] = await ask(
+				object,
+				[`EVAL ${argument(CHANGE)} 1 ${name} ${args.map(argument).join(' ')}`],
+				true
+			);
+			if (said === 'gone') throw new DataError(m.db_data_row_gone());
+			if (said !== 'ok') throw changedMeanwhile();
 		},
 		async remove(object, key) {
 			const [n] = await ask(object, [`DEL ${keyArgument(key)}`], true);

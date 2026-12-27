@@ -20,9 +20,14 @@ describe('whose a snapshot is', () => {
 		ownIdentity(db, new Date(day(10)));
 	});
 
-	it('goes by the identity, and for older ones by the name', () => {
+	// regression: one without an identity counted as this server's by its name and its age, and
+	// retention let go of the backups of a second server of that name
+	it("goes by the identity; one without is nobody's until the administrator says so", () => {
 		const list = [snap(1), snap(12, ownerTag(db))];
-		expect(list.map(ownedBy(list, db))).toEqual([true, true]);
+		expect(list.map(ownedBy(db))).toEqual([false, true]);
+		expect(otherServers(list, db)).toEqual([{ host: hostname(), server: null, count: 1 }]);
+		adoptServer(hostname(), null, db);
+		expect(list.map(ownedBy(db))).toEqual([true, true]);
 		expect(otherServers(list, db)).toEqual([]);
 	});
 
@@ -30,18 +35,15 @@ describe('whose a snapshot is', () => {
 	it('takes nothing of another server of the same name for its own', () => {
 		const list = [snap(1), snap(12, ownerTag(db)), snap(13, OTHER)];
 		// the one without an identity can be either's: neither lets go of it
-		expect(list.map(ownedBy(list, db))).toEqual([false, true, false]);
-		// one without an identity that came later was not made by this server
-		const late = [snap(12)];
-		expect(late.map(ownedBy(late, db))).toEqual([false]);
+		expect(list.map(ownedBy(db))).toEqual([false, true, false]);
 	});
 
 	it('takes over what the administrator says is its own', () => {
 		const list = [snap(1), snap(12, ownerTag(db)), snap(13, OTHER)];
 		adoptServer(hostname(), null, db);
-		expect(list.map(ownedBy(list, db))).toEqual([true, true, false]);
+		expect(list.map(ownedBy(db))).toEqual([true, true, false]);
 		adoptServer(hostname(), OTHER.slice(7), db);
-		expect(list.map(ownedBy(list, db))).toEqual([true, true, true]);
+		expect(list.map(ownedBy(db))).toEqual([true, true, true]);
 	});
 
 	it('is another one on another machine', () => {

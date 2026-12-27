@@ -49,6 +49,12 @@ const plain = (quoted: string): string | null =>
 	quoted === 'null' ? null : quoted.slice(1, -1).replaceAll("''", "'");
 const VALUE = String.raw`null|'(?:[^']|'')*'`;
 
+/** Whether a row still holds what the statement says it was shown with. */
+const unchanged = (row: Row, sql: string): boolean =>
+	[
+		...sql.matchAll(new RegExp(`"(\\w+)"::text(?: is (null)|\\) collate "C" = (${VALUE}))`, 'g'))
+	].every(([, name, none, was]) => row[COLUMNS.indexOf(name)] === (none ? null : plain(was)));
+
 /** The rows a `where` of the panel leaves. */
 function filtered(rows: Row[], sql: string): Row[] {
 	const at = (name: string) => COLUMNS.indexOf(name);
@@ -71,6 +77,8 @@ function answer(rows: Row[], sql: string): { head: string[]; rows: Row[] } | str
 	if (sql.includes('pg_get_indexdef')) return { head: ['a', 'b', 'c'], rows: INDEXES };
 	const found = filtered(rows, sql);
 	if (sql.startsWith('select count(*)')) return { head: ['n'], rows: [[String(found.length)]] };
+	if (sql.startsWith('select case when '))
+		return { head: ['same'], rows: found.map((r) => [unchanged(r, sql) ? '1' : '0']) };
 	const change = /^(insert|update|delete)\b/.exec(sql)?.[1];
 	if (change === 'insert') {
 		const [, names, values] = /\(([^)]*)\) values \((.*)\)/s.exec(sql) ?? ['', '', ''];
@@ -87,9 +95,10 @@ function answer(rows: Row[], sql: string): { head: string[]; rows: Row[] } | str
 	}
 	if (change === 'update') {
 		const set = sql.slice(0, sql.lastIndexOf(' where '));
+		const hit = found.filter((r) => unchanged(r, sql));
 		for (const [, name, value] of set.matchAll(new RegExp(`"(\\w+)" = (${VALUE})`, 'g')))
-			for (const r of found) r[COLUMNS.indexOf(name)] = plain(value);
-		return `UPDATE ${found.length}`;
+			for (const r of hit) r[COLUMNS.indexOf(name)] = plain(value);
+		return `UPDATE ${hit.length}`;
 	}
 	if (!/^select/i.test(sql)) return 'CREATE TABLE';
 	const order = /order by "(\w+)"( desc)?/.exec(sql);

@@ -160,5 +160,15 @@ describe.skipIf(!ready)('another server over SSH', () => {
 			url: null,
 			setupToken: 's'
 		});
+		writeFileSync(
+			join(dir, 'atc'),
+			'#!/bin/bash\n[ "$*" = "pair --remove main" ] && [ "$(id -u)" = 0 ] && touch /tmp/unpaired\n'
+		);
+		docker('cp', join(dir, 'atc'), `${name}:/usr/local/sbin/atc`);
+		await run('remote.unpair', { ...login({ user: 'free' }), name: 'main' });
+		docker('exec', name, 'test', '-e', '/tmp/unpaired');
+		await expect(
+			run('remote.unpair', { ...login({ user: 'free' }), name: 'other' })
+		).rejects.toMatchObject({ code: 'exec_failed' });
 	});
 });

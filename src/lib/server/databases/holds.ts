@@ -25,6 +25,9 @@ export class DatabaseBusyError extends Error {
 const holds = new Map<string, { alone: boolean; shared: number }>();
 const insideDatabase = new AsyncLocalStorage<ReadonlySet<string>>();
 
+/** Whether any database is held: by a job, or by what is none (an export, a stop). */
+export const databasesHeld = (): boolean => holds.size > 0;
+
 /** Holds the database until the returned release is called; throws DatabaseBusyError otherwise. */
 export function claimDatabase(id: string, mode: DatabaseHold): () => void {
 	const held = holds.get(id);

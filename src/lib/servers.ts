@@ -6,8 +6,8 @@ export const SERVERS_MAX = 50;
 /** Unanswered tries in a row, a minute apart, after which a server counts as down. */
 export const SERVER_DOWN_AFTER = 3;
 
-/** `refused`: it answers, but not to our key. */
-export type ServerState = 'unknown' | 'up' | 'down' | 'refused';
+/** `refused`: it answers, but not to our key. `changed`: another machine answers at its address. */
+export type ServerState = 'unknown' | 'up' | 'down' | 'refused' | 'changed';
 
 /** What a server says of itself; the same figures for this one and for the others. */
 export type ServerFigures = {

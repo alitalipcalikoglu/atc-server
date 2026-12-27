@@ -97,6 +97,7 @@ export function postgresData(row: DatabaseRow, a?: AgentLike): DataSource {
 		table,
 		value: text,
 		whole: (c) => `${quoted(c.name)}::text`,
+		same: (e, value) => `(${e}) collate "C" = ${text(value)}`,
 		first: (e, chars) => `left(${e}, ${chars})`,
 		contains: (e, value) => `strpos(lower(${e}), lower(${text(value)})) > 0`,
 		insertEmpty: (t) => `insert into ${t} default values`,

@@ -34,6 +34,7 @@ import {
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('a backup', () => {
@@ -712,6 +713,60 @@ describe('a backup', () => {
 		expect(files.exclude).toEqual(expect.arrayContaining([...SENSITIVE_PATHS]));
 		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
 		expect([gone.status, gone.error]).toEqual(['failed', 'stack gone not found']);
+	});
+
+	// regression: the backup before a restore was one of the plan: a site the plan leaves out was
+	// replaced without a copy of it anywhere
+	it('takes what a restore replaces, whatever the plan leaves out', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls);
+		await connectRepo(repo, '', { db, agent });
+		setPlan(
+			{
+				...getPlan(db),
+				includeSites: false,
+				includeApps: false,
+				includeDatabases: false,
+				includeDocker: false,
+				includeData: false,
+				exclude: ['/srv/sites/home', '*.html']
+			},
+			db
+		);
+		addDatabase(db);
+		const source = (name: string) => ({
+			kind: 'container' as const,
+			name,
+			volumes: [{ name, path: `/v/${name}` }],
+			databases: []
+		});
+		await done(
+			runBackup('manual', {
+				db,
+				agent,
+				copyPanel: () => Promise.resolve('/var/lib/atc-test/backup/panel.db'),
+				docker: () => Promise.resolve([source('cache'), source('other')]),
+				scope: {
+					name: 'restore:all',
+					folders: ['/srv/sites/home'],
+					databases: listDatabases(db),
+					docker: new Set(['container:cache', 'stack:gone']),
+					settings: false
+				}
+			})
+		);
+		const taken = calls
+			.filter((c) => c.op === 'restic.backup')
+			.map((c) => c.params as { tags: string[]; paths: string[]; exclude: string[] });
+		expect(taken[0].paths).toContain('/srv/sites/home');
+		expect(taken[0].exclude).not.toContain('*.html');
+		expect(taken[0].tags).toEqual(expect.arrayContaining(['partial', 'only:restore:all']));
+		expect(taken.slice(1).map((t) => t.tags[0] + (t.paths[0] ?? ''))).toEqual([
+			'db',
+			'docker/v/cache',
+			'manifest'
+		]);
+		expect(listRuns(10, db).some((r) => r.kind === 'backup:before:restore:all')).toBe(true);
 	});
 
 	it('takes the live release along, without its modules', () => {

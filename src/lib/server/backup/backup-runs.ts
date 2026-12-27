@@ -16,6 +16,7 @@ import { partsOfSet, filesOfSetParts } from '#lib/server/backup/backup-sets.js';
 import { type BackupRepo, listRepos } from '#lib/server/backup/backup-repos.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { copyAside } from '#lib/server/db/care.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type BackupGap, type RunError, PARTIAL_TAG } from '#lib/backups.js';
 
 // ---- runs --------------------------------------------------------------------------------------
@@ -294,8 +295,8 @@ export type Run = {
 	docker: DockerSource[];
 	/** Nothing is let go of after it: a restore out of an older backup follows. */
 	keepAll?: boolean;
-	/** A backup of one stack only (before a store update); else everything the plan says. */
-	stack?: string;
+	/** Only this, whatever the plan includes; else everything the plan says. */
+	only?: BackupScope;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
 	dockerError?: string;
 	/** What belongs to saved things and is in no backup, one line each (backup-gaps.ts). */
@@ -338,8 +339,26 @@ export function backupOutcome(parts: readonly BackupPart[]): BackupOutcome {
 	if (failed === 0) return parts.some((p) => p.status === 'warning') ? 'warning' : 'ok';
 	return failed === parts.length ? 'failed' : 'partial';
 }
-/** The run kind of a backup as a whole: `backup`, or `backup:stack:<name>` for one stack. */
-export const backupKind = (stack?: string): string => (stack ? `backup:stack:${stack}` : 'backup');
+/**
+ * A backup of a part of the server, with the panel's records: one stack before its update, or what
+ * a restore is about to replace.
+ */
+export type BackupScope = {
+	/** The stack's name, or `<kind>:<id>` of what is restored (no stack has a colon in its name). */
+	name: string;
+	folders: readonly string[];
+	databases: readonly DatabaseRow[];
+	/** Tags of Docker's sources (`stack:<name>`, `container:<name>`). */
+	docker: ReadonlySet<string>;
+	/** The settings of the server as well; `needed`: without all of them the backup has failed. */
+	settings: boolean | 'needed';
+};
+/**
+ * The run kind of a backup as a whole: `backup`, `backup:stack:<name>` for one stack, or
+ * `backup:before:<kind>:<id>` for what a restore replaces.
+ */
+export const backupKind = (scope?: string): string =>
+	scope ? `backup:${scope.includes(':') ? 'before' : 'stack'}:${scope}` : 'backup';
 /** First start and last end of the parts: the backup is not one moment but this window. */
 export function partsWindow(
 	parts: readonly Pick<BackupPart, 'startedAt' | 'finishedAt'>[]

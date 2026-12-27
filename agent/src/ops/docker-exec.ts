@@ -84,7 +84,7 @@ export async function savedWhole(
 }
 
 defineOp('docker.exec', async (params, ctx) => {
-	const { id, cmd, env, stdoutFile, stdinFile, stdin, raw, gunzip, timeoutMs } = params;
+	const { id, cmd, env, stdoutFile, stdoutMax, stdinFile, stdin, raw, gunzip, timeoutMs } = params;
 	const layers =
 		stdinFile && gunzip
 			? await gzipLayers(
@@ -162,7 +162,12 @@ defineOp('docker.exec', async (params, ctx) => {
 		let written: Promise<void> = Promise.resolve();
 		if (stdoutFile) {
 			const out = createWriteStream(stdoutFile, { mode: 0o600 });
-			stdout.on('data', (c: Buffer) => (bytes += c.length));
+			stdout.on('data', (c: Buffer) => {
+				bytes += c.length;
+				if (stdoutMax === undefined || bytes <= stdoutMax || ending) return;
+				end(new AgentError('exec_failed', `more than ${stdoutMax} bytes`, { full: true }));
+				stdout.destroy();
+			});
 			// A dump counted as taken when the command had ended, with its last pieces still on
 			// their way to the disk: one that failed there (a full or broken disk) left a dump cut
 			// short that was trusted, and one that failed earlier left the command waiting in its

@@ -12,6 +12,7 @@ import { busyError, handleBusy } from '#lib/server/platform/busy.js';
 import { reportFailure } from '#lib/server/platform/request-error.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/panel/theme.js';
 import { requestWindow } from '#lib/server/platform/self-stats.js';
+import { handleChanges } from '#lib/server/platform/new-work.js';
 import { handleAuth } from '#lib/server/auth/handle-auth.js';
 import { answerSiteAuth } from '#lib/server/sites/site-password.js';
 import { SITE_AUTH_PATH } from '../server/site-rule.mjs';
@@ -105,7 +106,8 @@ export const handle: Handle = sequence(
 	handleBusy,
 	handleParaglide,
 	handleThemeAndHeaders,
-	handleAuth
+	handleAuth,
+	handleChanges
 );
 
 /** A page read the browser gave up on fails on purpose: nothing to log. Other crashes are logged. */

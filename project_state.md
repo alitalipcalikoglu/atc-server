@@ -160,3 +160,4 @@
 | 145 | Veritabanı arayüzü | bitti (2026-12-27, 1.75.0) |
 | 146 | Birden çok sunucu | bitti (2026-12-27, 1.77.0) |
 | 147 | Yeni sunucuya SSH ile kurulum | bitti (2026-12-27, 1.77.0) |
+| 148 | 1.77.0 incelemesi | bitti (2026-12-27, 1.77.1) |

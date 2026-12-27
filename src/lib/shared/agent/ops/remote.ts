@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { hostKey, netHost, remoteLogin, tcpPort } from './schemas.ts';
 
+const pairing = remoteLogin.extend({ name: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/) });
+
 export const remoteOps = {
 	/** The host keys of a server, the one to rely on first, with the fingerprint `ssh` shows. */
 	'remote.hostKeys': {
@@ -30,7 +32,7 @@ export const remoteOps = {
 	},
 	/** Makes a key there that reads the figures and the alerts of that server. */
 	'remote.pair': {
-		params: remoteLogin.extend({ name: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/) }),
+		params: pairing,
 		result: z.object({
 			token: z.string(),
 			/** The address of that panel, when it has a domain. */
@@ -38,5 +40,7 @@ export const remoteOps = {
 			/** Opens the first account there; null: it has one. */
 			setupToken: z.string().nullable()
 		})
-	}
+	},
+	/** Takes that key back. */
+	'remote.unpair': { params: pairing, result: z.object({ ok: z.literal(true) }) }
 };

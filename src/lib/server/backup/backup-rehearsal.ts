@@ -28,6 +28,8 @@ export type Rehearsal = {
 	filesId: string | null;
 	/** What could not be put back, in words for the run's record; empty when all is well. */
 	problems: string[];
+	/** What was not tried, and why: no fault of the backup, and no proof that it can be put back. */
+	untried: string[];
 	/** What was looked at. */
 	checked: string[];
 };
@@ -58,7 +60,7 @@ export async function rehearse(
 		now?: Date;
 	}
 ): Promise<Rehearsal> {
-	const own = ownedBy(snapshots, db);
+	const own = ownedBy(db);
 	// a backup of one stack (before a store update) is no backup of the server
 	const files = snapshots.find(
 		(s) =>
@@ -69,16 +71,17 @@ export async function rehearse(
 	);
 	if (!files) {
 		emit('rehearsal: the repository has no backup of this server yet');
-		return { filesId: null, problems: [], checked: [] };
+		return { filesId: null, problems: [], untried: [], checked: [] };
 	}
 	emit(`rehearsal: the backup of ${files.time} (${short(files.id)})`);
 	const problems: string[] = [];
+	const untried: string[] = [];
 	const checked: string[] = [];
 	const byId = new Map(snapshots.map((s) => [s.id, s]));
 
 	// the parts, as a restore puts them together
 	const parts = partsOf(repo.id, files.id, db);
-	if (parts === null) emit('rehearsal: the parts of this backup are not on record here');
+	if (parts === null) untried.push('the parts of the newest backup are not on record here');
 	for (const id of parts ?? []) {
 		const part = byId.get(id);
 		if (!part) {
@@ -93,7 +96,7 @@ export async function rehearse(
 				`the database dump ${short(id)} (${part.paths.join(', ')}) lost data in a repair: it is not restored`
 			);
 	}
-	checked.push(`${parts?.size ?? 0} parts`);
+	if (parts) checked.push(`${parts.size} parts`);
 
 	// the copy of the panel's database: read out of the backup and opened
 	const dir = VIEW_DIR();
@@ -131,11 +134,12 @@ export async function rehearse(
 		load,
 		now,
 		problems,
+		untried,
 		checked
 	});
-	for (const p of problems) emit(`rehearsal: ${p}`);
+	for (const p of [...problems, ...untried]) emit(`rehearsal: ${p}`);
 	if (problems.length === 0) emit(`rehearsal: ${checked.join(', ')} can be put back`);
-	return { filesId: files.id, problems, checked };
+	return { filesId: files.id, problems, untried, checked };
 }
 
 /** A larger dump would load the server for hours; it is left to a restore by hand. */
@@ -157,6 +161,7 @@ async function rehearseDump({
 	load,
 	now,
 	problems,
+	untried,
 	checked
 }: {
 	repo: BackupRepo;
@@ -168,6 +173,7 @@ async function rehearseDump({
 	load: typeof tryLoad;
 	now: Date;
 	problems: string[];
+	untried: string[];
 	checked: string[];
 }): Promise<void> {
 	const known = dumps
@@ -180,12 +186,12 @@ async function rehearseDump({
 	if (known.length === 0) return;
 	const { s, row } = known[Math.floor(now.getTime() / (7 * 86_400_000)) % known.length];
 	const size = s.summary?.totalBytesProcessed ?? 0;
-	const untried = (why: string) =>
-		emit(`rehearsal: the dump of ${row.name} was not loaded: ${why}`);
-	if (size > DUMP_MAX) return untried(`${formatBytes(size)} is more than ${formatBytes(DUMP_MAX)}`);
+	const leave = (why: string): void =>
+		void untried.push(`the dump of ${row.name} was not loaded: ${why}`);
+	if (size > DUMP_MAX) return leave(`${formatBytes(size)} is more than ${formatBytes(DUMP_MAX)}`);
 	const room = await roomAt(DUMPS_DIR()).catch(() => null);
 	if (room && room.free < size * GROWS + 2 * reserveOf(room.total))
-		return untried(`only ${formatBytes(room.free)} are free`);
+		return leave(`only ${formatBytes(room.free)} are free`);
 	const file = `${DUMPS_DIR()}/rehearsal-${repo.id}`;
 	try {
 		await a.call('fs.mkdir', { path: DUMPS_DIR() }).catch(() => undefined);
@@ -200,7 +206,7 @@ async function rehearseDump({
 	} catch (e) {
 		signal.throwIfAborted();
 		if (e instanceof TrialNotPossible || (e instanceof AgentError && e.code === 'no_space'))
-			untried(errMessage(e));
+			leave(errMessage(e));
 		else problems.push(`the dump of ${row.name} does not load: ${errMessage(e)}`);
 	} finally {
 		await a.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);

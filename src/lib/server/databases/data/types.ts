@@ -12,6 +12,7 @@ import type {
 } from '#lib/db-data.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { Command } from '#lib/server/databases/engines/types.js';
+import * as m from '#lib/paraglide/messages.js';
 
 /** A command and the text it reads. */
 export type Job = Command & { stdin: string };
@@ -23,7 +24,10 @@ export type DataSource = {
 	/** Every value of one row, whole; without a key: the empty fields of a new one. */
 	row(object: string, key: string | null): Promise<DataField[]>;
 	insert(object: string, values: Values): Promise<void>;
-	/** `was`: the same values as they were shown; what is alike in both is left alone. */
+	/**
+	 * `was`: the same values as they were shown. One that is another by now ends the change
+	 * (`changedMeanwhile`): what an app wrote in the meantime is not written over.
+	 */
 	update(object: string, key: string, values: Values, was: Values): Promise<void>;
 	remove(object: string, key: string): Promise<void>;
 	/** One statement; without `write` one that only reads, and the server is told so as well. */
@@ -34,6 +38,7 @@ export type DataSource = {
 
 /** Something the person asked for cannot be done; the text is for them. */
 export class DataError extends Error {}
+export const changedMeanwhile = (): DataError => new DataError(m.db_data_changed_meanwhile());
 
 /**
  * What the logs say of a failure here. Never its text: a server repeats the statement and the

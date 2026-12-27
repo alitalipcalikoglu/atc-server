@@ -1108,7 +1108,9 @@ export const remoteServer = sqliteTable('remote_server', {
 	keySecret: text('key_secret').notNull(),
 	/** Opens the first account of a panel installed from here, encrypted; null once it has one. */
 	setupSecret: text('setup_secret'),
-	state: text('state', { enum: ['unknown', 'up', 'down', 'refused'] })
+	/** The identity of the machine the key was given for; null: another row has the same one. */
+	machine: text('machine').unique(),
+	state: text('state', { enum: ['unknown', 'up', 'down', 'refused', 'changed'] })
 		.notNull()
 		.default('unknown'),
 	/** Tries in a row without an answer. */

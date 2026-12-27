@@ -9,10 +9,13 @@ import { errMessage } from '#lib/shared/error-message.js';
 
 export type Answer = { figures: ServerFigures; alerts: ServerAlert[] };
 
-/** Why there is no answer. `unmeasured`: this server finds no name at all, the fault is here. */
+/**
+ * Why there is no answer that counts. `unmeasured`: this server finds no name at all, the fault is
+ * here. `changed`: the answer is another machine's.
+ */
 export class ServerProblem extends Error {
 	constructor(
-		readonly kind: 'down' | 'refused' | 'unmeasured',
+		readonly kind: 'down' | 'refused' | 'unmeasured' | 'changed',
 		readonly reason: EventText
 	) {
 		super(kind);

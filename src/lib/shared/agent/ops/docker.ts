@@ -390,6 +390,8 @@ export const dockerOps = {
 				cmd: z.array(z.string().max(16_000)).min(1).max(50),
 				env: z.array(z.string().max(8192)).max(50).default([]),
 				stdoutFile: absPath.optional(),
+				/** The command is ended when it has written this much to `stdoutFile`: fails with `{ full: true }`. */
+				stdoutMax: z.number().int().positive().optional(),
 				stdinFile: absPath.optional(),
 				/** Text for its standard input: a query, which would stand in the list of processes as an argument. */
 				stdin: z.string().max(EXEC_STDIN_MAX).optional(),

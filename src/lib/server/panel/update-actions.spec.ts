@@ -36,6 +36,7 @@ import { fakeUpdates } from './updates-fake.js';
 import { getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
 import { loadUpdates, updateAttention } from './update-view.js';
 import { cancelJob, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { openToNewWork } from '#lib/server/platform/new-work.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}) {
@@ -61,6 +62,7 @@ describe('update actions', () => {
 	});
 	afterEach(() => {
 		delete process.env.ATC_E2E_FAKE_STATS;
+		openToNewWork();
 	});
 
 	it('checks and reports the release; a private repository is an error with a readable text', async () => {

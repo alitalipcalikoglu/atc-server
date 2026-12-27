@@ -20,8 +20,11 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { downloadStream } from '#lib/server/host/files.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
 import { log } from '#lib/server/log.js';
+import { BusyError } from '#lib/server/platform/busy.js';
 import { errText } from '#lib/server/platform/error-text.js';
+import { formatBytes } from '#lib/format.js';
 import * as m from '#lib/paraglide/messages.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
 export const objectId = z.string().min(1).max(600);
@@ -103,9 +106,29 @@ export async function dataPage(
 /** How long a table may take to be written to a file: the browser waits for the first byte. */
 const EXPORT_MS = 4 * 60_000;
 const EXPORTS_DIR = () => `${config.DATA_DIR}/exports`;
-const writing = new Map<string, number>();
+/**
+ * What the files of the exports may take together: this many, each up to this size. How large one
+ * gets is not known before, so its room cannot be held; the agent ends one that reaches the limit
+ * or the floor of the disk.
+ */
+export const EXPORTS_AT_ONCE = 2;
+export const EXPORT_BYTES = 2 * 1024 ** 3;
+let exports = 0;
+/**
+ * What a panel that was stopped in the middle left behind goes once, before the first file of this
+ * one: looked at with each export, two that began together removed each other's.
+ */
+let swept: Promise<unknown> | null = null;
+const sweep = (a: AgentLike): Promise<unknown> =>
+	(swept ??= removeGone(a, EXPORTS_DIR(), { recursive: true }).catch((e: unknown) => {
+		swept = null;
+		throw e;
+	}));
 
-/** The rows of a table as a file. It is on the disk only as long as it is being sent. */
+/**
+ * The rows of a table as a file. It is on the disk only as long as it is being sent. The database is
+ * held until the file is whole: a restore or an update in the middle would cut it.
+ */
 export async function exportRows(
 	row: DatabaseRow,
 	object: string,
@@ -115,36 +138,43 @@ export async function exportRows(
 ): Promise<{ body: ReadableStream<Uint8Array>; size: number }> {
 	const dir = `${EXPORTS_DIR()}/${row.id}`;
 	const path = `${dir}/${randomUUID()}`;
-	const busy = writing.get(row.id) ?? 0;
-	// what a panel that was stopped in the middle left behind
-	if (!busy) await removeGone(a, dir, { recursive: true });
-	writing.set(row.id, busy + 1);
+	if (exports >= EXPORTS_AT_ONCE) throw new BusyError(m.db_data_exports_busy());
+	exports++;
 	let over = false;
 	const done = (): void => {
 		if (over) return;
 		over = true;
-		const left = (writing.get(row.id) ?? 1) - 1;
-		if (left) writing.set(row.id, left);
-		else writing.delete(row.id);
-		removeGone(a, path, { recursive: false }).catch((e: unknown) =>
-			log.warn({ path, err: errMessage(e) }, 'an exported table was not removed')
-		);
+		// its place is free once its room is
+		removeGone(a, path, { recursive: false })
+			.catch((e: unknown) =>
+				log.warn({ path, err: errMessage(e) }, 'an exported table was not removed')
+			)
+			.finally(() => exports--);
 	};
 	try {
-		const job = await withData(row, (data) => data.exportJob(object, query, format));
-		if (!job) throw new DataError(m.db_data_no_format());
-		await a.call('fs.mkdir', { path: dir, mode: 0o700 });
+		await sweep(a);
 		let said = '';
-		const r = await a.call(
-			'docker.exec',
-			{ id: row.containerName, ...job, stdoutFile: path, timeoutMs: EXPORT_MS },
-			{
-				timeoutMs: EXPORT_MS + 15_000,
-				onEvent: (_event, data) => {
-					said = `${said}${(data as { line?: string }).line ?? ''}\n`.slice(-2000);
+		const r = await withData(row, async (data) => {
+			const job = await data.exportJob(object, query, format);
+			if (!job) throw new DataError(m.db_data_no_format());
+			await a.call('fs.mkdir', { path: dir, mode: 0o700 });
+			return a.call(
+				'docker.exec',
+				{
+					id: row.containerName,
+					...job,
+					stdoutFile: path,
+					stdoutMax: EXPORT_BYTES,
+					timeoutMs: EXPORT_MS
+				},
+				{
+					timeoutMs: EXPORT_MS + 15_000,
+					onEvent: (_event, data) => {
+						said = `${said}${(data as { line?: string }).line ?? ''}\n`.slice(-2000);
+					}
 				}
-			}
-		);
+			);
+		});
 		if (r.exitCode !== 0) throw new DataError(said.trim() || m.db_data_failed());
 		const from = downloadStream(path, { size: r.bytes }).getReader();
 		const body = new ReadableStream<Uint8Array>({
@@ -166,6 +196,8 @@ export async function exportRows(
 		return { body, size: r.bytes };
 	} catch (e) {
 		done();
+		if (e instanceof AgentError && (e.detail as { full?: boolean } | null)?.full)
+			throw new DataError(m.db_data_export_large({ size: formatBytes(EXPORT_BYTES) }));
 		throw e;
 	}
 }

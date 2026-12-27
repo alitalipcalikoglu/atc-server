@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.77.1] - 2026-12-27
+
+### Güvenlik
+
+- **Kurulum anahtarı yalnız kendi sunucusuna gider.** Listedeki bir adresin arkasına başka bir sunucu geçtiğinde panel bunu fark etmiyor, ilk hesabı açan anahtar o sunucuya gösterilebiliyordu. Artık her denetimde sunucunun kimliğine bakılır; değiştiyse liste **Başka bir sunucu** der, bildirim gelir ve anahtar verilmez. Güncelleyin.
+- Yarıda kalan bir sunucu ekleme, öteki sunucuda kullanılmayan bir API anahtarı bırakıyordu; artık o anahtar silinir. Güncelleyin.
+
+### Değişenler
+
+- **Geri yüklemeden önceki yedek yalnız yerine konacak olanı alır**, plan onu kapsamasa da. Uygulamada veritabanı, sitede içine bağlanan disk de gelir. Yedek ile geri yükleme tek iştir: araya başka yedek giremez, bu sırada panelden bir değişiklik yapılırsa geri yükleme durur ve bunu söyler.
+- **Hangi sunucuda alındığı bilinmeyen eski yedekler kendiliğinden silinmez** (1.69.0 öncesi). Yer açılması için Yedekler › Anlık görüntüler sekmesinde **Bu sunucunun say…** ile onaylayın.
+- Yedek provasında bir parça denenemediyse denetim artık başarılı değil **Eksik** görünür ve nedeni bildirilir.
+- Panel güncellemesi, süren iş kalmadığını gördüğü anda yeni işi durdurur; güncelleme başlarken araya yeni bir iş giremez.
+- Dışa aktarma en çok 2 GB yazar ve aynı anda en çok iki tane çalışır.
+
+### Düzeltilenler
+
+- Yedek planının dışında bıraktığınız bir site, uygulama ya da kapsayıcı, **Önce şimdiki halini yedekle** açıkken bile yedeği alınmadan değiştirilebiliyordu.
+- Veri sekmesinde bir satırı düzenlerken aynı değeri başka biri değiştirdiyse onun değişikliği sessizce eziliyordu; artık kayıt reddedilir ve söylenir. Redis ve Valkey anahtarlarında tür ile eski değer de denetlenir.
+- Redis ve Valkey'de değer ile süre tek adımda yazılır; arada kesilen kayıt anahtarı süresiz bırakmaz.
+- MongoDB'de adında nokta ya da `$` olan bir alanı düzenlemek belgenin tamamını yeniden yazıyordu.
+- Aynı anda iki dışa aktarma birbirinin dosyasını silebiliyordu. Veritabanı, dışa aktarma bitene kadar korunur.
+- İki panel aynı sunucuyu izlemeye başlayınca ikincisi birincinin anahtarını geçersiz kılıyordu.
+- Aynı anda gelen iki ekleme, sunucu sayısı sınırını aşabiliyor ya da bir sunucuyu iki kez ekleyebiliyordu.
+
 ## [1.77.0] - 2026-12-27
 
 ### Eklenenler

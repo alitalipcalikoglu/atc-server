@@ -80,6 +80,7 @@ export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
 			return text(value);
 		},
 		whole,
+		same: (e, value) => `cast(${e} as binary) = cast(${text(value)} as binary)`,
 		first: (e, chars) => `left(${e}, ${chars})`,
 		contains: (e, value) => `locate(lower(${text(value)}), lower(${e})) > 0`,
 		insertEmpty: (t) => `insert into ${t} () values ()`,

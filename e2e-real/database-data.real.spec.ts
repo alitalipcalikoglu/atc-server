@@ -14,7 +14,7 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 });
 
 import type { AgentLike } from '#lib/server/agent/client.js';
-import type { RowsQuery } from '#lib/db-data.js';
+import type { RowsQuery, Values } from '#lib/db-data.js';
 import { provisionDatabase } from '#lib/server/databases/containers.js';
 import { dataOf } from '#lib/server/databases/data/index.js';
 import type { DataSource } from '#lib/server/databases/data/types.js';
@@ -141,11 +141,22 @@ describe.skipIf(!ready)('the data view', () => {
 			expect(fields.find((f) => f.name === 'name')).toMatchObject({ value: ODD, editable: true });
 			expect(fields.find((f) => f.name === 'twice')!.editable).toBe(false);
 			// two keys that are the same as a floating point number: only the one that is meant changes
-			await data.update(id, page.rows[1].key!, { n: '1', raw: pg ? '\\x00ff41' : '00FF41' }, {});
+			const key = page.rows[1].key!;
+			const raw = pg ? '\\x00ff41' : '00FF41';
+			await data.update(id, key, { n: '1', raw }, { n: '7', raw: null });
+			// regression: what an app wrote while the window was open was written over
+			for (const was of [{ n: '7' }, { n: null }, {}] as Values[])
+				await expect(data.update(id, key, { n: '9' }, was)).rejects.toThrow(/pencere açıldıktan/);
+			await expect(
+				data.update(id, key, { name: 'x' }, { name: ODD.replace('A', 'a').toUpperCase() })
+			).rejects.toThrow(/pencere açıldıktan/);
+			await data.update(id, key, { name: 'x', raw }, { name: ODD, raw });
+			await data.update(id, key, { name: ODD, body: null }, { name: 'x', body: '' });
+			await data.update(id, key, { body: '' }, { body: null });
 			const after = await data.rows(id, first);
 			expect(after.rows.map((r) => r.cells[4])).toEqual(['7', '1']);
 			expect(after.rows[1].cells[3]).toBe(pg ? '\\x00ff41' : '00FF41');
-			await expect(data.update(id, '["5"]', { n: '1' }, {})).rejects.toThrow(/değişmedi/);
+			await expect(data.update(id, '["5"]', { n: '1' }, { n: '7' })).rejects.toThrow(/artık yok/);
 			await expect(data.update(id, page.rows[0].key!, { twice: '1' }, {})).rejects.toThrow(
 				/kendisi doldurur/
 			);
@@ -216,6 +227,17 @@ describe.skipIf(!ready)('the data view', () => {
 			);
 			const json = JSON.parse(await exported(row, data, id, 'json')) as { name: string };
 			expect(json.name).toBe(ODD);
+			// a file that gets too large is ended, in the container too
+			const endless = agent.call('docker.exec', {
+				id: row.containerName,
+				cmd: ['sh', '-c', 'yes atc-endless'],
+				env: [],
+				stdoutFile: join(state.dataDir, 'endless'),
+				stdoutMax: 1_000_000,
+				timeoutMs: 60_000
+			});
+			await expect(endless).rejects.toMatchObject({ detail: { full: true } });
+			expect(docker('top', row.containerName)).not.toContain('atc-endless');
 		});
 	});
 
@@ -245,7 +267,9 @@ describe.skipIf(!ready)('the data view', () => {
 			{ document: field.value!.replace('"x"', '"y"') },
 			{ document: field.value }
 		);
-		const now = JSON.parse((await data.row('c', key))[0].value!) as Record<string, unknown>;
+		const whole = async () =>
+			JSON.parse((await data.row('c', key))[0].value!) as Record<string, unknown>;
+		const now = await whole();
 		expect(now).toEqual({
 			_id: 1,
 			l: { $numberLong: LARGE },
@@ -254,6 +278,23 @@ describe.skipIf(!ready)('the data view', () => {
 			n: 1.5,
 			other: 1
 		});
+		// the window still shows the old value of a field somebody else has changed since
+		const change = (before: object, after: object) =>
+			data.update(
+				'c',
+				key,
+				{ document: JSON.stringify(after) },
+				{ document: JSON.stringify(before) }
+			);
+		await expect(change({ _id: 1, s: 'x' }, { _id: 1, s: 'z' })).rejects.toThrow(/pencere/);
+		await expect(change({ _id: 1 }, { _id: 1, other: 2 })).rejects.toThrow(/pencere/);
+		// regression: a name with a dot or a dollar sign had the whole document written over
+		await change({ _id: 1 }, { _id: 1, 'a.b': { $numberLong: LARGE }, $c: '$s' });
+		expect(await whole()).toEqual({ ...now, 'a.b': { $numberLong: LARGE }, $c: '$s' });
+		await expect(change({ _id: 1, 'a.b': 5 }, { _id: 1, 'a.b': 6 })).rejects.toThrow(/pencere/);
+		await change({ _id: 1, 'a.b': { $numberLong: LARGE }, $c: '$s' }, { _id: 1 });
+		expect(await whole()).toEqual(now);
+		await expect(change({ _id: 1 }, { _id: 1 })).rejects.toThrow(/değişmedi/);
 		expect((await data.rows('c', { page: 1, match: '{"s":"y"}' })).total).toBe(1);
 		await expect(data.rows('c', { page: 1, match: '{s:1}' })).rejects.toThrow(/JSON/);
 		expect((await data.structure('c')).columns.find((c) => c.name === 'l')!.type).toBe('Long');
@@ -295,11 +336,25 @@ describe.skipIf(!ready)('the data view', () => {
 			const odd = page.rows.find((r) => r.cells[0] === ODD)!;
 			expect(Number(odd.cells[2])).toBeGreaterThan(400);
 			expect((await data.row('0', odd.key))[0]).toMatchObject({ value: ODD, editable: true });
-			await data.update('0', odd.key!, { value: 'new' }, {});
+			const update = (values: Values, was: Values) => data.update('0', odd.key!, values, was);
+			await update({ value: 'new' }, { value: ODD });
+			await expect(update({ value: 'b', ttl: '9' }, { value: ODD })).rejects.toThrow(/pencere/);
 			const [value, ttl] = await data.row('0', odd.key);
 			expect([value.value, Number(ttl.value) > 400]).toEqual(['new', true]);
-			await data.update('0', odd.key!, { ttl: null }, {});
+			await update({ ttl: null }, {});
 			expect((await data.row('0', odd.key))[1].value).toBeNull();
+			// regression: a key without a lifetime was called gone when it was told to have none
+			await update({ value: ODD, ttl: null }, { value: 'new' });
+			await update({ ttl: null }, {});
+			await update({ value: 'c', ttl: '300' }, { value: ODD });
+			const both = await data.row('0', odd.key);
+			expect([both[0].value, Number(both[1].value) > 200]).toEqual(['c', true]);
+			// regression: a key that became a list in the meantime was written over by a text
+			const hashKey = (await data.rows('0', { page: 1, match: 'h' })).rows[0].key!;
+			await expect(data.update('0', hashKey, { value: 'x' }, { value: 'c' })).rejects.toThrow(
+				/pencere/
+			);
+			await expect(data.update('0', 'none', { ttl: '5' }, {})).rejects.toThrow(/artık yok/);
 			const bin = page.rows.find((r) => r.cells[0]!.startsWith('bin'))!;
 			expect((await data.row('0', bin.key))[0].editable).toBe(false);
 			await data.remove('0', bin.key!);

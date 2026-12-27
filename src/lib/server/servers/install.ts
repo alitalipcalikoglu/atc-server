@@ -12,8 +12,8 @@ import { publishScopes } from '#lib/server/platform/live.js';
 import type { RemoteLogin } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { askServer, ServerProblem, type Answer } from './ask.js';
-import { alreadyHere } from './server-actions.js';
-import { addServer } from './servers.js';
+import { ownIdentity } from '#lib/server/backup/backup-owner.js';
+import { addServer, listServers, renewKey } from './servers.js';
 
 const JOB = 'servers.install';
 /** The first release that can be asked for a key (`atc pair`). */
@@ -51,6 +51,33 @@ async function firstAnswer(url: string, key: string): Promise<Answer> {
 	}
 }
 
+/**
+ * The name of the key on that server. It tells there whose key it is, and pairing again replaces the
+ * key of this name: the identity keeps two panels on machines of one name apart.
+ */
+export const askerName = (): string => {
+	const host = hostname().replace(/[^A-Za-z0-9._-]/g, '-');
+	return `${host.slice(0, 23) || 'panel'}-${ownIdentity().id}`;
+};
+
+/** A pairing that came to nothing leaves no key there that nobody uses. */
+async function leaveNoKey(
+	key: RemoteLogin & { name: string },
+	made: { url: string; token: string; machine?: string },
+	emit: (line: string) => void
+): Promise<void> {
+	// the server is in the list already: the new key took the place of the one its row has
+	const row = listServers().find((r) =>
+		made.machine ? r.machine === made.machine : r.url === made.url
+	);
+	if (row) return renewKey(row, made.token);
+	try {
+		await agent.call('remote.unpair', key, { timeoutMs: 70_000 });
+	} catch (e) {
+		emit(m.servers_install_key_left({ name: key.name, reason: sshText(e) }));
+	}
+}
+
 export type InstallInput = {
 	name: string;
 	login: RemoteLogin;
@@ -84,21 +111,19 @@ export function installServer({ name, login, domain, insecure }: InstallInput): 
 				throw new Error(m.servers_install_old({ version: there.installed, needed: PAIRS_SINCE }));
 			else emit(m.servers_install_there({ version: there.installed }));
 
-			// the name of the key on that server: it is told there whose key it is
-			const asker =
-				hostname()
-					.replace(/[^A-Za-z0-9._-]/g, '-')
-					.slice(0, 40) || 'panel';
-			const pair = await overSsh(
-				agent.call('remote.pair', { ...login, name: asker }, { timeoutMs: 70_000 })
-			);
+			const key = { ...login, name: askerName() };
+			const pair = await overSsh(agent.call('remote.pair', key, { timeoutMs: 70_000 }));
 			const url = pair.url ?? `http://${login.host}`;
-			if (url.startsWith('http:') && !insecure) throw new Error(m.servers_install_plain({ url }));
-			emit(m.servers_install_asking({ url }));
-			const answer = await firstAnswer(url, pair.token);
-			const twice = alreadyHere(answer);
-			if (twice) throw new Error(twice);
-			addServer({ name, url, key: pair.token, setupToken: pair.setupToken }, answer);
+			let answer: Answer | null = null;
+			try {
+				if (url.startsWith('http:') && !insecure) throw new Error(m.servers_install_plain({ url }));
+				emit(m.servers_install_asking({ url }));
+				answer = await firstAnswer(url, pair.token);
+				addServer({ name, url, key: pair.token, setupToken: pair.setupToken }, answer);
+			} catch (e) {
+				await leaveNoKey(key, { url, token: pair.token, machine: answer?.figures.id }, emit);
+				throw e;
+			}
 			publishScopes(['servers']);
 			return { name };
 		},

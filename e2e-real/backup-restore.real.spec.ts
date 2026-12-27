@@ -12,12 +12,13 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	unlinkSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
 import { docker, PANEL_ENV, quietly, SOCKET, tree, type State, needs } from './lib.js';
@@ -47,6 +48,8 @@ import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import { getPlan, listDockerSources, setPlan } from '#lib/server/backup/backup-selection.js';
 import { lastRun, listRestores, listRuns } from '#lib/server/backup/backup-runs.js';
+import { scopeOf } from '#lib/server/backup/restore-scope.js';
+import { scopeTag } from '#lib/backups.js';
 import { restoreFiles } from '#lib/server/backup/restore-folders.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
@@ -232,6 +235,21 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		return restore;
 	};
 
+	/** A file as the backup before the restore of `item` holds it. */
+	const replaced = async (item: string, path: string): Promise<string> => {
+		const list = await listSnapshots(repo, [], { db }, new AbortController().signal);
+		const files = list.filter((s) => s.tags.includes(scopeTag(item)));
+		expect(files).toHaveLength(1);
+		const outFile = `${state.dataDir}/restores/replaced-${randomBytes(4).toString('hex')}`;
+		await agent.call('restic.dump', {
+			repo: repo.spec,
+			snapshot: files[0].id,
+			path: realpathSync(dirname(path)) + `/${basename(path)}`,
+			outFile
+		});
+		return readFileSync(outFile, 'utf8');
+	};
+
 	it('brings back the files of a site, changed and deleted ones', async () => {
 		const live = `${siteDir(siteId)}/current`;
 		writeFileSync(`${live}/index.html`, '<h1>changed</h1>\n');
@@ -239,8 +257,13 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		writeFileSync(`${live}/new.html`, 'not in the backup\n');
 		expect(tree(siteDir(siteId))).not.toEqual(saved.site);
 
-		await run(restoreItem(opened(), { kind: 'site', id: siteId }, 'test', { db }));
+		// regression: with sites left out of the plan the backup before the restore had no site in it
+		const plan = getPlan(db);
+		setPlan({ ...plan, includeSites: false, includeDatabases: false, includeDocker: false }, db);
+		await run(restoreItem(opened(), { kind: 'site', id: siteId }, 'test', { db, saveFirst: true }));
+		setPlan(plan, db);
 		expect(tree(siteDir(siteId))).toEqual(saved.site);
+		expect(await replaced(`site:${siteId}`, `${live}/index.html`)).toBe('<h1>changed</h1>\n');
 		expect(readFileSync(`${live}/index.html`, 'utf8')).toBe('<h1>saved</h1>\n');
 		expect(getSite(siteId, db)).toMatchObject({ domains: JSON.stringify([`${NAME}.test`]) });
 		// the web server got a config with the site in it
@@ -303,6 +326,14 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		await backUp(db, repo.id);
 		expect(lastRun('backup', db, repo.id)).toMatchObject({ status: 'warning' });
 		expect(lastRun('backup', db, repo.id)!.log).toContain(`not in the backup: ${at}`);
+
+		// the backup before a restore takes the disk with the site, asked or not
+		const scope = await scopeOf([{ kind: 'site', id: siteId }], { db, a: agent });
+		await run(runBackup('manual', { db, repoIds: [repo.id], scope }));
+		const list = await listSnapshots(repo, [], { db }, new AbortController().signal);
+		expect(list.some((s) => s.tags.includes(scopeTag(scope.name)) && s.paths.includes(at))).toBe(
+			true
+		);
 
 		closeGap(gap!, db);
 		expect((await readGaps(db, [])).some((g) => g.name === at)).toBe(false);

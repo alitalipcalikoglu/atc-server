@@ -489,3 +489,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 145 | Veritabanı arayüzü | Tablolar, kayıtlar, yapı, sorgu ve dosyaya aktarma altı motorda gerçek kapsayıcıda geçer. |
 | 146 | Birden çok sunucu | Öteki sunucu listede görünür ve biri kapanınca bildirilir; bu panel onda hiçbir şey değiştiremez. |
 | 147 | Yeni sunucuya SSH ile kurulum | Boş bir sunucu panelden kurulur ve listeye kendiliğinden girer; giriş bilgisi hiçbir yerde kalmaz. |
+| 148 | 1.77.0 incelemesi | On sekiz bulgu doğrulandı ve düzeltildi; her birinin testi var. |

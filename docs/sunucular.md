@@ -28,7 +28,7 @@ Bitince sunucu listede **İlk hesap açılmadı** rozetiyle görünür. Satır m
 1. Öteki panelde **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine basın. **Sunucu** ve **Uyarılar** için **Okuma** verin, öbür bölümleri **Yok** bırakın. **İzinli adresler** alanına bu sunucunun adresini yazarsanız anahtar başka yerden kullanılamaz.
 2. Bu panelde **Sunucu ekle…** düğmesine basın; **Panel kurulu** seçiliyken ad, panel adresi ve anahtarı girin.
 
-Anahtarı terminalden de oluşturabilirsiniz: öteki sunucuda `sudo atc pair <bu sunucunun adı>` adresi ve anahtarı yazar.
+Anahtarı terminalden de oluşturabilirsiniz: öteki sunucuda `sudo atc pair <bu sunucunun adı>` adresi ve anahtarı yazar. `sudo atc pair --remove <ad>` bu anahtarı siler.
 
 Bağlantı kaydetmeden önce denenir. Yanıt gelmezse ya da anahtarın izni eksikse nedeni alanın altında yazar.
 

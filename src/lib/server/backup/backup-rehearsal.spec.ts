@@ -16,6 +16,7 @@ vi.mock('#lib/server/config.js', async () => {
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { addRepo, type BackupRepo } from './backup-repos.js';
 import { rehearse } from './backup-rehearsal.js';
+import { ownerTag } from './backup-owner.js';
 import { recordSet } from './backup-sets.js';
 import { type Db } from '#lib/server/db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
@@ -50,7 +51,8 @@ const snap = (
 	time: new Date(Date.UTC(2026, 11, 20, hour)).toISOString(),
 	hostname: hostname(),
 	paths: ['/srv'],
-	tags,
+	// another server's are without its identity
+	tags: patch.hostname ? tags : [...tags, ownerTag(db)],
 	summary: { totalBytesProcessed: 4096, totalFilesProcessed: 1, dataAdded: 4096 },
 	...patch
 });
@@ -74,12 +76,15 @@ const run = (list: ResticSnapshot[], a = agent(), check = () => Promise.resolve(
 // regression: the weekly check read packs; that the newest backup could be put back was
 // tried for the first time on the day it was needed
 describe('the rehearsal of a restore', () => {
-	const newest = [
-		snap('ffff', 12, ['files']),
-		snap('dddd', 12, ['db', 'db:1'], { paths: ['/shop.sql'] }),
-		snap('eeee', 12, ['docker', 'stack:x']),
-		snap('aaaa', 2, ['files'])
-	];
+	let newest: ResticSnapshot[];
+	beforeEach(() => {
+		newest = [
+			snap('ffff', 12, ['files']),
+			snap('dddd', 12, ['db', 'db:1'], { paths: ['/shop.sql'] }),
+			snap('eeee', 12, ['docker', 'stack:x']),
+			snap('aaaa', 2, ['files'])
+		];
+	});
 	const record = () =>
 		recordSet(repo.id, id('ffff'), [id('ffff'), id('dddd'), id('eeee')], 'ok', db);
 
@@ -126,7 +131,7 @@ describe('the rehearsal of a restore', () => {
 			snap('8888', 19, ['files', 'only:shop']),
 			snap('7777', 18, ['files', 'warm'])
 		];
-		expect(await run(other)).toEqual({ filesId: null, problems: [], checked: [] });
+		expect(await run(other)).toEqual({ filesId: null, problems: [], untried: [], checked: [] });
 		expect(calls).toEqual([]);
 		expect((await run([...other, ...newest])).filesId).toBe(id('ffff'));
 	});
@@ -171,7 +176,7 @@ describe('the rehearsal of a restore', () => {
 		// no server to try it on: nothing is said against the backup
 		const none = await go(() => Promise.reject(new TrialNotPossible('no memory')), week(10));
 		expect(none.problems).toEqual([]);
-		expect(lines.at(-2)).toContain('was not loaded: no memory');
+		expect(none.untried).toEqual(['the dump of shop was not loaded: no memory']);
 	});
 
 	it('finds a database dump that lost data in a repair', async () => {
