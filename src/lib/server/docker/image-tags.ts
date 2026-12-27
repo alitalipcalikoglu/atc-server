@@ -15,7 +15,9 @@ const BODY_CAP = 4 * 1024 * 1024;
 
 const FAKE: Record<string, string[]> = {
 	postgres: ['18', '17', '16', '15'],
+	mysql: ['9', '9.7', '8.4'],
 	mariadb: ['11.8', '11.4', '10.11'],
+	mongo: ['9.0', '8.0', '7.0'],
 	redis: ['8', '7.4', '7.2'],
 	'valkey/valkey': ['9', '8.1', '8.0']
 };

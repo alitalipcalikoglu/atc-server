@@ -137,3 +137,15 @@ docker cp <c>:/data/dump.rdb ./dump.rdb
 `redis-cli --rdb <file>` can also pull an RDB over the protocol. With AOF enabled (`appendonly yes`), Redis loads AOF over RDB on start; restore must account for that.
 
 Pipe dumps straight into restic with `restic backup --stdin --stdin-filename <db>.dump` (or `--stdin-from-command`) to avoid temp files (see restic.md).
+
+## MySQL and MongoDB (2026-12-27)
+
+Measured with the official images on arm64, sources: https://hub.docker.com/_/mysql, https://hub.docker.com/_/mongo, https://dev.mysql.com/doc/refman/9.7/en/mysql-command-options.html, https://www.mongodb.com/docs/manual/administration/production-notes/ (processors), https://www.mongodb.com/docs/database-tools/mongorestore/.
+
+- `mysql:9` = 9.7 (LTS, also `lts`), `mysql:8.4` = the LTS before. `mongo:9.0` and `mongo:8.0` are major releases; `mongo:8` is a minor one (8.3).
+- Without the binary log and `performance_schema`, MySQL idles at about 200 MB; the image starts with a limit of 384 MB. MongoDB idles at about 130 MB, but its first start runs `mongosh`, which is killed at 256 MB: 512 MB works.
+- `mysql --binary-mode` with a file on standard input obeys no client command but `DELIMITER`: `\!`, `system`, `\.`, `tee` and `pager` in the file fail.
+- `mysqladmin ping` ends with 0 when the login is refused, so a health check needs no password.
+- `mongorestore --drop` also drops accounts that are not in the archive, the one it works with among them. Without it the accounts of the archive are merged over those that are there, passwords included.
+- `mongorestore` ends with an error for an archive that is cut off at any point.
+- The `mongo` image declares two volumes; `/data/configdb` is of no use to a single server and would leave an unnamed volume with every container.

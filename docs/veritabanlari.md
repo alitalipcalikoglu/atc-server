@@ -1,6 +1,6 @@
 # Veritabanları
 
-**Veritabanları** sayfası PostgreSQL, MariaDB, Redis ve Valkey kurar ve yönetir. Her veritabanı kendi Docker kapsayıcısında, kendi biriminde çalışır; bu yüzden önce Docker kurulu olmalıdır (**Docker** sayfası kurar).
+**Veritabanları** sayfası PostgreSQL, MySQL, MariaDB, MongoDB, Redis ve Valkey kurar ve yönetir. Her veritabanı kendi Docker kapsayıcısında, kendi biriminde çalışır; bu yüzden önce Docker kurulu olmalıdır (**Docker** sayfası kurar).
 
 ## Kurulum ve bağlantı
 
@@ -11,6 +11,11 @@
 - **Dışarıya açılmaz.** Port yalnız `127.0.0.1` üzerindedir. Kendi bilgisayarınızdan bağlanmak için SSH tüneli kullanın: `ssh -L 5432:127.0.0.1:<port> kullanici@sunucu`.
 
 Bağlantı dizesi ve parola **Genel bakış** sekmesindeki bağlantı kartındadır. **Bellek sınırı** aşılırsa sistem kapsayıcıyı kapatır ve kapsayıcı yeniden başlar; panel sunucunun belleğine göre bir değer önerir.
+
+Motorların bilinmesi gereken farkları:
+
+- **MySQL ve MariaDB** aynı istemcilerle çalışır, ama biri öbürünün yedeğini her zaman yükleyemez. Uygulamanız özellikle MySQL istemiyorsa ikisinden biri olur; MariaDB daha az bellek kullanır.
+- **MongoDB** hesabı sunucunun tamamına aittir; bağlantı dizesi bu yüzden `?authSource=admin` ile biter. Tek düğüm olarak kurulur: replica set isteyen özellikler (transaction, change stream; Prisma da bunları kullanır) çalışmaz. Intel ve AMD işlemcide AVX, Arm işlemcide ARMv8.2 gerekir; yoksa kurulum başlamadan söylenir.
 
 ## Yedek alma ve geri yükleme
 
@@ -30,7 +35,8 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 - PostgreSQL yedekleri tek işlemle yüklenir: yükleme yarıda kalırsa veritabanı önceki hâliyle kalır.
 - Sonu eksik (yarıda kesilmiş) döküm yüklenmiş sayılmaz; yükleme hatayla biter.
 - Başka bir sunucudan gelen döküm bu veritabanına yüklenir. Dökümdeki veritabanı adı, tablo sahipleri ve bu sunucuda olmayan kullanıcılara verilmiş yetkiler atlanır.
-- MariaDB yedekleri ve birden çok veritabanı içeren PostgreSQL yedekleri ya hep ya hiç yüklenemez. Panel bunlardan ve yüklediğiniz dosyalardan önce mevcut verinin yedeğini kendisi alır; alamazsa (ör. diskte yer yok) yükleme başlamaz. Pencerede “Mevcut verinin yedeğini almadan yükle” seçilirse bu adım atlanır.
+- MySQL, MariaDB ve MongoDB yedekleri ile birden çok veritabanı içeren PostgreSQL yedekleri ya hep ya hiç yüklenemez. Panel bunlardan ve yüklediğiniz dosyalardan önce mevcut verinin yedeğini kendisi alır; alamazsa (ör. diskte yer yok) yükleme başlamaz. Pencerede “Mevcut verinin yedeğini almadan yükle” seçilirse bu adım atlanır.
+- MongoDB yedeği `mongodump --archive` ile yazılan tek dosyadır (`.archive`, sıkıştırılmışsa `.archive.gz`). Sunucudaki bütün veritabanlarını ve hesapları içerir. Yüklediğiniz dosyadaki hesaplar alınmaz; dosyada tek veritabanı varsa bu veritabanının adına yüklenir. Yedek alınırken yazılan kayıtlar yedeğin bir bölümünde olup öbüründe olmayabilir.
 - Redis ve Valkey dosyası önce veritabanının bir kopyasına yüklenir; kopya dosyayla açılırsa veritabanı onun verisine geçer, açılmazsa veritabanına hiç dokunulmaz.
 
 ### Kendiliğinden alınan yedekler
@@ -46,6 +52,6 @@ Panelin **kendiliğinden aldığı veritabanı yedeklerinden** veritabanı baş�
 
 - **"Kurulum tamamlanmadı"**: imaj indirilemediği için kapsayıcı hiç oluşturulamamıştır, içinde veri yoktur. Karttaki **Kurulumu yeniden dene…** aynı ad, port ve parolayla sürdürür.
 - **"Kapsayıcı bulunamadı"**: kapsayıcı panelin dışında silinmiştir. Verisi birimde duruyorsa karttaki düğme kapsayıcıyı aynı birim, port ve parolayla yeniden kurar.
-- **Parola yenilenemiyor**: PostgreSQL ve MariaDB parolası yalnızca veritabanı çalışırken değişir; önce başlatın.
+- **Parola yenilenemiyor**: PostgreSQL, MySQL, MariaDB ve MongoDB parolası yalnızca veritabanı çalışırken değişir; önce başlatın.
 - **Parola yenilendikten sonra uygulama bağlanamıyor**: eski parola hemen geçersiz olur. Yeni bağlantı dizesini uygulamanın ortam değişkenlerine yazıp uygulamayı yeniden başlatın.
 - **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur. Docker kapsayıcıyı ya da birimi silemezse veritabanı listede kalır; **Docker silemese de kaydı sil** seçeneği kaydı ve dökümleri yine de kaldırır, geride kalanı sunucuda kendiniz silersiniz.

@@ -28,6 +28,7 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { deleteDump, dumpDatabase, getDump } from '#lib/server/databases/dumps.js';
 import {
 	destroyDatabase,
+	processorMissing,
 	provisionDatabase,
 	rebuildDatabase,
 	upgradeDatabase
@@ -44,13 +45,7 @@ import { changeVersion } from '#lib/server/databases/database-upgrade.js';
 import { containerAction, dockerStatus } from '#lib/server/docker/docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
-import {
-	DB_MEMORY_MIN_MB,
-	ENGINES,
-	IMAGE_TAG,
-	imageVersion,
-	isReservedName
-} from '#lib/databases.js';
+import { ENGINES, IMAGE_TAG, imageVersion, isReservedName } from '#lib/databases.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -81,7 +76,7 @@ const fieldMessage: Record<string, () => string> = {
 	version: m.db_error_version,
 	dbName: m.db_error_ident,
 	dbUser: m.db_error_ident,
-	memoryMb: () => m.db_error_memory({ min: DB_MEMORY_MIN_MB })
+	memoryMb: m.db_error_invalid
 };
 
 const createForm = z
@@ -116,6 +111,8 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	if (!(await dockerStatus().catch(() => null))?.running)
 		return invalid('create', m.db_error_no_docker());
+	const missing = await processorMissing(result.data.engine);
+	if (missing) return invalid('create', m.db_error_invalid(), { engine: missing });
 	const busy = result.data.expose ? await busyDbPorts(recordedPorts()) : [];
 	return guarded(event, AREA, 'create', result.data.name, () => {
 		const row = createDatabase(result.data, undefined, busy);
@@ -338,7 +335,7 @@ const updateForm = z
 		memoryMb: z
 			.union([
 				z.literal('').transform(() => null),
-				z.coerce.number().int().min(DB_MEMORY_MIN_MB).max(DB_MEMORY_MAX_MB)
+				z.coerce.number().int().min(1).max(DB_MEMORY_MAX_MB)
 			])
 			// not sent: the limit it has stays
 			.optional()
@@ -357,9 +354,15 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	const f = parsed.data;
 	const row = await settledDatabase(f.id);
-	const { hasUsers, renamesDatabase } = ENGINES[row.engine];
+	const { hasUsers, renamesDatabase, minMemoryMb, label } = ENGINES[row.engine];
+	if (f.memoryMb && f.memoryMb < minMemoryMb && f.memoryMb !== row.memoryMb)
+		return invalid('update', m.db_error_invalid(), {
+			memoryMb: m.db_error_memory({ min: minMemoryMb })
+		});
 	if (hasUsers && !renamesDatabase && f.dbName !== undefined && f.dbName !== row.dbName)
-		return invalid('update', m.db_error_invalid(), { dbName: m.db_error_dbname_fixed() });
+		return invalid('update', m.db_error_invalid(), {
+			dbName: m.db_error_dbname_fixed({ engine: label })
+		});
 	// a name it has already stays usable
 	for (const key of ['dbName', 'dbUser'] as const) {
 		const name = f[key];

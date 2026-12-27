@@ -138,6 +138,7 @@ describe('docker helpers', () => {
 			ports: [{ container: 5432, host: 5433, proto: 'tcp' }],
 			volumes: [{ name: 'atc-pg-data', path: '/var/lib/postgresql' }],
 			binds: [],
+			tmpfs: ['/data/configdb'],
 			restartPolicy: 'unless-stopped' as const,
 			nofile: 65536,
 			healthcheck: { test: ['pg_isready'], intervalSec: 10, retries: 5 },
@@ -151,6 +152,7 @@ describe('docker helpers', () => {
 			'5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '5433' }]
 		});
 		expect(body.HostConfig.NetworkMode).toBe('atc');
+		expect(body.HostConfig.Tmpfs).toEqual({ '/data/configdb': '' });
 		expect(body.HostConfig.Ulimits).toEqual([{ Name: 'nofile', Soft: 65536, Hard: 65536 }]);
 		expect(body.Labels).toEqual({ 'atc.db': 'pg', 'atc.managed': 'true' });
 		expect(body.Healthcheck.Test).toEqual(['CMD', 'pg_isready']);

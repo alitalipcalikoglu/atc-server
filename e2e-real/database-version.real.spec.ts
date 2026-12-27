@@ -33,10 +33,11 @@ import {
 	restoreDatabase,
 	sweepRdbRestores
 } from '#lib/server/databases/load.js';
+import { encryptSecret } from '#lib/server/crypto.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
-import { sql } from './sql.js';
+import { mongo, sql } from './sql.js';
 
 const ready = process.getuid?.() === 0;
 needs(ready, 'database-version.real: skipped, it needs root');
@@ -194,6 +195,37 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 				{ timeout: 60_000, interval: 1000 }
 			)
 			.toBe('2');
+	});
+
+	it('moves a MySQL with the accounts somebody made, and a MongoDB', async () => {
+		const my = await make('mysql', '8.4');
+		sql(my, "create table t (v text); insert into t values ('ü')");
+		docker(
+			'exec',
+			'-e',
+			`MYSQL_PWD=${secretsOf(my).rootPassword}`,
+			my.containerName,
+			'mysql',
+			'-uroot',
+			'-e',
+			`create role seer; grant select on \`${my.dbName}\`.* to seer;
+			create user 'o''ne'@'%' identified by 'p''w'; grant seer to 'o''ne'; set default role seer to 'o''ne'`
+		);
+		await follow(changeVersion(my, '9', { db, agent }), say);
+		const now = getDatabase(my.id, db)!;
+		expect(now.image).toBe('mysql:9');
+		expect(sql(now, 'select v from t')).toBe('ü');
+		// the other account signs in with the password it had and reads through its role
+		const other = { ...now, dbUser: "o'ne", passwordEnc: encryptSecret("p'w") };
+		expect(sql(other, 'select v from t')).toBe('ü');
+		docker('stop', now.containerName);
+
+		const doc = await make('mongodb', '8.0');
+		mongo(doc, 'db.t.insertOne({ v: 1 })');
+		await follow(changeVersion(doc, '9.0', { db, agent }), say);
+		expect(mongo(getDatabase(doc.id, db)!, 'print(db.version(), db.t.countDocuments())')).toMatch(
+			/^9\.0\.\d+ 1$/
+		);
 	});
 
 	it('moves a key/value store', async () => {

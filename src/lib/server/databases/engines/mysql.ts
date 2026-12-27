@@ -1,0 +1,55 @@
+// MySQL.
+import { MYSQL_LOAD } from '#lib/server/databases/db-load.js';
+import { dbOf, myFamily, rootPassword, userOf } from './my-family.js';
+import type { DatabaseEngine } from './types.js';
+
+/**
+ * Every database but the server's own, and the accounts somebody made beside the app's. No program of
+ * it writes accounts as SQL, so the server is asked for the statements that make them.
+ */
+const MYSQL_DUMP = [
+	'ask() { mysql -uroot -N -B -r; }',
+	`dbs=$(echo "select schema_name from information_schema.schemata where schema_name not in ('mysql', 'information_schema', 'performance_schema', 'sys') and schema_name <> '$1'" | ask) || exit 1`,
+	// one name per argument, whatever is in it
+	'app=$1; user=$2; set -- "$app"',
+	'while IFS= read -r n; do [ -z "$n" ] || set -- "$@" "$n"; done <<EOF\n$dbs\nEOF',
+	'mysqldump -uroot --single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF --databases "$@" || exit 1',
+	`others=$(echo "select concat(quote(user), '@', quote(host)) from mysql.user where user not in ('root', 'mysql.sys', 'mysql.session', 'mysql.infoschema', '$user')" | ask) || exit 1`,
+	'[ -n "$others" ] || exit 0',
+	// the hash of a password may hold any byte
+	'each() { { echo "set print_identified_with_as_hex = on;"; printf "%s\\n" "$others" | sed "s/.*/$1 &;/"; } | ask; }',
+	'made=$(each "show create user") && rights=$(each "show grants for") || exit 1',
+	'made=$(printf "%s\\n" "$made" | sed "s/^CREATE USER /&IF NOT EXISTS /; s/\\$/;/")',
+	// one with a role it starts with comes after that role
+	'printf "%s\\n" "$made" | grep -v " DEFAULT ROLE "; printf "%s\\n" "$made" | grep " DEFAULT ROLE "',
+	'printf "%s\\n" "$rights" | sed "s/\\$/;/"'
+].join('\n');
+
+export const mysql: DatabaseEngine = {
+	...myFamily('mysql', { dump: MYSQL_DUMP, load: MYSQL_LOAD }),
+	container: (row, secrets) => ({
+		env: {
+			MYSQL_ROOT_PASSWORD: rootPassword(secrets),
+			// from inside its container only
+			MYSQL_ROOT_HOST: 'localhost',
+			MYSQL_DATABASE: dbOf(row),
+			MYSQL_USER: userOf(row),
+			MYSQL_PASSWORD: secrets.password
+		},
+		cmd: [
+			'mysqld',
+			// Written for replicas, of which there are none, and kept for 30 days; with it an app
+			// could make no trigger and no function either.
+			'--disable-log-bin',
+			// measures the server itself, for about as much memory as everything else takes
+			'--performance-schema=OFF'
+		],
+		healthcheck: {
+			// Over TCP: while the image sets the data directory up, it answers on its socket only.
+			// Without a password: that it refuses the login says that it answers.
+			test: ['mysqladmin', 'ping', '-h127.0.0.1', '--connect-timeout=5'],
+			intervalSec: 10,
+			retries: 5
+		}
+	})
+};

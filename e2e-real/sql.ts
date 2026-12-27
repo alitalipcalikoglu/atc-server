@@ -31,12 +31,12 @@ export function sql(
 					'-c',
 					text
 				]
-			: row.engine === 'mariadb'
+			: row.engine === 'mariadb' || row.engine === 'mysql'
 				? [
 						'-e',
 						`MYSQL_PWD=${password}`,
 						container,
-						'mariadb',
+						row.engine,
 						'-h127.0.0.1',
 						`-u${row.dbUser}`,
 						'-NB',
@@ -54,3 +54,17 @@ export function sql(
 					];
 	return docker('exec', ...cmd).trim();
 }
+
+/** Code for the shell of a MongoDB, with `db` as the database of the app. */
+export const mongo = (row: DatabaseRow, code: string): string =>
+	docker(
+		'exec',
+		'-e',
+		'HOME=/tmp',
+		row.containerName,
+		'mongosh',
+		'--quiet',
+		`mongodb://${row.dbUser}:${secretsOf(row).password}@127.0.0.1/${row.dbName}?authSource=admin`,
+		'--eval',
+		code
+	).trim();

@@ -18,6 +18,12 @@ describe('database helpers', () => {
 		expect(ENGINES.valkey).toMatchObject({ image: 'valkey/valkey:9', hasUsers: false });
 	});
 
+	// regression: MySQL and MongoDB ended at their start with the limit the others are fine with
+	it('gives no engine less memory than it starts with', () => {
+		expect(ENGINES.mysql.minMemoryMb).toBeGreaterThan(ENGINES.mariadb.minMemoryMb);
+		expect(ENGINES.mongodb.minMemoryMb).toBeGreaterThan(ENGINES.mysql.minMemoryMb);
+	});
+
 	it('names the engine with the version its image runs', () => {
 		expect(engineTitle('postgres', 'postgres:17')).toBe('PostgreSQL 17');
 		expect(engineRepo('valkey')).toBe('valkey/valkey');

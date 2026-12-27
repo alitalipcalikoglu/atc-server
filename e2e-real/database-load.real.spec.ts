@@ -1,4 +1,4 @@
-// Loading dumps into a real PostgreSQL and MariaDB: over a newer schema, from another server with
+// Loading dumps into real database servers: over a newer schema, from another server with
 // other names and roles, and cut off in the middle. The agent's operations run from this checkout in
 // this process. Root only; everything it makes is removed at the end.
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,12 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
-import { createDatabase, databaseInput, listDatabases } from '#lib/server/databases/rows.js';
+import {
+	createDatabase,
+	databaseInput,
+	getDatabase,
+	listDatabases
+} from '#lib/server/databases/rows.js';
 import {
 	dumpDatabase,
 	getDump,
@@ -24,6 +29,8 @@ import {
 	registerUploadedDump,
 	uploadedDumpPath
 } from '#lib/server/databases/dumps.js';
+import { rotatePassword, updateDatabase } from '#lib/server/databases/changes.js';
+import { testConnection } from '#lib/server/databases/connection.js';
 import { provisionDatabase } from '#lib/server/databases/containers.js';
 import { restoreDatabase } from '#lib/server/databases/load.js';
 import { tryLoad } from '#lib/server/databases/trial-load.js';
@@ -31,7 +38,7 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { checkoutAgent, docker, needs } from './lib.js';
-import { sql } from './sql.js';
+import { mongo, sql } from './sql.js';
 
 const ready = process.getuid?.() === 0;
 needs(ready, 'database-load.real: skipped, it needs root');
@@ -252,12 +259,17 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 		});
 	});
 
-	describe('MariaDB', () => {
+	describe.each([
+		['mariadb', '11.4', 'MARIADB'],
+		['mysql', '9', 'MYSQL'],
+		['mysql', '8.4', 'MYSQL']
+	])('%s %s', (client, version, prefix) => {
 		let row: DatabaseRow;
+		const tool = client === 'mysql' ? 'mysqldump' : 'mariadb-dump';
 		const root = (script: string) =>
-			inside(row, `export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"; ${script}`);
+			inside(row, `export MYSQL_PWD="$${prefix}_ROOT_PASSWORD"; ${script}`);
 		beforeAll(async () => {
-			row = await make('mariadb', '11.4');
+			row = await make(client, version);
 			sql(
 				row,
 				`create table t (id int primary key, v text, b blob);
@@ -287,22 +299,22 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 
 		// regression: "No database selected", or a second database the app never sees
 		it.each(['', '--databases', '--add-drop-database --databases'])(
-			'takes the dump of another server’s database (mariadb-dump %s)',
+			'takes the dump of another server’s database (dump %s)',
 			async (flags) => {
 				root(
-					`mariadb -uroot -e 'create database if not exists other'; mariadb-dump -uroot ${row.dbName} | mariadb -uroot other`
+					`${client} -uroot -e 'create database if not exists other'; ${tool} -uroot ${row.dbName} | ${client} -uroot other`
 				);
-				const dump = root(`mariadb-dump -uroot --triggers ${flags} other`);
-				root("mariadb -uroot -e 'drop database other'");
+				const dump = root(`${tool} -uroot --triggers ${flags} other`);
+				root(`${client} -uroot -e 'drop database other'`);
 				goOn();
 				await load(row, 'other.sql', dump);
 				expect(state()).toBe(WHOLE);
-				expect(root("mariadb -uroot -NBe 'show databases'")).not.toMatch(/^other$/m);
+				expect(root(`${client} -uroot -NBe 'show databases'`)).not.toMatch(/^other$/m);
 			}
 		);
 
 		it('says when the file is cut off', async () => {
-			const dump = root(`mariadb-dump -uroot ${row.dbName}`);
+			const dump = root(`${tool} -uroot ${row.dbName}`);
 			for (const at of ['INSERT INTO', '-- Dump completed'])
 				await expect(load(row, 'cut.sql', dump.slice(0, dump.indexOf(at) + 9))).rejects.toThrow(
 					'restore exited'
@@ -324,13 +336,99 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 		});
 	});
 
+	describe.each(['9.0', '8.0'])('MongoDB %s', (version) => {
+		let row: DatabaseRow;
+		const js = (code: string, d = row): string => mongo(d, code);
+		const file = (d: { path: string }) => readFileSync(d.path);
+		const newest = (d = row) => listDumps(d.id, 1, db)[0];
+		beforeAll(async () => {
+			row = await make('mongodb', version);
+			js(`db.t.insertMany([{ _id: 1, v: 'ü' }, { _id: 2, v: BinData(0, 'AP8n') }]);
+				db.t.createIndex({ v: 1 }, { unique: true }); db.createView('w', 't', [])`);
+		});
+		const state = () =>
+			js(
+				'print(db.t.countDocuments(), db.t.getIndexes().length, db.getCollectionNames().sort().join())'
+			);
+		const goOn = () => js('db.later.insertOne({}); db.t.insertOne({ _id: 3, v: 3 })');
+
+		it('takes the place of what went on, with the accounts of its server', async () => {
+			js(
+				`db.getSiblingDB('admin').createUser({ user: 'zz', pwd: 'e', roles: ['readAnyDatabase'] })`
+			);
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const dump = newest();
+			goOn();
+			js(`db.getSiblingDB('admin').dropUser('zz')`);
+			await follow(restoreDatabase(row, dump, { db, agent }), say);
+			expect(state()).toBe('2 2 system.views,t,w');
+			expect(kept(row)).toBe(1);
+			expect(
+				js(`print(db.getSiblingDB('admin').getUsers().users.map((u) => u.user).sort().join())`)
+			).toBe(`${row.dbUser},zz`);
+		});
+
+		it('takes the dump of another server’s database, without its accounts', async () => {
+			const other = await make('mongodb', version);
+			js(`db.t.insertMany([{ _id: 1 }]); db.t.createIndex({ v: 1 })`, other);
+			await follow(dumpDatabase(other, { db, agent }), say);
+			goOn();
+			await load(row, 'other.archive', file(newest(other)));
+			expect(state()).toBe('1 2 t');
+			const seen = js(
+				`print(db.getMongo().getDBNames().sort().join(), db.getSiblingDB('admin').getUsers().users.length)`
+			);
+			expect(seen).toBe(`admin,${row.dbName},config,local 2`);
+		});
+
+		it('says when the file is cut off or is no dump', async () => {
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const dump = file(newest());
+			for (const at of [0.3, 0.7, 0.99])
+				await expect(
+					load(row, 'cut.archive', dump.subarray(0, Math.floor(dump.length * at)))
+				).rejects.toThrow('restore exited');
+			await load(row, 'whole.archive', dump);
+			expect(state()).toBe('1 2 t');
+			await expect(load(row, 'text.archive', 'select 1;')).rejects.toThrow('restore exited');
+			// nothing was touched for that one
+			expect(state()).toBe('1 2 t');
+		});
+
+		it('changes the name and the password of the account', async () => {
+			await follow(
+				updateDatabase(row, { name: row.name, dbUser: 'renamed', expose: true }, { db, agent }),
+				say
+			);
+			row = getDatabase(row.id, db)!;
+			expect(state()).toBe('1 2 t');
+			const before = row;
+			await follow(rotatePassword(row, { db, agent }), say);
+			row = getDatabase(row.id, db)!;
+			expect(await testConnection(row, agent)).toMatchObject({ login: true });
+			expect(await testConnection(before, agent)).toMatchObject({ login: false });
+		});
+
+		// regression: the image asks for a second one, and each new container left it behind
+		it('has no volume but its own', () => {
+			const [{ Mounts }] = JSON.parse(docker('inspect', row.containerName)) as {
+				Mounts: { Type: string; Name?: string }[];
+			}[];
+			expect(Mounts.filter((x) => x.Type === 'volume').map((x) => x.Name)).toEqual([row.volume]);
+		});
+	});
+
 	// what the weekly check of the backups does: a server made for the dump, and nothing left of it
 	it.each([
 		['postgres', '17'],
-		['mariadb', '11.4']
+		['mariadb', '11.4'],
+		['mysql', '9'],
+		['mongodb', '9.0']
 	])('tries a dump of %s %s in a server of its own', async (engine, version) => {
 		const row = await make(engine, version);
-		sql(row, "create table t (id int primary key, name text); insert into t values (1, 'a')");
+		const documents = engine === 'mongodb';
+		if (documents) mongo(row, "db.t.insertOne({ v: 'a' })");
+		else sql(row, "create table t (id int primary key, name text); insert into t values (1, 'a')");
 		await follow(dumpDatabase(row, { db, agent }), say);
 		const [{ path }] = listDumps(row.id, 1, db);
 		const trials = () =>
@@ -343,6 +441,8 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 		await expect(tryLoad(row, cut, { a: agent, emit: say })).rejects.toThrow();
 		expect(trials()).not.toContain('atc-trial-');
 		// the one in use was never touched
-		expect(sql(row, 'select count(*) from t')).toBe('1');
+		expect(
+			documents ? mongo(row, 'print(db.t.countDocuments())') : sql(row, 'select count(*) from t')
+		).toBe('1');
 	});
 });

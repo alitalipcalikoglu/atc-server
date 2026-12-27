@@ -183,6 +183,7 @@ export function createBody(p: OpParams<'docker.container.create'>): Record<strin
 	};
 	if (p.memoryBytes) hostConfig.Memory = p.memoryBytes;
 	if (p.nanoCpus) hostConfig.NanoCpus = p.nanoCpus;
+	if (p.tmpfs) hostConfig.Tmpfs = Object.fromEntries(p.tmpfs.map((path) => [path, '']));
 	if (p.nofile) hostConfig.Ulimits = [{ Name: 'nofile', Soft: p.nofile, Hard: p.nofile }];
 	const body: Record<string, unknown> = {
 		Image: p.image,

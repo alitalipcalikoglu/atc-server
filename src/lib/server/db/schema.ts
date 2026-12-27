@@ -549,19 +549,21 @@ export const stack = sqliteTable('stack', {
 export const database = sqliteTable('database', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
-	engine: text('engine', { enum: ['postgres', 'mariadb', 'redis', 'valkey'] }).notNull(),
+	engine: text('engine', {
+		enum: ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey']
+	}).notNull(),
 	/** Pinned image, e.g. postgres:18. */
 	image: text('image').notNull(),
 	containerName: text('container_name').notNull().unique(),
 	volume: text('volume').notNull(),
 	/** Loopback host port for host (pm2) apps; null = reachable only on the docker network. */
 	port: integer('port').unique(),
-	/** Initial database / user (postgres, mariadb); null for key-value engines. */
+	/** Initial database / user ; null for key-value engines. */
 	dbName: text('db_name'),
 	dbUser: text('db_user'),
 	/** Encrypted password of dbUser (or the root/requirepass secret for engines without users). */
 	passwordEnc: text('password_enc').notNull(),
-	/** Encrypted root password (mariadb) when it differs from the user password. */
+	/** Encrypted root password (MySQL, MariaDB) when it differs from the user password. */
 	rootPasswordEnc: text('root_password_enc'),
 	/**
 	 * What a change under way turns the database into, written before the first step and cleared

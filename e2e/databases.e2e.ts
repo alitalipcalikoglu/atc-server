@@ -40,6 +40,15 @@ ownTest(
 		await dialog.getByRole('combobox', { name: 'Sürüm' }).click();
 		await expect(page.getByRole('option')).toHaveText(['9', '8.1', '8.0']);
 		await page.keyboard.press('Escape');
+		for (const [name, version] of [
+			['MySQL', '9'],
+			['MongoDB', '9.0']
+		]) {
+			await dialog.getByRole('combobox', { name: 'Motor' }).click();
+			await page.getByRole('option', { name }).click();
+			await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();
+			await expect(dialog.getByRole('combobox', { name: 'Sürüm' })).toHaveText(version);
+		}
 		await dialog.getByRole('combobox', { name: 'Motor' }).click();
 		await page.getByRole('option', { name: 'PostgreSQL' }).click();
 		await expect(dialog.getByLabel('Kullanıcı adı')).toBeVisible();

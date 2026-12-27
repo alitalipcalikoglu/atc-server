@@ -129,6 +129,8 @@ export const dockerOps = {
 					)
 					.max(20)
 					.default([]),
+				/** Folders in memory: an unnamed volume the image asks for would stay after the container. */
+				tmpfs: z.array(absPath).max(5).optional(),
 				network: dockerName.optional(),
 				/** Joined after `network`, before the container starts. */
 				extraNetworks: z.array(dockerName).max(50).optional(),

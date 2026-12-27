@@ -335,6 +335,8 @@ const FAKE_CONFIGS: Record<string, Partial<ImageConfig>> = {
 		volumes: ['/var/lib/postgresql']
 	},
 	mariadb: { ports: [{ port: 3306, proto: 'tcp' }], volumes: ['/var/lib/mysql'] },
+	mysql: { ports: [{ port: 3306, proto: 'tcp' }], volumes: ['/var/lib/mysql'] },
+	mongo: { ports: [{ port: 27017, proto: 'tcp' }], volumes: ['/data/configdb', '/data/db'] },
 	valkey: { ports: [{ port: 6379, proto: 'tcp' }], volumes: ['/data'] },
 	alpine: { shellOnly: true },
 	'acme/amd64-only': { supported: false, architectures: ['amd64'] }

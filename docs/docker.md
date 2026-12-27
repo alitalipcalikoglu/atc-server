@@ -2,7 +2,7 @@
 
 **Docker** sayfası sunucudaki kapsayıcıları, imajları, birimleri, ağları ve Compose yığınlarını yönetir. Docker kurulu değilse sayfa kurmayı önerir: resmi paket deposu eklenir, var olan servisler ve dosyalar değişmez.
 
-Hazır bir uygulama kuracaksanız [Uygulama mağazası](magaza.md), PostgreSQL, MariaDB, Redis ya da Valkey kuracaksanız [Veritabanları](veritabanlari.md) sayfası daha az iş ister; ikisi de kapsayıcı kurar ve burada da görünür.
+Hazır bir uygulama kuracaksanız [Uygulama mağazası](magaza.md), PostgreSQL, MySQL, MariaDB, MongoDB, Redis ya da Valkey kuracaksanız [Veritabanları](veritabanlari.md) sayfası daha az iş ister; ikisi de kapsayıcı kurar ve burada da görünür.
 
 ## Kapsayıcılar
 

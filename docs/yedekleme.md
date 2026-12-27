@@ -25,7 +25,7 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 Her yedek, seçilen her depoya sırayla şu parçaları yazar:
 
 1. **Dosyalar**: `/etc/atc-server`, `/etc/caddy`, panel verisi, uygulamalar, siteler ve plana eklenen klasörler. Panel veritabanının kopyası “Panel verileri” kapalıyken ve `*.db` gibi bir hariç tutma kuralı varken de alınır; yedek onsuz açılamaz. Docker yedekleniyorsa yığınların dosyaları da her zaman alınır.
-2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mariadb-dump`…).
+2. **Veritabanları**: paneldeki her yönetilen veritabanının dökümü (`pg_dump`, `mysqldump`, `mongodump`…).
 3. **Docker**: panelin yığınlarının ve kapsayıcılarının birimleri. Çalışan bir PostgreSQL, MySQL ya da MariaDB varsa bütün veritabanları ve kullanıcıları dökülür; durdurulmuşsa birimi olduğu gibi kopyalanır. Kök parolasını imajın rastgele ürettiği MySQL ve MariaDB'de (`MYSQL_RANDOM_ROOT_PASSWORD`) yalnız uygulamanın kendi veritabanı dökülebilir. Aynı sunucuda başka bir veritabanı da varsa panel onu adıyla uyarır ve birimin tamamını da kopyalar; yedek “uyarıyla” kapanır. Veritabanı imajın adından ve birimdeki dosyalardan tanınır: adı farklı imajlar (`bitnami/postgresql`, kendi imajınız) ve verisini başka bir yolda tutanlar (`/config`) da dökülür. Dökümü olmayan veri depoları (MongoDB, Elasticsearch, LevelDB, RocksDB, LMDB dosyaları tutan her kapsayıcı) çalışırken kopyalanır ve kopya “Tutarsız olabilir” etiketini taşır; tutarlı kopya için kapsayıcıyı plandaki durdurma listesine ekleyin.
 4. **Parça listesi**: bu yedeğin hangi anlık görüntülerden oluştuğunu yazan küçük bir anlık görüntü (`manifest` etiketli). Panel bunu kendi kayıtlarında da tutar; liste, panelin kayıtları olmadığında (başka bir sunucuya taşınma, kaybolan panel) parçaları doğru bir araya getirmek içindir. Anlık görüntüler listesinde görünmez, saklama politikası onu da diğerleri gibi siler.
 
@@ -102,7 +102,7 @@ Yeni sunucu eskisinden farklı bir işlemci mimarisinde (arm64 yerine amd64 ya d
 | Öğe | Farklı mimaride / sürümde |
 | --- | --- |
 | Uygulamalar ve siteler | Gelir. Yedekte `node_modules` yoktur; geri yükleme uygulamayı yeni sunucuda yeniden kurar ve derler, yerel eklentiler yeni mimari için derlenir. |
-| Yönetilen veritabanları | Gelir. Döküm (`pg_dump`, `mariadb-dump`) mimariden bağımsızdır. Yeni sunucudaki veritabanı sürümü eskisiyle aynı ya da daha yeni olmalıdır; daha eski bir sürüme yüklenen döküm reddedilebilir. |
+| Yönetilen veritabanları | Gelir. Döküm (`pg_dump`, `mysqldump`, `mongodump`…) mimariden bağımsızdır. Yeni sunucudaki veritabanı sürümü eskisiyle aynı ya da daha yeni olmalıdır; daha eski bir sürüme yüklenen döküm reddedilebilir. |
 | Docker birimleri: çalışırken dökülen veritabanları | Gelir (döküm). |
 | Docker birimleri: durdurulmuşken olduğu gibi kopyalanan veritabanları, "Tutarsız olabilir" etiketli kopyalar | Aynı mimaride gelir. Farklı mimaride açılacağına güvenmeyin: PostgreSQL veri klasörü mimariler arasında taşınmaz. Taşımadan önce veritabanı çalışırken yedek alın. |
 | Docker birimlerindeki öteki dosyalar | Gelir. |

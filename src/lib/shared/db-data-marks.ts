@@ -10,3 +10,6 @@ export const pgMark = (dataPath: string, major: string | null): string =>
 
 /** What every MariaDB and MySQL data folder has: the schema of the system tables. */
 export const MYSQL_MARK = 'mysql';
+
+/** What every MongoDB data folder has: the file its storage engine starts from. */
+export const MONGO_MARK = 'WiredTiger';

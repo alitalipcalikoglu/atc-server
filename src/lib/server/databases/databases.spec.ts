@@ -1,13 +1,14 @@
 import { settledNow } from '#lib/server/platform/turns-testing.js';
 import * as m from '#lib/paraglide/messages.js';
-import { MARIA_LOAD, PG_LOAD } from './db-load.js';
+import { MARIA_LOAD, MYSQL_LOAD, PG_LOAD } from './db-load.js';
+import { MONGO_LOAD } from './mongo-load.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ops, type OpName } from '#lib/shared/agent/ops.js';
-import { dataPathOf, suggestedDbMemoryMb } from '#lib/databases.js';
+import { dataPathOf, ENGINE_IDS, suggestedDbMemoryMb } from '#lib/databases.js';
 import {
 	allocateDbPort,
 	createDatabase,
@@ -27,7 +28,11 @@ import {
 	listDumps,
 	uploadExtension
 } from '#lib/server/databases/dumps.js';
-import { provisionDatabase, upgradeDatabase } from '#lib/server/databases/containers.js';
+import {
+	processorMissing,
+	provisionDatabase,
+	upgradeDatabase
+} from '#lib/server/databases/containers.js';
 import {
 	updateDatabase,
 	applyPatch,
@@ -128,7 +133,39 @@ describe('managed databases', () => {
 		const maria = engineOf({ engine: 'mariadb' }).load({ dbName: 'shop', dbUser: 'app' }, secrets);
 		expect(maria?.cmd).toEqual(['sh', '-c', MARIA_LOAD, 'load', 'shop', '']);
 		// the agent takes no longer argument
-		for (const script of [PG_LOAD, MARIA_LOAD]) expect(script.length).toBeLessThan(16_000);
+		for (const script of [PG_LOAD, MARIA_LOAD, MYSQL_LOAD, MONGO_LOAD])
+			expect(script.length).toBeLessThan(16_000);
+	});
+
+	it('keeps every password of MySQL and MongoDB out of the arguments', () => {
+		const secrets = { password: 'pw-1', rootPassword: 'pw-2' };
+		const row = { dbName: 'shop', dbUser: 'app' };
+		for (const engine of ['mysql', 'mongodb'] as const) {
+			const driver = engineOf({ engine });
+			const { cmd = [], healthcheck } = driver.container(row, secrets);
+			const commands = [
+				driver.dump(row, secrets),
+				driver.load(row, secrets)!,
+				driver.signIn(row, secrets),
+				...driver.rename(row, { ...row, dbUser: 'other' }, secrets, 'temp')
+			];
+			const seen = [...cmd, ...healthcheck.test, ...commands.flatMap((c) => c.cmd)].join(' ');
+			expect(seen).not.toMatch(/pw-[12]/);
+		}
+		const [step] = engineOf({ engine: 'mongodb' }).setPassword(row, secrets, 'pw-3');
+		expect(step.cmd.join(' ')).not.toContain('pw-3');
+		expect(step.env).toContain('NEXT=pw-3');
+	});
+
+	it('says before anything is made that the processor cannot run MongoDB', async () => {
+		const on = (cpuinfo: string) => processorMissing('mongodb', () => Promise.resolve(cpuinfo));
+		expect(await on('flags\t\t: fpu sse4_2 avx avx2\n')).toBeNull();
+		expect(await on('Features\t: fp asimd crc32 atomics\n')).toBeNull();
+		// nothing known is no reason to refuse
+		expect(await on('')).toBeNull();
+		expect(await on('flags\t\t: fpu sse4_2\n')).toContain('MongoDB');
+		expect(await on('Features\t: fp asimd evtstrm crc32\n')).toContain('MongoDB');
+		expect(await processorMissing('mysql', () => Promise.reject(new Error('read')))).toBeNull();
 	});
 
 	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format; before: a newer schema made the load fail, a file that was cut off counted as loaded.
@@ -266,6 +303,15 @@ describe('managed databases', () => {
 				expect(all(line)).toContain(`\n--\n${line}\n`);
 		});
 
+		// regression: dumps of hosted servers carry it, and a server without a binary log stops there
+		it('leaves out what the other server had replicated', () => {
+			const { sql } = maria(
+				"-- MySQL dump 10.13\nSET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ 'a:1-5,\nb:1-3';\nSELECT 1;\n-- Dump completed\n"
+			);
+			expect(sql).not.toMatch(/GTID|b:1-3/);
+			expect(sql).toContain('SELECT 1;');
+		});
+
 		it('puts the MariaDB dump of another name into this database', () => {
 			const head = '-- MariaDB dump 10.19\n';
 			const { ok, sql, said } = maria(
@@ -289,6 +335,11 @@ describe('managed databases', () => {
 		const info = connectionInfo(pg, { password: 'p@ss' });
 		expect(info.urlDocker).toBe('postgresql://shop:p%40ss@atc-db-shop:5432/shop');
 		expect(info.urlHost).toBe('postgresql://shop:p%40ss@127.0.0.1:5000/shop');
+		const docs = createDatabase(databaseInput.parse({ name: 'Docs', engine: 'mongodb' }), db);
+		// the account is of the server, not of the database
+		expect(connectionInfo(docs, { password: 'x' }).urlDocker).toBe(
+			'mongodb://docs:x@atc-db-docs:27017/docs?authSource=admin'
+		);
 		const kv = createDatabase(
 			databaseInput.parse({ name: 'Cache', engine: 'redis', expose: false }),
 			db
@@ -598,7 +649,7 @@ describe('a backup of a database that is being changed', () => {
 // regression: the connection screen had no way to check that the details work
 describe('connection test', () => {
 	it('signs in over TCP as the app user, with the password only in the environment', () => {
-		for (const engine of ['postgres', 'mariadb', 'redis', 'valkey'] as const) {
+		for (const engine of ENGINE_IDS) {
 			const { cmd, env } = engineOf({ engine }).signIn(
 				{ dbName: 'shop', dbUser: 'shop' },
 				{ password: 's3cret-pw' }

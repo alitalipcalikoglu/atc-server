@@ -1,4 +1,4 @@
-// The shell that loads a dump into a PostgreSQL or MariaDB, run inside its container with the dump on
+// The shell that loads a dump into a PostgreSQL, a MySQL or a MariaDB, run inside its container with the dump on
 // standard input (`DatabaseEngine.load`). A dump replaces the database: a table made after it was taken
 // stayed, and one that refers to an older table made the whole load fail, in the very case a dump
 // before a deploy is taken for. So a file a dump tool wrote is loaded into an
@@ -142,11 +142,11 @@ export const pgLoadCommand = (user: string, database: string, foreign = false): 
 ];
 
 /**
- * The same for MariaDB. A dump of another server's database goes into this one: without its name on
+ * The same for MySQL and MariaDB. A dump of another server's database goes into this one: without its name on
  * the command line a plain dump was refused ("No database selected"), and one that names its own
  * made a second database no app looks at. \047 is a single quote, which cannot stand in here.
  */
-const MARIA_AWK = String.raw`
+const MY_AWK = String.raw`
 function named(s) { return match(s, /${'`'}[^${'`'}]+${'`'}/) ? substr(s, RSTART + 1, RLENGTH - 2) : "" }
 NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
 	dump = 1
@@ -154,6 +154,9 @@ NR <= 5 && !dump && /^-- (MariaDB dump|MySQL dump|phpMyAdmin SQL Dump)/ {
 	print ENVIRON["clear"]
 }
 /^-- Dump completed/ { whole = 1 }
+# what the other server had replicated says nothing here, and a server without a binary log refuses it
+/^SET @@GLOBAL\.GTID_PURGED=/ { gtid = 1 }
+gtid { if (/;$/) gtid = 0; next }
 /^(\/\*!40000 )?(CREATE|DROP) DATABASE / || /^USE / {
 	name = named($0)
 	if (first == "") first = name
@@ -171,26 +174,35 @@ END {
 		print "SIGNAL SQLSTATE \04745000\047 SET MESSAGE_TEXT=\047this dump is cut off: its closing line is missing\047;"
 	else print "SELECT \047${LOADED}\047;"
 }`;
-/** Arguments: the database, whether the file is from elsewhere. */
-export const MARIA_LOAD = [
-	'd=$1; export LC_ALL=C',
-	// not there after a load that ended between the two statements that make it anew
-	'mariadb -uroot -e "CREATE DATABASE IF NOT EXISTS \\`$d\\`" </dev/null || exit 1',
-	// as it was made: a new one gets what the server gives by default
-	"kind=$(mariadb -uroot -N -B -e \"select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'\" </dev/null) || exit 1",
-	'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
+/**
+ * Arguments: the database, whether the file is from elsewhere. `client`: the program of the engine;
+ * `safe`: the lines that put into `$safe` what keeps it from obeying the file.
+ */
+const myLoad = (client: string, safe: readonly string[]): string =>
+	[
+		'd=$1; export LC_ALL=C',
+		// not there after a load that ended between the two statements that make it anew
+		`${client} -uroot -e "CREATE DATABASE IF NOT EXISTS \\\`$d\\\`" </dev/null || exit 1`,
+		// as it was made: a new one gets what the server gives by default
+		`kind=$(${client} -uroot -N -B -e "select concat('CHARACTER SET ', default_character_set_name, ' COLLATE ', default_collation_name) from information_schema.schemata where schema_name = '$d'" </dev/null) || exit 1`,
+		'export clear="DROP DATABASE IF EXISTS \\`$d\\`; CREATE DATABASE \\`$d\\` $kind; USE \\`$d\\`;"',
+		...safe,
+		`[ "$(awk -v d="$d" '${MY_AWK}' | ${client} $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
+	].join('\n');
+export const MARIA_LOAD = myLoad('mariadb', [
 	// the client obeys lines of its own in the file too, a shell command among them; an older one has
 	// no way to refuse them, and gets no file from elsewhere
 	'safe=$(mariadb --help 2>/dev/null | grep -o -m 1 -e --sandbox)',
 	'if [ -z "$safe" ] && [ -n "$2" ]; then',
 	'echo "the image of this database is too old to load a file from elsewhere safely: update it first" >&2; exit 1',
-	'fi',
-	`[ "$(awk -v d="$d" '${MARIA_AWK}' | mariadb $safe -uroot -N -B "$d" | tail -n 1)" = ${LOADED} ]`
-].join('\n');
-export const mariaLoadCommand = (database: string, foreign = false): string[] => [
+	'fi'
+]);
+/** Every release of it can: of the client's own commands only `DELIMITER` is left. */
+export const MYSQL_LOAD = myLoad('mysql', ['safe=--binary-mode']);
+export const myLoadCommand = (script: string, database: string, foreign = false): string[] => [
 	'sh',
 	'-c',
-	MARIA_LOAD,
+	script,
 	'load',
 	database,
 	foreign ? 'yes' : ''

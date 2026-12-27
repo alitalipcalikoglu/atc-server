@@ -156,3 +156,4 @@
 | 141 | Uygulama başına süreç sınırı ve işlemci payı | bitti (2026-12-27, 1.72.0) |
 | 142 | Kurulum öncesi denetim, lisans bildirimi, `SECURITY.md` ve sorun formları | bitti (2026-12-27, 1.72.0) |
 | 143 | Arayüz: ekleme düğmeleri, alan kenarları, pencerede ilk alan, izlenmeyen siteler, tablonun kayması | bitti (2026-12-27, 1.73.0) |
+| 144 | MySQL ve MongoDB | bitti (2026-12-27, 1.74.0) |

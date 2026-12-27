@@ -12,6 +12,8 @@ export type Command = { cmd: string[]; env: string[] };
 export type ContainerSpec = {
 	env: Record<string, string>;
 	cmd?: string[];
+	/** Folders the image wants a volume for and the panel keeps nothing in. */
+	scratch?: string[];
 	healthcheck: NonNullable<OpParams<'docker.container.create'>['healthcheck']>;
 };
 /** The beginning of a dump file, as the agent reads it. */
@@ -20,6 +22,10 @@ export type DumpHead = { binary: boolean; content: string };
 export type DatabaseEngine = {
 	/** The scheme of its connection address. */
 	scheme: string;
+	/** What its connection address ends with, after the `?`. */
+	urlOptions?: string;
+	/** Whether it runs on a processor described by this `/proc/cpuinfo`; not there: on any. */
+	runsOn?(cpuinfo: string): boolean;
 	/** Has an account of its own for the server, beside the app's. */
 	rootAccount: boolean;
 	/** The files of one major cannot be read by another: a new one gets them through a dump. */

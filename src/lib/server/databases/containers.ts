@@ -1,4 +1,5 @@
 // The container of a managed database: made, made again, updated and removed, always on its volume.
+import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { dataPathOf, ENGINES, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -85,6 +86,7 @@ export function createContainerOf(
 				: [],
 			volumes: [{ name: row.volume, path }],
 			binds: [],
+			tmpfs: spec.scratch,
 			nofile: 65536,
 			...(row.memoryMb ? { memoryBytes: row.memoryMb * 1024 ** 2 } : {}),
 			healthcheck: spec.healthcheck,
@@ -134,6 +136,18 @@ async function refuseForeignVolume(a: AgentLike, row: DatabaseRow): Promise<void
 		throw new Error(m.db_error_volume_taken({ volume: row.volume }));
 }
 
+/** Why this server cannot run the engine at all; null when it can. */
+export async function processorMissing(
+	engine: DatabaseRow['engine'],
+	cpuinfo: () => Promise<string> = () => readFile('/proc/cpuinfo', 'utf8')
+): Promise<string | null> {
+	const driver = engineOf({ engine });
+	if (!driver.runsOn) return null;
+	return driver.runsOn(await cpuinfo().catch(() => ''))
+		? null
+		: m.db_error_processor({ engine: ENGINES[engine].label });
+}
+
 export function provisionDatabase(
 	row: DatabaseRow,
 	/** `pulled`: the image is here already (a restore gets it before it stops anything). */
@@ -151,6 +165,8 @@ export function provisionDatabase(
 					.set({ made: true })
 					.where(eq(database.id, row.id))
 					.run();
+			const missing = await processorMissing(row.engine);
+			if (missing) throw new Error(missing);
 			if (!row.made) await refuseForeignVolume(a, row);
 			await a.call('docker.network.ensure', { name: 'atc' }, { timeoutMs: 60_000 });
 			if (!deps.pulled) await pullWithProgress(a, row.image, emit);

@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.74.0] - 2026-12-27
+
+### Eklenenler
+
+- **MySQL ve MongoDB.** Veritabanları sayfası artık bu iki motoru da kurar: sürüm seçme, bağlantı bilgisi, bellek sınırı, parola yenileme, kullanıcı adını değiştirme, yedek alma, geri yükleme ve başka sürüme geçme PostgreSQL ve MariaDB'deki gibi çalışır. Gece yedeği ve haftalık yedek provası da ikisini kapsar.
+- Sunucunun işlemcisi MongoDB'yi çalıştıramıyorsa kurulum başlamadan söylenir.
+
+### Değişenler
+
+- Bellek sınırının alt değeri motora göre değişir: MySQL için 384 MB, MongoDB için 512 MB, öbürleri için 128 MB.
+
+### Düzeltilenler
+
+- Barındırılan MySQL sunucularından alınan dökümler, içlerindeki eşleme bilgisi (GTID) yüzünden MariaDB'ye yüklenemiyordu.
+
 ## [1.73.0] - 2026-12-27
 
 ### Eklenenler

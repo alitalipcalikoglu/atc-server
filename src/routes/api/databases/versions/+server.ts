@@ -7,14 +7,14 @@ import { listImageVersions } from '#lib/server/docker/image-tags.js';
 import { ENGINE_IDS, engineDefaultVersion, engineRepo } from '#lib/databases.js';
 import type { RequestHandler } from './$types';
 
-const engine = z.enum(ENGINE_IDS as [string, ...string[]]);
+const engine = z.enum(ENGINE_IDS);
 
 /** GET /api/databases/versions?engine=postgres — the engine's image versions for the create dialog. */
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);
 	const parsed = engine.safeParse(event.url.searchParams.get('engine') ?? '');
 	if (!parsed.success) error(400, { message: 'invalid engine' });
-	const id = parsed.data as (typeof ENGINE_IDS)[number];
+	const id = parsed.data;
 	try {
 		return json({
 			versions: await listImageVersions(engineRepo(id)),

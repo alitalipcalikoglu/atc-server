@@ -15,7 +15,7 @@ export function connectionInfo(row: DatabaseRow, secrets: { password: string }) 
 	const { user, dbName } = engine.names(row);
 	const auth = `${encodeURIComponent(user ?? '')}:${encodeURIComponent(secrets.password)}`;
 	const url = (host: string): string =>
-		`${engine.scheme}://${auth}@${host}${dbName ? `/${dbName}` : ''}`;
+		`${engine.scheme}://${auth}@${host}${dbName ? `/${dbName}` : ''}${engine.urlOptions ? `?${engine.urlOptions}` : ''}`;
 	return {
 		dockerHost: row.containerName,
 		dockerPort: port,

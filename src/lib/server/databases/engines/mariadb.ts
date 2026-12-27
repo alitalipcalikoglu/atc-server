@@ -1,8 +1,7 @@
 // MariaDB.
-import { MYSQL_MARK } from '#lib/shared/db-data-marks.js';
-import { mariaLoadCommand } from '#lib/server/databases/db-load.js';
-import type { DbStep } from '#lib/server/databases/types.js';
-import type { DatabaseEngine, Names, Secrets } from './types.js';
+import { MARIA_LOAD } from '#lib/server/databases/db-load.js';
+import { dbOf, myFamily, rootPassword, userOf } from './my-family.js';
+import type { DatabaseEngine } from './types.js';
 
 /** Every database but the server's own, and the accounts somebody made beside the app's. */
 const MARIADB_DUMP = [
@@ -20,16 +19,8 @@ const MARIADB_DUMP = [
 	'printf "%s\\n" "$accounts" | grep -vE "(USER|EXISTS|TO) .(root|mariadb[.]sys|healthcheck|$user).@"'
 ].join('\n');
 
-const userOf = (row: Names): string => row.dbUser ?? 'app';
-const dbOf = (row: Names): string => row.dbName ?? 'app';
-const rootPassword = (secrets: Secrets): string => secrets.rootPassword ?? secrets.password;
-const asRoot = (secrets: Secrets): string[] => [`MYSQL_PWD=${rootPassword(secrets)}`];
-
 export const mariadb: DatabaseEngine = {
-	scheme: 'mysql',
-	rootAccount: true,
-	filesOfMajor: false,
-	names: (row) => ({ user: userOf(row), dbName: dbOf(row) }),
+	...myFamily('mariadb', { dump: MARIADB_DUMP, load: MARIA_LOAD }),
 	container: (row, secrets) => ({
 		env: {
 			MARIADB_ROOT_PASSWORD: rootPassword(secrets),
@@ -43,49 +34,5 @@ export const mariadb: DatabaseEngine = {
 			intervalSec: 10,
 			retries: 5
 		}
-	}),
-	dump: (row, secrets) => ({
-		cmd: ['sh', '-c', MARIADB_DUMP, 'dump', dbOf(row), userOf(row)],
-		env: asRoot(secrets),
-		ext: 'sql'
-	}),
-	load: (row, secrets, foreign = false) => ({
-		cmd: mariaLoadCommand(dbOf(row), foreign),
-		env: asRoot(secrets)
-	}),
-	// it ends a transaction at every table it makes
-	loadsWhole: () => Promise.resolve(false),
-	// The user only: it has no way to rename a database.
-	rename(row, next, secrets) {
-		const out: DbStep[] = [];
-		const oldUser = userOf(row);
-		const newUser = next.dbUser ?? oldUser;
-		if (newUser !== oldUser)
-			out.push({
-				// only while the old name is there: run again, it has nothing left to rename
-				cmd: [
-					'sh',
-					'-c',
-					`n=$(mariadb -uroot -N -B -e "SELECT COUNT(*) FROM mysql.user WHERE User='${oldUser}' AND Host='%'") || exit 1; [ "$n" = 0 ] || mariadb -uroot -e "RENAME USER '${oldUser}'@'%' TO '${newUser}'@'%'"`
-				],
-				env: asRoot(secrets),
-				label: `rename user ${oldUser} → ${newUser}`
-			});
-		return out;
-	},
-	setPassword(row, secrets, newPassword) {
-		const user = userOf(row);
-		return [
-			{
-				cmd: ['mariadb', '-uroot', '-e', `ALTER USER '${user}'@'%' IDENTIFIED BY '${newPassword}'`],
-				env: asRoot(secrets),
-				label: `set password of user ${user}`
-			}
-		];
-	},
-	signIn: (row, secrets) => ({
-		cmd: ['mariadb', '-h127.0.0.1', `-u${userOf(row)}`, '-e', 'select 1', dbOf(row)],
-		env: [`MYSQL_PWD=${secrets.password}`]
-	}),
-	dataMark: () => MYSQL_MARK
+	})
 };

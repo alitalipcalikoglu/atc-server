@@ -1,8 +1,8 @@
 // Pure helpers for the database pages: the engine table, state tones and dialog states. Client-safe.
 import type { Tone } from '#lib/components/app/tone.js';
 
-export type Engine = 'postgres' | 'mariadb' | 'redis' | 'valkey';
-export const ENGINE_IDS: readonly Engine[] = ['postgres', 'mariadb', 'redis', 'valkey'];
+export const ENGINE_IDS = ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey'] as const;
+export type Engine = (typeof ENGINE_IDS)[number];
 
 /** Default images are pinned majors (never `latest`: a major jump refuses to start on the old data dir). */
 export const ENGINES: Record<
@@ -15,6 +15,8 @@ export const ENGINES: Record<
 		hasUsers: boolean;
 		/** Its database can get another name while it is in use. */
 		renamesDatabase: boolean;
+		/** The smallest memory limit it can be given, in MiB: below it the engine does not start. */
+		minMemoryMb: number;
 		license: string;
 	}
 > = {
@@ -25,7 +27,18 @@ export const ENGINES: Record<
 		dataPath: '/var/lib/postgresql',
 		hasUsers: true,
 		renamesDatabase: true,
+		minMemoryMb: 128,
 		license: 'PostgreSQL'
+	},
+	mysql: {
+		label: 'MySQL',
+		image: 'mysql:9',
+		port: 3306,
+		dataPath: '/var/lib/mysql',
+		hasUsers: true,
+		renamesDatabase: false,
+		minMemoryMb: 384,
+		license: 'GPLv2'
 	},
 	mariadb: {
 		label: 'MariaDB',
@@ -34,7 +47,19 @@ export const ENGINES: Record<
 		dataPath: '/var/lib/mysql',
 		hasUsers: true,
 		renamesDatabase: false,
+		minMemoryMb: 128,
 		license: 'GPLv2'
+	},
+	mongodb: {
+		label: 'MongoDB',
+		// major and minor: a minor release reads the files of the one before it, not of any older one
+		image: 'mongo:9.0',
+		port: 27017,
+		dataPath: '/data/db',
+		hasUsers: true,
+		renamesDatabase: false,
+		minMemoryMb: 512,
+		license: 'SSPLv1'
 	},
 	redis: {
 		label: 'Redis',
@@ -43,6 +68,7 @@ export const ENGINES: Record<
 		dataPath: '/data',
 		hasUsers: false,
 		renamesDatabase: false,
+		minMemoryMb: 128,
 		license: 'AGPLv3 / RSALv2 / SSPLv1'
 	},
 	valkey: {
@@ -52,6 +78,7 @@ export const ENGINES: Record<
 		dataPath: '/data',
 		hasUsers: false,
 		renamesDatabase: false,
+		minMemoryMb: 128,
 		license: 'BSD-3'
 	}
 };
@@ -89,6 +116,9 @@ export type DatabaseSummary = {
 	memoryMb?: number | null;
 };
 
+/** The account a load into a MongoDB works with while it runs (`mongo-load.ts`). */
+export const MONGO_LOADER = 'atc_load';
+
 /**
  * Names the server keeps for itself: a MariaDB called "MySQL" got its own schema `mysql` as the
  * app's database, account tables included. PostgreSQL refuses `pg_…` as a role.
@@ -99,6 +129,13 @@ const RESERVED: Record<Engine, (field: 'dbName' | 'dbUser', name: string) => boo
 	postgres: (field, name) =>
 		name.startsWith('pg_') ||
 		(field === 'dbName' ? ['template0', 'template1'] : ['public', 'none']).includes(name),
+	mysql: (field, name) =>
+		(field === 'dbName'
+			? ['mysql', 'sys', 'information_schema', 'performance_schema']
+			: ['root', 'public']
+		).includes(name),
+	mongodb: (field, name) =>
+		(field === 'dbName' ? ['admin', 'local', 'config'] : [MONGO_LOADER]).includes(name),
 	mariadb: (field, name) =>
 		(field === 'dbName'
 			? ['mysql', 'sys', 'information_schema', 'performance_schema']
@@ -109,8 +146,6 @@ const RESERVED: Record<Engine, (field: 'dbName' | 'dbUser', name: string) => boo
 	valkey: () => false
 };
 
-/** The smallest memory limit a database can be given, in MiB: below it the engines do not start. */
-export const DB_MEMORY_MIN_MB = 128;
 /**
  * A memory limit to offer for one database on a server with this much memory: a quarter of it,
  * in steps of 256 MiB. Nothing is set from it; the field stays empty until somebody fills it.
@@ -136,7 +171,9 @@ export type ActiveDatabase =
 /** File extensions a restorable upload may carry, per engine (lowercase, without the dot). */
 export const UPLOAD_EXTENSIONS: Record<Engine, readonly string[]> = {
 	postgres: ['dump', 'sql', 'sql.gz'],
+	mysql: ['sql', 'sql.gz'],
 	mariadb: ['sql', 'sql.gz'],
+	mongodb: ['archive', 'archive.gz', 'gz'],
 	redis: ['rdb'],
 	valkey: ['rdb']
 };

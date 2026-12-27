@@ -4,7 +4,7 @@
 // This file: their records, names, ports and secrets.
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { randomBytes } from 'node:crypto';
-import { engineRepo, ENGINES, IMAGE_TAG, isReservedName } from '#lib/databases.js';
+import { engineRepo, ENGINE_IDS, ENGINES, IMAGE_TAG, isReservedName } from '#lib/databases.js';
 import { slugify } from '#lib/server/platform/slug.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import type { DatabaseRow, Engine } from '#lib/server/databases/types.js';
@@ -25,7 +25,7 @@ export const RESERVED_NAME = 'reserved';
 export const databaseInput = z
 	.object({
 		name: z.string().trim().min(1).max(80),
-		engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
+		engine: z.enum(ENGINE_IDS),
 		dbName: dbIdent.optional().or(z.literal('').transform(() => undefined)),
 		dbUser: dbIdent.optional().or(z.literal('').transform(() => undefined)),
 		/** Image version tag of the engine's official repository; empty = the pinned default. */

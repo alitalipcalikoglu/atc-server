@@ -11,12 +11,7 @@
 	import NumberField from '#lib/components/app/NumberField.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import { act } from '#lib/action-url.js';
-	import {
-		DB_MEMORY_MIN_MB,
-		ENGINES,
-		type ActiveDatabase,
-		type DatabaseSummary
-	} from '#lib/databases.js';
+	import { ENGINES, type ActiveDatabase, type DatabaseSummary } from '#lib/databases.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import { FormSubmit } from '#lib/form-submit.svelte.js';
 	import { Edited } from '#lib/edited.svelte.js';
@@ -88,7 +83,9 @@
 				id="db-settings-dbname"
 				name="dbName"
 				label={m.db_field_dbname()}
-				help={engine.renamesDatabase ? m.db_settings_ident_help() : m.db_error_dbname_fixed()}
+				help={engine.renamesDatabase
+					? m.db_settings_ident_help()
+					: m.db_error_dbname_fixed({ engine: engine.label })}
 				error={send.fieldErrors.dbName}
 				readonly={!engine.renamesDatabase}
 				bind:value={dbName.value}
@@ -118,7 +115,7 @@
 				: m.db_field_memory_help_kv({ suggest: memorySuggestMb })}
 			error={send.fieldErrors.memoryMb}
 			suffix="MB"
-			min={DB_MEMORY_MIN_MB}
+			min={engine.minMemoryMb}
 			max={4194304}
 			bind:value={memory.value}
 		/>
