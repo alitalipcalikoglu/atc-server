@@ -184,14 +184,21 @@ const STOPPED = new Set([0, 130, 137, 143]);
 const justStarted = (status: string): boolean =>
 	/^Up (Less than a second|\d+ seconds?)\b/.test(status);
 
+/** Made by the panel to try a backup or to load a file into: the work they are for says how it went. */
+const HELPER = /^atc-trial-|-restoring$/;
+
 /**
  * A container that ended by itself, seen running at an earlier look (one that ended long before the
- * panel started is old news), or one that Docker keeps starting. `killedForMemory` tells a 137 of
+ * panel started is old news), or one that Docker keeps starting. `ask.killedForMemory` tells a 137 of
  * the kernel from the one of a stop.
  */
 export async function evaluateContainerCrashes(
 	containers: readonly ContainerState[],
-	killedForMemory: (name: string) => Promise<boolean>,
+	ask: {
+		killedForMemory: (name: string) => Promise<boolean>;
+		/** Told to stop, by the panel or on the server: no crash, whatever code it ended with. */
+		stopAsked: (name: string) => Promise<boolean>;
+	},
 	deps: Deps = {}
 ): Promise<void> {
 	if (!getRules(deps.db).notifyCrashes) {
@@ -205,6 +212,7 @@ export async function evaluateContainerCrashes(
 	// one question for all of them: a container that is well has nothing to close
 	const known = { ...deps, open: openKeys('container.crashed', deps.db) };
 	for (const c of containers) {
+		if (HELPER.test(c.name)) continue;
 		const key = `container:${c.name}`;
 		live.add(key);
 		const starts = recent(key, c.state === 'restarting' || justStarted(c.status) ? 1 : 0, now);
@@ -230,9 +238,9 @@ export async function evaluateContainerCrashes(
 		}
 		const code = exitCode(c.status);
 		if (c.state !== 'exited' || code === null || !running.delete(key)) continue;
-		if (code === 137 && (await killedForMemory(c.name)))
+		if (code === 137 && (await ask.killedForMemory(c.name)))
 			told(c.name, say('container_stopped', { name: c.name }), say('container_memory_body'));
-		else if (!STOPPED.has(code))
+		else if (!STOPPED.has(code) && !(await ask.stopAsked(c.name)))
 			told(
 				c.name,
 				say('container_stopped', { name: c.name }),

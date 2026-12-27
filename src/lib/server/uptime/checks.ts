@@ -283,6 +283,9 @@ export function updateCheck(input: CheckInput, db: Db = getDb()): void {
 		})
 		.where(eq(uptimeCheck.id, input.id))
 		.run();
+	// the alert was about the old address: with the state forgotten nothing would ever close it
+	if (url !== row.url && row.state === 'down')
+		resolve('site.down', row.id, { title: say('watch_moved', { url: row.url }) }, { db });
 }
 
 /** Turning a check off forgets its state, so a stale "down" does not stay open. */

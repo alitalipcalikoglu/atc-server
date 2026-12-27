@@ -2,7 +2,8 @@
 import { fakeAgent, okFetch } from './deploy-testing.js';
 import { describe, expect, it } from 'vitest';
 import { appInput, createApp, currentRoot, getApp, updateApp } from '#lib/server/apps/apps.js';
-import { needRelease } from '#lib/server/apps/deploy-release.js';
+import { listDeploys } from '#lib/server/apps/deploy-records.js';
+import { refusedDeploy } from '#lib/server/apps/deploy-release.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
@@ -132,14 +133,23 @@ describe('a release that is no longer on the disk', () => {
 	it('is refused before anything is touched', async () => {
 		const gone = '/srv/apps/shop/releases/20261201-000000';
 		const { agent, calls } = fakeAgent({ missing: gone });
-		await expect(needRelease({ kind: 'rollback', releaseDir: gone }, agent)).rejects.toThrow(
-			'no longer on the disk'
-		);
+		const db = testDb();
+		const begin = (opts: { kind: 'git' | 'rollback'; releaseDir?: string }) =>
+			refusedDeploy(
+				{ kind: 'app', id: 'shop', dir: '/srv/apps/shop' },
+				{ ...opts, actor: 'auto' },
+				{ agent, db, now: () => new Date('2026-12-14T15:00:00Z') }
+			);
+		const refused = await begin({ kind: 'rollback', releaseDir: gone });
+		expect(refused).toMatchObject({ status: 'failed', releaseDir: null });
+		expect(refused?.error).toContain('no longer on the disk');
 		expect(calls.map((c) => c.op)).toEqual(['fs.stat']);
+		// regression: it was in no history and told to nobody
+		const [row] = listDeploys('shop', 5, db);
+		expect(row).toMatchObject({ id: refused?.id, status: 'failed', actor: 'auto' });
+		expect(row?.finishedAt).toBeTruthy();
 		// a new release has no folder yet, and one that is there passes
-		await expect(needRelease({ kind: 'git' }, agent)).resolves.toBeUndefined();
-		await expect(
-			needRelease({ kind: 'rollback', releaseDir: `${gone}-other` }, agent)
-		).resolves.toBeUndefined();
+		expect(await begin({ kind: 'git' })).toBeNull();
+		expect(await begin({ kind: 'rollback', releaseDir: `${gone}-other` })).toBeNull();
 	});
 });

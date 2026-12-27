@@ -42,7 +42,7 @@ it('reads the filter, order and page of an address; what is wrong in it counts a
 it('shows the tables, or the rows of one', async () => {
 	expect((await page('')).objects?.map((o) => o.id)).toEqual(['public.customers', 'public.recent']);
 	const { rows } = await page('object=public.customers&sort=id&order=desc');
-	expect([rows?.total, rows?.rows[0]?.key]).toEqual([120, '["120"]']);
+	expect([rows?.total, rows?.rows[0]?.key]).toEqual([120, '["120","16400"]']);
 	expect((await page('object=public.customers&view=structure')).structure?.columns).toHaveLength(5);
 });
 
@@ -58,12 +58,12 @@ it('says why there is nothing: stopped, not a table, or held by a restore', asyn
 
 it('writes over nothing an app has changed since the row was shown', async () => {
 	const change = (was: Record<string, string>) =>
-		withData(row, (d) => d.update('public.customers', '["3"]', { name: 'Yeni' }, was));
-	const shown = await withData(row, (d) => d.row('public.customers', '["3"]'));
+		withData(row, (d) => d.update('public.customers', '["3","16400"]', { name: 'Yeni' }, was));
+	const shown = await withData(row, (d) => d.row('public.customers', '["3","16400"]'));
 	await expect(change({ name: 'başka' })).rejects.toThrow(/pencere açıldıktan/);
 	await expect(change({})).rejects.toThrow(/pencere açıldıktan/);
 	await change({ name: shown.find((f) => f.name === 'name')!.value! });
-	const now = await withData(row, (d) => d.row('public.customers', '["3"]'));
+	const now = await withData(row, (d) => d.row('public.customers', '["3","16400"]'));
 	expect(now.find((f) => f.name === 'name')!.value).toBe('Yeni');
 });
 

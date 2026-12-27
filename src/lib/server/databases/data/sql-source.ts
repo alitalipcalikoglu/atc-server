@@ -40,6 +40,8 @@ export type Dialect = {
 	insertEmpty(table: string): string;
 	/** Ends a change so that it can never touch a second row. */
 	oneRow: string;
+	/** Tells rows of one key apart that lie in different tables; left out where a key is enough. */
+	place?: string;
 	objects: string;
 	readObjects(rows: Cell[][]): DataObject[];
 	columns(object: string): string;
@@ -88,12 +90,14 @@ export function sqlSource(d: Dialect): DataSource {
 		if (op === 'eq') return ` where ${name} = ${d.value(value, column.type)}`;
 		return ` where ${d.contains(d.whole(column), value)}`;
 	};
+	/** The column itself: a bare name could be one the answer gives its own columns (`c0`). */
+	const ofRow = (name: string): string => `${ROW}.${d.name(name)}`;
 	/** The key at the end: rows with the same value would change their places between two pages. */
 	const order = (columns: readonly DataColumn[], q: RowsQuery): string => {
 		const parts = q.sort
-			? [`${d.name(find(columns, q.sort.column).name)} ${q.sort.order === 'desc' ? 'desc' : 'asc'}`]
+			? [`${ofRow(find(columns, q.sort.column).name)} ${q.sort.order === 'desc' ? 'desc' : 'asc'}`]
 			: [];
-		for (const c of keyOf(columns)) if (c.name !== q.sort?.column) parts.push(d.name(c.name));
+		for (const c of keyOf(columns)) if (c.name !== q.sort?.column) parts.push(ofRow(c.name));
 		return parts.length ? ` order by ${list(parts)}` : '';
 	};
 	const whereKey = (columns: readonly DataColumn[], key: string): string => {
@@ -104,11 +108,14 @@ export function sqlSource(d: Dialect): DataSource {
 		} catch {
 			values = null;
 		}
-		if (!Array.isArray(values) || !keys.length || values.length !== keys.length)
+		const size = keys.length + (d.place ? 1 : 0);
+		if (!Array.isArray(values) || !keys.length || values.length !== size)
 			throw new DataError(m.db_data_row_gone());
 		return ` where ${keys
 			.map((c, i) => `${d.name(c.name)} = ${d.value(String(values[i]), c.type)}`)
-			.join(' and ')}`;
+			.join(
+				' and '
+			)}${d.place ? ` and ${d.place} = ${d.value(String(values[keys.length]), 'oid')}` : ''}`;
 	};
 	const written = (columns: readonly DataColumn[], values: Values): [string, string][] =>
 		Object.entries(values).map(([name, value]) => {
@@ -142,10 +149,11 @@ export function sqlSource(d: Dialect): DataSource {
 			);
 			// the key once more and whole: what is shown of it may be cut
 			const named = keys.map((c, i) => `${d.whole(c)} as ${d.name(`k${i}`)}`);
+			if (named.length && d.place) named.push(`${d.place}::text as ${d.name('place')}`);
 			const filter = where(columns, q);
 			const [rows, count] = await Promise.all([
 				read(
-					`select ${list([...shown, ...named])} from ${table}${filter}${order(columns, q)} limit ${ROWS_PAGE} offset ${(q.page - 1) * ROWS_PAGE}`
+					`select ${list([...shown, ...named])} from ${table} as ${ROW}${filter}${order(columns, q)} limit ${ROWS_PAGE} offset ${(q.page - 1) * ROWS_PAGE}`
 				),
 				read(
 					`select count(*) as n from (select 1 as x from ${table}${filter} limit ${COUNT_MAX + 1}) as counted`

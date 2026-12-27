@@ -72,3 +72,26 @@ export function formatInstant(iso: string, prefs: DateTimePrefs, opts: FormatOpt
 	const out = opts.timeOnly ? time : `${dates[prefs.dateStyle]} ${time}`;
 	return opts.zoneName ? `${out} ${get('timeZoneName')}` : out;
 }
+
+/** The instant a day (`2026-12-28`) begins in a zone; an unknown zone counts as UTC. */
+export function dayStart(day: string, zone: string): Date {
+	const wall = Date.parse(`${day}T00:00:00.000Z`);
+	const timeZone = validZone(zone) ? zone : 'UTC';
+	const clock = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric'
+	});
+	const offset = (at: number): number => {
+		const part = Object.fromEntries(
+			clock.formatToParts(at).map((p) => [p.type, Number(p.value)])
+		) as Record<'year' | 'month' | 'day' | 'hour' | 'minute', number>;
+		return Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute) - at;
+	};
+	// twice: the clocks may change between that midnight and the first guess
+	return new Date(wall - offset(wall - offset(wall)));
+}

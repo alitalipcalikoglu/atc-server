@@ -734,7 +734,7 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Sil…');
 	const del = page.getByRole('alertdialog');
 	await expect(del).toContainText('0 kapsayıcı');
-	await del.getByLabel('Birimleri de sil').check();
+	await del.getByLabel('Verileri de sil').check();
 	await del.getByRole('button', { name: 'Yığını sil', exact: true }).click();
 	await expect(job).toContainText('Removed e2e-stack');
 	await job.getByRole('button', { name: 'Kapat' }).click();

@@ -54,10 +54,17 @@ export const keyValue = (engine: KeyValueEngine): DatabaseEngine => ({
 		// refuses to load back (CRC error); SAVE writes a clean file and the server reads it later.
 		const script = [
 			`c="${cliOf(engine)} --no-auth-warning"`,
-			'i=0',
-			'until $c SAVE | grep -q OK; do i=$((i+1)); [ "$i" -ge 120 ] && exit 1; sleep 1; done',
+			'failed() { $c INFO persistence | grep -q "^rdb_last_bgsave_status:err"; }',
+			// beside the clients: SAVE stops them all until the file is written. The time of the last
+			// save is in whole seconds, so a new one is told from it only a second later.
+			'sleep 1; i=0',
+			'until last=$($c LASTSAVE); $c BGSAVE SCHEDULE | grep -Eq "started|scheduled"; do failed && break; i=$((i+1)); [ "$i" -ge 120 ] && exit 1; sleep 1; done',
+			'i=0; while now=$($c LASTSAVE) || exit 1; [ "$now" = "$last" ]; do',
+			// no memory for a second process: as before, with the clients waiting
+			'if failed; then until $c SAVE | grep -q OK; do i=$((i+1)); [ "$i" -ge 120 ] && exit 1; sleep 1; done; break; fi',
+			'sleep 1; done',
 			`cat ${ENGINES[engine].dataPath}/dump.rdb`
-		].join('; ');
+		].join('\n');
 		return { cmd: ['sh', '-c', script], env: [`REDISCLI_AUTH=${secrets.password}`], ext: 'rdb' };
 	},
 	load: () => null,

@@ -108,10 +108,14 @@ describe('apps', () => {
 });
 
 describe('containers', () => {
+	let asked = false;
 	const look = (state: string, status: string, memory = false, name = 'web') =>
 		evaluateContainerCrashes(
 			[{ name, state, status } satisfies ContainerState],
-			() => Promise.resolve(memory),
+			{
+				killedForMemory: () => Promise.resolve(memory),
+				stopAsked: () => Promise.resolve(asked)
+			},
 			deps()
 		);
 
@@ -138,6 +142,14 @@ describe('containers', () => {
 		expect(open()).toEqual([]);
 	});
 
+	it('does not call a container that was told to stop a crash, whatever code it ends with', async () => {
+		await look('running', 'Up 2 minutes');
+		asked = true;
+		await look('exited', 'Exited (1) 1 second ago');
+		asked = false;
+		expect(open()).toEqual([]);
+	});
+
 	it('tells a 137 that came from the memory limit', async () => {
 		await look('running', 'Up 2 minutes');
 		await look('exited', 'Exited (137) 1 second ago', true);
@@ -146,6 +158,19 @@ describe('containers', () => {
 
 	it('does not bring up one that ended before the panel looked', async () => {
 		await look('exited', 'Exited (1) 4 days ago');
+		expect(open()).toEqual([]);
+	});
+
+	// regression: the server a backup is tried in starts twice, and was told as one that keeps failing
+	it('says nothing of the containers the panel tries a backup in', async () => {
+		for (const name of ['atc-trial-589e320e', 'atc-db-shop-restoring'])
+			for (const [state, status] of [
+				['running', 'Up 2 seconds'],
+				['restarting', 'Restarting (1) 1 second ago'],
+				['running', 'Up 1 second'],
+				['exited', 'Exited (1) 1 second ago']
+			])
+				await look(state, status, false, name);
 		expect(open()).toEqual([]);
 	});
 
@@ -198,7 +223,8 @@ describe('what a look costs', () => {
 				state: 'running',
 				status: 'Up 2 hours'
 			}));
-		const never = () => Promise.resolve(false);
+		const no = () => Promise.resolve(false);
+		const never = { killedForMemory: no, stopAsked: no };
 		await evaluateContainerCrashes(running(40), never, deps());
 		const prepare = vi.spyOn(db.$client, 'prepare');
 		await evaluateContainerCrashes(running(1), never, deps());

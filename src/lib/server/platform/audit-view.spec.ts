@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { audit } from './audit.js';
 import { auditActors, auditCsv, csvField, listAudit, parseAuditFilter } from './audit-view.js';
+import { setDateTimePrefs } from '#lib/datetime-prefs.svelte.js';
+import { DEFAULT_DATETIME_PREFS } from '#lib/datetime.js';
 import { auditArea } from '#lib/audit.js';
 import { auditLog } from '#lib/server/db/schema.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -68,6 +70,20 @@ describe('audit log', () => {
 		expect(listAudit(filter('to=2026-12-01'), db).total).toBe(5);
 		expect(listAudit(filter('from=2026-12-02'), db).total).toBe(1);
 		expect(auditActors(db)).toEqual(['admin', 'auto-deploy', 'ayse']);
+	});
+
+	// regression: the days of the filter were days of UTC, the times in the list those of the panel
+	it('takes a day as the clock of the list has it', () => {
+		const db = testDb();
+		// 28 December, 01:30 in Istanbul
+		db.insert(auditLog).values({ at: '2026-12-27T22:30:00.000Z', actor: 'a', action: 'x.y' }).run();
+		setDateTimePrefs({ ...DEFAULT_DATETIME_PREFS, zone: 'Europe/Istanbul' });
+		try {
+			expect(listAudit(filter('from=2026-12-28&to=2026-12-28'), db).total).toBe(1);
+			expect(listAudit(filter('to=2026-12-27'), db).total).toBe(0);
+		} finally {
+			setDateTimePrefs(DEFAULT_DATETIME_PREFS);
+		}
 	});
 
 	it('ignores malformed filters and clamps the page', () => {

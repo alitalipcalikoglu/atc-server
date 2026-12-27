@@ -17,7 +17,7 @@ Parolayı unuttuysanız sunucuda root yetkisiyle sıfırlanır: [Kurulum, Panele
 
 ### İki adımlı doğrulama
 
-İki adımlı doğrulama isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsiniz. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir. Bir günde 20 hatalı kod girilirse kod girişi 12 saat kilitlenir; panel yeniden başlasa da kilit sürer. Parola ya da iki adımlı doğrulama değişince yarım kalmış girişler geçersiz olur.
+İki adımlı doğrulama isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsiniz. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir. Bir günde 20 hatalı kod girilirse kod girişi 12 saat kilitlenir; panel yeniden başlasa da kilit sürer. Parola ya da iki adımlı doğrulama değişince yarım kalmış girişler geçersiz olur. Doğrulamayı etkinleştirince bu oturum dışındaki bütün oturumlar kapanır.
 
 ### Oturumlar
 
@@ -71,6 +71,8 @@ Betiklerin ve başka sistemlerin kullandığı anahtarlar bu sekmede açılır. 
 ## Denetim günlüğü
 
 **Ayarlar › Denetim günlüğü** panelden yapılan her değişikliği gösterir: kim, ne zaman, hangi bölümde, hangi işlemi, hangi hedefe ve hangi adresten. API anahtarıyla yapılanlar "API: anahtar adı" olarak yazılır ([API](api.md)).
+
+Tarih süzgecindeki günler, panelin saat dilimine göredir.
 
 - Kayıtlar düzenlenemez. **Ayarlar › Bakım**'daki saklama süresi dolunca silinir (varsayılan 365 gün, 30 ile 3650 arası).
 - Bölüm, kim, sonuç, tarih aralığı ve arama metniyle süzülür.

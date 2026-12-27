@@ -101,7 +101,7 @@ function answer(rows: Row[], sql: string): { head: string[]; rows: Row[] } | str
 		return `UPDATE ${hit.length}`;
 	}
 	if (!/^select/i.test(sql)) return 'CREATE TABLE';
-	const order = /order by "(\w+)"( desc)?/.exec(sql);
+	const order = /order by atc_row\."(\w+)"( desc)?/.exec(sql);
 	const sorted = order
 		? found.toSorted(
 				(a, b) =>
@@ -119,8 +119,8 @@ function answer(rows: Row[], sql: string): { head: string[]; rows: Row[] } | str
 	const shown = sorted.slice(from, from + Number(/limit (\d+)/.exec(sql)?.[1] ?? 500));
 	const keyed = sql.includes(' as "k0"');
 	return {
-		head: keyed ? [...COLUMNS, 'k0'] : COLUMNS,
-		rows: keyed ? shown.map((r) => [...r, r[0]]) : shown
+		head: keyed ? [...COLUMNS, 'k0', 'place'] : COLUMNS,
+		rows: keyed ? shown.map((r) => [...r, r[0], '16400']) : shown
 	};
 }
 

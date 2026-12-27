@@ -490,3 +490,5 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 146 | Birden çok sunucu | Öteki sunucu listede görünür ve biri kapanınca bildirilir; bu panel onda hiçbir şey değiştiremez. |
 | 147 | Yeni sunucuya SSH ile kurulum | Boş bir sunucu panelden kurulur ve listeye kendiliğinden girer; giriş bilgisi hiçbir yerde kalmaz. |
 | 148 | 1.77.0 incelemesi | On sekiz bulgu doğrulandı ve düzeltildi; her birinin testi var. |
+| 149 | 1.77.1 sorun listesi, öncelikliler | Altı sorun gerileme testiyle düzelir. |
+| 150 | 1.77.1 sorun listesi, diğerleri | Her madde kodda doğrulanır; doğru olan testiyle düzelir, veritabanı ve Caddy davranışı gerçek sunucularda denenir. |

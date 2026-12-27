@@ -1,6 +1,7 @@
 // CPU and memory of every running Docker container over time, stored through the shared usage
 // history (usage.ts) under the container's name: a container recreated by an update or a compose
 // redeploy keeps its history.
+import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { containerStats, inspectContainer, listContainers } from '#lib/server/docker/docker.js';
 import { evaluateContainerCrashes, evaluateContainerHealth } from '#lib/server/notify/crashes.js';
@@ -18,11 +19,18 @@ export async function sampleContainers(
 	if (!containers) return 0;
 	await evaluateContainerCrashes(
 		containers,
-		(name) =>
-			inspectContainer(name).then(
-				(c) => c.oomKilled === true,
-				() => false
-			),
+		{
+			killedForMemory: (name) =>
+				inspectContainer(name).then(
+					(c) => c.oomKilled === true,
+					() => false
+				),
+			stopAsked: (id) =>
+				agent.call('docker.container.stopAsked', { id }, { timeoutMs: 15_000 }).then(
+					(r) => r.asked,
+					() => false
+				)
+		},
 		{ db, now: () => now }
 	);
 	evaluateContainerHealth(containers, { db, now: () => now });

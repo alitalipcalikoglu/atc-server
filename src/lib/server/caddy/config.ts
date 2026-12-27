@@ -156,24 +156,32 @@ const HIDDEN: Route = {
 	]
 };
 
+/** The request goes on with the first of these that is a file of the site. */
+const tryFiles = (root: string, files: string[]): Route => ({
+	match: [{ file: { root, try_files: files } }],
+	handle: [{ handler: 'rewrite', uri: '{http.matchers.file.relative}' }]
+});
+const PATH = '{http.request.uri.path}';
+
 function staticHandlers(root: string, spa: boolean): Route[] {
 	const fileServer: Route = { handler: 'file_server', root };
-	if (!spa) return [HIDDEN, ENCODE, fileServer];
-	// try_files {path} /index.html
-	return [
-		HIDDEN,
-		ENCODE,
-		{
-			handler: 'subroute',
-			routes: [
+	const routes: Route[] = spa
+		? [tryFiles(root, [PATH, '/index.html']), { handle: [fileServer] }]
+		: [
+				// site builders write `about.html` and link to `/about`
+				tryFiles(root, [PATH, `${PATH}.html`]),
+				{ handle: [{ ...fileServer, pass_thru: true }] },
+				// nothing there: the site's own page for that, with the status of one that is not there
 				{
-					match: [{ file: { root, try_files: ['{http.request.uri.path}', '/index.html'] } }],
-					handle: [{ handler: 'rewrite', uri: '{http.matchers.file.relative}' }]
+					match: [{ file: { root, try_files: ['/404.html'] } }],
+					handle: [
+						{ handler: 'rewrite', uri: '/404.html' },
+						{ ...fileServer, status_code: 404 }
+					]
 				},
-				{ handle: [fileServer] }
-			]
-		}
-	];
+				{ handle: [NOT_FOUND] }
+			];
+	return [HIDDEN, ENCODE, { handler: 'subroute', routes }];
 }
 
 /** The host names that redirect to their www (or bare) twin; only pairs that are both site domains. */
@@ -346,6 +354,21 @@ function cacheRoutes(site: Site): Route[] {
 
 type RuleContext = { id: string; panel: Pick<PanelSite, 'port' | 'proxyToken' | 'passwordKey'> };
 
+/**
+ * `/old/* /new/*`: what stands in place of the first star goes where the second one is. Slashes at
+ * its front are left out: `//elsewhere.example` as an answer would lead to another server.
+ */
+function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
+	if (!r.from.endsWith('*') || !r.to.endsWith('*'))
+		return { match: [{ path: [r.from] }], handle: [redirect(r.to, r.status)] };
+	const front = r.from.slice(0, -1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const pattern = `(?i)^${front}[/\\\\]*(.*)$`;
+	return {
+		match: [{ path: [r.from], path_regexp: { name, pattern } }],
+		handle: [redirect(`${r.to.slice(0, -1)}{http.regexp.${name}.1}`, r.status)]
+	};
+}
+
 /** The rule routes that run before the site's own handlers, in order: headers, IP, maintenance, redirects, password. */
 function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 	const out: Route[] = [];
@@ -383,8 +406,7 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 				}
 			]
 		});
-	for (const r of rules.redirects)
-		out.push({ match: [{ path: [r.from] }], handle: [redirect(r.to, r.status)] });
+	rules.redirects.forEach((r, i) => out.push(redirectRoute(r, `moved${i}`)));
 	if (rules.auth) out.push(passwordRoute(id, rules.auth, panel));
 	return out;
 }

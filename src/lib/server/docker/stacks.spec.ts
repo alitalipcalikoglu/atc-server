@@ -87,7 +87,7 @@ describe('deleteStack', () => {
 				ops.push(op);
 				return op === 'docker.compose'
 					? Promise.reject(new Error('cannot connect to Docker'))
-					: Promise.resolve({ ok: true });
+					: Promise.resolve({ ok: true, entries: [] });
 			}) as never
 		};
 		const removed = vi.fn();
@@ -98,6 +98,33 @@ describe('deleteStack', () => {
 		);
 		return { error, ops, removed, left: db.select().from(stack).all().length };
 	};
+	// regression: `./data:/var/lib/mysql` went with the folder though the data was not chosen
+	it('keeps what the containers wrote into its folder, unless the data is to go', async () => {
+		const files = ['compose.yaml', '.env', '.env.previous', '.compose-new-0a1b.yaml'];
+		const gone = async (removeData: boolean, names: string[]) => {
+			resetJobs();
+			db.delete(stack).run();
+			db.insert(stack).values(row).run();
+			const paths: string[] = [];
+			const via: AgentLike = {
+				call: ((op: string, p: { paths: string[] }) => {
+					if (op === 'fs.delete') paths.push(...p.paths);
+					return Promise.resolve(
+						op === 'fs.list' ? { entries: names.map((name) => ({ name })) } : { ok: true }
+					);
+				}) as never
+			};
+			await follow(deleteStack(row, removeData, { via, ours: ['config'] }), () => undefined);
+			expect(db.select().from(stack).all()).toEqual([]);
+			return paths;
+		};
+		expect(await gone(false, [...files, 'config', 'data'])).toEqual(
+			[...files, 'config'].map((f) => `${row.dir}/${f}`)
+		);
+		expect(await gone(false, ['data'])).toEqual([]);
+		expect(await gone(false, files)).toEqual([row.dir]);
+		expect(await gone(true, [...files, 'data'])).toEqual([row.dir]);
+	});
 	it('keeps a stack that could not be stopped, unless told to give it up', async () => {
 		// regression: its files and record went while its containers ran on with nothing to manage them
 		const kept = await run(false);

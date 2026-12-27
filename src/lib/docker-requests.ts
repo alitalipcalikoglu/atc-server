@@ -55,6 +55,16 @@ export async function fetchStackCompose(name: string): Promise<string | null> {
 	}
 }
 
+/** What a stack keeps in its folder (GET /api/docker/stacks/:name/data); null when not known. */
+export async function fetchStackData(name: string): Promise<string[] | null> {
+	try {
+		const url = `/api/docker/stacks/${encodeURIComponent(name)}/data`;
+		return (await getJson<Replies['docker/stack-data']>(url)).names;
+	} catch {
+		return null;
+	}
+}
+
 /** What an image needs here; a missing image is told from a registry that did not answer. */
 export async function fetchImageInfo(image: string): Promise<ImageInfoResult> {
 	try {

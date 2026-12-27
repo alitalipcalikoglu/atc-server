@@ -52,6 +52,14 @@ describe('the locks of the sign-in', () => {
 		});
 	});
 
+	// regression: a device on IPv6 has another address every day, and was no known one then
+	it('knows an IPv6 network again by its /64', async () => {
+		await attemptPassword('admin', PASSWORD, '2001:db8:1:2:a::1', db);
+		for (let i = 0; i < 5; i++) await attemptPassword('admin', 'wrong', `203.0.113.${i}`, db);
+		expect((await attemptPassword('admin', PASSWORD, '2001:db8:1:3:a::1', db)).ok).toBe(false);
+		expect((await attemptPassword('admin', PASSWORD, '2001:db8:1:2:b::9', db)).ok).toBe(true);
+	});
+
 	// regression: attempts sent at once all passed the look at the lock before the first one had failed
 	it('checks no more passwords at once than may still fail, by name and by address', async () => {
 		const tally = async (ips: string[]) => {

@@ -3,7 +3,6 @@ import { fetchGit } from '#lib/server/apps/deploy-release.js';
 // release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
 // for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
 import { errMessage } from '#lib/shared/error-message.js';
-import { needRoom } from '#lib/server/platform/room.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
@@ -15,7 +14,7 @@ import {
 	extractArchive,
 	failedReleases,
 	latest,
-	needRelease,
+	refusedDeploy,
 	newestRelease,
 	nextReleaseName
 } from '#lib/server/apps/deploy-release.js';
@@ -130,8 +129,8 @@ export async function runSiteDeploy(
 	const db = deps.db ?? getDb();
 	const now = deps.now ?? (() => new Date());
 	const dir = siteDir(row.id);
-	if (opts.kind !== 'rollback') await needRoom(dir);
-	await needRelease(opts, agent);
+	const refused = await refusedDeploy({ kind: 'site', id: row.id, dir }, opts, { agent, db, now });
+	if (refused) return refused;
 	const source = siteSource(row);
 	const { emit, text: logText } = cappedLog(opts.emit);
 	/** What is live before this deploy: never pruned by it. */

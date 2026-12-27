@@ -15,10 +15,11 @@ export const ntfy: ChannelAdapter<'ntfy'> = {
 	fromForm: (field) => ({
 		baseUrl: field('baseUrl').trim() || DEFAULT_NTFY_URL,
 		topic: field('topic').trim(),
-		token: field('token')
+		token: field('token'),
+		allowPrivate: field('allowPrivate') === 'true'
 	}),
-	check: ({ baseUrl }): Record<string, string> =>
-		httpsOnly(baseUrl) ? {} : { baseUrl: messages.notif_error_https() },
+	check: ({ baseUrl, allowPrivate }): Record<string, string> =>
+		allowPrivate || httpsOnly(baseUrl) ? {} : { baseUrl: messages.notif_error_https() },
 	async send(config, m, ctx) {
 		const headers: Record<string, string> = { 'content-type': 'application/json' };
 		if (config.token) headers.authorization = `Bearer ${config.token}`;
@@ -36,7 +37,10 @@ export const ntfy: ChannelAdapter<'ntfy'> = {
 			const res = await safeFetch(
 				config.baseUrl.replace(/\/+$/, '') + '/',
 				{ method: 'POST', headers, body, signal: ctx.signal },
-				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
+				{
+					allowHttp: config.allowHttp || (config.allowPrivate && 'private'),
+					allowPrivate: config.allowPrivate
+				}
 			);
 			return httpOutcome(res);
 		} catch (e) {

@@ -2,6 +2,43 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.77.2] - 2026-12-28
+
+### Güvenlik
+
+- **Bir IP adresini engelleyen güvenlik duvarı kuralı işe yaramıyordu:** listenin sonuna eklendiği için, öndeki izin kuralı o adresi içeri almayı sürdürüyordu. Artık başa eklenir. Daha önce eklediğiniz engelleri silip yeniden ekleyin. Güncelleyin.
+- SSH portu değişip onaylandıktan sonra eski port güvenlik duvarında açık kalıyordu; panelin açtığı kural artık silinir. Güncelleyin.
+- İki adımlı doğrulama etkinleştirildiğinde, yalnız parolayla açılmış öteki oturumlar sürüyordu; artık kapanır. Güncelleyin.
+- Mağazadaki Vaultwarden 1.38.0, Grafana 13.4.1 ve listmonk 6.2.0 sürümüne geçti. Kurulu olanları **Mağaza › Kurulu** sekmesinden ayrıca yükseltin. Güncelleyin.
+
+### Eklenenler
+
+- Statik sitelerde `/hakkimizda` adresi `hakkimizda.html` dosyasını açar; sitenin kendi `404.html` sayfası kullanılır.
+- Yönlendirmede `/eski/* /yeni/*`: yolun geri kalanı hedefe taşınır. Hedefteki `*` şimdiye dek olduğu gibi gönderiliyordu.
+- E-posta, webhook ve ntfy kanallarında **İç ağdaki adrese izin ver**.
+- Ulaşmayan push'lar kaybolmaz: panel saatte bir dalın son commit'ine bakar ve hiç dağıtılmamış olanı dağıtır. Panel yalnız VPN'e açıkken de böyledir.
+
+### Düzeltilenler
+
+- **Yığını silmek, verileri silmeyi seçmeseniz de klasöründeki verileri siliyordu.** Artık veriler kalır; pencere hangi klasör ve birimlerin gideceğini yazar.
+- **Önceki sürüme dönüş eski kodu yeni ayarlarla başlatıyordu.** Artık o sürümün Node sürümü ve başlatma ayarları da geri gelir. Dönüş, süren yedek ve derlemelerin bitmesini beklemez.
+- Var olan bir dosyanın üzerine yükleme, dosyanın sahibini ve izinlerini değiştiriyordu.
+- İzlenen bir sitenin adresi değişince eski adresin uyarısı açık kalıyordu.
+- Diskte yer olmadığı için başlayamayan dağıtım geçmişe yazılmıyor, bildirilmiyordu.
+- MySQL ve MariaDB'de süresi dolan bir değişiklik için "durduruldu" deniyor, sunucuda sürebiliyordu. Artık gerçekten durdurulur ve geri alınır.
+- Kurulumu yarıda kalan bir veritabanı her gece yedeği "eksik" gösteriyordu.
+- Kritik uyarıları alan kanal, uyarının bittiğini öğrenmiyordu. Sınırda gidip gelen disk her seferinde yeniden kritik uyarı vermiyor.
+- Uzun bir Telegram özeti yarım kesildiği için hiç gönderilmiyordu.
+- Bilerek durdurulan kapsayıcı ile panelin yedek provası için açtığı kapsayıcı "çöktü" diye bildirilmiyor.
+- Bilinen adresten girişi kilitlemeyen kural IPv6'da çalışmıyordu.
+- Yarıda kesilen uzak sunucu kurulumu yeniden denenebilir ve artık durdurulabilir.
+- Dışa aktarma dört dakika yerine otuz saniyede kesiliyordu; çok satırlı JSON değerleri tek kayıt tek satır kuralını bozuyordu.
+- Veri sekmesi: `c0` ya da `k0` adlı sütunlara göre sıralama yanlıştı; MySQL BIT sütunları sayı olarak düzenlenir; PostgreSQL'de miras alan tablolarda düzenleme yalnız seçilen satırı değiştirir.
+- Yüklediğiniz bir Redis dosyası, veritabanının şimdiki hali yedeklenmeden yerine konuyordu. Redis yedeği alınırken istemciler bekletilmiyor.
+- Derlenen sitelerin paket önbelleği hiç temizlenmiyordu.
+- Yaz saatine geçilen gece atlanan saate denk gelen zamanlanmış görevler o gün çalışmıyordu.
+- Denetim günlüğünün tarih süzgeci panelin saat dilimine göre çalışır. Ağ grafiği VPN trafiğini iki kez saymaz.
+
 ## [1.77.1] - 2026-12-27
 
 ### Güvenlik

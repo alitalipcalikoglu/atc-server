@@ -8,6 +8,7 @@
 	import TextField from '#lib/components/app/TextField.svelte';
 	import SiteCreateDialog from '#lib/components/app/SiteCreateDialog.svelte';
 	import SitesDownNotice from '#lib/components/app/SitesDownNotice.svelte';
+	import StackDataNotice from '#lib/components/app/StackDataNotice.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import CheckboxField from '#lib/components/app/CheckboxField.svelte';
 	import { toast } from '#lib/toast.js';
@@ -43,6 +44,11 @@
 		() => active,
 		() => (active = null)
 	);
+	/** Asked anew for each stack: a tick left from the last one would delete the data of this one. */
+	let removeData = $state(false);
+	$effect(() => {
+		if (active?.kind === 'deleteStack') removeData = false;
+	});
 </script>
 
 {#if active?.kind === 'create'}
@@ -125,9 +131,11 @@
 		onjob={(id: string) => onjob(id, m.docker_job_stack({ name: st.name }))}
 	>
 		<SitesDownNotice sites={stackSites(st)} />
+		<StackDataNotice stack={st.name} removed={removeData} />
 		<CheckboxField
 			id="docker-stack-volumes"
 			name="removeVolumes"
+			bind:checked={removeData}
 			label={m.docker_stack_delete_volumes()}
 			help={m.docker_stack_delete_volumes_help()}
 		/>

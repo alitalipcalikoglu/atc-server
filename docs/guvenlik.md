@@ -32,6 +32,7 @@ Sizi sunucunun dışında bırakabilecek bir değişiklik hemen uygulanır ama k
 - **Önceki ayarlara dön…** süreyi beklemeden geri alır.
 - Geri dönüşü sunucunun kendi zamanlayıcısı yapar (`systemctl list-timers 'atc-undo-*'`): panel ya da sunucu servisi o sırada çalışmıyor olsa da gerçekleşir; sunucu bu sırada yeniden başlarsa açılışta tamamlanır. Geri dönüş olduğunda panel bir bildirim gönderir (**Bildirimler** sayfasında "Geri alınan güvenlik değişikliği") ve ilgili sekmede bir gün boyunca yazar.
 - SSH yalnız VPN'den açıksa geri dönüşte VPN koruması da eski porta döner.
+- SSH portunu değiştirip onayladıktan sonra panelin eski port için açtığı güvenlik duvarı kuralı silinir. Kendi eklediğiniz kurallara dokunulmaz.
 - Yedekten geri yüklenen SSH ve güvenlik duvarı ayarları da deneme süresine girer; iş günlüğü bunu yazar.
 - Panel kaldırılırken bekleyen bir deneme süresi varsa sonlandırılır: o andaki ayarlar kalır, sonradan geri dönülmez ([Kaldırma](KURULUM.md)).
 - Geri alınan yalnız SSH'nin panelin yazdığı ayarları ile güvenlik duvarının kuralları ve açık ya da kapalı durumudur; kullanıcılar, anahtarlar ve fail2ban ayarları deneme süresine girmez (onlar için kaydetmeden önceki kilitlenme denetimleri geçerlidir).

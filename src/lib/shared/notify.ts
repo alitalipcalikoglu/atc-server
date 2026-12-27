@@ -79,6 +79,8 @@ export type Message = {
 	body: string;
 	data: Record<string, unknown>;
 	at: string;
+	/** How severe the alert was whose end this tells. */
+	closes?: Severity;
 	/** Set when several messages were folded into one delivery. */
 	digest?: Message[];
 };

@@ -27,19 +27,19 @@ export function parseProcStat(text: string): CpuTimes[] {
 	return out;
 }
 
+/**
+ * Networks inside the server and tunnels: what goes through a tunnel goes through the network card
+ * as well, and was counted twice.
+ */
+const INNER = /^(?:lo$|veth|br-|docker|virbr|lxc|wg|tun|tap|tailscale|zt)/;
+
 export function parseNetDev(text: string): Map<string, { rx: number; tx: number }> {
 	const out = new Map<string, { rx: number; tx: number }>();
 	for (const line of text.split('\n').slice(2)) {
 		const m = /^\s*([^:\s]+):\s*(.*)$/.exec(line);
 		if (!m) continue;
 		const iface = m[1]!;
-		if (
-			iface === 'lo' ||
-			iface.startsWith('veth') ||
-			iface.startsWith('br-') ||
-			iface === 'docker0'
-		)
-			continue;
+		if (INNER.test(iface)) continue;
 		const f = m[2]!.trim().split(/\s+/).map(Number);
 		out.set(iface, { rx: f[0] ?? 0, tx: f[8] ?? 0 });
 	}

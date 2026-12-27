@@ -11,7 +11,7 @@ import { log } from '../log.ts';
 import { hasProgram } from '../os/files.ts';
 import { platform } from '../os/index.ts';
 import { readOwnFile, rewriteOwnFile } from '../os/own-file.ts';
-import { openSshPort, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts';
+import { openSshPort, SSH_RULE, restartSsh, restartSshOrGoBack, sshd } from '../os/sshd.ts';
 import { parsePasswd } from '../passwd.ts';
 import { orTakenBack, writeOnTrial, writeRootFile } from '../root-file.ts';
 import {
@@ -94,7 +94,7 @@ async function sshBefore(dropin: string | null, port: number): Promise<SshBefore
 		.catch(() => null);
 	return { dropin, port, vpnOnly: vpnCloses(guard, port) };
 }
-onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
+async function goBack({ dropin, port, vpnOnly }: SshBefore): Promise<void> {
 	const now = await sshdConfig().catch(() => null);
 	const moved = now?.port !== port;
 	await mkdir('/etc/ssh/sshd_config.d', { recursive: true });
@@ -103,7 +103,7 @@ onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
 	const { firewall } = platform();
 	// the way back in must be open: the rule of the earlier port may have been removed since
 	if (moved && (await firewall.status().catch(() => null))?.active)
-		await firewall.allow(port, 'ssh (atc)').catch((err: unknown) => {
+		await firewall.allow(port, SSH_RULE).catch((err: unknown) => {
 			log.error({ err, port }, 'the earlier SSH port could not be let through the firewall');
 		});
 	// SSH that only the VPN reached is not open to everybody for coming back: the guard the panel
@@ -122,7 +122,17 @@ onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
 	}
 	await restartSsh(moved);
 	await syncJailPorts().catch(jailNotSynced);
-});
+}
+/** The rule the panel opened the earlier port with goes; a rule somebody else made stays. */
+async function closeEarlierPort({ port }: SshBefore): Promise<void> {
+	if ((await sshdConfig()).ports.includes(port)) return;
+	const { firewall } = platform();
+	const ours = (await firewall.status()).rules.find(
+		(r) => r.comment === SSH_RULE && new RegExp(`^${port}(?:/tcp)?$`).test(r.to)
+	);
+	if (ours) await firewall.remove(ours.num);
+}
+onUndo('ssh', goBack, closeEarlierPort);
 
 /**
  * Refuses a change after which no administrator could sign in over SSH any more. A server without

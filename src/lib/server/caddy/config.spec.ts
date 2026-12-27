@@ -134,6 +134,11 @@ describe('caddy config generator', () => {
 			// the file server after it, with no list of its own
 			const text = JSON.stringify(rest);
 			expect(text).toContain('"handler":"file_server","root":"/srv/s"');
+			// `/about` is about.html, and what is not there gets the page the site has for that
+			expect(
+				text.includes('"try_files":["{http.request.uri.path}","{http.request.uri.path}.html"]')
+			).toBe(!spa);
+			expect(text.includes('"status_code":404')).toBe(!spa);
 			expect(text).not.toContain('"hide"');
 		}
 		// a proxied site serves what its own server decides

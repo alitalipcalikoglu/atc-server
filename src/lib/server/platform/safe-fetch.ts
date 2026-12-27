@@ -72,8 +72,8 @@ export class UnsafeTargetError extends Error {
 }
 
 export type TargetPolicy = {
-	/** Allow plain http (self-hosted ntfy/webhooks on a LAN). */
-	allowHttp?: boolean;
+	/** Allow plain http; `private`: only to an address that is not reached through the internet. */
+	allowHttp?: boolean | 'private';
 	/** Allow private/LAN addresses (admin opt-in, logged). */
 	allowPrivate?: boolean;
 	/** Only these host suffixes (push services). */
@@ -118,6 +118,12 @@ export async function checkTarget(
 		const bad = addresses.find((a) => !isPublicAddress(a));
 		if (bad) throw new UnsafeTargetError(`${host} resolves to a non-public address (${bad})`);
 	}
+	if (
+		policy.allowHttp === 'private' &&
+		u.protocol === 'http:' &&
+		addresses.some((a) => isPublicAddress(a))
+	)
+		throw new UnsafeTargetError(`https required: ${host} is a public address`);
 	return { url: u, addresses };
 }
 

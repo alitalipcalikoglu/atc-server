@@ -42,7 +42,7 @@ Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın me
 
 ### Uygulamayı kaldırma
 
-**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler kalır; parolaları panelde saklanır ve aynı şablonu aynı adla yeniden kurarsanız uygulama o parolalarla kurulup kaldığı yerden devam eder. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler: parolaları yazın, başka bir ad seçin ya da önce birimleri silin. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
+**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler ve uygulamanın kendi klasörüne yazdığı veriler kalır; parolaları panelde saklanır ve aynı şablonu aynı adla yeniden kurarsanız uygulama o parolalarla kurulup kaldığı yerden devam eder. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler: parolaları yazın, başka bir ad seçin ya da önce birimleri silin. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
 
 ## Şablonlarım
 

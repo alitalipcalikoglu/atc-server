@@ -160,7 +160,8 @@ describe('changes while old workers run', () => {
 					'image.pull',
 					'image.tags',
 					'image.config',
-					'dataKinds'
+					'dataKinds',
+					'container.stopAsked'
 				],
 				...['image.updates', 'image.search', 'volumes', 'volume.create', 'networks'],
 				// resolves a file in a folder of its own: nothing of Docker's is touched

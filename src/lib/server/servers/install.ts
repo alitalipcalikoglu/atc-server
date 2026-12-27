@@ -98,7 +98,7 @@ export type InstallInput = {
 export function installServer({ name, login, domain, insecure }: InstallInput): Job {
 	return startJob(
 		`${JOB}:${login.host}`,
-		async (emit) => {
+		async (emit, signal) => {
 			const there = await overSsh(agent.call('remote.check', login, { timeoutMs: 70_000 }));
 			emit(there.os);
 			if (there.root === 'none') throw new Error(m.servers_install_no_root({ user: login.user }));
@@ -109,6 +109,7 @@ export function installServer({ name, login, domain, insecure }: InstallInput): 
 						{ ...login, release: `v${CURRENT_VERSION}`, repo: getSource().repo, domain },
 						{
 							timeoutMs: 46 * 60_000,
+							signal,
 							onEvent: (event, data) => {
 								if (event === 'log') emit((data as { line: string }).line);
 							}
@@ -119,6 +120,8 @@ export function installServer({ name, login, domain, insecure }: InstallInput): 
 				throw new Error(m.servers_install_old({ version: there.installed, needed: PAIRS_SINCE }));
 			else emit(m.servers_install_there({ version: there.installed }));
 
+			// stopped: done again it goes on where it was, and there is no key yet nobody would use
+			signal.throwIfAborted();
 			const key = { ...login, name: askerName() };
 			const pair = await overSsh(agent.call('remote.pair', key, { timeoutMs: 70_000 }));
 			const url = pair.url ?? `http://${login.host}`;
@@ -135,6 +138,6 @@ export function installServer({ name, login, domain, insecure }: InstallInput): 
 			publishScopes(['servers']);
 			return { name };
 		},
-		{ exclusive: true }
+		{ exclusive: true, cancellable: true }
 	);
 }

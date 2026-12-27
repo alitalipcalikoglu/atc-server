@@ -211,6 +211,40 @@ describe('notification events', () => {
 		).toEqual(['all', 'deploys']);
 	});
 
+	// regression: who was told of a critical alert never heard that it was over
+	it('tells the end of an alert to every channel the alert went to', () => {
+		const ends = (severity: 'warning' | 'critical') => {
+			const now = () => new Date('2026-12-19T12:00:00Z');
+			fire('disk.high', `/${severity}`, { severity, title: 't', body: '' }, { db, now });
+			db.delete(notificationOutbox).run();
+			resolve('disk.high', `/${severity}`, { title: 'ok' }, { db, now });
+			const rows = db.select().from(notificationOutbox).all();
+			// it is looked at again when it is sent
+			const all = db.select().from(notificationChannel).all();
+			for (const r of rows)
+				expect(
+					matchingChannels(
+						all.filter((c) => c.id === r.channelId),
+						JSON.parse(r.payload) as Message
+					)
+				).toHaveLength(1);
+			return rows.map((r) => r.channelId);
+		};
+		expect(ends('critical')).toEqual(['all', 'critical-only']);
+		expect(ends('warning')).toEqual(['all']);
+	});
+
+	// regression: a disk around its critical share was told as critical at each crossing
+	it('tells once that an alert became critical, however often it goes down and up', () => {
+		const told = (['warning', 'critical', 'warning', 'critical', 'warning'] as const).map(
+			(severity, i) =>
+				fire('disk.high', '/', { severity, title: 't' }, { db, now: () => at(i) }).announced
+		);
+		expect(told).toEqual([true, true, false, false, false]);
+		// its end goes to whoever heard of the critical one
+		expect(openEvents(db)[0].severity).toBe('critical');
+	});
+
 	it('fires once, repeats after the interval, escalates, and pairs the recovery', () => {
 		setSetting('notify_rules', { ...getRules(db), repeatMinutes: 60 }, db);
 		const a = fire(

@@ -57,6 +57,7 @@
 	let secrets = $state<Record<string, string>>(blank());
 	let secure = $state(false);
 	let allowPlaintext = $state(false);
+	let allowPrivate = $state(false);
 
 	// every opening starts from the channel being edited, or from defaults
 	$effect(() => {
@@ -77,6 +78,7 @@
 			};
 			secure = c?.values.secure === 'true';
 			allowPlaintext = c?.values.allowPlaintext === 'true';
+			allowPrivate = c?.values.allowPrivate === 'true';
 			secrets = blank();
 		});
 	});
@@ -282,6 +284,17 @@
 			<Muted data-testid="webpush-help">
 				{m.notif_webpush_help()}
 			</Muted>
+		{/if}
+		{#if kind === 'smtp' || kind === 'webhook' || kind === 'ntfy'}
+			<SwitchRow
+				id="ch-allowPrivate"
+				name="allowPrivate"
+				label={m.notif_field_allow_private()}
+				description={kind === 'smtp'
+					? m.notif_field_allow_private_help()
+					: m.notif_field_allow_private_http_help()}
+				bind:checked={allowPrivate}
+			/>
 		{/if}
 		{#if kind !== 'webhook'}
 			<Muted data-testid="delivery-help">{m.notif_delivery_at_least_once()}</Muted>

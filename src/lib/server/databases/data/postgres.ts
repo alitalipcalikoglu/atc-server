@@ -7,7 +7,7 @@ import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import * as m from '#lib/paraglide/messages.js';
 import { readCsv } from './answers.js';
-import { READ_MS, runClient, WRITE_MS } from './run.js';
+import { EXPORT_MS, READ_MS, runClient, WRITE_MS } from './run.js';
 import { type Dialect, ROW, sqlSource } from './sql-source.js';
 import { onlyReads, readSql } from './sql-text.js';
 import { DataError } from './types.js';
@@ -60,9 +60,14 @@ export function postgresData(row: DatabaseRow, a?: AgentLike): DataSource {
 	 * `pieces`: rows come as they are found; the client would hold the whole answer in the container.
 	 * It then keeps to itself how many rows a change touched.
 	 */
-	const job = (format: string[], write: boolean, stdin: string, pieces = true): Job => {
+	const job = (
+		format: string[],
+		write: boolean,
+		stdin: string,
+		{ pieces = true, ms = write ? WRITE_MS : READ_MS } = {}
+	): Job => {
 		const options = [
-			`statement_timeout=${write ? WRITE_MS : READ_MS}`,
+			`statement_timeout=${ms}`,
 			'lock_timeout=10000',
 			'standard_conforming_strings=on',
 			'client_min_messages=warning',
@@ -102,6 +107,8 @@ export function postgresData(row: DatabaseRow, a?: AgentLike): DataSource {
 		contains: (e, value) => `strpos(lower(${e}), lower(${text(value)})) > 0`,
 		insertEmpty: (t) => `insert into ${t} default values`,
 		oneRow: '',
+		// a table others inherit from shows their rows too, and their keys are their own
+		place: 'tableoid',
 		objects: OBJECTS,
 		readObjects: (rows) =>
 			rows.map(([id, name, view, count, size]) => ({
@@ -131,11 +138,13 @@ export function postgresData(row: DatabaseRow, a?: AgentLike): DataSource {
 		header: (cs) => `select ${text(cs.map((c) => `"${c.name.replaceAll('"', '""')}"`).join(','))}`,
 		line: (cs, format) =>
 			format === 'json'
-				? `row_to_json(${ROW})::text`
+				? // a `json` column keeps the line ends it was written with: one record is one line
+					`translate(row_to_json(${ROW})::text, chr(10) || chr(13), '  ')`
 				: cs
 						.map((c) => `coalesce('"' || replace(${quoted(c.name)}::text, '"', '""') || '"', '')`)
 						.join(` || ',' || `),
-		linesJob: (statements) => job(['-qAt'], false, statements.map((s) => `${s};\n`).join('')),
+		linesJob: (statements) =>
+			job(['-qAt'], false, statements.map((s) => `${s};\n`).join(''), { ms: EXPORT_MS }),
 		async run(statement, write) {
 			// a word no value has: an empty text and a null look the same otherwise
 			const nothing = `null-${randomBytes(8).toString('hex')}`;
@@ -143,7 +152,7 @@ export function postgresData(row: DatabaseRow, a?: AgentLike): DataSource {
 			const asks = onlyReads(sql) && !(write && sql.verb === 'WITH');
 			const { out, cut } = await runClient(
 				row.containerName,
-				job(['--csv', '-P', `null=${nothing}`], write, `${statement}\n;\n`, asks),
+				job(['--csv', '-P', `null=${nothing}`], write, `${statement}\n;\n`, { pieces: asks }),
 				{ write, a }
 			);
 			// a question has no tag, and the last line of its answer could look like one

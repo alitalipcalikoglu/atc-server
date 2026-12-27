@@ -418,6 +418,52 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 		});
 	});
 
+	describe.each([
+		['redis', '8'],
+		['valkey', '9']
+	])('%s %s', (engine, version) => {
+		let row: DatabaseRow;
+		const cli = (command: string) =>
+			inside(row, `REDISCLI_AUTH=$REDISCLI_AUTH ${engine}-cli --no-auth-warning ${command}`).trim();
+		beforeAll(async () => {
+			row = await make(engine, version);
+			cli('SET visits 1');
+		}, 300_000);
+
+		it('is dumped beside its clients, also when nothing changed since', async () => {
+			for (let n = 0; n < 2; n++) await follow(dumpDatabase(row, { db, agent }), say);
+			const dumps = listDumps(row.id, 5, db);
+			expect(dumps).toHaveLength(2);
+			for (const d of dumps)
+				expect(readFileSync(d.path).toString('latin1')).toMatch(/^REDIS|^VALKEY/);
+			// one that is being written by the server itself is waited for
+			cli('BGSAVE');
+			await follow(dumpDatabase(row, { db, agent }), say);
+			expect(listDumps(row.id, 5, db)).toHaveLength(3);
+		});
+
+		it('keeps what it held before a file of one’s own takes its place', async () => {
+			const [{ path }] = listDumps(row.id, 1, db);
+			const file = readFileSync(path);
+			cli('SET visits 2');
+			const before = kept(row);
+			await load(row, 'own.rdb', file.toString('latin1'));
+			expect(cli('GET visits')).toBe('1');
+			expect(kept(row)).toBe(before + 1);
+			// and that one brings it back
+			const safety = listDumps(row.id, 50, db).find((d) => /\/load-/.test(d.path));
+			await follow(restoreDatabase(row, safety!, { db, agent }), say);
+			expect(cli('GET visits')).toBe('2');
+		});
+
+		it('leaves everything as it was when the file is cut off', async () => {
+			const [{ path }] = listDumps(row.id, 1, db);
+			const file = readFileSync(path).toString('latin1');
+			await expect(load(row, 'cut.rdb', file.slice(0, file.length - 12))).rejects.toThrow();
+			expect(cli('GET visits')).toBe('2');
+		});
+	});
+
 	// what the weekly check of the backups does: a server made for the dump, and nothing left of it
 	it.each([
 		['postgres', '17'],

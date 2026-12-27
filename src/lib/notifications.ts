@@ -26,7 +26,8 @@ export const CHANNEL_FIELDS: Record<ChannelKind, readonly ChannelField[]> = {
 		{ name: 'password', type: 'text', secret: true },
 		{ name: 'from', type: 'text', required: true },
 		{ name: 'to', type: 'text', required: true },
-		{ name: 'allowPlaintext', type: 'boolean' }
+		{ name: 'allowPlaintext', type: 'boolean' },
+		{ name: 'allowPrivate', type: 'boolean' }
 	],
 	telegram: [
 		{ name: 'botToken', type: 'text', secret: true, required: true },
@@ -34,12 +35,14 @@ export const CHANNEL_FIELDS: Record<ChannelKind, readonly ChannelField[]> = {
 	],
 	webhook: [
 		{ name: 'url', type: 'text', required: true },
-		{ name: 'secret', type: 'text', secret: true }
+		{ name: 'secret', type: 'text', secret: true },
+		{ name: 'allowPrivate', type: 'boolean' }
 	],
 	ntfy: [
 		{ name: 'baseUrl', type: 'text', required: true },
 		{ name: 'topic', type: 'text', secret: true, required: true },
-		{ name: 'token', type: 'text', secret: true }
+		{ name: 'token', type: 'text', secret: true },
+		{ name: 'allowPrivate', type: 'boolean' }
 	],
 	webpush: []
 };

@@ -133,7 +133,11 @@ echo "${MARK}os=$PRETTY_NAME"
 if [ "$(id -u)" = 0 ]; then echo "${MARK}root=self"
 elif sudo -n true </dev/null >/dev/null 2>&1; then echo "${MARK}root=sudo"
 else echo "${MARK}root=none"; fi
+# the installer writes the command \`atc\` last, once the new panel answers: a release that brings one
+# and has not got it there was cut off in the middle, and the installer goes over it again
+if [ -e /usr/local/sbin/atc ] || [ ! -e ${PROGRAM_DIR}/current/install/atc ]; then
 echo "${MARK}installed=$(sed -n 's/^[[:space:]]*"version": "\\([^"]*\\)".*/\\1/p' ${PROGRAM_DIR}/current/package.json 2>/dev/null | head -n 1)"
+fi
 `;
 const asRoot = (o: RemoteLogin): string => (o.user === 'root' ? '' : 'sudo -n ');
 /** Every value has passed a pattern without a quote in it (shared/agent/ops/remote.ts). */

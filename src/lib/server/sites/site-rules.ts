@@ -109,7 +109,12 @@ export function parseRedirects(text: string, max = 100): Parsed<SiteRules['redir
 			to.length <= 2048 &&
 			PLAIN.test(to) &&
 			(PATH.test(to.split(/[?#]/)[0]) || /^https?:\/\/[^/\s]+/i.test(to));
-		if (!target) return { ok: false, line: n, problem: 'target' };
+		// a star in the target is what the star of the path stood for: it needs one there, and a folder
+		// in front of it
+		const star = to.indexOf('*');
+		const carries =
+			star < 0 || (star === to.length - 1 && /[^/:]\/\*$|^\/\*$/.test(to) && from.endsWith('*'));
+		if (!target || !carries) return { ok: false, line: n, problem: 'target' };
 		if (code !== '301' && code !== '302') return { ok: false, line: n, problem: 'status' };
 		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 		out.push({ from, to, status: code === '301' ? 301 : 302 });

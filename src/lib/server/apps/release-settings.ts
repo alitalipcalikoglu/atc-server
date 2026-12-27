@@ -1,0 +1,112 @@
+// What a release runs with: its Node version and what starts it. They are settings of the app, and a
+// release that is gone back to was started with those of the newer one: the wrong Node, or a file it
+// does not have.
+import type { AppRow } from '#lib/server/apps/apps.js';
+import { type DeployDeps, nodeBinFor } from '#lib/server/apps/deploy-context.js';
+import type { Db } from '#lib/server/db/index.js';
+import { app, deploy } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { errMessage } from '#lib/shared/error-message.js';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { z } from 'zod';
+
+const schema = z.object({
+	nodeVersion: z.string().nullable(),
+	script: z.string(),
+	startCommand: z.string(),
+	staticDir: z.string(),
+	/** JSON, as in the row of the app. */
+	args: z.string()
+});
+export type ReleaseSettings = z.infer<typeof schema>;
+
+const settingsOf = (row: AppRow): ReleaseSettings => ({
+	nodeVersion: row.nodeVersion,
+	script: row.script,
+	startCommand: row.startCommand,
+	staticDir: row.staticDir,
+	args: row.args
+});
+
+const made = (appId: string, releaseDir: string) =>
+	and(eq(deploy.targetKind, 'app'), eq(deploy.targetId, appId), eq(deploy.releaseDir, releaseDir));
+
+/** Writes down what a release was started with; the last start counts. */
+export function rememberSettings(row: AppRow, releaseDir: string, db: Db): void {
+	db.update(deploy)
+		.set({ startedWith: JSON.stringify(settingsOf(row)) })
+		.where(made(row.id, releaseDir))
+		.run();
+}
+
+/** What the release was last started with; null for one of before this was written down. */
+export function settingsOfRelease(
+	appId: string,
+	releaseDir: string,
+	db: Db
+): ReleaseSettings | null {
+	const text = db
+		.select({ was: deploy.startedWith })
+		.from(deploy)
+		.where(and(made(appId, releaseDir), isNotNull(deploy.startedWith)))
+		.orderBy(desc(deploy.id))
+		.limit(1)
+		.get()?.was;
+	if (!text) return null;
+	try {
+		return schema.parse(JSON.parse(text));
+	} catch (err) {
+		log.warn({ err, app: appId, releaseDir }, 'the settings of a release do not read');
+		return null;
+	}
+}
+
+/** The settings of a release become those of the app: its next restart starts it with them too. */
+export function saveSettings(appId: string, settings: ReleaseSettings, db: Db): void {
+	db.update(app)
+		.set({ ...settings, updatedAt: new Date().toISOString() })
+		.where(eq(app.id, appId))
+		.run();
+}
+
+/** Downloads the Node version of the app when this server does not have it. */
+export async function haveNode(
+	version: string | null,
+	d: DeployDeps,
+	emit: (line: string) => void,
+	signal?: AbortSignal
+): Promise<void> {
+	const path = nodeBinFor({ nodeVersion: version }, d.arch, d.nodeExec);
+	if (!version || (await d.agent.call('fs.stat', { path }).catch(() => null))) return;
+	emit(`-- Node ${version} is not installed: downloading it`);
+	await d.agent.call('runtime.install', { version }, { timeoutMs: 15 * 60_000, signal });
+	emit(`-- Node ${version} installed`);
+}
+
+/**
+ * What to start a release that is gone back to with, where that is not what the app has now. Its
+ * Node version may be gone and not to be had: it is started with the one there is.
+ */
+export async function settingsToGoBackTo(
+	row: AppRow,
+	releaseDir: string,
+	d: DeployDeps,
+	emit: (line: string) => void
+): Promise<ReleaseSettings | null> {
+	const was = settingsOfRelease(row.id, releaseDir, d.db);
+	const now = settingsOf(row);
+	if (!was) return null;
+	if (was.nodeVersion !== now.nodeVersion)
+		await haveNode(was.nodeVersion, d, emit).catch((e: unknown) => {
+			emit(`-- Node ${was.nodeVersion} could not be installed (${errMessage(e)})`);
+			was.nodeVersion = now.nodeVersion;
+		});
+	const keys = Object.keys(now) as (keyof ReleaseSettings)[];
+	const changed = keys.filter((k) => was[k] !== now[k]);
+	if (!changed.length) return null;
+	const said = (v: string | null) => v || 'none';
+	emit(
+		`-- the settings this release ran with come back: ${changed.map((k) => `${k} ${said(was[k])} (was ${said(now[k])})`).join(', ')}`
+	);
+	return was;
+}

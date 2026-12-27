@@ -57,11 +57,12 @@ const FILTER_KEY = 'filter:';
  */
 export function matchingChannels(
 	channels: ChannelRow[],
-	m: Pick<Message, 'kind' | 'severity'> & { key?: string }
+	m: Pick<Message, 'kind' | 'severity' | 'closes'> & { key?: string }
 ): ChannelRow[] {
 	return channels.filter((c) => {
 		if (!c.enabled) return false;
-		if (severityRank[m.severity] < severityRank[c.minSeverity]) return false;
+		// who was told of the alert is told of its end, which itself is no more than information
+		if (severityRank[m.closes ?? m.severity] < severityRank[c.minSeverity]) return false;
 		const kinds = kindsOf(c);
 		if (!kinds) return m.kind === 'notify.undelivered' && m.key === FILTER_KEY + c.id;
 		return kinds.includes('*') || kinds.includes(m.kind);
@@ -172,7 +173,9 @@ function fireRows(
 			.update(notificationEvent)
 			.set({
 				count: existing.count + 1,
-				severity: input.severity,
+				// as severe as it has been: a disk around its critical share told anew at each crossing,
+				// and whoever was told of the critical alert hears of its end
+				severity: escalated ? input.severity : existing.severity,
 				...textColumns(
 					input.title,
 					input.body ??
@@ -318,7 +321,8 @@ export function resolve(
 			.where(eq(notificationEvent.id, existing.id))
 			.returning()
 			.get();
-		enqueue(db, { ...toMessage(row, 'resolved', now), severity: 'info' }, row.id, now);
+		const closed = toMessage(row, 'resolved', now);
+		enqueue(db, { ...closed, severity: 'info', closes: row.severity }, row.id, now);
 		return row;
 	});
 	if (event) log.info({ kind, key }, renderText(input.title, 'en'));

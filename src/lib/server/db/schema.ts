@@ -266,7 +266,9 @@ export const deploy = sqliteTable(
 		/** Whether the app ran at that moment: going back does not start what was stopped. */
 		wasRunning: integer('was_running', { mode: 'boolean' }),
 		/** JSON `DbChange`: the steps that change a database, and what was saved before them. */
-		dbChange: text('db_change')
+		dbChange: text('db_change'),
+		/** JSON `ReleaseSettings`: what the release was last started with. */
+		startedWith: text('started_with')
 	},
 	// by id: every list of a target's deploys is newest first by it (ids and start times rise together)
 	(t) => [index('deploy_target_idx').on(t.targetKind, t.targetId, t.id)]
@@ -313,6 +315,8 @@ export const deployHook = sqliteTable(
 		/** started | queued | skipped | ignored | refused */
 		lastResult: text('last_result'),
 		lastCommit: text('last_commit'),
+		/** The head of the branch at the last look for pushes that did not get here. */
+		seenHead: text('seen_head'),
 		createdAt: text('created_at').notNull()
 	},
 	(t) => [uniqueIndex('deploy_hook_target_idx').on(t.targetKind, t.targetId)]

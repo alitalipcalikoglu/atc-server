@@ -31,17 +31,35 @@ export function plainText(m: Message, ctx: ChannelContext): string {
 	return lines.join('\n');
 }
 
+/** What Telegram takes is 4096 characters; the tags do not count there, but do here. */
+const TELEGRAM_MAX = 3900;
+/** The text cut so that it fits once it is escaped: a cut in the escaped text may split an entity. */
+function escapedWithin(text: string, room: number): string {
+	for (let max = Math.min(text.length, room); max > 0; max = Math.floor(max * 0.9)) {
+		const escaped = escapeHtml(truncate(text, max));
+		if (escaped.length <= room) return escaped;
+	}
+	return '';
+}
+
+/** Telegram refuses a message with a tag that is not closed: whole lines are left out, never a part. */
 export function telegramHtml(m: Message, ctx: ChannelContext): string {
-	const head = `${m.state === 'resolved' ? '✅' : ICON[m.severity]} <b>${escapeHtml(marked(m, ctx))}</b>`;
-	const parts = [head];
-	if (m.digest)
-		for (const d of m.digest)
-			parts.push(`• ${escapeHtml(d.title)}${d.body ? ` — <i>${escapeHtml(d.body)}</i>` : ''}`);
-	else if (m.body) parts.push(escapeHtml(m.body));
-	parts.push(
-		`<i>${escapeHtml(ctx.hostname)}</i>${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}">${escapeHtml(ctx.appName)}</a>` : ''}`
-	);
-	return truncate(parts.join('\n'), 3900);
+	const head = `${m.state === 'resolved' ? '✅' : ICON[m.severity]} <b>${escapedWithin(marked(m, ctx), 600)}</b>`;
+	const foot = `<i>${escapeHtml(ctx.hostname)}</i>${ctx.panelUrl ? ` · <a href="${escapeHtml(ctx.panelUrl)}">${escapeHtml(ctx.appName)}</a>` : ''}`;
+	const lines = [head];
+	let room = TELEGRAM_MAX - head.length - foot.length - 20;
+	const digest = m.digest ?? [];
+	for (const [i, d] of digest.entries()) {
+		const line = `• ${escapedWithin(titleLine(d, ctx), 400)}${d.body ? ` — <i>${escapedWithin(d.body, 600)}</i>` : ''}`;
+		if (line.length + 1 > room) {
+			lines.push(`… +${digest.length - i}`);
+			break;
+		}
+		lines.push(line);
+		room -= line.length + 1;
+	}
+	if (!m.digest && m.body) lines.push(escapedWithin(m.body, room));
+	return [...lines, foot].join('\n');
 }
 
 export function mailHtml(m: Message, ctx: ChannelContext): string {

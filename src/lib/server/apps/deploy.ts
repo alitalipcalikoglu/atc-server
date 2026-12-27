@@ -37,12 +37,19 @@ import {
 	fetchRelease,
 	keepShared,
 	latest,
-	needRelease,
 	newestRelease,
 	nextReleaseName,
+	refusedDeploy,
 	runRecipe,
 	workedIn
 } from '#lib/server/apps/deploy-release.js';
+import {
+	haveNode,
+	type ReleaseSettings,
+	rememberSettings,
+	saveSettings,
+	settingsToGoBackTo
+} from '#lib/server/apps/release-settings.js';
 import { makeStarter } from '#lib/server/apps/deploy-start.js';
 import {
 	makeStepRunner,
@@ -58,7 +65,6 @@ import { deploy } from '#lib/server/db/schema.js';
 import { dropDeployKey } from '#lib/server/git/git-access.js';
 import { reservePort } from '#lib/server/host/host-ports.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
-import { needRoom } from '#lib/server/platform/room.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { eq } from 'drizzle-orm';
 
@@ -72,6 +78,8 @@ type Run = StepContext & {
 	/** The app's own folder in this release, and its path. */
 	root: string;
 	work: string;
+	/** Those of the release that is gone back to, in place of the app's; saved once it runs. */
+	settings: ReleaseSettings | null;
 	/** From then on nobody else changes the processes of the app; the build needs none. */
 	takeTurn: () => Promise<void>;
 	/** Moving `current` and starting are never cut in the middle: a stop asked for then is heeded after. */
@@ -116,10 +124,30 @@ const heedStop = ({ opts }: Run): void => {
  * meanwhile was passed over, and the start at the end brought the old variables back.
  * Who, where and with which Node the release is built stays as it began.
  */
-function saved({ row, d }: Run): AppRow {
+function saved({ row, d, settings }: Run): AppRow {
 	const now = getApp(row.id, d.db);
-	return now ? { ...now, user: row.user, dir: row.dir, nodeVersion: row.nodeVersion } : row;
+	return now
+		? { ...now, user: row.user, dir: row.dir, nodeVersion: row.nodeVersion, ...settings }
+		: row;
 }
+/** What was started works: it is what this release runs with from now on, and so does the app. */
+function keepSettings(r: Run, dir: string): void {
+	if (r.settings) saveSettings(r.row.id, r.settings, r.d.db);
+	rememberSettings(saved(r), dir, r.d.db);
+}
+const runnerWith = (
+	{ d, row, nodeBin, baseEnv, emit }: Omit<StepContext, 'runSteps' | 'opts'>,
+	signal?: AbortSignal
+): StepRunner =>
+	makeStepRunner({
+		agent: d.agent,
+		user: row.user,
+		dir: row.dir,
+		env: baseEnv,
+		path: appPath(nodeBin),
+		emit,
+		signal
+	});
 
 async function switchTo(r: Run, dir: string): Promise<void> {
 	await r.unbroken('switch', switchSteps(r.row.dir, dir));
@@ -177,9 +205,6 @@ async function begin(
 		freePort: (appId) => reservePort(appId, deps.db),
 		...deps
 	};
-	// before the record and the pause of the app: a rollback needs no room and is never refused
-	if (opts.kind !== 'rollback') await needRoom(given.dir);
-	await needRelease(opts, d.agent);
 	const { emit, text: logText } = cappedLog(opts.emit);
 	const previous = given.currentRelease;
 	const startedAt = d.now().toISOString();
@@ -204,35 +229,25 @@ async function begin(
 		})
 		.returning({ id: deploy.id })
 		.all();
-	const row = await pinnedNode(given, d, emit, opts.signal);
+	const settings =
+		opts.kind === 'rollback' ? await settingsToGoBackTo(given, releaseDir, d, emit) : null;
+	const row = await pinnedNode({ ...given, ...settings }, d, emit, opts.signal);
 	const nodeBin = nodeBinFor(row, d.arch, d.nodeExec);
 	// the app's own variables are added for the recipe: builds and migrations read them too
 	const baseEnv = { NODE_ENV: row.nodeEnv, PORT: String(row.port) };
-	const runnerWith = (signal?: AbortSignal) =>
-		makeStepRunner({
-			agent: d.agent,
-			user: row.user,
-			dir: row.dir,
-			env: baseEnv,
-			path: appPath(nodeBin),
-			emit,
-			signal
-		});
+	const context = { d, row, nodeBin, baseEnv, emit };
 	return {
-		row,
+		...context,
 		opts,
-		d,
-		emit,
-		runSteps: runnerWith(opts.signal),
-		nodeBin,
-		baseEnv,
+		runSteps: runnerWith(context, opts.signal),
+		settings,
 		id,
 		previous,
 		releaseDir,
 		root,
 		work: inRoot(releaseDir, root),
 		takeTurn,
-		unbroken: runnerWith(),
+		unbroken: runnerWith(context),
 		checks: releaseChecks(row, d, emit),
 		logText,
 		status: 'ok',
@@ -252,15 +267,7 @@ async function prepare(r: Run): Promise<void> {
 	const { row, opts, d, emit, nodeBin, previous, releaseDir, root, work } = r;
 	emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 	// a version picked from the repository may not be on this server yet
-	if (row.nodeVersion && !(await d.agent.call('fs.stat', { path: nodeBin }).catch(() => null))) {
-		emit(`-- Node ${row.nodeVersion} is not installed: downloading it`);
-		await d.agent.call(
-			'runtime.install',
-			{ version: row.nodeVersion },
-			{ timeoutMs: 15 * 60_000, signal: opts.signal }
-		);
-		emit(`-- Node ${row.nodeVersion} installed`);
-	}
+	await haveNode(row.nodeVersion, d, emit, opts.signal);
 	await fetchRelease(r, releaseDir, (c) => (r.commit = c));
 	if (root && !(await d.agent.call('fs.stat', { path: work }).catch(() => null)))
 		throw new Error(
@@ -322,6 +329,7 @@ async function activate(r: Run): Promise<void> {
 	// before old releases go: one of them may be what the stand-in runs from
 	await settleStandby(r);
 	setCurrentRelease(row.id, releaseDir, d.db);
+	keepSettings(r, releaseDir);
 	// the clone went through the account: the key in the repository is no longer used
 	if (opts.kind === 'git') await dropDeployKey(row, d.db);
 	if (opts.kind !== 'rollback')
@@ -399,6 +407,17 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 	// were sent to a port the one that comes back never answered on
 	r.ownWorks = false;
 	try {
+		// a rollback that failed had the settings of the release it went to
+		const { nodeVersion } = getApp(row.id, d.db) ?? row;
+		r.settings = await settingsToGoBackTo(
+			{ ...saved({ ...r, settings: null }), nodeVersion },
+			previous,
+			d,
+			emit
+		);
+		r.row = { ...r.row, nodeVersion, ...r.settings };
+		r.nodeBin = nodeBinFor(r.row, d.arch, d.nodeExec);
+		r.unbroken = runnerWith(r);
 		await switchTo(r, previous);
 		if (wasRunning) {
 			r.started = await startFor(r, previous);
@@ -412,6 +431,9 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 			await removeProcesses(row.id, d.agent);
 			r.ownWorks = true;
 		}
+		keepSettings(r, previous);
+		if (r.settings)
+			r.error = `${r.error}; the Node version and start settings of the previous release are back`;
 		if (!stopped) r.status = 'rolled_back';
 		emit('-- rollback done');
 	} catch (re) {
@@ -460,6 +482,10 @@ export async function runDeploy(
 	deps: Partial<DeployDeps> = {}
 ): Promise<DeployOutcome> {
 	return appTurnLater(row.id, async (takeTurn) => {
+		const { agent = realAgent, db = getDb(), now = () => new Date() } = deps;
+		const target = { kind: 'app' as const, id: row.id, dir: row.dir };
+		const refused = await refusedDeploy(target, opts, { agent, db, now });
+		if (refused) return refused;
 		const run = await begin(row, opts, deps, takeTurn);
 		try {
 			await prepare(run);

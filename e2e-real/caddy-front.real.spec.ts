@@ -1,12 +1,12 @@
 // The generated configuration in a Caddy of its own (own ports, own admin socket, own data folder):
 // what the rules promise is asked of the real server, not read out of the JSON.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
@@ -346,6 +346,63 @@ describe('the generated Caddy configuration', () => {
 	}, 60_000);
 
 	// docs/research/caddy.md: a stream is passed on as it is written, and a large body arrives whole
+	// regression: `/about` was not found where a site builder had written about.html, and a page that
+	// is not there showed nothing although the site has a page for that
+	it('serves the files of a static site the way site builders write them', async () => {
+		const root = join(dir, 'files');
+		for (const [name, text] of Object.entries({
+			'index.html': 'home',
+			'about.html': 'about',
+			'a b.html': 'space',
+			'404.html': 'own 404',
+			'blog/index.html': 'blog',
+			'docs/x.txt': 'x',
+			'.env': 'secret',
+			'both.html': 'both page',
+			'both/index.html': 'both folder'
+		})) {
+			mkdirSync(dirname(join(root, name)), { recursive: true });
+			writeFileSync(join(root, name), text);
+		}
+		const plain = join(dir, 'plain');
+		mkdirSync(plain, { recursive: true });
+		const redirects = [{ from: '/old/*', to: '/new/*', status: 301 }];
+		await serve(
+			[
+				site({
+					id: 'w',
+					domains: ['w.test'],
+					kind: 'static',
+					root,
+					rules: siteRulesSchema.parse({ https: false, redirects })
+				}),
+				site({ id: 'p', domains: ['p.test'], kind: 'static', root: plain }),
+				site({ id: 's', domains: ['spa.test'], kind: 'static', root, spa: true })
+			],
+			{ port: 1 }
+		);
+		const got = async (path: string, host = 'w.test') => {
+			const r = await raw(host, path);
+			return [r.status, r.headers.location ?? r.text];
+		};
+		expect(await got('/')).toEqual([200, 'home']);
+		expect(await got('/about')).toEqual([200, 'about']);
+		expect(await got('/about?x=1')).toEqual([200, 'about']);
+		expect(await got('/a%20b')).toEqual([200, 'space']);
+		expect((await got('/blog'))[0]).toBe(308);
+		expect(await got('/blog/')).toEqual([200, 'blog']);
+		expect(await got('/both')).toEqual([200, 'both page']);
+		expect(await got('/both/')).toEqual([200, 'both folder']);
+		expect(await got('/docs/x.txt')).toEqual([200, 'x']);
+		for (const none of ['/none', '/docs/', '/blog/none', '/404x'])
+			expect(await got(none), none).toEqual([404, 'own 404']);
+		expect(await got('/.env')).toEqual([404, '']);
+		expect(await got('/none', 'p.test')).toEqual([404, '']);
+		expect(await got('/any/where', 'spa.test')).toEqual([200, 'home']);
+		expect(await got('/old/a/b')).toEqual([301, '/new/a/b']);
+		expect(await got('/old//elsewhere.test')).toEqual([301, '/new/elsewhere.test']);
+	});
+
 	it('passes a stream on line by line and a large upload whole', async () => {
 		const slow = await listen(
 			http.createServer((req, res) => {

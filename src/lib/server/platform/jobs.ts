@@ -231,9 +231,10 @@ async function inSlot<T>(
 	kind: string,
 	emit: (line: string) => void,
 	signal: AbortSignal,
-	run: () => Promise<T>
+	run: () => Promise<T>,
+	urgent = false
 ): Promise<T> {
-	const heavy = isHeavyJob(kind) && !insideHeavy.getStore();
+	const heavy = !urgent && isHeavyJob(kind) && !insideHeavy.getStore();
 	if (heavy) heavyPending = Math.max(0, heavyPending - 1);
 	// stopped before it began (in the turn it was started): the work never starts
 	if (signal.aborted) throw new Error(JOB_STOPPED);
@@ -265,12 +266,13 @@ export function needHeavyPlace(kind: string): void {
 export function startJob(
 	kind: string,
 	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,
-	opts: { exclusive?: boolean; cancellable?: boolean } = {}
+	/** `urgent`: small work a server in trouble waits for (going back to a release); never in line. */
+	opts: { exclusive?: boolean; cancellable?: boolean; urgent?: boolean } = {}
 ): Job {
 	needOpen();
 	const running = runningJob(kind);
 	if (opts.exclusive && running) throw new JobConflictError(kind, running.id);
-	if (isHeavyJob(kind) && !insideHeavy.getStore()) {
+	if (!opts.urgent && isHeavyJob(kind) && !insideHeavy.getStore()) {
 		// counted at once: a burst started in one turn cannot slip past the limit
 		if (heavyRunning + heavyWaiting.length + heavyPending >= HEAVY_JOB_MAX + HEAVY_QUEUE_MAX)
 			throw new HeavyQueueFullError();
@@ -370,7 +372,7 @@ export function startJob(
 	// a job outlives the request that started it
 	void detached(() =>
 		Promise.resolve().then(() =>
-			inSlot(kind, emit, controller.signal, () => run(emit, controller.signal))
+			inSlot(kind, emit, controller.signal, () => run(emit, controller.signal), opts.urgent)
 		)
 	).then(
 		(result) => finish('ok', result ?? null, null),

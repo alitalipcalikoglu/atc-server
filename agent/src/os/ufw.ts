@@ -189,13 +189,25 @@ export function sshDenial(
 		: null;
 }
 
+/**
+ * ufw takes the first rule that fits: one that refuses an address stands before those that let
+ * everyone in, or it never comes to it.
+ */
+const goesFirst = (rule: OpParams<'firewall.rule.add'>): boolean =>
+	rule.from !== undefined && rule.action !== 'allow';
+
 /** ufw has two grammars: `allow 80/tcp`, and `allow from … port 80 proto tcp`; they do not mix. */
 export function addRuleArgs(rule: OpParams<'firewall.rule.add'>): string[] {
 	const { action, port, proto, from, comment } = rule;
 	const what = from
 		? ['from', from, 'to', 'any', 'port', port, ...(proto === 'any' ? [] : ['proto', proto])]
 		: [proto === 'any' ? port : `${port}/${proto}`];
-	return [action, ...what, ...(comment ? ['comment', comment] : [])];
+	return [
+		...(goesFirst(rule) ? ['prepend'] : []),
+		action,
+		...what,
+		...(comment ? ['comment', comment] : [])
+	];
 }
 
 /**
@@ -496,7 +508,13 @@ export const ufw: Firewall = {
 	add: async ({ action, port, proto, from, comment }) => {
 		if (proto === 'any' && /[,:]/.test(port))
 			throw new AgentError('bad_request', 'multiport rules need a protocol');
-		await run(addRuleArgs({ action, port, proto, from, comment }));
+		const args = addRuleArgs({ action, port, proto, from, comment });
+		// ufw leaves a rule it has where it stands: one added at the end before would stay there
+		if (args[0] === 'prepend')
+			await run(['delete', ...addRuleArgs({ action, port, proto, from }).slice(1)]).catch(
+				() => undefined
+			);
+		await run(args);
 	},
 	remove: async (num) => {
 		const numbers = numbersToDelete(await currentRules(), num);

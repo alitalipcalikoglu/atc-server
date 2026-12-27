@@ -51,8 +51,13 @@ async function write(path: string, value: unknown): Promise<void> {
 
 /** How the earlier state of an area is put back; each area says so where its changes are made. */
 const restorers = new Map<UndoArea, (restore: unknown) => Promise<void>>();
-export const onUndo = <R>(area: UndoArea, restore: (state: R) => Promise<void>): void =>
-	void restorers.set(area, restore as (state: unknown) => Promise<void>);
+/** What is left to do once the administrator keeps the change (`onKept`). */
+const finishers = new Map<UndoArea, (restore: unknown) => Promise<void>>();
+type Of<R> = (state: R) => Promise<void>;
+export function onUndo<R>(area: UndoArea, restore: Of<R>, onKept?: Of<R>): void {
+	restorers.set(area, restore as Of<unknown>);
+	if (onKept) finishers.set(area, onKept as Of<unknown>);
+}
 
 export type UndoTimers = {
 	/** Runs `--undo <area>` once, that many seconds from now, in place of what was set before. */
@@ -170,6 +175,7 @@ export async function arm(
 
 /** The administrator keeps the change. False: nothing waited (kept already, or put back by now). */
 export async function keep(area: UndoArea): Promise<boolean> {
+	const record = await read<Waiting>(file(area, 'waiting'));
 	// who removes the record has decided: the one that puts back takes it by renaming it
 	const kept = await rm(file(area, 'waiting')).then(
 		() => true,
@@ -177,7 +183,14 @@ export async function keep(area: UndoArea): Promise<boolean> {
 	);
 	forget(area);
 	await timers.stop(area);
-	if (kept) log.warn({ area }, 'a change on trial was kept');
+	if (kept) {
+		log.warn({ area }, 'a change on trial was kept');
+		await finishers
+			.get(area)?.(record?.restore)
+			.catch((err: unknown) => {
+				log.warn({ err, area }, 'what was left of the earlier settings was not removed');
+			});
+	}
 	return kept;
 }
 

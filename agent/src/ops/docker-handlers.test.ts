@@ -50,6 +50,21 @@ beforeEach(() => {
 });
 
 describe('container actions', () => {
+	// regression: a container that ends with a code of failure when it is stopped was told as crashed
+	it('says whether somebody asked for the end of a container', async () => {
+		answer('GET', /^\/events$/, { body: { Type: 'container', Action: 'kill' } });
+		await expect(callOp('docker.container.stopAsked', { id: 'web' })).resolves.toEqual({
+			asked: true
+		});
+		const { query } = engine.asked[0]!;
+		expect(JSON.parse(query.filters!)).toEqual({ container: ['web'], event: ['kill', 'stop'] });
+		// without an end the engine would go on sending what happens from now on
+		expect(Number(query.until) - Number(query.since)).toBe(600);
+		await expect(callOp('docker.container.stopAsked', { id: 'web' })).resolves.toEqual({
+			asked: false
+		});
+	});
+
 	it('removes with force and keeps the volumes', async () => {
 		await expect(
 			callOp('docker.container.action', { id: ID, action: 'remove', timeoutSec: 10 })

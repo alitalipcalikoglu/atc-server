@@ -65,6 +65,11 @@ describe('safe fetch', () => {
 		await expect(
 			checkTarget('http://192.168.1.10/', { allowHttp: true, allowPrivate: true })
 		).resolves.toBeTruthy();
+		// plain http inside the own network never becomes plain http on the internet
+		const own = { allowHttp: 'private', allowPrivate: true } as const;
+		await expect(checkTarget('http://192.168.1.10/', own)).resolves.toBeTruthy();
+		await expect(checkTarget('https://1.1.1.1/', own)).resolves.toBeTruthy();
+		await expect(checkTarget('http://1.1.1.1/', own)).rejects.toThrow(/https required/);
 		await expect(
 			checkTarget('https://evil.example/', { hostSuffixes: ['.push.apple.com'] })
 		).rejects.toThrow(/push service/);
@@ -88,6 +93,30 @@ describe('rendering', () => {
 		const d = digest([msg, { ...msg, key: '/data', severity: 'warning', title: 'second' }]);
 		expect(plainText(d, ctx)).toContain('• second');
 		expect(telegramHtml(d, ctx)).toContain('• second');
+	});
+	// regression: a long digest was cut inside a tag, and Telegram refused all of it
+	it('leaves whole lines out of a long Telegram message', () => {
+		const closed = (html: string) => {
+			expect(html.length).toBeLessThan(4096);
+			for (const tag of ['b', 'i', 'a'])
+				expect(html.match(new RegExp(`<${tag}[ >]`, 'g'))?.length ?? 0).toBe(
+					html.match(new RegExp(`</${tag}>`, 'g'))?.length ?? 0
+				);
+			// no entity is cut either
+			expect(html.replace(/&(amp|lt|gt|quot|#39);/g, '')).not.toContain('&');
+			expect(html).toContain('https://panel.example.com');
+		};
+		const many = Array.from({ length: 60 }, (_, i) => ({
+			...msg,
+			key: `k${i}`,
+			title: `Disk <${i}>`,
+			body: '&'.repeat(5 + i)
+		}));
+		const html = telegramHtml(digest(many), ctx);
+		closed(html);
+		expect(html).toMatch(/\n… \+\d+\n/);
+		closed(telegramHtml({ ...msg, body: '<&>'.repeat(3000) }, ctx));
+		closed(telegramHtml({ ...msg, title: '&'.repeat(5000) }, ctx));
 	});
 	it('signs webhooks like GitHub and validates configs', () => {
 		const body = webhookBody(msg, ctx);

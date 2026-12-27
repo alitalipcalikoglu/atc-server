@@ -101,7 +101,8 @@ export const smtp: ChannelAdapter<'smtp'> = {
 		password: field('password'),
 		from: field('from').trim(),
 		to: recipients(field('to')).join(', '),
-		allowPlaintext: field('allowPlaintext') === 'true'
+		allowPlaintext: field('allowPlaintext') === 'true',
+		allowPrivate: field('allowPrivate') === 'true'
 	}),
 	check: (cfg): Record<string, string> => ({
 		...(recipients(String(cfg.to)).length > 10 ? { to: messages.notif_error_recipients() } : {}),

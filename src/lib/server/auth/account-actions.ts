@@ -134,6 +134,8 @@ export const accountActions = {
 					: m.settings_security_changed();
 			return { kind: 'totp' as const, error };
 		}
+		// a session somebody opened with the password alone would go on without the code
+		revokeOtherSessions(row.id, event.locals.session!.id);
 		audit(row.username, 'account.totp.enable', undefined, undefined, event.getClientAddress());
 		return {
 			kind: 'codes' as const,

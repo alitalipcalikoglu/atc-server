@@ -177,7 +177,10 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 				mark(`db ${row.name}: busy`, 'failed');
 			});
 		};
-		const databases = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
+		const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
+		// one whose image never came has no container and no data: it made every backup incomplete
+		const databases = listed.filter((d) => d.made);
+		for (const d of listed) if (!d.made) emit(`db ${d.name}: not set up yet, nothing to back up`);
 		const own = new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)));
 		if (holds) {
 			// everything is read once while the apps run; what is left for the stop is what changed since

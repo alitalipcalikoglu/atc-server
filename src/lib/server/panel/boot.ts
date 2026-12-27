@@ -31,6 +31,8 @@ import { sweepRestoreFolders } from '#lib/server/backup/restore-folders.js';
 import { startSchedules } from '#lib/server/panel/schedules.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
+import { registerMissedPushes } from '#lib/server/apps/deploy-missed.js';
+import { registerSkippedTasks } from '#lib/server/host/task-runs.js';
 import { registerMaintenance } from '#lib/server/panel/maintenance.js';
 import { flushGuests } from '#lib/server/platform/audit-guest.js';
 import { setJobStore, untilDone } from '#lib/server/platform/jobs.js';
@@ -256,6 +258,8 @@ export function startPanel(): void {
 	startNotifications();
 	startUpdateChecks();
 	registerMaintenance();
+	registerMissedPushes();
+	registerSkippedTasks();
 	// what was only counted for requests without a session is written before the panel stops
 	process.once('SIGTERM', () => {
 		try {

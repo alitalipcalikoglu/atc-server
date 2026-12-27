@@ -1,4 +1,5 @@
-# Once a week: the direct dependencies whose newest release our ranges do not reach. A run that fails
+# Once a week: the direct dependencies whose newest release our ranges do not reach, and the store's
+# images that name one exact version. A run that fails
 # is the reminder; moving to a new line is a change somebody makes and tests. It holds no release.
 name: Outdated packages
 on:
@@ -19,3 +20,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: node scripts/outdated-check.mjs
+      - run: node scripts/store-outdated.mjs
+        if: ${{ !cancelled() }}

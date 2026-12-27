@@ -21,7 +21,7 @@ Astro, Vite, Eleventy, VitePress ya da dışa aktarılan Next.js gibi araçlarla
 
 Sunucuda bu site için sürekli çalışan bir uygulama kalmaz; dosyaları Caddy sunar. Eski sürüme dönmek derleme gerektirmez.
 
-- **Derleme hesabı.** Komutlar sitenin kendi Linux hesabıyla (`site-<kimlik>`) çalışır. Bu hesap sertifikaları, panelin dosyalarını ve uygulamaların klasörlerini okuyamaz. Paket önbelleği `/srv/site-builds/<kimlik>` klasöründedir. Site silinince hesap da klasör de silinir.
+- **Derleme hesabı.** Komutlar sitenin kendi Linux hesabıyla (`site-<kimlik>`) çalışır. Bu hesap sertifikaları, panelin dosyalarını ve uygulamaların klasörlerini okuyamaz. Paket önbelleği `/srv/site-builds/<kimlik>` klasöründedir ve uygulamalarınki gibi sınırı aşınca gece temizlenir. Site silinince hesap da klasör de silinir.
 - **Ortam değişkenleri** veritabanında şifreli saklanır. Derleme aracı onları sayfalara yazabilir (`VITE_…`, `PUBLIC_…`); yazılan değeri siteyi açan herkes görür.
 - **Çıktı dışarı çıkamaz.** Çıktı klasörü ya da içindeki bir bağlantı sürümün dışını gösteriyorsa dağıtım durur.
 - Sunucuda çalışan kodu olan projeler (API, sunucuda üretilen sayfalar) uygulama olarak kurulmalıdır.
@@ -56,6 +56,8 @@ Sitenin **Önbellek** sekmesi iki işi yapar.
 
 Bir sitenin **Erişim ve yönlendirme** sekmesinde yazdığınız yanıt başlıkları uygulamanın gönderdiği aynı adlı başlığın yerine geçer. Aynı adı birden çok satıra yazarsanız değerler tek başlıkta birleştirilir. Tek değer alan başlıklar (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options` gibi) ikinci kez yazılamaz; kayıt, hangi satırın fazla olduğunu söyler.
 
+Yönlendirmede yolun sonundaki `*`, altındaki her adresi kapsar. Hedef de `/*` ile bitiyorsa geri kalan yol oraya taşınır: `/eski/* /yeni/*` kuralı `/eski/a/b` adresini `/yeni/a/b` adresine gönderir. Hedefte `*` yalnız bu biçimde kullanılır.
+
 ### Site parolası
 
 Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının kendi kullanıcı adı ve parola penceresiyle (HTTP Basic) sorulur. Parola argon2id özeti olarak saklanır ve **panel tarafından denetlenir**: Caddy siteden bir şey sunmadan önce panele sorar.
@@ -69,6 +71,7 @@ Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının
 ### Yayınlanmayan ve kapatılan adresler
 
 - **Noktayla başlayan dosyalar yayınlanmaz.** Statik sitelerde ve statik uygulamalarda adı noktayla başlayan her dosya ve klasör (`.env`, `.env.production`, `.npmrc`, `.git`, `.htpasswd`…) hangi derinlikte olursa olsun 404 döner. Tek istisna en üstteki `.well-known` klasörüdür (sertifika doğrulaması, `security.txt`, uygulama bağlantıları); onun altında da noktalı adlar gizlidir.
+- **Statik sitede adresler.** `/hakkimizda` adresi, o adda bir dosya yoksa `hakkimizda.html` dosyasını açar. Bulunmayan bir adres, sitenin en üst klasöründe `404.html` varsa o sayfayla (404 koduyla) yanıtlanır. Tek sayfa uygulaması seçeneği açıkken bulunmayan her adres `index.html` ile açılır.
 - **Bir site panelin kendi portuna yönlendirilemez.** Hedefi bu sunucunun yerel adreslerinden biri ile panelin portu olan site, yol ve kapsayıcı yönlendirmeleri kaydedilmez (`127.0.0.1`, `localhost`, sunucunun kendi adresleri ve bunların `127.1`, `0x7f.0.0.1` gibi yazımları dahil). Yoksa panelin giriş sayfası o sitenin adıyla herkese açılır, panelin "Yalnız VPN" kısıtı aşılırdı.
 - **Okunamayan site kuralı siteyi kapatır.** Bir sitenin kayıtlı erişim kuralları (parola, adres kısıtı, yönlendirmeler) okunamıyorsa site korumasız açılmaz: 503 döner, **Siteler** listesi ve sitenin sayfası bunu yazar. Kuralları yeniden kaydetmek siteyi açar.
 

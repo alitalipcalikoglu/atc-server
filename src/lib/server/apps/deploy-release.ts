@@ -11,7 +11,12 @@ import {
 	startsWithNpm
 } from '#lib/server/apps/apps.js';
 import { releaseOf } from '#lib/server/apps/deploy-records.js';
-import { appPath, type DeployOptions, type StepContext } from '#lib/server/apps/deploy-context.js';
+import {
+	appPath,
+	type DeployOptions,
+	type DeployOutcome,
+	type StepContext
+} from '#lib/server/apps/deploy-context.js';
 import { databaseSteps, type DbChange } from '#lib/server/apps/deploy-db.js';
 import {
 	cloneSteps,
@@ -27,6 +32,8 @@ import { type Db, getDb } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { accountAccess, syncMirror } from '#lib/server/git/git-access.js';
 import { fetchExtras } from '#lib/server/git/git-fetch.js';
+import { needRoom } from '#lib/server/platform/room.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 
 /**
@@ -139,7 +146,7 @@ export async function extractArchive(
  * shared step made the folder anew, `current` went to an empty folder and the running process was
  * replaced before anything failed. Nothing is touched when it is missing.
  */
-export async function needRelease(
+async function needRelease(
 	opts: Pick<DeployOptions, 'kind' | 'releaseDir'>,
 	agent: AgentLike
 ): Promise<void> {
@@ -149,6 +156,43 @@ export async function needRelease(
 	} | null;
 	if (st === null || (st.type !== undefined && st.type !== 'dir'))
 		throw new Error(`the release folder ${opts.releaseDir} is no longer on the disk`);
+}
+
+/**
+ * A deploy that cannot even begin (no room on the disk, the release is gone) is a failed deploy like
+ * any other: written into the history and told. A push that ran into it was lost without a word.
+ */
+export async function refusedDeploy(
+	target: { kind: 'app' | 'site'; id: string; dir: string },
+	opts: Pick<DeployOptions, 'kind' | 'releaseDir' | 'actor' | 'emit'>,
+	{ agent, db, now }: { agent: AgentLike; db: Db; now: () => Date }
+): Promise<DeployOutcome | null> {
+	const startedAt = now().toISOString();
+	try {
+		// a rollback needs no room and is never refused for it
+		if (opts.kind !== 'rollback') await needRoom(target.dir);
+		await needRelease(opts, agent);
+		return null;
+	} catch (e) {
+		const error = errMessage(e);
+		opts.emit?.(`!! ${error}`);
+		const { id } = db
+			.insert(deploy)
+			.values({
+				targetKind: target.kind,
+				targetId: target.id,
+				kind: opts.kind,
+				status: 'failed',
+				actor: opts.actor,
+				startedAt,
+				finishedAt: now().toISOString(),
+				log: `!! ${error}\n`,
+				error
+			})
+			.returning({ id: deploy.id })
+			.get();
+		return { id, status: 'failed', releaseDir: null, commit: null, error, processNames: [] };
+	}
 }
 
 /**

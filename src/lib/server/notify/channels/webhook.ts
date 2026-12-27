@@ -45,9 +45,13 @@ export const sign = (secret: string, timestamp: string, raw: string) =>
 	`sha256=${createHmac('sha256', secret).update(`${timestamp}.${raw}`).digest('hex')}`;
 
 export const webhook: ChannelAdapter<'webhook'> = {
-	fromForm: (field) => ({ url: field('url').trim(), secret: field('secret') }),
-	check: ({ url }): Record<string, string> =>
-		httpsOnly(url) ? {} : { url: messages.notif_error_https() },
+	fromForm: (field) => ({
+		url: field('url').trim(),
+		secret: field('secret'),
+		allowPrivate: field('allowPrivate') === 'true'
+	}),
+	check: ({ url, allowPrivate }): Record<string, string> =>
+		allowPrivate || httpsOnly(url) ? {} : { url: messages.notif_error_https() },
 	async send(config, m, ctx) {
 		const raw = JSON.stringify(webhookBody(m, ctx));
 		const timestamp = String(Math.floor(Date.now() / 1000));
@@ -63,7 +67,10 @@ export const webhook: ChannelAdapter<'webhook'> = {
 			const res = await safeFetch(
 				config.url,
 				{ method: 'POST', headers, body: raw, signal: ctx.signal },
-				{ allowHttp: config.allowHttp, allowPrivate: config.allowPrivate }
+				{
+					allowHttp: config.allowHttp || (config.allowPrivate && 'private'),
+					allowPrivate: config.allowPrivate
+				}
 			);
 			if (res.status >= 200 && res.status < 300) return { ok: true, detail: `HTTP ${res.status}` };
 			if (res.status === 410) return { ok: false, error: say('receiver_gone'), permanent: true };

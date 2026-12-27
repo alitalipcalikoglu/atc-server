@@ -9,7 +9,9 @@ import { appPath, type DeployDeps, nodeBinFor } from '#lib/server/apps/deploy-co
 import { makeStarter } from '#lib/server/apps/deploy-start.js';
 import { makeStepRunner } from '#lib/server/apps/deploy-steps.js';
 import { ENV_KEYS_VAR, envFileStep } from '#lib/server/apps/env-file.js';
+import { rememberSettings } from '#lib/server/apps/release-settings.js';
 import { standbyPort } from '#lib/server/apps/standby.js';
+import { getDb } from '#lib/server/db/index.js';
 import { log as logger } from '#lib/server/log.js';
 
 /**
@@ -84,6 +86,7 @@ async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 		if (works) await endStandby(row.id, { ...standbyDefaults, ...deps, agent }, emit);
 		else throw new Error('the app does not answer; the visitors stay with the stand-in');
 	}
+	rememberSettings(row, row.currentRelease, deps.db ?? getDb());
 	await agent.call('pm2.save', {}, { timeoutMs: 15_000 });
 	return names;
 }

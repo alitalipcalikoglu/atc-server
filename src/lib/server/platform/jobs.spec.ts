@@ -200,6 +200,11 @@ describe('jobs registry', () => {
 			await new Promise((r) => setTimeout(r, 5));
 			return child.id;
 		});
+		// regression: going back to a release waited for the end of two backups
+		let back = false;
+		startJob('deploy:app:down', () => Promise.resolve((back = true)), { urgent: true });
+		for (let i = 0; i < 5; i++) await tick();
+		expect(back).toBe(true);
 		while (gates.length) {
 			gates.shift()!();
 			for (let i = 0; i < 5; i++) await tick();

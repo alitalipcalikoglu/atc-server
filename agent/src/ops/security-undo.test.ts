@@ -116,6 +116,7 @@ vi.mock('../os/sshd.ts', () => {
 				throw e;
 			}
 		},
+		SSH_RULE: 'ssh (atc)',
 		openSshPort: (port: number) => {
 			host.opened.push(port);
 			return Promise.resolve();

@@ -11,9 +11,9 @@ describe('stats parsers', () => {
 		expect(cpuUsage(a, b)).toEqual({ usagePct: 25, cores: [50, 0] });
 		expect(cpuUsage(undefined, b)).toEqual({ usagePct: 0, cores: [0, 0] });
 	});
-	it('parses /proc/net/dev and skips lo and virtual bridges', () => {
+	it('parses /proc/net/dev and skips lo, virtual bridges and tunnels, whose bytes the card counts as well', () => {
 		const text =
-			'Inter-|\n face |\n    lo: 100 0 0 0 0 0 0 0 200 0 0 0 0 0 0 0\n  eth0: 1000 1 0 0 0 0 0 0 2000 2 0 0 0 0 0 0\ndocker0: 5 0 0 0 0 0 0 0 6 0 0 0 0 0 0 0\n';
+			'Inter-|\n face |\n    lo: 100 0 0 0 0 0 0 0 200 0 0 0 0 0 0 0\n  eth0: 1000 1 0 0 0 0 0 0 2000 2 0 0 0 0 0 0\ndocker0: 5 0 0 0 0 0 0 0 6 0 0 0 0 0 0 0\n    wg0: 900 0 0 0 0 0 0 0 1900 0 0 0 0 0 0 0\n';
 		expect([...parseNetDev(text)]).toEqual([['eth0', { rx: 1000, tx: 2000 }]]);
 	});
 	it('sums whole-device disk sectors only', () => {

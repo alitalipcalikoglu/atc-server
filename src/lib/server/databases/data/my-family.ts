@@ -1,12 +1,13 @@
 // The data view of MySQL and MariaDB, through their own clients.
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { dbOf, userOf } from '#lib/server/databases/engines/my-family.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import * as m from '#lib/paraglide/messages.js';
 import { readXml } from './answers.js';
-import { READ_MS, runClient, WRITE_MS } from './run.js';
+import { EXPORT_MS, READ_MS, runClient, WRITE_MS } from './run.js';
 import { type Dialect, sqlSource } from './sql-source.js';
 import { readSql } from './sql-text.js';
 import { DataError, type DataSource, type Job } from './types.js';
@@ -16,9 +17,16 @@ const quoted = (name: string): string => `\`${name.replaceAll('`', '``')}\``;
 const text = (value: string): string =>
 	value ? `convert(x'${Buffer.from(value, 'utf8').toString('hex')}' using utf8mb4)` : `''`;
 
+/** MariaDB puts a JSON value there as it was written, with its line ends: one record is one line. */
+const oneLine = (e: string): string =>
+	`replace(replace(${e}, ${text('\n')}, ' '), ${text('\r')}, ' ')`;
+
 const NUMBER = /^(?:tinyint|smallint|mediumint|int|bigint|decimal|float|double|year)\b/;
 const BYTES =
-	/^(?:binary|varbinary|(?:tiny|medium|long)?blob|bit|geometry|point|linestring|polygon|multi\w+|geom\w+|vector)\b/;
+	/^(?:binary|varbinary|(?:tiny|medium|long)?blob|geometry|point|linestring|polygon|multi\w+|geom\w+|vector)\b/;
+/** Read and written as the number the bits make. */
+const BITS = /^bit\b/;
+const number = (c: { name: string }): string => `cast(${quoted(c.name)} as unsigned)`;
 const yes = (cell: string | null | undefined): boolean => cell === '1';
 
 const OBJECTS = `select table_name as c0, table_type like '%VIEW' as c1, table_rows as c2, data_length + index_length as c3
@@ -38,10 +46,12 @@ group by index_name order by index_name <> 'PRIMARY', index_name`;
 /** Statements that say how many rows they changed. */
 const CHANGES = new Set(['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'WITH', 'LOAD']);
 
+/** Between two looks at a session that was told to end. */
+export const endPause = { ms: 1000 };
+
 export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
 	const client = row.engine === 'mariadb' ? 'mariadb' : 'mysql';
-	const limits = (write: boolean): string => {
-		const ms = write ? WRITE_MS : READ_MS;
+	const limits = (write: boolean, ms = write ? WRITE_MS : READ_MS): string => {
 		const parts =
 			client === 'mariadb'
 				? [`max_statement_time = ${ms / 1000}`, ...(write ? [] : ['tx_read_only = 1'])]
@@ -64,8 +74,28 @@ export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
 		env: [`MYSQL_PWD=${secretsOf(row).password}`],
 		stdin
 	});
+	/**
+	 * Ends the session that holds the lock `mark`. MySQL's own time limit counts for `select` alone:
+	 * a change went on after its client was gone, while the panel said it was stopped.
+	 */
+	const end = async (mark: string): Promise<boolean> => {
+		const holder = `is_used_lock('${mark}')`;
+		const ask = async (sql: string) =>
+			(await runClient(row.containerName, job(['-N', '-B'], `${sql};\n`), { a })).out.trim();
+		const id = await ask(`select ${holder}`);
+		if (!/^\d+$/.test(id)) return false;
+		await ask(`kill ${id}`);
+		// what it changed is taken back before the session is gone
+		for (let left = 20; left > 0; left--) {
+			if ((await ask(`select ${holder}`)) === 'NULL') return true;
+			await sleep(endPause.ms);
+		}
+		return false;
+	};
 	const whole: Dialect['whole'] = (c) =>
-		BYTES.test(c.type) ? `hex(${quoted(c.name)})` : `cast(${quoted(c.name)} as char)`;
+		BYTES.test(c.type)
+			? `hex(${quoted(c.name)})`
+			: `cast(${BITS.test(c.type) ? number(c) : quoted(c.name)} as char)`;
 	const dialect: Dialect = {
 		text: 'mysql',
 		name: quoted,
@@ -74,6 +104,10 @@ export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
 			if (BYTES.test(type)) {
 				if (!/^(?:[0-9a-f]{2})*$/i.test(value)) throw new DataError(m.db_data_hex());
 				return `x'${value}'`;
+			}
+			if (BITS.test(type)) {
+				if (!/^\d+$/.test(value)) throw new DataError(m.db_data_bits());
+				return value;
 			}
 			// as a text it would be compared as a floating point number: large keys lose their end
 			if (NUMBER.test(type) && /^-?\d+(?:\.\d+)?$/.test(value)) return value;
@@ -114,22 +148,27 @@ export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
 		header: (cs) => `select ${text(cs.map((c) => `"${c.name.replaceAll('"', '""')}"`).join(','))}`,
 		line: (cs, format) =>
 			format === 'json'
-				? `json_object(${cs.map((c) => `${text(c.name)}, ${BYTES.test(c.type) ? whole(c) : quoted(c.name)}`).join(', ')})`
+				? oneLine(
+						`json_object(${cs.map((c) => `${text(c.name)}, ${BYTES.test(c.type) ? whole(c) : BITS.test(c.type) ? number(c) : quoted(c.name)}`).join(', ')})`
+					)
 				: `concat_ws(',', ${cs.map((c) => `ifnull(concat('"', replace(${whole(c)}, '"', '""'), '"'), '')`).join(', ')})`,
 		// raw: each row is one text, and its line ends are part of it
 		linesJob: (statements) =>
-			job(['-N', '-B', '-r'], limits(false) + statements.map((s) => `${s};\n`).join('')),
+			job(['-N', '-B', '-r'], limits(false, EXPORT_MS) + statements.map((s) => `${s};\n`).join('')),
 		async run(statement, write) {
 			// a routine has `;` of its own
 			// the client takes at most 16 characters
-			const end = `//${randomBytes(6).toString('hex')}`;
+			const mark = randomBytes(6).toString('hex');
+			const close = `//${mark}`;
+			// kept only once it is over: a session that is ended in the middle leaves nothing behind
+			const lock = write ? `do get_lock('atc-${mark}', 0);\nset autocommit = 0;\n` : '';
 			const { out, cut } = await runClient(
 				row.containerName,
 				job(
 					['--xml', '--loose-binary-as-hex'],
-					`${limits(write)}delimiter ${end}\n${statement}\n${end}\n${write ? `select row_count() as n\n${end}\n` : ''}`
+					`${limits(write)}${lock}delimiter ${close}\n${statement}\n${close}\n${write ? `select row_count() as n\n${close}\ncommit\n${close}\n` : ''}`
 				),
-				{ write, a }
+				{ write, a, stop: () => end(`atc-${mark}`) }
 			);
 			const sets = readXml(out);
 			const count = write ? Number(sets.pop()?.rows[0]?.[0] ?? -1) : -1;

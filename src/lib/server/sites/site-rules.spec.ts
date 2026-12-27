@@ -35,6 +35,17 @@ describe('site rule parsers', () => {
 			line: 2,
 			problem: 'target'
 		});
+		// a star in the target is what the star of the path stood for, behind a folder: right after a
+		// name it could make another name of it
+		for (const [line, ok] of [
+			['/old/* /new/*', true],
+			['/* https://new.example.com/*', true],
+			['/old /new/*', false],
+			['/old/* https://new.example.com*', false],
+			['/old/* /a*b', false],
+			['/old/* https://*', false]
+		] as const)
+			expect(parseRedirects(line).ok, line).toBe(ok);
 		expect(parseRedirects('old /b')).toMatchObject({ problem: 'path' });
 		expect(parseRedirects('/a*b /b')).toMatchObject({ problem: 'path' });
 		expect(parseRedirects('/a /b 307')).toMatchObject({ problem: 'status' });
@@ -179,7 +190,7 @@ describe('site rules in the Caddy config', () => {
 	it('keeps a site without rules as it was', () => {
 		const route = byId(routesOf(generateCaddyConfig(panel, [make({})])), 'site-shop');
 		// nothing in front of the site but its own rule for hidden files
-		expect(route.handle.map((h) => h.handler)).toEqual(['subroute', 'encode', 'file_server']);
+		expect(route.handle.map((h) => h.handler)).toEqual(['subroute', 'encode', 'subroute']);
 	});
 
 	it('redirects the bare name to www, keeping the path', () => {
@@ -293,11 +304,28 @@ describe('site rules in the Caddy config', () => {
 		expect(sub.routes.at(-1)?.handle.map((h) => h.handler)).toEqual([
 			'subroute',
 			'encode',
-			'file_server'
+			'subroute'
 		]);
 		expect(sub.routes[1].match).toEqual([{ not: [{ client_ip: { ranges: ['10.0.0.0/8'] } }] }]);
 		expect(sub.routes[2].handle[0]).toMatchObject({ status_code: 503 });
 		expect(sub.routes[3]).toMatchObject({ match: [{ path: ['/old'] }] });
+	});
+
+	// regression: the star of the target was sent as it stands
+	it('carries what the star stood for to the new address, and to no other server', () => {
+		const redirects = [{ from: '/old.v1/*', to: '/new/*', status: 301 as const }];
+		const route = byId(routesOf(generateCaddyConfig(panel, [make({ redirects })])), 'site-shop');
+		const moved = (route.handle[0] as { routes: Route[] }).routes[0];
+		const [{ path_regexp: found }] = moved.match as { path_regexp: { pattern: string } }[];
+		expect(moved.handle[0]).toMatchObject({
+			headers: { Location: ['/new/{http.regexp.moved0.1}'] }
+		});
+		const rest = (path: string) =>
+			new RegExp(found.pattern.replace('(?i)', ''), 'i').exec(path)?.[1];
+		expect(rest('/old.v1/a/b.html')).toBe('a/b.html');
+		expect(rest('/old.v1///elsewhere.example')).toBe('elsewhere.example');
+		expect(rest('/old.v1/\\elsewhere.example')).toBe('elsewhere.example');
+		expect(rest('/oldxv1/a')).toBeUndefined();
 	});
 
 	describe('the cache rules of a site', () => {

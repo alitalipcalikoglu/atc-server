@@ -10,6 +10,8 @@ import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { cronMatches, parseCron, skippedMatch } from '#lib/server/platform/cron.js';
+import { schedule } from '#lib/server/platform/scheduler.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { and, desc, eq, gte, inArray, lt, notInArray, or } from 'drizzle-orm';
 
@@ -355,3 +357,31 @@ export async function pruneRuns(db: Db = getDb(), now = Date.now()): Promise<voi
 		lt(taskRun.startedAt, new Date(now - 90 * 86_400_000).toISOString())
 	);
 }
+
+/**
+ * Starts the tasks whose time the clocks jumped over a moment ago: systemd waits for a time of day
+ * that did not come that night and takes the next one, a day (or a month) later. One that runs every
+ * hour, or is due now anyway, has lost nothing.
+ */
+export async function runSkippedTasks(
+	now = new Date(),
+	db: Db = getDb(),
+	start: (row: TaskRow) => Promise<void> = startTask
+): Promise<number> {
+	let started = 0;
+	for (const row of listTasks(db)) {
+		if (!row.enabled) continue;
+		const cron = parseCron(row.schedule);
+		if (cron.hour.size === 24 || cronMatches(cron, now) || !skippedMatch(cron, now)) continue;
+		log.info({ task: row.id }, 'the clocks jumped over the time of a task: running it now');
+		await start(row).then(
+			() => started++,
+			(err: unknown) => log.warn({ err, task: row.id }, 'a task of a skipped hour did not start')
+		);
+	}
+	return started;
+}
+
+/** Where the clocks change they change on the hour or the half of it. */
+export const registerSkippedTasks = (): void =>
+	schedule('tasks.skipped', '0,30 * * * *', () => runSkippedTasks(), { light: true });

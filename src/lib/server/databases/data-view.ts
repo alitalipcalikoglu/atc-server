@@ -19,6 +19,7 @@ import { claimDatabase } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { downloadStream } from '#lib/server/host/files.js';
 import { removeGone } from '#lib/server/host/remove-files.js';
+import { EXPORT_MS } from '#lib/server/databases/data/run.js';
 import { log } from '#lib/server/log.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -103,8 +104,6 @@ export async function dataPage(
 	return page;
 }
 
-/** How long a table may take to be written to a file: the browser waits for the first byte. */
-const EXPORT_MS = 4 * 60_000;
 const EXPORTS_DIR = () => `${config.DATA_DIR}/exports`;
 /**
  * What the files of the exports may take together: this many, each up to this size. How large one

@@ -20,6 +20,7 @@ Bildirimin gideceği yer bir kanaldır; **Kanal ekle…** ile kurulur. Kaydettik
 - Diğer bütün portlarda (25 dahil) **STARTTLS zorunludur**. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir.
 - Sunucu sertifikası her zaman sunucu adına göre doğrulanır. En düşük TLS sürümü 1.2'dir.
 - **Şifresiz göndermeye izin ver** seçeneği varsayılan olarak kapalıdır. Yalnızca kullanıcı adı olmayan ve güvendiğiniz bir iç ağdaki aktarıcı için açın. Açıkken sunucu STARTTLS sunuyorsa yine kullanılır; sunmuyorsa e-posta düz metin olarak gider.
+- **İç ağdaki adrese izin ver** seçeneği e-posta, webhook ve ntfy kanallarında bulunur ve varsayılan olarak kapalıdır. Hedef kendi ağınızdaysa (`192.168.…`, `10.…`, sunucunun kendisi) açın; açıkken iç ağdaki adres `http` da olabilir. İnternetteki adresler için `https` şartı sürer.
 - Kullanıcı adı girilmiş bir kanalda şifresiz gönderim seçilemez. Giriş bilgileri hiçbir zaman düz metin olarak gönderilmez.
 
 1.31.0 ve öncesinde port 25'te STARTTLS zorunlu değildi. Bu sürümden sonra STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız kanalı düzenleyip **Şifresiz göndermeye izin ver** seçeneğini açın.
@@ -34,7 +35,7 @@ Hesabınızla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni 
 
 - **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
 - Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce durur.
-- **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar bildirilmez.
+- **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar, hangi kodla kapanırlarsa kapansınlar, bildirilmez.
 
 ### Dış gözetim
 

@@ -102,6 +102,20 @@ describe('a change on trial', () => {
 		expect(restored).toEqual([]);
 	});
 
+	it('ends what was waiting for the decision once it is kept, and only then', async () => {
+		const ended: unknown[] = [];
+		onUndo(
+			'firewall',
+			() => Promise.resolve(),
+			(state) => Promise.resolve(void ended.push(state))
+		);
+		await arm('firewall', { port: 22 });
+		expect(ended).toEqual([]);
+		await keep('firewall');
+		await keep('firewall');
+		expect(ended).toEqual([{ port: 22 }]);
+	});
+
 	it('is undone when its time has come and nobody kept it', async () => {
 		await arm('ssh', { port: 22 });
 		// the timer of a change whose time has not come yet does nothing

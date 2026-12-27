@@ -453,6 +453,34 @@ describe('running checks', () => {
 		state.db!.update(uptimeCheck).set({ lastAt: null }).run();
 		expect(await runDueChecks(down, state.db!, now)).toBe(0);
 	});
+
+	// regression: the state was forgotten with the old address and its critical alert stayed open
+	it('closes the alert of an address it no longer looks at', async () => {
+		syncChecks();
+		const now = new Date('2026-12-19T12:00:00Z');
+		const down: Prober = () =>
+			Promise.resolve({ ok: false, status: null, ms: 0, error: 'refused' });
+		for (let i = 0; i < 5; i++) {
+			state.db!.update(uptimeCheck).set({ lastAt: null }).run();
+			await runDueChecks(down, state.db!, now);
+		}
+		const row = getCheck(blog)!;
+		expect(row.state).toBe('down');
+		const input = {
+			id: blog,
+			name: row.name,
+			interval: row.intervalMin,
+			downAfter: row.downAfter,
+			timeout: 10,
+			expectStatus: null,
+			keyword: null
+		};
+		updateCheck({ ...input, url: row.url });
+		expect(state.resolved).toHaveLength(0);
+		updateCheck({ ...input, url: 'https://elsewhere.example.com' });
+		expect(getCheck(blog)!.state).toBe('unknown');
+		expect(state.resolved).toHaveLength(1);
+	});
 });
 
 describe('history', () => {

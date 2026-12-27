@@ -60,18 +60,6 @@ export function restoreDatabase(
 		'alone',
 		restoreJobKind(row.id),
 		async (emit) => {
-			if (!rc) {
-				await (deps.scratch ? loadRdbInPlace : restoreRdb)(
-					deps.db ?? getDb(),
-					a,
-					row,
-					secrets,
-					dump,
-					emit
-				);
-				emit('== done');
-				return { ok: true };
-			}
 			// A load that cannot be taken back as a whole, or a file from elsewhere (it may hold one
 			// table, and takes the place of all): what is there now is saved first, and without that
 			// copy nothing is loaded. Audit 2026-12-23: the window only advised it.
@@ -84,6 +72,18 @@ export function restoreDatabase(
 				} catch (e) {
 					throw new Error(m.db_error_safety_dump({ why: errMessage(e) }), { cause: e });
 				}
+			}
+			if (!rc) {
+				await (deps.scratch ? loadRdbInPlace : restoreRdb)(
+					deps.db ?? getDb(),
+					a,
+					row,
+					secrets,
+					dump,
+					emit
+				);
+				emit('== done');
+				return { ok: true };
 			}
 			emit(`$ load ${dump.path} into ${row.containerName}`);
 			const r = await a

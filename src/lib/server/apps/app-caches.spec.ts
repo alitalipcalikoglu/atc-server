@@ -7,6 +7,13 @@ import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { setSetting } from '#lib/server/settings.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
+import {
+	buildHome,
+	buildUser,
+	setSiteBuild,
+	siteBuildSchema
+} from '#lib/server/sites/site-build.js';
+import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const MB = 1024 * 1024;
@@ -84,5 +91,26 @@ describe('caches of the package managers in the folder of an app', () => {
 		await new Promise((r) => setTimeout(r, 5));
 		// the next night, with the deploy over
 		expect(await sweepAppCaches({ db, agent })).toEqual({ cleared: 1, bytes: 900 * MB });
+	});
+
+	// regression: only the apps were looked at, and a built site keeps its packages as well
+	it('empties the home a site is built in, as the account that builds it', async () => {
+		const { id } = createSite(
+			siteInput.parse({ name: 'Docs', domains: 'docs.example.com', kind: 'static' }),
+			db
+		);
+		const sizes = { [buildHome(id)]: 900 * MB };
+		const { agent, calls } = fakeAgent(sizes);
+		expect(await sweepAppCaches({ db, agent })).toEqual({ cleared: 0, bytes: 0 });
+		setSiteBuild(
+			id,
+			siteBuildSchema.parse({ commands: 'npm ci', rootDir: '', output: 'dist' }),
+			db
+		);
+		expect(await sweepAppCaches({ db, agent })).toEqual({ cleared: 1, bytes: 900 * MB });
+		expect(calls.find((c) => c.op === 'job.runSteps')?.params).toMatchObject({
+			user: buildUser(id),
+			cwd: buildHome(id)
+		});
 	});
 });

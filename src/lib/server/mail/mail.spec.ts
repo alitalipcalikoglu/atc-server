@@ -100,6 +100,7 @@ function agentOf(
 				changed: true
 			});
 		if (op === 'docker.containers') return Promise.resolve({ containers: [] });
+		if (op === 'fs.list') return Promise.resolve({ entries: [] });
 		return Promise.resolve({ ok: true });
 	};
 	return {

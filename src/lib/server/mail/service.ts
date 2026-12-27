@@ -209,7 +209,7 @@ export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = age
 		// Nothing writes into the folder or the mail while they go: the hourly certificate made the
 		// folder anew, and an edit its files
 		await holdMail(async () => {
-			if (row) await follow(deleteStack(row, data, { via }), emit);
+			if (row) await follow(deleteStack(row, data, { via, ours: ['config'] }), emit);
 			forgetMail(data, db);
 		}, true);
 		await tellCaddy(db);

@@ -17,6 +17,7 @@
 	import RowMenuItem from '#lib/components/app/RowMenuItem.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
+	import StackDataNotice from '#lib/components/app/StackDataNotice.svelte';
 	import SwitchField from '#lib/components/app/SwitchField.svelte';
 	import DomainFields from '#lib/components/store/DomainFields.svelte';
 	import StoreTile from '#lib/components/store/StoreTile.svelte';
@@ -261,6 +262,7 @@
 			label={m.store_remove_data()}
 			bind:checked={removeData}
 		/>
+		<StackDataNotice stack={a.stack} removed={removeData} />
 		<Muted>{removeData ? m.store_remove_data_on() : m.store_remove_data_off()}</Muted>
 	</FormDialog>
 {/if}

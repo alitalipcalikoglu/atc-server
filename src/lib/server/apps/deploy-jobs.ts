@@ -146,7 +146,7 @@ export function startDeploy(
 				if (opts.archivePath) await dropArchive(opts.archivePath, a);
 			}
 		},
-		{ exclusive: true, cancellable: !opts.recovery }
+		{ exclusive: true, cancellable: !opts.recovery, urgent: opts.kind === 'rollback' }
 	);
 }
 

@@ -38,6 +38,8 @@ type Upload = {
 	received: number;
 	/** Whether the one who uploads agreed to replace what has the name. */
 	overwrite: boolean;
+	/** The mode it was asked to get; without one it keeps that of the file it replaces. */
+	mode: number | undefined;
 	/** The room promised to it: what has not arrived yet. */
 	hold: Hold;
 	/**
@@ -249,6 +251,7 @@ async function beginIn(
 		size,
 		received: 0,
 		overwrite: overwrite === true,
+		mode,
 		hold,
 		fills: [dir, ...caches],
 		at: Date.now(),
@@ -323,6 +326,7 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 			throw new AgentError('bad_request', `upload incomplete: ${u.received} of ${u.size} bytes`);
 		}
 		try {
+			if (u.overwrite) await likeReplaced(u);
 			// closed first: a network disk says only then that the file did not get there
 			await u.file.close();
 			await sameAsBegun(u);
@@ -343,6 +347,20 @@ defineOp('fs.uploadEnd', ({ uploadId, abort }) =>
 		return { ok: true as const, size: u.received };
 	})
 );
+
+/**
+ * The file gets the owner and the mode of the one it replaces: an app could no longer write to its
+ * own file, and a file with passwords in it became readable to everyone.
+ */
+async function likeReplaced(u: Upload): Promise<void> {
+	const old = await lstat(held(u.folder, basename(u.path))).catch(() => null);
+	if (!old?.isFile()) return;
+	const now = await u.file.stat();
+	// asked only when it differs: some network disks let nobody change an owner
+	if (now.uid !== old.uid || now.gid !== old.gid) await u.file.chown(old.uid, old.gid);
+	const mode = u.mode ?? old.mode & 0o7777;
+	if ((now.mode & 0o7777) !== mode) await u.file.chmod(mode);
+}
 
 /** Nothing is put in place when the unfinished file or the folder is not the one it began with. */
 async function sameAsBegun(u: Upload): Promise<void> {

@@ -44,22 +44,19 @@ function record(database: Db, ip: string, account: string | null, ok: boolean, n
 		.run();
 }
 
-/** Whether this account was signed in to from the address before (kept as long as the attempts are). */
+/**
+ * Whether this account was signed in to from this place before (kept as long as the attempts are):
+ * by network, as the limits count. A device on IPv6 changes its own address every day, and its owner
+ * was kept out by the lock that a stranger set off.
+ */
 function knownAddress(database: Db, username: string, ip: string): boolean {
-	return (
-		database
-			.select({ id: loginAttempt.id })
-			.from(loginAttempt)
-			.where(
-				and(
-					eq(loginAttempt.ip, ip),
-					eq(loginAttempt.username, username.slice(0, 64)),
-					eq(loginAttempt.ok, true)
-				)
-			)
-			.limit(1)
-			.get() !== undefined
-	);
+	const place = networkOf(ip);
+	return database
+		.selectDistinct({ ip: loginAttempt.ip })
+		.from(loginAttempt)
+		.where(and(eq(loginAttempt.username, username.slice(0, 64)), eq(loginAttempt.ok, true)))
+		.all()
+		.some((r) => networkOf(r.ip) === place);
 }
 
 /**

@@ -219,6 +219,56 @@ describe.skipIf(!ready)('the data view', () => {
 			}
 		});
 
+		// regression: sorted by the first column of the answer, which was called `c0` as well; and a
+		// table that inherits had its row of the same key changed with the one that was meant
+		it('takes columns called like its own, and the row that was meant', async () => {
+			const odd = pg ? 'public.odd' : 'odd';
+			await change(
+				`create table odd (z int primary key, c0 int, k0 int, ${pg ? 'doc json' : 'doc json, flags bit(9)'})`
+			);
+			await change('insert into odd (z, c0, k0) values (1, 30, 5), (2, 20, 6), (3, 10, 7)');
+			const by = async (column: string) =>
+				(await data.rows(odd, { page: 1, sort: { column, order: 'asc' } })).rows.map(
+					(r) => r.cells[0]
+				);
+			expect(await by('c0')).toEqual(['3', '2', '1']);
+			expect(await by('k0')).toEqual(['1', '2', '3']);
+			await data.update(
+				odd,
+				(await data.rows(odd, first)).rows[0].key!,
+				{ doc: '{\n"a": 1\n}' },
+				{
+					doc: null
+				}
+			);
+			const lines = (await exported(row, data, odd, 'json')).trim().split('\n');
+			expect(lines).toHaveLength(3);
+			expect(lines.map((l) => (JSON.parse(l) as { z: number }).z)).toEqual([1, 2, 3]);
+			if (pg) {
+				await change('create table child (primary key (z)) inherits (odd)');
+				await change('insert into child (z, c0) values (1, 99)');
+				const mine = (await data.rows(odd, first)).rows.filter((r) => r.cells[0] === '1');
+				expect(mine).toHaveLength(2);
+				const of = mine.find((r) => r.cells[1] === '99')!;
+				await data.update(odd, of.key!, { c0: '98' }, { c0: '99' });
+				expect(await by('c0')).toEqual(['3', '2', '1', '1']);
+				await data.remove(odd, mine.find((r) => r.cells[1] === '30')!.key!);
+				expect((await data.rows('public.child', first)).total).toBe(1);
+				await change('drop table child');
+			} else {
+				const key = (await data.rows(odd, first)).rows[1].key!;
+				await data.update(odd, key, { flags: '257' }, { flags: null });
+				await data.update(odd, key, { flags: '5' }, { flags: '257' });
+				expect((await data.rows(odd, first)).rows[1].cells[4]).toBe('5');
+				expect(
+					(await data.rows(odd, { page: 1, filter: { op: 'eq', column: 'flags', value: '5' } }))
+						.total
+				).toBe(1);
+				await expect(data.update(odd, key, { flags: 'x' }, { flags: '5' })).rejects.toThrow(/bit/);
+			}
+			await change('drop table odd');
+		});
+
 		it('writes a table to a file', async () => {
 			await change(`delete from item where id < 1000`);
 			const csv = await exported(row, data, id, 'csv');

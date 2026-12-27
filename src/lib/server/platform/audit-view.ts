@@ -2,6 +2,8 @@
 import { and, count, desc, eq, gte, like, lt, not, or, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
+import { dateTimePrefs } from '#lib/datetime-prefs.svelte.js';
+import { dayStart } from '#lib/datetime.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { auditLog } from '#lib/server/db/schema.js';
 import {
@@ -68,16 +70,15 @@ function where(f: AuditFilter): SQL | undefined {
 		parts.push(
 			or(likeAny(auditLog.action, f.q), likeAny(auditLog.target, f.q), likeAny(auditLog.ip, f.q))
 		);
-	if (f.from) parts.push(gte(auditLog.at, `${f.from}T00:00:00.000Z`));
-	if (f.to) parts.push(lt(auditLog.at, nextDay(f.to)));
+	if (f.from) parts.push(gte(auditLog.at, startOf(f.from)));
+	if (f.to) parts.push(lt(auditLog.at, startOf(nextDay(f.to))));
 	return and(...parts.filter((p): p is SQL => p !== undefined));
 }
 
-const nextDay = (d: string) => {
-	const t = new Date(`${d}T00:00:00.000Z`);
-	t.setUTCDate(t.getUTCDate() + 1);
-	return t.toISOString();
-};
+/** A day is a day of the clock the list shows its times in. */
+const startOf = (day: string): string => dayStart(day, dateTimePrefs().zone).toISOString();
+const nextDay = (d: string): string =>
+	new Date(Date.parse(`${d}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
 
 const toRow = (r: typeof auditLog.$inferSelect): AuditRow => ({
 	id: r.id,

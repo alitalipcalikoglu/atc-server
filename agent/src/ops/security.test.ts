@@ -337,6 +337,15 @@ describe('addRuleArgs', () => {
 			'allow from 10.0.0.0/8 to any port 8080 proto tcp'
 		);
 	});
+	// regression: it was added after the rule that lets everyone in, and ufw takes the first that fits
+	it('puts a rule that refuses one address before all others', () => {
+		const rule = { action: 'deny', port: '22', proto: 'tcp', from: '203.0.113.7' } as const;
+		expect(addRuleArgs(rule).join(' ')).toBe(
+			'prepend deny from 203.0.113.7 to any port 22 proto tcp'
+		);
+		expect(addRuleArgs({ ...rule, action: 'limit' })[0]).toBe('prepend');
+		expect(addRuleArgs({ ...rule, from: undefined })).toEqual(['deny', '22/tcp']);
+	});
 });
 
 // regression: the jail file was written before fail2ban was told; when that failed, every

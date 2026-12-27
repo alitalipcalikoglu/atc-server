@@ -13,6 +13,8 @@ export const ANSWER_BYTES = 8 * 1024 * 1024;
 /** How long a statement that reads may take, in the server and here. */
 export const READ_MS = 30_000;
 export const WRITE_MS = 60_000;
+/** How long a table may take to be written to a file: the browser waits for the first byte. */
+export const EXPORT_MS = 4 * 60_000;
 
 export type Answer = {
 	out: string;
@@ -37,7 +39,16 @@ export const lastWords = (err: string): string => {
 export async function runClient(
 	container: string,
 	job: Job,
-	{ write = false, a = agent }: { write?: boolean; a?: AgentLike } = {}
+	{
+		write = false,
+		a = agent,
+		stop
+	}: {
+		write?: boolean;
+		a?: AgentLike;
+		/** Ends a change that took too long in the server itself; true when it is known to be undone. */
+		stop?: () => Promise<boolean>;
+	} = {}
 ): Promise<Answer> {
 	if (job.stdin.length > EXEC_STDIN_MAX) throw new DataError(m.db_data_too_large());
 	const pieces: Buffer[] = [];
@@ -60,6 +71,22 @@ export async function runClient(
 		bytes += chunk.length;
 		if (bytes >= ANSWER_BYTES && !write) full.abort();
 	};
+	// asked while the client is still there: with it goes the session, and nobody could say then
+	// whether the change had ended or was taken back
+	const stopping: { over?: Promise<boolean> } = {};
+	const timer =
+		write && stop
+			? setTimeout(() => {
+					stopping.over = stop().catch(() => false);
+				}, timeoutMs)
+			: undefined;
+	const tooLong = async (): Promise<DataError> => {
+		const seconds = String(timeoutMs / 1000);
+		const over = !write || (await stopping.over);
+		return new DataError(
+			over ? m.db_data_timeout({ seconds }) : m.db_data_timeout_unknown({ seconds })
+		);
+	};
 	const answer = (): Answer => ({
 		out: Buffer.concat(pieces).toString('utf8'),
 		cut: bytes >= ANSWER_BYTES
@@ -74,16 +101,18 @@ export async function runClient(
 				stdin: job.stdin,
 				raw: true,
 				// the server's own limit comes first and says why
-				timeoutMs: timeoutMs + 5000
+				timeoutMs: timeoutMs + (timer ? 30_000 : 5000)
 			},
-			{ timeoutMs: timeoutMs + 15_000, signal, onEvent }
+			{ timeoutMs: timeoutMs + 45_000, signal, onEvent }
 		);
+		if (r.exitCode !== 0 && (await stopping.over)) throw await tooLong();
 		if (r.exitCode !== 0) throw new DataError(lastWords(err) || m.db_data_failed());
 		return answer();
 	} catch (e) {
 		if (full.signal.aborted) return answer();
-		if (e instanceof AgentError && e.code === 'timeout')
-			throw new DataError(m.db_data_timeout({ seconds: String(timeoutMs / 1000) }));
+		if (e instanceof AgentError && e.code === 'timeout') throw await tooLong();
 		throw e;
+	} finally {
+		clearTimeout(timer);
 	}
 }

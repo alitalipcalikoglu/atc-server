@@ -6,7 +6,7 @@
 		"tr": "Bitwarden uygulamaları ve tarayıcı eklentileriyle çalışan parola yöneticisi sunucusu."
 	},
 	"category": "security",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"color": "#175ddc",
 	"website": "https://github.com/dani-garcia/vaultwarden",
 	"fields": [

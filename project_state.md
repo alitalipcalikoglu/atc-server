@@ -161,3 +161,5 @@
 | 146 | Birden çok sunucu | bitti (2026-12-27, 1.77.0) |
 | 147 | Yeni sunucuya SSH ile kurulum | bitti (2026-12-27, 1.77.0) |
 | 148 | 1.77.0 incelemesi | bitti (2026-12-27, 1.77.1) |
+| 149 | 1.77.1 sorun listesi, öncelikliler | bitti (2026-12-28, 1.77.2) |
+| 150 | 1.77.1 sorun listesi, diğerleri | bitti (2026-12-28, 1.77.2) |

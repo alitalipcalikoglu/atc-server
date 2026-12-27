@@ -54,6 +54,10 @@ export const dockerOps = {
 			.strict(),
 		result: z.object({ containers: z.array(dockerContainer) })
 	},
+	'docker.container.stopAsked': {
+		params: z.object({ id: dockerId }).strict(),
+		result: z.object({ asked: z.boolean() })
+	},
 	'docker.container.inspect': {
 		params: z.object({ id: dockerId }).strict(),
 		result: z.object({

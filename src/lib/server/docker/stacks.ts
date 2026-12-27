@@ -491,15 +491,55 @@ async function watchServices(
 	}
 }
 
+/** The panel's own files in the folder of a stack, with those an update or a check left there. */
+const OURS =
+	/^(?:compose\.yaml|\.env)(?:\.previous)?$|^\.(?:compose|env)-new-[0-9a-f]+(?:\.yaml)?$/;
+
+/** What is in the folder of a stack besides the panel's own files: the data of `./data:/…`. */
+export async function stackData(row: StackRow, via: AgentLike = agent): Promise<string[]> {
+	return (await folderOf(row, via)).filter((name) => !OURS.test(name));
+}
+const folderOf = async (row: StackRow, via: AgentLike): Promise<string[]> =>
+	via.call('fs.list', { path: row.dir, hidden: true }, { timeoutMs: 20_000 }).then(
+		(r) => r.entries.map((e) => e.name),
+		(e: unknown) => {
+			if ((e as { code?: string }).code === 'not_found') return [];
+			throw e;
+		}
+	);
+
+/** The panel's files go, and the folder with them unless it holds data that is to stay. */
+async function removeFolder(
+	row: StackRow,
+	data: boolean,
+	ours: readonly string[],
+	emit: (line: string) => void,
+	via: AgentLike
+): Promise<void> {
+	const names = data ? [] : await folderOf(row, via);
+	const own = names.filter((name) => OURS.test(name) || ours.includes(name));
+	const kept = names.filter((name) => !own.includes(name));
+	const paths = kept.length ? own.map((name) => `${row.dir}/${name}`) : [row.dir];
+	if (paths.length) await via.call('fs.delete', { paths, recursive: true }, { timeoutMs: 60_000 });
+	if (kept.length) emit(`Kept in ${row.dir}: ${kept.join(', ')}`);
+}
+
 /**
- * `down` (optionally with volumes), then the directory and the row go. When `down` fails the stack
+ * `down`, then the panel's files and the row go. The data goes only with `removeData`: the volumes,
+ * and what the containers wrote into the folder of the stack (before: the folder always went whole). When `down` fails the stack
  * stays in the list, or its containers would run on with nothing to manage them by; `forget` gives
  * it up all the same. `removed` runs once the containers are gone, before the record is.
  */
 export function deleteStack(
 	row: StackRow,
-	removeVolumes: boolean,
-	opts: { forget?: boolean; via?: AgentLike; removed?: () => void | Promise<void> } = {}
+	removeData: boolean,
+	opts: {
+		forget?: boolean;
+		via?: AgentLike;
+		removed?: () => void | Promise<void>;
+		/** Names in the folder that a caller wrote itself: no data. */
+		ours?: readonly string[];
+	} = {}
 ): Job {
 	const via = opts.via ?? agent;
 	return startJob(
@@ -507,11 +547,17 @@ export function deleteStack(
 		async (emit, signal) => {
 			// given up while it waited in the line, or not at all
 			noStopFromHere(signal);
-			emit(`docker compose -p ${row.name} down${removeVolumes ? ' -v' : ''}`);
+			emit(`docker compose -p ${row.name} down${removeData ? ' -v' : ''}`);
 			await via
 				.call(
 					'docker.compose',
-					{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'down', removeVolumes },
+					{
+						project: row.name,
+						dir: row.dir,
+						file: STACK_FILE,
+						verb: 'down',
+						removeVolumes: removeData
+					},
 					{ timeoutMs: 30 * 60_000, onEvent: (_event, data) => emit(lineOf(data)) }
 				)
 				.catch((e: unknown) => {
@@ -519,7 +565,7 @@ export function deleteStack(
 					emit(`down failed: ${why}`);
 					if (!opts.forget) throw new Error(m.stacks_error_down({ why }));
 				});
-			await via.call('fs.delete', { paths: [row.dir], recursive: true }, { timeoutMs: 60_000 });
+			await removeFolder(row, removeData, opts.ours ?? [], emit, via);
 			await opts.removed?.();
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
 			emit(`Removed ${row.name}`);

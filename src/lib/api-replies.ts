@@ -35,6 +35,7 @@ export type Replies = {
 	'docker/networks': { networks: string[] };
 	'docker/search': { images: ImageHit[] };
 	'docker/stack-compose': { compose: string };
+	'docker/stack-data': { names: string[] };
 	'docker/tags': { tags: HubTag[] };
 	'docker/volumes': { volumes: VolumeOption[] };
 	'files/list': { path: string; entries: PickerEntry[] };

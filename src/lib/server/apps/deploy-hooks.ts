@@ -27,6 +27,7 @@ import { log } from '#lib/server/log.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
+import { readCapped } from '#lib/server/platform/read-capped.js';
 import { RateLimiter } from '#lib/server/security/ratelimit.js';
 import { siteSource } from '#lib/server/sites/site-deploy.js';
 import { getSite } from '#lib/server/sites/sites.js';
@@ -78,6 +79,7 @@ export function enableHook(
 		lastAt: null,
 		lastResult: null,
 		lastCommit: null,
+		seenHead: null,
 		createdAt: new Date().toISOString()
 	};
 	db.insert(deployHook).values(row).run();
@@ -371,6 +373,22 @@ jobHooks.finished.push((job) => {
 
 export type HookReply = { status: number; body: Record<string, unknown> };
 
+/** Puts a push into the line and notes it, whether its call came or the panel found it later. */
+export function takePush(
+	row: DeployHookRow,
+	commit: string,
+	ip: string | undefined,
+	db: Db
+): 'started' | 'queued' {
+	const { targetKind: kind, targetId } = row;
+	const over = perHook.blockedFor(row.id);
+	if (over === 0) perHook.fail(row.id);
+	const result = over > 0 ? holdPush(kind, targetId, over, db) : queuePush(kind, targetId, db);
+	record(row.id, result, commit, db);
+	audit(HOOK_ACTOR, `deploy.auto.${result}`, `${kind}:${targetId}`, { commit }, ip, db);
+	return result;
+}
+
 /** Handles one call to `/hooks/deploy/<id>`. */
 export function receiveHook(
 	id: string,
@@ -412,48 +430,8 @@ export function receiveHook(
 		record(row.id, 'skipped', event.commit, db);
 		return { status: 202, body: { result: 'skipped', reason: 'already deployed' } };
 	}
-	const over = perHook.blockedFor(row.id);
-	if (over === 0) perHook.fail(row.id);
-	const result =
-		over > 0 ? holdPush(kind, row.targetId, over, db) : queuePush(kind, row.targetId, db);
-	record(row.id, result, event.commit, db);
-	audit(
-		HOOK_ACTOR,
-		`deploy.auto.${result}`,
-		`${kind}:${row.targetId}`,
-		{ commit: event.commit },
-		ip,
-		db
-	);
+	const result = takePush(row, event.commit, ip, db);
 	return { status: 202, body: { result } };
-}
-
-/**
- * Reads a request body up to the cap; null when it is larger. Without `keep` the body is waited for
- * and thrown away piece by piece: nothing of it is held.
- */
-export async function readCapped(
-	request: Request,
-	cap = HOOK_BODY_CAP,
-	keep = true
-): Promise<Buffer | null> {
-	const declared = Number(request.headers.get('content-length') ?? '0');
-	if (declared > cap) return null;
-	if (!request.body) return Buffer.alloc(0);
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	const reader = request.body.getReader();
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		size += value.byteLength;
-		if (size > cap) {
-			await reader.cancel();
-			return null;
-		}
-		if (keep) chunks.push(value);
-	}
-	return Buffer.concat(chunks);
 }
 
 /**
@@ -490,7 +468,7 @@ export async function answerHook(
 	held++;
 	let body: Buffer | null;
 	try {
-		body = await readCapped(request);
+		body = await readCapped(request, HOOK_BODY_CAP);
 	} finally {
 		held--;
 	}

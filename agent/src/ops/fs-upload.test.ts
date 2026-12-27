@@ -1,4 +1,5 @@
 import {
+	chownSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -212,6 +213,26 @@ it('takes no more than was declared from pieces that come side by side', async (
 	]);
 	expect(end).toMatchObject({ size: 2500 });
 	expect(readFileSync(join(dir, 'a'), 'utf8')).toBe('x'.repeat(2500));
+});
+
+// regression: it came out as 0644 of root, whatever the file it replaced was
+it('gives a file that replaces another its owner and mode', async () => {
+	const path = join(dir, 'a');
+	const put = async (mode?: number) => {
+		const { uploadId } = await call('Begin', { path, size: 3, overwrite: true, mode });
+		await call('Chunk', { uploadId, data: data(3) });
+		await call('End', { uploadId, abort: false });
+		return lstatSync(path);
+	};
+	writeFileSync(path, 'old', { mode: 0o600 });
+	// only root may give a file away
+	const root = process.getuid?.() === 0;
+	if (root) chownSync(path, 1234, 2345);
+	const after = await put();
+	expect(after.mode & 0o777).toBe(0o600);
+	if (root) expect([after.uid, after.gid]).toEqual([1234, 2345]);
+	expect(readFileSync(path, 'utf8')).toBe('xxx');
+	expect((await put(0o640)).mode & 0o777).toBe(0o640);
 });
 
 // regression: the end renamed whatever had the name of the unfinished file by then

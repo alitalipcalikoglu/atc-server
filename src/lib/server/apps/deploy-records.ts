@@ -18,8 +18,11 @@ export function dropDeploys(kind: 'app' | 'site', id: string, db: Db = getDb()):
 		.run().changes;
 }
 
-/** A deploy record without its log (lists ship these; the log comes by id when a dialog opens). */
-export type DeploySummary = Omit<DeployRow, 'log'>;
+/**
+ * A deploy record without its log (lists ship these; the log comes by id when a dialog opens) and
+ * without what only a rollback reads.
+ */
+export type DeploySummary = Omit<DeployRow, 'log' | 'startedWith'>;
 const deploySummary = {
 	id: deploy.id,
 	targetKind: deploy.targetKind,

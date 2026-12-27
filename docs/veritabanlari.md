@@ -25,6 +25,7 @@ Motorların bilinmesi gereken farkları:
 - **Kayıtlar** sayfa sayfa gelir; filtrelenir ve sütun başlığına basınca sıralanır. Kalem düğmesi kaydın bütün değerlerini açar, yalnızca değiştirdiğiniz alanlar yazılır. Birincil anahtarı olmayan tablonun kayıtları yalnızca okunur.
 - **Yapı** sütunları, türleri ve dizinleri gösterir.
 - **Sorgu** tek bir komut çalıştırır ve ilk 500 satırı gösterir. PostgreSQL, MySQL ve MariaDB'de SQL; MongoDB'de JSON olarak bir komut belgesi; Redis ve Valkey'de kendi komutları yazılır.
+- Değişiklik yapan bir sorgu 60 saniyede bitmezse durdurulur ve yaptığı geri alınır. MySQL ve MariaDB bunu doğrulayamazsa panel söyler; yeniden çalıştırmadan önce sonucu denetleyin.
 - Kayıtlar kartındaki "…" menüsü, filtreye uyan bütün kayıtları CSV ya da satır başına bir JSON olarak indirir. Aktarma dört dakikada bitmezse durur; büyük bir tablo için yedek alın.
 
 Sorguda **Değişikliğe izin ver** kapalıyken veri değiştirilemez: komut okuma kipinde çalışır. Bu, yanlışlıkla yapılan değişikliği önler; veritabanının yönetici hesabıyla çalıştığı için güvenlik sınırı değildir. Açtığınızda komut onayınızdan sonra hemen çalışır ve yalnızca bir yedek geri alır.
@@ -51,7 +52,8 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 - Başka bir sunucudan gelen döküm bu veritabanına yüklenir. Dökümdeki veritabanı adı, tablo sahipleri ve bu sunucuda olmayan kullanıcılara verilmiş yetkiler atlanır.
 - MySQL, MariaDB ve MongoDB yedekleri ile birden çok veritabanı içeren PostgreSQL yedekleri ya hep ya hiç yüklenemez. Panel bunlardan ve yüklediğiniz dosyalardan önce mevcut verinin yedeğini kendisi alır; alamazsa (ör. diskte yer yok) yükleme başlamaz. Pencerede “Mevcut verinin yedeğini almadan yükle” seçilirse bu adım atlanır.
 - MongoDB yedeği `mongodump --archive` ile yazılan tek dosyadır (`.archive`, sıkıştırılmışsa `.archive.gz`). Sunucudaki bütün veritabanlarını ve hesapları içerir. Yüklediğiniz dosyadaki hesaplar alınmaz; dosyada tek veritabanı varsa bu veritabanının adına yüklenir. Yedek alınırken yazılan kayıtlar yedeğin bir bölümünde olup öbüründe olmayabilir.
-- Redis ve Valkey dosyası önce veritabanının bir kopyasına yüklenir; kopya dosyayla açılırsa veritabanı onun verisine geçer, açılmazsa veritabanına hiç dokunulmaz.
+- Redis ve Valkey dosyası önce veritabanının bir kopyasına yüklenir; kopya dosyayla açılırsa veritabanı onun verisine geçer, açılmazsa veritabanına hiç dokunulmaz. Kendiniz yüklediğiniz bir dosyadan önce veritabanının şimdiki hali yedeklenir.
+- Redis ve Valkey yedeği arka planda alınır; bağlı uygulamalar beklemez. Bunun için yeterli bellek yoksa yedek yine alınır, ama o sırada istemciler bekler.
 
 ### Kendiliğinden alınan yedekler
 

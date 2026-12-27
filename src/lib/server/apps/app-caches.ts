@@ -5,9 +5,11 @@
 import { agent } from '#lib/server/agent/client.js';
 import { type AppRow, listApps } from '#lib/server/apps/apps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { deployJobKind } from '#lib/server/apps/deploy-jobs.js';
+import { deployJobKind, type DeployTarget } from '#lib/server/apps/deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
+import { buildHome, buildUser } from '#lib/server/sites/site-build.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
 import { log } from '#lib/server/log.js';
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { MB } from '#lib/maintenance.js';
@@ -48,8 +50,8 @@ export async function cacheUsage(row: Pick<AppRow, 'dir'>, a: AgentLike = agent)
 }
 
 /** Whether a deploy of the app runs or waits: it reads and fills the caches. */
-export const cacheInUse = (row: Pick<AppRow, 'id'>): boolean =>
-	runningJob(deployJobKind('app', row.id)) !== undefined;
+export const cacheInUse = (row: Pick<AppRow, 'id'>, kind: DeployTarget = 'app'): boolean =>
+	runningJob(deployJobKind(kind, row.id)) !== undefined;
 
 /**
  * Removes the caches of an app, as the app's own account: a link the account put where a cache is
@@ -85,7 +87,7 @@ export async function clearCaches(row: Target, a: AgentLike = agent): Promise<nu
 }
 
 /**
- * Every night: the caches of each app that take more than the limit of Settings › Maintenance are
+ * Every night: the caches of each app and of each site that is built here that take more than the limit of Settings › Maintenance are
  * removed whole (a package manager cannot shrink its cache to a size). An app that is being
  * deployed is left for the next night.
  */
@@ -94,14 +96,24 @@ export async function sweepAppCaches(deps: Deps = {}): Promise<{ cleared: number
 	const a = deps.agent ?? agent;
 	const limit = getMaintenance(db).appCacheMb * MB;
 	const out = { cleared: 0, bytes: 0 };
-	for (const row of listApps(db)) {
-		if (cacheInUse(row)) continue;
+	const kept = [
+		...listApps(db).map((row) => ({ row, kind: 'app' as const })),
+		// a built site has an account and a home of its own for its build
+		...listSites(db)
+			.filter((s) => s.build !== null)
+			.map(({ id }) => ({
+				row: { id, dir: buildHome(id), user: buildUser(id) },
+				kind: 'site' as const
+			}))
+	];
+	for (const { row, kind } of kept) {
+		if (cacheInUse(row, kind)) continue;
 		try {
-			if ((await cacheUsage(row, a)) <= limit || cacheInUse(row)) continue;
+			if ((await cacheUsage(row, a)) <= limit || cacheInUse(row, kind)) continue;
 			out.bytes += await clearCaches(row, a);
 			out.cleared++;
 		} catch (err) {
-			log.warn({ err, app: row.id }, 'maintenance: the caches of an app are not looked at');
+			log.warn({ err, [kind]: row.id }, 'maintenance: the caches of an app are not looked at');
 		}
 	}
 	return out;

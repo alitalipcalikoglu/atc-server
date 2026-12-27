@@ -49,11 +49,11 @@ import {
 	hookSecret,
 	leaveRepository,
 	parseEvent,
-	readCapped,
 	receiveHook,
 	rotateSecret,
 	verifySignature
 } from './deploy-hooks.js';
+import { readCapped } from '#lib/server/platform/read-capped.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const COMMIT = 'a'.repeat(40);

@@ -224,6 +224,24 @@ defineOp('docker.container.inspect', async ({ id }) => {
 	};
 });
 
+/**
+ * Whether somebody asked for the end of a container in the last minutes (`docker stop`, the panel, a
+ * compose command): the engine notes a `stop` or a `kill` then, and only a `die` when it ended by
+ * itself. Many programs end with a code of failure when they are told to stop.
+ */
+defineOp('docker.container.stopAsked', async ({ id }) => {
+	const now = Math.floor(Date.now() / 1000);
+	const r = await api(
+		'GET',
+		`/events?${q({
+			since: now - 600,
+			until: now,
+			filters: JSON.stringify({ container: [id], event: ['kill', 'stop'] })
+		})}`
+	);
+	return { asked: r.body.includes('"Action"') };
+});
+
 defineOp('docker.container.action', async ({ id, action, timeoutSec, comesBack }) => {
 	const cid = encodeURIComponent(id);
 	const step = (what: 'start' | 'stop' | 'restart') =>

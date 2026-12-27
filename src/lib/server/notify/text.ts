@@ -112,6 +112,7 @@ const TEXTS = {
 	site_unpublished: m.event_site_unpublished,
 	watch_removed: m.event_watch_removed,
 	watch_off: m.event_watch_off,
+	watch_moved: m.event_watch_moved,
 	panel_update: m.event_panel_update,
 	template_update: m.event_template_update,
 	images_update: m.event_images_update,
