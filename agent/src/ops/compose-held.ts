@@ -53,6 +53,9 @@ export type Command = { cmd: string; args: string[] };
 
 export class HeldProject {
 	private readonly known = new Map<string, Promise<Buffer | null>>();
+	/** What was read, by where it lies: a file has one content here whatever names lead to it. */
+	private readonly kept = new Map<string, Buffer | null>();
+	private last: Promise<unknown> = Promise.resolve();
 	private disks: string[] = [];
 	/** The folder of the stack as it was named, and by its real path. */
 	readonly dir: string;
@@ -85,7 +88,9 @@ export class HeldProject {
 	take(path: string): Promise<Buffer | null> {
 		let taken = this.known.get(path);
 		if (!taken) {
-			taken = this.read(path);
+			// one after another: a second name of a file finds it read, never half of it
+			taken = this.last.then(() => this.read(path));
+			this.last = taken.catch(() => undefined);
 			this.known.set(path, taken);
 		}
 		return taken;
@@ -122,6 +127,9 @@ export class HeldProject {
 				if (at.pop() === undefined) throw new NotTaken('a link out of the project');
 				continue;
 			}
+			const place = [...at, name].join('/');
+			const before = way.length === 0 ? this.kept.get(place) : undefined;
+			if (before !== undefined) return before;
 			const dir = await pinBelow(held(this.top), at.join('/'));
 			if (!dir) throw new NotTaken('changed while it was read');
 			try {
@@ -132,7 +140,9 @@ export class HeldProject {
 				const copy = join(await this.layer(at), name);
 				if (!st) {
 					// the sign for "nothing here", whatever turns up in the folder below
+					if (await lstat(copy).catch(() => null)) throw new NotTaken('changed while it was read');
 					await exec('mknod', ['--', copy, 'c', '0', '0'], { timeoutMs: 10_000 });
+					this.kept.set(place, null);
 					return null;
 				}
 				if (st.isSymbolicLink()) {
@@ -156,7 +166,9 @@ export class HeldProject {
 					continue;
 				}
 				if (!st.isFile() || way.length > 0) throw new NotTaken('not a file that can be read');
-				return await this.copy(held(dir, name), copy);
+				const data = await this.copy(held(dir, name), copy);
+				this.kept.set(place, data);
+				return data;
 			} finally {
 				await dir.close();
 			}
@@ -186,8 +198,8 @@ export class HeldProject {
 			// the mode goes into an image that copies the file
 			await writeFile(to, data, { mode: st.mode & 0o777, flag: 'wx' }).catch(
 				(e: NodeJS.ErrnoException) => {
-					// the same file by another way
-					if (e.code !== 'EEXIST') throw e;
+					// a link or nothing a moment ago
+					throw e.code === 'EEXIST' ? new NotTaken('changed while it was read') : e;
 				}
 			);
 			return data;

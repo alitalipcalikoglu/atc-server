@@ -599,6 +599,30 @@ describe('the files a service takes its values from', () => {
 		expect(existsSync(layer)).toBe(false);
 	});
 
+	// regression: a file with a second name was read again under that name; the later content was
+	// judged and the earlier one given to Compose
+	it('have one content under all their names, whenever it is asked for', async () => {
+		const dir = project('services: {}\n');
+		writeFileSync(join(dir, 'real'), 'A=1\n');
+		symlinkSync('real', join(dir, 'other'));
+		symlinkSync('gone', join(dir, 'lost'));
+		const held = await HeldProject.of(dir);
+		const { root } = held;
+		const both = [held.take(`${root}/other`), held.take(`${root}/real`)];
+		expect((await Promise.all(both)).map(String)).toEqual(['A=1\n', 'A=1\n']);
+		expect(await held.take(`${root}/lost`)).toBeNull();
+		writeFileSync(join(dir, 'real'), 'A=2\n');
+		writeFileSync(join(dir, 'gone'), 'B=2\n');
+		expect(String(await held.take(`${root}/./real`))).toBe('A=1\n');
+		expect(await held.take(`${root}/gone`)).toBeNull();
+		expect(host.absent).toEqual(['gone']);
+		// a held link that is a file now is not taken at all
+		rmSync(join(dir, 'other'));
+		writeFileSync(join(dir, 'other'), 'A=3\n');
+		await expect(held.take(`${root}/./other`)).rejects.toThrow('changed while it was read');
+		await held.close();
+	});
+
 	it('named by a variable, only for a Compose that says which file it read', async () => {
 		const dir = project('services:\n  web:\n    image: a\n    env_file: ${ENV_FILE}\n');
 		await expect(callOp('docker.compose', stack(dir))).resolves.toMatchObject({ ok: true });

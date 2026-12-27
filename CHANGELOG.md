@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.27] - 2026-12-27
+
+### Güvenlik
+
+- **İki adla anılan Compose dosyası.** Aynı dosyaya hem kendi adıyla hem bir bağlantıyla ulaşan yığında dosya iki kez okunuyordu. Arada değiştirilirse denetlenen içerikle Compose'a verilen içerik farklı olabiliyordu. Artık her dosya bulunduğu yere göre bir kez okunur. Güncelleyin.
+
 ## [1.68.26] - 2026-12-27
 
 ### Değişenler
