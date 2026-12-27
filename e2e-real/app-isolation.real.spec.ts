@@ -143,6 +143,68 @@ describe.skipIf(!ready)('a hosted app on the real agent', () => {
 		expect(p.memoryBytes).toBeGreaterThan(80 * 1024 * 1024);
 	});
 
+	// regression: all apps shared one allowance of processes and one share of the processor
+	it('keeps an app that only starts processes from holding up the others', async () => {
+		const groupOf = (pid: number) => readFileSync(`/proc/${pid}/cgroup`, 'utf8').trim();
+		const [pid] = await pids(2);
+		await expect
+			.poll(() => groupOf(pid), { timeout: 30_000, interval: 500 })
+			.toMatch(new RegExp(`/pm2-root\\.service/app-${uid}$`));
+		const other = 'app-atc-real-bomb';
+		const home = '/srv/apps/atc-real-bomb';
+		const made = await agent.call('users.create', {
+			name: other,
+			home,
+			shell: '/usr/sbin/nologin',
+			system: true
+		});
+		try {
+			mkdirSync(`${home}/logs`, { recursive: true });
+			// every one of them keeps the processor busy
+			writeFileSync(
+				`${home}/bomb.cjs`,
+				`const { spawn } = require('node:child_process');
+				setInterval(() => { for (let i = 0; i < 50; i++) spawn('sh', ['-c', 'while :; do :; done']).on('error', () => {}); }, 100);`
+			);
+			await start({
+				name: other,
+				script: `${home}/bomb.cjs`,
+				cwd: home,
+				user: other,
+				nodeArgs: [],
+				env: {},
+				instances: 1,
+				execMode: 'fork',
+				logDir: `${home}/logs`
+			});
+			const count = () =>
+				Number(
+					execFileSync('ps', ['-L', '-U', String(made.uid), '-o', 'pid='])
+						.toString()
+						.split('\n').length
+				);
+			await expect.poll(count, { timeout: 60_000, interval: 1000 }).toBeGreaterThan(300);
+			// the other app answers, and the panel's agent does
+			const began = performance.now();
+			for (let i = 0; i < 10; i++) expect(await ask()).not.toBeNull();
+			expect((performance.now() - began) / 10).toBeLessThan(1000);
+			await agent.call('agent.ping', {}, { timeoutMs: 10_000 });
+			await new Promise((r) => setTimeout(r, 5000));
+			expect(count()).toBeLessThanOrEqual(2100);
+			expect(await ask()).not.toBeNull();
+		} finally {
+			// all at once: ended one by one they are started again meanwhile
+			writeFileSync(
+				`/sys/fs/cgroup/system.slice/pm2-root.service/app-${made.uid}/cgroup.kill`,
+				'1'
+			);
+			await agent.call('pm2.action', { name: other, action: 'delete' }).catch(() => undefined);
+			execFileSync('sh', ['-c', `pkill -KILL -u ${other} || true`]);
+			await agent.call('users.delete', { name: other, removeHome: false }).catch(() => undefined);
+			rmSync(home, { recursive: true, force: true });
+		}
+	}, 180_000);
+
 	it('stops every instance', async () => {
 		await agent.call('pm2.action', { name: user, action: 'stop' }, { timeoutMs: 60_000 });
 		expect(await ask()).toBeNull();

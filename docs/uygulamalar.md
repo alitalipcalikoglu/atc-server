@@ -68,6 +68,8 @@ Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörün
 | Tek süreçli ecosystem dosyası | dosyada yazmıyorsa uygulanır | dosyada yazmıyorsa uygulanır |
 | Birden çok süreçli ecosystem dosyası | dosyadaki geçerlidir | dosyada yazmayan süreçlere uygulanır |
 
+Her uygulama işlemciden eşit pay alır ve en çok 2048 süreç (iş parçacıkları dahil) çalıştırabilir. Durmadan süreç açan ya da işlemciyi sonuna kadar kullanan bir uygulama böylece kendi sınırına takılır; öbür uygulamalar, siteler ve panel çalışmayı sürdürür. İşlemci boşken bir uygulama hepsini kullanabilir: pay yalnız sıkışıklıkta uygulanır.
+
 Bellek, sürecin başlattığı alt süreçlerle birlikte ölçülür. Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<süreç>.out.log`, `logs/<süreç>.err.log`).
 
 ### Çöken uygulama

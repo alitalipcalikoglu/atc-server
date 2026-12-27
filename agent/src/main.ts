@@ -27,6 +27,7 @@ import { sweepCheckCaches, sweepOldCaches } from './ops/restic-cache.ts';
 import { watchRemoteDisks } from './ops/remote-disk-watch.ts';
 import { restoreDockerGuards } from './ops/vpn-guards.ts';
 import { jailNotSynced, syncJailPorts } from './ops/fail2ban.ts';
+import { watchApps } from './app-groups.ts';
 import { secureAllApps } from './app-dir.ts';
 import { resumeUndo, undoMain } from './undo.ts';
 
@@ -126,6 +127,9 @@ void sweepExtracts().then(
 watchLoopDelay();
 // the memory limits of the apps that are running: nobody starts them again after an update
 watchLimits();
+void watchApps().catch((err: unknown) =>
+	log.warn({ err }, 'the apps share the processor without groups of their own')
+);
 // a server that hosts no app under pm2 does not keep its daemon (pm2.ts); looked at once the
 // unit has had the time to bring its apps back
 setTimeout(() => void restPm2(), 90_000).unref();

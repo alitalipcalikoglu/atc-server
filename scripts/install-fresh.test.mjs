@@ -492,3 +492,65 @@ test('the build runs under an account of its own, and only named packages run a 
 		install.indexOf('build_release || built=$?') < install.indexOf('pkill -KILL -u "$BUILD_USER"')
 	);
 });
+
+// nginx on port 80 was found out when everything else was done: Caddy could not start, and the
+// sites of a Caddy that was there before went off without a word
+test('a first installation says what holds the web ports before it changes anything', () => {
+	assert.ok(install.indexOf('|| web_free\n') < install.indexOf('log "Paketler"'));
+	const dir = mkdtempSync(join(tmpdir(), 'atc-ports-'));
+	const row = (port, state) =>
+		`   0: 00000000:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 ${state} 00000000:00000000\n`;
+	const run = ({ tcp = '', tcp6 = '', owner = '', caddyfile, packaged = '', replace = '' }) => {
+		writeFileSync(join(dir, 'tcp'), `  sl  local_address rem_address   st\n${tcp}`);
+		writeFileSync(join(dir, 'tcp6'), `  sl  local_address rem_address   st\n${tcp6}`);
+		const file = join(dir, 'Caddyfile');
+		rmSync(file, { force: true });
+		if (caddyfile !== undefined) writeFileSync(file, caddyfile);
+		return spawnSync(
+			'bash',
+			[
+				'-c',
+				[
+					'set -euo pipefail',
+					'die() { echo "$*" >&2; exit 1; }',
+					'ss() { [ -z "$OWNER" ] || echo "LISTEN 0 511 *:80 *:* users:((\\"$OWNER\\",pid=1,fd=6))"; }',
+					'dpkg-query() { [ -n "$PACKAGED" ] && echo " /etc/caddy/Caddyfile $PACKAGED"; }',
+					'listens() {' + install.split('\nlistens() {')[1].split('\n}\n')[0] + '\n}',
+					install.split('\n').find((l) => l.startsWith('listener() {')),
+					...['own_caddyfile', 'web_free'].map(
+						(f) => `${f}() {` + install.split(`\n${f}() {`)[1].split('\n}\n')[0] + '\n}'
+					),
+					'web_free; echo free'
+				].join('\n')
+			],
+			{
+				encoding: 'utf8',
+				env: {
+					...process.env,
+					ATC_PROC_NET: dir,
+					ATC_CADDYFILE: file,
+					OWNER: owner,
+					PACKAGED: packaged,
+					REPLACE_CADDY: replace
+				}
+			}
+		);
+	};
+	try {
+		assert.equal(run({}).stdout, 'free\n');
+		// a connection to port 80 of another server, and port 8080, are not port 80 taken
+		assert.equal(run({ tcp: row(80, '01') + row(8080, '0A') }).stdout, 'free\n');
+		assert.match(run({ tcp: row(80, '0A'), owner: 'nginx' }).stderr, /^80 portunu .*\(nginx\)/);
+		assert.match(run({ tcp6: row(443, '0A') }).stderr, /^443 portunu .*adı okunamadı/);
+		// the package's own, or the one a cut installation left behind
+		assert.equal(run({ tcp6: row(80, '0A'), owner: 'caddy' }).stdout, 'free\n');
+		const text = ':80 {\n}\n';
+		const sum = spawnSync('md5sum', { input: text, encoding: 'utf8' }).stdout.split(' ')[0];
+		assert.equal(run({ caddyfile: text, packaged: sum }).stdout, 'free\n');
+		assert.match(run({ caddyfile: 'ornek.com {\n}\n', packaged: sum }).stderr, /--replace-caddy/);
+		assert.match(run({ caddyfile: text }).stderr, /--replace-caddy/);
+		assert.equal(run({ caddyfile: text, replace: '1' }).stdout, 'free\n');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

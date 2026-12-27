@@ -92,6 +92,11 @@ Bu yol; değiştirilmiş bir indirmeye, araya giren bir bağlantıya ya da depod
 
 Betik indirilip dosyadan çalıştırıldığında (`sudo bash install.sh`) ve `--yes` verilmediğinde sonunda kısa bir görüşme yapar (Enter = varsayılan): panel portu, alan adı, SSL, gece yedeği saati. `curl … | sudo bash` biçiminde soru sorulmaz; verilmeyen her değer varsayılanıyla kurulur.
 
+İlk kurulumda betik hiçbir şeyi değiştirmeden önce iki şeye bakar:
+
+- **80 ve 443 boş mu?** Başka bir program (nginx, Apache, bir Docker kapsayıcısı) dinliyorsa adını söyler ve durur. Programı durdurup açılışta başlamasını kapatın (`sudo systemctl disable --now nginx`), sonra yeniden deneyin.
+- **Kendi yapılandırması olan bir Caddy var mı?** Panel Caddy'yi kendi yapılandırmasıyla çalıştırır; `/etc/caddy/Caddyfile` içindeki siteler yayından kalkar, dosya silinmez. Siteleri panelde yeniden ekleyecekseniz komutu `--replace-caddy` ile çalıştırın.
+
 Betik sırasıyla şunları yapar:
 
 1. Sistem paketlerini kurar (curl, git, build araçları, rsync…).
@@ -119,7 +124,7 @@ Anahtarı bir yere kopyalayın. Kaçırdıysanız tekrar yazdırabilirsiniz:
 sudo atc setup --print-setup-token
 ```
 
-Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
+Seçenekler: `--replace-caddy` sunucudaki Caddy'nin kendi yapılandırmasını bırakmasını onaylar, `--port N` panelin iç portu (varsayılan 3900), `--release vX.Y.Z` belirli bir sürüm (en az v1.30.0; önceki sürümler imzasızdır ve kurulmaz), `--no-ssl` alan adı var ama sertifika istenmiyor, `--ssl` (alan adı verilmeden) panel `https://<sunucu-ip>` adresinden Caddy'nin kendi imzaladığı sertifikayla açılır.
 
 ## 5. Güvenlik duvarı
 

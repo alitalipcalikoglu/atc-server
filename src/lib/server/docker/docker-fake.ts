@@ -246,7 +246,7 @@ function addContainer(spec: {
 		name: spec.name,
 		image: spec.image,
 		state: 'running',
-		status: 'Up 1 second',
+		status: 'Up 2 minutes',
 		created: new Date().toISOString(),
 		labels: { 'atc.managed': spec.composeProject ? 'false' : 'true', ...spec.labels },
 		ports: spec.port
@@ -424,7 +424,7 @@ function act({ id, action }: OpParams<'docker.container.action'>): void {
 		return;
 	}
 	portFree(c);
-	Object.assign(c, { state: 'running', status: 'Up 1 second' });
+	Object.assign(c, { state: 'running', status: 'Up 2 minutes' });
 }
 
 function create(p: OpParams<'docker.container.create'>): { id: string } {

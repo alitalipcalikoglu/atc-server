@@ -1,0 +1,43 @@
+name: Hata bildirimi
+description: Beklendiği gibi çalışmayan bir şey
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Parola, anahtar, alan adı ve IP adreslerini yapıştırmadan önce silin. Güvenlik açığı için bu formu kullanmayın.
+  - type: textarea
+    id: what
+    attributes:
+      label: Ne oldu, ne bekliyordunuz
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Yineleme adımları
+      placeholder: |
+        1. Siteler sayfasını açtım
+        2. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Sürüm
+      description: Panelde sol menünün altında yazar.
+      placeholder: 1.72.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: İşletim sistemi
+      options: [Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04, Debian 13, Debian 12]
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Denetim çıktısı ve günlük
+      description: '`sudo atc doctor` çıktısı ve varsa ekrandaki hata'
+      render: text

@@ -1,3 +1,5 @@
+# Switched off on GitHub since 2026-12-24 (gh workflow enable os-matrix.yml turns it on again); what
+# follows is how it runs when it is on.
 # Every operating system the installer supports, on both processor kinds: a real install, the features
 # that differ between systems, a restart and the removal (scripts/os-test). The CI of each commit runs
 # on Ubuntu 24.04 amd64 only; this takes longer and runs each week, on a change to the installer or

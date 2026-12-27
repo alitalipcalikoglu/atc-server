@@ -2,7 +2,7 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [1.71.0] - 2026-12-27
+## [1.72.0] - 2026-12-27
 
 ### Güvenlik
 
@@ -12,7 +12,15 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Eklenenler
 
+- **Uygulama başına sınır.** Panelde barındırılan her uygulama işlemciden eşit pay alır ve en çok 2048 süreç çalıştırabilir. Önceden bütün uygulamalar tek bir sınırı paylaşıyordu: durmadan süreç açan biri öbürlerini durdurabiliyordu. Çalışan uygulamalar yeniden başlatılmadan sınıra girer.
+- **Kurulum önce sunucuya bakar.** 80 ya da 443 portunu başka bir program kullanıyorsa ya da sunucuda kendi yapılandırması olan bir Caddy varsa kurulum hiçbir şeyi değiştirmeden durur ve ne yapılacağını söyler. Var olan Caddy'nin yerine geçmeyi `--replace-caddy` onaylar.
+- **Güvenlik açığı bildirme.** `SECURITY.md` açığın gizli olarak nasıl bildirileceğini anlatır. Hata ve özellik önerisi için formlar eklendi.
+- **Üçüncü taraf lisansları.** `THIRD-PARTY-NOTICES.md` kullanılan bütün yazılımları lisanslarıyla listeler ve sürüm paketinde gelir. pm2'nin AGPL-3.0 lisansı ayrıca anlatılır.
 - **Hesap bildirimleri.** Hesabınıza daha önce hiç girilmemiş bir adresten girilince, parola değişince, iki adımlı doğrulama kapatılınca ve API anahtarı oluşturulunca bildirim gider.
+
+### Değişenler
+
+- Belgeler, kapalı olan uzun testleri çalışıyormuş gibi anlatmıyor.
 
 ### Düzeltilenler
 

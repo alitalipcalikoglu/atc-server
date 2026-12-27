@@ -4,8 +4,8 @@
 # Every job runs on its own runner at the same time, and the long ones are split in parts of about the
 # same length by what each test file took (scripts/lib/deal.mjs); a release waits for all of them.
 # With webkit.yml that is twenty jobs, as many as GitHub runs at once: one more waits for a free
-# place. The load test and the ten minutes in 1 GB run each night and by hand (nightly.yml), the hour
-# in 1 GB and every operating system at a release (os-matrix.yml).
+# place. The load test and the ten minutes in 1 GB are in nightly.yml, the hour in 1 GB and every
+# operating system in os-matrix.yml: both are switched off on GitHub since 2026-12-24.
 name: ci
 
 on:

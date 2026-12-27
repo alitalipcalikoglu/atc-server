@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ATC Server installer for Ubuntu 22.04 / 24.04 / 26.04 and Debian 12 / 13 (amd64, arm64). Run as root.
 #   curl -fsSL <url>/install.sh | sudo bash -s -- [--release vX.Y.Z] [--repo owner/name] [--token-file f]
-#   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com]
+#   sudo ./install.sh --from /path/to/checkout [--yes] [--port N] [--domain example.com] [--replace-caddy]
 # The release is a GitHub release asset atc-server-<version>.tar.gz with its .sha256 and .sig (signed
 # by the release workflow; the key below checks it). Without both it is not installed. A private
 # repository needs a token: --token-file <file> or ATC_GITHUB_TOKEN in the environment.
@@ -32,6 +32,7 @@ REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
 RELEASE="${ATC_RELEASE:-latest}"
 TOKEN="${ATC_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
 FROM=""
+REPLACE_CADDY=""
 SETUP_ARGS=()
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -78,6 +79,7 @@ while [ $# -gt 0 ]; do
 		--repo) REPO="$2"; shift 2 ;;
 		--repo=*) REPO="${1#*=}"; shift ;;
 		--token-file) TOKEN="$(tr -d '\r\n' < "$2")"; shift 2 ;;
+		--replace-caddy) REPLACE_CADDY=1; shift ;;
 		--yes|--port|--port=*|--domain|--domain=*|--ssl|--no-ssl|--origin|--origin=*)
 			if [[ "$1" == --port || "$1" == --domain || "$1" == --origin ]]; then SETUP_ARGS+=("$1" "$2"); shift 2; else SETUP_ARGS+=("$1"); shift; fi ;;
 		-h|--help) sed -n '2,8p' "$0"; exit 0 ;;
@@ -150,6 +152,37 @@ case "$(uname -m)" in
 	aarch64) NODE_ARCH=arm64 ;;
 	*) die "desteklenmeyen mimari: $(uname -m)" ;;
 esac
+
+# ---- what a first installation would take over ---------------------------------------------------
+# Whether something listens on a port, asked of the kernel: a minimal system has no `ss`.
+listens() { # listens <port>
+	awk -v p=":$(printf '%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == p { found = 1 } END { exit !found }' \
+		"${ATC_PROC_NET:-/proc/net}/tcp" "${ATC_PROC_NET:-/proc/net}/tcp6" 2>/dev/null
+}
+# The name of the program that does; empty when it cannot be told.
+listener() { ss -H -ltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1; }
+# A Caddyfile somebody wrote: not the one the package brings, or a Caddy that no package brought.
+own_caddyfile() {
+	local file="${ATC_CADDYFILE:-/etc/caddy/Caddyfile}" packaged
+	[ -s "$file" ] || return 1
+	packaged="$(dpkg-query -W -f='${Conffiles}\n' caddy 2>/dev/null | awk '$1 == "/etc/caddy/Caddyfile" { print $2 }')"
+	[ "$(md5sum < "$file" | cut -d' ' -f1)" != "$packaged" ]
+}
+# Said before anything is changed. Found out at the end, the installation stopped half done, with
+# Caddy unable to start; and the sites of a Caddy that was there went off without a word.
+web_free() {
+	local port name
+	for port in 80 443; do
+		listens "$port" || continue
+		name="$(listener "$port")"
+		[ "$name" != caddy ] || continue
+		die "$port portunu başka bir program kullanıyor (${name:-adı okunamadı; 'ss -ltnp' ile bakın}). Panel ve siteler 80 ile 443 üzerinden yayınlanır. O programı durdurup açılışta başlamasını kapatın (örneğin: systemctl disable --now nginx), docker-proxy ise portu kullanan kapsayıcıyı durdurun, sonra yeniden deneyin. Sunucuda hiçbir şey değiştirilmedi."
+	done
+	if [ -z "$REPLACE_CADDY" ] && own_caddyfile; then
+		die "bu sunucuda kendi yapılandırması olan bir Caddy var (/etc/caddy/Caddyfile). Panel Caddy'yi kendi yapılandırmasıyla çalıştırır: o dosyadaki siteler yayından kalkar, dosya silinmez. Siteleri kurulumdan sonra panelde yeniden ekleyecekseniz aynı komutu --replace-caddy ile çalıştırın. Sunucuda hiçbir şey değiştirilmedi."
+	fi
+}
+[ -e "$APP_DIR/current" ] || web_free
 
 log "Paketler"
 install_packages

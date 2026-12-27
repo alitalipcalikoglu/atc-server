@@ -216,7 +216,19 @@ export const pm2Name = (environ: string): string | null =>
 
 const PM2_GROUP = 'system.slice/pm2-root.service';
 export function runningApps(cgroup = CGROUP, proc = '/proc'): Taker[] {
-	return text(`${cgroup}/${PM2_GROUP}/cgroup.procs`)
+	const top = `${cgroup}/${PM2_GROUP}`;
+	// pm2 and what it just started, and the groups of the apps (app-groups.ts)
+	let groups: string[] = [];
+	try {
+		groups = readdirSync(top, { withFileTypes: true }).flatMap((d) =>
+			d.isDirectory() ? [`${top}/${d.name}`] : []
+		);
+	} catch {
+		// pm2 does not run
+	}
+	return [top, ...groups]
+		.map((dir) => text(`${dir}/cgroup.procs`))
+		.join('\n')
 		.split('\n')
 		.filter(Boolean)
 		.flatMap((pid) => {

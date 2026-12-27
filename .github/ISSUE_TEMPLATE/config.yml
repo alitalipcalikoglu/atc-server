@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Güvenlik açığı
+    url: https://github.com/alitalipcalikoglu/atc-server/security/advisories/new
+    about: Açığı burada herkese açık yazmayın; gizli bildirim gönderin.
+  - name: Belgeler
+    url: https://github.com/alitalipcalikoglu/atc-server/blob/main/docs/README.md
+    about: Kurulum, sayfaların kullanımı ve sorun giderme.

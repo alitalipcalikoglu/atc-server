@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
+import { placeApps } from '../app-groups.ts';
 import { LIMITS_LOOP, watchLoop } from '../watch-loop.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
@@ -397,6 +398,8 @@ async function startApp(p: OpParams<'pm2.start'>): Promise<OpResult<'pm2.start'>
 	const procs = await call('describe', (a) => cb2<Description[]>((cb) => a.describe(p.name, cb)));
 	await call('dump', (a) => cb1((cb) => a.dump(true, cb)));
 	if (p.maxMemoryRestart) watchLimits();
+	// or at the next look (app-groups.ts)
+	void placeApps().catch(() => undefined);
 	log.info({ name: p.name, user: p.user }, 'pm2 app started');
 	return { ok: true as const, processes: procs.map(toProcess) };
 }

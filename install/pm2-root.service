@@ -12,7 +12,14 @@ ConditionPathExists=!/opt/atc-server/pm2-idle
 Type=forking
 User=root
 LimitNOFILE=infinity
-LimitNPROC=infinity
+# For each account, and every app has one: an app that keeps starting processes runs into its own
+# limit (threads count) and not into that of the unit, where no other app could start one any more.
+LimitNPROC=2048
+TasksMax=infinity
+# the agent gives each app a group below this unit's, so that they share the processor evenly
+# and none has more processes than this
+# (agent/src/app-groups.ts)
+Delegate=cpu pids
 # no core dumps from hosted apps: a Node process that runs out of memory aborts, and where the
 # system writes dumps to files each crash left hundreds of megabytes with the app's secrets in
 # them. To debug with dumps: a drop-in (systemctl edit pm2-root) with LimitCORE=infinity, then

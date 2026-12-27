@@ -482,3 +482,5 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 138 | Yedeğin kapsamı ve sahibi: yedekte olmayanların listesi, aynı adlı sunucuların yedekleri | Eksik olan listede görünür ve yedeği uyarılı bitirir; gerçek restic ile iki sunucu birbirinin yedeğini silmez. |
 | 139 | Yarıda kesilen iş ve geri yükleme: güncelleme bekler, geri yüklemeden önce yedek, provada gerçek yükleme | Güncelleme süren yedeği kesmez; yedek alınamazsa geri yükleme başlamaz; gerçek PostgreSQL ve MariaDB dökümü yüklenir, bozuk olan bulunur. |
 | 140 | Güvenlik: derleme hesabı, arşivin yerine konması, hesap bildirimleri, oturum sınırı, yedek imza anahtarı | Güncellemede root olarak paket kodu çalışmaz; yeni adresten giriş bildirilir; yedek anahtar GitHub'da değildir. |
+| 141 | Uygulama başına süreç sınırı ve işlemci payı | Durmadan süreç açan bir uygulama sürerken öbür uygulama ve ajan cevap verir (gerçek sistemde denenir). |
+| 142 | Kurulum öncesi denetim, lisans bildirimi, `SECURITY.md` ve sorun formları | Dolu 80/443 ve kurulu Caddy hiçbir şey değişmeden önce söylenir; lisans listesi yayın paketindedir. |

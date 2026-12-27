@@ -338,6 +338,8 @@ ownTest(
 		await expect(alert).toContainText('yuklenen.txt üzerine yazılsın mı?');
 		await alert.getByRole('button', { name: 'Atla' }).click();
 		await expect(dialog.getByTestId('upload-item').last()).toContainText('Atlandı');
+		// the question on its way out still takes a click, which is no answer to the next one
+		await expect(alert).toHaveCount(0);
 		await input.setInputFiles({
 			name: 'yuklenen.txt',
 			mimeType: 'text/plain',

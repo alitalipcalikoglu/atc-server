@@ -1,0 +1,19 @@
+name: Özellik önerisi
+description: Yeni bir özellik ya da var olanda bir değişiklik
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Neyi yapmakta zorlanıyorsunuz
+      description: Çözümden önce ihtiyacı anlatın.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Öneriniz
+  - type: textarea
+    id: today
+    attributes:
+      label: Bugün nasıl çözüyorsunuz

@@ -181,4 +181,6 @@ Değişiklikler için [CHANGELOG.md](CHANGELOG.md), plan için [plan.md](plan.md
 
 ## Lisans
 
-MIT. Ayrıntı için [LICENSE](LICENSE) dosyasına bakın.
+MIT. Ayrıntı için [LICENSE](LICENSE) dosyasına bakın. Kullanılan yazılımlar ve lisansları: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Hata bildirmek için [sorun açın](https://github.com/alitalipcalikoglu/atc-server/issues/new/choose). Güvenlik açığını herkese açık yazmayın: [SECURITY.md](SECURITY.md).

@@ -1,3 +1,5 @@
+# Switched off on GitHub since 2026-12-24 (gh workflow enable nightly.yml turns it on again); what
+# follows is how it runs when it is on.
 # The load test with the idle resource budget and ten minutes of everything heavy in 1 GB. They took
 # the longest of the run of every push (24 and 14 minutes of some 25) and say the same from one
 # commit to the next, so they run each night on main, at a release and by hand (decision
