@@ -142,7 +142,7 @@
 		title={m.backup_other_host_title({ host: a.host })}
 		description={m.backup_other_host_confirm({ host: a.host, count: a.count })}
 		action={act('adoptHost')}
-		fields={{ host: a.host }}
+		fields={{ host: a.host, server: a.server ?? '' }}
 		submitLabel={m.backup_other_host_submit()}
 		onsuccess={() => toast.success(m.backup_other_host_done({ host: a.host }))}
 	/>

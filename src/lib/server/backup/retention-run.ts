@@ -1,6 +1,7 @@
 // Which snapshots go by the retention, whole backups at a time, and what cut ones left.
 import { hostname } from 'node:os';
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { PartsLost, partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
@@ -27,7 +28,6 @@ import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
-import { ownHostnames } from '#lib/server/host/own-hostnames.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -35,19 +35,6 @@ import { and, eq } from 'drizzle-orm';
 
 type Keeping = { db: Db; a: AgentLike; signal: AbortSignal; emit: (line: string) => void };
 type Kept = { kept: number; removed: number; pruned: boolean };
-/** The other names in a list of snapshots, with how many each has; the most first. */
-export function otherHosts(
-	snapshots: readonly Pick<ResticSnapshot, 'hostname'>[],
-	own: ReadonlySet<string>
-): { host: string; count: number }[] {
-	const counts = new Map<string, number>();
-	for (const s of snapshots)
-		if (!own.has(s.hostname)) counts.set(s.hostname, (counts.get(s.hostname) ?? 0) + 1);
-	return [...counts]
-		.map(([host, count]) => ({ host, count }))
-		.sort((a, b) => b.count - a.count || a.host.localeCompare(b.host));
-}
-
 /** Applies the policy (see keepWhole) to every snapshot of the repository. */
 export async function keepWholeBackups(
 	repo: BackupRepo,
@@ -227,9 +214,9 @@ async function keepWhole(
 	const gone = new Set(left);
 	// under a name this server had before they are its own all the same: they used to count as
 	// another server's from the day of the new name, and were never thinned again
-	const names = ownHostnames(db);
+	const own = ownedBy(snapshots, db);
 	const mine = snapshots
-		.filter((s) => names.has(s.hostname) && !gone.has(s.id))
+		.filter((s) => own(s) && !gone.has(s.id))
 		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
 	const { setOf, keep } = await wholeBackups(repo, mine, o);
 	// The first pass of a backup that stops apps is of use to that backup only. One that is still

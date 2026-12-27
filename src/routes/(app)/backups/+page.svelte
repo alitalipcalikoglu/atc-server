@@ -10,6 +10,7 @@
 	import { tabLabels } from '#lib/backup-labels.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import BackupDialogs from './BackupDialogs.svelte';
+	import CoverageTab from './CoverageTab.svelte';
 	import OverviewTab from './OverviewTab.svelte';
 	import PlanTab from './PlanTab.svelte';
 	import RepositoryTab from './RepositoryTab.svelte';
@@ -56,6 +57,8 @@
 			<OverviewTab {data} bind:active />
 		{:else if t === 'snapshots'}
 			<SnapshotsTab {data} tag={data.tag} bind:active />
+		{:else if t === 'coverage'}
+			<CoverageTab {data} />
 		{:else if t === 'plan'}
 			<PlanTab {data} />
 		{:else}

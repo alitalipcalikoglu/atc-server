@@ -167,6 +167,22 @@ async function dataKinds(paths: string[]): Promise<Map<string, DataKind>> {
 	return new Map(answer.kinds.map((k) => [k.path, k.kind]));
 }
 
+/** What the engine says about each container, by name. */
+export async function inspectAll(
+	containers: readonly { id: string; name: string }[]
+): Promise<Map<string, Awaited<ReturnType<typeof inspectContainer>>>> {
+	const details: (readonly [string, Awaited<ReturnType<typeof inspectContainer>>])[] = [];
+	for (let i = 0; i < containers.length; i += INSPECT_PARALLEL)
+		details.push(
+			...(await Promise.all(
+				containers
+					.slice(i, i + INSPECT_PARALLEL)
+					.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
+			))
+		);
+	return new Map(details);
+}
+
 /**
  * The stacks and containers of the panel that hold data; none without a running Docker. With
  * `only`, just that stack and its containers are inspected (a backup before a store update).
@@ -179,25 +195,19 @@ export async function listDockerSources(db: Db = getDb(), only?: string): Promis
 			: c.composeProject === only
 	);
 	if (stacks.length === 0 && containers.length === 0) return [];
-	const details: (readonly [string, Awaited<ReturnType<typeof inspectContainer>>])[] = [];
-	for (let i = 0; i < containers.length; i += INSPECT_PARALLEL)
-		details.push(
-			...(await Promise.all(
-				containers
-					.slice(i, i + INSPECT_PARALLEL)
-					.map(async (c) => [c.name, await inspectContainer(c.id)] as const)
-			))
-		);
+	const details = await inspectAll(containers);
 	const volumes = await listVolumes();
 	const folders = [
 		...volumes.map((v) => v.mountpoint),
-		...details.flatMap(([, d]) => d.mounts.filter((x) => x.type === 'bind').map((x) => x.source))
+		...[...details.values()].flatMap((d) =>
+			d.mounts.filter((x) => x.type === 'bind').map((x) => x.source)
+		)
 	].filter((path) => path.startsWith('/'));
 	return dockerSources(
 		stacks,
 		containers,
 		volumes,
-		new Map(details),
+		details,
 		await dataKinds([...new Set(folders)])
 	);
 }

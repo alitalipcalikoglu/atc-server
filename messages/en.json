@@ -3410,8 +3410,46 @@
 	"backup_live_title": "Some databases are copied as files while they run",
 	"backup_live_desc": "No dump could be taken of these databases in the last backup; their files were copied while the database was running. Such a copy may not be consistent. For a consistent copy, add them to the list below: they are stopped briefly while the backup is taken.",
 	"backup_live_item": "{name}: {services}",
-	"backup_other_hosts_title": "This repository holds backups taken under other server names",
-	"backup_other_hosts_desc": "The retention policy applies to the backups of this server only; those taken under another name are never removed by it. If the name is one this server had before, or the repository came from your old server, save it as a former name.",
+	"backup_tab_coverage": "Not backed up",
+	"backup_gaps_title": "Not backed up",
+	"backup_gaps_desc": "The data on this server that the plan does not save. What you add is saved by the next backup. Those marked “Warns” end every nightly backup with a warning until they are settled.",
+	"backup_gaps_empty": "Nothing was found outside the backups",
+	"backup_gaps_empty_desc": "All data the panel can see is saved by the plan.",
+	"backup_gaps_unread": "The server could not be read",
+	"backup_gaps_unread_desc": "What is not backed up is not known right now. Refresh in a moment.",
+	"backup_gap_col_what": "Not in the backup",
+	"backup_gap_col_state": "State",
+	"backup_gap_disk": "A separate disk mounted inside a saved folder. A backup does not leave the disk of the folder.",
+	"backup_gap_bind": "{owners} uses this folder. A backup takes only the volumes and the stack's own folder.",
+	"backup_gap_off": "Switched off in the plan: {names}",
+	"backup_gap_container": "A container or project set up outside the panel. Its data: {paths}",
+	"backup_gap_volume": "A Docker volume no container uses.",
+	"backup_gap_folder": "Files outside the panel.",
+	"backup_gap_state_warns": "Warns",
+	"backup_gap_state_info": "Not backed up",
+	"backup_gap_state_accepted": "Left out on purpose",
+	"backup_gap_add": "Add to backup",
+	"backup_gap_add_label": "{name}: add to backup",
+	"backup_gap_added": "{name} added to the backup plan",
+	"backup_gap_accept": "Leave out of backups",
+	"backup_gap_accept_label": "{name}: leave out of backups",
+	"backup_gap_accepted": "{name} is left out of the backups on purpose",
+	"backup_gap_unaccept": "Warn again",
+	"backup_gap_unaccept_label": "{name}: warn again",
+	"backup_gap_unaccepted": "{name} is watched again",
+	"backup_gap_error_gone": "This item is no longer in the list. Refresh the page.",
+	"backup_other_hosts_item_id": [
+		{
+			"declarations": ["input count", "input host", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{host} (identity {server}): {count} snapshot",
+				"countPlural=*": "{host} (identity {server}): {count} snapshots"
+			}
+		}
+	],
+	"backup_other_hosts_title": "This repository holds backups of other servers",
+	"backup_other_hosts_desc": "The retention policy applies to the backups of this server only; those of another server are never removed by it. If they were taken under a former name of this server, or on the old server you moved from, you can count them as this server's.",
 	"backup_other_hosts_item": [
 		{
 			"declarations": ["input count", "input host", "local countPlural = count: plural"],
@@ -3422,8 +3460,8 @@
 			}
 		}
 	],
-	"backup_other_host_adopt": "Save as former name…",
-	"backup_other_host_title": "Is {host} a former name of this server?",
+	"backup_other_host_adopt": "Count as this server's…",
+	"backup_other_host_title": "Are the backups of {host} this server's?",
 	"backup_other_host_confirm": [
 		{
 			"declarations": ["input count", "input host", "local countPlural = count: plural"],
@@ -3434,8 +3472,8 @@
 			}
 		}
 	],
-	"backup_other_host_submit": "Save as former name",
-	"backup_other_host_done": "{host} saved as a former name of this server",
+	"backup_other_host_submit": "Count as this server's",
+	"backup_other_host_done": "The backups of {host} now count as this server's",
 	"backup_runs_table": "Backup runs",
 	"backup_runs_empty_title": "No runs yet",
 	"backup_runs_empty_desc": "Use Back up now to take the first backup.",

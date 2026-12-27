@@ -130,6 +130,7 @@ export const SHOTS = [
 	['guvenlik-kural-ekle', 'Güvenlik › Kural ekle', '/security?tab=firewall', 'Kural ekle…'],
 	['yedekler', 'Yedekler', '/backups'],
 	['yedekler-anlik-goruntuler', 'Yedekler › Anlık görüntüler', '/backups?tab=snapshots'],
+	['yedekler-yedekte-olmayanlar', 'Yedekler › Yedekte olmayanlar', '/backups?tab=coverage'],
 	['yedekler-plan', 'Yedekler › Plan', '/backups?tab=plan'],
 	['yedekler-depolar', 'Yedekler › Depolar', '/backups?tab=repository'],
 	[

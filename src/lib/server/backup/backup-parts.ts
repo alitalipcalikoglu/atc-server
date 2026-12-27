@@ -7,7 +7,7 @@ import { partsOf } from '#lib/server/backup/backup-runs.js';
 import { RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
 import { recordSet } from '#lib/server/backup/backup-sets.js';
 import type { Db } from '#lib/server/db/index.js';
-import { LISTED_TAG } from '#lib/backups.js';
+import { LISTED_TAG, serverOf } from '#lib/backups.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import {
@@ -18,6 +18,15 @@ import {
 	manifestParts,
 	manifestStatus
 } from '#lib/backup-manifest.js';
+
+/**
+ * Whether two snapshots are of one server. The name alone does not tell where two servers carry the
+ * same one; a snapshot without an identity goes by its name.
+ */
+const sameServer = (a: ResticSnapshot, b: ResticSnapshot): boolean => {
+	const [x, y] = [serverOf(a.tags), serverOf(b.tags)];
+	return a.hostname === b.hostname && (x === null || y === null || x === y);
+};
 
 /**
  * What was saved together with a file snapshot. `parts`: the snapshots the panel recorded for that
@@ -35,7 +44,7 @@ export function sameBackup(
 	// a part saved late (a slow dump, a clock change) or a backup started on another server in
 	// between does not move it to the wrong backup
 	if (parts) return all.filter((s) => parts.has(s.id));
-	const ours = all.filter((s) => s.hostname === files.hostname);
+	const ours = all.filter((s) => sameServer(s, files));
 	const next = Math.min(
 		...ours.filter((s) => s.tags.includes('files') && at(s) > at(files)).map(at)
 	);
@@ -142,7 +151,7 @@ export function partsOfBackup(
 			all.some(
 				(s) =>
 					s.tags.includes(MANIFEST_TAG) &&
-					s.hostname === files.hostname &&
+					sameServer(s, files) &&
 					at(s) <= at(files) &&
 					s.paths.some((p) => p !== `/${MANIFEST_FILE}` && p.startsWith('/atc-backup-manifest-'))
 			));
@@ -154,7 +163,7 @@ export function partsOfBackup(
 					(s) =>
 						s.tags.includes(MANIFEST_TAG) &&
 						s.paths.includes(`/${MANIFEST_FILE}`) &&
-						s.hostname === files.hostname &&
+						sameServer(s, files) &&
 						at(s) >= at(files)
 				)
 				.sort((x, y) => at(x) - at(y))

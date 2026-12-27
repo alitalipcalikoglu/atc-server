@@ -12,7 +12,7 @@ import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
 import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
-import { ownHostnames } from '#lib/server/host/own-hostnames.js';
+import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { quickCheckAside } from '#lib/server/db/care.js';
 import type { Db } from '#lib/server/db/index.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -49,11 +49,11 @@ export async function rehearse(
 		check?: (file: string) => Promise<string[]>;
 	}
 ): Promise<Rehearsal> {
-	const own = ownHostnames(db);
+	const own = ownedBy(snapshots, db);
 	// a backup of one stack (before a store update) is no backup of the server
 	const files = snapshots.find(
 		(s) =>
-			own.has(s.hostname) &&
+			own(s) &&
 			s.tags.includes('files') &&
 			!s.tags.includes(WARM_TAG) &&
 			!s.tags.some((t) => t.startsWith(STACK_TAG_PREFIX))

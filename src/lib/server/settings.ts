@@ -147,8 +147,10 @@ export const settingSchemas = {
 		includeDocker: z.boolean().default(true),
 		extraPaths: z
 			.array(z.string().regex(/^\/[^\0]*$/))
-			.max(50)
+			.max(200)
 			.default([]),
+		/** What may stay out of the backups by the word of the administrator (ids of backup-gaps.ts). */
+		accepted: z.array(z.string().max(4200)).max(500).default([]),
 		exclude: z.array(z.string().max(300)).max(100).default([]),
 		/** Stopped for a moment while they are copied: `app:<id>`, `stack:<name>`, `container:<name>`. */
 		pause: z.array(z.string().max(140)).max(200).default([]),
@@ -295,6 +297,18 @@ export const settingSchemas = {
 	 * for a repository that came with the server from another one.
 	 */
 	former_hostnames: z.array(z.string().min(1).max(253)).max(50),
+	/**
+	 * Who this server is in its backups (backup-owner.ts): the identity its snapshots carry, the
+	 * machine it belongs to and since when, the identities it had before, and the names under which
+	 * backups without an identity are its own by the word of the administrator.
+	 */
+	server_identity: z.object({
+		id: z.string().regex(/^[0-9a-f]{16}$/),
+		machine: z.string().max(64),
+		since: z.string(),
+		former: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(50),
+		claimed: z.array(z.string().min(1).max(253)).max(50)
+	}),
 	/** Repositories snapshots were let go of in since their last prune: their data still waits. */
 	retention_prune_due: z.record(z.string(), z.literal(true)),
 	/**

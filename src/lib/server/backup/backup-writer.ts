@@ -7,6 +7,7 @@ import { formatBytes } from '#lib/format.js';
 import { MANIFEST_TAG, manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { backupRun } from '#lib/server/db/schema.js';
 import { openRepo } from '#lib/server/backup/backup-connect.js';
+import { ownerTag } from '#lib/server/backup/backup-owner.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
 	backupOutcome,
@@ -124,7 +125,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						repo: getRepo(repo.id, db)?.spec ?? repo.spec,
 						paths: [],
 						exclude: [],
-						tags: [MANIFEST_TAG],
+						tags: [MANIFEST_TAG, ownerTag(db)],
 						stdinText: text,
 						stdinFilename: manifestFile(files)
 					},
@@ -167,7 +168,8 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 						stdinEnv: undefined,
 						stdinFilename: undefined,
 						host: undefined,
-						...params
+						...params,
+						tags: [...params.tags, ownerTag(db)]
 					},
 					{ ...unlimited, onEvent: progressLines(emit) }
 				);

@@ -19,10 +19,12 @@ import { cancelJob, observeJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { forgetSetParts, getSetStatus } from './backup-sets.js';
-import { clearRuns, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
+import type { BackupGap } from '#lib/backups.js';
+import { clearRuns, lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
-import { keepWholeBackups, otherHosts } from '#lib/server/backup/retention-run.js';
+import { otherServers, ownerTag } from '#lib/server/backup/backup-owner.js';
+import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
 import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
@@ -38,6 +40,45 @@ describe('what retention keeps', () => {
 		stopScheduler();
 	});
 	afterEach(() => stopScheduler());
+
+	it('marks every snapshot of a backup with the identity of the server', async () => {
+		const calls: { op: string; params: unknown }[] = [];
+		const agent = fakeAgent(calls, new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeDocker: false }, db);
+		addDatabase(db);
+		await done(runBackup('manual', { db, agent }));
+		const all = made.get(calls) ?? [];
+		expect(all).toHaveLength(3);
+		expect(all.every((s) => s.tags.includes(ownerTag(db)))).toBe(true);
+	});
+
+	// regression: a disk or folder that was left out did not show in the outcome of the backup
+	it('ends with a warning while something of what it saves is left out', async () => {
+		const agent = fakeAgent([], new Set(), false);
+		await connectRepo(repo, '', { db, agent });
+		setPlan({ ...getPlan(db), includeData: false, includeDocker: false }, db);
+		const gap = {
+			id: 'disk:/srv/apps/x/up',
+			kind: 'disk' as const,
+			name: '/srv/apps/x/up',
+			paths: ['/srv/apps/x/up'],
+			owners: [],
+			accepted: false
+		};
+		const last = async (gaps: BackupGap[]) => {
+			await done(runBackup('manual', { db, agent, gaps: () => Promise.resolve(gaps) }));
+			return lastRun('backup', db)!;
+		};
+		const warned = await last([
+			gap,
+			{ ...gap, id: 'folder:/home/a', kind: 'folder', name: '/home/a' }
+		]);
+		expect(warned.status).toBe('warning');
+		expect(warned.log).toContain('not in the backup: /srv/apps/x/up');
+		expect(warned.log).not.toContain('/home/a');
+		expect((await last([{ ...gap, accepted: true }])).status).toBe('ok');
+	});
 
 	// regression: retention put the parts together from the run history; once it was cleared, each kind
 	// of part was kept by its own tags, and a backup's database outlived its files
@@ -256,9 +297,9 @@ describe('what retention keeps', () => {
 			await run(before.agent);
 			// the name is not known yet: only today's count, and there is one of them
 			expect(forgets(before.calls)).toEqual([]);
-			expect(otherHosts(list, ownHostnames(db))).toEqual([
-				{ host: 'old-name', count: 2 },
-				{ host: 'someone-else', count: 2 }
+			expect(otherServers(list, db)).toEqual([
+				{ host: 'old-name', server: null, count: 2 },
+				{ host: 'someone-else', server: null, count: 2 }
 			]);
 
 			rememberHostname('old-name', db);
@@ -270,7 +311,7 @@ describe('what retention keeps', () => {
 			expect(forgets(after.calls)).toMatchObject([
 				{ snapshots: ['aaaa'.padEnd(64, '0'), 'bbbb'.padEnd(64, '0')] }
 			]);
-			expect(otherHosts(list, ownHostnames(db))).toEqual([{ host: 'someone-else', count: 2 }]);
+			expect(otherServers(list, db)).toEqual([{ host: 'someone-else', server: null, count: 2 }]);
 		});
 
 		// regression: what it began to let go of was written, but not waited for on the disk
@@ -435,7 +476,9 @@ describe('what retention keeps', () => {
 		const cut = made.get(calls)!.find((x) => x.tags.includes('files'))!;
 		expect(getSetStatus(r.id, cut.id, db)).toBe('failed');
 		// a first pass of a backup that stops apps, left by one that did not end
-		made.get(calls)!.push({ ...cut, id: 'f'.repeat(64), shortId: 'ffffffff', tags: ['warm'] });
+		made
+			.get(calls)!
+			.push({ ...cut, id: 'f'.repeat(64), shortId: 'ffffffff', tags: ['warm', ownerTag(db)] });
 
 		hang = false;
 		const lines: string[] = [];

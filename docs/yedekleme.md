@@ -34,9 +34,9 @@ Dosyalardaki ve birimlerdeki SQLite veritabanları, SQLite'ın kendi yedekleme y
 #### Yedeğe girmeyenler
 
 - **Yeniden üretilebilenler**: uygulamaların `node_modules`, `.cache` ve `.npm` klasörleri ile yayında olmayan sürümleri. Geri yükleme bağımlılıkları yeniden kurar.
-- **Klasörün içine bağlanmış başka diskler**: yedek, bir klasörün bulunduğu dosya sisteminden çıkmaz. `/srv/apps/x/yuklemeler` ayrı bir diskse ya da ağdan bağlıysa içi kaydedilmez; o klasörü **Plan** sekmesinde ayrıca ekleyin.
+- **Klasörün içine bağlanmış başka diskler**: yedek, bir klasörün bulunduğu dosya sisteminden çıkmaz. `/srv/apps/x/yuklemeler` ayrı bir diskse ya da ağdan bağlıysa içi kaydedilmez. Panel bunu [Yedekte olmayanlar](#yedekte-olmayanlar) sekmesinde gösterir ve yedeği uyarılı bitirir; oradan tek dokunuşla plana ekleyebilirsiniz.
 - **Önbellek işaretli klasörler**: içinde geçerli bir `CACHEDIR.TAG` dosyası bulunan klasörler atlanır.
-- **Yığınların dışarıdaki bağlama klasörleri**: Docker parçası adlandırılmış birimleri kaydeder. Compose dosyasındaki `/srv/veri:/data` gibi mutlak bir yol birim değildir ve kendiliğinden yedeğe girmez; o klasörü **Plan** sekmesinde ekleyin.
+- **Yığınların dışarıdaki bağlama klasörleri**: Docker parçası adlandırılmış birimleri kaydeder. Compose dosyasındaki `/srv/veri:/data` gibi mutlak bir yol birim değildir ve kendiliğinden yedeğe girmez. Bu klasörler de [Yedekte olmayanlar](#yedekte-olmayanlar) sekmesinde görünür.
 
 Yedekte olmayan panel dosyaları: imaj depolarının ve uzak disklerin sunucudaki açık parola ve anahtar dosyaları (`/etc/atc-server/registry-accounts.json`, `/etc/atc-server/docker`, `/etc/atc-server/disks`). Panel bunları veritabanında şifreli tutar ve gerektiğinde yeniden yazar.
 
@@ -92,7 +92,7 @@ Bütün sunucuyu taşımak için:
 3. **Bütün sunucu** sekmesinde **Hepsini geri yükle**'yi seçin. Öğeler bağlı oldukları sırayla gelir. Yüklenemeyen bir öğe ötekileri durdurmaz; sonunda adı ve nedeni yazar, tek başına yeniden denenebilir.
 4. **Sunucu ayarları** sekmesinden güvenlik duvarını, SSH'yi, fail2ban'ı, Linux kullanıcılarını ve sistem ayarlarını tek tek uygulayın. Her biri ayrı onay ister ve yalnızca eksik olanı ekler: hiçbir kural, kullanıcı, anahtar ya da yetki silinmez.
 5. Aynı sayfadaki listeyi tamamlayın: DNS kayıtları, panel kullanıcıları, API anahtarları, uzak diskler ve yedek depoları.
-6. Eski sunucunun adı yenisinden farklıysa **Anlık görüntüler** sekmesi bunu söyler: eski adı **Eski ad olarak kaydet…** ile bu sunucunun eski adı sayın, yoksa saklama kuralı o yedekleri hiç seyreltmez.
+6. **Anlık görüntüler** sekmesi eski sunucunun yedeklerini başka bir sunucunun yedekleri olarak gösterir. Eski sunucu artık yedek almıyorsa **Bu sunucunun say…** ile üstlenin, yoksa saklama kuralı o yedekleri hiç seyreltmez.
 
 #### Farklı mimari ve işletim sistemi sürümü
 
@@ -146,6 +146,25 @@ Mimari ya da sürüm değiştiren geri yükleme otomatik testlerde denenmiyor; y
 ### Açılmış yedekler
 
 **Açılmış yedekler** (Yedekler › Yedekler'de bir yedeğin dosyalarını açtığınızda oluşan klasörler) siz silene kadar listede kalır; çalıştırma geçmişi ne kadar uzarsa uzasın kayıtları silinmez. Panel açılırken ve her gece klasör ile kayıtlar karşılaştırılır: yarıda kalmış bir açma silinir, kaydı kalmamış bütün bir klasör yeniden listeye alınır.
+
+## Yedekte olmayanlar
+
+Sunucuda duran ama plana göre hiçbir yedeğe girmeyen verileri listeler. Liste her açılışta sunucudan yeniden okunur.
+
+| Ne | Neden yedekte değil | Yedeği uyarılı bitirir mi? |
+| --- | --- | --- |
+| Yedeklenen bir klasörün içine bağlı disk | Yedek, klasörün kendi diskinden çıkmaz. | Evet |
+| Bir yığının ya da kapsayıcının kullandığı dış klasör | Docker parçası yalnızca birimleri kaydeder. | Evet |
+| Planda kapatılmış bölüm | **Plan** sekmesinde siz kapattınız. | Hayır |
+| Panelin dışında kurulmuş kapsayıcı ya da proje | Panel yalnızca kendi kurduklarını yedekler. | Hayır |
+| Hiçbir kapsayıcının kullanmadığı birim | Hiçbir yığına ait değildir. | Hayır |
+| Panelin dışındaki klasörler | `/home`, `/root`, `/opt`, `/srv`, `/var/www` altındaki dolu klasörler ve ayrı diskler. | Hayır |
+
+- **Yedeğe ekle**, klasörü ya da birimi yedek planına ekler (kapatılmış bir bölümü açar). Sonraki yedekle birlikte kaydedilir.
+- **Yedek dışında bırak**, bunu bilerek seçtiğinizi kaydeder: satır listede kalır, yedek artık bu yüzden uyarı vermez. **Yeniden uyar** ile geri alırsınız.
+- Eklenen klasörde çalışan bir veritabanı varsa dosyaları o an nasılsa öyle kopyalanır ve tutarlı olmayabilir. Böyle bir veritabanını panelden yönetilen bir veritabanına taşımak ya da kendi dökümünü bir klasöre yazdırıp o klasörü eklemek daha güvenlidir.
+- Hariç tutma kuralına uyan yollar burada görünmez: onları zaten bilerek dışarıda bıraktınız.
+- Yalnızca geçici dosya, sistem dosyası ya da soket olan yollar (`/etc`, `/proc`, `/var/log`, `docker.sock` gibi) listelenmez.
 
 ## Plan
 
@@ -203,7 +222,7 @@ restic, uzak depoların dizin bilgisinin bir kopyasını sunucunun diskinde tuta
 
 ### Sunucunun adı değişirse
 
-restic her anlık görüntüye sunucunun adını yazar; saklama kuralı yalnızca bu sunucunun yedeklerini seyreltir. Ad panelden değiştirildiğinde eski ad kendiliğinden bu sunucunun eski adı olarak kaydedilir ve eski yedekler kuralın içinde kalır. Depo başka adlı bir sunucudan geldiyse (taşıma) Anlık görüntüler sekmesi başka adla alınmış yedekleri sayar; ad sizin eski sunucunuzunsa **Eski ad olarak kaydet…** ile kuralın içine alın. Hâlâ yedek alan başka bir sunucunun adını kaydetmeyin: o sunucunun yedekleri de seyreltilir.
+Panel her anlık görüntüye sunucunun adıyla birlikte ona özgü bir kimlik yazar; saklama kuralı yalnızca bu sunucunun yedeklerini seyreltir. Böylece aynı adı taşıyan iki sunucu tek bir depoya yedek alsa bile birbirinin yedeklerini silmez. Kimlik makineye aittir: panel kayıtları başka bir makineye geri yüklenirse orada yeni bir kimlik oluşur. Kimliksiz eski yedekler (1.69.0 öncesi) ada göre tanınır; aynı adla başka bir sunucu da bu depoya yazıyorsa hangisinin olduğu bilinemez ve siz söyleyene kadar hiçbiri silinmez. Ad panelden değiştirildiğinde eski ad kendiliğinden bu sunucunun eski adı olarak kaydedilir ve eski yedekler kuralın içinde kalır. Depo başka adlı bir sunucudan geldiyse (taşıma) Anlık görüntüler sekmesi başka adla alınmış yedekleri sayar; bunlar sizin eski sunucunuzunsa **Bu sunucunun say…** ile kuralın içine alın. Hâlâ yedek alan başka bir sunucunun yedeklerini bu sunucunun saymayın: o sunucunun yedekleri de seyreltilir.
 
 ### Depoda kalan kilitler
 

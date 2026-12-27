@@ -187,6 +187,46 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	);
 });
 
+ownTest('names what is in no backup and puts it into the plan', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake host state');
+	const { page } = own;
+	const name = 'e2e-gap';
+	const now = new Date().toISOString();
+	const planWas = withDb((db) =>
+		db.prepare("select value from setting where key = 'backup_plan'").get()
+	) as { value: string } | undefined;
+	withDb((db) =>
+		db
+			.prepare('insert into stack (name, dir, created_at, updated_at) values (?, ?, ?, ?)')
+			.run(name, `/srv/stacks/${name}`, now, now)
+	);
+	try {
+		await page.goto('/backups?tab=plan');
+		await page.getByRole('switch', { name: 'Docker verileri' }).click();
+		await expect(page.getByRole('switch', { name: 'Docker verileri' })).not.toBeChecked();
+
+		await page.getByRole('tab', { name: 'Yedekte olmayanlar' }).click();
+		const row = page.locator('[data-testid=gap-row][data-gap="off:includeDocker"]');
+		await expect(row).toContainText(name);
+		await expectNoOverflow(page);
+		await row.getByRole('button', { name: /yedek dışında bırak$/ }).click();
+		await expect(row).toContainText('Bilerek dışarıda');
+		await row.getByRole('button', { name: /yeniden uyar$/ }).click();
+		await expect(row).toContainText('Yedekte yok');
+		await row.getByRole('button', { name: /yedeğe ekle$/ }).click();
+		await expect(row).toHaveCount(0);
+
+		await page.goto('/backups?tab=plan');
+		await expect(page.getByRole('switch', { name: 'Docker verileri' })).toBeChecked();
+	} finally {
+		withDb((db) => {
+			db.prepare('delete from stack where name = ?').run(name);
+			if (planWas)
+				db.prepare("update setting set value = ? where key = 'backup_plan'").run(planWas.value);
+		});
+	}
+});
+
 ownTest('edits the plan with validation, switches and a retention summary', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;

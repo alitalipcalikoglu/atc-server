@@ -60,7 +60,12 @@ export const DOC_TABS: Partial<Record<DocName, Record<string, string>>> = {
 		users: '#kullanıcılar',
 		fail2ban: '#fail2ban'
 	},
-	backups: { snapshots: '#anlık-görüntüler', plan: '#plan', repository: '#depolar' },
+	backups: {
+		snapshots: '#anlık-görüntüler',
+		coverage: '#yedekte-olmayanlar',
+		plan: '#plan',
+		repository: '#depolar'
+	},
 	notifications: { rules: '#kurallar', events: '#olaylar', browser: '#tarayıcı' },
 	settings: {
 		account: '#hesap',

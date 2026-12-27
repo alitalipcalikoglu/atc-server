@@ -150,3 +150,4 @@
 | 135 | İkinci kalite incelemesi: test taklidi yalnız ajan sınırında | bitti (2026-12-27, 1.68.19) |
 | 136 | İkinci kalite incelemesi: klasör yönleri, lint'in bölünmesi, belgeler, kalan küçük bulgular | bitti (2026-12-27, 1.68.20) |
 | 137 | İstendiğinde çalışan arayüz turu (`npm run tour`): süreler ve API çağrıları | bitti (2026-12-27, 1.68.20) |
+| 138 | Yedeğin kapsamı ve sahibi: yedekte olmayanlar sekmesi, sunucu kimliği | bitti (2026-12-27, 1.69.0) |

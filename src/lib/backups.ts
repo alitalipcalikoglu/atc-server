@@ -4,7 +4,7 @@ import type { Tone } from '#lib/components/app/tone.js';
 import * as m from '#lib/paraglide/messages.js';
 import { matchesQuery } from '#lib/filter.js';
 
-export const BACKUP_TABS = ['overview', 'snapshots', 'plan', 'repository'] as const;
+export const BACKUP_TABS = ['overview', 'snapshots', 'coverage', 'plan', 'repository'] as const;
 export type BackupTab = (typeof BACKUP_TABS)[number];
 
 export const SNAPSHOT_FILTERS = ['all', 'files', 'db', 'docker'] as const;
@@ -144,6 +144,11 @@ export const LISTED_TAG = 'listed';
 export const PARTIAL_TAG = 'partial';
 export const STACK_TAG_PREFIX = 'only:';
 export const stackTag = (name: string) => `${STACK_TAG_PREFIX}${name}`;
+/** The identity of the server a snapshot was made on (backup-owner.ts). */
+export const SERVER_TAG_PREFIX = 'server:';
+/** The identity a snapshot carries; null for one from before there were any. */
+export const serverOf = (tags: readonly string[]): string | null =>
+	tags.find((t) => t.startsWith(SERVER_TAG_PREFIX))?.slice(SERVER_TAG_PREFIX.length) ?? null;
 
 export function snapshotKind(tags: readonly string[]): SnapshotKind {
 	if (tags.includes('files')) return { kind: 'files' };
@@ -276,13 +281,35 @@ export type ActiveBackup =
 			time: string;
 	  }
 	| { kind: 'deleteAllSnapshots'; repo: string; count: number; filter: SnapshotFilter }
-	| { kind: 'adoptHost'; host: string; count: number }
+	| { kind: 'adoptHost'; host: string; server: string | null; count: number }
 	| { kind: 'dropRestore'; steps: string[] };
 
 export { pageOf } from '#lib/paging.js';
 
 /** Longest stop of an app or a stack while a backup copies it. */
 export const PAUSE_LIMIT_MINUTES = 10;
+
+/**
+ * Something of this server that is in no backup. `disk`: mounted inside a saved folder; `bind`: a
+ * folder outside that a saved stack or container uses; `off`: a part of the plan switched off;
+ * `container`: set up by hand, next to the panel; `volume`: used by no container; `folder`: files
+ * outside the panel.
+ */
+export type BackupGap = {
+	/** `<kind>:<name>`. */
+	id: string;
+	kind: 'disk' | 'bind' | 'off' | 'container' | 'volume' | 'folder';
+	name: string;
+	/** What the plan takes when it is added. */
+	paths: string[];
+	/** What uses it. */
+	owners: string[];
+	/** Left out on purpose. */
+	accepted: boolean;
+};
+/** Part of something the backup takes, and yet not in it: the backup is not called a clean one. */
+export const gapWarns = (g: Pick<BackupGap, 'kind' | 'accepted'>): boolean =>
+	!g.accepted && (g.kind === 'disk' || g.kind === 'bind');
 
 // ---- what stops during a backup ------------------------------------------------------------------
 export const PAUSE_KINDS = ['app', 'stack', 'container'] as const;

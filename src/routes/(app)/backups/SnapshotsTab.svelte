@@ -23,7 +23,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import DangerIconButton from '#lib/components/app/DangerIconButton.svelte';
-	import { LISTED_TAG } from '#lib/backups.js';
+	import { LISTED_TAG, SERVER_TAG_PREFIX } from '#lib/backups.js';
 	import ListPagination from '#lib/components/app/ListPagination.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
@@ -55,7 +55,9 @@
 	// the bare `db` and `docker` tags only group the filter; the tag beside them says which one. The
 	// mark of a backup with a list of parts is the panel's own
 	const visibleTags = (tags: string[]): string[] =>
-		tags.filter((t) => t !== LISTED_TAG && ((t !== 'db' && t !== 'docker') || tags.length === 1));
+		tags
+			.filter((t) => t !== LISTED_TAG && !t.startsWith(SERVER_TAG_PREFIX))
+			.filter((t, _, left) => (t !== 'db' && t !== 'docker') || left.length === 1);
 </script>
 
 {#snippet snapshotCell(s: SnapshotView)}
@@ -134,16 +136,28 @@
 	<Notice tone="info" title={m.backup_other_hosts_title()} testid="backups-other-hosts">
 		{m.backup_other_hosts_desc()}
 		<ul class="mt-2 flex flex-col gap-2">
-			{#each data.otherHosts as o (o.host)}
+			{#each data.otherHosts as o (`${o.host} ${o.server}`)}
 				<li class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 					<span class="min-w-0 break-all">
-						{m.backup_other_hosts_item({ host: o.host, count: o.count })}
+						{o.server
+							? m.backup_other_hosts_item_id({
+									host: o.host,
+									server: o.server.slice(0, 8),
+									count: o.count
+								})
+							: m.backup_other_hosts_item({ host: o.host, count: o.count })}
 					</span>
 					<Button
 						variant="outline"
 						size="sm"
 						class="tap"
-						onclick={() => (active = { kind: 'adoptHost', host: o.host, count: o.count })}
+						onclick={() =>
+							(active = {
+								kind: 'adoptHost',
+								host: o.host,
+								server: o.server,
+								count: o.count
+							})}
 					>
 						{m.backup_other_host_adopt()}
 					</Button>

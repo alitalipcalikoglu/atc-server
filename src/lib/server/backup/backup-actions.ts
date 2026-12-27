@@ -1,6 +1,7 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
-import { rememberHostname } from '#lib/server/host/own-hostnames.js';
+import { acceptGap, closeGap, readGaps } from '#lib/server/backup/backup-gaps.js';
+import { adoptServer } from '#lib/server/backup/backup-owner.js';
 import { dropPendingRestore, pendingRestore } from '#lib/server/backup/restore-journal.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -174,17 +175,25 @@ export const unlockAction = (event: RequestEvent): Promise<Outcome> =>
 		})
 	);
 
-/** Counts a name the repository has backups under as one this server had before. */
+/** Counts the backups another server, or another name, has in the repository as this server's. */
 export async function adoptHostAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const parsed = await parseForm(
 		event.request,
-		z.object({ host: z.string().trim().min(1).max(253) }).strict()
+		z
+			.object({
+				host: z.string().trim().min(1).max(253),
+				server: z
+					.string()
+					.regex(/^([0-9a-f]{16})?$/)
+					.default('')
+			})
+			.strict()
 	);
 	if (!parsed.data) return invalid('adoptHost', m.backup_error_invalid());
-	const { host } = parsed.data;
+	const { host, server } = parsed.data;
 	return guarded(event, AREA, 'host.adopt', host, () => {
-		rememberHostname(host);
+		adoptServer(host, server || null);
 		invalidateBackupCaches();
 		return { host };
 	});
@@ -306,7 +315,7 @@ export async function planAction(event: RequestEvent): Promise<Outcome> {
 	const checkCron = d.checkCron ?? current.checkCron;
 	if (checkCron !== '' && !isValidCron(checkCron)) fe.checkCron = m.backup_error_cron();
 	const extraPaths = d.extraPaths === undefined ? current.extraPaths : parseLines(d.extraPaths);
-	if (extraPaths.length > 50 || extraPaths.some((p) => !/^\/[^\0]*$/.test(p)))
+	if (extraPaths.length > 200 || extraPaths.some((p) => !/^\/[^\0]*$/.test(p)))
 		fe.extraPaths = m.backup_error_paths();
 	const exclude = d.exclude === undefined ? current.exclude : parseLines(d.exclude);
 	if (exclude.length > 100 || exclude.some((p) => p.length > 300))
@@ -350,6 +359,53 @@ export async function planFlagAction(event: RequestEvent): Promise<Outcome> {
 		() => {
 			setPlan({ ...getPlan(), [flag]: value });
 			return { flag, value };
+		},
+		{ value }
+	);
+}
+
+/** Puts what the report of gaps names into the plan. */
+export async function gapAddAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, z.object({ id: z.string().max(4200) }).strict());
+	if (!parsed.data) return invalid('gapAdd', m.backup_error_invalid());
+	const { id } = parsed.data;
+	// read again: what the page showed may be gone, and the paths come from the server
+	const gap = (await readGaps()).find((g) => g.id === id);
+	if (!gap) return invalid('gapAdd', m.backup_gap_error_gone());
+	if (gap.paths.length + getPlan().extraPaths.length > 200)
+		return invalid('gapAdd', m.backup_error_paths());
+	return guarded(event, AREA, 'gap.add', id, () => {
+		closeGap(gap);
+		return {};
+	});
+}
+
+/** Leaves it out of the backups on purpose, or no longer. */
+export async function gapAcceptAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(
+		event.request,
+		z
+			.object({
+				id: z
+					.string()
+					.max(4200)
+					.regex(/^(disk|bind|off|container|volume|folder):./),
+				value: bool
+			})
+			.strict()
+	);
+	if (!parsed.data) return invalid('gapAccept', m.backup_error_invalid());
+	const { id, value } = parsed.data;
+	return guarded(
+		event,
+		AREA,
+		'gap.accept',
+		id,
+		() => {
+			acceptGap(id, value);
+			return {};
 		},
 		{ value }
 	);

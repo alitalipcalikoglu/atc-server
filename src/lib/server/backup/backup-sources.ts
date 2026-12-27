@@ -15,6 +15,7 @@ import {
 	type DockerSource
 } from '#lib/server/backup/backup-docker.js';
 import { forgetStarted, noteStarted } from '#lib/server/backup/backup-pause.js';
+import { ownerTag } from '#lib/server/backup/backup-owner.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import {
 	INCONSISTENT_TAG,
@@ -234,7 +235,12 @@ export async function warmCopy(
 		emit('first pass, before anything is stopped');
 		const r = await a.call(
 			'restic.backup',
-			{ repo: getRepo(repo.id, db)?.spec ?? repo.spec, paths, exclude, tags: [WARM_TAG] },
+			{
+				repo: getRepo(repo.id, db)?.spec ?? repo.spec,
+				paths,
+				exclude,
+				tags: [WARM_TAG, ownerTag(db)]
+			},
 			{ timeoutMs: UNLIMITED_MS, signal, onEvent: progressLines(emit) }
 		);
 		return r.snapshotId;

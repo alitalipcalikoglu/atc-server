@@ -17,6 +17,7 @@ import * as m from '#lib/paraglide/messages.js';
 export const tabLabels: Record<BackupTab, () => string> = {
 	overview: m.backup_tab_overview,
 	snapshots: m.backup_tab_snapshots,
+	coverage: m.backup_tab_coverage,
 	plan: m.backup_tab_plan,
 	repository: m.backup_tab_repository
 };

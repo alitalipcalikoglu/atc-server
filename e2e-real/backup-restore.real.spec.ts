@@ -42,6 +42,8 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
+import { closeGap, readGaps } from '#lib/server/backup/backup-gaps.js';
+import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import { getPlan, listDockerSources, setPlan } from '#lib/server/backup/backup-selection.js';
 import { lastRun, listRestores, listRuns } from '#lib/server/backup/backup-runs.js';
@@ -209,6 +211,7 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 	});
 
 	afterAll(() => {
+		quietly(() => execFileSync('umount', [diskAt()], { stdio: 'ignore' }));
 		quietly(() => docker('rm', '-f', BOX));
 		if (dbId) quietly(() => docker('rm', '-f', `atc-db-${dbId}`));
 		for (const v of docker('volume', 'ls', '-q', '--filter', `name=${NAME}`).split('\n'))
@@ -222,6 +225,7 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 		state.db?.$client.close();
 	});
 
+	const diskAt = () => `${siteDir(siteId)}/disk`;
 	const opened = () => {
 		const [restore] = listRestores(db);
 		expect(restore).toBeDefined();
@@ -280,5 +284,58 @@ describe.skipIf(!ready)('a real backup, restored item by item', () => {
 			'\n'
 		);
 		expect(volumes).toEqual([getDatabase(dbId, db)!.volume]);
+	});
+
+	const backUp = (own: Db, repoId: string) =>
+		run(runBackup('manual', { db: own, repoIds: [repoId], docker: () => Promise.resolve([]) }));
+
+	// regression: restic does not enter a disk mounted inside a saved folder, and the backup was
+	// called a whole one
+	it('says that a disk mounted inside a site is not in the backup, until it is added', async () => {
+		const at = diskAt();
+		mkdirSync(at, { recursive: true });
+		execFileSync('truncate', ['-s', '16M', `${base}/disk.img`]);
+		execFileSync('mkfs.ext4', ['-q', `${base}/disk.img`]);
+		execFileSync('mount', ['-o', 'loop', `${base}/disk.img`, at]);
+		writeFileSync(`${at}/upload.txt`, 'on the other disk\n');
+		const gap = (await readGaps(db, [])).find((g) => g.kind === 'disk' && g.name === at);
+		expect(gap).toBeDefined();
+		await backUp(db, repo.id);
+		expect(lastRun('backup', db, repo.id)).toMatchObject({ status: 'warning' });
+		expect(lastRun('backup', db, repo.id)!.log).toContain(`not in the backup: ${at}`);
+
+		closeGap(gap!, db);
+		expect((await readGaps(db, [])).some((g) => g.name === at)).toBe(false);
+		await backUp(db, repo.id);
+		expect(lastRun('backup', db, repo.id)).toMatchObject({ status: 'ok' });
+	});
+
+	// regression: two servers of one name (made from one image) thinned each other's backups
+	it('lets go of nothing of another server that has the same name', async () => {
+		const other = createDb(`${base}/other/panel.db`);
+		runMigrations(other);
+		const second = (await connectRepo(repo.spec, NAME, { db: other })).repo;
+		const list = async () =>
+			(await listSnapshots(repo, [], { db }, new AbortController().signal)).map((s) => s.id);
+		const before = await list();
+		const policy = { ...getPlan(db).policy, keepLast: 1, keepHourly: 0, keepDaily: 0 };
+		const one = { ...policy, keepWeekly: 0, keepMonthly: 0, keepYearly: 0 };
+		setPlan(
+			{
+				...getPlan(other),
+				includeData: false,
+				includeSites: false,
+				includeApps: false,
+				policy: one
+			},
+			other
+		);
+		await backUp(other, second.id);
+		await backUp(other, second.id);
+		const after = await list();
+		expect(before.filter((id) => !after.includes(id))).toEqual([]);
+		// its own: one backup left of two, with its file snapshot and its list
+		expect(after.length - before.length).toBe(2);
+		other.$client.close();
 	});
 });

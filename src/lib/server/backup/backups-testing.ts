@@ -8,6 +8,7 @@ import { database } from '#lib/server/db/schema.js';
 import type { Job } from '#lib/server/platform/jobs.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { runBackup as runWith } from '#lib/server/backup/backups.js';
+import { serverOf } from '#lib/backups.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 
 vi.mock('#lib/server/config.js', async () => {
@@ -74,7 +75,13 @@ export function fakeAgent(
 	return {
 		async call(op, params, o) {
 			await Promise.resolve();
-			calls.push({ op, params });
+			// the tag of the server is on every snapshot alike: kept on what is made, left out of what
+			// a test reads of the calls (backup-owner.spec.ts has the tests of it)
+			const asked = params as { tags?: string[] };
+			calls.push({
+				op,
+				params: asked.tags ? { ...asked, tags: asked.tags.filter((t) => !serverOf([t])) } : params
+			});
 			if (fail.has(op)) throw new Error(`${op} boom`);
 			switch (op) {
 				case 'restic.init':
@@ -85,7 +92,7 @@ export function fakeAgent(
 					made.set(calls, list);
 					// hex like restic's own: new in its first 16 (a short id tells snapshots apart, as
 					// restic's random ones do), then which part it is (the tags spelled in hex)
-					const id = `${(madeCount++).toString(16).padStart(16, '0')}${snapOf(p.tags)}`;
+					const id = `${(madeCount++).toString(16).padStart(16, '0')}${snapOf(p.tags.filter((t) => !serverOf([t])))}`;
 					list.push({
 						id,
 						shortId: id.slice(0, 8),

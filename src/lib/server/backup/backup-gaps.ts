@@ -1,0 +1,328 @@
+// What of this server is in no backup, and why. A backup stays on the file system of each folder it
+// saves and takes only the volumes of the stacks; a disk mounted inside a folder, a folder of the
+// server a container writes to, a container set up by hand: all of them were left out, and the
+// backup was called a good one. This lists them. What the administrator may count on being saved
+// (disks and folders of saved things) makes the nightly backup end with a warning until it is added
+// to the plan or accepted as it is.
+import { readFile } from 'node:fs/promises';
+import type { BackupGap } from '#lib/backups.js';
+import { agent } from '#lib/server/agent/client.js';
+import { listApps } from '#lib/server/apps/apps.js';
+import type { DockerSource } from '#lib/server/backup/backup-docker.js';
+import { listRepos } from '#lib/server/backup/backup-repos.js';
+import {
+	filesSelection,
+	getPlan,
+	inspectAll,
+	listDockerSources,
+	liveReleases,
+	setPlan
+} from '#lib/server/backup/backup-selection.js';
+import type { BackupPlan } from '#lib/server/backup/backup-types.js';
+import { listDatabases } from '#lib/server/databases/rows.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
+import { listStacks } from '#lib/server/docker/stacks.js';
+import { log } from '#lib/server/log.js';
+import { listSites } from '#lib/server/sites/site-rows.js';
+import { isNetwork, mountAt, parseMounts, type Mount } from '#lib/shared/node/disk-ask.js';
+
+const inside = (path: string, folder: string): boolean =>
+	folder === '/' || path === folder || path.startsWith(`${folder}/`);
+
+/** A pattern of restic as an expression for one whole path: `*` and `?` stay in a folder. */
+function patternOf(pattern: string): RegExp {
+	const body = pattern
+		.split('/')
+		.map((part) =>
+			part === '**'
+				? '**'
+				: part
+						.replace(/[.+^${}()|\\]/g, '\\$&')
+						.replace(/\*/g, '[^/]*')
+						.replace(/\?/g, '[^/]')
+		)
+		.join('/')
+		.replace(/\*\*\//g, '(?:.*/)?')
+		.replace(/\*\*/g, '.*');
+	return new RegExp(pattern.startsWith('/') ? `^${body}$` : `^(?:.*/)?${body}$`);
+}
+/** Whether the patterns leave a path out, or a folder it lies in; the last match counts. */
+export function leftOut(path: string, patterns: readonly string[]): boolean {
+	const rules = patterns.flatMap((p) => {
+		const back = p.startsWith('!');
+		try {
+			return [{ out: !back, at: patternOf(back ? p.slice(1) : p) }];
+		} catch {
+			// an unfinished bracket: restic refuses it as well
+			return [];
+		}
+	});
+	const parts = path.split('/').filter(Boolean);
+	return parts.some((_, i) => {
+		const at = `/${parts.slice(0, i + 1).join('/')}`;
+		return rules.findLast((r) => r.at.test(at))?.out ?? false;
+	});
+}
+
+/** File systems without files of their own. */
+const NO_FILES =
+	/^(proc|sysfs|tmpfs|ramfs|devtmpfs|devpts|overlay|squashfs|autofs|nsfs|cgroup2?|mqueue|hugetlbfs|debugfs|tracefs|securityfs|configfs|bpf|pstore|efivarfs|binfmt_misc|fusectl|rpc_pipefs)$/;
+/** Of the system or made again by it: containers look at these, they keep nothing there. */
+const SYSTEM = [
+	...['/proc', '/sys', '/dev', '/run', '/var/run', '/tmp', '/boot', '/usr', '/lib', '/lib64'],
+	...['/bin', '/sbin', '/etc', '/snap', '/var/lib/docker', '/var/lib/containerd', '/var/log'],
+	...['/var/cache', '/var/lib/snapd', '/opt/atc-server', '/opt/containerd', '/lost+found']
+];
+/** Nothing of a user's own: the system's places, and sockets. */
+const ofSystem = (path: string): boolean =>
+	path === '/' || path.endsWith('.sock') || SYSTEM.some((dir) => inside(path, dir));
+
+export type GapFacts = {
+	plan: BackupPlan;
+	/** What the file part saves (filesSelection). */
+	selection: { paths: string[]; exclude: string[] };
+	mounts: readonly Mount[];
+	/** The stacks and containers of the panel; none when Docker is left out of the plan. */
+	sources: readonly DockerSource[];
+	/** Every container with the folders and volumes it uses; `own`: the panel made it. */
+	containers: readonly {
+		name: string;
+		/** The stack or compose project it belongs to. */
+		project: string | null;
+		own: boolean;
+		mounts: readonly { type: string; source: string }[];
+	}[];
+	volumes: readonly { name: string; path: string }[];
+	/** Folders outside the panel that hold something. */
+	folders: readonly string[];
+	/** Of each switched-off part of the plan, what is there that it would save. */
+	off: readonly { flag: string; names: string[] }[];
+};
+
+/** The gaps, the ones that weigh most first; pure, so that each rule has its test. */
+export function findGaps(f: GapFacts): BackupGap[] {
+	const roots = [...f.selection.paths, ...f.sources.flatMap((s) => s.volumes.map((v) => v.path))];
+	const deeper = (from: string, to: string) => {
+		const base = mountAt(f.mounts, from);
+		return f.mounts.filter(
+			(m) =>
+				m.point !== from &&
+				inside(m.point, from) &&
+				inside(to, m.point) &&
+				// the same file system once more (a bind mount) is walked through; the parts of a btrfs
+				// carry one number here and different ones in the files
+				(m.id !== base?.id || m.type === 'btrfs')
+		);
+	};
+	const saved = (path: string): boolean => {
+		// what counts for restic is the nearest folder it was given
+		const root = roots
+			.filter((r) => inside(path, r))
+			.reduce<string | null>((a, b) => (a === null || b.length > a.length ? b : a), null);
+		return root !== null && deeper(root, path).length === 0;
+	};
+	const refused = (path: string) => leftOut(path, f.selection.exclude);
+	const accepted = new Set(f.plan.accepted);
+	const found = new Map<string, BackupGap>();
+	const add = (kind: BackupGap['kind'], name: string, paths: string[], owners: string[] = []) => {
+		const id = `${kind}:${name}`;
+		const before = found.get(id);
+		if (before) before.owners = [...new Set([...before.owners, ...owners])];
+		else found.set(id, { id, kind, name, paths, owners, accepted: accepted.has(id) });
+	};
+
+	for (const root of roots)
+		for (const m of f.mounts)
+			if (
+				m.point !== root &&
+				inside(m.point, root) &&
+				!NO_FILES.test(m.type) &&
+				!saved(m.point) &&
+				!refused(m.point)
+			)
+				add('disk', m.point, [m.point]);
+
+	const dumped = new Set(f.sources.flatMap((s) => s.databases.flatMap((d) => d.folders ?? [])));
+	const sourceOf = (c: GapFacts['containers'][number]) =>
+		f.sources.find((s) =>
+			s.kind === 'stack' ? s.name === c.project : !c.project && s.name === c.name
+		);
+	const volumePath = new Map(f.volumes.map((v) => [v.name, v.path]));
+	const used = new Set<string>();
+	const strangers = new Map<string, Set<string>>();
+	for (const c of f.containers) {
+		const folders = c.mounts
+			.filter((x) => x.type === 'bind' && !ofSystem(x.source))
+			.map((x) => x.source);
+		const named = c.mounts.filter((x) => x.type === 'volume').map((x) => x.source);
+		for (const v of named) used.add(v);
+		const source = sourceOf(c);
+		if (source) {
+			for (const path of folders)
+				if (!dumped.has(path) && !saved(path) && !refused(path))
+					add('bind', path, [path], [source.name]);
+		} else if (!c.own) {
+			const paths = [...folders, ...named.flatMap((v) => volumePath.get(v) ?? [])];
+			const open = paths.filter((p) => !saved(p) && !refused(p));
+			const key = c.project ?? c.name;
+			if (open.length > 0) strangers.set(key, new Set([...(strangers.get(key) ?? []), ...open]));
+		}
+	}
+	for (const [name, paths] of strangers) add('container', name, [...paths]);
+
+	// nameless volumes are the leftovers of containers that are gone
+	for (const v of f.volumes)
+		if (!used.has(v.name) && !/^[0-9a-f]{64}$/.test(v.name) && !saved(v.path) && !refused(v.path))
+			add('volume', v.name, [v.path]);
+
+	const told = [...found.values()].flatMap((g) => g.paths);
+	for (const path of f.folders)
+		if (
+			!ofSystem(path) &&
+			!saved(path) &&
+			!refused(path) &&
+			!told.some((p) => inside(path, p) || inside(p, path)) &&
+			// the folder that holds the saved ones (`/srv`) is no gap by itself
+			!roots.some((r) => inside(r, path))
+		)
+			add('folder', path, [path]);
+
+	for (const { flag, names } of f.off) if (names.length > 0) add('off', flag, [], names);
+
+	const order: BackupGap['kind'][] = ['disk', 'bind', 'off', 'container', 'volume', 'folder'];
+	return [...found.values()].sort(
+		(a, b) =>
+			Number(a.accepted) - Number(b.accepted) ||
+			order.indexOf(a.kind) - order.indexOf(b.kind) ||
+			a.name.localeCompare(b.name)
+	);
+}
+
+const mountTable = (): Promise<Mount[]> =>
+	readFile('/proc/self/mountinfo', 'utf8').then(parseMounts, (e: NodeJS.ErrnoException) => {
+		// no such table outside Linux
+		if (e.code === 'ENOENT') return [];
+		throw e;
+	});
+
+/** Folders people keep things in: those of `parents` and `/root`, when they are not empty. */
+async function filledFolders(mounts: readonly Mount[]): Promise<string[]> {
+	const list = (path: string, limit: number) =>
+		agent
+			.call('fs.list', { path, hidden: false, limit }, { timeoutMs: 10_000 })
+			.catch(() => ({ total: 0, entries: [] }));
+	const children = await Promise.all(
+		['/home', '/opt', '/srv', '/var/www'].map(async (parent) =>
+			(await list(parent, 100)).entries
+				.filter((e) => e.type === 'dir')
+				.map((e) => `${parent}/${e.name}`)
+		)
+	);
+	const disks = mounts
+		.filter((m) => m.point !== '/' && !NO_FILES.test(m.type) && !isNetwork(m))
+		.map((m) => m.point);
+	const candidates = [...new Set([...children.flat(), '/root', ...disks])].filter(
+		(path) => !ofSystem(path)
+	);
+	const filled: string[] = [];
+	for (const path of candidates.slice(0, 200))
+		if ((await list(path, 1)).total > 0) filled.push(path);
+	return filled;
+}
+
+/** Where the folders really are: a link given to restic is saved as a link. */
+async function realPaths(paths: readonly string[]): Promise<Map<string, string>> {
+	const asked = [...new Set(paths)].slice(0, 200);
+	if (asked.length === 0) return new Map();
+	const { paths: real } = await agent
+		.call('fs.realpath', { paths: asked }, { timeoutMs: 20_000 })
+		.catch(() => ({ paths: asked }));
+	return new Map(asked.map((p, i) => [p, real[i] ?? p]));
+}
+
+/** What is there that a switched-off part of the plan would save. */
+function switchedOff(plan: BackupPlan, db: Db): GapFacts['off'] {
+	const parts = [
+		{ flag: 'includeApps', names: () => listApps(db).map((a) => a.name) },
+		{ flag: 'includeSites', names: () => listSites(db).map((s) => s.name) },
+		{ flag: 'includeDatabases', names: () => listDatabases(db).map((d) => d.name) },
+		{ flag: 'includeDocker', names: () => listStacks(db).map((s) => s.name) }
+	] as const;
+	return parts.filter((p) => !plan[p.flag]).map((p) => ({ flag: p.flag, names: p.names() }));
+}
+
+/** Reads the server and compares it with the plan. `sources`: as a running backup found them. */
+export async function readGaps(
+	db: Db = getDb(),
+	sources?: readonly DockerSource[]
+): Promise<BackupGap[]> {
+	const plan = getPlan(db);
+	const mounts = await mountTable();
+	const docker = async () => {
+		const containers = await listContainers(true, false);
+		return {
+			containers,
+			details: await inspectAll(containers),
+			volumes: await listVolumes(),
+			sources: plan.includeDocker ? (sources ?? (await listDockerSources(db))) : []
+		};
+	};
+	// a server without Docker, or with one that does not answer, still has its disks and folders
+	const none: Awaited<ReturnType<typeof docker>> = {
+		containers: [],
+		details: new Map(),
+		volumes: [],
+		sources: []
+	};
+	const d = await docker().catch((err: unknown) => {
+		log.warn({ err }, 'the gaps of the backup are looked for without Docker');
+		return none;
+	});
+	const stacks = new Set(listStacks(db).map((s) => s.name));
+	const real = await realPaths(
+		[...d.details.values()].flatMap((x) =>
+			x.mounts.filter((y) => y.type === 'bind').map((y) => y.source)
+		)
+	);
+	const at = (path: string) => real.get(path) ?? path;
+	return findGaps({
+		plan,
+		selection: filesSelection(plan, listRepos(db), liveReleases(db)),
+		mounts,
+		sources: d.sources.map((s) => ({
+			...s,
+			databases: s.databases.map((x) => ({ ...x, folders: x.folders?.map(at) }))
+		})),
+		containers: d.containers.map((c) => ({
+			name: c.name,
+			project: c.composeProject,
+			own: c.managed || c.labels['atc.kind'] !== undefined || stacks.has(c.composeProject ?? ''),
+			mounts: (d.details.get(c.name)?.mounts ?? []).map((x) => ({
+				type: x.type,
+				source: x.type === 'bind' ? at(x.source) : x.source
+			}))
+		})),
+		volumes: d.volumes.map((v) => ({ name: v.name, path: v.mountpoint })),
+		folders: await filledFolders(mounts),
+		off: switchedOff(plan, db)
+	});
+}
+
+/** Puts a gap into the plan: its folders are saved from the next backup on. */
+export function closeGap(gap: BackupGap, db: Db = getDb()): void {
+	const plan = getPlan(db);
+	const accepted = plan.accepted.filter((id) => id !== gap.id);
+	if (gap.kind === 'off') setPlan({ ...plan, accepted, [gap.name]: true }, db);
+	else
+		setPlan(
+			{ ...plan, accepted, extraPaths: [...new Set([...plan.extraPaths, ...gap.paths])] },
+			db
+		);
+}
+/** The administrator says it may stay out of the backups, or no longer. */
+export function acceptGap(id: string, value: boolean, db: Db = getDb()): void {
+	const plan = getPlan(db);
+	const others = plan.accepted.filter((x) => x !== id);
+	setPlan({ ...plan, accepted: value ? [...others, id].slice(-500) : others }, db);
+}

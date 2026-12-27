@@ -25,8 +25,8 @@ import { getSetting } from '#lib/server/settings.js';
 import { liveCopied, pauseChoices } from '#lib/server/backup/backup-pause.js';
 import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
-import { otherHosts } from '#lib/server/backup/retention-run.js';
-import { ownHostnames } from '#lib/server/host/own-hostnames.js';
+import { readGaps } from '#lib/server/backup/backup-gaps.js';
+import { otherServers, type OtherServer } from '#lib/server/backup/backup-owner.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import {
 	describeRepo,
@@ -59,6 +59,7 @@ import {
 	type RepoKind,
 	type RunStatus,
 	snapshotKind,
+	type BackupGap,
 	type OpenedCopy,
 	type SnapshotFilter
 } from '#lib/backups.js';
@@ -167,7 +168,9 @@ export type BackupData = {
 	/** Snapshots: where the page sits; `total` counts the whole list under the filter. */
 	snapshotPages: { page: number; pages: number; total: number };
 	/** Snapshots: backups in the repository under names that are not this server's. */
-	otherHosts: { host: string; count: number }[];
+	otherHosts: OtherServer[];
+	/** Coverage tab: what of this server is in no backup; null when it could not be read. */
+	gaps: BackupGap[] | null;
 	/** Overview: a restore that was cut short and could not be taken back, with the steps left. */
 	pendingRestore: { item: string; steps: string[] } | null;
 	/** Snapshots: why there is no list. */
@@ -346,7 +349,10 @@ export async function loadBackups(
 ): Promise<BackupData> {
 	// the plan tab shows nothing of restic itself
 	const reads = pageReads('backups');
-	const status = tab === 'plan' ? null : await reads.or(resticStatus(), null, 'restic.status');
+	const status =
+		tab === 'plan' || tab === 'coverage'
+			? null
+			: await reads.or(resticStatus(), null, 'restic.status');
 	const installed = status?.installed === true;
 	const repos = listRepos();
 	const names = new Map(repos.map((r) => [r.id, r.name]));
@@ -464,8 +470,10 @@ export async function loadBackups(
 	answered.abort();
 	// "the last backup" is the newest whole backup wherever it sits in the history, never the window
 	const lastFiles = tab === 'overview' ? lastBackup() : undefined;
+	const gaps = tab === 'coverage' ? await reads.or(readGaps(), null, 'backup.gaps') : null;
 	return {
 		installed,
+		gaps,
 		unread: reads.error,
 		version: status?.version ?? null,
 		repos: views,
@@ -485,7 +493,7 @@ export async function loadBackups(
 		awayStale: tab === 'overview' ? staleAway() : [],
 		snapshotFilter: filter,
 		snapshotPages: { page, pages, total },
-		otherHosts: all?.value ? otherHosts(all.value, ownHostnames()) : [],
+		otherHosts: all?.value ? otherServers(all.value) : [],
 		pendingRestore: tab === 'overview' ? pendingRestore() : null,
 		snapshotsError,
 		repoId: current?.id ?? null,

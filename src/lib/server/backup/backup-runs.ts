@@ -16,7 +16,7 @@ import { partsOfSet, filesOfSetParts } from '#lib/server/backup/backup-sets.js';
 import { type BackupRepo, listRepos } from '#lib/server/backup/backup-repos.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { copyAside } from '#lib/server/db/care.js';
-import { type RunError, PARTIAL_TAG } from '#lib/backups.js';
+import { type BackupGap, type RunError, PARTIAL_TAG } from '#lib/backups.js';
 
 // ---- runs --------------------------------------------------------------------------------------
 /**
@@ -171,6 +171,8 @@ export type Deps = {
 	agent?: AgentLike;
 	now?: () => Date;
 	docker?: (db: Db, only?: string) => Promise<DockerSource[]>;
+	/** What this server has that the plan does not save. */
+	gaps?: (db: Db, docker: readonly DockerSource[]) => Promise<BackupGap[]>;
 	/** Writes the consistent copy of the panel database; returns where. */
 	copyPanel?: (db: Db) => Promise<string>;
 	/** How long a deletion waits for whoever reads the opened backup. */
@@ -294,6 +296,8 @@ export type Run = {
 	stack?: string;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */
 	dockerError?: string;
+	/** What belongs to saved things and is in no backup, one line each (backup-gaps.ts). */
+	missed?: string[];
 	/** The server settings that could not be read for this backup, one line each. */
 	unreadSettings?: string[];
 };

@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.69.0] - 2026-12-27
+
+### Eklenenler
+
+- **Yedekte olmayanlar.** Yedekler sayfasının yeni sekmesi, sunucuda duran ama plana göre hiçbir yedeğe girmeyen verileri gösterir: yedeklenen klasörün içine bağlı diskler, yığınların dışarıdaki klasörleri, planda kapatılmış bölümler, panelin dışında kurulmuş kapsayıcılar, kullanılmayan birimler ve panelin dışındaki klasörler. Her biri tek dokunuşla plana eklenir ya da bilerek dışarıda bırakılır.
+
+### Değişenler
+
+- Yedeklenen bir uygulamanın ya da yığının parçası olup yedeğe girmeyen disk ve klasörler artık yedeği **uyarılı** bitirir. Önceden yedek başarılı görünüyordu. Plana eklediğinizde ya da bilerek dışarıda bıraktığınızda uyarı biter.
+- Yedek planına en çok 50 yerine 200 klasör eklenebilir.
+
+### Düzeltilenler
+
+- **Aynı adı taşıyan iki sunucu** tek bir depoya yedek aldığında saklama kuralı birbirlerinin yedeklerini silebiliyordu. Artık her anlık görüntü sunucunun kendine özgü kimliğini taşır ve her sunucu yalnızca kendi yedeklerini seyreltir. Haftalık geri yükleme provası da yalnızca kendi yedeğini kullanır.
+
 ## [1.68.27] - 2026-12-27
 
 ### Güvenlik

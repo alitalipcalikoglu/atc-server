@@ -3,12 +3,20 @@
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
 import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
+import { readGaps } from '#lib/server/backup/backup-gaps.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { config } from '#lib/server/config.js';
 import { needRoom } from '#lib/server/platform/room.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { PARTIAL_TAG, LISTED_TAG, stackTag, staleHours, STALE_HOURS } from '#lib/backups.js';
+import {
+	gapWarns,
+	PARTIAL_TAG,
+	LISTED_TAG,
+	stackTag,
+	staleHours,
+	STALE_HOURS
+} from '#lib/backups.js';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
 import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -203,6 +211,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 		if (run.unreadSettings?.length) {
 			mark(`server settings (${run.unreadSettings.length} not read now)`, 'warning');
 		}
+		// a disk or a folder of what is saved that is not: a backup without it is no clean one
+		for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
 		// Docker could not be read: that part is missing, not skipped
 		if (run.dockerError !== undefined) {
 			emit(`docker failed: ${run.dockerError}`);
@@ -375,7 +385,18 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 						);
 					}
 				}
+				// what cannot be found out is told, and is no reason to go without a backup
+				const missed = stack
+					? []
+					: await (deps.gaps ?? readGaps)(db, docker).then(
+							(gaps) => gaps.filter(gapWarns).map((g) => g.name),
+							(e: unknown) => {
+								emit(`what is in no backup could not be looked for: ${errMessage(e)}`);
+								return [];
+							}
+						);
 				const run: Run = {
+					missed,
 					db,
 					a,
 					host: deps.agent,
