@@ -5,6 +5,7 @@ import { QUERY_CHARS } from '#lib/db-data.js';
 import * as m from '#lib/paraglide/messages.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { ownDatabase } from '#lib/server/databases/database-actions.js';
+import { recordedError } from '#lib/server/databases/data/types.js';
 import { objectId, withData } from '#lib/server/databases/data-view.js';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
@@ -44,7 +45,9 @@ export async function saveRowAction(event: RequestEvent): Promise<Outcome> {
 					? d.insert(data.object, data.values)
 					: d.update(data.object, data.key, data.values, data.was)
 			),
-		{ object: data.object, columns: Object.keys(data.values) }
+		{ object: data.object, columns: Object.keys(data.values) },
+		undefined,
+		recordedError
 	);
 }
 
@@ -59,7 +62,9 @@ export async function removeRowAction(event: RequestEvent): Promise<Outcome> {
 		'dataRemove',
 		row.id,
 		() => withData(row, (d) => d.remove(data.object, data.key)),
-		{ object: data.object }
+		{ object: data.object },
+		undefined,
+		recordedError
 	);
 }
 
@@ -85,6 +90,8 @@ export async function queryAction(event: RequestEvent): Promise<Outcome> {
 			result: await withData(row, (d) => d.query(data.object ?? null, data.query, write))
 		}),
 		// not the query itself: it may hold what people wrote about themselves
-		{ write }
+		{ write },
+		undefined,
+		recordedError
 	);
 }

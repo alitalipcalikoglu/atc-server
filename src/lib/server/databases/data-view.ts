@@ -14,7 +14,7 @@ import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { dataOf } from '#lib/server/databases/data/index.js';
 import type { DataSource } from '#lib/server/databases/data/types.js';
-import { DataError } from '#lib/server/databases/data/types.js';
+import { DataError, recordedError } from '#lib/server/databases/data/types.js';
 import { claimDatabase } from '#lib/server/databases/holds.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { downloadStream } from '#lib/server/host/files.js';
@@ -94,7 +94,7 @@ export async function dataPage(
 		});
 	} catch (e) {
 		if (!(e instanceof DataError))
-			log.warn({ database: row.id, err: errMessage(e) }, 'the data of a database was not read');
+			log.warn({ database: row.id, err: recordedError(e) }, 'the data of a database was not read');
 		page.error = errText(e);
 	}
 	return page;

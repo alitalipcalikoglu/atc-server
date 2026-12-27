@@ -52,6 +52,7 @@ export type Explain = (
  * does: apps, sites and Git accounts had a copy each that left the reason out, and the API answered
  * 400 where it promises 409, 502, 503 or 504.
  * `target`: a function when only the work knows it (what a create made).
+ * `recorded`: what the audit log says of an error whose own text is only for the person.
  */
 export async function guarded(
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
@@ -60,7 +61,8 @@ export async function guarded(
 	target: string | (() => string),
 	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
 	detail?: Record<string, unknown>,
-	explain?: Explain
+	explain?: Explain,
+	recorded: (err: unknown) => string = errMessage
 ): Promise<Outcome> {
 	const actor = signedIn(event).username;
 	const of = () => (typeof target === 'string' ? target : target());
@@ -73,7 +75,7 @@ export async function guarded(
 			actor,
 			`${area}.${kind}.failed`,
 			of(),
-			{ ...detail, error: errMessage(err) },
+			{ ...detail, error: recorded(err) },
 			event.getClientAddress()
 		);
 		return {

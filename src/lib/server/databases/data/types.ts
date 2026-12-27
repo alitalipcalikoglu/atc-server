@@ -10,6 +10,7 @@ import type {
 	Structure,
 	Values
 } from '#lib/db-data.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { Command } from '#lib/server/databases/engines/types.js';
 
 /** A command and the text it reads. */
@@ -33,3 +34,13 @@ export type DataSource = {
 
 /** Something the person asked for cannot be done; the text is for them. */
 export class DataError extends Error {}
+
+/**
+ * What the logs say of a failure here. Never its text: a server repeats the statement and the
+ * values it refuses, and so does an answer that could not be read.
+ */
+export const recordedError = (err: unknown): string => {
+	if (err instanceof DataError) return 'refused by the database or the panel';
+	if (err instanceof AgentError) return `agent: ${err.code}`;
+	return err instanceof Error ? err.constructor.name : 'unknown';
+};
