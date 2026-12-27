@@ -6,6 +6,7 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Güvenlik
 
+- **Kurulum, derlerken artık dışarıdan kod indirmez.** Panelin metinlerini okuyan eklenti sürümü sabitlenmeden bir CDN'den alınıyordu; artık öteki paketler gibi sürümü ve özetiyle kilitlidir. CDN yanıt vermediğinde derleme başarılı görünüyor, ama sayfalar açılmıyordu; metinler eksikse derleme artık durur ve eski sürüm çalışmayı sürdürür. Güncelleyin.
 - **Kurulum anahtarı yalnız kendi sunucusuna gider.** Listedeki bir adresin arkasına başka bir sunucu geçtiğinde panel bunu fark etmiyor, ilk hesabı açan anahtar o sunucuya gösterilebiliyordu. Artık her denetimde sunucunun kimliğine bakılır; değiştiyse liste **Başka bir sunucu** der, bildirim gelir ve anahtar verilmez. Anahtar gösterilmeden hemen önce de kimlik yeniden sorulur. Güncelleyin.
 - Yarıda kalan bir sunucu ekleme, öteki sunucuda kullanılmayan bir API anahtarı bırakıyordu; artık o anahtar silinir. Güncelleyin.
 
