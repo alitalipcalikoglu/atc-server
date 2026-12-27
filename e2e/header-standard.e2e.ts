@@ -92,26 +92,29 @@ test('detail page verbs sit in the overview card header', async ({ page }) => {
 });
 
 // regression: the panel and the settings had no line under their title, unlike the other pages
-test('every page of the menu says in a line under its title what it holds', async ({ page }) => {
-	for (const url of [
-		'/',
-		'/server',
-		'/sites',
-		'/servers',
-		'/uptime',
-		'/mail',
-		'/apps',
-		'/docker',
-		'/store',
-		'/databases',
-		'/security',
-		'/backups',
-		'/notifications',
-		'/settings'
-	]) {
-		await page.goto(url);
-		await expect(page.getByTestId('page-meta'), url).not.toBeEmpty();
-	}
+test.describe('pages left while they still load their parts', () => {
+	test.use({ requestsFail: true });
+	test('every page of the menu says in a line under its title what it holds', async ({ page }) => {
+		for (const url of [
+			'/',
+			'/server',
+			'/sites',
+			'/servers',
+			'/uptime',
+			'/mail',
+			'/apps',
+			'/docker',
+			'/store',
+			'/databases',
+			'/security',
+			'/backups',
+			'/notifications',
+			'/settings'
+		]) {
+			await page.goto(url);
+			await expect(page.getByTestId('page-meta'), url).not.toBeEmpty();
+		}
+	});
 });
 
 // regression: on a phone the link to the document stood on a line of its own under the title, and

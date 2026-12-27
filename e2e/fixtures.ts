@@ -63,8 +63,10 @@ export const test = base.extend<{ page: Page; requestsFail: boolean }>({
 				problems.push(`console.error: ${msg.text()}`);
 		});
 		await use(page);
-		// (WebKit words a request that was cut "Load failed")
-		const cut = /net::ERR_FAILED|TypeError: Failed to fetch|TypeError: Load failed/;
+		// (WebKit words a request that was cut "Load failed", and a part of the page that was still
+		// on its way when the page was left "Importing a module script failed")
+		const cut =
+			/net::ERR_FAILED|TypeError: (?:Failed to fetch|Load failed|Importing a module script failed)/;
 		expect(
 			problems.filter((p) => !(requestsFail && cut.test(p))),
 			'console errors and page errors'
