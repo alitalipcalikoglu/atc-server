@@ -1,0 +1,144 @@
+// The data view of MySQL and MariaDB, through their own clients.
+import { randomBytes } from 'node:crypto';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import { dbOf, userOf } from '#lib/server/databases/engines/my-family.js';
+import { secretsOf } from '#lib/server/databases/rows.js';
+import type { DatabaseRow } from '#lib/server/databases/types.js';
+import * as m from '#lib/paraglide/messages.js';
+import { readXml } from './answers.js';
+import { READ_MS, runClient, WRITE_MS } from './run.js';
+import { type Dialect, sqlSource } from './sql-source.js';
+import { readSql } from './sql-text.js';
+import { DataError, type DataSource, type Job } from './types.js';
+
+const quoted = (name: string): string => `\`${name.replaceAll('`', '``')}\``;
+/** As bytes: whether a backslash counts in a quoted value depends on a setting of the server. */
+const text = (value: string): string =>
+	value ? `convert(x'${Buffer.from(value, 'utf8').toString('hex')}' using utf8mb4)` : `''`;
+
+const NUMBER = /^(?:tinyint|smallint|mediumint|int|bigint|decimal|float|double|year)\b/;
+const BYTES =
+	/^(?:binary|varbinary|(?:tiny|medium|long)?blob|bit|geometry|point|linestring|polygon|multi\w+|geom\w+|vector)\b/;
+const yes = (cell: string | null | undefined): boolean => cell === '1';
+
+const OBJECTS = `select table_name as c0, table_type like '%VIEW' as c1, table_rows as c2, data_length + index_length as c3
+from information_schema.tables where table_schema = database() order by table_name limit 5000`;
+const columns = (
+	object: string
+): string => `select column_name as c0, column_type as c1, is_nullable = 'YES' as c2,
+ column_default as c3, column_key = 'PRI' as c4, extra like '%GENERATED' and extra not like '%DEFAULT_GENERATED%' as c5
+from information_schema.columns where table_schema = database() and table_name = ${text(object)} order by ordinal_position`;
+const indexes = (
+	object: string
+): string => `select index_name as c0, group_concat(coalesce(column_name, '…') order by seq_in_index separator ', ') as c1,
+ max(non_unique) = 0 as c2, max(index_type) as c3
+from information_schema.statistics where table_schema = database() and table_name = ${text(object)}
+group by index_name order by index_name <> 'PRIMARY', index_name`;
+
+/** Statements that say how many rows they changed. */
+const CHANGES = new Set(['INSERT', 'UPDATE', 'DELETE', 'REPLACE', 'WITH', 'LOAD']);
+
+export function myData(row: DatabaseRow, a?: AgentLike): DataSource {
+	const client = row.engine === 'mariadb' ? 'mariadb' : 'mysql';
+	const limits = (write: boolean): string => {
+		const ms = write ? WRITE_MS : READ_MS;
+		const parts =
+			client === 'mariadb'
+				? [`max_statement_time = ${ms / 1000}`, ...(write ? [] : ['tx_read_only = 1'])]
+				: [`max_execution_time = ${ms}`, ...(write ? [] : ['transaction_read_only = 1'])];
+		return `set session lock_wait_timeout = 10, innodb_lock_wait_timeout = 10, ${parts.join(', ')};\n`;
+	};
+	const job = (format: string[], stdin: string): Job => ({
+		cmd: [
+			client,
+			'-h127.0.0.1',
+			`-u${userOf(row)}`,
+			'--default-character-set=utf8mb4',
+			// off: the commands of the client itself, which a line of a value could look like
+			'--binary-mode',
+			// rows come as they are found: the client would hold the whole answer in the container
+			'--quick',
+			...format,
+			dbOf(row)
+		],
+		env: [`MYSQL_PWD=${secretsOf(row).password}`],
+		stdin
+	});
+	const whole: Dialect['whole'] = (c) =>
+		BYTES.test(c.type) ? `hex(${quoted(c.name)})` : `cast(${quoted(c.name)} as char)`;
+	const dialect: Dialect = {
+		text: 'mysql',
+		name: quoted,
+		table: quoted,
+		value(value, type) {
+			if (BYTES.test(type)) {
+				if (!/^(?:[0-9a-f]{2})*$/i.test(value)) throw new DataError(m.db_data_hex());
+				return `x'${value}'`;
+			}
+			// as a text it would be compared as a floating point number: large keys lose their end
+			if (NUMBER.test(type) && /^-?\d+(?:\.\d+)?$/.test(value)) return value;
+			return text(value);
+		},
+		whole,
+		first: (e, chars) => `left(${e}, ${chars})`,
+		contains: (e, value) => `locate(lower(${text(value)}), lower(${e})) > 0`,
+		insertEmpty: (t) => `insert into ${t} () values ()`,
+		oneRow: ' limit 1',
+		objects: OBJECTS,
+		readObjects: (rows) =>
+			rows.map(([name, view, count, size]) => ({
+				id: name!,
+				name: name!,
+				kind: yes(view) ? 'view' : 'table',
+				rows: count === null ? null : Number(count),
+				size: size === null ? null : Number(size)
+			})),
+		columns,
+		readColumns: (rows) =>
+			rows.map(([name, type, nullable, preset, key, generated]) => ({
+				name: name!,
+				type: type!,
+				nullable: yes(nullable),
+				default: preset ?? null,
+				key: yes(key),
+				generated: yes(generated)
+			})),
+		indexes,
+		readIndexes: (rows) =>
+			rows.map(([name, names, unique, kind]) => ({
+				name: name!,
+				definition: `${(kind ?? '').toLowerCase()} (${names})`,
+				unique: yes(unique)
+			})),
+		header: (cs) => `select ${text(cs.map((c) => `"${c.name.replaceAll('"', '""')}"`).join(','))}`,
+		line: (cs, format) =>
+			format === 'json'
+				? `json_object(${cs.map((c) => `${text(c.name)}, ${BYTES.test(c.type) ? whole(c) : quoted(c.name)}`).join(', ')})`
+				: `concat_ws(',', ${cs.map((c) => `ifnull(concat('"', replace(${whole(c)}, '"', '""'), '"'), '')`).join(', ')})`,
+		// raw: each row is one text, and its line ends are part of it
+		linesJob: (statements) =>
+			job(['-N', '-B', '-r'], limits(false) + statements.map((s) => `${s};\n`).join('')),
+		async run(statement, write) {
+			// a routine has `;` of its own
+			// the client takes at most 16 characters
+			const end = `//${randomBytes(6).toString('hex')}`;
+			const { out, cut } = await runClient(
+				row.containerName,
+				job(
+					['--xml', '--loose-binary-as-hex'],
+					`${limits(write)}delimiter ${end}\n${statement}\n${end}\n${write ? `select row_count() as n\n${end}\n` : ''}`
+				),
+				{ write, a }
+			);
+			const sets = readXml(out);
+			const count = write ? Number(sets.pop()?.rows[0]?.[0] ?? -1) : -1;
+			const { verb } = readSql(statement, 'mysql');
+			return {
+				...(sets.at(-1) ?? { columns: [], rows: [] }),
+				cut,
+				changed: count >= 0 && CHANGES.has(verb) ? count : null
+			};
+		}
+	};
+	return sqlSource(dialect);
+}

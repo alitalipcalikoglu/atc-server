@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.75.0] - 2026-12-27
+
+### Eklenenler
+
+- **Veritabanının içi panelde.** Her veritabanının sayfasındaki yeni **Veri** sekmesi tabloları, koleksiyonları ve anahtarları gösterir. Kayıtlar filtrelenir, sıralanır, eklenir, düzenlenir ve silinir; tablonun sütunları ve dizinleri görünür. Altı motorun tamamında çalışır.
+- **Sorgu.** Aynı sekmede tek bir komut çalıştırabilirsiniz. Siz izin vermedikçe veri değiştirilemez; izin verdiğinizde panel çalıştırmadan önce onay ister.
+- Bir tablonun kayıtları CSV ya da JSON satırları olarak indirilir.
+
 ## [1.74.0] - 2026-12-27
 
 ### Eklenenler

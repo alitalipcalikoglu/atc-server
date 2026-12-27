@@ -2,6 +2,7 @@
 // held to its line with `satisfies`, the page reads it with `getJson`. A field renamed at one end
 // alone was an empty list on the screen, and nothing said so.
 import type { PausePage } from '#lib/backups.js';
+import type { DataField } from '#lib/db-data.js';
 import type { DiskUse } from '#lib/disk-use.js';
 import type { ImageInfo } from '#lib/docker-image.js';
 import type { HubTag, VolumeOption } from '#lib/docker.js';
@@ -27,6 +28,7 @@ export type Replies = {
 	'apps/runtime-env': { processes: RuntimeEnv[] };
 	'backups/pausable': PausePage;
 	'backups/schedule': { valid: boolean; runs: string[] };
+	'databases/row': { fields: DataField[] };
 	'databases/versions': { versions: string[]; default: string };
 	'disk-use': DiskUse;
 	'docker/image-config': ImageInfo;

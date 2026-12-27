@@ -17,6 +17,20 @@ Motorların bilinmesi gereken farkları:
 - **MySQL ve MariaDB** aynı istemcilerle çalışır, ama biri öbürünün yedeğini her zaman yükleyemez. Uygulamanız özellikle MySQL istemiyorsa ikisinden biri olur; MariaDB daha az bellek kullanır.
 - **MongoDB** hesabı sunucunun tamamına aittir; bağlantı dizesi bu yüzden `?authSource=admin` ile biter. Tek düğüm olarak kurulur: replica set isteyen özellikler (transaction, change stream; Prisma da bunları kullanır) çalışmaz. Intel ve AMD işlemcide AVX, Arm işlemcide ARMv8.2 gerekir; yoksa kurulum başlamadan söylenir.
 
+## Veri
+
+**Veri** sekmesi veritabanının içini gösterir; ayrı bir program kurmanız gerekmez. Veritabanı çalışıyor olmalıdır.
+
+- **Tablolar** (MongoDB'de koleksiyonlar, Redis ve Valkey'de bölümler) boyutları ve yaklaşık kayıt sayılarıyla listelenir.
+- **Kayıtlar** sayfa sayfa gelir; filtrelenir ve sütun başlığına basınca sıralanır. Kalem düğmesi kaydın bütün değerlerini açar, yalnızca değiştirdiğiniz alanlar yazılır. Birincil anahtarı olmayan tablonun kayıtları yalnızca okunur.
+- **Yapı** sütunları, türleri ve dizinleri gösterir.
+- **Sorgu** tek bir komut çalıştırır ve ilk 500 satırı gösterir. PostgreSQL, MySQL ve MariaDB'de SQL; MongoDB'de JSON olarak bir komut belgesi; Redis ve Valkey'de kendi komutları yazılır.
+- Kayıtlar kartındaki "…" menüsü, filtreye uyan bütün kayıtları CSV ya da satır başına bir JSON olarak indirir. Aktarma dört dakikada bitmezse durur; büyük bir tablo için yedek alın.
+
+Sorguda **Değişikliğe izin ver** kapalıyken veri değiştirilemez: komut okuma kipinde çalışır. Bu, yanlışlıkla yapılan değişikliği önler; veritabanının yönetici hesabıyla çalıştığı için güvenlik sınırı değildir. Açtığınızda komut onayınızdan sonra hemen çalışır ve yalnızca bir yedek geri alır.
+
+Okuyan komut 30, değiştiren komut 60 saniyede durdurulur. Kayıt ekleme, değiştirme, silme, dosyaya aktarma ve sorgular denetim günlüğüne yazılır; değerler ve sorgunun metni yazılmaz.
+
 ## Yedek alma ve geri yükleme
 
 **Yedekler** sekmesindeki **Yedek al…** veritabanı çalışırken döküm alır. Gece yedeği de her veritabanının dökümünü ayrıca depoya yazar ([Yedekleme](yedekleme.md)).

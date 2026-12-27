@@ -1,5 +1,6 @@
 // What the Docker of the browser tests does with files: Compose stacks and programs run inside a
 // container. The files are where the panel wrote them, in the made-up file tree of the test run.
+import { fakePsql } from '#lib/server/databases/psql-fake.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { Handlers } from '#lib/server/agent/checked.js';
 import type { DockerContainer, OpParams } from '#lib/shared/agent/ops.js';
@@ -66,7 +67,9 @@ export const fileHandlers = (engine: Engine): Handlers => ({
 	},
 	// not resolved: the panel goes by the text of the file
 	'docker.compose.review': () => ({ resolved: null, dir: '/tmp', raw: [], error: null }),
-	'docker.exec': async ({ id, cmd, stdoutFile, stdinFile }, say) => {
+	'docker.exec': async (params, say) => {
+		if (params.raw) return fakePsql(params, say);
+		const { id, cmd, stdoutFile, stdinFile } = params;
 		const c = engine.found(id);
 		if (c.state !== 'running')
 			throw new AgentError('conflict', `container ${c.name} is not running`);

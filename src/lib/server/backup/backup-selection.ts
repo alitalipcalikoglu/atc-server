@@ -97,6 +97,7 @@ export function filesSelection(
 		`${config.DATA_DIR}/panel.db-*`,
 		`${config.DATA_DIR}/dumps`,
 		`${config.DATA_DIR}/restores`,
+		`${config.DATA_DIR}/exports`,
 		`${config.DATA_DIR}/restore-view`,
 		// secrets in the clear the panel keeps encrypted and writes again (registry logins)
 		...SENSITIVE_PATHS,

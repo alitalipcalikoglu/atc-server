@@ -83,7 +83,8 @@ export async function savedWhole(
 	}
 }
 
-defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, timeoutMs }, ctx) => {
+defineOp('docker.exec', async (params, ctx) => {
+	const { id, cmd, env, stdoutFile, stdinFile, stdin, raw, gunzip, timeoutMs } = params;
 	const layers =
 		stdinFile && gunzip
 			? await gzipLayers(
@@ -110,7 +111,7 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 	return new Promise((resolve, reject) => {
 		const child = spawn(DOCKER_BIN, args, {
 			env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', HOME: '/root' },
-			stdio: [stdinFile ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+			stdio: [stdinFile || stdin !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
 			detached: true
 		});
 		const stdout = child.stdout!;
@@ -148,9 +149,10 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			ending ??= why;
 			client.end();
 		};
-		if (stdinFile && child.stdin) {
-			// a command that ends before it has read everything tells why itself
-			child.stdin.on('error', () => undefined);
+		// a command that ends before it has read everything tells why itself
+		child.stdin?.on('error', () => undefined);
+		if (stdin !== undefined) child.stdin?.end(stdin);
+		else if (stdinFile && child.stdin) {
 			feed(stdinFile, layers, child.stdin).catch((e: NodeJS.ErrnoException) => {
 				if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_PREMATURE_CLOSE')
 					finish(() => reject(new AgentError('exec_failed', `stdin: ${e.message}`)));
@@ -168,6 +170,13 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			written = savedWhole(stdout, out, stdoutFile, () => bytes);
 			// nobody reads the command any more: it is ended, in the container too
 			written.catch((e: Error) => end(new AgentError('exec_failed', `stdout: ${e.message}`)));
+		} else if (raw) {
+			const wait = holdBack(ctx, stdout);
+			stdout.on('data', (c: Buffer) => {
+				bytes += c.length;
+				ctx.emit('log', { chunk: c.toString('base64') });
+				wait();
+			});
 		} else {
 			// What waits for its line end has a bound (lines.ts): a command may never write one. The
 			// panel reads these lines (a list of databases), so every one goes on, and the command

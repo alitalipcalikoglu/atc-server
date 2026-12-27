@@ -124,6 +124,89 @@ ownTest('lists the database and walks its tabs', { tag: '@phone' }, async ({ own
 	}
 });
 
+ownTest(
+	'shows the tables, finds, writes and removes a row, and runs a statement',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		await page.goto(`/databases/${idOf(t)}?tab=data`);
+		await page.getByTestId('data-objects').getByRole('link', { name: 'customers' }).click();
+		const rows = page.getByTestId('data-rows').getByRole('row');
+		await expect(rows).toHaveCount(51);
+		await expect(page.getByTestId('data-total')).toHaveText('120 kayıt');
+		await page.getByRole('radio', { name: 'Tablolar' }).click();
+		await page.getByTestId('data-objects').getByRole('link', { name: 'customers' }).click();
+		await expectNoOverflow(page);
+		await page.getByRole('link', { name: 'Sonraki' }).click();
+		await expect(page).toHaveURL(/page=2/);
+		await expect(rows.nth(1)).toContainText('Ayşe Demir 51');
+
+		// the filter and the order are part of the address
+		await page.getByLabel('Değer', { exact: true }).fill('119');
+		await page.getByRole('combobox', { name: 'Sütun' }).click();
+		await page.getByRole('option', { name: 'name', exact: true }).click();
+		await page.getByRole('button', { name: 'Filtrele' }).click();
+		await expect(rows).toHaveCount(2);
+		await expect(page).toHaveURL(/value=119/);
+		await page.getByRole('link', { name: 'Filtreyi kaldır' }).click();
+		await page.getByRole('link', { name: 'id', exact: true }).click();
+		await page.getByRole('link', { name: 'id', exact: true }).click();
+		await expect(rows.nth(1)).toContainText('120');
+
+		// only what was changed is sent; an unchanged window cannot be saved
+		await page.getByRole('button', { name: 'Kaydı aç: 120' }).click();
+		const dialog = page.getByRole('dialog');
+		const save = dialog.getByRole('button', { name: 'Kaydı kaydet' });
+		await expect(dialog.getByLabel('created_at')).toHaveAttribute('readonly', '');
+		await expect(save).toBeDisabled();
+		await dialog.getByLabel('note', { exact: true }).fill("it's <b>new</b>");
+		await dialog
+			.getByTestId('data-field')
+			.filter({ hasText: 'email' })
+			.getByRole('checkbox')
+			.click();
+		await save.click();
+		await expect(dialog).toHaveCount(0);
+		await expect(rows.nth(1)).toContainText("it's <b>new</b>");
+		await expect(rows.nth(1)).toContainText('NULL');
+
+		await page.getByRole('button', { name: 'Yeni kayıt…' }).click();
+		await dialog.getByLabel('name', { exact: true }).fill('Deniz Ak');
+		await save.click();
+		await expect(dialog).toHaveCount(0);
+		await expect(rows.nth(1)).toContainText('Deniz Ak');
+		await page.getByRole('button', { name: 'Kaydı sil: 121' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('121');
+		await confirm.getByRole('button', { name: 'Kaydı sil' }).click();
+		await expect(rows.nth(1)).toContainText('120');
+
+		await page.getByRole('radio', { name: 'Yapı' }).click();
+		await expect(page.getByTestId('data-columns')).toContainText('timestamp with time zone');
+		await expect(page.getByTestId('data-indexes')).toContainText('btree (id)');
+		await expectNoOverflow(page);
+
+		await page.getByRole('radio', { name: 'Sorgu' }).click();
+		const query = page.getByLabel('SQL komutu');
+		await query.fill('delete from customers');
+		await page.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+		await expect(page.getByRole('alert')).toContainText('Değişikliğe izin ver');
+		await query.fill('select * from customers limit 5');
+		await page.getByRole('button', { name: 'Çalıştır', exact: true }).click();
+		await expect(page.getByTestId('data-result-rows').getByRole('row')).toHaveCount(6);
+		await expectNoOverflow(page);
+		await query.fill("update customers set note = 'x' where \"id\" = '7'");
+		await page.getByRole('switch', { name: 'Değişikliğe izin ver' }).click();
+		await page.getByRole('button', { name: 'Çalıştır…' }).click();
+		await expect(confirm).toContainText('geri alınamaz');
+		await confirm.getByRole('button', { name: 'Komutu çalıştır' }).click();
+		await expect(page.getByTestId('data-result')).toContainText('1 kayıt değişti');
+		expect(auditActions()).toEqual(
+			expect.arrayContaining(['databases.dataSave', 'databases.dataInsert', 'databases.dataRemove'])
+		);
+	}
+);
+
 ownTest('restarts the database after a confirm', async ({ own }, t) => {
 	const { page } = own;
 	await page.goto(`/databases/${idOf(t)}`);

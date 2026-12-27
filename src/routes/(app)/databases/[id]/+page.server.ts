@@ -17,6 +17,8 @@ import {
 	upgradeAction,
 	versionAction
 } from '#lib/server/databases/database-actions.js';
+import { queryAction, removeRowAction, saveRowAction } from '#lib/server/databases/data-actions.js';
+import { dataPage } from '#lib/server/databases/data-view.js';
 import { connectionInfo } from '#lib/server/databases/connection.js';
 import { countDumps, listDumps } from '#lib/server/databases/dumps.js';
 import { provisionJobKind } from '#lib/server/databases/holds.js';
@@ -31,7 +33,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 
-const TABS = ['overview', 'dumps', 'settings'] as const;
+const TABS = ['overview', 'data', 'dumps', 'settings'] as const;
 
 /** How far the first setup of a database got; see `Overview` of the tab. */
 const setupOf = (row: DatabaseRow): 'done' | 'making' | 'failed' =>
@@ -74,6 +76,10 @@ export const load: PageServerLoad = async (event) => {
 		},
 		// the password is only sent with the tab that shows it (behind "Show")
 		connection: tab === 'overview' ? connectionInfo(row, secretsOf(row)) : null,
+		data:
+			tab === 'data'
+				? await dataPage(row, container?.state === 'running', event.url.searchParams)
+				: null,
 		dumpsTotal: tab === 'dumps' ? countDumps(row.id) : 0,
 		dumps:
 			tab === 'dumps'
@@ -102,5 +108,8 @@ export const actions: Actions = {
 	version: versionAction,
 	password: passwordAction,
 	test: testConnectionAction,
-	delete: deleteDatabaseAction
+	delete: deleteDatabaseAction,
+	dataSave: saveRowAction,
+	dataRemove: removeRowAction,
+	dataQuery: queryAction
 };

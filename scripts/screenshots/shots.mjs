@@ -102,6 +102,24 @@ export const SHOTS = [
 	['posta-sunucu', 'Posta › Sunucu', '/mail?tab=server'],
 	['veritabanlari', 'Veritabanları', '/databases'],
 	['veritabanlari-yeni', 'Veritabanları › Yeni', '/databases', 'Yeni veritabanı…'],
+	['veritabani-veri', 'Veritabanı › Veri', '/databases/blog-verisi?tab=data'],
+	[
+		'veritabani-kayitlar',
+		'Veritabanı › Veri › Kayıtlar',
+		'/databases/blog-verisi?tab=data&object=public.customers'
+	],
+	[
+		'veritabani-kayit',
+		'Veritabanı › Veri › Kayıt',
+		'/databases/blog-verisi?tab=data&object=public.customers',
+		'Kaydı aç: 1'
+	],
+	[
+		'veritabani-yapi',
+		'Veritabanı › Veri › Yapı',
+		'/databases/blog-verisi?tab=data&view=structure&object=public.customers'
+	],
+	['veritabani-sorgu', 'Veritabanı › Veri › Sorgu', '/databases/blog-verisi?tab=data&view=query'],
 	['veritabani-ayarlar', 'Veritabanı › Ayarlar', '/databases/blog-verisi?tab=settings'],
 	['veritabani-yedekler', 'Veritabanı › Yedekler', '/databases/blog-verisi?tab=dumps'],
 	[

@@ -142,5 +142,9 @@
 {/if}
 
 {#snippet content(c: RecordColumn<T>, item: T)}
-	{#if c.cell}{@render c.cell(item)}{:else}{c.text?.(item) ?? ''}{/if}
+	{#if c.cell}{@render c.cell(item)}{:else if c.absent?.(item)}<span
+			class="text-muted-foreground italic"
+		>
+			{c.text?.(item)}
+		</span>{:else}{c.text?.(item) ?? ''}{/if}
 {/snippet}

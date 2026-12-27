@@ -12,6 +12,9 @@ import {
 } from './schemas.ts';
 import { UNLIMITED_MS } from '../protocol.ts';
 
+/** Characters a command in a container gets as text (`docker.exec`). */
+export const EXEC_STDIN_MAX = 256 * 1024;
+
 export const dockerOps = {
 	// ---- docker (Engine API over /var/run/docker.sock; root-only, never exposed to users) ---------
 	'docker.status': {
@@ -388,6 +391,10 @@ export const dockerOps = {
 				env: z.array(z.string().max(8192)).max(50).default([]),
 				stdoutFile: absPath.optional(),
 				stdinFile: absPath.optional(),
+				/** Text for its standard input: a query, which would stand in the list of processes as an argument. */
+				stdin: z.string().max(EXEC_STDIN_MAX).optional(),
+				/** Standard output as it is, in pieces (`{chunk}`, base64), where a line end is part of a value. */
+				raw: z.boolean().optional(),
 				/** Unpacks a gzip `stdinFile` on the way; a damaged one is refused before anything runs. */
 				gunzip: z.boolean().optional(),
 				timeoutMs: z.number().int().min(1000).max(UNLIMITED_MS).default(600_000)

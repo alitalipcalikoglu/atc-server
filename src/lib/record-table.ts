@@ -22,6 +22,8 @@ export interface RecordColumn<T> {
 	hideBelow?: HideBelow;
 	right?: boolean;
 	mono?: boolean;
+	/** The text stands for a value that is not there (NULL). */
+	absent?: (row: T) => boolean;
 	muted?: boolean;
 	/** Long values break into lines instead of widening the table. */
 	wrap?: boolean;

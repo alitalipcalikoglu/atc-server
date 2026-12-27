@@ -486,3 +486,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 142 | Kurulum öncesi denetim, lisans bildirimi, `SECURITY.md` ve sorun formları | Dolu 80/443 ve kurulu Caddy hiçbir şey değişmeden önce söylenir; lisans listesi yayın paketindedir. |
 | 143 | Arayüz: ekleme düğmeleri, alan kenarları, pencerede ilk alan, izlenmeyen siteler, tablonun kayması | Yavaş yüklenen sayfa kaymaz; her kuralın tarayıcı testi vardır. |
 | 144 | MySQL ve MongoDB | Oluşturma, parola, ad değiştirme, sürüm değişimi, döküm ve yükleme gerçek kapsayıcıda geçer. |
+| 145 | Veritabanı arayüzü | Tablolar, kayıtlar, yapı, sorgu ve dosyaya aktarma altı motorda gerçek kapsayıcıda geçer. |
