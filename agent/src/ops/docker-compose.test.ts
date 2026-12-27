@@ -17,8 +17,16 @@ const host = vi.hoisted(() => ({
 	keepsEnvFiles: true,
 	/** The mounts of the project's containers. */
 	mounts: [] as { Type: string; Source: string }[],
+	/** What the stack's folder holds, by name. */
+	files: new Map<string, string>(),
+	/** The text of the copy each started command was given. */
+	copies: [] as (string | null)[],
+	/** Compose's answer by the text of the file it is asked about. */
+	configOf: undefined as ((text: string) => object) | undefined,
 	/** Something that happens while a command runs. */
 	onRun: undefined as (() => void) | undefined,
+	/** Something that happens when the hashes were asked for: right after the file was judged. */
+	onHash: undefined as (() => void) | undefined,
 	/** How the commands end, in turn, and what they say; 0 after them. */
 	ends: [] as { code: number; says: string }[],
 	asked: [] as { args: string[]; input?: string }[],
@@ -50,6 +58,26 @@ function together(config: Stack, second: string): Stack {
 		)
 	};
 }
+const STACK_DIR = '/srv/stacks/shop/';
+vi.mock('node:fs/promises', async (actual) => {
+	const real = await actual<typeof import('node:fs/promises')>();
+	return {
+		...real,
+		readFile: (path: string, ...rest: never[]) => {
+			if (!path.startsWith(STACK_DIR)) return real.readFile(path, ...rest);
+			const text = host.files.get(path.slice(STACK_DIR.length));
+			return text === undefined
+				? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+				: Promise.resolve(text);
+		}
+	};
+});
+/** What the first file of a command holds: the stack's own, or root's copy of it. */
+function fileText(args: string[]): string | null {
+	const path = args.includes('-f') ? args[args.indexOf('-f') + 1]! : '-';
+	if (path.startsWith(STACK_DIR)) return host.files.get(path.slice(STACK_DIR.length)) ?? null;
+	return path === '-' ? null : readFileSync(path, 'utf8');
+}
 vi.mock('../exec.ts', () => ({
 	exec: (_cmd: string, args: string[], opts: { input?: string } = {}) => {
 		host.asked.push({ args, input: opts.input });
@@ -69,9 +97,11 @@ vi.mock('../exec.ts', () => ({
 				code: 0,
 				stderr: '',
 				stdout: opts.input === undefined || host.readsBack ? 'web 1a\ndb 2b\n' : 'web 9z\n'
-			});
-		const config =
-			opts.input === undefined ? host.config : together(host.config as Stack, opts.input);
+			}).finally(() => host.onHash?.());
+		const own = args.includes('config')
+			? (host.configOf?.(fileText(args) ?? '') ?? host.config)
+			: {};
+		const config = opts.input === undefined ? own : together(own as Stack, opts.input);
 		return Promise.resolve({
 			code: 0,
 			stderr: '',
@@ -93,6 +123,7 @@ vi.mock('./stream.ts', () => ({
 		input?: string
 	) => {
 		host.ran.push({ args, input });
+		host.copies.push(fileText(args));
 		host.onRun?.();
 		const end = host.ends.shift();
 		if (end) ctx.emit('log', { line: end.says });
@@ -110,7 +141,15 @@ import { rawDangers, strayPaths } from './compose-judge.ts';
 import { strayMounts } from './stray-mounts.ts';
 import { pullPause } from './pull-retry.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { callOp } from './op-call.ts';
@@ -132,6 +171,9 @@ const STACK = {
 		'my.svc': { image: 'x', ports: [port({ target: 1, published: '1', name: 'a$b' })] }
 	}
 };
+/** A file of root's own folder. */
+const COPY = (name: string) =>
+	expect.stringMatching(new RegExp(`/atc-compose-[^/]+/${name}$`)) as string;
 const call = {
 	project: 'shop',
 	dir: '/srv/stacks/shop',
@@ -149,6 +191,10 @@ beforeEach(() => {
 	host.asked = [];
 	host.ran = [];
 	host.ends = [];
+	host.files = new Map([['compose.yaml', 'services: {}\n']]);
+	host.copies = [];
+	host.configOf = undefined;
+	host.onHash = undefined;
 });
 
 describe('published ports that name no address', () => {
@@ -207,14 +253,16 @@ describe('published ports that name no address', () => {
 			expect(r.open).toBeUndefined();
 			const [ran] = host.ran;
 			// the second file comes on the standard input, after the stack's own
-			expect(ran!.args.slice(0, 9)).toEqual([
+			expect(ran!.args.slice(0, 11)).toEqual([
 				'compose',
 				'-p',
 				'shop',
 				'--project-directory',
 				'/srv/stacks/shop',
+				'--env-file',
+				COPY('env'),
 				'-f',
-				'/srv/stacks/shop/compose.yaml',
+				COPY('compose.yaml'),
 				'-f',
 				'-'
 			]);
@@ -391,8 +439,39 @@ describe('what is started', () => {
 		await callOp('docker.compose', { ...call, verb: 'up' }, (_e, d) =>
 			lines.push((d as { line: string }).line)
 		);
-		expect(host.ran[0]!.args).toContain('/srv/stacks/shop/compose.yaml');
+		const file = host.ran[0]!.args.at(host.ran[0]!.args.indexOf('-f') + 1)!;
+		expect(file).toEqual(COPY('compose.yaml'));
+		expect(host.copies).toEqual(['services: {}\n']);
+		// nothing of it stays
+		expect(existsSync(dirname(file))).toBe(false);
 		expect(lines.join('\n')).toContain('does not read its own resolved file back the same way');
+	});
+
+	// regression: the hashes differ too when the file was changed after it was judged, and then the
+	// changed file was started without anybody having looked at it
+	it('is judged again when the file was changed meanwhile, and never read from there after that', async () => {
+		host.readsBack = false;
+		const safe = { services: { web: { image: 'nginx' } } };
+		const root = { services: { web: { image: 'nginx', privileged: true } } };
+		host.configOf = (text) => (text.includes('privileged') ? root : safe);
+		const swap = () => void host.files.set('compose.yaml', 'privileged');
+		host.onHash = swap;
+		await expect(callOp('docker.compose', { ...call, verb: 'up' })).rejects.toMatchObject({
+			code: 'forbidden'
+		});
+		expect(host.ran).toEqual([]);
+
+		// changed after the second look: what is started is the copy that was judged
+		host.files.set('compose.yaml', 'fine');
+		host.onHash = undefined;
+		let looks = 0;
+		host.configOf = (text) => {
+			if (++looks === 2) swap();
+			return text.includes('privileged') ? root : safe;
+		};
+		await callOp('docker.compose', { ...call, verb: 'up' });
+		expect(host.files.get('compose.yaml')).toBe('privileged');
+		expect(host.copies).toEqual(['fine']);
 	});
 
 	it('brings images as a step of its own: all for an update, the missing ones for a start', async () => {

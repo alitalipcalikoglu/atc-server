@@ -5,7 +5,8 @@ import {
 	mkdtempSync,
 	realpathSync,
 	rmSync,
-	symlinkSync
+	symlinkSync,
+	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,4 +69,40 @@ it('sees a protected folder behind a link, and refuses before anything is delete
 		callOp('fs.delete', { paths: [join(dir, 'first'), join(dir, 'top/etc')], recursive: true })
 	).rejects.toMatchObject({ code: 'forbidden' });
 	expect(existsSync(join(dir, 'first'))).toBe(true);
+});
+
+// regression: a folder that is not empty was refused after the files before it were gone, and a
+// failure on the way said nothing of what had been deleted
+it('refuses before the first one goes, and says what went when some could not', async () => {
+	const at = (name: string) => join(dir, name);
+	mkdirSync(at('full/sub'), { recursive: true });
+	mkdirSync(at('empty'));
+	writeFileSync(at('a'), '');
+	await expect(
+		callOp('fs.delete', { paths: [at('a'), at('full')], recursive: false })
+	).rejects.toMatchObject({
+		code: 'conflict',
+		message: expect.stringContaining('not empty') as string
+	});
+	expect(existsSync(at('a'))).toBe(true);
+
+	await expect(
+		callOp('fs.delete', { paths: [at('a'), at('gone'), at('empty')], recursive: false })
+	).rejects.toMatchObject({
+		code: 'not_found',
+		detail: {
+			partly: {
+				deleted: [at('a'), at('empty')],
+				left: [{ path: at('gone'), why: expect.stringContaining('not found') as string }],
+				counts: { deleted: 2, left: 1 }
+			}
+		}
+	});
+	expect(existsSync(at('a')) || existsSync(at('empty'))).toBe(false);
+	// one alone fails as it did
+	const alone = await callOp('fs.delete', { paths: [at('gone')], recursive: true }).catch(
+		(e: { detail?: unknown }) => e
+	);
+	expect(alone).toMatchObject({ code: 'not_found' });
+	expect((alone as { detail?: unknown }).detail).toBeUndefined();
 });

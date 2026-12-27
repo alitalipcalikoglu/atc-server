@@ -5,7 +5,9 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -176,4 +178,60 @@ it('watches the system disk too while a file goes to a remote disk', async () =>
 	disk.remote = false;
 	const { uploadId: own } = await begin('c', 10);
 	await call('End', { uploadId: own, abort: true });
+});
+
+// regression: pieces sent side by side were each measured against the same count
+it('takes no more than was declared from pieces that come side by side', async () => {
+	const { uploadId } = await begin('a', 2500);
+	const all = await Promise.allSettled(
+		[1, 2, 3, 4].map(() => call('Chunk', { uploadId, data: data(1000) }))
+	);
+	expect(all.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'rejected', 'rejected']);
+	const [tmp] = readdirSync(dir);
+	expect(lstatSync(join(dir, tmp!)).size).toBe(2000);
+	// an end that is sent together with the last piece comes after it
+	const [, end] = await Promise.all([
+		call('Chunk', { uploadId, data: data(500) }),
+		call('End', { uploadId, abort: false })
+	]);
+	expect(end).toMatchObject({ size: 2500 });
+	expect(readFileSync(join(dir, 'a'), 'utf8')).toBe('x'.repeat(2500));
+});
+
+// regression: the end renamed whatever had the name of the unfinished file by then
+it('puts nothing in place that it did not write, and removes nothing either', async () => {
+	const { uploadId } = await begin('a', 3);
+	await call('Chunk', { uploadId, data: data(3) });
+	const tmp = join(dir, readdirSync(dir)[0]!);
+	writeFileSync(join(dir, 'theirs'), 'y');
+	renameSync(join(dir, 'theirs'), tmp);
+	await expect(call('End', { uploadId, abort: false })).rejects.toMatchObject({ code: 'conflict' });
+	expect(existsSync(join(dir, 'a'))).toBe(false);
+	expect(readFileSync(tmp, 'utf8')).toBe('y');
+	expect(readdirSync(join(base, 'notes'))).toEqual([]);
+	expect(holds.on('8:1')).toBe(0);
+});
+
+// regression: the folder was looked up again by its path at the end
+it('writes to no other folder that got the name of its own meanwhile', async () => {
+	for (const abort of [false, true]) {
+		const [other, moved] = [join(base, 'other'), join(base, 'moved')];
+		mkdirSync(other);
+		const { uploadId } = await begin('a', 3);
+		await call('Chunk', { uploadId, data: data(3) });
+		const tmp = readdirSync(dir)[0]!;
+		writeFileSync(join(other, tmp), 'y');
+		renameSync(dir, moved);
+		symlinkSync(other, dir);
+		const end = call('End', { uploadId, abort });
+		if (abort) await end;
+		else await expect(end).rejects.toMatchObject({ code: 'conflict' });
+		expect(readdirSync(other)).toEqual([tmp]);
+		expect(readFileSync(join(other, tmp), 'utf8')).toBe('y');
+		// and its own unfinished file is gone from where the folder is now
+		expect(readdirSync(moved)).toEqual([]);
+		rmSync(dir);
+		rmSync(other, { recursive: true });
+		renameSync(moved, dir);
+	}
 });

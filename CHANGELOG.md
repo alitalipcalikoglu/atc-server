@@ -2,6 +2,21 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.24] - 2026-12-27
+
+### Güvenlik
+
+- **Denetlenen Compose dosyası ile başlatılan dosya aynıdır.** Dosya denetimden hemen sonra değiştirilirse, değişmiş hâli denetlenmeden başlatılabiliyordu. Artık dosyanın yalnızca root'un eriştiği bir kopyası yeniden denetlenir ve o kopya başlatılır. Güncelleyin.
+- **Son yönetici korunur.** İki yöneticinin yetkisi, anahtarı ya da hesabı aynı anda kaldırılırsa ikisi de "öteki kalıyor" diye geçebiliyor, sunucuya SSH ile girebilen kimse kalmayabiliyordu. Bu işlemler artık sırayla yapılır. Güncelleyin.
+- **Ev dizini silme**, dizinin gerçek yerine bakar: `/home` başka bir diske bağlantıysa oradaki bağlı disk ve aynı dizini kullanan başka hesap da görülür. Denetlenen dizinin yerine başkası konmuşsa silinmez. Güncelleyin.
+- **Dosya yükleme**, yarım dosyayı ve hedef klasörü baştan sona açık tutar. İkisinden biri yükleme sırasında değiştirilirse dosya yerine konmaz, başkasının dosyası da silinmez. Güncelleyin.
+
+### Düzeltilenler
+
+- **Silinen kullanıcının adı**, ev dizini silinirken yeniden kullanılamaz. Eskiden aynı adla hemen açılan hesabın dosyaları da silinebiliyordu.
+- **Birden çok dosyayı silme.** Boş olmayan klasör ya da salt okunur disk gibi engeller ilk dosya silinmeden görülür. Yine de yarıda kalırsa silinenler ve silinemeyenler nedeniyle yazılır.
+- **Yükleme parçaları** aynı anda gelse de bildirilen dosya boyutu aşılamaz.
+
 ## [1.68.23] - 2026-12-27
 
 ### Düzeltilenler

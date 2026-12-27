@@ -1,7 +1,7 @@
 // SSH: the settings of the server and the keys of the accounts. The guards against locking everybody
 // out (no password login off without an administrator that has a key) live here, not in the UI.
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
-import type { OpResult, SshKey } from '../../../src/lib/shared/agent/ops.ts';
+import type { OpParams, OpResult, SshKey } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { locksOut, type SshAdmin, type SshChange } from '../../../src/lib/shared/ssh-access.ts';
@@ -26,6 +26,7 @@ import {
 } from '../sshd-settings.ts';
 import { arm, onUndo, undoState } from '../undo.ts';
 import { undoAll } from '../undone.ts';
+import { inAccountsTurn } from './accounts-turn.ts';
 import { jailNotSynced, syncJailPorts } from './fail2ban.ts';
 import { defineOp } from './registry.ts';
 import { VPN_TAG } from './vpn-guards.ts';
@@ -178,7 +179,8 @@ async function whoSets(key: string): Promise<string> {
 	return key;
 }
 
-defineOp('ssh.config.set', async (p) => {
+defineOp('ssh.config.set', (p) => inAccountsTurn(() => setConfig(p)));
+async function setConfig(p: OpParams<'ssh.config.set'>) {
 	const before = await fullSshConfig();
 	const current = before;
 	const next = {
@@ -255,11 +257,12 @@ defineOp('ssh.config.set', async (p) => {
 			warnings.push(`fail2ban: ${errMessage(err)}`);
 		});
 	return { ...(await fullSshConfig()), warnings };
-});
+}
 
 defineOp('ssh.keys.list', async ({ user, lines }) => ({ keys: await listKeys(user, lines) }));
 
-defineOp('ssh.keys.add', async ({ user, key }) => {
+defineOp('ssh.keys.add', (p) => inAccountsTurn(() => addKey(p)));
+async function addKey({ user, key }: OpParams<'ssh.keys.add'>) {
 	const line = key.trim().split('\n')[0]!.trim();
 	const parsed = await readKey(line);
 	if (!parsed) throw new AgentError('bad_request', 'not a valid public key');
@@ -270,9 +273,10 @@ defineOp('ssh.keys.add', async ({ user, key }) => {
 		return (existing.endsWith('\n') || existing === '' ? existing : existing + '\n') + line + '\n';
 	});
 	return { ok: true as const, key: parsed };
-});
+}
 
-defineOp('ssh.keys.remove', async ({ user, fingerprint }) => {
+defineOp('ssh.keys.remove', (p) => inAccountsTurn(() => removeKey(p)));
+async function removeKey({ user, fingerprint }: OpParams<'ssh.keys.remove'>) {
 	const { uid, gid, home } = await authorizedKeysPath(user);
 	await rewriteOwnFile(`${home}/.ssh`, 'authorized_keys', { uid, gid }, async (text) => {
 		const all = await keysIn(text);
@@ -293,4 +297,4 @@ defineOp('ssh.keys.remove', async ({ user, fingerprint }) => {
 		return kept.join('\n').replace(/\n*$/, '\n');
 	});
 	return { ok: true as const };
-});
+}

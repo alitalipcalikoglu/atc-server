@@ -4672,6 +4672,7 @@
 	"sites_delete_running": "Bu site zaten siliniyor. İlerlemesi iş penceresinde.",
 	"server_settings_locale_running": "Sistem dili zaten ayarlanıyor. İlerlemesi iş penceresinde.",
 	"deps_check_running": "Sürümler zaten denetleniyor. İlerlemesi iş penceresinde.",
+	"agent_error_partly_deleted": "Seçilenlerin bir kısmı silinemedi. Silinenler: {deleted}. Silinemeyenler: {left}",
 	"agent_error_resource_busy": "{name} üzerinde başka bir işlem sürüyor. O bitince yeniden deneyin.",
 	"agent_error_node_key_unknown": "Node {version} kurulmadı: sağlama listesini imzalayan anahtar ({key}) panelin bu sürümünün tanıdığı Node yayın anahtarları arasında değil. Anahtar listesi panelle birlikte gelir: paneli güncelleyip yeniden deneyin ya da başka bir Node sürümü seçin.",
 	"agent_error_node_signature_bad": "Node {version} kurulmadı: sağlama listesinin imzası geçerli değil. İndirilen dosyalar Node ekibinin yayımladıkları olmayabilir. Daha sonra yeniden deneyin.",

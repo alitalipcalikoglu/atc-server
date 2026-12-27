@@ -56,6 +56,11 @@ const steps: Step[] = [
 	['fs.uploadEnd', { uploadId: 'none' }],
 	['fs.search', { path: '@/a', query: 'ONE' }, ['truncated']],
 	['fs.delete', { paths: ['@/a'], recursive: false }],
+	['fs.write', { path: '@/a/two.txt', content: 'x' }, ['ok']],
+	['fs.delete', { paths: ['@/a/two.txt', '@/a'], recursive: false }],
+	['fs.stat', { path: '@/a/two.txt' }, ['type']],
+	['fs.delete', { paths: ['@/a/none', '@/a/two.txt'], recursive: false }],
+	['fs.stat', { path: '@/a/two.txt' }, ['type']],
 	['fs.delete', { paths: ['@/a'], recursive: true }, ['ok', 'deleted']],
 	['fs.delete', { paths: ['@/a'], recursive: true }]
 ];

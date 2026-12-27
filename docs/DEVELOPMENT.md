@@ -164,7 +164,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 
 **Sıra.** Birden fazlasını isteyen iş, korumaları tablonun üstünden altına doğru alır; tersi yapılmaz. Aynı ikisini ters sırayla alan iki iş birbirini sonsuza kadar bekler. Bir sıranın içinden başlatılıp beklenmeyen iş o sıraya sahip değildir, kendi sırasını alır.
 
-Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/resource-lock.ts`). Bu son savunmadır: o reddi gören iş, panelin korumasından geçmemiş demektir.
+Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/resource-lock.ts`). Bu son savunmadır: o reddi gören iş, panelin korumasından geçmemiş demektir. Hesap, yönetici yetkisi, SSH anahtarı ve SSH ayarı değiştiren işlemler reddedilmez, tek sıraya girer (`agent/src/ops/accounts-turn.ts`): her biri "girebilecek yönetici kalıyor mu" diye bakar ve bu bakış ancak tek başına doğrudur.
 
 `src/lib/server/platform/turns.spec.ts`, bu tabloda olmayan bir koruma yazılınca hata verir ve sırayı gerçek korumalarla dener. `app-turn.spec.ts`, bir uygulamanın sürecini `changeProcess` dışında başlatan ya da durduran kodda hata verir.
 

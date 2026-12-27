@@ -1,9 +1,13 @@
 // Compose projects and what a compose file may not ask for. Part of docker.ts, which everything imports.
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { composeDangers } from '../../../src/lib/shared/compose-risk.ts';
 import { exec } from '../exec.ts';
+import { fsError } from '../fs-error.ts';
 import { composeEnv } from '../registry-accounts.ts';
 import {
 	bindLoopback,
@@ -66,6 +70,8 @@ export function composeStates(text: string): {
 }
 
 type ComposeParams = OpParams<'docker.compose'>;
+/** The names of the copies in root's folder. */
+const COPY = { file: 'compose.yaml', env: 'env' };
 type ComposeRun = {
 	dir: string;
 	/** Compose with the files of the project. */
@@ -74,26 +80,32 @@ type ComposeRun = {
 	byName: string[];
 	/** `only`: the file comes on the standard input. `more`: a second file follows there. */
 	files: (input: 'only' | 'more') => string[];
+	/** The same project with its own file and its variables read from a folder of root's. */
+	from: (folder: string) => ComposeRun;
 };
 
-function composeRun({ project, dir, file, envFile }: ComposeParams): ComposeRun {
+function composeRun(p: ComposeParams, folder?: string): ComposeRun {
+	const { project, dir } = p;
+	const file = folder ? `${folder}/${COPY.file}` : `${dir}/${p.file}`;
+	const values = folder ? `${folder}/${COPY.env}` : p.envFile && `${dir}/${p.envFile}`;
 	const head = [
 		'compose',
 		'-p',
 		project,
 		'--project-directory',
 		dir,
-		...(envFile ? ['--env-file', `${dir}/${envFile}`] : [])
+		...(values ? ['--env-file', values] : [])
 	];
 	const plain = ['--progress', 'plain'];
 	return {
 		dir,
-		base: [...head, '-f', `${dir}/${file}`, ...plain],
+		base: [...head, '-f', file, ...plain],
 		byName: ['compose', '-p', project, ...plain],
 		files: (input) =>
 			input === 'only'
 				? [...head, '-f', '-', ...plain]
-				: [...head, '-f', `${dir}/${file}`, '-f', '-', ...plain]
+				: [...head, '-f', file, '-f', '-', ...plain],
+		from: (own) => composeRun(p, own)
 	};
 }
 
@@ -183,31 +195,34 @@ async function judgedCompose(
 	return { parsed, text: cfg.stdout };
 }
 
-/** What Compose is started with: its files, and what comes on the standard input. */
-async function composeSource(
-	c: ComposeRun,
-	parsed: unknown,
-	bind: ReturnType<typeof bindLoopback>,
-	makes: boolean,
-	env: Record<string, string>,
-	ctx: OpContext
-): Promise<{
+const saysBound = (bind: Bound, ctx: OpContext): void => {
+	for (const p of bind.ports)
+		ctx.emit('log', {
+			line: `${p.service}: port ${p.port} names no address and is bound to 127.0.0.1; write 0.0.0.0: before it to open it on every address`
+		});
+};
+
+type Bound = ReturnType<typeof bindLoopback>;
+/** What Compose is started with: its files, what comes on the standard input, what is said of it. */
+type ComposeSource = {
 	from: string[];
 	input: string | undefined;
 	left: { open?: string[]; loopback?: string[] };
-}> {
-	const named = portNames(bind);
-	const saysBound = (): void => {
-		for (const p of bind.ports)
-			ctx.emit('log', {
-				line: `${p.service}: port ${p.port} names no address and is bound to 127.0.0.1; write 0.0.0.0: before it to open it on every address`
-			});
-	};
-	// What is started is what was judged: the resolved file itself, handed to Compose on its
-	// standard input. Compose used to read the file a second time for the start, so a container that
-	// has the folder of its stack mounted could put another file there between the two readings.
-	// A Compose that does not read its own resolved file back to the same
-	// services (the hashes tell) is given the file as before.
+};
+type Judged = { bind: Bound; makes: boolean; env: Record<string, string>; ctx: OpContext };
+
+/**
+ * What is started is what was judged: the resolved file itself, handed to Compose on its standard
+ * input. Compose used to read the file a second time for the start, so a container that has the
+ * folder of its stack mounted could put another file there between the two readings.
+ * Null for a Compose that does not read its own resolved file back to the same services (the hashes
+ * tell), and for a file that was changed since it was judged: the two look alike from here.
+ */
+async function judgedSource(
+	c: ComposeRun,
+	parsed: unknown,
+	{ bind, makes, env, ctx }: Judged
+): Promise<ComposeSource | null> {
 	const hashes = (args: string[], input?: string) =>
 		exec(DOCKER_BIN, [...args, 'config', '--hash', '*'], {
 			timeoutMs: 60_000,
@@ -222,50 +237,65 @@ async function composeSource(
 		hashes(c.base),
 		hashes(c.files('only'), JSON.stringify(parsed))
 	]);
-	const whole = ofFile !== null && ofFile !== '' && ofFile === ofModel;
-	let input: string | undefined;
-	let from = c.base;
-	let left: { open?: string[]; loopback?: string[] } = {};
-	if (whole) {
-		// with the ports that name no address bound in it: nothing is left to a second file
-		input = JSON.stringify(bind.model);
-		from = c.files('only');
-		if (makes && named.length) {
-			left = { loopback: named };
-			saysBound();
-		}
-	} else {
-		ctx.emit('log', {
-			line: 'this Docker Compose does not read its own resolved file back the same way: started from the file as it is'
+	if (ofFile === null || ofFile === '' || ofFile !== ofModel) return null;
+	// with the ports that name no address bound in it: nothing is left to a second file
+	const named = portNames(bind);
+	const says = makes && named.length > 0;
+	if (says) saysBound(bind, ctx);
+	return {
+		from: c.files('only'),
+		input: JSON.stringify(bind.model),
+		left: says ? { loopback: named } : {}
+	};
+}
+
+/**
+ * Copies the file of the stack and its variables to a folder of root's own. What is judged there is
+ * what is started: nobody who may write to the folder of the stack reaches the copy.
+ */
+async function ownCopy({ dir, file, envFile }: ComposeParams, folder: string): Promise<void> {
+	const text = (name: string) =>
+		readFile(join(dir, name)).catch((e: NodeJS.ErrnoException) => {
+			// one that is not there is copied as an empty one, so that it cannot turn up later
+			if (e.code === 'ENOENT' && name === '.env') return '';
+			throw fsError(e, join(dir, name));
 		});
-		if (bind.override && makes) {
-			// What Compose makes of the two files together is asked first: one that does not know
-			// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
-			// after the other, and every port would be published twice.
-			const together = await exec(DOCKER_BIN, [...c.files('more'), 'config', '--format', 'json'], {
-				timeoutMs: 60_000,
-				cwd: c.dir,
-				env,
-				input: bind.override
-			}).then(
-				(r) => JSON.parse(r.stdout) as unknown,
-				() => null
-			);
-			if (together !== null && bindLoopback(together).ports.length === 0) {
-				input = bind.override;
-				from = c.files('more');
-				left = { loopback: named };
-				saysBound();
-			} else {
-				left = { open: named };
-				for (const p of bind.ports)
-					ctx.emit('log', {
-						line: `!! ${p.service}: port ${p.port} names no address and is open on every address of the server, past the firewall. This Docker Compose is too old to bind it: write 127.0.0.1: before the port, or update Docker Compose`
-					});
-			}
-		}
+	await writeFile(join(folder, COPY.file), await text(file), { mode: 0o600 });
+	await writeFile(join(folder, COPY.env), await text(envFile ?? '.env'), { mode: 0o600 });
+}
+
+/** The file as it is, judged, with a second one that binds the ports where Compose can take it. */
+async function fileSource(
+	c: ComposeRun,
+	{ bind, makes, env, ctx }: Judged
+): Promise<ComposeSource> {
+	ctx.emit('log', {
+		line: 'this Docker Compose does not read its own resolved file back the same way, or the file was changed meanwhile: a copy of the file was checked again and is started'
+	});
+	const asIs: ComposeSource = { from: c.base, input: undefined, left: {} };
+	if (!bind.override || !makes) return asIs;
+	// What Compose makes of the two files together is asked first: one that does not know
+	// `!override` (it is newer than the oldest Compose still in use) puts the two lists one
+	// after the other, and every port would be published twice.
+	const together = await exec(DOCKER_BIN, [...c.files('more'), 'config', '--format', 'json'], {
+		timeoutMs: 60_000,
+		cwd: c.dir,
+		env,
+		input: bind.override
+	}).then(
+		(r) => JSON.parse(r.stdout) as unknown,
+		() => null
+	);
+	const named = portNames(bind);
+	if (together !== null && bindLoopback(together).ports.length === 0) {
+		saysBound(bind, ctx);
+		return { from: c.files('more'), input: bind.override, left: { loopback: named } };
 	}
-	return { from, input, left };
+	for (const p of bind.ports)
+		ctx.emit('log', {
+			line: `!! ${p.service}: port ${p.port} names no address and is open on every address of the server, past the firewall. This Docker Compose is too old to bind it: write 127.0.0.1: before the port, or update Docker Compose`
+		});
+	return { ...asIs, left: { open: named } };
 }
 
 /** Brings the images; one the registry could not give at the moment is asked for again. */
@@ -341,7 +371,7 @@ async function composeFailed(
 	});
 }
 
-const portNames = (bind: ReturnType<typeof bindLoopback>): string[] =>
+const portNames = (bind: Bound): string[] =>
 	bind.ports.map((p) => `${p.service} ${p.port}`).slice(0, 2000);
 
 defineOp('docker.compose', async (params, ctx) => {
@@ -365,15 +395,30 @@ defineOp('docker.compose', async (params, ctx) => {
 	).some((svc) => svc.build !== undefined && svc.build !== null);
 	if (verb === 'build' && !builds) return { ok: true as const, output: '' };
 	const makes = verb === 'up' || verb === 'create';
-	const { from, input, left } = await composeSource(c, parsed, bind, makes, env, ctx);
-	const run = (args: string[], to = ctx) =>
-		stream(DOCKER_BIN, [...from, ...args], to, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
-	const code =
-		verb === 'pull'
-			? await composePull(missing, run, ctx)
-			: await run(verb === 'up' ? ['up', '-d', '--remove-orphans'] : [verb]);
-	if (code !== 0) throw await composeFailed(verb, code, makes, c.byName, ctx);
-	return { ok: true as const, output: '', ...left };
+	const start = async ({ from, input, left }: ComposeSource) => {
+		const run = (args: string[], to = ctx) =>
+			stream(DOCKER_BIN, [...from, ...args], to, COMPOSE_LIMIT_MS, env, input, COMPOSE_IDLE_MS);
+		const code =
+			verb === 'pull'
+				? await composePull(missing, run, ctx)
+				: await run(verb === 'up' ? ['up', '-d', '--remove-orphans'] : [verb]);
+		if (code !== 0) throw await composeFailed(verb, code, makes, c.byName, ctx);
+		return { ok: true as const, output: '', ...left };
+	};
+	const judged = await judgedSource(c, parsed, { bind, makes, env, ctx });
+	if (judged) return start(judged);
+	// The file itself then, but never as it lies there: it may be another one than was judged.
+	const folder = await mkdtemp(join(tmpdir(), 'atc-compose-'));
+	try {
+		await ownCopy(params, folder);
+		const copy = c.from(folder);
+		const again = await judgedCompose(params, copy.base, env);
+		return await start(
+			await fileSource(copy, { bind: bindLoopback(again.parsed), makes, env, ctx })
+		);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
 });
 
 /**

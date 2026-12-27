@@ -11,6 +11,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	truncateSync,
 	writeFileSync
 } from 'node:fs';
@@ -204,5 +205,33 @@ describe.skipIf(!ready)('an account that is deleted', () => {
 		);
 		expect(Number(running().stdout)).toBe(1);
 		expect(readFileSync('/etc/passwd', 'utf8')).not.toContain(NAME);
+	});
+});
+
+// `/home` on another disk is reached by a link on many servers; the folder of a deleted account is
+// judged and removed where it really is, and only that one
+describe.skipIf(!ready)('the folder of an account below a link', () => {
+	const NAME = 'atcreallink';
+	const disk = mkdtempSync(join(tmpdir(), 'atc-homes-'));
+	const homes = join(tmpdir(), `atc-link-${process.pid}`);
+	afterAll(() => {
+		quietly(() => run('userdel', NAME));
+		rmSync(homes, { force: true });
+		rmSync(disk, { recursive: true, force: true });
+	});
+
+	it('goes with the account, and its neighbour stays', async () => {
+		run('chmod', '755', disk);
+		symlinkSync(disk, homes);
+		mkdirSync(join(disk, 'other'));
+		await runOp('users.create', {
+			name: NAME,
+			home: join(homes, NAME),
+			shell: '/bin/bash',
+			system: false
+		});
+		mkdirSync(join(disk, NAME, 'deep/er'), { recursive: true });
+		expect(await runOp('users.delete', { name: NAME, removeHome: true })).toEqual({ ok: true });
+		expect(readdirSync(disk)).toEqual(['other']);
 	});
 });

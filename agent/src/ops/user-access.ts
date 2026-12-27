@@ -1,10 +1,12 @@
 // What an account may do: its password and whether it is an administrator.
 import { PASSWORD_TEXT } from '../../../src/lib/shared/agent/ops/schemas.ts';
+import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { invalidateIds } from '../account-ids.ts';
 import { exec } from '../exec.ts';
 import { platform } from '../os/index.ts';
 import { ADMIN_GROUPS } from '../sshd-settings.ts';
+import { inAccountsTurn } from './accounts-turn.ts';
 import { defineOp } from './registry.ts';
 import { keepSomebodyIn } from './ssh.ts';
 
@@ -42,7 +44,8 @@ defineOp('users.groups', async ({ name }) => {
 	return { groups, sudo: groups.some((g) => ADMIN_GROUPS.includes(g)) };
 });
 
-defineOp('users.setSudo', async ({ name, sudo }) => {
+defineOp('users.setSudo', (p) => inAccountsTurn(() => setSudo(p)));
+async function setSudo({ name, sudo }: OpParams<'users.setSudo'>) {
 	if (name === 'root') throw new AgentError('forbidden', 'root is always privileged');
 	if (sudo) {
 		await exec('usermod', ['-aG', platform().adminGroup, '--', name], { timeoutMs: 15_000 });
@@ -74,4 +77,4 @@ defineOp('users.setSudo', async ({ name, sudo }) => {
 			{ reason: 'still_admin', by: 'sudoers' }
 		);
 	return { ok: true as const };
-});
+}

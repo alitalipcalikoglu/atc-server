@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream, type Dirent } from 'node:fs';
 import {
+	access,
 	chmod,
 	chown,
 	lchown,
@@ -15,6 +16,7 @@ import {
 	realpath,
 	rename,
 	rm,
+	rmdir,
 	stat
 } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -229,32 +231,74 @@ defineOp('fs.rename', async ({ from, to, overwrite }) => {
 	return { ok: true as const };
 });
 
-defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
-	let deleted = 0;
-	// all of them before the first one goes: a refusal of the third had deleted two already
+/** What can be known before anything goes: a refusal of the third had deleted two already. */
+async function lookBeforeDelete(paths: string[], recursive: boolean) {
 	for (const p of paths) await assertMayGo(p);
-	for (const p of paths) {
-		const st = await lstat(p).catch((e) => {
-			throw fsError(e, p);
+	const found: { path: string; folder: boolean }[] = [];
+	const left: NotDeleted[] = [];
+	for (const path of paths) {
+		const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+			// one that is not there keeps none of the others
+			if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw fsError(e, path);
+			left.push({ path, error: fsError(e, path) });
+			return null;
 		});
-		if (st.isDirectory() && !st.isSymbolicLink() && !recursive) {
-			const n = await readdir(p);
-			if (n.length) throw new AgentError('conflict', `${p}: directory not empty`);
-		}
-		// a big folder goes in a worker: millions of small deletes would keep this process and the disk busy
-		if (recursive && st.isDirectory() && !st.isSymbolicLink())
-			await exec('rm', ['-rf', '--', p], {
-				timeoutMs: UNLIMITED_MS,
-				worker: true,
-				signal: ctx.signal
-			});
-		else
-			await rm(p, { recursive, force: false }).catch((e) => {
-				throw fsError(e, p);
-			});
-		deleted++;
+		if (!st) continue;
+		const folder = st.isDirectory();
+		if (folder && !recursive && (await readdir(path)).length)
+			throw new AgentError('conflict', `${path}: directory not empty`);
+		// (root may write everywhere but on a disk that is read-only)
+		await access(dirname(path), fsConstants.W_OK).catch((e) => {
+			throw fsError(e, path);
+		});
+		found.push({ path, folder });
 	}
-	return { ok: true as const, deleted };
+	return { found, left };
+}
+
+type NotDeleted = { path: string; error: AgentError };
+/** How many names of each kind an error carries. */
+const NAMED = 100;
+
+/** Some are gone and some are not: both are said. One path alone fails as it failed. */
+function partlyDeleted(deleted: string[], left: NotDeleted[]): AgentError {
+	const first = left.find((l) => l.error.code !== 'not_found') ?? left[0]!;
+	if (deleted.length + left.length === 1) return first.error;
+	const why = left.slice(0, NAMED).map((l) => ({ path: l.path, why: l.error.message }));
+	return new AgentError(
+		first.error.code,
+		`${deleted.length} deleted, ${left.length} not: ${why.map((l) => l.why).join('; ')}`,
+		{
+			partly: {
+				deleted: deleted.slice(0, NAMED),
+				left: why,
+				counts: { deleted: deleted.length, left: left.length }
+			}
+		}
+	);
+}
+
+defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
+	const { found, left } = await lookBeforeDelete(paths, recursive);
+	const deleted: string[] = [];
+	for (const { path, folder } of found)
+		try {
+			throwIfCancelled();
+			// a big folder goes in a worker: millions of small deletes would keep this process and the disk busy
+			if (recursive && folder)
+				await exec('rm', ['-rf', '--', path], {
+					timeoutMs: UNLIMITED_MS,
+					worker: true,
+					signal: ctx.signal
+				});
+			else if (folder) await rmdir(path);
+			else await rm(path);
+			deleted.push(path);
+		} catch (e) {
+			left.push({ path, error: e instanceof AgentError ? e : fsError(e, path) });
+		}
+	if (left.length) throw partlyDeleted(deleted, left);
+	return { ok: true as const, deleted: deleted.length };
 });
 
 /**

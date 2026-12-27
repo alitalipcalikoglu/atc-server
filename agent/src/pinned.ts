@@ -99,11 +99,15 @@ export async function openSeen(
  * removal looks at an entry and then lists it by name: a folder swapped for a link in between takes
  * the removal to the link's end.
  */
-export const removeIn = (dir: { fd: number }, name: string): Promise<unknown> =>
+export const removeIn = (
+	dir: { fd: number },
+	name: string,
+	opts: { worker?: true } = {}
+): Promise<unknown> =>
 	exec(
 		'rm',
 		['-rf', '--one-file-system', '--', `/proc/${process.pid}/fd/${dir.fd}/${plain(name)}`],
-		{ timeoutMs: UNLIMITED_MS }
+		{ timeoutMs: UNLIMITED_MS, ...opts }
 	);
 
 /** How many entries pass before the walk lets other work of the process in. */

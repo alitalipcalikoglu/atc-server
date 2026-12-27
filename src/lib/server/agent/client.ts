@@ -84,6 +84,26 @@ export function signatureText(detail: unknown): string | null {
 	return m.agent_error_node_signature_bad({ version });
 }
 
+/** Some of what was to be deleted is gone and some is not: which, as far as names fit in a message. */
+export function partlyDeletedText(detail: unknown): string | null {
+	const p = (detail as { partly?: Partly } | null | undefined)?.partly;
+	if (!p) return null;
+	const some = (names: string[], all: number) =>
+		names.slice(0, 5).join(', ') + (all > 5 ? ` (+${all - 5})` : '');
+	return m.agent_error_partly_deleted({
+		deleted: p.counts.deleted ? some(p.deleted, p.counts.deleted) : '-',
+		left: some(
+			p.left.map((l) => l.why),
+			p.counts.left
+		)
+	});
+}
+type Partly = {
+	deleted: string[];
+	left: { path: string; why: string }[];
+	counts: { deleted: number; left: number };
+};
+
 export type { AgentLike };
 
 type Pending = {
@@ -188,6 +208,7 @@ class AgentClient {
 								resourceBusyText(frame.data.error.detail) ??
 								deadDiskText(frame.data.error.detail) ??
 								signatureText(frame.data.error.detail) ??
+								partlyDeletedText(frame.data.error.detail) ??
 								frame.data.error.message),
 					frame.data.error.detail
 				)

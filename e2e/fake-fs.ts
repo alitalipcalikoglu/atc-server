@@ -70,12 +70,15 @@ const under = (root: string, p: string): boolean =>
 	p === root || p.startsWith(root === '/' ? '/' : `${root}/`);
 
 function mkdirs(path: string): void {
+	const fresh: string[] = [];
 	for (let p = path; ; p = parentOf(p)) {
 		const n = tree.get(p);
 		if (n && n.type !== 'dir') throw new FsFail('bad_request', `${p}: not a directory`);
-		if (!n) tree.set(p, dirNode());
+		if (!n) fresh.push(p);
 		if (p === '/') break;
 	}
+	// only once none on the way is refused: a folder was left below the file that refused it
+	for (const p of fresh) tree.set(p, dirNode());
 }
 
 function seed(): void {
@@ -238,16 +241,18 @@ export function handleFs(op: string, p: P, emit: Emit): unknown {
 			return op === 'fs.transfer' ? { ok: true, bytes: 0, files: 1 } : { ok: true };
 		}
 		case 'fs.delete': {
-			let deleted = 0;
-			for (const path of p.paths as string[]) {
-				const n = need(path);
-				const kids = [...tree.keys()].filter((k) => k !== path && under(path, k));
-				if (n.type === 'dir' && kids.length && !p.recursive)
+			// as the agent: refusals come before anything goes, one that is not there keeps no other
+			const paths = p.paths as string[];
+			const there = paths.filter((path) => tree.has(path));
+			for (const path of there)
+				if (!p.recursive && [...tree.keys()].some((k) => k !== path && under(path, k)))
 					throw new FsFail('conflict', `${path}: directory not empty`);
+			for (const path of there) {
+				const kids = [...tree.keys()].filter((k) => k !== path && under(path, k));
 				for (const k of [path, ...kids]) tree.delete(k);
-				deleted++;
 			}
-			return { ok: true, deleted };
+			for (const path of paths) if (!there.includes(path)) need(path);
+			return { ok: true, deleted: there.length };
 		}
 		case 'fs.chmod':
 		case 'fs.chown': {
