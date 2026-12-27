@@ -1,6 +1,14 @@
 import type { Locator, Page } from '@playwright/test';
 import { auditActions, sideBySide, tabListOverflow, withDb } from './auth';
-import { expect, ownTest, whenStill, expectNoOverflow, rowMenu, isPhone } from './fixtures';
+import {
+	expect,
+	ownTest,
+	whenStill,
+	expectNoOverflow,
+	rowMenu,
+	isPhone,
+	openPage
+} from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
 // both Playwright projects share. Flows that change it (stop, delete, prune, pull) therefore run on
@@ -159,7 +167,7 @@ ownTest('stops and starts a container through a confirm', async ({ own }, t) => 
 	const web = row(page, 'container-row', 'e2e-web');
 	await expect(web.getByTestId('container-state')).toHaveAttribute('data-state', 'running');
 	// a second tab on the same list follows the change without a reload
-	const other = await page.context().newPage();
+	const other = await openPage(page.context());
 	await other.goto('/docker');
 	const otherWeb = row(other, 'container-row', 'e2e-web');
 	await expect(otherWeb.getByTestId('container-state')).toHaveAttribute('data-state', 'running');

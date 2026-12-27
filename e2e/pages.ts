@@ -1,6 +1,6 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { withDb } from './auth';
-import { hydrated, plainGit, startFromFile } from './fixtures';
+import { openPage, plainGit, startFromFile } from './fixtures';
 
 // Every page of the panel, for the sweeps. A page missing here fails `sweep.e2e.ts`, and the tabs of
 // a page are read from its own tab bar, so neither a new page nor a new tab can be forgotten.
@@ -158,12 +158,6 @@ export async function outsidePage(
 	browser: Browser
 ): Promise<{ context: BrowserContext; page: Page }> {
 	const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-	const page = await context.newPage();
-	const goto = page.goto.bind(page);
-	page.goto = async (url, options) => {
-		const response = await goto(url, options);
-		await hydrated(page);
-		return response;
-	};
+	const page = await openPage(context);
 	return { context, page };
 }

@@ -33,8 +33,7 @@ jobs:
       # the pages of every manual are indexed anew after each package: half a minute nobody reads
       - run: sudo rm -f /var/lib/man-db/auto-update
       # the sign-in of the suite (global-setup) uses Chromium
-      # a download that stands still is broken off and tried again: one held a run for 25 minutes
-      - run: for try in 1 2 3; do timeout -k 10 240 npx playwright install --with-deps chromium webkit && exit 0; done; exit 1
+      - run: scripts/ci-browsers.sh chromium webkit
       # two parts on a machine, each with a server of its own
       - run: node scripts/e2e-side-by-side.mjs 4 "${{ matrix.shard }}" --project=phone --reporter=line
         env:

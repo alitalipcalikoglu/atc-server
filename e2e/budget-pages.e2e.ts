@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, test, openPage } from './fixtures';
 import { createSamples, PAGES, removeSamples, type Samples } from './pages';
 
 // The budget of every page (before: only six addresses were measured, the heaviest pages
@@ -21,13 +21,13 @@ const WATCHED = /__data\.json|\/api\//;
 let samples: Samples;
 test.beforeAll(async ({ browser }, t) => {
 	if (t.project.name !== 'desktop') return;
-	const page = await browser.newPage();
+	const page = await openPage(browser);
 	samples = await createSamples(page, 'budget');
 	await page.close();
 });
 test.afterAll(async ({ browser }, t) => {
 	if (t.project.name !== 'desktop') return;
-	const page = await browser.newPage();
+	const page = await openPage(browser);
 	await removeSamples(page, samples);
 	await page.close();
 });

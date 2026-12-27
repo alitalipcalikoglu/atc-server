@@ -84,6 +84,7 @@ test('the English panel has no Turkish text and fits the screen', async ({ page 
 test('the sign-in pages are accessible and fit the screen', async ({ browser }, t) => {
 	const { viewport } = t.project.use;
 	const context = await browser.newContext({ storageState: undefined, viewport });
+	// not `openPage`: the page shown without a connection has no app to wait for
 	const page = await context.newPage();
 	const found: string[] = [];
 	try {

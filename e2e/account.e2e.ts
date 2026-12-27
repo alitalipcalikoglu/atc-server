@@ -8,7 +8,7 @@ import {
 	withDb,
 	writeAdmin
 } from './auth';
-import { expect, ownTest } from './fixtures';
+import { expect, ownTest, openPage } from './fixtures';
 
 // These tests change the shared administrator (password, username, recovery codes), so they run
 // once, in order, on the desktop project only.
@@ -120,7 +120,7 @@ ownTest(
 				baseURL,
 				storageState: { cookies: [], origins: [] }
 			});
-			const page = await context.newPage();
+			const page = await openPage(context);
 			await page.goto('/login');
 			await page.getByLabel('Kullanıcı adı').fill(admin.username);
 			await page.getByLabel('Parola').fill(admin.password);

@@ -1,4 +1,12 @@
-import { expect, test as base, type Locator, type Page, type TestInfo } from '@playwright/test';
+import {
+	expect,
+	test as base,
+	type Browser,
+	type BrowserContext,
+	type Locator,
+	type Page,
+	type TestInfo
+} from '@playwright/test';
 import {
 	deleteSessionRow,
 	injectSession,
@@ -30,6 +38,16 @@ function awaitHydration(page: Page): void {
 		await hydrated(page);
 		return response;
 	};
+}
+
+/**
+ * A page of its own that waits as the page of a test does. One straight from the browser does not:
+ * a click right after its `goto()` came before the app had taken the button over, and did nothing.
+ */
+export async function openPage(from: Browser | BrowserContext): Promise<Page> {
+	const page = await from.newPage();
+	awaitHydration(page);
+	return page;
 }
 
 /** Every test fails on console errors (CSP violations included) and uncaught page errors. */
@@ -101,8 +119,7 @@ export const ownTest = test.extend<{ own: { page: Page; session: InjectedSession
 		});
 		const session = injectSession();
 		await useSession(context, session, baseURL!);
-		const page = await context.newPage();
-		awaitHydration(page);
+		const page = await openPage(context);
 		const problems: string[] = [];
 		page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 		page.on('console', (msg) => {

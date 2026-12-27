@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { noHorizontalOverflow } from './auth';
 import { CADDY_DOWN_FILE } from './fake-agent';
-import { expect, openNav, ownTest, test } from './fixtures';
+import { expect, openNav, ownTest, test, openPage } from './fixtures';
 
 // The web server runs with ATC_E2E_FAKE_STATS=1: services, processes, journal and apt are the
 // deterministic fakes of src/lib/server/host/system-fake.ts (shared by both projects, so tests that
@@ -424,7 +424,7 @@ ownTest(
 	async ({ own }, testInfo) => {
 		ownTest.skip(testInfo.project.name !== 'desktop', 'mutates shared fake state');
 		const { page } = own;
-		const other = await page.context().newPage();
+		const other = await openPage(page.context());
 		await other.goto('/server?tab=services');
 		await expect(row(other, 'rsync.service')).toContainText('Durdu');
 		await page.goto('/server?tab=services');
