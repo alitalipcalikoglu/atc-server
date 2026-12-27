@@ -9,6 +9,7 @@
 	import Muted from '#lib/components/app/Muted.svelte';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
+	import SaveFirst from './SaveFirst.svelte';
 	import { blockedInWhole, inWhole, type RestoreItem } from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -91,4 +92,8 @@
 	action={act('placeAll')}
 	submitLabel={m.restore_all_title()}
 	onjob={(id: string) => onjob(id)}
-/>
+>
+	{#if here > 0}
+		<SaveFirst id="restore-all-save-first" help={m.restore_save_first_whole()} />
+	{/if}
+</FormDialog>

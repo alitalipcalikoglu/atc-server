@@ -19,6 +19,9 @@ import { rehearse } from './backup-rehearsal.js';
 import { recordSet } from './backup-sets.js';
 import { type Db } from '#lib/server/db/index.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
+import { addDatabase } from './backups-testing.js';
+import { database } from '#lib/server/db/schema.js';
+import { TrialNotPossible, type tryLoad } from '#lib/server/databases/trial-load.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 let db: Db;
@@ -129,6 +132,48 @@ describe('the rehearsal of a restore', () => {
 	});
 
 	// regression: a repaired dump has a hole and may still load without an error
+	// regression: a dump that does not load was found by the first restore that needed it
+	it('loads one dump, another each week, and tells one that does not load', async () => {
+		addDatabase(db);
+		db.insert(database)
+			.values({
+				...db.select().from(database).get()!,
+				id: 'db2',
+				name: 'blog',
+				port: null,
+				containerName: 'c2'
+			})
+			.run();
+		const list = [
+			snap('b1', 3, ['db', 'db:db1'], { paths: ['/db/db1.dump'] }),
+			snap('b2', 3, ['db', 'db:db2'], { paths: ['/db/db2.dump'] }),
+			snap('aa', 2, ['files'])
+		];
+		recordSet(repo.id, id('aa'), [id('b1'), id('b2')], 'ok', db);
+		const week = (n: number) => new Date(n * 7 * 86_400_000);
+		const go = (load: typeof tryLoad, now: Date) =>
+			rehearse(repo, list, {
+				db,
+				a: agent(),
+				signal: new AbortController().signal,
+				emit: (l) => void lines.push(l),
+				check: () => Promise.resolve(['ok']),
+				load,
+				now
+			});
+		const tried: string[] = [];
+		const good: typeof tryLoad = (row) => Promise.resolve(void tried.push(row.name));
+		expect((await go(good, week(10))).checked).toContain('database shop loaded');
+		await go(good, week(11));
+		expect(tried).toEqual(['shop', 'blog']);
+		const bad = await go(() => Promise.reject(new Error('syntax error')), week(10));
+		expect(bad.problems).toEqual(['the dump of shop does not load: syntax error']);
+		// no server to try it on: nothing is said against the backup
+		const none = await go(() => Promise.reject(new TrialNotPossible('no memory')), week(10));
+		expect(none.problems).toEqual([]);
+		expect(lines.at(-2)).toContain('was not loaded: no memory');
+	});
+
 	it('finds a database dump that lost data in a repair', async () => {
 		record();
 		const r = await run(

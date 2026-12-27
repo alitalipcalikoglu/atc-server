@@ -475,8 +475,9 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 136 | Kalan tekrarlar, belgeler, betikler | İncelemede açık madde kalmaz. |
 | 137 | İstendiğinde çalışan arayüz turu: menüler, sayfalar, sekmeler, pencereler; süreler ve API çağrıları | Tek komutla koşar, rapor yazar; CI'a ve sürüm denetimine girmez. |
 
-## Faz 138 (2026-12-27)
+## Faz 138 ve sonrası (2026-12-27)
 
 | Faz | Konu | Bitti sayılması için |
 | --- | --- | --- |
 | 138 | Yedeğin kapsamı ve sahibi: yedekte olmayanların listesi, aynı adlı sunucuların yedekleri | Eksik olan listede görünür ve yedeği uyarılı bitirir; gerçek restic ile iki sunucu birbirinin yedeğini silmez. |
+| 139 | Yarıda kesilen iş ve geri yükleme: güncelleme bekler, geri yüklemeden önce yedek, provada gerçek yükleme | Güncelleme süren yedeği kesmez; yedek alınamazsa geri yükleme başlamaz; gerçek PostgreSQL ve MariaDB dökümü yüklenir, bozuk olan bulunur. |

@@ -284,6 +284,7 @@ async function applyRetention(
 	};
 	// nothing was added: there is nothing to make room for
 	if (outcome === 'failed') return skipped('nothing was saved, older snapshots are all kept');
+	if (run.keepAll) return skipped('a restore follows, nothing it may need goes');
 	// the new backup is not there yet: the older ones are what the remote disk has
 	if (waiting > 0) return skipped('the remote disk has not received the backup yet');
 	const prune = pruneDue(db, repo.id, run.now());
@@ -328,6 +329,8 @@ async function eachRepo(
 type Targets = {
 	/** Which repositories; without it the scheduled ones. */
 	repoIds?: readonly string[];
+	/** Nothing is let go of after it: a restore out of an older backup follows. */
+	keepAll?: boolean;
 	/** Only this Docker stack, with the panel's records (whatever the plan includes). */
 	stack?: string;
 };
@@ -406,6 +409,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					trigger,
 					docker,
 					stack,
+					keepAll: deps.keepAll,
 					dockerError,
 					unreadSettings
 				};

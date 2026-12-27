@@ -19,7 +19,7 @@ import { buildCommands } from '#lib/site-build.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 
-const BUILDS_DIR = '/srv/site-builds';
+export const BUILDS_DIR = '/srv/site-builds';
 const COMMAND_MS = 30 * 60_000;
 
 export const siteBuildSchema = z.object({

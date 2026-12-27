@@ -2,6 +2,18 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.70.0] - 2026-12-27
+
+### Eklenenler
+
+- **Geri yüklemeden önce yedek.** Sunucuda duran bir öğeyi yedekten geri yüklerken pencere, önce şimdiki halini yedeklemeyi önerir; seçenek açık gelir. Bu yedek alınamazsa hiçbir şey değiştirilmez. **Hepsini geri yükle** penceresinde de vardır.
+- **Prova artık döküm yüklüyor.** Haftalık depo doğrulaması, veritabanı dökümlerinden birini (her hafta sıradakini) yalnız bu iş için açılan bir veritabanı sunucusuna gerçekten yükler, sonra sunucuyu siler. Yüklenmeyen döküm doğrulamayı başarısız bitirir. Çalışan veritabanlarına dokunulmaz.
+
+### Düzeltilenler
+
+- **Panel güncellemesi süren işleri yarıda kesiyordu.** Yedek, dağıtım ya da geri yükleme sürerken güncelleme veya sürüm değiştirme penceresi artık bu işleri gösterir ve bitmelerini bekler. İsterseniz beklemeden başlatabilirsiniz.
+- Yedekte olmayanlar listesi, panelin site derlemeleri için tuttuğu önbellek klasörünü artık göstermez.
+
 ## [1.69.0] - 2026-12-27
 
 ### Eklenenler

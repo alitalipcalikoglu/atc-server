@@ -105,7 +105,7 @@ describe('what is in no backup', () => {
 				{ name: 'forgotten', path: '/var/lib/docker/volumes/forgotten/_data' },
 				{ name: 'a'.repeat(64), path: `/var/lib/docker/volumes/${'a'.repeat(64)}/_data` }
 			],
-			folders: ['/opt/legacy', '/home/ali', '/srv/apps', '/srv', '/etc/x']
+			folders: ['/opt/legacy', '/home/ali', '/srv/apps', '/srv', '/srv/site-builds', '/etc/x']
 		});
 		const gaps = findGaps(f);
 		expect(gaps.map((g) => g.id)).toEqual([

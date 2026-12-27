@@ -292,6 +292,8 @@ export type Run = {
 	signal: AbortSignal;
 	trigger: BackupRunRow['trigger'];
 	docker: DockerSource[];
+	/** Nothing is let go of after it: a restore out of an older backup follows. */
+	keepAll?: boolean;
 	/** A backup of one stack only (before a store update); else everything the plan says. */
 	stack?: string;
 	/** Why the Docker part could not be read; it counts as a failed part in every repository. */

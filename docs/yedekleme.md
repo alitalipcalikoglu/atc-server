@@ -75,7 +75,8 @@ Bir siteyi, uygulamayı, veritabanını ya da Docker yığınını ötekilere do
 1. **Yedekler → Anlık görüntüler** sekmesinde istediğiniz günün yedeğini açın. Dosyalar bir klasöre çıkarılır; bu, yerindeki hiçbir şeyi değiştirmez.
 2. Açılan yedeğin **İçindekiler** sayfasında öğenin sekmesine (site, uygulama, veritabanı, Docker) geçin.
 3. Öğenin satırındaki **Geri yükle…** neyin değişeceğini, neyin duracağını söyler ve onay ister. Silinmiş bir öğe de buradan geri gelir.
-4. Yalnız bir dosya gerekiyorsa **Dosyalarda aç…** ile çıkarılan klasöre gidin ve dosyayı yerine kopyalayın.
+4. Öğe sunucuda duruyorsa pencerede **Önce şimdiki halini yedekle** açık gelir. Veritabanının dökümü kendi **Yedekler** sekmesine, yığının yedeği depoya yazılır; site, uygulama, tek başına kapsayıcı ve panel kayıtları için planın tamamı yedeklenir. Bu yedek alınamazsa hiçbir şey değiştirilmez. Seçeneği kapatırsanız şimdiki hal geri getirilemez.
+5. Yalnız bir dosya gerekiyorsa **Dosyalarda aç…** ile çıkarılan klasöre gidin ve dosyayı yerine kopyalayın.
 
 Veritabanının verisini yerindekine dokunmadan görmek için **Veritabanları → (veritabanı) → Yedekler** sekmesindeki **Yeni veritabanına geri yükle…** kullanılır.
 
@@ -199,7 +200,7 @@ Genel bakış sekmesi, sunucu dışındaki hiçbir depoda yakın tarihli başar�
 
 Depo doğrulaması (varsayılan: haftada bir) deponun yapısını ve veri paketlerinin on ikide birini okur; on iki haftada bütün paketler okunmuş olur. Uzak depoda okunan bölüm indirilir: indirme ücreti alan bir depolamada her doğrulama deponun on ikide biri kadar indirme demektir, böyle bir depoda aylık doğrulamayı seçin.
 
-Doğrulama, paketlerin sağlam olduğunu söyler; yedeğin geri yüklenebildiğini söylemez. Bu yüzden her doğrulamanın sonunda bir **prova** yapılır: bu sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır, parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır ve boş kalmış veritabanı dökümü aranır. Prova bir şey bulursa doğrulama **Başarısız** kapanır, neyin geri gelmeyeceğini yazar ve bildirim gider.
+Doğrulama, paketlerin sağlam olduğunu söyler; yedeğin geri yüklenebildiğini söylemez. Bu yüzden her doğrulamanın sonunda bir **prova** yapılır: bu sunucunun en yeni yedeği bir geri yüklemenin alacağı gibi alınır, parçalarının depoda durduğuna bakılır, panel veritabanının kopyası yedekten okunup açılır ve boş kalmış veritabanı dökümü aranır. Ardından dökümlerden biri (her hafta sıradaki) yalnız bu iş için açılan, dışarıya kapalı bir veritabanı sunucusuna gerçekten yüklenir ve sunucu silinir; çalışan veritabanlarına dokunulmaz. 2 GB'tan büyük dökümler ve Redis ile Valkey dosyaları yüklenmeden geçilir; disk ya da bellek yetmiyorsa deneme yapılmaz ve nedeni iş kaydına yazılır. Prova bir şey bulursa doğrulama **Başarısız** kapanır, neyin geri gelmeyeceğini yazar ve bildirim gider.
 
 #### Doğrulama hata verirse
 

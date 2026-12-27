@@ -38,6 +38,11 @@ export const load: PageServerLoad = async (event) => {
 	return { tab, ...view };
 };
 
+/** Whether what is there now is saved before it is replaced; the window asks. */
+const saveFirst = z
+	.enum(['0', '1'])
+	.default('0')
+	.transform((v) => v === '1');
 const fields = z
 	.object({
 		kind: z.enum(RESTORE_KINDS),
@@ -45,16 +50,18 @@ const fields = z
 		newerImages: z
 			.enum(['0', '1'])
 			.default('0')
-			.transform((v) => v === '1')
+			.transform((v) => v === '1'),
+		saveFirst
 	})
 	.strict();
 
 export const actions: Actions = {
 	placeAll: async (event): Promise<Outcome> => {
 		requireSudo(event);
-		const parsed = await parseForm(event.request, z.object({}).strict());
+		const parsed = await parseForm(event.request, z.object({ saveFirst }).strict());
 		const run = runOf(event.params.id);
 		if (!parsed.data || !run) return invalid('placeAll', m.restore_error_invalid());
+		const first = parsed.data.saveFirst;
 		const view = await loadArchive(run).catch((e: unknown) => errMessage(e));
 		if (typeof view === 'string') return invalid('placeAll', view);
 		const items = view.items.filter(inWhole);
@@ -64,7 +71,7 @@ export const actions: Actions = {
 			'backups',
 			'place-all',
 			String(items.length),
-			() => restoreAll(run, items, signedIn(event).username),
+			() => restoreAll(run, items, signedIn(event).username, { saveFirst: first }),
 			m.restore_running()
 		);
 	},
@@ -73,13 +80,13 @@ export const actions: Actions = {
 		const parsed = await parseForm(event.request, fields);
 		const run = runOf(event.params.id);
 		if (!parsed.data || !run) return invalid('place', m.restore_error_invalid());
-		const item = parsed.data;
+		const { saveFirst: first, ...item } = parsed.data;
 		return startAudited(
 			event,
 			'backups',
 			'place',
 			`${item.kind}:${item.id}`,
-			() => restoreItem(run, item, signedIn(event).username),
+			() => restoreItem(run, item, signedIn(event).username, { saveFirst: first }),
 			m.restore_running()
 		);
 	}

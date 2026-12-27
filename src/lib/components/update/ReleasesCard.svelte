@@ -19,6 +19,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
+	import RunningWork from './RunningWork.svelte';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 
@@ -52,6 +53,7 @@
 			: null
 	);
 	let jobId = $state<string | null>(null);
+	let waitJob = $state<string | null>(null);
 
 	let open = $state(false);
 	let target = $state<Row | null>(null);
@@ -173,7 +175,10 @@
 	onsuccess={(d: Record<string, unknown>) => {
 		if (typeof d.updateId === 'string') onrun(d.updateId);
 	}}
-/>
+	onjob={(id: string) => (waitJob = id)}
+>
+	<RunningWork id="switch-wait" />
+</FormDialog>
 
 <ViewDialog
 	bind:open={notesOpen}
@@ -183,3 +188,4 @@
 	<ReleaseNotes notes={notesOf?.notes ?? ''} tall />
 </ViewDialog>
 <JobDialog bind:jobId title={m.jobkind_panel_pm2()} />
+<JobDialog bind:jobId={waitJob} title={m.jobkind_panel_update_wait()} />

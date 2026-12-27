@@ -544,6 +544,9 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		expect(placed()).toBe(before);
 		await item.getByRole('button', { name: 'Geri yükle…' }).click();
 		await expect(place).toContainText('Yedekten sonra yapılan değişiklikler kaybolur');
+		// what is there now is saved first unless that is switched off
+		await expect(place.getByRole('switch', { name: 'Önce şimdiki halini yedekle' })).toBeChecked();
+		await expect(place).toContainText('şimdiki dökümü alınır');
 		await place.getByRole('button', { name: 'Geri yükle', exact: true }).click();
 		await finishJob(page, '== done');
 		expect(auditActions()).toContain('backups.place');
@@ -601,13 +604,13 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await reopen.getByRole('button', { name: 'Sil ve yeniden aç' }).click();
 		await finishJob(page, 'deleted ');
 		await page.goto(`/databases/${DB_ID}?tab=dumps`);
-		await expect(page.getByTestId('dump-row')).toHaveCount(1);
-		await expect(page.getByTestId('dump-row')).toContainText('restic-');
+		// the one pulled out of the backup, and the one the restore above saved first
+		await expect(page.getByTestId('dump-row')).toHaveCount(2);
+		await expect(page.getByTestId('dump-row').filter({ hasText: 'load-' })).toHaveCount(1);
+		const pulled = page.getByTestId('dump-row').filter({ hasText: 'restic-' });
+		await expect(pulled).toHaveCount(1);
 		// a key/value store restores too: file swap, a start without AOF, AOF back on, normal start
-		await page
-			.getByTestId('dump-row')
-			.getByRole('button', { name: /için işlemler$/ })
-			.click();
+		await pulled.getByRole('button', { name: /için işlemler$/ }).click();
 		await page.getByRole('menuitem', { name: 'Geri yükle…', exact: true }).click();
 		const kvConfirm = page.getByRole('alertdialog');
 		await expect(kvConfirm).toContainText('iki kez yeniden başlatılır');

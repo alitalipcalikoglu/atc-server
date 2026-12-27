@@ -2,7 +2,7 @@
 // other names and roles, and cut off in the middle. The agent's operations run from this checkout in
 // this process. Root only; everything it makes is removed at the end.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,7 @@ import {
 } from '#lib/server/databases/dumps.js';
 import { provisionDatabase } from '#lib/server/databases/containers.js';
 import { restoreDatabase } from '#lib/server/databases/load.js';
+import { tryLoad } from '#lib/server/databases/trial-load.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { follow } from '#lib/server/platform/jobs.js';
@@ -321,5 +322,27 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			await load(row, 'more.sql', "insert into t values (9, 'n', null);\nselect 1");
 			expect(sql(row, 'select count(*) from t')).toBe('3');
 		});
+	});
+
+	// what the weekly check of the backups does: a server made for the dump, and nothing left of it
+	it.each([
+		['postgres', '17'],
+		['mariadb', '11.4']
+	])('tries a dump of %s %s in a server of its own', async (engine, version) => {
+		const row = await make(engine, version);
+		sql(row, "create table t (id int primary key, name text); insert into t values (1, 'a')");
+		await follow(dumpDatabase(row, { db, agent }), say);
+		const [{ path }] = listDumps(row.id, 1, db);
+		const trials = () =>
+			docker('ps', '-a', '--format', '{{.Names}}') + docker('volume', 'ls', '-q');
+		await tryLoad(row, path, { a: agent, emit: say });
+		expect(trials()).not.toContain('atc-trial-');
+		const cut = `${path}.cut`;
+		const whole = readFileSync(path);
+		writeFileSync(cut, whole.subarray(0, Math.floor(whole.length * 0.6)));
+		await expect(tryLoad(row, cut, { a: agent, emit: say })).rejects.toThrow();
+		expect(trials()).not.toContain('atc-trial-');
+		// the one in use was never touched
+		expect(sql(row, 'select count(*) from t')).toBe('1');
 	});
 });

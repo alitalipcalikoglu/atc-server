@@ -86,6 +86,28 @@ ownTest(
 	}
 );
 
+// regression: an update cut a backup that was running, and the window said nothing of it
+ownTest('names the work that runs and offers to wait for it', async ({ own }) => {
+	const { page } = own;
+	const now = new Date().toISOString();
+	const job = { id: 'e2e-held', kind: 'backup.run', status: 'running', startedAt: now };
+	await page.route('**/api/jobs', (r) =>
+		r.fulfill({ json: { jobs: [{ ...job, finishedAt: null, error: null, cancellable: true }] } })
+	);
+	await page.goto('/settings?tab=updates');
+	await checkNow(page);
+	await page.getByRole('button', { name: 'Güncellemeyi başlat…' }).click();
+	const confirm = page.getByRole('dialog');
+	await expect(confirm.getByTestId('update-running-work')).toContainText('Yedekleme');
+	const wait = confirm.getByRole('switch', { name: 'Süren işlerin bitmesini bekle' });
+	await expect(wait).toBeChecked();
+	await expect(confirm).toContainText('bu işler bitince kendiliğinden başlar');
+	await wait.click();
+	await expect(confirm).toContainText('yarıda kesilir');
+	await expectNoOverflow(page);
+	await confirm.getByRole('button', { name: 'Vazgeç' }).click();
+});
+
 ownTest(
 	'starts the update, follows the dialog to done and shows the result after a reload',
 	async ({ own }, t) => {

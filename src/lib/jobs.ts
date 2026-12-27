@@ -32,6 +32,8 @@ export function endedJobs(
  * kind with the id `panel-update:<run id>` and shows its progress instead of a job log.
  */
 export const PANEL_UPDATE_KIND = 'panel.update';
+/** An update that waits for running work to end (update-wait.ts). */
+export const PANEL_WAIT_KIND = 'panel.update.wait';
 const PANEL_UPDATE_PREFIX = 'panel-update:';
 export const panelUpdateJobId = (runId: string): string => `${PANEL_UPDATE_PREFIX}${runId}`;
 /** The update run behind a tray entry, or null for an ordinary job. */
@@ -60,6 +62,7 @@ export function jobState(j: Pick<JobSummary, 'status' | 'error'>): { tone: Tone;
 
 const FIXED: Record<string, () => string> = {
 	[PANEL_UPDATE_KIND]: m.jobkind_panel_update,
+	[PANEL_WAIT_KIND]: m.jobkind_panel_update_wait,
 	'panel.pm2': m.jobkind_panel_pm2,
 	'apt.upgrade': m.jobkind_apt_upgrade,
 	'files.copy': m.jobkind_files_copy,

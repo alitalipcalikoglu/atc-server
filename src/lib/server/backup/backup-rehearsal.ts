@@ -1,8 +1,13 @@
 // A rehearsal of the restore, run with the check of a repository. The check reads packs and says
 // they are whole; it does not say that what is in them can be put back. Here the newest backup of
 // this server is taken as a restore would take it: its parts are looked up, the copy of the panel's
-// database is read out of it and opened, and every database dump is seen not to be empty. Without
-// it the first restore anybody tried was the one that was needed.
+// database is read out of it and opened, every database dump is seen not to be empty, and one of
+// them, another each week, is loaded into a server made for it. Without it the first restore anybody tried was the one that was needed.
+import { canTry, TrialNotPossible, tryLoad } from '#lib/server/databases/trial-load.js';
+import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
+import { formatBytes } from '#lib/format.js';
+import { reserveOf, roomAt } from '#lib/shared/disk-room.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { mkdirSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -15,7 +20,7 @@ import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { quickCheckAside } from '#lib/server/db/care.js';
 import type { Db } from '#lib/server/db/index.js';
-import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
+import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 
 export type Rehearsal = {
@@ -40,13 +45,17 @@ export async function rehearse(
 		a,
 		signal,
 		emit,
-		check = quickCheckAside
+		check = quickCheckAside,
+		load = tryLoad,
+		now = new Date()
 	}: {
 		db: Db;
 		a: AgentLike;
 		signal: AbortSignal;
 		emit: (line: string) => void;
 		check?: (file: string) => Promise<string[]>;
+		load?: typeof tryLoad;
+		now?: Date;
 	}
 ): Promise<Rehearsal> {
 	const own = ownedBy(snapshots, db);
@@ -112,7 +121,88 @@ export async function rehearse(
 		rmSync(out, { force: true });
 		await a.call('fs.delete', { paths: [out], recursive: false }).catch(() => undefined);
 	}
+	await rehearseDump({
+		repo,
+		dumps: [...(parts ?? [])].flatMap((id) => byId.get(id) ?? []).filter((s) => !damagedDump(s)),
+		db,
+		a,
+		signal,
+		emit,
+		load,
+		now,
+		problems,
+		checked
+	});
 	for (const p of problems) emit(`rehearsal: ${p}`);
 	if (problems.length === 0) emit(`rehearsal: ${checked.join(', ')} can be put back`);
 	return { filesId: files.id, problems, checked };
+}
+
+/** A larger dump would load the server for hours; it is left to a restore by hand. */
+const DUMP_MAX = 2 * 1024 ** 3;
+/** What a dump may grow to in the server it is loaded into, with its log. */
+const GROWS = 8;
+
+/**
+ * Loads one dump of the backup, another each week, as a restore would. What stands in the way of a
+ * trial (no room, no memory, an engine without a load) is told and is no fault of the backup.
+ */
+async function rehearseDump({
+	repo,
+	dumps,
+	db,
+	a,
+	signal,
+	emit,
+	load,
+	now,
+	problems,
+	checked
+}: {
+	repo: BackupRepo;
+	dumps: readonly ResticSnapshot[];
+	db: Db;
+	a: AgentLike;
+	signal: AbortSignal;
+	emit: (line: string) => void;
+	load: typeof tryLoad;
+	now: Date;
+	problems: string[];
+	checked: string[];
+}): Promise<void> {
+	const known = dumps
+		.flatMap((s) => {
+			const id = s.tags.find((t) => t.startsWith('db:'))?.slice(3);
+			const row = id ? getDatabase(id, db) : undefined;
+			return row && canTry(row) ? [{ s, row }] : [];
+		})
+		.sort((x, y) => x.row.id.localeCompare(y.row.id));
+	if (known.length === 0) return;
+	const { s, row } = known[Math.floor(now.getTime() / (7 * 86_400_000)) % known.length];
+	const size = s.summary?.totalBytesProcessed ?? 0;
+	const untried = (why: string) =>
+		emit(`rehearsal: the dump of ${row.name} was not loaded: ${why}`);
+	if (size > DUMP_MAX) return untried(`${formatBytes(size)} is more than ${formatBytes(DUMP_MAX)}`);
+	const room = await roomAt(DUMPS_DIR()).catch(() => null);
+	if (room && room.free < size * GROWS + 2 * reserveOf(room.total))
+		return untried(`only ${formatBytes(room.free)} are free`);
+	const file = `${DUMPS_DIR()}/rehearsal-${repo.id}`;
+	try {
+		await a.call('fs.mkdir', { path: DUMPS_DIR() }).catch(() => undefined);
+		await a.call(
+			'restic.dump',
+			{ repo: repo.spec, snapshot: s.id, path: s.paths[0], outFile: file },
+			{ timeoutMs: UNLIMITED_MS, signal }
+		);
+		emit(`rehearsal: loading the dump of ${row.name} into a server made for it`);
+		await load(row, file, { a, emit });
+		checked.push(`database ${row.name} loaded`);
+	} catch (e) {
+		signal.throwIfAborted();
+		if (e instanceof TrialNotPossible || (e instanceof AgentError && e.code === 'no_space'))
+			untried(errMessage(e));
+		else problems.push(`the dump of ${row.name} does not load: ${errMessage(e)}`);
+	} finally {
+		await a.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);
+	}
 }

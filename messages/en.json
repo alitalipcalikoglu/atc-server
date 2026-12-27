@@ -3448,6 +3448,21 @@
 			}
 		}
 	],
+	"jobkind_panel_update_wait": "Update waiting for its turn",
+	"selfupdate_running_work": "Work is running right now",
+	"selfupdate_wait": "Wait for running work to end",
+	"selfupdate_wait_help": "The update starts by itself once this work is over. You can stop the wait in the job window.",
+	"selfupdate_wait_off_help": "The panel restarts at once and this work is cut in the middle. A backup or load left half done has to be started over.",
+	"selfupdate_waiting": "waiting for: {jobs}",
+	"selfupdate_wait_over": "the running work is over, the update has started",
+	"selfupdate_wait_too_long": "The running work did not end within 12 hours. The update was not started.",
+	"restore_save_first": "Back up the current state first",
+	"restore_save_first_database": "A dump of the database as it is now is taken and stays on its Backups tab. If that fails, the restore does not start.",
+	"restore_save_first_stack": "The stack as it is now is written to the repository as a backup of its own. If that fails, the restore does not start.",
+	"restore_save_first_whole": "A new backup of everything in the plan is taken; this can take long. If that fails, the restore does not start.",
+	"restore_save_first_off": "The current state is deleted without a backup and cannot be brought back.",
+	"restore_saving_first": "backing up the current state first",
+	"restore_error_save_first": "Nothing was changed because the current state could not be backed up: {error}. To restore without a backup, switch off “Back up the current state first” in the window.",
 	"backup_other_hosts_title": "This repository holds backups of other servers",
 	"backup_other_hosts_desc": "The retention policy applies to the backups of this server only; those of another server are never removed by it. If they were taken under a former name of this server, or on the old server you moved from, you can count them as this server's.",
 	"backup_other_hosts_item": [

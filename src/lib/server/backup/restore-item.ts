@@ -6,6 +6,9 @@ import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 import { withArchive, type Archive } from '#lib/server/backup/archive.js';
+import { runBackup } from '#lib/server/backup/backups.js';
+import { dumpDatabase } from '#lib/server/databases/dumps.js';
+import { getDatabase } from '#lib/server/databases/rows.js';
 import { getRepo } from '#lib/server/backup/backup-repos.js';
 import { agentOf } from '#lib/server/backup/backup-selection.js';
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
@@ -15,7 +18,7 @@ import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/apps/deploy-release.js';
-import { startJob, type Job } from '#lib/server/platform/jobs.js';
+import { cancelJob, follow, startJob, type Job } from '#lib/server/platform/jobs.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import {
 	defaultAgent,
@@ -118,7 +121,16 @@ const partsNeeded = (
 ): Promise<Set<string> | null> =>
 	kind === 'database' || kind === 'docker' ? read() : read().catch(() => new Set<string>());
 
-type Deps = { db?: Db; agent?: AgentLike; runners?: Runners; now?: () => Date };
+type Deps = {
+	db?: Db;
+	agent?: AgentLike;
+	runners?: Runners;
+	now?: () => Date;
+	/** Saves what is there now before anything is replaced; without that nothing is. */
+	saveFirst?: boolean;
+	/** Takes that copy (tests give their own). */
+	backUp?: typeof runBackup;
+};
 export const RESTORE_ITEM_JOB = 'backup.restore-item';
 
 type Item = { kind: RestoreKind; id: string; newerImages?: boolean };
@@ -277,8 +289,9 @@ async function placeNow(o: Opened, item: Item): Promise<{ ok: true }> {
 export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: Deps = {}): Job {
 	return startJob(
 		RESTORE_ITEM_JOB,
-		(emit, signal) =>
-			besideNoBackup(emit, signal, () =>
+		async (emit, signal) => {
+			if (deps.saveFirst) await saveCurrent(run, item, deps, emit, signal);
+			return besideNoBackup(emit, signal, () =>
 				withArchive(
 					run,
 					async (archive) => {
@@ -292,9 +305,54 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 					},
 					deps.agent ?? defaultAgent
 				)
-			),
+			);
+		},
 		{ exclusive: true }
 	);
+}
+
+/**
+ * The state a restore replaces, kept where it can be brought back from: a database as a dump on its
+ * page, a stack as a backup of its own, everything else in a whole backup. The replaced one used to
+ * be deleted with nothing but a sentence in the window about it.
+ */
+async function saveCurrent(
+	run: BackupRunRow,
+	item: Item | null,
+	deps: Deps,
+	emit: (line: string) => void,
+	signal: AbortSignal
+): Promise<void> {
+	const db = deps.db ?? getDb();
+	/** Follows it, and stops it with this job. */
+	const through = async (job: Job): Promise<void> => {
+		const stop = (): void => void cancelJob(job.id);
+		signal.addEventListener('abort', stop, { once: true });
+		await follow(job, emit).finally(() => signal.removeEventListener('abort', stop));
+		signal.throwIfAborted();
+	};
+	emit(`== ${m.restore_saving_first()}`);
+	try {
+		const row = item?.kind === 'database' ? getDatabase(item.id, db) : null;
+		if (item?.kind === 'database') {
+			if (row) await through(dumpDatabase(row, { db, agent: deps.agent, auto: 'load' }));
+			return;
+		}
+		const stack = item?.kind === 'docker' && /^stack:(.+)$/.exec(item.id)?.[1];
+		const repo = run.repoId ? getRepo(run.repoId, db) : null;
+		await through(
+			(deps.backUp ?? runBackup)('manual', {
+				db,
+				agent: deps.agent,
+				keepAll: true,
+				// the disk the opened backup came from answers; else those of the plan
+				...(repo ? { repoIds: [repo.id] } : {}),
+				...(stack ? { stack } : {})
+			})
+		);
+	} catch (e) {
+		throw new Error(m.restore_error_save_first({ error: errMessage(e) }), { cause: e });
+	}
 }
 
 /**
@@ -339,8 +397,9 @@ export function restoreAll(
 ): Job {
 	return startJob(
 		RESTORE_ITEM_JOB,
-		(emit, signal) =>
-			besideNoBackup(emit, signal, () =>
+		async (emit, signal) => {
+			if (deps.saveFirst) await saveCurrent(run, null, deps, emit, signal);
+			return besideNoBackup(emit, signal, () =>
 				withArchive(
 					run,
 					async (archive) => {
@@ -366,7 +425,8 @@ export function restoreAll(
 					},
 					deps.agent ?? defaultAgent
 				)
-			),
+			);
+		},
 		{ exclusive: true, cancellable: true }
 	);
 }

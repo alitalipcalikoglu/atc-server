@@ -4,6 +4,7 @@
 // backup was called a good one. This lists them. What the administrator may count on being saved
 // (disks and folders of saved things) makes the nightly backup end with a warning until it is added
 // to the plan or accepted as it is.
+import { BUILDS_DIR } from '#lib/server/sites/site-build.js';
 import { readFile } from 'node:fs/promises';
 import type { BackupGap } from '#lib/backups.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -72,7 +73,9 @@ const NO_FILES =
 const SYSTEM = [
 	...['/proc', '/sys', '/dev', '/run', '/var/run', '/tmp', '/boot', '/usr', '/lib', '/lib64'],
 	...['/bin', '/sbin', '/etc', '/snap', '/var/lib/docker', '/var/lib/containerd', '/var/log'],
-	...['/var/cache', '/var/lib/snapd', '/opt/atc-server', '/opt/containerd', '/lost+found']
+	...['/var/cache', '/var/lib/snapd', '/opt/atc-server', '/opt/containerd', '/lost+found'],
+	// caches of the builds of sites, filled again by the next one
+	BUILDS_DIR
 ];
 /** Nothing of a user's own: the system's places, and sockets. */
 const ofSystem = (path: string): boolean =>

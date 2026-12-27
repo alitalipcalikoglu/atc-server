@@ -44,6 +44,7 @@ import { finishUpgrade } from '#lib/server/databases/database-upgrade.js';
 import { answers, rebuildDatabase, syncDataVolumes } from '#lib/server/databases/containers.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { settlePendingDatabases } from '#lib/server/databases/changes.js';
+import { sweepTrials } from '#lib/server/databases/trial-load.js';
 import { sweepRdbRestores } from '#lib/server/databases/load.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
 import { purgeAfterDeploy } from '#lib/server/dns/purge.js';
@@ -137,6 +138,13 @@ export const LEFTOVERS: readonly Step[] = [
 		'databases: copies of a cut restore not removed',
 		'databases: copies of a cut restore removed',
 		(copies) => (copies > 0 ? { copies } : null)
+	),
+	// the server a rehearsal was loading a dump into when the panel ended
+	step(
+		sweepTrials,
+		'databases: servers of a cut rehearsal not removed',
+		'databases: servers of a cut rehearsal removed',
+		(servers) => (servers > 0 ? { servers } : null)
 	),
 	step(
 		swapsAndDatabases,

@@ -17,6 +17,7 @@ import {
 	startUpdate,
 	switchRelease
 } from '#lib/server/panel/updates.js';
+import { afterRunningWork, runningWork } from '#lib/server/panel/update-wait.js';
 import { renewPm2 } from '#lib/server/apps/pm2-renew.js';
 import { checkErrorText } from '#lib/update-labels.js';
 import { REPO_RE, SOURCE_FLAGS } from '#lib/updates.js';
@@ -26,8 +27,23 @@ const AREA = 'update';
 
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const emptyForm = z.object({}).strict();
-const startForm = z.object({ tag: z.string().min(1).max(100) }).strict();
-const switchForm = z.object({ path: z.string().min(1).max(500) }).strict();
+/** Whether to wait for running work: said only by a window that listed some. */
+const wait = z
+	.enum(['1', '0'])
+	.default('1')
+	.transform((v) => v === '1');
+const startForm = z.object({ tag: z.string().min(1).max(100), wait }).strict();
+const releaseForm = z.object({ path: z.string().min(1).max(500) }).strict();
+const switchForm = releaseForm.extend({ wait });
+/** Starts it now, or as a job once what runs is over. */
+async function startOrWait(
+	waits: boolean,
+	version: string,
+	start: () => Promise<{ id: string }>
+): Promise<Record<string, unknown>> {
+	if (waits && runningWork().length > 0) return { jobId: afterRunningWork(start).id, version };
+	return { updateId: (await start()).id, version };
+}
 const flagForm = z.object({ flag: z.enum(SOURCE_FLAGS), value: bool }).strict();
 const sourceForm = () =>
 	z
@@ -85,10 +101,10 @@ export async function startAction(event: Event): Promise<Outcome> {
 			const r = await checkForUpdate();
 			if (!r.latest || r.latest.tag !== tag || !isNewer(r.latest.version))
 				throw new Error(m.selfupdate_error_stale());
-			const { id } = await startUpdate(r.latest);
-			return { updateId: id, version: r.latest.version };
+			const { latest } = r;
+			return startOrWait(p.data.wait, latest.version, () => startUpdate(latest));
 		},
-		{ tag }
+		{ tag, wait: p.data.wait }
 	);
 }
 
@@ -107,16 +123,15 @@ export async function switchAction(event: Event): Promise<Outcome> {
 			const { current, releases } = await listReleases();
 			const target = releases.find((r) => r.path === path);
 			if (!target || path === current) throw new Error(m.selfupdate_error_release_gone());
-			const { id } = await switchRelease(path);
-			return { updateId: id, version: target.version };
+			return startOrWait(p.data.wait, target.version, () => switchRelease(path));
 		},
-		{ path }
+		{ path, wait: p.data.wait }
 	);
 }
 
 export async function removeReleaseAction(event: Event): Promise<Outcome> {
 	requireSudo(event);
-	const p = await parsed(event, 'removeRelease', switchForm);
+	const p = await parsed(event, 'removeRelease', releaseForm);
 	if ('out' in p) return p.out;
 	const { path } = p.data;
 	return guarded(

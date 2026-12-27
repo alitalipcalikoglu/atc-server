@@ -35,6 +35,7 @@ import {
 import { fakeUpdates } from './updates-fake.js';
 import { getSource, lastUpdate, resetUpdateCache, setSource } from './updates.js';
 import { loadUpdates, updateAttention } from './update-view.js';
+import { cancelJob, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 function event(fields: Record<string, string> = {}) {
@@ -107,6 +108,22 @@ describe('update actions', () => {
 			version: '0.0.9'
 		});
 		releases.pop();
+	});
+
+	// regression: an update restarted the panel in the middle of a backup
+	it('waits for running work unless told not to', async () => {
+		await checkAction(event());
+		let end = (): void => undefined;
+		startJob('backup.run', () => new Promise<void>((done) => (end = done)));
+		const waiting = await startAction(event({ tag: 'v9.9.9', wait: '1' }));
+		expect(waiting).toHaveProperty('jobId');
+		expect(waiting).not.toHaveProperty('updateId');
+		expect(lastUpdate(state.db!)).toBeNull();
+		cancelJob((waiting as unknown as { jobId: string }).jobId);
+		const now = await startAction(event({ tag: 'v9.9.9', wait: '0' }));
+		expect(now).toHaveProperty('updateId');
+		end();
+		resetJobs();
 	});
 
 	it('clears the recorded run', async () => {

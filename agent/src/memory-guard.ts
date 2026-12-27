@@ -5,6 +5,7 @@
 // refused: they are the way out.
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 import type { OpName, OpParams } from '../../src/lib/shared/agent/ops.ts';
+import { TRIAL_LABEL } from '../../src/lib/shared/trial-label.ts';
 import { serverMemory, type ServerMemory } from './os/memory.ts';
 
 const MB = 1024 ** 2;
@@ -30,6 +31,9 @@ export const HUNGRY: Needs = {
 	// a rollback runs the same operation without these steps
 	'job.runSteps': (p, m) =>
 		p.steps.some((s) => s.name === 'install' || s.name === 'build') ? buildBytes(m.totalBytes) : 0,
+	// a trial of a dump is never worth the memory the server's own databases need
+	'docker.container.create': (p, m) =>
+		p.labels?.[TRIAL_LABEL] ? (p.memoryBytes ?? 0) + startBytes(m.totalBytes) : 0,
 	'docker.compose': (p, m) =>
 		p.verb === 'build' ? buildBytes(m.totalBytes) : p.verb === 'up' ? startBytes(m.totalBytes) : 0
 };

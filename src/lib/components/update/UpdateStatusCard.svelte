@@ -3,6 +3,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import RunningWork from './RunningWork.svelte';
 	import KeyValue from '#lib/components/app/KeyValue.svelte';
 	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -35,6 +37,7 @@
 	let checkError = $state<string | null>(null);
 	let confirmOpen = $state(false);
 	let dismissing = $state(false);
+	let waitJob = $state<string | null>(null);
 
 	const items = $derived([
 		{ label: m.selfupdate_current(), value: formatVersion(data.current) },
@@ -173,5 +176,9 @@
 		onsuccess={(d: Record<string, unknown>) => {
 			if (typeof d.updateId === 'string') onrun(d.updateId);
 		}}
-	/>
+		onjob={(id: string) => (waitJob = id)}
+	>
+		<RunningWork id="update-wait" />
+	</FormDialog>
 {/if}
+<JobDialog bind:jobId={waitJob} title={m.jobkind_panel_update_wait()} />

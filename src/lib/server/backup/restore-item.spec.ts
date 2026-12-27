@@ -14,8 +14,9 @@ import {
 import { describe, expect, it } from 'vitest';
 import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { deploy, site } from '#lib/server/db/schema.js';
-import { follow } from '#lib/server/platform/jobs.js';
-import { inOrder, restoreAll, snapshotsOnce } from './restore-item.js';
+import { follow, startJob } from '#lib/server/platform/jobs.js';
+import type { runBackup } from './backups.js';
+import { inOrder, restoreAll, restoreItem, snapshotsOnce } from './restore-item.js';
 import { getSite } from '#lib/server/sites/sites.js';
 
 describe('the whole server', () => {
@@ -91,5 +92,43 @@ describe('the whole server', () => {
 				['place:site:bare', 'failed']
 			])
 		);
+	});
+
+	// regression: what a restore replaced was gone, and only a sentence in the window said so
+	it('saves what is there first, and replaces nothing when that fails', async () => {
+		const release = '/srv/sites/home/releases/1';
+		put(`${ROOT}${release}/index.html`, 'from the backup');
+		saved.insert(site).values(siteRow()).run();
+		saved
+			.insert(deploy)
+			.values(deployRow('site', 'home', release, null))
+			.run();
+		saved.$client.close();
+		const asked: unknown[] = [];
+		const backUp =
+			(fails: boolean): typeof runBackup =>
+			(trigger, deps) => {
+				asked.push([trigger, deps?.keepAll, deps?.stack]);
+				return startJob('backup.run', () =>
+					fails ? Promise.reject(new Error('disk full')) : Promise.resolve({})
+				);
+			};
+		const go = (fails: boolean) =>
+			follow(
+				restoreItem(run, { kind: 'site', id: 'home' }, 'admin', {
+					runners: ok,
+					saveFirst: true,
+					backUp: backUp(fails)
+				}),
+				() => undefined
+			);
+		await expect(go(true)).rejects.toThrow('disk full');
+		expect(getSite('home', db)).toBeUndefined();
+		await go(false);
+		expect(getSite('home', db)).toBeDefined();
+		expect(asked).toEqual([
+			['manual', true, undefined],
+			['manual', true, undefined]
+		]);
 	});
 });

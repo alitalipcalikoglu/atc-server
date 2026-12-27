@@ -80,3 +80,19 @@ it('refuses builds and new containers, never what gives memory back', async () =
 	await guardMemory('job.runSteps', steps('build'), small);
 	await guardMemory('docker.compose', { verb: 'up' } as never, small);
 });
+
+it('makes no server for a trial of a dump when memory is short, and leaves the others alone', async () => {
+	const short = () =>
+		Promise.resolve({
+			totalBytes: 2 * GB,
+			availableBytes: 300 * MB,
+			swapTotalBytes: 0,
+			swapFreeBytes: 0,
+			limited: false
+		});
+	const server = { name: 'x', image: 'postgres:17', memoryBytes: 512 * MB };
+	const make = (labels: Record<string, string>) =>
+		guardMemory('docker.container.create', { ...server, labels } as never, short);
+	await expect(make({ 'atc.database.trial': 'a' })).rejects.toMatchObject({ code: 'no_memory' });
+	await expect(make({ 'atc.database': 'a' })).resolves.toBeUndefined();
+});

@@ -21,6 +21,7 @@
 	import { href } from '#lib/href.js';
 	import { RESTORE_TABS, type RestoreItem } from '#lib/restore.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import SaveFirst from './SaveFirst.svelte';
 	import RestoreAllTab from './RestoreAllTab.svelte';
 	import type { PageProps } from './$types';
 
@@ -50,6 +51,12 @@
 	let newerImages = $state(false);
 
 	const items = $derived(data.items.filter((i) => i.kind === data.tab));
+	const saveHelp = (i: RestoreItem): string =>
+		i.kind === 'database'
+			? m.restore_save_first_database()
+			: i.kind === 'docker' && i.id.startsWith('stack:')
+				? m.restore_save_first_stack()
+				: m.restore_save_first_whole();
 	const effect = (i: RestoreItem): string =>
 		i.kind === 'panel'
 			? m.restore_confirm_panel({ name: i.name })
@@ -181,6 +188,9 @@
 		submitLabel={m.restore_submit()}
 		onjob={(id: string) => (jobId = id)}
 	>
+		{#if chosen.exists && chosen.kind !== 'server'}
+			<SaveFirst id="restore-save-first" help={saveHelp(chosen)} />
+		{/if}
 		{#if chosen.kind === 'docker'}
 			<SwitchField
 				id="restore-newer-images"
