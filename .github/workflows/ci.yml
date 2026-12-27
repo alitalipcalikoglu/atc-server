@@ -320,6 +320,16 @@ jobs:
       - name: Real restore
         if: matrix.part == 1
         run: sudo env ATC_RESTORE_CHECK=1 "$(command -v node)" scripts/restore-check.mjs
+      # Docker Hub counts its downloads by address, and machines of CI share theirs: a run was refused an
+      # image for what others had taken. The mirror is asked first, the Hub for what it does not have.
+      - name: Take images from a mirror of Docker Hub
+        run: |
+          f=/etc/docker/daemon.json
+          { sudo cat "$f" 2>/dev/null || echo '{}'; } |
+            jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' > "$RUNNER_TEMP/daemon.json"
+          sudo install -D -m 0644 "$RUNNER_TEMP/daemon.json" "$f"
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide

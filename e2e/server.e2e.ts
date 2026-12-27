@@ -1,4 +1,4 @@
-import { auditActions, readAdmin } from './auth';
+import { auditActions, readAdmin, withDb } from './auth';
 import { expect, test } from './fixtures';
 
 // The Playwright web server runs with ATC_E2E_FAKE_STATS=1 (no agent socket exists in the test env).
@@ -394,6 +394,9 @@ test('identity card shows the system, finds the public address and keeps a note'
 	page
 }, t) => {
 	test.skip(t.project.name === 'phone', 'shared panel settings');
+	// others ask for it too, and it is kept: a measurement of the mail server that ended after its
+	// test had cleaned up wrote it again
+	withDb((db) => db.prepare("DELETE FROM setting WHERE key = 'public_ip'").run());
 	await page.goto('/server?tab=settings');
 	const card = page.getByTestId('identity');
 	await expect(card.getByTestId('server-os')).toHaveText('Ubuntu 22.04.5 LTS');
