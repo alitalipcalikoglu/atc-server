@@ -97,3 +97,15 @@ test('every page of the menu says in a line under its title what it holds', asyn
 		await expect(page.getByTestId('page-meta'), url).not.toBeEmpty();
 	}
 });
+
+// regression: on a phone the link to the document stood on a line of its own under the title, and
+// the header was half as high again
+test('the link to the document stays beside the title', async ({ page }) => {
+	for (const url of ['/apps', '/sites', '/databases', '/backups', '/security', '/server']) {
+		await page.goto(url);
+		const title = (await page.locator('h1').boundingBox())!;
+		const link = (await page.getByTestId('docs-link').boundingBox())!;
+		expect(link.y, url).toBeLessThan(title.y + title.height);
+		expect(link.x, url).toBeGreaterThan(title.x + title.width);
+	}
+});

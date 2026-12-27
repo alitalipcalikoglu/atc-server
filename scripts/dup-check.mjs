@@ -18,7 +18,7 @@ import {
 } from './lint/project.mjs';
 import { AGENT_CHECKS, RULES, SOURCE_CHECKS } from './lint/rules.mjs';
 import { isExempt, norm } from './lint/text.mjs';
-import { checkGlossary, checkGlossaryDoc, checkMessageKeys } from './lint/words.mjs';
+import { checkGlossary, checkGlossaryDoc, checkMenuDots, checkMessageKeys } from './lint/words.mjs';
 
 function walk(rootDir, dir, files) {
 	let entries;
@@ -57,9 +57,11 @@ function checkProject(rootDir) {
 		walkAll(join(rootDir, dir), found);
 		for (const abs of found) files.set(norm(relative(rootDir, abs)), readFileSync(abs, 'utf8'));
 	}
-	const messages = join(rootDir, 'messages/tr.json');
+	const turkish = join(rootDir, 'messages/tr.json');
+	const messages = existsSync(turkish) ? readFileSync(turkish, 'utf8') : '';
 	return [
-		...checkUnused(files, existsSync(messages) ? readFileSync(messages, 'utf8') : ''),
+		...checkUnused(files, messages),
+		...checkMenuDots(files, messages),
 		...checkPackages(files, readFileSync(manifest, 'utf8')),
 		...checkLoads(files),
 		...checkTestTwins(files),

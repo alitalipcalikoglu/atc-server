@@ -127,3 +127,29 @@ export function checkGlossary(glossary, messages) {
 	}
 	return out;
 }
+
+/**
+ * An entry of a row menu that opens a window ends with "…": what follows is a question, not the
+ * act. "Yeniden başlat" of a stack asked first while the same words of a container had the dots.
+ * @param {Map<string, string>} files
+ * @param {string} messages messages/tr.json
+ */
+export function checkMenuDots(files, messages) {
+	const texts = JSON.parse(messages || '{}');
+	const out = [];
+	for (const [path, text] of files) {
+		if (!path.startsWith('src/') || !path.endsWith('.svelte')) continue;
+		for (const item of text.matchAll(/<RowMenuItem\b[\s\S]*?\/>/g)) {
+			const key = /\blabel=\{m\.(\w+)\(/.exec(item[0])?.[1];
+			const opens = /\bonselect=\{\(\) => \(\w+ = (?:\{|true\b)/.test(item[0]);
+			if (!key || !opens || typeof texts[key] !== 'string' || texts[key].endsWith('…')) continue;
+			out.push({
+				path,
+				line: text.slice(0, item.index).split('\n').length,
+				rule: 'menu-dots',
+				message: `${key} opens a window: its text ends with "…"`
+			});
+		}
+	}
+	return out;
+}

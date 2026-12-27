@@ -99,7 +99,8 @@ describe('users', () => {
 		// regression: locked first, so that nothing new starts under the name meanwhile
 		expect(host.calls).toEqual([
 			['usermod', '--lock', '--expiredate', '1', '--', 'ali'],
-			['pkill', '-KILL', '-u', 'ali'],
+			// regression: without the namespace the containers whose programs have the same number died too
+			['pkill', '-KILL', '--ns', '1', '--nslist', 'pid', '-u', 'ali'],
 			['dropQuota', 'ali'],
 			['userdel', '--', 'ali']
 		]);

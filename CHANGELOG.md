@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.22] - 2026-12-27
+
+### Değişenler
+
+- **Yığın menüsündeki "Başlat…" ve "Yeniden başlat…"**, onay penceresi açtıklarını adlarında gösterir.
+
+### Düzeltilenler
+
+- **Kabuk kullanıcısı silinince kapsayıcılar kapanıyordu.** Panel kullanıcının süreçlerini sonlandırırken, kapsayıcıların içinde aynı kullanıcı numarasıyla (çoğunlukla 1000) çalışan süreçleri de öldürüyordu; bazı kapsayıcılar kendiliğinden geri gelmiyordu. Artık yalnızca sunucunun kendi süreçlerine dokunur.
+- **Telefonda sayfa başlığı** daha az yer kaplar: kullanım belgesine giden simge kendi satırına düşmüyor, başlığın yanında duruyor.
+
 ## [1.68.21] - 2026-12-27
 
 ### Değişenler

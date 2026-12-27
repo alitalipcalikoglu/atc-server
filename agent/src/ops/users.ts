@@ -96,8 +96,11 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 		timeoutMs: 30_000,
 		okCodes: [0, 6]
 	});
+	// Of the server itself only: a process in a container has a number of its image's choosing, often
+	// 1000, the first a person's account gets. Deleting that account killed every such container.
+	const own = ['--ns', '1', '--nslist', 'pid'];
 	for (let round = 0; round < 5; round++) {
-		const left = await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
+		const left = await exec('pkill', ['-KILL', ...own, '-u', name], { okCodes: [0, 1] });
 		if (left.code === 1) break;
 		await sleep(200);
 	}

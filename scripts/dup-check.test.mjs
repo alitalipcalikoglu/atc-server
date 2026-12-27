@@ -19,7 +19,13 @@ import {
 	checkOwnLookups,
 	checkReportTags
 } from './lint/code.mjs';
-import { checkMessageKeys, checkGlossary, checkGlossaryDoc, foreignTerms } from './lint/words.mjs';
+import {
+	checkMenuDots,
+	checkMessageKeys,
+	checkGlossary,
+	checkGlossaryDoc,
+	foreignTerms
+} from './lint/words.mjs';
 import {
 	checkTestTwins,
 	checkWholeAgent,
@@ -910,6 +916,21 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules(page, '{#key data.app.id}<PageTabs>…</PageTabs>{/key}'), []);
 		assert.deepEqual(rules('src/routes/(app)/apps/+page.svelte', '<PageTabs />'), []);
 		assert.deepEqual(rules('src/routes/(app)/apps/[id]/UsageTab.svelte', '<Chart />'), []);
+	});
+
+	// regression: "Yeniden başlat" of a stack opened a question, without the dots that say so
+	test('menu-dots: an entry of a row menu that opens a window ends with dots', () => {
+		const texts = JSON.stringify({ plain: 'Yeniden başlat', dots: 'Sil…' });
+		const found = (item) =>
+			checkMenuDots(new Map([['src/A.svelte', `<RowMenu>\n${item}\n</RowMenu>`]]), texts).map(
+				(f) => `${f.line}:${f.rule}`
+			);
+		const item = (key, does) =>
+			`<RowMenuItem\n\tlabel={m.${key}()}\n\tonselect={() => ${does}}\n/>`;
+		assert.deepEqual(found(item('plain', "(active = { kind: 'x' })")), ['2:menu-dots']);
+		assert.deepEqual(found(item('plain', '(open = true)')), ['2:menu-dots']);
+		assert.deepEqual(found(item('dots', "(active = { kind: 'x' })")), []);
+		assert.deepEqual(found(item('plain', 'restart(row)')), []);
 	});
 
 	// regression: an alert said "volume" where the glossary's term is "birim"

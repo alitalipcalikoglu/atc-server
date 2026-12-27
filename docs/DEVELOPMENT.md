@@ -239,6 +239,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `long-file` | 500 satırı aşan kaynak dosyanın `scripts/long-files.mjs` içinde gerekçesi vardır; konusu birden çoksa bölünür. |
 | `loose-rename` | Yarım yazılmış dosya kalmaması için dosya tek yardımcıyla yerine konur. |
 | `lost-doc` | Üst üste iki açıklama yorumu olmaz; yorum anlattığı şeyin üstünde durur. |
+| `menu-dots` | Satır menüsünde pencere açan seçenek "…" ile biter; bitmeyen hemen iş yapar. |
 | `multi-primary` | Bir formda ve sayfa başlığında tek ana düğme olur. |
 | `notice-literal` | Bildirim metni de çevrilen bir metindir. |
 | `one-way-open` | Pencerenin açık olup olmadığı iki yönlü bağlanır; yoksa kapanan pencere bir daha açılmaz. |

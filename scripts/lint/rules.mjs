@@ -68,6 +68,7 @@ export const RULES = new Set([
 	'long-file',
 	'loose-rename',
 	'lost-doc',
+	'menu-dots',
 	'multi-primary',
 	'notice-literal',
 	'one-way-open',

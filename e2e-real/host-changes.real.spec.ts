@@ -2,7 +2,7 @@
 // /etc/fstab, the wg0 interface) and cannot be told apart from what a server already has: only on a
 // machine that is thrown away, which CI says with ATC_THROWAWAY=1. Until 2026-12-23 all
 // three ran against stand-ins only, where a mistake shows first as a server that does not start.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
 	existsSync,
@@ -171,5 +171,38 @@ describe.skipIf(!ready)('the VPN', () => {
 		expect(existsSync('/sys/class/net/wg0')).toBe(false);
 		await runOp('vpn.remove', {});
 		expect(existsSync('/etc/wireguard/wg0.conf')).toBe(false);
+	});
+});
+
+// regression: deleting an account killed every process of its number, those of containers too: the
+// first account of a server is 1000, the number most images run their programs with
+describe.skipIf(!ready)('an account that is deleted', () => {
+	const NAME = 'atcrealgone';
+	const BOX = 'atc-real-same-number';
+	afterAll(() => {
+		quietly(() => run('docker', 'rm', '-f', BOX));
+		quietly(() => run('userdel', '-r', NAME));
+	});
+
+	it('takes its own processes along, and none of a container with the same number', async () => {
+		const { uid } = (await runOp('users.create', {
+			name: NAME,
+			home: `/home/${NAME}`,
+			shell: '/bin/bash',
+			system: false
+		})) as { uid: number };
+		run('docker', 'run', '-d', '--name', BOX, '-u', String(uid), 'alpine:3.22', 'sleep', '300');
+		const own = spawn('runuser', ['-u', NAME, '--', 'sleep', '300'], { stdio: 'ignore' });
+		const ended = new Promise((done) => own.on('exit', done));
+		const running = () => spawnSync('pgrep', ['-u', String(uid), '-c'], { encoding: 'utf8' });
+		await expect.poll(() => Number(running().stdout)).toBe(2);
+
+		await runOp('users.delete', { name: NAME, removeHome: true });
+		await ended;
+		expect(run('docker', 'inspect', '-f', '{{.State.Running}} {{.RestartCount}}', BOX)).toBe(
+			'true 0'
+		);
+		expect(Number(running().stdout)).toBe(1);
+		expect(readFileSync('/etc/passwd', 'utf8')).not.toContain(NAME);
 	});
 });
