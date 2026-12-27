@@ -50,6 +50,7 @@ import { siteTries } from '#lib/server/sites/site-password.js';
 import { refreshCloudflareRanges } from '#lib/server/sites/trusted-proxies.js';
 import { dropEndedCerts } from '#lib/server/sites/uploaded-certs.js';
 import { checkStoreUpdates } from '#lib/server/store/image-check.js';
+import { watchServers } from '#lib/server/servers/servers.js';
 import { runDueChecks } from '#lib/server/uptime/queue.js';
 import { sampleVpn } from '#lib/server/vpn/traffic.js';
 import { beat } from '#lib/server/notify/heartbeat.js';
@@ -126,6 +127,8 @@ export function startSchedules(): void {
 function startTimedRules(): void {
 	// sites and apps answer on their own schedule (1/5/15 minutes); the task picks the due checks
 	schedule('rules.uptime', '* * * * *', () => runDueChecks(), LIGHT);
+	// the panels of the other servers this one watches
+	schedule('rules.servers', '* * * * *', () => watchServers(), LIGHT);
 	// finished runs of the scheduled tasks, with their output and a word when one failed
 	schedule('tasks.collect', '* * * * *', () => collectRuns(), LIGHT);
 	// wildcard certificates: renewed 30 days before their end, a failed one tried again

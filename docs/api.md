@@ -19,7 +19,8 @@ Her bölüm için okuma ve yazma ayrı verilir. Yazma, aynı bölümün okuması
 
 | Bölüm | Okuma | Yazma |
 | --- | --- | --- |
-| `server` | Sunucu bilgisi | yok (yalnız okuma) |
+| `server` | Sunucu bilgisi: sürüm, kullanım, açık uyarı sayısı | yok (yalnız okuma) |
+| `alerts` | Açık uyarılar | yok (yalnız okuma) |
 | `sites` | Siteler | Statik siteyi Git kaynağından dağıtma |
 | `apps` | Uygulamalar ve süreçleri | Dağıtma, başlatma, durdurma, yeniden başlatma, kesintisiz yenileme |
 | `docker` | Kapsayıcılar | Kapsayıcıyı başlatma, durdurma, yeniden başlatma |

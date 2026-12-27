@@ -165,6 +165,8 @@ export const SHOTS = [
 	['site-onbellek', 'Site › Önbellek', '/sites/tanitim?tab=cache'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
 	['site-ayarlar', 'Site › Ayarlar', '/sites/tanitim?tab=settings'],
+	['sunucular', 'Sunucular', '/servers'],
+	['sunucular-ekle', 'Sunucular › Sunucu ekle', '/servers', 'Sunucu ekle…'],
 	['izleme', 'İzleme', '/uptime'],
 	['izleme-ekle', 'İzleme › İzleme ekle', '/uptime', 'İzleme ekle…'],
 	[

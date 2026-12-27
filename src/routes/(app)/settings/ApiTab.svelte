@@ -65,6 +65,7 @@
 
 	const sectionLabels: Record<ApiSection, () => string> = {
 		server: m.nav_server,
+		alerts: m.api_section_alerts,
 		sites: m.nav_sites,
 		apps: m.nav_apps,
 		docker: m.nav_docker,

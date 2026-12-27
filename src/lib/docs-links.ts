@@ -10,6 +10,7 @@ export const DOCS = {
 	terminal: 'terminal.md',
 	files: 'dosyalar.md',
 	server: 'sunucu.md',
+	servers: 'sunucular.md',
 	sites: 'siteler.md',
 	uptime: 'izleme.md',
 	apps: 'uygulamalar.md',

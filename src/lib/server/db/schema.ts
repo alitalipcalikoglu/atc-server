@@ -1098,3 +1098,25 @@ export const mailReport = sqliteTable(
 	},
 	(t) => [index('mail_report_domain_idx').on(t.domain)]
 );
+
+/** Another server whose panel this one asks, once a minute, how it is doing. */
+export const remoteServer = sqliteTable('remote_server', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull().unique(),
+	/** The origin of its panel, without a path. */
+	url: text('url').notNull(),
+	/** An API key of that panel, encrypted. */
+	keySecret: text('key_secret').notNull(),
+	state: text('state', { enum: ['unknown', 'up', 'down', 'refused'] })
+		.notNull()
+		.default('unknown'),
+	/** Tries in a row without an answer. */
+	failures: integer('failures').notNull().default(0),
+	/** When the state last changed. */
+	since: text('since'),
+	/** When it last answered, and JSON { figures, alerts } of that answer. */
+	lastAt: text('last_at'),
+	answer: text('answer').notNull().default('{}'),
+	lastError: text('last_error'),
+	createdAt: text('created_at').notNull()
+});

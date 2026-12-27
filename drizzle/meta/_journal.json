@@ -519,6 +519,13 @@
       "when": 1798306102224,
       "tag": "0073_db_made_store_address",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1798397345637,
+      "tag": "0074_remote_server",
+      "breakpoints": true
     }
   ]
 }

@@ -9,10 +9,8 @@ import {
 	type FailureReason
 } from '#lib/server/platform/failure.js';
 import { API_PAGE_DEFAULT, API_PAGE_MAX, Paged } from '#lib/server/api/http.js';
-import { hostname } from 'node:os';
 import { isActionFailure, isHttpError, isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
-import pkg from '../../../../../package.json' with { type: 'json' };
 import { type ApiScope } from '#lib/api.js';
 import { deployAction } from '#lib/server/apps/release-actions.js';
 import { processAction } from '#lib/server/apps/app-actions.js';
@@ -24,7 +22,7 @@ import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { containerActionAction } from '#lib/server/docker/docker-actions.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
-import { latestStats } from '#lib/server/host/monitor.js';
+import { alertsOut, figuresOut, ownAlerts, ownFigures } from '#lib/server/servers/figures.js';
 import { getSite, sitesPage } from '#lib/server/sites/sites.js';
 import { parseDomains, type listSites } from '#lib/server/sites/site-rows.js';
 import { deploySiteAction } from '#lib/server/sites/site-actions.js';
@@ -269,25 +267,16 @@ export const ENDPOINTS: Endpoint[] = [
 		path: '/server',
 		scope: 'server:read',
 		summary: 'The server: version, host name and the latest usage figures',
-		response: z.object({
-			version: z.string(),
-			hostname: z.string(),
-			at: nullable(z.string()),
-			cpuPct: nullable(z.number()),
-			memory: nullable(z.object({ totalBytes: z.number(), usedBytes: z.number() })),
-			load: nullable(z.tuple([z.number(), z.number(), z.number()]))
-		}),
-		handle: () => {
-			const s = latestStats();
-			return {
-				version: pkg.version,
-				hostname: hostname(),
-				at: s?.at ?? null,
-				cpuPct: s?.cpu.usagePct ?? null,
-				memory: s ? { totalBytes: s.memory.totalBytes, usedBytes: s.memory.usedBytes } : null,
-				load: s?.loadavg ?? null
-			};
-		}
+		response: figuresOut,
+		handle: () => ownFigures()
+	},
+	{
+		method: 'GET',
+		path: '/alerts',
+		scope: 'alerts:read',
+		summary: 'The open alerts, newest first',
+		response: alertsOut,
+		handle: () => ownAlerts()
 	},
 	{
 		method: 'GET',

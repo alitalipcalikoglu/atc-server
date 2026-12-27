@@ -27,6 +27,7 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 			settings: m.server_tab_settings
 		}
 	},
+	{ path: '/servers', label: m.nav_servers },
 	{
 		path: '/sites',
 		label: m.nav_sites,

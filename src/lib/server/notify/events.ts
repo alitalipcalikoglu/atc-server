@@ -224,6 +224,7 @@ const LASTING: EventKind[] = [
 	'memory.high',
 	'service.failed',
 	'site.down',
+	'server.down',
 	'uptime.late',
 	'cert.late',
 	'cert.failed',

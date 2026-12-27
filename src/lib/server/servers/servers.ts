@@ -1,0 +1,197 @@
+// The other servers this panel watches: asked once a minute, told when one stops answering. Each has
+// its own panel and its own agent; this one only reads, so nothing here can harm them.
+import { randomUUID } from 'node:crypto';
+import { asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
+import { getDb, type Db } from '#lib/server/db/index.js';
+import { remoteServer } from '#lib/server/db/schema.js';
+import { log } from '#lib/server/log.js';
+import { fire, resolve } from '#lib/server/notify/events.js';
+import { readReason, say, storeReason } from '#lib/server/notify/text.js';
+import { publishScopes } from '#lib/server/platform/live.js';
+import { SERVER_DOWN_AFTER, type ServerState, type ServerView } from '#lib/servers.js';
+import { errMessage } from '#lib/shared/error-message.js';
+import { askServer, ServerProblem, type Answer } from './ask.js';
+import { alertsOut, figuresOut, ownAlerts, ownFigures } from './figures.js';
+
+export type ServerRow = typeof remoteServer.$inferSelect;
+type Ask = (url: string, key: string) => Promise<Answer>;
+
+export const listServers = (db: Db = getDb()): ServerRow[] =>
+	db.select().from(remoteServer).orderBy(asc(remoteServer.name)).all();
+export const getServer = (id: string, db: Db = getDb()): ServerRow | undefined =>
+	db.select().from(remoteServer).where(eq(remoteServer.id, id)).get();
+
+const answerJson = z.object({ figures: figuresOut, alerts: alertsOut });
+/** Null: it never answered, or what is stored is from a version that kept something else. */
+function lastAnswer(row: ServerRow): Answer | null {
+	try {
+		return answerJson.parse(JSON.parse(row.answer));
+	} catch {
+		return null;
+	}
+}
+
+const viewOf = (row: ServerRow): ServerView => {
+	const answer = lastAnswer(row);
+	return {
+		id: row.id,
+		name: row.name,
+		url: row.url,
+		state: row.state,
+		since: row.since,
+		lastAt: row.lastAt,
+		lastError: readReason(row.lastError),
+		figures: answer?.figures ?? null,
+		alerts: answer?.alerts ?? []
+	};
+};
+
+/** This server first, then the others by name. */
+export async function serverViews(): Promise<ServerView[]> {
+	const figures = await ownFigures();
+	const own: ServerView = {
+		id: null,
+		name: figures.hostname,
+		url: null,
+		state: 'up',
+		since: null,
+		lastAt: null,
+		lastError: null,
+		figures,
+		alerts: ownAlerts()
+	};
+	return [own, ...listServers().map(viewOf)];
+}
+
+/** The server of the list that is the machine with this identity. */
+export const knownMachine = (machine: string, except?: string): ServerRow | undefined =>
+	listServers().find((r) => r.id !== except && lastAnswer(r)?.figures.id === machine);
+
+const answered = (answer: Answer, at: string) => ({
+	answer: JSON.stringify(answer),
+	state: 'up' as const,
+	failures: 0,
+	lastAt: at,
+	lastError: null
+});
+
+export function addServer(
+	input: { name: string; url: string; key: string },
+	answer: Answer,
+	db: Db = getDb()
+): ServerRow {
+	const at = new Date().toISOString();
+	return db
+		.insert(remoteServer)
+		.values({
+			id: randomUUID(),
+			name: input.name,
+			url: input.url,
+			keySecret: encryptSecret(input.key),
+			createdAt: at,
+			since: at,
+			...answered(answer, at)
+		})
+		.returning()
+		.get();
+}
+
+/** `answer`: what the server said to its new address and key. */
+export function changeServer(
+	row: ServerRow,
+	input: { name: string; url: string; key: string },
+	answer: Answer,
+	db: Db = getDb()
+): void {
+	db.update(remoteServer)
+		.set({ name: input.name, url: input.url, keySecret: encryptSecret(input.key) })
+		.where(eq(remoteServer.id, row.id))
+		.run();
+	record(row.id, answer, new Date(), db);
+}
+
+export function removeServer(row: ServerRow, db: Db = getDb()): void {
+	db.delete(remoteServer).where(eq(remoteServer.id, row.id)).run();
+	resolve('server.down', row.id, { title: say('server_removed', { name: row.name }) }, { db });
+}
+
+export const keyOf = (row: Pick<ServerRow, 'keySecret'>): string => decryptSecret(row.keySecret);
+
+/** Writes down an answer or a problem and tells when the state changes. */
+function record(id: string, result: Answer | ServerProblem, now: Date, db: Db): void {
+	const row = getServer(id, db);
+	if (!row) return;
+	const at = now.toISOString();
+	if (!(result instanceof ServerProblem)) {
+		db.update(remoteServer)
+			.set({ ...answered(result, at), ...(row.state === 'up' ? {} : { since: at }) })
+			.where(eq(remoteServer.id, id))
+			.run();
+		if (row.state === 'down' || row.state === 'refused')
+			resolve('server.down', id, { title: say('server_up', { name: row.name }) }, { db });
+		return;
+	}
+	const lastError = storeReason(result.reason);
+	if (result.kind === 'unmeasured') {
+		db.update(remoteServer).set({ lastError }).where(eq(remoteServer.id, id)).run();
+		return;
+	}
+	const failures = row.failures + 1;
+	const state: ServerState =
+		result.kind === 'refused' ? 'refused' : failures >= SERVER_DOWN_AFTER ? 'down' : row.state;
+	const changed = state !== row.state;
+	db.update(remoteServer)
+		.set({ state, failures, lastError, ...(changed ? { since: at } : {}) })
+		.where(eq(remoteServer.id, id))
+		.run();
+	if (!changed) return;
+	const { name } = row;
+	fire(
+		'server.down',
+		id,
+		{
+			severity: 'critical',
+			title: state === 'refused' ? say('server_refused', { name }) : say('server_down', { name }),
+			body: say('reason_of', { subject: row.url, reason: result.reason }),
+			data: { url: row.url }
+		},
+		{ db }
+	);
+}
+
+/** Asks one server now. An answer to an address or a key it no longer has is not written down. */
+export async function checkServer(
+	row: ServerRow,
+	{ db = getDb(), ask = askServer, now = new Date() }: { db?: Db; ask?: Ask; now?: Date } = {}
+): Promise<void> {
+	let result: Answer | ServerProblem;
+	try {
+		result = await ask(row.url, keyOf(row));
+	} catch (e) {
+		if (!(e instanceof ServerProblem)) throw e;
+		result = e;
+	}
+	const current = getServer(row.id, db);
+	if (current?.url === row.url && current.keySecret === row.keySecret)
+		record(row.id, result, now, db);
+}
+
+/** Asked side by side: servers that do not answer hold a place for their whole timeout. */
+const AT_ONCE = 16;
+
+/** The minute task. One server that cannot be asked does not keep the others from being asked. */
+export async function watchServers(deps: { db?: Db; ask?: Ask; now?: Date } = {}): Promise<number> {
+	const rows = listServers(deps.db);
+	const left = [...rows];
+	const worker = async (): Promise<void> => {
+		for (let row = left.shift(); row; row = left.shift())
+			await checkServer(row, deps).catch((err: unknown) =>
+				log.warn({ server: row?.id, err: errMessage(err) }, 'a server was not asked')
+			);
+	};
+	await Promise.all(Array.from({ length: Math.min(AT_ONCE, rows.length) }, worker));
+	if (rows.length) publishScopes(['servers']);
+	return rows.length;
+}

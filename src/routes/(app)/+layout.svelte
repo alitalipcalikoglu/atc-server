@@ -19,6 +19,7 @@
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import SearchIcon from '@lucide/svelte/icons/search';
 	import MailIcon from '@lucide/svelte/icons/mail';
+	import NetworkIcon from '@lucide/svelte/icons/network';
 	import ServerIcon from '@lucide/svelte/icons/server';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShieldIcon from '@lucide/svelte/icons/shield';
@@ -48,6 +49,7 @@
 	const items: NavItem[] = [
 		{ label: m.nav_panel, icon: LayoutDashboardIcon, path: '/' },
 		{ label: m.nav_server, icon: ServerIcon, path: '/server' },
+		{ label: m.nav_servers, icon: NetworkIcon, path: '/servers' },
 		{ label: m.nav_sites, icon: GlobeIcon, path: '/sites' },
 		{ label: m.nav_uptime, icon: ActivityIcon, path: '/uptime' },
 		{ label: m.nav_apps, icon: BoxesIcon, path: '/apps' },

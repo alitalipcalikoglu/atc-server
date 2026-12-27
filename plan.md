@@ -487,3 +487,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 143 | Arayüz: ekleme düğmeleri, alan kenarları, pencerede ilk alan, izlenmeyen siteler, tablonun kayması | Yavaş yüklenen sayfa kaymaz; her kuralın tarayıcı testi vardır. |
 | 144 | MySQL ve MongoDB | Oluşturma, parola, ad değiştirme, sürüm değişimi, döküm ve yükleme gerçek kapsayıcıda geçer. |
 | 145 | Veritabanı arayüzü | Tablolar, kayıtlar, yapı, sorgu ve dosyaya aktarma altı motorda gerçek kapsayıcıda geçer. |
+| 146 | Birden çok sunucu | Öteki sunucu listede görünür ve biri kapanınca bildirilir; bu panel onda hiçbir şey değiştiremez. |

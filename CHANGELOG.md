@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.76.0] - 2026-12-27
+
+### Eklenenler
+
+- **Birden çok sunucu.** Yeni **Sunucular** sayfası, öteki sunucularınızın durumunu, kullanımını ve açık uyarılarını tek listede gösterir ve panellerini açar. Yanıt vermeyen sunucu için bildirim gelir. Her sunucu kendi paneliyle çalışmayı sürdürür; bu panel ötekileri yalnızca okuyabilen bir anahtarla izler.
+- REST API: `GET /alerts` açık uyarıları verir (yeni `alerts` izni); `GET /server` yanıtına disk, çalışma süresi, çekirdek ve uyarı sayısı eklendi.
+
 ## [1.75.0] - 2026-12-27
 
 ### Eklenenler

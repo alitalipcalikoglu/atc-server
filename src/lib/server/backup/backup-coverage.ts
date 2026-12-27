@@ -49,6 +49,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	// read again from the mailbox
 	mail_report: local,
 	api_key: whole,
+	remote_server: whole,
 	user: whole,
 	deploy: local,
 	deploy_recovery: local,

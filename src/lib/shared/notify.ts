@@ -27,6 +27,7 @@ export const EVENT_KINDS = [
 	'app.crashed',
 	'container.crashed',
 	'site.down',
+	'server.down',
 	'site.rules',
 	'caddy.behind',
 	'site.password',

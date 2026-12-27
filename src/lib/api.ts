@@ -1,11 +1,19 @@
 // The REST API as the pages see it: the sections a key may reach and the key list (no tokens).
-export const API_SECTIONS = ['server', 'sites', 'apps', 'docker', 'backups', 'jobs'] as const;
+export const API_SECTIONS = [
+	'server',
+	'alerts',
+	'sites',
+	'apps',
+	'docker',
+	'backups',
+	'jobs'
+] as const;
 export type ApiSection = (typeof API_SECTIONS)[number];
 export type ApiLevel = 'read' | 'write';
 export type ApiScope = `${ApiSection}:${ApiLevel}`;
 
 /** Sections that only read: nothing in them changes anything. */
-export const READ_ONLY_SECTIONS: readonly ApiSection[] = ['server', 'jobs'];
+export const READ_ONLY_SECTIONS: readonly ApiSection[] = ['server', 'alerts', 'jobs'];
 
 export const isApiScope = (s: string): s is ApiScope => {
 	const [section, level] = s.split(':');
