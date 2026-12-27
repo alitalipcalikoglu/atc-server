@@ -391,3 +391,45 @@ describe('the names of an archive', () => {
 		expect(tree(dest)).toEqual(['a.txt']);
 	});
 });
+
+describe('packing', () => {
+	const compress = (format: 'zip' | 'tar.gz', archive: string, names: string[]) =>
+		callOp('fs.compress', { paths: names.map((n) => join(src, n)), archive, format });
+	const inside = (archive: string) =>
+		(archive.endsWith('zip')
+			? execFileSync('unzip', ['-Z1', archive])
+			: execFileSync('tar', ['-tzf', archive])
+		)
+			.toString()
+			.split('\n')
+			.filter(Boolean)
+			.sort();
+
+	it.each(['zip', 'tar.gz'] as const)('packs as %s and leaves nothing else', async (format) => {
+		put('a/f', 'one');
+		put('-n', 'two');
+		const archive = join(src, `out.${format}`);
+		const { size } = await compress(format, archive, ['a', '-n']);
+		expect(size).toBe(statSync(archive).size);
+		expect(inside(archive)).toEqual(['-n', 'a/', 'a/f']);
+		expect(readdirSync(src).sort()).toEqual(['-n', 'a', `out.${format}`]);
+	});
+
+	it.each(['zip', 'tar.gz'] as const)('keeps its own folder out of a %s', async (format) => {
+		put('a/f', 'one');
+		const archive = join(src, `a/out.${format}`);
+		await compress(format, archive, ['a']);
+		expect(inside(archive)).toEqual(['a/', 'a/f']);
+	});
+
+	// regression: the archive was written by name, so a link that came to wait there took root's
+	// writing to its end
+	it('takes no name that is there, a link that leads nowhere included', async () => {
+		put('a/f', 'one');
+		const archive = join(dest, 'out.zip');
+		symlinkSync(join(outside, 'target'), archive);
+		await expect(compress('zip', archive, ['a'])).rejects.toMatchObject({ code: 'conflict' });
+		expect(readdirSync(outside)).toEqual([]);
+		expect(readdirSync(dest)).toEqual(['out.zip']);
+	});
+});

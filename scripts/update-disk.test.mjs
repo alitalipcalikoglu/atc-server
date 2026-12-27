@@ -202,7 +202,9 @@ test('a stopped installer takes its build along, which has a process group of it
 			(build_release)`
 		]);
 		const over = new Promise((done) => child.on('exit', done));
-		while (!existsSync(join(dir, 'log'))) await new Promise((r) => setTimeout(r, 50));
+		while (!existsSync(join(dir, 'log')) && child.exitCode === null)
+			await new Promise((r) => setTimeout(r, 50));
+		assert.equal(child.exitCode, null, 'the build ended before it began');
 		child.kill('SIGTERM');
 		await over;
 		await new Promise((r) => setTimeout(r, 4500));

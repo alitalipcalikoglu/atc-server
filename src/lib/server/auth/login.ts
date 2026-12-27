@@ -1,3 +1,4 @@
+import { newPlace, SIGNED_IN, tellSignIn } from '#lib/server/auth/account-notices.js';
 import { and, eq } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
@@ -163,6 +164,7 @@ export function completeLogin(
 ): boolean {
 	dropCookie(ctx.cookies, LOGIN_COOKIE);
 	const before = readSessionCookie(ctx.cookies).token;
+	const elsewhere = newPlace(row, ctx.ip, database);
 	// in one transaction: recover.mjs changes the account from another process
 	const created = database.transaction(
 		(tx) => {
@@ -182,6 +184,7 @@ export function completeLogin(
 	if (!created) return false;
 	clearSessionCookie(ctx.cookies);
 	setSessionCookie(ctx.cookies, created.token, created.expiresAt);
-	audit(row.username, 'auth.login.ok', undefined, undefined, ctx.ip);
+	audit(row.username, SIGNED_IN, undefined, undefined, ctx.ip, database);
+	if (elsewhere) tellSignIn(row.username, ctx.ip, ctx.request.headers.get('user-agent'), database);
 	return true;
 }

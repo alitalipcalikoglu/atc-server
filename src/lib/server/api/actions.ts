@@ -1,4 +1,5 @@
 // Settings › API keys: make a key (its token is shown once) and revoke one. Audited without tokens.
+import { tellAccountChange } from '#lib/server/auth/account-notices.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -84,6 +85,7 @@ export async function apiKeyCreateAction(event: RequestEvent): Promise<Outcome> 
 				expiresAt,
 				createdBy
 			});
+			tellAccountChange('apiKey', signedIn(event).username, event.getClientAddress(), row.name);
 			return { token, name: row.name };
 		},
 		{ scopes, expiresAt, allowIps: lines.length }

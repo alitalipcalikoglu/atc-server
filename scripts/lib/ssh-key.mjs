@@ -51,6 +51,21 @@ export function ed25519KeyPair(comment = RELEASE_SIGNER) {
 	};
 }
 
+/** The public half (`ssh-ed25519 AAAA…`) that an OpenSSH private key file carries in the clear. */
+export function publicOf(privateKey) {
+	const body = Buffer.from(privateKey.replace(/-----[^\n]*-----|\s/g, ''), 'base64');
+	let at = Buffer.byteLength('openssh-key-v1\0');
+	const next = () => {
+		const size = body.readUInt32BE(at);
+		at += 4 + size;
+		return body.subarray(at - size, at);
+	};
+	for (let i = 0; i < 3; i++) next();
+	// how many keys: always one
+	at += 4;
+	return `ssh-ed25519 ${next().toString('base64')}`;
+}
+
 /** The allowed-signers line `ssh-keygen -Y verify` checks release signatures against. */
 export const allowedSigner = (publicKey) =>
 	`${RELEASE_SIGNER} namespaces="${RELEASE_SIGNER}" ${publicKey}`;

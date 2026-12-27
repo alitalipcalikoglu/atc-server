@@ -3,11 +3,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allowedSigner, ed25519KeyPair, ed25519Signer, RELEASE_SIGNER } from './lib/ssh-key.mjs';
+import {
+	allowedSigner,
+	ed25519KeyPair,
+	ed25519Signer,
+	publicOf,
+	RELEASE_SIGNER
+} from './lib/ssh-key.mjs';
 import { createHash } from 'node:crypto';
 import {
 	docSigners,
@@ -212,10 +227,10 @@ test('the release is checked with the keys of the release before it, and a rotat
 	assert.ok(check > yml.indexOf('- name: Sign') && check < yml.indexOf('- name: Publish'));
 	assert.match(yml.slice(check), /contents\/install\/release-signing\.pub\?ref=\$prev/);
 	const script = readFileSync(join(root, 'scripts/release-key.mjs'), 'utf8');
-	// asked before the secret of the retired key is overwritten
+	// asked before any secret changes
 	assert.ok(
 		script.indexOf('rotationProblem(now, publishedSigners())') <
-			script.indexOf('rotated(now, newKey(active.slot))')
+			script.indexOf('toGitHub(next.slot, privateKey)')
 	);
 });
 
@@ -241,4 +256,44 @@ test('the upgrade check installs the last release with the install.sh of that re
 	assert.match(ci, /git show "\$tag:install\.sh" > "\$RUNNER_TEMP\/install-previous\.sh"/);
 	assert.match(ci, /sudo bash "\$RUNNER_TEMP\/install-previous\.sh" --release "\$tag"/);
 	assert.doesNotMatch(ci, /sudo \.\/install\.sh --release/);
+});
+
+// regression: both private halves were secrets of GitHub, so whoever took the account over had the
+// key a rotation would have moved to
+test('the next key stays off GitHub: it is written to a file of the owner, and only the list changes', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-next-key-'));
+	try {
+		// a checkout of its own, and a gh that notes what it is asked
+		for (const f of ['install.sh', 'README.md', 'docs/KURULUM.md', 'install/release-signing.pub']) {
+			mkdirSync(dirname(join(dir, 'repo', f)), { recursive: true });
+			copyFileSync(join(root, f), join(dir, 'repo', f));
+		}
+		mkdirSync(join(dir, 'bin'));
+		writeFileSync(join(dir, 'bin/gh'), `#!/bin/sh\necho "$@" >> "${dir}/asked"\n`, { mode: 0o755 });
+		const run = (...args) =>
+			spawnSync(process.execPath, [join(root, 'scripts/release-key.mjs'), ...args], {
+				cwd: join(dir, 'repo'),
+				encoding: 'utf8',
+				env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` }
+			});
+		const list = () =>
+			parseSigners(readFileSync(join(dir, 'repo/install/release-signing.pub'), 'utf8'));
+		const before = list();
+		const file = join(dir, 'next.key');
+		const done = run('--replace-next', '--key-file', file);
+		assert.equal(done.status, 0, done.stderr);
+		const after = list();
+		assert.equal(after[0].line, before[0].line);
+		assert.notEqual(after[1].line, before[1].line);
+		assert.equal(allowedSigner(publicOf(readFileSync(file, 'utf8'))), after[1].line);
+		assert.equal(statSync(file).mode & 0o777, 0o600);
+		assert.ok(!existsSync(join(dir, 'asked')), 'GitHub was asked for something');
+		assert.doesNotMatch(done.stdout + done.stderr, /PRIVATE KEY/);
+		// never over a key that is there, never into the repository
+		assert.equal(run('--replace-next', '--key-file', file).status, 1);
+		assert.equal(run('--replace-next', '--key-file', join(root, 'next.key')).status, 1);
+		assert.ok(!existsSync(join(root, 'next.key')));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

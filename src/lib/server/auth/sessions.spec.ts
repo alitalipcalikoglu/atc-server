@@ -64,6 +64,18 @@ describe('sessions', () => {
 		expect(validateSession(tokens[5], db)).not.toBeNull();
 	});
 
+	// regression: the oldest sign-in went, although it was the browser in use
+	it('ends the session unused for the longest time, not the one signed in first', () => {
+		const t0 = Date.now();
+		const tokens: string[] = [];
+		for (let i = 0; i < 5; i++) tokens.push(createSession(userId, {}, db, t0 + i * 1000).token);
+		const later = t0 + 10 * 60_000;
+		expect(validateSession(tokens[0], db, later)?.touched).toBe(true);
+		const fresh = createSession(userId, {}, db, later).token;
+		const open = [...tokens, fresh].map((t) => validateSession(t, db, later) !== null);
+		expect(open).toEqual([true, false, true, true, true, true]);
+	});
+
 	it('drops the sessions past their end and leaves the others', () => {
 		const old = createSession(userId, {}, db, Date.now() - 2 * SESSION_TTL_MS);
 		const live = createSession(userId, {}, db);

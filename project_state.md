@@ -152,3 +152,4 @@
 | 137 | İstendiğinde çalışan arayüz turu (`npm run tour`): süreler ve API çağrıları | bitti (2026-12-27, 1.68.20) |
 | 138 | Yedeğin kapsamı ve sahibi: yedekte olmayanlar sekmesi, sunucu kimliği | bitti (2026-12-27, 1.69.0) |
 | 139 | Güncelleme süren işi bekler, geri yüklemeden önce yedek, provada gerçek yükleme | bitti (2026-12-27, 1.70.0) |
+| 140 | Güvenlik: derleme hesabı, arşivler, hesap bildirimleri, oturum sınırı, yedek imza anahtarı | bitti (2026-12-27, 1.71.0) |

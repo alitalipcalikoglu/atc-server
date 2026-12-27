@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.71.0] - 2026-12-27
+
+### Güvenlik
+
+- **Güncelleme sırasında paketlerin kodu root olarak çalışıyordu.** Derleme artık `atc-build` adlı yetkisiz bir hesapla yapılır; bu hesap panelin anahtarlarını, veritabanını ve sitelerinizi okuyamaz. Paketlerin kurulum betikleri de kapatıldı, yalnız gereken ikisi çalışır. Bu sürüme geçişten itibaren geçerlidir. Güncelleyin.
+- **Arşiv yaparken araya konan bağlantı.** Bir uygulamanın klasöründe arşiv oluşturulurken aynı ada konan bir bağlantı, root'un yazdığı dosyayı başka bir yere götürebilirdi. Arşiv artık yalnız root'un girdiği bir klasörde hazırlanır ve tek adımda yerine konur. Güncelleyin.
+- **Yedek imza anahtarı artık GitHub'da durmuyor.** Sürümlerin yedek anahtarı yenilendi ve özel yarısı yayıncının kendi elinde saklanıyor. Sunucunuzun yeni anahtarı tanıması için bu sürüme geçmesi gerekir. Güncelleyin.
+
+### Eklenenler
+
+- **Hesap bildirimleri.** Hesabınıza daha önce hiç girilmemiş bir adresten girilince, parola değişince, iki adımlı doğrulama kapatılınca ve API anahtarı oluşturulunca bildirim gider.
+
+### Düzeltilenler
+
+- Açık oturum sınırı aşılınca en eski giriş değil, en uzun süredir kullanılmayan oturum kapanır.
+
 ## [1.70.0] - 2026-12-27
 
 ### Eklenenler

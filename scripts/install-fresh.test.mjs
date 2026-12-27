@@ -464,3 +464,31 @@ test('install.sh refuses an archive of another version than the one it asked for
 	// (the check against the installed one follows it)
 	assert.match(install, /\[ "\$RELEASE" = latest \] \|\| WANTED=\$RELEASE/);
 });
+
+// regression: the scripts of every package ran as root during an update
+test('the build runs under an account of its own, and only named packages run a script', () => {
+	const build = fn('build_release');
+	assert.match(
+		build,
+		/setpriv --reuid="\$BUILD_USER" --regid="\$BUILD_USER" --clear-groups --no-new-privs/
+	);
+	assert.match(build, /-u ATC_GITHUB_TOKEN -u GITHUB_TOKEN/);
+	assert.match(build, /npm ci --ignore-scripts/);
+	const rebuilt = /npm rebuild ([a-z0-9@/ -]+?) --loglevel/.exec(build)[1].split(' ').sort();
+	const { packages } = JSON.parse(
+		readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../package-lock.json'), 'utf8')
+	);
+	// what a release keeps and Linux installs; a new one is added to install.sh after a look at it
+	const needed = Object.entries(packages)
+		.filter(([, p]) => p.hasInstallScript && !p.dev && !p.optional)
+		.map(([path]) => path.replace(/^node_modules\//, ''))
+		.sort();
+	assert.deepEqual(rebuilt, needed);
+	// nothing of that account is left running when the files become root's
+	assert.ok(
+		install.indexOf('pkill -KILL -u "$BUILD_USER"') < install.indexOf('chown -R root:root "$stage"')
+	);
+	assert.ok(
+		install.indexOf('build_release || built=$?') < install.indexOf('pkill -KILL -u "$BUILD_USER"')
+	);
+});

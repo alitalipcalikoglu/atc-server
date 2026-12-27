@@ -17,13 +17,15 @@ APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
 DATA_DIR=/var/lib/atc-server
 PANEL_USER=atc-panel
+# runs the build of a release and owns nothing afterwards
+BUILD_USER=atc-build
 # The release signing keys a first installation trusts: the same text as install/release-signing.pub
 # (an OpenSSH allowed-signers file; scripts/release-key.mjs writes both, a test keeps them equal).
 RELEASE_SIGNERS="$(cat <<'SIGNERS'
 # active: RELEASE_SIGNING_KEY
 atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII8WX5bpylTJV5YnRm5V1PtXW85qERRM8aPgcVo+MnDc
 # next: RELEASE_SIGNING_KEY_NEXT
-atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFRMf6n/DO35O9g5BHnjVBNLeix+mdh48gxzFyZIDpT7
+atc-server-release namespaces="atc-server-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvglg1IR57AMhWdAN2aRKPktewCeXMrVEarE8LNRwQs
 SIGNERS
 )"
 REPO="${ATC_REPO:-alitalipcalikoglu/atc-server}"
@@ -160,6 +162,7 @@ fi
 log "Kullanıcı ve dizinler"
 getent group "$PANEL_USER" >/dev/null || groupadd --system "$PANEL_USER"
 id "$PANEL_USER" >/dev/null 2>&1 || useradd --system --gid "$PANEL_USER" --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$PANEL_USER"
+id "$BUILD_USER" >/dev/null 2>&1 || useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$BUILD_USER"
 install -d -m 0755 "$APP_DIR" "$APP_DIR/releases" "$APP_DIR/runtime" "$APP_DIR/bin"
 # passed through by everyone, listed by the panel only: a scheduled task runs as the user of its app
 # and opens its script under tasks/, which 0750 refused to every user but root. Each file in here
@@ -390,15 +393,29 @@ build_release() {
 	elif [ -n "$BUILD_CAP_MB" ] && "${capped[@]}" true >/dev/null 2>&1; then quiet=("${capped[@]}")
 	elif "${scope[@]}" true >/dev/null 2>&1; then quiet=("${scope[@]}"); fi
 	if command -v choom >/dev/null 2>&1; then quiet+=(choom -n 500 --); fi
+	# The packages and the build run code of hundreds of authors: under an account of its own, which
+	# reads no key, no database and no site of this server, and without the token of a private
+	# repository. The group is written down by root: who writes it says what `build_off` ends.
+	local as=() home
+	if [ "$(id -u)" = 0 ]; then
+		home="$APP_DIR/.build-home"
+		install -d -m 0700 -o "$BUILD_USER" -g "$BUILD_USER" "$home"
+		chown -R "$BUILD_USER:$BUILD_USER" "$stage"
+		as=(setpriv --reuid="$BUILD_USER" --regid="$BUILD_USER" --clear-groups --no-new-privs --
+			env -u ATC_GITHUB_TOKEN -u GITHUB_TOKEN HOME="$home" USER="$BUILD_USER" LOGNAME="$BUILD_USER")
+	fi
+	# Only the packages with a part in C run a script of theirs when they are installed.
 	cd "$stage" && "${quiet[@]}" nice -n 10 timeout -k 30 "$BUILD_SECONDS" \
 		env NODE_OPTIONS="--max-old-space-size=$BUILD_HEAP_MB" BUILD_GROUP="$BUILD_GROUP" bash -c \
-		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error'
+		'read -r _ _ _ _ group _ < /proc/self/stat; echo "$group" > "$BUILD_GROUP"; "$@"' build "${as[@]}" bash -c \
+		'npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && npm rebuild argon2 node-pty --loglevel=error && npm run build --silent && npm prune --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error'
 }
 log "Derleme ($version)"
 build_swap "$APP_DIR/.build-swap"
 kills="$(oom_kills)"
 built=0
-BUILD_GROUP="$stage/.build-group"
+BUILD_GROUP="$(mktemp "$APP_DIR/.build-group.XXXXXX")"
+SCRATCH+=("$BUILD_GROUP")
 if [ "$watch_disks" = 1 ]; then
 	DISK_FULL=""
 	disk_watched "" "$DISKS" build_release || built=$?
@@ -419,6 +436,8 @@ fi
 [ "$built" = 0 ] || die "derleme başarısız; etkin sürüm değişmedi."
 # the Node this release was built with: it is started with it, and goes back to it
 printf '%s\n' "$NODE_DIR" > "$stage/.node-dir"
+# nothing of the build may still write there when it becomes root's
+for _ in $(seq 1 20); do pkill -KILL -u "$BUILD_USER" 2>/dev/null || break; sleep 0.25; done
 chown -R root:root "$stage"
 chmod -R a+rX "$stage"
 

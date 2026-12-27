@@ -21,10 +21,10 @@ Parolayı unuttuysanız sunucuda root yetkisiyle sıfırlanır: [Kurulum, Panele
 
 ### Oturumlar
 
-**Ayarlar › Giriş güvenliği** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır.
+**Ayarlar › Giriş güvenliği** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır. Hesaba daha önce hiç girilmemiş bir adresten girilince, parola değişince, iki adımlı doğrulama kapatılınca ve API anahtarı oluşturulunca [bildirim](bildirimler.md#kurallar) gider.
 
 - **Oturum süresi**: panel bu süre boyunca hiç kullanılmazsa yeniden giriş istenir. Seçenekler 1, 7, 30, 120 gün ya da süresiz; varsayılan 30 gün. Seçim açık oturumlara da uygulanır.
-- **Açık oturum sınırı**: kullanıcı başına 1 ile 50 arası, varsayılan 5. Sınır aşılınca en eski oturum kapanır. Sınırı düşürmek açık oturumları hemen kapatmaz; sonraki girişte uygulanır.
+- **Açık oturum sınırı**: kullanıcı başına 1 ile 50 arası, varsayılan 5. Sınır aşılınca en uzun süredir kullanılmayan oturum kapanır; yeni giriş her zaman açık kalır. Sınırı düşürmek açık oturumları hemen kapatmaz; sonraki girişte uygulanır.
 
 Yanlış parola denemelerinde ne olduğu: [Panelin güvenliği, Kilitler](panel-guvenligi.md#kilitler).
 

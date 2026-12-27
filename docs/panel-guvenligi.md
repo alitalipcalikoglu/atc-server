@@ -23,6 +23,10 @@ Ajan her isteğin biçimini denetler, bazı işlemleri de hiç yapmaz (sistemin 
 - **Korumaz:** `atc-panel` hesabında kod çalıştırabilen biri ajana da istek gönderebilir. Yani panelin ele geçirilmesi sunucunun ele geçirilmesidir. Panel oturumunun ya da parolasının çalınması için de aynısı geçerlidir.
 - `/etc/atc-server/` klasörünü ve panelin veritabanını birlikte okuyabilen biri, panelde saklanan bütün gizli değerleri çözebilir. Yedek arşivleri ikisini de içerir; yedek deposunun parolasını buna göre saklayın.
 
+### Sürümün derlenmesi
+
+Kurulum ve güncelleme paneli sunucuda derler. Derleme ve paketlerin kurulumu, hiçbir dosyanın sahibi olmayan `atc-build` hesabıyla yapılır: panelin anahtarlarını, veritabanını ve sitelerinizi okuyamaz. Paketlerden yalnız C ile yazılmış parçası olan ikisi (`argon2`, `node-pty`) kurulurken kendi betiğini çalıştırabilir.
+
 ### API anahtarları
 
 API anahtarı panelin oturumu değildir: terminale, dosyalara ve güvenlik ayarlarına ulaşamaz, yalnız verdiğiniz bölümlerde ve [listede yazan işlemleri](api.md#i̇zinler) yapar. Sunucuyu bir betiğe açmanız gerekiyorsa panel parolası yerine dar izinli bir anahtar kullanın.

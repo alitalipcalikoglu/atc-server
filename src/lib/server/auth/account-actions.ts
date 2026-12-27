@@ -12,6 +12,7 @@ import {
 	renameUser,
 	type PasswordChange
 } from '#lib/server/auth/account.js';
+import { tellAccountChange } from '#lib/server/auth/account-notices.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
 import { revokeOtherSessions, revokeSession, setSessionDays } from '#lib/server/auth/sessions.js';
@@ -100,6 +101,7 @@ export const accountActions = {
 			return { kind: 'password' as const, fieldErrors: passwordErrors(done) };
 		}
 		log('account.password.update');
+		tellAccountChange('password', row.username, event.getClientAddress());
 		return { kind: 'password' as const, saved: true as const };
 	},
 
@@ -148,6 +150,7 @@ export const accountActions = {
 		const { id, username } = signedIn(event);
 		disableTotp(id);
 		audit(username, 'account.totp.disable', undefined, undefined, event.getClientAddress());
+		tellAccountChange('twoStepOff', username, event.getClientAddress());
 		return { kind: 'totp' as const, disabled: true as const, ok: true as const };
 	},
 

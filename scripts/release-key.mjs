@@ -1,22 +1,29 @@
-// The release signing keys (scripts/lib/release-keys.mjs). A private half goes straight from memory
-// to a secret of the repository's `release` environment, which only version tags may use (through
-// gh's standard input, never a file, an argument or the output); a repository secret of the same
-// name, left from before, is deleted; the public halves are written to install/release-signing.pub, which every
-// release carries, into install.sh, which a first installation checks with, and into README.md and
-// docs/KURULUM.md, which an administrator checks install.sh itself with.
-//   GH_TOKEN=… node scripts/release-key.mjs --init       the first active and next keys
-//   GH_TOKEN=… node scripts/release-key.mjs --add-next   a next key beside the active one
-//   GH_TOKEN=… node scripts/release-key.mjs --rotate     next becomes active, a new next key
-// After --add-next or --rotate the change is released like any other: installations take the new
-// list with that release (signed still by a key they trust). Steps: docs/surum-imzasi.md.
+// The release signing keys (scripts/lib/release-keys.mjs). The active key's private half is a secret of
+// the repository's `release` environment, which only version tags may use. The next key's is not on
+// GitHub: whoever takes the account over would have both, and a rotation would lock nobody out. It
+// is a file of the owner's (`--key-file`, outside the repository, readable by them alone), kept
+// somewhere safe, and goes to GitHub through gh's standard input at the rotation that makes it the
+// active one. The public halves are written to install/release-signing.pub, which every release carries, into
+// install.sh, which a first installation checks with, and into README.md and docs/KURULUM.md, which
+// an administrator checks install.sh itself with.
+//   node scripts/release-key.mjs --init --key-file <new>          the first active and next keys
+//   node scripts/release-key.mjs --add-next --key-file <new>      a next key beside the active one
+//   node scripts/release-key.mjs --replace-next --key-file <new>  another next key for the present one
+//   node scripts/release-key.mjs --rotate --next-key <file> --key-file <new>
+//                                                next becomes active, a new next key
+// Then the change is released like any other: installations take the new list with that release
+// (signed still by a key they trust). Steps: docs/surum-imzasi.md.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { allowedSigner, ed25519KeyPair } from './lib/ssh-key.mjs';
+import { dirname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { allowedSigner, ed25519KeyPair, publicOf } from './lib/ssh-key.mjs';
 import {
 	embedDocSigners,
 	embedSigners,
 	formatSigners,
 	parseSigners,
+	replacedNext,
 	rotated,
 	rotationProblem,
 	SLOTS,
@@ -31,27 +38,40 @@ const repo = at >= 0 ? args[at + 1] : 'alitalipcalikoglu/atc-server';
 const envAt = args.indexOf('--env');
 /** The GitHub environment that holds the keys (RELEASE_ENVIRONMENT in release.yml). */
 const env = envAt >= 0 ? args[envAt + 1] : 'release';
-const mode = ['--init', '--add-next', '--rotate'].find((m) => args.includes(m));
-if (!mode) {
-	console.error(
-		'usage: release-key.mjs --init | --add-next | --rotate [--repo owner/name] [--env release]'
+const valueOf = (name) => {
+	const i = args.indexOf(name);
+	return i >= 0 ? args[i + 1] : undefined;
+};
+const stop = (why, code = 1) => {
+	console.error(why);
+	process.exit(code);
+};
+const mode = ['--init', '--add-next', '--replace-next', '--rotate'].find((m) => args.includes(m));
+const keyFile = valueOf('--key-file');
+if (!mode || !keyFile)
+	stop(
+		'usage: release-key.mjs --init | --add-next | --replace-next | --rotate --next-key <file>  --key-file <new file> [--repo owner/name] [--env release]',
+		2
 	);
-	process.exit(2);
-}
+const checkout = resolve(dirname(fileURLToPath(import.meta.url)), '..') + sep;
+if (resolve(keyFile).startsWith(checkout)) stop('--key-file: outside the repository, please');
+if (existsSync(keyFile)) stop(`${keyFile} exists; a key is never written over`);
 
-/** A new key; its private half set as the secret `slot`. Returns the allowed-signers line. */
-function newKey(slot) {
-	const { privateKey, publicKey } = ed25519KeyPair();
+/** Puts a private half on GitHub as the secret `slot`. */
+function toGitHub(slot, privateKey) {
 	const gh = spawnSync('gh', ['secret', 'set', slot, '--env', env, '--repo', repo], {
 		input: privateKey,
 		stdio: ['pipe', 'ignore', 'inherit']
 	});
-	if (gh.status !== 0) {
-		console.error(`gh secret set ${slot} --env ${env} failed; nothing written`);
-		process.exit(1);
-	}
+	if (gh.status !== 0) stop(`gh secret set ${slot} --env ${env} failed; the key list is unchanged`);
 	// the key this slot held before, if it was a repository secret: every workflow could read that
 	spawnSync('gh', ['secret', 'delete', slot, '--repo', repo], { stdio: 'ignore' });
+}
+
+/** A new next key: its private half goes to `--key-file`. Returns the allowed-signers line. */
+function newNext() {
+	const { privateKey, publicKey } = ed25519KeyPair();
+	writeFileSync(keyFile, privateKey, { mode: 0o600, flag: 'wx' });
 	return allowedSigner(publicKey);
 }
 
@@ -78,32 +98,36 @@ function publishedSigners() {
 }
 
 let entries;
+/** A secret of GitHub that is not needed any more once the new list is released. */
+let spare = null;
 if (mode === '--init') {
-	if (existsSync(PUB)) {
-		console.error(`${PUB} exists; use --add-next or --rotate`);
-		process.exit(1);
-	}
-	entries = [{ role: 'active', slot: SLOTS[0], line: newKey(SLOTS[0]) }];
-	entries = withNext(entries, newKey(SLOTS[1]));
+	if (existsSync(PUB)) stop(`${PUB} exists; use --add-next or --rotate`);
+	const { privateKey, publicKey } = ed25519KeyPair();
+	toGitHub(SLOTS[0], privateKey);
+	entries = [{ role: 'active', slot: SLOTS[0], line: allowedSigner(publicKey) }];
+	entries = withNext(entries, newNext());
 } else {
 	const now = parseSigners(readFileSync(PUB, 'utf8'));
+	const next = now.find((e) => e.role === 'next');
 	if (mode === '--add-next') {
-		const slot = SLOTS.find((s) => !now.some((e) => e.slot === s));
-		if (!slot || now.some((e) => e.role === 'next')) {
-			console.error('there is a next key already; --rotate to use it');
-			process.exit(1);
-		}
-		entries = withNext(now, newKey(slot));
+		if (next) stop('there is a next key already; --rotate to use it, --replace-next for another');
+		entries = withNext(now, newNext());
+	} else if (mode === '--replace-next') {
+		if (!next) stop('there is no next key; --add-next');
+		entries = replacedNext(now, newNext());
+		spare = next.slot;
 	} else {
-		const active = now.find((e) => e.role === 'active');
-		// before any secret is overwritten: the key list of the newest published release
+		// before any secret changes: the key list of the newest published release
 		const problem = rotationProblem(now, publishedSigners());
-		if (!active || problem) {
-			console.error(`${problem ?? 'no active key'}; nothing changed`);
-			process.exit(1);
-		}
-		// the retired key's secret is overwritten by the new next key
-		entries = rotated(now, newKey(active.slot));
+		if (problem) stop(`${problem}; nothing changed`);
+		const file = valueOf('--next-key');
+		if (!file) stop('--next-key: the file with the private half of the next key', 2);
+		const privateKey = readFileSync(file, 'utf8');
+		if (allowedSigner(publicOf(privateKey)) !== next.line)
+			stop(`${file} is not the next key of ${PUB}; nothing changed`);
+		toGitHub(next.slot, privateKey);
+		spare = now.find((e) => e.role === 'active').slot;
+		entries = rotated(now, newNext());
 	}
 }
 const text = formatSigners(entries);
@@ -114,3 +138,8 @@ for (const doc of DOCS) writeFileSync(doc, embedDocSigners(readFileSync(doc, 'ut
 console.log(
 	`${mode.slice(2)} done on ${repo}: active ${entries[0].slot}${entries[1] ? `, next ${entries[1].slot}` : ''}; ${PUB}, install.sh, ${DOCS.join(', ')} updated`
 );
+console.log(`the private half of the next key: ${keyFile} (keep it safe, and not on GitHub)`);
+if (spare)
+	console.log(
+		`once a release with this list is out: gh secret delete ${spare} --env ${env} --repo ${repo}`
+	);

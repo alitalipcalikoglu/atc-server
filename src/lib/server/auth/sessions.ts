@@ -110,7 +110,10 @@ export interface NewSession {
 	expiresAt: Date;
 }
 
-/** Create a session; the sixth session of a user deletes the oldest ones. */
+/**
+ * Create a session; one too many ends those not used for the longest time, never the new one. It went
+ * by the time of the sign-in: the browser used every day was signed out for one forgotten last week.
+ */
 export function createSession(
 	userId: number,
 	meta: { ip?: string; otherIp?: string; userAgent?: string },
@@ -136,10 +139,10 @@ export function createSession(
 		const all = tx
 			.select({ id: session.id })
 			.from(session)
-			.where(eq(session.userId, userId))
-			.orderBy(asc(session.createdAt), asc(session.id))
+			.where(and(eq(session.userId, userId), ne(session.id, hashToken(token))))
+			.orderBy(asc(session.lastSeenAt), asc(session.createdAt), asc(session.id))
 			.all();
-		for (const old of all.slice(0, Math.max(0, all.length - most))) {
+		for (const old of all.slice(0, Math.max(0, all.length + 1 - most))) {
 			tx.delete(session).where(eq(session.id, old.id)).run();
 		}
 	});

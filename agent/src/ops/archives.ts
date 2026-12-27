@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import {
+	link,
 	lstat,
 	mkdir,
 	open,
@@ -9,9 +10,7 @@ import {
 	readFile,
 	rename,
 	rm,
-	stat,
 	unlink,
-	utimes,
 	writeFile,
 	type FileHandle
 } from 'node:fs/promises';
@@ -302,6 +301,37 @@ async function holdArchive(archive: string): Promise<FileHandle> {
 	throw new AgentError('bad_request', `${archive}: not a file`);
 }
 
+/** Work in a new folder inside the held `into` that only root enters; nothing of it stays. */
+async function inRoom<T>(
+	into: FileHandle,
+	dest: string,
+	work: (room: FileHandle, staging: string) => Promise<T>
+): Promise<T> {
+	const staging = `.atc-extract-${randomBytes(6).toString('hex')}`;
+	let closed: FileHandle | null = null;
+	let room: FileHandle | null = null;
+	opening.add(staging);
+	try {
+		await mkdir(extractNotes(), { recursive: true, mode: 0o700 });
+		await writeFile(join(extractNotes(), staging), dest, { mode: 0o600 });
+		// two folders: an archive may give the one it is opened in any mode, the one around it
+		// stays root's alone
+		closed = await makeDirIn(into, staging);
+		room = await makeDirIn(closed, 'x');
+		return await work(room, staging);
+	} finally {
+		await room?.close();
+		await closed?.close();
+		const removed = await removeIn(into, staging).then(
+			() => true,
+			() => false
+		);
+		// what could not be removed now is tried again later
+		if (removed) await rm(join(extractNotes(), staging), { force: true }).catch(() => undefined);
+		opening.delete(staging);
+	}
+}
+
 async function extractHeld(
 	kind: ArchiveKind,
 	archive: string,
@@ -323,71 +353,60 @@ async function extractHeld(
 	const into = await pinDir(dest).catch((e: unknown) => {
 		throw fsError(e, dest);
 	});
-	const staging = `.atc-extract-${randomBytes(6).toString('hex')}`;
-	let closed: FileHandle | null = null;
-	let room: FileHandle | null = null;
-	opening.add(staging);
 	try {
-		await mkdir(extractNotes(), { recursive: true, mode: 0o700 });
-		await writeFile(join(extractNotes(), staging), dest, { mode: 0o600 });
-		// two folders: the archive may give the one it is opened in any mode, the one around it
-		// stays root's alone
-		closed = await makeDirIn(into, staging);
-		room = await makeDirIn(closed, 'x');
-		ctx.emit('progress', { entries: 0, total: listing.entries });
-		const at = `/proc/${process.pid}/fd/${room.fd}`;
-		const args =
-			kind === 'zip'
-				? ['-o', '-q', '--', archive, '-d', at]
-				: [
-						'-xf',
-						archive,
-						'-C',
-						at,
-						// as root, tar gives each file the owner and the mode the archive names: somebody
-						// else's files, and programs that run as their owner (verified: 4755 came out)
-						'--no-same-owner',
-						'--no-same-permissions'
-					];
-		await exec(kind === 'zip' ? 'unzip' : 'tar', args, {
-			timeoutMs: UNLIMITED_MS,
-			worker: true,
-			signal: ctx.signal
+		await inRoom(into, dest, async (room) => {
+			ctx.emit('progress', { entries: 0, total: listing.entries });
+			const at = `/proc/${process.pid}/fd/${room.fd}`;
+			const args =
+				kind === 'zip'
+					? ['-o', '-q', '--', archive, '-d', at]
+					: [
+							'-xf',
+							archive,
+							'-C',
+							at,
+							// as root, tar gives each file the owner and the mode the archive names: somebody
+							// else's files, and programs that run as their owner (verified: 4755 came out)
+							'--no-same-owner',
+							'--no-same-permissions'
+						];
+			await exec(kind === 'zip' ? 'unzip' : 'tar', args, {
+				timeoutMs: UNLIMITED_MS,
+				worker: true,
+				signal: ctx.signal
+			});
+			// the single folder at the top is left out: its content is what goes into the destination
+			const from = top
+				? await folderIn(room, Buffer.from(top)).catch(() => {
+						throw new AgentError('forbidden', `${top}: not a folder in the archive`);
+					})
+				: room;
+			try {
+				const [clash, ...more] = await clashes(from, into);
+				if (clash)
+					throw new AgentError(
+						'conflict',
+						more.length ? `${clash} (and ${more.length} more)` : clash,
+						{ clashes: [clash, ...more] }
+					);
+				await placeInto(from, into, dest, ctx.signal);
+			} finally {
+				if (from !== room) await from.close();
+			}
 		});
-		// the single folder at the top is left out: its content is what goes into the destination
-		const from = top
-			? await folderIn(room, Buffer.from(top)).catch(() => {
-					throw new AgentError('forbidden', `${top}: not a folder in the archive`);
-				})
-			: room;
-		try {
-			const [clash, ...more] = await clashes(from, into);
-			if (clash)
-				throw new AgentError(
-					'conflict',
-					more.length ? `${clash} (and ${more.length} more)` : clash,
-					{ clashes: [clash, ...more] }
-				);
-			await placeInto(from, into, dest, ctx.signal);
-		} finally {
-			if (from !== room) await from.close();
-		}
 	} finally {
-		await room?.close();
-		await closed?.close();
-		const removed = await removeIn(into, staging).then(
-			() => true,
-			() => false
-		);
 		await into.close();
-		// what could not be removed now is tried again later
-		if (removed) await rm(join(extractNotes(), staging), { force: true }).catch(() => undefined);
-		opening.delete(staging);
 	}
 	ctx.emit('progress', { entries: listing.entries, total: listing.entries });
 	return { ok: true as const, entries: listing.entries, bytes: listing.bytes };
 }
 
+/**
+ * before: root wrote the archive under its name where it was to end up. In a folder somebody else
+ * writes to (an app's), a link put there after the look at the name took root's writing to its end.
+ * It is written in a folder only root enters and gets its name in one step, which takes no name
+ * that is there.
+ */
 defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 	if (await lstat(archive).catch(() => null))
 		throw new AgentError('conflict', `${archive}: already exists`);
@@ -397,16 +416,56 @@ defineOp('fs.compress', async ({ paths, archive, format }, ctx: OpContext) => {
 			throw new AgentError('bad_request', 'all paths must share one parent directory');
 		return basename(p);
 	});
-	const run = { cwd, timeoutMs: UNLIMITED_MS, worker: true, signal: ctx.signal } as const;
+	const pin = (dir: string) =>
+		pinDir(dir).catch((e: unknown) => {
+			throw fsError(e, dir);
+		});
+	const from = await pin(cwd);
 	try {
-		if (format === 'zip') await exec('zip', ['-r', '-q', '-y', '--', archive, ...rel], run);
-		else await exec('tar', ['-czf', archive, '-C', cwd, '--', ...rel], run);
-	} catch (e) {
-		// half an archive must not look like a finished one
-		await rm(archive, { force: true }).catch(() => undefined);
-		throw e;
+		const into = await pin(dirname(archive));
+		try {
+			return await inRoom(into, dirname(archive), async (room, staging) => {
+				const name = format === 'zip' ? 'a.zip' : 'a.tar.gz';
+				const out = `/proc/${process.pid}/fd/${room.fd}/${name}`;
+				const run = {
+					cwd: `/proc/${process.pid}/fd/${from.fd}`,
+					timeoutMs: UNLIMITED_MS,
+					worker: true,
+					signal: ctx.signal
+				} as const;
+				// the folder of the work itself stays out, should it lie in what is packed
+				if (format === 'zip')
+					await exec('zip', ['-r', '-q', '-y', out, '-x', `*${staging}*`, '--', ...rel], run);
+				else await exec('tar', ['-czf', out, `--exclude=${staging}`, '--', ...rel], run);
+				await placeNew(room, name, into, basename(archive), archive);
+				return { ok: true as const, size: (await lstat(held(into, basename(archive)))).size };
+			});
+		} finally {
+			await into.close();
+		}
+	} finally {
+		await from.close();
 	}
-	const st = await stat(archive);
-	await utimes(archive, new Date(), new Date());
-	return { ok: true as const, size: st.size };
 });
+
+/** Gives a file of a held folder its name in another one; whatever has that name stays. */
+async function placeNew(
+	from: { fd: number },
+	name: string,
+	into: { fd: number },
+	as: string,
+	path: string
+): Promise<void> {
+	try {
+		await link(held(from, name), held(into, as));
+	} catch (e) {
+		// a disk without hard links (FAT, some network disks): a rename, which follows no link either
+		if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'].includes(codeOf(e)))
+			throw fsError(e, path);
+		if (await lstat(held(into, as)).catch(() => null))
+			throw new AgentError('conflict', `${path}: already exists`);
+		await rename(held(from, name), held(into, as)).catch((err: unknown) => {
+			throw fsError(err, path);
+		});
+	}
+}

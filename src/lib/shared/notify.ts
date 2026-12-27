@@ -4,6 +4,8 @@ export type Severity = (typeof SEVERITIES)[number];
 export const severityRank: Record<Severity, number> = { info: 0, warning: 1, critical: 2 };
 
 export const EVENT_KINDS = [
+	'account.signin',
+	'account.changed',
 	'agent.down',
 	'agent.workers',
 	'app.folder',

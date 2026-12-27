@@ -17,7 +17,9 @@ Paketi GitHub Actions oluşturur ve imzalar (`.github/workflows/release.yml`). B
 4. Paketi oluşturur, SHA-256 özetini yazar ve etkin anahtarla imzalar.
 5. İmzayı depodaki açık anahtar listesiyle doğrular ve sürümü yayınlar.
 
-Özel anahtarlar yalnızca deponun `release` adlı GitHub ortamının (environment) gizli değerlerinde durur. Bu ortama yalnızca `v*` sürüm etiketleri girebilir; başka bir dalda çalışan bir iş akışı anahtarları okuyamaz. Anahtarlar hiçbir dosyaya ya da bilgisayara yazılmaz.
+Etkin anahtarın özel yarısı deponun `release` adlı GitHub ortamının (environment) gizli değerinde durur. Bu ortama yalnızca `v*` sürüm etiketleri girebilir; başka bir dalda çalışan bir iş akışı anahtarı okuyamaz.
+
+Yedek anahtarın özel yarısı GitHub'da **durmaz**. Yayıncının kendi sakladığı bir dosyadadır (çevrimdışı bir disk ya da parola kasası). Böylece GitHub hesabını ele geçiren biri, anahtar değişiminden sonra kullanılacak anahtarı da ele geçirmiş olmaz.
 
 ## Hatalı bir sürümü geri çekme
 
@@ -45,7 +47,7 @@ atc-server-release namespaces="atc-server-release" ssh-ed25519 …
 ```
 
 - **active:** sürümleri imzalayan anahtar. Yorum satırı, özel yarısını tutan gizli değerin adını verir.
-- **next:** yedek anahtar. Sunucular ona şimdiden güvenir ama henüz onunla imza atılmaz.
+- **next:** yedek anahtar. Sunucular ona şimdiden güvenir ama henüz onunla imza atılmaz. Yorum satırındaki ad, anahtar etkin olduğunda yazılacağı gizli değerin adıdır.
 
 Bir kurulum, kendi sürümünün listesindeki her anahtara güvenir. İlk kurulumda `install.sh` içindeki kopya kullanılır; bir test bu kopyanın dosyayla aynı kalmasını sağlar.
 
@@ -54,17 +56,19 @@ Bir kurulum, kendi sürümünün listesindeki her anahtara güvenir. İlk kurulu
 Etkin anahtar kaybolduysa, ele geçirildiyse ya da süresi dolduysa:
 
 ```
-GH_TOKEN=… node scripts/release-key.mjs --rotate
+node scripts/release-key.mjs --rotate --next-key <yedek anahtarın dosyası> --key-file <yeni yedeğin dosyası>
 ```
 
 Bu komut:
 
-- yedek anahtarı etkin yapar;
-- yeni bir yedek anahtar oluşturur ve özel yarısını `release` ortamında, emekliye ayrılan anahtarın gizli değerinin adıyla yazar; aynı adda bir depo gizli değeri kaldıysa siler;
-- emekliye ayrılan anahtarı listeden çıkarır;
-- `install/release-signing.pub` ile `install.sh`'i günceller.
+- verdiğiniz dosyanın listedeki yedek anahtar olduğunu denetler, özel yarısını `release` ortamına yazar ve onu etkin yapar;
+- yeni bir yedek anahtar oluşturup `--key-file` ile verdiğiniz yeni dosyaya yazar (yalnız sizin okuyabileceğiniz izinle, deponun dışına);
+- emekliye ayrılan anahtarı listeden çıkarır ve sürüm yayınlandıktan sonra gizli değerini silecek komutu yazar;
+- `install/release-signing.pub`, `install.sh`, `README.md` ve `docs/KURULUM.md` dosyalarını günceller.
 
-Komut, yayınlanmış son sürümün anahtar listesine bakar: etkin olacak yedek anahtar o listede yoksa hiçbir şeyi değiştirmeden durur. Yani bir değişim yayınlanmadan ikincisi yapılamaz; yapılsaydı hiçbir sunucunun tanımadığı bir anahtar etkin olur, tanıdıkları anahtarın özel yarısı da silinmiş olurdu. Sürüm yayınlanırken de imzalar bir önceki sürümün listesiyle ayrıca doğrulanır.
+Yedek anahtarın dosyası kaybolduysa ya da başkasının eline geçtiyse `--replace-next --key-file <yeni dosya>` etkin anahtara dokunmadan yeni bir yedek oluşturur.
+
+Komut, yayınlanmış son sürümün anahtar listesine bakar: etkin olacak yedek anahtar o listede yoksa hiçbir şeyi değiştirmeden durur. Yani bir değişim yayınlanmadan ikincisi yapılamaz; yapılsaydı hiçbir sunucunun tanımadığı bir anahtar etkin olurdu. Sürüm yayınlanırken de imzalar bir önceki sürümün listesiyle ayrıca doğrulanır.
 
 Değişiklik sıradan bir sürümle yayınlanır. Bu sürüm yeni etkin anahtarla, yani sunucuların zaten güvendiği eski yedek anahtarla imzalanır. Böylece:
 
@@ -96,7 +100,7 @@ Arada güvenilen bir anahtarla imzalanmış hiçbir sürüm yoksa (örneğin iki
 
 Bu özellik, onu getiren sürümden itibaren çalışır. Daha eski bir sunucu bu sürüme kadar her anahtar değişiminden sonraki ilk sürüme tek tek güncellenir.
 
-İlk kurulumda iki anahtarı birden oluşturmak için `--init`, yalnızca etkin anahtar varken yedek eklemek için `--add-next` kullanılır.
+İlk kurulumda iki anahtarı birden oluşturmak için `--init`, yalnızca etkin anahtar varken yedek eklemek için `--add-next` kullanılır; ikisi de `--key-file` ister.
 
 ## Yayından önce ve sonra çalışan testler
 

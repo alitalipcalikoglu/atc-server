@@ -65,6 +65,8 @@ export const eventKindLabels: Record<EventKind, () => string> = {
 	'restore.interrupted': m.notif_event_restore_interrupted,
 	'docker.swap': m.notif_event_docker_swap,
 	'backup.finished': m.notif_event_backup_finished,
+	'account.signin': m.notif_event_account_signin,
+	'account.changed': m.notif_event_account_changed,
 	'security.updates': m.notif_event_security_updates,
 	'update.available': m.notif_event_update_available,
 	'store.update': m.notif_event_store_update,

@@ -2,7 +2,8 @@
 // file with a comment above each key naming its role and the GitHub Actions secret that holds it:
 //   # active: RELEASE_SIGNING_KEY        <- signs the releases
 //   atc-server-release namespaces=… ssh-ed25519 …
-//   # next: RELEASE_SIGNING_KEY_NEXT     <- trusted already, takes over at a rotation
+//   # next: RELEASE_SIGNING_KEY_NEXT     <- trusted already, takes over at a rotation; its private
+//                                            half is not on GitHub until then
 //   atc-server-release namespaces=… ssh-ed25519 …
 // An installation trusts every key its release lists. A rotation makes the next key the active one
 // and a new key the next one, in the slot the retired key leaves: a server that updates signature by
@@ -46,6 +47,13 @@ export function withNext(entries, line) {
 	const slot = SLOTS.find((s) => !used.has(s));
 	if (!slot) throw new Error('no free secret slot');
 	return [...entries, { role: 'next', slot, line }];
+}
+
+/** Another next key in the place of the one that is there; the active key stays. */
+export function replacedNext(entries, line) {
+	const next = entries.find((e) => e.role === 'next');
+	if (!next) throw new Error('there is no next key; --add-next');
+	return entries.map((e) => (e === next ? { ...e, line } : e));
 }
 
 /** The next key becomes the active one; `line` (a new key) the next one, in the retired key's slot. */

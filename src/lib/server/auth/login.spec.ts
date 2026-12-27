@@ -17,6 +17,7 @@ import {
 	pendingLogin,
 	setPendingLogin
 } from './login.js';
+import { recentEvents } from '#lib/server/notify/events.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date().toISOString();
@@ -162,6 +163,26 @@ describe('a sign-in under way when the account changes', () => {
 		expect(pendingLogin(cookies, db)).toMatchObject({ row: { username: 'admin' }, next: '/apps' });
 		change();
 		expect(pendingLogin(cookies, db)).toBeNull();
+	});
+
+	// regression: a stranger who had the password signed in, and nobody heard of it
+	it('is announced from a place never signed in from, and only from there', () => {
+		const go = (ip: string) =>
+			expect(completeLogin(admin(), { cookies: jar(), request, ip }, db)).toBe(true);
+		const told = () => recentEvents(10, db).filter((e) => e.kind === 'account.signin').length;
+		go('198.51.100.1');
+		expect(told()).toBe(0);
+		go('198.51.100.1');
+		expect(told()).toBe(0);
+		go('2001:db8:1:2::1');
+		expect(told()).toBe(1);
+		// the rest of an IPv6 address changes by itself
+		go('2001:db8:1:2::99');
+		expect(told()).toBe(1);
+		// the place stays known after its sessions are gone
+		db.delete(session).run();
+		go('198.51.100.1');
+		expect(told()).toBe(1);
 	});
 
 	it('gets no session at the last step', () => {
