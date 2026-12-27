@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { parts } from './lint-parts.mjs';
+import { FOLDERS, GROUPS, parts } from './lint-parts.mjs';
 
 test('takes what ESLint lints, each file once, in parts of a size', () => {
 	const files = ['b.ts', 'a.svelte', 'README.md', 'x.json', 'b.ts', 'c.mjs', 'd.css'];
@@ -11,4 +12,15 @@ test('takes what ESLint lints, each file once, in parts of a size', () => {
 		parts(many).map((p) => p.length),
 		[60, 60, 5]
 	);
+});
+
+test('side by side every file is in one group: a folder of its own, or all but these', () => {
+	assert.deepEqual(GROUPS.slice(0, -1), [...FOLDERS.map((f) => [f])]);
+	const [all, ...rest] = GROUPS.at(-1);
+	assert.equal(all, '.');
+	assert.deepEqual(
+		rest.filter((a) => a !== '--ignore-pattern'),
+		FOLDERS.map((f) => `${f}/**`)
+	);
+	for (const folder of FOLDERS) assert.ok(existsSync(new URL(`../${folder}`, import.meta.url)));
 });

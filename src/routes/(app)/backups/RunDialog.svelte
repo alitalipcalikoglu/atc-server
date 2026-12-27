@@ -30,6 +30,7 @@
 		})
 	);
 	const dbCount = $derived(data.plan.includeDatabases ? data.databases.length : 0);
+	const stops = $derived(data.pause.chosen.filter((c) => !c.gone).length);
 </script>
 
 {#snippet targetFields()}
@@ -52,10 +53,13 @@
 	<FormDialog
 		bind:open
 		title={m.backup_run_confirm_title()}
-		description={m.backup_run_confirm_desc({
-			paths: data.selection.paths.join(', '),
-			databases: dbCount
-		})}
+		description={[
+			m.backup_run_confirm_desc({
+				paths: data.selection.paths.join(', '),
+				databases: dbCount
+			}),
+			stops ? m.backup_run_stops({ count: stops }) : m.backup_run_keeps()
+		].join(' ')}
 		action={act('run')}
 		submitLabel={m.backup_run_submit()}
 		onjob={(id: string) => onjob(id, m.backup_job_run())}

@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.23] - 2026-12-27
+
+### Düzeltilenler
+
+- **"Şimdi yedekle" penceresi** her zaman "Servisler çalışmaya devam eder" diyordu. Yedek sırasında durdurulacak öğe seçtiyseniz artık kaç öğenin kısa süre duracağını söyler.
+- **Silinen veritabanının** boş yedek klasörü sunucuda kalmıyor.
+
 ## [1.68.22] - 2026-12-27
 
 ### Değişenler

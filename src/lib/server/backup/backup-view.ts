@@ -122,12 +122,14 @@ export type RepoView = {
 	/** Size and snapshot count as restic measured them; null when that is unknown. */
 	stats: { size: number; snapshots: number; at: string; partial?: boolean } | null;
 };
-function pauseView(chosen: readonly string[]): BackupData['pause'] {
+function pauseView(chosen: readonly string[], tab: string): BackupData['pause'] {
+	// elsewhere only the window that starts a backup asks, for what will stop
+	if (tab !== 'plan' && !chosen.length) return { chosen: [], choices: 0, live: [] };
 	const choices = pauseChoices();
 	return {
 		chosen: pauseChosen(choices, chosen),
 		choices: choices.length,
-		live: liveCopied(chosen)
+		live: tab === 'plan' ? liveCopied(chosen) : []
 	};
 }
 
@@ -471,7 +473,7 @@ export async function loadBackups(
 		plan: planView(plan),
 		databases: listDatabaseNames(),
 		stacks: tab === 'plan' ? stackNames() : [],
-		pause: tab === 'plan' ? pauseView(plan.pause) : { chosen: [], choices: 0, live: [] },
+		pause: pauseView(plan.pause, tab),
 		downtime: (tab === 'plan' && getSetting('backup_downtime')) || null,
 		selection: filesSelection(plan, repos),
 		nextRuns: upcoming(plan.cron, tab === 'plan' ? 2 : 1),

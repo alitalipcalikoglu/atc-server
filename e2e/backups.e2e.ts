@@ -371,6 +371,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(confirm).toContainText('/etc/atc-server');
 		await expect(confirm).toContainText('/srv/extra');
 		await expect(confirm).toContainText('1 veritabanının yedeği');
+		await expect(confirm).toContainText('Servisler çalışmaya devam eder.');
 		await confirm.getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
 		// files, the database, the container and the list of the three
 		await expect(job).toContainText('retention: kept 4, removed 0');
@@ -842,7 +843,12 @@ ownTest(
 			await expect(card.getByTestId('pause-row')).toHaveCount(3);
 			await expect(card.getByTestId('pause-summary')).toContainText('3 yığın');
 
-			await page.reload();
+			// regression: the window that starts a backup said that every service keeps running
+			await page.goto('/backups');
+			await page.getByRole('button', { name: 'Şimdi yedekle…' }).click();
+			await expect(page.getByRole('dialog')).toContainText('listesindeki 3 öğe kısa süre durur');
+
+			await page.goto('/backups?tab=plan');
 			const row = card.locator('[data-testid=pause-row][data-target="stack:e2e-pause-141"]');
 			await expect(row).toBeVisible();
 			await row.getByRole('button', { name: 'e2e-pause-141 listeden çıkar' }).click();

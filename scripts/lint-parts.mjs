@@ -4,10 +4,11 @@
 //
 //   node scripts/lint-parts.mjs               files changed since the last release, uncommitted ones too
 //   node scripts/lint-parts.mjs --base <ref>  files changed since <ref>
-//   node scripts/lint-parts.mjs --all         every file, part by part (slow: CI lints the whole at once)
+//   node scripts/lint-parts.mjs --all         every file, part by part (slow)
+//   node scripts/lint-parts.mjs --whole       every file, three groups side by side (`npm run lint`, CI)
 //
 // Each part is its own ESLint process, so the memory of one is given back before the next starts.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 
 /** Files of one process: about 2 GB at its peak with the type information of the project. */
@@ -20,6 +21,37 @@ export function parts(files, size = PART) {
 	return Array.from({ length: Math.ceil(linted.length / size) }, (_, i) =>
 		linted.slice(i * size, (i + 1) * size)
 	);
+}
+
+/** What `--whole` runs side by side: two folders of about the same work, and all that is in neither. */
+export const FOLDERS = ['src/routes', 'src/lib'];
+export const GROUPS = [
+	...FOLDERS.map((folder) => [folder]),
+	['.', ...FOLDERS.flatMap((folder) => ['--ignore-pattern', `${folder}/**`])]
+];
+
+const eslint = (...args) => [
+	'--max-old-space-size=3072',
+	'node_modules/eslint/bin/eslint.js',
+	...args
+];
+
+async function whole() {
+	const codes = await Promise.all(
+		GROUPS.map(
+			(group) =>
+				new Promise((done) =>
+					spawn(process.execPath, eslint(...group), { stdio: 'inherit' })
+						.on('error', () => done(1))
+						.on('close', (code, signal) => {
+							// ended from outside, for want of memory most likely: it says nothing itself
+							if (signal) console.error(`lint of ${group[0]}: ended by ${signal}`);
+							done(code ?? 1);
+						})
+				)
+		)
+	);
+	return codes.every((code) => code === 0);
 }
 
 const git = (...args) =>
@@ -35,6 +67,7 @@ function changedSince(base) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
+	if (process.argv.includes('--whole')) process.exit((await whole()) ? 0 : 1);
 	const args = process.argv.slice(2);
 	const at = args.indexOf('--base');
 	let base = at >= 0 ? args[at + 1] : null;
@@ -48,16 +81,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 	const todo = parts(args.includes('--all') ? git('ls-files') : changedSince(base));
 	let failed = 0;
 	for (const [i, files] of todo.entries()) {
-		const r = spawnSync(
-			process.execPath,
-			[
-				'--max-old-space-size=3072',
-				'node_modules/eslint/bin/eslint.js',
-				'--no-warn-ignored',
-				...files
-			],
-			{ stdio: 'inherit' }
-		);
+		const r = spawnSync(process.execPath, eslint('--no-warn-ignored', ...files), {
+			stdio: 'inherit'
+		});
 		if (r.status !== 0) failed++;
 		console.log(`lint part ${i + 1}/${todo.length}: ${r.status === 0 ? 'ok' : 'FAILED'}`);
 	}

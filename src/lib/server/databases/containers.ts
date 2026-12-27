@@ -4,7 +4,8 @@ import { dataPathOf, ENGINES, pgMajorOf } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { deleteDump, dumpDatabase, listDumps } from '#lib/server/databases/dumps.js';
+import { removeGone } from '#lib/server/host/remove-files.js';
+import { deleteDump, dumpDatabase, DUMPS_DIR, listDumps } from '#lib/server/databases/dumps.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { databaseJob, provisionJobKind, updateJobKind } from '#lib/server/databases/holds.js';
 import {
@@ -503,6 +504,9 @@ export async function destroyDatabase(
 		.catch(failed);
 	if (opts.removeVolume)
 		await a.call('docker.volume.remove', { name: row.volume }, { timeoutMs: 60_000 }).catch(failed);
-	if (opts.dumps) for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
+	if (opts.dumps) {
+		for (const dump of listDumps(row.id, 10_000, db)) await deleteDump(dump, db, a);
+		await removeGone(a, `${DUMPS_DIR()}/${row.id}`, { recursive: true });
+	}
 	deleteDatabaseRow(row.id, db);
 }

@@ -3477,8 +3477,19 @@
 			],
 			"selectors": ["databasesPlural"],
 			"match": {
-				"databasesPlural=one": "These paths are backed up: {paths}. {databases} database is dumped as well. The retention rule is applied afterwards. Services keep running.",
-				"databasesPlural=*": "These paths are backed up: {paths}. {databases} databases are dumped as well. The retention rule is applied afterwards. Services keep running."
+				"databasesPlural=one": "These paths are backed up: {paths}. {databases} database is dumped as well. The retention rule is applied afterwards.",
+				"databasesPlural=*": "These paths are backed up: {paths}. {databases} databases are dumped as well. The retention rule is applied afterwards."
+			}
+		}
+	],
+	"backup_run_keeps": "Services keep running.",
+	"backup_run_stops": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} item on the list of what stops during a backup stops for a short time, the others keep running.",
+				"countPlural=*": "{count} items on the list of what stops during a backup stop for a short time, the others keep running."
 			}
 		}
 	],

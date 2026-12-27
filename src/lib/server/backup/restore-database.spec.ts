@@ -24,6 +24,7 @@ import {
 	syncDataVolumes,
 	withDataVolume
 } from '#lib/server/databases/containers.js';
+import { DUMPS_DIR } from '#lib/server/databases/dumps.js';
 import { loadsWhole } from '#lib/server/databases/load.js';
 import { restoreDatabase } from '#lib/server/databases/load.js';
 import type { DatabaseRow, DumpRow } from '#lib/server/databases/types.js';
@@ -57,7 +58,8 @@ const notFound = (name: string) => new AgentError('not_found', `no such containe
 const agent = {
 	call: (op: string, params: Record<string, unknown>) => {
 		const text = (v: unknown) => (typeof v === 'string' ? v : '');
-		const id = text(params.id) || text(params.name) || text(params.image);
+		const id =
+			text(params.id) || text(params.name) || text(params.image) || text([params.paths].flat()[0]);
 		calls.push(`${op} ${text(params.action)} ${id}`.replace(/ +/g, ' ').trim());
 		if (fail[op]) return Promise.reject(fail[op]);
 		const c = containers.get(id);
@@ -446,6 +448,8 @@ describe('a database that is deleted', () => {
 		fail = { 'docker.volume.remove': new AgentError('not_found', 'no such volume') };
 		await destroy();
 		expect(getDatabase(row.id, db)).toBeUndefined();
+		// regression: the folder of its backups stayed behind, empty
+		expect(did('fs.delete').at(-1)).toBe(`fs.delete ${DUMPS_DIR()}/${row.id}`);
 	});
 
 	it('is given up when the admin asks for that', async () => {

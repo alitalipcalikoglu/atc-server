@@ -68,7 +68,7 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 | `dev`, `preview` | Geliştirme sunucusu; derlenmiş panelin denemesi. |
 | `build`, `build:agent` | Paneli ve ajanı derler; yalnız ajanı derler. |
 | `check`, `check:watch` | Tür denetimi: panel ve ajan. |
-| `lint`, `lint:changed` | Biçim, ESLint ve aşağıdaki kurallar. ESLint 6 GB'a kadar bellek ister; küçük makinede `lint:changed` parça parça çalışır. |
+| `lint`, `lint:changed` | Biçim, ESLint ve aşağıdaki kurallar. `lint` ESLint'i üç kümede yan yana çalıştırır, 6 GB'a kadar bellek ister; küçük makinede `lint:changed` parça parça çalışır. |
 | `format` | Bütün dosyaları biçimler. |
 | `test:unit`, `test:coverage` | Birim testleri; hangi satırların sınandığıyla birlikte. |
 | `test:affected` | Yalnız değişikliğin etkilediği testler. |

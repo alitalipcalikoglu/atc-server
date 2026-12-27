@@ -20,8 +20,8 @@ export default defineConfig(
 	svelte.configs.prettier,
 	{
 		languageOptions: {
-			// the same extra extensions for every file: with another list for the Svelte files the types
-			// of the project were built anew at each change between the two, three minutes of five
+			// the same extensions for every file: another list for the Svelte files makes the parser
+			// open the project anew between the two
 			parserOptions: { projectService: true, extraFileExtensions: ['.svelte'] },
 			globals: { ...globals.browser, ...globals.node }
 		},
