@@ -12,8 +12,8 @@ import { mountPoints } from './mounts.ts';
 import { mountsWithin } from '../../src/lib/shared/node/disk-ask.ts';
 
 export const RUN_DIR = '/run/atc-server';
-/** `restic-`, `disk-` and `disk-old-` with the twelve hex digits they are made with: nothing else. */
-const LEFT_BEHIND = /^(?:restic|disk|disk-old)-[0-9a-f]{12}$/;
+/** `restic-`, `ssh-`, `disk-` and `disk-old-` with the twelve hex digits they are made with: nothing else. */
+const LEFT_BEHIND = /^(?:restic|ssh|disk|disk-old)-[0-9a-f]{12}$/;
 
 type SweepOptions = {
 	dir?: string;

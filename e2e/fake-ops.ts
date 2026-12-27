@@ -6,6 +6,7 @@ import { handleFs } from './fake-fs.ts';
 import { handleHost } from './fake-host.ts';
 import { runSteps } from './fake-jobs.ts';
 import { handleMail } from './fake-mail.ts';
+import { handleRemote } from './fake-remote.ts';
 
 type Say = (event: string, data: unknown) => void;
 
@@ -14,5 +15,6 @@ export function answerOp(op: string, p: Record<string, unknown>, say: Say): unkn
 	if (op === 'job.runSteps') return runSteps(p, say);
 	if (op.startsWith('fs.') && op !== 'fs.strayLinks') return handleFs(op, p, say);
 	if (op === 'disk.parts') return handleFs(op, p, say);
+	if (op.startsWith('remote.')) return handleRemote(op, p, say);
 	return handleHost(op, p, say) ?? handleApps(op, p, say) ?? handleMail(op, p);
 }

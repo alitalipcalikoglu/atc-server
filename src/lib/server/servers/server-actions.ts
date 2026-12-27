@@ -23,7 +23,8 @@ import {
 	type ServerRow
 } from './servers.js';
 
-const AREA = 'servers';
+type Said = Record<string, unknown> | void;
+export const AREA = 'servers';
 const token = z
 	.string()
 	.trim()
@@ -48,6 +49,16 @@ export function originOf(text: string): URL | null {
 	return new URL(url.origin);
 }
 
+/** Why the machine that answered is not taken into the list; null: it is a new one. */
+export function alreadyHere(answer: Answer, except?: string): string | null {
+	if (answer.figures.id === ownIdentity().id) return m.servers_error_self();
+	const same = knownMachine(answer.figures.id, except);
+	return same ? m.servers_error_known({ name: same.name }) : null;
+}
+
+export const nameTaken = (name: string, except?: string): boolean =>
+	listServers().some((s) => s.id !== except && s.name === name);
+
 export async function serverSaveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
 	const kind = 'save';
@@ -63,8 +74,7 @@ export async function serverSaveAction(event: RequestEvent): Promise<Outcome> {
 	if (data.id && !row) return invalid(kind, m.servers_error_gone());
 	if (!row && listServers().length >= SERVERS_MAX)
 		return invalid(kind, m.servers_error_max({ max: SERVERS_MAX }));
-	if (listServers().some((s) => s.id !== row?.id && s.name === data.name))
-		return bad('name', m.servers_error_name_taken());
+	if (nameTaken(data.name, row?.id)) return bad('name', m.servers_error_name_taken());
 	const url = originOf(data.url);
 	if (!url) return bad('url', m.servers_error_url());
 	if (url.protocol === 'http:' && !data.insecure) return bad('url', m.servers_error_http());
@@ -87,14 +97,10 @@ export async function serverSaveAction(event: RequestEvent): Promise<Outcome> {
 				refused.reason = bad(e.kind === 'refused' ? 'key' : 'url', renderText(e.reason));
 				throw e;
 			}
-			if (answer.figures.id === ownIdentity().id) {
-				refused.reason = bad('url', m.servers_error_self());
-				throw new Error('this server itself');
-			}
-			const same = knownMachine(answer.figures.id, row?.id);
-			if (same) {
-				refused.reason = bad('url', m.servers_error_known({ name: same.name }));
-				throw new Error(`the same server as ${same.name}`);
+			const twice = alreadyHere(answer, row?.id);
+			if (twice) {
+				refused.reason = bad('url', twice);
+				throw new Error(twice);
 			}
 			const saved = { name: data.name, url: url.origin, key };
 			if (row) changeServer(row, saved, answer);
@@ -106,16 +112,17 @@ export async function serverSaveAction(event: RequestEvent): Promise<Outcome> {
 	return refused.reason ?? { ...out, kind };
 }
 
-const withServer =
-	(kind: string, work: (row: ServerRow) => Promise<void> | void) =>
+/** An action on one server of the list. */
+export const withServer =
+	(kind: string, work: (row: ServerRow) => Promise<Said> | Said) =>
 	async (event: RequestEvent): Promise<Outcome> => {
 		requireSudo(event);
 		const { data } = await parseForm(event.request, z.object({ id: z.string().uuid() }).strict());
 		const row = data && getServer(data.id);
 		if (!row) return invalid(kind, m.servers_error_gone());
 		return guarded(event, AREA, kind, row.name, async () => {
-			await work(row);
-			return { name: row.name };
+			const said = await work(row);
+			return { name: row.name, ...said };
 		});
 	};
 

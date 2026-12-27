@@ -36,6 +36,7 @@ import './pm2.ts';
 import './quota.ts';
 import './rclone.ts';
 import './remote-disks.ts';
+import './remote-server.ts';
 import './restic.ts';
 import './restic-cache.ts';
 import './restic-install.ts';

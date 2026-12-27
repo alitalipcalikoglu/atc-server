@@ -229,6 +229,25 @@ export const netHost = z
 	.max(253)
 	.regex(/^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$/);
 export const tcpPort = z.number().int().min(1).max(65535);
+/** A public host key as `ssh-keyscan` writes it: its type and the key itself. */
+export const hostKey = z
+	.string()
+	.regex(/^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d{3}) [A-Za-z0-9+/=]{40,2000}$/);
+/** Used for the calls of one installation and never stored. */
+const login = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('password'), password: plain(512).min(1) }).strict(),
+	z
+		.object({
+			kind: z.literal('key'),
+			privateKey: z.string().min(1).max(20_000),
+			passphrase: plain(512).default('')
+		})
+		.strict()
+]);
+export const remoteLogin = z
+	.object({ host: netHost, port: tcpPort, user: unixName, login, hostKey })
+	.strict();
+export type RemoteLogin = z.infer<typeof remoteLogin>;
 /**
  * The most a disk mounted through rclone uploads, in MiB a second; 0 for no limit. Without one a
  * backup to the disk takes the whole line of the server.

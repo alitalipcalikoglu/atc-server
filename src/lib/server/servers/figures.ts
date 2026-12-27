@@ -5,6 +5,7 @@ import { and, desc, eq, ne } from 'drizzle-orm';
 import os from 'node:os';
 import { z } from 'zod';
 import pkg from '../../../../package.json' with { type: 'json' };
+import { isSetupDone } from '#lib/server/auth/users.js';
 import { ownIdentity } from '#lib/server/backup/backup-owner.js';
 import { getDb } from '#lib/server/db/index.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
@@ -28,7 +29,8 @@ export const figuresOut = z.object({
 	disk: size,
 	load: z.tuple([z.number(), z.number(), z.number()]).nullable(),
 	openAlerts: amount,
-	panelUpdate: z.string().max(40).nullable()
+	panelUpdate: z.string().max(40).nullable(),
+	needsSetup: z.boolean()
 }) satisfies z.ZodType<ServerFigures>;
 
 /** Open alerts that are told; the count says how many there are. */
@@ -59,7 +61,8 @@ export async function ownFigures(): Promise<ServerFigures> {
 		disk: { totalBytes: disk.total, usedBytes: disk.total - disk.free },
 		load: s?.loadavg ?? null,
 		openAlerts: openAlertCount(),
-		panelUpdate: updateAttention()?.version ?? null
+		panelUpdate: updateAttention()?.version ?? null,
+		needsSetup: !isSetupDone()
 	};
 }
 

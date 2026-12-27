@@ -14,6 +14,7 @@ import { networkOps } from './ops/network.ts';
 import { backupOps } from './ops/backup.ts';
 import { runtimeOps } from './ops/runtime.ts';
 import { mailOps } from './ops/mail.ts';
+import { remoteOps } from './ops/remote.ts';
 
 export * from './ops/schemas.ts';
 
@@ -29,7 +30,8 @@ export const ops = {
 	...networkOps,
 	...backupOps,
 	...runtimeOps,
-	...mailOps
+	...mailOps,
+	...remoteOps
 } as const;
 
 export type OpName = keyof typeof ops;

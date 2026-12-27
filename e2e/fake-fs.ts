@@ -23,7 +23,13 @@ type Node = {
 export class FsFail extends Error {
 	constructor(
 		public readonly code:
-			'not_found' | 'conflict' | 'bad_request' | 'unknown_op' | 'forbidden' | 'exec_failed',
+			| 'not_found'
+			| 'conflict'
+			| 'bad_request'
+			| 'unknown_op'
+			| 'forbidden'
+			| 'unavailable'
+			| 'exec_failed',
 		message: string
 	) {
 		super(message);

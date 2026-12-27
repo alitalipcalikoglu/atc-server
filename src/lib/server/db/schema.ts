@@ -922,9 +922,8 @@ export const apiKey = sqliteTable(
 		expiresAt: text('expires_at'),
 		lastUsedAt: text('last_used_at'),
 		lastUsedIp: text('last_used_ip'),
-		createdBy: integer('created_by')
-			.notNull()
-			.references(() => user.id, { onDelete: 'cascade' }),
+		/** Null: made by `atc pair` on the server itself, maybe before there is any account. */
+		createdBy: integer('created_by').references(() => user.id, { onDelete: 'cascade' }),
 		createdAt: text('created_at').notNull()
 	},
 	(t) => [uniqueIndex('api_key_hash_idx').on(t.tokenHash)]
@@ -1107,6 +1106,8 @@ export const remoteServer = sqliteTable('remote_server', {
 	url: text('url').notNull(),
 	/** An API key of that panel, encrypted. */
 	keySecret: text('key_secret').notNull(),
+	/** Opens the first account of a panel installed from here, encrypted; null once it has one. */
+	setupSecret: text('setup_secret'),
 	state: text('state', { enum: ['unknown', 'up', 'down', 'refused'] })
 		.notNull()
 		.default('unknown'),

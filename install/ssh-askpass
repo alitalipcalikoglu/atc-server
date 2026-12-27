@@ -1,0 +1,4 @@
+#!/bin/sh
+# What ssh starts for a password (SSH_ASKPASS, agent/src/ops/remote-server.ts): the secret is in a
+# file only root reads, so it is in no argument and in no environment.
+exec cat "$ATC_SSH_SECRET"

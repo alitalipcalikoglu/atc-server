@@ -5,7 +5,9 @@ import { expect, test } from './fixtures';
 // lists the biggest files, so the growth is easy to find. Raise a limit only on purpose.
 const KB = 1024;
 const BUDGETS: Record<string, { total: number; files: number }> = {
-	'/': { total: 250 * KB, files: 140 },
+	// 2026-12-27 (1.77.0): the page of the other servers brought its name, its icon and the name of
+	// its job into every page, a small file each: 143 files, the size stays where it was
+	'/': { total: 250 * KB, files: 150 },
 	'/apps': { total: 250 * KB, files: 130 },
 	'/notifications': { total: 240 * KB, files: 125 },
 	// 2026-12-20: the tools are windows; their old addresses load the home page with the window on it

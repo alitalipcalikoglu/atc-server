@@ -2,11 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
-## [1.76.0] - 2026-12-27
+## [1.77.0] - 2026-12-27
 
 ### Eklenenler
 
 - **Birden çok sunucu.** Yeni **Sunucular** sayfası, öteki sunucularınızın durumunu, kullanımını ve açık uyarılarını tek listede gösterir ve panellerini açar. Yanıt vermeyen sunucu için bildirim gelir. Her sunucu kendi paneliyle çalışmayı sürdürür; bu panel ötekileri yalnızca okuyabilen bir anahtarla izler.
+- **Yeni sunucuya paneli buradan kurma.** **Sunucu ekle…** penceresinde **Panel kurulu değil** seçeneğiyle adresi ve SSH girişini yazarsınız; panel sunucuya bağlanır, aynı sürümü kurar ve sunucuyu listeye ekler. Kurulumdan önce sunucunun parmak izini onaylarsınız. Parola ya da özel anahtar yalnızca o kurulumda kullanılır, saklanmaz.
+- `atc pair <ad>` komutu, başka bir panelin bu sunucuyu izlemesi için yalnızca okuyan bir anahtar oluşturur.
 - REST API: `GET /alerts` açık uyarıları verir (yeni `alerts` izni); `GET /server` yanıtına disk, çalışma süresi, çekirdek ve uyarı sayısı eklendi.
 
 ## [1.75.0] - 2026-12-27

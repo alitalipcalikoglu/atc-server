@@ -1,6 +1,7 @@
 <script lang="ts">
 	// This server and the others it watches: how each one is doing, and the way to its own panel.
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+	import KeyRoundIcon from '@lucide/svelte/icons/key-round';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
@@ -26,8 +27,10 @@
 	import { RowActions } from '#lib/row-actions.svelte.js';
 	import { share, type ServerState, type ServerView } from '#lib/servers.js';
 	import { toast } from '#lib/toast.js';
+	import ServerAdd from './ServerAdd.svelte';
 	import ServerDetails from './ServerDetails.svelte';
 	import ServerFields from './ServerFields.svelte';
+	import ServerSetup from './ServerSetup.svelte';
 
 	let { servers }: { servers: readonly ServerView[] } = $props();
 
@@ -36,6 +39,7 @@
 	let editing = $state<ServerView | null>(null);
 	let removing = $state<ServerView | null>(null);
 	let viewing = $state<ServerView | null>(null);
+	let opening = $state<ServerView | null>(null);
 
 	const stateLabels: Record<ServerState, () => string> = {
 		unknown: m.servers_state_unknown,
@@ -69,6 +73,7 @@
 		{:else}
 			<StatusBadge tone={tones[s.state]} text={stateLabels[s.state]()} />
 		{/if}
+		{#if s.firstAccount}<StatusBadge tone="warn" text={m.servers_state_new()} />{/if}
 		{#if now(s)?.openAlerts}
 			<StatusBadge tone="warn" text={m.servers_alerts({ count: now(s)?.openAlerts ?? 0 })} />
 		{/if}
@@ -137,6 +142,13 @@
 			{/if}
 			<RowMenu label={m.sites_row_menu({ name: s.name })}>
 				<RowMenuItem icon={InfoIcon} label={m.servers_details()} onselect={() => (viewing = s)} />
+				{#if s.firstAccount}
+					<RowMenuItem
+						icon={KeyRoundIcon}
+						label={m.servers_setup()}
+						onselect={() => (opening = s)}
+					/>
+				{/if}
 				{#if s.id}
 					<RowMenuItem
 						icon={RefreshCwIcon}
@@ -156,16 +168,7 @@
 	</RecordTable>
 </SectionCard>
 
-<FormDialog
-	bind:open={adding}
-	title={m.servers_add_title()}
-	description={m.servers_add_desc()}
-	action={act('save')}
-	submitLabel={m.servers_add_title()}
-	onsuccess={saved}
->
-	{#snippet children(errors: Record<string, string>)}<ServerFields {errors} />{/snippet}
-</FormDialog>
+<ServerAdd bind:open={adding} onsaved={saved} />
 
 <FormDialog
 	bind:open={() => editing !== null, (open) => !open && (editing = null)}
@@ -196,3 +199,4 @@
 />
 
 <ServerDetails bind:server={viewing} />
+<ServerSetup bind:server={opening} />

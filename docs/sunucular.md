@@ -4,12 +4,31 @@
 
 Her sunucunun kendi paneli vardır ve tek başına çalışır. Bu panel ötekilere yalnızca sorar; onlarda hiçbir şey değiştiremez. Biri kapanırsa öbürleri etkilenmez. Bir sunucuda iş yapmak için satırındaki bağlantı düğmesi o sunucunun panelini yeni sekmede açar; orada kendi hesabınızla girersiniz.
 
-## Sunucu eklemek
+## Yeni sunucuya kurmak
 
-Öteki sunucuda panel kurulu ve 1.76.0 ya da daha yeni olmalıdır.
+Boş bir sunucunuz varsa paneli oraya bu panel kurar. Sunucu, panelin desteklediği bir işletim sistemiyle çalışmalı ve bu sunucudan SSH ile erişilebilmelidir.
+
+1. **Sunucu ekle…** düğmesine basın ve **Panel kurulu değil** seçeneğini seçin.
+2. Ad, sunucu adresi, SSH portu ve kullanıcıyı yazın. Kullanıcı `root` olmalı ya da sudo'yu parola sormadan kullanabilmelidir. Girişi parolayla ya da özel anahtarla yaparsınız.
+3. **Panelin alan adı** isteğe bağlıdır. Yazarsanız alan adı şimdiden o sunucuya yönelmiş olmalıdır; panel `https` ile açılır. Yazmazsanız panel `http://<sunucu adresi>` üzerinden izlenir ve bunu ayrıca kabul etmeniz gerekir.
+4. **Devam et** düğmesine basın. Pencere, sunucunun gösterdiği anahtarın parmak izini yazar. Aynı parmak izini sunucu sağlayıcınızın konsolunda da görmelisiniz; pencere bunun komutunu verir. Farklıysa kurmayın: bağlandığınız sunucu sizin olmayabilir. Parola ya da özel anahtar, siz onaylamadan hiçbir yere gönderilmez.
+5. **Parmak izi doğru, kur** düğmesine basın. Kurulum birkaç dakika sürer ve günlüğü pencerede akar.
+
+Bitince sunucu listede **İlk hesap açılmadı** rozetiyle görünür. Satır menüsündeki **İlk hesabı aç…** kurulum anahtarını ve kurulum sayfasının bağlantısını verir. İlk hesap açılınca anahtarın buradaki kopyası silinir.
+
+- Parola, özel anahtar ve anahtarın parolası saklanmaz; günlüğe de yazılmaz.
+- Kurulan sürüm, bu panelin sürümüyle aynıdır. Sunucu, imzalı sürümü GitHub'dan kendisi indirir; bu yüzden internete çıkabilmelidir. Güncelleme ayarlarınızda özel bir depo yazıyorsa sunucu onu indiremez, çünkü GitHub erişim anahtarınız oraya gönderilmez.
+- Kurulum yarıda kalırsa aynı bilgilerle yeniden başlatın. Panel kurulmuşsa baştan kurulmaz, yalnızca listeye eklenir.
+- 80 ya da 443 portunu başka bir program kullanıyorsa kurulum hiçbir şeyi değiştirmeden durur ve nedenini yazar.
+
+## Kurulu bir sunucuyu eklemek
+
+Öteki sunucuda panel kurulu ve 1.77.0 ya da daha yeni olmalıdır.
 
 1. Öteki panelde **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine basın. **Sunucu** ve **Uyarılar** için **Okuma** verin, öbür bölümleri **Yok** bırakın. **İzinli adresler** alanına bu sunucunun adresini yazarsanız anahtar başka yerden kullanılamaz.
-2. Bu panelde **Sunucu ekle…** düğmesine basın; ad, panel adresi ve anahtarı girin.
+2. Bu panelde **Sunucu ekle…** düğmesine basın; **Panel kurulu** seçiliyken ad, panel adresi ve anahtarı girin.
+
+Anahtarı terminalden de oluşturabilirsiniz: öteki sunucuda `sudo atc pair <bu sunucunun adı>` adresi ve anahtarı yazar.
 
 Bağlantı kaydetmeden önce denenir. Yanıt gelmezse ya da anahtarın izni eksikse nedeni alanın altında yazar.
 

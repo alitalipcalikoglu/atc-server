@@ -488,3 +488,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 144 | MySQL ve MongoDB | Oluşturma, parola, ad değiştirme, sürüm değişimi, döküm ve yükleme gerçek kapsayıcıda geçer. |
 | 145 | Veritabanı arayüzü | Tablolar, kayıtlar, yapı, sorgu ve dosyaya aktarma altı motorda gerçek kapsayıcıda geçer. |
 | 146 | Birden çok sunucu | Öteki sunucu listede görünür ve biri kapanınca bildirilir; bu panel onda hiçbir şey değiştiremez. |
+| 147 | Yeni sunucuya SSH ile kurulum | Boş bir sunucu panelden kurulur ve listeye kendiliğinden girer; giriş bilgisi hiçbir yerde kalmaz. |

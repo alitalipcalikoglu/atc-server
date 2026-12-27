@@ -43,7 +43,8 @@ const figures = {
 	disk: { totalBytes: 100, usedBytes: 50 },
 	load: null,
 	openAlerts: 1,
-	panelUpdate: null
+	panelUpdate: null,
+	needsSetup: false
 };
 const answer: Answer = {
 	figures,

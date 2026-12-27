@@ -4,6 +4,7 @@ import {
 	serverRemoveAction,
 	serverSaveAction
 } from '#lib/server/servers/server-actions.js';
+import { serverInstallAction, serverSetupKeyAction } from '#lib/server/servers/install-actions.js';
 import { serverViews } from '#lib/server/servers/servers.js';
 import { REFRESH } from '#lib/refresh.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -17,5 +18,7 @@ export const load: PageServerLoad = async (event) => {
 export const actions: Actions = {
 	save: serverSaveAction,
 	remove: serverRemoveAction,
-	check: serverCheckAction
+	check: serverCheckAction,
+	install: serverInstallAction,
+	setupKey: serverSetupKeyAction
 };

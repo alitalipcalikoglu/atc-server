@@ -41,7 +41,8 @@ export function apiAuth(event: RequestEvent): Response | null {
 	if (busy > 0) return apiError(429, 'too_many_requests', { retryAfter: busy });
 	apiByKey.fail(auth.key.id);
 	event.locals.user = {
-		id: auth.key.createdBy,
+		// a key of `atc pair` belongs to nobody; it only reads
+		id: auth.key.createdBy ?? 0,
 		username: `API: ${auth.key.name}`,
 		totpEnabled: false
 	};

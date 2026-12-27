@@ -108,6 +108,8 @@ export function jobLabel(kind: string): string {
 			return m.jobkind_docker_stack({ name: rest });
 		case 'remotedisk.apply':
 			return m.jobkind_remotedisk({ name: rest });
+		case 'servers.install':
+			return m.jobkind_server_install({ host: rest });
 		case 'caddy.cert':
 			return m.jobkind_caddy_cert({ domain: rest });
 		case 'system.swap':

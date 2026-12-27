@@ -53,7 +53,7 @@ export function findUser(db, name) {
 }
 
 /** @type {(db: Db, action: string, target: string) => unknown} */
-const note = (db, action, target) =>
+export const note = (db, action, target) =>
 	db
 		.prepare('insert into audit_log (at, actor, action, target) values (?, ?, ?, ?)')
 		.run(new Date().toISOString(), 'root', action, target);

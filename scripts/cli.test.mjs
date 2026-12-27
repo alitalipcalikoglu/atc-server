@@ -59,6 +59,7 @@ test('each script stops on a mistyped option before it does anything', () => {
 			['recover.mjs', 'unlock', 'extra'],
 			['recover.mjs', 'pasword'],
 			['recover.mjs', 'unlock', '--force'],
+			['pair.mjs', 'two', 'words'],
 			['setup.mjs', '--yes', '--prot', '3901'],
 			['setup.mjs', '--ssl', '--no-ssl'],
 			['backup.mjs', '--keep', '3'],
@@ -102,7 +103,7 @@ test("atc runs the scripts of the release in use with the panel's own Node", () 
 		mkdirSync(join(dir, 'current/install'), { recursive: true });
 		writeFileSync(join(dir, 'runtime/node/bin/node'), '#!/bin/sh\necho "node $* in $(pwd)"\n');
 		chmodSync(join(dir, 'runtime/node/bin/node'), 0o755);
-		for (const s of ['doctor', 'logs', 'backup', 'restore', 'recover', 'setup'])
+		for (const s of ['doctor', 'logs', 'backup', 'restore', 'recover', 'pair', 'setup'])
 			writeFileSync(join(dir, `current/scripts/${s}.mjs`), '');
 		writeFileSync(join(dir, 'current/install/uninstall.sh'), 'echo "uninstall $*"\n');
 		const atc = (...args) =>

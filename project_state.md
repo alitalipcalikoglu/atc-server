@@ -158,4 +158,5 @@
 | 143 | Arayüz: ekleme düğmeleri, alan kenarları, pencerede ilk alan, izlenmeyen siteler, tablonun kayması | bitti (2026-12-27, 1.73.0) |
 | 144 | MySQL ve MongoDB | bitti (2026-12-27, 1.74.0) |
 | 145 | Veritabanı arayüzü | bitti (2026-12-27, 1.75.0) |
-| 146 | Birden çok sunucu | bitti (2026-12-27, 1.76.0) |
+| 146 | Birden çok sunucu | bitti (2026-12-27, 1.77.0) |
+| 147 | Yeni sunucuya SSH ile kurulum | bitti (2026-12-27, 1.77.0) |

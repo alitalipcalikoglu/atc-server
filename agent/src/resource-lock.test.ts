@@ -328,6 +328,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	process: 'kill',
 	quota: 'enable set status usage',
 	rclone: 'install',
+	remote: 'check hostKeys install pair',
 	remotedisk: 'apply reconnect remove status',
 	restic:
 		'backup cache check dump forget forget-snapshots init install open repair restore snapshot snapshot-list stats status unlock wipe',

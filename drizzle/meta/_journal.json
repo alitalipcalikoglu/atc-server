@@ -526,6 +526,13 @@
       "when": 1798397345637,
       "tag": "0074_remote_server",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1798398428618,
+      "tag": "0075_remote_setup",
+      "breakpoints": true
     }
   ]
 }

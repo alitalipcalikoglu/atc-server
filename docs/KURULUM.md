@@ -204,7 +204,7 @@ Kurulum, güncelleme ve `atc restore` aynı anda yalnızca bir tane çalışır.
 | `/var/backups/atc-restic` | Yedeklerin varsayılan deposu (restic); başka depolar **Yedekler › Depolar**'da görünür |
 | `/var/backups/atc-server` | Panelin kendi kopyaları: `atc backup` çıktıları ve geri yüklemeden önceki durum |
 | `/run/atc-server/agent.sock` | Panel ile ajan arasındaki soket |
-| `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `setup`, `update`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
+| `/usr/local/sbin/atc` | Komut satırı: `sudo atc doctor`, `logs`, `backup`, `restore`, `recover`, `pair`, `setup`, `update`, `uninstall`. Kurulu sürümün betiklerini panelin kendi Node'uyla çalıştırır; sunucuda ayrıca Node ya da npm gerekmez. `atc help` komutları listeler. |
 | `/var/lib/atc-server/.update` | Süren bir güncellemenin kaydı; güncelleme bitince silinir |
 
 ## 11. Sorun giderme

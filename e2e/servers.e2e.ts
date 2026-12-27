@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from '@playwright/test';
+import { FAKE_PAIR_TOKEN, FAKE_SETUP_TOKEN } from './fake-remote';
 import { ownTest, project } from './fixtures';
 
 // The panel of another server, as its REST API answers; `key` is what it accepts now.
-async function otherPanel(id: string) {
-	const state = { key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0 };
+async function otherPanel(id: string, needsSetup = false) {
+	const state = { key: 'atc_e2eOtherServerKey0123456789abcdefghijk', asked: 0, needsSetup };
 	const figures = {
 		id,
 		version: '9.9.9',
@@ -26,7 +27,11 @@ async function otherPanel(id: string) {
 	const server = createServer((req, res) => {
 		state.asked++;
 		const known = req.headers.authorization === `Bearer ${state.key}`;
-		const body = !known ? { error: 'x' } : req.url === '/api/v1/server' ? figures : alerts;
+		const body = !known
+			? { error: 'x' }
+			: req.url === '/api/v1/server'
+				? { ...figures, needsSetup: state.needsSetup }
+				: alerts;
 		res.writeHead(known ? 200 : 401, { 'content-type': 'application/json' });
 		res.end(JSON.stringify(body));
 	});
@@ -87,6 +92,85 @@ ownTest(
 			await menu('Şimdi sor');
 			await expect(row).toContainText('Anahtar geçersiz');
 
+			await menu('Listeden çıkar…');
+			await page
+				.getByRole('alertdialog')
+				.getByRole('button', { name: 'Listeden çıkar', exact: true })
+				.click();
+			await expect(row).toHaveCount(0);
+		} finally {
+			other.close();
+		}
+	}
+);
+
+ownTest(
+	'installs the panel on a new server: the fingerprint first, then the job, then its first account',
+	{ tag: '@phone' },
+	async ({ own }, info) => {
+		const { page } = own;
+		const name = `Yeni ${project(info)}`;
+		const other = await otherPanel(`e2e-new-${project(info)}`, true);
+		other.state.key = FAKE_PAIR_TOKEN;
+		try {
+			await page.goto('/servers');
+			await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
+			const dialog = page.getByRole('dialog');
+			await dialog.getByRole('radio', { name: 'Panel kurulu değil' }).click();
+			await dialog.getByLabel('Ad', { exact: true }).fill(name);
+			await dialog.getByLabel('Sunucu adresi').fill('asleep.test');
+			await dialog.getByLabel('SSH portu').fill(new URL(other.url).port);
+			await dialog.getByLabel('Parola', { exact: true }).fill('wrong');
+			const next = dialog.getByRole('button', { name: 'Devam et' });
+			await next.click();
+			await expect(dialog).toContainText('ya da şifresiz bağlantıyı kabul edin');
+			await dialog.getByLabel('Şifresiz bağlantıyı kabul et').click();
+			await next.click();
+			await expect(dialog).toContainText('Sunucuya SSH ile bağlanılamadı');
+			await dialog.getByLabel('Sunucu adresi').fill('new.test');
+			await next.click();
+			await expect(dialog.getByTestId('host-key')).toContainText('SHA256:e2eFingerprint');
+			// another address: what was confirmed no longer counts
+			await dialog.getByLabel('Sunucu adresi').fill('new2.test');
+			await expect(dialog.getByTestId('host-key')).toHaveCount(0);
+			await next.click();
+			const install = dialog.getByRole('button', { name: 'Parmak izi doğru, kur' });
+			await install.click();
+			const job = page.getByTestId('job-dialog');
+			await expect(job).toContainText('Sunucu girişi kabul etmedi');
+			await job.getByRole('button', { name: 'Kapat' }).last().click();
+
+			await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
+			await dialog.getByRole('radio', { name: 'Panel kurulu değil' }).click();
+			await dialog.getByLabel('Ad', { exact: true }).fill(name);
+			await dialog.getByLabel('Sunucu adresi').fill('new2.test');
+			await dialog.getByLabel('SSH portu').fill(new URL(other.url).port);
+			await dialog.getByLabel('Parola', { exact: true }).fill('right');
+			await dialog.getByLabel('Şifresiz bağlantıyı kabul et').click();
+			await next.click();
+			await install.click();
+			await expect(job).toContainText('==> Paketler');
+			await expect(job).not.toContainText(FAKE_SETUP_TOKEN);
+			const row = page.getByTestId('server-row').filter({ hasText: name });
+			await expect(row).toContainText('İlk hesap açılmadı');
+			await job.getByRole('button', { name: 'Kapat' }).last().click();
+
+			const menu = async (item: string) => {
+				await row.getByRole('button', { name: `${name} için işlemler` }).click();
+				await page.getByRole('menuitem', { name: item }).click();
+			};
+			await menu('İlk hesabı aç…');
+			await dialog.getByRole('button', { name: 'Kurulum anahtarını göster' }).click();
+			await expect(dialog).toContainText(FAKE_SETUP_TOKEN);
+			await expect(dialog.getByRole('link', { name: 'Kurulum sayfasını aç' })).toHaveAttribute(
+				'href',
+				`${other.url}/setup`
+			);
+			await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+
+			other.state.needsSetup = false;
+			await menu('Şimdi sor');
+			await expect(row).not.toContainText('İlk hesap açılmadı');
 			await menu('Listeden çıkar…');
 			await page
 				.getByRole('alertdialog')

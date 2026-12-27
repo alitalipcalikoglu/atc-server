@@ -1,0 +1,198 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RequestEvent } from '@sveltejs/kit';
+import { createRequire } from 'node:module';
+import type { Database } from 'better-sqlite3';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { testDb } from '#lib/server/db/db-testing.js';
+import { auditLog, job as jobTable } from '#lib/server/db/schema.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
+
+const state = vi.hoisted(() => ({
+	db: null as ReturnType<typeof createDb> | null,
+	call: vi.fn(),
+	ask: vi.fn()
+}));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/agent/client.js', () => ({ agent: { call: state.call } }));
+vi.mock('./ask.js', async (importActual) => ({
+	...(await importActual<Record<string, unknown>>()),
+	askServer: state.ask
+}));
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<Record<string, unknown>>()),
+	getDb: () => state.db
+}));
+import { addPairKey } from '../../../../scripts/lib/pair-core.mjs';
+import { authenticate } from '#lib/server/api/keys.js';
+import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
+import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
+import { ServerProblem } from './ask.js';
+import { answerWait } from './install.js';
+import { serverInstallAction, serverSetupKeyAction } from './install-actions.js';
+import { checkServer, listServers, serverViews } from './servers.js';
+
+const HOST_KEY = `ssh-ed25519 ${'A'.repeat(68)}`;
+const TOKEN = 'atc_abcdefghijklmnopqrstuvwxyz0123456789';
+const SETUP = 'cd'.repeat(32);
+const answer = (needsSetup: boolean) => ({
+	figures: {
+		id: 'feedfacefeedface',
+		version: '9.9.9',
+		hostname: 'web-2',
+		at: null,
+		uptimeSec: 60,
+		cores: 2,
+		cpuPct: 12,
+		memory: null,
+		disk: { totalBytes: 100, usedBytes: 50 },
+		load: null,
+		openAlerts: 0,
+		panelUpdate: null,
+		needsSetup
+	},
+	alerts: []
+});
+const event = (fields: Record<string, string>) => {
+	const body = new FormData();
+	for (const [k, v] of Object.entries(fields)) body.set(k, v);
+	return {
+		request: new Request('http://x/', { method: 'POST', body }),
+		locals: { user: { id: 1, username: 'admin' } },
+		getClientAddress: () => '203.0.113.5'
+	} as unknown as RequestEvent;
+};
+const typed = {
+	name: 'Web 2',
+	host: 'web2.example.com',
+	port: '22',
+	user: 'root',
+	login: 'password',
+	password: 'S3cret-typed',
+	domain: 'panel.example.com'
+};
+/** The server as the agent finds it. */
+const there = { root: 'self', installed: null as string | null };
+const called = () => state.call.mock.calls.map(([op]) => op as string);
+async function install(fields: Record<string, string> = {}) {
+	const out = await serverInstallAction(event({ ...typed, hostKey: HOST_KEY, ...fields }));
+	expect(out).toMatchObject({ ok: true });
+	await jobsEnded();
+	return getJob((out as unknown as { jobId: string }).jobId)!;
+}
+
+beforeEach(() => {
+	resetJobs();
+	state.db = testDb();
+	Object.assign(there, { root: 'self', installed: null });
+	answerWait.ms = 1;
+	state.ask.mockReset().mockResolvedValue(answer(true));
+	state.call.mockReset().mockImplementation((op: string) => {
+		if (op === 'remote.hostKeys')
+			return Promise.resolve({ keys: [{ key: HOST_KEY, fingerprint: 'SHA256:x' }] });
+		if (op === 'remote.check') return Promise.resolve({ os: 'Ubuntu', ...there });
+		if (op === 'remote.pair')
+			return Promise.resolve({ token: TOKEN, url: 'https://panel.example.com', setupToken: SETUP });
+		return Promise.resolve({ ok: true });
+	});
+});
+
+describe('installing the panel on another server', () => {
+	it('shows the host key first and sends the login nowhere before it is confirmed', async () => {
+		const out = await serverInstallAction(event(typed));
+		expect(out).toMatchObject({ ok: true, hostKey: { fingerprint: 'SHA256:x' } });
+		expect(state.call.mock.calls).toEqual([
+			['remote.hostKeys', { host: typed.host, port: 22 }, expect.anything()]
+		]);
+	});
+
+	it('installs, pairs and lists the server; the login and the keys are kept nowhere readable', async () => {
+		const job = await install();
+		expect(job).toMatchObject({ status: 'ok', result: { name: 'Web 2' } });
+		expect(called()).toEqual(['remote.check', 'remote.install', 'remote.pair']);
+		expect(listServers()).toMatchObject([{ name: 'Web 2', url: 'https://panel.example.com' }]);
+		const kept = JSON.stringify([
+			job,
+			listServers(),
+			state.db!.select().from(auditLog).all(),
+			state.db!.select().from(jobTable).all()
+		]);
+		for (const secret of [typed.password, TOKEN, SETUP]) expect(kept).not.toContain(secret);
+	});
+
+	it('hands out the setup key until the first account is open', async () => {
+		await install();
+		const [row] = listServers();
+		expect((await serverViews())[1]).toMatchObject({ firstAccount: true });
+		expect(await serverSetupKeyAction(event({ id: row.id }))).toMatchObject({
+			ok: true,
+			token: SETUP,
+			url: 'https://panel.example.com/setup'
+		});
+		await checkServer(row, { ask: () => Promise.resolve(answer(false)) });
+		expect(listServers()[0].setupSecret).toBeNull();
+		expect(await serverSetupKeyAction(event({ id: row.id }))).toMatchObject({ ok: false });
+	});
+
+	it('does not install over a panel that is there, and asks for an update of an old one', async () => {
+		there.installed = '1.77.0';
+		expect(await install()).toMatchObject({ status: 'ok' });
+		expect(called()).not.toContain('remote.install');
+		state.db = testDb();
+		there.installed = '1.76.0';
+		expect(await install()).toMatchObject({ status: 'failed' });
+		expect(listServers()).toEqual([]);
+	});
+
+	it('waits for the new panel, and says what is wrong when it does not come', async () => {
+		const silent = new ServerProblem('down', 'ECONNREFUSED');
+		state.ask.mockRejectedValueOnce(silent).mockRejectedValueOnce(silent);
+		expect(await install()).toMatchObject({ status: 'ok' });
+		state.db = testDb();
+		state.ask.mockReset().mockRejectedValue(silent);
+		const job = await install();
+		expect(job.error).toContain('ECONNREFUSED');
+		expect(state.ask).toHaveBeenCalledTimes(answerWait.tries);
+	});
+
+	it('stops before it changes anything without root, and words a refused login', async () => {
+		there.root = 'none';
+		expect((await install({ user: 'deploy' })).error).toContain('deploy');
+		expect(called()).toEqual(['remote.check']);
+		state.call.mockRejectedValue(new AgentError('forbidden', 'Permission denied'));
+		expect((await install()).error).toContain('Permission denied');
+	});
+
+	it('refuses a form without a login, an address of another shape and unaccepted plain http', async () => {
+		const field = async (fields: Record<string, string>) => {
+			const out = await serverInstallAction(event({ ...typed, ...fields }));
+			return Object.keys((out as { fieldErrors?: object }).fieldErrors ?? {});
+		};
+		expect(await field({ password: '' })).toEqual(['password']);
+		expect(await field({ login: 'key', privateKey: 'ssh-ed25519 AAAA' })).toEqual(['privateKey']);
+		expect(await field({ host: '-oProxyCommand=id' })).toEqual(['host']);
+		expect(await field({ domain: '' })).toEqual(['domain']);
+		expect(state.call).not.toHaveBeenCalled();
+	});
+});
+
+// the script writes the key by itself: what it writes must be what the panel reads
+describe('atc pair', () => {
+	it('makes a key the API takes, for reading only, and replaces its own of before', () => {
+		const file = `${process.env.TMPDIR ?? '/tmp'}/atc-pair-${process.pid}-${Date.now()}.db`;
+		const db = createDb(file);
+		runMigrations(db);
+		const Sqlite = createRequire(import.meta.url)('better-sqlite3') as new (f: string) => Database;
+		const raw = new Sqlite(file);
+		try {
+			const first = addPairKey(raw, 'main-1');
+			const second = addPairKey(raw, 'main-1');
+			expect(authenticate(`Bearer ${first}`, '203.0.113.5', db)).toMatchObject({ status: 401 });
+			expect(authenticate(`Bearer ${second}`, '203.0.113.5', db)).toMatchObject({
+				ok: true,
+				scopes: ['server:read', 'alerts:read']
+			});
+		} finally {
+			raw.close();
+		}
+	});
+});

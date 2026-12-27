@@ -44,7 +44,8 @@ const viewOf = (row: ServerRow): ServerView => {
 		lastAt: row.lastAt,
 		lastError: readReason(row.lastError),
 		figures: answer?.figures ?? null,
-		alerts: answer?.alerts ?? []
+		alerts: answer?.alerts ?? [],
+		firstAccount: row.setupSecret !== null
 	};
 };
 
@@ -60,7 +61,8 @@ export async function serverViews(): Promise<ServerView[]> {
 		lastAt: null,
 		lastError: null,
 		figures,
-		alerts: ownAlerts()
+		alerts: ownAlerts(),
+		firstAccount: false
 	};
 	return [own, ...listServers().map(viewOf)];
 }
@@ -74,11 +76,13 @@ const answered = (answer: Answer, at: string) => ({
 	state: 'up' as const,
 	failures: 0,
 	lastAt: at,
-	lastError: null
+	lastError: null,
+	// its first account is open: the key that opens it is of no use any more
+	...(answer.figures.needsSetup ? {} : { setupSecret: null })
 });
 
 export function addServer(
-	input: { name: string; url: string; key: string },
+	input: { name: string; url: string; key: string; setupToken?: string | null },
 	answer: Answer,
 	db: Db = getDb()
 ): ServerRow {
@@ -90,6 +94,7 @@ export function addServer(
 			name: input.name,
 			url: input.url,
 			keySecret: encryptSecret(input.key),
+			setupSecret: input.setupToken ? encryptSecret(input.setupToken) : null,
 			createdAt: at,
 			since: at,
 			...answered(answer, at)
@@ -117,6 +122,9 @@ export function removeServer(row: ServerRow, db: Db = getDb()): void {
 	resolve('server.down', row.id, { title: say('server_removed', { name: row.name }) }, { db });
 }
 
+/** The key that opens the first account there; null: it has one, or was not installed from here. */
+export const setupTokenOf = (row: ServerRow): string | null =>
+	row.setupSecret && decryptSecret(row.setupSecret);
 export const keyOf = (row: Pick<ServerRow, 'keySecret'>): string => decryptSecret(row.keySecret);
 
 /** Writes down an answer or a problem and tells when the state changes. */

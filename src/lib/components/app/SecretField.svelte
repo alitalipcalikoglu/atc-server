@@ -17,8 +17,11 @@
 		id: string;
 		name: string;
 		label: string;
-		/** A value is stored; it is never sent back, a blank field keeps it. */
-		isSet: boolean;
+		/**
+		 * A value is stored; it is never sent back, a blank field keeps it. Left out for a secret
+		 * that is used once and stored nowhere.
+		 */
+		isSet?: boolean;
 		help?: string;
 		error?: string;
 		required?: boolean;
@@ -29,9 +32,11 @@
 <div class="flex min-w-0 flex-col gap-1.5">
 	<div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
 		<Label for={id}>{label}</Label>
-		<Muted as="span" data-testid="{id}-state">
-			{isSet ? m.secret_set_change() : m.secret_not_set()}
-		</Muted>
+		{#if isSet !== undefined}
+			<Muted as="span" data-testid="{id}-state">
+				{isSet ? m.secret_set_change() : m.secret_not_set()}
+			</Muted>
+		{/if}
 	</div>
 	<Input
 		{id}

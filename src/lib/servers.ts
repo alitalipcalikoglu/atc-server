@@ -25,6 +25,8 @@ export type ServerFigures = {
 	openAlerts: number;
 	/** The version of the panel it could be updated to. */
 	panelUpdate: string | null;
+	/** Nobody has an account there yet. */
+	needsSetup: boolean;
 };
 
 export type ServerAlert = { title: string; severity: Severity; since: string };
@@ -41,6 +43,8 @@ export type ServerView = {
 	/** The last answer; it stays when the server stops answering. */
 	figures: ServerFigures | null;
 	alerts: ServerAlert[];
+	/** Installed from here and still without an account: this panel holds the key that opens one. */
+	firstAccount: boolean;
 };
 
 /** Used share of a total, in percent. */
