@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { keepNewest } from './cache.js';
 
-// audit 2026-12-23: entries past their time were not served and stayed until 200 newer ones came
+// regression: entries past their time were not served and stayed until 200 newer ones came
 it('drops what is past its time, then what was set longest ago', () => {
 	const map = new Map([
 		['old', { at: 0 }],

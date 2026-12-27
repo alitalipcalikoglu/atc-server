@@ -1,7 +1,8 @@
 // Brings the server to what the panel holds: wg0 with the enabled devices, the private DNS names,
 // the ports closed outside wg0. Called after every VPN change and, while rules exist, after every
 // Caddy reload (a site or app change can move a guarded port).
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { eq } from 'drizzle-orm';
@@ -122,7 +123,7 @@ export function applyVpn(
 /**
  * Takes the VPN off the server and out of the panel, in the same turn: an apply a site's save had
  * started set its firewall rules after the removal had cleared them, and a rule for SSH then closed
- * it to everybody (audit 2026-12-26). One that comes after finds no VPN.
+ * it to everybody. One that comes after finds no VPN.
  */
 export const removeVpn = (db: Db = getDb(), a: AgentLike = agent): Promise<void> =>
 	firewallTurn(async () => {
@@ -151,7 +152,7 @@ export function guardProblem(s: OpResult<'vpn.status'>): string | null {
 
 /**
  * Applies the VPN and asks the server whether it stands: what does not is returned, for whoever made
- * the change to read (review 2026-12-25: an apply that ended well was taken for rules in force).
+ * the change to read (before: an apply that ended well was taken for rules in force).
  */
 export async function applyVpnSaid(
 	db: Db = getDb(),

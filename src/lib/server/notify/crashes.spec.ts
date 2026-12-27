@@ -32,7 +32,7 @@ describe('apps', () => {
 	const look = (status: string | null, restarts: number, id = 'shop') =>
 		evaluateAppCrashes([{ id, name: 'Shop', status, restarts } satisfies AppState], deps());
 
-	// audit 2026-12-23: an app missing from pm2's list counted as stopped by hand
+	// regression: an app missing from pm2's list counted as stopped by hand
 	it('tells an app the panel started that is no longer in the list, not at the first look', () => {
 		const lost = (expected: boolean) =>
 			evaluateAppCrashes(
@@ -94,7 +94,7 @@ describe('apps', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// quality review 2026-12-26: the restarts of the weeks it was off counted as the last minutes'
+	// regression: the restarts of the weeks it was off counted as the last minutes'
 	it('does not tell the restarts of the time it was off when it is turned on again', () => {
 		const rule = (notifyCrashes: boolean) =>
 			setSetting('notify_rules', settingSchemas.notify_rules.parse({ notifyCrashes }), db);
@@ -157,7 +157,7 @@ describe('containers', () => {
 	});
 });
 
-// audit 2026-12-23: each app and each container that was well asked the database on its own, every
+// regression: each app and each container that was well asked the database on its own, every
 // minute, whether it had an event to close
 describe('what a look costs', () => {
 	const asked = (run: () => unknown): number => {
@@ -210,7 +210,7 @@ describe('what a look costs', () => {
 	});
 });
 
-// audit 2026-12-23: a container whose own health check failed went on "running" and nobody was told
+// regression: a container whose own health check failed went on "running" and nobody was told
 describe('containers whose health check fails', () => {
 	const c = (status: string, state = 'running', name = 'api'): ContainerState => ({
 		name,

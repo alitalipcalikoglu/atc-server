@@ -1,8 +1,8 @@
 // The REST API's door: a bearer key, never the session cookie. Wrong tokens are limited per
 // address, requests per key; the key's name is who the audit log names ("API: <name>").
-import { networkOf } from '#lib/server/security/network.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import type { RequestEvent } from '@sveltejs/kit';
-import { normalizePath, API_V1 } from '#lib/server/security/routes.js';
+import { normalizePath, API_V1 } from '#lib/server/platform/routes.js';
 import { apiByKey, apiFailByIp } from '#lib/server/security/ratelimit.js';
 import { authenticate } from './keys.js';
 

@@ -125,7 +125,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 				select lo_from_bytea(4712, 'later')`
 			);
 
-		// audit 2026-12-26: "cannot drop constraint users_pkey … other objects depend on it"
+		// regression: "cannot drop constraint users_pkey … other objects depend on it"
 		it('takes the place of a schema that went on', async () => {
 			expect(state()).toBe(WHOLE);
 			await follow(dumpDatabase(row, { db, agent }), say);
@@ -191,7 +191,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			sql(row, 'delete from users where id = 9');
 		});
 
-		// security review 2026-12-26: a file from elsewhere could run a shell command in the container
+		// regression: a file from elsewhere could run a shell command in the container
 		it('runs no command of the client that a file brings', async () => {
 			const evil = `insert into users values (8, 'x') \\! touch /tmp/evil\n;\n\\! touch /tmp/evil\n`;
 			await expect(load(row, 'evil.sql', evil)).rejects.toThrow('restore exited');
@@ -216,7 +216,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			await expect(load(row, 'all.sql', cut)).rejects.toThrow('restore exited');
 		});
 
-		// audit 2026-12-26: the image lets everybody in on 127.0.0.1, so any password "worked"
+		// regression: the image lets everybody in on 127.0.0.1, so any password "worked"
 		it('tells a wrong password from the right one', () => {
 			const test = (password: string): boolean => {
 				const { cmd } = engineOf(row).signIn(row, { password });
@@ -266,7 +266,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			sql(row, 'delete from t where id = 5');
 		});
 
-		// audit 2026-12-26: "No database selected", or a second database the app never sees
+		// regression: "No database selected", or a second database the app never sees
 		it.each(['', '--databases', '--add-drop-database --databases'])(
 			'takes the dump of another server’s database (mariadb-dump %s)',
 			async (flags) => {

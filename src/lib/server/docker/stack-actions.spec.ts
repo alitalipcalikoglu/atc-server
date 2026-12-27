@@ -1,4 +1,4 @@
-// audit 2026-12-23: no test loaded this module. What each action refuses, what it takes back when
+// regression: no test loaded this module. What each action refuses, what it takes back when
 // its job cannot start, and what it writes to the audit log are tried here; the compose work
 // itself is `stacks.ts`, which has its own tests.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -166,7 +166,7 @@ describe('changing, running and removing a stack', () => {
 		});
 	});
 
-	// audit 2026-12-26: the page said it failed, and the new file was in place for the next start
+	// regression: the page said it failed, and the new file was in place for the next start
 	it('leaves the file alone while the line of heavy work is full', async () => {
 		state.fail.set('place', new BusyError('the line is full'));
 		expect(await updateStackAction(event({ name: 'shop', compose }))).toMatchObject({

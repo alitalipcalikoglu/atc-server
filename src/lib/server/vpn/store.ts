@@ -172,7 +172,7 @@ export const removeRule = (kind: VpnRuleKind, target: string, db: Db = getDb()):
 /**
  * Whether the server may hold guards and private names of rules: set before an apply that has some.
  * With the last rule the apply after it was skipped too, and its port and name stayed as they were
- * until the panel started anew (audit 2026-12-26).
+ * until the panel started anew.
  */
 let guards = false;
 export const guardsMayStand = (): boolean => guards;

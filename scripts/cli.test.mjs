@@ -18,7 +18,7 @@ test('reads flags, values in both forms and the other words', () => {
 	assert.deepEqual(parseArgs([]).rest, []);
 });
 
-// audit 2026-12-23: an option that was not known was passed over, and `--verfy` restored for real
+// regression: an option that was not known was passed over, and `--verfy` restored for real
 test('refuses what it does not know, what is there twice and what lacks its value', () => {
 	const known = { flags: ['--verify'], values: ['--repo'], positionals: 1 };
 	for (const [argv, said] of [
@@ -92,7 +92,7 @@ test('runs again under the lock, and not when the caller holds it', () => {
 	assert.deepEqual(exits, [75]);
 });
 
-// audit 2026-12-23: the documents wrote `npm run doctor` and `npm run restore`; a server has
+// regression: the documents wrote `npm run doctor` and `npm run restore`; a server has
 // neither npm nor node on its PATH
 test("atc runs the scripts of the release in use with the panel's own Node", () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-cmd-'));

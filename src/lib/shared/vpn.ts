@@ -101,7 +101,7 @@ const FALLBACK_SERVERS = ['1.1.1.1', '9.9.9.9'];
 
 /**
  * One name and nothing else: `address=/x/` alone also answers for every name below it, and a VPN
- * device could not reach `shop.x` on another server (audit 2026-12-26). `local` keeps a public
+ * device could not reach `shop.x` on another server. `local` keeps a public
  * IPv6 address of the name from leading past the VPN; `#` stands for the usual resolvers.
  */
 function privateName(name: string, o: { address: string; names: readonly string[] }): string[] {

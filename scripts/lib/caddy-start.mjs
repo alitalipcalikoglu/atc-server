@@ -37,7 +37,7 @@ export function panelOnlyConfig({ port, domain, ssl, address = null }) {
 	// HTTPS without a domain, before the panel has loaded Caddy itself (it does so only once the
 	// first account exists): Caddy's own authority signs for the address, as in the configuration
 	// the panel generates. Without this a new installation answered on plain http alone, where
-	// its own setup form is refused (review 2026-12-24)
+	// its own setup form is refused
 	const own = !domain && ssl && address ? address.replace(/^\[|\]$/g, '') : null;
 	if (own)
 		return {

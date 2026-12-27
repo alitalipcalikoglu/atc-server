@@ -64,7 +64,7 @@ describe('chooseExpansion', () => {
 	});
 });
 
-// review: when the old workers could not be stopped this was only logged, and new work on the same
+// regression: when the old workers could not be stopped this was only logged, and new work on the same
 // folders and repositories began beside them
 describe('the workers of an agent that is gone', () => {
 	it('are asked, killed and waited for until none is left', async () => {
@@ -82,7 +82,7 @@ describe('the workers of an agent that is gone', () => {
 		expect(did).toEqual(['stop', 'kill', 'stop', 'kill', 'stop']);
 	});
 
-	// audit 2026-12-23: one that cannot be killed was asked to end and looked for every few seconds
+	// regression: one that cannot be killed was asked to end and looked for every few seconds
 	it('are looked for less and less often, and asked to end only in the first rounds', async () => {
 		const did: string[] = [];
 		const waits: number[] = [];
@@ -99,7 +99,7 @@ describe('the workers of an agent that is gone', () => {
 		expect(leftoverWait(40)).toBe(60_000);
 	});
 
-	// review: started without systemd-run they are in no slice, live on after the agent, and nobody
+	// regression: started without systemd-run they are in no slice, live on after the agent, and nobody
 	// looked for them; then a fixed mark was enough to be taken for one and killed
 	it("are found outside the slice by this server's mark, with what they started", async () => {
 		const mark = 'a'.repeat(64);
@@ -151,7 +151,7 @@ describe('the workers of an agent that is gone', () => {
 		await rm(proc, { recursive: true });
 	});
 
-	// review: the mark changed with 1.59.0, and an update leaves workers of the release before running;
+	// regression: the mark changed with 1.59.0, and an update leaves workers of the release before running;
 	// one that could not be written down was unknown to the next agent
 	it("are known by the marks of the releases before too, and today's needs no file", async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'mark-'));
@@ -193,7 +193,7 @@ describe('the workers of an agent that is gone', () => {
 		await rm(root, { recursive: true });
 	});
 
-	// audit 2026-12-23: the whole slice was stopped, and with it the scheduled tasks of the server's
+	// regression: the whole slice was stopped, and with it the scheduled tasks of the server's
 	// owner that ran in it: they ended with every update of the panel
 	it('are the scopes of the slice: a service that runs there is not ended with them', async () => {
 		const root = await mkdtemp(join(tmpdir(), 'cgroup-'));
@@ -223,7 +223,7 @@ describe('the workers of an agent that is gone', () => {
 		await rm(old, { recursive: true });
 	});
 
-	// review: without systemd-run heavy work ran as everything else, and only the log said so
+	// regression: without systemd-run heavy work ran as everything else, and only the log said so
 	it('without systemd-run heavy work goes last, says so, and gets its limits once they work', async () => {
 		vi.useFakeTimers();
 		try {
@@ -252,7 +252,7 @@ describe('the workers of an agent that is gone', () => {
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(workerState()).toBe('limited');
 			expect(asWorker('tar', ['-x']).cmd).toBe('systemd-run');
-			// audit 2026-12-23: systemd-run works, but systemd has no limit for the slice (its file
+			// regression: systemd-run works, but systemd has no limit for the slice (its file
 			// was not written, or never read): that is not "limited"
 			limit.out = 'MemoryMax=infinity\n';
 			await startWorkers(60_000, () => Promise.resolve(limit.out));

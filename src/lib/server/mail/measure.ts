@@ -5,7 +5,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { resolveName, resolveRecords, reverseNames } from '#lib/server/platform/names.js';
-import { serverAddresses } from '#lib/server/panel/server-identity.js';
+import { serverAddresses } from '#lib/server/host/server-identity.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { MAIL_LISTS, MAIL_SCORE_POINTS, type MailScoreView } from '#lib/mail.js';
 import { mailDns } from './dns.js';

@@ -1,4 +1,5 @@
 // Hands Caddy its configuration: made from the sites, in pieces when it is large, without the sites it refuses, and again when it did not take it.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { agent } from '#lib/server/agent/client.js';
 import { standbyPort } from '#lib/server/apps/standby.js';
@@ -266,7 +267,7 @@ function batches<T>(items: readonly T[], size: (item: T) => number): T[][] {
 /**
  * A config as a call's parameters: whole when it fits one message, else handed over in pieces
  * first. All sites are one config; past 1 MiB no site could be saved, switched off or removed any
- * more, and a container whose address changed kept its old one (audit 2026-12-23).
+ * more, and a container whose address changed kept its old one.
  */
 export async function handOver(
 	cfg: Record<string, unknown>,
@@ -289,7 +290,7 @@ export async function handOver(
  * Sites Caddy refuses in the very form it once took (after an update of Caddy, or a restore onto
  * another version), by id: they answer 503 until they are changed, so that the other sites can
  * still be saved. One refused site used to fail every save of every site, with an error that read
- * as if the site being saved were at fault (audit 2026-12-23).
+ * as if the site being saved were at fault.
  */
 const refusedSites = new Map<string, { hash: string; error: string }>();
 export const refusedSiteIds = (): string[] => [...refusedSites.keys()];
@@ -379,7 +380,7 @@ export async function loadSites(
  * Caddy able to start at every moment: the new files are written, the config is loaded and saved,
  * and only then the files no certificate needs any more are removed. They used to go first: a
  * load that was refused, or an agent that ended in between, left the saved config naming files
- * that were gone, and Caddy does not start with such a file (audit 2026-12-23).
+ * that were gone, and Caddy does not start with such a file.
  */
 export async function sendCaddy(
 	cfg: Record<string, unknown>,
@@ -482,7 +483,7 @@ export async function applyCaddyOnBoot(
 	what = 'caddy configuration'
 ): Promise<boolean> {
 	for (const ms of waits) {
-		await new Promise((r) => setTimeout(r, ms).unref());
+		await sleep(ms, undefined, { ref: false });
 		try {
 			await apply();
 			return true;
@@ -499,8 +500,8 @@ export const BOOT_RETRY_MAX_MS = 5 * 60_000;
 /**
  * The load of Caddy's configuration at the panel's start, tried until it succeeds. It was given
  * up after five tries in two minutes: a Caddy or an agent that came later ran what its file said,
- * the database and Caddy stayed apart until somebody saved a site, and nobody was told (audit
- * 2026-12-23). After the first round one alert is open until a load succeeds; the pauses grow to
+ * the database and Caddy stayed apart until somebody saved a site, and nobody was told.
+ * After the first round one alert is open until a load succeeds; the pauses grow to
  * five minutes. `rounds` bounds the tries for tests.
  */
 export async function keepCaddyLoaded(
@@ -544,7 +545,7 @@ export async function keepCaddyLoaded(
 			if (round === 0) tell();
 		}
 		ms = Math.min(ms * 2, deps.maxMs ?? BOOT_RETRY_MAX_MS);
-		await new Promise((r) => setTimeout(r, ms).unref());
+		await sleep(ms, undefined, { ref: false });
 	}
 	return false;
 }

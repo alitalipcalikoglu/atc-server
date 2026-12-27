@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import { notificationEvent, stack, storeInstall } from '#lib/server/db/schema.js';
@@ -51,7 +52,9 @@ const tpl = (over: Partial<StoreTemplate> = {}): StoreTemplate =>
 
 describe('built-in templates', () => {
 	it('all ship valid, with their web service among the compose services', () => {
-		expect(builtinCount()).toBeGreaterThanOrEqual(6);
+		// the README and the store page name the number
+		expect(readFileSync('README.md', 'utf8')).toContain(`| ${builtinCount()} hazır uygulama (`);
+		expect(readFileSync('docs/magaza.md', 'utf8')).toContain(`${builtinCount()} şablon gelir`);
 		expect(builtinTemplates()).toHaveLength(builtinCount());
 		for (const t of builtinTemplates()) {
 			expect(templateProblem(t), t.id).toBeNull();
@@ -274,7 +277,7 @@ describe('image updates', () => {
 		expect(db.select().from(storeInstall).get()!.imageUpdate).toBe(false);
 	});
 
-	// audit 2026-12-26: another app's update brought the image of the tag, and this one was said to
+	// regression: another app's update brought the image of the tag, and this one was said to
 	// be current while it ran the old one
 	it('compares what the app runs, not what the tag names here', async () => {
 		const at = new Date().toISOString();
@@ -454,7 +457,7 @@ describe('image updates', () => {
 			expect(saved().version).toBe('0.1.0');
 		});
 
-		// audit 2026-12-23: the images came after the file was written, and nothing was kept of it
+		// regression: the images came after the file was written, and nothing was kept of it
 		it('brings the new images first, keeps the replaced files and then writes and starts', async () => {
 			resetJobs();
 			const { s, did } = steps();
@@ -482,7 +485,7 @@ describe('image updates', () => {
 			expect(editedByHand(saved(), NOW.replace('ghost:5', `ghost@${D}`))).toBe(false);
 		});
 
-		// review: a service written on one line (`ghost: *base`) kept its tag on the way back, and
+		// regression: a service written on one line (`ghost: *base`) kept its tag on the way back, and
 		// started the version whose update had just failed
 		it('starts nothing on the way back when an image cannot be pinned', async () => {
 			resetJobs();
@@ -502,7 +505,7 @@ describe('image updates', () => {
 			expect(did.slice(4)).toEqual([]);
 		});
 
-		// review: what the line reader missed, compose's own reading of the file finds
+		// regression: what the line reader missed, compose's own reading of the file finds
 		it('starts nothing on the way back when compose would not run the pinned images', async () => {
 			resetJobs();
 			const { s, did } = steps({ resolved: () => Promise.resolve({ ghost: 'ghost:5' }) }, [
@@ -534,7 +537,7 @@ describe('image updates', () => {
 			expect(row.pendingUpdate).toBeNull();
 		});
 
-		// audit 2026-12-23: newer images of the same version rewrote the file from the template
+		// regression: newer images of the same version rewrote the file from the template
 		it('leaves the file alone when only the images are newer', async () => {
 			resetJobs();
 			const version = findTemplate('builtin/ghost', db)!.template.version;
@@ -544,7 +547,7 @@ describe('image updates', () => {
 			expect(saved().fileHash).toBe('not-this-file');
 		});
 
-		// audit 2026-12-26: "Update…" ran on the pinned file, brought nothing, and said it was done
+		// regression: "Update…" ran on the pinned file, brought nothing, and said it was done
 		it('follows the tags again after a failed update had pinned the images', async () => {
 			resetJobs();
 			const { version } = findTemplate('builtin/ghost', db)!.template;
@@ -612,7 +615,7 @@ describe('image updates', () => {
 			expect(saved().pinned).not.toBeNull();
 		});
 
-		// audit 2026-12-23: a file edited by hand was replaced without a word
+		// regression: a file edited by hand was replaced without a word
 		it('does not replace a file edited by hand until the admin has seen it', async () => {
 			resetJobs();
 			const row = install({ fileHash: fileHash('services: {}\n') });
@@ -628,7 +631,7 @@ describe('image updates', () => {
 			expect(editedByHand({ fileHash: null }, NOW)).toBe(false);
 		});
 
-		// audit 2026-12-23: a store update could not be stopped, whatever it waited for
+		// regression: a store update could not be stopped, whatever it waited for
 		it('can be given up while the images come, and has changed nothing then', async () => {
 			resetJobs();
 			const { s, did } = steps({
@@ -663,7 +666,7 @@ describe('image updates', () => {
 			await end(j);
 		});
 
-		// audit 2026-12-23: a second try took the half-new state for "the previous version"
+		// regression: a second try took the half-new state for "the previous version"
 		it('goes back to the version from before the first try, not to what a cut one left', async () => {
 			resetJobs();
 			const first = {
@@ -679,7 +682,7 @@ describe('image updates', () => {
 			expect(did.slice(4)).toEqual([`write ghost@sha256:${'b'.repeat(64)} A='old'`, 'up']);
 		});
 
-		// audit 2026-12-23: a panel that ended half way through an update left the stack as it was
+		// regression: a panel that ended half way through an update left the stack as it was
 		it('is put back at the next start of the panel, and the admin is told', async () => {
 			resetJobs();
 			const journal = {

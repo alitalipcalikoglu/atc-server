@@ -1,4 +1,4 @@
-// audit 2026-12-23: a log stream the agent had ended stayed open towards the browser, silent
+// regression: a log stream the agent had ended stayed open towards the browser, silent
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/server/config.js', () => ({ config: { AGENT_SOCKET: '/nonexistent.sock' } }));

@@ -15,7 +15,7 @@ import {
 	sourceTag,
 	specOf
 } from '#lib/server/backup/backup-docker.js';
-import { INCONSISTENT_TAG, progressLines } from '#lib/server/backup/backups.js';
+import { INCONSISTENT_TAG, progressLines } from '#lib/server/backup/backup-runs.js';
 import {
 	assertNoMounts,
 	bringFolder,
@@ -96,7 +96,7 @@ export function outsideVolumes(
 /**
  * Volumes and databases of a source the backup has nothing of. A database counts when its dump or
  * its own files are there. One lacking both used to be hidden by any other part of the stack: the
- * restore went on and put an empty database in the place of the present one (audit 2026-12-26).
+ * restore went on and put an empty database in the place of the present one.
  */
 export function missingData(source: DockerSource, snapshots: readonly ResticSnapshot[]): string[] {
 	const tag = sourceTag(source);
@@ -140,7 +140,7 @@ export function dockerBlocked(
 }
 
 /**
- * The old container as the journal keeps it. Review: its variables (passwords, keys) are not
+ * The old container as the journal keeps it. Its variables (passwords, keys) are not
  * written into the journal as they are: encrypted with the panel's key.
  */
 export function journalDefinition(d: Extract<Definition, { kind: 'container' }>) {
@@ -158,7 +158,7 @@ function definitionOf(
 	return { ...rest, spec: { ...(rest.spec as ContainerCreateInput), env } };
 }
 /**
- * Makes the old container or stack again with the very images it ran. Review: by the tag, a tag
+ * Makes the old container or stack again with the very images it ran. By the tag, a tag
  * that moved on since would start another version on the old data. The image by id when it is
  * still here, else by digest from the registry; without either the step ends, and the old data
  * waits where it is (another version is never started on it unasked).
@@ -200,7 +200,7 @@ async function createOld(ctx: DockerCtx, d: Definition): Promise<void> {
 }
 
 /**
- * Starts what ran before the restore, and only that. Review: a stack stopped on purpose, or a
+ * Starts what ran before the restore, and only that. Before: a stack stopped on purpose, or a
  * container stopped by hand, was started by a restore that was taken back. A journal written
  * before the state was kept starts everything, as it did then.
  */
@@ -212,7 +212,7 @@ async function startOld(ctx: DockerCtx, d: Definition): Promise<void> {
 	if (!d.running && !d.runningContainers) return void (await up(ctx, d));
 	const made = await containersOf(d);
 	if (made.length === 0) return;
-	// by container (review: replicas of one service, some stopped by hand); 1.51.0 kept services
+	// by container (before: replicas of one service, some stopped by hand); 1.51.0 kept services
 	const key = (c: DockerContainer) =>
 		d.runningContainers ? c.name : (c.labels[SERVICE_LABEL] ?? c.name);
 	const ran = new Set(d.runningContainers ?? d.running);
@@ -278,7 +278,7 @@ export async function freshFolder(
 ): Promise<void> {
 	const { a, undo } = ctx;
 	const fill = from !== null && (await exists(a, from));
-	// review: only "not there" means not there; an agent that did not answer or a disk that failed
+	// only "not there" means not there; an agent that did not answer or a disk that failed
 	// ends the restore before anything changed, or a folder that is there would be taken for none
 	const st = await a
 		.call('fs.stat', { path: folder }, { timeoutMs: 20_000 })
@@ -596,7 +596,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	if (blocked) throw new Error(blocked);
 	// A volume whose data Docker mounts from elsewhere cannot be set aside and put back like a
 	// folder of its own: the files would land under the mount and be covered by it at the first
-	// start (audit 2026-12-23: that restore ended as done with the old data in place).
+	// start (before: that restore ended as done with the old data in place).
 	const elsewhere = outsideVolumes(source, await listVolumes());
 	if (elsewhere.length > 0)
 		throw new Error(
@@ -631,7 +631,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 	/**
 	 * The mail server is started anew with files made from the records of this server and with this
 	 * server's certificate. Part of the restore: one that does not run with them is taken back
-	 * (review 2026-12-26: it was a step of the clean-up, whose failure was only a line in the log).
+	 * (before: it was a step of the clean-up, whose failure was only a line in the log).
 	 */
 	const startMail = async () => {
 		if (!mailCame) return;
@@ -677,7 +677,7 @@ export async function putDockerBack(
 	const waiting = new Map<string, string>();
 	for (const [v, path] of Object.entries(step.aside))
 		if (await exists(ctx.a, path)) waiting.set(v, path);
-	// only the volumes the restore added go. Review: one still waiting for its old data is filled in
+	// only the volumes the restore added go. One still waiting for its old data is filled in
 	// place, not removed: after a cut in the middle, the old containers made by then use it, and
 	// the engine would refuse to remove it
 	for (const v of (await volumesOf(source)).keys())
@@ -686,7 +686,7 @@ export async function putDockerBack(
 	const old = step.old ? definitionOf(step.old) : null;
 	try {
 		// a stack is always made to the end: after a cut in the middle some of its containers are
-		// there and some not (review), and `compose create` adds only what is missing
+		// there and some not, and `compose create` adds only what is missing
 		if (old && (old.kind === 'stack' || (await containersOf(old)).length === 0))
 			await createOld(ctx, old);
 		const now = await volumesOf(source);

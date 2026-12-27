@@ -11,7 +11,7 @@ export const GET: RequestHandler = async ({ url, request, getClientAddress }) =>
 	const db = dbHealthy() ? 'ok' : 'error';
 	const setup = db === 'ok' && isSetupDone() ? 'done' : 'pending';
 	// asked on this machine, at the panel's own port: the address is the socket's then. An address a
-	// proxy passed on does not count, whatever it says (audit 2026-12-23: a trusted proxy that named
+	// proxy passed on does not count, whatever it says (before: a trusted proxy that named
 	// 127.0.0.1 as the visitor was taken for the server itself)
 	const local = request.headers.get(DIRECT_HEADER) === '1' && isLoopback(getClientAddress());
 	// `?deep=1` from the server itself (the installer, the self-update): the agent and Caddy too

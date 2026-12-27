@@ -1,4 +1,4 @@
-// audit 2026-12-23: no test loaded this module; what its actions refuse, save and write to the
+// regression: no test loaded this module; what its actions refuse, save and write to the
 // audit log was only seen through the browser tests' stand-ins.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';

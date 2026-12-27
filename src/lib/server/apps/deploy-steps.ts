@@ -1,4 +1,5 @@
 // The commands a deploy runs as the user of the app, and the runner that hands them to the agent.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { basename } from 'node:path';
 import { failsAgain } from '#lib/deploy-diagnosis.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -190,7 +191,7 @@ export function makeStepRunner(ctx: {
 						total: BUILD_TRIES
 					})
 				);
-				await new Promise((res) => setTimeout(res, buildRetry.ms));
+				await sleep(buildRetry.ms);
 				const rest = await run(lockSuffix, steps.slice(at), env, tries + 1);
 				return commitLine ?? rest;
 			}
@@ -332,7 +333,7 @@ export function pruneStep(
 ): JobStep {
 	// by name, whatever their place in the order: the release that is live and the one it replaced.
 	// The order alone removed the last good release after a going back, and the live one on a
-	// server whose clock had been set back (audit 2026-12-23).
+	// server whose clock had been set back.
 	const names = [...new Set(protect.map((p) => (p ? basename(p) : '')))].filter((n) =>
 		/^[A-Za-z0-9._-]+$/.test(n)
 	);

@@ -1,4 +1,4 @@
-// audit 2026-12-23: the handlers of the containers, images, volumes and networks ran in no test of
+// regression: the handlers of the containers, images, volumes and networks ran in no test of
 // their own; only their helpers did. Here each is called as the panel calls it, against an engine
 // that answers from a script and writes down what it was asked.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';

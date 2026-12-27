@@ -84,7 +84,6 @@ export const upgradeArgs = (names: readonly string[] | undefined): string[] => [
 	...WAIT_FOR_LOCK,
 	// everything: with the packages an upgrade newly needs (a kernel, a library under a new name).
 	// Plain `upgrade` left those out and said nothing; nothing is removed this way either
-	// (audit 2026-12-23)
 	...(names?.length ? ['install', ...names] : ['upgrade', '--with-new-pkgs'])
 ];
 

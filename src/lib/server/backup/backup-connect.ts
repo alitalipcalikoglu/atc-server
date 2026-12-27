@@ -1,5 +1,5 @@
-// The repositories: restic itself, connecting, emptying and opening them. Part of backups.ts, which
-// everything imports.
+// The repositories: restic itself, connecting, emptying and opening them.
+import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { agentOf, removeRepo, planChanged } from '#lib/server/backup/backup-selection.js';
@@ -91,7 +91,7 @@ export async function ensureDefaultRepoOnBoot(waitMs = 10_000, tries = 6): Promi
 			return;
 		} catch (e) {
 			if (n === tries) log.error({ err: e }, 'default backup repository not ready');
-			else await new Promise((r) => setTimeout(r, waitMs).unref());
+			else await sleep(waitMs, undefined, { ref: false });
 		}
 	}
 }
@@ -131,7 +131,7 @@ export type Repair = (typeof REPAIRS)[number];
  * Mends what a check of the repository found, in the repository's turn: the index built anew, what
  * nothing uses removed, or the snapshots that point at lost data written again without it. The
  * check could only say so in its log, and the administrator had to run restic in a shell with a
- * password the panel does not show (audit 2026-12-23).
+ * password the panel does not show.
  */
 export function repairRepo(repo: BackupRepo, what: Repair, deps: Deps = {}): Job {
 	const { a, db } = depsOf(deps);

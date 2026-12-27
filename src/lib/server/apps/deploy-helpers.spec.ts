@@ -21,7 +21,7 @@ import { splitArgs } from '#lib/server/platform/argv.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('deploy helpers', () => {
-	// audit 2026-12-26: "&&" and what follows went to the build as arguments, and the step was green
+	// regression: "&&" and what follows went to the build as arguments, and the step was green
 	it('runs a step that only a shell understands in one', () => {
 		const argv = (command: string) => {
 			const [s] = recipeToSteps([{ name: 's', command, timeoutMs: 1000 }], '/r');
@@ -221,7 +221,7 @@ describe('deploy helpers', () => {
 	});
 });
 
-// audit 2026-12-23: the name came from the clock alone
+// regression: the name came from the clock alone
 describe('nextReleaseName', () => {
 	it('is the time, and after the newest release known when the clock is behind it', () => {
 		const now = new Date('2026-12-24T10:00:00Z');
@@ -246,7 +246,7 @@ describe('pruneStep', () => {
 });
 
 describe('failedReleases', () => {
-	// audit 2026-12-23: "a failed deploy's folder" was any folder with a failed record and no good
+	// regression: "a failed deploy's folder" was any folder with a failed record and no good
 	// one. A going back or a restore that failed works in a release that ran before, also one this
 	// server has no good record of (it came with a backup): the next deploy removed that release.
 	it('names only what a deploy fetched and nothing ever ran from', () => {

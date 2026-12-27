@@ -12,7 +12,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-// audit 2026-12-23: a dump counted as taken when its command ended; what was still on its way to
+// regression: a dump counted as taken when its command ended; what was still on its way to
 // the disk, and whether it got there, nobody looked at
 describe('the output of a command that goes to a file', () => {
 	it('is done only when the file holds all of it', async () => {

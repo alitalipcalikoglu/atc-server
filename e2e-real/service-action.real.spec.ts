@@ -1,6 +1,6 @@
 // A service action on the real systemd (agent: service.action). A unit that takes its time to stop
 // was reported as failed while systemd went on and stopped it; a unit that cannot start has to be
-// an error with systemd's own reason (audit 2026-12-23). Root and systemd; two units of the test's
+// an error with systemd's own reason. Root and systemd; two units of the test's
 // own under /run, removed again.
 import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';

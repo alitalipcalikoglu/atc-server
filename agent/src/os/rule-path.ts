@@ -1,6 +1,6 @@
 // What a packet meets on its way to a chain of the filter table, read from `iptables -S` of the whole
 // table. The right rules in a chain close nothing when no rule leads there any more (something flushed
-// INPUT or FORWARD), or when one before it already lets the packet in (review 2026-12-25).
+// INPUT or FORWARD), or when one before it already lets the packet in.
 import { VPN_INTERFACE } from '../../../src/lib/shared/vpn.ts';
 
 /** The words of a rule; a quoted comment is one word. */

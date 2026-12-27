@@ -49,7 +49,7 @@ export class PartsLost extends Error {
 	}
 }
 
-/** Lists read out of the repository at once, at most (review: a page of many asked all at once). */
+/** Lists read out of the repository at once, at most (before: a page of many asked all at once). */
 const MANIFEST_READS_AT_ONCE = 2;
 /** Reads waiting for their turn, at most; one more is refused (as a list not readable now). */
 export const MANIFEST_READS_WAITING = 16;
@@ -65,7 +65,7 @@ async function readTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Promis
 				signal?.removeEventListener('abort', leave);
 				go();
 			};
-			// review: whoever asked gave up (the page answered without it): it leaves the queue
+			// whoever asked gave up (the page answered without it): it leaves the queue
 			const leave = () => {
 				const i = readQueue.indexOf(turn);
 				if (i >= 0) readQueue.splice(i, 1);
@@ -133,9 +133,9 @@ export function partsOfBackup(
 	// since 1.45.0 the list is named after its file snapshot; one written before is found by its
 	// time: the first ones after the file snapshot, of the same server
 	const named = manifestFor(all, files);
-	// review: a server that names its lists wrote one for this backup too: without it the parts are
+	// a server that names its lists wrote one for this backup too: without it the parts are
 	// not guessed by their time, they could be another backup's
-	// review: the file snapshot says so itself (since 1.47.0), whatever happened to older lists
+	// the file snapshot says so itself (since 1.47.0), whatever happened to older lists
 	const naming =
 		!named &&
 		(files.tags.includes(LISTED_TAG) ||
@@ -163,7 +163,7 @@ export function partsOfBackup(
 	let unreadable = false;
 	const read = async (): Promise<Set<string> | null> => {
 		for (const { s, path } of candidates) {
-			// review: a file of its own; two reads of one list (the page and retention, or one
+			// a file of its own; two reads of one list (the page and retention, or one
 			// repository and its copy) would remove each other's
 			const file = `${RESTORE_DIR()}/manifest-${s.id.slice(0, 16)}-${randomUUID()}.json`;
 			try {
@@ -179,7 +179,7 @@ export function partsOfBackup(
 				);
 				const listed = manifestParts(content, filesId, all);
 				if (listed) {
-					// read once: kept with the backups this panel made. Review: a part the list names
+					// read once: kept with the backups this panel made. Before: a part the list names
 					// that is gone makes the backup partial, whatever the list says of it; one that may
 					// only be past the end of a cut list leaves it unknown, and it is read again with
 					// the whole list (retention), not written down short of it
@@ -220,7 +220,7 @@ export function partsOfBackup(
 		() => manifests.delete(key)
 	);
 	manifests.set(key, entry);
-	// review: only a read that ended makes room; one still running is shared, never asked twice
+	// only a read that ended makes room; one still running is shared, never asked twice
 	for (const [k, v] of manifests) {
 		if (manifests.size <= MANIFEST_CACHE_MAX) break;
 		if (v.settled) manifests.delete(k);

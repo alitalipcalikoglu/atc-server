@@ -5,7 +5,7 @@ import { fake } from '#lib/server/fake.js';
 import { resolveName } from '#lib/server/platform/names.js';
 import { isIP } from 'node:net';
 import { allowList } from '#lib/server/api/keys.js';
-import { isPublicAddress } from '#lib/server/notify/safe-fetch.js';
+import { isPublicAddress } from '#lib/server/platform/safe-fetch.js';
 import type { EndpointProblem } from '#lib/vpn.js';
 import { CLOUDFLARE_RANGES } from '#lib/cloudflare.js';
 
@@ -27,7 +27,7 @@ const kept = new Map<string, { at: number; addresses: string[] }>();
 /**
  * Through the panel's one way to resolve a name (names.ts: a limit, shared questions, a bounded
  * number at a time). It was asked straight from the system's resolver, without a limit, on every
- * load of the page (audit 2026-12-23).
+ * load of the page.
  */
 const resolveHost: Resolve = async (host) => {
 	const key = host.toLowerCase();

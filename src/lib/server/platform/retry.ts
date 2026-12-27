@@ -1,6 +1,7 @@
 // A question to the agent that stayed without an answer is asked again before anything is
 // concluded from the silence: "no answer" must never be read as "nothing there".
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { errMessage } from '#lib/shared/error-message.js';
 
 /** The pause between two tries; tests shorten it. */
 export const retryPause = { ms: 1000 };
@@ -22,7 +23,7 @@ export async function retried<T>(
 			return await work();
 		} catch (err) {
 			if (n >= tries || final(err) || signal?.aborted) throw err;
-			await new Promise((r) => setTimeout(r, retryPause.ms));
+			await sleep(retryPause.ms);
 		}
 	}
 }

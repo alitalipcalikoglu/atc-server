@@ -1,4 +1,4 @@
-// audit 2026-12-23: stand-ins for the agent took parameters and gave answers the agent would not
+// regression: stand-ins for the agent took parameters and gave answers the agent would not
 import { describe, expect, it } from 'vitest';
 import type { AgentLike } from './client.js';
 import { checked } from './checked.js';

@@ -1,5 +1,5 @@
 // The panel's toasts. Everything shows them through here, so that one place decides how long each
-// kind stays: an error has to be read, and often copied, before it goes (review: errors left with
+// kind stays: an error has to be read, and often copied, before it goes (before: errors left with
 // the same four seconds as "saved").
 import { toast as sonner } from 'svelte-sonner';
 

@@ -29,7 +29,7 @@ const inFolder = (files, fn) => {
 	}
 };
 
-// review: the comparison went green whatever the soak said, and with measurements missing
+// regression: the comparison went green whatever the soak said, and with measurements missing
 test('tells a failed or unmeasured version from a slow one', () =>
 	inFolder(
 		{
@@ -55,7 +55,7 @@ test('tells a failed or unmeasured version from a slow one', () =>
 		}
 	));
 
-// review: valid JSON without numbers (null, {}, a field missing) passed, a rate limit that did not
+// regression: valid JSON without numbers (null, {}, a field missing) passed, a rate limit that did not
 // answer counted as a budget overage, and the exit codes written down were not read
 test('fails on measurements without numbers, a silent rate limit and a crashed step', () =>
 	inFolder(
@@ -79,7 +79,7 @@ test('fails on measurements without numbers, a silent rate limit and a crashed s
 		}
 	));
 
-// audit 2026-12-23: a version that used far more idle memory passed while it stayed under the budget
+// regression: a version that used far more idle memory passed while it stayed under the budget
 test('fails a version that idles more than a tenth above the one before', () => {
 	const more = (panel, agent) => ({
 		...idle,
@@ -109,7 +109,7 @@ test('fails a version that idles more than a tenth above the one before', () => 
 	);
 });
 
-// review: an idle measurement over its budget passed unnoticed, and an exit 1 counted as an
+// regression: an idle measurement over its budget passed unnoticed, and an exit 1 counted as an
 // overage whatever the measurement said
 test('reports idle overages, and fails an exit 1 that nothing over explains', () =>
 	inFolder(

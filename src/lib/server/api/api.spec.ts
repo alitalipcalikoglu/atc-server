@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type Db } from '#lib/server/db/index.js';
 import { apiKey, user } from '#lib/server/db/schema.js';
 import { isApiScope, scopeAllows } from '#lib/api.js';
-import { isApiV1Path, isForeignWrite } from '#lib/server/security/routes.js';
+import { isApiV1Path, isForeignWrite } from '#lib/server/platform/routes.js';
 import {
 	addressAllowed,
 	authenticate,

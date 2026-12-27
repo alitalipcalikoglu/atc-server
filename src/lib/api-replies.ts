@@ -1,6 +1,6 @@
 // What the panel's own endpoints answer to its pages, in one place for both ends: the endpoint is
 // held to its line with `satisfies`, the page reads it with `getJson`. A field renamed at one end
-// alone was an empty list on the screen, and nothing said so (quality review 2026-12-26).
+// alone was an empty list on the screen, and nothing said so.
 import type { PausePage } from '#lib/backups.js';
 import type { DiskUse } from '#lib/disk-use.js';
 import type { ImageInfo } from '#lib/docker-image.js';
@@ -8,6 +8,7 @@ import type { HubTag, VolumeOption } from '#lib/docker.js';
 import type { Place } from '#lib/files.js';
 import type { BranchOption, DeviceState, RepoOption } from '#lib/git-accounts.js';
 import type { JobSummary } from '#lib/jobs.js';
+import type { MailDnsView } from '#lib/mail.js';
 import type { SearchItem } from '#lib/search-pages.js';
 import type { BansPage } from '#lib/security.js';
 import type { RuntimeEnv } from '#lib/server/apps/app-runtime.js';
@@ -44,6 +45,7 @@ export type Replies = {
 	jobs: { jobs: JobSummary[] };
 	log: { log: string };
 	push: { publicKey: string; endpoints: string[] };
+	'mail/dns': { view: MailDnsView } | { error: string };
 	search: { items: SearchItem[] };
 	'security/bans': BansPage;
 	'sites/dns': SiteDns;

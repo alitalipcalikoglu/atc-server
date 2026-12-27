@@ -2,9 +2,8 @@
 // connection made on the system itself never takes the path of what Docker forwards (its chain
 // DOCKER-USER is not asked), so a second network namespace on a cable of its own stands in for the
 // rest of the world.
-import { execSync } from 'node:child_process';
+import { sh } from './kit.mjs';
 
-const sh = (command) => execSync(command, { encoding: 'utf8', shell: '/bin/bash' }).trim();
 const NS = 'os-outside';
 const HERE = '10.213.77.1';
 const THERE = '10.213.77.2';

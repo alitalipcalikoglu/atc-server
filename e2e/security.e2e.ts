@@ -19,7 +19,7 @@ const ruleRow = (page: Page, to: string): Locator =>
 	page.getByTestId('rule-row').filter({ has: page.getByText(to, { exact: true }) });
 
 /**
- * A change that can shut somebody out waits to be kept (audit 2026-12-23: it stayed for good, also
+ * A change that can shut somebody out waits to be kept (before: it stayed for good, also
  * when it had shut the administrator out). Kept here, so the host every suite shares does not go
  * back to its earlier settings in the middle of a later test.
  */
@@ -67,7 +67,7 @@ ownTest(
 			'ssh_password_on',
 			'fail2ban_missing'
 		]);
-		// regression (audit 2026-12-23): a panel over plain http was nowhere among the warnings
+		// regression: a panel over plain http was nowhere among the warnings
 		const plain = page.getByTestId('finding').first();
 		await expect(plain).toContainText('Panel düz http ile çalışıyor');
 		await expect(plain).toContainText('Yüksek');

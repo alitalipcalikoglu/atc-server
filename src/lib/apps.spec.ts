@@ -118,7 +118,7 @@ describe('pm2 variables', () => {
 	});
 });
 
-// regression (user report): a new Node app that was never deployed said its last deploy came
+// regression: a new Node app that was never deployed said its last deploy came
 // from an archive
 describe('source card without a repository', () => {
 	it('names an archive only after a release went live', async () => {

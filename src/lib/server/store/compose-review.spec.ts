@@ -1,4 +1,4 @@
-// audit 2026-12-23: the review went by lines and passed over what it could not read
+// regression: the review went by lines and passed over what it could not read
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { builtinTemplates } from '#lib/server/store/templates.js';

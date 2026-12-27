@@ -19,7 +19,7 @@ export const CLEANUP_MS = 120_000;
  * cancelled (the panel was restarted, its patience ended), and that is when they did not run: under
  * the cancelled signal every command is refused before it starts. A new swap file stayed on the
  * disk and in use with no line in fstab, the resolver went on with servers that had just been
- * found not to answer (audit 2026-12-23). Here they run under a signal of their own, which only
+ * found not to answer. Here they run under a signal of their own, which only
  * `ms` ends.
  */
 export async function cleanup<T>(fn: () => Promise<T>, ms = CLEANUP_MS): Promise<T> {

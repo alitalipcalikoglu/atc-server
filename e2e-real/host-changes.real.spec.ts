@@ -1,6 +1,6 @@
 // Swap, disk limits and WireGuard on the real system. These change the server itself (its swap file,
 // /etc/fstab, the wg0 interface) and cannot be told apart from what a server already has: only on a
-// machine that is thrown away, which CI says with ATC_THROWAWAY=1. Until the audit of 2026-12-23 all
+// machine that is thrown away, which CI says with ATC_THROWAWAY=1. Until 2026-12-23 all
 // three ran against stand-ins only, where a mistake shows first as a server that does not start.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';

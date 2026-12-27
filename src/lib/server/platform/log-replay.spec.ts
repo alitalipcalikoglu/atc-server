@@ -1,4 +1,4 @@
-// audit 2026-12-23: the app's live log lost the lines written while its connection was away
+// regression: the app's live log lost the lines written while its connection was away
 import { describe, expect, it } from 'vitest';
 import { replayThenFollow } from './log-replay.js';
 

@@ -1,11 +1,12 @@
 // What a server holds when it is updated: `upgrade-data.mjs before` sets up an account, a site, an
 // application with a setting of its own, a scheduled task and a notification channel on the release
 // installed before; `upgrade-data.mjs after` finds each of them again on the release updated to, as
-// they were, and deploys the application once more. Until the audit of 2026-12-23 the update tests
+// they were, and deploys the application once more. Until 2026-12-23 the update tests
 // updated an installation nobody had signed in to: a release that lost rows, or could not start
 // over the records of the one before, passed them. Root, on a throw-away machine (the CI runner).
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { action, must, page, run, sh, shows, until, upload } from './panel.mjs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { must, sh, until, zip } from './kit.mjs';
+import { action, page, run, shows, site, upload } from './panel.mjs';
 
 const PASSWORD = 'Upgrade-2026-panel';
 const node = '/opt/atc-server/runtime/node/bin/node';
@@ -13,17 +14,8 @@ const MARK = '/root/upgrade-data.json';
 const TASK = 'kept through the update';
 const CHANNEL = 'kept hook';
 
-function zip(name, files) {
-	const dir = `/root/upgrade-data/${name}`;
-	rmSync(dir, { recursive: true, force: true });
-	mkdirSync(dir, { recursive: true });
-	for (const [file, text] of Object.entries(files)) writeFileSync(`${dir}/${file}`, text);
-	rmSync(`${dir}.zip`, { force: true });
-	sh(`cd ${dir} && zip -qr ../${name}.zip .`);
-	return `${dir}.zip`;
-}
 const appZip = (version) =>
-	zip(`app-${version}`, {
+	zip(`/root/upgrade-data/app-${version}`, {
 		'package.json': JSON.stringify({
 			name: 'upgrade-data',
 			version: '1.0.0',
@@ -31,8 +23,6 @@ const appZip = (version) =>
 		}),
 		'server.js': `require('http').createServer((q, r) => r.end('${version} ' + process.env.GREETING)).listen(process.env.PORT);\n`
 	});
-const site = (name, fields) =>
-	action('/sites?/create', { name, domains: `${name}.test`, tls: 'none', ...fields });
 const names = (list) => (list ?? []).map((x) => x.name);
 
 const before = {
@@ -52,7 +42,7 @@ const before = {
 		const { id } = await site('up-site', { kind: 'static' });
 		await upload(
 			`/api/sites/${id}/archive?name=s.zip`,
-			zip('site', { 'index.html': '<h1>kept by the update</h1>' })
+			zip('/root/upgrade-data/site', { 'index.html': '<h1>kept by the update</h1>' })
 		);
 		await shows('up-site.test', 'kept by the update');
 	},

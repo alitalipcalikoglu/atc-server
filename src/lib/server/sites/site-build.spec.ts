@@ -122,7 +122,7 @@ describe('a static site built from its source', () => {
 			'own site-docs',
 			'install',
 			'build',
-			// review 2026-12-25: a process the build left could put a link in after the look
+			// regression: a process the build left could put a link in after the look
 			'own caddy (folder)',
 			'mode 700',
 			'stop',

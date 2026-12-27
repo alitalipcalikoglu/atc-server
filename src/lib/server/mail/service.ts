@@ -106,7 +106,7 @@ export async function writeMailFiles(db: Db = getDb(), via: AgentLike = agent): 
 
 /**
  * Brings the certificate Caddy has for the mail server's name; hourly, and at every start. In a turn:
- * a restore that began meanwhile had its files and its setting changed by it (review 2026-12-26).
+ * a restore that began meanwhile had its files and its setting changed by it.
  */
 export async function syncMailCert(db: Db = getDb(), via: AgentLike = agent): Promise<void> {
 	let otherPolicy = false;
@@ -207,7 +207,7 @@ export function removeMail(data: boolean, db: Db = getDb(), via: AgentLike = age
 	const row = stackRow(db);
 	return work(async (emit) => {
 		// Nothing writes into the folder or the mail while they go: the hourly certificate made the
-		// folder anew, and an edit its files (review 2026-12-26)
+		// folder anew, and an edit its files
 		await holdMail(async () => {
 			if (row) await follow(deleteStack(row, data, { via }), emit);
 			forgetMail(data, db);

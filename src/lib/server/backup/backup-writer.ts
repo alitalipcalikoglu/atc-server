@@ -1,6 +1,6 @@
 // The parts of one backup as they are written to a repository: each part with its record, the note
 // of which snapshots belong together, and the list of parts the repository itself keeps.
-import type { BackupRunRow } from '#lib/server/backup/backups.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { formatBytes } from '#lib/format.js';
@@ -89,7 +89,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 				startedAt,
 				finishedAt: run.now().toISOString()
 			});
-		// review: without a file snapshot nothing names the backup: it is not whole
+		// without a file snapshot nothing names the backup: it is not whole
 		if (!files) {
 			emit('list of parts not written: no file snapshot');
 			return void failed();
@@ -171,7 +171,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 					},
 					{ ...unlimited, onEvent: progressLines(emit) }
 				);
-				// review: restic answered without a snapshot; such a part saved nothing a restore can take
+				// restic answered without a snapshot; such a part saved nothing a restore can take
 				if (!r.snapshotId) throw new Error('restic made no snapshot');
 				const warnings = [...notes, ...r.warnings];
 				for (const w of warnings.slice(0, 20)) emit(`  warning: ${w}`);

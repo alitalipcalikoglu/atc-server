@@ -21,7 +21,7 @@ export const GET: RequestHandler = async (event) => {
 			)
 		} satisfies Replies['files/list']);
 	} catch (e) {
-		// a busy or stopped agent is not "no such folder" (audit 2026-12-23)
+		// a busy or stopped agent is not "no such folder"
 		agentFailure(e);
 	}
 };

@@ -76,7 +76,7 @@ it('makes a stop wait for the deploy at its last steps', async () => {
 	expect((await appProcess({ id: 'shop' }))?.status).toBe('stopped');
 });
 
-// audit 2026-12-26: four releases in a row found one more place that changed the processes of an app
+// regression: four releases in a row found one more place that changed the processes of an app
 // without its turn, and nothing failed
 it('refuses to change a process outside the turn of its app', async () => {
 	const call = vi.fn(() => Promise.resolve({ ok: true }));

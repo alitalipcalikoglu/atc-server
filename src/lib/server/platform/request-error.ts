@@ -1,6 +1,6 @@
 // What becomes of a request that failed in a way nobody foresaw. The reader was told "an
 // unexpected error, see the panel's log", and the log had many such lines: nothing tied the page
-// somebody saw to the line that explains it (audit 2026-12-23). Each failure gets a short id that
+// somebody saw to the line that explains it. Each failure gets a short id that
 // is written with the line and shown on the page.
 import { randomBytes } from 'node:crypto';
 import type { RequestEvent } from '@sveltejs/kit';

@@ -1,7 +1,7 @@
 // How fast what programs write goes on to the panel. Each line was a frame of its own, written to
 // the panel's socket whether or not the panel kept up: a script that wrote in a tight loop filled
 // the event loops of the agent and of the panel, and what the panel had not read yet waited in the
-// root agent's memory without a bound (audit 2026-12-23). Two things stand against it:
+// root agent's memory without a bound. Two things stand against it:
 //   - a source that can wait (a child's pipe, an answer of the engine) is told to while more than
 //     FLOW_PAUSE_BYTES wait for the panel: the program then waits in its own write;
 //   - output that is shown to people is measured: of what comes faster than a log keeps, the first

@@ -113,7 +113,7 @@ describe('vpn access', () => {
 	});
 	const on = { enabled: true };
 
-	// regression (audit): the last device could go while the panel and SSH were open to it alone
+	// regression: the last device could go while the panel and SSH were open to it alone
 	it('names the ways in that a change would leave to nobody', () => {
 		const vpn = setupVpn(
 			{ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: true },

@@ -203,7 +203,7 @@ export const filesOps = {
 	'fs.download': {
 		// Streams `log` events { chunk: base64 } (256 KiB each): the whole file, or `length` bytes
 		// from `offset`. The panel asks piece by piece, as fast as the browser takes them: sent whole,
-		// a big file waited in the panel's memory for a slow reader (review).
+		// a big file waited in the panel's memory for a slow reader.
 		params: z
 			.object({
 				path: absPath,

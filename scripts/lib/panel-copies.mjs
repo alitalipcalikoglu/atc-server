@@ -74,7 +74,7 @@ export function unreadableSettingsOf(Database, file) {
  * Null when the file is a whole database of the panel, else what is wrong with it. With `newest`
  * (newestMigration) also when its schema is one this release does not know: after an update that
  * changed the schema was rolled back, the newest copies on the server are of the newer schema, and
- * one of them under the older release would not start (audit 2026-12-23).
+ * one of them under the older release would not start.
  */
 export function problemOf(Database, file, newest = null) {
 	let db;
@@ -141,7 +141,7 @@ export function repoSnapshots(repo, password = '') {
 
 /**
  * The snapshot to restore: the one named, else the newest of this server. Servers may share a
- * repository: the newest of all gave one the records and the key of another (audit 2026-12-26). With
+ * repository: the newest of all gave one the records and the key of another. With
  * none of its own (a new server) the newest is taken only when all are of one server.
  */
 export function pickSnapshot(all, { id, host }) {
@@ -181,7 +181,7 @@ export const OTHER_KEY = 'gizli değerleri eldeki anahtarla açılmıyor';
  * Null when the secrets of an unpacked copy can be read after it is restored: with the key the copy
  * brings (its `etc/`), or, for a copy of the database alone, with the key in place. A copy from
  * before a change of the key, or one that outlived the loss of the key, passed every other check
- * and came back as a healthy panel that could open nothing (audit 2026-12-23).
+ * and came back as a healthy panel that could open nothing.
  */
 export function keyProblemOf(Database, work, confDir) {
 	const key = existsSync(join(work, 'etc')) ? keyOf(join(work, 'etc')) : keyOf(confDir);

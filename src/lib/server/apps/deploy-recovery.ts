@@ -1,3 +1,4 @@
+import { agentThere } from '#lib/server/apps/deploy-context.js';
 // Deploys cut short by a stop of the panel. What has to be put right is a row in the database
 // (`deploy_recovery`) from the moment the panel starts until it is done: an agent that comes late is
 // waited for, another stop of the panel changes nothing, and it counts as done only when the release
@@ -18,7 +19,6 @@ import { follow, JobConflictError } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
 
 export type RecoveryRow = typeof deployRecovery.$inferSelect;
 
@@ -78,13 +78,6 @@ type Deps = {
 	now?: () => Date;
 };
 
-/** Whether the agent answers at all: what failed while it did not is tried again. */
-const reachable = (a: AgentLike, dir: string): Promise<boolean> =>
-	a.call('fs.stat', { path: dir }).then(
-		() => true,
-		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
-	);
-
 /** Whether the folder is what a deploy that never succeeded fetched, and nothing else (`neverGood`). */
 function fetchedAndNeverGood(appId: string, releaseDir: string, db: Db): boolean {
 	return neverGood(
@@ -128,7 +121,7 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 	}
 	const set = (patch: Partial<RecoveryRow>): void =>
 		void db.update(deployRecovery).set(patch).where(eq(deployRecovery.appId, r.appId)).run();
-	if (!(await reachable(a, `${row.dir}/current`))) return false;
+	if (!(await agentThere(a, `${row.dir}/current`))) return false;
 	// a deploy of the user's is at work: when it succeeds there is nothing left to put right
 	if (deployRunning('app', row.id)) return false;
 	const told = { name: row.name };
@@ -165,7 +158,7 @@ async function recoverOne(r: RecoveryRow, deps: Required<Deps>): Promise<boolean
 		if (
 			isBusy(err) ||
 			err instanceof JobConflictError ||
-			!(await reachable(a, `${row.dir}/current`))
+			!(await agentThere(a, `${row.dir}/current`))
 		) {
 			set({ state: 'waiting' });
 			return false;
@@ -246,7 +239,7 @@ export async function tendRecoveries(deps: Deps = {}): Promise<void> {
 /**
  * A deploy that could not go back because the agent was away: noted like a deploy the panel's own
  * stop cut, and worked off from now on. The notes used to be made at panel start only, so an agent
- * that restarted in the middle of a deploy left the app as it was (audit 2026-12-23).
+ * that restarted in the middle of a deploy left the app as it was.
  */
 export function deployLeftUnfinished(
 	appId: string,

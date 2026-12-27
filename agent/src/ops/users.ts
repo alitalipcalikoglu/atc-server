@@ -1,4 +1,5 @@
 // Unix users for hosted apps. System accounts with nologin, one per app.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { lstat, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -98,12 +99,12 @@ defineOp('users.delete', async ({ name, removeHome }) => {
 	for (let round = 0; round < 5; round++) {
 		const left = await exec('pkill', ['-KILL', '-u', name], { okCodes: [0, 1] });
 		if (left.code === 1) break;
-		await new Promise((r) => setTimeout(r, 200));
+		await sleep(200);
 	}
 	// while the name still has its number: the limit is kept by the number and outlives the account
 	await dropQuota(name);
 	// the account first and without its folder: `userdel --remove` deleted a large home under a
-	// time limit, and cut off it left half a folder and, at times, the account (audit 2026-12-23)
+	// time limit, and cut off it left half a folder and, at times, the account
 	await exec('userdel', ['--', name], { timeoutMs: 60_000 });
 	invalidateIds();
 	if (home === null) return { ok: true as const };

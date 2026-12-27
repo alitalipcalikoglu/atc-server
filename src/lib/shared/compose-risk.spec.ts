@@ -1,4 +1,4 @@
-// audit 2026-12-23: the check listed what is dangerous and let pass what it did not know
+// regression: the check listed what is dangerous and let pass what it did not know
 import { describe, expect, it } from 'vitest';
 import {
 	composeDangers,

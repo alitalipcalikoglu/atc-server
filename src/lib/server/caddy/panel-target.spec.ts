@@ -24,7 +24,7 @@ describe('an address read as the C library reads it', () => {
 	});
 });
 
-// audit 2026-12-23: a site could be sent to the panel's own port; the panel's VPN-only access was
+// regression: a site could be sent to the panel's own port; the panel's VPN-only access was
 // gone under that site's name
 describe('a target that is the panel itself', () => {
 	it('is every local address, the own addresses and the own name, on the port of the panel', () => {

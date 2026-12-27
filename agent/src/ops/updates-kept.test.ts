@@ -1,4 +1,4 @@
-// audit 2026-12-23: the hourly rule asked the package manager for its list although neither the
+// regression: the hourly rule asked the package manager for its list although neither the
 // lists of the repositories nor what is installed had changed
 import { expect, it, vi } from 'vitest';
 import { updatesOf } from './services.ts';

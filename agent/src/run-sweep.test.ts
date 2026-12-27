@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-// audit 2026-12-23: an agent ended in the middle of a backup left the repository's password in a
+// regression: an agent ended in the middle of a backup left the repository's password in a
 // folder that nothing removed until the server restarted
 describe('what an ended agent left in its run folder', () => {
 	it('is removed: the folders of backups and of disk trials, with their secrets', async () => {

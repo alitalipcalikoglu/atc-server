@@ -94,7 +94,7 @@ describe('registryConfig', () => {
 		).rejects.toMatchObject({ code: 'forbidden' });
 	});
 
-	// audit 2026-12-23: the bound of 4 MB was looked at after the whole answer was in memory
+	// regression: the bound of 4 MB was looked at after the whole answer was in memory
 	it('reads no more of an answer than its bound, and fails', async () => {
 		const state = { sent: 0, cancelled: false };
 		const piece = new Uint8Array(64 * 1024).fill(32);

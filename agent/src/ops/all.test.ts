@@ -1,4 +1,4 @@
-// audit 2026-12-23: nothing checked that every operation of the table has a handler in the agent
+// regression: nothing checked that every operation of the table has a handler in the agent
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ops } from '../../../src/lib/shared/agent/ops.ts';

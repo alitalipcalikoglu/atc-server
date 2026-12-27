@@ -1,5 +1,6 @@
 // The VPN under ATC_E2E_FAKE_STATS=1: an in-process stand-in for the agent's vpn.* ops, so the
 // pages can be tested without root or a kernel module. The first device reads as connected.
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 
@@ -14,7 +15,7 @@ export const FAKE_UNREAD_PORT = 64997;
 
 export const fakeVpnAgent: AgentLike = {
 	async call(op, params, opts) {
-		await new Promise((r) => setTimeout(r, 10));
+		await sleep(10);
 		switch (op) {
 			case 'vpn.status': {
 				const a = state.applied;

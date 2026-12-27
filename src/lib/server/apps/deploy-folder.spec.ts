@@ -126,7 +126,7 @@ describe('an app in a folder of its repository', () => {
 	});
 });
 
-// audit 2026-12-23: going back to a release whose folder the pruning had removed made the folder
+// regression: going back to a release whose folder the pruning had removed made the folder
 // anew, switched to it and replaced the running process before anything failed
 describe('a release that is no longer on the disk', () => {
 	it('is refused before anything is touched', async () => {

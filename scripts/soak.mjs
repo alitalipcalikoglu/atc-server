@@ -18,9 +18,10 @@
 // every shell, as it does for a person: the one thing a run with this option leaves on the server.
 // --temp-user: on a clean test machine without an account (CI), a throwaway user is made for the
 // run and removed after it; never on a real server, where the setup wizard would be skipped.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PROXY_HEADER, proxyToken } from '../server/client-address.mjs';
-import { floorGrowth } from './lib/heap-floor.mjs';
+import { groupSummary, histogram, judge, pct, record } from './lib/soak-verdict.mjs';
 import {
 	appendFileSync,
 	mkdtempSync,
@@ -57,13 +58,6 @@ const MIN_OK_STREAM = Number(arg('--min-ok-stream', '5'));
 /** One round of the scenarios; a shorter run is one round of its own length. */
 const CYCLE_S = Math.min(Number(arg('--cycle-minutes', '10')), Number(arg('--minutes', '30'))) * 60;
 const MB = 1024 * 1024;
-/** Limits: what "flat" and "fast" mean for this test. */
-const P95_MS = 800;
-const GROWTH_MB = 25;
-const GROWTH_FDS = 20;
-const WAL_MB = 64;
-const QUERY_MS = 200;
-const LOOP_MS = 200;
 
 const env = readFileSync('/etc/atc-server/panel.env', 'utf8');
 const envOf = (k, d) => new RegExp(`^${k}=(.*)$`, 'm').exec(env)?.[1]?.trim() || d;
@@ -164,7 +158,7 @@ const PAGES = [
 const API = ['server', 'sites', 'apps', 'containers', 'containers?limit=2&offset=1'];
 // The live event centre is on every open page; the logs of the apps and containers there are, are
 // added before the run starts (`logStreams`): each holds a watcher process in the agent, and none
-// of them ran in any memory or load test (audit 2026-12-23).
+// of them ran in any memory or load test.
 const STREAM_PATHS = ['/api/stats/stream', '/api/journal/stream', '/api/live'];
 /** The log streams of the apps and containers the server has (`logStreams`); none on an empty one. */
 const LOG_STREAMS = [];
@@ -195,55 +189,10 @@ let stop = false;
 let window = { ms: [], errors: 0, status5xx: 0, n: 0 };
 const totals = { requests: 0, errors: 0, status5xx: 0, unexpected: 0, limited: 0 };
 
-/**
- * Latencies of a group in buckets 5 % apart (1 ms … 10 min): percentiles of a 72-hour run without
- * keeping every request in memory.
- */
-const BUCKETS = Array.from({ length: 280 }, (_, i) => 1.05 ** i);
-function histogram() {
-	return { counts: new Array(BUCKETS.length + 1).fill(0), n: 0, failed: 0 };
-}
-function record(h, ms) {
-	let lo = 0;
-	let hi = BUCKETS.length;
-	while (lo < hi) {
-		const mid = (lo + hi) >> 1;
-		if (BUCKETS[mid] < ms) lo = mid + 1;
-		else hi = mid;
-	}
-	h.counts[lo]++;
-	h.n++;
-}
-function quantile(h, p) {
-	if (h.n === 0) return 0;
-	let seen = 0;
-	const want = Math.ceil((p / 100) * h.n);
-	for (let i = 0; i < h.counts.length; i++) {
-		seen += h.counts[i];
-		if (seen >= want) return Math.round(BUCKETS[Math.min(i, BUCKETS.length - 1)]);
-	}
-	return Math.round(BUCKETS.at(-1));
-}
 /** Groups are "<scenario>.<kind>" (valid.api, mixed.page, abuse.wrongKey…) and "stream". */
 const groups = {};
 let hourGroups = {};
 const groupOf = (set, g) => (set[g] ??= histogram());
-const groupSummary = (set) =>
-	Object.fromEntries(
-		Object.entries(set)
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([g, h]) => [
-				g,
-				{
-					n: h.n,
-					failed: h.failed,
-					errorPct: h.n ? Math.round((h.failed / h.n) * 10000) / 100 : 0,
-					p50: quantile(h, 50),
-					p95: quantile(h, 95),
-					p99: quantile(h, 99)
-				}
-			])
-	);
 const unexpected = new Map();
 /** Successful answers per path of the valid traffic (pages, API, streams). */
 const okByPath = new Map();
@@ -296,7 +245,6 @@ async function timed(group, url, init, expect, valid) {
 }
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The pool key that is free soonest, waiting for it: the per-key limit is never reached. */
 async function apiKey() {
@@ -455,7 +403,7 @@ async function transferer(i) {
  * The terminal: a shell is opened over the WebSocket, answers a command, and is ended. Every other
  * time the connection is cut without a word and the shell taken up again, as a phone that lost its
  * network does. Its processes and buffers live in the agent: none of this ran in any memory or load
- * test (audit 2026-12-23), and a shell that stays behind shows in the agent's child processes.
+ * test, and a shell that stays behind shows in the agent's child processes.
  */
 const terminals = { done: 0, failed: 0 };
 function terminalSocket(session) {
@@ -620,8 +568,6 @@ function childrenOf(pid) {
 		return 0;
 	}
 }
-/** More child processes at the end than after the warm-up: streams come and go, watchers must too. */
-const GROWTH_CHILDREN = 4;
 
 /** The log streams of up to three apps and three containers the server has, asked through the API. */
 async function logStreams() {
@@ -659,11 +605,6 @@ function sample() {
 	}
 	return out;
 }
-const pct = (list, p) => {
-	if (list.length === 0) return 0;
-	const s = [...list].sort((a, b) => a - b);
-	return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
-};
 
 const samples = [];
 let hoursWritten = 0;
@@ -677,7 +618,7 @@ const runs = [
 ];
 const meter = (async () => {
 	while (!stop) {
-		await new Promise((r) => setTimeout(r, 10_000));
+		await sleep(10_000);
 		const s = sample();
 		const [agentSelf, panelSelf] = await Promise.all([agentUsage(), panelUsage()]);
 		const agentHeap = (agentSelf.heapUsedBytes ?? NaN) / MB;
@@ -735,112 +676,29 @@ const meter = (async () => {
 	}
 })();
 
-await new Promise((r) => setTimeout(r, MINUTES * 60_000));
+await sleep(MINUTES * 60_000);
 stop = true;
 await Promise.allSettled([...runs, meter]);
 cleanup();
 
 // ---- verdict ------------------------------------------------------------------------------------
-// growth: the median of the last fifth against the median just after the warm-up. Heaps and
-// allocators grow to their working size in the first minutes (CI: the agent's RSS rose 29 MB in a
-// 5-minute run and then stayed flat); what grows after that is what counts.
-const WARMUP_S = 180;
-const fifth = Math.max(1, Math.floor(samples.length / 5));
-const med = (rows, k) =>
-	pct(
-		rows.map((r) => r[k]).filter((v) => Number.isFinite(v)),
-		50
-	);
-const warm = samples.filter((r) => r.t > Math.min(WARMUP_S, (MINUTES * 60) / 2));
-const early = warm.slice(0, Math.max(1, Math.floor(warm.length / 4)));
-const late = samples.slice(-fifth);
-const problems = [];
-/**
- * What went wrong, each with its kind: `budget` (slower or larger than allowed: measured all the
- * same) or `failure` (the service failed, or a protection did not answer). A comparison of versions
- * fails on failures only (scripts/perf-verdict.mjs).
- */
-const findings = [];
-const problem = (kind, code, text) => {
-	findings.push({ kind, code, text });
-	problems.push(text);
-};
-for (const k of ['panel', 'agent']) {
-	const restarted = new Set(samples.map((r) => r[`${k}Pid`])).size > 1;
-	if (restarted) problem('failure', 'restart', `${k} restarted during the run`);
-	const grow = med(late, `${k}Rss`) - med(early, `${k}Rss`);
-	if (grow > GROWTH_MB)
-		problem('budget', 'rss-growth', `${k} RSS grew ${grow.toFixed(1)} MB after the warm-up`);
-	const fds = med(late, `${k}Fds`) - med(early, `${k}Fds`);
-	if (fds > GROWTH_FDS) problem('budget', 'fd-growth', `${k} file descriptors grew by ${fds}`);
-	const children = med(late, `${k}Children`) - med(early, `${k}Children`);
-	if (children > GROWTH_CHILDREN)
-		problem('budget', 'child-growth', `${k} holds ${children} more child processes`);
-}
-// the agent's heap: growth here is a leak whatever the RSS does
-const heapGrow = floorGrowth(samples.map((r) => r.agentHeap));
-if (Number.isFinite(heapGrow) && heapGrow > GROWTH_MB / 2)
-	problem(
-		'budget',
-		'heap-growth',
-		`floor of the agent heap rose ${heapGrow.toFixed(1)} MB after the first minute`
-	);
-const p95 = pct(
-	samples.map((r) => r.p95),
-	95
-);
-if (p95 > P95_MS) problem('budget', 'p95', `p95 ${p95} ms > ${P95_MS}`);
-// the database: a WAL that keeps growing is a reader or a checkpoint that never finishes
-const walMax = Math.max(0, ...samples.map((r) => r.walMb));
-if (walMax > WAL_MB) problem('budget', 'wal', `WAL reached ${walMax} MB > ${WAL_MB}`);
-const queryP95 = pct(
-	samples.map((r) => r.queryMs),
-	95
-);
-if (queryP95 > QUERY_MS)
-	problem('budget', 'query-p95', `database reads p95 ${queryP95} ms > ${QUERY_MS}`);
-// a blocked event loop stops every page at once; the median rides over a single slow minute
-const loop = Object.fromEntries(
-	['panelLoopP99', 'agentLoopP99'].map((k) => [
-		k,
-		pct(
-			samples.map((r) => r[k]).filter((v) => v !== null),
-			50
-		)
-	])
-);
-for (const [k, v] of Object.entries(loop))
-	if (v > LOOP_MS) problem('budget', 'event-loop', `${k} median ${v} ms > ${LOOP_MS}`);
-if (totals.status5xx > 0) problem('failure', '5xx', `${totals.status5xx} answers 5xx`);
-if (totals.errors > 0) problem('failure', 'request-errors', `${totals.errors} requests failed`);
-if (totals.unexpected > 0)
-	problem('failure', 'unexpected-answers', `${totals.unexpected} unexpected answers`);
-if (transfers.failed > 0 || (TRANSFERS > 0 && transfers.done === 0))
-	problem(
-		'failure',
-		'transfers',
-		`${transfers.failed} file transfers failed, ${transfers.done} done`
-	);
-if (terminals.failed > 0 || (TERMINALS > 0 && terminals.done === 0))
-	problem('failure', 'terminals', `${terminals.failed} terminals failed, ${terminals.done} done`);
-// every path of the valid traffic answered often enough to be measured
-// (the logs together: which app or container a stream took is chance)
-const logsOk = LOG_STREAMS.reduce((n, path) => n + (okByPath.get(path) ?? 0), 0);
-if (LOG_STREAMS.length > 0 && STREAMS > 0 && logsOk < MIN_OK_STREAM)
-	problem(
-		'failure',
-		'missing-answers',
-		`log streams: ${logsOk} successful answers < ${MIN_OK_STREAM}`
-	);
-for (const path of [...PAGES, ...API.map((p) => `/api/v1/${p}`), ...STREAM_PATHS]) {
-	const want = STREAM_PATHS.includes(path) ? MIN_OK_STREAM : MIN_OK;
-	const got = okByPath.get(path) ?? 0;
-	if (got < want)
-		problem('failure', 'missing-answers', `${path}: ${got} successful answers < ${want}`);
-}
-// the limits answered the abuse: a wrong key from one address ends in 429
-if ((groups['abuse.wrongKey']?.n ?? 0) > 50 && totals.limited === 0)
-	problem('failure', 'no-rate-limit', 'no 429 for the wrong keys');
+const verdict = judge({
+	samples,
+	totals,
+	groups,
+	okByPath,
+	minutes: MINUTES,
+	transfers: { wanted: TRANSFERS, ...transfers },
+	terminals: { wanted: TERMINALS, ...terminals },
+	expected: {
+		pages: [...PAGES, ...API.map((p) => `/api/v1/${p}`)],
+		streams: STREAM_PATHS,
+		logStreams: STREAMS > 0 ? LOG_STREAMS : [],
+		min: MIN_OK,
+		minStream: MIN_OK_STREAM
+	}
+});
+const { p95, problems } = verdict;
 const summary = {
 	minutes: MINUTES,
 	workers: WORKERS,
@@ -849,13 +707,13 @@ const summary = {
 	terminals,
 	totals,
 	p95,
-	database: { walMaxMb: walMax, queryP95Ms: queryP95, dbMb: samples.at(-1)?.dbMb ?? 0 },
-	loop,
+	database: verdict.database,
+	loop: verdict.loop,
 	groups: groupSummary(groups),
 	unexpected: Object.fromEntries(unexpected),
 	okByPath: Object.fromEntries(okByPath),
 	problems,
-	findings,
+	findings: verdict.findings,
 	samples
 };
 if (OUT) writeFileSync(OUT, JSON.stringify(summary, null, 1));

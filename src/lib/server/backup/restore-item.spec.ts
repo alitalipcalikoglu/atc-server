@@ -12,7 +12,7 @@ import {
 	ok
 } from './restore-item-testing.js';
 import { describe, expect, it } from 'vitest';
-import { listRuns } from './backups.js';
+import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { deploy, site } from '#lib/server/db/schema.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import { inOrder, restoreAll, snapshotsOnce } from './restore-item.js';

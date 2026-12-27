@@ -19,7 +19,7 @@ const setup = () => {
 };
 const T = 1_797_700_000;
 
-// regression (user report): after a server restart every VPN device looked as if it had never
+// regression: after a server restart every VPN device looked as if it had never
 // connected and its traffic was back to zero
 describe('VPN device history', () => {
 	it('adds up the traffic across interface restarts and keeps the last handshake', () => {

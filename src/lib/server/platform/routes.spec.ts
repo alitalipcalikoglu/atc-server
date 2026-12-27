@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isForeignWrite, isGuestOnlyPath, isPublicPath, safeNext } from './routes.js';
+import {
+	isForeignWrite,
+	isGuestOnlyPath,
+	isPublicPath,
+	safeNext
+} from '#lib/server/platform/routes.js';
 
 describe('route protection matrix', () => {
 	it.each([
@@ -51,7 +56,7 @@ describe('route protection matrix', () => {
 });
 
 describe('safeNext', () => {
-	// review: the theme switch took `/<tab>/evil.com`, which a browser reads as another site
+	// regression: the theme switch took `/<tab>/evil.com`, which a browser reads as another site
 	it('refuses a tab or a line end after the slash', () => {
 		for (const bad of ['/\t/evil.com', '/\n/evil.com', '/\r/evil.com'])
 			expect(safeNext(bad)).toBe('/');

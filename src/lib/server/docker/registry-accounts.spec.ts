@@ -53,7 +53,7 @@ describe('registry accounts', () => {
 		expect(registryViews(db).map((r) => r.user)).toEqual(['me']);
 	});
 
-	// review: two changes at once handed their lists to the agent in either order; the agent could
+	// regression: two changes at once handed their lists to the agent in either order; the agent could
 	// keep the older list
 	it('hands the lists over in the order the changes were made', async () => {
 		const handed: string[][] = [];
@@ -76,7 +76,7 @@ describe('registry accounts', () => {
 		expect(handed).toEqual([['ghcr.io'], ['ghcr.io', 'quay.io']]);
 	});
 
-	// review: when the agent took the list but its answer was lost, the panel went back to the old
+	// regression: when the agent took the list but its answer was lost, the panel went back to the old
 	// list and the agent kept the new one
 	it('hands the list over again after a failed change, and keeps a mark when it cannot', async () => {
 		await addRegistryAccount(login, db, { call: vi.fn().mockResolvedValue({ ok: true }) });

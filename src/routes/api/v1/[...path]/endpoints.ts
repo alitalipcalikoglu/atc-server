@@ -1,7 +1,7 @@
 // The REST API, v1: one table of endpoints. Writes run the very form actions the pages post to
 // (same checks, same jobs, same audit lines, with "API: <key name>" as the actor); reads return the
 // fields documented by the zod schemas below, from which /api/v1/openapi.json is made.
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 import {
 	FAILURE_STATUS,
@@ -20,7 +20,7 @@ import { appProcesses } from '#lib/server/apps/app-runtime.js';
 import { appsPage, getApp, type listApps } from '#lib/server/apps/apps.js';
 import { runAction } from '#lib/server/backup/backup-actions.js';
 import { describeRepo, listRepos } from '#lib/server/backup/backup-repos.js';
-import { listRuns } from '#lib/server/backup/backups.js';
+import { listRuns } from '#lib/server/backup/backup-runs.js';
 import { containerActionAction } from '#lib/server/docker/docker-actions.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { getJob, JOB_MAX_LINES } from '#lib/server/platform/jobs.js';
@@ -35,7 +35,7 @@ export type Endpoint = {
 	method: 'GET' | 'POST';
 	/** `{name}` marks a path parameter. */
 	path: string;
-	/** Every endpoint needs one: an endpoint without a scope was open to any key (audit 2026-12-23). */
+	/** Every endpoint needs one: an endpoint without a scope was open to any key. */
 	scope: ApiScope;
 	summary: string;
 	params?: z.ZodObject;
@@ -196,7 +196,7 @@ async function appsOut(
 	rows: readonly ReturnType<typeof listApps>[number][]
 ): Promise<z.infer<typeof appOut>[]> {
 	// pm2 did not answer: said in every row, so that a client does not read "no process" as
-	// "the app is down" (audit 2026-12-23)
+	// "the app is down"
 	const procs = await appProcesses(rows.map((a) => a.id)).catch((err: unknown) => {
 		log.warn({ err: errMessage(err) }, 'api: the processes of the apps could not be read');
 		return null;
@@ -433,7 +433,7 @@ export const ENDPOINTS: Endpoint[] = [
 			const known = listRepos().map((r) => r.id);
 			const repos = (body.repos as string[] | undefined) ?? known;
 			// a name that is no repository was left out in silence and the backup went to the
-			// rest: the caller believed all of them were written (audit 2026-12-23)
+			// rest: the caller believed all of them were written
 			const unknown = repos.filter((r) => !known.includes(r));
 			if (unknown.length > 0)
 				throw new ApiFailure(400, 'invalid_body', {

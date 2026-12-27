@@ -6,7 +6,7 @@ export class CliError extends Error {}
 
 /**
  * Reads the arguments of a command. Anything it does not name is refused: a mistyped option used to
- * be passed over, so `restore <copy> --verfy` restored for real (audit 2026-12-23).
+ * be passed over, so `restore <copy> --verfy` restored for real.
  * @param {string[]} argv
  * @param {{ flags?: string[], values?: string[], positionals?: number }} known options without a
  *   value, options with one (`--name value` or `--name=value`), and how many other words at most

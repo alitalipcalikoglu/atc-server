@@ -40,7 +40,7 @@ export const FAKE_BRANCHES = {
 	'src/lib/server/notify/heartbeat.ts': [1, 'an address outside this server'],
 	'src/lib/server/panel/panel-domain.ts': [1, 'the tests share one session'],
 	'src/lib/server/panel/schedules.ts': [1, 'the clock: no timed rule runs in the middle of a test'],
-	'src/lib/server/panel/server-identity.ts': [1, 'the addresses of the test machine'],
+	'src/lib/server/host/server-identity.ts': [1, 'the addresses of the test machine'],
 	'src/lib/server/panel/update-view.ts': [1, 'the disk of the test machine'],
 	'src/lib/server/panel/updates.ts': [2, 'the releases on GitHub, and the clock'],
 	'src/lib/server/platform/room.ts': [1, 'the disk of the test machine'],

@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const Database = require('better-sqlite3');
 const root = join(import.meta.dirname, '..');
 
-// review: `npm run backup` archived /etc/atc-server whole, registry logins in the clear included
+// regression: `npm run backup` archived /etc/atc-server whole, registry logins in the clear included
 test('npm run backup leaves the registry logins out of the archive', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-backup-test-'));
 	try {
@@ -60,7 +60,7 @@ function server(dir) {
 	return conf;
 }
 
-// audit 2026-12-23: the files that mount the remote disks (passwords and keys in the clear) were
+// regression: the files that mount the remote disks (passwords and keys in the clear) were
 // in every archive
 test('npm run backup leaves the logins of the remote disks out of the archive', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-backup-test-'));
@@ -79,7 +79,7 @@ test('npm run backup leaves the logins of the remote disks out of the archive', 
 	}
 });
 
-// audit 2026-12-23: the copy of the database and the configuration with the panel's key were
+// regression: the copy of the database and the configuration with the panel's key were
 // prepared under the temporary folder of the system
 test('npm run backup prepares nothing under the temporary folder and leaves only the archive', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-backup-test-'));

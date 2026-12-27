@@ -32,7 +32,7 @@ export async function bringImages(ctx: RestoreContext, pins: ImagePins): Promise
 	if (Object.keys(pins).length === 0) return out;
 	const images = await listImages();
 	for (const [name, pin] of Object.entries(pins)) {
-		// review: here under another name (built here, its tag moved on): that one, not the registry
+		// here under another name (built here, its tag moved on): that one, not the registry
 		const here = localImage(images, pin);
 		if (here) {
 			out[name] = here;
@@ -73,7 +73,7 @@ async function pinnedText(
 		{ timeoutMs: 20_000 }
 	);
 	const { yaml: pinned, missed } = pinImages(written, pins);
-	// review: a service whose image comes from an anchor or `extends` was left on its tag
+	// before: a service whose image comes from an anchor or `extends` was left on its tag
 	if (missed.length > 0) throw new UnpinnedError(d.name, missed);
 	return { written, pinned };
 }
@@ -90,7 +90,7 @@ export async function checkPins(
 	if (Object.keys(pins).length === 0) return;
 	const { pinned } = await pinnedText(ctx, d, pins);
 	// a name of its own, made new: the folder is the user's, and a file of theirs under a fixed name
-	// was written over and deleted (review)
+	// was written over and deleted
 	const file = `.atc-pin-check-${randomBytes(6).toString('hex')}.yaml`;
 	const path = `${d.dir}/${file}`;
 	await ctx.a.call(
@@ -142,7 +142,7 @@ export async function createPinned(
 		);
 	}
 	// also when nothing was written: the image of a service from an `include`d file is not in this
-	// one, and it started on its tag unnoticed (review)
+	// one, and it started on its tag unnoticed
 	if (Object.keys(pins).length > 0) await assertPinned(ctx, d, STACK_FILE, pins);
 	return create(ctx, d);
 }
@@ -180,7 +180,7 @@ export async function writeOldImages(ctx: DockerCtx, d: Extract<Definition, { ki
 	await assertPinned(ctx, d, fileOf(d), named);
 }
 /**
- * Compose's own reading of a pinned file: each service it makes must run its pin. Review: a way of
+ * Compose's own reading of a pinned file: each service it makes must run its pin. A way of
  * writing YAML the line reader does not know (a quoted name, say) would leave a service on its tag.
  */
 async function assertPinned(
@@ -229,7 +229,7 @@ const imageKey = (ref: string): string => {
  * How the image `ref` (a `repo@sha256:…` digest, or the `sha256:<64 hex>` id a container names) is
  * named here: the digest itself when an image here has it, else the id (12 hex, as the image list
  * gives it) of the image with that content, whatever its name now; null when none is here.
- * Review: the full id never matched the short ones, and an image built here, whose name moved on,
+ * Before: the full id never matched the short ones, and an image built here, whose name moved on,
  * was asked for at a registry that never had it.
  */
 export function localImage(

@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { rewriteSystemFile } from '../os/system-file.ts';
 import { cleanup } from '../cancel.ts';
@@ -403,7 +404,7 @@ defineOp('system.setSwap', async ({ sizeBytes }) => {
 			throw e;
 		}
 	}
-	// whole or not at all, and never from a file that could not be read (audit 2026-12-23)
+	// whole or not at all, and never from a file that could not be read
 	await rewriteSystemFile(
 		'/etc/fstab',
 		(fstab) => fstabWithSwap(fstab, [old, next], next),
@@ -447,7 +448,7 @@ async function unitUsage(unit: string) {
 	if (!prev) {
 		// no earlier sample: take one now and measure over a short window
 		prev = await sample();
-		await new Promise((r) => setTimeout(r, 300));
+		await sleep(300);
 	}
 	const { at: now, usec } = await sample();
 	cpuSamples.set(unit, { at: now, usec });
@@ -535,7 +536,7 @@ defineOp('system.setHostname', async ({ hostname }) => {
 	const old = os.hostname();
 	await exec('hostnamectl', ['set-hostname', hostname], { timeoutMs: 10_000 });
 	// hostnamectl leaves /etc/hosts alone: on Debian the server then could not resolve its own
-	// name, and sudo and mail waited for a timeout at every call (audit 2026-12-23)
+	// name, and sudo and mail waited for a timeout at every call
 	const resolves = await exec('getent', ['hosts', hostname], {
 		timeoutMs: 10_000,
 		okCodes: [0, 2]

@@ -39,7 +39,6 @@ const site = (name: string, domains: string) =>
 	createSite(siteInput.parse({ name, domains, kind: 'static' }), state.db!);
 const none = () => Promise.resolve([]);
 
-// audit 2026-12-23
 describe('the certificates of a site whose HTTPS was switched on', () => {
 	it('asks the agent for one certificate at a time, and says when one waits', async () => {
 		const order: string[] = [];
@@ -77,7 +76,7 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getSite(refused.id, state.db!)!.tls).toBe('none');
 		expect(state.applied).toBe(1);
 
-		// quality review 2026-12-26: a load that failed here hid why the certificate was refused, and
+		// regression: a load that failed here hid why the certificate was refused, and
 		// Caddy went on asking for one
 		state.refuse = true;
 		const unloaded = firstCerts(site('Unloaded', 'unloaded.test'), {
@@ -123,7 +122,7 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getSite(wild.id, state.db!)!.tls).toBe('auto');
 	});
 
-	// audit 2026-12-26: without a DNS provider nobody can get it, and the job ended as if somebody had
+	// regression: without a DNS provider nobody can get it, and the job ended as if somebody had
 	it('fails for a wildcard name when no DNS provider is there', async () => {
 		const wild = site('Wild', '*.wild.test');
 		const job = firstCerts(wild, { certs: none });
@@ -135,7 +134,7 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getSite(wild.id, state.db!)!.tls).toBe('none');
 	});
 
-	// audit 2026-12-26: off and on again within the wait was refused, and Caddy went on with HTTPS
+	// regression: off and on again within the wait was refused, and Caddy went on with HTTPS
 	it('goes on with the look that is under way when HTTPS is switched on again', async () => {
 		const door = gate();
 		const row = site('Shop', 'shop.test');
@@ -149,7 +148,7 @@ describe('the certificates of a site whose HTTPS was switched on', () => {
 		expect(getJob(first.id)!.status).toBe('ok');
 	});
 
-	// audit 2026-12-26: they stood as unused, and "delete unused" took them while they were served
+	// regression: they stood as unused, and "delete unused" took them while they were served
 	it('counts the names of the mail server among those in use', () => {
 		site('Shop', 'shop.test');
 		setSetting('mail', { hostname: 'mail.x.test', enabled: true, cert: null }, state.db!);

@@ -89,7 +89,7 @@ let watchedDisks: { at: number; disks: Promise<RemoteDiskView[]> } | null = null
 /**
  * The state and the sizes of the disks for the alert rules: one reading for the rules of a minute.
  * The minute's rule and the five-minute one each asked on their own, and every answer costs a
- * connection to the disk's server and four programs per disk (audit 2026-12-23).
+ * connection to the disk's server and four programs per disk.
  */
 export function watchedRemoteDisks(
 	now = Date.now(),

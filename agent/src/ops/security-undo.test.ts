@@ -1,4 +1,4 @@
-// audit 2026-12-23: a new SSH port behind a firewall of the provider, or a rule that closed the way
+// regression: a new SSH port behind a firewall of the provider, or a rule that closed the way
 // the administrator came in by, stayed for good. Such a change is on trial now (undo.ts); here the
 // ops that make them, with the system's files in a folder of the test.
 import { execFileSync } from 'node:child_process';
@@ -228,7 +228,7 @@ const dropin = () => {
 };
 
 describe('SSH settings on trial', () => {
-	// quality review 2026-12-26: only a refusal took the file back. A check that ran out of time left
+	// regression: only a refusal took the file back. A check that ran out of time left
 	// settings nobody had tried on disk, and the next start of SSH would have used them
 	it('leave no file behind when their check ends without an answer', async () => {
 		host.sshdTestEnds = true;
@@ -381,7 +381,7 @@ describe('firewall changes on trial', () => {
 	});
 });
 
-// audit 2026-12-23: SSH put its file back when it was refused, fail2ban did not
+// regression: SSH put its file back when it was refused, fail2ban did not
 describe('fail2ban settings that are refused', () => {
 	const jail = () => {
 		const file = join(host.root, 'etc/fail2ban/jail.d/atc.local');

@@ -1,6 +1,5 @@
 // The Docker of the browser tests (docker-fake.ts), held to a real engine: the same steps go to both,
-// and what is refused, with which code, and what the lists say afterwards have to be the same (review
-// 2026-12-26: only the shape of its answers was checked, and it removed networks, volumes and images
+// and what is refused, with which code, and what the lists say afterwards have to be the same (before: only the shape of its answers was checked, and it removed networks, volumes and images
 // a real engine keeps because something uses them). Root only; everything it makes is removed.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { checked } from '#lib/server/agent/checked.js';

@@ -25,7 +25,7 @@ describe('app runtime', () => {
 		resetJobs();
 	});
 
-	// audit 2026-12-23: only the saved choice was looked at before a version was removed; an app
+	// regression: only the saved choice was looked at before a version was removed; an app
 	// whose choice had changed without a restart still ran the old one
 	it('knows which processes run on a Node version', async () => {
 		const bin = '/opt/atc-server/runtimes/node-v22.11.0-linux-arm64/bin/node';

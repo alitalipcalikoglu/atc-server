@@ -1,8 +1,8 @@
 // Files of deleted sites that may still be on the disk. A site's record goes before its files (a
 // config Caddy refuses must keep the site), and the job that deletes the files can be stopped or
 // cut by a restart of the panel: the folder then stayed, shown nowhere, and a static site made
-// under the same name later took it over and published the old site's content on its own domain
-// (audit 2026-12-23). The name is written down before the record goes and crossed out when the
+// under the same name later took it over and published the old site's content on its own domain.
+// The name is written down before the record goes and crossed out when the
 // files are gone; what is still written down is removed at panel start, every night, and before
 // a new site takes the name.
 import { removeBuilder } from '#lib/server/sites/site-build.js';

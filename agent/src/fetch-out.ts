@@ -1,7 +1,7 @@
 // Every request the agent makes to the outside (Node, restic, rclone, the registries) goes through
 // here. A server without a way out, a name that does not resolve, a reset connection: `fetch` throws
-// a bare "fetch failed" for all of them, which reached the panel as "internal error"
-// (audit 2026-12-23). The error says which server and why.
+// a bare "fetch failed" for all of them, which reached the panel as "internal error".
+// The error says which server and why.
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 /** The reason under a failed fetch: the code of the system (ENOTFOUND, ECONNREFUSED…) if it has one. */

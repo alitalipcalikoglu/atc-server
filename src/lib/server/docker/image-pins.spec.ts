@@ -67,7 +67,7 @@ services:
 		});
 	});
 
-	// review: a service whose image comes from an anchor (`<<: *base`) or `extends` has no image
+	// regression: a service whose image comes from an anchor (`<<: *base`) or `extends` has no image
 	// line of its own; it was left on its tag and taken back with the tag's new image
 	it('pins services whose image comes from an anchor, extends or a build, with a key of their own', () => {
 		const yaml = `x-base: &base
@@ -111,7 +111,7 @@ services:
 		expect(out.yaml).toContain('  inline: *base\n  flow: { <<: *base }\n');
 	});
 
-	// review: a quoted service name (`"worker":`) was not seen: neither pinned nor named as missed
+	// regression: a quoted service name (`"worker":`) was not seen: neither pinned nor named as missed
 	it('pins services whose names are quoted', () => {
 		const yaml = `services:\n  "worker":\n    image: w:1\n  'db':\n    build: .\n`;
 		const out = pinImages(yaml, { worker: `w@${D('a')}`, db: `d@${D('b')}` });
@@ -134,7 +134,7 @@ services:
 	});
 });
 
-// review: a service from an `include`d file keeps its tag; it may start only when the tag still
+// regression: a service from an `include`d file keeps its tag; it may start only when the tag still
 // names the image of the backup here
 describe('a tag in place of a pin', () => {
 	const images = [

@@ -79,7 +79,7 @@ export function exec(
 		let settled = false;
 		// A cancelled command used to get SIGTERM alone and count as over at once: one that ignored it
 		// ran on with the lock of its op released, and the next op on the same folder or container
-		// started beside it (audit 2026-12-23)
+		// started beside it
 		let ending: Error | null = null;
 		const group = endable(child, {
 			signal,
@@ -111,7 +111,7 @@ export function exec(
 				return;
 			}
 			// a letter of several bytes may come in two pieces: decoded piece by piece it turned into
-			// two marks of an unreadable character (audit 2026-12-23)
+			// two marks of an unreadable character
 			if (which === 'stdout') stdout += decoders.stdout.write(chunk);
 			else stderr += decoders.stderr.write(chunk);
 		};
@@ -134,7 +134,7 @@ export function exec(
 				);
 		});
 		// a command that ends before it read everything closes the pipe: its exit code is the answer.
-		// Without this the error had nobody and ended the agent (audit 2026-12-26)
+		// Without this the error had nobody and ended the agent
 		child.stdin.on('error', () => undefined);
 		if (opts.input !== undefined) child.stdin.end(opts.input);
 		else child.stdin.end();

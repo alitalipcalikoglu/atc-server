@@ -73,7 +73,7 @@ test('only the exact addresses have a limit of their own', () => {
 		assert.equal(hasOwnLimit(url), false, url);
 });
 
-// audit 2026-12-23: the forms read before anybody signed in took a megabyte each
+// regression: the forms read before anybody signed in took a megabyte each
 test('a form read before the sign-in is small', async () => {
 	const guest = http.createServer(async (req, res) => {
 		if (tooLarge(req, res)) return;
@@ -137,12 +137,12 @@ function trickle(port, path, { pieces, gap, declared = pieces * 10 }) {
 	});
 }
 
-// audit 2026-12-23: Node's five minutes for a whole request cut every upload that took longer, and
+// regression: Node's five minutes for a whole request cut every upload that took longer, and
 // gave a body nobody had asked for the same five minutes
 test('a body has the time of what it is, and an upload has all the time it needs', async () => {
 	assert.equal(SERVER_OPTIONS.requestTimeout, 0);
 	assert.ok(SERVER_OPTIONS.headersTimeout > 0 && SERVER_OPTIONS.headersTimeout <= 30_000);
-	// audit 2026-12-23: Node's five seconds were shorter than what the proxy in front keeps
+	// regression: Node's five seconds were shorter than what the proxy in front keeps
 	assert.ok(SERVER_OPTIONS.keepAliveTimeout >= 60_000);
 	assert.ok(BODY_TIMES.guest < BODY_TIMES.form);
 	const times = { guest: 300, form: 600, idle: 400, afterAnswer: 300 };

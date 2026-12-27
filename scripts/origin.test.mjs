@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { isOwnOrigin } from '../server/origin.mjs';
 import { sessionSecure } from './lib/env.mjs';
 
-// regression (audit): the terminal answered 403 where the pages worked, behind a proxy that ends TLS
+// regression: the terminal answered 403 where the pages worked, behind a proxy that ends TLS
 test('takes the configured address and the one the request came to', () => {
 	const own = { origin: 'http://panel.example.com', host: 'panel.example.com' };
 	assert.ok(isOwnOrigin('http://panel.example.com', own));
@@ -30,7 +30,7 @@ test('refuses other sites, no origin and other schemes', () => {
 	assert.equal(isOwnOrigin('https://evil.test', {}), false);
 });
 
-// audit 2026-12-23: SESSION_SECURE=1 gave Secure cookies and a terminal that took a plain http origin
+// regression: SESSION_SECURE=1 gave Secure cookies and a terminal that took a plain http origin
 test('one reading of SESSION_SECURE for the panel, its server, the agent and the setup', () => {
 	assert.deepEqual(
 		['true', '1', 'false', '0', '', undefined].map((v) => sessionSecure(v)),
@@ -46,7 +46,6 @@ test('one reading of SESSION_SECURE for the panel, its server, the agent and the
 	// nobody compares the text itself any more
 	for (const file of [
 		'server/index.mjs',
-		'agent/src/ops/panel.ts',
 		'scripts/lib/setup-answers.mjs',
 		'src/lib/server/config.ts'
 	]) {

@@ -61,8 +61,8 @@ export function listDeploySummaries(
 /**
  * What the releases tab counts about the deploys of one target, asked of the database: how many
  * failed, and which of the folders that are on the disk have a record (and a failed one). The tab
- * read every record for this, up to 10 000 of them on each visit and each live reload (audit
- * 2026-12-23); the folders on the disk are a handful.
+ * read every record for this, up to 10 000 of them on each visit and each live reload;
+ * the folders on the disk are a handful.
  */
 export function deployCounts(
 	targetId: string,
@@ -122,7 +122,7 @@ export function lastStartedWith(appId: string, db: Db = getDb()): string | null 
 /**
  * The commit that runs: that of the newest good deploy, or of the one that made the release it went
  * back to. After a going back the last commit deployed was taken for it: "up to date", and a push
- * sent again was passed over as deployed already (audit 2026-12-26). Null when it is not known.
+ * sent again was passed over as deployed already. Null when it is not known.
  */
 export function liveCommit(
 	targetId: string,

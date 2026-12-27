@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { putRow } from '#lib/server/backup/restore-files.js';
-import { Undo, type JournalStep } from './undo.js';
+import { Undo, type JournalStep } from '#lib/server/backup/undo.js';
 
 const journal = () => {
 	const saves: JournalStep[][] = [];
@@ -28,7 +28,7 @@ describe('taking back', () => {
 		expect(j.saves.at(-1)?.map((s) => s.done)).toEqual([true, true, true]);
 	});
 
-	// review: after a step failed the ones before it ran anyway, though they may need it (a folder
+	// regression: after a step failed the ones before it ran anyway, though they may need it (a folder
 	// put back where a failed removal left the place taken)
 	it('leaves a step that failed not done, and the steps before it wait', async () => {
 		const j = journal();
@@ -44,7 +44,7 @@ describe('taking back', () => {
 		expect(j.saves.at(-1)?.map((s) => s.done ?? false)).toEqual([false, false, true]);
 	});
 
-	// review: when the step taken back could not be written down, the next ones ran anyway; after
+	// regression: when the step taken back could not be written down, the next ones ran anyway; after
 	// a second cut the journal would take back a step already taken back
 	it('waits with the rest when a step taken back cannot be written down', async () => {
 		const ran: string[] = [];
@@ -65,7 +65,7 @@ describe('taking back', () => {
 		]);
 	});
 
-	// review: when the journal could not be written after the last step, nothing else waited and the
+	// regression: when the journal could not be written after the last step, nothing else waited and the
 	// take-back came back without a failure
 	it('counts a journal that cannot be written after the last step as a failure', async () => {
 		let writes = 0;
@@ -79,7 +79,7 @@ describe('taking back', () => {
 		]);
 	});
 
-	// review: a step that writes records was written down as done only after them: a cut between the
+	// regression: a step that writes records was written down as done only after them: a cut between the
 	// two ran it again at the next start
 	it('lets a step write itself down as done together with its change', async () => {
 		const j = journal();
@@ -93,7 +93,7 @@ describe('taking back', () => {
 		expect(j.saves[before]?.map((s) => s.done)).toEqual([true]);
 	});
 
-	// review: a change could start before the step that takes it back was on the disk
+	// regression: a change could start before the step that takes it back was on the disk
 	it('resolves an added step only once it is on the disk', async () => {
 		let onDisk: () => void = () => {};
 		const undo = new Undo({

@@ -101,7 +101,7 @@ describe('deploy jobs', () => {
 		);
 	});
 
-	// audit 2026-12-23: the archive waited in `uploads` of the app's own folder, where the app's
+	// regression: the archive waited in `uploads` of the app's own folder, where the app's
 	// account could change it for a link before root opened it
 	describe('an uploaded archive', () => {
 		const DIR = '/var/cache/atc-server/deploy-uploads/site-blog';
@@ -190,7 +190,7 @@ describe('deploy jobs', () => {
 			expect(deleted).toHaveLength(2);
 		});
 
-		// audit 2026-12-23: the whole archive was received, and only then was it told that a
+		// regression: the whole archive was received, and only then was it told that a
 		// deploy runs or that the target is gone
 		it('is not read at all when no deploy can begin', async () => {
 			const { agent, calls } = fakeAgent();
@@ -221,7 +221,7 @@ describe('deploy jobs', () => {
 			await jobsEnded();
 		});
 
-		// audit 2026-12-23: an archive whose job was cancelled in the line, or whose panel ended
+		// regression: an archive whose job was cancelled in the line, or whose panel ended
 		// before the job began, stayed until the next upload for the same target
 		it('goes at the start of the panel and every night when no deploy waits for it', async () => {
 			const file = (name: string) => ({ name, type: 'file', mtime: new Date().toISOString() });

@@ -203,7 +203,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-23: an app removed with its data kept came back with new passwords its data did
+// regression: an app removed with its data kept came back with new passwords its data did
 // not know, and an update replaced a file edited by hand without a word
 ownTest(
 	'an app removed with its data kept comes back with its passwords, and an edited file is shown before an update',
@@ -305,7 +305,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-26: a domain added after the installation never reached the app
+// regression: a domain added after the installation never reached the app
 ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	ownTest.skip(isPhone(t), 'shared fake engine state');
 	const { page } = own;

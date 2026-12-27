@@ -171,7 +171,7 @@ describe('the first answer of a new site', () => {
 	});
 });
 
-// concurrency report, race G: a load that began before a change marked it as loaded once it ended
+// regression: a load that began before a change marked it as loaded once it ended
 describe('which container address changes Caddy has', () => {
 	it('stays behind for a change whose own load failed, though an older load ended later', async () => {
 		const t = new LoadTracker();
@@ -188,7 +188,7 @@ describe('which container address changes Caddy has', () => {
 	});
 });
 
-// audit 2026-12-23: the list of containers was asked for every five seconds for as long as the panel
+// regression: the list of containers was asked for every five seconds for as long as the panel
 // ran; Docker's own events say when one changed
 describe('following the containers of sites', () => {
 	const stream = () => {

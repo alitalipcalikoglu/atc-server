@@ -87,7 +87,7 @@ export type PollOutcome =
 /**
  * Maps a fetch result (or its failure) to a poll outcome. A panel that does not answer, or
  * answers with anything else than the run, is restarting. One that refuses the question is not:
- * the window said "restarting" for good and went on asking (audit 2026-12-23).
+ * the window said "restarting" for good and went on asking.
  */
 export function pollOutcome(status: number, body: unknown): PollOutcome {
 	if (status === 401 || status === 403) return { kind: 'refused' };

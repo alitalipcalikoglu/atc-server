@@ -12,7 +12,7 @@ export const BODY_MAX = 1024 * 1024;
 /**
  * The forms that are read before anybody signed in: a name, a password, a code, a token. The
  * largest is the first account of the setup (two passwords of up to 1024 characters, each byte as
- * %XX). audit 2026-12-23: they took a megabyte each from anybody, as many at once as there were
+ * %XX). before: they took a megabyte each from anybody, as many at once as there were
  * connections.
  */
 export const GUEST_BODY_MAX = 64 * 1024;
@@ -85,7 +85,7 @@ export function tooLarge(req, res, limit = BODY_MAX) {
 
 /**
  * For `http.createServer`. Node's time for a whole request (five minutes, body included) is off:
- * it cut every upload that took longer (audit 2026-12-23), and `watchBody` has a rule for each kind
+ * it cut every upload that took longer, and `watchBody` has a rule for each kind
  * of body instead. The headers keep a time of their own, looked at often enough to mean it.
  */
 export const SERVER_OPTIONS = {

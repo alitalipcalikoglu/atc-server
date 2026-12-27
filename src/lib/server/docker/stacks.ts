@@ -164,7 +164,7 @@ export async function validateCompose(
  * afterwards. A file the agent refuses leaves nothing behind. The name is taken before anything is
  * written, and nothing that is there is written over: of two installs under one name sent at the
  * same moment, the second replaced the `.env` of the first with passwords of its own and then
- * failed, so the containers were made with passwords the panel never recorded (audit 2026-12-23).
+ * failed, so the containers were made with passwords the panel never recorded.
  */
 export async function createStack(
 	name: string,
@@ -197,7 +197,7 @@ export async function createStack(
 	} catch (e) {
 		db.delete(stack).where(eq(stack.name, name)).run();
 		// with or without an `.env`: the panel's own form gives none, and every refused stack left
-		// its folder behind (audit 2026-12-23)
+		// its folder behind
 		await dropFiles(dir, made, wrote, via);
 		throw e;
 	}
@@ -235,6 +235,42 @@ export async function dropStack(row: StackRow, via: AgentLike = agent): Promise<
 	getDb().delete(stack).where(eq(stack.name, row.name)).run();
 }
 
+/**
+ * Runs `work` with the new files beside those in use, once Compose accepted them, and removes them
+ * whatever happens: the values of an `.env` may be passwords. Their names are their own, so a file
+ * of the user's is never written over. The new file is judged with the new values, not with those
+ * of the `.env` in use: a file that needs a variable the update brings was refused, and one that
+ * only passed with the old values replaced the running file.
+ */
+async function withNewFiles(
+	row: StackRow,
+	yaml: string,
+	env: string | undefined,
+	via: AgentLike,
+	work: (names: { file: string; envFile?: string }) => Promise<void>
+): Promise<void> {
+	const mark = randomBytes(6).toString('hex');
+	const file = `.compose-new-${mark}.yaml`;
+	const envFile = env === undefined ? undefined : `.env-new-${mark}`;
+	const write = (name: string, content: string, mode: number) =>
+		via.call(
+			'fs.write',
+			{ path: `${row.dir}/${name}`, content, encoding: 'utf8', mode, createOnly: true },
+			{ timeoutMs: 20_000 }
+		);
+	const paths = [file, ...(envFile ? [envFile] : [])].map((f) => `${row.dir}/${f}`);
+	try {
+		await write(file, yaml, 0o640);
+		if (envFile && env !== undefined) await write(envFile, env, 0o600);
+		await validateCompose(row, yaml, { via, file, envFile });
+		await work({ file, envFile });
+	} finally {
+		await via
+			.call('fs.delete', { paths, recursive: false }, { timeoutMs: 20_000 })
+			.catch(() => undefined);
+	}
+}
+
 /** Rewrites the file (and the `.env` when given) after validating it; the caller starts `up`. */
 export async function updateStack(
 	row: StackRow,
@@ -243,32 +279,7 @@ export async function updateStack(
 	via: AgentLike = agent
 ): Promise<void> {
 	// validate against a temp copy so a broken edit never replaces the running file
-	// a name of its own: a file of the user's is never written over
-	const mark = randomBytes(6).toString('hex');
-	const file = `.compose-new-${mark}.yaml`;
-	// The new file is judged with the new values, not with those of the `.env` in use: a file
-	// that needs a variable the update brings was refused, and one that only passed with the old
-	// values replaced the running file (audit 2026-12-23).
-	const envFile = env === undefined ? undefined : `.env-new-${mark}`;
-	const temps = [file, ...(envFile ? [envFile] : [])].map((f) => `${row.dir}/${f}`);
-	try {
-		await via.call(
-			'fs.write',
-			{ path: temps[0], content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
-			{ timeoutMs: 20_000 }
-		);
-		if (envFile && env !== undefined)
-			await via.call(
-				'fs.write',
-				{ path: temps[1], content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
-				{ timeoutMs: 20_000 }
-			);
-		await validateCompose(row, yaml, { via, file, envFile });
-	} finally {
-		await via
-			.call('fs.delete', { paths: temps, recursive: false }, { timeoutMs: 20_000 })
-			.catch(() => undefined);
-	}
+	await withNewFiles(row, yaml, env, via, () => Promise.resolve());
 	await writeCompose(row.dir, yaml, env, via);
 	getDb()
 		.update(stack)
@@ -314,22 +325,7 @@ export async function prepareStack(
 	signal: AbortSignal,
 	via: AgentLike = agent
 ): Promise<void> {
-	const mark = randomBytes(6).toString('hex');
-	const file = `.compose-new-${mark}.yaml`;
-	const envFile = `.env-new-${mark}`;
-	const temps = [file, envFile].map((f) => `${row.dir}/${f}`);
-	try {
-		await via.call(
-			'fs.write',
-			{ path: temps[0], content: yaml, encoding: 'utf8', mode: 0o640, createOnly: true },
-			{ timeoutMs: 20_000 }
-		);
-		await via.call(
-			'fs.write',
-			{ path: temps[1], content: env, encoding: 'utf8', mode: 0o600, createOnly: true },
-			{ timeoutMs: 20_000 }
-		);
-		await validateCompose(row, yaml, { via, file, envFile });
+	await withNewFiles(row, yaml, env, via, async ({ file, envFile }) => {
 		await needRoom(...(await dockerFolders(via)));
 		for (const verb of ['pull', 'build'] as const) {
 			emit(`docker compose -p ${row.name} ${verb}`);
@@ -339,17 +335,13 @@ export async function prepareStack(
 				{ idleMs: STACK_IDLE_MS, signal, onEvent: (_event, data) => emit(lineOf(data)) }
 			);
 		}
-	} finally {
-		await via
-			.call('fs.delete', { paths: temps, recursive: false }, { timeoutMs: 20_000 })
-			.catch(() => undefined);
-	}
+	});
 }
 
 /**
  * The folders images and containers fill. Docker's own is asked from Docker: with `data-root` on
  * another disk the room was looked for on the wrong one, so a stack was refused for a full system
- * disk it does not write to, or started without a word on a full data disk (audit 2026-12-23).
+ * disk it does not write to, or started without a word on a full data disk.
  */
 export async function dockerFolders(via: AgentLike = agent): Promise<string[]> {
 	const root = await via.call('docker.status', {}, { timeoutMs: 20_000 }).then(
@@ -368,7 +360,7 @@ const STACK_IDLE_MS = 16 * 60_000;
 /**
  * Runs one compose verb as a job whose lines are the compose output. The job can be stopped while
  * it waits in the line and while it brings and builds images; from the moment containers change it
- * cannot (audit 2026-12-23: a slow pull held its place for half an hour and nobody could end it).
+ * cannot (before: a slow pull held its place for half an hour and nobody could end it).
  * `within`: the signal of the job this one is a step of; stopping that one stops this one.
  */
 export function stackJob(
@@ -451,8 +443,8 @@ export function serviceFailure(now: ServiceState, restartsAtFirst: number): stri
 
 /**
  * `up -d` ends when the containers are started, not when their programs run: a new version that
- * ends a moment later left the job "done", the update recorded and the way back unused (audit
- * 2026-12-23). The services are watched for a while: one that is started over and over, ends with
+ * ends a moment later left the job "done", the update recorded and the way back unused.
+ * The services are watched for a while: one that is started over and over, ends with
  * an error or is found unhealthy fails the job. One that ends with success has done its work.
  */
 async function watchServices(

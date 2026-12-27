@@ -27,7 +27,7 @@ import { onDisk } from '#lib/server/db/durable.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun, dbDump } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
-import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
+import { ownHostnames } from '#lib/server/host/own-hostnames.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import type { ResticPolicy, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -81,10 +81,10 @@ async function letGoOf(
 ): Promise<void> {
 	const pending = getSetting('retention_pending', db) ?? {};
 	setSetting('retention_pending', { ...pending, [repo.id]: ids }, db);
-	// review: the data of what goes stays in the repository until a prune: owed until one ran,
+	// the data of what goes stays in the repository until a prune: owed until one ran,
 	// whatever ends the run in between
 	pruneDue(repo.id, true, db);
-	// review: on the disk before the first is let go, or a power cut could lose what was begun
+	// on the disk before the first is let go, or a power cut could lose what was begun
 	await onDisk(db);
 	for (let i = 0; i < ids.length; i += 100) {
 		signal.throwIfAborted();
@@ -153,7 +153,7 @@ async function wholeBackups(
 		}
 		if (parts === 'lost') {
 			lost++;
-			// review: guessed by time, a part of another backup could go with it
+			// before: guessed by time, a part of another backup could go with it
 			for (const s of [head, ...sameBackup(mine, head.id)]) keep.add(s.id);
 			emit(`retention: backup ${head.shortId} kept, the list of its parts is missing`);
 			continue;
@@ -176,7 +176,7 @@ async function wholeBackups(
 		const head = filesId === undefined ? undefined : byId.get(filesId);
 		if (!head || !head.tags.includes('files')) return null;
 		const outcome = status.get(head.id) ?? null;
-		// review: an outcome not known is not taken for a whole one
+		// an outcome not known is not taken for a whole one
 		return {
 			set: head.id,
 			series: seriesOf(head.tags, head.paths),
@@ -185,7 +185,7 @@ async function wholeBackups(
 			failed: outcome === 'failed'
 		};
 	};
-	// review: while a backup's list is lost, a snapshot no backup names may be one of its parts
+	// while a backup's list is lost, a snapshot no backup names may be one of its parts
 	// (found by time only, a clock that moved could leave one out): none of them goes on a guess
 	if (lost > 0) {
 		const loose = mine.filter((s) => !s.tags.includes(WARM_TAG) && !setOf(s));
@@ -210,7 +210,7 @@ async function keepWhole(
 	o: Keeping
 ): Promise<Kept> {
 	const { db, a, signal, emit } = o;
-	// review: every snapshot of the repository, not the last ones of each path (a list cut short
+	// every snapshot of the repository, not the last ones of each path (a list cut short
 	// left parts without their backup, and pending ones unseen)
 	// parts let go elsewhere (by hand, by another panel) are no parts any more
 	reconcileSets(repo.id, snapshots, db);
@@ -226,14 +226,14 @@ async function keepWhole(
 	}
 	const gone = new Set(left);
 	// under a name this server had before they are its own all the same: they used to count as
-	// another server's from the day of the new name, and were never thinned again (audit 2026-12-23)
+	// another server's from the day of the new name, and were never thinned again
 	const names = ownHostnames(db);
 	const mine = snapshots
 		.filter((s) => names.has(s.hostname) && !gone.has(s.id))
 		.map((s) => (s.hostname === hostname() ? s : { ...s, hostname: hostname() }));
 	const { setOf, keep } = await wholeBackups(repo, mine, o);
 	// The first pass of a backup that stops apps is of use to that backup only. One that is still
-	// there is of a backup that did not end (audit 2026-12-23: only the success path took it away).
+	// there is of a backup that did not end (before: only the success path took it away).
 	const warm = mine.filter((s) => s.tags.includes(WARM_TAG) && !keep.has(s.id));
 	const rest = mine.filter((s) => !warm.includes(s));
 	const forget = [
@@ -242,7 +242,7 @@ async function keepWhole(
 	];
 	const due = getSetting('retention_prune_due', db)?.[repo.id] === true;
 	if (forget.length) await letGoOf(repo, forget, prune, o);
-	// review: what an earlier run let go of is dropped from the repository too, even with nothing
+	// what an earlier run let go of is dropped from the repository too, even with nothing
 	// new to let go of
 	else if (prune && due) {
 		emit('restic prune');

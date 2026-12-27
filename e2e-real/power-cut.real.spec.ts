@@ -31,7 +31,7 @@ import {
 	restoreJournal,
 	takeBack
 } from '#lib/server/backup/restore-journal.js';
-import { Undo } from '#lib/server/platform/undo.js';
+import { Undo } from '#lib/server/backup/undo.js';
 import { attemptPassword } from '#lib/server/auth/login.js';
 import { createSession, validateSession } from '#lib/server/auth/sessions.js';
 import { audit } from '#lib/server/platform/audit.js';
@@ -158,7 +158,7 @@ it('a key change cut by the power is finished by the next run', () => {
 	raw.close();
 }, 120_000);
 
-// review: the journal of a restore was tried with a panel that ended, not with a disk that did. The
+// regression: the journal of a restore was tried with a panel that ended, not with a disk that did. The
 // same steps a restore takes for a folder, on the disk that goes away, by the agent's own code
 describe('a restore in place on a failing disk', () => {
 	let agent: AgentLike;
@@ -247,7 +247,7 @@ describe('a restore in place on a failing disk', () => {
 		db.$client.close();
 	}, 120_000);
 
-	// review: a disk that answered with an error was taken for "nothing to write"
+	// regression: a disk that answered with an error was taken for "nothing to write"
 	it('is not called written when the disk refuses, and is taken back afterwards', async () => {
 		await prepare();
 		const { undo } = begin();
@@ -366,7 +366,7 @@ describe('the panel on a full disk', () => {
 		}
 	}, 120_000);
 
-	// review: only a panel that kept running was tried. One that started again did not even open its
+	// regression: only a panel that kept running was tried. One that started again did not even open its
 	// database: the index of the log is made anew, and there was no room for it
 	it('starts again on a full disk: stopped, cut off by the power, and after the nightly care', async () => {
 		const roomy = (() => Promise.resolve({ bavail: 1e6, bsize: 4096 })) as never;

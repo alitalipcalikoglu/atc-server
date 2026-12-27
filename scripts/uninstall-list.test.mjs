@@ -1,5 +1,5 @@
 // What a removal leaves on the server is named with its folder: five folders the panel writes were
-// missing from the list (audit 2026-12-23), one of them with the variables of every application.
+// missing from the list, one of them with the variables of every application.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -2,6 +2,22 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.20] - 2026-12-27
+
+### Eklenenler
+
+- **Arayüz turu** (`npm run tour`): kurulu bir paneldeki bütün sayfaları, sekmeleri ve pencereleri gezer; her adımın ve her API çağrısının süresini ölçer, anormal görünenleri ekran görüntüleriyle raporlar. Sunucuda bir şey değiştirmez, yalnız istendiğinde çalışır.
+
+### Değişenler
+
+- **Kod düzeni.** Klasörlerin birbirini hangi yönde yükleyeceği belirlendi ve denetleniyor; panelin açılışı, kayıt temizliği ve kod kuralları kendi dosyalarına ayrıldı. Geliştirme belgesine "hangi iş nerede" ve komut tabloları eklendi; kararlar `docs/decisions` klasörüne taşındı. Görünen davranış değişmedi.
+
+### Düzeltilenler
+
+- **Posta › DNS** sekmesi, ad sunucuları yanıt vermediğinde 4 ile 14 saniye açılmıyordu. Artık hemen açılır, kayıtlar gelince yerine konur.
+- **Ayarlar › Bakım** sayfasındaki "silinecek kayıt" sayısı, temizliğin sildiği sayıyla artık aynıdır; eskiden saklanan geri yükleme kayıtlarını da silinecek sayıyordu.
+- **Güncelleme geri alınınca ayarlar da geri döner.** Yeni sürüm kurulduktan sonraki son denetimi geçemezse panel eski sürüme dönüyordu, ama ayar dosyaları yeni sürümün yazdığı gibi kalıyordu.
+
 ## [1.68.19] - 2026-12-27
 
 ### Değişenler

@@ -25,7 +25,7 @@ vi.mock('#lib/server/backup/backup-parts.js', async (importActual) => {
 
 import { addRepo } from './backup-repos.js';
 import { snapshotsCache } from './backup-view.js';
-import type { BackupRunRow } from './backups.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { type Db } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { loadArchive } from './restore-view.js';
@@ -79,7 +79,7 @@ const blocked = async () => {
 	return { view, of: (kind: string) => view.items.find((i) => i.kind === kind)?.blocked };
 };
 
-// audit 2026-12-26: the page showed nothing at all, though sites, apps and the panel's records lie
+// regression: the page showed nothing at all, though sites, apps and the panel's records lie
 // in the file snapshot and need no list of parts
 it('holds back only databases and Docker when the parts of a backup are not known', async () => {
 	const { view, of } = await blocked();

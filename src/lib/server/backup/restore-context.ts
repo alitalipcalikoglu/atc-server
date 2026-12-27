@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { agent } from '#lib/server/agent/client.js';
 import type { Archive } from '#lib/server/backup/archive.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
-import { RESTORING, SET_ASIDE, SQLITE_COPIES, type AgentLike } from '#lib/server/backup/backups.js';
+import { RESTORING, SET_ASIDE, SQLITE_COPIES } from '#lib/server/backup/backup-selection.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
-import type { Undo } from '#lib/server/platform/undo.js';
+import type { Undo } from '#lib/server/backup/undo.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 import { mountsWithin, parseMounts } from '#lib/shared/node/disk-ask.js';
@@ -91,7 +92,7 @@ export async function wholeOnDisk(ctx: Pick<RestoreContext, 'a' | 'undo'>): Prom
 
 /**
  * Ends the restore while nothing is changed yet when a disk is mounted in one of the folders it
- * sets aside: the mount would move along with the old folder (audit 2026-12-26: the restore ended
+ * sets aside: the mount would move along with the old folder (before: the restore ended
  * as done, and the disk of the app was under a name nobody looks at).
  */
 export async function assertNoMounts(

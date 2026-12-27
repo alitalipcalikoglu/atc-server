@@ -1,5 +1,5 @@
 // The snapshots of a repository and what is taken out of them: listing, restoring files, pulling
-// database dumps, forgetting and pruning. Part of backups.ts, which everything imports.
+// database dumps, forgetting and pruning.
 import * as m from '#lib/paraglide/messages.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
@@ -40,7 +40,7 @@ import { and, desc, eq, like } from 'drizzle-orm';
 import { z } from 'zod';
 
 /**
- * Every snapshot of the repository carrying every tag of `tags`, newest first. Review: the page read
+ * Every snapshot of the repository carrying every tag of `tags`, newest first. Before: the page read
  * `--latest 200`, which is 200 of each host and path (unbounded with a list of parts per backup)
  * and came in one answer; now the agent streams them in pages that each fit a frame. The rows count
  * against the memory all lists share until `releaseList`.
@@ -63,7 +63,7 @@ export async function listSnapshots(
  */
 export async function listForPage(repo: BackupRepo, deps: Deps = {}): Promise<ResticSnapshot[]> {
 	const db = deps.db ?? getDb();
-	// review: a backup that began and ended while the list was read was not seen by looking twice
+	// before: a backup that began and ended while the list was read was not seen by looking twice
 	// whether one runs; the count of operations tells
 	const turn = repoTurns(repo.id);
 	const compare = hasUnchecked(repo.id, db) && !repoBusy(repo.id);
@@ -123,7 +123,7 @@ export function forgetSnapshots(
 					for (let i = 0; i < ids.length; i += 100) {
 						const chunk = ids.slice(i, i + 100);
 						emit(`restic forget ${chunk.map((s) => s.slice(0, 8)).join(' ')}`);
-						// review: before the group goes, on the disk: when it ends half done and the repository
+						// before the group goes, on the disk: when it ends half done and the repository
 						// does not answer either, the record says "not known" until a list is read again
 						markUnchecked(repo.id, chunk, db);
 						await onDisk(db);
@@ -150,7 +150,7 @@ export function forgetSnapshots(
 							});
 						n += r.removed;
 						for (const id of chunk) gone.add(id);
-						// review: let go by hand, they are parts of nothing any more, and a backup that lost
+						// let go by hand, they are parts of nothing any more, and a backup that lost
 						// one is no longer whole. Written with each group: a later one that failed left the
 						// backups of the earlier ones marked whole
 						letGoOfParts(repo.id, chunk, gone, db);
@@ -233,8 +233,7 @@ export function pullDatabaseDump(
 			const outFile = `${DUMPS_DIR()}/${row.id}/restic-${copyName(snapshot, now())}.${ext}`;
 			await a.call('fs.mkdir', { path: `${DUMPS_DIR()}/${row.id}` }).catch(() => undefined);
 			// Written down before the file begins, like a dump of the Databases page: a panel that
-			// ends meanwhile leaves a record the list shows and deletes with its file (audit
-			// 2026-12-23: the path was in the memory of the job only).
+			// ends meanwhile leaves a record the list shows and deletes with its file (before: the path was in the memory of the job only).
 			const started = db
 				.insert(dbDump)
 				.values({

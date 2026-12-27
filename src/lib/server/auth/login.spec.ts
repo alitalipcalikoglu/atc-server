@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 describe('the locks of the sign-in', () => {
-	// regression (audit): five wrong passwords from anywhere kept the only administrator out
+	// regression: five wrong passwords from anywhere kept the only administrator out
 	it('keeps a stranger from locking out an address the account signs in from', async () => {
 		expect(await attemptPassword('admin', PASSWORD, '198.51.100.1', db)).toMatchObject({
 			ok: true
@@ -51,7 +51,7 @@ describe('the locks of the sign-in', () => {
 		});
 	});
 
-	// review: attempts sent at once all passed the look at the lock before the first one had failed
+	// regression: attempts sent at once all passed the look at the lock before the first one had failed
 	it('checks no more passwords at once than may still fail, by name and by address', async () => {
 		const tally = async (ips: string[]) => {
 			const all = await Promise.allSettled(ips.map((ip) => attemptPassword('admin', 'x', ip, db)));
@@ -73,7 +73,7 @@ describe('the locks of the sign-in', () => {
 		expect((await attemptPassword('admin', PASSWORD, '203.0.113.99', db)).ok).toBe(true);
 	});
 
-	// review: a password changed while its old one waited in line was still taken, and a new hash of
+	// regression: a password changed while its old one waited in line was still taken, and a new hash of
 	// the old one could be written over it
 	it('refuses a password that was changed while it was checked', async () => {
 		const old = attemptPassword('admin', PASSWORD, '198.51.100.1', db);
@@ -96,9 +96,9 @@ describe('the locks of the sign-in', () => {
 	}, 30_000);
 });
 
-// review: the cookie between the password and the code named only the account, so a sign-in begun
+// regression: the cookie between the password and the code named only the account, so a sign-in begun
 // with the old password went on after it was changed
-// audit 2026-12-23: a name that is no account was kept as typed for thirty days, in the database and
+// regression: a name that is no account was kept as typed for thirty days, in the database and
 // in every backup of it; a password typed into the wrong field among them
 describe('what is kept of an attempt', () => {
 	const kept = () =>

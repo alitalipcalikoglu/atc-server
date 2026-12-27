@@ -33,7 +33,7 @@ vi.mock('#lib/server/config.js', async (importActual) => {
 	};
 });
 import { agent } from '#lib/server/agent/client.js';
-import { listSnapshots } from '#lib/server/backup/backups.js';
+import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 
 const run = promisify(execFile);
@@ -139,7 +139,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 		expect(most).toBeLessThan(Math.min(held / 4, 8 * MAX_FRAME_BYTES));
 	}, 1_800_000);
 
-	// review: the panel's side was not measured: the socket, and the whole list it keeps for the page
+	// regression: the panel's side was not measured: the socket, and the whole list it keeps for the page
 	it.skipIf(!agentThere)(
 		'reaches the panel whole through the agent socket, held at a measured size',
 		async () => {
@@ -164,7 +164,7 @@ describe.skipIf(!ready)('the snapshot list of a big repository', () => {
 		1_800_000
 	);
 
-	// review: several big repositories at once were not measured: the memory of the panel and of the
+	// regression: several big repositories at once were not measured: the memory of the panel and of the
 	// agent while they come, and what is left of lists nobody waits for any more
 	it.skipIf(!agentThere)(
 		'lists several big repositories at once within bounds, and lets go of them when asked to',

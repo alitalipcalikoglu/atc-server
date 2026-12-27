@@ -69,7 +69,7 @@ async function collectDomain(domain: string, box: string, db: Db, via: AgentLike
 	const to = `${MAIL_REPORTS_NAME}@${domain}`;
 	const { mails } = await via.call('mail.reports', { box, to, days: MAIL_REPORT_DAYS }, OP);
 	// By the mail's own name: its number in a folder is given anew after a mailbox came back out of a
-	// backup, and a new report was taken for one read before (review 2026-12-26).
+	// backup, and a new report was taken for one read before.
 	const keyOf = (m: Listed) => `${box} ${m.guid}`;
 	const known = new Set(
 		db

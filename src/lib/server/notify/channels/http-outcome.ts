@@ -1,6 +1,6 @@
 // What an answer to a delivery over HTTP means, for every channel that posts to an address.
 import { errMessage } from '#lib/shared/error-message.js';
-import { UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
 import type { SendResult } from './types.js';
 
 /** Refused for good, or worth another try: a 4xx stays what it is, but for "later" (408, 429). */

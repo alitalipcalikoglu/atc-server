@@ -19,7 +19,7 @@ describe('lockPageScroll', () => {
 		expect(p.body.position).toBeUndefined();
 	});
 
-	// regression (user report, iPhone app): with the body pinned the page had nothing to scroll,
+	// regression: with the body pinned the page had nothing to scroll,
 	// iOS gave the window the short height and the bottom of the screen went black
 	it('keeps the page taller than the screen in the installed iPhone app', () => {
 		const p = page(true);

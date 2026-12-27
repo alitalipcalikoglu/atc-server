@@ -498,7 +498,7 @@ function readable(key: SettingKey, text: string): { ok: true; value: unknown } |
  * Looks at every stored setting once, at the panel's start: the names of those this release cannot
  * read (a schema that got narrower, a damaged row). Before, such a setting fell back to its
  * default without a trace, pages showed the default as the setting, and the next save wrote over
- * it (audit 2026-12-23). The names are kept for the home page and for `atc doctor`.
+ * it. The names are kept for the home page and for `atc doctor`.
  */
 export function checkSettings(database: Db = getDb()): string[] {
 	const bad = database

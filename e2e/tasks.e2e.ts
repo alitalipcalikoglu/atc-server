@@ -59,7 +59,7 @@ ownTest(
 		await expect(history).toContainText('fake run output');
 		await history.getByRole('button', { name: 'Kapat' }).first().click();
 
-		// audit 2026-12-23: a run that is going could not be ended from the panel
+		// regression: a run that is going could not be ended from the panel
 		await menu(page, name, 'Düzenle…');
 		dialog = page.getByRole('dialog');
 		await dialog.getByLabel('Komut').fill('sleep 600');

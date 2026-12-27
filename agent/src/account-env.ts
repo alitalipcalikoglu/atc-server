@@ -1,5 +1,5 @@
 // The variables of a program that runs as an account while programs of root start it.
-// audit 2026-12-23: a deploy step and an application's terminal were started as
+// before: a deploy step and an application's terminal were started as
 // `systemd-run … ionice … choom … setpriv … <command>` with the application's variables in the
 // environment of the whole chain. The dynamic loader obeys `LD_PRELOAD` and its kin in every
 // program, so a variable of the application made root load a library that the application's account

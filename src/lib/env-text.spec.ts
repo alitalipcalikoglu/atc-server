@@ -9,7 +9,7 @@ describe('variables as text', () => {
 		expect(envToText({ A: '1', B: 'two words' })).toBe('A=1\nB="two words"');
 	});
 
-	// regression (audit): opening the editor and saving changed values with quotes or backslashes
+	// regression: opening the editor and saving changed values with quotes or backslashes
 	it('gives every value back as it was, however often it is saved', () => {
 		const env = {
 			JSON: '{"a":"b \\"c\\""}',
@@ -47,7 +47,7 @@ describe('variables as text', () => {
 		expect(parseEnv('A="a" and "b"').env).toEqual({ A: '"a" and "b"' });
 	});
 
-	// audit 2026-12-23: nothing told the admin that these make every program load a library
+	// regression: nothing told the admin that these make every program load a library
 	it('names the variables the dynamic loader obeys', () => {
 		for (const key of ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'LD_AUDIT', 'LD_BIND_NOW'])
 			expect(isLoaderName(key)).toBe(true);

@@ -23,7 +23,7 @@ describe('remotedisk.status', () => {
 		const { disks } = await callOp('remotedisk.status', { names: ['media'] });
 		expect(ran).toContain('grep');
 		expect(disks[0]).toMatchObject({ name: 'media', pending: 0 });
-		// audit 2026-12-26: a cache that cannot be read was reported as nothing waiting
+		// regression: a cache that cannot be read was reported as nothing waiting
 		grep = { code: 2, stdout: '', stderr: 'grep: /cache: Input/output error\n' };
 		const again = await callOp('remotedisk.status', { names: ['media'] });
 		expect(again.disks[0]?.pending).toBeNull();

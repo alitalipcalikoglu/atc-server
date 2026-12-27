@@ -95,7 +95,7 @@ describe('fs helpers', () => {
 		expect(topOf(['./', './top/', './top/a.txt', './/top/b'])).toBe('top');
 		expect(topOf(['./', './top/a.txt', 'b', '.'])).toBeNull();
 	});
-	// audit 2026-12-23: the listing was held as one text and every name kept; half a million
+	// regression: the listing was held as one text and every name kept; half a million
 	// entries came close to the agent's memory limit
 	it('keeps no names: a listing of any length costs what its longest line does', () => {
 		const listing = new ArchiveListing('tar');
@@ -190,7 +190,7 @@ describe('links that lead out of a folder', () => {
 			'a/gone': '../../nothing',
 			chain: 'a/b/up',
 			repo: '.git/config',
-			// audit 2026-12-23: only `.git` and `.env` counted as hidden
+			// regression: only `.git` and `.env` counted as hidden
 			'keys.txt': '.env.local',
 			'a/b/keys': '../../.env.local',
 			'security.txt': '.well-known/security.txt',

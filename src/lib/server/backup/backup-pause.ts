@@ -331,7 +331,7 @@ export function forgetStarted(name: string, db: Db = getDb()): void {
 const STARTED_KEY = 'started';
 /**
  * Panel start: the databases the last run had started for their dump and did not stop again
- * (audit 2026-12-23: with the restart rule of their containers they then ran for good). Returns the
+ * (before: with the restart rule of their containers they then ran for good). Returns the
  * ones that could not be stopped; those are told, once.
  */
 export async function endInterruptedStarts({ db = getDb(), agent: a = agent }: Deps = {}): Promise<

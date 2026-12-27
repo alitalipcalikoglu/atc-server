@@ -1,4 +1,5 @@
 // systemd services, processes, journal, package updates and reboot. Everything through execFile with argv arrays.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { cutLine, newestThatFit } from '../answer-fit.ts';
 import { readFile } from 'node:fs/promises';
@@ -98,8 +99,8 @@ export function numOrNull(v: string | undefined): number | null {
 }
 /**
  * Processor time in milliseconds from systemd's nanoseconds. As nanoseconds it passed what a number
- * holds exactly after 104 days of processor time, on a database server a matter of months (audit
- * 2026-12-23); divided as a whole number first, it lasts longer than any server.
+ * holds exactly after 104 days of processor time, on a database server a matter of months;
+ * divided as a whole number first, it lasts longer than any server.
  */
 export function cpuMsOf(nanoseconds: string | undefined): number | null {
 	if (nanoseconds === undefined || !/^\d{1,20}$/.test(nanoseconds)) return null;
@@ -166,7 +167,7 @@ defineOp('service.action', async ({ name, action }) => {
 	}
 	// Handed to systemd and watched from here: waited for with `systemctl stop`, a service that
 	// takes longer to stop than the wait (a database that writes itself out) was reported as
-	// failed while systemd went on and stopped it (audit 2026-12-23).
+	// failed while systemd went on and stopped it.
 	const limits = parseShow(
 		(
 			await exec(
@@ -187,7 +188,7 @@ defineOp('service.action', async ({ name, action }) => {
 	const until = Date.now() + actionWaitMs(action, limits);
 	let now = await jobState(unit);
 	while (now.pending && Date.now() < until) {
-		await new Promise((r) => setTimeout(r, ACTION_POLL_MS));
+		await sleep(ACTION_POLL_MS);
 		now = await jobState(unit);
 	}
 	const s = await getService(unit);
@@ -398,7 +399,7 @@ const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
  * A record of the journal as the panel shows it, or null for one that cannot be shown. A record is
  * written by whoever logs: one with a level outside 0-7, a field twice or a time that is no number
  * used to fail the check of the whole answer, and the page of the system log stayed shut for as long
- * as that record was among the newest (audit 2026-12-23).
+ * as that record was among the newest.
  */
 export function toJournalEntry(raw: RawEntry): JournalEntry | null {
 	const cursor = str(raw.__CURSOR);
@@ -489,7 +490,7 @@ let lastUpdates: { stamp: string; packages: PackageUpdate[] } | null = null;
 /**
  * The packages that wait. The list is asked of the package manager again only when its lists or
  * what is installed changed since the last answer: the rule of every hour started `apt list` each
- * time, on a server where nothing had changed for days (audit 2026-12-23).
+ * time, on a server where nothing had changed for days.
  */
 export async function updatesOf(
 	pm: Pick<PackageManager, 'updates' | 'stamp'>

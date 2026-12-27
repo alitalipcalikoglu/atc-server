@@ -159,7 +159,7 @@ describe('what the running release holds', () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	// audit 2026-12-23: a path named in the settings stayed a real folder in the running release, and
+	// regression: a path named in the settings stayed a real folder in the running release, and
 	// the files in it were left out of the warning because the name was on the list
 	it('lists a kept path that was never moved, whenever its files were written', async () => {
 		put('uploads/2026/photo.jpg', true);
@@ -174,7 +174,7 @@ describe('what the running release holds', () => {
 		]);
 	});
 
-	// audit 2026-12-23: every line of the listing made a copy of all the lines before it; a release
+	// regression: every line of the listing made a copy of all the lines before it; a release
 	// with very many new files kept the panel busy for minutes
 	it('looks at the first files of a release that has very many new ones, and keeps no more', async () => {
 		const many: AgentLike = {
@@ -225,7 +225,7 @@ describe('what the running release holds', () => {
 		setCurrentRelease(row.id, null, db);
 		expect(await unmovedPaths(getApp(row.id, db)!, ['uploads'], { agent: never, db })).toEqual([]);
 	});
-	// audit 2026-12-23: "keep this path" stopped the app and started it in a `finally`: a panel that
+	// regression: "keep this path" stopped the app and started it in a `finally`: a panel that
 	// ended in between left it down, and an app that had been stopped before was started
 	describe('keeping a path of a running release', () => {
 		const quiet: AgentLike = {
@@ -262,7 +262,7 @@ describe('what the running release holds', () => {
 			expect(owed()).toEqual([]);
 		});
 
-		// audit 2026-12-26: moved and linked, but not on the list: the next release had no link
+		// regression: moved and linked, but not on the list: the next release had no link
 		it('has the path on the list before the start, and goes on with a move the panel ended in', async () => {
 			const listed = (): string[] => JSON.parse(getApp(row.id, db)!.sharedPaths) as string[];
 			const seen: string[][] = [];

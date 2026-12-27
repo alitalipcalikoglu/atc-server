@@ -47,7 +47,7 @@ test('keeps the newest, the one in use, the named ones and the pm2 one', () => {
 	}
 });
 
-// audit 2026-12-23: what a killed installer left behind stayed for ever, and so did every Node the
+// regression: what a killed installer left behind stayed for ever, and so did every Node the
 // installation had ever run on
 test('clears what a killed run left and the Node folders nothing uses', () => {
 	const app = mkdtempSync(join(tmpdir(), 'atc-prune-'));

@@ -82,7 +82,7 @@ test('lists the copies newest first and tells the whole ones from the damaged', 
 	}
 });
 
-// audit 2026-12-23: after an update that changed the schema was rolled back, `--latest` put a copy
+// regression: after an update that changed the schema was rolled back, `--latest` put a copy
 // of the newer schema under the older release
 test('a copy of a newer release is passed over, and the one before it is taken', () => {
 	const root = mkdtempSync(join(tmpdir(), 'atc-copies-'));
@@ -128,7 +128,7 @@ test('a copy of a newer release is passed over, and the one before it is taken',
 	}
 });
 
-// audit 2026-12-23: a copy of the database alone from before a change of the key passed every check;
+// regression: a copy of the database alone from before a change of the key passed every check;
 // `restore --latest` took it and the panel came back healthy with no secret it could open
 test('a copy whose secrets the key at hand does not open is not a copy to restore', () => {
 	const root = mkdtempSync(join(tmpdir(), 'atc-copies-key-'));
@@ -166,7 +166,7 @@ test('a copy whose secrets the key at hand does not open is not a copy to restor
 	}
 });
 
-// audit 2026-12-26: the newest of all gave a server the records and the key of another
+// regression: the newest of all gave a server the records and the key of another
 test('takes the newest snapshot of this server out of a repository several servers share', () => {
 	const all = [
 		{ id: 'bbbb1111', at: '2026-12-26T03:00:00Z', host: 'b' },
@@ -185,7 +185,7 @@ test('takes the newest snapshot of this server out of a repository several serve
 	);
 });
 
-// audit 2026-12-26: 0, nothing or a word deleted every archive, the new one too
+// regression: 0, nothing or a word deleted every archive, the new one too
 test('keeps at least one archive', () => {
 	assert.equal(keepOf(undefined), 14);
 	assert.equal(keepOf('3'), 3);

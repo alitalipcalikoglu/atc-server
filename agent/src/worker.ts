@@ -12,8 +12,7 @@ export const WORKER_SLICE = 'system-atcworker.slice';
 /**
  * Where the scheduled tasks of the server's owner run: the same limits, a slice of their own. They
  * used to share the workers' slice, which a starting agent clears of what the last agent left: a
- * task that had nothing to do with the agent ended with every update of the panel (audit
- * 2026-12-23).
+ * task that had nothing to do with the agent ended with every update of the panel.
  */
 export const TASK_SLICE = 'system-atctask.slice';
 const MB = 1024 * 1024;

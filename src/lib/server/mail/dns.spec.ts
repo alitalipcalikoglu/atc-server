@@ -17,7 +17,7 @@ vi.mock('#lib/server/caddy/load.js', async (orig) => ({
 		return Promise.resolve([]);
 	}
 }));
-vi.mock('#lib/server/panel/server-identity.js', async (orig) => ({
+vi.mock('#lib/server/host/server-identity.js', async (orig) => ({
 	...(await orig<object>()),
 	serverAddresses: () => Promise.resolve({ v4: '203.0.113.7', v6: '2001:db8::7' })
 }));

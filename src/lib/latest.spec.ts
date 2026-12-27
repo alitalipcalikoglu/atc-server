@@ -1,4 +1,4 @@
-// audit 2026-12-23: a late answer to an earlier request took the place of the newer one
+// regression: a late answer to an earlier request took the place of the newer one
 import { describe, expect, it } from 'vitest';
 import { Latest } from './latest.js';
 

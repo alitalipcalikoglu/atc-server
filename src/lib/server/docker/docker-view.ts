@@ -147,8 +147,7 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 /**
  * The unused volumes a clean-up may take, and how many it leaves because they belong to something:
  * a stack of the panel that is stopped, a store app removed with its data kept, a database. All of
- * them count as unused while no container is there, and a clean-up deleted their data for good
- * (audit 2026-12-26).
+ * them count as unused while no container is there, and a clean-up deleted their data for good.
  */
 export async function cleanableVolumes(
 	known?: readonly DockerVolume[]

@@ -1,14 +1,14 @@
 // Server clock and identity settings (timezone, NTP, hostname) through the root agent.
 import { pageReads, type Reads } from '#lib/server/platform/reads.js';
 import { hostname as osHostname } from 'node:os';
-import { rememberHostname } from '#lib/server/panel/own-hostnames.js';
+import { rememberHostname } from '#lib/server/host/own-hostnames.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { agent } from '#lib/server/agent/client.js';
 import { startJob, type Job } from '#lib/server/platform/jobs.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { PatchRun } from '#lib/patches.js';
-import { publicIp, serverNote, type PublicIp } from '#lib/server/panel/server-identity.js';
+import { publicIp, serverNote, type PublicIp } from '#lib/server/host/server-identity.js';
 import { listUpdates } from '#lib/server/host/system.js';
 
 /** Everything on the Server › Settings tab: the agent's answer and what the panel adds to it. */

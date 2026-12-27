@@ -75,7 +75,7 @@ export function keptByPolicy<T extends { time: string; rank?: number }>(
  * night ends with a warning (a database that can only be copied while it runs, a file that cannot
  * be read) no backup is whole any more: without the second half the last whole ones would leave
  * the window, and without retention at all, as it was, nothing was ever let go and the repository
- * grew until the disk was full (audit 2026-12-23). At most twice what the policy names stays.
+ * grew until the disk was full. At most twice what the policy names stays.
  */
 export function keptBackups<T extends { time: string; rank?: number }>(
 	items: readonly T[],

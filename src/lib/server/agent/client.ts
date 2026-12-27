@@ -19,7 +19,7 @@ import {
 import { config } from '#lib/server/config.js';
 import { log } from '#lib/server/log.js';
 import * as m from '#lib/paraglide/messages.js';
-import { agentCallTimes } from '#lib/server/panel/self-stats.js';
+import { agentCallTimes } from '#lib/server/platform/self-stats.js';
 
 /** The agent refused an op because another one changes the same resource: said for the page. */
 export function resourceBusyText(detail: unknown): string | null {
@@ -137,8 +137,8 @@ class AgentClient {
 
 	/**
 	 * A reader that leaves a frame that is too long out and keeps the connection. It used to be
-	 * closed over one, and every backup and deploy that ran on it ended as failed (audit
-	 * 2026-12-23). The request whose answer it was fails alone; an event is only left out.
+	 * closed over one, and every backup and deploy that ran on it ended as failed.
+	 * The request whose answer it was fails alone; an event is only left out.
 	 */
 	private reader(): FrameReader {
 		return new FrameReader((start) => {

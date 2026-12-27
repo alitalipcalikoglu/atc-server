@@ -87,7 +87,7 @@ describe('site rule parsers', () => {
 		expect(parseHeaders('Content-Length: 1')).toMatchObject({ problem: 'header_reserved' });
 		expect(parseHeaders('Bad Name: x')).toMatchObject({ problem: 'header_name' });
 		expect(parseHeaders('no colon')).toMatchObject({ problem: 'format' });
-		// audit 2026-12-23: a name on two lines: both values where a header takes several, the
+		// regression: a name on two lines: both values where a header takes several, the
 		// second line named where it takes one
 		expect(parseHeaders('Link: <a>\nlink: <b>')).toMatchObject({ ok: true });
 		expect(parseHeaders('X-Frame-Options: DENY\nx-frame-options: SAMEORIGIN')).toEqual({
@@ -114,7 +114,7 @@ describe('site rule parsers', () => {
 		expect(rulesView(row)).toMatchObject({ unreadable: false, authUser: 'bob' });
 	});
 
-	// audit 2026-12-23: rules that could not be read counted as "no rules": the password and the
+	// regression: rules that could not be read counted as "no rules": the password and the
 	// address list of a site were gone without a word, and the next save wrote over what was there
 	it('reads rules that cannot be read as that, never as no rules', () => {
 		expect(readSiteRules({ rules: null })).toEqual(EMPTY_RULES);
@@ -201,7 +201,7 @@ describe('site rules in the Caddy config', () => {
 		]);
 	});
 
-	// regression (user request, 2026-12-21): one server listens on both ports, so Caddy added no
+	// regression: one server listens on both ports, so Caddy added no
 	// redirect of its own and an https site answered plain HTTP as well
 	it('sends plain HTTP to HTTPS unless the site says no or has no certificate', () => {
 		const routes = routesOf(generateCaddyConfig(panel, [make({})]));
@@ -222,7 +222,7 @@ describe('site rules in the Caddy config', () => {
 			],
 			terminal: true
 		});
-		// review: the header alone kept the redirect away, from anyone who sent it; now only from a
+		// regression: the header alone kept the redirect away, from anyone who sent it; now only from a
 		// trusted proxy that took HTTPS in front of this server
 		const behind = routesOf(
 			generateCaddyConfig(panel, [make({})], [], { trusted: ['173.245.48.0/20'] })
@@ -336,7 +336,7 @@ describe('site rules in the Caddy config', () => {
 				expect(sent(routes)[0]).toBe('private, max-age=31536000, immutable');
 		});
 
-		// review 2026-12-25: an app that says nothing had a signed-in visitor's page kept for all
+		// regression: an app that says nothing had a signed-in visitor's page kept for all
 		it('keeps what an app answers to a visitor it may know out of shared caches', () => {
 			const app = of({}, { kind: 'proxy', upstream: '127.0.0.1:4000' });
 			expect(sent(app)).toEqual([
@@ -369,7 +369,7 @@ describe('site rules in the Caddy config', () => {
 		});
 	});
 
-	// audit 2026-12-23: Caddy hashed every password it was sent itself, as many at once as came
+	// regression: Caddy hashed every password it was sent itself, as many at once as came
 	describe('the password of a site', () => {
 		const hash = '$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA';
 		const asking = (p: typeof panel, user = 'bob') => {
@@ -514,7 +514,7 @@ describe('parsePaths', () => {
 		expect(why('/a 127.0.0.1:99999')).toBe('1 upstream');
 		expect(why('/a unix//run/docker.sock')).toBe('1 upstream');
 		expect(why('/a app:none')).toBe('1 app');
-		// audit 2026-12-23: the panel's own port is no path of a site
+		// regression: the panel's own port is no path of a site
 		for (const to of ['127.0.0.1:3900', 'localhost:3900/', 'http://127.1:3900', 'panel.test:3900'])
 			expect(parsePaths(`/ok 10.0.0.5:80\n/a ${to}`, apps, 50, panel), to).toEqual({
 				ok: false,

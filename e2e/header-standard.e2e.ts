@@ -65,7 +65,7 @@ test('refresh fetches only the page data, never the layout', async ({ page }) =>
 test('detail page verbs sit in the overview card header', async ({ page }) => {
 	await page.goto('/docker');
 	// the fixture has containers: a list without one is a broken fixture, not a reason to pass
-	// without checking anything (audit 2026-12-23)
+	// without checking anything
 	const link = page.getByTestId('container-row').first().getByRole('link').first();
 	await expect(link).toBeVisible();
 	await link.click();
@@ -76,7 +76,7 @@ test('detail page verbs sit in the overview card header', async ({ page }) => {
 	await expect(card.getByRole('button', { name: 'Yeniden başlat' })).toBeVisible();
 });
 
-// user report: the panel and the settings had no line under their title, unlike the other pages
+// regression: the panel and the settings had no line under their title, unlike the other pages
 test('every page of the menu says in a line under its title what it holds', async ({ page }) => {
 	for (const url of [
 		'/',

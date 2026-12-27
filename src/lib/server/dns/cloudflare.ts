@@ -1,7 +1,7 @@
 // Cloudflare's DNS API (v4) with an API token. Requests go only to api.cloudflare.com, through the
 // SSRF-checked fetch. The token needs Zone › Zone › Read and Zone › DNS › Edit; clearing
 // the cache also needs Zone › Cache Purge › Purge.
-import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
 import {
 	DnsError,
 	type DnsProvider,

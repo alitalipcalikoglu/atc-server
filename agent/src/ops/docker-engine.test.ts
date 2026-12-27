@@ -160,7 +160,7 @@ describe('docker ops that are cancelled half way', () => {
 		Containers: {}
 	};
 
-	// audit 2026-12-23: a new name made the network again without its subnet, IPv6 and MTU
+	// regression: a new name made the network again without its subnet, IPv6 and MTU
 	it('a network keeps its subnet, IPv6 and options when its name changes', async () => {
 		calls.length = 0;
 		routes = [
@@ -189,7 +189,7 @@ describe('docker ops that are cancelled half way', () => {
 		});
 	});
 
-	// audit 2026-12-23: cancelled after the old network was deleted, nothing was sent any more
+	// regression: cancelled after the old network was deleted, nothing was sent any more
 	it('a network deleted for a change that was cancelled comes back as it was', async () => {
 		calls.length = 0;
 		const ac = new AbortController();
@@ -294,7 +294,7 @@ describe('docker ops that are cancelled half way', () => {
 	});
 });
 
-// audit 2026-12-23: the cleanup looked for PostgreSQL's mark at the root of the volume only; from
+// regression: the cleanup looked for PostgreSQL's mark at the root of the volume only; from
 // PostgreSQL 18 on the data is one level down, and MariaDB's was not looked for at all
 describe('the cleanup of volumes nobody uses', () => {
 	it('leaves the unnamed volumes that hold a database and says how many', async () => {
@@ -313,7 +313,7 @@ describe('the cleanup of volumes nobody uses', () => {
 			volume('c'.repeat(64), ['mysql/db.opt', 'ibdata1']),
 			volume('d'.repeat(64), ['index.html']),
 			volume('named', ['PG_VERSION', 'base/1']),
-			// audit 2026-12-26: the data of a stack that is stopped is in use by nobody just now
+			// regression: the data of a stack that is stopped is in use by nobody just now
 			volume('shop_data', ['index.html'])
 		];
 		calls.length = 0;
@@ -347,7 +347,7 @@ describe('the cleanup of volumes nobody uses', () => {
 	});
 });
 
-// audit 2026-12-26: a Docker that did not answer was reported as "no such container", and old
+// regression: a Docker that did not answer was reported as "no such container", and old
 // containers it still had were struck off the list
 describe('an engine that does not answer', () => {
 	it('is not taken for one that does not know the container', async () => {

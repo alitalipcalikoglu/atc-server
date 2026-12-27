@@ -14,7 +14,7 @@ import {
 } from './services.ts';
 import { parseAptList } from '../os/apt.ts';
 
-// audit 2026-12-23: a service that took longer to stop than the wait was reported as failed
+// regression: a service that took longer to stop than the wait was reported as failed
 describe('how long a service action is waited for', () => {
 	it('reads the spans systemd prints', () => {
 		expect(parseSpan('1min 30s')).toBe(90_000);
@@ -144,7 +144,7 @@ describe('services parsers', () => {
 		});
 		expect(e[1]).toMatchObject({ priority: 3, unit: null, pid: null, message: 'bad' });
 	});
-	// regression (audit 2026-12-23): anybody who may log wrote one record that shut the page of the
+	// regression: anybody who may log wrote one record that shut the page of the
 	// system log: a level that is none, the same field twice, a time that is no number
 	it('shows a journal record with an odd level or a field twice, and skips only what has no time', () => {
 		const record = (more: Record<string, unknown>) =>
@@ -202,7 +202,7 @@ describe('services parsers', () => {
 
 // regression: a unit that never ran ("n/a") and a zone written as a name ("CET") made the agent
 // throw "Invalid time value", and the service page answered 500
-// regression (audit 2026-12-23): after 104 days of processor time the nanoseconds were more than a
+// regression: after 104 days of processor time the nanoseconds were more than a
 // number holds exactly, the answer failed its check and the page of the service did not open
 it('gives processor time in milliseconds however long a service has run, and no number for none', () => {
 	expect(cpuMsOf('1250000000')).toBe(1250);

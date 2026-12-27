@@ -7,7 +7,7 @@ import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 export const SNAPSHOT_LIST_MAX_BYTES = 64 * 1024 * 1024;
 /**
  * What all of them may take together: those being read, those the pages keep and those a job works
- * with (review: only finished ones were counted). Half of the panel's heap (256 MB).
+ * with (before: only finished ones were counted). Half of the panel's heap (256 MB).
  */
 export const SNAPSHOT_TOTAL_BYTES = 128 * 1024 * 1024;
 /** A row without its shared texts: ids, time, figures (measured in snapshot-list.spec.ts). */
@@ -40,7 +40,7 @@ export function releaseList(rows: readonly ResticSnapshot[] | null | undefined):
 }
 /**
  * Works with a list somebody else keeps: it counts until the returned function is called (once).
- * Review: a list the cache dropped was called free while a page still worked with it.
+ * Before: a list the cache dropped was called free while a page still worked with it.
  */
 export function useList(rows: readonly ResticSnapshot[] | null | undefined): () => void {
 	const token = rows && owners.get(rows);

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from './index.js';
 
-// audit 2026-12-23: every test migrated an empty database, and the update tests updated an empty
+// regression: every test migrated an empty database, and the update tests updated an empty
 // installation. A migration that moves rows wrong, or cannot run over rows that are there, passed
 // all of them and showed on the servers that hold data.
 
@@ -263,7 +263,7 @@ describe('migrations over a database that holds rows', () => {
 	});
 });
 
-// audit 2026-12-26: a power cut in the middle of an update had no test. Each migration is broken off
+// regression: a power cut in the middle of an update had no test. Each migration is broken off
 // at its end once: nothing of it may stay, and the next start goes through
 it('a migration that is cut off leaves the database as it was, and the next start finishes it', () => {
 	const db = createDb(':memory:');

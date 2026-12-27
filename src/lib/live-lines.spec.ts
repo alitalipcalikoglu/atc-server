@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveLines, replaces, withAdded } from './live-lines.svelte.js';
 
 describe('lines loaded with the page, against lines that are followed live', () => {
-	// audit 2026-12-23: any reload of the page's data switched the live log off
+	// regression: any reload of the page's data switched the live log off
 	it('leave a live log alone unless it is another record or the log was cleared', () => {
 		const shown = { live: true, key: 'app-1', shownKey: 'app-1' };
 		expect(replaces({ ...shown, loaded: 200 })).toBe(false);
@@ -32,7 +32,7 @@ describe('a log that is followed', () => {
 		vi.unstubAllGlobals();
 	});
 
-	// audit 2026-12-23: every line copied the whole list and scrolled the pane again
+	// regression: every line copied the whole list and scrolled the pane again
 	it('adds the lines of one frame together', () => {
 		const log = new LiveLines<number>(1000);
 		log.load('a', [0], true);

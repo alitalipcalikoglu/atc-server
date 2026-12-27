@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-// audit 2026-12-23: Caddy checked the password of a site itself: a hash for every request that
+// regression: Caddy checked the password of a site itself: a hash for every request that
 // brought one it had not seen, as many at once as there were requests, and nothing ever locked
 describe('the password of a site', () => {
 	it('asks for a name and password when none came, without counting anything', async () => {
@@ -155,7 +155,7 @@ describe('the password of a site', () => {
 		).toEqual({ kind: 'ok' });
 	});
 
-	// review 2026-12-24: counted by the full address, of which one device on IPv6 has 2^64
+	// regression: counted by the full address, of which one device on IPv6 has 2^64
 	it('locks the whole /64 of an IPv6 address, not each address of it', async () => {
 		const now = 1_000_000;
 		const answers = [];
@@ -173,7 +173,7 @@ describe('the password of a site', () => {
 		).toEqual({ kind: 'ok' });
 	});
 
-	// review 2026-12-24: each of the requests that shared one hash counted as a wrong password of
+	// regression: each of the requests that shared one hash counted as a wrong password of
 	// its own; a page left open that asks in parallel locked its visitor out with one old password
 	it('counts requests that come together with the same wrong password once', async () => {
 		const hashes = watchHashes();

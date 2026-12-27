@@ -28,7 +28,7 @@ defineOp('fs.du', async ({ path, files, onDisk }) => {
 /**
  * What `du` measured. It ends with 1 when it could not read a part of the tree (a folder it may
  * not open, a file that went while it counted): the figure is then what it did read, and is marked
- * so. No figure at all is an error; it used to be "0 bytes" (audit 2026-12-23).
+ * so. No figure at all is an error; it used to be "0 bytes".
  */
 export function duSize(
 	r: { code: number; stdout: string; stderr: string },

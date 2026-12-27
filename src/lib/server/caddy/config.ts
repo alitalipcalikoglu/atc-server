@@ -3,7 +3,8 @@
 import { maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
 import type { PanelSite, Site, SiteRules } from '#lib/server/caddy/site-schema.js';
 import { HIDDEN_PATTERNS } from '#lib/shared/site-hidden.js';
-import { isIPv4, isLocalAddress } from '#lib/sites.js';
+import { isIpv4 } from '#lib/shared/vpn-net.js';
+import { isLocalAddress } from '#lib/sites.js';
 import { PROXY_HEADER } from '../../../../server/client-address.mjs';
 import { signSiteRule, SITE_AUTH_URI, SITE_RULE_HEADER } from '../../../../server/site-rule.mjs';
 
@@ -40,7 +41,7 @@ const ASKED = '{http.request.hostport}';
 function tlsUpstream(address: string, verify?: boolean): { transport: Route; host: string } {
 	const name = address.slice(0, address.lastIndexOf(':'));
 	const port = address.slice(address.lastIndexOf(':') + 1);
-	const literal = name === 'localhost' || isIPv4(name);
+	const literal = name === 'localhost' || isIpv4(name);
 	const skip = verify === undefined ? isLocalAddress(name) : !verify;
 	return {
 		transport: {
@@ -57,7 +58,7 @@ function tlsUpstream(address: string, verify?: boolean): { transport: Route; hos
 /**
  * How long Caddy keeps an idle connection to a plain-HTTP target. Node closes its side after five
  * seconds and Caddy kept its own for two minutes: a request sent into a connection the target was
- * just closing came back as 502, a form post among them (audit 2026-12-23). Shorter than what
+ * just closing came back as 502, a form post among them. Shorter than what
  * the common servers keep, so Caddy is always the one that closes.
  */
 export const UPSTREAM_IDLE = '4s';
@@ -430,8 +431,8 @@ const isWild = (domain: string): boolean => domain.startsWith('*.');
 /**
  * The routes of every site, in the order Caddy must try them. Caddy takes the first route whose
  * hosts match and does not look for the closest name as a Caddyfile does: a site with
- * `*.example.com` written before the site of `blog.example.com` took all of its requests (audit
- * 2026-12-23). Whole names come first, wildcard names after them; a site with both gets a route
+ * `*.example.com` written before the site of `blog.example.com` took all of its requests.
+ * Whole names come first, wildcard names after them; a site with both gets a route
  * for each. A wildcard stands for one label, so two wildcards of different depth never meet.
  * A site that is switched off answers 503 under its names: without a route they fell through to
  * the panel, or to an empty 200.
@@ -508,7 +509,7 @@ function canonicalRoutes(site: Site): Route[] {
 /**
  * Where Caddy writes. Without a `default` log of its own Caddy sends every record to stderr too:
  * each visitor request went to access.log and to the journal, and pushed the other units out of
- * the journal's share (audit 2026-12-23). Requests go to the file alone; the journal keeps the
+ * the journal's share. Requests go to the file alone; the journal keeps the
  * rest (certificate errors are looked for there), with the admin API's line for every load of the
  * panel only from a warning on.
  */
@@ -651,7 +652,7 @@ function webServer(o: {
 			? {
 					// Caddy turns this on by itself beside a client certificate, and then answers 421
 					// to every request whose host is not the name of the handshake: a browser that
-					// opens an address names none, so the panel was gone (review, tried on Caddy
+					// opens an address names none, so the panel was gone (tried on Caddy
 					// 2.11.9). The certificate is asked for by address, never by name, so a name of
 					// the handshake that differs from the host gets around nothing
 					...(prove ? { strict_sni_host: false } : {}),

@@ -34,7 +34,7 @@ import { restoreDatabaseItem } from '#lib/server/backup/restore-database.js';
 import { takeAway } from '#lib/server/backup/restore-docker-steps.js';
 import type { RestoreContext } from './restore-context.js';
 import { takeBack } from './restore-journal.js';
-import { Undo } from '#lib/server/platform/undo.js';
+import { Undo } from '#lib/server/backup/undo.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -137,7 +137,7 @@ beforeEach(() => {
 	state.call = (op, params) => agent.call(op as never, params as never);
 });
 
-// audit 2026-12-23: the container in use was removed, then the image pulled. With the registry out
+// regression: the container in use was removed, then the image pulled. With the registry out
 // of reach neither the restored nor the old database came up, and the journal that waited kept
 // every other restore from starting
 describe('a database restored from a backup', () => {
@@ -203,7 +203,7 @@ describe('a database restored from a backup', () => {
 	});
 });
 
-// audit 2026-12-23: PostgreSQL's own format was loaded table by table, so a load that ended half
+// regression: PostgreSQL's own format was loaded table by table, so a load that ended half
 // way left a part dropped and a part loaded; and nothing saved what a load that no transaction
 // holds was about to replace
 describe('a dump loaded into a database in use', () => {
@@ -297,7 +297,7 @@ describe('a dump loaded into a database in use', () => {
 	});
 });
 
-// audit 2026-12-23: a PostgreSQL made before 1.33.1 has its data in an unnamed volume; the record
+// regression: a PostgreSQL made before 1.33.1 has its data in an unnamed volume; the record
 // named the panel's own, which a restore removed and a take-back mounted, empty
 describe('a database whose data is in another volume than its record names', () => {
 	const unnamed = 'f'.repeat(64);
@@ -325,7 +325,7 @@ describe('a database whose data is in another volume than its record names', () 
 	});
 });
 
-// audit 2026-12-23: a step that made the old container again failed on its name whenever that
+// regression: a step that made the old container again failed on its name whenever that
 // container was still there, at every start of the panel
 describe('the step that brings the container of a database back', () => {
 	const back = (aside?: string) =>
@@ -390,7 +390,7 @@ describe('the step that brings the container of a database back', () => {
 	});
 });
 
-// audit 2026-12-23: a container that could not be stopped or removed was passed over; the step
+// regression: a container that could not be stopped or removed was passed over; the step
 // after it failed on "the name is in use" and the true reason was nowhere
 describe('taking a container away for a restore', () => {
 	const ctx = (lines: string[]) => ({ a: agent, emit: (l: string) => void lines.push(l) });
@@ -415,7 +415,7 @@ describe('taking a container away for a restore', () => {
 	});
 });
 
-// audit 2026-12-26: both removals passed their failure over and the record went all the same. The
+// regression: both removals passed their failure over and the record went all the same. The
 // container started again with Docker, held its port, and was listed nowhere
 describe('a database that is deleted', () => {
 	const destroy = (opts: { forget?: boolean } = {}) =>
@@ -456,7 +456,7 @@ describe('a database that is deleted', () => {
 	});
 });
 
-// audit 2026-12-26: a database whose image did not come was said to have lost its data, and could
+// regression: a database whose image did not come was said to have lost its data, and could
 // not be tried again
 describe('the first setup of a database', () => {
 	beforeEach(() => {

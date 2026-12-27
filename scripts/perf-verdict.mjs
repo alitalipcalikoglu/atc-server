@@ -56,7 +56,7 @@ export function exitCodes(text) {
 /**
  * What grew from one version to the next on the same machine: idle memory or processor time more
  * than a tenth higher. A budget is an absolute line and a version that doubled its idle memory
- * stayed under it (audit 2026-12-23). Small numbers are noise: 3 MB and 0.2 points are let through.
+ * stayed under it. Small numbers are noise: 3 MB and 0.2 points are let through.
  */
 export function idleGrowth(before, after) {
 	const out = [];
@@ -119,7 +119,7 @@ export function verdict(folder, rounds, versions) {
 		for (const c of exitCodes(readFileSync(codes, 'utf8'))) {
 			const file =
 				c.step === 'soak' ? `soak-${c.version}-${c.round}.json` : `idle-${c.version}.json`;
-			// review: 1 means over a budget only when the measurement names what was over
+			// 1 means over a budget only when the measurement names what was over
 			if (c.code !== 1 || !(said.get(file) > 0)) failures.push(`broke off: ${c.line}`);
 		}
 	return { failures, overages };

@@ -1,6 +1,6 @@
 // The names the backups of this server carry. restic writes the name of the server into every
 // snapshot, and the retention thins only this server's own: a server that was given a new name
-// would leave all it had backed up before to stay for ever (audit 2026-12-23).
+// would leave all it had backed up before to stay for ever.
 import { hostname } from 'node:os';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';

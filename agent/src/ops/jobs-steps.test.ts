@@ -44,7 +44,7 @@ const run = (script: string, signal = new AbortController().signal, timeoutMs?: 
 	return { done, lines };
 };
 
-// audit 2026-12-23: a program the step left behind in a session of its own held the output open.
+// regression: a program the step left behind in a session of its own held the output open.
 // The step never ended, and the app could not be deployed again until the agent was restarted
 describe('a step whose script leaves a program running', () => {
 	it('ends when its own process does, with what that wrote', async () => {

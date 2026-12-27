@@ -105,7 +105,7 @@ ownTest('the VPN is installed, set up and hands a device its file once', async (
 	await expect(row.getByTestId('vpn-device-state')).toContainText('Bağlı');
 	await expect(row.getByTestId('vpn-device-state')).toContainText('Son el sıkışma');
 
-	// user report (2026-12-22): on a phone the state column took the whole width, the name
+	// regression: on a phone the state column took the whole width, the name
 	// beside it broke letter by letter and the card scrolled sideways
 	const desktop = page.viewportSize();
 	await page.setViewportSize({ width: 390, height: 844 });
@@ -217,8 +217,8 @@ ownTest('VPN-only rules close a site and refuse to lock the panel out', async ({
 	await expect(page.getByText('VPN deneme yeniden herkese açık')).toBeVisible();
 	await expect(card.getByRole('switch', { name: 'Yalnız VPN üzerinden erişim' })).not.toBeChecked();
 
-	// audit 2026-12-23: a port the server could not close on Docker's side was a line in its log.
-	// review 2026-12-25: nor did the page say that a device is shut out, or that nobody could tell,
+	// regression: a port the server could not close on Docker's side was a line in its log.
+	// regression: nor did the page say that a device is shut out, or that nobody could tell,
 	// and the change ended with "saved". The stand-in answers so for these three ports; the warning
 	// comes with the save, and the page keeps it until the rule goes
 	await page.goto('/server?tab=vpn');

@@ -68,7 +68,7 @@ describe('the way back into the panel', () => {
 		const row = add('admin');
 		createSession(row.id, {}, db);
 		await expect(setPassword(raw, findUser(raw), 'short')).rejects.toThrow(String(PASSWORD_MIN));
-		// audit 2026-12-23: the command line took what the panel's own form refuses
+		// regression: the command line took what the panel's own form refuses
 		await expect(setPassword(raw, findUser(raw), 'x'.repeat(PASSWORD_MAX + 1))).rejects.toThrow(
 			String(PASSWORD_MAX)
 		);
@@ -87,7 +87,7 @@ describe('the way back into the panel', () => {
 		]);
 	});
 
-	// review: the lock of wrong two-step codes outlives a restart of the panel, so the command ends it
+	// regression: the lock of wrong two-step codes outlives a restart of the panel, so the command ends it
 	it('ends the locks kept in the database, and does without the table', () => {
 		const row = add('admin');
 		for (let i = 0; i < DAY_LIMIT; i++) countSecondFactor(row.id, db);
@@ -98,7 +98,7 @@ describe('the way back into the panel', () => {
 		expect(() => clearLocks(raw)).not.toThrow();
 	});
 
-	// audit 2026-12-23: these two recovery commands left no line in the audit log
+	// regression: these two recovery commands left no line in the audit log
 	it('writes down that root ended the locks and changed the key', () => {
 		unlock(raw);
 		noteKeyChange(raw, 7);
@@ -147,7 +147,7 @@ describe('the way back into the panel', () => {
 		expect(openAccess(raw)).toEqual([]);
 	});
 
-	// audit 2026-12-23: `sshd -T` failing ended the command half way, after the rule had left the
+	// regression: `sshd -T` failing ended the command half way, after the rule had left the
 	// database, and the next run no longer opened the port
 	it('finds the SSH ports from sshd, and from its files when sshd cannot say', () => {
 		expect(sshPorts('port 22\nlistenaddress 0.0.0.0:2222\nport 22\n', '')).toEqual(['22', '2222']);
@@ -156,7 +156,7 @@ describe('the way back into the panel', () => {
 		expect(sshPorts('', '')).toEqual(['22']);
 	});
 
-	// audit 2026-12-23: with the agent down Caddy kept its 403 and the command said "removed"
+	// regression: with the agent down Caddy kept its 403 and the command said "removed"
 	it('looks through Caddy after opening the panel, and starts the agent when it is what is missing', async () => {
 		const did: string[] = [];
 		const door = (codes: (number | null)[], agent: boolean) =>

@@ -1,6 +1,6 @@
 import * as messages from '#lib/paraglide/messages.js';
 import { createHmac, randomUUID } from 'node:crypto';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { say } from '#lib/server/notify/text.js';
 import { httpOutcome, sendFailure } from './http-outcome.js';
 import { httpsOnly, type ChannelAdapter } from './types.js';

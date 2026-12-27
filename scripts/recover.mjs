@@ -5,6 +5,7 @@
 //   open-access         takes the panel and SSH out of "VPN only"
 //   new-key             changes APP_KEY and encrypts every stored secret again with it
 // Each ends with a restart of the panel, which also ends the locks that live in its memory.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -50,7 +51,7 @@ if (process.getuid?.() !== 0) {
 }
 
 // One installation, update, restore or recovery at a time: an update taken back while the key was
-// being changed put the old configuration over the new key, for good (audit 2026-12-23).
+// being changed put the old configuration over the new key, for good.
 underAdminLock();
 
 const panel = readEnv('panel');
@@ -65,7 +66,7 @@ db.pragma('foreign_keys = ON');
 /**
  * The firewall's share of "VPN only" for SSH, at once: the panel may be what does not work. Every
  * time, whatever the database says: a run that stopped half way had removed the rule there, and the
- * next one left the port closed (audit 2026-12-23).
+ * next one left the port closed.
  */
 function openSshPorts() {
 	const said = spawnSync('sshd', ['-T'], { encoding: 'utf8' });
@@ -112,7 +113,7 @@ async function healthy() {
 			() => false
 		);
 		if (ok) return true;
-		await new Promise((r) => setTimeout(r, 1000));
+		await sleep(1000);
 	}
 	return false;
 }
@@ -182,7 +183,7 @@ try {
 			agentActive: () => spawnSync('systemctl', ['is-active', '--quiet', 'atc-agent']).status === 0,
 			restartAgent: () => execFileSync('systemctl', ['restart', 'atc-agent']),
 			restartPanel: () => execFileSync('systemctl', ['restart', 'atc-panel']),
-			wait: (ms) => new Promise((r) => setTimeout(r, ms))
+			wait: (ms) => sleep(ms)
 		});
 		if (door === 'closed')
 			throw new Error(

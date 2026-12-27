@@ -65,7 +65,7 @@ const KEEP_MS = 2000;
 /**
  * The mount table is read once for the questions of this long. A running operation looks at each
  * of its paths five times a second, and each look read and parsed the whole of
- * `/proc/self/mountinfo` again (audit 2026-12-23): on a server with many containers that is a
+ * `/proc/self/mountinfo` again: on a server with many containers that is a
  * hundred lines or more per path, all the time a backup or a build runs. A question that wants a
  * fresh answer (the start of an operation) reads it again.
  */
@@ -247,7 +247,7 @@ export function diskAsker({
 				if (processes >= PROCESSES) return null;
 				processes++;
 				// The disk is named after where the path leads, as below: a link to another disk was
-				// measured there and held under the name of its own (review 2026-12-25)
+				// measured there and held under the name of its own
 				try {
 					const at = await realAside(path, answerMs * 0.45);
 					const there = mountAt(table, at);

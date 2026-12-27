@@ -2,7 +2,7 @@
 import type { Replies } from '#lib/api-replies.js';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { getRun } from '#lib/server/backup/backups.js';
+import { getRun } from '#lib/server/backup/backup-runs.js';
 
 export const GET: RequestHandler = ({ params }) => {
 	const id = Number(params.id);

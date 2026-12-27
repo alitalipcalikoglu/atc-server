@@ -17,7 +17,7 @@ const touch = async (...files: string[]) => {
 	}
 };
 
-// audit 2026-12-23: a database was known by the name of its image and the path of its data only
+// regression: a database was known by the name of its image and the path of its data only
 describe('the kind of database in a folder', () => {
 	it('is told by the files, wherever the image keeps them', async () => {
 		// the official image, bitnami (/bitnami/postgresql/data), one with PGDATA of its own

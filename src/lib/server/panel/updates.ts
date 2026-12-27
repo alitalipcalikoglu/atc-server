@@ -6,12 +6,12 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { fake } from '#lib/server/fake.js';
 import { dailyCron } from '#lib/maintenance.js';
-import { getNightly } from '#lib/server/panel/maintenance-settings.js';
+import { getNightly } from '#lib/server/platform/maintenance-settings.js';
 import { say } from '#lib/server/notify/text.js';
 import pkg from '../../../../package.json' with { type: 'json' };
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
-import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { notify } from '#lib/server/notify/events.js';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -125,8 +125,7 @@ export function pickRelease(list: GhRelease[], includePrerelease: boolean): GhRe
 /**
  * Where a release file is fetched from. With a token through the API (a private repository answers
  * nowhere else); without one at its public address: the API answers an address without a token 60
- * times an hour, shared by everybody behind it, and an update took several of those (audit
- * 2026-12-23).
+ * times an hour, shared by everybody behind it, and an update took several of those.
  */
 export const assetUrl = (a: GhRelease['assets'][number], withToken: boolean): string =>
 	withToken || !a.browser_download_url ? a.url : a.browser_download_url;
@@ -365,7 +364,7 @@ export async function runScheduledCheck(db: Db = getDb()): Promise<void> {
 		);
 	} catch (e) {
 		// it goes on to the scheduler as a failed run: swallowed here, a check that could reach nothing
-		// for weeks counted as done, and nobody heard of a new version (audit 2026-12-26)
+		// for weeks counted as done, and nobody heard of a new version
 		log.warn({ err: errMessage(e) }, 'scheduled update check failed');
 		throw e;
 	}

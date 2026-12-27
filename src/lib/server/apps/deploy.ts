@@ -4,7 +4,7 @@
 // the `deploy-*.ts` files beside it.
 import { standbyDefaults, endStandby, standIn } from '#lib/server/apps/deploy-standby.js';
 import { basename } from 'node:path';
-import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
+import { agent as realAgent } from '#lib/server/agent/client.js';
 import { appTurnLater } from '#lib/server/apps/app-turn.js';
 import {
 	appEnv,
@@ -21,7 +21,8 @@ import {
 import { releaseChecks } from '#lib/server/apps/deploy-checks.js';
 import {
 	appPath,
-	LOG_CAP,
+	agentThere,
+	cappedLog,
 	type DeployDeps,
 	type DeployOptions,
 	type DeployOutcome,
@@ -56,18 +57,10 @@ import { getDb } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { dropDeployKey } from '#lib/server/git/git-access.js';
 import { reservePort } from '#lib/server/host/host-ports.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { needRoom } from '#lib/server/platform/room.js';
-import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { eq } from 'drizzle-orm';
-
-/** Whether the agent answers at all (a folder that is missing is an answer too). */
-const agentThere = (a: AgentLike, dir: string): Promise<boolean> =>
-	a.call('fs.stat', { path: dir }).then(
-		() => true,
-		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
-	);
 
 /** One deploy: what it works with, and how far it got. */
 type Run = StepContext & {
@@ -84,7 +77,8 @@ type Run = StepContext & {
 	/** Moving `current` and starting are never cut in the middle: a stop asked for then is heeded after. */
 	unbroken: StepRunner;
 	checks: ReturnType<typeof releaseChecks>;
-	log: string[];
+	/** The text of its log. */
+	logText: () => string;
 
 	status: DeployOutcome['status'];
 	error: string | null;
@@ -100,7 +94,7 @@ type Run = StepContext & {
 	/**
 	 * Whether the app is known to work on its own port. While it is not, the visitors stay with the
 	 * stand-in, whoever left it there: they were sent to a port nobody answered on when both the new
-	 * and the previous release failed there (review 2026-12-26).
+	 * and the previous release failed there.
 	 */
 	ownWorks: boolean;
 	stayTold: boolean;
@@ -119,8 +113,8 @@ const heedStop = ({ opts }: Run): void => {
 /**
  * The app as it is saved now. The row a deploy was started with may be minutes old by the time
  * the kept paths are linked and the process is started (the queue, the build): what was saved
- * meanwhile was passed over, and the start at the end brought the old variables back (audit
- * 2026-12-23). Who, where and with which Node the release is built stays as it began.
+ * meanwhile was passed over, and the start at the end brought the old variables back.
+ * Who, where and with which Node the release is built stays as it began.
  */
 function saved({ row, d }: Run): AppRow {
 	const now = getApp(row.id, d.db);
@@ -186,15 +180,7 @@ async function begin(
 	// before the record and the pause of the app: a rollback needs no room and is never refused
 	if (opts.kind !== 'rollback') await needRoom(given.dir);
 	await needRelease(opts, d.agent);
-	const log: string[] = [];
-	let logBytes = 0;
-	const emit = (line: string) => {
-		if (logBytes < LOG_CAP) {
-			log.push(line);
-			logBytes += line.length + 1;
-		}
-		opts.emit?.(line);
-	};
+	const { emit, text: logText } = cappedLog(opts.emit);
 	const previous = given.currentRelease;
 	const startedAt = d.now().toISOString();
 	const releaseDir =
@@ -248,7 +234,7 @@ async function begin(
 		takeTurn,
 		unbroken: runnerWith(),
 		checks: releaseChecks(row, d, emit),
-		log,
+		logText,
 		status: 'ok',
 		error: null,
 		commit: null,
@@ -301,7 +287,7 @@ async function activate(r: Run): Promise<void> {
 	await r.takeTurn();
 	heedStop(r);
 	// what is saved now is what is started, and what is asked: a health path put right during the
-	// build did not count, and the deploy went back (audit 2026-12-26)
+	// build did not count, and the deploy went back
 	r.checks = releaseChecks(saved(r), d, emit);
 	r.wasRunning = await r.checks.isRunning();
 	// a git or archive deploy can leave the start to the user; rollbacks and restores always start
@@ -435,8 +421,8 @@ async function bringBack(r: Run, previous: string, stopped: boolean): Promise<vo
 		emit(`!! rollback failed: ${why}`);
 		// The agent went away in the middle (its own update, a restart): nothing it said
 		// is about the app. The link may point at the new release and the record at the
-		// old one; before, the app stayed like that until someone noticed (audit
-		// 2026-12-23). Left as a note the panel works off when the agent answers again.
+		// old one; before, the app stayed like that until someone noticed.
+		// Left as a note the panel works off when the agent answers again.
 		if (!opts.recovery && !(await agentThere(d.agent, row.dir))) {
 			r.unfinished = { releaseDir, previous, wasRunning };
 			emit('-- the agent does not answer: the going back is done when it does');
@@ -454,7 +440,7 @@ async function end(r: Run): Promise<DeployOutcome> {
 	const { status, error } = r;
 	d.db
 		.update(deploy)
-		.set({ status, finishedAt: d.now().toISOString(), commit, log: r.log.join('\n'), error })
+		.set({ status, finishedAt: d.now().toISOString(), commit, log: r.logText(), error })
 		.where(eq(deploy.id, id))
 		.run();
 	return {

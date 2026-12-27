@@ -35,7 +35,7 @@ export function upgradeTarget(target) {
 export function terminalUpgrade({ token, own, authorize, accept }) {
 	return (req, socket, head) => {
 		// an upgrade never passes the server's request listener: the address it names is settled
-		// here, or any local process named the one it liked (review: a session bound to its address
+		// here, or any local process named the one it liked (before: a session bound to its address
 		// opened a terminal from elsewhere, and the audit log said the administrator's own)
 		withClientAddress(req.headers, socket.remoteAddress, token);
 		// Node takes its own listener off the socket before it emits `upgrade`: a connection reset while

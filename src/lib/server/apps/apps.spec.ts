@@ -36,7 +36,7 @@ import { listSites } from '#lib/server/sites/site-rows.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('apps', () => {
-	// regression (audit): two apps with the same long name shared one account and its files
+	// regression: two apps with the same long name shared one account and its files
 	it('gives every app an account of its own', () => {
 		const name = 'a very long application name indeed';
 		const rows: { id: string; user: string }[] = [];
@@ -110,7 +110,7 @@ describe('apps', () => {
 			siteInput.parse({ name: 'Shop', domains: 'shop.test', kind: 'app', appId: 'shop' }),
 			db
 		);
-		// concurrency report, race F: a stop half way left the site detached from an app still listed
+		// regression: a stop half way left the site detached from an app still listed
 		db.run(
 			sql`CREATE TRIGGER keep_app BEFORE DELETE ON app BEGIN SELECT RAISE(ABORT, 'stop'); END`
 		);
@@ -149,7 +149,7 @@ describe('apps', () => {
 	});
 });
 
-// audit 2026-12-26: C2 counted as deployed while the app had gone back to C1
+// regression: C2 counted as deployed while the app had gone back to C1
 it('knows the commit that runs after a going back, and none for an uploaded release', () => {
 	const db = testDb();
 	const add = (kind: 'git' | 'rollback' | 'archive', release: string, commit: string | null) =>
@@ -175,7 +175,7 @@ it('knows the commit that runs after a going back, and none for an uploaded rele
 	expect(liveCommit('blog', 'site', db)).toBeNull();
 });
 
-// audit 2026-12-23: the releases tab read up to 10 000 records to count a few of them
+// regression: the releases tab read up to 10 000 records to count a few of them
 describe('what the releases tab counts', () => {
 	it('counts the failed deploys and knows the folders on the disk, without reading every record', () => {
 		const db = testDb();
@@ -260,7 +260,7 @@ describe('kept paths', () => {
 	});
 });
 
-// audit 2026-12-23: an app was deleted "ok" while its processes stayed in pm2: the list that could
+// regression: an app was deleted "ok" while its processes stayed in pm2: the list that could
 // not be read fell back to one name, and a removal that failed was dropped without a word
 describe('taking the processes of an app away', () => {
 	const pm2 = (answers: Record<string, unknown>) => {

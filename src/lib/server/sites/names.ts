@@ -74,7 +74,7 @@ export type Served = {
 /**
  * Every name this server answers under, and whose it is. The certificates page had a list of its
  * own without the mail server: its certificates stood there as unused, and "delete unused" took
- * them while they were served (audit 2026-12-26).
+ * them while they were served.
  */
 export function served(db: Db = getDb(), panel: PanelSite = panelSite()): Served[] {
 	const twin = panelTwin(panel.domain, panelRouting(db).canonical);

@@ -36,7 +36,7 @@ describe.skipIf(!ready)('a volume Docker mounts from elsewhere', () => {
 		rmSync(outside, { recursive: true, force: true });
 	});
 
-	// audit 2026-12-23: the empty folder went into the backup, and the backup counted as whole
+	// regression: the empty folder went into the backup, and the backup counted as whole
 	it('is empty while nothing runs, has its files while it is held, and is let go again', async () => {
 		const v = await volume();
 		expect(v.options).toEqual({ type: 'none', o: 'bind', device: outside });

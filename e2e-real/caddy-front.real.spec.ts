@@ -267,7 +267,6 @@ describe('the generated Caddy configuration', () => {
 		expect(JSON.parse(cert.body)).toMatchObject({ name: 'main', proto: 'https' });
 	});
 
-	// audit 2026-12-23
 	it('answers a whole name before a wildcard, 503 for a site that is off, an error for a target that is away, and passes a named header on', async () => {
 		await serve(
 			[
@@ -287,7 +286,7 @@ describe('the generated Caddy configuration', () => {
 		expect([502, 504]).toContain((await ask('gone.test', '/')).status);
 	}, 60_000);
 
-	// audit 2026-12-23: these rules were only compared as objects; Caddy was never asked
+	// regression: these rules were only compared as objects; Caddy was never asked
 	it('every rule of a site at once: header, password, redirect, canonical name, maintenance, VPN only', async () => {
 		// the panel checks the password (site-password.ts); here a stand-in that knows one answer
 		const basic = { authorization: `Basic ${Buffer.from('ziyaret:gizli').toString('base64')}` };

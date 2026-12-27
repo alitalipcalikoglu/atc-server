@@ -1,6 +1,6 @@
 // Puts one database back with its settings, beside the one that is there until it runs.
 import * as m from '#lib/paraglide/messages.js';
-import { databaseStdin, dbTag } from '#lib/server/backup/backups.js';
+import { databaseStdin, dbTag } from '#lib/server/backup/backup-selection.js';
 import { remove, type RestoreContext } from '#lib/server/backup/restore-context.js';
 import { notThere, takeAway, withTags } from '#lib/server/backup/restore-docker-steps.js';
 import { putRow } from '#lib/server/backup/restore-files.js';
@@ -24,7 +24,7 @@ import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { database } from '#lib/server/db/schema.js';
 import { listContainers, listVolumes } from '#lib/server/docker/docker.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { follow } from '#lib/server/platform/jobs.js';
 import type { DockerContainer, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
@@ -103,7 +103,7 @@ async function restoreDatabaseHeld(ctx: RestoreContext, id: string): Promise<voi
 	);
 
 	// Before anything is stopped: with the registry out of reach the database in use goes on
-	// (audit 2026-12-23: it was removed first, and neither the new nor the old one came up).
+	// (before: it was removed first, and neither the new nor the old one came up).
 	await pullWithProgress(a, row.image, emit);
 
 	const dropVolume = (name: string) =>

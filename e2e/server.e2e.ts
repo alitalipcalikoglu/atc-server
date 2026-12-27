@@ -270,7 +270,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await expect(net.locator('tr[data-iface="enp0s5"]')).toContainText('Etkin');
 	await expect(net.locator('tr[data-iface="docker0"]')).toContainText('Pasif');
 
-	// one category of settings per view (audit 2026-12-23: seven unrelated cards in one tab)
+	// one category of settings per view (before: seven unrelated cards in one tab)
 	await page.getByRole('tab', { name: 'Bellek ve güç' }).click();
 	await expect(page).toHaveURL(/tab=settings&view=power$/);
 	await expect(net).toBeHidden();
@@ -478,7 +478,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 		await page.getByRole('menuitem', { name: item }).click();
 	};
 	// the folder opens in a dialog, the page stays
-	// regression (user report): until the listing arrived the dialog showed an empty folder
+	// regression: until the listing arrived the dialog showed an empty folder
 	let release = () => {};
 	const held = new Promise<void>((r) => (release = r));
 	await page.route('**/api/files/view**', async (route) => {

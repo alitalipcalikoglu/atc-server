@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 import { createSamples, PAGES, removeSamples, type Samples } from './pages';
 
-// The budget of every page (audit 2026-12-23: only six addresses were measured, the heaviest pages
+// The budget of every page (before: only six addresses were measured, the heaviest pages
 // were not among them, and nothing counted what an open page asks the server). Two measurements a
 // page: the JavaScript it loads, and the requests it makes in five minutes after it has loaded,
 // with the clock moved forward. A page left open is what costs a small server most.

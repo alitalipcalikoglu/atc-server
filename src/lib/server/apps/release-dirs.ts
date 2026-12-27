@@ -79,7 +79,7 @@ type Agent = Pick<typeof agent, 'call'>;
 /**
  * The release folder `current` points at on the disk. The record and the link can differ after a
  * deploy that could not be finished: what the link shows is what runs, and it is never deleted,
- * whatever the record says (audit 2026-12-23). Throws when it cannot be read: then nothing goes.
+ * whatever the record says. Throws when it cannot be read: then nothing goes.
  */
 export async function linkedRelease(
 	row: Pick<AppRow, 'dir' | 'currentRelease'>,
@@ -93,7 +93,7 @@ export async function linkedRelease(
  * Removes those of the directories that nothing runs from: not the live release, by its record and by
  * the link, and not one a stand-in serves the visitors from. Returns the ones that are gone now
  * (already gone counts): the records of the others stay, or they looked like nobody's folders and
- * the next button offered them (audit 2026-12-26).
+ * the next button offered them.
  */
 export async function removeReleaseDirs(
 	row: Pick<AppRow, 'dir' | 'currentRelease'>,

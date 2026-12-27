@@ -59,7 +59,7 @@ const RESTART_KEYS = [
 /**
  * Reads the restart wishes of one entry. A repository may ask for a wait, never for none: a
  * process that crashes every few seconds and is started again at once keeps a core busy and
- * fills its log (audit 2026-12-23).
+ * fills its log.
  */
 export function restartWish(e: Record<string, unknown>): { restart: RestartWish; notes: string[] } {
 	const restart: RestartWish = {};

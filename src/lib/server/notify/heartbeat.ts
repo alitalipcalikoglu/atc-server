@@ -7,7 +7,7 @@ import { fake } from '#lib/server/fake.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { log } from '#lib/server/log.js';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 
 export type HeartbeatState = {

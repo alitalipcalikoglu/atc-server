@@ -41,8 +41,13 @@ import {
 } from '#lib/server/sites/sites.js';
 import { domainConflicts, panelSite, servedNames } from '#lib/server/sites/names.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+
+// the pauses between two tries follow the clock of the test
+vi.mock('node:timers/promises', () => ({
+	setTimeout: (ms: number) => new Promise((r) => setTimeout(r, ms))
+}));
 
 describe('sites', () => {
 	it('slugifies turkish names', () => {
@@ -72,7 +77,7 @@ describe('sites', () => {
 			siteInput.safeParse({ name: 'x', domains: 'a.test', kind: 'app', appId: '' }).success
 		).toBe(false);
 	});
-	// audit 2026-12-23: a site could be sent to the panel's own port, and the panel's sign-in was
+	// regression: a site could be sent to the panel's own port, and the panel's sign-in was
 	// open under that site's name whatever the panel's own access said
 	it('refuses the port of the panel as the target of a site', () => {
 		const port = config.PORT;
@@ -94,7 +99,6 @@ describe('sites', () => {
 		expect(site(`203.0.113.200:${port}`).success).toBe(true);
 	});
 
-	// audit 2026-12-23
 	it('takes a target only with a port that exists, in the form as in the path rules', () => {
 		const site = (upstream: string) =>
 			siteInput.safeParse({ name: 'x', domains: 'a.test', kind: 'proxy', upstream });
@@ -107,7 +111,7 @@ describe('sites', () => {
 			expect(site(upstream).success, upstream).toBe(true);
 	});
 
-	// audit 2026-12-23: a name with letters outside ASCII was refused as written, and an
+	// regression: a name with letters outside ASCII was refused as written, and an
 	// international ending even in its ASCII form
 	it('keeps a name with other letters in its ASCII form and shows it as it was written', () => {
 		const db = testDb();
@@ -172,7 +176,7 @@ describe('sites', () => {
 		expect(json.match(/127\.0\.0\.1:3900/g)).toHaveLength(1);
 	});
 
-	// audit 2026-12-23: unreadable rules were "no rules", and the site opened to everybody
+	// regression: unreadable rules were "no rules", and the site opened to everybody
 	it('keeps a site closed while its rules cannot be read, says so, and opens it when they can', () => {
 		const db = testDb();
 		const input = (name: string, domain: string) =>
@@ -373,7 +377,7 @@ describe('sites', () => {
 		expect(await applyCaddyOnBoot(() => Promise.reject(new Error('down')), [1, 1])).toBe(false);
 	});
 
-	// audit 2026-12-23: all sites are one config, and one message to the agent holds 1 MiB
+	// regression: all sites are one config, and one message to the agent holds 1 MiB
 	it('hands a large config over in pieces that are the config again together', async () => {
 		const sent: { op: string; params: Record<string, unknown> }[] = [];
 		const a = {
@@ -394,7 +398,7 @@ describe('sites', () => {
 			expect(Buffer.byteLength(JSON.stringify(s.params))).toBeLessThan(1024 * 1024);
 	});
 
-	// audit 2026-12-23: one site Caddy no longer took failed every save of every site
+	// regression: one site Caddy no longer took failed every save of every site
 	it('closes a site Caddy refuses as it once took it, and names a site whose change is refused', async () => {
 		resetRefusedSites();
 		const db = testDb();
@@ -452,7 +456,7 @@ describe('sites', () => {
 		expect(refusedSiteIds()).toEqual([]);
 	});
 
-	// audit 2026-12-26: a reason all sites share (the certificate files, the panel's own part) made
+	// regression: a reason all sites share (the certificate files, the panel's own part) made
 	// each of them look refused; they stayed closed after it was gone
 	it('closes no site for a reason that is not the site’s', async () => {
 		resetRefusedSites();
@@ -486,7 +490,7 @@ describe('sites', () => {
 		}
 	});
 
-	// audit 2026-12-26: only the record came back, and a site for the VPN alone was open to everybody
+	// regression: only the record came back, and a site for the VPN alone was open to everybody
 	it('brings a deleted site back together with its VPN rule', () => {
 		const db = testDb();
 		createSite(siteInput.parse({ name: 'In', domains: 'in.test', kind: 'static' }), db);
@@ -499,7 +503,7 @@ describe('sites', () => {
 		expect(getRule('site', 'in', db)).toEqual(rule);
 	});
 
-	// audit 2026-12-23: after five tries in two minutes the load was given up and nobody was told
+	// regression: after five tries in two minutes the load was given up and nobody was told
 	it('goes on trying the load at start, with one alert open until it succeeds', async () => {
 		const db = testDb();
 		let calls = 0;
@@ -576,7 +580,7 @@ describe('sites', () => {
 		}
 	});
 
-	// concurrency report, race B: a rollback after Caddy refused undid a change saved meanwhile
+	// regression: a rollback after Caddy refused undid a change saved meanwhile
 	it('puts a site back only while it is still what the failed action wrote', () => {
 		const db = testDb();
 		const before = createSite(
@@ -608,7 +612,7 @@ describe('sites', () => {
 		expect(getSite(before.id, db)?.name).toBe('Shop');
 	});
 
-	// concurrency report, race A: a failed first certificate turned HTTPS off for domains set meanwhile
+	// regression: a failed first certificate turned HTTPS off for domains set meanwhile
 	it('turns HTTPS off after a failed certificate only for the domains it was asked for', () => {
 		const db = testDb();
 		const row = createSite(
@@ -626,7 +630,7 @@ describe('sites', () => {
 		expect(getSite(row.id, db)?.tls).toBe('none');
 	});
 
-	// regression (audit 2026-12-23): every server believed what a request from an address of
+	// regression: every server believed what a request from an address of
 	// Cloudflare said about the visitor, behind Cloudflare or not
 	it('tells Caddy of no trusted proxy on a server nobody set one for', () => {
 		const db = testDb();

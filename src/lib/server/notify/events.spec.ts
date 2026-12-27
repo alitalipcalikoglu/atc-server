@@ -51,7 +51,7 @@ describe('notification events', () => {
 		channel(db, 'off', { enabled: false });
 	});
 
-	// audit 2026-12-23: the event was written, then its deliveries; an error between the two left
+	// regression: the event was written, then its deliveries; an error between the two left
 	// an alert in the list that no channel was ever told of, and the rule did not fire it again
 	it('writes an event and its deliveries together, or neither', () => {
 		channel(db, 'hook');
@@ -122,7 +122,7 @@ describe('notification events', () => {
 	});
 
 	// one damaged filter stopped the messages of every channel once; taken as "all" after that, it
-	// sent out what nobody had chosen (review 2026-12-25)
+	// sent out what nobody had chosen
 	it('sends a channel with an unreadable filter nothing but the alert about it', () => {
 		const channels = db.select().from(notificationChannel).all();
 		const damaged = channels.map((c) => ({ ...c, events: c.id === 'all' ? '{broken' : c.events }));
@@ -153,7 +153,7 @@ describe('notification events', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// review 2026-12-25: only what was queued from then on went by the choice of today
+	// regression: only what was queued from then on went by the choice of today
 	it('asks the choice of a channel again before it sends what waits', async () => {
 		const got: string[] = [];
 		const send: Sender = (c, m) => {
@@ -288,7 +288,7 @@ describe('notification events', () => {
 		).toEqual(['all', 'deploys']);
 	});
 
-	// audit 2026-12-23: messages a channel could not deliver died after seven hours of retries and
+	// regression: messages a channel could not deliver died after seven hours of retries and
 	// whoever relied on that channel alone heard nothing
 	it('tells the other channels of one that cannot deliver, and sends what it missed when it is back', async () => {
 		channel(db, 'mail');

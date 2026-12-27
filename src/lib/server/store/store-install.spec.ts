@@ -1,4 +1,4 @@
-// audit 2026-12-23: what an install of a store app leaves behind when it cannot go on, and what an
+// regression: what an install of a store app leaves behind when it cannot go on, and what an
 // app removed with its data kept needs to come back
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { site, stack, storeInstall, storeKept } from '#lib/server/db/schema.js';
@@ -116,7 +116,7 @@ describe('an app removed with its data kept', () => {
 		expect(db.select().from(storeKept).all()).toEqual([]);
 	});
 
-	// quality review 2026-12-26: the records were gone and the removal was reported as failed
+	// regression: the records were gone and the removal was reported as failed
 	it('is removed although the web server cannot be told, which is made up for later', async () => {
 		const made = createSite(
 			siteInput.parse({ name: 'Notes', domains: 'notes.test', kind: 'static' }),
@@ -218,7 +218,7 @@ describe('an install that cannot go on', () => {
 	});
 });
 
-// audit 2026-12-26: an app whose domain came after its installation never learnt it, and was
+// regression: an app whose domain came after its installation never learnt it, and was
 // removed without its site
 describe('the address of an installed app', () => {
 	const add = (over = {}) => ({ domain: 'notes.example.com', https: true, ...over });

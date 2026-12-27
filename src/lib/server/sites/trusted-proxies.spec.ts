@@ -12,8 +12,8 @@ const guarded = vi.hoisted(() => ({
 	safeFetch: (...args: unknown[]): Promise<unknown> =>
 		Promise.reject(new Error(`not asked (${args.length})`))
 }));
-vi.mock('#lib/server/notify/safe-fetch.js', async (orig) => ({
-	...(await orig<typeof import('#lib/server/notify/safe-fetch.js')>()),
+vi.mock('#lib/server/platform/safe-fetch.js', async (orig) => ({
+	...(await orig<typeof import('#lib/server/platform/safe-fetch.js')>()),
 	safeFetch: (...args: unknown[]) => guarded.safeFetch(...args)
 }));
 
@@ -48,7 +48,7 @@ const body = (ipv4: string[]) =>
 const reply = (ipv4: string[]) => () => Promise.resolve({ status: 200, text: body(ipv4) });
 
 describe('trusted proxies', () => {
-	// regression (audit 2026-12-23): Cloudflare's addresses were believed on every server, behind
+	// regression: Cloudflare's addresses were believed on every server, behind
 	// Cloudflare or not, and anybody can send a request from them that names any visitor
 	it('believes nobody until a name of the server is answered by Cloudflare, or the administrator says so', async () => {
 		expect(proxySettings(db)).toEqual({ cloudflare: 'auto', ranges: [] });
@@ -197,7 +197,7 @@ describe('trusted proxies', () => {
 			expect(trustedRanges(db)).toEqual([]);
 		});
 
-		// review 2026-12-24: one name that answered from elsewhere took the trust back while the name
+		// regression: one name that answered from elsewhere took the trust back while the name
 		// behind Cloudflare had only timed out; its address list then refused every visitor
 		it('is not settled by a look in which a name stayed silent', async () => {
 			account();
@@ -211,7 +211,7 @@ describe('trusted proxies', () => {
 			expect(proxyView(db)).toMatchObject({ trusted: true, assumed: true });
 		});
 
-		// review 2026-12-24: a name with a star was left out, so a server whose only site is one
+		// regression: a name with a star was left out, so a server whose only site is one
 		// had "no name" and stopped believing Cloudflare
 		it('asks for a name below a name with a star', async () => {
 			account();
@@ -285,7 +285,7 @@ describe('trusted proxies', () => {
 		expect(trustedRanges(db)).toEqual(before);
 	});
 
-	// audit 2026-12-23: the one request of the panel outside the guarded client; it followed
+	// regression: the one request of the panel outside the guarded client; it followed
 	// redirects and read an answer of any size
 	it('asks Cloudflare through the guarded client: that host only, no redirect, a bounded answer', async () => {
 		saveProxySettings({ cloudflare: true, ranges: [] }, db);
@@ -310,7 +310,7 @@ describe('trusted proxies', () => {
 		expect(trustedRanges(db)).toEqual(before);
 	});
 
-	// review: a change of the trusted proxies started from the settings it read before its turn and
+	// regression: a change of the trusted proxies started from the settings it read before its turn and
 	// put the whole old settings back when Caddy refused, undoing another change made meanwhile
 	it('changes in turn, and a refused change takes back only its own', async () => {
 		saveProxySettings({ cloudflare: true, ranges: [] }, db);
@@ -334,7 +334,7 @@ describe('trusted proxies', () => {
 	});
 });
 
-// audit 2026-12-23: an address of Cloudflare says the request came through Cloudflare, not through
+// regression: an address of Cloudflare says the request came through Cloudflare, not through
 // whose account; with "Authenticated Origin Pulls" Cloudflare shows a certificate as well
 describe('the certificate asked of Cloudflare', () => {
 	// throw-away authorities made on the spot

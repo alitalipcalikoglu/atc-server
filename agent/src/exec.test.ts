@@ -11,7 +11,7 @@ describe('exec', () => {
 		const r = await exec('sh', ['-c', 'printf hi; exit 0']);
 		expect(r).toEqual({ code: 0, stdout: 'hi', stderr: '' });
 	});
-	// audit 2026-12-23: each piece of the output was decoded by itself
+	// regression: each piece of the output was decoded by itself
 	it('keeps a letter whose bytes arrive in two pieces', async () => {
 		const r = await exec('sh', [
 			'-c',
@@ -57,7 +57,7 @@ describe('exec', () => {
 	});
 });
 
-// audit 2026-12-23: a cancelled command got SIGTERM alone and counted as over at once. One that did
+// regression: a cancelled command got SIGTERM alone and counted as over at once. One that did
 // not listen ran on while the lock of its op was free again
 describe('a command of exec that is ended', () => {
 	const alive = (pid: number): boolean => {
@@ -143,7 +143,7 @@ describe('a command of exec that is ended', () => {
 	});
 });
 
-// audit 2026-12-23: what puts things back after a failure ran under the cancelled signal of its
+// regression: what puts things back after a failure ran under the cancelled signal of its
 // op, where every command is refused before it starts
 describe('steps that put things back', () => {
 	it("run although the op was cancelled, and what they return or throw is the caller's", async () => {
@@ -183,7 +183,7 @@ describe('execLines', () => {
 		expect(sizes.length).toBeGreaterThan(1);
 		expect(Math.max(...sizes)).toBeLessThanOrEqual(LINE_MAX + 1024 * 1024);
 	});
-	// review: stderr went in with the records: a complaint of find came out as a match
+	// regression: stderr went in with the records: a complaint of find came out as a match
 	it('keeps the lines of stderr apart when asked', async () => {
 		const lines: string[] = [];
 		const errors: string[] = [];
@@ -195,7 +195,7 @@ describe('execLines', () => {
 		});
 		expect({ code, lines, errors }).toEqual({ code: 1, lines: ['one', 'two'], errors: ['bad'] });
 	});
-	// review: a command that did not end on SIGTERM held its caller (and a search its turn) forever
+	// regression: a command that did not end on SIGTERM held its caller (and a search its turn) forever
 	it('kills a command that does not end on SIGTERM, and lets go of one that cannot be killed', async () => {
 		const ac = new AbortController();
 		const t0 = Date.now();
@@ -235,7 +235,7 @@ describe('execLines with something to read', () => {
 	});
 });
 
-// audit 2026-12-23: work that says how it is getting on had a limit on its whole time only
+// regression: work that says how it is getting on had a limit on its whole time only
 describe('a command that goes quiet', () => {
 	const signal = new AbortController().signal;
 	it('is ended when it wrote nothing for the time it is given, and the call says so', async () => {
@@ -263,7 +263,7 @@ describe('a command that goes quiet', () => {
 	});
 });
 
-// audit 2026-12-26: the pipe closed under what was still to be written, and the error ended the agent
+// regression: the pipe closed under what was still to be written, and the error ended the agent
 it('outlives a command that ends before it read everything', async () => {
 	const loose: Error[] = [];
 	const catchAll = (e: Error) => loose.push(e);

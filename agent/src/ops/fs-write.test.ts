@@ -14,7 +14,7 @@ const call = (name: 'fs.read' | 'fs.write', params: Record<string, unknown>) => 
 const dir = mkdtempSync(join(tmpdir(), 'atc-write-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// concurrency report, race E: two tabs saving the same file; the last one won unseen
+// regression: two tabs saving the same file; the last one won unseen
 describe('fs.write with the version that was read', () => {
 	it('refuses a save over a file changed since it was read, even in the same millisecond', async () => {
 		const path = join(dir, 'notes.txt');
@@ -46,7 +46,7 @@ describe('fs.write with the version that was read', () => {
 		expect(readFileSync(path, 'utf8')).toBe('again');
 	});
 
-	// review: a file deleted since it was read was made again with the old text
+	// regression: a file deleted since it was read was made again with the old text
 	it('refuses a save over a file deleted since it was read', async () => {
 		const path = join(dir, 'gone.txt');
 		writeFileSync(path, 'start');

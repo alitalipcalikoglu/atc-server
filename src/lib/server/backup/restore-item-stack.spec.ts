@@ -18,7 +18,7 @@ import {
 } from './restore-item-testing.js';
 import { dirname } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
@@ -59,7 +59,7 @@ describe('a stack', () => {
 		expect(db.select().from(stack).all()).toHaveLength(1);
 	});
 
-	// quality review 2026-12-26: Compose makes the volumes of the services it starts and no others.
+	// regression: Compose makes the volumes of the services it starts and no others.
 	// The data of any other was passed over, its last copy deleted, and the restore ended as done
 	it('brings back a volume no service of it uses, with the label of the stack', async () => {
 		current();
@@ -180,7 +180,7 @@ describe('a stack', () => {
 			);
 		};
 
-		// regression (audit): it went on with whatever the tag pointed to, on any error
+		// regression: it went on with whatever the tag pointed to, on any error
 		it('ends before anything is stopped', async () => {
 			answer = 'manifest unknown';
 			await expect(restore(false)).rejects.toThrow(pin);
@@ -209,7 +209,7 @@ describe('a stack', () => {
 		});
 	});
 
-	// review: the old containers and the volumes set aside were only in the restore's memory: after
+	// regression: the old containers and the volumes set aside were only in the restore's memory: after
 	// a cut the next start told the admin to look, and the stack stayed half restored
 	it('brings the old containers and their data back at the next start after a cut', async () => {
 		current();
@@ -233,7 +233,7 @@ describe('a stack', () => {
 		expect(getSetting('restore_journal', db)).toBeUndefined();
 	});
 
-	// review: a cut while two volumes went back left the old containers made and one volume still
+	// regression: a cut while two volumes went back left the old containers made and one volume still
 	// waiting; the next start removed that volume first, which the engine refused while they used it
 	it('brings the rest of the old data back after a cut in the middle of taking a restore back', async () => {
 		current();
@@ -303,7 +303,7 @@ describe('a stack', () => {
 	});
 });
 
-// review: any failure to look at a database's folder was taken for "not there"
+// regression: any failure to look at a database's folder was taken for "not there"
 it('ends before anything changes when the folder cannot be looked at', async () => {
 	put('/srv/pg/data/PG_VERSION', '16');
 	world.fail = (op, p) => op === 'fs.stat' && (p as { path: string }).path === '/srv/pg/data';

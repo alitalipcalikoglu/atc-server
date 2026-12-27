@@ -8,7 +8,7 @@ const silent = () => Promise.resolve(null);
 const missing = () => Promise.reject(Object.assign(new Error('no'), { code: 'ENOENT' }));
 const never = <T>() => new Promise<T>(() => undefined);
 
-// audit 2026-12-23: a file call on a disk that does not answer never ends; each kept a thread of
+// regression: a file call on a disk that does not answer never ends; each kept a thread of
 // the agent and, for a listing, one of the four places of the heavy requests
 it('does not begin to read a path whose disk does not answer', async () => {
 	const run = vi.fn(() => Promise.resolve('listed'));

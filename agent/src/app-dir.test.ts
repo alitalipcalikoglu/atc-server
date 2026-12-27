@@ -25,7 +25,7 @@ describe('the folder of an app', () => {
 		expect(mode(dir)).toBe(0o1770);
 	});
 
-	// regression (audit): pm2 opens the logs as root and followed whatever the app had put there
+	// regression: pm2 opens the logs as root and followed whatever the app had put there
 	it('takes links out of the log folder and keeps the logs', async () => {
 		const { dir, victim } = fresh();
 		writeFileSync(victim, 'safe');
@@ -66,7 +66,7 @@ describe('the folder of an app', () => {
 		expect(mode(join(root, 'foreign'))).toBe(0o755);
 	});
 
-	// audit 2026-12-23: a folder that could not be secured was a line in the agent's log and no more,
+	// regression: a folder that could not be secured was a line in the agent's log and no more,
 	// while the app went on running with a log folder of its own
 	it('names the apps whose folder it could not secure, until it can or the app is gone', async () => {
 		const { root, dir } = fresh();

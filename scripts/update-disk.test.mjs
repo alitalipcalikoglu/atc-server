@@ -55,7 +55,7 @@ test(
 	})
 );
 
-// review 2026-12-25: only bytes were counted, and a release is tens of thousands of small files
+// regression: only bytes were counted, and a release is tens of thousands of small files
 test(
 	'counts the file entries of a disk as well as its bytes',
 	inDir((dir) => {
@@ -88,7 +88,7 @@ test(
 	})
 );
 
-// quality review 2026-12-26: the disks were asked five times a second for as long as a build runs
+// regression: the disks were asked five times a second for as long as a build runs
 test(
 	'asks the disks about once a second',
 	inDir((dir) => {
@@ -118,7 +118,7 @@ test(
 	})
 );
 
-// review: these steps are functions of the script, and nothing watched them
+// regression: these steps are functions of the script, and nothing watched them
 test(
 	'ends a step before the installer too, with what it started, and says how it ended otherwise',
 	inDir((dir) => {
@@ -146,7 +146,7 @@ test('going back to a release is not refused, everything else asks before it wri
 	};
 	assert.ok(at('if [ -n "$SWITCH" ]; then') < at('\nroom_for_release\n'));
 	assert.ok(at('\nroom_for_release\n') < at('PHASE=backup;'));
-	// review: the download, unpacking it and the copies of the database were not watched
+	// regression: the download, unpacking it and the copies of the database were not watched
 	for (const step of [
 		'back_up "$PREV"',
 		'db_snapshot "$PREV"',

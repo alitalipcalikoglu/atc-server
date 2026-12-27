@@ -1,5 +1,5 @@
 // The remote disk form as the agent's specification. On the server: it checks against the agent's
-// schema, and a page that imported it had the whole op table sent to the browser (audit 2026-12-23).
+// schema, and a page that imported it had the whole op table sent to the browser.
 import { SECRET_FIELDS, type DiskForm, type SecretField } from '#lib/remote-disks.js';
 import { remoteDisk, type RemoteDisk } from '#lib/shared/agent/ops.js';
 

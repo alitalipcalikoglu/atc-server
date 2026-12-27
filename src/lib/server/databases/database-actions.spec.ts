@@ -32,7 +32,6 @@ import {
 } from './database-actions.js';
 import {
 	claimDatabase,
-	databaseBusy,
 	DatabaseBusyError,
 	databaseJob,
 	withDatabase
@@ -44,6 +43,16 @@ import { follow, getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import * as m from '#lib/paraglide/messages.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+
+/** Whether anybody holds the database: then nobody gets it alone. */
+function databaseBusy(id: string): boolean {
+	try {
+		claimDatabase(id, 'alone')();
+		return false;
+	} catch {
+		return true;
+	}
+}
 
 function event(fields: Record<string, string>) {
 	return {
@@ -136,7 +145,7 @@ describe('database actions', () => {
 		expect(lines).toContain('== done');
 	});
 
-	// audit 2026-12-23: the kinds of the jobs differ, so a change of port recreated the container
+	// regression: the kinds of the jobs differ, so a change of port recreated the container
 	// under a running restore, and a database with a job under way could be removed
 	it('while a restore holds the database, nothing else touches it', async () => {
 		await createDatabaseAction(event({ name: 'Held', engine: 'postgres', expose: 'false' }));

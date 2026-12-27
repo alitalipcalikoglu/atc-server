@@ -10,7 +10,7 @@ const files = (dir: string, ext: RegExp): string[] =>
 		return ext.test(f) ? [p] : [];
 	});
 
-// regression (user report): the Server page said "ATC Server" whatever the app name in the general
+// regression: the Server page said "ATC Server" whatever the app name in the general
 // settings was. The name shown to people comes only from appName(); code comments may name it.
 describe('app name', () => {
 	it('is never written into a message', () => {

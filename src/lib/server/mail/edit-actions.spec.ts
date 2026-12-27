@@ -1,5 +1,5 @@
 // The forms of the mail page: what each refuses, with the field it names, and that nothing reaches the
-// mail server then (review 2026-12-26: only the browser tests walked them, along the good path).
+// mail server then (before: only the browser tests walked them, along the good path).
 import { eq } from 'drizzle-orm';
 import type { RequestEvent } from '@sveltejs/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

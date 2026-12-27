@@ -1,6 +1,6 @@
 // A live log that begins with its recent lines. The app log's stream sent only what was written
 // after it opened: every reconnect (a tab that came back, a restart of the agent) lost the lines
-// in between without a word, and the page went on as if it had them all (audit 2026-12-23). As
+// in between without a word, and the page went on as if it had them all. As
 // the container log does, the stream sends the end of the log first on every connection, and the
 // page starts its list over with it.
 

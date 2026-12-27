@@ -84,7 +84,7 @@ export class RateLimiter {
 	/**
 	 * Lets one attempt in whose check takes a while (a password hash in line), or null when the key is
 	 * locked or as many are under way as may still fail. The caller records a failure with `fail`,
-	 * then calls the returned function, which gives the place back. Review: attempts sent at once all
+	 * then calls the returned function, which gives the place back. Before: attempts sent at once all
 	 * passed the look at the lock before the first of them had failed.
 	 */
 	reserve(key: string, now = Date.now()): (() => void) | null {

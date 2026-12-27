@@ -1,6 +1,6 @@
 // A task of several steps that do not depend on each other (the hourly look at certificates,
 // updates and backups). Each step caught its own error, or was never reached after one before it
-// failed: a look that failed for weeks was a line in the log nobody read (audit 2026-12-23).
+// failed: a look that failed for weeks was a line in the log nobody read.
 // Every step runs, and the task fails at its end with the names of the steps that did: the
 // scheduler counts that, and tells after a few in a row (schedule-ledger.ts).
 import { errMessage } from '#lib/shared/error-message.js';

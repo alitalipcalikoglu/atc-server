@@ -1,6 +1,7 @@
 // Copy or move a file or folder to any mounted disk. Within one disk a move is a rename; to another
 // disk (USB, SMB, S3…) everything is copied, checked and only then removed from the source. What was
 // written is removed again when anything fails, so a failed transfer changes nothing.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { noteHalf } from '../half-work.ts';
 import {
@@ -55,14 +56,13 @@ const codeOf = (e: unknown): string => (e as NodeJS.ErrnoException).code ?? '';
 /**
  * Network and FAT disks have no owners, modes or exact times: the content still counts as copied,
  * and the answer says how many entries lost them. An error of the disk itself (EIO) is none of
- * these: it ends the transfer (audit 2026-12-23: it was passed over like the rest, and a move then
+ * these: it ends the transfer (before: it was passed over like the rest, and a move then
  * removed the source).
  */
 const UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'ENOSYS']);
 
 /** How long uploads of a remote disk may make no progress before a move gives up on them. */
 export const UPLOAD_STALL_MS = 10 * 60_000;
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * The copy is on its disk, not only in the memory of the kernel; and on a disk mounted through
@@ -79,7 +79,7 @@ export async function settleTarget(target: string, signal = currentSignal()): Pr
 		if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
 		if (Date.now() - moved > UPLOAD_STALL_MS)
 			throw new Error(`${left} files still wait for their upload to ${disk}`);
-		await delay(2000);
+		await sleep(2000);
 		const now = await pendingUploads(disk);
 		if (now < left) moved = Date.now();
 		left = now;
@@ -119,7 +119,7 @@ export async function uploadPace(
 		let moved = Date.now();
 		while (left > 0 && Date.now() - moved <= (deps.stallMs ?? UPLOAD_STALL_MS)) {
 			if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
-			await delay(deps.waitMs ?? 2000);
+			await sleep(deps.waitMs ?? 2000);
 			if (!(await tight())) return;
 			const now = await pending(disk);
 			if (now < left) moved = Date.now();

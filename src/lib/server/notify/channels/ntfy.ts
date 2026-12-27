@@ -1,6 +1,6 @@
 import * as messages from '#lib/paraglide/messages.js';
 import { DEFAULT_NTFY_URL } from '#lib/notifications.js';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { ntfyPriority, plainText, titleLine, truncate } from '#lib/server/notify/render.js';
 import { httpOutcome, sendFailure } from './http-outcome.js';
 import { httpsOnly, type ChannelAdapter } from './types.js';

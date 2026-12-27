@@ -37,7 +37,7 @@ describe('sweepViews', () => {
 		expect(sweepViews(now)).toBe(2);
 		expect(readdirSync(dir).sort()).toEqual(['1.db', '1.db-wal']);
 
-		// review: a restore that ran into the night lost the copy it was reading
+		// regression: a restore that ran into the night lost the copy it was reading
 		file('4.db', VIEW_KEPT_MS + 60_000);
 		file('4.db-wal', VIEW_KEPT_MS + 60_000);
 		const one = useArchive(4);
@@ -72,7 +72,7 @@ describe('sweepViews', () => {
 		expect(await removed).toBe('gone');
 	});
 
-	// review: a reader that came between the last look and the end of the deletion lost its folder
+	// regression: a reader that came between the last look and the end of the deletion lost its folder
 	it('lets nobody in from the first look to the end of a deletion', async () => {
 		let finish = (): void => {};
 		const first = useArchive(6);

@@ -1,6 +1,6 @@
 // Sources the agent follows without a program of its own: Docker's events from the engine's socket
 // and the new lines of a log file. Each `docker events` and `tail -F` was a process that lived as
-// long as a page was open, and one that lived on when the agent restarted (audit 2026-12-23).
+// long as a page was open, and one that lived on when the agent restarted.
 import http from 'node:http';
 import { open, stat } from 'node:fs/promises';
 import { watch, type FSWatcher } from 'node:fs';
@@ -78,7 +78,7 @@ export function followContainerEvents(
 	};
 	/**
 	 * No Docker on this server yet: its socket is watched for, so that one installed while a page
-	 * is open is followed as it starts and not up to half a minute later (audit 2026-12-23). The
+	 * is open is followed as it starts and not up to half a minute later. The
 	 * growing wait goes on beside it, for a folder that cannot be watched.
 	 */
 	const lookForSocket = (): void => {

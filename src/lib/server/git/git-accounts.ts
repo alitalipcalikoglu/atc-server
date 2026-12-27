@@ -1,6 +1,7 @@
 // Accounts on Git servers: rows in `git_account` with the token encrypted at rest. The token is used only for
 // API calls (account check, repository and branch lists) and for cloning the apps picked from the
 // account (git-access.ts). Device-flow sessions live in memory while the user authorises on github.com.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { keepNewest } from '#lib/server/platform/cache.js';
@@ -12,7 +13,7 @@ import * as gh from '#lib/server/git/github.js';
 import * as host from '#lib/server/git/git-host.js';
 import { GITHUB_URL, type GitProvider } from '#lib/git-accounts.js';
 import { log } from '#lib/server/log.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 
 export type GitAccountRow = typeof gitAccount.$inferSelect;
 export type GitAccountSummary = {
@@ -251,7 +252,7 @@ export function getDeviceSession(id: string): DeviceSession | undefined {
 
 /**
  * Gives an attempt up: the loop that asks GitHub ends at its next turn. A closed dialog left it
- * asking until the code ran out, a quarter of an hour of requests for nobody (audit 2026-12-23).
+ * asking until the code ran out, a quarter of an hour of requests for nobody.
  * One that is done stays for the dialog that may still read it. True when one was given up.
  */
 export function cancelDeviceFlow(id: string): boolean {
@@ -268,7 +269,7 @@ async function pollLoop(id: string, db: Db): Promise<void> {
 			s.status = 'expired';
 			break;
 		}
-		await new Promise((r) => setTimeout(r, s.interval * 1000));
+		await sleep(s.interval * 1000);
 		// given up meanwhile (`cancelDeviceFlow`)
 		if (!sessions.has(id)) return;
 		try {
@@ -284,7 +285,7 @@ async function pollLoop(id: string, db: Db): Promise<void> {
 			s.accountId = row.id;
 			s.status = 'done';
 			// The account is added here, in the background, minutes after the action that started
-			// the flow: the audit log had the start and never the account (audit 2026-12-23).
+			// the flow: the audit log had the start and never the account.
 			if (s.by) audit(s.by.actor, 'git.account.add', row.id, { via: 'device' }, s.by.ip, db);
 		} catch (e) {
 			s.status = 'failed';

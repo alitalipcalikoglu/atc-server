@@ -30,7 +30,7 @@ function sources(dir: string, out: string[] = []): string[] {
 	return out;
 }
 
-// audit 2026-12-23: the logins of the image registries were taken out of the backups in 1.44.0;
+// regression: the logins of the image registries were taken out of the backups in 1.44.0;
 // the files that mount the remote disks, secrets of the same kind, stayed in every one of them
 describe('secrets kept in the clear under the configuration folder', () => {
 	it('of the remote disks are in no backup', () => {

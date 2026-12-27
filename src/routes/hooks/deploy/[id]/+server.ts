@@ -3,7 +3,7 @@ import { answerHook } from '#lib/server/apps/deploy-hooks.js';
 import type { RequestHandler } from './$types';
 
 // Push notifications from GitHub, Gitea/Forgejo or GitLab; authenticated by the signature, not a
-// session (src/lib/server/security/routes.ts lists the prefix as public).
+// session (src/lib/server/platform/routes.ts lists the prefix as public).
 export const POST: RequestHandler = async ({ params, request, getClientAddress }) => {
 	if (!/^[A-Za-z0-9_-]{16,64}$/.test(params.id))
 		return json({ error: 'invalid signature' }, { status: 401 });

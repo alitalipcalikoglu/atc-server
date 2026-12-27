@@ -147,7 +147,7 @@ describe('backups and other scheduled work', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: backups that end incomplete are no good backups; the notice says that
+	// regression: backups that end incomplete are no good backups; the notice says that
 	// they ran, or it reads as if nothing had
 	it('says so when backups ran but none of them was whole', () => {
 		const now = at('2026-12-20T12:00:00.000Z');

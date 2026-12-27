@@ -1,4 +1,4 @@
-// audit 2026-12-23: the variables of an application were in the environment of the programs of root
+// regression: the variables of an application were in the environment of the programs of root
 // that start its steps and its terminal: `LD_PRELOAD` made root load a library of the account.
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';

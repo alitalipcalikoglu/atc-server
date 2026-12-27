@@ -24,7 +24,7 @@ import {
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import {
 	cancelJob,
 	follow,
@@ -113,7 +113,7 @@ function defaultSteps(row: InstallRow, stackRow: StackRow, db: Db): UpdateSteps 
 			compose: await readCompose(stackRow),
 			// only a file that is not there is an empty one: one that could not be read stops the
 			// update before anything changes, or the way back would write an empty file over the
-			// passwords (audit 2026-12-23)
+			// passwords
 			env: await read(`${stackRow.dir}/${STACK_ENV}`).catch((err: unknown) => {
 				if (err instanceof AgentError && err.code === 'not_found') return '';
 				throw new Error(`${STACK_ENV} could not be read: ${errMessage(err)}`, { cause: err });
@@ -134,7 +134,7 @@ const errorText = (e: unknown) => errMessage(e);
  * What an update that has begun needs to be undone: written to the database before anything
  * changes. In memory only, it was lost with a panel that ended half way; the stack stayed with
  * some services new and some old, and the next try took that half-new state for "the previous
- * one" (audit 2026-12-23).
+ * one".
  */
 export type UpdateJournal = {
 	version: string;
@@ -164,7 +164,7 @@ async function putBack(
 	if (services.length)
 		emit(`-- images pinned: ${services.map((k) => `${k} ${j.pins[k]}`).join(', ')}`);
 	const pinned = pinImages(j.compose, j.pins);
-	// review: a service left on its tag would start the version that just failed
+	// before: a service left on its tag would start the version that just failed
 	if (pinned.missed.length > 0) throw new Error(`images not pinned: ${pinned.missed.join(', ')}`);
 	await s.write(pinned.yaml, j.env);
 	// compose's own reading of it: what the line reader missed is found here
@@ -180,7 +180,7 @@ async function putBack(
 /**
  * The compose file without the pins a failed update left in it. An update on the pinned file
  * brought nothing, cleared the mark of the newer images and called that a success; the app stayed on
- * its old images until the template's version rose (audit 2026-12-26). `t`: for an install whose
+ * its old images until the template's version rose. `t`: for an install whose
  * update failed before the panel kept the lines, whose file is the template's own with these pins.
  */
 function withoutPins(
@@ -339,7 +339,7 @@ export function updateInstall(
  * Tells an installed app the address it is reached at: the site is made, or tied to it when
  * somebody made it by hand, the address goes into the `.env`, and the app is started with it. An
  * app whose domain came after its installation never learnt it: its links and webhooks had none,
- * and it was removed without its site (audit 2026-12-26). With a site already, its own domain and
+ * and it was removed without its site. With a site already, its own domain and
  * HTTPS are written.
  */
 export async function setInstallAddress(

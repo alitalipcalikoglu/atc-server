@@ -59,7 +59,7 @@ export function describeCert(cert: string): Omit<Issued, 'cert' | 'key'> {
  * The key of the panel's account at this CA: made on first use, kept encrypted. The address of the
  * account is not kept: the CA gives it for the key at every order. It used to be written down beside
  * the key, and two first orders at once wrote the address of one account beside the key of the other:
- * every renewal was refused from then on (audit 2026-12-26).
+ * every renewal was refused from then on.
  */
 export async function accountKey(directory: string, db: Db): Promise<string> {
 	const saved = () => {
@@ -177,7 +177,7 @@ const opened = new Map<string, { zone: DnsZone; id: string }>();
 
 // The id is written down as well. It was in memory alone, and forgotten before the removal was
 // tried: a panel that ended during an order, or a provider that refused the removal, left the
-// record for good, and every later order added one more (audit 2026-12-23).
+// record for good, and every later order added one more.
 type Challenge = { name: string; record: string; zone: DnsZone; id: string };
 const challenges = (db: Db): Challenge[] => getSetting('acme_challenges', db) ?? [];
 const forget = (id: string, db: Db): void =>

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILD_TRIES, buildRetry, makeStepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
@@ -35,16 +35,16 @@ function agentFailing(fails: number, status = 'failed') {
 
 // regression: a whole restore lost an app because its build could not fetch web fonts once
 describe('a failed build', () => {
-	afterEach(() => vi.useRealTimers());
+	const pause = buildRetry.ms;
+	beforeEach(() => (buildRetry.ms = 5));
+	afterEach(() => (buildRetry.ms = pause));
 	const runner = (agent: AgentLike, lines: string[]) =>
 		makeStepRunner({ agent, user: 'u', dir: '/srv/apps/a', emit: (l) => lines.push(l) });
 
 	it('is tried again from the build step after a pause, up to three tries in all', async () => {
-		vi.useFakeTimers();
 		const { agent, runs } = agentFailing(2);
 		const lines: string[] = [];
 		const done = runner(agent, lines)('deploy', STEPS);
-		await vi.advanceTimersByTimeAsync(buildRetry.ms * 2);
 		await expect(done).resolves.toBeNull();
 		expect(runs).toEqual([
 			['install', 'build', 'prune'],
@@ -55,11 +55,9 @@ describe('a failed build', () => {
 	});
 
 	it('fails after the third try', async () => {
-		vi.useFakeTimers();
 		const { agent, runs } = agentFailing(9);
 		const done = runner(agent, [])('deploy', STEPS);
 		const caught = done.catch((e: Error) => e.message);
-		await vi.advanceTimersByTimeAsync(buildRetry.ms * 3);
 		expect(await caught).toBe('step "build" failed');
 		expect(runs).toHaveLength(BUILD_TRIES);
 	});

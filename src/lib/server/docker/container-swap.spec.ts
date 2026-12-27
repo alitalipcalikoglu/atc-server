@@ -69,7 +69,7 @@ describe('replacing a container', () => {
 		expect([...c]).toEqual([['web', 'running']]);
 	});
 
-	// regression (audit): the old one was removed first, so a refused new one left nothing
+	// regression: the old one was removed first, so a refused new one left nothing
 	it('runs the old one again when the new one is refused, also half made', async () => {
 		for (const halfMade of [false, true]) {
 			const { c, agent } = engine({ web: 'running' });
@@ -159,7 +159,7 @@ describe('replacing a container', () => {
 		expect(finished).toEqual([]);
 	});
 
-	// review: with the old container already gone and the new one not running, the recovery deleted
+	// regression: with the old container already gone and the new one not running, the recovery deleted
 	// the new volume and closed the entry, leaving no database container at all
 	it('makes the database again on its old volume when both containers are gone', async () => {
 		const { c, agent, removedVolumes } = engine({ db: 'exited' }, { db: 'pg-new' });
@@ -274,7 +274,7 @@ describe('replacing a container', () => {
 		expect(getSetting('container_leftovers', db)).toBeUndefined();
 	});
 
-	// review: the old containers waited for the next start of the panel, which may be months away
+	// regression: the old containers waited for the next start of the panel, which may be months away
 	it('takes old containers away without a restart, and keeps the ones still busy', async () => {
 		const { c, agent, stuck } = engine({
 			web: 'running',
@@ -290,7 +290,7 @@ describe('replacing a container', () => {
 		expect([...c.keys()]).toEqual(['web']);
 	});
 
-	// review: the cleanup wrote back the list it read before its slow removals, and dropped a name
+	// regression: the cleanup wrote back the list it read before its slow removals, and dropped a name
 	// added meanwhile
 	it('keeps a name added to the list while it removes the others', async () => {
 		const { agent } = engine({ web: 'running', 'web-atc-old-1': 'exited' });

@@ -4,7 +4,8 @@ import { eq } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { mailAccount, mailAlias, mailDomain } from '#lib/server/db/schema.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { follow, type Job } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -70,7 +71,7 @@ export const filesRefresh = {
 /**
  * Once per run of the panel: a newer version of it may write something else into the files. What
  * the container reads only at its start restarts it; other servers try again meanwhile. Done when
- * the job ended well: one that failed is tried again, ever more seldom (review 2026-12-26: it
+ * the job ended well: one that failed is tried again, ever more seldom (before: it
  * counted as done from its beginning, and the old container ran on until the next panel start).
  */
 export async function refreshMail(
@@ -220,7 +221,7 @@ async function finishRemoval(address: string, db: Db, via: AgentLike): Promise<v
 	deleting.add(address);
 	try {
 		// a restore waits for the deletion, and none begins while the restore is at work: it would
-		// take the mail that was just put back (review 2026-12-26)
+		// take the mail that was just put back
 		await besideMail(async () => {
 			// brought back meanwhile: its mail is its own again
 			if (!listAccounts(db).some((a) => a.address === address)) await removeBox(address, via);
@@ -243,7 +244,7 @@ export async function finishRemovals(db: Db = getDb(), via: AgentLike = agent): 
 /**
  * Removes the mailbox with its mail; a warning when the mail could not be deleted. That it is to go
  * is kept with the removal itself: until then nobody gets a new mailbox of this address, which would
- * open with the old mail or lose its own to the late deletion (review 2026-12-26).
+ * open with the old mail or lose its own to the late deletion.
  */
 export async function removeAccount(
 	address: string,

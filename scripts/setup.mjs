@@ -83,7 +83,7 @@ let { port, domain, ssl, backupCron } = firstAnswers({ flag, has }, panel);
 const Database = createRequire(import.meta.url)('better-sqlite3');
 const DB_FILE = panel.DATABASE_URL ?? `${DATA_DIR}/panel.db`;
 // A plan saved on the Backups page is what runs: the answer here changed nothing and the summary
-// showed it all the same (audit 2026-12-23). Then it is not asked, and said where it is changed.
+// showed it all the same. Then it is not asked, and said where it is changed.
 const planCron = savedBackupCron(Database, DB_FILE);
 if (planCron !== null) backupCron = panel.BACKUP_CRON ?? '0 3 * * *';
 else if (!isValidCron(backupCron)) {

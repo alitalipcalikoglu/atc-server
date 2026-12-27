@@ -237,7 +237,7 @@ describe('receiveHook', () => {
 		expect(state.started).toHaveLength(2);
 	});
 
-	// audit 2026-12-23: every signed call counted towards the limit, pings and other branches too;
+	// regression: every signed call counted towards the limit, pings and other branches too;
 	// in a busy repository the push of the watched branch got 429 and was never sent again
 	it('counts only pushes that would deploy, and holds one over the limit instead of losing it', () => {
 		vi.useFakeTimers();
@@ -268,7 +268,7 @@ describe('receiveHook', () => {
 		}
 	});
 
-	// regression (user report): queued pushes lived in memory and a panel restart lost them
+	// regression: queued pushes lived in memory and a panel restart lost them
 	it('deploys a push that waited for a running deploy after a panel restart', () => {
 		const { row, secret } = enableHook('site', 'blog');
 		expect(githubPush(row.id, secret, push('main')).body.result).toBe('started');
@@ -327,7 +327,7 @@ describe('readCapped', () => {
 	});
 });
 
-// audit 2026-12-23: the body (up to 2 MB) was read into memory before the lock of the address and
+// regression: the body (up to 2 MB) was read into memory before the lock of the address and
 // the id were looked at, for as many calls at once as there were connections
 describe('a call before its body is read', () => {
 	/** A body that says how much of it was asked for, and ends when told to. */
@@ -425,7 +425,7 @@ describe('a call before its body is read', () => {
 	});
 });
 
-// audit 2026-12-23: when the webhook in the old repository could not be removed nobody was told,
+// regression: when the webhook in the old repository could not be removed nobody was told,
 // and its number stayed on the record, to be looked for in the new repository later
 describe('a source that moves to another repository', () => {
 	const before = { kind: 'git', url: 'https://github.com/acme/old.git', branch: 'main' } as never;

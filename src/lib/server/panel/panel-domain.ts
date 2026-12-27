@@ -19,7 +19,7 @@ import { SiteError } from '#lib/server/sites/sites.js';
 import { panelRouting, panelTwin, type PanelRouting } from '#lib/server/panel/panel-routing.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { endAllSessions } from '#lib/server/auth/sessions.js';
-import { interfaceIp } from '#lib/server/panel/server-identity.js';
+import { interfaceIp } from '#lib/server/host/server-identity.js';
 import { canonicalHost, CANONICAL_CHOICES } from '#lib/site-rules.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -145,7 +145,7 @@ async function changeAddress(
 	// cloud NAT no network card has it), else the one it has, else what the server knows of itself.
 	// The certificate of HTTPS without a domain is made for it and for nothing else: Caddy answers
 	// a connection that names no host with the certificate of the address it arrived at first.
-	// (review: an emptied domain kept the old name as the address, so it could never be taken off)
+	// (before: an emptied domain kept the old name as the address, so it could never be taken off)
 	const address = domain
 		? null
 		: (addressOf(deps.host) ??
@@ -220,7 +220,7 @@ async function changeAddress(
 	try {
 		await a.call('panel.config.set', { domain, tls, fallbackHost }, { timeoutMs: 15_000 });
 	} catch (e) {
-		// review: the agent may have written it and only its answer was lost: the old address is
+		// the agent may have written it and only its answer was lost: the old address is
 		// written again too (the same write twice changes nothing)
 		return back(e, true);
 	}

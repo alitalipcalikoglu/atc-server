@@ -67,7 +67,7 @@ export async function keepReserve(db: Db, stat = statfs): Promise<boolean> {
 	if (disk.bavail * disk.bsize < DISK_LEFT) return false;
 	// only the file beside the database is short (every start of the panel takes a part of it): no
 	// database is needed for that, and a thread with a connection of its own left 1.5 MB behind in
-	// the process each time (audit 2026-12-23)
+	// the process each time
 	if (whole) return fillRoom(roomFile(file), ROOM_BYTES, PIECE);
 	// on a thread of its own: 12 MB written to the disk and waited for held the panel up for as long
 	return onOwnThread<boolean>(file, MAKE, false, {

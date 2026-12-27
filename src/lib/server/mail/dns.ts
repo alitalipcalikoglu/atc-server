@@ -7,11 +7,12 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { mailDomain } from '#lib/server/db/schema.js';
 import { currentProvider, zoneOf } from '#lib/server/dns/provider.js';
 import { DnsError, type DnsProvider, type DnsRecord, type DnsZone } from '#lib/server/dns/types.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { resolveRecords, type RecordType } from '#lib/server/platform/names.js';
-import { serverAddresses } from '#lib/server/panel/server-identity.js';
+import { serverAddresses } from '#lib/server/host/server-identity.js';
 import { applyCaddy, caddyLater } from '#lib/server/caddy/load.js';
 import type { MailDnsChange, MailDnsView, MailRecordId } from '#lib/mail.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -157,7 +158,7 @@ export async function mailDns(domain: string, db: Db = getDb()): Promise<MailDns
 /**
  * Makes the changes the owner saw; when the records moved on since, nothing is written. In one turn
  * from the plan to the last record: a restore or a removal of the domain in between left the records
- * of what was there before (review 2026-12-26).
+ * of what was there before.
  */
 export async function writeMailDns(
 	domain: string,

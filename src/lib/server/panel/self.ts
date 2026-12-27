@@ -3,7 +3,7 @@
 // minute, the cache hit rate, the panel database on disk and its last care, the heavy jobs at work
 // or waiting, and the last day of CPU and memory (one row a minute, kept 7 days).
 import { withLightRecords } from '#lib/server/platform/scheduler.js';
-import { getNightly } from '#lib/server/panel/maintenance-settings.js';
+import { getNightly } from '#lib/server/platform/maintenance-settings.js';
 import { stat } from 'node:fs/promises';
 import { gte, lt, sql } from 'drizzle-orm';
 import { agent } from '#lib/server/agent/client.js';
@@ -15,11 +15,16 @@ import { heavyJobs } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { tellMemoryEnds } from '#lib/server/platform/memory-ends.js';
+import { tellMemoryEnds } from '#lib/server/notify/memory-ends.js';
 import { reapplyVpn, tellUndone } from '#lib/server/security/security-undone.js';
 import { tellLastUpdate } from '#lib/server/notify/panel-update.js';
 import { resumeUpgrade } from '#lib/server/host/system.js';
-import { agentCallTimes, apiTimes, cacheHitRate, pageTimes } from '#lib/server/panel/self-stats.js';
+import {
+	agentCallTimes,
+	apiTimes,
+	cacheHitRate,
+	pageTimes
+} from '#lib/server/platform/self-stats.js';
 import { getSetting, type SettingValue } from '#lib/server/settings.js';
 import { scheduleStates } from '#lib/server/platform/schedule-ledger.js';
 import { lastEnds, lookForRestarts, type Watched } from '#lib/server/host/unit-restarts.js';
@@ -126,7 +131,7 @@ export async function loadSelf(db: Db = getDb()): Promise<SelfView> {
 
 /**
  * Heavy work without its limits, or held back for workers a previous agent left: an alert, not only
- * a line in the agent's log (review).
+ * a line in the agent's log.
  */
 export function tellWorkers(state: 'limited' | 'unlimited' | 'waiting', db: Db = getDb()): void {
 	const [unlimited, waiting] = (['unlimited', 'waiting'] as const).map((key) => () => {

@@ -61,7 +61,7 @@
 	];
 
 	// One attempt's questions. A question on its way when the window closed went on: its answer
-	// was taken and the next one planned, for an attempt nobody watched (audit 2026-12-23).
+	// was taken and the next one planned, for an attempt nobody watched.
 	const asking = new Latest();
 	function stopPolling(): void {
 		asking.cancel();

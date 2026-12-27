@@ -5,19 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetStatus } from './backup-sets.js';
-import {
-	connectRepo,
-	getPlan,
-	lastRun,
-	listRuns,
-	partsOf,
-	runCheck,
-	checkHints,
-	repairRepo,
-	REPAIRS,
-	setPlan,
-	type AgentLike
-} from './backups.js';
+import { connectRepo, repairRepo, REPAIRS } from '#lib/server/backup/backup-connect.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { lastRun, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
+import { runCheck, checkHints } from '#lib/server/backup/backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -31,7 +23,7 @@ describe('check and repair', () => {
 	});
 	afterEach(() => stopScheduler());
 
-	// audit 2026-12-23: a check could only say "repair the index" in its log; the administrator had
+	// regression: a check could only say "repair the index" in its log; the administrator had
 	// to run restic in a shell with a password the panel does not show
 	it('repairs a repository by what the check said, and says in the check what to do', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -74,7 +66,7 @@ describe('check and repair', () => {
 		]);
 	});
 
-	// audit 2026-12-26: the repaired snapshots have new ids; the backup fell to pieces
+	// regression: the repaired snapshots have new ids; the backup fell to pieces
 	it('keeps the parts of a backup together when a repair writes them again', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		const inner = fakeAgent(calls, new Set(), false);
@@ -107,7 +99,7 @@ describe('check and repair', () => {
 		expect(listRuns(10, db).find((r) => r.kind === 'db:db1')?.snapshotId).toBe(again(dump));
 	});
 
-	// audit 2026-12-26: only the log of the job said so
+	// regression: only the log of the job said so
 	it('says in the record of a check that the rehearsal could not be done', async () => {
 		const inner = fakeAgent([]);
 		const agent: AgentLike = {

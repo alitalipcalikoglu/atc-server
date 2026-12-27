@@ -165,7 +165,7 @@ export function syncMirror(
 }
 /**
  * One at a time for each mirror: a deploy a push started while a script of the app fetched was
- * refused by the agent, and with it the deploy that waited after it (audit 2026-12-26).
+ * refused by the agent, and with it the deploy that waited after it.
  */
 const mirrorTurns = keyedTurns();
 

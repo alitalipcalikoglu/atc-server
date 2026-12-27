@@ -66,7 +66,7 @@ export async function withSqlite<T>(
 
 /**
  * A database the user keeps stopped runs for as long as its dump takes. `leftRunning`: it could not
- * be stopped again; the backup says so in its outcome (review: only its log did).
+ * be stopped again; the backup says so in its outcome (before: only its log did).
  */
 export async function whileRunning<T>(
 	{ a, emit, db }: Run,
@@ -101,7 +101,7 @@ export async function whileRunning<T>(
 /**
  * What a dump that went well leaves out, in words; null when it has everything. With a root password
  * the image made up, only the application's own database can be dumped: a second one in the same
- * server was in no backup, and a restore removed the volume that held it (audit 2026-12-26).
+ * server was in no backup, and a restore removed the volume that held it.
  */
 async function notDumped({ a, signal }: Run, d: DockerDatabase): Promise<string | null> {
 	if (d.engine !== 'mysql') return null;
@@ -179,7 +179,7 @@ export async function takeSource(
 	if (ranAgain) emit(`docker ${source.name}: copied while it runs again (time limit)`);
 	else if (unsafe) emit(`docker ${source.name}: no dump for ${source.live!.join(', ')}`);
 	// A volume whose data Docker mounts from elsewhere is an empty folder while none of its
-	// containers runs: mounted for the copy, or its part counts as failed (audit 2026-12-23:
+	// containers runs: mounted for the copy, or its part counts as failed (before:
 	// the empty folder was saved and the backup counted as whole).
 	const mounted: string[] = [];
 	for (const v of volumes.filter((x) => x.outside))

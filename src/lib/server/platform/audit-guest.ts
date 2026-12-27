@@ -4,10 +4,10 @@
 // there were once the quarter is over. Attempts that were refused unseen because their address or
 // name is locked are only ever counted.
 //
-// audit 2026-12-23: every request to a locked sign-in wrote a line, forced the database to the disk
+// before: every request to a locked sign-in wrote a line, forced the database to the disk
 // and told every open page; a bot that went on trying filled the disk.
 import { audit, type GuestAction } from './audit.js';
-import { networkOf } from '#lib/server/security/network.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 
 /** Lines one address may write in one window. */

@@ -259,8 +259,8 @@ export async function processOutbox(
 const HOLD_MS = 15 * 60_000;
 /**
  * The rows the channel would still get today: its choice may have changed, or been damaged, since
- * they were queued, and a message that died and is sent again was chosen long ago (review
- * 2026-12-25). What it no longer wants goes. While its choice does not read nobody can tell: the
+ * they were queued, and a message that died and is sent again was chosen long ago.
+ * What it no longer wants goes. While its choice does not read nobody can tell: the
  * rows wait for it, a day at most.
  */
 function stillWanted(db: Db, channel: ChannelRow, rows: OutboxRow[], now: Date): OutboxRow[] {
@@ -358,7 +358,7 @@ const UNTOLD = new Set<Message['kind']>(['test', 'notify.undelivered']);
 /**
  * Messages that will not be tried again. They died after about seven hours of retries and nobody
  * was told: the channel's own page showed a count, and whoever relied on that channel alone heard
- * nothing (audit 2026-12-23). The other channels are told; the alert's own row for the channel
+ * nothing. The other channels are told; the alert's own row for the channel
  * that cannot deliver is taken out again, it would only die there too.
  */
 function tellUndelivered(

@@ -2,7 +2,7 @@
 // client is answered by the stand-in that keeps the state of that part of the server; what is not
 // listed goes over the socket to the stand-in of the test run (e2e/fake-agent.ts). The code that
 // calls the agent knows nothing of it: a module that asked `fake()` for itself skipped its own code
-// in every browser test, and nothing told when that code was wrong (review 2026-12-26).
+// in every browser test, and nothing told when that code was wrong.
 import type { OpName } from '#lib/shared/agent/ops.js';
 import { checked } from './checked.js';
 import type { AgentLike } from './client.js';

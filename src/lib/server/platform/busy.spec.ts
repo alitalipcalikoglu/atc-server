@@ -6,7 +6,7 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 
 type HandleInput = Parameters<typeof handleBusy>[0];
 
-// regression (49ag): a full cache or a full queue answered a bare 500 (or "agent down")
+// regression: a full cache or a full queue answered a bare 500 (or "agent down")
 describe('busy answers', () => {
 	it('knows every "too much under way" error, and nothing else', () => {
 		expect(isBusy(new CacheBusyError('fs.list'))).toBe(true);

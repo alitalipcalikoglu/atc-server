@@ -14,7 +14,7 @@ import { oneAtATime } from '../one-at-a-time.ts';
 /**
  * Everything that changes the config Caddy runs takes this turn: a load by the panel, and the
  * steps of a certificate renewal that read the config, change it and put it back. Without it the
- * renewal put back a config it had read before the panel loaded a newer one (audit 2026-12-23).
+ * renewal put back a config it had read before the panel loaded a newer one.
  */
 export const caddyTurn = <T>(fn: () => Promise<T>): Promise<T> => oneAtATime('caddy-config', fn);
 
@@ -133,7 +133,7 @@ const loadDeps: LoadDeps = {
 /**
  * Loads a config and writes it to the file Caddy starts from. When Caddy does not run there is
  * nobody to load it: a file that names a certificate which is gone keeps Caddy from starting, and
- * with it the panel and every site, and no load could ever repair it (audit 2026-12-23). The
+ * with it the panel and every site, and no load could ever repair it. The
  * config is checked by Caddy's own `validate` then, written, and the unit is started with it.
  */
 export async function loadConfig(config: unknown, d: LoadDeps = loadDeps): Promise<string[]> {
@@ -157,7 +157,7 @@ export async function loadConfig(config: unknown, d: LoadDeps = loadDeps): Promi
 
 /**
  * A config handed over in pieces: all sites are one config, and one message to the agent holds
- * 1 MiB. Past that no site could be saved or removed any more (audit 2026-12-23).
+ * 1 MiB. Past that no site could be saved or removed any more.
  */
 export const STAGED_MAX_BYTES = 32 * 1024 * 1024;
 const STAGED_MS = 120_000;
@@ -267,7 +267,7 @@ const OWN_PAIR = /^([a-f0-9]{64})\.(crt|key)$/;
  * Removes the panel's own pairs that are not in `keep`. Refused while the config on the disk
  * still names one of them: Caddy starts from that file, and with a file of it missing it does not
  * start at all. The pairs used to go before the config that no longer named them was loaded, and
- * a load that was refused, or an agent that ended in between, left exactly that (audit 2026-12-23).
+ * a load that was refused, or an agent that ended in between, left exactly that.
  */
 export async function pruneCerts(
 	keep: readonly string[],

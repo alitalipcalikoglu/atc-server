@@ -32,7 +32,7 @@ describe('putFile', () => {
 		g.XMLHttpRequest = saved;
 	});
 
-	// audit 2026-12-26: a connection that broke read "Yükleme başarısız: 0", a session that ended "401"
+	// regression: a connection that broke read "Yükleme başarısız: 0", a session that ended "401"
 	it('says why an upload failed in words', async () => {
 		const lost = putFile('/x', new Blob(['a']));
 		FakeXhr.last.onerror?.();

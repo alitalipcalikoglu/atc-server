@@ -157,7 +157,7 @@ it('finds the running containers whose ports are open on every address', () => {
 	]);
 });
 
-// audit 2026-12-23: a Docker that was there before the panel stops every container when it restarts
+// regression: a Docker that was there before the panel stops every container when it restarts
 describe('the suggestion to keep containers running while Docker restarts', () => {
 	it('is made only where it can be followed', () => {
 		expect(suggestsKeepRunning({ running: true, keepsRunning: false, swarm: false })).toBe(true);

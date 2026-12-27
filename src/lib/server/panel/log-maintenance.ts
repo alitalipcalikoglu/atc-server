@@ -4,7 +4,7 @@ import { agent as realAgent } from '#lib/server/agent/client.js';
 import {
 	getMaintenance,
 	type MaintenanceSettings
-} from '#lib/server/panel/maintenance-settings.js';
+} from '#lib/server/platform/maintenance-settings.js';
 import { MB, type LogKind } from '#lib/maintenance.js';
 
 type Agent = Pick<typeof realAgent, 'call'>;
@@ -46,7 +46,7 @@ export async function applyLogLimits(
 /**
  * The size limits of app and container logs alone: a look at the sizes, work only for a file
  * above its limit. Runs every five minutes, because an app that writes a lot fills the disk
- * long before the night comes (audit 2026-12-23); journald keeps its own limit by itself.
+ * long before the night comes; journald keeps its own limit by itself.
  */
 export async function trimLogs(
 	s: MaintenanceSettings = getMaintenance(),

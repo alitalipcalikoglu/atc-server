@@ -26,7 +26,7 @@ vi.mock('#lib/server/agent/client.js', async () => {
 
 import { appAction, appProcesses } from './app-runtime.js';
 
-// regression (user report): every reader asked pm2 for its whole list again and filtered it per app
+// regression: every reader asked pm2 for its whole list again and filtered it per app
 describe('pm2 process list', () => {
 	it('is read once for every reader within a few seconds and again after a change', async () => {
 		const [a, b] = await Promise.all([appProcesses(['shop']), appProcesses(['blog', 'gone'])]);

@@ -1,4 +1,4 @@
-// audit 2026-12-23: a Docker that did not answer was drawn as "Docker is not installed" with the
+// regression: a Docker that did not answer was drawn as "Docker is not installed" with the
 // install button, and a list that did not come as "no containers"
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

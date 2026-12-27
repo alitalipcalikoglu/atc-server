@@ -8,6 +8,7 @@
 //              read from RESTIC_PASSWORD; keys for S3 and the like come from the environment)
 //   --verify   only checks the copy (integrity_check), changes nothing
 //   --undo     finishes the way back from a restore that did not end (a crash, a power cut)
+import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { hostname } from 'node:os';
@@ -95,7 +96,7 @@ const deps = {
 			} catch {
 				// starting
 			}
-			await new Promise((r) => setTimeout(r, 1000));
+			await sleep(1000);
 		}
 		return false;
 	}

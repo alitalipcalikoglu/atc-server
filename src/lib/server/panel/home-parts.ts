@@ -1,6 +1,6 @@
 // What the windows of the panel home show. The page prepared all of it on every visit and every
 // live reload: Caddy's service details, the whole list of waiting packages, the release list with
-// its notes (audit 2026-12-23). The page keeps the numbers; a window asks for its part when it
+// its notes. The page keeps the numbers; a window asks for its part when it
 // opens, and shows the same component with the same data as the page it stands for.
 import type { HomePart } from '#lib/home-parts.js';
 import { getService, type ServiceDetail } from '#lib/server/host/system.js';

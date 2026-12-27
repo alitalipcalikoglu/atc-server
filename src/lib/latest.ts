@@ -1,6 +1,6 @@
 // Only the newest request of a loader counts. Folders clicked one after the other, an account
 // changed twice: the slower earlier answer came last and was shown, and a target or a branch was
-// picked from a list that belonged to something else (audit 2026-12-23).
+// picked from a list that belonged to something else.
 
 export class Latest {
 	#turn = 0;

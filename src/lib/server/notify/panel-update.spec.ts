@@ -1,4 +1,4 @@
-// audit 2026-12-23: an update of the panel that failed or was rolled back told nobody
+// regression: an update of the panel that failed or was rolled back told nobody
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb } from '../db/index.js';
 import { getSetting, setSetting } from '../settings.js';

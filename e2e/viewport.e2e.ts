@@ -12,7 +12,7 @@ test(
 		await page.evaluate(() => document.documentElement.style.setProperty('--app-h', '700px'));
 		await whenStill(nav);
 		expect((await nav.boundingBox())?.height).toBe(700);
-		// regression (user report, iPhone app): the dimming behind the menu ended at the short
+		// regression: the dimming behind the menu ended at the short
 		// viewport and was blurred, which the installed app draws black at the bottom
 		await page.evaluate(() => {
 			document.documentElement.dataset.iosApp = '';

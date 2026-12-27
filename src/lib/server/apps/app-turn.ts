@@ -38,7 +38,7 @@ export const PM2_OPS: Record<
 
 /**
  * Starts, stops or removes a process. Four releases in a row had to find one more place that did so
- * without the turn of its app (audit 2026-12-26): that is an error in a test, and written down on a
+ * without the turn of its app: that is an error in a test, and written down on a
  * server, where the app is better served than refused.
  */
 export function changeProcess<O extends 'pm2.start' | 'pm2.action'>(

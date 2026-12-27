@@ -1,7 +1,7 @@
 // A Docker volume with driver options (NFS, CIFS, a bind to another folder, a disk) is mounted by
 // Docker only while a container that uses it runs: its folder under /var/lib/docker/volumes is
 // empty for the rest of the time. A backup of a stack that is down, or stopped for the copy, read
-// that empty folder and counted as whole (audit 2026-12-23). For the time of the copy the agent
+// that empty folder and counted as whole. For the time of the copy the agent
 // mounts such a volume the way Docker does, at the place Docker does, and takes it off again.
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

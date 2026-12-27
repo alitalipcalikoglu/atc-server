@@ -7,7 +7,7 @@ import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { usageSample } from '#lib/server/db/schema.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import type { UsageRange } from '#lib/app-usage.js';
 
 export type UsageKind = (typeof usageSample.$inferSelect)['kind'];

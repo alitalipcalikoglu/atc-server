@@ -90,7 +90,7 @@ describe('the certificate of the mail server', () => {
 		expect((await caddyPair(HOST, at, roots))?.cert).toBe(await readFile(`${pair}.crt`, 'utf8'));
 	});
 
-	// audit 2026-12-26: a Cloudflare origin certificate of fifteen years won over the one Caddy got,
+	// regression: a Cloudflare origin certificate of fifteen years won over the one Caddy got,
 	// was called an authority's, and every mail program refused it
 	it('takes one only a proxy or a company accepts for what it is', async () => {
 		const pair = join(at.loaded, 'b'.repeat(64));

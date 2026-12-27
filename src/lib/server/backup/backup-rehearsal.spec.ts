@@ -68,7 +68,7 @@ const run = (list: ResticSnapshot[], a = agent(), check = () => Promise.resolve(
 		check
 	});
 
-// audit 2026-12-23: the weekly check read packs; that the newest backup could be put back was
+// regression: the weekly check read packs; that the newest backup could be put back was
 // tried for the first time on the day it was needed
 describe('the rehearsal of a restore', () => {
 	const newest = [
@@ -128,7 +128,7 @@ describe('the rehearsal of a restore', () => {
 		expect((await run([...other, ...newest])).filesId).toBe(id('ffff'));
 	});
 
-	// audit 2026-12-26: a repaired dump has a hole and may still load without an error
+	// regression: a repaired dump has a hole and may still load without an error
 	it('finds a database dump that lost data in a repair', async () => {
 		record();
 		const r = await run(

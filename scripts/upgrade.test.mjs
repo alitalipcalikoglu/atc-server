@@ -75,7 +75,7 @@ test('the path of a request line; one that is no path says so and does not throw
 		assert.equal(upgradeTarget(target), null, target);
 });
 
-// audit 2026-12-23: `new URL` threw in the upgrade listener, before anybody was asked who they are;
+// regression: `new URL` threw in the upgrade listener, before anybody was asked who they are;
 // one request with `//` as its address ended the panel, and with it every running job
 test('an address that is no path closes the connection and the server lives on', async () => {
 	const p = await panel();
@@ -111,7 +111,7 @@ test('another path, another origin and no session are refused; the own page with
 	}
 });
 
-// audit 2026-12-23: Node takes its own error listener off the socket before `upgrade`; a connection
+// regression: Node takes its own error listener off the socket before `upgrade`; a connection
 // reset while the session was asked for was an 'error' event without a listener, which ends the process
 test('a connection reset while the session is asked for ends nothing', async () => {
 	let answer;
@@ -148,7 +148,7 @@ test('a connection reset while the session is asked for ends nothing', async () 
 	}
 });
 
-// review 2026-12-24: an upgrade does not pass the request listener, so the address it named was
+// regression: an upgrade does not pass the request listener, so the address it named was
 // believed from anybody: a program on the server opened a terminal with a session bound to the
 // administrator's address by naming that address
 test('the address an upgrade names counts only with the token of the proxy', async () => {

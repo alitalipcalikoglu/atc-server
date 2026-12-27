@@ -13,7 +13,7 @@ import {
 	mailOf
 } from './restore-item-testing.js';
 import { describe, expect, it, vi } from 'vitest';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import {
@@ -130,7 +130,7 @@ describe('panel data', () => {
 		expect(db.select().from(uptimeCheck).get()).toMatchObject({
 			name: 'Shop (backup)',
 			state: 'up',
-			// quality review 2026-12-26: from the backup, it made all measured since then a gap
+			// regression: from the backup, it made all measured since then a gap
 			measuredAt: '2026-12-20T00:00:00.000Z',
 			lastMs: 12
 		});
@@ -209,7 +209,7 @@ describe('panel data', () => {
 		expect(world.calls).toContain('tasks.sync');
 	});
 
-	// review: the steps of the panel's records were only named in the journal; after a power cut
+	// regression: the steps of the panel's records were only named in the journal; after a power cut
 	// the next start told the admin to look instead of putting them back
 	it('puts the records of a part back at the next start when the panel ended in the middle', async () => {
 		const row = (id: string) => ({
@@ -243,7 +243,7 @@ describe('panel data', () => {
 		// written with the records: only the one the restore added
 		const step = getSetting('restore_journal', db)?.steps[0];
 		expect(step).toMatchObject({ op: 'panel', rows: [{ key: 'backup', before: null }] });
-		// review: taking back put the whole table back and deleted what another admin added meanwhile
+		// regression: taking back put the whole table back and deleted what another admin added meanwhile
 		db.insert(task).values(row('theirs')).run();
 		const back = await endInterruptedRestore({ db, agent: { call } as AgentLike });
 		expect(back).toEqual({ failed: [], look: [] });
@@ -258,7 +258,7 @@ describe('panel data', () => {
 		expect(getSetting('restore_journal', db)).toBeUndefined();
 	});
 
-	// review: the step was marked done with the records, before systemd heard of them: a failure
+	// regression: the step was marked done with the records, before systemd heard of them: a failure
 	// there was not taken back at the next start. And a task the restore added that an admin edited
 	// since went with the rest
 	it('takes a part back until the server follows it, and keeps an added record edited since', async () => {

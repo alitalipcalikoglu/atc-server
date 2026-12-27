@@ -1,4 +1,4 @@
-// audit 2026-12-23: a log that could not be fetched was shown as "this run left no log"
+// regression: a log that could not be fetched was shown as "this run left no log"
 import { describe, expect, it } from 'vitest';
 import { fetchLog } from './fetch-log.js';
 

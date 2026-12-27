@@ -1,4 +1,4 @@
-// What the 1 GB memory test counts as held, and which service it blames (audit 2026-12-23).
+// What the 1 GB memory test counts as held, and which service it blames.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { anonOf, held, unitsGrown } from './lib/held-memory.mjs';

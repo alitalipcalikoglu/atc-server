@@ -1,7 +1,7 @@
 // The end of the panel's own update, told once. An update that failed, or was rolled back by the
 // installer or by the recovery at the next start, left the panel on its old release and said so
 // only on the page that had started it: whoever started it and closed the tab, or an update that
-// fell with a restart of the server, was never told (audit 2026-12-23).
+// fell with a restart of the server, was never told.
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { updateStatus } from '#lib/server/panel/updates.js';

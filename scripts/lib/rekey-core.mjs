@@ -177,7 +177,7 @@ export function secretsOpened(db, key) {
  * After the key changed: the copies of the database that lie on this server without a key of their
  * own (those taken before updates, the one of the nightly backup) are written with the new key too.
  * Left with the old one, the newest of them was what `restore --latest` picked, and the panel came
- * back healthy with every secret unreadable (audit 2026-12-23). A copy that cannot be opened is
+ * back healthy with every secret unreadable. A copy that cannot be opened is
  * named and left: it is a copy.
  * @param {typeof import('better-sqlite3')} Database
  * @param {string[]} files
@@ -211,7 +211,7 @@ export function resealCopies(Database, files, old, key) {
  * secrets of the waiting key, that key takes its place; when it holds none, the change never
  * reached the database and the waiting file goes. Run before every start of the panel
  * (scripts/finish-key.mjs): started with the old key over a database of the new one, the panel
- * opened no secret and wrote new ones with the wrong key (audit 2026-12-23).
+ * opened no secret and wrote new ones with the wrong key.
  * @param {import('better-sqlite3').Database} db
  * @param {string} envFile
  * @returns {{ pending: boolean, finished: boolean, byNext: number }}

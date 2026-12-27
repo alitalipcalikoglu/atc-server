@@ -9,7 +9,7 @@ import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/platform/page-read.js';
 import * as m from '#lib/paraglide/messages.js';
 import { BusyError } from '#lib/server/platform/busy.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 
 export const JOB_MAX_LINES = 2000;
@@ -94,7 +94,7 @@ const stored = <T>(fn: (s: JobStore) => T, id = ''): T | undefined => {
 
 /**
  * The ends that could not be written. Left alone, the row stays `running` and the next start of
- * the panel calls a job that went well "interrupted" (audit 2026-12-23): they are tried again.
+ * the panel calls a job that went well "interrupted": they are tried again.
  */
 const unsaved = new Map<string, { job: Job; tries: number }>();
 export const endRetry = { ms: 5000, tries: 60 };

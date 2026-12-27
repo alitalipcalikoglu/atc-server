@@ -14,9 +14,9 @@ type Answers = {
 	asked: { url: string; headers: Record<string, string> }[];
 };
 const answer = vi.hoisted((): Answers => ({ body: '', at: {}, asked: [] }));
-vi.mock('#lib/server/notify/safe-fetch.js', async () => {
-	const actual = await vi.importActual<typeof import('#lib/server/notify/safe-fetch.js')>(
-		'#lib/server/notify/safe-fetch.js'
+vi.mock('#lib/server/platform/safe-fetch.js', async () => {
+	const actual = await vi.importActual<typeof import('#lib/server/platform/safe-fetch.js')>(
+		'#lib/server/platform/safe-fetch.js'
 	);
 	return {
 		...actual,
@@ -149,7 +149,7 @@ describe('updates', () => {
 				})
 			).signatureUrl
 		).toBe('https://api.github.com/repos/x/y/releases/assets/3');
-		// audit 2026-12-23: without a token the files come from their public addresses, which the
+		// regression: without a token the files come from their public addresses, which the
 		// hourly limit of the API does not count
 		const open = toReleaseInfo(
 			rel('v1.0.6', {
@@ -303,7 +303,7 @@ describe('updates', () => {
 		expect(await of(null)).toBeNull();
 	});
 
-	// audit 2026-12-23: an update started beside a package upgrade restarts the agent under it
+	// regression: an update started beside a package upgrade restarts the agent under it
 	it('starts no update and switches no release while packages are being upgraded', async () => {
 		const asked: string[] = [];
 		const a: AgentLike = {
@@ -331,7 +331,7 @@ describe('updates', () => {
 		expect(asked).toEqual(['packages.upgrading', 'packages.upgrading']);
 	});
 
-	// audit 2026-12-23: a second update given while one ran took over the record of the first, and
+	// regression: a second update given while one ran took over the record of the first, and
 	// the page followed a run that had been refused
 	it('says that another run is in progress and leaves the record of that run alone', async () => {
 		const { AgentError } = await import('#lib/shared/agent/protocol.js');
@@ -520,7 +520,7 @@ describe('updates', () => {
 		expect(events()).toHaveLength(1);
 		expect(events()[0]).toMatchObject({ key: '9.9.9', state: 'oneshot' });
 		setSource({ repo: 'e2e/private', includePrerelease: false, autoCheck: true }, db);
-		// audit 2026-12-26: the failure was swallowed, the scheduler counted the run as done
+		// regression: the failure was swallowed, the scheduler counted the run as done
 		await expect(runScheduledCheck(db)).rejects.toThrow('repository not found');
 	});
 });

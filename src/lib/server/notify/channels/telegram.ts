@@ -1,5 +1,5 @@
 import { errMessage } from '#lib/shared/error-message.js';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { telegramHtml } from '#lib/server/notify/render.js';
 import type { ChannelAdapter } from './types.js';
 

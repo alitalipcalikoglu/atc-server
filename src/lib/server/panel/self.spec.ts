@@ -46,7 +46,7 @@ describe('panel self history', () => {
 	});
 });
 
-// review: heavy work without its limits was only a line in the agent's log
+// regression: heavy work without its limits was only a line in the agent's log
 it('raises an alert while heavy work has no limits or is held back', () => {
 	const db = testDb();
 	tellWorkers('limited', db);
@@ -60,7 +60,7 @@ it('raises an alert while heavy work has no limits or is held back', () => {
 	expect(openAlertCount(db)).toBe(0);
 });
 
-// audit 2026-12-23: an app folder the agent could not bring to its safe layout was only a line in
+// regression: an app folder the agent could not bring to its safe layout was only a line in
 // the agent's log
 it('raises an alert for each app folder that is not in its safe layout, and closes it', async () => {
 	const db = testDb();
@@ -81,7 +81,7 @@ it('raises an alert for each app folder that is not in its safe layout, and clos
 	expect(openAlertCount(db)).toBe(0);
 });
 
-// audit 2026-12-23: a promise nobody handled ended the process; now it goes on, and says so
+// regression: a promise nobody handled ended the process; now it goes on, and says so
 it('tells of promises nobody handled once for each time their count grew', () => {
 	const db = testDb();
 	forgetSelf();

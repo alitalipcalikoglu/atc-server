@@ -1,4 +1,4 @@
-// audit 2026-12-23: the push library was loaded with the panel for the one key pair it makes
+// regression: the push library was loaded with the panel for the one key pair it makes
 import { describe, expect, it, vi } from 'vitest';
 import { generateRequestDetails } from 'web-push';
 

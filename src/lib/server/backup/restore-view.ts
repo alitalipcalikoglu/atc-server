@@ -1,10 +1,11 @@
 // The contents page of an opened backup: what is in it, whether it is on the server now and what
 // stands in the way of putting it back.
 import { ListTooLong, releaseList, useList } from '#lib/server/backup/snapshot-list.js';
-import { listSnapshots } from '#lib/server/backup/backups.js';
+import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
 import { withArchive } from '#lib/server/backup/archive.js';
 import { listApps } from '#lib/server/apps/apps.js';
-import { getRun, type BackupRunRow } from '#lib/server/backup/backups.js';
+import { getRun } from '#lib/server/backup/backup-runs.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { getRepo, type BackupRepo } from '#lib/server/backup/backup-repos.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -33,7 +34,8 @@ import {
 	type ServerPart
 } from '#lib/restore.js';
 import * as m from '#lib/paraglide/messages.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 
 const partNames: Record<PanelPart, () => string> = {
@@ -101,7 +103,7 @@ async function partsIn(
 			return { error, takenAt, snapshots };
 		} catch (e) {
 			// Databases and Docker wait for the list. Sites, apps and the panel's records lie in the
-			// file snapshot: the page showed nothing at all (audit 2026-12-26)
+			// file snapshot: the page showed nothing at all
 			log.warn(
 				{ repo: repo.id, err: errMessage(e) },
 				'restore: the parts of a backup are not known'
@@ -124,7 +126,7 @@ async function partsIn(
 						return null;
 					})
 				: null;
-		// a list that did not come is not an empty repository: the page says why (audit 2026-12-23)
+		// a list that did not come is not an empty repository: the page says why
 		if (all === null) {
 			error = errText(why);
 			log.warn(

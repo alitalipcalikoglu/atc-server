@@ -2,7 +2,8 @@
 // agent restarting, Docker slow, a tool that hangs) is not "nothing there": the page gets what
 // could be read, with the reason beside it, and says so instead of drawing an empty list, a
 // missing container or "not installed". The reason is logged where it happened.
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 
 export type Reads = {

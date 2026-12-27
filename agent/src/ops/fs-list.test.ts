@@ -27,7 +27,7 @@ const list = (params: Record<string, unknown>) => {
 	}) as Promise<{ total: number; entries: { name: string; type: string }[] }>;
 };
 
-// regression (user report): listing a big directory stat'ed every entry for a page of 200
+// regression: listing a big directory stat'ed every entry for a page of 200
 describe('fs.list', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-list-'));
 	mkdirSync(join(dir, 'zdir'));
@@ -56,7 +56,7 @@ describe('fs.list', () => {
 		expect(newest.entries[1]?.name).toBe('f0007');
 	});
 
-	// regression (49al): every name of a huge directory was read into memory before one page
+	// regression: every name of a huge directory was read into memory before one page
 	it('pages a directory past the sort limit as a stream, in directory order, each entry once', async () => {
 		writeFileSync(join(dir, '.hidden'), '');
 		const params = (offset: number) =>

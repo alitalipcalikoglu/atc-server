@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { setReadableCookie } from '#lib/server/auth/cookies.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { THEME_COOKIE } from '#lib/server/panel/theme.js';
-import { safeNext } from '#lib/server/security/routes.js';
+import { safeNext } from '#lib/server/platform/routes.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = () => redirect(303, '/');
@@ -21,7 +21,7 @@ export const actions: Actions = {
 		const parsed = await parseForm(request, themeSchema);
 		if (!parsed.data) return { fieldErrors: parsed.fieldErrors };
 		setReadableCookie(cookies, THEME_COOKIE, parsed.data.theme, 60 * 60 * 24 * 365);
-		// a page of the panel, whatever was sent (review: a tab after the slash led to another site)
+		// a page of the panel, whatever was sent (before: a tab after the slash led to another site)
 		redirect(303, safeNext(parsed.data.redirect));
 	}
 };

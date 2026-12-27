@@ -43,9 +43,9 @@ const line = new HashLine({
 
 /**
  * Runs `work` in a hash slot, waiting in line when they are all taken. `first`: ahead of the
- * others, in a line of their own: a sign-in from an address the account has signed in from. Review:
+ * others, in a line of their own: a sign-in from an address the account has signed in from. Before:
  * a flood of sign-ins from many addresses kept the line full, and the administrator was answered
- * "busy" with them. That line has an end too (review: a burst from one known address waited without
+ * "busy" with them. That line has an end too (before: a burst from one known address waited without
  * a limit).
  */
 export const withHashSlot = <T>(
@@ -71,8 +71,8 @@ export function hashAllLowCost(values: readonly string[]): Promise<string[]> {
 
 /**
  * Which of the hashes is of `value`, or -1; each is checked, so the time does not tell which. One
- * place in the line for all: they took ten, and a full line failed a code that was partly checked
- * (review). Ahead of the others: whoever gets here gave the password.
+ * place in the line for all: they took ten, and a full line failed a code that was partly checked.
+ * Ahead of the others: whoever gets here gave the password.
  */
 export function matchingHash(hashes: readonly string[], value: string): Promise<number> {
 	return withHashSlot(
@@ -109,7 +109,7 @@ let dummy: Promise<string> | undefined;
 /** Verify against a throwaway hash so unknown usernames cost the same time as wrong passwords. */
 export async function burnVerify(password: string): Promise<void> {
 	// a refusal (a full line) is not kept: it was the answer to every unknown name until the panel
-	// started again, and told them from the known ones (review)
+	// started again, and told them from the known ones
 	dummy ??= hashPassword('dummy-password-for-timing').catch((e: unknown) => {
 		dummy = undefined;
 		throw e;

@@ -21,7 +21,7 @@ const { secondFactorBySession } = await import('../security/ratelimit.js');
 const { actions } = await import('../../../routes/(auth)/login/totp/+page.server.js');
 afterEach(() => secondFactorBySession.clear());
 
-// review: with the line of the hashes full, a recovery code nobody had looked at counted as a wrong
+// regression: with the line of the hashes full, a recovery code nobody had looked at counted as a wrong
 // one, and the page became an error page
 it('says "try again" when the hashes are busy, and counts nothing', async () => {
 	const db: Db = testDb();

@@ -30,7 +30,7 @@ defineOp(
 );
 
 describe('agent.cancel before the resources are known', () => {
-	// review: the op was registered only after its resources were resolved, so a cancel in between
+	// regression: the op was registered only after its resources were resolved, so a cancel in between
 	// found nothing and the op ran for nobody
 	it('reaches the op, which then never starts', async () => {
 		ran = false;
@@ -56,7 +56,7 @@ describe('agent.cancel before the resources are known', () => {
 		release();
 		await run;
 		expect(ran).toBe(false);
-		// audit 2026-12-26: it stayed among those that follow something for as long as the agent ran
+		// regression: it stayed among those that follow something for as long as the agent ran
 		expect(endFollowers()).toBe(0);
 		expect(written.map((w) => JSON.parse(w) as object)).toEqual(
 			expect.arrayContaining([
@@ -72,7 +72,7 @@ describe('agent.cancel before the resources are known', () => {
 	});
 });
 
-// quality review 2026-12-26: a cancel during the guards was told "cancelled" and the op began
+// regression: a cancel during the guards was told "cancelled" and the op began
 describe('agent.cancel while the guards look', () => {
 	it('reaches the op, which then never starts', async () => {
 		ran = false;

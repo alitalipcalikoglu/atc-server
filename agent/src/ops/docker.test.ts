@@ -60,7 +60,7 @@ describe('docker helpers', () => {
 		expect(lines).toEqual(['out:hello', 'err:oops', 'out:world']);
 	});
 
-	// audit 2026-12-23: a container that never ends its line (a progress bar that only returns the
+	// regression: a container that never ends its line (a progress bar that only returns the
 	// carriage) was kept whole for as long as its log was watched, and looked through again with
 	// every frame
 	it('hands on a log line that never ends in pieces, and holds no more than one of them', () => {
@@ -183,7 +183,7 @@ describe('docker helpers', () => {
 		]);
 	});
 
-	// regression (audit): a digest was split at its colon, so a pinned image could never be pulled
+	// regression: a digest was split at its colon, so a pinned image could never be pulled
 	it('asks the engine for a tag or a digest', () => {
 		const digest = `sha256:${'a'.repeat(64)}`;
 		expect(pullRef('nginx')).toEqual({ fromImage: 'nginx', tag: 'latest' });
@@ -195,7 +195,7 @@ describe('docker helpers', () => {
 		});
 	});
 
-	// regression (audit): the same folder, named at the top of the file instead of in the service
+	// regression: the same folder, named at the top of the file instead of in the service
 	it('finds folders and files of the server behind volumes, secrets and configs', () => {
 		const dir = '/srv/stacks/shop';
 		const d = composeDangers(
@@ -304,7 +304,7 @@ describe('hubTags', () => {
 		expect(urls).toHaveLength(1);
 	});
 
-	// audit 2026-12-23: Docker Hub's answer was read whole, whatever its size
+	// regression: Docker Hub's answer was read whole, whatever its size
 	it('refuses a page that is larger than a page of tags can be', async () => {
 		const fat = () =>
 			Promise.resolve(
@@ -346,7 +346,7 @@ describe('compose states after a failure', () => {
 	});
 });
 
-// regression (user report): a stack kept "update ready" after its update, because its container ran
+// regression: a stack kept "update ready" after its update, because its container ran
 // the same image under another id (pulled by digest) and compose had nothing to recreate
 describe('sameImage', () => {
 	const image = (created: string, layers: string[]) => ({
@@ -379,7 +379,7 @@ describe('sameImage', () => {
 });
 
 describe('a dump file fed into a container', () => {
-	// audit 2026-12-23: the read of the whole file before the command could not be stopped
+	// regression: the read of the whole file before the command could not be stopped
 	it('is not read on once the work is stopped or its time is up', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'gzip-stop-'));
 		await writeFile(join(dir, 'f'), gzipSync(Buffer.from('SELECT 1;\n'.repeat(20_000))));
@@ -410,7 +410,6 @@ describe('a dump file fed into a container', () => {
 	});
 });
 
-// audit 2026-12-23
 describe('what Docker says of itself', () => {
 	it('is where its data is and whether its containers run on while it restarts', () => {
 		expect(

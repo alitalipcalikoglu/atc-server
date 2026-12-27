@@ -1,4 +1,4 @@
-// audit 2026-12-23: `docker events` and `tail -F` were programs of their own for as long as a page
+// regression: `docker events` and `tail -F` were programs of their own for as long as a page
 // was open; the same is read from the engine's socket and from the file
 import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -62,7 +62,7 @@ describe("the engine's container events, from its socket", () => {
 		expect(asked.length).toBe(after);
 	});
 
-	// audit 2026-12-23: a Docker installed while a page was open was not followed
+	// regression: a Docker installed while a page was open was not followed
 	it('follows an engine that is installed later as soon as its socket is there', async () => {
 		const socketPath = join(dir, 'later.sock');
 		const stop = new AbortController();

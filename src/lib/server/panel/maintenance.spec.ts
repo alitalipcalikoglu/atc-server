@@ -9,24 +9,15 @@ import {
 	notificationEvent,
 	notificationOutbox
 } from '#lib/server/db/schema.js';
-import {
-	capRows,
-	DEFAULT_MAINTENANCE,
-	DEPLOY_LOG_CUT,
-	pruneRecords,
-	trimDeployLogs,
-	recordStatus,
-	registerMaintenance,
-	runMaintenance,
-	nightlySteps
-} from './maintenance.js';
-import { DEFAULT_NIGHTLY } from './maintenance-settings.js';
+import { registerMaintenance, runMaintenance, nightlySteps } from './maintenance.js';
+import { capRows, DEPLOY_LOG_CUT, pruneRecords, recordStatus, trimDeployLogs } from './records.js';
+import { DEFAULT_MAINTENANCE, DEFAULT_NIGHTLY } from '#lib/server/platform/maintenance-settings.js';
 import { scheduledTasks, unschedule } from '#lib/server/platform/scheduler.js';
 import { setSetting } from '#lib/server/settings.js';
 import { sql } from 'drizzle-orm';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
-import { DEPLOY_LOG_TAIL, DEPLOY_LOGS_WHOLE } from '#lib/maintenance.js';
+import { DEPLOY_LOG_TAIL, DEPLOY_LOGS_WHOLE, RECORD_KINDS } from '#lib/maintenance.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
@@ -146,6 +137,22 @@ describe('maintenance', () => {
 		expect(byKind.backupRuns).toMatchObject({ limit: 50, count: 52, stale: 2 });
 		expect(byKind.metrics).toMatchObject({ limit: 30, count: 2, stale: 1 });
 	});
+	// regression: finished restores stay, but the page counted them among what goes
+	it('removes of each kind as many rows as the page says', async () => {
+		const db = seeded();
+		db.update(backupRun)
+			.set({ kind: 'restore' })
+			.where(sql`id in (select id from backup_run order by started_at limit 1)`)
+			.run();
+		setSetting('maintenance', { ...DEFAULT_MAINTENANCE, backupRuns: 50 }, db);
+		// (the finer samples behind the kept quarter hours go too, and are not counted)
+		db.delete(metricSample)
+			.where(sql`bucket != '15m'`)
+			.run();
+		for (const { kind, stale } of recordStatus(db, NOW))
+			expect([kind, await pruneRecords(kind, db, NOW)]).toEqual([kind, stale]);
+		expect(recordStatus(db, NOW).map((s) => s.stale)).toEqual(RECORD_KINDS.map(() => 0));
+	});
 	it('prunes one kind and leaves open alerts, pending deliveries and fresh rows alone', async () => {
 		const db = seeded();
 		expect(await pruneRecords('events', db, NOW)).toBe(1);
@@ -165,7 +172,7 @@ describe('maintenance', () => {
 				.map((o) => o.status)
 		).toEqual(['pending']);
 	});
-	// audit 2026-12-23: events, deliveries and sign-in attempts were limited by age alone; a burst
+	// regression: events, deliveries and sign-in attempts were limited by age alone; a burst
 	// inside the age (a task that reports every minute) had no bound
 	it('keeps no more rows than the ceiling of a kind, and never drops an open alert', async () => {
 		const db = testDb();
@@ -193,7 +200,7 @@ describe('maintenance', () => {
 		expect(await capRows(db, notificationEvent, 10, sql`state != 'firing'`, 'events')).toBe(0);
 	});
 
-	// audit 2026-12-23: 50 logs of 512 KB for each app and site stayed in the database for good
+	// regression: 50 logs of 512 KB for each app and site stayed in the database for good
 	it('keeps the newest deploy logs whole and only the end of the older ones', async () => {
 		const db = testDb();
 		const long = `first line\n${'x'.repeat(DEPLOY_LOG_TAIL * 3)}\nthe outcome`;
@@ -228,7 +235,7 @@ describe('maintenance', () => {
 		expect(await trimDeployLogs(db)).toBe(0);
 	});
 
-	// audit 2026-12-23: the deploys of a deleted site stayed for good, and a site made under the
+	// regression: the deploys of a deleted site stayed for good, and a site made under the
 	// same name later got them as its history, with a button to go back to a folder that is gone
 	it('removes the deploy records of a site that is gone', async () => {
 		const db = testDb();
@@ -302,7 +309,7 @@ describe('maintenance', () => {
 		expect(after.every((s) => s.stale === 0)).toBe(true);
 	});
 
-	// audit 2026-12-23: a kind that could not be pruned was a line in the log, night after night
+	// regression: a kind that could not be pruned was a line in the log, night after night
 	it('names the kinds that could not be pruned and still prunes the others', async () => {
 		const db = seeded();
 		setSetting('maintenance', { ...DEFAULT_MAINTENANCE, backupRuns: 50 }, db);
@@ -314,7 +321,7 @@ describe('maintenance', () => {
 		expect(r.loginAttempts).toBe(0);
 		// the kinds after it in the list were still pruned
 		expect(r.backupRuns).toBe(2);
-		// audit 2026-12-26: the usage of apps and containers is no kind, and was told by nobody
+		// regression: the usage of apps and containers is no kind, and was told by nobody
 		db.$client.exec('drop table usage_sample');
 		failed.length = 0;
 		await runMaintenance(db, NOW, failed);

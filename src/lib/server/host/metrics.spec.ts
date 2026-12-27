@@ -74,7 +74,7 @@ describe('metrics', () => {
 		expect(sampleSpan(3_600_000)).toBe(15_000);
 	});
 
-	// regression (user report): the first rollup, or one after hours down, read every source row
+	// regression: the first rollup, or one after hours down, read every source row
 	// at once; it now works in bounded steps and skips gaps without a query per empty hour
 	it('rolls a long backlog in bounded steps with the same result', () => {
 		const db = testDb();
@@ -119,7 +119,7 @@ describe('metrics', () => {
 		expect(m.cpuPct).toBeCloseTo((6 * 5 * 10 + 15 * 100 + 14 * 100) / (30 + 29), 0);
 	});
 
-	// regression (audit 2026-12-23): one sum written while the clock of the server was a year ahead,
+	// regression: one sum written while the clock of the server was a year ahead,
 	// and nothing was summed again until that date
 	it('goes on summing after the clock was ahead: what is dated ahead of it is removed', () => {
 		const db = testDb();
@@ -175,7 +175,7 @@ describe('metrics', () => {
 		rules();
 	});
 
-	// audit 2026-12-23: an idle server was sampled every 5 s, and each sample was a write of its own
+	// regression: an idle server was sampled every 5 s, and each sample was a write of its own
 	it('samples less often while no one watches', () => {
 		expect(nextSampleMs(false)).toBe(IDLE_SAMPLE_MS);
 		expect(nextSampleMs(true)).toBe(SAMPLE_MS);
@@ -249,7 +249,7 @@ describe('metrics', () => {
 			return p;
 		};
 		expect(points).toEqual([point(hour, 11.5, 102), point(hour + 3600_000, 50, 500)]);
-		// audit 2026-12-26: what is kept beyond 30 days had no chart; one point a day there
+		// regression: what is kept beyond 30 days had no chart; one point a day there
 		const day = Math.floor(hour / 86_400_000) * 86_400_000;
 		expect(history('30d', db, hour + 60 * 86_400_000)).toEqual([]);
 		for (const range of ['90d', '365d'] as const)

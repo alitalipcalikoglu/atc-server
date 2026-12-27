@@ -14,7 +14,7 @@ ownTest('opens a root shell, echoes input and closes after a confirm', async ({ 
 	await page.goto('/terminal');
 	const window = page.getByTestId('terminal-dialog');
 	await expect(window.getByRole('heading', { name: /^Terminal/ })).toBeVisible();
-	// regression (flaky): the page resumes the newest waiting shell, which the other project's
+	// regression: the page resumes the newest waiting shell, which the other project's
 	// "Tümünü kapat" may be closing at that moment; a shell of its own is attached and never closed
 	await page.getByRole('button', { name: 'Yeni oturum' }).click();
 	await expect(

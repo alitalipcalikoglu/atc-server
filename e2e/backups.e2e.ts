@@ -127,10 +127,10 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 
 	await repoMenu(page, 'srv', 'Bağlantıyı test et');
 	await expect(page.getByText('srv açıldı, bağlantı çalışıyor')).toBeVisible();
-	// audit 2026-12-23: the locks a killed restic left could only be removed in a shell
+	// regression: the locks a killed restic left could only be removed in a shell
 	await repoMenu(page, 'srv', 'Bayat kilitleri kaldır');
 	await expect(page.getByText('srv: bayat kilitler kaldırıldı')).toBeVisible();
-	// audit 2026-12-23: what a check suggests can be done here, without a shell
+	// regression: what a check suggests can be done here, without a shell
 	await repoMenu(page, 'srv', 'Depoyu onar…');
 	const repair = page.getByRole('dialog');
 	await expect(repair).toContainText('srv onarılsın mı?');
@@ -139,7 +139,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	const repaired = page.getByRole('dialog').filter({ hasText: 'Depo onarımı' });
 	await expect(repaired).toContainText('check the repository again');
 	await repaired.getByRole('button', { name: 'Kapat' }).first().click();
-	// quality review 2026-12-26: the kind chosen last time was still chosen in the next window, also
+	// regression: the kind chosen last time was still chosen in the next window, also
 	// the one that gives every snapshot a new id
 	await repoMenu(page, 'srv', 'Depoyu onar…');
 	await repair.getByLabel('Yapılacak işlem').click();
@@ -821,7 +821,7 @@ ownTest(
 			await expect(boxes).toHaveCount(100);
 			await dialog.getByTestId('load-more').scrollIntoViewIfNeeded();
 			await expect(boxes).not.toHaveCount(100);
-			// audit 2026-12-26: the page that arrived asked for the next one, three times a second
+			// regression: the page that arrived asked for the next one, three times a second
 			let asked = 0;
 			page.on('request', (r) => {
 				if (r.url().includes('/api/backups/pausable')) asked++;
@@ -885,7 +885,7 @@ ownTest('cleans up: schedule off, database deleted', async ({ own }, t) => {
 	await expect(page.getByText(`${DB_ID} silindi`)).toBeVisible();
 });
 
-// audit 2026-12-23: a restore whose take-back kept failing on one step left a journal behind that
+// regression: a restore whose take-back kept failing on one step left a journal behind that
 // nothing showed and nothing could end; every later restore was refused
 ownTest('shows a restore that could not be taken back and lets its steps go', async ({ own }) => {
 	const { page } = own;

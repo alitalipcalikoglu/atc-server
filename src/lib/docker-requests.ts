@@ -40,7 +40,7 @@ export async function requestVolume(
 		const body = (await res.json().catch(() => ({}))) as { message?: string };
 		return { ok: false, message: body.message ?? m.form_failed() };
 	} catch {
-		// the browser's own words ("Failed to fetch") are in its language, not the panel's (review)
+		// the browser's own words ("Failed to fetch") are in its language, not the panel's
 		return { ok: false, message: m.form_send_failed() };
 	}
 }

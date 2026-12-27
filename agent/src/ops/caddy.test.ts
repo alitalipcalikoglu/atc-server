@@ -31,7 +31,7 @@ describe('caddy helpers', () => {
 		expect(Date.parse(c.notAfter)).toBeGreaterThan(Date.parse(c.notBefore));
 	});
 
-	// audit 2026-12-23: the old pairs went before the config that no longer named them was loaded
+	// regression: the old pairs went before the config that no longer named them was loaded
 	it('removes certificate files only when the saved config no longer names them', async () => {
 		const dir = await mkdtemp(join(tmpdir(), 'atc-certs-'));
 		try {
@@ -101,7 +101,7 @@ describe('caddy helpers', () => {
 		expect(deaf.did).toEqual([]);
 	});
 
-	// audit 2026-12-23: every site is one config and one message holds 1 MiB
+	// regression: every site is one config and one message holds 1 MiB
 	it('puts a config handed over in pieces together, once and in order', () => {
 		const id = 'a'.repeat(16);
 		const text = JSON.stringify({ apps: { http: { note: 'x'.repeat(100) } } });

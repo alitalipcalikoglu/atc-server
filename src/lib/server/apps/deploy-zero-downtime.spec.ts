@@ -153,7 +153,7 @@ describe('a deploy without a gap', () => {
 		}
 	);
 
-	// audit 2026-12-26: "stop" in the last check left the note that the app works on its own port,
+	// regression: "stop" in the last check left the note that the app works on its own port,
 	// from the release that goes: the visitors were sent to a port the previous one is dead on
 	it('keeps the visitors with the stand-in when a stop is followed by a dead previous release', async () => {
 		const { db, order, run } = setup();
@@ -174,7 +174,6 @@ describe('a deploy without a gap', () => {
 		expect(standbyPort('shop')).toBe(3999);
 	}, 20_000);
 
-	// audit 2026-12-26
 	it('asks the health path that is saved when it starts, not when the build began', async () => {
 		const { db, agent, run } = setup('/wrong');
 		const asked: string[] = [];
@@ -192,7 +191,7 @@ describe('a deploy without a gap', () => {
 		expect([...new Set(asked)]).toEqual(['/right']);
 	});
 
-	// audit 2026-12-26: "start after deploy" off, five deploys later its folder was gone
+	// regression: "start after deploy" off, five deploys later its folder was gone
 	it('keeps the release the app still runs from when a deploy does not start it', async () => {
 		const { db, agent, calls, run } = setup();
 		db.update(app).set({ startAfterDeploy: false }).where(eq(app.id, 'shop')).run();

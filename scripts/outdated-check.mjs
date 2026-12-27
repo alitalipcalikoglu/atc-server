@@ -1,6 +1,6 @@
 // The direct dependencies whose newest release the range in package.json does not reach: `npm audit`
-// names only those with an advisory, and nothing said that a new major line was out (audit
-// 2026-12-26). Run weekly by .github/workflows/outdated.yml, which fails when there is one; moving
+// names only those with an advisory, and nothing said that a new major line was out.
+// Run weekly by .github/workflows/outdated.yml, which fails when there is one; moving
 // to it stays a change somebody makes and tests. A line somebody decided to stay on is in STAY.
 //   node scripts/outdated-check.mjs
 import { spawnSync } from 'node:child_process';

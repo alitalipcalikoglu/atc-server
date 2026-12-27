@@ -15,7 +15,7 @@ const access = (over: Partial<SshAccess> = {}): SshAccess => ({
 describe('who can enter over SSH', () => {
 	it('follows the settings for root and for the others', () => {
 		expect(whoCanEnter(access())).toEqual(['root', 'ops']);
-		// regression (audit): root counted as able to enter with root login off
+		// regression: root counted as able to enter with root login off
 		expect(whoCanEnter(access({ permitRootLogin: 'no' }))).toEqual(['ops']);
 		expect(whoCanEnter(access({ permitRootLogin: 'no', passwordAuthentication: false }))).toEqual(
 			[]

@@ -52,7 +52,7 @@ test('a release with a new migration counts as a schema change, the same list do
 	}
 });
 
-// regression (user report): an automatic rollback switched the code back but left the database on
+// regression: an automatic rollback switched the code back but left the database on
 // the new schema; an incompatible migration left the old release unable to start
 test('a rollback after a schema change puts the pre-update database back and keeps the new one', () => {
 	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
@@ -75,6 +75,33 @@ test('a rollback after a schema change puts the pre-update database back and kee
 		const failed = new Database(`${db}.failed-20261219T000000Z`, { readonly: true });
 		assert.deepEqual(failed.prepare('SELECT * FROM app').all(), [{ id: 'a1' }]);
 		failed.close();
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+// regression: of the three ways back only the one after a failed deep check of the updater left the
+// settings as the release that did not work had written them
+test('the settings of before come back, Caddy is restarted only when its own changed', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
+	try {
+		const conf = join(tmp, 'etc');
+		const caddy = join(tmp, 'caddy.service.d/atc.conf');
+		mkdirSync(conf);
+		mkdirSync(dirname(caddy));
+		writeFileSync(join(conf, 'panel.env'), 'PORT=3900\n');
+		writeFileSync(caddy, 'old');
+		const kept = join(tmp, 'kept');
+		sh('settings_keep "$1" "$2" "$3"', conf, caddy, kept);
+		writeFileSync(join(conf, 'panel.env'), 'PORT=1\n');
+		const back = () => sh('settings_back "$1" "$2" "$3"; echo $CADDY_MOVED', kept, conf, caddy);
+		assert.equal(back(), '0');
+		assert.equal(readFileSync(join(conf, 'panel.env'), 'utf8'), 'PORT=3900\n');
+		writeFileSync(caddy, 'new');
+		assert.equal(back(), '1');
+		assert.equal(readFileSync(caddy, 'utf8'), 'old');
+		const roll = readFileSync(join(root, 'install/update.sh'), 'utf8').split('\nroll_back() {')[1];
+		assert.match(roll.split('\n}\n')[0], /settings_back "\$KEPT"/);
 	} finally {
 		rmSync(tmp, { recursive: true, force: true });
 	}
@@ -113,7 +140,7 @@ function releaseWithSchema(dir, tables) {
 	return dir;
 }
 
-// regression (user report): a manual switch to an older release kept a database a newer release
+// regression: a manual switch to an older release kept a database a newer release
 // had changed in a way the older one cannot read, and the panel did not start
 test('a manual switch reads the schema the older release expects from the database', () => {
 	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));
@@ -137,7 +164,7 @@ test('a manual switch reads the schema the older release expects from the databa
 	}
 });
 
-// audit 2026-12-23: the database in use was moved away before the copy was written; a copy the
+// regression: the database in use was moved away before the copy was written; a copy the
 // full disk cut short left the panel with no database, which it then made anew, empty
 test('a copy that cannot be written leaves the database where it is', () => {
 	const tmp = mkdtempSync(join(tmpdir(), 'atc-upd-'));

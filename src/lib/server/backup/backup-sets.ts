@@ -41,7 +41,7 @@ export function setStatus(
 
 /**
  * The other parts of the backup of `filesId` in the repository `repoId`; null when none are
- * written down. Review: by repository, or a copy of a repository added as another one would
+ * written down. By repository, or a copy of a repository added as another one would
  * answer for this one.
  */
 export function partsOfSet(repoId: string, filesId: string, db: Db = getDb()): Set<string> | null {
@@ -142,7 +142,7 @@ export function letGoOfParts(
 /**
  * A repair writes a damaged snapshot again under a new id, without what could not be read. The parts
  * written down follow it, or the backup fell to pieces: its list of parts counted as lost and
- * nothing of it could be restored (audit 2026-12-26). It lost data: it is no whole backup any more.
+ * nothing of it could be restored. It lost data: it is no whole backup any more.
  */
 function followRewritten(
 	repoId: string,

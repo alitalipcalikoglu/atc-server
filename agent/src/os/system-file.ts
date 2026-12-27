@@ -1,6 +1,6 @@
 // A file of the system the server does not start without (`/etc/fstab`). Written in place, a full
 // disk, an error of the disk or a power cut in the middle leaves it empty or half; the server then
-// comes up in emergency mode, with nobody at its console (audit 2026-12-23). So: the whole new text
+// comes up in emergency mode, with nobody at its console. So: the whole new text
 // beside the file, forced to the disk, then put in its place in one step.
 import { randomBytes } from 'node:crypto';
 import { open, rename, rm, stat } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
  * beside the file, forced to the disk, put in its place in one step, and the folder forced to the
  * disk too. A rename alone survives a crash of the program, not of the machine: on XFS, or on ext4
  * mounted with `noauto_da_alloc`, the new name can be on the disk before the content is, and the
- * file is then empty (audit 2026-12-23: settings, keys and certificates were written that way).
+ * file is then empty (before: settings, keys and certificates were written that way).
  */
 export async function writeDurable(
 	path: string,

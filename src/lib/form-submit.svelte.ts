@@ -38,7 +38,7 @@ export function readResult(
 	if (result.type === 'success' && data?.ok === true) return { ok: true, data };
 	const fields = data?.fieldErrors;
 	// no message from the action: "the values are invalid" only when it marked a field; anything
-	// else was called that too, whatever had gone wrong (review)
+	// else was called that too, whatever had gone wrong
 	const fallback =
 		fields && typeof fields === 'object' && Object.keys(fields).length > 0
 			? m.error_form_invalid()

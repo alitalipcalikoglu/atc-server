@@ -11,7 +11,7 @@ const BACKOFF_MAX_MS = 30_000;
  * A stream that stayed open this long was a working one: the next reconnect starts from the short
  * wait again. One that closes sooner keeps doubling it. The wait used to start over at every open:
  * a stream the server ended right after opening it was opened again every second for as long as
- * the page was there (audit 2026-12-23).
+ * the page was there.
  */
 export const STABLE_MS = 10_000;
 
@@ -24,8 +24,8 @@ export function nextDelay(delay: number, openMs: number | null): { wait: number;
 /**
  * Attempts in a row that never opened, after which the stream is "stuck": the server is there and
  * refuses (a session that ended answers 401, which EventSource reports as a plain error). The page
- * was left as it was, asking again every 30 seconds for as long as it stayed open (audit
- * 2026-12-23). Told once per run of failures; a stream that opens starts the count over.
+ * was left as it was, asking again every 30 seconds for as long as it stayed open.
+ * Told once per run of failures; a stream that opens starts the count over.
  */
 export const STUCK_AFTER = 3;
 export const isStuck = (neverOpened: number): boolean => neverOpened === STUCK_AFTER;

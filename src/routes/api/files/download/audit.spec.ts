@@ -35,7 +35,7 @@ beforeEach(() => {
 	state.noted = [];
 });
 
-// audit 2026-12-23: `&inline=1` on any file skipped the line in the audit log, and the file still
+// regression: `&inline=1` on any file skipped the line in the audit log, and the file still
 // came as a download
 describe('a file that leaves the server', () => {
 	it('is noted, whatever the address asks for', async () => {

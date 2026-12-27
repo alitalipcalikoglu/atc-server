@@ -35,7 +35,7 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 		await vi.waitFor(async () => expect(await workersAlive()).toBe(true), { timeout: 10_000 });
 		// the shell must have set its trap before the stop
 		await new Promise((r) => setTimeout(r, 1000));
-		// audit 2026-12-23: a service in the same slice (a scheduled task of before 1.62.5) is not a
+		// regression: a service in the same slice (a scheduled task of before 1.62.5) is not a
 		// worker: it used to be ended with them at every start of the agent
 		const task = `atc-real-task-${process.pid}.service`;
 		await exec('systemd-run', [
@@ -69,7 +69,7 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 			await exec('systemctl', ['stop', task], { okCodes: [0, 5] }).catch(() => undefined);
 		}
 
-		// one that ran without systemd-run: in no slice, known by its mark (review)
+		// one that ran without systemd-run: in no slice, known by its mark
 		const mark = randomBytes(32).toString('hex');
 		markWorkers(mark);
 		enableWorkers('nice');
@@ -77,7 +77,7 @@ describe.skipIf(!ready)('workers of an agent that is gone', () => {
 		enableWorkers('plain');
 		const stray = spawn(outside.cmd, outside.args, { stdio: 'ignore', detached: true });
 		const strayGone = new Promise((done) => stray.once('close', done));
-		// the same mark in a service of its own: not the agent's, so not one of them (review)
+		// the same mark in a service of its own: not the agent's, so not one of them
 		const unit = `atc-real-test-mark-${process.pid}`;
 		await exec('systemd-run', [
 			...['--quiet', '--collect', `--unit=${unit}`, `--setenv=${WORKER_MARK}=${mark}`],

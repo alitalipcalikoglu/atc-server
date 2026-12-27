@@ -1,4 +1,4 @@
-// quality review 2026-12-26: a restic cancelled while the stale locks were cleared before it was
+// regression: a restic cancelled while the stale locks were cleared before it was
 // started all the same. Its listener came to a signal that had fired already, so nothing could stop
 // it any more: a clean-up nobody wanted ran to its end and held the repository
 import { mkdtempSync, rmSync } from 'node:fs';

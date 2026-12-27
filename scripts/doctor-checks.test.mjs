@@ -1,4 +1,4 @@
-// audit 2026-12-23: doctor said "healthy" with Caddy down, the disk full or the recovery failed
+// regression: doctor said "healthy" with Caddy down, the disk full or the recovery failed
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

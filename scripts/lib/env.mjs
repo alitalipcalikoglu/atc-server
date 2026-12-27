@@ -35,7 +35,7 @@ export function readEnv(name) {
 /**
  * SESSION_SECURE, whether the panel is reached over HTTPS, as every part of the product reads it:
  * the panel (src/lib/server/config.ts), its own server in front (server/index.mjs), the agent and
- * the setup. One reading: audit 2026-12-23 found three of the four taking only `true`, so a file
+ * the setup. One reading: three of the four took only `true` before, so a file
  * edited by hand to `1` gave Secure cookies and a terminal that accepted a plain http origin.
  * A value that means nothing is refused, by whoever starts with it.
  * @param {string | undefined} value

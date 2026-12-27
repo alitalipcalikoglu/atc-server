@@ -99,8 +99,7 @@ async function container(ref: string): Promise<Lock[]> {
 /**
  * A command run inside a container (a dump, a restore, a change of password): the container is held
  * shared, so commands run side by side, while a stop, a removal or a rename, which hold it alone,
- * are refused until they end. A restore was cut in the middle by a stop of its container (audit
- * 2026-12-23).
+ * are refused until they end. A restore was cut in the middle by a stop of its container.
  */
 async function containerShared(ref: string): Promise<Lock[]> {
 	let who: ContainerIdentity | null;

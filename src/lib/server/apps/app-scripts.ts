@@ -1,5 +1,6 @@
 // package.json scripts of an app's current release: listed on the Deploy tab and run on request as a
 // job (`npm run <name>` as the app user, in the release directory, with the app's environment).
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '#lib/shared/error-message.js';
 import { agent } from '#lib/server/agent/client.js';
 import { controlServing } from '#lib/server/apps/app-runtime.js';
@@ -59,7 +60,7 @@ export async function servePm2Requests(
 			}
 			await via.call('fs.delete', { paths: [file], recursive: false }).catch(() => undefined);
 		}
-		await new Promise((r) => setTimeout(r, pollMs));
+		await sleep(pollMs);
 	}
 }
 
@@ -104,7 +105,7 @@ export const appShell = (row: AppRow): { env: Record<string, string>; path: stri
 /**
  * What a scheduled task of the app runs with: the PATH its process and its scripts have (its own
  * Node first, the tools of the folder it runs in by their name), PORT, NODE_ENV and its variables.
- * Without it `node` and `npm` were whatever the system had, or nothing (audit 2026-12-23).
+ * Without it `node` and `npm` were whatever the system had, or nothing.
  */
 export const appTaskEnv = (row: AppRow, cwd: string): Record<string, string> => {
 	const shell = appShell(row);

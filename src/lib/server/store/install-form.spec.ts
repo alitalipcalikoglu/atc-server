@@ -55,7 +55,7 @@ beforeEach(() => {
 	state.installed = [];
 });
 
-// audit 2026-12-23: the form was read field by field; one nobody knows was passed over in silence
+// regression: the form was read field by field; one nobody knows was passed over in silence
 describe('the form of a store installation', () => {
 	it('takes the fixed fields and the questions of its template', async () => {
 		const out = await post({

@@ -1,5 +1,6 @@
 // The SSH server: its program and its restart, the same on every system but for the names in the
 // profile.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { cleanup } from '../cancel.ts';
 import { mkdir } from 'node:fs/promises';
@@ -67,7 +68,7 @@ export async function restartSsh(portChanged: boolean, listenOn?: number): Promi
 	await exec('systemctl', ['restart', unit], { timeoutMs: 30_000 });
 	// The settings say where SSH should listen, not where it does: with socket activation the
 	// socket holds the port, and one that did not follow leaves SSH on the old port while the
-	// answer names the new one (audit 2026-12-23). Asked of the system itself.
+	// answer names the new one. Asked of the system itself.
 	if (listenOn !== undefined && !(await listensOn(listenOn)))
 		throw new AgentError(
 			'exec_failed',
@@ -93,7 +94,7 @@ export async function listensOn(port: number): Promise<boolean> {
 		if (r === null) return true;
 		if (r.stdout.trim() !== '') return true;
 		if (Date.now() >= until) return false;
-		await new Promise((resolve) => setTimeout(resolve, LISTEN_WAIT.everyMs));
+		await sleep(LISTEN_WAIT.everyMs);
 	}
 }
 
@@ -113,7 +114,7 @@ export async function restartSshOrGoBack(
 		// under a signal of its own: a cancelled op must not leave the server without SSH
 		const back = await cleanup(async () => {
 			// settings that cannot be put back are no reason to leave SSH stopped: it is started all
-			// the same, and both failures are told (audit 2026-12-23: the second one hid the first,
+			// the same, and both failures are told (before: the second one hid the first,
 			// and SSH was not started at all)
 			const notRestored = await restore().then(
 				() => null,
@@ -152,7 +153,7 @@ export async function openSshPort(
 	let had: Set<string> | null = null;
 	/**
 	 * Takes away what this call added, and nothing that was there before it: when SSH does not
-	 * start on the new port and goes back, the port stayed open to everybody (audit 2026-12-23).
+	 * start on the new port and goes back, the port stayed open to everybody.
 	 */
 	const shut = async (): Promise<void> => {
 		if (had === null) return;

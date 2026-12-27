@@ -45,7 +45,7 @@ describe('scheduled task units', () => {
 	it('runs as the user in the background slice and records each run as root', () => {
 		const unit = serviceUnit(task);
 		expect(unit).toContain('User=app-shop');
-		// audit 2026-12-23: `-`: a record that cannot be written (a full disk) does not keep the
+		// regression: `-`: a record that cannot be written (a full disk) does not keep the
 		// task from running
 		expect(unit).toContain(
 			'ExecStartPre=-+/usr/local/lib/atc-server/task-record start nightly-report'
@@ -53,7 +53,7 @@ describe('scheduled task units', () => {
 		expect(unit).toContain(
 			'ExecStopPost=-+/usr/local/lib/atc-server/task-record stop nightly-report'
 		);
-		// audit 2026-12-23: a ceiling of its own, and the first to go when memory runs out
+		// regression: a ceiling of its own, and the first to go when memory runs out
 		expect(unit).toContain(`MemoryMax=${taskMemory()}`);
 		expect(unit).toContain('OOMScoreAdjust=900');
 		expect(taskMemory(1024 ** 3)).toBe(512 * 1024 ** 2);
@@ -150,7 +150,7 @@ describe('scheduled task units', () => {
 
 // regression: a line lost the variables set above it, the spacing inside its quotes and what cron
 // makes of a percent sign, so the moved task did something else
-// audit 2026-12-23: the panel could not tell a task that runs from one that does not, nor a run
+// regression: the panel could not tell a task that runs from one that does not, nor a run
 // the timer started from one that left no record
 describe('what systemd says of the task units', () => {
 	it('reads the tasks that run and when each timer last fired', () => {
@@ -237,7 +237,7 @@ describe('readRunLog', () => {
 	});
 });
 
-// audit 2026-12-23: a "disable" that answered 1 counted as "the timer was not there"; a task the
+// regression: a "disable" that answered 1 counted as "the timer was not there"; a task the
 // owner had switched off went on running at its times, and the panel showed it as off
 describe('the timers that are still on after they were switched off', () => {
 	it('are those that wait for their time or start with the server', () => {

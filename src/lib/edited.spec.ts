@@ -10,7 +10,7 @@ describe('Edited', () => {
 		expect(field.value).toBe('120');
 	});
 
-	// review: the refresh after one save landed once the user had picked the next value, put the
+	// regression: the refresh after one save landed once the user had picked the next value, put the
 	// saved one back and greyed the save button out
 	it('keeps a change while the refresh of an earlier save lands', () => {
 		let saved = '30';

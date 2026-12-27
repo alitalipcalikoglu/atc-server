@@ -1,8 +1,8 @@
 // A command that can be ended, with all it started: the group gets SIGTERM, SIGKILL after a grace,
 // and after another one it is let go, because a process stuck in the kernel on a dead disk takes
 // neither. Six runners had this each for itself and differed where nobody had meant it: one did not
-// hear a cancel that came before it listened, two said nothing of why they ended (quality review
-// 2026-12-26). What a runner reads and what it answers stays its own.
+// hear a cancel that came before it listened, two said nothing of why they ended.
+// What a runner reads and what it answers stays its own.
 import type { ChildProcess } from 'node:child_process';
 
 /** After SIGTERM a command has this long to end, then it is killed; then it is let go. */

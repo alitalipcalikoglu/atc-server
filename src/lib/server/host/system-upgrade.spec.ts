@@ -33,7 +33,7 @@ const closed = () => {
 };
 const done = { ok: true as const, upgraded: 2, rebootRequired: false };
 
-// audit 2026-12-23: the agent restarting under an upgrade (an update of the panel does that) ended
+// regression: the agent restarting under an upgrade (an update of the panel does that) ended
 // the upgrade, and so did the hour the panel waited for it
 describe('a package upgrade the panel reads along', () => {
 	it('has no time limit of the panel', async () => {

@@ -69,7 +69,7 @@ export const backupOps = {
 	},
 	'remotedisk.status': {
 		// `pending: false` leaves the files still waiting to be sent uncounted (reported as 0): that
-		// count searches the disk's whole cache, which the alert rules asked for every minute (review)
+		// count searches the disk's whole cache, which the alert rules asked for every minute
 		params: z
 			.object({ names: z.array(remoteDiskName).max(200), pending: z.boolean().default(true) })
 			.strict(),

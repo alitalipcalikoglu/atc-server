@@ -41,7 +41,7 @@ export async function sampleContainers(
 /**
  * The containers, or null while Docker is not installed or does not answer. The list itself says
  * whether Docker runs: its status was asked first, every minute, and that is the engine's `/info`,
- * for which dockerd starts its runtime and its init with `--version` each time (audit 2026-12-23).
+ * for which dockerd starts its runtime and its init with `--version` each time.
  */
 async function listed(): Promise<DockerContainer[] | null> {
 	return listContainers().catch(() => null);

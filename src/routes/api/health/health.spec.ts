@@ -36,7 +36,7 @@ describe('GET /api/health', () => {
 		expect((await ask({}, '::ffff:127.0.0.1')).body.failed).toEqual(['agent']);
 	});
 
-	// regression (audit 2026-12-23): a trusted proxy that named 127.0.0.1 as the visitor was taken
+	// regression: a trusted proxy that named 127.0.0.1 as the visitor was taken
 	// for the server itself and got the checks and the process figures
 	it('does neither for a request that came through the proxy, whatever address it names', async () => {
 		const r = await ask({ [ADDRESS_HEADER]: '127.0.0.1', [PROXY_HEADER]: token }, '127.0.0.1');

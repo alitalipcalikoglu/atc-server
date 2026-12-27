@@ -11,6 +11,7 @@ import { onDisk } from '#lib/server/db/durable.js';
 import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
+import type { OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { deleteSetting, getSetting, setSetting, type SettingValue } from '#lib/server/settings.js';
 
@@ -181,6 +182,121 @@ export async function removeLeftovers(a: Agent = agent, db: Db = getDb()): Promi
 	return still.length;
 }
 
+type Ctx = Required<Pick<Recovery, 'db'>> & Omit<Recovery, 'db'>;
+type Found = Awaited<ReturnType<typeof exists>>;
+type Copies = OpResult<'docker.containers'>['containers'];
+
+/**
+ * Takes the two copies a version change made of the database away; false when one is still there.
+ * Both use volumes of the database: while one of them runs, the old container does not start on the
+ * same files.
+ */
+async function copiesGone(a: Agent, e: SwapEntry, all: Copies, db: Db): Promise<boolean> {
+	const stuck: string[] = [];
+	for (const c of all)
+		if (
+			[UPGRADE_FROM, UPGRADE_TO].some((end) => c.name.startsWith(`${e.name}${end}`)) &&
+			!(await removeQuiet(a, c.name, true))
+		)
+			stuck.push(c.name);
+	if (!stuck.length) return true;
+	notify(
+		'docker.swap',
+		{
+			key: e.name,
+			severity: 'critical',
+			title: say('docker_swap_stuck', { name: e.name }),
+			body: say('docker_swap_stuck_body', { names: stuck.join(', ') }),
+			data: { name: e.name, stuck }
+		},
+		{ db }
+	);
+	return false;
+}
+
+/**
+ * The old container is gone too: its data is still in the old volume, and the database is made
+ * again on it. Until that works nothing of the new one goes; false: it did not.
+ */
+async function madeAgain(e: SwapEntry, u: Upgrade, { db, rebuild }: Ctx): Promise<boolean> {
+	const error = rebuild
+		? await rebuild(u).then(
+				() => null,
+				(err: unknown) => errMessage(err)
+			)
+		: 'no way to make it again';
+	if (error === null) return true;
+	log.warn({ err: error, name: e.name }, 'database container not made again');
+	notify(
+		'docker.swap',
+		{
+			key: e.name,
+			severity: 'critical',
+			title: say('docker_swap_lost', { name: e.name }),
+			body: say('docker_swap_lost_body', { volume: u.oldVolume, error }),
+			data: { name: e.name, volume: u.oldVolume }
+		},
+		{ db }
+	);
+	return false;
+}
+
+/** A version change that was cut: to the new version when it answers, else back. Whether it ended. */
+async function recoverUpgrade(
+	a: Agent,
+	e: SwapEntry,
+	u: Upgrade,
+	{ now, all }: { now: Found; all: Copies },
+	ctx: Ctx
+): Promise<boolean> {
+	const { db, finishUpgrade, answers } = ctx;
+	if (!(await copiesGone(a, e, all, db))) return false;
+	const onNew =
+		now?.state === 'running' &&
+		(now.mounts ?? []).some((x) => x.type === 'volume' && x.source === u.volume);
+	const aside = await exists(a, e.aside);
+	// running is not enough: the load may have stopped short of a database that answers; with
+	// the old one gone there is nothing else to go back to
+	if (onNew && (!aside || !answers || (await answers(e.name)))) {
+		await finishUpgrade?.(u);
+		if (aside && !(await removeQuiet(a, e.aside))) await leaveForLater(e.aside, db);
+		return true;
+	}
+	if (now && !(await removeQuiet(a, e.name, true))) return false;
+	if (aside) {
+		await putBack(a, { aside: e.aside, name: e.name, start: e.start });
+		if (onNew)
+			notify(
+				'docker.swap',
+				{
+					key: e.name,
+					severity: 'warning',
+					title: say('docker_swap_unhealthy', { name: e.name }),
+					body: say('docker_swap_unhealthy_body'),
+					data: { name: e.name }
+				},
+				{ db }
+			);
+	} else if (!(await madeAgain(e, u, ctx))) return false;
+	await a
+		.call('docker.volume.remove', { name: u.volume }, { timeoutMs: 60_000 })
+		.catch(() => undefined);
+	return true;
+}
+
+/** Any other replacement that was cut. Whether it ended. */
+async function recoverSwap(a: Agent, e: SwapEntry, now: Found, db: Db): Promise<boolean> {
+	if (!(await exists(a, e.aside))) return true;
+	// the new one runs: only the old one is left to go; otherwise the old one comes back
+	if (now?.state === 'running') {
+		if (!(await removeQuiet(a, e.aside, true))) await leaveForLater(e.aside, db);
+		return true;
+	}
+	if (now && !(await removeQuiet(a, e.name))) return false;
+	await putBack(a, { aside: e.aside, name: e.name, start: e.start });
+	return true;
+}
+
 /**
  * Panel start: each replacement written down and not ended is finished when its new container runs
  * (a version change: on the new volume and answering, and `finishUpgrade` saves the row), otherwise
@@ -189,7 +305,7 @@ export async function removeLeftovers(a: Agent = agent, db: Db = getDb()): Promi
  */
 export async function recoverSwaps(
 	a: Agent = agent,
-	{ db = getDb(), finishUpgrade, answers, rebuild }: Recovery = {}
+	{ db = getDb(), ...ways }: Recovery = {}
 ): Promise<number> {
 	await removeLeftovers(a, db);
 	const list = swaps(db);
@@ -199,100 +315,10 @@ export async function recoverSwaps(
 	const ordered = [...list.filter((e) => e.upgrade), ...list.filter((e) => !e.upgrade)];
 	for (const e of ordered) {
 		const now = await exists(a, e.name);
-		if (e.upgrade) {
-			// both copies use volumes of the database: while one of them still runs, the old container
-			// does not start on the same files
-			const stuck: string[] = [];
-			for (const c of all)
-				if (
-					(c.name.startsWith(`${e.name}${UPGRADE_FROM}`) ||
-						c.name.startsWith(`${e.name}${UPGRADE_TO}`)) &&
-					!(await removeQuiet(a, c.name, true))
-				)
-					stuck.push(c.name);
-			if (stuck.length) {
-				notify(
-					'docker.swap',
-					{
-						key: e.name,
-						severity: 'critical',
-						title: say('docker_swap_stuck', { name: e.name }),
-						body: say('docker_swap_stuck_body', { names: stuck.join(', ') }),
-						data: { name: e.name, stuck }
-					},
-					{ db }
-				);
-				continue;
-			}
-			const onNew =
-				now?.state === 'running' &&
-				(now.mounts ?? []).some((x) => x.type === 'volume' && x.source === e.upgrade!.volume);
-			const aside = await exists(a, e.aside);
-			// running is not enough: the load may have stopped short of a database that answers; with
-			// the old one gone there is nothing else to go back to
-			const moved = onNew && (!aside || !answers || (await answers(e.name)));
-			if (moved) {
-				await finishUpgrade?.(e.upgrade);
-				if (aside && !(await removeQuiet(a, e.aside))) await leaveForLater(e.aside, db);
-			} else {
-				if (aside) {
-					if (now && !(await removeQuiet(a, e.name, true))) continue;
-					await putBack(a, { aside: e.aside, name: e.name, start: e.start });
-					if (onNew)
-						notify(
-							'docker.swap',
-							{
-								key: e.name,
-								severity: 'warning',
-								title: say('docker_swap_unhealthy', { name: e.name }),
-								body: say('docker_swap_unhealthy_body'),
-								data: { name: e.name }
-							},
-							{ db }
-						);
-				} else {
-					// the old container is gone too: its data is still in the old volume, and the database
-					// is made again on it; until that works nothing of the new one goes and the entry stays
-					if (now && !(await removeQuiet(a, e.name, true))) continue;
-					const error = rebuild
-						? await rebuild(e.upgrade).then(
-								() => null,
-								(err: unknown) => errMessage(err)
-							)
-						: 'no way to make it again';
-					if (error !== null) {
-						log.warn({ err: error, name: e.name }, 'database container not made again');
-						notify(
-							'docker.swap',
-							{
-								key: e.name,
-								severity: 'critical',
-								title: say('docker_swap_lost', { name: e.name }),
-								body: say('docker_swap_lost_body', {
-									volume: e.upgrade.oldVolume,
-									error
-								}),
-								data: { name: e.name, volume: e.upgrade.oldVolume }
-							},
-							{ db }
-						);
-						continue;
-					}
-				}
-				await a
-					.call('docker.volume.remove', { name: e.upgrade.volume }, { timeoutMs: 60_000 })
-					.catch(() => undefined);
-			}
-		} else if (await exists(a, e.aside)) {
-			// the new one runs: only the old one is left to go; otherwise the old one comes back
-			if (now?.state === 'running') {
-				if (!(await removeQuiet(a, e.aside, true))) await leaveForLater(e.aside, db);
-			} else {
-				if (now && !(await removeQuiet(a, e.name))) continue;
-				await putBack(a, { aside: e.aside, name: e.name, start: e.start });
-			}
-		}
-		await endSwap(e.name, db);
+		const ended = e.upgrade
+			? await recoverUpgrade(a, e, e.upgrade, { now, all }, { db, ...ways })
+			: await recoverSwap(a, e, now, db);
+		if (ended) await endSwap(e.name, db);
 	}
 	return ordered.length;
 }

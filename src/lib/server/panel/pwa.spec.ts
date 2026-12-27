@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { manifest, offlinePage } from './pwa.js';
 import { pullAction, pullDistance } from '#lib/pull.js';
-import { isPublicPath } from '#lib/server/security/routes.js';
+import { isPublicPath } from '#lib/server/platform/routes.js';
 import { cspFor } from '#lib/server/security/csp.js';
 
 describe('pwa', () => {

@@ -47,8 +47,7 @@ export type DatabaseEngine = {
 	/**
 	 * Steps that rename the database and/or the user inside the running container, in order. Each can
 	 * be run again: a step whose work is done already does nothing. A run that failed half way left
-	 * the temporary role behind and the user renamed, and the second try stopped at both (audit
-	 * 2026-12-23).
+	 * the temporary role behind and the user renamed, and the second try stopped at both.
 	 */
 	rename(row: Names, next: Names, secrets: Secrets, tempPassword: string): DbStep[];
 	/** Sets the password of the app's user; none when the password is part of the container. */

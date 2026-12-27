@@ -1,4 +1,4 @@
-// audit 2026-12-23: no test loaded the editor's read and save; what a save sends to the agent, and
+// regression: no test loaded the editor's read and save; what a save sends to the agent, and
 // what it answers when the file changed meanwhile, was only seen through the browser's stand-in.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';

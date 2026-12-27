@@ -30,7 +30,7 @@ export async function diskLimitProblem(
 /**
  * Puts a changed limit on the app user. A limit removed needs nothing only when the server says
  * that quota is off or cannot be had; a state that could not be read fails the save, so that the
- * panel never shows "no limit" while the kernel goes on holding the old one (audit 2026-12-23).
+ * panel never shows "no limit" while the kernel goes on holding the old one.
  */
 export async function applyDiskLimit(
 	user: string,

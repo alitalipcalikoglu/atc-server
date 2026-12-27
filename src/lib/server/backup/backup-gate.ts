@@ -1,6 +1,6 @@
 // A backup and a restore out of one never run beside each other. A backup taken while a restore
 // loads a database or fills a volume read it empty or half full, called that a good part, and could
-// become the one kept for the day (audit 2026-12-26). Whichever comes second waits.
+// become the one kept for the day. Whichever comes second waits.
 import { keyedTurns } from '#lib/server/platform/turns.js';
 
 const turns = keyedTurns();

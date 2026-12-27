@@ -15,8 +15,8 @@ const emptyForm = z.object({}).strict();
 
 /**
  * With a provider the panel gets the wildcard certificates and those of VPN-only sites, without one
- * Caddy is asked for the latter: the config says who, and nothing loaded it until a site was saved
- * (audit 2026-12-26). The token is stored either way.
+ * Caddy is asked for the latter: the config says who, and nothing loaded it until a site was saved.
+ * The token is stored either way.
  */
 const whoGetsCerts = (): Promise<unknown> => applyCaddy().catch((err: unknown) => caddyLater(err));
 

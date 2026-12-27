@@ -1,4 +1,4 @@
-// audit 2026-12-23: a list's search was lost on reload, on the way back and in a shared link
+// regression: a list's search was lost on reload, on the way back and in a shared link
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://panel/docker?tab=images&q=nginx') } }));

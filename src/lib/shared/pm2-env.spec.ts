@@ -6,7 +6,7 @@ import { isPm2Name, withoutPm2Names } from './pm2-env.js';
 const PM2 = join(process.cwd(), 'node_modules/pm2/lib');
 
 describe('names pm2 reads itself', () => {
-	// regression (audit): `env: { uid: 0 }` in a repository's ecosystem file started its app as root
+	// regression: `env: { uid: 0 }` in a repository's ecosystem file started its app as root
 	it('does not let a variable choose the account or the program', () => {
 		const r = withoutPm2Names({
 			uid: '0',

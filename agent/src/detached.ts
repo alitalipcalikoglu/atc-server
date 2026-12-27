@@ -3,7 +3,7 @@
 // replaced meanwhile (an update of the panel does that); the next one finds the service by its name
 // and goes on reading. A package upgrade used to be a child of the agent, in the slice the next agent
 // clears: an update of the panel, a dropped connection or the panel's own time limit ended apt in
-// the middle of dpkg (audit 2026-12-23).
+// the middle of dpkg.
 import { open, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { exec } from './exec.ts';

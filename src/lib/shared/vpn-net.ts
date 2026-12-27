@@ -1,5 +1,5 @@
 // IPv4 and subnet arithmetic of the VPN, and its fixed numbers. Pure and without the schema
-// library: the pages use it too, and what they import is sent to the browser (audit 2026-12-23:
+// library: the pages use it too, and what they import is sent to the browser (before:
 // one address check brought the whole schema library into every page that shows a site).
 
 export const VPN_INTERFACE = 'wg0';
@@ -18,6 +18,15 @@ export const ipToInt = (ip: string): number =>
 export const intToIp = (n: number): string =>
 	[n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
 
+/** Whether an address is in the network `net`/`bits`. */
+export const inCidr = (ip: string, net: string, bits: number): boolean =>
+	Math.floor(ipToInt(ip) / 2 ** (32 - bits)) === Math.floor(ipToInt(net) / 2 ** (32 - bits));
+
+/**
+ * What a VPN may be given. Two lists look alike and answer other questions: `LOCAL_V4`
+ * (src/lib/sites.ts, what counts as this machine and its network) and the addresses the panel
+ * never asks (src/lib/server/platform/safe-fetch.ts).
+ */
 const PRIVATE = [
 	['10.0.0.0', 8],
 	['172.16.0.0', 12],
@@ -32,12 +41,8 @@ export function parseSubnet(cidr: string): { base: number; bits: number } | null
 	const bits = Number(m[2]);
 	if (bits < 16 || bits > 29) return null;
 	const base = ipToInt(m[1]);
-	const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-	if ((base & mask) >>> 0 !== base) return null;
-	const isPrivate = PRIVATE.some(([net, b]) => {
-		const pm = (0xffffffff << (32 - b)) >>> 0;
-		return (base & pm) >>> 0 === ipToInt(net) && bits >= b;
-	});
+	if (base % 2 ** (32 - bits) !== 0) return null;
+	const isPrivate = PRIVATE.some(([net, b]) => bits >= b && inCidr(intToIp(base), net, b));
 	return isPrivate ? { base, bits } : null;
 }
 
@@ -57,8 +62,7 @@ export function hostAddress(cidr: string, n: number): string {
 export function inSubnet(ip: string, cidr: string): boolean {
 	const s = parseSubnet(cidr);
 	if (!s || !isIpv4(ip)) return false;
-	const mask = (0xffffffff << (32 - s.bits)) >>> 0;
-	return (ipToInt(ip) & mask) >>> 0 === s.base;
+	return inCidr(ip, intToIp(s.base), s.bits);
 }
 
 /** The first free device address (the server keeps .1); null when the subnet is full. */

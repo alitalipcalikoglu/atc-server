@@ -18,9 +18,11 @@ import { applyDateTimePrefs, loadDateTimePrefs } from '#lib/server/platform/date
 import { CLOCKS, DATE_STYLES, validZone, zoneOptions } from '#lib/datetime.js';
 import { parseForm, type FieldErrors } from '#lib/server/platform/forms.js';
 import { setSetting } from '#lib/server/settings.js';
-import { getMaintenance, recordStatus } from '#lib/server/panel/maintenance.js';
-import { getNightly } from '#lib/server/panel/maintenance-settings.js';
-import { resticCacheBytes, restoresUsage } from '#lib/server/backup/backups.js';
+import { recordStatus } from '#lib/server/panel/records.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
+import { getNightly } from '#lib/server/platform/maintenance-settings.js';
+import { resticCacheBytes } from '#lib/server/backup/backup-connect.js';
+import { restoresUsage } from '#lib/server/backup/restore-folders.js';
 import { logUsage } from '#lib/server/panel/log-maintenance.js';
 import { loadDependencies } from '#lib/server/panel/deps.js';
 import {

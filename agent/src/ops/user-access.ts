@@ -54,7 +54,7 @@ defineOp('users.setSudo', async ({ name, sudo }) => {
 	for (const group of (await groupsOf(name)).filter((g) => ADMIN_GROUPS.includes(g)))
 		await exec('gpasswd', ['-d', name, group], { timeoutMs: 15_000, okCodes: [0, 3] });
 	invalidateIds();
-	// audit 2026-12-23: "removed" was said while the account kept the right another way
+	// before: "removed" was said while the account kept the right another way
 	const groups = (await groupsOf(name)).filter((g) => ADMIN_GROUPS.includes(g));
 	if (groups.length)
 		throw new AgentError(

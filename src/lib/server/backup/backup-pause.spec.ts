@@ -138,7 +138,7 @@ describe('stopping apps for a backup', () => {
 		expect(starts).toHaveLength(4);
 	});
 
-	// audit 2026-12-23: an app or container removed while it was on the list of what a backup
+	// regression: an app or container removed while it was on the list of what a backup
 	// stopped was tried every hour for ever; the alert stayed and every backup ended incomplete
 	it('lets go of what is no longer there, and closes the alert', async () => {
 		const db = testDb();
@@ -180,7 +180,7 @@ describe('stopping apps for a backup', () => {
 		await retryPausedNow({ db, agent: a });
 	});
 
-	// audit 2026-12-23: a database kept stopped was started for its dump; a panel that ended then
+	// regression: a database kept stopped was started for its dump; a panel that ended then
 	// never stopped it, and with the restart rule of its container it ran for good
 	it('stops at the start of the panel the databases the last run had started for a dump', async () => {
 		const db = testDb();
@@ -254,7 +254,7 @@ describe('stopping apps for a backup', () => {
 	});
 });
 
-// audit 2026-12-23: a database known only by its files is copied while it runs; the plan did not
+// regression: a database known only by its files is copied while it runs; the plan did not
 // say which ones, so nobody knew what to put on the stop list
 describe('databases copied as files while they run', () => {
 	it('are named on the plan until they are stopped for the copy', () => {

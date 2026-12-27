@@ -4,7 +4,7 @@
 // every maintained line gets rebuilt regularly. Cached per repository for an hour.
 import { fake } from '#lib/server/fake.js';
 import { keepNewest } from '#lib/server/platform/cache.js';
-import { jsonBody, safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch } from '#lib/server/platform/safe-fetch.js';
 
 const VERSION_TAG = /^\d+(\.\d+)?$/;
 const PAGES = 3;

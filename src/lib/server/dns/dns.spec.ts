@@ -16,8 +16,8 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 	...(await importActual<typeof import('../db/index.js')>()),
 	getDb: () => state.db
 }));
-vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
-	...(await importActual<typeof import('../notify/safe-fetch.js')>()),
+vi.mock('#lib/server/platform/safe-fetch.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/platform/safe-fetch.js')>()),
 	safeFetch: (
 		url: string,
 		init: { method?: string; headers?: Record<string, string>; body?: string }

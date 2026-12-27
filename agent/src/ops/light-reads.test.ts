@@ -1,4 +1,4 @@
-// audit 2026-12-23: the rules that look every few minutes asked for all a page shows: the whole
+// regression: the rules that look every few minutes asked for all a page shows: the whole
 // file system flushed for the disk limits, every unit file listed for the state of the services
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

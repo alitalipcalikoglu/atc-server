@@ -139,7 +139,7 @@ describe('a file that was looked at before it is read', () => {
 	});
 });
 
-// audit 2026-12-23: `chmod -R` checked an entry and changed it by name in two steps
+// regression: `chmod -R` checked an entry and changed it by name in two steps
 describe('the mode of a whole tree', () => {
 	it('reaches every file and folder of the tree and nothing outside it', async () => {
 		mkdirSync(at('app', 'data', 'deep', 'er'), { recursive: true });

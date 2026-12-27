@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,8 +27,6 @@ export function writeAdmin(admin: Admin): void {
 	mkdirSync(DATA_DIR, { recursive: true });
 	writeFileSync(ADMIN_FILE, JSON.stringify(admin));
 }
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function totpAt(secret: string, counter: number): string {
 	return new OTPAuth.TOTP({
@@ -233,8 +232,8 @@ export function tabListOverflow(page: Page) {
 }
 
 /**
- * What the layout rules ask of every view and that only a few pages were measured for (audit
- * 2026-12-23): cards at least 12 px apart, and on a touch screen targets at least 36 px tall,
+ * What the layout rules ask of every view and that only a few pages were measured for:
+ * cards at least 12 px apart, and on a touch screen targets at least 36 px tall,
  * text fields of 16 px (Safari zooms into smaller ones) and button labels and column titles on
  * one line. `within` narrows it to an open window.
  */

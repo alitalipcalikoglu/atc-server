@@ -130,7 +130,7 @@ export async function renewCertificate(
 			if (old.length > 0) d.emit(`The old certificate of ${domain} is set aside`);
 		} catch (e) {
 			// one of them did not move: those set aside before it come back, or the site is left
-			// without the certificate it had and nobody hears of it (audit 2026-12-23)
+			// without the certificate it had and nobody hears of it
 			throw await undoAll(
 				e,
 				moved.splice(0).map((issuer) => ({
@@ -200,7 +200,7 @@ export function certError(lines: string, domain: string): CertFailure | null {
 				identifiers?: unknown;
 			};
 			// The line must be about this name, not about one that contains it: an error of
-			// shop.example.com ended the renewal of example.com (audit 2026-12-23). Caddy names the
+			// shop.example.com ended the renewal of example.com. Caddy names the
 			// name in a field, or in brackets at the start of the error.
 			const named = [
 				...(typeof e.identifier === 'string' ? [e.identifier] : []),
@@ -295,7 +295,7 @@ defineOp('caddy.cert.remove', async ({ id }) => {
 /**
  * A renewal sets the certificate in use aside and waits for the new one. An agent that ended in
  * that wait (an update of the panel, a crash) left the old certificate in the folder it was set
- * aside in, and nobody put it back when the new one was refused (audit 2026-12-23). At the
+ * aside in, and nobody put it back when the new one was refused. At the
  * agent's start, when no renewal runs: a name without a certificate gets its old one back, a
  * copy of a name that has a new one goes. Answers the names it put back; Caddy is told to read
  * its config again when there are any.

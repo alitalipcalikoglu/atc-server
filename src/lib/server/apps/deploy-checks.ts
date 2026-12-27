@@ -1,4 +1,5 @@
 // Whether a release works once it is started: its processes stay up, its address answers.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList, statusAccepted } from '#lib/apps.js';
@@ -35,7 +36,7 @@ export async function healthCheck(
 		} catch {
 			status = null;
 		}
-		await new Promise((res) => setTimeout(res, 1000));
+		await sleep(1000);
 	}
 	return { ok: false, status, ms: Date.now() - started };
 }
@@ -97,7 +98,7 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 			.catch(() => true);
 	/** A process that died or restarted within the settle window fails the deploy with its error log. */
 	const verifyStarted = async (names: string[]): Promise<void> => {
-		await new Promise((r) => setTimeout(r, d.settleMs ?? 3000));
+		await sleep(d.settleMs ?? 3000);
 		for (const name of names) {
 			// no answer and no process are both failures: a deploy is not called good on no evidence
 			const procs = await retried(() =>

@@ -1,4 +1,5 @@
 // The stand-in: the new release beside the live one on a port of its own, so that a deploy has no gap.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { deleteProcess } from '#lib/server/apps/apps.js';
 import { releaseChecks } from '#lib/server/apps/deploy-checks.js';
 import type { DeployDeps, StepContext } from '#lib/server/apps/deploy-context.js';
@@ -69,7 +70,7 @@ export async function endStandby(
 	// a panel that starts anew must not send them back to it, whatever becomes of the process
 	unkeep(id, d.db);
 	emit('-- the visitors are on the port of the app');
-	await new Promise((r) => setTimeout(r, d.drainMs));
+	await sleep(d.drainMs);
 	return removeStandby(id, d, emit);
 }
 
@@ -137,5 +138,5 @@ export async function standIn(
 		return;
 	}
 	emit('-- the visitors are with the new release; the app is started anew on its own port');
-	await new Promise((r) => setTimeout(r, d.drainMs));
+	await sleep(d.drainMs);
 }

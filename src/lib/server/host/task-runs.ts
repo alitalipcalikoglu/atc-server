@@ -1,4 +1,5 @@
 // The runs of the scheduled tasks: started, stopped, collected from the system and told about.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { agent } from '#lib/server/agent/client.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -8,7 +9,7 @@ import { listTasks, type TaskRow } from '#lib/server/host/tasks.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { oneAtATime } from '#lib/server/platform/one-at-a-time.js';
 import { and, desc, eq, gte, inArray, lt, notInArray, or } from 'drizzle-orm';
 
@@ -125,7 +126,7 @@ const outputFailed = new Map<string, number>();
 /**
  * What a run wrote. An answer that did not come is thrown: the cursors stay, so the next look
  * reads the same run again, instead of storing it for good with no output and telling of a
- * failure with no reason (audit 2026-12-23). After the third look the run is recorded with the
+ * failure with no reason. After the third look the run is recorded with the
  * reason in the place of its output, so that one unreadable log does not hold up the others.
  */
 async function outputOf(inv: string): Promise<string> {
@@ -171,7 +172,7 @@ export async function waitForRun(
 		if (r?.startedAt && r.startedAt >= since) return r;
 		// E2E: a run that is going there never ends by itself
 		if (Date.now() + stepMs > end || (fake() && activeTasks.has(id))) return null;
-		await new Promise((res) => setTimeout(res, stepMs));
+		await sleep(stepMs);
 	}
 }
 
@@ -247,7 +248,7 @@ const reported = new Map<string, string>();
 /**
  * A timer started its task and no run of that time is in the history: the task did not start, or
  * its record could not be written (a full disk). Nothing told anyone that the nightly tasks were
- * being skipped (audit 2026-12-23). A run that is going, or one that was still going at that
+ * being skipped. A run that is going, or one that was still going at that
  * time, is no such case.
  */
 export function unrecorded(
@@ -280,7 +281,7 @@ export function unrecorded(
 	if (seen) return false;
 	reported.set(row.id, trigger);
 	// in the history as a run of its own, so that the page shows the gap and not only a notification
-	// somebody may have missed (audit 2026-12-23); found again by its time after a restart
+	// somebody may have missed; found again by its time after a restart
 	db.insert(taskRun)
 		.values({
 			taskId: row.id,

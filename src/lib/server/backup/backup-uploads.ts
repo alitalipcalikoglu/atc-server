@@ -1,7 +1,6 @@
 // A repository on a remote disk that rclone mounts is written to a cache on this server first; the
 // upload goes on after restic has ended. A backup is on the remote disk only when nothing waits
-// there any more: until then it is on this server alone, which is what it was made to survive
-// (audit 2026-12-23).
+// there any more: until then it is on this server alone, which is what it was made to survive.
 import { diskMount } from '#lib/remote-disks.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { remoteDisks } from '#lib/server/host/remote-disks.js';

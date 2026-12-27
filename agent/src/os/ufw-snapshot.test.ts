@@ -1,4 +1,4 @@
-// audit 2026-12-23: a firewall change that shut the administrator out stayed. The firewall as it was
+// regression: a firewall change that shut the administrator out stayed. The firewall as it was
 // before such a change is written down and put back (agent/src/undo.ts); here what ufw is told and
 // which of its files are written, with ufw's files in a folder of the test.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

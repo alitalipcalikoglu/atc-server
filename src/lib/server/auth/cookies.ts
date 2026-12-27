@@ -15,7 +15,7 @@ export function cookieOptions(maxAgeSeconds?: number) {
 /**
  * Every cookie of the panel is written and removed here. SvelteKit marks one that names no `secure`
  * as Secure, a removal too: a panel on plain http (SESSION_SECURE=false) then sends a line the
- * browser ignores, and the cookie stays (audit 2026-12-23: the pending sign-in outlived the sign-in
+ * browser ignores, and the cookie stays (before: the pending sign-in outlived the sign-in
  * and the sign-out). `scripts/dup-check.mjs` refuses `cookies.set` and `cookies.delete` anywhere else.
  */
 export function setCookie(

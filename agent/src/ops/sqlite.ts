@@ -101,7 +101,7 @@ export const ONE_GO_MAX_MS = 2000;
 /**
  * A copy in one go reads all pages under one read lock. With a write-ahead log the app goes on
  * writing meanwhile; with a rollback journal (`delete`, `truncate`, `persist`) no write can end
- * until the copy has, and the app that writes most is the one that gets here (audit 2026-12-23).
+ * until the copy has, and the app that writes most is the one that gets here.
  * How long that would be, by the speed the copy in steps had, when it is too long to do; null
  * when the copy in one go may be made.
  */
@@ -177,7 +177,7 @@ export async function copyDatabase(from: string, to: string, signal?: AbortSigna
 /**
  * The one kind of folder `sqlite.copies` may empty: the panel's own `…/backup/sqlite`, itself a
  * folder and nothing the server needs. The folder was removed with everything in it wherever the
- * request pointed, with none of the checks of `fs.delete` (audit 2026-12-23).
+ * request pointed, with none of the checks of `fs.delete`.
  */
 export async function assertCopiesTarget(target: string): Promise<void> {
 	const p = resolve(target);
@@ -291,7 +291,7 @@ defineOp('sqlite.putBack', async ({ from, to }) => {
 				const like = live ?? st;
 				await out.chown(like.uid, like.gid).catch((err: unknown) => {
 					// a database left to root is one its app cannot open: only a file system that has
-					// no owners at all is let through (audit 2026-12-23)
+					// no owners at all is let through
 					if (!noOwners(err)) throw err;
 				});
 				await out.chmod(like.mode & 0o777);

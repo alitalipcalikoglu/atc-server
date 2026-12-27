@@ -2,7 +2,7 @@
 // every request; before Caddy serves anything of the site it asks the panel whether it is right
 // (forward auth, see `passwordRoute` in caddy/config.ts).
 //
-// audit 2026-12-23: Caddy checked it itself: a hash of 19 MiB for every request with a password it
+// before: Caddy checked it itself: a hash of 19 MiB for every request with a password it
 // had not seen yet (46 MiB for a name the site does not have), as many at once as there were
 // requests. A few hundred guesses sent together took the memory of the server, and with Caddy went
 // every site and the way to the panel. Here one hash runs at a time, a few wait and the rest is
@@ -14,7 +14,7 @@ import { auditGuest, countGuest } from '#lib/server/platform/audit-guest.js';
 import { BUSY_RETRY_SECONDS, BusyError } from '#lib/server/platform/busy.js';
 import { config } from '#lib/server/config.js';
 import { HashLine } from '#lib/server/security/hash-line.js';
-import { networkOf } from '#lib/server/security/network.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import { sitePasswordByAddress } from '#lib/server/security/ratelimit.js';
 import {
 	readSiteRule,
@@ -196,7 +196,7 @@ export async function checkSitePassword(
 		sitePasswordByAddress.reset(key);
 		return { kind: 'ok' };
 	}
-	// requests that came together with the same wrong password are one wrong password (review: a
+	// requests that came together with the same wrong password are one wrong password (before: a
 	// page left open that asks in parallel locked its visitor out with a single old password)
 	if (check.counted.has(key)) return { kind: 'wrong' };
 	check.counted.add(key);

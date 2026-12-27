@@ -39,7 +39,7 @@ describe('caddy configuration helpers', () => {
 		expect(wantsCertificate(config, HOST)).toBe(true);
 		expect(wantsCertificate(null, HOST)).toBe(false);
 	});
-	// audit 2026-12-23: only `skip` was read; a name whose certificate the panel brings was waited for
+	// regression: only `skip` was read; a name whose certificate the panel brings was waited for
 	it('knows that Caddy makes no certificate for a name it was told to skip', () => {
 		const skipped = structuredClone(config) as typeof config & {
 			apps: { http: { servers: { atc: { automatic_https: { skip_certificates?: string[] } } } } };
@@ -63,7 +63,7 @@ describe('caddy configuration helpers', () => {
 			certError('{"level":"error","msg":"will retry","error":"[example.test] refused"}', HOST)
 		).toEqual({ error: '[example.test] refused', gaveUp: true });
 		expect(certError('', HOST)).toBeNull();
-		// audit 2026-12-23: a line about a name that contains this one counted as this one's, and
+		// regression: a line about a name that contains this one counted as this one's, and
 		// the renewal of example.test was given up over a wrong DNS record of shop.example.test
 		const others = [
 			'{"level":"error","msg":"will retry","error":"[shop.example.test] refused"}',
@@ -126,7 +126,7 @@ describe('renewCertificate', () => {
 		expect(loads).toEqual([false, true, false, true]);
 		expect(await readdir(dataDir)).toEqual(['certificates']);
 	});
-	// audit 2026-12-23: the renewal put back the config it had read at its start; a site the panel
+	// regression: the renewal put back the config it had read at its start; a site the panel
 	// saved in between was gone from the running config
 	it('puts back the config of that moment, never one read before another load', async () => {
 		await put('old');

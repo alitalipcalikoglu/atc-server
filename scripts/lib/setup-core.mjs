@@ -22,7 +22,7 @@ function opened(Database, file) {
 
 /**
  * The secrets a configuration without a key would lose: a setup that found no APP_KEY wrote a new
- * one, the panel started healthy, and nothing stored could be opened any more (audit 2026-12-23).
+ * one, the panel started healthy, and nothing stored could be opened any more.
  * @param {typeof import('better-sqlite3')} Database
  * @param {string} file
  * @returns {number}

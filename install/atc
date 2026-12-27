@@ -2,7 +2,7 @@
 # atc <command> [arguments]: the scripts of the installed release, run with the panel's own Node.
 # install.sh puts it at /usr/local/sbin/atc. A server has neither node nor npm on its PATH, so
 # `npm run doctor` and the like, as the documents once wrote them, did not run on the very server
-# they were written for (audit 2026-12-23).
+# they were written for.
 set -euo pipefail
 APP="${ATC_APP_DIR:-/opt/atc-server}"
 usage() {

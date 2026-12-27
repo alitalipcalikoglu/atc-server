@@ -47,7 +47,7 @@ describe('a stream cut into lines', () => {
 		expect(out).toEqual(['çay ☕ 🫖', 'şeker']);
 	});
 
-	// audit 2026-12-23: a program that never ended its line was kept whole, and looked through
+	// regression: a program that never ended its line was kept whole, and looked through
 	// again with every piece that came
 	it('never keeps more than a piece of a line that does not end', () => {
 		const out: string[] = [];

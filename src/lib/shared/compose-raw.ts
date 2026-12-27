@@ -2,7 +2,7 @@
 // resolved file no longer shows: which other files it takes in (`include`, `extends`), and from
 // where. Compose fetches a remote one over the network and reads any file as root; the values of an
 // `env_file` of an `include` are put in place of `${VARIABLES}` and leave no trace of where they
-// came from (audit 2026-12-23). Pure: no file is read here; the caller reads the files named and
+// came from. Pure: no file is read here; the caller reads the files named and
 // asks again for each of them.
 import { errMessage } from '#lib/shared/error-message.js';
 import { parseAllDocuments } from 'yaml';

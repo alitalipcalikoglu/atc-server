@@ -24,7 +24,7 @@ function setup(authorize) {
 	return { did, open, entry, watch, pass: (ms) => (t += ms) };
 }
 
-// review: a question that failed counted as a yes, for ever: a root shell stayed open
+// regression: a question that failed counted as a yes, for ever: a root shell stayed open
 test('a terminal nobody can vouch for is let go after a short while, its shell stays', async () => {
 	let answer = () => Promise.reject(new Error('timeout'));
 	const { did, open, entry, watch, pass } = setup(() => answer());
@@ -51,7 +51,7 @@ test('a terminal nobody can vouch for is let go after a short while, its shell s
 	assert.equal(open.size, 0);
 });
 
-// review: a check may take five seconds and a round began every three
+// regression: a check may take five seconds and a round began every three
 test('one question at a time for each terminal, and a hanging one does not keep it open', async () => {
 	const waiting = [];
 	const { did, entry, watch, pass } = setup(() => new Promise((r) => waiting.push(r)));
@@ -83,7 +83,7 @@ test('a shell taken over by a sign-in that holds stays; one left alone is forgot
 	assert.equal(open.size, 0);
 });
 
-// audit 2026-12-23: a shell whose page was left was asked about every 3 seconds for eleven minutes,
+// regression: a shell whose page was left was asked about every 3 seconds for eleven minutes,
 // and the timer ran for the whole life of the panel, terminals or not
 test('a left shell is asked about twice a minute, an open one at every round', async () => {
 	let asked = 0;

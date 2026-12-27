@@ -169,8 +169,7 @@ function fill(db: Db, targets: number, checks: number, now: number): number {
 
 /**
  * A year of a busy server in the tables that carry text: what people and the server did, most of
- * it older than what the nightly run keeps. The measurement tables alone said nothing of these
- * (audit 2026-12-23).
+ * it older than what the nightly run keeps. The measurement tables alone said nothing of these.
  */
 function fillRecords(db: Db, now: number): number {
 	const YEAR = 365 * DAY;

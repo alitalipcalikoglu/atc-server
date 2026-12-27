@@ -1,4 +1,4 @@
-// audit 2026-12-23: the setup writes panel.env anew on every run and nothing tried that path; the
+// regression: the setup writes panel.env anew on every run and nothing tried that path; the
 // documented `--domain … --ssl` installation ran in no test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

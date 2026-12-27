@@ -1,4 +1,4 @@
-// audit 2026-12-23: after a port change the answer named the port of the settings file, never
+// regression: after a port change the answer named the port of the settings file, never
 // asked whether SSH listened there; a way back whose first step failed left SSH stopped; the
 // firewall rule added for a port SSH never moved to stayed open
 import { beforeEach, describe, expect, it, vi } from 'vitest';

@@ -4,7 +4,8 @@ import { agent } from '#lib/server/agent/client.js';
 import { sampleApps } from '#lib/server/apps/app-usage.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { deployHooks } from '#lib/server/apps/deploy-jobs.js';
-import { backupHooks, scheduledRepos } from '#lib/server/backup/backups.js';
+import { backupHooks } from '#lib/server/backup/backup-selection.js';
+import { scheduledRepos } from '#lib/server/backup/backups.js';
 import { applyCaddy, caddyLater, lookForProxies } from '#lib/server/caddy/load.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
@@ -60,7 +61,7 @@ let started = false;
 /**
  * The disk limits of the apps against what their accounts use. Without the agent nothing is known:
  * open alerts stay as they are. They used to be closed as "the app has no limit any more" at every
- * restart of the agent and opened again a few minutes later (audit 2026-12-23).
+ * restart of the agent and opened again a few minutes later.
  */
 export async function appDisksTurn(
 	deps: {
@@ -227,7 +228,7 @@ function startTimedRules(): void {
 		LIGHT
 	);
 	// on its own, slower turn: it starts five to eight programs (ufw, sshd, fail2ban per jail), and
-	// ran every five minutes past its cache on a server where nothing had changed (review). What
+	// ran every five minutes past its cache on a server where nothing had changed. What
 	// the panel itself changes drops the cache at once; this finds what was changed by hand.
 	schedule('rules.security', '7,37 * * * *', async () => {
 		if (agentReady()) await refreshFindings();

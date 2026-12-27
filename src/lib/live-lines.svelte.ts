@@ -3,10 +3,10 @@
 //
 // - A page whose data is loaded again for something unrelated (a deploy elsewhere, a container
 //   that stopped) handed the viewer "new" lines: it replaced what the stream had brought and
-//   switched the live following off by itself (audit 2026-12-23). While live, loaded lines replace
+//   switched the live following off by itself. While live, loaded lines replace
 //   the list only for another record or filter (`key`), or when the log was cleared.
-// - Every line of a busy log copied the whole list and scrolled the pane again (audit
-//   2026-12-23). Lines that come within one frame are added together, and the limit is here.
+// - Every line of a busy log copied the whole list and scrolled the pane again.
+//   Lines that come within one frame are added together, and the limit is here.
 
 /** Whether lines loaded with the page take the place of what is shown. */
 export function replaces(s: {

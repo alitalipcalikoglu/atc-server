@@ -76,15 +76,15 @@ export const removeKey = (user: string, fingerprint: string, d: Deps = {}) =>
 
 // ---- users -------------------------------------------------------------------------------------
 /** Human shell users (uid 0 or ≥ 1000 with a login shell) with sudo membership and key count. */
+type Account = OpResult<'users.list'>['users'][number];
+/** root and the accounts of people; those of programs have other numbers. */
+const ofPerson = (u: Account): boolean => u.uid === 0 || (u.uid >= 1000 && u.uid < 60_000);
+const hasShell = (u: Account): boolean => !/(?:nologin|\/false)$/.test(u.shell);
+
 export async function listShellUsers(d: Deps = {}): Promise<ShellUser[]> {
 	const a = agentOf(d);
 	const { users } = await a.call('users.list', {});
-	const human = users.filter(
-		(u) =>
-			(u.uid === 0 || (u.uid >= 1000 && u.uid < 60000)) &&
-			!u.shell.endsWith('nologin') &&
-			!u.shell.endsWith('/false')
-	);
+	const human = users.filter((u) => ofPerson(u) && hasShell(u));
 	// groups and keys of every user at once (two agent calls per user, none waiting on another)
 	return Promise.all(
 		human.map(async (u) => {
@@ -145,14 +145,7 @@ export async function userHomes(d: Deps = {}): Promise<Record<string, string>> {
 export async function listLoginUsers(d: Deps = {}): Promise<string[]> {
 	const { users } = await agentOf(d).call('users.list', {});
 	return users
-		.filter(
-			(u) =>
-				u.uid === 0 ||
-				(u.uid >= 1000 &&
-					u.uid < 60000 &&
-					!u.shell.endsWith('nologin') &&
-					!u.shell.endsWith('/false'))
-		)
+		.filter((u) => u.uid === 0 || (ofPerson(u) && hasShell(u)))
 		.sort((x, y) => x.uid - y.uid)
 		.map((u) => u.name);
 }
@@ -202,15 +195,15 @@ export function securityFindings(
 	plainHttp = false
 ): SecurityFinding[] {
 	const out: SecurityFinding[] = [];
-	// first: everything else on the page is managed through it (audit 2026-12-23: nothing said so)
+	// first: everything else on the page is managed through it (before: nothing said so)
 	if (plainHttp) out.push('panel_plain_http');
 	if (!fw.installed) out.push('firewall_missing');
 	else if (!fw.active) out.push('firewall_off');
-	// not known is not "none" (audit 2026-12-23: it counted as none, and the page said all was well)
+	// not known is not "none" (before: it counted as none, and the page said all was well)
 	else if (dockerOpen === null) out.push('docker_unread');
 	else if (dockerOpen.length) out.push('docker_ports_open');
 	if (vpn.unguarded.length) out.push('vpn_ports_unguarded');
-	// not known is not "closed" (review 2026-12-25)
+	// not known is not "closed"
 	if (!vpn.known) out.push('vpn_ports_unread');
 	if (ssh.passwordAuthentication) out.push('ssh_password_on');
 	if (ssh.permitRootLogin === 'yes') out.push('ssh_root_password');

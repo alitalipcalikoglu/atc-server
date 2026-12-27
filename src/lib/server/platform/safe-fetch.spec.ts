@@ -9,7 +9,7 @@ vi.mock('#lib/server/platform/names.js', async (actual) => ({
 	resolveName: names.resolveName
 }));
 
-import { checkTarget, safeFetch, UnsafeTargetError } from './safe-fetch.js';
+import { checkTarget, safeFetch, UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
 
 const LOCAL = { allowHttp: true, allowPrivate: true };
 

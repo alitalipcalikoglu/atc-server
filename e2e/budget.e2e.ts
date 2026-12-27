@@ -70,7 +70,7 @@ async function fetches(
 const loadsCharts = (page: import('@playwright/test').Page, path: string) =>
 	fetches(page, path, 'script', 'LayerChart');
 
-// regression (user report): every page that could show a chart loaded the chart library (about
+// regression: every page that could show a chart loaded the chart library (about
 // 75 KB compressed) with its first paint, even on tabs without a chart
 test('the chart library loads only with a chart', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');
@@ -79,7 +79,7 @@ test('the chart library loads only with a chart', async ({ page }, t) => {
 	expect(await loadsCharts(page, '/server')).toBe(true);
 });
 
-// audit 2026-12-23: the agent's op table (and the schema library with it) came with the app,
+// regression: the agent's op table (and the schema library with it) came with the app,
 // backups and server pages, about 50 KB compressed that no page uses
 test('the agent’s op table stays on the server', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');
@@ -87,14 +87,14 @@ test('the agent’s op table stays on the server', async ({ page }, t) => {
 		expect(await fetches(page, path, 'script', 'docker.container.create'), path).toBe(false);
 });
 
-// regression (user report): the terminal's stylesheet came with every page that can open one
+// regression: the terminal's stylesheet came with every page that can open one
 test('the terminal stylesheet loads only with a terminal', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');
 	expect(await fetches(page, '/?open=files', 'stylesheet', '.xterm-helpers')).toBe(false);
 	expect(await fetches(page, '/?open=terminal', 'stylesheet', '.xterm-helpers')).toBe(true);
 });
 
-// regression (CI 2026-12-21): the text font arrived after the first paint and moved table rows
+// regression: the text font arrived after the first paint and moved table rows
 test('the page brings its text font with it', async ({ page }, t) => {
 	test.skip(t.project.name !== 'desktop', 'measured once');
 	const html = await (await page.request.get('/settings?tab=audit')).text();

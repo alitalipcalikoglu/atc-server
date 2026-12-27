@@ -122,7 +122,7 @@ export async function writeChecked(
 				await between?.(join(dirname(path), tmp));
 				if (existing) await file.chown(Number(existing.uid), Number(existing.gid));
 				// on the disk before it gets the name: a power cut must not leave the name on an
-				// empty file (audit 2026-12-23)
+				// empty file
 				await file.sync();
 				ours = await file.stat({ bigint: true });
 			} finally {

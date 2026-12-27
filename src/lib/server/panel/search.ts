@@ -22,7 +22,7 @@ const containerNames = new Cached('search.containers', ['docker'], 5000, () => l
 /**
  * The rows that hold every word of `query` in one of `columns`, as searchItems matches them, read by
  * SQLite with the search's own folding (`atc_fold`, foldText): "izleme" finds "İzleme" there too,
- * and the row limit counts rows that match. Review: other letters
+ * and the row limit counts rows that match. Before: other letters
  * than ASCII read the first rows of the alphabet, and a match after them was never found.
  */
 function mayMatch(query: string, columns: readonly AnySQLiteColumn[]): SQL | undefined {

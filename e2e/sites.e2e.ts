@@ -492,7 +492,7 @@ ownTest(
 		await expect(page.getByRole('button', { name: 'Yeni site…' })).toHaveCount(0);
 		await expectNoOverflow(page);
 
-		// regression (audit 2026-12-23): without a domain the panel had plain http and nothing else.
+		// regression: without a domain the panel had plain http and nothing else.
 		// HTTPS is offered there too, and the page says what the browser will make of it
 		const confirm = page.getByRole('alertdialog');
 		const tls = page.getByRole('switch', { name: 'Otomatik HTTPS' });
@@ -531,7 +531,7 @@ ownTest(
 	}
 );
 
-// regression (audit 2026-12-23): a panel without a domain could not leave plain http, where its
+// regression: a panel without a domain could not leave plain http, where its
 // session cookie reaches every port of the address
 // on one screen only: the stand-in panel never restarts, so the second move would change nothing
 // (the page itself is looked at on the phone by the test above)
@@ -1121,7 +1121,7 @@ ownTest(
 			await dialog.getByRole('button', { name: 'Kaydet' }).click();
 			await expect(dialog).toBeHidden();
 		};
-		// regression (audit 2026-12-23): Cloudflare was believed on every server from the start,
+		// regression: Cloudflare was believed on every server from the start,
 		// behind Cloudflare or not
 		await expect(cloudflare).toContainText("Cloudflare'e güvenilmiyor");
 		await expect(cloudflare).toContainText(
@@ -1200,7 +1200,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-23: no place to give the certificate authorities an address, and request headers
+// regression: no place to give the certificate authorities an address, and request headers
 // with `_` or `.` in their names never reached an app
 ownTest(
 	'the front proxy tab keeps the certificate e-mail and the header names the apps expect',
@@ -1259,7 +1259,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-23: Caddy hashed every password a visitor of a site sent, itself and without a
+// regression: Caddy hashed every password a visitor of a site sent, itself and without a
 // limit. It asks the panel now; nobody else gets an answer there, and the answer carries nothing of
 // the panel to the visitor of the site.
 test('the password of a site is checked for Caddy alone, and locks after its tries', async ({

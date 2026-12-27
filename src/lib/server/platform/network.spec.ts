@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { networkOf, sameNetwork } from './network.js';
+import { networkOf, sameNetwork } from '#lib/server/platform/network.js';
 
 describe('networkOf', () => {
 	it('is the address itself for IPv4, however it is written', () => {
@@ -7,7 +7,7 @@ describe('networkOf', () => {
 		expect(networkOf(' ::ffff:203.0.113.7 ')).toBe('203.0.113.7');
 		expect(networkOf('::FFFF:203.0.113.7')).toBe('203.0.113.7');
 	});
-	// review 2026-12-24: limits counted by the full address, of which one device has 2^64
+	// regression: limits counted by the full address, of which one device has 2^64
 	it('is the /64 for IPv6, whichever way the address is written', () => {
 		const net = '2001:db8:1:2::/64';
 		for (const ip of [

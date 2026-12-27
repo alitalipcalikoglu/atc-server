@@ -1,4 +1,4 @@
-// audit 2026-12-23: when pm2 did not answer the API reported every app as having no process, with
+// regression: when pm2 did not answer the API reported every app as having no process, with
 // nothing in the answer that told the two apart
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

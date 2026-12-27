@@ -95,8 +95,8 @@ describe('users', () => {
 
 	it('ends the processes of an account before deleting it, the home only when asked', async () => {
 		await callOp('users.delete', { name: 'ali', removeHome: false });
-		// audit 2026-12-23: the disk limit stayed with the number and went to the next account
-		// audit 2026-12-23: locked first, so that nothing new starts under the name meanwhile
+		// regression: the disk limit stayed with the number and went to the next account
+		// regression: locked first, so that nothing new starts under the name meanwhile
 		expect(host.calls).toEqual([
 			['usermod', '--lock', '--expiredate', '1', '--', 'ali'],
 			['pkill', '-KILL', '-u', 'ali'],
@@ -104,7 +104,7 @@ describe('users', () => {
 			['userdel', '--', 'ali']
 		]);
 		host.calls = [];
-		// audit 2026-12-23: the folder never goes with `userdel --remove`, which had a time limit
+		// regression: the folder never goes with `userdel --remove`, which had a time limit
 		await callOp('users.delete', { name: 'ali', removeHome: true });
 		expect(host.calls[3]).toEqual(['userdel', '--', 'ali']);
 		expect(host.calls.some((c) => c.includes('--remove'))).toBe(false);

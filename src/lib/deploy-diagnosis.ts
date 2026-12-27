@@ -94,7 +94,7 @@ const IN_THE_CODE =
  * Whether a build that failed with this output would fail the same way at the next try: an error
  * in the code or a cause the rules above know (a missing variable or module, the lock file, no
  * memory, no room). A build is tried again for hosts that did not answer; a type error ran the
- * whole build three times and showed up three times later (audit 2026-12-23). Output that names
+ * whole build three times and showed up three times later. Output that names
  * a network trouble is tried again whatever else it says, and so is output that says nothing known.
  */
 export function failsAgain(output: string): boolean {

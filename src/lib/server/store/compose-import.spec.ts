@@ -115,7 +115,7 @@ volumes:
 		expect(v.services).toEqual(['web', 'db']);
 	});
 
-	// quality review 2026-12-26: items in the column of their key are the most common style, and
+	// regression: items in the column of their key are the most common style, and
 	// every list written so looked empty: no web port was found and it stayed published on the host
 	it('reads and edits lists whose items stand in the column of their key', () => {
 		const v = ok(`services:

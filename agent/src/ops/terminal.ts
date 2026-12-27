@@ -82,7 +82,7 @@ function destroy(s: Session) {
 }
 /**
  * The shell of a container's terminal is no child of the agent: the hang-up ends the docker
- * client, and the shell went on inside the container, with what ran in it (audit 2026-12-23).
+ * client, and the shell went on inside the container, with what ran in it.
  * It is found by its mark and ended from the host.
  */
 function endInside(s: Session): void {
@@ -132,7 +132,7 @@ export function shellCommand(
 
 /**
  * The program started as another account. node-pty only sets the uid and the gid: the shell kept
- * root's other groups (review: `groups=1000(app),0(root)`) and had none of its own. setpriv takes
+ * root's other groups (before: `groups=1000(app),0(root)`) and had none of its own. setpriv takes
  * the account's groups from the group file, as a login would.
  */
 export function asAccount(
@@ -251,7 +251,7 @@ defineOp('terminal.attach', ({ id }, ctx: OpContext) => {
 		// A second tab on the same shell: the call of the first ends as "continued elsewhere" and
 		// this one takes the shell over. The first used to end later (its tab was closed, its
 		// connection dropped) and emptied the fields that by then belonged to this call: the output
-		// stopped here, the shell counted as left and was closed ten minutes later (audit 2026-12-23).
+		// stopped here, the shell counted as left and was closed ten minutes later.
 		s.moveOn?.();
 		/** This call still holds the shell. */
 		let mine = true;

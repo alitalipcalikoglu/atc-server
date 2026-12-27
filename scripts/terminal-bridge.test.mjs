@@ -58,7 +58,7 @@ const start = (ws, agent, limits) =>
 		...(limits ? { limits } : {})
 	});
 
-// regression (49aj): two "open" messages on one connection started two shells
+// regression: two "open" messages on one connection started two shells
 test('a second open on the same connection while the first is under way opens no second shell', async () => {
 	let opened;
 	const agent = fakeAgent((op) => {
@@ -81,7 +81,7 @@ test('a second open on the same connection while the first is under way opens no
 	assert.deepEqual(agent.calls.find((c) => c.op === 'terminal.attach').opts, { timeoutMs: 0 });
 });
 
-// audit 2026-12-23: a shell continued from a second tab ended the first one's call with nothing said
+// regression: a shell continued from a second tab ended the first one's call with nothing said
 test('a shell continued elsewhere is told to the browser, which is not told that the shell ended', async () => {
 	let moveOn;
 	const agent = fakeAgent((op) => {
@@ -114,7 +114,7 @@ test('a shell continued elsewhere is told to the browser, which is not told that
 	assert.equal(entry.leftAt, 0);
 });
 
-// regression (49ah): output for a browser that took nothing piled up without limit
+// regression: output for a browser that took nothing piled up without limit
 test('a lagging browser pauses the agent output, resumes it once caught up, and a stalled one is dropped', async () => {
 	let emit;
 	const agent = fakeAgent((op, _p, onEvent) => {
@@ -196,7 +196,7 @@ async function fakeSocket(answer) {
 	};
 }
 
-// regression (49ai): a call the agent never answered waited for ever
+// regression: a call the agent never answered waited for ever
 test('a call without an answer fails after its timeout and is cancelled on the agent', async () => {
 	const s = await fakeSocket(() => undefined);
 	const agent = connectAgent(s.path);
@@ -210,7 +210,7 @@ test('a call without an answer fails after its timeout and is cancelled on the a
 	s.close();
 });
 
-// regression (49ai): a line without an end grew the client's buffer without limit
+// regression: a line without an end grew the client's buffer without limit
 test('a frame past the limit drops the connection and fails what waits', async () => {
 	const s = await fakeSocket((_line, sock) => sock.write('x'.repeat(MAX_FRAME_BYTES + 10)));
 	const agent = connectAgent(s.path);
@@ -220,7 +220,7 @@ test('a frame past the limit drops the connection and fails what waits', async (
 	s.close();
 });
 
-// regression (audit 2026-12-23): the reason was cut to 120 characters, the limit is 123 bytes; a
+// regression: the reason was cut to 120 characters, the limit is 123 bytes; a
 // long message with letters outside ASCII was more than that and the close itself threw
 test('the reason of a close fits in its bytes whatever the letters, and no character is cut in two', () => {
 	assert.equal(closeReason('short'), 'short');

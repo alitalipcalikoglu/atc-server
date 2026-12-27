@@ -1,7 +1,7 @@
 // Wrong codes of one account at sign-in over a day. Five every five minutes for ever is some 1400
 // guesses a day at a six-digit code for somebody who has the password; this stops at twenty and
 // waits twelve hours. A right code clears it. Kept in the database: in memory every restart and
-// every update of the panel gave twenty new guesses (review).
+// every update of the panel gave twenty new guesses.
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';

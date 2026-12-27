@@ -6,6 +6,7 @@ build-agent/
 src/lib/paraglide/
 project.inlang/cache/
 test-results/
+tour-report/
 playwright-report/
 *.db
 *.db-*

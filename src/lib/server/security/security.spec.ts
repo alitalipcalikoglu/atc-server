@@ -32,7 +32,7 @@ describe('security adapter', () => {
 		vi.useRealTimers();
 	});
 
-	// audit 2026-12-23: a change that shut the administrator out stayed for good. The stand-in puts
+	// regression: a change that shut the administrator out stayed for good. The stand-in puts
 	// the same changes on trial as the agent, so the pages and their tests see what a server shows.
 	it('puts firewall changes that can shut somebody out on trial, like the agent', async () => {
 		const findings = async () =>
@@ -173,25 +173,25 @@ describe('security adapter', () => {
 		]);
 		const on = { ...(await firewallStatus()), active: true };
 		expect(securityFindings(on, await sshConfig(), st, [{}])).toContain('docker_ports_open');
-		// audit 2026-12-23: a list Docker did not give counted as an empty one
+		// regression: a list Docker did not give counted as an empty one
 		expect(securityFindings(on, await sshConfig(), st, null)).toContain('docker_unread');
 		expect(securityFindings(on, await sshConfig(), st, [])).not.toContain('docker_unread');
 		const closed = { unguarded: [], known: true };
-		// review 2026-12-25: guards nobody could read were no finding
+		// regression: guards nobody could read were no finding
 		expect(securityFindings(on, await sshConfig(), st, [], { ...closed, known: false })).toContain(
 			'vpn_ports_unread'
 		);
 		expect(securityFindings(on, await sshConfig(), st, [], closed)).not.toContain(
 			'vpn_ports_unread'
 		);
-		// audit 2026-12-23: a guard the agent could not set was a line in its log and nothing else
+		// regression: a guard the agent could not set was a line in its log and nothing else
 		expect(
 			securityFindings(on, await sshConfig(), st, [], { unguarded: ['5432/tcp'], known: true })
 		).toContain('vpn_ports_unguarded');
 		expect(securityFindings(on, await sshConfig(), st, [], closed)).not.toContain(
 			'vpn_ports_unguarded'
 		);
-		// audit 2026-12-23: a panel opened over plain http was nowhere among the warnings
+		// regression: a panel opened over plain http was nowhere among the warnings
 		expect(securityFindings(on, await sshConfig(), st, [], closed, true)[0]).toBe(
 			'panel_plain_http'
 		);
@@ -201,7 +201,7 @@ describe('security adapter', () => {
 	});
 });
 
-// quality review 2026-12-26: an account whose password could not be set stayed, without one, and
+// regression: an account whose password could not be set stayed, without one, and
 // the second try was told that the name is taken
 it('a new account that cannot be finished is taken back', async () => {
 	const calls: string[] = [];
@@ -221,7 +221,7 @@ it('a new account that cannot be finished is taken back', async () => {
 	).rejects.toThrow('no');
 	expect(calls).toEqual(['users.create', 'users.setPassword', 'users.delete']);
 	calls.length = 0;
-	// security review 2026-12-27: a home folder that was there before stays
+	// regression: a home folder that was there before stays
 	for (const homeMade of [false, undefined])
 		await expect(
 			createShellUser(user, { agent: refuses('users.setSudo', homeMade) })

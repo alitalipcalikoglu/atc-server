@@ -35,7 +35,7 @@ export const archiveName = z
 /**
  * Where an uploaded archive waits for its deploy: a folder only root enters.
  *
- * audit 2026-12-23: it waited in `uploads` of the app's own folder, which the app's account writes
+ * before: it waited in `uploads` of the app's own folder, which the app's account writes
  * to. Between the upload and the moment root opened it, that account could put a link to an archive
  * only root reads in its place (or make the whole folder one), and was handed the content as its
  * next release.
@@ -179,7 +179,7 @@ export async function uploadAndDeploy(
 ): Promise<Job> {
 	const a = deps.agent ?? agent;
 	// Before the first byte is read: an archive of gigabytes was received whole and only then told
-	// that a deploy runs or that its target is gone (audit 2026-12-23).
+	// that a deploy runs or that its target is gone.
 	(deps.ready ?? deployable)(target, id);
 	const path = archivePath(target, id, archiveName.parse(meta.name));
 	const dir = uploadsDir(target, id);
@@ -214,7 +214,7 @@ export function deployable(target: DeployTarget, id: string): void {
 /**
  * Panel start and every night: archives no deploy will take any more. One whose job was cancelled
  * while it waited in the line, or whose panel ended before the job began, was removed only when the
- * next archive for the same target came (audit 2026-12-23). Returns how many files went.
+ * next archive for the same target came. Returns how many files went.
  */
 export async function sweepDeployUploads(a: AgentLike = agent): Promise<number> {
 	const top = await a.call('fs.list', { path: DEPLOY_UPLOADS, hidden: true }).catch(() => null);

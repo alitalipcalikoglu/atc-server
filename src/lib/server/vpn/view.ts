@@ -18,7 +18,7 @@ import {
 } from '#lib/vpn.js';
 import { agent } from '#lib/server/agent/client.js';
 import { endpointProblem } from './endpoint.js';
-import { lookupPublicIp } from '#lib/server/panel/server-identity.js';
+import { lookupPublicIp } from '#lib/server/host/server-identity.js';
 import { recordPeers } from './traffic.js';
 import { getRule, getVpn, listDevices, listRules, ruleDevices, serverAddress } from './store.js';
 

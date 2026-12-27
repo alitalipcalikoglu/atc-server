@@ -20,7 +20,7 @@ const start = (script: string, id: string) =>
 const gone = (child: ReturnType<typeof spawn>) =>
 	new Promise<void>((done) => child.once('exit', () => done()));
 
-// audit 2026-12-23: a command inside a container went on after the docker client that had started
+// regression: a command inside a container went on after the docker client that had started
 // it was ended; nothing but its own environment tells which process it is
 describe('processes that carry a mark', () => {
 	it('are found by it and by nothing else', async () => {

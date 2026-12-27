@@ -26,7 +26,7 @@ const PANEL = [
 	'etc/systemd/system/atc-agent.service',
 	'etc/systemd/system/ssh.service.d/atc-memory.conf',
 	'etc/systemd/system/system.slice.d/atc-memory.conf',
-	// the command of the panel's scripts (audit 2026-12-23)
+	// the command of the panel's scripts
 	'usr/local/sbin/atc'
 ];
 const HOSTING = [
@@ -123,7 +123,7 @@ test('without a terminal to ask on and without --yes nothing changes', () => {
 	assert.equal(run(['--everything', '--yes']).status, 1);
 });
 
-// audit 2026-12-23: the rules that close a VPN-only port on the path of Docker do not outlive a
+// regression: the rules that close a VPN-only port on the path of Docker do not outlive a
 // restart of the server, and the agent that set them again went with the panel: after the first
 // restart such a port of a container was open to everyone, and nothing said so
 test('the ports open to VPN devices only stay closed without the panel', () => {
@@ -160,7 +160,7 @@ test('the ports open to VPN devices only stay closed without the panel', () => {
 	}
 });
 
-// audit 2026-12-23 (changes to SSH and the firewall go back unless they are kept): the timer that
+// regression: the timer that
 // puts the earlier settings back needs no agent, so it would have changed them minutes after the
 // panel was taken off, with nobody there to be told
 test('a change that waits to be kept stays, and nothing puts the earlier settings back later', () => {
@@ -183,7 +183,7 @@ test('a change that waits to be kept stays, and nothing puts the earlier setting
 	assert.doesNotMatch(run(['--yes']).out, /deneme süresi/);
 });
 
-// audit 2026-12-23 (the password of a site is checked by the panel, which Caddy asks): with the
+// regression: with the
 // panel gone and the sites staying, a site with a password would have answered nobody
 test('the sites with a password are checked by Caddy itself once the panel is gone', () => {
 	const key = siteRuleKey(Buffer.alloc(32, 9).toString('base64'));

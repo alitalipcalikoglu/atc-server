@@ -97,7 +97,7 @@ export function parseSize(text: string): number {
 	return Math.round(Number(m[1]) * unit);
 }
 
-/** Bytes of the journal; null when journalctl did not say: unknown is not "0 B" (audit 2026-12-23). */
+/** Bytes of the journal; null when journalctl did not say: unknown is not "0 B". */
 async function journalUsage(): Promise<number | null> {
 	const r = await exec('journalctl', ['--disk-usage'], {
 		env: SYSTEMCTL_ENV,
@@ -197,7 +197,7 @@ async function copyEnd(from: string, to: string, bytes: number, size: number): P
  * Rotation of one file by copy and truncate (the writer keeps its handle): f -> f.1 -> f.2 … up
  * to `keep` copies. The copy holds at most the last `maxBytes`, so the copies together are bounded
  * too, and a disk without room for the copy still gets the file emptied: that is the moment the
- * limit exists for (audit 2026-12-23: the whole file was copied first, and a full disk kept it).
+ * limit exists for (before: the whole file was copied first, and a full disk kept it).
  */
 export async function rotate(
 	path: string,
@@ -267,7 +267,6 @@ defineOp('logs.clear', async ({ target, id }) => {
 	if (target === 'journal') {
 		const before = await journalUsage();
 		// only 0, with what journalctl said: a clean-up that failed answered "cleared, 0 B freed"
-		// (audit 2026-12-23)
 		await exec('journalctl', ['--rotate'], { env: SYSTEMCTL_ENV, timeoutMs: 30_000 });
 		await exec('journalctl', ['--vacuum-time=1s'], { env: SYSTEMCTL_ENV, timeoutMs: 60_000 });
 		return { ok: true as const, freedBytes: freed(before, await journalUsage()) };

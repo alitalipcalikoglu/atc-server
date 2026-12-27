@@ -29,7 +29,7 @@ describe('scheduled runs on record', () => {
 		expect(rows.good.finishedAt).not.toBeNull();
 	});
 
-	// review: the count was in memory, so on a server restarted every day it never got to three
+	// regression: the count was in memory, so on a server restarted every day it never got to three
 	it('counts failures in a row across restarts of the panel', () => {
 		const db = testDb();
 		const run = (error: string | null) => {
@@ -51,7 +51,7 @@ describe('scheduled runs on record', () => {
 		expect(told()).toBe(1);
 	});
 
-	// audit 2026-12-26: a run that never ended left its task undone with a line in the log
+	// regression: a run that never ended left its task undone with a line in the log
 	it('tells of a run that does not end, once, and takes it back when it ends', async () => {
 		const db = testDb();
 		startScheduler(undefined, dbLedger(db));

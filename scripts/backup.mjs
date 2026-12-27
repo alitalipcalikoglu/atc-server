@@ -49,7 +49,7 @@ for (const f of readdirSync(outDir))
 // The work folder lies beside the archive, readable by root alone, never under the temporary
 // folder of the system: on Debian 13 that one is kept in memory, where the copy of the database
 // took its whole size of RAM, and a run that was killed left the key of the panel there until the
-// next boot (audit 2026-12-23).
+// next boot.
 const work = mkdtempSync(join(outDir, '.work-'));
 try {
 	const src = new Database(db, { readonly: true });

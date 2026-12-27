@@ -1,8 +1,7 @@
-import { and, eq, lt } from 'drizzle-orm';
-import { deleteInChunks } from '#lib/server/db/chunked.js';
+import { and, eq } from 'drizzle-orm';
 import { getDb, type Db } from '../db/index.js';
 import { loginAttempt, user } from '../db/schema.js';
-import { networkOf } from '../security/network.js';
+import { networkOf } from '../platform/network.js';
 import { loginByIp, loginByUsername, longestBlock, reserveAll } from '../security/ratelimit.js';
 import { burnVerify, needsRehash, hashPassword, verifyHash } from '../security/password.js';
 import { signPayload, verifyPayload } from '../security/signed-cookie.js';
@@ -19,7 +18,6 @@ import { audit } from '#lib/server/platform/audit.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Cookies } from '@sveltejs/kit';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
 
 /** Short-lived signed cookie that carries a user between the password and the second-factor step. */
 export const LOGIN_COOKIE = 'atc_login';
@@ -33,7 +31,7 @@ export type PasswordResult =
 /**
  * Written for an attempt under a name that is no account. What was typed is not kept: a password
  * typed into the wrong field would stay readable in the database and in every backup of it for as
- * long as the attempts are kept (audit 2026-12-23; the audit log had this already). No account can
+ * long as the attempts are kept (before: the audit log had this already). No account can
  * have this name (USERNAME_RE).
  */
 export const NOT_AN_ACCOUNT = '?';
@@ -126,16 +124,6 @@ export async function attemptPassword(
 	}
 }
 
-/** Removes attempts older than `days` (the maintenance setting unless given). */
-export function pruneLoginAttempts(
-	database: Db = getDb(),
-	now = Date.now(),
-	days = getMaintenance(database).loginAttemptsDays
-): Promise<number> {
-	const cutoff = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
-	return deleteInChunks(database, loginAttempt, lt(loginAttempt.at, cutoff));
-}
-
 /** A sign-in whose password was right and whose second factor is still to come. */
 export function setPendingLogin(cookies: Cookies, row: UserRow, next: string): void {
 	setCookie(
@@ -148,7 +136,7 @@ export function setPendingLogin(cookies: Cookies, row: UserRow, next: string): v
 
 /**
  * The account of a pending sign-in, or null when there is none or the password or two-step sign-in
- * was changed since. Review: the old password stayed good for the five minutes of the cookie.
+ * was changed since. Before: the old password stayed good for the five minutes of the cookie.
  */
 export function pendingLogin(
 	cookies: Pick<Cookies, 'get'>,

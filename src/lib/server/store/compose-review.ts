@@ -4,7 +4,7 @@
 // nothing started. Where it cannot be asked, the file is read as it is written, and what cannot be
 // known that way (another file taken in, a variable where a path stands) is said to be unread
 // instead of being passed over: the old reader went by lines and saw neither `web: {privileged:
-// true}` nor a setting that came through an anchor (audit 2026-12-23).
+// true}` nor a setting that came through an anchor.
 import { createHash } from 'node:crypto';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { composeDangers, composeOutside, isRootCap } from '#lib/shared/compose-risk.js';

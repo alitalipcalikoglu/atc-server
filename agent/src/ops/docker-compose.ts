@@ -124,7 +124,7 @@ async function composePs(byName: string[]) {
 // What makes no container reads no file: Compose finds the containers, networks and volumes of
 // the project by their labels. The file was read and judged before these too, so a stack whose
 // file had come to be refused (rules made stricter by an update, an edit by hand, a file that no
-// longer parses) could not be stopped or removed any more (audit 2026-12-23). With the project
+// longer parses) could not be stopped or removed any more. With the project
 // named and no file given, Compose reads none, not even one in the folder it is started in.
 async function composeByName(
 	{ project, dir, removeVolumes }: ComposeParams,
@@ -205,8 +205,8 @@ async function composeSource(
 	};
 	// What is started is what was judged: the resolved file itself, handed to Compose on its
 	// standard input. Compose used to read the file a second time for the start, so a container that
-	// has the folder of its stack mounted could put another file there between the two readings
-	// (audit 2026-12-23). A Compose that does not read its own resolved file back to the same
+	// has the folder of its stack mounted could put another file there between the two readings.
+	// A Compose that does not read its own resolved file back to the same
 	// services (the hashes tell) is given the file as before.
 	const hashes = (args: string[], input?: string) =>
 		exec(DOCKER_BIN, [...args, 'config', '--hash', '*'], {
@@ -379,7 +379,7 @@ defineOp('docker.compose', async (params, ctx) => {
 /**
  * A step that brings or builds images has no time limit of its own: a big image on a slow line,
  * or a build on a small server, took longer than the thirty minutes there were, and a start cut
- * there left some services new and some old (audit 2026-12-23). It ends when nothing was written
+ * there left some services new and some old. It ends when nothing was written
  * for a quarter of an hour (a pull writes its progress several times a second), and when it is
  * cancelled; the long limit is for a command that writes for ever.
  */

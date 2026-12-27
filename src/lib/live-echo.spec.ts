@@ -65,7 +65,7 @@ describe('live echo', () => {
 		events.handlers.scopes(JSON.stringify({ type: 'scopes', scopes: list, self: false, ...more }));
 	const calls = (key: string): number => invalidate.mock.calls.filter((c) => c[0] === key).length;
 
-	// audit 2026-12-23: an app that crashed and came up every second had the page load every second
+	// regression: an app that crashed and came up every second had the page load every second
 	it('keeps a growing gap between the reloads of one scope', async () => {
 		for (let s = 0; s < 30; s++) {
 			scopes(['uptime']);
@@ -93,7 +93,7 @@ describe('live echo', () => {
 		expect(calls(REFRESH.files)).toBe(1);
 	});
 
-	// audit 2026-12-23: the end of a job loaded the same page data two or three times
+	// regression: the end of a job loaded the same page data two or three times
 	it('loads everything once for a job that ended, whoever tells of it', async () => {
 		live.jobsEnded(['j1']);
 		live.jobsEnded(['j1']);
@@ -113,7 +113,7 @@ describe('live echo', () => {
 		expect(calls(REFRESH.security)).toBe(1);
 	});
 
-	// audit 2026-12-23: after a gap in the stream the page stayed on its old data
+	// regression: after a gap in the stream the page stayed on its old data
 	it('loads the open page again when the stream comes back, and keeps unit states until then', async () => {
 		events.open();
 		await vi.advanceTimersByTimeAsync(1000);

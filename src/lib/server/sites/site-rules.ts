@@ -20,8 +20,8 @@ type Row = Pick<typeof site.$inferSelect, 'rules'>;
 
 /**
  * The stored rules of a site; `null` when what is stored cannot be read. That is never "no rules":
- * a site with a password and an address list would open to everybody without a word (audit
- * 2026-12-23). A site with unreadable rules stays closed (503) until its rules are set again, its
+ * a site with a password and an address list would open to everybody without a word.
+ * A site with unreadable rules stays closed (503) until its rules are set again, its
  * page says so, and no rule is saved over what is there.
  */
 export function readSiteRules(row: Row): SiteRules | null {
@@ -183,7 +183,7 @@ export function parseHeaders(text: string, max = 30): Parsed<SiteRules['headers'
 		if (RESERVED.has(name.toLowerCase())) return { ok: false, line: n, problem: 'header_reserved' };
 		if (!value || value.length > 1000 || /[{}\p{Cc}]/u.test(value))
 			return { ok: false, line: n, problem: 'header_value' };
-		// audit 2026-12-23: of two lines with one name the last won and the other was lost unsaid
+		// before: of two lines with one name the last won and the other was lost unsaid
 		if (
 			ONE_VALUE.has(name.toLowerCase()) &&
 			out.some((h) => h.name.toLowerCase() === name.toLowerCase())

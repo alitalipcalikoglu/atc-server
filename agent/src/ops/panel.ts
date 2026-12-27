@@ -20,7 +20,6 @@ import { forgetStarts } from '../os/units.ts';
 import { log } from '../log.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { platform } from '../os/index.ts';
-import { sessionSecure } from '../../../scripts/lib/env.mjs';
 import { UPDATE_CUT, UPDATE_STOPPED } from '../../../src/lib/shared/update-errors.ts';
 import type { OpParams } from '../../../src/lib/shared/agent/ops.ts';
 
@@ -38,7 +37,7 @@ export function parseEnvFile(text: string): Record<string, string> {
 
 /** Replaces the values of `keys` where they occur, appends the ones that are missing. */
 export function patchEnvText(text: string, keys: Record<string, string>): string {
-	// one value, one line: a line end in it would add keys of its own (review: `fallbackHost`)
+	// one value, one line: a line end in it would add keys of its own (before: `fallbackHost`)
 	for (const [k, v] of Object.entries(keys))
 		if (/[\r\n\0]/.test(v)) throw new AgentError('bad_request', `${k}: not a single line`);
 	const pending = new Map(Object.entries(keys));
@@ -70,12 +69,6 @@ export function primaryIp(): string {
  */
 export function originFor(domain: string | null, tls: boolean, fallbackHost: string): string {
 	return `${tls ? 'https' : 'http'}://${domain || fallbackHost}`;
-}
-
-export function describeOrigin(env: Record<string, string>) {
-	const origin = env.ORIGIN ?? '';
-	const domain = env.DOMAIN?.trim() || null;
-	return { origin, domain, tls: sessionSecure(env.SESSION_SECURE) };
 }
 
 defineOp('panel.config.set', async ({ domain, tls, fallbackHost }) => {
@@ -187,7 +180,7 @@ const readState = (file: string): Promise<UpdateState | null> =>
 /**
  * The state of an update as its runner last wrote it. A runner that was killed (out of memory, a
  * stop by hand) wrote nothing after "running": the page went on asking and the update button stayed
- * off until the server was restarted (audit 2026-12-23). While the state says running the unit is
+ * off until the server was restarted. While the state says running the unit is
  * asked; when it is gone the update has failed, and a switch it left half done is set right by the
  * recovery that otherwise waits for the next boot.
  */
@@ -222,8 +215,8 @@ defineOp('panel.update.start', async ({ source }) => {
 	if (await platform().packages.upgrading())
 		throw new AgentError('conflict', 'a package upgrade is running; the update waits for its end');
 	// A second update started while one runs got an id of its own, failed at the lock a moment
-	// later, and the panel followed that one instead of the update that was running (audit
-	// 2026-12-23). Refused here, before anything is written.
+	// later, and the panel followed that one instead of the update that was running.
+	// Refused here, before anything is written.
 	if (await updateDeps.locked())
 		throw new AgentError('busy', 'an installation, update or restore is running');
 	if (source.kind === 'release') {
@@ -340,7 +333,7 @@ defineOp('panel.release.remove', async ({ path }) => {
 	const used = await releaseInUse(path);
 	if (used) throw new AgentError('conflict', used);
 	// under the lock of installations and updates: an update that runs may still go back to this
-	// very folder, and removing it took its way back away (audit 2026-12-23)
+	// very folder, and removing it took its way back away
 	const r = await exec('flock', ['-n', '-E', '75', ADMIN_LOCK, 'rm', '-rf', '--', path], {
 		timeoutMs: 120_000,
 		okCodes: [0, 75]
@@ -382,7 +375,7 @@ defineOp('panel.releases', async () => {
 		);
 		const base = { path, installedAt: st.mtime.toISOString(), pm2Version };
 		// a file cut short by a full disk or a power cut made the whole list fail, and with it the
-		// page that could have removed the folder (audit 2026-12-23): listed, by its folder's name
+		// page that could have removed the folder: listed, by its folder's name
 		const version = versionIn(text);
 		releases.push(
 			version === null

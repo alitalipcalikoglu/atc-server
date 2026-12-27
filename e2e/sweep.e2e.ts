@@ -44,7 +44,7 @@ async function withTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
 
 /**
  * The windows a view opens (every button whose label ends in "…"), each measured like a page:
- * most forms of the panel are in a window, and no sweep looked into one (audit 2026-12-23).
+ * most forms of the panel are in a window, and no sweep looked into one.
  */
 async function windowFaults(page: Page, url: string, touch: boolean): Promise<string[]> {
 	const found: string[] = [];

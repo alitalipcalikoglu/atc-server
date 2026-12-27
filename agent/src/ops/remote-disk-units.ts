@@ -15,7 +15,7 @@ export const systemctl = (args: string[], timeoutMs = 100_000) =>
 /**
  * Tells systemd something that must happen. The loose codes above are what a question needs; used
  * for changes too, an `enable` that failed left a disk that mounted now and not after the next
- * restart of the server, with the job ended as done (audit 2026-12-23).
+ * restart of the server, with the job ended as done.
  */
 export const systemctlDo = (args: string[], timeoutMs = 100_000) =>
 	exec('systemctl', args, { timeoutMs });

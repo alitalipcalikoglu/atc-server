@@ -2,7 +2,8 @@
 // FormDialog/enhance wrappers read, one `guarded` wrapper that audits success and failure, and a
 // job starter that maps a running duplicate to a message.
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { audit } from '#lib/server/platform/audit.js';
 import { JobConflictError, type Job } from '#lib/server/platform/jobs.js';
@@ -49,27 +50,29 @@ export type Explain = (
 /**
  * Runs `work`, audits `<area>.<kind>` (or `.failed`) and returns the outcome. The one place that
  * does: apps, sites and Git accounts had a copy each that left the reason out, and the API answered
- * 400 where it promises 409, 502, 503 or 504 (audit 2026-12-26).
+ * 400 where it promises 409, 502, 503 or 504.
+ * `target`: a function when only the work knows it (what a create made).
  */
 export async function guarded(
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
 	area: string,
 	kind: string,
-	target: string,
+	target: string | (() => string),
 	work: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
 	detail?: Record<string, unknown>,
 	explain?: Explain
 ): Promise<Outcome> {
 	const actor = signedIn(event).username;
+	const of = () => (typeof target === 'string' ? target : target());
 	try {
 		const extra = (await work()) ?? {};
-		audit(actor, `${area}.${kind}`, target, detail, event.getClientAddress());
+		audit(actor, `${area}.${kind}`, of(), detail, event.getClientAddress());
 		return { kind, ok: true, ...extra };
 	} catch (err) {
 		audit(
 			actor,
 			`${area}.${kind}.failed`,
-			target,
+			of(),
 			{ ...detail, error: errMessage(err) },
 			event.getClientAddress()
 		);
@@ -86,7 +89,7 @@ export async function guarded(
  * `guarded` for an endpoint that answers by itself (an upload, a call from a dialog): audits
  * `action` with the detail `work` returns, or `<action>.failed` with the reason, and lets the
  * error through for the endpoint's own status. A change that failed there left no line in the
- * audit log, while the same change from a form did (audit 2026-12-23).
+ * audit log, while the same change from a form did.
  */
 export async function auditedApi<T>(
 	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
@@ -145,7 +148,7 @@ export class UnreadError extends Error {}
 /**
  * What an action reads before it acts: the list its target is looked up in, the state it checks.
  * No answer is not "not there": before, a timeout read "the item was not found", "this user no
- * longer exists" or "fail2ban is not installed" (audit 2026-12-23). The action ends with the true
+ * longer exists" or "fail2ban is not installed". The action ends with the true
  * reason (`readingFirst`), which is logged here, once.
  */
 export const preRead = <T>(what: string, work: Promise<T>): Promise<T> =>

@@ -37,7 +37,7 @@ it('refuses work that fills the disk when little is left, and says how much', as
 		['restic.check', backup],
 		['fs.delete', { paths: ['/srv/x'] }],
 		['fs.transfer', { from: '/a', to: '/b', move: true }],
-		// review: going back to a release that is there was refused like an update
+		// regression: going back to a release that is there was refused like an update
 		['panel.update.start', { source: { kind: 'release', path: '/opt/atc-server/releases/1' } }],
 		['docker.compose', { verb: 'up' }],
 		['docker.compose', { verb: 'down' }],
@@ -68,8 +68,8 @@ it('stops running work once when the disk gets nearly full, and says why', async
 	expect(stop).toHaveBeenCalledTimes(1);
 });
 
-// review: a copy began before its room was given, so a quick one was over before it was refused
-// audit 2026-12-23: a prune writes what it keeps of half-used packs again, a check the metadata of
+// regression: a copy began before its room was given, so a quick one was over before it was refused
+// regression: a prune writes what it keeps of half-used packs again, a check the metadata of
 // the repository into a cache; neither was watched and either could fill the disk
 it('watches cleaning up, repairing and checking a repository, which are never refused', async () => {
 	for (const op of [
@@ -124,7 +124,7 @@ it('gives a copy its room before it begins, and a move once it turns out to be o
 	expect(first).toHaveBeenCalledTimes(1);
 });
 
-// audit 2026-12-23: what is written to one of the panel's remote disks waits on the system disk
+// regression: what is written to one of the panel's remote disks waits on the system disk
 // until it is uploaded; a link slower than the writer filled that disk, and only the remote one
 // was looked at
 it('watches the disk where the uploads of a remote disk wait, without holding the copy on it', async () => {
@@ -177,7 +177,7 @@ it('watches the disk where the uploads of a remote disk wait, without holding th
 	expect(usb.end()).toBeNull();
 });
 
-// audit 2026-12-23: a dump loaded into a database was no work that fills a disk; a large one took
+// regression: a dump loaded into a database was no work that fills a disk; a large one took
 // Docker's disk to zero, and every database on it with it
 it('holds the size of a dump on the disk of Docker while it is loaded into a database', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-guard-'));
@@ -236,7 +236,7 @@ it('every operation that changes files, Docker or backups fills a disk or says w
 	for (const op of Object.keys(GROWING)) expect(ops).toHaveProperty([op as OpName]);
 });
 
-// audit 2026-12-23: work the guard had stopped for the disk, and that answered `ok` all the same,
+// regression: work the guard had stopped for the disk, and that answered `ok` all the same,
 // lost the reason: the caller saw "dump exited with 137"
 it('gives the full disk as the reason whatever shape the answer of the work has', async () => {
 	const { AgentError } = await import('../../src/lib/shared/agent/protocol.ts');

@@ -25,7 +25,7 @@ import type { FirewallRule } from '#lib/shared/agent/ops.js';
 import type { ServerPart } from '#lib/restore.js';
 import { UNDO_MINUTES } from '#lib/shared/undo.js';
 import * as m from '#lib/paraglide/messages.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 
 export type ServerCopy = SettingValue<'server_copy'>;
 /** The agent's own mark on the rules the VPN keeps: they come back with the VPN. */
@@ -40,7 +40,7 @@ const tried = <T>(work: Promise<T>): Promise<Tried<T>> =>
 
 /**
  * Notes what is set on the server now. A part that cannot be read keeps the copy made last, with
- * the time it was read: one slow answer must not wipe the only good copy (audit 2026-12-23).
+ * the time it was read: one slow answer must not wipe the only good copy.
  * Returns a line for every part that was not read, for the log of the backup.
  */
 export async function copyServerSettings(

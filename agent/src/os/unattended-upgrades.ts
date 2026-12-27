@@ -62,7 +62,7 @@ const patchTime = (): Promise<string | null> =>
 /**
  * The panel's two periodic values, in a file of its own that apt reads last. They were written
  * over the distribution's `20auto-upgrades`, and what an administrator had put there (how often
- * packages are downloaded or cleaned) was gone at the first click (audit 2026-12-23).
+ * packages are downloaded or cleaned) was gone at the first click.
  */
 export const PERIODIC_CONF = '/etc/apt/apt.conf.d/99zz-atc-server-periodic';
 

@@ -1,4 +1,5 @@
 // The jobs of a managed database, and who holds it while one runs.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as m from '#lib/paraglide/messages.js';
 import { type Job, startJob } from '#lib/server/platform/jobs.js';
@@ -11,7 +12,7 @@ export const passwordJobKind = (id: string) => `db.password:${id}`;
 
 // A restore, a change of settings, a new password, an update and a removal each stop, replace or
 // rewrite the container or what it holds; two of them at once cut each other in the middle (a port
-// change recreated the container under a running restore; audit 2026-12-23). The job kinds differ, so
+// change recreated the container under a running restore). The job kinds differ, so
 // "one job of a kind" never saw it. Every such piece of work holds its database alone; a dump only
 // reads and holds it shared (two dumps of one database are still refused by their kind). A job
 // started from inside one that holds the database (the dump an update takes first) is part of it.
@@ -23,8 +24,6 @@ export class DatabaseBusyError extends Error {
 }
 const holds = new Map<string, { alone: boolean; shared: number }>();
 const insideDatabase = new AsyncLocalStorage<ReadonlySet<string>>();
-/** Whether work on the database is under way. */
-export const databaseBusy = (id: string): boolean => holds.has(id);
 
 /** Holds the database until the returned release is called; throws DatabaseBusyError otherwise. */
 export function claimDatabase(id: string, mode: DatabaseHold): () => void {
@@ -73,7 +72,7 @@ export async function shareDatabase<T>(
 			release = claimDatabase(id, 'shared');
 		} catch (e) {
 			if (Date.now() >= until) throw e;
-			await new Promise((r) => setTimeout(r, stepMs));
+			await sleep(stepMs);
 			signal.throwIfAborted();
 		}
 	}

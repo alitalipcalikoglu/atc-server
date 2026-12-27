@@ -32,7 +32,7 @@ const source: DockerSource = {
 	]
 };
 
-// audit 2026-12-26: a backup without the dump of a database was put back all the same, because the
+// regression: a backup without the dump of a database was put back all the same, because the
 // other files of the stack were there: the present database was replaced by an empty one
 describe('what a backup lacks of a stack', () => {
 	it('is nothing when each database has its dump or its files', () => {
@@ -60,7 +60,7 @@ describe('what a backup lacks of a stack', () => {
 	});
 });
 
-// audit 2026-12-26: the disk of an app moved away with the old folder, and the restore ended as done
+// regression: the disk of an app moved away with the old folder, and the restore ended as done
 describe('a disk mounted inside a folder to be restored', () => {
 	const table = () =>
 		Promise.resolve(

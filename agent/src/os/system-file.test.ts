@@ -9,7 +9,7 @@ let dir: string;
 beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-sysfile-'))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-// audit 2026-12-23: /etc/fstab was cut short and then written; a full disk or a power cut in
+// regression: /etc/fstab was cut short and then written; a full disk or a power cut in
 // between left it empty, and a failed read wrote it anew from nothing
 it('puts the whole new text in place in one step and keeps the mode of the file', async () => {
 	const path = join(dir, 'fstab');
@@ -43,7 +43,7 @@ it('does not write at all when what is there cannot be read', async () => {
 	expect(readFileSync(path, 'utf8')).toBe('UUID=1 / ext4 defaults 0 1\nmore\n');
 });
 
-// audit 2026-12-23: settings, keys and certificates were renamed into place without being forced
+// regression: settings, keys and certificates were renamed into place without being forced
 // to the disk; a power cut could leave the name on an empty file
 it('forces the content to the disk before the name, and the folder after it', async () => {
 	const path = join(dir, 'panel.env');

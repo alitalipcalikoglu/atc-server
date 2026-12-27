@@ -108,7 +108,7 @@ export async function workersAlive(root = CGROUPS): Promise<boolean> {
 const MARK_FILE = '/run/atc-server/worker-mark';
 /**
  * The mark of this server's workers since its last start: worked out, not kept, so there is nothing
- * to lose. Review: a mark that could not be written down was gone with the agent, and the next one did
+ * to lose. Before: a mark that could not be written down was gone with the agent, and the next one did
  * not know the workers. It is no secret and needs none: only together with the agent's own control
  * group does it make a process a worker, and only root puts one there.
  */
@@ -119,7 +119,7 @@ export async function workerMark(proc = '/proc', machine = '/etc/machine-id'): P
 }
 /**
  * Every mark a worker of an earlier agent may carry: today's, the kept one of 1.59.0 and the fixed
- * one of 1.57.0 and 1.58.0. An update restarts the agent, and its workers live on (review).
+ * one of 1.57.0 and 1.58.0. An update restarts the agent, and its workers live on.
  */
 export async function knownMarks(file = MARK_FILE): Promise<string[]> {
 	const kept = (await readFile(file, 'utf8').catch(() => '')).trim();
@@ -157,7 +157,7 @@ async function strayAt(
 /**
  * Workers that ran without systemd-run. Two things make a process one: it is in the control group of
  * the agent's own service, where systemd leaves what the last agent started and nobody else can put
- * anything, and it carries a worker's mark, which a shell opened in the panel does not. Review: a
+ * anything, and it carries a worker's mark, which a shell opened in the panel does not. Before: a
  * mark alone could have been anybody's.
  */
 export async function strayWorkers(o: ProcOptions): Promise<Stray[]> {
@@ -227,7 +227,7 @@ export function leftoverSteps(marks: readonly string[]): LeftoverSteps {
 
 /**
  * Ends the workers of an agent that is gone: nobody reads what they say, and the new agent's locks
- * know nothing of them. Resolves when none is left. Review: a stop that failed or took too long was
+ * know nothing of them. Resolves when none is left. Before: a stop that failed or took too long was
  * only logged, and new work began beside the old. One stuck in the kernel (a dead network disk)
  * cannot be killed; it is waited for as long as it takes.
  */
@@ -254,7 +254,7 @@ export async function endLeftovers(steps: LeftoverSteps): Promise<void> {
 const ASKING_ROUNDS = 3;
 /**
  * The wait after a round: 1 s, doubled up to a minute. One that cannot be killed was looked for
- * every few seconds for as long as it lived, with a walk over /proc each time (audit 2026-12-23).
+ * every few seconds for as long as it lived, with a walk over /proc each time.
  */
 export const leftoverWait = (round: number): number => Math.min(1000 * 2 ** round, 60_000);
 
@@ -274,7 +274,7 @@ export async function startWorkers(
 		await chooseExpansion();
 		// A scope in the slice is limited only when systemd has the limit of the slice: its file
 		// may not have been written, or systemd not have read it. The panel was told "limited" all
-		// the same (audit 2026-12-23). Asked of systemd itself, and read once more when it is not
+		// the same. Asked of systemd itself, and read once more when it is not
 		// there: a file written at an earlier start that systemd never loaded is found here.
 		if (!hasMemoryMax(await limitOf())) {
 			await exec('systemctl', ['daemon-reload'], { timeoutMs: 60_000 });

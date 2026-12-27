@@ -10,7 +10,11 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `src/routes/api/v1` | REST API; sayfalarla aynı işlevleri çağırır. |
 | `src/lib/components/ui` | shadcn-svelte bileşenleri; elle değiştirilmez. |
 | `src/lib/components/app` | Panelin kendi bileşenleri (başlık, kart, tablo, onay penceresi…). |
+| `src/lib/components/<konu>` | Birden çok sayfanın kullandığı konu bileşenleri: `account`, `apps`, `backup`, `disk`, `dns`, `docker`, `files`, `journal`, `notify`, `pwa`, `search`, `service`, `store`, `system`, `terminal`, `update`, `usage`, `vpn`. |
+| `server` | Paneli başlatan Node girişi (`server/index.mjs`): adres denetimi, gövde sınırı, ziyaretçinin adresi, uçbirimin WebSocket bağlantısı. Derlenmez; güvenlik buradan başlar. |
 | `src/lib/server` | Panelin iş kuralları, konu başına bir klasör. Kökte yalnız herkesin kullandığı ayar, günlük ve şifreleme durur. |
+| `src/lib/server/agent` | Ajana bağlanan istemci ve testlerde onun yerine yanıt verenler. |
+| `src/lib/server/api` | REST API'nin anahtarları, sınırları ve belgesi. |
 | `src/lib/server/platform` | Konusu olmayan ortak parçalar: işler, zamanlayıcı, sıralar, form ve hata yanıtları, denetim günlüğü. |
 | `src/lib/server/panel` | Panelin kendisi: güncelleme, bakım, adres, arama, ana sayfa. |
 | `src/lib/server/host` | Sunucu: dosyalar, diskler, hizmetler, görevler, uçbirim, ölçümler. |
@@ -22,11 +26,74 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `src/lib/shared/agent/ops` | Ajanın yapabildiği her işlem: adı, parametre ve sonuç şeması. |
 | `agent/src/ops` | O işlemlerin root yetkisiyle çalışan kısmı. |
 | `agent/src/os` | Dağıtıma özgü her şey (paket yöneticisi, güvenlik duvarı, yollar). |
-| `messages` | Arayüz metinleri, Türkçe ve İngilizce. |
+| `install`, `install.sh` | Kurulum, güncelleme ve kaldırma betikleri, systemd birimleri. |
+| `scripts` | `npm run` komutları, lint, sürüm ve bütün sistemi deneyen betikler. |
+| `drizzle` | Veritabanı geçişleri; elle değiştirilmez. |
+| `messages`, `project.inlang` | Arayüz metinleri, Türkçe ve İngilizce, ve onları derleyen aracın ayarı. |
+| `static` | Olduğu gibi sunulan dosyalar: simgeler. |
+| `docs` | Ürün belgeleri; `docs/decisions` içinde kararlar, `docs/research` içinde araştırmalar. |
+| `.github` | GitHub Actions iş akışları. |
+| `.vscode` | Editörün önerdiği eklentiler. |
 | `e2e` | Sahte sunucuya karşı tarayıcı testleri; bulundukları makinede bir şey değiştirmez. |
 | `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. |
+| `e2e-live` | Kurulu bir sunucuda, yalnızca okuyan tarayıcı testleri. |
+
+**Kim kimi yükler.** `db`, `agent` ve `platform` alt katmandır: konu klasörlerinden bir şey yüklemezler. Yalnızca uyarı vermek için `notify/events.ts` ile `notify/text.ts`, oturumdaki kullanıcı için `auth` kullanılır. Konu klasörleri birbirini yükleyebilir, ama halka oluşturamaz. Sayfalar iş kuralı taşımaz.
 
 Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda `x.test.ts`). `server/` ve `install/` dosyalarının testleri `scripts/` içindedir (`*.test.mjs`): bunlar derlenmeden, Node'un kendi test aracıyla koşar.
+
+### Hangi iş nerede
+
+| İş | Başladığı yer |
+| --- | --- |
+| Panelin açılışı, yarım kalan işlerin toparlanması | `src/lib/server/panel/boot.ts` |
+| Her isteğin geçtiği oturum ve yetki denetimi | `src/lib/server/auth/handle-auth.ts` |
+| Uygulama dağıtımı ve sağlık denetimi geçmeyince kendiliğinden geri dönüş | `src/lib/server/apps/deploy.ts` (`runDeploy`, `bringBack`) |
+| Kullanıcının eski sürüme dönmesi | `src/lib/server/apps/release-actions.ts` (`rollbackAction`) |
+| Panel kapanınca yarıda kalan dağıtım | `src/lib/server/apps/deploy-recovery.ts` |
+| Statik site dağıtımı | `src/lib/server/sites/site-deploy.ts` |
+| Caddy yapılandırmasının üretilmesi ve yüklenmesi | `src/lib/server/caddy/config.ts`, `src/lib/server/caddy/load.ts` |
+| Yedek alma | `src/lib/server/backup/backups.ts` |
+| Yedekten geri yükleme | `src/lib/server/backup/restore-item.ts`; panelin kayıtları `src/lib/server/backup/restore-panel-parts.ts` |
+| Panelin güncellenmesi ve geri dönüşü | `src/lib/server/panel/updates.ts`, `install/update.sh`, `install/update-txn.sh` |
+| Uyarılar ve gönderilmeleri | `src/lib/server/notify/events.ts` |
+| Gece işleri | `src/lib/server/panel/maintenance.ts` |
+| Onaylanmayan güvenlik duvarı ve SSH değişikliğinin geri alınması | `agent/src/undo.ts` |
+| Menü ve arama | `src/routes/(app)/+layout.svelte`, `src/lib/search-pages.ts` |
+
+## Komutlar
+
+| `npm run …` | Ne yapar |
+| --- | --- |
+| `dev`, `preview` | Geliştirme sunucusu; derlenmiş panelin denemesi. |
+| `build`, `build:agent` | Paneli ve ajanı derler; yalnız ajanı derler. |
+| `check`, `check:watch` | Tür denetimi: panel ve ajan. |
+| `lint`, `lint:changed` | Biçim, ESLint ve aşağıdaki kurallar. ESLint 6 GB'a kadar bellek ister; küçük makinede `lint:changed` parça parça çalışır. |
+| `format` | Bütün dosyaları biçimler. |
+| `test:unit`, `test:coverage` | Birim testleri; hangi satırların sınandığıyla birlikte. |
+| `test:affected` | Yalnız değişikliğin etkilediği testler. |
+| `test:e2e`, `test:budget` | Tarayıcı testleri; sayfanın indirdiği ve sorduğu şeylerin sınırları. |
+| `test:e2e:remote` | Tarayıcı başka makinedeyse: `PW_HOST` testlerin, `PW_WS` tarayıcının adresidir. |
+| `test:real` | Gerçek Docker, restic ve Caddy ile testler; root ve atılacak bir makine ister. |
+| `test:live` | Kurulu bir sunucuda yalnızca okuyan testler. |
+| `test:perf`, `budget` | Sorgu süreleri; kurulu panelin boştayken harcadığı bellek ve işlemci. |
+| `test:os` | Kurulumu ve bütün işlemleri her dağıtımda dener; uzun sürer. |
+| `screenshots` | Belgelerdeki ekran görüntülerini yeniden üretir. |
+| `tour` | Kurulu bir panelde bütün arayüzü gezip ölçer; [aşağıda](#arayüz-turu) anlatılır. |
+| `db:generate`, `db:migrate`, `db:push`, `db:studio` | drizzle-kit komutları; geçiş yalnız `db:generate` ile yapılır. |
+| `setup`, `start`, `stop`, `logs`, `doctor`, `update`, `backup`, `restore`, `recover` | Kurulu sunucunun komutları; `sudo atc …` ile de çağrılır. |
+
+## Arayüz turu
+
+`npm run tour` kurulu bir paneli bir kullanıcı gibi gezer: menüdeki her sayfa, her sekme, düğmelerin ve satır menülerinin açtığı her pencere. Kendiliğinden hiç çalışmaz; ne sürüm denetiminin ne GitHub denetimlerinin parçasıdır.
+
+```bash
+TOUR_PASSWORD='…' npm run tour -- http://sunucu.example yonetici
+```
+
+Hesapta iki adımlı doğrulama açıksa o anki kod `TOUR_CODE` ile verilir. Sunucuda bir şey değişmez: yalnız "…" ile biten, yani pencere açan düğmelere basılır, okuma olmayan her istek tarayıcıda durdurulur, uçbirim bağlantısı kurulmaz. Uygulama, site ve veritabanı gibi kayıtların her türünden birer tanesine girilir.
+
+Rapor `tour-report` klasöründe, tarihiyle açılan klasöre yazılır: anormal görünenler (hata, yavaşlık, taşma, kayma, tekrarlanan istek, büyük yanıt) ekran görüntüleriyle, adımların süreleri ve her API çağrısının sayısı, süresi, boyutu. Aynı sunucunun önceki turu varsa süreler onunla karşılaştırılır. Sınırlar `scripts/tour/verdict.mjs` içindedir.
 
 ## Root yetkisi isteyen yeni bir işlem
 
@@ -66,9 +133,10 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 3. Alanı olan her pencere kendi bileşenidir; alanlar bileşen açılırken özelliklerinden başlar, sıfırlayan `$effect` yazılmaz. Yalnızca soran pencereler sayfanın `…Dialogs.svelte` dosyasında bir arada durur. İş başlatan pencere işi `onjob` ile verir.
 4. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
 5. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
-6. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
-7. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
-8. Yeni sayfa ya da pencere `scripts/screenshots/shoot.mjs` içindeki `SHOTS` listesine satırını alır.
+6. Sayfanın yeri `src/routes/(app)/+layout.svelte` içindeki menüye, aranacağı sözcükler `src/lib/search-pages.ts` listesine, denetleneceği adres `e2e/pages.ts` listesine yazılır.
+7. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
+8. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
+9. Yeni sayfa ya da pencere `scripts/screenshots/shots.mjs` içindeki `SHOTS` listesine satırını alır.
 
 ## Sıralar ve kilitler
 
@@ -104,16 +172,18 @@ Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/reso
 
 `npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar.
 
-Her gönderimde GitHub Actions bütün testleri aynı anda çalışan işlere bölerek koşar: tarayıcı testleri 6 parçada; kurulum, güncelleme, geri alma ve yedekten dönüş ayrı makinelerde. Yaklaşık on dakika sürer ve yayın onları geçmeden çıkmaz. Yük denemesi, 1 GB bellek denemesi ve öbür dağıtımlar uzun sürer: `nightly.yml` ve `os-matrix.yml` içindedir, yayını bekletmez.
+Her gönderimde GitHub Actions bütün testleri aynı anda çalışan işlere bölerek koşar: tarayıcı testleri 5 parçada, WebKit'teki telefon testleri 3 parçada, gerçek Docker ve yedek testleri 5 parçada; kurulum, güncelleme ve geri alma ayrı makinelerde. Dosyalar parçalara daha önce ölçülen sürelerine göre dağıtılır; ölçüleri `scripts/e2e-durations.mjs` ve `scripts/real-parts.mjs --measure` yeniler. Yaklaşık on dakika sürer ve yayın onları geçmeden çıkmaz. Yük denemesi, 1 GB bellek denemesi ve öbür dağıtımlar uzun sürer: `nightly.yml` ve `os-matrix.yml` içindedir, yayını bekletmez.
 
 Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, öbür testlerden `@phone` etiketliler koşar.
+
+**Tür denetimi.** Ajan ve `src/lib/shared` `noUncheckedIndexedAccess` ile denetlenir, panel denetlenmez: panelde dizinin öğesi hemen her yerde uzunluk bakıldıktan ya da `map` içinde okunur, ayar yüzlerce yere gereksiz denetim ekletirdi. Kullanılmayan değişkenleri iki tarafta da ESLint bulur.
 
 ## Bir değişiklik ne zaman biter
 
 - `npm run check`, `npm run lint` ve `npm run test:unit` geçer, etkilenen sayfaların uçtan uca testleri de.
 - Bulunan her hatanın, düzeltme olmadan düşen bir testi vardır.
 - Görünüş değiştiyse sayfaya 390 ve 1440 piksel genişlikte, koyu temada bakılır.
-- `CHANGELOG.md` ve ilgili belge aynı commit içinde güncellenir. Kalıcı bir karar `project_state.md` karar kaydına, her karar kendi satırında yazılır.
+- `CHANGELOG.md` ve ilgili belge aynı commit içinde güncellenir. Kalıcı bir karar `docs/decisions` içinde o ayın dosyasına, her karar kendi satırında yazılır.
 - Yeni tablo `backup-coverage.ts` dosyasına, yeni kurulan paket **Bağımlılıklar** listesine, yeni gece işi `maintenance.spec.ts` dosyasına eklenir; testler eksik olanı söyler.
 - Geçişler yalnızca ileri gider: `npx drizzle-kit generate --name <ad>`. Panel onları açılışta uygular; yarıda kesilen geçiş veritabanını olduğu gibi bırakır.
 
@@ -129,7 +199,6 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 | Paket | Neden | Ne zaman kalkar |
 | --- | --- | --- |
-| `test-twin` | Tarayıcı testlerinin ortak yardımcısı iki dosyada ayrı ayrı yazılmaz; `e2e/fixtures.ts` içindedir. |
 | `yaml` | Compose dosyasını Docker'dan önce bu paket okur ve güvenlik kararı ona göre verilir; okuma biçimini değiştiren bir sürüm fark edilmeden girmemelidir. | Kalkmaz; yükseltirken `compose-raw.spec.ts` ve `compose-risk.spec.ts` koşulur. |
 | `typescript` | typescript-eslint 6.0'dan yenisini kabul etmiyor. | typescript-eslint yeni ana sürümü desteklediğinde. |
 | `pm2 > semver` | pm2'nin istediği eski sürümde bilinen bir açık var. | pm2 kendisi düzeltilmiş sürümü istediğinde. |
@@ -137,7 +206,7 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 
 ## Lint kuralları
 
-`npm run lint` içindeki `scripts/dup-check.mjs` bu kuralları denetler. Gereken bir istisna, satırın üstüne nedeniyle birlikte `dup-check: allow <kural>` yazılarak verilir.
+`npm run lint` içindeki `scripts/dup-check.mjs` bu kuralları denetler; kurallar `scripts/lint/` içindedir, yeni kural `scripts/lint/rules.mjs` listesine de yazılır. Gereken bir istisna, satırın üstüne nedeniyle birlikte `dup-check: allow <kural>` yazılarak verilir.
 
 | Kural | Neyi sağlar |
 | --- | --- |
@@ -158,7 +227,9 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `error-message` | Hata metni `errMessage` ile alınır. |
 | `fake-branch` | Panel kodu tarayıcı testinde çalışıp çalışmadığını sormaz; kalan yerler gerekçesiyle `scripts/fake-branches.mjs` içindedir ve sayıları yalnızca azalır. |
 | `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
+| `folder-direction` | `db`, `agent` ve `platform` klasörleri konu klasörlerinden bir şey yüklemez; herkesin kullandığı parça bir konuya bağlı kalmaz. |
 | `glossary` | Metinlerde sözlükteki terimler kullanılır. |
+| `hand-sleep` | Bekleme `node:timers/promises` ile yazılır; panelin kapanmasını geciktirip geciktirmediği görünür. |
 | `header-actions` | Kart başlığındaki düğmeler hep aynı türde ve sıradadır. |
 | `hint-misuse` | Soru işareti yalnızca ek bilgi içindir; gerekli bilgi görünür yazılır. |
 | `import-cycle` | Modüller birbirini halka hâlinde yüklemez. |
@@ -192,12 +263,14 @@ Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, �
 | `record-key` | Bir kaydın sayfası `{#key}` ile sarılır; başka kayda geçince eskisinden bir şey kalmaz. |
 | `record-table` | Kayıt listesi elle çizilmez. |
 | `remove-checkbox` | Kaldırma, kaydet düğmesinin yanındaki bir kutu değil, ayrı bir işlemdir. |
+| `report-tag` | Yorum nedeni söyler; okuyanın açamayacağı bir inceleme raporunu göstermez. |
 | `search-address` | Listede arama adreste tutulur; bağlantı paylaşılabilir. |
 | `signed-in` | Oturumdaki kullanıcı `signedIn()` ile alınır. |
 | `small-control` | Dokunulan öğe 36 pikselden kısa olmaz. |
 | `solid-danger` | Kırmızı zemindeki yazı koyu temada okunur. |
 | `strict-input` | İstekle gelen her şey `.strict()` şemadan geçer. |
 | `tab-cards` | Bir sekmede en çok altı kart olur. |
+| `test-twin` | Tarayıcı testlerinin ortak yardımcısı iki dosyada ayrı ayrı yazılmaz; `e2e/fixtures.ts` içindedir. |
 | `text-white` | Vurgu renginin üstündeki yazı tema değişkeniyle yazılır. |
 | `tiny-text` | Yazı 12 pikselden küçük olmaz. |
 | `ui-literal` | Bileşende çevrilmemiş metin bulunmaz. |

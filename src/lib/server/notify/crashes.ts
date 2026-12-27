@@ -90,7 +90,7 @@ export function evaluateAppCrashes(apps: readonly AppState[], deps: Deps = {}): 
 		if (gone) missing.set(key, gone);
 		else missing.delete(key);
 		if (a.status === 'errored') told('app_stopped', say('app_stopped_body'));
-		// audit 2026-12-23: an app that did not come back with pm2, or whose process was removed
+		// before: an app that did not come back with pm2, or whose process was removed
 		// outside the panel, counted as stopped by hand: no alert, and an open one was closed
 		else if (gone >= LOST_LOOKS) told('app_lost', say('app_lost_body'));
 		else if (gone) continue;
@@ -120,8 +120,8 @@ export const UNHEALTHY_LOOKS = 5;
 const unhealthy = new Map<string, number>();
 /**
  * Containers whose own health check fails. Docker goes on running them and says so only in the
- * status text ("Up 3 hours (unhealthy)"): the panel showed the word and told nobody (audit
- * 2026-12-23). A few failed checks in a row are a slow start or a busy minute.
+ * status text ("Up 3 hours (unhealthy)"): the panel showed the word and told nobody.
+ * A few failed checks in a row are a slow start or a busy minute.
  */
 export function evaluateContainerHealth(
 	containers: readonly ContainerState[],

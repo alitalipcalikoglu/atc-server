@@ -334,7 +334,7 @@ ownTest(
 			).toBeVisible();
 			await expect(field).toHaveValue('PORT=80\nFOO=bar');
 
-			// audit 2026-12-23: nothing said what a name the dynamic loader obeys does
+			// regression: nothing said what a name the dynamic loader obeys does
 			await expect(page.getByTestId('env-loader')).toHaveCount(0);
 			await field.fill('FOO=bar\n# LD_AUDIT=off\nLD_PRELOAD=/srv/lib/fast.so');
 			await expect(page.getByTestId('env-loader')).toContainText('LD_PRELOAD: bu adlar');
@@ -409,7 +409,7 @@ ownTest(
 		});
 
 		await ownTest.step('unsaved text is asked about', async () => {
-			// audit 2026-12-23: text that was typed and not saved was lost without a question when
+			// regression: text that was typed and not saved was lost without a question when
 			// the page was left (another tab of it, the back gesture)
 			// reached inside the app, so the step back is one the panel can ask about (a step back
 			// out of the document is the browser's own question)
@@ -510,7 +510,7 @@ ownTest('restarts and stops a running app after a confirm', async ({ own }, t) =
 	await page.getByRole('button', { name: 'Durdur…' }).click();
 	const stop = page.getByRole('alertdialog');
 	await expect(stop).toContainText('yeniden başlatılana kadar');
-	// regression (user report): the stop showed no loader; the confirm now waits, its button
+	// regression: the stop showed no loader; the confirm now waits, its button
 	// turning and the global loader running, until the page shows the process stopped
 	let release = (): void => undefined;
 	const held = new Promise<void>((r) => (release = r));
@@ -916,7 +916,7 @@ ownTest(
 		await expect(page.getByText('1 klasör silindi')).toBeVisible();
 		await expect(orphans).toHaveCount(0);
 		await expect(page.getByTestId('releases-disk')).toContainText('1 sürüm klasörü');
-		// audit 2026-12-23: what the package managers keep between deploys was neither shown nor
+		// regression: what the package managers keep between deploys was neither shown nor
 		// could it be removed from the panel
 		await expect(page.getByTestId('releases-cache')).toContainText('310 MB');
 		await page.getByRole('button', { name: 'Önbelleği temizle…' }).click();
@@ -1140,7 +1140,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-23: the settings took the name of a path alone; the files stayed in the release, the
+// regression: the settings took the name of a path alone; the files stayed in the release, the
 // next deploy linked an empty folder and going back removed them
 ownTest(
 	'does not take a path by name while the running release holds its files: it moves them',

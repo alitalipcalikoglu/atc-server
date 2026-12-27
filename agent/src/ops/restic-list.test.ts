@@ -19,7 +19,7 @@ const pieces = (text: string, size: number) =>
 		text.slice(i * size, (i + 1) * size)
 	);
 
-// review: the whole output of `restic snapshots` was held, parsed and mapped at once
+// regression: the whole output of `restic snapshots` was held, parsed and mapped at once
 describe('JsonArrayReader', () => {
 	const list = [
 		{ id: 'a', paths: ['/x/{"]'], tags: ['t\\"}'] },
@@ -69,7 +69,7 @@ describe('JsonArrayReader', () => {
 	});
 });
 
-// review: pages of 500 by count only could pass the 1 MiB frame with long paths and tags
+// regression: pages of 500 by count only could pass the 1 MiB frame with long paths and tags
 describe('Pager', () => {
 	it('sends pages bounded by count', () => {
 		const pages: number[] = [];

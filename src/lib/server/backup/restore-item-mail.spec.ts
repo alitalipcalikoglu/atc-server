@@ -13,7 +13,7 @@ import {
 	mailOf
 } from './restore-item-testing.js';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { mailAccount, mailAlias, mailDomain, stack } from '#lib/server/db/schema.js';

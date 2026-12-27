@@ -11,7 +11,7 @@ const WITHOUT: Record<string, string> = {
 	'api_key.created_by': 'a handful of keys, and an administrator is removed once in years'
 };
 
-// audit 2026-12-23: removing a parent row makes SQLite look for its children. Without an index on
+// regression: removing a parent row makes SQLite look for its children. Without an index on
 // the child's column that is a read of the whole child table for every parent removed: the nightly
 // prune of events read the notification outbox once per event and held the panel for seconds
 describe('columns that point at a parent row', () => {

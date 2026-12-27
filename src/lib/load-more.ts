@@ -1,6 +1,6 @@
 // What the end of a paged list does with a page that did not come. It asked again at once, as
 // long as it stayed in view, and each try opened another error toast: a server that was down for
-// a minute filled the screen with them (audit 2026-12-23).
+// a minute filled the screen with them.
 
 /** What a loader answers: `false` (or an error) when the page did not come. */
 export type PageLoad = () => Promise<void | boolean>;

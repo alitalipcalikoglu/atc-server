@@ -60,8 +60,7 @@ describe('page data given up on navigation', () => {
 		const refresh = win.fetch('/backups/__data.json?tab=snapshots&x-sveltekit-invalidated=001');
 		leaveFor('/backups/restores/7');
 		expect(await (await refresh).text()).toBe('{"type":"data","nodes":[]}\n');
-		// One that failed by itself is a failure, right after another was given up as well (review
-		// 2026-12-25: for two seconds any TypeError was taken for the request given up)
+		// One that failed by itself is a failure, right after another was given up as well (before: for two seconds any TypeError was taken for the request given up)
 		fetch.mockRejectedValue(new TypeError('Failed to fetch'));
 		await expect(win.fetch('/backups/__data.json')).rejects.toThrow('Failed to fetch');
 	});

@@ -112,7 +112,6 @@ describe('deleteStack', () => {
 	});
 });
 
-// audit 2026-12-23
 describe('a stack file the agent refuses', () => {
 	const YAML = 'services:\n  web:\n    image: nginx\n';
 	type Call = { op: string; params: Record<string, unknown> };
@@ -206,7 +205,7 @@ describe('a stack file the agent refuses', () => {
 	});
 });
 
-// audit 2026-12-23: the room was looked for in /var/lib/docker whatever Docker's data folder was
+// regression: the room was looked for in /var/lib/docker whatever Docker's data folder was
 describe('the room a stack needs', () => {
 	const row = { name: 'shop', dir: '/srv/stacks/shop', createdAt: '', updatedAt: '' };
 	const run = async (verb: 'up' | 'update' | 'down' | 'restart', status: () => Promise<object>) => {
@@ -234,7 +233,7 @@ describe('the room a stack needs', () => {
 	});
 });
 
-// audit 2026-12-23: a start that had to bring images could not be given up, and was cut half way
+// regression: a start that had to bring images could not be given up, and was cut half way
 describe('the steps of a stack that is started', () => {
 	const row = { name: 'shop', dir: '/srv/stacks/shop', createdAt: '', updatedAt: '' };
 	type Call = { verb: string; missing?: boolean; idleMs?: number; timeoutMs?: number };
@@ -337,7 +336,7 @@ describe('the steps of a stack that is started', () => {
 	});
 });
 
-// audit 2026-12-23: `up -d` ends when the containers are started, not when their programs run
+// regression: `up -d` ends when the containers are started, not when their programs run
 describe('the services of a stack after a start', () => {
 	const row = { name: 'shop', dir: '/srv/stacks/shop', createdAt: '', updatedAt: '' };
 	type State = { state: string; exitCode?: number; health?: string | null; restarts?: number };

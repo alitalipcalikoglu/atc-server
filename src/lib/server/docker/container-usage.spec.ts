@@ -1,4 +1,4 @@
-// audit 2026-12-23: the minute's sampler asked for the status of Docker before the list, and the
+// regression: the minute's sampler asked for the status of Docker before the list, and the
 // status is the engine's `/info`
 import { beforeEach, expect, it, vi } from 'vitest';
 import { testDb } from '#lib/server/db/db-testing.js';

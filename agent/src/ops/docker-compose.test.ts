@@ -1,4 +1,4 @@
-// audit 2026-12-23: a stack's `ports: "8080:80"` was open on every address of the server, past the
+// regression: a stack's `ports: "8080:80"` was open on every address of the server, past the
 // firewall, while the installation said published ports stay inside. The daemon's `ip` covers its
 // own bridge only; every Compose project has a network of its own.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -274,7 +274,7 @@ describe('published ports that name no address', () => {
 	});
 });
 
-// audit 2026-12-23: every verb read and judged the file first, so a stack whose file had come to be
+// regression: every verb read and judged the file first, so a stack whose file had come to be
 // refused, or no longer parsed, could not be stopped or removed
 describe('a stack whose file is refused or broken', () => {
 	const refused = { services: { a: { image: 'x', privileged: true } } };
@@ -338,7 +338,7 @@ describe('a stack whose file is refused or broken', () => {
 	});
 });
 
-// audit 2026-12-23: the file was read once to be judged and once more to be started
+// regression: the file was read once to be judged and once more to be started
 describe('what is started', () => {
 	const onInput = [
 		'compose',
@@ -484,7 +484,7 @@ describe('the files a service takes its values from', () => {
 		);
 	});
 
-	// audit 2026-12-26: a container that has the folder of its stack mounted could put a link in the
+	// regression: a container that has the folder of its stack mounted could put a link in the
 	// place of another mount, and the next start gave it the folder of the server
 	it('are looked at for links out of the project wherever a path is handed over', async () => {
 		const dir = project('services: {}\n');
@@ -578,7 +578,7 @@ describe('the files a service takes its values from', () => {
 		symlinkSync(`${dir}/x/`, join(dir, 'whole'));
 		for (const path of ['way', 'slash', 'whole', 'way/', 'slash/deep', 'missing/../way'])
 			expect(await strayPaths(device(path), dir), path).toHaveLength(1);
-		// security review: written in another way it is the same path
+		// regression: written in another way it is the same path
 		for (const odd of [
 			`${dir}//conf`,
 			`${dir}/./conf`,
@@ -590,7 +590,7 @@ describe('the files a service takes its values from', () => {
 		const restart = callOp('docker.compose', { ...call, dir, verb: 'restart' });
 		await expect(restart).rejects.toMatchObject({ code: 'forbidden' });
 		expect(host.ran).toEqual([]);
-		// security review: a link put there while the project was going down is seen before the start
+		// regression: a link put there while the project was going down is seen before the start
 		host.mounts = [];
 		host.onRun = () => (host.mounts = [mount(join(dir, 'conf'))]);
 		await expect(callOp('docker.compose', { ...call, dir, verb: 'restart' })).rejects.toMatchObject(

@@ -1,4 +1,4 @@
-// audit 2026-12-23: the REST API and the panel's own endpoints answered a busy server, a job in
+// regression: the REST API and the panel's own endpoints answered a busy server, a job in
 // the way and an agent that is down all alike: 400, 404 or 500
 import { describe, expect, it, vi } from 'vitest';
 import { isHttpError } from '@sveltejs/kit';
@@ -65,7 +65,7 @@ describe('what kind of failure an error is', () => {
 	});
 });
 
-// audit 2026-12-23: the Docker, version and file endpoints answered with the agent's own words
+// regression: the Docker, version and file endpoints answered with the agent's own words
 describe('what a failed endpoint says', () => {
 	const said = (err: unknown, message?: string): string => {
 		try {
@@ -86,7 +86,7 @@ describe('what a failed endpoint says', () => {
 	});
 });
 
-// audit 2026-12-23: a change through an endpoint that failed left no line in the audit log
+// regression: a change through an endpoint that failed left no line in the audit log
 describe('a change made through an endpoint', () => {
 	const event = {
 		locals: { user: { username: 'admin' } },

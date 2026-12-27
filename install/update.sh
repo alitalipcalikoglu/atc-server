@@ -37,10 +37,26 @@ db_snapshot() { # db_snapshot <release dir> <db> <out>
 		chmod 0600 "$3"
 }
 
+# The settings as they are before a release that may rewrite them, and the way back to them. The same
+# two copies as the record of a switch (install/update-txn.sh), so either can be put back from.
+settings_keep() { # settings_keep <settings folder> <Caddy override> <copies folder>
+	install -d -m 0700 "$3" "$3/conf" && cp -a "$1/." "$3/conf/" || return 1
+	if [ -f "$2" ]; then cp -a "$2" "$3/caddy.conf"; fi
+}
+# (CADDY_MOVED=1: Caddy has to be restarted to run with the override that came back)
+CADDY_MOVED=0
+settings_back() { # settings_back <copies folder> <settings folder> <Caddy override>
+	[ -d "$1/conf" ] && cp -a "$1/conf/." "$2/" || return 1
+	if [ -f "$1/caddy.conf" ] && ! cmp -s "$1/caddy.conf" "$3"; then
+		install -D -m 0644 "$1/caddy.conf" "$3" || return 1
+		CADDY_MOVED=1
+	fi
+}
+
 # Puts a snapshot back in place of the database; the current one is kept as <db>.failed-<stamp>.
 # The copy is whole and on disk before the database in use moves: it used to move first, and a copy
-# the full disk cut short left the panel with no database, which it then made anew, empty (audit
-# 2026-12-23). When the copy cannot be written nothing has changed. The same steps as the recovery
+# the full disk cut short left the panel with no database, which it then made anew, empty.
+# When the copy cannot be written nothing has changed. The same steps as the recovery
 # at boot (install/update-txn.sh, which has to stand alone).
 db_restore() { # db_restore <snapshot> <db> <stamp>
 	local owner group s
@@ -373,10 +389,11 @@ PREV="$(readlink -f "$APP_DIR/current" || true)"
 # the Node the release in use runs on: a way back puts the link there again
 NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
 PHASE=start
-# what this run was handed and made is gone with it: the token (review: it stayed until the next
+# what this run was handed and made is gone with it: the token (before: it stayed until the next
 # restart of the server), the downloaded steps, and the copy of this script the agent made
 STEPS=""
 WORK=""
+KEPT=""
 tidy() {
 	if [ -n "$WORK" ]; then
 		# the backup did not end: an archive newer than its work folder is half a one
@@ -385,6 +402,8 @@ tidy() {
 		WORK=""
 	fi
 	[ -z "$TOKEN_FILE" ] || rm -f "$TOKEN_FILE"
+	# (the record of a switch is removed by the switch itself)
+	case "$KEPT" in /var/backups/atc-server/.settings.*) rm -rf "$KEPT" ;; esac
 	[ -z "$STEPS" ] || rm -rf "$STEPS"
 	# a download that was not installed; another update's is not touched
 	[ -n "${ID_BUSY:-}" ] || rm -rf "$APP_DIR"/releases/.download.*
@@ -436,10 +455,14 @@ export PATH="$APP_DIR/runtime/node/bin:$PATH"
 DB="$(db_path "$CONF_DIR")"
 SNAPSHOT=""
 SCHEMA_CHANGED=0
-# rolls the code back to $PREV and, when the new release changed the schema, the database too;
-# echoes what was done for the state message
+CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
+# KEPT, where the settings of before are: the record of a switch, or a copy of this update's own (the
+# installer drops its record when it is content; the deep check that comes after it may not be)
+# rolls the code back to $PREV with its settings and, when the new release changed the schema, the
+# database too; echoes what was done for the state message
 roll_back() {
 	local node
+	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || log "önceki ayarlar geri konamadı; kopyası: $KEPT"
 	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
 	node="$(node_of "$PREV" || true)"
 	node="${node:-$NODE_BEFORE}"
@@ -456,6 +479,7 @@ roll_back() {
 		fi
 	fi
 	systemctl restart atc-agent atc-panel
+	[ "$CADDY_MOVED" = 0 ] || systemctl restart caddy
 }
 ROLLED_DB=""
 [ -z "${ID_BUSY:-}" ] || fail "başka bir kurulum, güncelleme ya da geri yükleme çalışıyor"
@@ -479,7 +503,7 @@ if [ -n "$SWITCH" ]; then
 	# The switch by hand is recorded like an update's (install/update-txn.sh): the settings and the
 	# Caddy override as they were are copied, and a power cut between the switch and its check is
 	# set right at the next boot. It used to have neither, and a switch that went back left the
-	# settings as the other release had written them (audit 2026-12-23).
+	# settings as the other release had written them.
 	RECORDED=0
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] && [ -f "$APP_DIR/bin/atc-update-recover" ]; then
 		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
@@ -509,8 +533,7 @@ if [ -n "$SWITCH" ]; then
 		log "panel $RELEASE ile sağlıklı açılmadı; $PREV sürümüne dönülüyor"
 		if [ "$RECORDED" = 1 ]; then
 			txn_phase rolling_back
-			cp -a "$TXN_DIR/conf/." "$CONF_DIR/" || log "önceki ayarlar geri konamadı; kopyası: $TXN_DIR/conf"
-			[ ! -f "$TXN_DIR/caddy.conf" ] || install -m 0644 "$TXN_DIR/caddy.conf" /etc/systemd/system/caddy.service.d/atc.conf
+			KEPT="$TXN_DIR"
 		fi
 		roll_back
 		if health "$(version_of "$PREV")"; then
@@ -590,6 +613,11 @@ install_from() { # install_from <dir>
 	if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
 		SCHEMA_CHANGED=1
 		log "yeni sürüm veritabanının şemasını değiştiriyor; geri dönülürse veritabanı da geri yüklenir"
+	fi
+	if [ -n "$PREV" ]; then
+		[ -z "$KEPT" ] || rm -rf "$KEPT"
+		KEPT="$(mktemp -d /var/backups/atc-server/.settings.XXXXXX)" && settings_keep "$CONF_DIR" "$CADDY_CONF" "$KEPT" ||
+			fail "ayarların kopyası alınamadı; etkin sürüm değişmedi"
 	fi
 	log "güncelleniyor: $(version_of "$PREV") -> $NEW_VERSION"
 

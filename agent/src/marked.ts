@@ -2,7 +2,7 @@
 // a container (`docker exec`) is no child of the agent: ending the docker client leaves it running
 // in the container until it next touches its pipe. With a mark of its own in its environment it is
 // found from the host, where root reads the environment of every process, and ended there; nothing
-// inside the container is needed for it (audit 2026-12-23).
+// inside the container is needed for it.
 import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 

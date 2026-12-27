@@ -1,6 +1,6 @@
 // How often the live stream may have a page load its data again. There was no lower bound: an
 // app that crashed and came up every second had every open page load its data every second, for
-// as long as it went on (audit 2026-12-23). Each scope keeps a gap after a reload; a reload that
+// as long as it went on. Each scope keeps a gap after a reload; a reload that
 // comes as soon as the gap allows doubles it, a quiet time puts it back.
 
 export const MIN_GAP_MS = 3000;

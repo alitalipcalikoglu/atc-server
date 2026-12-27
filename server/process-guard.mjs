@@ -1,7 +1,7 @@
 // The last line of defence of a process (the panel and the agent share it). Node ends a process on
 // a promise that is rejected with nobody handling it, and on an error thrown out of a listener or a
 // timer: one mistake on a side path then ended every running backup, deploy and terminal, and left
-// a bare stack with no word on what the process was doing (audit 2026-12-23).
+// a bare stack with no word on what the process was doing.
 //
 // A rejected promise is written down and counted, and the process goes on: nothing is left half
 // done by it, the work that owned the promise has failed and everything else is untouched. An error

@@ -149,7 +149,7 @@ describe('static site deploys', () => {
 		expect(refused.status).toBe('failed');
 		expect(refused.error).toContain('etc');
 	});
-	// regression (audit): a link to a file of the server was published with the site
+	// regression: a link to a file of the server was published with the site
 	it('does not publish a release with links that lead out of it', async () => {
 		const db = testDb();
 		const row = createSite(
@@ -190,7 +190,7 @@ describe('static site deploys', () => {
 		expect(currentSiteRelease('docs', db)).toBe('/srv/sites/docs/releases/20261214-160000');
 	});
 
-	// audit 2026-12-23: the switch was made and its answer lost with the connection: the deploy
+	// regression: the switch was made and its answer lost with the connection: the deploy
 	// counted as failed and removed the folder the site was being served from
 	it('never removes the release the link shows, and counts the deploy as done', async () => {
 		const db = testDb();

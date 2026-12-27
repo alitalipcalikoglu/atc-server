@@ -4,7 +4,8 @@
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
 import { redirect, type RequestEvent } from '@sveltejs/kit';

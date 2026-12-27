@@ -44,10 +44,10 @@ jobs:
         run: bash scripts/wait-health.sh
       # what a small server holds: an account, a site, an application under pm2, a scheduled task and
       # a notification channel. The budget and the load were measured on an installation nobody had
-      # signed in to, where every list is empty and pm2 is at rest (audit 2026-12-23)
+      # signed in to, where every list is empty and pm2 is at rest
       - name: What the server holds
         run: sudo env GITHUB_ACTIONS=true /opt/atc-server/runtime/node/bin/node scripts/os-test/upgrade-data.mjs before
-      # five and a half minutes: the five-minute tasks are part of what an idle server pays (review).
+      # five and a half minutes: the five-minute tasks are part of what an idle server pays.
       # The idle budget before the load: right after it the panel has not given its memory back yet
       - name: Resource budget
         run: sudo "$(command -v node)" scripts/resource-budget.mjs --seconds 330

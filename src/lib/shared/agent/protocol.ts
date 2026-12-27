@@ -80,8 +80,7 @@ export const MAX_FRAME_BYTES = 1024 * 1024;
  *
  * Complete frames are handed on before the rest is measured. Each reader used to measure everything
  * that had arrived first: a frame near the limit that came together with the start of the next one
- * counted as one frame too long, and the connection was closed over it with all that ran on it
- * (audit 2026-12-23).
+ * counted as one frame too long, and the connection was closed over it with all that ran on it.
  */
 export class FrameReader {
 	private buffer = '';
@@ -91,7 +90,7 @@ export class FrameReader {
 	 * With `tooLong` the reader goes on after a frame that is too long instead of giving up: the
 	 * frame is left out, `tooLong` gets its first characters (enough for its id), and `push` never
 	 * answers false. The panel reads the agent this way: one answer too long must not cost the
-	 * backups and deploys that run on the same connection (audit 2026-12-23).
+	 * backups and deploys that run on the same connection.
 	 */
 	constructor(private readonly tooLong?: (start: string) => void) {}
 	push(chunk: string, each: (line: string) => void): boolean {
@@ -147,7 +146,7 @@ export function frameLine(
 /**
  * How much of a file one `fs.uploadChunk` carries. It travels as base64 inside one frame, so it is
  * four thirds of this on the wire and has to stay under the frame limit with room for the rest of
- * the frame. Review: 1 MiB chunks made 1.4 MB frames; the agent closed the connection on each, and
+ * the frame. Before: 1 MiB chunks made 1.4 MB frames; the agent closed the connection on each, and
  * with it everything else the panel had running.
  */
 export const UPLOAD_CHUNK_BYTES = 512 * 1024;

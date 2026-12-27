@@ -26,7 +26,7 @@ export type Room = {
 /**
  * Free bytes as the worse of bytes and file entries. ext4 fixes the number of entries when the
  * disk is made; five kept releases with their `node_modules` use them up with gigabytes to spare,
- * and then every write fails with "No space left on device" (audit 2026-12-23: nothing measured it).
+ * and then every write fails with "No space left on device" (before: nothing measured it).
  */
 export function freeOf(s: {
 	blocks: number;
@@ -53,7 +53,7 @@ const notThere = (e: unknown): boolean =>
 /**
  * The disk `path` lies on, or will; null when nobody can tell (not allowed, no answer). Only a path
  * that is not there is asked about by its parent: after any other error the parent may lie on
- * another disk, whose room says nothing (review 2026-12-25).
+ * another disk, whose room says nothing.
  */
 export async function roomAt(
 	path: string,

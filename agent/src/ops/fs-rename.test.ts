@@ -26,7 +26,7 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-// audit 2026-12-26: a rename took a disk mounted below the folder along to the new name
+// regression: a rename took a disk mounted below the folder along to the new name
 it('moves no folder a disk is mounted in', async () => {
 	mkdirSync(join(dir, 'app/files'), { recursive: true });
 	points.push(join(dir, 'app/files'));
@@ -39,7 +39,7 @@ it('moves no folder a disk is mounted in', async () => {
 	expect(existsSync(join(dir, 'old/files'))).toBe(true);
 });
 
-// quality review 2026-12-26: the refusals compared the path as written. Through a link a delete
+// regression: the refusals compared the path as written. Through a link a delete
 // found no disk in its way and emptied the one that was mounted there
 it('sees the disk behind a link on the way, and still deletes a link as a link', async () => {
 	mkdirSync(join(dir, 'mnt/remote/films'), { recursive: true });

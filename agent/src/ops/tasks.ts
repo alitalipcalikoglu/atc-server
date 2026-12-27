@@ -86,7 +86,7 @@ IOSchedulingClass=idle
 OOMScoreAdjust=900
 `;
 // `-` before the recorder: a note that cannot be written (a full disk) must not keep the task from
-// running, least of all the task that makes room (audit 2026-12-23). The memory of one task has a
+// running, least of all the task that makes room. The memory of one task has a
 // ceiling of its own and the task is the first to go when memory runs out: before, a task that
 // leaked could have a backup killed in its place.
 /** What one task may use: half of the memory, at least 512 MB. */
@@ -282,7 +282,7 @@ defineOp('tasks.sync', async (p) => {
 			okCodes: [0, 1, 5]
 		});
 		// a run that is going ends with its task, before its files go: it used to run on in the
-		// background, and its end wrote the run log of a task that was no more (audit 2026-12-23)
+		// background, and its end wrote the run log of a task that was no more
 		await exec('systemctl', ['stop', ...stale.map((id) => `${PREFIX}${id}.service`)], {
 			timeoutMs: 120_000,
 			okCodes: [0, 1, 5]
@@ -290,7 +290,7 @@ defineOp('tasks.sync', async (p) => {
 	}
 	// A timer systemd did not stop goes on starting its task: the files of such a task stay (a
 	// unit without its script would only fail at every start) and the task is told as a problem,
-	// where "disable" answering 1 used to count as "it was not there" (audit 2026-12-23).
+	// where "disable" answering 1 used to count as "it was not there".
 	const stuck = new Set(await timersOn(stale));
 	for (const id of stuck)
 		problems.push({

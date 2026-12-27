@@ -329,7 +329,7 @@ test('install.sh records the switch before it and the unit runs the recovery bef
 	assert.match(unit, /^WantedBy=multi-user\.target$/m);
 });
 
-// audit 2026-12-23: the shared Node link moved before the build and never went back: the release
+// regression: the shared Node link moved before the build and never went back: the release
 // before was started with a Node it had never been tried with
 test('going back puts the Node link where the release that ran had it', () => {
 	for (const how of ['the release names its Node', 'the record names it']) {

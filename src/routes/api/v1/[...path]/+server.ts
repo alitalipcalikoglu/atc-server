@@ -73,7 +73,7 @@ async function handle(event: RequestEvent): Promise<Response> {
 		if (e.method === 'POST') {
 			const raw = await readBody(event);
 			// an endpoint that names no body takes none: unknown fields were taken in silence while
-			// the documentation said they are refused (audit 2026-12-23)
+			// the documentation said they are refused
 			const b = (e.body ?? NO_QUERY).safeParse(raw);
 			if (!b.success)
 				return apiError(400, 'invalid_body', {

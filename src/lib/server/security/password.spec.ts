@@ -44,7 +44,7 @@ describe('password hashing', () => {
 	});
 });
 
-// regression (user report): every login ran its own 64 MiB argon2 hash with no cap, so a burst of
+// regression: every login ran its own 64 MiB argon2 hash with no cap, so a burst of
 // sign-ins from many addresses could take the server's memory
 describe('hash slots', () => {
 	it('runs at most HASH_SLOTS at once and refuses past the line, without counting a wrong password', async () => {
@@ -133,7 +133,7 @@ describe('hash slots', () => {
 		await Promise.all([...flood, admin]);
 	});
 
-	// review: the known address was let in without any limit, so a burst from it filled the memory
+	// regression: the known address was let in without any limit, so a burst from it filled the memory
 	it('ends the line of the known addresses too, each line on its own', async () => {
 		const { withHashSlot, hashLoad, HASH_SLOTS, HASH_QUEUE, HASH_FIRST_QUEUE, HashBusyError } =
 			await import('./password.js');
@@ -152,7 +152,7 @@ describe('hash slots', () => {
 		await Promise.all(jobs);
 	});
 
-	// review: the refusal of the first unknown name was kept and answered every later one
+	// regression: the refusal of the first unknown name was kept and answered every later one
 	it('makes the throwaway hash again after a full line refused it', async () => {
 		vi.resetModules();
 		const fresh = await import('./password.js');

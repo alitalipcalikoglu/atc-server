@@ -5,8 +5,7 @@ import { z } from 'zod';
 
 /**
  * A name as it is kept and served: `çiçek.com` becomes `xn--iek-1lab.com`. A name with such
- * letters used to be refused as written, with nothing said about the form that would be taken
- * (audit 2026-12-23).
+ * letters used to be refused as written, with nothing said about the form that would be taken.
  */
 export const asciiDomain = (name: string): string => domainToASCII(name.trim()).toLowerCase();
 /** The same name as people read it; the name itself when it has no other form. */
@@ -74,7 +73,7 @@ export const UPSTREAM = /^(https:\/\/)?[a-z0-9.-]+:\d{1,5}$/;
 /**
  * Whether `v` is a target somebody may type: the form above, with a port that exists. The one
  * check of the site form and of the path rules: `:0` and `:99999` passed the form and reached
- * visitors as a 502 (audit 2026-12-23). Stored rows are read with the pattern alone, so that one
+ * visitors as a 502. Stored rows are read with the pattern alone, so that one
  * old row does not stop the config of all sites.
  */
 export function isUpstream(v: string): boolean {

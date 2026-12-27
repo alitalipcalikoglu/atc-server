@@ -88,110 +88,138 @@ export function finishUpgrade(u: Upgrade, db: Db = getDb()): void {
 	);
 }
 
+type Move = {
+	a: AgentLike;
+	db: Db;
+	row: DatabaseRow;
+	/** The same database on the new version and the new volume. */
+	next: DatabaseRow;
+	/** Where the running container has its data, which may not be where the panel put it. */
+	oldVolume: string;
+	oldPath: string;
+	/** Where the new version keeps its data. */
+	path: string;
+	/** The state of the container in use. */
+	state: string;
+	waitMs?: number;
+	emit: (line: string) => void;
+};
+
+/** What the move works with, once nothing speaks against it: read from the images and the container. */
+async function planMove(
+	row: DatabaseRow,
+	next: DatabaseRow,
+	a: AgentLike
+): Promise<Pick<Move, 'oldVolume' | 'oldPath' | 'path' | 'state'>> {
+	const current = await a.call(
+		'docker.container.inspect',
+		{ id: row.containerName },
+		{ timeoutMs: 20_000 }
+	);
+	if (current.state !== 'running') throw new Error(m.db_error_version_stopped());
+	const env = current.imageEnv ?? [];
+	const path = await dataPathIn(a, next);
+	if (engineOf(row).filesOfMajor) {
+		const { env: nextEnv = [] } = await a.call(
+			'docker.image.config',
+			{ image: next.image, local: true },
+			{ timeoutMs: 45_000 }
+		);
+		const [from, to] = [pgMajorOf(env), pgMajorOf(nextEnv)].map(Number);
+		if (from && to && to < from) throw new Error(m.db_error_version_older({ from, to }));
+	}
+	const oldPath = dataPathOf(row.engine, env);
+	const oldVolume = dataVolume(current.mounts ?? [], oldPath);
+	if (oldVolume === null) throw new Error(m.db_error_version_volume());
+	return { oldVolume, oldPath, path, state: current.state };
+}
+
+/**
+ * Dumps the old data, loads it into the new version and starts that in place of the old container,
+ * which is set aside meanwhile. Whatever fails, neither copy is left running: the old container
+ * starts again on the same files, and nothing else may have them open.
+ */
+async function moveData(ctx: Move): Promise<{ id: string }> {
+	const { a, db, row, next, emit } = ctx;
+	const secrets = secretsOf(row);
+	const from = { ...row, containerName: row.containerName + UPGRADE_FROM, port: null };
+	const to = { ...next, containerName: row.containerName + UPGRADE_TO, port: null };
+	const halt = async (id: string) => {
+		// a clean end: the next container reads the same files
+		await a.call(
+			'docker.container.action',
+			{ id, action: 'stop', timeoutSec: 60 },
+			{ timeoutMs: 180_000 }
+		);
+		await a.call('docker.container.action', { id, action: 'remove', timeoutSec: 10 }, SLOW);
+	};
+	const started = async (r: DatabaseRow, path: string) => {
+		await createContainerOf(a, r, secrets, path);
+		emit(`== waiting until ${imageVersion(r.image)} answers`);
+		if (!(await answers(r, a, ctx.waitMs)))
+			throw new Error(`${r.image} does not answer; nothing was changed`);
+	};
+	try {
+		// the apps are out from here on: nothing is written that the dump would miss
+		emit('== dump; apps cannot connect until the new version runs');
+		await started({ ...from, volume: ctx.oldVolume }, ctx.oldPath);
+		const dumped = (await follow(dumpDatabase(from, { db, agent: a }), emit)) as { id: number };
+		await halt(from.containerName);
+		const dump = db.select().from(dbDump).where(eq(dbDump.id, dumped.id)).get()!;
+		emit(`== load the dump into ${next.image}`);
+		await started(to, ctx.path);
+		await follow(restoreDatabase(to, dump, { db, agent: a, scratch: true }), emit);
+		await halt(to.containerName);
+		const made = await createContainerOf(a, next, secrets, ctx.path);
+		if (!(await answers(next, a, ctx.waitMs))) throw new Error(`${next.image} does not answer`);
+		return made;
+	} catch (e) {
+		for (const name of [from.containerName, to.containerName])
+			await halt(name).catch(() => undefined);
+		throw e;
+	}
+}
+
 export function changeVersion(row: DatabaseRow, version: string, deps: Deps = {}): Job {
 	const db = deps.db ?? getDb();
 	const a = deps.agent ?? agent;
 	const volume = `${volumeFor(row.id)}-${Date.now().toString(36)}`;
 	const next: DatabaseRow = { ...row, image: `${engineRepo(row.engine)}:${version}`, volume };
-	const save = (oldVolume: string): DatabaseRow =>
-		saveUpgrade(row, { database: row.id, image: next.image, volume, oldVolume }, db);
 	return databaseJob(
 		row.id,
 		'alone',
 		updateJobKind(row.id),
 		async (emit) => {
-			const secrets = secretsOf(row);
-			const remove = (name: string) =>
-				a.call('docker.container.action', { id: name, action: 'remove', timeoutSec: 10 }, SLOW);
-			const halt = async (name: string) => {
-				// a clean end: the next container reads the same files
-				await a.call(
-					'docker.container.action',
-					{ id: name, action: 'stop', timeoutSec: 60 },
-					{ timeoutMs: 180_000 }
-				);
-				await remove(name);
-			};
-			const started = async (r: DatabaseRow, path: string) => {
-				await createContainerOf(a, r, secrets, path);
-				emit(`== waiting until ${imageVersion(r.image)} answers`);
-				if (!(await answers(r, a, deps.waitMs)))
-					throw new Error(`${r.image} does not answer; nothing was changed`);
-			};
-
 			await pullWithProgress(a, next.image, emit);
-			const current = await a.call(
-				'docker.container.inspect',
-				{ id: row.containerName },
-				{ timeoutMs: 20_000 }
-			);
-			if (current.state !== 'running') throw new Error(m.db_error_version_stopped());
-			const env = current.imageEnv ?? [];
-			const path = await dataPathIn(a, next);
-			if (engineOf(row).filesOfMajor) {
-				const { env: nextEnv = [] } = await a.call(
-					'docker.image.config',
-					{ image: next.image, local: true },
-					{ timeoutMs: 45_000 }
-				);
-				const [from, to] = [pgMajorOf(env), pgMajorOf(nextEnv)].map(Number);
-				if (from && to && to < from) throw new Error(m.db_error_version_older({ from, to }));
-			}
-			// where the running container has its data, which may not be where the panel put it
-			const oldPath = dataPathOf(row.engine, env);
-			const oldVolume = dataVolume(current.mounts ?? [], oldPath);
-			if (oldVolume === null) throw new Error(m.db_error_version_volume());
-			const from = { ...row, containerName: row.containerName + UPGRADE_FROM, port: null };
-			const to = { ...next, containerName: row.containerName + UPGRADE_TO, port: null };
-			let loaded = false;
-			try {
-				const create = async () => {
-					try {
-						return await move();
-					} catch (e) {
-						// the old container starts again on the same files: nothing else may have them open
-						for (const name of [from.containerName, to.containerName])
-							await halt(name).catch(() => undefined);
-						throw e;
-					}
-				};
-				const move = async () => {
-					// the apps are out from here on: nothing is written that the dump would miss
-					emit('== dump; apps cannot connect until the new version runs');
-					await started({ ...from, volume: oldVolume }, oldPath);
-					const dumped = (await follow(dumpDatabase(from, { db, agent: a }), emit)) as {
-						id: number;
-					};
-					await halt(from.containerName);
-					const dump = db.select().from(dbDump).where(eq(dbDump.id, dumped.id)).get()!;
-					emit(`== load the dump into ${next.image}`);
-					await started(to, path);
-					await follow(restoreDatabase(to, dump, { db, agent: a, scratch: true }), emit);
-					await halt(to.containerName);
-					const made = await createContainerOf(a, next, secrets, path);
-					if (!(await answers(next, a, deps.waitMs)))
-						throw new Error(`${next.image} does not answer`);
-					return made;
-				};
-				await swapContainer(a, { name: row.containerName, state: current.state }, create, emit, {
-					db,
-					upgrade: { database: row.id, image: next.image, volume, oldVolume }
-				});
-				loaded = true;
-			} finally {
-				if (!loaded) {
-					emit('== the version did not change; the database runs as it did');
-					await a
-						.call('docker.volume.remove', { name: volume }, { timeoutMs: 60_000 })
-						.catch(() => undefined);
-				}
-			}
-			const old = save(oldVolume);
+			const move = {
+				...(await planMove(row, next, a)),
+				a,
+				db,
+				row,
+				next,
+				emit,
+				waitMs: deps.waitMs
+			};
+			const upgrade = { database: row.id, image: next.image, volume, oldVolume: move.oldVolume };
+			await swapContainer(
+				a,
+				{ name: row.containerName, state: move.state },
+				() => moveData(move),
+				emit,
+				{ db, upgrade }
+			).catch(async (e: unknown) => {
+				emit('== the version did not change; the database runs as it did');
+				await a
+					.call('docker.volume.remove', { name: volume }, { timeoutMs: 60_000 })
+					.catch(() => undefined);
+				throw e;
+			});
+			const old = saveUpgrade(row, upgrade, db);
 			// the row is saved: a stop of the panel from here on has nothing to put right
 			await endSwap(row.containerName, db);
 			// only there to be started when somebody wants to look at it; it can be made again
-			await createContainerOf(a, old, secrets, oldPath, { start: false }).catch((e: unknown) =>
-				emit(`${old.containerName}: ${errMessage(e)}`)
+			await createContainerOf(a, old, secretsOf(row), move.oldPath, { start: false }).catch(
+				(e: unknown) => emit(`${old.containerName}: ${errMessage(e)}`)
 			);
 			emit(`== done; the old data is kept as ${old.name}`);
 			return { ok: true, keptAs: old.id };

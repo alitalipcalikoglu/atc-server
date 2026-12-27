@@ -22,14 +22,14 @@ describe('the list of a backup', () => {
 		expect(partsInManifest('{"atc":"backup","v":2}', id('a'), all)).toBeNull();
 	});
 
-	// review: the list was one argument of 2000 characters; 103 parts were not written at all
+	// regression: the list was one argument of 2000 characters; 103 parts were not written at all
 	it('names a thousand parts and reads them back', () => {
 		const parts = Array.from({ length: 1000 }, (_, i) => i.toString(16).padStart(64, '0'));
 		const all = parts.map((p) => ({ id: p }));
 		expect(partsInManifest(manifestText(id('a'), parts), id('a'), all)?.size).toBe(1000);
 	});
 
-	// review: a list longer than a restore reads back was written all the same
+	// regression: a list longer than a restore reads back was written all the same
 	it('writes no list a restore could not read', () => {
 		const parts = (n: number) =>
 			Array.from({ length: n }, (_, i) => i.toString(16).padStart(64, '0'));
@@ -37,7 +37,7 @@ describe('the list of a backup', () => {
 		expect(() => manifestText(id('a'), parts(MANIFEST_PARTS_MAX + 1))).toThrow();
 	});
 
-	// review: a restore read the first three lists after the file snapshot and missed the right one
+	// regression: a restore read the first three lists after the file snapshot and missed the right one
 	it('finds the list of a file snapshot by its file name, among any number', () => {
 		const list = (files: string) => ({
 			id: files,
@@ -49,7 +49,7 @@ describe('the list of a backup', () => {
 		expect(manifestFor(all, { id: id('f') })).toBeUndefined();
 	});
 
-	// audit 2026-12-26: after "repair the damaged snapshots" the list named ids nothing had any more
+	// regression: after "repair the damaged snapshots" the list named ids nothing had any more
 	it('finds the list and the parts of a backup that was written again by a repair', () => {
 		const list = { id: 'm', paths: [`/${manifestFile(id('a'))}`], tags: [MANIFEST_TAG] };
 		const files = { id: id('1'), original: id('a'), paths: [], tags: ['files'] };

@@ -3,25 +3,13 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { call as ask, guardPorts } from './agent.mjs';
+import { must, sh, sleep, until } from './kit.mjs';
 import { fromHere, fromOutside } from './outside.mjs';
 
 if (!existsSync('/.dockerenv'))
 	throw new Error('only for the containers of scripts/os-test/run.sh');
 let logs = [];
 const call = (op, params = {}) => ask(op, params, (line) => logs.push(line));
-const sh = (command) => execSync(command, { encoding: 'utf8', shell: '/bin/bash' }).trim();
-const must = (condition, what) => {
-	if (!condition) throw new Error(what);
-};
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-/** Asks every half second until `check` says yes. */
-async function until(what, check, seconds = 40) {
-	for (let i = 0; i < seconds * 2; i++) {
-		if (await check()) return;
-		await pause(500);
-	}
-	throw new Error(what);
-}
 /** What answers on a port of this system: `SSH-` from sshd, `refused` from nothing. */
 const answers = (port) =>
 	sh(`bash -c 'exec 3<>/dev/tcp/127.0.0.1/${port} && head -c 4 <&3' 2>/dev/null || echo refused`);
@@ -49,7 +37,7 @@ const steps = {
 		});
 		must(logs.includes('got:cd:default'), `the script was changed: ${logs.join(' | ')}`);
 	},
-	// audit 2026-12-23: every line a step wrote was a frame to the panel, however fast they came and
+	// before: every line a step wrote was a frame to the panel, however fast they came and
 	// whether or not the panel read them: the root agent's memory held what waited
 	'a step that writes faster than it is read': async () => {
 		logs = [];
@@ -84,7 +72,7 @@ const steps = {
 		must(rss() - before < 60_000, `the agent grew by ${rss() - before} kB`);
 		await call('agent.ping');
 	},
-	// audit 2026-12-23: the programs of root in front of a step had the application's variables;
+	// before: the programs of root in front of a step had the application's variables;
 	// the loader obeyed LD_PRELOAD in each of them. It complains once in every program that has it.
 	'variables of an account in a job': async () => {
 		sh('id atcenv >/dev/null 2>&1 || useradd --create-home --shell /bin/bash atcenv');
@@ -120,7 +108,7 @@ const steps = {
 		must(sh('ls /run/atc-server/env | wc -l') === '0', 'the file of the variables was left behind');
 		must(sh('stat -c %a /run/atc-server/env') === '711', 'the folder of the variables is open');
 	},
-	// audit 2026-12-23: root opened an archive straight into its destination, through a link that
+	// before: root opened an archive straight into its destination, through a link that
 	// waited there under a name of the archive
 	'archives into a folder with a link': async () => {
 		const at = '/srv/atc-os-archive';
@@ -150,7 +138,7 @@ const steps = {
 		}
 		sh(`rm -rf ${at}`);
 	},
-	// audit 2026-12-23: root changed files by their names; a link an application had put under a
+	// before: root changed files by their names; a link an application had put under a
 	// name took the mode, or the content, to a file of the system. Through the real worker here.
 	'files of an account through links': async () => {
 		const at = '/srv/atc-os-held';
@@ -269,7 +257,7 @@ const steps = {
 				rmSync(f, { force: true });
 		}
 	},
-	// audit 2026-12-23: the list of sums of a Node release was taken as it came from where the
+	// before: the list of sums of a Node release was taken as it came from where the
 	// archive comes from. Here the real gpgv reads the keys that came with this release, from where
 	// the agent runs; without them nothing is installed.
 	'a Node version for an app': async () => {
@@ -307,22 +295,26 @@ const steps = {
 		must(sh('ls /tmp | grep -c atc-node-sums || true') === '0', 'the check left its files behind');
 		await call('runtime.remove', { version });
 	},
-	// audit 2026-12-23: a change that shut the administrator out stayed for good. With seconds in
+	// before: a change that shut the administrator out stayed for good. With seconds in
 	// place of minutes: the real timer of systemd, the real sshd and the real firewall.
 	'a change nobody keeps': async () => {
 		const env = '/etc/atc-server/agent.env';
 		const before = readFileSync(env, 'utf8');
 		const up = () =>
-			until('the agent does not answer', () =>
-				call('agent.ping').then(
-					() => true,
-					() => false
-				)
+			until(
+				() =>
+					call('agent.ping').then(
+						() => true,
+						() => false
+					),
+				'the agent does not answer',
+				40_000,
+				500
 			);
 		const waits = (area) => sh(`systemctl is-active atc-undo-${area}.timer || true`) === 'active';
 		// the going back has ended when it is written down; the settings read as before earlier than that
 		const ended = (what) =>
-			until(what, async () => (await call('ssh.config')).undone !== undefined);
+			until(async () => (await call('ssh.config')).undone !== undefined, what, 40_000, 500);
 		const held = () => sh('ufw show added | sort');
 		writeFileSync(env, `${before.trimEnd()}\nATC_UNDO_SECONDS=8\n`);
 		sh('systemctl restart atc-agent');
@@ -352,7 +344,7 @@ const steps = {
 			await call('ssh.config.set', { port: 2222 });
 			must((await call('undo.keep', { area: 'ssh' })).kept, 'nothing was kept');
 			must(!waits('ssh'), 'the timer of a kept change still waits');
-			await pause(11_000);
+			await sleep(11_000);
 			must(answers(2222) === 'SSH-', 'a change that was kept went back');
 			must(!(await call('undo.keep', { area: 'ssh' })).kept, 'kept a second time');
 
@@ -361,7 +353,12 @@ const steps = {
 			await call('undo.keep', { area: 'ssh' });
 			await call('ssh.config.set', { port: 2222 });
 			sh('systemctl stop atc-agent');
-			await until('SSH did not go back while the agent was down', () => answers(22) === 'SSH-');
+			await until(
+				() => answers(22) === 'SSH-',
+				'SSH did not go back while the agent was down',
+				40_000,
+				500
+			);
 			sh('systemctl start atc-agent');
 			await up();
 			await ended('how it ended was not written down');
@@ -371,7 +368,7 @@ const steps = {
 			// the server restarted meanwhile (the timer is gone): done as the agent starts
 			await call('ssh.config.set', { port: 2222 });
 			sh('systemctl stop atc-agent atc-undo-ssh.timer');
-			await pause(10_000);
+			await sleep(10_000);
 			must(answers(2222) === 'SSH-', 'went back with neither the timer nor the agent');
 			sh('systemctl start atc-agent');
 			await up();
@@ -385,8 +382,10 @@ const steps = {
 			must((await call('firewall.status')).undo, 'the rule that refuses is not on trial');
 			must(held().includes('34568'), 'the rule is not there');
 			await until(
+				async () => !(await call('firewall.status')).undo && held() === was,
 				'the firewall did not go back',
-				async () => !(await call('firewall.status')).undo && held() === was
+				40_000,
+				500
 			);
 			must(sh('ufw status').includes('Status: active'), 'the firewall went off with the rule');
 			must(
@@ -400,8 +399,10 @@ const steps = {
 			await call('firewall.rule.delete', { num });
 			await call('firewall.rule.add', { action: 'deny', port: '34570', proto: 'tcp' });
 			await until(
+				async () => !(await call('firewall.status')).undo && held() === open,
 				'the two changes did not go back together',
-				async () => !(await call('firewall.status')).undo && held() === open
+				40_000,
+				500
 			);
 			for (let r; (r = (await call('firewall.status')).rules.find((x) => /^34569/.test(x.to)));)
 				await call('firewall.rule.delete', { num: r.num });
@@ -412,7 +413,12 @@ const steps = {
 			await call('firewall.set', { active: false });
 			await call('firewall.set', { active: true });
 			must(sh('ufw status').includes('Status: active'), 'the firewall is not on');
-			await until('the firewall stayed on', () => sh('ufw status').includes('Status: inactive'));
+			await until(
+				() => sh('ufw status').includes('Status: inactive'),
+				'the firewall stayed on',
+				40_000,
+				500
+			);
 			await call('firewall.set', { active: true });
 			must((await call('undo.keep', { area: 'firewall' })).kept, 'turning it on was not on trial');
 			must(held() === was, 'the firewall is not as it was');
@@ -426,7 +432,7 @@ const steps = {
 			if (!(await call('firewall.status')).active) await call('firewall.set', { active: true });
 		}
 	},
-	// audit 2026-12-23: an agent ended in the middle of a backup left the password of the
+	// before: an agent ended in the middle of a backup left the password of the
 	// repository in its run folder, where nothing removed it until the server restarted
 	'what an ended agent left behind': async () => {
 		const run = '/run/atc-server';
@@ -436,14 +442,21 @@ const steps = {
 			sh(`mkdir -m 700 ${run}/${name} && echo secret > ${run}/${name}/password`);
 		sh(`touch ${lock}`);
 		sh('systemctl restart atc-agent');
-		await until('the agent does not answer', () =>
-			call('agent.ping').then(
-				() => true,
-				() => false
-			)
+		await until(
+			() =>
+				call('agent.ping').then(
+					() => true,
+					() => false
+				),
+			'the agent does not answer',
+			40_000,
+			500
 		);
-		await until('the folders of the agent before are still there', () =>
-			left.every((name) => sh(`ls -d ${run}/${name} 2>/dev/null || true`) === '')
+		await until(
+			() => left.every((name) => sh(`ls -d ${run}/${name} 2>/dev/null || true`) === ''),
+			'the folders of the agent before are still there',
+			40_000,
+			500
 		);
 		must(sh(`ls ${lock}`) === lock, 'a lock file was taken for a work folder');
 		sh(`rm -f ${lock}`);
@@ -548,7 +561,7 @@ const steps = {
 			);
 		let banned = [];
 		for (let i = 0; i < 30 && !banned.includes(from); i++) {
-			await new Promise((r) => setTimeout(r, 1000));
+			await sleep(1000);
 			banned = (await call('fail2ban.status')).jails.find((j) => j.name === 'sshd').bannedIps;
 		}
 		must(banned.includes(from), `not banned: ${banned}`);
@@ -603,7 +616,7 @@ const steps = {
 		else writeFileSync(file, before);
 		execSync('systemctl restart docker');
 	},
-	// audit 2026-12-23: a port open to VPN devices only was open to everyone when a container
+	// before: a port open to VPN devices only was open to everyone when a container
 	// published it (Docker lets its connections in before the firewall is asked), and when Docker or
 	// the server started again the rules that close it were gone without anybody hearing of it
 	'a port of a container for the VPN only': async () => {
@@ -616,7 +629,12 @@ const steps = {
 			`docker run -q -d --restart unless-stopped --name os-guarded -p 0.0.0.0:${port}:80 nginx:alpine`
 		);
 		try {
-			await until('the container does not answer outside', () => fromOutside(port) === '200', 90);
+			await until(
+				() => fromOutside(port) === '200',
+				'the container does not answer outside',
+				90_000,
+				500
+			);
 			await guardPorts([port]);
 			must(closed(), `open to everyone: here ${fromHere(port)}, outside ${fromOutside(port)}`);
 			let status = await call('vpn.status');
@@ -634,11 +652,11 @@ const steps = {
 			);
 			// Docker starts again: the agent sets the rules again by itself
 			sh('systemctl restart docker');
-			await until('not closed again after Docker started', closed, 120);
+			await until(closed, 'not closed again after Docker started', 120_000, 500);
 			must((await call('vpn.status')).unguarded.length === 0, 'the agent still calls it open');
 			// the rule is taken away: open again, to everyone
 			await guardPorts([]);
-			await until('the port did not open again', () => fromOutside(port) === '200');
+			await until(() => fromOutside(port) === '200', 'the port did not open again', 40_000, 500);
 		} finally {
 			sh('docker rm -f os-guarded >/dev/null 2>&1 || true');
 			await call('vpn.remove').catch(() => undefined);

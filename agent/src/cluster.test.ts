@@ -17,7 +17,7 @@ const app = {
 };
 
 describe('apps in several instances', () => {
-	// regression (audit): pm2's cluster mode ran the app's node options as root
+	// regression: pm2's cluster mode ran the app's node options as root
 	it('starts the runner, with the options as data', () => {
 		const p = pm2Launch({ ...app, instances: 3, execMode: 'cluster', maxMemoryRestart: '300M' });
 		expect(p).toEqual({
@@ -76,7 +76,7 @@ describe('apps in several instances', () => {
 	});
 });
 
-// audit 2026-12-23: on a server with one app the readings of ended processes were kept for ever
+// regression: on a server with one app the readings of ended processes were kept for ever
 describe('the readings the next look compares with', () => {
 	const at = (ms: number) => ({ ticks: 1, at: ms });
 	it('are replaced by a whole list', () => {

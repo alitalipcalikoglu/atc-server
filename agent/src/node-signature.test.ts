@@ -20,7 +20,7 @@ const SIGNER = '5BE8A3F6C8A5C01D106C0AD820B1A390B168D356';
 const status = (...lines: string[]) => lines.map((l) => `[GNUPG:] ${l}`).join('\n');
 const VALID = `VALIDSIG ${SIGNER} 2026-12-09 1796804639 0 4 0 22 8 00 ${SIGNER}`;
 
-// audit 2026-12-23: the list of sums of a Node release came from where the archive comes from and
+// regression: the list of sums of a Node release came from where the archive comes from and
 // nothing else said that it was Node's
 describe('what gpgv found', () => {
 	it('takes one good signature of a key in the list', () => {

@@ -1,5 +1,5 @@
 // The text of a list's search box lives in the address (`q`): a reload, the way back and a link
-// sent to someone keep the filter (audit 2026-12-23: most lists kept it only in the component).
+// sent to someone keep the filter (before: most lists kept it only in the component).
 // The list starts from `addressQuery()`; `SearchField` writes what is typed.
 import { page } from '$app/state';
 

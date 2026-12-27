@@ -45,7 +45,7 @@ class FakeSocket {
 }
 
 describe('TerminalClient', () => {
-	// audit 2026-12-26: the page printed the word "websocket" for a connection that never opened
+	// regression: the page printed the word "websocket" for a connection that never opened
 	it('has no message of its own for a connection that fails, and outlives a frame it cannot read', () => {
 		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };
 		const saved = { WebSocket: g.WebSocket, window: g.window };
@@ -100,7 +100,7 @@ describe('TerminalClient', () => {
 		}
 	});
 
-	// regression (flaky E2E): the newest shell ended between the page's list and the attach, and
+	// regression: the newest shell ended between the page's list and the attach, and
 	// entering the terminal showed an empty screen instead of a shell
 	it('says that the shell goes on elsewhere, and does not take it for ended or closed', () => {
 		const g = globalThis as unknown as { WebSocket: unknown; window: unknown };

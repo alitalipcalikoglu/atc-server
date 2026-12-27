@@ -3,7 +3,7 @@
 // https, no redirects. An address on the local network is allowed, it is the administrator's choice.
 import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
-import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch, type SafeResponse } from '#lib/server/platform/safe-fetch.js';
 import * as gh from '#lib/server/git/github.js';
 import type { GitProvider } from '#lib/git-accounts.js';
 

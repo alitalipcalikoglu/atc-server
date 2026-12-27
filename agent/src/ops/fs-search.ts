@@ -59,7 +59,7 @@ defineOp('fs.search', async ({ path, query, limit }, ctx) => {
 	const found = searchCollector(path, limit);
 	const { cmd, args } = searchCommand(path, pattern);
 	const started = Date.now();
-	// review: find's complaints (a folder it may not read) went in with the records and came out
+	// before: find's complaints (a folder it may not read) went in with the records and came out
 	// as matches; they are counted apart, with an exit code that says the walk did not end well
 	let complaints = 0;
 	const code = await execLines(cmd, args, {

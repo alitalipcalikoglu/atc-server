@@ -1,4 +1,4 @@
-// audit 2026-12-23: an unexpected failure had nothing the reader could quote
+// regression: an unexpected failure had nothing the reader could quote
 import { describe, expect, it } from 'vitest';
 import { newErrorId, reportFailure } from './request-error.js';
 

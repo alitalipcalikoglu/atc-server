@@ -2,9 +2,10 @@
 // and hands the whole list to the agent (`tasks.sync`), which writes one systemd service and timer
 // per task, so a task runs even while the panel is stopped. Each minute the panel collects the
 // finished runs with their output and notifies about failures.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { agent } from '#lib/server/agent/client.js';
 import { appTaskEnv } from '#lib/server/apps/app-scripts.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, task } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -185,7 +186,7 @@ export async function syncTasks(
 		};
 	});
 	// a change of some tasks sends those alone; all of them go in pieces: every task carries the
-	// variables of its app, and all together did not fit one frame of the agent (audit 2026-12-23)
+	// variables of its app, and all together did not fit one frame of the agent
 	const keep = tasks.map((t) => t.id);
 	const sending = changed.length ? tasks.filter((t) => changed.includes(t.id)) : tasks;
 	const problems: TaskProblem[] = [];
@@ -225,7 +226,7 @@ export function pieces<T>(list: readonly T[], max = SYNC_PIECE_BYTES): T[][] {
 /**
  * After a change of an app that its tasks carry a copy of (variables, Node version, folder,
  * account): the scripts are written again, or a task went on with the old password until some
- * task was saved or the panel started (audit 2026-12-23). Nothing to do for an app without tasks.
+ * task was saved or the panel started. Nothing to do for an app without tasks.
  */
 export async function syncAppTasks(appId: string, db: Db = getDb()): Promise<void> {
 	const ids = listTasks(db)
@@ -244,7 +245,7 @@ const BOOT_RETRY_MS = [3_000, 10_000, 30_000, 60_000];
 /** Writes the units when the panel starts: a restored database brings its tasks back. */
 export async function syncTasksOnBoot(waits: readonly number[] = BOOT_RETRY_MS): Promise<void> {
 	for (const ms of waits) {
-		await new Promise((r) => setTimeout(r, ms).unref());
+		await sleep(ms, undefined, { ref: false });
 		try {
 			await syncTasks();
 			return;

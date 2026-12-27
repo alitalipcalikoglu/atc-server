@@ -32,7 +32,7 @@ const agentOf = (stuck?: string) => {
 	return { deleted, a: { call } };
 };
 
-// audit 2026-12-23: a site delete that was stopped, or cut by a restart of the panel, left the
+// regression: a site delete that was stopped, or cut by a restart of the panel, left the
 // folder on the disk with no record, and a new site of the same name published what was in it
 describe('files of deleted sites', () => {
 	it('removes at the next look what a cut delete left, and forgets it only then', async () => {

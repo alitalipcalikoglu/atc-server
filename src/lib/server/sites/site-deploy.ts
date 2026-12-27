@@ -1,21 +1,16 @@
+import { fetchGit } from '#lib/server/apps/deploy-release.js';
 // Static site deploys: /srv/sites/<id>/{releases,shared,uploads} owned by the `caddy` user, a fresh
 // release per deploy (git clone or uploaded archive), an atomic `current` switch and a short history
 // for rollbacks. Caddy's file_server follows the `current` symlink, so no reload is needed.
 import { errMessage } from '#lib/shared/error-message.js';
 import { needRoom } from '#lib/server/platform/room.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { deploy, site } from '#lib/server/db/schema.js';
 import { sourceSchema, type AppSource } from '#lib/server/apps/apps.js';
-import {
-	cloneSteps,
-	gitSshCommand,
-	makeStepRunner,
-	pruneStep,
-	switchSteps
-} from '#lib/server/apps/deploy-steps.js';
+import { makeStepRunner, pruneStep, switchSteps } from '#lib/server/apps/deploy-steps.js';
 import {
 	extractArchive,
 	failedReleases,
@@ -24,12 +19,11 @@ import {
 	newestRelease,
 	nextReleaseName
 } from '#lib/server/apps/deploy-release.js';
-import { LOG_CAP } from '#lib/server/apps/deploy-context.js';
+import { cappedLog } from '#lib/server/apps/deploy-context.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
-import { accountAccess, siteMirrorId, syncMirror } from '#lib/server/git/git-access.js';
-import { fetchExtras } from '#lib/server/git/git-fetch.js';
+import { siteMirrorId } from '#lib/server/git/git-access.js';
 import { SITES_DIR } from '#lib/server/sites/sites.js';
 import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { buildRelease, halfBuilt, siteBuild } from '#lib/server/sites/site-build.js';
@@ -139,15 +133,7 @@ export async function runSiteDeploy(
 	if (opts.kind !== 'rollback') await needRoom(dir);
 	await needRelease(opts, agent);
 	const source = siteSource(row);
-	const log: string[] = [];
-	let logBytes = 0;
-	const emit = (line: string) => {
-		if (logBytes < LOG_CAP) {
-			log.push(line);
-			logBytes += line.length + 1;
-		}
-		opts.emit?.(line);
-	};
+	const { emit, text: logText } = cappedLog(opts.emit);
 	/** What is live before this deploy: never pruned by it. */
 	const before = currentSiteRelease(row.id, db);
 	const releaseDir =
@@ -188,20 +174,9 @@ export async function runSiteDeploy(
 		emit(`== deploy ${opts.kind} -> ${releaseDir}`);
 		if (opts.kind === 'git') {
 			if (!source || source.kind !== 'git') throw new Error('site has no git source');
-			const access = accountAccess(source, db);
-			const gitEnv = access
-				? await syncMirror(
-						{ id: siteMirrorId(row.id), user: SITE_USER },
-						access,
-						source.branch,
-						agent,
-						(user, at) => makeStepRunner({ agent, user, dir: at, emit, signal: opts.signal }),
-						emit
-					)
-				: { GIT_SSH_COMMAND: gitSshCommand(dir) };
-			const from = access ? { url: access.url, branch: source.branch } : source;
-			commit = await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv);
-			await fetchExtras(agent, runSteps, releaseDir, gitEnv, emit);
+			const mirror = { id: siteMirrorId(row.id), user: SITE_USER, dir };
+			const work = { agent, db, emit, signal: opts.signal, runSteps };
+			await fetchGit(source, mirror, releaseDir, work, (c) => (commit = c));
 		} else if (opts.kind === 'archive') {
 			if (!opts.archivePath) throw new Error('archive path missing');
 			await extractArchive(agent, opts.archivePath, releaseDir, SITE_USER, emit, opts.signal);
@@ -246,7 +221,7 @@ export async function runSiteDeploy(
 		status = stopped ? 'cancelled' : 'failed';
 		// The switch is the last thing that can fail, and it can fail after it was made: the
 		// answer lost with the connection. The folder `current` shows is what is served, so the
-		// link is read before the new release is removed (audit 2026-12-23: it was removed
+		// link is read before the new release is removed (before: it was removed
 		// unread, and the site was left without files).
 		if (opts.kind !== 'rollback') {
 			const live = await agent.call('fs.realpath', { paths: [`${dir}/current`] }).then(
@@ -269,7 +244,7 @@ export async function runSiteDeploy(
 		}
 	}
 	db.update(deploy)
-		.set({ status, finishedAt: now().toISOString(), commit, log: log.join('\n'), error })
+		.set({ status, finishedAt: now().toISOString(), commit, log: logText(), error })
 		.where(eq(deploy.id, id))
 		.run();
 	return { id, status, releaseDir: status === 'ok' ? releaseDir : null, commit, error };

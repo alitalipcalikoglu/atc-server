@@ -7,7 +7,8 @@ import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { database } from '#lib/server/db/schema.js';
 import type { Job } from '#lib/server/platform/jobs.js';
 import { encryptSecret } from '#lib/server/crypto.js';
-import { runBackup as runWith, type AgentLike } from './backups.js';
+import { runBackup as runWith } from '#lib/server/backup/backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 
 vi.mock('#lib/server/config.js', async () => {
 	const actual =

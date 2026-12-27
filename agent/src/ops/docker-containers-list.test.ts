@@ -1,4 +1,4 @@
-// audit 2026-12-23: every list of the containers asked up to three more questions for each one
+// regression: every list of the containers asked up to three more questions for each one
 // whose image name had moved on, all at once, and again at the next list five seconds later
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

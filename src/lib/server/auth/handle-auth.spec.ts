@@ -1,4 +1,4 @@
-// The guard every request passes, one line a branch (review 2026-12-26: it was reached only through
+// The guard every request passes, one line a branch (before: it was reached only through
 // the browser tests, and nobody could say which of its answers they saw).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';

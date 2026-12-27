@@ -17,7 +17,7 @@ const dir = mkdtempSync(join(tmpdir(), 'second-factor-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const HOUR = 3600_000;
 
-// review: five wrong codes every five minutes went on for ever; then the count of a day was kept in
+// regression: five wrong codes every five minutes went on for ever; then the count of a day was kept in
 // memory, and every restart of the panel gave twenty new guesses
 it('locks the codes of an account at the twentieth wrong one of a day, across restarts', () => {
 	const file = join(dir, 'panel.db');

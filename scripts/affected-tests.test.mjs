@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import {
 	BOOT_SPECS,
 	changedKeys,
@@ -19,6 +20,14 @@ import {
 } from './affected-tests.mjs';
 
 describe('affected tests', () => {
+	it('has no rule for a file that is not there', () => {
+		const files = execFileSync('git', ['ls-files'], { encoding: 'utf8' }).split('\n');
+		assert.deepEqual(
+			FULL.filter((rule) => !files.some((f) => rule.test(f))),
+			[]
+		);
+	});
+
 	it('names the route of a file under src/routes, groups dropped', () => {
 		assert.equal(routeOf('src/routes/(app)/docker/StacksTab.svelte'), '/docker');
 		assert.equal(routeOf('src/routes/(app)/apps/[id]/+page.svelte'), '/apps/[id]');
@@ -146,7 +155,7 @@ describe('sweepGrep', () => {
 		assert.ok(!grep.test(title('/server is accessible and fits the screen on every tab')));
 	});
 
-	// regression (2026-12-24): any helper of the browser tests counted as a whole-panel change, which
+	// regression: any helper of the browser tests counted as a whole-panel change, which
 	// the local gate leaves to CI: a change to how tests sign in was first tried there
 	it('follows a changed helper to the tests that use it, through other helpers too', () => {
 		const texts = {
@@ -189,7 +198,7 @@ describe('sweepGrep', () => {
 		assert.deepEqual(changedLines('@@ -3,0 +4,2 @@ x\n+a\n+b\n@@ -9 +11 @@\n-a\n+b\n'), [4, 5, 11]);
 	});
 
-	// regression (1.62.4): two pages passed their budget of JavaScript and only CI measured it
+	// regression: two pages passed their budget of JavaScript and only CI measured it
 	it('knows the code the browser loads from the code of the server', () => {
 		for (const f of [
 			'src/routes/(app)/sites/ProxyTab.svelte',

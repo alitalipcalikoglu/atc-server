@@ -1,4 +1,4 @@
-// audit 2026-12-23: when the way back of a failed change failed too, the caller heard one of the
+// regression: when the way back of a failed change failed too, the caller heard one of the
 // two reasons and the server was left in a state nobody had been told about
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';

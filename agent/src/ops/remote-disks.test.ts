@@ -86,7 +86,7 @@ describe('remote disks', () => {
 		expect(args).toContain('--read-only');
 		expect(endpointOf(s3)).toEqual({ host: 'h', port: 9000 });
 	});
-	// audit 2026-12-23: an upload to a remote disk took the whole line of the server
+	// regression: an upload to a remote disk took the whole line of the server
 	it('holds the upload to the speed that was asked for, and never the download', () => {
 		const s3 = disk({
 			kind: 's3',
@@ -176,7 +176,7 @@ describe('a disk that does not come up', () => {
 		])
 			expect(isLasting(e), String(e)).toBe(false);
 	});
-	// audit 2026-12-23: after `--stop-hosting` and a new installation no disk came back
+	// regression: after `--stop-hosting` and a new installation no disk came back
 	it('a unit that is gone is written again from the copy kept beside the secrets', () => {
 		const unit = unitFile(smb);
 		const old = unit.replace(
@@ -191,7 +191,7 @@ describe('a disk that does not come up', () => {
 		expect(unitRepair(unit, unit)).toEqual({});
 		expect(unitRepair(null, null)).toEqual({ lost: true });
 	});
-	// audit 2026-12-23: an rclone mount had no bound on its memory and no place in the order in
+	// regression: an rclone mount had no bound on its memory and no place in the order in
 	// which the system ends processes
 	it('an rclone mount is bounded by the memory of the server and ended before the apps', () => {
 		const GIB = 1024 ** 3;
@@ -231,7 +231,7 @@ describe('a disk that does not come up', () => {
 	});
 });
 
-// audit 2026-12-23: a cache that could not be read counted as "nothing waits", and what was
+// regression: a cache that could not be read counted as "nothing waits", and what was
 // written while the new server was tried was never counted; both went with the cache
 describe('files of a remote disk that wait for their upload', () => {
 	it('counts them, takes a missing cache for none and an unreadable one for unknown', async () => {
@@ -268,7 +268,7 @@ describe('files of a remote disk that wait for their upload', () => {
 	});
 });
 
-// audit 2026-12-23: the minute's look started one `systemctl show` for each disk
+// regression: the minute's look started one `systemctl show` for each disk
 describe('the state of every disk from one answer of systemd', () => {
 	it('is read by the name of the unit', () => {
 		const out =

@@ -9,14 +9,14 @@ import { log } from '#lib/server/log.js';
 /**
  * The most lines the audit log holds, whatever their age (Settings › Maintenance sets the days).
  * Lines are written for what people do, and some of them by requests nobody signed in for; without
- * a bound the log is a way to fill the disk (audit 2026-12-23). The oldest lines go first.
+ * a bound the log is a way to fill the disk. The oldest lines go first.
  */
 export { AUDIT_ROWS_MAX };
 /**
  * What a request without a session can have written (audit-guest.ts), and the most lines the log
  * keeps of each. Anybody on the network causes these, from as many addresses as they have: under
  * the one bound above they pushed out what the administrators did, oldest first, and the log of a
- * break-in could be emptied from outside by guessing passwords (review 2026-12-24).
+ * break-in could be emptied from outside by guessing passwords.
  */
 export const GUEST_ACTIONS = [
 	'auth.login.fail',

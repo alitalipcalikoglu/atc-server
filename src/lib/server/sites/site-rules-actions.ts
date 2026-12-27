@@ -70,8 +70,7 @@ const fail = (kind: string, fieldErrors?: Record<string, string>): Outcome => ({
 /**
  * The saves of a site's rules, one at a time. A second save used to read the rules while the first
  * still waited for Caddy: when the first was refused it wrote back the whole set it had read and
- * the second's change was gone, or the refused rule stayed inside what the second had read
- * (audit 2026-12-23).
+ * the second's change was gone, or the refused rule stayed inside what the second had read.
  */
 const ruleTurns = keyedTurns();
 

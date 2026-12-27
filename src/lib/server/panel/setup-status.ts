@@ -3,7 +3,7 @@
 import { getRules } from '#lib/server/notify/events.js';
 import { and, count, eq } from 'drizzle-orm';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
-import { getPlan } from '#lib/server/backup/backups.js';
+import { getPlan } from '#lib/server/backup/backup-selection.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { getCaddyInfo } from '#lib/server/caddy/status.js';
 import { getDb, isMigrated } from '#lib/server/db/index.js';

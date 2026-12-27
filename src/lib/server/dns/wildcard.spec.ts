@@ -122,7 +122,7 @@ describe('wildcard certificates', () => {
 		expect(started).toBe(NAME);
 		await finish(runningJob(`dns.cert:${NAME}`)!.id);
 		expect(listDnsCerts()).toHaveLength(1);
-		// audit 2026-12-23: the certificate and its key went the moment no site served the name;
+		// regression: the certificate and its key went the moment no site served the name;
 		// a site switched off and on again, or a change Caddy refused, had to get a new one
 		deleteSite('wild', state.db!);
 		ensureWildcards(() => Promise.resolve());
@@ -167,7 +167,7 @@ describe('wildcard certificates', () => {
 	});
 });
 
-// audit 2026-12-23: the id of the validation record was in memory alone and forgotten before its
+// regression: the id of the validation record was in memory alone and forgotten before its
 // removal was tried, so a record that outlived its order stayed for good
 describe('a validation record that outlives its order', () => {
 	const RECORD = '_acme-challenge.example.test';

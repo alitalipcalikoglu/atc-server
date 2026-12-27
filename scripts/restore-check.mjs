@@ -3,6 +3,7 @@
 // then the backup is restored for real (the panel stops and starts again) and the panel must come
 // back healthy with the marker and the row as they were at backup time.
 //   sudo env ATC_RESTORE_CHECK=1 node scripts/restore-check.mjs
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import { readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -41,7 +42,7 @@ async function healthy(seconds) {
 		} catch {
 			// starting
 		}
-		await new Promise((r) => setTimeout(r, 1000));
+		await sleep(1000);
 	}
 	return false;
 }

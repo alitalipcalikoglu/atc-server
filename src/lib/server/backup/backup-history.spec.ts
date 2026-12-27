@@ -11,23 +11,23 @@ import { cutBackupParts } from '#lib/server/backup/retention-run.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import {
 	clearRestores,
+	sweepRestoreFolders,
+	restoredSnapshots,
+	restoreFiles
+} from '#lib/server/backup/restore-folders.js';
+import {
 	clearRuns,
 	countClearableRuns,
 	listRestores,
-	pullDatabaseDump,
-	SQLITE_COPIES,
-	sweepBackupLeftovers,
-	sweepRestoreFolders,
-	pulledDumps,
-	restoredSnapshots,
-	restoreFiles,
 	lastRun,
 	listRuns,
-	RESTORE_DIR,
 	pruneRuns,
-	closeInterruptedRuns,
-	type AgentLike
-} from './backups.js';
+	closeInterruptedRuns
+} from '#lib/server/backup/backup-runs.js';
+import { pullDatabaseDump, pulledDumps } from '#lib/server/backup/backup-snapshots.js';
+import { SQLITE_COPIES, RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
+import { sweepBackupLeftovers } from '#lib/server/backup/retention-run.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -62,7 +62,7 @@ describe('the history of backups', () => {
 		expect(pruneRuns(db, 5)).toBe(0);
 	});
 
-	// audit 2026-12-23: with a backup every night the window was full within weeks; the record of
+	// regression: with a backup every night the window was full within weeks; the record of
 	// an opened backup went with the rest, and its folder stayed where nothing listed or removed it
 	it('keeps the record of an opened backup and of what still runs, however many came after', () => {
 		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
@@ -85,7 +85,7 @@ describe('the history of backups', () => {
 		).toEqual(['backup running', 'restore ok']);
 	});
 
-	// audit 2026-12-23: the folder of a restore the panel ended in, and a whole one whose record
+	// regression: the folder of a restore the panel ended in, and a whole one whose record
 	// an earlier release had pruned, were on the disk with nothing that showed them
 	it('removes half an opened backup and lists a whole one no record knows', async () => {
 		const day = 24 * 3_600_000;
@@ -175,7 +175,7 @@ describe('the history of backups', () => {
 		expect(listRuns(10, db).map((r) => r.kind)).toEqual(['files']);
 	});
 
-	// review: a folder the disk or the agent refused to remove was dropped from the list anyway,
+	// regression: a folder the disk or the agent refused to remove was dropped from the list anyway,
 	// and its space reported freed
 	it('keeps a restore whose folder could not be removed, and frees only what went', async () => {
 		const at = (d: number) => new Date(Date.UTC(2026, 0, d)).toISOString();
@@ -251,7 +251,7 @@ describe('the history of backups', () => {
 		expect(pulled()).toHaveLength(1);
 	});
 
-	// audit 2026-12-23: the dump pulled out of a backup was written down when its file was whole;
+	// regression: the dump pulled out of a backup was written down when its file was whole;
 	// a panel that ended before that left a file no list showed
 	it('writes a dump pulled out of a backup down before its file begins, and leaves nothing of one that fails', async () => {
 		const stored = { id: 'r1', name: '', scheduled: true, spec: repo } as never;
@@ -295,7 +295,7 @@ describe('the history of backups', () => {
 		expect(calls.filter((c) => c.op === 'fs.delete')).toHaveLength(1);
 	});
 
-	// audit 2026-12-23: the whole copies of SQLite files went when the next backup began (never,
+	// regression: the whole copies of SQLite files went when the next backup began (never,
 	// with the schedule off), and half a dump of a backup stayed with no record
 	it('removes at the start of the panel what a backup it ended in left on the disk', async () => {
 		const row = addDatabase(db);

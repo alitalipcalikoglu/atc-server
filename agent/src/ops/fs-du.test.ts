@@ -1,4 +1,4 @@
-// audit 2026-12-23: a folder measured in part, or not at all, was reported as a plain figure: `du`
+// regression: a folder measured in part, or not at all, was reported as a plain figure: `du`
 // ending with 1 counted as done, and no output at all as "0 bytes"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,7 +45,7 @@ describe('the size of a folder', () => {
 	});
 });
 
-// audit 2026-12-23: answers that were read as success although they said nothing of the kind
+// regression: answers that were read as success although they said nothing of the kind
 describe('what counts as done', () => {
 	it('is a unit systemd has enabled, not one it says anything else of', () => {
 		expect(enabledState('enabled\n')).toBe(true);

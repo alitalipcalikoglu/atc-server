@@ -113,7 +113,7 @@ it.skipIf(!ready)(
 	300_000
 );
 
-// review: only the begin of an upload was checked, and a move to another disk by nobody
+// regression: only the begin of an upload was checked, and a move to another disk by nobody
 it.skipIf(!ready)(
 	'keeps two uploads and a move from another disk from filling it together',
 	async () => {

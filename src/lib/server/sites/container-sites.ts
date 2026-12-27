@@ -190,7 +190,7 @@ export type ContainerWatch = {
 /**
  * Follows Docker's own events while a site leads to a container, and reads the list when one says
  * that a container changed. The list was read every five seconds for as long as the panel ran, a
- * heavy question each time, although nothing had happened for days (audit 2026-12-23).
+ * heavy question each time, although nothing had happened for days.
  */
 export function watchContainers(o: {
 	wanted: () => boolean;

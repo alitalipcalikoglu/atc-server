@@ -1,6 +1,6 @@
 // What kind of failure an error is, for the answers that must say it with a status: the REST API
 // and the panel's own endpoints. Read from the error itself, never from its text: the API answered
-// busy, a conflict and an agent that is down all alike, with 400 or 500 (audit 2026-12-23).
+// busy, a conflict and an agent that is down all alike, with 400 or 500.
 import { error } from '@sveltejs/kit';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { BUSY_RETRY_SECONDS, isBusy } from '#lib/server/platform/busy.js';
@@ -47,6 +47,6 @@ export function agentFailure(err: unknown, message?: string, fallback = 502): ne
 	if (isBusy(err)) throw err;
 	const reason = failureReason(err);
 	// said in the reader's language: these answers are shown in the page as they are, and the
-	// agent's own English words were what the page showed (audit 2026-12-23)
+	// agent's own English words were what the page showed
 	error(reason ? FAILURE_STATUS[reason] : fallback, { message: message ?? errText(err) });
 }

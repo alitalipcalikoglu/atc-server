@@ -3,7 +3,7 @@ import { type Db, getDb } from '#lib/server/db/index.js';
 import { uptimeCheck, uptimeGap, uptimeSample } from '#lib/server/db/schema.js';
 import { fake } from '#lib/server/fake.js';
 import { fire, isOpen, resolve } from '#lib/server/notify/events.js';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { type EventText, renderText, say, storeReason } from '#lib/server/notify/text.js';
 import { publishScopes } from '#lib/server/platform/live.js';
 import { NameError, resolverWorks } from '#lib/server/platform/names.js';

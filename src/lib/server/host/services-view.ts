@@ -1,7 +1,8 @@
 // The Services and Journal tabs of the Server page: one of the services' three views is loaded at
 // a time (`?view=`); the form actions of both tabs.
 import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';

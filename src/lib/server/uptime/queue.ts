@@ -130,7 +130,7 @@ function pump(): void {
 		workers++;
 		// in a turn of its own: what throws while the row is read (a database that is busy or gone)
 		// gives the place back like a check that failed. Thrown here it kept the place for good, and
-		// after as many of those as the pool has places no check ran any more (audit 2026-12-23)
+		// after as many of those as the pool has places no check ran any more
 		void Promise.resolve()
 			.then(() => {
 				// read again: the row may have changed while it waited

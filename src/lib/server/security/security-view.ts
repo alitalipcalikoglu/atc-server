@@ -90,7 +90,7 @@ export type SecurityData = {
 type DockerOpen = FirewallView['dockerOpen'] | null;
 /**
  * The containers whose ports the internet reaches. None without Docker; `null` when Docker is there
- * and did not answer, which is no clean result (audit 2026-12-23: it read as one, and the overview
+ * and did not answer, which is no clean result (before: it read as one, and the overview
  * said that all was well while a database port was open).
  */
 export async function dockerOpen(

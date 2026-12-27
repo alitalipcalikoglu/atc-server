@@ -49,12 +49,12 @@ export const actions: Actions = {
 		if (!result.ok) {
 			if (result.refused) {
 				// locked already: nothing was looked at and nothing is written, only counted. One line
-				// of failed sign-ins says how many there were (audit 2026-12-23: each wrote a line, a
+				// of failed sign-ins says how many there were (before: each wrote a line, a
 				// bot filled the disk)
 				countGuest('auth.login.fail', ip);
 			} else {
 				// a name that is no account is not written down: a password typed into the wrong field
-				// would stay readable in the log (review)
+				// would stay readable in the log
 				const known = getUserByUsername(username) !== undefined;
 				auditGuest(
 					known ? username : 'unknown',

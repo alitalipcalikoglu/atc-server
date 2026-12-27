@@ -171,7 +171,7 @@ describe('a VPN change that cannot be applied', () => {
 		expect(listDevices(db).map((d) => d.name)).not.toContain('Tablet');
 	});
 
-	// audit 2026-12-26: the rules of an apply under way landed after the removal had cleared them
+	// regression: the rules of an apply under way landed after the removal had cleared them
 	it('removes the VPN only once an apply under way is over, and an apply after it finds none', async () => {
 		setup();
 		const steps: string[] = [];
@@ -197,7 +197,7 @@ describe('a VPN change that cannot be applied', () => {
 		]);
 	});
 
-	// audit 2026-12-26: with the last rule the apply went too: its port and name stayed closed
+	// regression: with the last rule the apply went too: its port and name stayed closed
 	it('knows that guards may stand until an apply without any rule', async () => {
 		const vpn = setup();
 		noteGuards(false);
@@ -235,7 +235,7 @@ describe('a VPN change that cannot be applied', () => {
 		expect(ops).toEqual(['vpn.status']);
 	});
 
-	// review 2026-12-25: an apply that ended well was taken for rules that stand
+	// regression: an apply that ended well was taken for rules that stand
 	it('asks the server whether the guards stand after an apply', async () => {
 		setup();
 		let status: object = { unguarded: [], guardsKnown: true };
@@ -248,7 +248,7 @@ describe('a VPN change that cannot be applied', () => {
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('8080/tcp');
 		status = { unguarded: [], guardsKnown: false };
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow();
-		// review 2026-12-25: with the firewall off the rules stand in files and hold nothing back
+		// regression: with the firewall off the rules stand in files and hold nothing back
 		status = { unguarded: [{ port: 8080, proto: 'tcp' }], firewallOff: true, guardsKnown: true };
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow(/duvar|firewall/i);
 		status = { unguarded: [], shut: [{ port: 22, proto: 'tcp' }], guardsKnown: true };
@@ -258,7 +258,7 @@ describe('a VPN change that cannot be applied', () => {
 		await expect(applyVpnChecked(db, fakeAgent)).rejects.toThrow('WireGuard');
 	});
 
-	// review 2026-12-25: a change of the VPN ended well whatever the server had in force after it
+	// regression: a change of the VPN ended well whatever the server had in force after it
 	it('ends a change with a warning when the guards do not stand or cannot be read', async () => {
 		setup();
 		let status: object | Error = { unguarded: [], guardsKnown: true };

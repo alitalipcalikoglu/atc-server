@@ -2,7 +2,7 @@
 // their data) and REST API calls took to answer, and how long agent calls took (streams and
 // long-running ops left out: they are long by design). Plus how often a cache answered.
 import { MinuteWindow } from '#lib/shared/node/minute-window.js';
-import { isApiV1Path } from '#lib/server/security/routes.js';
+import { isApiV1Path } from '#lib/server/platform/routes.js';
 
 export const pageTimes = new MinuteWindow();
 export const apiTimes = new MinuteWindow();

@@ -9,7 +9,7 @@ vi.mock('#lib/server/config.js', async (importActual) => ({
 import { accountKey } from './acme.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
-// audit 2026-12-26: two first orders at once made two keys; the address of one account ended up
+// regression: two first orders at once made two keys; the address of one account ended up
 // beside the key of the other, and every renewal was refused
 it('gives two first orders at once the same account', async () => {
 	const db = testDb();

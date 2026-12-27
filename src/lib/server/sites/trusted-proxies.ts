@@ -9,7 +9,7 @@ import { NameError, resolveName } from '#lib/server/platform/names.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { log } from '#lib/server/log.js';
-import { jsonBody, safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
+import { jsonBody, safeFetch, type SafeResponse } from '#lib/server/platform/safe-fetch.js';
 import { CLOUDFLARE_RANGES, type ClientCaProblem, type CloudflareMode } from '#lib/cloudflare.js';
 
 const SOURCE = 'https://api.cloudflare.com/client/v4/ips';
@@ -18,7 +18,7 @@ export const SOURCE_CAP = 256 * 1024;
 type Answer = Pick<SafeResponse, 'status' | 'text' | 'truncated'>;
 /**
  * Through the guarded client like every other request the panel makes: that host only, public
- * addresses only, no redirect followed, the answer read up to a bound (audit 2026-12-23: this one
+ * addresses only, no redirect followed, the answer read up to a bound (before: this one
  * was a bare `fetch` that followed redirects and read whatever came).
  */
 const ask = (url: string): Promise<Answer> =>
@@ -46,7 +46,7 @@ const answer = z.object({
 
 /**
  * Whether Cloudflare's addresses are believed. `auto` (unless the administrator says otherwise):
- * while one of the names of this server is answered by Cloudflare. audit 2026-12-23: they were
+ * while one of the names of this server is answered by Cloudflare. before: they were
  * believed on every server, behind Cloudflare or not, and anybody can send a request through
  * Cloudflare that names an address of their choosing: the address lists of sites, the limits of
  * the sign-in and the audit log took that address for the visitor's.
@@ -220,7 +220,7 @@ export async function lookForCloudflare(
 	const assumed = Boolean(seen?.assumed);
 	const was = before.length > 0 || assumed;
 	const theirs = allowList(cloudflareRanges(db));
-	// a name with a star cannot be asked for: a name below it is (review: a server whose only site
+	// a name with a star cannot be asked for: a name below it is (before: a server whose only site
 	// was `*.example.com` behind Cloudflare stopped believing it at the first look)
 	const real = [...new Set(names.map((n) => (n.startsWith('*.') ? `www.${n.slice(2)}` : n)))];
 	// the names it rested on first: they settle it soonest
@@ -248,7 +248,7 @@ export async function lookForCloudflare(
 		const unknown =
 			before.some((n) => silent.has(n)) ||
 			// what the update carried over is settled by a look that heard of every name: one name
-			// that answers from elsewhere says nothing of the one that stayed silent (review)
+			// that answers from elsewhere says nothing of the one that stayed silent
 			(assumed && unanswered);
 		if (unknown) return { changed: false, unanswered };
 	}

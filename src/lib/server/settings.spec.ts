@@ -75,7 +75,7 @@ describe('backup plan defaults', () => {
 	});
 });
 
-// audit 2026-12-23: a stored value this release could not read fell back to its default without a
+// regression: a stored value this release could not read fell back to its default without a
 // trace, and the next save of the page that showed the default wrote over it
 describe('a stored setting that cannot be read', () => {
 	const store = (key: string, value: string) =>

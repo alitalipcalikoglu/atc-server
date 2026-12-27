@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
-import { shardOf } from './scripts/lib/e2e-shards.mjs';
+import { PROJECTS, shardOf } from './scripts/lib/e2e-shards.mjs';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
 const PHONE_TESTS =
@@ -10,18 +10,6 @@ const PHONE_TESTS =
 const WEBKIT_TESTS =
 	/layout\.e2e|sweep\.e2e|pwa\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
 
-// E2E_SHARD=2/6 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
-const shard = shardOf(
-	process.env.E2E_SHARD,
-	JSON.parse(readFileSync('e2e/durations.json', 'utf8')) as Record<string, number>,
-	readdirSync('e2e').filter((f) => f.endsWith('.e2e.ts'))
-);
-/** The files a project runs in this part; a project with none of them matches nothing. */
-const filesOf = (project: 'desktop' | 'phone') =>
-	shard
-		? { testMatch: shard[project].length ? shard[project].map((f) => `**/${f}`) : 'no file' }
-		: {};
-
 const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');
 
@@ -29,6 +17,21 @@ const dataDir = resolve('test-results/e2e-data');
 // (real macOS Safari/Chrome). The web server then binds all interfaces and PW_HOST is this VM's address.
 const remoteWs = process.env.PW_WS;
 const webkit = !!process.env.PW_WEBKIT && !remoteWs;
+// E2E_SHARD=2/5 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
+const shard = shardOf(
+	process.env.E2E_SHARD,
+	JSON.parse(
+		readFileSync(webkit ? 'e2e/durations-webkit.json' : 'e2e/durations.json', 'utf8')
+	) as Record<string, number>,
+	readdirSync('e2e').filter((f) => f.endsWith('.e2e.ts')),
+	webkit ? ['phone'] : PROJECTS
+);
+/** The files a project runs in this part; a project with none of them matches nothing. */
+const filesOf = (project: 'desktop' | 'phone') =>
+	shard
+		? { testMatch: shard[project].length ? shard[project].map((f) => `**/${f}`) : 'no file' }
+		: {};
+
 const publicHost = process.env.PW_HOST ?? '127.0.0.1';
 const bindHost = remoteWs ? '0.0.0.0' : '127.0.0.1';
 const baseURL = `http://${publicHost}:${PORT}`;
@@ -88,7 +91,7 @@ export default defineConfig({
 		{
 			// Pixel 7 is a Chromium device (390 px wide class). With PW_WEBKIT=1 (`webkit.yml`) the
 			// same project is Playwright's WebKit as an iPhone, the engine every browser on an iPhone
-			// has: every automatic test ran in Chromium only (audit 2026-12-23). It keeps the name:
+			// has: every automatic test ran in Chromium only. It keeps the name:
 			// the tests and the stand-ins know the phone by it. The real Safari on a Mac (PW_WS,
 			// below) stays a check of its own.
 			name: 'phone',

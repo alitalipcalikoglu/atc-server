@@ -8,7 +8,7 @@ import type { RequestHandler } from './$types';
 /**
  * GET /api/docker/networks — the names of the networks, for the network picker of the container
  * form. The container page asks when its edit window opens: read with the page, they were read on
- * every tab and every reload of it for a window that is seldom opened (audit 2026-12-23).
+ * every tab and every reload of it for a window that is seldom opened.
  */
 export const GET: RequestHandler = async (event) => {
 	requireSudoApi(event);

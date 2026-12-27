@@ -16,7 +16,11 @@
 	import type { Tone } from '#lib/components/app/tone.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { act } from '#lib/action-url.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import type { Replies } from '#lib/api-replies.js';
+	import { getJson } from '#lib/get-json.js';
 	import { href } from '#lib/href.js';
+	import { Latest } from '#lib/latest.js';
 	import type {
 		MailDnsChange,
 		MailDnsView,
@@ -28,8 +32,35 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toastSaved } from '#lib/saved-toast.js';
 
-	let { mail, dns, provider }: { mail: MailView; dns: MailDnsView | null; provider: boolean } =
-		$props();
+	let {
+		mail,
+		domain,
+		provider
+	}: {
+		mail: MailView;
+		domain: string | null;
+		provider: boolean;
+	} = $props();
+	/** The last answer; it stays while the next one for the same domain is on its way. */
+	let last = $state.raw<MailDnsView | null>(null);
+	const dns = $derived(last?.domain === domain ? last : null);
+	let failed = $state<string | null>(null);
+	const latest = new Latest();
+	async function load(domain: string): Promise<void> {
+		const query = new URLSearchParams({ domain }).toString();
+		const got = await latest
+			.run((signal) => getJson<Replies['mail/dns']>(`/api/mail/dns?${query}`, { signal }))
+			.catch(() => ({ value: { error: m.form_send_failed() } }));
+		if (!got) return;
+		failed = 'error' in got.value ? got.value.error : null;
+		if ('view' in got.value) last = got.value.view;
+	}
+	// name servers that do not answer never hold the page; asked again with every reload of it
+	$effect(() => {
+		void mail;
+		if (domain) void load(domain);
+		return () => latest.cancel();
+	});
 	let writing = $state(false);
 
 	const names: Record<MailRecordId, { title: () => string; why: () => string }> = {
@@ -76,7 +107,30 @@
 	{/if}
 {/snippet}
 
-{#if !dns}
+{#snippet recordsOf(dns: MailDnsView)}
+	<div class="flex flex-wrap items-center justify-between gap-3">
+		<Muted data-testid="mail-dns-count">
+			{m.mail_dns_count({ right, all: dns.records.length, domain: dns.domain })}
+		</Muted>
+		{#if dns.changes.length}
+			<Button class="tap" onclick={() => (writing = true)}>{m.mail_dns_write()}</Button>
+		{/if}
+	</div>
+	<RecordTable
+		label={m.mail_dns_title()}
+		testid="mail-dns-records"
+		items={dns.records}
+		rowKey={(r: MailRecordView) => r.id}
+		row={(r: MailRecordView) => ({ 'data-record': r.id, 'data-state': r.state })}
+		columns={[{ label: m.mail_dns_record(), main: true, wrap: true, cell: recordCell }]}
+	>
+		{#snippet actions(r: MailRecordView)}
+			<CopyButton value={r.value} label={m.mail_dns_copy({ name: names[r.id].title() })} />
+		{/snippet}
+	</RecordTable>
+{/snippet}
+
+{#if !domain}
 	<EmptyState
 		icon={GlobeIcon}
 		title={m.mail_domains_empty_title()}
@@ -96,49 +150,43 @@
 				label={m.mail_domain()}
 				options={mail.domains.map((d) => ({ value: d.domain, label: d.domain }))}
 				bind:value={
-					() => dns.domain,
-					(domain) =>
-						void goto(`?${new URLSearchParams({ tab: 'dns', domain }).toString()}`, {
+					() => domain,
+					(next) =>
+						void goto(`?${new URLSearchParams({ tab: 'dns', domain: next }).toString()}`, {
 							reset: false
 						})
 				}
 			/>
 		{/if}
-		{#if dns.error}
-			<Notice tone="err" title={m.mail_dns_error_title()}>{dns.error}</Notice>
+		{#if failed ?? dns?.error}
+			<Notice tone="err" title={m.mail_dns_error_title()}>{failed ?? dns?.error}</Notice>
 		{:else if !provider}
 			<Notice tone="info" title={m.mail_dns_no_provider_title()} testid="mail-dns-manual">
 				{m.mail_dns_no_provider()}
 				<a class="underline" href={href('/settings?tab=dns')}>{m.mail_dns_connect()}</a>
 			</Notice>
-		{:else if dns.byHand}
+		{:else if dns?.byHand}
 			<Notice tone="info" title={m.mail_dns_by_hand_title()}>
 				{m.mail_dns_by_hand({ count: dns.byHand })}
 			</Notice>
 		{/if}
-		<div class="flex flex-wrap items-center justify-between gap-3">
-			<Muted data-testid="mail-dns-count">
-				{m.mail_dns_count({ right, all: dns.records.length, domain: dns.domain })}
-			</Muted>
-			{#if dns.changes.length}
-				<Button class="tap" onclick={() => (writing = true)}>{m.mail_dns_write()}</Button>
-			{/if}
-		</div>
-		<RecordTable
-			label={m.mail_dns_title()}
-			testid="mail-dns-records"
-			items={dns.records}
-			rowKey={(r: MailRecordView) => r.id}
-			row={(r: MailRecordView) => ({ 'data-record': r.id, 'data-state': r.state })}
-			columns={[{ label: m.mail_dns_record(), main: true, wrap: true, cell: recordCell }]}
-		>
-			{#snippet actions(r: MailRecordView)}
-				<CopyButton value={r.value} label={m.mail_dns_copy({ name: names[r.id].title() })} />
-			{/snippet}
-		</RecordTable>
+		{#if dns}
+			{@render recordsOf(dns)}
+		{:else if !failed}
+			<!-- as tall as the answer: one row per record -->
+			<div
+				class="flex flex-col gap-4"
+				role="status"
+				aria-busy="true"
+				aria-label={m.mail_dns_loading()}
+			>
+				<Skeleton class="h-9 w-64 max-w-full" />
+				{#each Object.keys(names) as id (id)}<Skeleton class="h-28 w-full" />{/each}
+			</div>
+		{/if}
 	</SectionCard>
 
-	{#if writing}
+	{#if writing && dns}
 		<FormDialog
 			bind:open={writing}
 			title={m.mail_dns_write_title()}

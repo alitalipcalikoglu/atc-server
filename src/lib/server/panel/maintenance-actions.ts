@@ -17,12 +17,12 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLogsAction } from '#lib/server/panel/log-actions.js';
 import { applyLogLimits } from '#lib/server/panel/log-maintenance.js';
-import type { MaintenanceSettings, NightlyTimes } from '#lib/server/panel/maintenance-settings.js';
-import {
-	pruneRecords,
-	registerMaintenance,
-	runMaintenance
-} from '#lib/server/panel/maintenance.js';
+import type {
+	MaintenanceSettings,
+	NightlyTimes
+} from '#lib/server/platform/maintenance-settings.js';
+import { registerMaintenance, runMaintenance } from '#lib/server/panel/maintenance.js';
+import { pruneRecords } from '#lib/server/panel/records.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { parseForm } from '#lib/server/platform/forms.js';

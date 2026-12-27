@@ -1,4 +1,4 @@
-// audit 2026-12-23: a change to SSH or the firewall that shut the administrator out stayed for good;
+// regression: a change to SSH or the firewall that shut the administrator out stayed for good;
 // nothing put the earlier state back when nobody confirmed the change.
 import { mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -270,7 +270,7 @@ describe('an agent that starts while a change is on trial', () => {
 		expect(await readdir(dir)).toEqual(['ssh.done.json']);
 	});
 
-	// audit 2026-12-26: the age of the record was that of the change, which a rename keeps
+	// regression: the age of the record was that of the change, which a rename keeps
 	it('knows when a record was taken, and looks again once whoever took it had its time', async () => {
 		const taken = join(dir, 'ssh.undoing.json');
 		const long = new Date(Date.now() - 20 * 60_000);

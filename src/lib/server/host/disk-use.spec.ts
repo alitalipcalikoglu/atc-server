@@ -5,7 +5,7 @@ vi.mock('#lib/server/backup/backup-repos.js', () => ({ listRepos: () => [] }));
 const { diskParts } = await import('./disk-use.js');
 const { config } = await import('#lib/server/config.js');
 
-// audit 2026-12-23: the releases of the panel, the Node versions, the copies an update keeps and
+// regression: the releases of the panel, the Node versions, the copies an update keeps and
 // the repository copies were measured by nothing and all shown as "system and other files"
 it('measures what the panel itself keeps on the disk, each with a page to go to', () => {
 	const all = Object.values(diskParts()).flat();

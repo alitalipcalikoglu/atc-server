@@ -52,7 +52,7 @@ describe('transfer', () => {
 		expect(await readFile(at('disk', 'moved', 'deep', 'a.txt'), 'utf8')).toBe('hello');
 		await expect(lstat(at('src'))).rejects.toThrow(/ENOENT/);
 	});
-	// audit 2026-12-23: a move to another disk can take hours; what was written to the source
+	// regression: a move to another disk can take hours; what was written to the source
 	// meanwhile was not in the copy, and the source went all the same
 	it('moves nothing when the source was written to while it was copied', async () => {
 		const settle = () => Promise.resolve();
@@ -78,7 +78,7 @@ describe('transfer', () => {
 		await expect(lstat(at('src'))).rejects.toThrow(/ENOENT/);
 	});
 
-	// audit 2026-12-23: the source went right after the last write, with the copy still in the
+	// regression: the source went right after the last write, with the copy still in the
 	// memory of the kernel (or in the upload cache of a remote disk)
 	it('keeps the source of a move until the copy is safely on its disk', async () => {
 		const order: string[] = [];
@@ -99,7 +99,7 @@ describe('transfer', () => {
 		await transfer(at('again'), at('disk', 'copy'), false, { settle: failing });
 	});
 
-	// audit 2026-12-23: a file with holes was written in full, and a file with two names twice
+	// regression: a file with holes was written in full, and a file with two names twice
 	it('keeps holes as holes and two names of one file as one file', async () => {
 		const big = await open(at('src', 'disk.img'), 'w');
 		await big.write('head', 0);
@@ -126,7 +126,7 @@ describe('transfer', () => {
 		if (before.blocks * 512 < before.size) expect(img.blocks * 512).toBeLessThan(img.size);
 	});
 
-	// audit 2026-12-23: a disk that keeps no owners took the content, nothing said that owners
+	// regression: a disk that keeps no owners took the content, nothing said that owners
 	// and modes were lost, and an error of the disk itself was passed over the same way
 	it('says how many entries lost their owner, and stops at an error of the disk', async () => {
 		const probe = await open(at('src', 'run.sh'), 'r');
@@ -181,7 +181,7 @@ describe('transfer', () => {
 	});
 });
 
-// audit 2026-12-23: a copy to a remote disk wrote as fast as the local disk; what the link had not
+// regression: a copy to a remote disk wrote as fast as the local disk; what the link had not
 // uploaded yet filled the system disk
 describe('a copy to a remote disk that uploads slower than it is written', () => {
 	const GB = 1024 ** 3;

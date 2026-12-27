@@ -54,7 +54,7 @@ describe('rpcbind beside an NFS disk', () => {
 		expect(lines).toEqual([]);
 	});
 
-	// audit 2026-12-23: the answer of the stop was not read, and it was tried once in the life of
+	// regression: the answer of the stop was not read, and it was tried once in the life of
 	// the server (when the package was installed): a failure left it open to everyone, unsaid
 	it('is named in the log of the job and in the answer when it still runs', async () => {
 		host.stuck.add('rpcbind.socket');

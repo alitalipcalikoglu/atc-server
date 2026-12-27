@@ -126,7 +126,7 @@ export class Undo {
 			);
 			if (unwritten !== null) {
 				emit(`!! journal: ${unwritten}`);
-				// review: after the last step nothing else waits, and the take-back looked whole; the
+				// before: after the last step nothing else waits, and the take-back looked whole; the
 				// journal on the disk still has this step to do
 				failed.push(`${step.label}: the journal could not be written (${unwritten})`);
 				waiting(i - 1, `waits, the journal could not be written (${unwritten})`);

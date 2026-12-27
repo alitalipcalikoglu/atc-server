@@ -107,7 +107,7 @@ export class MemoryWatch {
 		}
 		if (++this.low < ROUNDS || now < this.restUntil) return wait;
 		// nothing is added while the memory stays low, so nothing went either: who had grown long ago
-		// was taken for the one that grows (review 2026-12-26)
+		// was taken for the one that grows
 		this.forgetOld(now);
 		const before = new Map<string, number>();
 		for (const s of this.seen)

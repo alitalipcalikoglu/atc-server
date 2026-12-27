@@ -1,7 +1,7 @@
 // The way back of a change that failed. A step of it can fail too: the network cannot be made
 // again, the old file cannot be copied back. Each op handled that in its own way, and most lost
 // one of the two reasons: the caller heard "the change failed" while the server was left in a
-// third state, or heard only of the way back and never why the change failed (audit 2026-12-23).
+// third state, or heard only of the way back and never why the change failed.
 import { errMessage } from '../../src/lib/shared/error-message.ts';
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 

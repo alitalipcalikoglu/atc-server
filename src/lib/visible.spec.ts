@@ -20,7 +20,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-// regression (user report): background tabs kept polling and kept their live streams open
+// regression: background tabs kept polling and kept their live streams open
 describe('background tabs', () => {
 	it('pause timers while hidden and catch up once when shown', () => {
 		const fn = vi.fn();

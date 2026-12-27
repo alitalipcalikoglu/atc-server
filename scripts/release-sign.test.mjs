@@ -131,7 +131,7 @@ test('a rotation keeps every server able to update, one release at a time', () =
 		assert.equal(trusts(one, release3), false);
 		assert.throws(() => rotated([one[0]], c.line), /next key/);
 		assert.throws(() => withNext(one, c.line), /next key already/);
-		// audit 2026-12-23: a second rotation before the first was released made C the active key,
+		// regression: a second rotation before the first was released made C the active key,
 		// which no installation knew, and overwrote the private half of B, which they did know
 		assert.equal(rotationProblem(one, formatSigners(one)), null);
 		assert.match(rotationProblem(two, formatSigners(one)), /not in the newest published release/);

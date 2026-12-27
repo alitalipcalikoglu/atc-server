@@ -11,12 +11,13 @@ import { claimAfterEnding, endingWork, resourcesOf } from './resource-lock.ts';
 import { conflictsWithLeftovers, inLine } from './limiter.ts';
 import { assertNoLeftovers } from './worker.ts';
 import { runInWorker, WORKER_OPS } from './worker-process.ts';
-import { isOpName } from '../../src/lib/shared/agent/ops.ts';
+import { isOpName, type OpName } from '../../src/lib/shared/agent/ops.ts';
 import {
 	AgentError,
 	FrameReader,
 	frameLine,
 	requestFrame,
+	type AgentErrorCode,
 	type ServerFrame
 } from '../../src/lib/shared/agent/protocol.ts';
 import { log } from './log.ts';
@@ -45,7 +46,7 @@ function send(sock: Socket, frame: ServerFrame) {
 /**
  * Bytes of events that may wait for the panel to read them. Events were written whatever the
  * reader did: a log that ran faster than it was read (a build, a container that prints in a loop)
- * grew in the agent's memory without a bound (audit 2026-12-23).
+ * grew in the agent's memory without a bound.
  */
 export const EVENT_BACKLOG_MAX = 8 * 1024 * 1024;
 /**
@@ -60,7 +61,7 @@ export const eventFate = (backlog: number, follower: boolean): 'send' | 'end' =>
 /**
  * Calls `fn` once when the socket has room again, and also when it closed or the operation was
  * stopped: a wait for room on a connection that went away never ended, and held the file it read
- * from open (audit 2026-12-23).
+ * from open.
  */
 export function whenRoom(sock: Socket, signal: AbortSignal, fn: () => void): void {
 	const once = (): void => {
@@ -81,24 +82,42 @@ function toAgentError(err: unknown): AgentError {
 	return new AgentError('internal', 'internal error');
 }
 
-export async function handleLine(
-	sock: Socket,
-	line: string,
-	inflight: Map<string, AbortController>
-) {
+/** The answer to a request that is not served. */
+function refuse(sock: Socket, id: string, code: AgentErrorCode, message: string, detail?: unknown) {
+	send(sock, {
+		id,
+		ok: false,
+		error: { code, message, ...(detail === undefined ? {} : { detail }) }
+	});
+}
+/** The same for something that was thrown. */
+function refuseWith(sock: Socket, id: string, e: AgentError): void {
+	refuse(sock, id, e.code, e.message, e.detail);
+}
+
+type Request = {
+	id: string;
+	op: OpName;
+	def: NonNullable<ReturnType<typeof getOp>>;
+	data: unknown;
+};
+
+/** Reads a request and decides whether it may begin; null when it has its answer already. */
+function admit(sock: Socket, line: string, inflight: Map<string, AbortController>): Request | null {
+	const no = (id: string, code: AgentErrorCode, message: string, detail?: unknown): null => {
+		refuse(sock, id, code, message, detail);
+		return null;
+	};
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(line);
 	} catch {
-		send(sock, { id: '', ok: false, error: { code: 'bad_request', message: 'invalid JSON' } });
-		return;
+		return no('', 'bad_request', 'invalid JSON');
 	}
 	const req = requestFrame.safeParse(parsed);
 	if (!req.success) {
-		const id =
-			typeof (parsed as { id?: unknown })?.id === 'string' ? (parsed as { id: string }).id : '';
-		send(sock, { id, ok: false, error: { code: 'bad_request', message: 'invalid request frame' } });
-		return;
+		const given = (parsed as { id?: unknown } | null)?.id;
+		return no(typeof given === 'string' ? given : '', 'bad_request', 'invalid request frame');
 	}
 	const { id, op, params } = req.data;
 	if (op === 'agent.cancel') {
@@ -106,93 +125,65 @@ export async function handleLine(
 		const ac = typeof target === 'string' ? inflight.get(target) : undefined;
 		ac?.abort();
 		send(sock, { id, ok: true, result: { cancelled: !!ac } });
-		return;
+		return null;
 	}
-	if (!isOpName(op)) {
-		send(sock, { id, ok: false, error: { code: 'unknown_op', message: `unknown op ${op}` } });
-		return;
-	}
+	if (!isOpName(op)) return no(id, 'unknown_op', `unknown op ${op}`);
 	const def = getOp(op);
-	if (!def) {
-		send(sock, {
-			id,
-			ok: false,
-			error: { code: 'unknown_op', message: `op ${op} not implemented` }
-		});
-		return;
-	}
+	if (!def) return no(id, 'unknown_op', `op ${op} not implemented`);
 	const p = def.params.safeParse(params ?? {});
-	if (!p.success) {
-		send(sock, {
-			id,
-			ok: false,
-			error: { code: 'bad_request', message: 'invalid params', detail: p.error.issues }
-		});
-		return;
-	}
+	if (!p.success) return no(id, 'bad_request', 'invalid params', p.error.issues);
 	// one id, one operation: a second one under the same id would take over the first one's cancel
-	// handle, and neither could be stopped any more (review)
-	if (inflight.has(id)) {
-		send(sock, { id, ok: false, error: { code: 'conflict', message: `id ${id} is in use` } });
-		return;
-	}
-	if (inflight.size >= MAX_INFLIGHT) {
-		send(sock, {
-			id,
-			ok: false,
-			error: { code: 'busy', message: 'too many operations on this connection' }
-		});
-		return;
-	}
+	// handle, and neither could be stopped any more
+	if (inflight.has(id)) return no(id, 'conflict', `id ${id} is in use`);
+	if (inflight.size >= MAX_INFLIGHT)
+		return no(id, 'busy', 'too many operations on this connection');
 	if (conflictsWithLeftovers(op, p.data))
 		try {
 			assertNoLeftovers();
 		} catch (err) {
-			const { code, message, detail } = toAgentError(err);
-			send(sock, { id, ok: false, error: { code, message, detail } });
-			return;
+			refuseWith(sock, id, toAgentError(err));
+			return null;
 		}
-	// review: registered before its resources are known, so a cancel (or the panel going away) while
-	// they are worked out reaches it, and it never starts for nobody
+	return { id, op, def, data: p.data };
+}
+
+export async function handleLine(
+	sock: Socket,
+	line: string,
+	inflight: Map<string, AbortController>
+) {
+	const request = admit(sock, line, inflight);
+	if (!request) return;
+	const { id, op, data } = request;
+	// registered before its resources are known, so a cancel (or the panel going away) while they are
+	// worked out reaches it, and it never starts for nobody
 	const ac = new AbortController();
 	inflight.set(id, ac);
 	if (isFollower(op)) followers.add(ac);
-	const forget = (): void => {
+	try {
+		const resources = await resourcesOf(op, data as never);
+		if (ac.signal.aborted) throw new AgentError('cancelled', 'cancelled before it began');
+		const claim = await claimAfterEnding(resources);
+		if (typeof claim !== 'function')
+			throw new AgentError('conflict', `another operation on ${claim.busy} is running`, {
+				resource: claim.busy
+			});
+		await perform(sock, request, ac, claim);
+	} catch (err) {
+		refuseWith(sock, id, toAgentError(err));
+	} finally {
 		inflight.delete(id);
 		followers.delete(ac);
-	};
-	let resources: Awaited<ReturnType<typeof resourcesOf>>;
-	try {
-		resources = await resourcesOf(op, p.data as never);
-	} catch (err) {
-		forget();
-		const e = toAgentError(err);
-		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
-		return;
 	}
-	if (ac.signal.aborted) {
-		forget();
-		send(sock, {
-			id,
-			ok: false,
-			error: { code: 'cancelled', message: 'cancelled before it began' }
-		});
-		return;
-	}
-	const claim = await claimAfterEnding(resources);
-	if (typeof claim !== 'function') {
-		forget();
-		send(sock, {
-			id,
-			ok: false,
-			error: {
-				code: 'conflict',
-				message: `another operation on ${claim.busy} is running`,
-				detail: { resource: claim.busy }
-			}
-		});
-		return;
-	}
+}
+
+/** Runs an operation that holds its resources, answers it, and gives them back (`release`). */
+async function perform(
+	sock: Socket,
+	{ id, op, def, data }: Request,
+	ac: AbortController,
+	release: () => void
+): Promise<void> {
 	// told to stop, it still holds its resources until its work has really ended
 	let ended: (() => void) | null = null;
 	const stopping = (): void => void (ended ??= endingWork());
@@ -201,8 +192,8 @@ export async function handleLine(
 	const started = process.hrtime.bigint();
 	let guard: Guard | null = null;
 	try {
-		await guardMemory(op, p.data as never);
-		guard = await guardDisk(op, p.data as never, () => ac.abort(), {
+		await guardMemory(op, data as never);
+		guard = await guardDisk(op, data as never, () => ac.abort(), {
 			docker: async () => [await dockerRoot(), '/var/lib/containerd']
 		});
 		// the wait for the resources and the guards take seconds: what was told to stop meanwhile was
@@ -224,34 +215,29 @@ export async function handleLine(
 		const run = (): Promise<unknown> =>
 			withSignal(ac.signal, () =>
 				WORKER_OPS.has(op)
-					? runInWorker(op, p.data, ctx)
-					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(p.data, ctx)
+					? runInWorker(op, data, ctx)
+					: (def.handler as (a: unknown, c: unknown) => Promise<unknown>)(data, ctx)
 			);
 		// a read of a path the user named: not begun on a disk that does not answer, and given up
 		// at its limit, so that its place in the line is free again
-		const result: unknown = await inLine(op, () => onLiveDisk(op, p.data as never, run), ac.signal);
+		const result: unknown = await inLine(op, () => onLiveDisk(op, data as never, run), ac.signal);
 		const why = await diskVerdict(result, guard);
 		if (why) throw why;
 		const checked = def.result.safeParse(result);
 		if (!checked.success) {
 			log.error({ op, issues: checked.error.issues }, 'op returned a result that fails its schema');
-			send(sock, {
-				id,
-				ok: false,
-				error: { code: 'internal', message: 'result failed validation' }
-			});
+			refuse(sock, id, 'internal', 'result failed validation');
 			return;
 		}
 		send(sock, { id, ok: true, result: checked.data });
 	} catch (err) {
 		// what was stopped says "cancelled"; the disk is why
 		const e = guard?.end() ?? (await guard?.why()) ?? toAgentError(err);
-		send(sock, { id, ok: false, error: { code: e.code, message: e.message, detail: e.detail } });
+		refuseWith(sock, id, e);
 	} finally {
 		guard?.end();
 		(ended as (() => void) | null)?.();
-		claim();
-		forget();
+		release();
 		const ms = Number(process.hrtime.bigint() - started) / 1e6;
 		// Routine ops (stats every 5 s) stay out of the journal; slow ones are worth a line.
 		log[ms > 1000 ? 'info' : 'debug']({ op, ms: Math.round(ms) }, 'op');
@@ -264,8 +250,8 @@ const followers = new Set<AbortController>();
 /**
  * Ends what follows a log or the events, at the agent's stop. Each of them holds a program
  * (`journalctl -f`, `tail -F`) that only its own signal ends, and systemd ends the agent alone
- * (`KillMode=process`, so that work under way lives on): they stayed behind at every restart
- * (audit 2026-12-23). Returns how many were ended.
+ * (`KillMode=process`, so that work under way lives on): they stayed behind at every restart.
+ * Returns how many were ended.
  */
 export function endFollowers(): number {
 	const n = followers.size;

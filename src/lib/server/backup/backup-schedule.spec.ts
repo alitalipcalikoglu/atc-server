@@ -9,15 +9,10 @@ import {
 	stopScheduler,
 	tick
 } from '#lib/server/platform/scheduler.js';
-import {
-	connectRepo,
-	DEFAULT_PLAN,
-	firstPlan,
-	getPlan,
-	registerSchedules,
-	setPlan,
-	type AgentLike
-} from './backups.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
+import { DEFAULT_PLAN, firstPlan, getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { registerSchedules } from '#lib/server/backup/backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

@@ -114,7 +114,7 @@ describe('vpn guards', () => {
 	});
 });
 
-// audit 2026-12-23: a port closed by its number, or the port behind a site, was closed in ufw only:
+// regression: a port closed by its number, or the port behind a site, was closed in ufw only:
 // when a container published it, Docker's own path passed ufw by and the port stayed open
 describe('guards on the path of Docker', () => {
 	const host = (port: number, devices: string[] | null) =>
@@ -274,7 +274,7 @@ describe('vpn container guards across Docker restarts', () => {
 	});
 });
 
-// audit 2026-12-23: guards that could not be set (a held iptables lock, a chain not there yet) were
+// regression: guards that could not be set (a held iptables lock, a chain not there yet) were
 // logged and counted as set: nothing tried again until Docker's next start, the port stayed open
 describe('guards that could not be set', () => {
 	const until = async (cond: () => boolean) => {
@@ -342,7 +342,7 @@ describe('guards that could not be set', () => {
 	});
 });
 
-// regression (live check): the first guard and the watch on Docker applied side by side and every
+// regression: the first guard and the watch on Docker applied side by side and every
 // rule stood twice in DOCKER-USER
 describe('guard changes', () => {
 	it('run one after another, and a failed one does not hold up the next', async () => {
@@ -364,7 +364,7 @@ describe('guard changes', () => {
 	});
 });
 
-// regression (audit): with the firewall off a VPN rule could not be taken back, or stayed in ufw
+// regression: with the firewall off a VPN rule could not be taken back, or stayed in ufw
 describe('guards while the firewall is off', () => {
 	const deny = (port: number) => ({ action: 'deny' as const, port, proto: 'tcp' as const });
 	const allow = { action: 'allow' as const, port: 51820, proto: 'udp' as const };

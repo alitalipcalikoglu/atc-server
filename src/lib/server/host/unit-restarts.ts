@@ -1,7 +1,6 @@
 // The panel or the agent ended without anybody asking and systemd started it again: an alert, and
 // the reason on the Server page. Before, a panel killed for its memory every night came back by
-// itself and nobody heard of it; what it was doing (a backup, a deploy) had simply stopped (audit
-// 2026-12-23).
+// itself and nobody heard of it; what it was doing (a backup, a deploy) had simply stopped.
 //
 // systemd counts the starts it made by itself (`NRestarts`); a restart somebody asked for, an update
 // included, is not among them. The count is read when the panel has just started and when the agent

@@ -1,4 +1,4 @@
-// audit 2026-12-23: an action whose first read timed out told the user that the container, the
+// regression: an action whose first read timed out told the user that the container, the
 // account or the firewall was not there
 import { describe, expect, it } from 'vitest';
 import { invalid, preRead, readingFirst } from './action-kit.js';

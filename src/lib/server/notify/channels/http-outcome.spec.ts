@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
 import { httpOutcome, sendFailure } from './http-outcome.js';
 
 describe('what an answer to a delivery means', () => {

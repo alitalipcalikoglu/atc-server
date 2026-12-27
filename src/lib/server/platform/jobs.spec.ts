@@ -340,7 +340,7 @@ describe('jobs registry', () => {
 	});
 });
 
-// audit 2026-12-23: an end that could not be written left the row `running`, so a job that went
+// regression: an end that could not be written left the row `running`, so a job that went
 // well showed as interrupted after the next start; a hook that threw kept the next deploy in the
 // line from starting. Neither left a line anywhere.
 describe('the record of a job when the database cannot be written', () => {

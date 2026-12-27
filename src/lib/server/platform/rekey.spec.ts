@@ -104,7 +104,7 @@ it('without a usable key nothing changes', () => {
 	expect(decryptSecret(JSON.parse(read('plain')) as string, OLD)).toBe('s3cret-ü');
 });
 
-// audit 2026-12-23: the panel started with the old key over a database of the new one
+// regression: the panel started with the old key over a database of the new one
 it('the start of the panel ends a change that was cut after the database', () => {
 	expect(finishKeyChange(raw, env)).toEqual({ pending: false, finished: false, byNext: 0 });
 	expect(() =>
@@ -128,7 +128,7 @@ it('the start of the panel drops a change that never reached the database', () =
 	opens();
 });
 
-// audit 2026-12-23: the copies of the database alone kept the old key; the newest of them was what
+// regression: the copies of the database alone kept the old key; the newest of them was what
 // `restore --latest` took, and the panel came back healthy with no secret it could open
 it('the copies of the database follow the key', () => {
 	const copy = join(dir, 'pre-update-1.db');
@@ -153,7 +153,7 @@ it('the copies of the database follow the key', () => {
 	expect(resealCopies(Database, [copy], OLD, key).done).toEqual([]);
 });
 
-// audit 2026-12-23: a setup that found no APP_KEY wrote a new one over a database full of secrets
+// regression: a setup that found no APP_KEY wrote a new one over a database full of secrets
 it('the setup sees the secrets a new key would lose and the saved backup time', () => {
 	raw.pragma('wal_checkpoint(TRUNCATE)');
 	expect(countSecrets(raw)).toBe(4);

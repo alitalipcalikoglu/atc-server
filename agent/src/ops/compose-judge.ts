@@ -29,8 +29,7 @@ export type Unbound = { service: string; port: string };
  * The published ports of a compose file that name no address, and the second compose file that
  * binds them to 127.0.0.1 (null when there is none). Docker opens a port without an address on every
  * address of the server and lets the connections in before the firewall's rules. The `ip` setting
- * of the daemon covers its own bridge only, and every project gets a network of its own: audit
- * 2026-12-23, a stack with `ports: "8080:80"` was open to the internet while the installation said
+ * of the daemon covers its own bridge only, and every project gets a network of its own: before: "8080:80"` was open to the internet while the installation said
  * published ports stay inside. Whoever wants a port on every address writes `0.0.0.0:8080:80`.
  * Input: `compose config --format json`.
  */
@@ -158,7 +157,7 @@ export async function rawDangers(
  * The files and folders of the project the resolved file hands to a container or a build, and that
  * are links out of it. `composeDangers` judges the paths by their text alone: a container that has
  * the folder of its stack mounted could put a link to `/etc` in the place of another mount, and the
- * next start gave it the folder of the server (audit 2026-12-26).
+ * next start gave it the folder of the server.
  */
 export async function strayPaths(config: unknown, dir: string): Promise<string[]> {
 	const root = await realpath(dir).catch(() => dir.replace(/\/+$/, ''));

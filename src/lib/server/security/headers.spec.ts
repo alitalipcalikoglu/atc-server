@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fixedHeaders, pageCaching } from './headers.js';
 
 describe('the headers of every answer', () => {
-	// audit 2026-12-23: robots.txt allowed everything and no answer said "noindex"
+	// regression: robots.txt allowed everything and no answer said "noindex"
 	it('keep the panel out of search engines', () => {
 		expect(fixedHeaders(null)['X-Robots-Tag']).toBe('noindex, nofollow');
 		const robots = readFileSync('static/robots.txt', 'utf8')
@@ -23,7 +23,7 @@ describe('the headers of every answer', () => {
 	});
 });
 
-// audit 2026-12-23: a page with secrets could be read from the browser's cache after the sign-out
+// regression: a page with secrets could be read from the browser's cache after the sign-out
 describe('a page somebody signed in to see', () => {
 	const html = 'text/html; charset=utf-8';
 	it('is kept nowhere', () => {

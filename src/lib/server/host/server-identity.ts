@@ -3,7 +3,7 @@
 // router or a cloud NAT only an outside service can tell it, and that is asked on request only.
 import { fake } from '#lib/server/fake.js';
 import { isIP } from 'node:net';
-import { isPublicAddress, safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { isPublicAddress, safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
 import type { OpResult } from '#lib/shared/agent/ops.js';
 

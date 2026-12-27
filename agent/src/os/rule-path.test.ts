@@ -1,4 +1,4 @@
-// review 2026-12-25: the guards were looked for in their own chain only, whether a packet came there or
+// regression: the guards were looked for in their own chain only, whether a packet came there or
 // not. The tables are as `iptables -S` gives them.
 import { describe, expect, it } from 'vitest';
 import { guardState, type PortGuard } from '../ops/vpn-guard-state.ts';
@@ -51,7 +51,7 @@ describe('the way to the rules of the firewall', () => {
 		'-j ACCEPT',
 		'-i eth0 -j ACCEPT',
 		'-i wg0 -j ACCEPT',
-		// security review 2026-12-25: a condition nobody read made the rule count for nothing
+		// regression: a condition nobody read made the rule count for nothing
 		'-p tcp -m state --state NEW -m tcp --dport 5432 -j ACCEPT',
 		'-p tcp -m conntrack --ctstate NEW,ESTABLISHED -m tcp --dport 5432 -j ACCEPT',
 		'-p tcp -m tcp --dport 5432 --tcp-flags FIN,SYN,RST,ACK SYN -j ACCEPT',
@@ -90,7 +90,7 @@ describe('the way to the rules of the firewall', () => {
 		expect(host(first(rule))).toBe('set');
 	});
 
-	// security review 2026-12-25: `w+` holds the VPN and a wireless card, not the card to the internet
+	// regression: `w+` holds the VPN and a wireless card, not the card to the internet
 	it('does not take a drop for some interfaces for one of all', () => {
 		const bare = UFW.replace('\n-A ufw-user-input -p tcp -m tcp --dport 5432 -j DROP', '');
 		expect(

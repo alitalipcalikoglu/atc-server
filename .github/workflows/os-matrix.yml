@@ -25,7 +25,7 @@ on:
       - install.sh
       - install/**
       # everything that runs a command of the system: the agent, the panel's own server, the
-      # set-up scripts and what both sides share (audit 2026-12-23: most of it started nothing)
+      # set-up scripts and what both sides share (before: most of it started nothing)
       - agent/src/**
       - server/**
       - scripts/setup.mjs

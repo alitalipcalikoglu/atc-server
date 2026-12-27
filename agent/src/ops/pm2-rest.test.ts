@@ -1,4 +1,4 @@
-// audit 2026-12-23: the pm2 daemon ran from the installation on, with no app under it too
+// regression: the pm2 daemon ran from the installation on, with no app under it too
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../exec.ts', () => ({ exec: vi.fn(() => Promise.resolve({ stdout: '', stderr: '' })) }));
@@ -24,7 +24,7 @@ function server(state: { active: boolean; marked: boolean; count: number; stopFa
 	return { deps, did, state };
 }
 
-// regression (1.62.17, before its release): an app that replaces one of its name asked pm2 about
+// regression: an app that replaces one of its name asked pm2 about
 // it before pm2 was woken, and could not be started on a server where pm2 rested
 describe('the start of an app', () => {
 	it('wakes pm2 before it asks it anything', async () => {

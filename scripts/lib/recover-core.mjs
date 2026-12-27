@@ -72,7 +72,7 @@ export function clearLocks(db) {
 
 /**
  * The `unlock` command: the locks end and the audit log says that root ended them. The other
- * recovery commands left their line; this one and the change of key did not (audit 2026-12-23).
+ * recovery commands left their line; this one and the change of key did not.
  * @param {Db} db
  */
 export function unlock(db) {
@@ -183,7 +183,7 @@ export function sshPorts(said, files) {
 /**
  * After "VPN only" was taken off the panel: the rule is in the database, but what closes the door is
  * Caddy's configuration, which the panel loads through the agent. With the agent down the 403
- * stayed and the command said "removed" (audit 2026-12-23). Looks through Caddy, starts the agent
+ * stayed and the command said "removed". Looks through Caddy, starts the agent
  * when it is what is missing, and says so when the door is still closed.
  * @param {{ status: () => Promise<number | null>, agentActive: () => boolean,
  *   restartAgent: () => void, restartPanel: () => void, wait: (ms: number) => Promise<void>,

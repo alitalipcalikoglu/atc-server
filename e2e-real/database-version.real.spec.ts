@@ -127,7 +127,7 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		expect(sql(row, 'select count(*) from t')).toBe('1000');
 	});
 
-	// audit 2026-12-23: PostgreSQL's own format was loaded table by table; a load that ended half
+	// regression: PostgreSQL's own format was loaded table by table; a load that ended half
 	// way left the tables before the break replaced and the ones after it dropped
 	it('leaves every table as it was when a dump of PostgreSQL breaks off half way', async () => {
 		const row = await make('postgres', '18-alpine');
@@ -205,7 +205,7 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		expect(sql(now, 'CONFIG GET appendonly')).toContain('yes');
 	});
 
-	// audit 2026-12-23: the file was put on the volume in use; one that did not load left the old
+	// regression: the file was put on the volume in use; one that did not load left the old
 	// keys deleted, and a panel that ended between the steps left the store without persistence
 	it('loads a key/value file into a copy, and leaves the store alone when the file does not load', async () => {
 		// (the port of the record is a demo database's on this machine)

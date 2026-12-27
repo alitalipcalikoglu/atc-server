@@ -3,7 +3,7 @@
 // reachable. Said once to the administrators; and what the panel keeps in step with those settings
 // (the ports the VPN closes) is set again, for the port SSH is on now and the rules that came back.
 // That it has to be is written down before the agent forgets the undone change, and stays until the
-// rules are known to stand: a try that failed was only a line in the log (review 2026-12-25).
+// rules are known to stand: a try that failed was only a line in the log.
 import { ackUndone } from '#lib/server/security/security.js';
 import { invalidateFindings } from '#lib/server/security/security-view.js';
 import { onDisk } from '#lib/server/db/durable.js';
@@ -47,7 +47,7 @@ export async function tellUndone(list: readonly Undone[], deps: Deps = {}): Prom
 			{ db }
 		);
 		// Until the agent knows it was said, the next minute would say it again. It forgets the change
-		// then, so what is owed has to survive a power cut first (review 2026-12-25)
+		// then, so what is owed has to survive a power cut first
 		await onDisk(db)
 			.then(() => ack(u.area))
 			.catch((err: unknown) =>

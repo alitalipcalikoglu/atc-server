@@ -1,6 +1,6 @@
 // Form-action bodies of /backups: parse, check the preconditions, run through the backup service,
 // audit. Every mutation needs sudo mode; secrets never reach the audit log.
-import { rememberHostname } from '#lib/server/panel/own-hostnames.js';
+import { rememberHostname } from '#lib/server/host/own-hostnames.js';
 import { dropPendingRestore, pendingRestore } from '#lib/server/backup/restore-journal.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
 import { errText } from '#lib/server/platform/error-text.js';
@@ -28,34 +28,31 @@ import {
 	updateRepo,
 	type BackupRepo
 } from '#lib/server/backup/backup-repos.js';
+import { clearRuns, getRun, repoBusy } from '#lib/server/backup/backup-runs.js';
 import {
-	clearRuns,
 	connectRepo,
-	deleteRestore,
-	forgetSnapshots,
-	getPlan,
-	getRun,
-	installRestic,
-	findSnapshot,
-	listSnapshots,
 	openRepo,
 	unlockRepo,
 	repairRepo,
 	REPAIRS,
-	removeRepo,
 	wipeRepo,
 	RepoExistsError,
-	scheduleRepo,
-	pullDatabaseDump,
-	pulledDumps,
+	resticStatus
+} from '#lib/server/backup/backup-connect.js';
+import {
+	deleteRestore,
 	restoredSnapshots,
-	resticStatus,
-	restoreFiles,
-	runBackup,
-	runCheck,
-	setPlan,
-	repoBusy
-} from '#lib/server/backup/backups.js';
+	restoreFiles
+} from '#lib/server/backup/restore-folders.js';
+import {
+	forgetSnapshots,
+	findSnapshot,
+	listSnapshots,
+	pullDatabaseDump,
+	pulledDumps
+} from '#lib/server/backup/backup-snapshots.js';
+import { getPlan, removeRepo, scheduleRepo, setPlan } from '#lib/server/backup/backup-selection.js';
+import { installRestic, runBackup, runCheck } from '#lib/server/backup/backups.js';
 import { isValidCron } from '#lib/server/platform/cron.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
 import { resticRepo } from '#lib/shared/agent/ops.js';
@@ -475,7 +472,7 @@ const withSnapshot = <S extends z.ZodRawShape>(
 		const blocked = await notReady(kind);
 		if (blocked) return blocked;
 		const { snapshot } = data as { snapshot: string };
-		// review: looked up in a list cut to the newest of each path, an old one seemed gone
+		// before: looked up in a list cut to the newest of each path, an old one seemed gone
 		let found: Awaited<ReturnType<typeof findSnapshot>>;
 		try {
 			found = await findSnapshot(repo, snapshot);
@@ -536,7 +533,7 @@ export const deleteAllSnapshotsAction = (event: RequestEvent): Promise<Outcome> 
 			try {
 				listed = await listSnapshots(repo, filter === 'all' ? [] : [filter], {}, undefined, true);
 			} catch (e) {
-				// review: a repository that did not answer was called an empty one
+				// before: a repository that did not answer was called an empty one
 				return invalid('deleteAllSnapshots', errText(e));
 			}
 			const all = listed.filter((s) => !s.tags.includes(MANIFEST_TAG));

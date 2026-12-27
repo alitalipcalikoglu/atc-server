@@ -1,4 +1,4 @@
-// audit 2026-12-23: when the container list did not come within its time, every running database
+// regression: when the container list did not come within its time, every running database
 // was drawn as "no container", with the red "it was removed" notice and a rebuild button
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

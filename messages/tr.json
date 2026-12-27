@@ -5521,6 +5521,7 @@
 	"mail_dns_create": "Eklenecek",
 	"mail_dns_update": "Değişecek",
 	"mail_dns_remove": "Silinecek",
+	"mail_dns_loading": "DNS kayıtları soruluyor",
 	"mail_dns_moved": "DNS kayıtları bu arada değişti; hiçbir şey yazılmadı. Listeye yeniden bakın.",
 	"mail_tab_sending": "Gönderim",
 	"mail_relay_title": "Gönderim yolu",

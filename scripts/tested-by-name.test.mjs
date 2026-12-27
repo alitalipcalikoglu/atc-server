@@ -1,5 +1,5 @@
 // A long source file no test names is one nobody notices when it breaks: the part of a restore that
-// puts the panel's own accounts back had no test at all (audit 2026-12-26).
+// puts the panel's own accounts back had no test at all.
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -15,6 +15,7 @@ const OTHERWISE = {
 	'scripts/os-test/exercise.mjs': 'itself a test: runs against an installed server',
 	'scripts/os-test/features.mjs': 'itself a test: runs against an installed server',
 	'scripts/screenshots/seed.mjs': 'makes the sample data of the pictures',
+	'scripts/tour/walk.mjs': 'itself a look at an installed panel (npm run tour)',
 	'scripts/soak.mjs': 'itself a test: hours of load on an installed server',
 	'src/lib/server/platform/db-growth.perf.ts': 'itself a measurement (nightly.yml)',
 	'src/lib/shared/agent/ops/schemas.ts':

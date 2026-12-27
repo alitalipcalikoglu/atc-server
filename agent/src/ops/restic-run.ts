@@ -155,7 +155,7 @@ export const MIB = 1024 * 1024;
  * `prune` hold all of it; Go knows nothing of the limit of the worker's cgroup and lets its heap
  * grow to twice what is in use before it collects. With the limit a little below the worker's own
  * (which counts the page cache too) it collects in time, where it used to be throttled and, on a
- * big repository, killed (audit 2026-12-23).
+ * big repository, killed.
  */
 export const goMemoryLimit = (workerBytes = quietMemory()): string =>
 	`${Math.floor((workerBytes * 0.8) / MIB)}MiB`;
@@ -165,7 +165,7 @@ export const goMemoryLimit = (workerBytes = quietMemory()): string =>
  * the memory limit, an agent that ended its leftover workers) leaves its lock behind, and restic
  * does not take a lock for stale by itself: one left by a backup stopped every clean-up and check,
  * one left by a clean-up stopped every backup and restore, night after night, until somebody ran
- * `restic unlock` in a shell with a password the panel never shows (audit 2026-12-23).
+ * `restic unlock` in a shell with a password the panel never shows.
  */
 export const WAITS_FOR_LOCKS: ReadonlySet<string> = new Set([
 	'backup',
@@ -222,7 +222,7 @@ export function resticCommand(
 export async function runRestic(args: string[], o: RunOptions): Promise<RunResult> {
 	// as `exec` does: who gives no signal is stopped with the operation that runs it. The short
 	// calls (statistics, a list, a check of the password) gave none, and a slow repository kept its
-	// place among the reads for ten minutes after the page was left (audit 2026-12-23)
+	// place among the reads for ten minutes after the page was left
 	const signal = o.signal ?? currentSignal();
 	if (signal?.aborted) throw new AgentError('cancelled', 'restic cancelled');
 	await assertReachable(o.repo);

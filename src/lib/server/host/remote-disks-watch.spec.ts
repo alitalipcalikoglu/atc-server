@@ -1,4 +1,4 @@
-// audit 2026-12-23: the minute's rule and the five-minute one each asked every disk on their own
+// regression: the minute's rule and the five-minute one each asked every disk on their own
 import { expect, it, vi } from 'vitest';
 
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call: vi.fn() } }));

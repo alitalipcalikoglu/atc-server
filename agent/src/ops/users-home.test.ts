@@ -1,4 +1,4 @@
-// audit 2026-12-23: an account was deleted with `userdel --remove` under a time limit; cut off, a
+// regression: an account was deleted with `userdel --remove` under a time limit; cut off, a
 // large home folder was left half removed. The folder is checked first and removed after the account.
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

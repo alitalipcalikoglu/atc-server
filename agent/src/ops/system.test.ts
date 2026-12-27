@@ -147,7 +147,7 @@ describe('replacing the swap file', () => {
 	});
 });
 
-// audit 2026-12-23: a new name of the server was not put into /etc/hosts
+// regression: a new name of the server was not put into /etc/hosts
 describe("the server's own name in /etc/hosts", () => {
 	const hosts =
 		'127.0.0.1\tlocalhost\n127.0.1.1\told.example.com old extra # set by the installer\n\n::1 ip6-localhost\n';
@@ -170,7 +170,7 @@ describe("the server's own name in /etc/hosts", () => {
 	});
 });
 
-// audit 2026-12-23: the switch rewrote the distribution's 20auto-upgrades and took the
+// regression: the switch rewrote the distribution's 20auto-upgrades and took the
 // administrator's other values in it away
 describe('the switch of the daily patches', () => {
 	it('lives in a file of the panel that apt reads after the others', () => {

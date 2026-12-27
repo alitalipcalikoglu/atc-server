@@ -1,4 +1,4 @@
-// quality review 2026-12-26: a disk whose unit file was gone got the way back of a new one when its
+// regression: a disk whose unit file was gone got the way back of a new one when its
 // save failed: its settings and its cache were deleted, with the files that waited for their upload
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

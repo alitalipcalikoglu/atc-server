@@ -2,10 +2,11 @@
 // every chosen repository (backup-repos.ts), retention per tag group and a weekly check. Runs are
 // recorded in `backup_run`. All of it happens in background jobs without a time limit; the agent runs
 // restic as a low-priority worker. Under ATC_E2E_FAKE_STATS=1 backup-fake.ts stands in for the agent.
+import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { config } from '#lib/server/config.js';
 import { needRoom } from '#lib/server/platform/room.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { PARTIAL_TAG, LISTED_TAG, stackTag, staleHours, STALE_HOURS } from '#lib/backups.js';
 import { SENSITIVE_PATHS } from '#lib/shared/sensitive-paths.js';
@@ -77,17 +78,7 @@ import {
 	withSqlite
 } from '#lib/server/backup/backup-sources.js';
 import { backupWriter, Unreachable } from '#lib/server/backup/backup-writer.js';
-import { type SettingValue, setSetting } from '#lib/server/settings.js';
-export * from '#lib/server/backup/backup-selection.js';
-export * from '#lib/server/backup/backup-runs.js';
-export * from '#lib/server/backup/backup-connect.js';
-export * from '#lib/server/backup/backup-snapshots.js';
-export * from '#lib/server/backup/restore-folders.js';
-export * from '#lib/server/backup/retention-run.js';
-
-export type BackupPlan = SettingValue<'backup_plan'>;
-export type BackupRunRow = typeof backupRun.$inferSelect;
-export type { AgentLike };
+import { setSetting } from '#lib/server/settings.js';
 
 /**
  * Files, databases and retention of one repository, written down as one `backup` record with the
@@ -99,7 +90,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const summary = openRun(db, repo.id, backupKind(run.stack), trigger, run.now());
 	// Before anything is paused or copied: a backup must not take the server's last space. With the
 	// run written down, so that the repository has its failed backup in the list and its notice
-	// (audit 2026-12-23: it failed before that, and the backup to another repository hid it).
+	// (before: it failed before that, and the backup to another repository hid it).
 	try {
 		await needRoom(config.DATA_DIR, ...(repo.spec.kind === 'local' ? [repo.spec.path] : []));
 	} catch (e) {
@@ -143,7 +134,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 					{
 						paths: [...new Set([...selection.paths, ...copies])],
 						exclude,
-						// review: the stack named, or the backups of two stacks made one series in retention
+						// the stack named, or the backups of two stacks made one series in retention
 						tags: ['files', LISTED_TAG, ...partial, ...(run.stack ? [stackTag(run.stack)] : [])]
 					},
 					{ files: true, notes }
@@ -373,7 +364,7 @@ export function runBackup(trigger: BackupRunRow['trigger'], deps: Deps & Targets
 					emit(`panel db copy: ${await (deps.copyPanel ?? snapshotPanelDb)(db)}`);
 				} finally {
 					// the copy names the one stack; the plan page goes on knowing all the others, a copy
-					// that failed included (audit 2026-12-26: chosen containers looked deleted until the
+					// that failed included (before: chosen containers looked deleted until the
 					// next whole backup)
 					if (stack) {
 						const others = known.filter((s) => s.kind !== 'stack' || s.name !== stack);
@@ -480,7 +471,7 @@ export function runCheck(trigger: BackupRunRow['trigger'], deps: Deps & Targets 
 								log: [
 									`errors ${r.errors}${r.suggestPrune ? ', prune suggested' : ''}${r.suggestRepairIndex ? ', repair-index suggested' : ''}`,
 									...checkHints(r),
-									// audit 2026-12-26: the record of the check said nothing of it
+									// before: the record of the check said nothing of it
 									...(undone !== null ? [undone] : []),
 									...(practice
 										? bad.length

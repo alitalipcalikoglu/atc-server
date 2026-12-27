@@ -120,7 +120,7 @@ export const live = {
 		if (stop) return stop;
 		const close = sse.start(() => '/api/live', {
 			// What changed while the stream was away is not known. The page stayed on its old data
-			// and the unit states were dropped at once, back to that old data (audit 2026-12-23):
+			// and the unit states were dropped at once, back to that old data:
 			// the open page loads its data once, under the same rules as any other reload, and
 			// the states are let go of when it has come.
 			onopen: () => {

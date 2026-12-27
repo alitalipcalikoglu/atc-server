@@ -57,7 +57,7 @@ function blockEnd(lines: Line[], from: number, indent: number): number {
 }
 
 // a key as written, also in quotes (`"worker":`, `'worker':`): YAML reads all three the same
-// (review: a quoted service name was not seen, so it was neither pinned nor named as missed)
+// (before: a quoted service name was not seen, so it was neither pinned nor named as missed)
 const KEY = /^\s*(?:"([^"\\]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*:(?:\s|$)/;
 const keyOf = (l: Line): string | null => {
 	const k = l.blank ? null : KEY.exec(l.text);
@@ -160,21 +160,29 @@ export function composeFields(yaml: string): StoreField[] | null {
 	return seen.size > MAX_FIELDS ? null : [...seen.values()];
 }
 
-export function importCompose(
-	yaml: string
-): { ok: true; value: ImportedCompose } | { ok: false; problems: ComposeProblem[] } {
-	const lines = toLines(yaml);
-	const problems: ComposeProblem[] = [];
-	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
-	if (top < 0) return { ok: false, problems: [{ code: 'no_services' }] };
-	const services = children(lines, top, blockEnd(lines, top, 0));
-	if (services.size === 0) return { ok: false, problems: [{ code: 'no_services' }] };
+type Service = { name: string; at: number; end: number; keys: Map<string, number> };
+type Edit = { start: number; end: number; with: string[] };
+/** A folder mounted from beside the file, taken apart: it becomes a volume. */
+type Folder = { prefix: string; quote: string; path: string; target: string; tail: string };
+/** The service a visitor reaches; `ports`: its `ports:` block, null when it only exposes one. */
+type Web = {
+	service: Service;
+	port: number;
+	ports: { at: number; count: number; item: { start: number; end: number } | null } | null;
+};
 
-	type Service = { name: string; at: number; end: number; keys: Map<string, number> };
-	const list: Service[] = [...services].map(([name, at]) => {
+function servicesOf(lines: Line[]): Service[] {
+	const top = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'services');
+	if (top < 0) return [];
+	return [...children(lines, top, blockEnd(lines, top, 0))].map(([name, at]) => {
 		const end = blockEnd(lines, at, lines[at].indent);
 		return { name, at, end, keys: children(lines, at, end) };
 	});
+}
+
+/** What of a service a template cannot carry. */
+function serviceProblems(lines: Line[], list: Service[]): ComposeProblem[] {
+	const problems: ComposeProblem[] = [];
 	for (const s of list) {
 		if (s.keys.has('build')) problems.push({ code: 'build', service: s.name });
 		else if (!s.keys.has('image')) problems.push({ code: 'no_image', service: s.name });
@@ -189,8 +197,12 @@ export function importCompose(
 				problems.push({ code: 'env_file', service: s.name });
 		}
 	}
-	// files that come with the compose file are not part of a template; a folder becomes a volume
-	type Folder = { prefix: string; quote: string; path: string; target: string; tail: string };
+	return problems;
+}
+
+/** The files that come with the compose file are no part of a template; its folders become volumes. */
+function mounts(lines: Line[]): { folders: Map<number, Folder>; problems: ComposeProblem[] } {
+	const problems: ComposeProblem[] = [];
 	const folders = new Map<number, Folder>();
 	for (const [i, l] of lines.entries()) {
 		if (l.blank) continue;
@@ -213,36 +225,34 @@ export function importCompose(
 		if (path && !problems.some((p) => p.code === 'local_file' && p.path === path))
 			problems.push({ code: 'local_file', path });
 	}
-	if (problems.length) return { ok: false, problems };
+	return { folders, problems };
+}
 
-	// the web service: the first one publishing a TCP port; else the first one exposing one
-	let web: ImportedCompose['web'] = null;
-	let webItem: { start: number; end: number } | null = null;
-	let webPorts: { at: number; items: number } | null = null;
+/** The first service publishing a TCP port; else the first one exposing one. */
+function webService(lines: Line[], list: Service[]): Web | null {
 	for (const s of list) {
 		const at = s.keys.get('ports');
 		if (at === undefined) continue;
 		const items = listItems(lines, at);
 		const item = items.find((i) => containerPort(i.text)?.proto === 'tcp');
 		if (!item) continue;
-		web = { service: s.name, port: containerPort(item.text)!.port };
-		webItem = item.start === at ? null : item;
-		webPorts = { at, items: items.length };
-		break;
+		return {
+			service: s,
+			port: containerPort(item.text)!.port,
+			ports: { at, count: items.length, item: item.start === at ? null : item }
+		};
 	}
-	if (!web)
-		for (const s of list) {
-			const at = s.keys.get('expose');
-			const first = at === undefined ? undefined : listItems(lines, at)[0];
-			const port = first && containerPort(first.text);
-			if (port) {
-				web = { service: s.name, port: port.port };
-				break;
-			}
-		}
+	for (const s of list) {
+		const at = s.keys.get('expose');
+		const first = at === undefined ? undefined : listItems(lines, at)[0];
+		const port = first && containerPort(first.text);
+		if (port) return { service: s, port: port.port, ports: null };
+	}
+	return null;
+}
 
-	// edits, from the bottom up so earlier indexes stay valid
-	type Edit = { start: number; end: number; with: string[] };
+/** Each mounted folder a named volume, listed under `volumes:`. */
+function volumeEdits(lines: Line[], folders: Map<number, Folder>): Edit[] {
 	const edits: Edit[] = [];
 	const topVolumes = lines.findIndex((l) => !l.blank && l.indent === 0 && keyOf(l) === 'volumes');
 	const taken = new Set(
@@ -284,64 +294,89 @@ export function importCompose(
 			);
 		}
 	}
-	for (const s of list) {
-		const at = s.keys.get('container_name');
-		if (at !== undefined) edits.push({ start: at, end: at + 1, with: [] });
+	return edits;
+}
+
+/** The web port no longer published on the host (the site proxies it) but listed under `expose:`. */
+function webPortEdits(lines: Line[], web: Web): Edit[] {
+	const { ports } = web;
+	if (!ports) return [];
+	const edits: Edit[] = [];
+	const pad = ' '.repeat(lines[ports.at].indent);
+	const itemPad = `${pad}  `;
+	const exposeAt = web.service.keys.get('expose');
+	const expose = [`${pad}expose:`, `${itemPad}- '${web.port}'`];
+	if (ports.item === null || ports.count === 1) {
+		// the web port was the only one published, or a flow list: the block becomes `expose:`
+		const end = blockEnd(lines, ports.at, lines[ports.at].indent);
+		const rest =
+			ports.item === null && ports.count > 1
+				? [
+						`${pad}ports: [${listItems(lines, ports.at)
+							.filter((i) => containerPort(i.text)?.port !== web.port)
+							.map((i) => i.text)
+							.join(', ')}]`
+					]
+				: [];
+		edits.push({
+			start: ports.at,
+			end,
+			with: exposeAt === undefined ? [...rest, ...expose] : rest
+		});
+	} else {
+		edits.push({ start: ports.item.start, end: ports.item.end, with: [] });
+		if (exposeAt === undefined)
+			edits.push({ start: web.service.end, end: web.service.end, with: expose });
 	}
-	if (web && webPorts) {
-		const svc = list.find((s) => s.name === web.service)!;
-		const pad = ' '.repeat(lines[webPorts.at].indent);
-		const itemPad = `${pad}  `;
-		const exposeAt = svc.keys.get('expose');
-		const expose = [`${pad}expose:`, `${itemPad}- '${web.port}'`];
-		if (webItem === null || webPorts.items === 1) {
-			// the web port was the only one published, or a flow list: the block becomes `expose:`
-			const end = blockEnd(lines, webPorts.at, lines[webPorts.at].indent);
-			const rest =
-				webItem === null && webPorts.items > 1
-					? [
-							`${pad}ports: [${listItems(lines, webPorts.at)
-								.filter((i) => containerPort(i.text)?.port !== web.port)
-								.map((i) => i.text)
-								.join(', ')}]`
-						]
-					: [];
-			edits.push({
-				start: webPorts.at,
-				end,
-				with: exposeAt === undefined ? [...rest, ...expose] : rest
-			});
-		} else {
-			edits.push({ start: webItem.start, end: webItem.end, with: [] });
-			if (exposeAt === undefined) edits.push({ start: svc.end, end: svc.end, with: expose });
-		}
-		if (exposeAt !== undefined) {
-			const items = listItems(lines, exposeAt);
-			const listed = items.some((i) => containerPort(i.text)?.port === web.port);
-			const inline = valueOf(lines[exposeAt]).startsWith('[');
-			// in the column of the items that are there: another one would end the list
-			const ip = ' '.repeat(
-				!inline && items[0] ? lines[items[0].start].indent : lines[exposeAt].indent + 2
+	if (exposeAt !== undefined) {
+		const items = listItems(lines, exposeAt);
+		const listed = items.some((i) => containerPort(i.text)?.port === web.port);
+		const inline = valueOf(lines[exposeAt]).startsWith('[');
+		// in the column of the items that are there: another one would end the list
+		const ip = ' '.repeat(
+			!inline && items[0] ? lines[items[0].start].indent : lines[exposeAt].indent + 2
+		);
+		const own = `${ip}- '${web.port}'`;
+		// `expose: ["3000"]` holds its items in the line itself: written out, one a line
+		if (!listed)
+			edits.push(
+				inline
+					? {
+							start: exposeAt,
+							end: exposeAt + 1,
+							with: [
+								`${' '.repeat(lines[exposeAt].indent)}expose:`,
+								own,
+								...items.map((i) => `${ip}- ${i.text}`)
+							]
+						}
+					: { start: exposeAt + 1, end: exposeAt + 1, with: [own] }
 			);
-			const own = `${ip}- '${web.port}'`;
-			// `expose: ["3000"]` holds its items in the line itself: written out, one a line
-			if (!listed)
-				edits.push(
-					inline
-						? {
-								start: exposeAt,
-								end: exposeAt + 1,
-								with: [
-									`${' '.repeat(lines[exposeAt].indent)}expose:`,
-									own,
-									...items.map((i) => `${ip}- ${i.text}`)
-								]
-							}
-						: { start: exposeAt + 1, end: exposeAt + 1, with: [own] }
-				);
-		}
 	}
+	return edits;
+}
+
+export function importCompose(
+	yaml: string
+): { ok: true; value: ImportedCompose } | { ok: false; problems: ComposeProblem[] } {
+	const lines = toLines(yaml);
+	const list = servicesOf(lines);
+	if (list.length === 0) return { ok: false, problems: [{ code: 'no_services' }] };
+	const { folders, problems: files } = mounts(lines);
+	const problems = [...serviceProblems(lines, list), ...files];
+	if (problems.length) return { ok: false, problems };
+
+	const web = webService(lines, list);
+	const edits: Edit[] = [
+		...volumeEdits(lines, folders),
+		...list.flatMap((s) => {
+			const at = s.keys.get('container_name');
+			return at === undefined ? [] : [{ start: at, end: at + 1, with: [] }];
+		}),
+		...(web ? webPortEdits(lines, web) : [])
+	];
 	const out = lines.map((l) => l.text);
+	// from the bottom up so earlier indexes stay valid
 	for (const e of edits.sort((a, b) => b.start - a.start || b.end - a.end))
 		out.splice(e.start, e.end - e.start, ...e.with);
 	// the questions of the file as it will be installed: a folder variable made a volume is not asked
@@ -358,7 +393,7 @@ export function importCompose(
 					return at === undefined ? [] : [[s.name, unquote(valueOf(lines[at]))]];
 				})
 			),
-			web,
+			web: web && { service: web.service.name, port: web.port },
 			fields
 		}
 	};
@@ -395,7 +430,7 @@ export function addExpose(yaml: string, service: string, port: number): string {
  * A pinned service without an `image:` line of its own (it comes from a `<<: *anchor` merge or an
  * `extends`, or the service only builds) gets one: a key of its own wins over both. `missed`: the
  * services of the file it could not pin (written on one line as `web: *base` or `web: {…}`); a
- * caller stops on them rather than start the tag's image (review). A pin for a service the file
+ * caller stops on them rather than start the tag's image. A pin for a service the file
  * does not have changes nothing: compose makes no container for it.
  */
 export function pinImages(
@@ -495,7 +530,7 @@ export function pullsAnew(config: string): Set<string> {
 }
 
 /**
- * The services of a resolved file that do not run their pin. Review: the line reader of
+ * The services of a resolved file that do not run their pin. The line reader of
  * `pinImages` can miss a way of writing YAML; what compose resolves is what will run, so a pinned
  * file is checked against it before anything is made from it.
  */

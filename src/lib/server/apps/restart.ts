@@ -1,4 +1,5 @@
 // Starts the current release of an app again, with the settings it has now.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { standbyDefaults, endStandby } from '#lib/server/apps/deploy-standby.js';
 import { agent as realAgent } from '#lib/server/agent/client.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
@@ -45,8 +46,8 @@ async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 		path: appPath(nodeBin),
 		emit
 	});
-	// a program that reads `.env` itself got back a variable that was deleted since the deploy (audit
-	// 2026-12-26). It must start all the same when the file cannot be written
+	// a program that reads `.env` itself got back a variable that was deleted since the deploy.
+	// It must start all the same when the file cannot be written
 	const env = appEnv(row);
 	await runSteps(
 		'env',
@@ -77,7 +78,7 @@ async function restartNow(row: AppRow, deps: RestartDeps): Promise<string[]> {
 		const until = Date.now() + row.healthTimeoutMs;
 		let works = await answersOnce(row, f, agent);
 		while (!works && Date.now() < until) {
-			await new Promise((r) => setTimeout(r, 200));
+			await sleep(200);
 			works = await answersOnce(row, f, agent);
 		}
 		if (works) await endStandby(row.id, { ...standbyDefaults, ...deps, agent }, emit);

@@ -205,7 +205,7 @@ defineOp('fs.sync', async ({ paths }) => {
 	const disks = new Map<number, string>();
 	for (const p of paths)
 		// one that is gone (it moved to its place) stands for the folder it was in; any other answer is
-		// the disk's: nothing may be called written then (review)
+		// the disk's: nothing may be called written then
 		for (let at = p; ; at = dirname(at)) {
 			const st = await stat(at).catch((e: NodeJS.ErrnoException) => {
 				if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
@@ -259,7 +259,7 @@ defineOp('fs.delete', async ({ paths, recursive }, ctx) => {
 
 /**
  * Runs `change` on what `path` names itself, never on what a link there points at: the entry is
- * opened without following and changed through that handle. Review: root's chmod and chown followed
+ * opened without following and changed through that handle. Before: root's chmod and chown followed
  * a link an app had put in its own folder (`shared/.ssh -> /usr/bin/sudo`). Returns false for a link.
  */
 export async function onItself(

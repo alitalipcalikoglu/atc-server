@@ -9,7 +9,7 @@ import { deployJobKind } from '#lib/server/apps/deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { MB } from '#lib/maintenance.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 

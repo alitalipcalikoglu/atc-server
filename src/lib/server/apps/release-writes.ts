@@ -128,13 +128,13 @@ const setOwed = (ids: string[], db: Db): void => void setSetting('persist_restar
 
 /**
  * Starts the apps a "keep this path" stopped and did not start again because the panel ended in
- * between: the app stayed down until someone noticed (audit 2026-12-23). Called at panel start.
+ * between: the app stayed down until someone noticed. Called at panel start.
  */
 export async function endInterruptedPersists(deps: Deps = {}): Promise<string[]> {
 	const db = deps.db ?? getDb();
 	const started: string[] = [];
 	// the files may lie under shared/ already with nothing that says so: the next deploy then made a
-	// release without the link, and the uploads looked gone (audit 2026-12-26)
+	// release without the link, and the uploads looked gone
 	for (const [id, path] of Object.entries(moves(db))) {
 		const row = getApp(id, db);
 		const starts = owed(db).includes(id);

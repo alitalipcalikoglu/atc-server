@@ -16,7 +16,7 @@ it('takes the unit a manager journal line is about', () => {
 			JSON.stringify({ UNIT: 'nginx.service', MESSAGE: 'Started nginx.', JOB_TYPE: 'start' })
 		)
 	).toBe('nginx.service');
-	// regression (user report): reading a finished update's unit made the manager write this line,
+	// regression: reading a finished update's unit made the manager write this line,
 	// which was read as a change and the unit read again, every second
 	expect(
 		unitOfJournalLine(
@@ -71,7 +71,7 @@ it('counts a device connected while its handshake is recent', () => {
 	expect(connectedPeers('', 1000)).toEqual([]);
 });
 
-// audit 2026-12-23: every unit that changed was read with a program of its own, the mounts, scopes
+// regression: every unit that changed was read with a program of its own, the mounts, scopes
 // and one-command units that change all the time included; the pages show services
 it('tells the changes of services, not of what systemd makes for a moment', async () => {
 	const { isShownUnit } = await import('./events.ts');

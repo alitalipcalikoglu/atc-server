@@ -22,8 +22,10 @@ vi.mock('#lib/server/docker/registry-accounts.js', async (original) => ({
 
 import { panelPartSize, putRowsBack, restorePanelPart } from './restore-panel.js';
 import { testDb } from '#lib/server/db/db-testing.js';
+import { PARTS } from '#lib/server/backup/restore-panel-parts.js';
+import { getTableName } from 'drizzle-orm';
 
-// audit 2026-12-26: the parts below were the only ones no test ever put back
+// regression: the parts below were the only ones no test ever put back
 const open = () => {
 	const db = testDb();
 	return db;
@@ -162,5 +164,19 @@ describe('records of the panel out of a backup', () => {
 		await restorePanelPart(ctx(), 'git');
 		await restorePanelPart(ctx(), 'notifications');
 		expect(here.select().from(gitAccount).all()).toEqual([]);
+	});
+});
+
+describe('the parts of the records', () => {
+	it('each table and setting belongs to one part, and every part has something to count', () => {
+		const parts = Object.values(PARTS);
+		const tables = parts.flatMap((p) => p.tables.map((t) => getTableName(t.table)));
+		expect(new Set(tables).size).toBe(tables.length);
+		const settings = parts.flatMap((p) => p.settings);
+		expect(new Set(settings).size).toBe(settings.length);
+		for (const [name, p] of Object.entries(PARTS)) {
+			expect(p.tables.length + (p.countedSettings?.length ?? 0), name).toBeGreaterThan(0);
+			expect(p.counted ?? 0, name).toBeLessThanOrEqual(p.tables.length);
+		}
 	});
 });

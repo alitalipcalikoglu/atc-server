@@ -23,7 +23,7 @@ describe('file helpers', () => {
 		expect(mimeFor('/a/b.JSON')).toBe('application/json');
 		expect(mimeFor('/a/b.bin')).toBe('application/octet-stream');
 	});
-	// regression (audit): a page stored on the server ran as the panel when opened with inline=1
+	// regression: a page stored on the server ran as the panel when opened with inline=1
 	it('never lets a file run on the address of the panel', () => {
 		for (const name of ['a.html', 'a.svg', 'a.js', 'a.xml', 'a.pdf', 'a.txt']) {
 			const h = fileHeaders(`/srv/${name}`, true);
@@ -44,7 +44,7 @@ describe('file helpers', () => {
 			overwrite: true
 		});
 		expect(uploadQuery.safeParse({ path: 'relative' }).success).toBe(false);
-		// audit 2026-12-23: a parameter nobody knows was passed over in silence
+		// regression: a parameter nobody knows was passed over in silence
 		expect(uploadQuery.safeParse({ path: '/srv/x', mode: '777' }).success).toBe(false);
 		// a page from before the update still names the size
 		expect(uploadQuery.safeParse({ path: '/srv/x', size: '5' }).success).toBe(true);

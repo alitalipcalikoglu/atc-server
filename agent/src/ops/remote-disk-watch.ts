@@ -52,7 +52,7 @@ export async function retryStoppedDisks(now = Date.now()): Promise<void> {
 	const names = await remoteDiskNames();
 	for (const known of retries.keys()) if (!names.includes(known)) retries.delete(known);
 	if (names.length === 0) return;
-	// one program for all of them: each disk had its own, every minute (audit 2026-12-23)
+	// one program for all of them: each disk had its own, every minute
 	const states = parseActiveStates(
 		(await systemctl(['show', '-p', 'Id', '-p', 'ActiveState', ...names.map(unitName)])).stdout
 	);
@@ -82,7 +82,7 @@ export async function retryStoppedDisks(now = Date.now()): Promise<void> {
  * What the agent's start writes for one disk, from its unit and the copy kept beside its secrets.
  * Taking the panel off with `--stop-hosting` deletes the units and keeps the records; a unit was
  * written only when a disk was saved, so after the panel was installed again no disk came back and
- * "connect again" had nothing to start (audit 2026-12-23). A disk saved before there was a copy
+ * "connect again" had nothing to start. A disk saved before there was a copy
  * gets one from its unit.
  */
 export function unitRepair(

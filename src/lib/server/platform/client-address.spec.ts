@@ -21,7 +21,7 @@ describe('client address behind Caddy', () => {
 	});
 });
 
-// regression (user report): the panel listens on 127.0.0.1 and believed any X-Forwarded-For, so a
+// regression: the panel listens on 127.0.0.1 and believed any X-Forwarded-For, so a
 // local process could pose as any address to dodge login limits or fill the audit log with lies
 describe('forwarded address only with the proxy token', () => {
 	const key = Buffer.alloc(32, 9).toString('base64');
@@ -57,7 +57,7 @@ describe('forwarded address only with the proxy token', () => {
 		).toEqual({ 'x-forwarded-for': '127.0.0.1', [DIRECT_HEADER]: '1' });
 	});
 
-	// regression (audit 2026-12-23): "from this machine" was read off the forwarded address
+	// regression: "from this machine" was read off the forwarded address
 	it('marks only a request that came without Caddy, and never believes the mark of a request', () => {
 		const through = withClientAddress(
 			{ 'x-forwarded-for': '127.0.0.1', [PROXY_HEADER]: token, [DIRECT_HEADER]: '1' },

@@ -76,7 +76,7 @@ describe.skipIf(!PEBBLE)('ACME DNS-01 against Pebble', () => {
 		expect(getSetting('acme_account', db)).toEqual(account);
 	}, 60_000);
 
-	// audit 2026-12-26: the address of one account beside the key of the other
+	// regression: the address of one account beside the key of the other
 	it('renews after two first orders at once', async () => {
 		const opts = {
 			provider: challtest(),

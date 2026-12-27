@@ -1,4 +1,4 @@
-// quality review 2026-12-26: a restic that ran into the panel's own time limit was reported as
+// regression: a restic that ran into the panel's own time limit was reported as
 // cancelled by the user, and one that waited for a dead disk kept its place among the heavy work
 // for ever, because its end was waited for without a limit
 import { mkdtempSync, rmSync } from 'node:fs';

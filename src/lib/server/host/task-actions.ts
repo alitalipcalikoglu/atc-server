@@ -2,7 +2,8 @@
 // systemd units at once; when the agent refuses it, the previous row is put back.
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { pageReads, type Reads } from '#lib/server/platform/reads.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { guarded } from '#lib/server/platform/action-kit.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
@@ -125,7 +126,7 @@ async function ensureTaskUser(): Promise<void> {
 }
 
 /** Applies a change and writes the units; the row is put back when the agent refuses. */
-async function change(
+function change(
 	event: RequestEvent,
 	kind: string,
 	id: string,
@@ -134,25 +135,27 @@ async function change(
 ): Promise<Outcome> {
 	const before = id ? getTask(id) : undefined;
 	let row: TaskRow | void = undefined;
-	try {
-		if (detail?.user === TASK_USER) await ensureTaskUser();
-		row = work();
-		await syncTasks(undefined, [row?.id ?? id]);
-	} catch (err) {
-		restoreTask(row?.id ?? id, before);
-		await syncTasks().catch(() => undefined);
-		audit(
-			signedIn(event).username,
-			`tasks.${kind}.failed`,
-			row?.id ?? id,
-			{ error: errMessage(err) },
-			event.getClientAddress()
-		);
-		return fail(kind, m.tasks_error_agent({ error: errText(err) }));
-	}
-	const target = row?.id ?? id;
-	audit(signedIn(event).username, `tasks.${kind}`, target, detail, event.getClientAddress());
-	return { kind, ok: true, id: target };
+	const target = () => row?.id ?? id;
+	return guarded(
+		event,
+		'tasks',
+		kind,
+		target,
+		async () => {
+			try {
+				if (detail?.user === TASK_USER) await ensureTaskUser();
+				row = work();
+				await syncTasks(undefined, [target()]);
+			} catch (err) {
+				restoreTask(target(), before);
+				await syncTasks().catch(() => undefined);
+				throw err;
+			}
+			return { id: target() };
+		},
+		detail,
+		(err) => ({ error: m.tasks_error_agent({ error: errText(err) }) })
+	);
 }
 
 /** The form, checked: the schedule must parse, the app must exist, root is allowed but not offered first. */

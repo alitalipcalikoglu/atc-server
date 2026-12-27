@@ -131,8 +131,7 @@ describe('managed databases', () => {
 		for (const script of [PG_LOAD, MARIA_LOAD]) expect(script.length).toBeLessThan(16_000);
 	});
 
-	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format; audit
-	// 2026-12-26: a newer schema made the load fail, a file that was cut off counted as loaded.
+	// regression: a plain SQL dump was handed to pg_restore, which only reads its own format; before: a newer schema made the load fail, a file that was cut off counted as loaded.
 	// (with real servers: e2e-real/database-load.real.spec.ts)
 	describe('the SQL a dump becomes', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'db-load-'));
@@ -204,7 +203,7 @@ describe('managed databases', () => {
 			expect(load('PGDMP\x01\x02').sql).toContain('RAISE EXCEPTION');
 		});
 
-		// security review 2026-12-26: a client without the restriction loaded the file all the same
+		// regression: a client without the restriction loaded the file all the same
 		it('loads no file from elsewhere with a client that would run its commands', () => {
 			const old = mkdtempSync(join(tmpdir(), 'db-old-'));
 			const tool = (name: string, body: string) =>
@@ -325,7 +324,7 @@ describe('managed databases', () => {
 		expect(rows[0].path).toMatch(/\/dumps\/shop\/20261214T180000Z\.dump$/);
 	});
 
-	// audit 2026-12-23: a dump before every deploy and nothing that ever removed one; an app
+	// regression: a dump before every deploy and nothing that ever removed one; an app
 	// deployed often filled the disk with dumps of its database
 	it('keeps the newest few of the dumps the panel takes by itself, and all of the admin', async () => {
 		const db = testDb();
@@ -536,7 +535,7 @@ describe('database settings patch', () => {
 		expect(steps[1].env).toEqual(['PGPASSWORD=tmp']);
 		expect(steps[4].cmd.join(' ')).toContain('ALTER DATABASE "shop" RENAME TO "store"');
 		expect(steps[4].cmd).toContain('owner');
-		// audit 2026-12-23: a second try stopped at the role the first had left and at the user
+		// regression: a second try stopped at the role the first had left and at the user
 		// that was renamed already. Every step can be run again.
 		expect(steps[0].cmd.join(' ')).toContain('DROP ROLE IF EXISTS atc_rename');
 		expect(steps[0].cmd).toContain('shop');
@@ -561,7 +560,7 @@ describe('database settings patch', () => {
 	});
 });
 
-// audit 2026-12-26: a backup copied a database in the middle of a load
+// regression: a backup copied a database in the middle of a load
 describe('a backup of a database that is being changed', () => {
 	const never = new AbortController().signal;
 	it('waits, runs beside a dump, and gives up in the end', async () => {
@@ -585,7 +584,7 @@ describe('a backup of a database that is being changed', () => {
 	});
 });
 
-// regression (user report): the connection screen had no way to check that the details work
+// regression: the connection screen had no way to check that the details work
 describe('connection test', () => {
 	it('signs in over TCP as the app user, with the password only in the environment', () => {
 		for (const engine of ['postgres', 'mariadb', 'redis', 'valkey'] as const) {
@@ -614,7 +613,7 @@ describe('connection test', () => {
 	});
 });
 
-// regression (user report): a dump could only overwrite the database it came from
+// regression: a dump could only overwrite the database it came from
 describe('restoring into a new database', () => {
 	afterEach(resetJobs);
 
@@ -709,7 +708,7 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 	}
 	const ANONYMOUS = 'a'.repeat(64);
 
-	// regression (audit): the volume of a 16 was mounted one folder too high, its data went into an
+	// regression: the volume of a 16 was mounted one folder too high, its data went into an
 	// unnamed volume, and changing a setting started the database empty
 	it('stays with the data of an older version when the container is replaced', async () => {
 		const { job, calls, volume } = await update(of(16));
@@ -719,7 +718,7 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 		]);
 		expect(volume).toBe(ANONYMOUS);
 	});
-	// audit 2026-12-23: made again from the tag, a database started on whatever image the tag had
+	// regression: made again from the tag, a database started on whatever image the tag had
 	// come to name, without a dump
 	it('is made again from the image it runs, not from the one its tag names by now', async () => {
 		const moved = await update(of(16), { runs: 'sha256:old', tagged: 'sha256:new' });
@@ -753,7 +752,7 @@ describe('where PostgreSQL keeps its data', { timeout: 20_000 }, () => {
 	});
 });
 
-// audit 2026-12-23: the names and the password changed on the server first and in the record after;
+// regression: the names and the password changed on the server first and in the record after;
 // a failure between the two left the record with what the server no longer took, a temporary
 // superuser behind, and a second try that could not sign in
 describe('a change of names or of the password that is cut', () => {
@@ -892,7 +891,7 @@ describe('a change of names or of the password that is cut', () => {
 		pg.state.user = 'somebody_else';
 		expect(await settlePendingDatabases({ db, agent: pg.agent })).toBe(0);
 		expect(getDatabase(row.id, db)!.pending).toBe(cut.pending);
-		// quality review 2026-12-26: it was asked again at the panel's next start only. Started by
+		// regression: it was asked again at the panel's next start only. Started by
 		// hand it answers after a while
 		setTimeout(() => (pg.state.user = row.dbUser!), 30);
 		await settleOnceUp(row.id, { db, agent: pg.agent, pauseMs: 10, tries: 100 });
@@ -901,7 +900,7 @@ describe('a change of names or of the password that is cut', () => {
 	});
 });
 
-// audit 2026-12-23: the port came from the panel's own records alone
+// regression: the port came from the panel's own records alone
 describe('the port of a database', () => {
 	it('skips the ports something else on the server listens on', async () => {
 		const db = testDb();
@@ -986,7 +985,7 @@ describe('the port of a database', () => {
 	});
 });
 
-// audit 2026-12-23: a container made by hand could be given a memory limit, the panel's own
+// regression: a container made by hand could be given a memory limit, the panel's own
 // databases could not, and a key/value store had no mark below it
 describe('the memory limit of a database', () => {
 	const limited = { engine: 'valkey', dbName: null, dbUser: null, memoryMb: 512 } as const;
@@ -1045,7 +1044,7 @@ describe('the memory limit of a database', () => {
 	});
 });
 
-// audit 2026-12-26: a MariaDB called "MySQL" got the server's own schema as the app's database
+// regression: a MariaDB called "MySQL" got the server's own schema as the app's database
 describe('names the database server keeps for itself', () => {
 	it('are refused when they are typed, and get an ending when they come from the label', () => {
 		const typed = (engine: string, over: object) =>

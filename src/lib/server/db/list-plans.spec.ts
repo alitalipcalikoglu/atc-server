@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { createDb, runMigrations } from './index.js';
 
-// audit 2026-12-23: lists that grow with the server's age were read by a walk over the whole table,
+// regression: lists that grow with the server's age were read by a walk over the whole table,
 // or sorted again after the read. The plans of those queries, as SQLite makes them on a database
 // built from the migrations: each one names where the query lives.
 const LISTS: Record<string, string> = {

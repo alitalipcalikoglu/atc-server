@@ -7,9 +7,12 @@ vi.mock('#lib/server/db/index.js', async (orig) => ({
 	...(await orig<typeof import('#lib/server/db/index.js')>()),
 	getDb: () => state.db
 }));
-vi.mock('#lib/server/backup/backups.js', async (orig) => ({
-	...(await orig<typeof import('#lib/server/backup/backups.js')>()),
-	resticStatus: () => Promise.resolve({ installed: true, version: '0.18' }),
+vi.mock('#lib/server/backup/backup-connect.js', async (orig) => ({
+	...(await orig<typeof import('#lib/server/backup/backup-connect.js')>()),
+	resticStatus: () => Promise.resolve({ installed: true, version: '0.18' })
+}));
+vi.mock('#lib/server/backup/backup-snapshots.js', async (orig) => ({
+	...(await orig<typeof import('#lib/server/backup/backup-snapshots.js')>()),
 	listForPage: () =>
 		new Promise((_, fail) => {
 			state.reads++;

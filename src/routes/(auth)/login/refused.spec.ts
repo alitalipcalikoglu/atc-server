@@ -36,7 +36,7 @@ beforeEach(() => {
 	state.lines = [];
 });
 
-// audit 2026-12-23: an attempt that was refused unseen (its address or name locked) wrote a line of
+// regression: an attempt that was refused unseen (its address or name locked) wrote a line of
 // the audit log each time; a bot that went on trying filled the disk
 describe('what the sign-in page writes down', () => {
 	it('only counts an attempt that the lock refused', async () => {

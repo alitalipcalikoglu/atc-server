@@ -53,7 +53,7 @@ describe('the list of stacks', () => {
 	});
 });
 
-// audit 2026-12-26: "stop" of a stack removes its containers, and the next clean-up deleted its data
+// regression: "stop" of a stack removes its containers, and the next clean-up deleted its data
 describe('the volumes a clean-up may take', () => {
 	const volume = (name: string, project?: string, inUse = false) => ({
 		name,

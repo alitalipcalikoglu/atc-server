@@ -1,4 +1,4 @@
-// audit 2026-12-23: what a step wrote went to the panel line by line, as fast as the step wrote
+// regression: what a step wrote went to the panel line by line, as fast as the step wrote
 // and whether or not the panel kept up.
 import { tmpdir, userInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';

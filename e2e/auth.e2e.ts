@@ -224,7 +224,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-26: "the request could not be sent", as if the server had been away
+// regression: "the request could not be sent", as if the server had been away
 ownTest('a form sent after the session has ended leads to the sign-in page', async ({ own }) => {
 	const { page } = own;
 	await page.goto('/notifications?tab=rules');

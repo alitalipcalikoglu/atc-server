@@ -136,7 +136,7 @@ describe('what stops during a backup, for hundreds of choices', () => {
 	});
 });
 
-// review: the snapshot list showed up to 200 of each path, never more and never a page further
+// regression: the snapshot list showed up to 200 of each path, never more and never a page further
 describe('pageOf', () => {
 	const list = Array.from({ length: 123 }, (_, i) => i);
 	it('gives the wanted page of the whole list and how many there are', () => {
@@ -151,7 +151,7 @@ describe('pageOf', () => {
 	});
 });
 
-// audit 2026-12-23: a repository that took minutes was asked for every 3 seconds all the while
+// regression: a repository that took minutes was asked for every 3 seconds all the while
 describe('asking again for what is still being read', () => {
 	it('waits twice as long each time, half a minute at most', () => {
 		expect([0, 1, 2, 3, 4, 5, 50].map(pendingRetryMs)).toEqual([

@@ -126,7 +126,7 @@ describe('what of Docker is backed up', () => {
 		});
 		expect(dockerSources([], [all()[3]], [volume('mine')], mounts)).toEqual([]);
 	});
-	// audit 2026-12-23: a volume with driver options is an empty folder while none of its
+	// regression: a volume with driver options is an empty folder while none of its
 	// containers runs; nothing in the backup's list of sources said which volumes those are
 	it('marks the volumes whose data Docker mounts from elsewhere', () => {
 		const nfs = { ...volume('shop_html', 'shop'), options: { type: 'nfs', device: ':/x' } };
@@ -219,7 +219,7 @@ describe('what of Docker is backed up', () => {
 		const exporter = service('shop', 'metrics', 'postgres-exporter:1');
 		expect(dockerSources([{ name: 'shop' }], [exporter], [], new Map())[0].databases).toEqual([]);
 	});
-	// audit 2026-12-23: a database with another name or with its data elsewhere was copied file by
+	// regression: a database with another name or with its data elsewhere was copied file by
 	// file while it wrote, unmarked, and the backup said "ok"
 	it('knows a database by the files it keeps, whatever the image is called and wherever they lie', () => {
 		const bind = (source: string, destination: string) => ({ type: 'bind', source, destination });
@@ -329,7 +329,6 @@ describe('which login dumps a MySQL or MariaDB', () => {
 	});
 });
 
-// audit 2026-12-26
 describe('the schemas a dump leaves out', () => {
 	it('are named out of the data folder, empty ones and the server own aside', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'atc-schemas-'));

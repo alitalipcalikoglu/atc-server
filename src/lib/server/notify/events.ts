@@ -2,8 +2,7 @@
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
 import { storedList } from '#lib/server/platform/stored-list.js';
-import { deleteInChunks } from '#lib/server/db/chunked.js';
-import { and, count, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	notificationChannel,
@@ -54,7 +53,7 @@ const FILTER_KEY = 'filter:';
 /**
  * Channels that want this message, by kind filter and minimum severity. A channel whose filter does
  * not read gets one message only, the alert that says so: it may lead outside the company, and what
- * it was not meant to hear must not go there (review 2026-12-25; it counted as "all" before).
+ * it was not meant to hear must not go there (before: it counted as "all" before).
  */
 export function matchingChannels(
 	channels: ChannelRow[],
@@ -149,7 +148,7 @@ export function fire(
 	const now = (deps.now ?? (() => new Date()))();
 	const rules = getRules(db);
 	// The event and what is sent of it are written together: written apart, an error between the
-	// two left an alert in the list that no channel was ever told of (audit 2026-12-23). The line
+	// two left an alert in the list that no channel was ever told of. The line
 	// in the log comes after, when both are there.
 	const done = db.transaction(() => fireRows(db, kind, key, input, rules, now));
 	if (done.opened) log.warn({ kind, key, severity: input.severity }, renderText(input.title, 'en'));
@@ -282,7 +281,7 @@ export function repeatOpen(deps: { db?: Db; now?: Clock } = {}): number {
 /**
  * The keys of a kind that have an open event, in one question. A rule that looks at many things each
  * minute (every app, every container) hands it to `resolve` as `open`: each thing that is well asked
- * the database on its own whether it had an event to close (audit 2026-12-23).
+ * the database on its own whether it had an event to close.
  */
 export const openKeys = (kind: EventKind, db: Db = getDb()): Set<string> =>
 	new Set(
@@ -423,24 +422,6 @@ export const countOpenAlerts = (db: Db = getDb()): number =>
 		.where(and(eq(notificationEvent.state, 'firing'), ne(notificationEvent.severity, 'info')))
 		.get()?.n ?? 0;
 
-/** Removes settled events older than `days`; open (firing) ones stay. Returns the count. */
-export function pruneEvents(days = 90, db: Db = getDb(), now = new Date()): Promise<number> {
-	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-	return deleteInChunks(
-		db,
-		notificationEvent,
-		sql`${notificationEvent.state} != 'firing' and ${notificationEvent.firedAt} < ${cutoff}`
-	);
-}
-/** Removes delivered and dead outbox rows older than `days`; pending ones stay. */
-export function pruneOutbox(days = 30, db: Db = getDb(), now = new Date()): Promise<number> {
-	const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-	return deleteInChunks(
-		db,
-		notificationOutbox,
-		sql`${notificationOutbox.status} != 'pending' and ${notificationOutbox.createdAt} < ${cutoff}`
-	);
-}
 /** How many events a clear would remove: every settled one, whatever its age. */
 export const clearableEvents = (db: Db = getDb()): number =>
 	(

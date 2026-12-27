@@ -1,4 +1,4 @@
-// audit 2026-12-23: the live stream had pages load their data again without a lower bound
+// regression: the live stream had pages load their data again without a lower bound
 import { describe, expect, it } from 'vitest';
 import { createReloadGate, MAX_GAP_MS, MIN_GAP_MS } from './reload-gate.js';
 

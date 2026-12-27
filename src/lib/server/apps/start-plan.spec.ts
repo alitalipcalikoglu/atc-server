@@ -241,7 +241,7 @@ describe('parsePackageScripts', () => {
 });
 
 describe('a persistent ecosystem file', () => {
-	// regression (user report): an ecosystem file made persistent is a link into shared/; evaluated
+	// regression: an ecosystem file made persistent is a link into shared/; evaluated
 	// through the link its __dirname was shared/, its paths left the release and the start failed
 	// with "apps[0]: relative path"
 	it('is evaluated where its link sits, so its paths stay in the release', () => {
@@ -265,7 +265,7 @@ describe('a persistent ecosystem file', () => {
 	});
 });
 
-// audit 2026-12-23: the restart keys of an ecosystem file were passed over without a word, and no
+// regression: the restart keys of an ecosystem file were passed over without a word, and no
 // app had a wait between a crash and the next start
 describe('restart wishes of an ecosystem file', () => {
 	it('keeps values within the bounds and says what it moved or could not read', () => {

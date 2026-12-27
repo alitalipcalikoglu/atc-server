@@ -35,7 +35,7 @@ describe('a loop that watches while there is something to watch', () => {
 		expect(looks()).toBe(5);
 	});
 
-	// regression (audit 2026-12-23): the first look after the agent started found no app yet (pm2 was
+	// regression: the first look after the agent started found no app yet (pm2 was
 	// still bringing them back), the loop ended and no limit was held
 	it('gives what it watches time to come up, and ends only after looks in a row that found nothing', async () => {
 		const { w, looks } = loop([0, 0, 1, 0, 0, 0, 5]);

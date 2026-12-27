@@ -50,7 +50,7 @@ test.describe('without a session', () => {
 		expect(answered).toEqual([]);
 	});
 
-	// audit 2026-12-23: the terminal's upgrade listener parsed the address before it asked who is
+	// regression: the terminal's upgrade listener parsed the address before it asked who is
 	// there, and an address that is no path threw: one request ended the panel
 	test('an upgrade request with a malformed address does not take the panel down', async ({
 		request

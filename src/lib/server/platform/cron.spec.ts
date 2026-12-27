@@ -34,7 +34,7 @@ describe('cron', () => {
 		expect(minuteKey(at('2026-12-14T03:05:00'))).toBe('2026-12-14T03:05');
 	});
 
-	// regression (audit 2026-12-26): `*/2` was no star, so the two day fields were "either"
+	// regression: `*/2` was no star, so the two day fields were "either"
 	it('needs both day fields when one of them starts with a star, as cron does', () => {
 		const odd = parseCron('0 0 */2 * 1'); // an odd day that is a Monday
 		expect(cronMatches(odd, at('2026-12-07T00:00:00'))).toBe(true); // Monday the 7th
@@ -69,7 +69,7 @@ describe('cron', () => {
 		stopScheduler();
 	});
 	// a nightly task whose minute fell in a panel restart (an update at 03:29) did not run that day
-	// regression (audit 2026-12-23): a task that threw before its first await threw out of the tick
+	// regression: a task that threw before its first await threw out of the tick
 	// and out of the timer; the panel ended, came back and ended again at the next minute
 	it('takes a task that throws at once for a failed run, and runs the others and the next minute', async () => {
 		stopScheduler();

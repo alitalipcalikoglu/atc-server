@@ -3,7 +3,7 @@
 //
 // It used to be started only by the op that starts an app with a limit: after a restart of the
 // agent (every update of the panel) nothing looked any more and the limits of every app that works
-// in child processes were void until one of them was started again (audit 2026-12-23).
+// in child processes were void until one of them was started again.
 
 import { log } from './log.ts';
 

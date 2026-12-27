@@ -11,7 +11,7 @@ import {
 	saveSubscription,
 	vapidKeys
 } from '#lib/server/notify/channels/webpush.js';
-import { UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
 
 const subscription = z
 	.object({

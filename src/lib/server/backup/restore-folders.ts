@@ -13,7 +13,7 @@ import {
 	recorded
 } from '#lib/server/backup/backup-runs.js';
 import { agentOf, RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
-import type { BackupRunRow } from '#lib/server/backup/backups.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { backupRun } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
@@ -101,7 +101,7 @@ export async function deleteRestore(run: BackupRunRow, deps: Deps = {}): Promise
 	if (run.kind !== 'restore' || run.status !== 'ok' || !dir.startsWith(`${RESTORE_DIR()}/`))
 		throw new Error('not a restore directory');
 	return closeArchive(run.id, deps.archiveWaitMs ?? 15_000, async () => {
-		// review: only a folder already gone counts as removed; one the disk or the agent kept stays
+		// only a folder already gone counts as removed; one the disk or the agent kept stays
 		// listed, or its space would look freed while it is still taken
 		await agentOf(deps)
 			.call('fs.delete', { paths: [dir], recursive: true }, { timeoutMs: 600_000 })

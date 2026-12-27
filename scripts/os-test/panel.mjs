@@ -1,33 +1,13 @@
 // The panel as a browser uses it (session cookie, form actions, page data), for the checks that run
 // inside a throw-away system.
-import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { must, until } from './kit.mjs';
 
 // (a CI runner is thrown away after its job like the containers are; `sudo` passes the name on
 // only when the step names it)
 if (!existsSync('/.dockerenv') && process.env.GITHUB_ACTIONS !== 'true')
 	throw new Error('only for the containers of scripts/os-test/run.sh and for CI runners');
-
-export const sh = (command) =>
-	execSync(command, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
-export const must = (condition, what) => {
-	if (!condition) throw new Error(what);
-};
-export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Asks until the answer is truthy; the last error or `what` when the time is up. */
-export async function until(ask, what, ms = 60_000) {
-	const end = Date.now() + ms;
-	for (let last = what; ; await sleep(1000)) {
-		try {
-			const answer = await ask();
-			if (answer) return answer;
-		} catch (e) {
-			last = `${what}: ${e.message}`;
-		}
-		if (Date.now() > end) throw new Error(last);
-	}
-}
 
 /** The address the panel is configured with, now: a check may move it. */
 export const origin = () =>
@@ -191,3 +171,6 @@ export async function run(steps, always = []) {
 		}
 	}
 }
+/** A site with these fields, made on the page. */
+export const site = (name, fields) =>
+	action('/sites?/create', { name, domains: `${name}.test`, tls: 'none', ...fields });

@@ -1,4 +1,4 @@
-// audit 2026-12-23: pages drew "no container", "not installed" and empty lists when the server had
+// regression: pages drew "no container", "not installed" and empty lists when the server had
 // not answered at all
 import { describe, expect, it } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';

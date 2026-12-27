@@ -24,7 +24,6 @@ const ROOT = process.cwd();
 export const FULL = [
 	/^package(-lock)?\.json$/,
 	/^(playwright|vite|vitest)\.config\.ts$/,
-	/^svelte\.config\.js$/,
 	/^tsconfig\.json$/,
 	/^src\/(hooks(\.server|\.client)?\.ts|app\.html|app\.d\.ts)$/,
 	/^src\/routes\/(\(app\)\/)?\+layout/,

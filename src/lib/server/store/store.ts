@@ -19,7 +19,7 @@ import {
 	stackJob
 } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import {
 	follow,
 	type Job,
@@ -171,7 +171,7 @@ export async function installTemplate(
 		throw new StoreError('exists', `stack ${input.stack} exists`);
 	const kind = `${STORE_JOB}.install:${input.stack}`;
 	// before anything is made: with the line of heavy work full the job could not start, and the
-	// stack, the site and the record stayed behind with passwords nobody was shown (audit 2026-12-23)
+	// stack, the site and the record stayed behind with passwords nobody was shown
 	needHeavyPlace(kind);
 	// Database images set their password on an empty volume only: an app that finds the data of an
 	// earlier one under its name needs the passwords that data was made with.

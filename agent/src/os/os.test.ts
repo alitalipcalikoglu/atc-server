@@ -104,7 +104,7 @@ describe('SSH that does not start with new settings', () => {
 	});
 });
 
-// audit 2026-12-23: a rule that could not be added was swallowed and sshd moved to a port the
+// regression: a rule that could not be added was swallowed and sshd moved to a port the
 // firewall kept shut; a firewall that could not be asked left the new settings in their file
 describe('the firewall on the port SSH moves to', () => {
 	type Rule = { to: string; action: string; from: string };

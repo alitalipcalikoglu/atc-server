@@ -1,4 +1,4 @@
-// audit 2026-12-23: lists of hundreds of records were drawn in one go
+// regression: lists of hundreds of records were drawn in one go
 import { describe, expect, it } from 'vitest';
 import { PAGE_SIZE, pageOf, pageWanted } from './paging.js';
 

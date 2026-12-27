@@ -26,7 +26,7 @@ describe('event texts', () => {
 		expect(renderText('exit 1', 'tr')).toBe('exit 1');
 	});
 
-	// regression (user report): the history showed English events in the Turkish panel
+	// regression: the history showed English events in the Turkish panel
 	it('shows a stored event in the language of the reader', () => {
 		const { event } = fire(
 			'disk.high',

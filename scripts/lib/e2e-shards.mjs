@@ -2,50 +2,38 @@
 // number of tests, and tests differ a lot in what they take (the sweep of every page is a sixth of
 // the whole run): one part took ten minutes while another took four. Here the files are dealt by
 // the seconds they took in an earlier run (e2e/durations.json, written by scripts/e2e-durations.mjs),
-// each project of a file by itself.
+// each project of a file by itself. The phone tests in WebKit have seconds of their own
+// (e2e/durations-webkit.json).
+import { deal, middle, partOf } from './deal.mjs';
+
 export const PROJECTS = /** @type {const} */ (['desktop', 'phone']);
 
 /**
- * What a file nobody measured yet is taken to cost: the middle of the measured ones of its project.
- * @param {Record<string, number>} durations
- * @param {string} project
- */
-function middle(durations, project) {
-	const known = Object.entries(durations)
-		.filter(([k]) => k.startsWith(`${project} `))
-		.map(([, v]) => v)
-		.sort((a, b) => a - b);
-	return known.length ? known[Math.floor(known.length / 2)] : 10;
-}
-
-/**
- * Deals every file of every project to one of `total` parts, the longest first and each to the part
- * that has the least so far. The same input gives the same parts on every machine.
+ * Deals every file of the projects to one of `total` parts.
  * @param {Record<string, number>} durations seconds by `<project> <file>`
  * @param {readonly string[]} files names of the test files
  * @param {number} total
+ * @param {readonly ('desktop' | 'phone')[]} projects those the run takes (WebKit: the phone alone)
  * @returns {{ seconds: number, desktop: string[], phone: string[] }[]}
  */
-export function dealShards(durations, files, total) {
-	/** @type {{ seconds: number, desktop: string[], phone: string[] }[]} */
-	const parts = Array.from({ length: total }, () => ({ seconds: 0, desktop: [], phone: [] }));
-	const units = PROJECTS.flatMap((project) =>
-		files.map((file) => ({
-			project,
-			file,
-			seconds: durations[`${project} ${file}`] ?? middle(durations, project)
-		}))
-	).sort(
-		(a, b) =>
-			b.seconds - a.seconds || a.file.localeCompare(b.file) || a.project.localeCompare(b.project)
-	);
-	for (const unit of units) {
-		const part = parts.reduce((least, p) => (p.seconds < least.seconds ? p : least));
-		part.seconds += unit.seconds;
-		part[unit.project].push(unit.file);
-	}
-	for (const part of parts) for (const project of PROJECTS) part[project].sort();
-	return parts;
+export function dealShards(durations, files, total, projects = PROJECTS) {
+	const units = projects.flatMap((project) => {
+		const known = Object.entries(durations)
+			.filter(([k]) => k.startsWith(`${project} `))
+			.map(([, v]) => v);
+		return files.map((file) => {
+			const name = `${project} ${file}`;
+			return { name, project, file, seconds: durations[name] ?? middle(known) };
+		});
+	});
+	return deal(units, total).map((part) => {
+		const of = (/** @type {string} */ project) =>
+			part.units
+				.filter((u) => u.project === project)
+				.map((u) => u.file)
+				.sort();
+		return { seconds: part.seconds, desktop: of('desktop'), phone: of('phone') };
+	});
 }
 
 /**
@@ -53,10 +41,10 @@ export function dealShards(durations, files, total) {
  * @param {string | undefined} spec
  * @param {Record<string, number>} durations
  * @param {readonly string[]} files
+ * @param {readonly ('desktop' | 'phone')[]} projects
  */
-export function shardOf(spec, durations, files) {
+export function shardOf(spec, durations, files, projects = PROJECTS) {
 	if (!spec) return null;
-	const m = /^([1-9]\d?)\/([1-9]\d?)$/.exec(spec);
-	if (!m || Number(m[1]) > Number(m[2])) throw new Error(`E2E_SHARD: "${spec}" is not "n/total"`);
-	return dealShards(durations, files, Number(m[2]))[Number(m[1]) - 1];
+	const [index, total] = partOf(spec, 'E2E_SHARD');
+	return dealShards(durations, files, total, projects)[index];
 }

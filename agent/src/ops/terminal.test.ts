@@ -133,7 +133,7 @@ describe('a shell that does not end on the hang-up', () => {
 	}, 20_000);
 });
 
-// audit 2026-12-23: the first of two tabs on one shell, when it ended, emptied what belonged to the
+// regression: the first of two tabs on one shell, when it ended, emptied what belonged to the
 // second: no more output there, and the shell was closed as left ten minutes later
 describe('a second caller on the same shell', () => {
 	it('ends the call of the first as continued elsewhere and keeps the shell when the first leaves', async () => {
@@ -221,7 +221,7 @@ describe('a second caller on the same shell', () => {
 	}, 20_000);
 });
 
-// regression (49ah): a caller that stopped reading let the pty's output pile up in the agent
+// regression: a caller that stopped reading let the pty's output pile up in the agent
 describe('terminal output to a lagging caller', () => {
 	it('stops reading the pty while the caller lags and goes on once it reads again', async () => {
 		const c = createConnection(sock);
@@ -304,7 +304,7 @@ describe('shellCommand', () => {
 		expect(shellCommand({ shell: '/usr/sbin/nologin', uid: 1001 }, undefined, true).args[0]).toBe(
 			'--rcfile'
 		);
-		// audit 2026-12-23: the shell carries a mark, so that it can be ended when its client is gone
+		// regression: the shell carries a mark, so that it can be ended when its client is gone
 		const marked = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123', false, 'm-1');
 		expect(marked.args.slice(0, 5)).toEqual(['exec', '-it', '-e', 'ATC_EXEC_ID=m-1', 'abc123']);
 		const inside = shellCommand({ shell: '/bin/bash', uid: 0 }, 'abc123');

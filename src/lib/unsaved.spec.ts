@@ -1,4 +1,4 @@
-// audit 2026-12-23: text that was not saved was lost without a question when the page was left
+// regression: text that was not saved was lost without a question when the page was left
 import { describe, expect, it } from 'vitest';
 import { guardUnsaved, hasUnsaved, leaveQuestion } from './unsaved.js';
 

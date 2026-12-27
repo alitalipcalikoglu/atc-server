@@ -30,7 +30,7 @@ const SOLD_UNDER =
 /**
  * `mail.` before the domain the panel is in: the zone at the DNS provider when it is known, else the
  * panel's name without its first part. The last two parts are not it: `panel.ornek.com.tr` was
- * offered `mail.com.tr` (audit 2026-12-26).
+ * offered `mail.com.tr`.
  */
 export function suggestedMailHost(panel: string | null, zones: readonly string[]): string {
 	if (!panel) return '';

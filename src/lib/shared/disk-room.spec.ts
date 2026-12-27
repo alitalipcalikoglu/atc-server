@@ -33,7 +33,7 @@ it('leaves 5 % alone, within bounds, and a tenth of a small disk at most', () =>
 	expect(floorOf(40 * GB)).toBe(GB);
 });
 
-// audit 2026-12-23: file entries (inodes) run out with gigabytes to spare; every write then fails
+// regression: file entries (inodes) run out with gigabytes to spare; every write then fails
 // with "No space left on device", and the guard saw a disk with room
 it('goes by the file entries of a disk where they run out before its bytes', async () => {
 	const disk = (files: number, ffree: number) =>
@@ -72,7 +72,7 @@ it('asks the disk a path will lie on, and counts what is to be written', async (
 	expect(await lacking(['/dead'], s)).toBeNull();
 });
 
-// review: two uploads that began together both counted on the same free space
+// regression: two uploads that began together both counted on the same free space
 it('holds what running work still writes, so that the next one does not count on it', async () => {
 	const holds = new Holds();
 	const rooms = await roomsAt(['/srv/a', '/srv/b'], stat(40 * GB, 10 * GB));
@@ -93,7 +93,7 @@ it('holds what running work still writes, so that the next one does not count on
 	expect(isShort(holds.take(rooms, 8 * GB))).toBe(false);
 });
 
-// review: what was written after the disk was asked was in neither number
+// regression: what was written after the disk was asked was in neither number
 it('does not count on what others wrote while the disk was asked', async () => {
 	const holds = new Holds();
 	const s = stat(40 * GB, 10 * GB);
@@ -112,7 +112,7 @@ it('does not count on what others wrote while the disk was asked', async () => {
 const mounts = () => Promise.resolve(parseMounts('25 1 8:2 / / rw - ext4 /dev/sda2 rw'));
 const roomy = { blocks: 40 * GB, bavail: 30 * GB, bfree: 30 * GB, bsize: 1 };
 
-// review 2026-12-25: the tests above hand the entries to the guard themselves; the way every local
+// regression: the tests above hand the entries to the guard themselves; the way every local
 // disk is measured dropped them, so the guard never saw them
 it('sees the file entries of a disk through the measurement itself', async () => {
 	const ask = diskAsker({
@@ -128,7 +128,7 @@ it('sees the file entries of a disk through the measurement itself', async () =>
 	expect(real).toHaveProperty('ffree');
 });
 
-// review 2026-12-25: any error sent the question to the parent folder, which may be another disk
+// regression: any error sent the question to the parent folder, which may be another disk
 it.each(['EIO', 'EACCES', 'ESTALE'])('does not answer from the parent after %s', async (code) => {
 	const ask = ((path: string) =>
 		path === '/mnt/x'

@@ -9,9 +9,9 @@ import {
 } from './limiter.ts';
 import { ops, type OpName } from '../../src/lib/shared/agent/ops.ts';
 
-// regression (user report): heavy reads ran all at once, and kept running after the panel gave up
+// regression: heavy reads ran all at once, and kept running after the panel gave up
 describe('Limiter', () => {
-	// regression (audit 2026-12-23): the place of a finished run was given back before the waiter took
+	// regression: the place of a finished run was given back before the waiter took
 	// it; a caller that arrived in between ran too
 	it('hands the place of a finished run to the next in line, never to a newcomer as well', async () => {
 		const l = new Limiter(1);
@@ -93,7 +93,7 @@ describe('Limiter', () => {
 	});
 });
 
-// review: four restic processes at once beside everything else on a server of 1 GB
+// regression: four restic processes at once beside everything else on a server of 1 GB
 describe('inLine', () => {
 	it('reads few repositories at once and leaves places for the other heavy ops', async () => {
 		const { signal } = new AbortController();
@@ -114,7 +114,7 @@ describe('inLine', () => {
 	});
 });
 
-// review: a rename or a small deletion went on under a worker the previous agent had left
+// regression: a rename or a small deletion went on under a worker the previous agent had left
 describe('changes while old workers run', () => {
 	const READS = [
 		'stat',
@@ -134,7 +134,7 @@ describe('changes while old workers run', () => {
 		expect(open.sort()).toEqual([...READS, 'uploadChunk'].sort());
 	});
 
-	// review: starting and stopping goes on, but the same operation also removes
+	// regression: starting and stopping goes on, but the same operation also removes
 	it('a container or an app may start and stop, not go', () => {
 		const container = (action: string) =>
 			conflictsWithLeftovers('docker.container.action', { id: 'web', action });

@@ -30,7 +30,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { loadTasks, taskActions } from '#lib/server/host/task-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { quotaStatus } from '#lib/server/host/disk-quota.js';
 import { vpnActions } from '#lib/server/vpn/actions.js';
 import { loadSelf } from '#lib/server/panel/self.js';

@@ -36,7 +36,7 @@ export function evaluateDisks(
 		/**
 		 * Disks that are defined but could not be measured at this look (a remote disk whose
 		 * connection is gone): nothing is known of them, so their alerts stay as they are. They
-		 * were closed as "the disk was removed" (audit 2026-12-23).
+		 * were closed as "the disk was removed".
 		 */
 		unmeasured?: readonly string[];
 	} = {}
@@ -178,7 +178,7 @@ export function resetUploads(): void {
 /**
  * Files written to a remote disk lie in a cache on this server until they are uploaded. When none
  * goes through for an hour (the quota is full, the server refuses to write, the line is down) the
- * backups made there are on this server only, and nobody was told (audit 2026-12-23).
+ * backups made there are on this server only, and nobody was told.
  */
 export function evaluateUploads(
 	disks: { name: string; mount: string; pending: number | null }[],
@@ -430,7 +430,7 @@ export function forgetCertless(): void {
 /**
  * Names that never got a certificate. The rule above looks at the end of a certificate that is
  * there: a name whose first one cannot be had (its DNS points elsewhere, the issuer refuses) was
- * served without one for as long as nobody opened the page (audit 2026-12-23). One look without
+ * served without one for as long as nobody opened the page. One look without
  * is the time a new site takes to get its first.
  */
 export function evaluateMissingCerts(
@@ -491,7 +491,7 @@ type PatchRunSeen = { startedAt: string; result: string };
 /**
  * The last run of the daily security patches that installs something (`download` only fetches).
  * A failed one stays open until a later run ends well: nobody looked at its log, and a server
- * went without patches for weeks (audit 2026-12-23).
+ * went without patches for weeks.
  */
 export function evaluatePatches(
 	patches: { enabled: boolean; runs: readonly PatchRunSeen[] } | null,

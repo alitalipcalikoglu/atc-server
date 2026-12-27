@@ -1,4 +1,5 @@
 // What the parts of a restore of Docker have in common: the definition in the archive, making and starting it, taking a container away.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import * as m from '#lib/paraglide/messages.js';
 import { type DockerSource, sourceTag } from '#lib/server/backup/backup-docker.js';
@@ -7,13 +8,12 @@ import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { type ContainerCreateInput, placeContainer } from '#lib/server/docker/docker.js';
 import type { ImagePins } from '#lib/server/docker/image-pins.js';
 import { STACK_FILE } from '#lib/server/docker/stacks.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
 export const withTags = (snapshots: readonly ResticSnapshot[], ...tags: string[]) =>
 	snapshots.find((s) => tags.every((t) => s.tags.includes(t)));
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const WAIT_TRIES = 180;
 export async function until(what: string, test: () => Promise<boolean>, ms = 1000): Promise<void> {
 	for (let i = 0; i < WAIT_TRIES; i++) {
@@ -28,8 +28,7 @@ export const notThere = (e: unknown): boolean => e instanceof AgentError && e.co
 /**
  * Stops a container before it goes, so that a database closes its files. One that is not there is
  * gone already. A stop that failed is said and the removal still tried; a removal that failed is
- * thrown with its own reason: what comes next would only fail on "the name is in use" and hide it
- * (audit 2026-12-23).
+ * thrown with its own reason: what comes next would only fail on "the name is in use" and hide it.
  */
 export async function takeAway(ctx: DockerCtx, name: string): Promise<void> {
 	const act = (action: 'stop' | 'remove') =>
@@ -75,7 +74,7 @@ export const filesOf = (snapshots: readonly ResticSnapshot[], source: DockerSour
 	);
 
 /**
- * The stack's file with the images its old containers ran (review: a create from it, then an `up`
+ * The stack's file with the images its old containers ran (before: a create from it, then an `up`
  * from the stack's own file, saw another config and made the containers again from the tag). Kept
  * beside the stack's file: that one is never changed, so a cut leaves nothing to put back.
  */

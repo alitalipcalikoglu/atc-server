@@ -1,6 +1,6 @@
 // Who works with which opened backup right now: many readers, or one that removes it. Its folder and
 // the prepared copy of its panel database must stay until the last reader is done, and no reader may
-// begin between that moment and the end of the removal (review: it was only looked at once before).
+// begin between that moment and the end of the removal (before: it was only looked at once before).
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from '#lib/server/config.js';

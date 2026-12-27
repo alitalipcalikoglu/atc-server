@@ -25,7 +25,7 @@ function meter() {
 	return { m, out, pass: (ms: number) => (now += ms) };
 }
 
-// audit 2026-12-23: each line a program wrote was a frame to the panel, however fast they came
+// regression: each line a program wrote was a frame to the panel, however fast they came
 describe('output measured on its way to people', () => {
 	it('lets output of an ordinary speed through untouched, line by line and at once', () => {
 		const { m, out, pass } = meter();

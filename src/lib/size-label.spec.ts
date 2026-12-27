@@ -1,4 +1,4 @@
-// audit 2026-12-23: a size measured in part and one not measured at all were shown as plain figures
+// regression: a size measured in part and one not measured at all were shown as plain figures
 import { describe, expect, it } from 'vitest';
 import { sizeLabel } from './size-label.js';
 

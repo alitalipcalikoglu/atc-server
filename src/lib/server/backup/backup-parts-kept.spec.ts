@@ -9,7 +9,7 @@ import {
 	fakeAgent,
 	addDatabase
 } from './backups-testing.js';
-import { ownHostnames, rememberHostname } from '#lib/server/panel/own-hostnames.js';
+import { ownHostnames, rememberHostname } from '#lib/server/host/own-hostnames.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hostname } from 'node:os';
@@ -19,18 +19,12 @@ import { cancelJob, observeJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { forgetSetParts, getSetStatus } from './backup-sets.js';
-import {
-	clearRuns,
-	connectRepo,
-	forgetSnapshots,
-	keepWholeBackups,
-	getPlan,
-	listRuns,
-	partsOf,
-	otherHosts,
-	setPlan,
-	type AgentLike
-} from './backups.js';
+import { clearRuns, listRuns, partsOf } from '#lib/server/backup/backup-runs.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
+import { forgetSnapshots } from '#lib/server/backup/backup-snapshots.js';
+import { keepWholeBackups, otherHosts } from '#lib/server/backup/retention-run.js';
+import { getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -45,7 +39,7 @@ describe('what retention keeps', () => {
 	});
 	afterEach(() => stopScheduler());
 
-	// review: retention put the parts together from the run history; once it was cleared, each kind
+	// regression: retention put the parts together from the run history; once it was cleared, each kind
 	// of part was kept by its own tags, and a backup's database outlived its files
 	it('keeps or lets go of whole backups after the run history is cleared', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -82,7 +76,7 @@ describe('what retention keeps', () => {
 		expect(partsOf(listRepos(db)[0].id, files, db)).toBeNull();
 	});
 
-	// review: a run cut short was weighed again and could keep the rest of a backup it had begun to
+	// regression: a run cut short was weighed again and could keep the rest of a backup it had begun to
 	// let go of; parts let go by hand or elsewhere stayed written down as parts
 	it('finishes what a cut run began, and keeps the parts written down in step with the repository', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -143,7 +137,7 @@ describe('what retention keeps', () => {
 		expect(getSetStatus(repoId, third, db)).toBe('partial');
 	});
 
-	// review: retention guessed the parts of a backup whose list is lost by their time
+	// regression: retention guessed the parts of a backup whose list is lost by their time
 	it('keeps a backup whose list of parts is lost, whole, and says so', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		const at = (h: number) => new Date(Date.UTC(2026, 11, 20, h)).toISOString();
@@ -248,7 +242,7 @@ describe('what retention keeps', () => {
 		const forgets = (calls: { op: string; params: Record<string, unknown> }[]) =>
 			calls.filter((c) => c.op === 'restic.forget-snapshots').map((c) => c.params);
 
-		// audit 2026-12-23: from the day the server got a new name its older backups counted as
+		// regression: from the day the server got a new name its older backups counted as
 		// another server's, and were never thinned again
 		it("thins the backups taken under a name the server had before, and no other server's", async () => {
 			const list = [
@@ -279,7 +273,7 @@ describe('what retention keeps', () => {
 			expect(otherHosts(list, ownHostnames(db))).toEqual([{ host: 'someone-else', count: 2 }]);
 		});
 
-		// review: what it began to let go of was written, but not waited for on the disk
+		// regression: what it began to let go of was written, but not waited for on the disk
 		it('puts what it begins to let go of on the disk before the first goes', async () => {
 			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
 			order.length = 0;
@@ -289,7 +283,7 @@ describe('what retention keeps', () => {
 			expect(order.slice(0, first)).toContain('disk');
 		});
 
-		// review: retention listed the last 1000 of each path: a snapshot begun on past them was taken
+		// regression: retention listed the last 1000 of each path: a snapshot begun on past them was taken
 		// for gone, and the parts of a backup whose file snapshot was past them for loose ones
 		it('weighs every snapshot of the repository, sent in pages', async () => {
 			const others = Array.from({ length: 1200 }, (_, i) =>
@@ -316,7 +310,7 @@ describe('what retention keeps', () => {
 			expect(forgets(calls)).toEqual([]);
 		});
 
-		// review: the data of a cut run's snapshots stayed with nothing new to let go of; and the
+		// regression: the data of a cut run's snapshots stayed with nothing new to let go of; and the
 		// record that a prune was owed went before the prune ran
 		it('drops the data of what an earlier run let go of, until a prune ran', async () => {
 			const { calls, agent } = world([s('aaaa', 1, ['files']), s('bbbb', 5, ['files'])]);
@@ -353,7 +347,7 @@ describe('what retention keeps', () => {
 			expect(calls.length).toBeGreaterThan(0);
 		});
 
-		// review: the parts of a backup whose list is lost were found by time only; one a clock had
+		// regression: the parts of a backup whose list is lost were found by time only; one a clock had
 		// moved went with its tag group
 		it('lets go of no snapshot no backup names while a list is lost', async () => {
 			const { calls, agent } = world([
@@ -368,7 +362,7 @@ describe('what retention keeps', () => {
 		});
 	});
 
-	// review: when the list of parts could not be written the backup still counted as whole, and
+	// regression: when the list of parts could not be written the backup still counted as whole, and
 	// retention ran
 	it('tries the list of parts twice; without it the backup is incomplete and retention waits', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -394,7 +388,7 @@ describe('what retention keeps', () => {
 		);
 	});
 
-	// review: a list of parts restic answered for without a snapshot counted as written
+	// regression: a list of parts restic answered for without a snapshot counted as written
 	it('counts a list of parts written only when restic made its snapshot', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		const agent = fakeAgent(calls, new Set(), false);
@@ -414,7 +408,7 @@ describe('what retention keeps', () => {
 		expect(listRuns(10, db).find((r) => r.kind === 'backup')?.status).toBe('partial');
 	});
 
-	// audit 2026-12-23: the parts were written down when the backup ended. One that was stopped
+	// regression: the parts were written down when the backup ended. One that was stopped
 	// after its files were saved looked like a backup whose list was lost: kept for ever, with
 	// every snapshot no backup names
 	it('writes down the parts of a backup that is stopped, and lets them go after the next one', async () => {

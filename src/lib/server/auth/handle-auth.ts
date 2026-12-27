@@ -23,7 +23,7 @@ import {
 	isApiV1Path,
 	isPublicPath,
 	normalizePath
-} from '#lib/server/security/routes.js';
+} from '#lib/server/platform/routes.js';
 import { sessionRounds, whileWatched } from '#lib/server/platform/sse.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
@@ -34,7 +34,7 @@ const openStreams = sessionRounds((ids) => sessionsOpen(ids));
 /**
  * A form that the page itself sends follows no redirect: it reads the answer as its own kind of
  * JSON. Sent to the sign-in page with a plain one, a click after the session had ended said that
- * the request could not be sent (audit 2026-12-26).
+ * the request could not be sent.
  */
 function redirectTo(location: string, request?: Request): Response {
 	if (request?.method === 'POST' && request.headers.has('x-sveltekit-action'))

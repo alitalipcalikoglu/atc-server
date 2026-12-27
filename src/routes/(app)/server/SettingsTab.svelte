@@ -38,7 +38,7 @@
 	}: { settings: SystemSettings; updatesView: SystemUpdatesView | null } = $props();
 
 	const auto = $derived(settings.autoUpdates);
-	// one category at a time: the tab was seven cards of unrelated settings (audit 2026-12-23)
+	// one category at a time: the tab was seven cards of unrelated settings
 	const view = $derived(settingsView(page.url.searchParams.get('view')));
 	const zoneOptions = $derived(settings.timezones.map((z) => ({ value: z, label: z })));
 	// the select starts from the saved zone and follows it after a save

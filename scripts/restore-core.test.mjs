@@ -288,7 +288,7 @@ test('keeps the marker while the way back leaves the panel unhealthy', async () 
 	}
 });
 
-// audit 2026-12-23: with the copy of the state before removed (by hand, to make room), `--undo`
+// regression: with the copy of the state before removed (by hand, to make room), `--undo`
 // took "no copy of the database" for "there was no database" and deleted the one that ran
 test('the way back touches nothing when the copy it goes back to is gone', async () => {
 	const m = machine();

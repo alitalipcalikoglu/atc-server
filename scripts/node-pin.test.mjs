@@ -15,7 +15,7 @@ test('the installer carries the sum of the Node it installs, for both machines',
 	}
 });
 
-// audit 2026-12-23: Node's archives name an ordinary account (1001) as the owner of every file and
+// regression: Node's archives name an ordinary account (1001) as the owner of every file and
 // tar run by root kept it; the second account of a server owned the program the root agent runs
 test("Node is unpacked as root's, and what an earlier installation unpacked is given to root", () => {
 	const sh = readFileSync(new URL('../install.sh', import.meta.url), 'utf8');

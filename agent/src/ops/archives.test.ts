@@ -1,4 +1,4 @@
-// audit 2026-12-23: root opened an archive straight into its destination; a link waiting there
+// regression: root opened an archive straight into its destination; a link waiting there
 // under a name of the archive (`data -> /etc`, `data/x` in the archive) took the files to its end.
 import { execFileSync } from 'node:child_process';
 import {
@@ -267,7 +267,7 @@ describe('the listing of an archive', () => {
 		return archive;
 	};
 
-	// audit 2026-12-23: the listing was collected whole in the agent and taken apart in one go
+	// regression: the listing was collected whole in the agent and taken apart in one go
 	it('is read as it comes: other work goes on while an archive of many entries is looked at', async () => {
 		const archive = many(8000);
 		let last = performance.now();
@@ -319,7 +319,7 @@ describe('the listing of an archive', () => {
 	});
 });
 
-// audit 2026-12-23: the archive was opened by its name, and a link there was followed. Where it
+// regression: the archive was opened by its name, and a link there was followed. Where it
 // waits in a folder somebody else writes to, that account could put a link to an archive only root
 // reads in its place and was handed the content
 describe('the archive that is opened', () => {

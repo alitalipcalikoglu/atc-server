@@ -5,6 +5,7 @@ import { ownsProcess } from '#lib/server/apps/app-names.js';
 import {
 	appRecipe,
 	type AppRow,
+	type AppSource,
 	appSharedPaths,
 	appSource,
 	startsWithNpm
@@ -17,7 +18,8 @@ import {
 	gitSshCommand,
 	makeStepRunner,
 	recipeToSteps,
-	stepRuns
+	stepRuns,
+	type StepRunner
 } from '#lib/server/apps/deploy-steps.js';
 import { sharedSteps, unmovedIn } from '#lib/server/apps/shared-paths.js';
 import { parsePackageScripts } from '#lib/server/apps/start-plan.js';
@@ -135,7 +137,7 @@ export async function extractArchive(
  * A deploy that works in a release that is there already (going back, a restore, the putting right
  * of a cut deploy) needs that folder: a release the pruning removed kept its "ok" record, the
  * shared step made the folder anew, `current` went to an empty folder and the running process was
- * replaced before anything failed (audit 2026-12-23). Nothing is touched when it is missing.
+ * replaced before anything failed. Nothing is touched when it is missing.
  */
 export async function needRelease(
 	opts: Pick<DeployOptions, 'kind' | 'releaseDir'>,
@@ -150,6 +152,40 @@ export async function needRelease(
 }
 
 /**
+ * Clones the branch into the release folder, through the mirror of its account or with the key of
+ * `target`, with its submodules and large files. An app and a site come from Git the same way.
+ */
+export async function fetchGit(
+	source: Extract<AppSource, { kind: 'git' }>,
+	target: { id: string; user: string; dir: string },
+	releaseDir: string,
+	work: {
+		agent: AgentLike;
+		db: Db;
+		emit: (line: string) => void;
+		signal?: AbortSignal;
+		runSteps: StepRunner;
+	},
+	onCommit: (commit: string | null) => void
+): Promise<void> {
+	const { agent, emit, signal, runSteps } = work;
+	const access = accountAccess(source, work.db);
+	const gitEnv = access
+		? await syncMirror(
+				target,
+				access,
+				source.branch,
+				agent,
+				(user, dir) => makeStepRunner({ agent, user, dir, emit, signal }),
+				emit
+			)
+		: { GIT_SSH_COMMAND: gitSshCommand(target.dir) };
+	const from = { url: access?.url ?? source.url, branch: source.branch };
+	onCommit(await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv));
+	await fetchExtras(agent, runSteps, releaseDir, gitEnv, emit);
+}
+
+/**
  * Puts the files of the release in its folder. `onCommit`: told as soon as it is known, so that the
  * record names the commit of a deploy whose extras could not be fetched.
  */
@@ -161,20 +197,8 @@ export async function fetchRelease(
 	const source = appSource(row);
 	if (opts.kind === 'git') {
 		if (source.kind !== 'git') throw new Error('app has no git source');
-		const access = accountAccess(source, d.db);
-		const gitEnv = access
-			? await syncMirror(
-					row,
-					access,
-					source.branch,
-					d.agent,
-					(user, dir) => makeStepRunner({ agent: d.agent, user, dir, emit, signal: opts.signal }),
-					emit
-				)
-			: { GIT_SSH_COMMAND: gitSshCommand(row.dir) };
-		const from = { url: access?.url ?? source.url, branch: source.branch };
-		onCommit(await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv));
-		await fetchExtras(d.agent, runSteps, releaseDir, gitEnv, emit);
+		const work = { agent: d.agent, db: d.db, emit, signal: opts.signal, runSteps };
+		await fetchGit(source, row, releaseDir, work, onCommit);
 	} else if (opts.kind === 'archive') {
 		if (!opts.archivePath) throw new Error('archive path missing');
 		await extractArchive(d.agent, opts.archivePath, releaseDir, row.user, emit, opts.signal);
@@ -263,7 +287,7 @@ export async function runRecipe(
 
 /**
  * The releases the processes of the app work in. pm2 names `current`, which has moved on: the folder
- * a process was started in is asked of the process itself (audit 2026-12-26).
+ * a process was started in is asked of the process itself.
  */
 export async function workedIn(row: AppRow, a: AgentLike): Promise<string[]> {
 	const { processes } = await a.call('pm2.list', {}, { timeoutMs: 15_000 });

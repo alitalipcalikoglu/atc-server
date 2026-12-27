@@ -29,7 +29,7 @@ const row = (n: number, paths: string[]): ResticSnapshot =>
 		})
 	) as ResticSnapshot;
 
-// review: the panel holds whole lists inside a heap of 256 MB, and nothing said what one may take
+// regression: the panel holds whole lists inside a heap of 256 MB, and nothing said what one may take
 it('holds tens of thousands of snapshots in a fraction of the heap, and knows what they take', () => {
 	const paths = Array.from({ length: 30 }, (_, i) => `/opt/atc/apps/application-${i}/shared/data`);
 	const before = live();
@@ -67,7 +67,7 @@ it('a cache with a budget drops the oldest values over it, never the newest', as
 	expect(c.peek(500)?.value).toBe(500);
 });
 
-// review: finished lists had a budget, those being read did not count
+// regression: finished lists had a budget, those being read did not count
 it('counts every list, read, kept or worked with, against one budget', async () => {
 	const big = (mb: number, lean = false) => {
 		const list = new SnapshotList(lean);
@@ -130,7 +130,7 @@ it('a job reads far more snapshots than a page: without the figures', () => {
 	list.drop();
 }, 60_000);
 
-// review: a list the cache dropped was called free while a page or a restore still worked with it,
+// regression: a list the cache dropped was called free while a page or a restore still worked with it,
 // so the shared limit could be passed
 it('a list counts until the last one who works with it is done', async () => {
 	const MB = 1024 * 1024;

@@ -1,5 +1,5 @@
 // Every guard is in the table of docs/DEVELOPMENT.md, and work that needs several takes them in its
-// order (audit 2026-12-26: at least six mechanisms, and nothing said which guards what).
+// order (before: at least six mechanisms, and nothing said which guards what).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';

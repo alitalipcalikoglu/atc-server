@@ -1,4 +1,4 @@
-// audit 2026-12-23: what could not be read was drawn as "nothing": a clean-up confirm that promised
+// regression: what could not be read was drawn as "nothing": a clean-up confirm that promised
 // "0 images" and removed them, a database "without a container" while Docker was only slow
 import { describe, expect, it } from 'vitest';
 import { dbStateKey, dbStateTone } from './databases.js';

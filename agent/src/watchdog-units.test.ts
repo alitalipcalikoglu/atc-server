@@ -30,7 +30,7 @@ const fake = (state: { active: boolean; enabled: boolean }) => {
 	return { calls, systemctl };
 };
 
-// audit 2026-12-23: nothing looked whether the panel or the agent still answered
+// regression: nothing looked whether the panel or the agent still answered
 describe('the units of the watchdog', () => {
 	it('are put in place and the timer started, once', async () => {
 		const state = { active: false, enabled: false };

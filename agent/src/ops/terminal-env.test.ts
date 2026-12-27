@@ -1,4 +1,4 @@
-// audit 2026-12-23: the shell of an application's terminal was started by setpriv, a program of
+// regression: the shell of an application's terminal was started by setpriv, a program of
 // root, with the application's variables in its environment.
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir, userInfo } from 'node:os';

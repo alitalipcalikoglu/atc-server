@@ -7,7 +7,8 @@ import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { clearLogs } from '#lib/server/panel/log-maintenance.js';
-import { clearRestores, clearResticCache } from '#lib/server/backup/backups.js';
+import { clearRestores } from '#lib/server/backup/restore-folders.js';
+import { clearResticCache } from '#lib/server/backup/backup-connect.js';
 import { DISK_KINDS } from '#lib/maintenance.js';
 import * as m from '#lib/paraglide/messages.js';
 

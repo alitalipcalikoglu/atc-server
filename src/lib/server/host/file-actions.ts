@@ -1,13 +1,12 @@
 // Form actions of the file manager. The Files page registers them as they are; a page that embeds
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
-import { signedIn } from '#lib/server/auth/signed-in.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { guarded } from '#lib/server/platform/action-kit.js';
 import { claimRealPaths, type RealPaths } from '#lib/server/apps/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
-import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	COMPRESS_JOB,
@@ -69,16 +68,8 @@ async function mutate<S extends z.ZodType>(
 			)
 		};
 	}
-	const actor = signedIn(event).username;
-	const at = target(parsed.data);
-	try {
-		const extra = (await work(parsed.data)) ?? {};
-		audit(actor, `files.${kind}`, at, undefined, event.getClientAddress());
-		return { kind, ok: true, ...extra };
-	} catch (err) {
-		audit(actor, `files.${kind}.failed`, at, { error: errMessage(err) }, event.getClientAddress());
-		return { kind, ok: false, error: errText(err) };
-	}
+	const { data } = parsed;
+	return guarded(event, 'files', kind, target(data), () => work(data));
 }
 
 export const mkdirAction = (event: RequestEvent) =>

@@ -43,7 +43,7 @@ import {
 } from './backup-actions.js';
 import { fakeRestic } from './backup-fake.js';
 import { listRepos } from './backup-repos.js';
-import { getPlan } from './backups.js';
+import { getPlan } from '#lib/server/backup/backup-selection.js';
 import { listJobs, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -230,7 +230,7 @@ describe('backup actions', () => {
 		expect(await renameRepoAction(event({ repo: 'gone', name: 'x' }))).toMatchObject({ ok: false });
 	});
 
-	// review: a repository that did not answer was taken for one without the snapshot
+	// regression: a repository that did not answer was taken for one without the snapshot
 	it('says why a repository could not be read instead of "nothing there"', async () => {
 		await connectAction(event(local()));
 		const repo = repoId();

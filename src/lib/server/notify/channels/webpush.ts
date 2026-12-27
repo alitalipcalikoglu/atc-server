@@ -7,7 +7,7 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { pushSubscription } from '#lib/server/db/schema.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
-import { checkTarget, safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { checkTarget, safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { plainText } from '#lib/server/notify/render.js';
 import { log } from '#lib/server/log.js';
 import { renderText, say, type EventText } from '#lib/server/notify/text.js';
@@ -25,7 +25,7 @@ export type VapidKeys = { publicKey: string; privateKey: string };
 /**
  * The libraries of the three things few servers ever do (a push, a mail, a wildcard certificate)
  * were loaded when the panel started and stayed in its memory for good. They are loaded when first
- * used (audit 2026-12-23); a lint rule keeps their imports out of the top of a module.
+ * used; a lint rule keeps their imports out of the top of a module.
  */
 const webPush = () => import('web-push');
 

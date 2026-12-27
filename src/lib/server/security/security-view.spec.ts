@@ -62,7 +62,7 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-// audit 2026-12-23: a container list that Docker did not give read as "no container is open": the
+// regression: a container list that Docker did not give read as "no container is open": the
 // overview said that all was well while a database port was open to the internet
 describe('what the security overview knows of Docker', () => {
 	it('is the open ports when Docker answers, and none when there is no Docker', async () => {
@@ -121,7 +121,7 @@ describe('what the security overview knows of Docker', () => {
 	});
 });
 
-// review 2026-12-25: VPN-only ports nobody could check read as closed
+// regression: VPN-only ports nobody could check read as closed
 it('names VPN guards that could not be read, and looks again soon', async () => {
 	vi.useFakeTimers();
 	docker.list = () => Promise.resolve([]);

@@ -16,7 +16,7 @@ describe('frames read from a socket', () => {
 		expect(read(text.split('')).lines).toEqual(['{"a":1}', '{"b":2}']);
 	});
 
-	// audit 2026-12-23: everything that had arrived was measured before it was cut into frames. A
+	// regression: everything that had arrived was measured before it was cut into frames. A
 	// frame near the limit that came with the start of the next one counted as one frame too long,
 	// and the connection was closed over it, with every other request that ran on it
 	it('takes a frame near the limit that arrives together with the next one', () => {
@@ -39,7 +39,7 @@ describe('frames read from a socket', () => {
 	});
 });
 
-// audit 2026-12-23: the panel closed its one connection to the agent over a frame that was too
+// regression: the panel closed its one connection to the agent over a frame that was too
 // long, and every backup and deploy that ran on it ended as failed
 describe('a reader that is told of frames too long', () => {
 	const skip = (chunks: readonly string[]) => {

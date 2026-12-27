@@ -6,6 +6,7 @@
 //
 //   gh api repos/<owner>/<repo>/actions/jobs/<id>/logs > part-1.log     (one per e2e job)
 //   node scripts/e2e-durations.mjs part-*.log
+//   node scripts/e2e-durations.mjs --webkit part-*.log       (those of webkit.yml)
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (.*)$/;
@@ -58,9 +59,11 @@ export function merged(logs) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	const files = process.argv.slice(2);
+	const webkit = process.argv[2] === '--webkit';
+	const out = webkit ? 'e2e/durations-webkit.json' : 'e2e/durations.json';
+	const files = process.argv.slice(webkit ? 3 : 2);
 	if (files.length === 0) {
-		console.error('usage: node scripts/e2e-durations.mjs <log of an e2e job>...');
+		console.error('usage: node scripts/e2e-durations.mjs [--webkit] <log of an e2e job>...');
 		process.exit(2);
 	}
 	const all = merged(files.map((f) => readFileSync(f, 'utf8')));
@@ -68,7 +71,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 		console.error('no test line found in the logs');
 		process.exit(1);
 	}
-	writeFileSync('e2e/durations.json', `${JSON.stringify(all, null, '\t')}\n`);
+	writeFileSync(out, `${JSON.stringify(all, null, '\t')}\n`);
 	const total = Object.values(all).reduce((a, b) => a + b, 0);
-	console.log(`e2e/durations.json: ${Object.keys(all).length} entries, ${total} s`);
+	console.log(`${out}: ${Object.keys(all).length} entries, ${total} s`);
 }

@@ -1,4 +1,5 @@
 // fail2ban: the panel's jail settings, what it banned, and a ban or its end by hand.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { mkdir, readFile } from 'node:fs/promises';
 import type { OpParams, OpResult } from '../../../src/lib/shared/agent/ops.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -78,13 +79,13 @@ async function waitForFail2ban(maxMs = 15_000): Promise<boolean> {
 		const r = await exec('fail2ban-client', ['ping'], { timeoutMs: 5_000, okCodes: [0, 255] });
 		if (r.code === 0) return true;
 		if (Date.now() > until) return false;
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await sleep(500);
 	}
 }
 
 /**
  * fail2ban must answer after `what`, or `what` did not work: an install, a switch-on and a new
- * configuration used to say "done" over a service that never came up (audit 2026-12-23). The
+ * configuration used to say "done" over a service that never came up. The
  * last line of its journal goes with the error: it is where fail2ban says why.
  */
 async function needFail2ban(what: string): Promise<void> {
@@ -133,7 +134,7 @@ export async function syncJailPorts(
 		await os.reload();
 	} catch (e) {
 		// The file is how the next look knows that something is owed: left as written, every later
-		// one found it "already right" and the service kept the old port for good (audit 2026-12-23)
+		// one found it "already right" and the service kept the old port for good
 		await os
 			.write(text)
 			.catch((err: unknown) => log.error({ err }, 'fail2ban: the SSH jail file was not put back'));
@@ -219,7 +220,7 @@ defineOp('fail2ban.set', async ({ active }) => {
 defineOp('fail2ban.config.set', async (c) => {
 	const { ports } = await sshdConfig();
 	await mkdir('/etc/fail2ban/jail.d', { recursive: true });
-	// audit 2026-12-23: a refused file stayed on disk while the service ran on with the old one, and
+	// before: a refused file stayed on disk while the service ran on with the old one, and
 	// its next start would not have come up
 	const { restore } = await writeOnTrial(JAIL_FILE, jailLocal(c, ports));
 	await orTakenBack(JAIL_FILE, restore, async () => {

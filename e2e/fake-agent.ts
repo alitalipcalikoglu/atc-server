@@ -91,7 +91,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 	const fail = (code: string, message: string) =>
 		send({ id: frame.id, ok: false, error: { code, message } });
 	// held to the agent's own table, both ways: a call the real agent refuses, or an answer of
-	// another shape, passed here and failed on a server (audit 2026-12-26)
+	// another shape, passed here and failed on a server
 	const table = (ops as Partial<Record<string, (typeof ops)[keyof typeof ops]>>)[frame.op];
 	const asked = table?.params.safeParse(frame.params);
 	if (asked && !asked.success)

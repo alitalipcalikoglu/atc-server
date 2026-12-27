@@ -229,7 +229,7 @@ html.dark {
 /*
  * Touch target: every interactive element is at least 36 px tall, 40 px on touch devices. Every
  * Button has it by itself (`data-slot`): the class was added by hand and some twenty buttons were
- * left without it (audit 2026-12-23). `.tap` is for what is not a Button (a link, a chip).
+ * left without it. `.tap` is for what is not a Button (a link, a chip).
  */
 .tap,
 [data-slot='button'] {

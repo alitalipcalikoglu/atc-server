@@ -14,7 +14,7 @@ describe('sseResponse', () => {
 		await reader.cancel();
 	});
 
-	// regression (user report): a slow client let every event pile up in the panel's memory
+	// regression: a slow client let every event pile up in the panel's memory
 	it('keeps only the newest sample for a lagging client and ends a lagging log stream', async () => {
 		let send!: (event: string, data: unknown) => void;
 		const res = sseResponse(
@@ -68,7 +68,7 @@ describe('sseResponse', () => {
 		expect([...all.matchAll(/event: line/g)].length).toBeLessThan(5);
 	});
 
-	// audit 2026-12-23: the lines a job had kept were sent one by one into the queue. A log at its
+	// regression: the lines a job had kept were sent one by one into the queue. A log at its
 	// limit filled it at once, the stream ended, and the browser connected again every second
 	it('hands a replay to the client as it reads, whole and in order, then what came meanwhile and the end', async () => {
 		const lines = Array.from({ length: 400 }, (_, i) => `${i}:${'x'.repeat(100)}`);
@@ -130,7 +130,7 @@ describe('sseResponse', () => {
 		expect((many.match(/event: log/g) ?? []).length).toBeLessThan(10);
 	});
 
-	// regression (49ak): keepalives were written past the queue limit of a client that read nothing
+	// regression: keepalives were written past the queue limit of a client that read nothing
 	it('adds no keepalive to a full queue and ends a stream whose client stays stalled', async () => {
 		vi.useFakeTimers();
 		let send!: (event: string, data: unknown) => void;
@@ -243,7 +243,7 @@ describe('whileOpen', () => {
 	});
 });
 
-// audit 2026-12-23: every open stream had a timer and a question of its own about its session
+// regression: every open stream had a timer and a question of its own about its session
 describe('the streams of every sign-in, looked at together', () => {
 	const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

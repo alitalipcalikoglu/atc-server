@@ -27,7 +27,7 @@ describe('searchList', () => {
 		expect((await searchList(db, broken)).map((i) => i.kind)).toEqual(['stack']);
 	});
 
-	// review: the window got every site, app, database and container in one answer, thousands on a
+	// regression: the window got every site, app, database and container in one answer, thousands on a
 	// big server, and looked through them in the browser
 	it('sends what matches the text, a few of each kind', async () => {
 		const many = Array.from({ length: 300 }, (_, i) => ({
@@ -43,7 +43,7 @@ describe('searchList', () => {
 		expect(await searchFound('nothing like it', db, all)).toEqual([]);
 	});
 
-	// review: every row of every kind was read and filtered in memory, however many there were
+	// regression: every row of every kind was read and filtered in memory, however many there were
 	it('reads only the rows that may match, and still finds a name with Turkish letters', async () => {
 		const big = testDb();
 		const row = (name: string) => ({
@@ -61,7 +61,7 @@ describe('searchList', () => {
 		expect(await searchList(big, none, 50, 'worker-59')).toHaveLength(11);
 		expect(await searchList(big, none, 50, 'nothing')).toEqual([]);
 		expect((await searchFound('izleme', big, none)).map((i) => i.name)).toEqual(['İzleme']);
-		// review: text with other letters than ASCII read the first 500 rows of the alphabet, and a
+		// regression: text with other letters than ASCII read the first 500 rows of the alphabet, and a
 		// match after them was not found
 		big
 			.insert(stack)

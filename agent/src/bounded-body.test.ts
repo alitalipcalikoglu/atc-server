@@ -20,7 +20,7 @@ function endless(size: number, chunks: number, headers: Record<string, string> =
 	return { res: new Response(body, { headers }), state };
 }
 
-// audit 2026-12-23: the answer of a registry was read whole before its length was looked at
+// regression: the answer of a registry was read whole before its length was looked at
 describe('an answer read into memory', () => {
 	it('is whole when it is within the bound', async () => {
 		expect((await readBounded(new Response('abc'), 3, 'answer')).toString()).toBe('abc');

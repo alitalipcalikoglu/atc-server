@@ -1,7 +1,7 @@
 // The shell that loads a dump into a PostgreSQL or MariaDB, run inside its container with the dump on
 // standard input (`DatabaseEngine.load`). A dump replaces the database: a table made after it was taken
 // stayed, and one that refers to an older table made the whole load fail, in the very case a dump
-// before a deploy is taken for (audit 2026-12-26). So a file a dump tool wrote is loaded into an
+// before a deploy is taken for. So a file a dump tool wrote is loaded into an
 // emptied database; any other SQL (a few statements of one's own) runs on what is there.
 //
 // Whether a load worked is told by a line the server prints after the last statement: a file that was
@@ -113,7 +113,7 @@ export const PG_LOAD = [
 	'echo "the image of this database is too old to load a file from elsewhere safely: update it first" >&2; exit 1',
 	'fi',
 	// all or nothing: without one transaction a load that ends half way (the connection, the disk,
-	// the panel) leaves some tables dropped and some loaded (audit 2026-12-23)
+	// the panel) leaves some tables dropped and some loaded
 	`sql() { awk -v lock="$lock" -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
 	'load() { [ "$(psql -q -v ON_ERROR_STOP=1 -o /dev/null -U "$u" -d "$1")" = ' + LOADED + ' ]; }',
 	// gone after a dump of a whole server that ended half way: that one drops it first

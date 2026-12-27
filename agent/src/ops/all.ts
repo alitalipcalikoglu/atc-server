@@ -1,6 +1,6 @@
 // Every file that registers operations of the agent, in one list. The agent loads this file, and a
 // test loads it too (all.test.ts): a file left out of a hand-kept list in main.ts passed every
-// test and answered `not implemented` on a real server (audit 2026-12-23).
+// test and answered `not implemented` on a real server.
 import './archives.ts';
 import './caddy.ts';
 import './certs.ts';

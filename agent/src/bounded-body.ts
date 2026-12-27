@@ -1,7 +1,6 @@
 // The body of an answer from somewhere else, read whole into memory, but never more than a bound:
 // what answers decides how much it sends, and this process runs as root with little room. `text()`
-// and `json()` take all of it first, so a look at the length afterwards comes too late
-// (audit 2026-12-23).
+// and `json()` take all of it first, so a look at the length afterwards comes too late.
 import { AgentError } from '../../src/lib/shared/agent/protocol.ts';
 
 /** The whole body, at most `max` bytes; `what` names the answer in the error. */

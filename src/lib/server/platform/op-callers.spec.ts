@@ -1,4 +1,4 @@
-// audit 2026-12-23: six operations of the root agent had no caller anywhere. An operation nobody
+// regression: six operations of the root agent had no caller anywhere. An operation nobody
 // calls is root-privileged surface that no test and no page exercises: it is removed, or listed
 // here with its reason.
 import { readdirSync, readFileSync } from 'node:fs';

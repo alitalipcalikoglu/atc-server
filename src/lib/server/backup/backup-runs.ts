@@ -1,15 +1,15 @@
 // The record of backup, check and restore runs, the line each repository keeps, and what a finished
-// run says about itself. Part of backups.ts, which everything imports.
+// run says about itself.
 import { errMessage } from '#lib/shared/error-message.js';
-import type { BackupRunRow } from '#lib/server/backup/backups.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { DockerSource } from '#lib/server/backup/backup-docker.js';
 import { type AgentLike } from '#lib/server/agent/client.js';
 import { backupHooks, PANEL_COPY, agentOf } from '#lib/server/backup/backup-selection.js';
 import { backupRun } from '#lib/server/db/schema.js';
-import { desc, notInArray, and, ne, eq, or, isNull, not } from 'drizzle-orm';
+import { type SQL, count, desc, notInArray, and, ne, eq, or, isNull, not } from 'drizzle-orm';
 import { dirname } from 'node:path';
 import { formatBytes } from '#lib/format.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { log } from '#lib/server/log.js';
 import { mkdirSync, rmSync, chmodSync } from 'node:fs';
 import { partsOfSet, filesOfSetParts } from '#lib/server/backup/backup-sets.js';
@@ -26,63 +26,40 @@ import { type RunError, PARTIAL_TAG } from '#lib/backups.js';
  * went, and the folder of tens of gigabytes stayed where nothing listed or removed it.
  */
 export function pruneRuns(db: Db = getDb(), keep = getMaintenance(db).backupRuns): number {
-	const newest = db
-		.select({ id: backupRun.id })
-		.from(backupRun)
-		.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
-		.limit(keep);
-	return db
-		.delete(backupRun)
-		.where(
-			and(
-				notInArray(backupRun.id, newest),
-				ne(backupRun.status, 'running'),
-				not(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok'))!)
-			)
-		)
-		.run().changes;
+	return db.delete(backupRun).where(beyond(db, keep)).run().changes;
 }
+/** How many run records are past the newest `keep` and would go. */
+export const countPrunableRuns = (db: Db, keep: number): number => rowsWhere(db, beyond(db, keep));
+
+const rowsWhere = (db: Db, where: SQL | undefined): number =>
+	db.select({ n: count() }).from(backupRun).where(where).get()?.n ?? 0;
+// what still runs stays, and every finished restore: its record knows the folder on the disk
+const removable = and(
+	ne(backupRun.status, 'running'),
+	not(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok'))!)
+);
+const beyond = (db: Db, keep: number) =>
+	and(
+		removable,
+		notInArray(
+			backupRun.id,
+			db
+				.select({ id: backupRun.id })
+				.from(backupRun)
+				.orderBy(desc(backupRun.startedAt), desc(backupRun.id))
+				.limit(keep)
+		)
+	);
+
 /** How many run records "clear history" would remove right now. */
-export function countClearableRuns(db: Db = getDb()): number {
-	return db
-		.select({ id: backupRun.id })
-		.from(backupRun)
-		.where(
-			and(
-				ne(backupRun.status, 'running'),
-				notInArray(
-					backupRun.id,
-					db
-						.select({ id: backupRun.id })
-						.from(backupRun)
-						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
-				)
-			)
-		)
-		.all().length;
-}
+export const countClearableRuns = (db: Db = getDb()): number => rowsWhere(db, removable);
 
 /**
  * Empties the run history except what is still needed: running jobs and successful restores (their
  * directories are listed on the snapshots tab and removed from there).
  */
-export function clearRuns(db: Db = getDb()): number {
-	return db
-		.delete(backupRun)
-		.where(
-			and(
-				ne(backupRun.status, 'running'),
-				notInArray(
-					backupRun.id,
-					db
-						.select({ id: backupRun.id })
-						.from(backupRun)
-						.where(and(eq(backupRun.kind, 'restore'), eq(backupRun.status, 'ok')))
-				)
-			)
-		)
-		.run().changes;
-}
+export const clearRuns = (db: Db = getDb()): number =>
+	db.delete(backupRun).where(removable).run().changes;
 /** Finished restores whose directory is still on disk, newest first: independent of the run window. */
 export function listRestores(db: Db = getDb()): BackupRunRow[] {
 	return db

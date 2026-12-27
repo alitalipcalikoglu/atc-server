@@ -82,7 +82,7 @@ const run = (a: AgentLike, lines: string[] = []) => ({
 	...clock()
 });
 
-// audit 2026-12-23: a backup to a remote disk was "successful" when restic ended, with its packs
+// regression: a backup to a remote disk was "successful" when restic ended, with its packs
 // still in the cache of the mount on this server
 describe('a repository on a remote disk', () => {
 	it('is told from one on a disk of the server by where it is mounted', () => {
@@ -121,7 +121,7 @@ describe('a repository on a remote disk', () => {
 		expect(await uploadsLeft('nas', run(disk([0], 'unreachable')))).toBe(1);
 		const dead = { call: () => Promise.reject(new Error('no agent')) } as unknown as AgentLike;
 		expect(await uploadsLeft('nas', run(dead))).toBe(1);
-		// audit 2026-12-26: connected, but its cache could not be read: that is not "nothing waits"
+		// regression: connected, but its cache could not be read: that is not "nothing waits"
 		const unknown = {
 			call: () => Promise.resolve({ disks: [{ name: 'nas', state: 'connected', pending: null }] })
 		};
@@ -144,7 +144,7 @@ describe('a repository on a remote disk', () => {
 	});
 });
 
-// audit 2026-12-23: the rules read the disks without what waits; an upload that never ended was
+// regression: the rules read the disks without what waits; an upload that never ended was
 // told to nobody
 describe('files that wait for a remote disk', () => {
 	const t0 = new Date('2026-12-24T10:00:00Z').getTime();
@@ -177,7 +177,7 @@ describe('files that wait for a remote disk', () => {
 	});
 });
 
-// audit 2026-12-23: "all backups are on this server" looked only at whether a repository elsewhere
+// regression: "all backups are on this server" looked only at whether a repository elsewhere
 // was connected, not at whether anything had been backed up to it lately
 describe('the repositories outside this server', () => {
 	const local = { kind: 'local' as const, password: 'secret-password' };

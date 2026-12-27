@@ -34,7 +34,7 @@ function parseField(src: string, min: number, max: number): { set: CronField; an
 	}
 	// cron asks for the first character only: `*/2` in one day field and a weekday in the other must
 	// both match, as with a bare star. Taken for "either", a line moved to the panel ran on more days
-	// than it had in the crontab (audit 2026-12-26)
+	// than it had in the crontab
 	return { set, any: src.trim().startsWith('*') };
 }
 

@@ -1,6 +1,6 @@
 // The accounts and the pm2 processes of the browser tests' stand-in, held to the agent: the same
 // steps go to both, and what is refused, with which code, and what an accepted step answers have to
-// be the same (audit 2026-12-23: the stand-in wrote over an account that was there and answered "ok"
+// be the same (before: the stand-in wrote over an account that was there and answered "ok"
 // for a process nobody had). The agent's side runs its own operations on a system that keeps its
 // accounts and processes in memory and refuses as useradd, userdel and pm2 do.
 import { describe, expect, it, vi } from 'vitest';

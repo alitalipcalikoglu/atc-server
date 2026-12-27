@@ -338,7 +338,7 @@ export function pausePage(
 /**
  * How long the backups page waits before it asks again for what a slow repository is still
  * reading: 3 seconds at first, twice as long each time it is still not there, half a minute at
- * most. It asked every 3 seconds for as long as it took (audit 2026-12-23).
+ * most. It asked every 3 seconds for as long as it took.
  */
 export const pendingRetryMs = (asked: number): number =>
 	Math.min(3000 * 2 ** Math.min(asked, 10), 30_000);

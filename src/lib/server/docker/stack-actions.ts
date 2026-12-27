@@ -97,7 +97,7 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 	try {
 		const row = getStack(name);
 		// before the file is written: with the line full the page said it failed, and the new file was
-		// in place all the same for the next start (audit 2026-12-26)
+		// in place all the same for the next start
 		needHeavyPlace(`${STACK_JOB}:${name}`);
 		await updateStack(row, compose);
 		const outcome = startAudited(
@@ -130,7 +130,7 @@ export async function stackVerbAction(event: RequestEvent): Promise<Outcome> {
 	const { name, verb } = parsed.data;
 	const removeVolumes = parsed.data.removeVolumes === '1';
 	// an install or update of the store that is at work on this stack: a second hand on it made
-	// the update fail after it had written its file, and its way back with it (audit 2026-12-23)
+	// the update fail after it had written its file, and its way back with it
 	if (name === MAIL_STACK) return invalid('stackVerb', m.docker_stack_error_mail());
 	if (storeWorkRunning(name)) return invalid('stackVerb', m.docker_stack_error_running());
 	try {

@@ -104,7 +104,7 @@ function changed<T>(before: T[], after: T[], key: (r: T) => string) {
 /**
  * Makes a change of the records; the answer takes back this change and nothing else. What somebody
  * else wrote meanwhile (a restore, the key of a domain) stays: before, the whole of the records was
- * put back as it had been (review 2026-12-26).
+ * put back as it had been.
  */
 export function changeMailRows(db: Db, work: () => void): () => void {
 	const [before, relayBefore] = [allRows(db), getMail(db)?.relay ?? null];

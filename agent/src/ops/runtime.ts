@@ -2,7 +2,7 @@
 // to have the sum the list of the release names, and that list the signature of Node's release team.
 import { downloadSummed, findSum } from '../download.ts';
 import { fetchOut } from '../fetch-out.ts';
-import { chmod, lstat, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { defineOp, type OpContext } from './registry.ts';
 import { ensurePackage } from './remote-disks.ts';
@@ -175,14 +175,3 @@ defineOp('runtime.resolve', async ({ range }) => {
 	}
 	return pickNodeRelease(distCache.list, range);
 });
-
-export async function readEngines(dir: string): Promise<string | null> {
-	try {
-		const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as {
-			engines?: { node?: string };
-		};
-		return pkg.engines?.node ?? null;
-	} catch {
-		return null;
-	}
-}

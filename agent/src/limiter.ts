@@ -138,7 +138,6 @@ export class Limiter {
 		} finally {
 			// handed to the next in line as it is, never given back first: between giving back and the
 			// waiter going on, a new caller found the place free and took it too, one over the limit
-			// (audit 2026-12-23)
 			const next = this.waiting.shift();
 			if (next) next();
 			else this.running--;
@@ -150,7 +149,7 @@ export const heavy = new Limiter(HEAVY_PARALLEL, HEAVY_QUEUE_MAX);
 
 /**
  * Reads of backup repositories at once, each a restic of its own with the repository's index in its
- * memory: four of them beside everything else is more than a server of 1 GB has to give (review).
+ * memory: four of them beside everything else is more than a server of 1 GB has to give.
  * They also leave places for the other heavy reads when a remote repository is slow to answer.
  */
 export const RESTIC_READS = 2;

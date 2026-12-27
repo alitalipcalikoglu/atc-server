@@ -1,4 +1,4 @@
-// audit 2026-12-23: in an app of several processes the log of one that could not be read was
+// regression: in an app of several processes the log of one that could not be read was
 // passed over without a word, so its lines were simply missing
 import { describe, expect, it, vi } from 'vitest';
 

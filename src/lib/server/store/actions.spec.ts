@@ -1,4 +1,4 @@
-// audit 2026-12-23: of this module only the install form was loaded by a test. What the other
+// regression: of this module only the install form was loaded by a test. What the other
 // actions of the store refuse, how a failure is told, and what reaches the audit log are tried here;
 // the work itself is `store.ts`, `update.ts` and `sources.ts`, which have their own tests.
 import { beforeEach, describe, expect, it, vi } from 'vitest';

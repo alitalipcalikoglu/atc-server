@@ -1,4 +1,4 @@
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	monitorCreateAction,

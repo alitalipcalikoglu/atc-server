@@ -2,7 +2,7 @@
 // only when somebody says so within a few minutes; otherwise the server puts the state from before
 // it back by itself. The checks before such a change see the server from the inside: a firewall of
 // the provider in front of the new SSH port, or a rule that closes the very way the panel is
-// reached, they cannot know (audit 2026-12-23: such a change stayed for good).
+// reached, they cannot know (before: such a change stayed for good).
 import { z } from 'zod';
 import { UNDO_AREAS } from './undo-rules.js';
 

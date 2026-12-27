@@ -57,7 +57,7 @@ export function dbLedger(db: Db = getDb()): Ledger {
 				resolve('schedule.interrupted', task, { title }, { db });
 				return;
 			}
-			// in the database: in memory a server restarted every day never got to the third (review)
+			// in the database: in memory a server restarted every day never got to the third
 			const n = row?.inARow ?? 1;
 			// a backup tells its own failures, the first one already
 			if (n >= FAILURES_IN_A_ROW && !task.startsWith('backup'))

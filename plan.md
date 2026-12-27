@@ -1,6 +1,6 @@
 # ATC Server — Plan
 
-Tarayıcıdan yönetilen Linux sunucu paneli. Tek komutla Ubuntu 22.04, 24.04, 26.04 ya da Debian 12, 13 çalıştıran bir sunucuya (amd64/arm64) kurulur, internete açık çalışır. İlk test ortamı: Parallels VM `10.211.55.6` (arm64, 2 CPU, 3,8 GB RAM).
+Tarayıcıdan yönetilen Linux sunucu paneli. Tek komutla Ubuntu 22.04, 24.04, 26.04 ya da Debian 12, 13 çalıştıran bir sunucuya (amd64/arm64) kurulur, internete açık çalışır. İlk test ortamı: 2 CPU ve 3,8 GB RAM'li bir arm64 sanal makine.
 
 ## Mimari
 
@@ -20,7 +20,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 - **Panel**: web arayüzü + SQLite (Drizzle). Root yetkisi yok; her ayrıcalıklı iş ajana tipli bir istek.
 - **Ajan**: aynı repoda ayrı giriş noktası (TypeScript). Yalnız tanımlı işlemler (`service.restart{name}`, `app.deploy{slug}` …), her istek zod ile doğrulanır, argümanlar dizi olarak `execFile`'a gider, her işlem denetim kaydına yazılır. Uzun işler iş (job) olur, canlı log akar.
 - **Panel ve ajan systemd servisleri** (pm2 kullanıcı uygulamalarına ait; panel pm2'ye bağımlı olursa pm2 sorunu paneli de düşürür). Global §2'nin pm2 kuralı bu projede geçersiz (CLAUDE.md).
-- **Terminal ve canlı akışlar**: SvelteKit'te yerel WebSocket yok → özel `server.js` (adapter-node `handler.js` + `ws`, `noServer`); kimlik ve Origin kontrolü upgrade aşamasında (orada `hooks.server` çalışmaz). Loglar SSE ile.
+- **Terminal ve canlı akışlar**: SvelteKit'te yerel WebSocket yok → `server/index.mjs` (adapter-node `handler.js` + `ws`, `noServer`); kimlik ve Origin kontrolü upgrade aşamasında (orada `hooks.server` çalışmaz). Loglar SSE ile.
 - **Node çalışma zamanı**: panel kendi Node'unu (Node 26 LTS) `/opt/atc-server/runtime` altında tutar (checksum doğrulamalı); sunucunun Node'una dokunmaz. Uygulamalar için `engines`/`.nvmrc` → kurulu sürüm veya uygulamaya özel indirme, pm2 `interpreter` açıkça ayarlanır.
 
 ## Güvenlik (internete açık)
@@ -34,7 +34,7 @@ Tarayıcı ──HTTPS──▶ Caddy ──▶ Panel (SvelteKit, kullanıcı: a
 
 | # | Faz | Çıktı |
 |---|---|---|
-| 0 | Araştırma + iskelet | `docs/research/` (tamam); SvelteKit 3 iskeleti (#lib, TS 6.0.x, Vite 8), özel `server.js` (ws), shadcn-svelte + proje sarmalayıcıları, lint (dup-check), test altyapısı, ajan iskeleti + soket protokolü |
+| 0 | Araştırma + iskelet | `docs/research/` (tamam); SvelteKit 3 iskeleti (#lib, TS 6.0.x, Vite 8), `server/index.mjs` (ws), shadcn-svelte + proje sarmalayıcıları, lint (dup-check), test altyapısı, ajan iskeleti + soket protokolü |
 | 1 | Kurulum + kimlik | `install.sh` (tek komut: bağımlılıklar, kullanıcılar, systemd birimleri, Caddy `caddy-api.service` + Unix soket, izole Node 26, restic resmi sabit sürüm ikilisi — apt değil; node-pty arch başına önceden derlenmiş `.node` olarak gelir), kurulum sihirbazı, giriş, 2FA, oturumlar, denetim kaydı, sudo modu |
 | 2 | İzleme | CPU/RAM/disk/ağ/yük canlı (SSE) + geçmiş (SQLite, örnek seyreltme), disk kullanımı, sistem bilgisi, panel ana sayfası (sağlık uyarıları) |
 | 3 | Servisler ve sistem | systemd servisleri (başlat/durdur/yeniden başlat/etkinleştir), süreç listesi + sonlandır, journalctl log görüntüleyici (`-o json -a`, bayt dizisi MESSAGE'ları çözülür; servis listesi `systemctl`/`busctl --json` ile execFile), apt güncellemeleri (iş olarak), yeniden başlatma |
@@ -333,7 +333,7 @@ Kullanıcının istediği iki taramanın (sabit metinler; yol, port, adres ve s�
 
 ## Faz 59–80 (2026-12-21 – 2026-12-23)
 
-Kullanıcının yapıştırdığı incelemeler ve proje analizi; her biri bir sürümdür. Kararlar `project_state.md` karar kaydındadır.
+Kullanıcının yapıştırdığı incelemeler ve proje analizi; her biri bir sürümdür. Kararlar `docs/decisions` içindedir.
 
 - **Faz 59: Arayüz ve belge bağlantıları** (1.41.0)
 - **Faz 60: Dayanıklılık incelemesi** (1.39.0)

@@ -41,8 +41,7 @@ export class RangeHistory<R extends string, P = MetricRow> {
 			);
 		} catch {
 			// Not read is not "nothing measured": what is shown stays, and the card says that the
-			// range could not be read. It became an empty chart that said there was no data
-			// (audit 2026-12-23).
+			// range could not be read. It became an empty chart that said there was no data.
 			this.failed = true;
 			this.loading = false;
 			return;

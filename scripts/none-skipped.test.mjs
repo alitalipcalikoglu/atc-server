@@ -22,7 +22,7 @@ test('a run in which every test ran passes', () => {
 	assert.equal(verdict(' Test Files  2 passed (2)\n      Tests  9 passed (9)\n'), 0);
 });
 
-// regression (2026-12-24): a real test leaves itself out where its agent or engine is missing, and
+// regression: a real test leaves itself out where its agent or engine is missing, and
 // the job stayed green with nothing run
 test('a run that left tests out fails, and so does one without a summary', () => {
 	assert.equal(
@@ -34,7 +34,7 @@ test('a run that left tests out fails, and so does one without a summary', () =>
 	assert.equal(verdict('npm error code 1\n'), 1);
 });
 
-// regression (2026-12-24): in CI the summary comes coloured; it was not found and every part failed
+// regression: in CI the summary comes coloured; it was not found and every part failed
 // with all its tests passed
 test('a coloured summary is read like a plain one', () => {
 	const esc = '\u001b';
@@ -48,11 +48,6 @@ test('the real tests of CI are read by it, in every part', () => {
 	const ci = readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8');
 	assert.match(ci, /npm run test:real -- "\$@" 2>&1 \| tee "\$RUNNER_TEMP\/real\.log"/);
 	assert.match(ci, /bash scripts\/none-skipped\.sh "\$RUNNER_TEMP\/real\.log"/);
-	// every name a part takes is a file that exists
-	const names = [...ci.matchAll(/^\s+(?:versions|writes)="([^"]+)"$/gm)].flatMap((m) =>
-		m[1].split(' ')
-	);
-	assert.ok(names.length >= 4);
-	for (const name of names)
-		assert.doesNotThrow(() => readFileSync(join(root, `e2e-real/${name}.real.spec.ts`)), name);
+	// which files a part takes: scripts/real-parts.test.mjs
+	assert.match(ci, /set -- \$\(node scripts\/real-parts\.mjs/);
 });

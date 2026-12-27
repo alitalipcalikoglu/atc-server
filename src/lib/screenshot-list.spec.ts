@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { SHOTS } from '../../scripts/screenshots/shots.mjs';
 import { SEARCH_PAGES } from './search-pages.js';
 
-const shoot = readFileSync('scripts/screenshots/shoot.mjs', 'utf8');
-const list = shoot.slice(shoot.indexOf('const SHOTS = ['), shoot.indexOf('\n];'));
+const addresses = SHOTS.map(([, , path]) => new URL(String(path), 'http://panel.test'));
 const photographed = (path: string, tab: string): boolean =>
-	new RegExp(`'${path}\\?tab=${tab}['&]`).test(list);
+	addresses.some((a) => a.pathname === path && a.searchParams.get('tab') === tab);
 
 /** Pages of one record, with the sample one that is photographed. */
 const DETAILS = {

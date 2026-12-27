@@ -79,7 +79,7 @@ describe('Cached', () => {
 		expect(await c.get()).toBe(2);
 	});
 
-	// regression (user report): an expired entry stayed in memory forever, and every new argument set
+	// regression: an expired entry stayed in memory forever, and every new argument set
 	// (each directory listed) added one more
 	it('keeps at most its limit, least recently used first, and sweeps what expired', async () => {
 		const c = new Cached('lru', [], 1_000, (n: number) => Promise.resolve(n * 2), 3);

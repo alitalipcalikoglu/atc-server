@@ -7,7 +7,7 @@
 // Every request goes through the SSRF-checked fetch: HTTPS, public addresses, no redirects.
 import { errMessage } from '#lib/shared/error-message.js';
 import { createHash } from 'node:crypto';
-import { safeFetch } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 
 export type SourceRef =
 	| { kind: 'image'; image: string }

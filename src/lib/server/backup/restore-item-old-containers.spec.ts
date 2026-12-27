@@ -2,14 +2,14 @@
 import * as m from '#lib/paraglide/messages.js';
 import { state, world, put, read, call, db, NOW } from './restore-item-testing.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
 import { journalDefinition } from '#lib/server/backup/restore-docker.js';
 import { localImage } from '#lib/server/backup/restore-images.js';
 import { oldImagesFile } from '#lib/server/backup/restore-docker-steps.js';
 import { setSetting } from '#lib/server/settings.js';
 
-// review: the old container's variables (passwords, keys) were written into the journal as they
+// regression: the old container's variables (passwords, keys) were written into the journal as they
 // were, and it was made again from its tag: another image, or none with the registry away
 it('makes an old container again with its own image and variables, encrypted in the journal', async () => {
 	const created: { image: string; env: Record<string, string> }[] = [];
@@ -106,7 +106,7 @@ describe('old containers made again', () => {
 	const seen = (fn: (op: string, p: unknown) => void) => (world.seen = fn);
 	afterEach(() => void (world.seen = null));
 
-	// review: the state was kept per service, so replicas could not be told apart; and after a cut in
+	// regression: the state was kept per service, so replicas could not be told apart; and after a cut in
 	// the middle of making them, the ones not made yet were never made
 	it('starts again only the replicas that were running, after making the missing ones', async () => {
 		const started: string[] = [];
@@ -128,7 +128,7 @@ describe('old containers made again', () => {
 		expect(world.stopped).toEqual(['shop-web-2']);
 	});
 
-	// review: a way of writing a service the line reader does not know left it on its tag; compose's
+	// regression: a way of writing a service the line reader does not know left it on its tag; compose's
 	// own reading of the pinned file is the check, and nothing is made when it disagrees
 	it('makes nothing of a pinned file compose would read with another image', async () => {
 		const dir = '/srv/stacks/shop';
@@ -159,7 +159,7 @@ describe('old containers made again', () => {
 		}
 	});
 
-	// review: a stack stopped on purpose, or a container stopped by hand, was started by a restore
+	// regression: a stack stopped on purpose, or a container stopped by hand, was started by a restore
 	// that was taken back; only what ran before starts again
 	it('starts again only the services and containers that were running', async () => {
 		const started: string[] = [];
@@ -207,7 +207,7 @@ describe('old containers made again', () => {
 		expect(started).toEqual(['web']);
 	});
 
-	// review: an old image gone from the server was replaced by today's image of its tag
+	// regression: an old image gone from the server was replaced by today's image of its tag
 	it('brings the very image by digest when its id is gone here', async () => {
 		const created: string[] = [];
 		const pulled: string[] = [];
@@ -244,8 +244,8 @@ describe('old containers made again', () => {
 		expect(created).toEqual([]);
 		expect(world.calls).not.toContain('docker.image.pull');
 	});
-	// review: the services of an old stack came back with whatever their tags named by then
-	// review: the stack was made from a pinned file put back right after, then `up` from its own
+	// regression: the services of an old stack came back with whatever their tags named by then
+	// regression: the stack was made from a pinned file put back right after, then `up` from its own
 	// file saw another config and made the containers again from the tag; a cut in between left the
 	// pinned file in place of the stack's own
 	it('makes and starts an old stack with the images its services ran, its own file never changed', async () => {
@@ -254,7 +254,7 @@ describe('old containers made again', () => {
 		put(`${dir}/compose.yaml`, file);
 		const ran: string[] = [];
 		const own: (string | null)[] = [];
-		// review: a file of the user's under the fixed name it had was written over and deleted
+		// regression: a file of the user's under the fixed name it had was written over and deleted
 		put(`${dir}/.atc-old-images.yaml`, 'mine');
 		seen((op, p) => {
 			const c = p as { verb: string; file: string };
@@ -271,7 +271,7 @@ describe('old containers made again', () => {
 		expect(read(`${dir}/.atc-old-images.yaml`)).toBe('mine');
 		expect(read(`${dir}/${oldImagesFile({ web: DIGEST })}`)).toBeNull();
 	});
-	// review: the image id a container names (sha256: and 64 hex) never matched the 12 hex the
+	// regression: the image id a container names (sha256: and 64 hex) never matched the 12 hex the
 	// image list gives: an old stack of images built here was taken for one whose images were gone
 	it('makes an old stack of images built here again with them', async () => {
 		const dir = '/srv/stacks/shop';
@@ -297,7 +297,7 @@ describe('old containers made again', () => {
 		expect(ran).toEqual([`create ${'1'.repeat(12)}`, `up ${'1'.repeat(12)}`]);
 		expect(world.calls).not.toContain('docker.image.pull');
 	});
-	// review: a service whose image came from an anchor kept its tag, and the old stack came back
+	// regression: a service whose image came from an anchor kept its tag, and the old stack came back
 	// with the tag's new image; one that cannot be pinned is not started at all
 	it('makes an old stack with an anchored image again with its own image, or not at all', async () => {
 		const dir = '/srv/stacks/shop';
@@ -332,7 +332,7 @@ describe('old containers made again', () => {
 			world.images = [];
 		}
 	});
-	// review: an image built here is named by digest after its build; once its tag moved on, that
+	// regression: an image built here is named by digest after its build; once its tag moved on, that
 	// digest was asked for at a registry that never had it, and the restore ended
 	it('finds an image here by its content, whatever its name now', () => {
 		const hash = 'e'.repeat(64);

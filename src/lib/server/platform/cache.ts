@@ -3,7 +3,7 @@
 // (src/lib/refresh.ts): a card's RefreshButton busts its scope through POST /api/refresh before
 // it reloads the page data, so "Yenile" always shows the current state, and the jobs that change
 // the underlying data bust the entries they stale. Values are keyed by the loader's arguments.
-import { noteCache } from '#lib/server/panel/self-stats.js';
+import { noteCache } from '#lib/server/platform/self-stats.js';
 import { detached } from '#lib/server/platform/page-read.js';
 import type { RefreshScope } from '#lib/refresh.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -212,9 +212,9 @@ export function resetCaches(): void {
 
 /**
  * Keeps a plain map that is filled by what users ask for (a repository, an image name) from growing
- * for ever: past `max` the entries set longest ago go. Review: such maps had a time limit on reading
+ * for ever: past `max` the entries set longest ago go. Before: such maps had a time limit on reading
  * and none on their size. With `ttlMs`, entries set longer ago than that go too: they were not served
- * any more and stayed until 200 newer ones had come (audit 2026-12-23).
+ * any more and stayed until 200 newer ones had come.
  */
 export function keepNewest<K, V>(
 	map: Map<K, V>,

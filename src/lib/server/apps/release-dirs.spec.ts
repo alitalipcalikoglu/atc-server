@@ -6,7 +6,7 @@ vi.mock('#lib/server/apps/standby.js', () => ({ keptStandbys: () => state.standb
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { linkedRelease, removeReleaseDirs } from './release-dirs.js';
 
-// audit 2026-12-23: the release folders were deleted by the record alone; after a deploy that could
+// regression: the release folders were deleted by the record alone; after a deploy that could
 // not be finished the link may show another folder than the record, and that one is what runs
 describe('linkedRelease', () => {
 	const row = { dir: '/srv/apps/shop', currentRelease: '/srv/apps/shop/releases/20261201-000000' };
@@ -30,7 +30,7 @@ describe('linkedRelease', () => {
 	});
 });
 
-// audit 2026-12-26: one of the three buttons did not ask the link, and the records of a folder that
+// regression: one of the three buttons did not ask the link, and the records of a folder that
 // was kept went all the same: the next button took the folder for nobody's
 it('keeps what runs, whichever button asks, and says which folders are gone', async () => {
 	const dir = '/srv/apps/shop';

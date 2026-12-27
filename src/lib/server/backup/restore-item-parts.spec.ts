@@ -6,7 +6,7 @@ import { manifestFile, manifestText } from '#lib/backup-manifest.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { upgradeCopy } from './archive.js';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { getSetStatus, partsOfSet } from './backup-sets.js';
 import { LISTED_TAG } from '#lib/backups.js';
 import { wholeBackupOf, filesCandidate } from './restore-item.js';
@@ -46,7 +46,7 @@ describe('what belongs to one backup', () => {
 			)?.id
 		).toBe('files1');
 	});
-	// regression (user report): a Docker volume backup had no way back from its own menu
+	// regression: a Docker volume backup had no way back from its own menu
 	// regression: without the panel's records (another server, a lost panel) the parts were matched
 	// by time again, and a dump saved late went to the next backup
 	it('is what the backup wrote into the repository when the panel has no record', async () => {
@@ -79,7 +79,7 @@ describe('what belongs to one backup', () => {
 		const parts = await partsOfBackup(list, files, deps);
 		expect([...(parts ?? [])]).toEqual(['bbbbbbbb00000001']);
 		expect(sameBackup(list, files, parts).map((s) => s.id)).toEqual(['bbbbbbbb00000001']);
-		// review: read once and written down, apart from the run history retention could lose
+		// regression: read once and written down, apart from the run history retention could lose
 		expect([...(partsOfSet('r1', files, db) ?? [])]).toEqual(['bbbbbbbb00000001']);
 		// a backup that wrote no list falls back to the time
 		world.dumps = {};
@@ -90,7 +90,7 @@ describe('what belongs to one backup', () => {
 		).toEqual([]);
 	});
 
-	// review: a list read for the first time wrote down only the parts still there, with the outcome
+	// regression: a list read for the first time wrote down only the parts still there, with the outcome
 	// the list gave: a backup whose database part had gone counted as whole
 	it('writes a backup whose list names a part that is gone as partial, and one past a cut list not yet', async () => {
 		const files = 'aaaaaaaa00000003';
@@ -118,7 +118,7 @@ describe('what belongs to one backup', () => {
 		expect(getSetStatus('r6', files, db)).toBe('partial');
 	});
 
-	// review: two reads of one list (the page and retention) dumped into one file: one removed
+	// regression: two reads of one list (the page and retention) dumped into one file: one removed
 	// the other's before it was read
 	it('reads one list twice at once, each from a file of its own', async () => {
 		const files = 'aaaaaaaa00000004';
@@ -162,7 +162,7 @@ describe('what belongs to one backup', () => {
 		expect(new Set(outs).size).toBe(2);
 	});
 
-	// review: a backup of a server that names its lists, whose own list is gone, had its parts
+	// regression: a backup of a server that names its lists, whose own list is gone, had its parts
 	// guessed from the times: another backup's database could be restored with it
 	it('guesses no parts for a backup whose named list is missing', async () => {
 		forgetManifests();
@@ -185,7 +185,7 @@ describe('what belongs to one backup', () => {
 		await expect(partsOfBackup(list, files, deps)).rejects.toThrow(m.restore_error_parts_lost());
 	});
 
-	// review: once the lists before it were let go, a backup whose own list was lost had its parts
+	// regression: once the lists before it were let go, a backup whose own list was lost had its parts
 	// guessed from the times again; its file snapshot says it has a list
 	it('guesses no parts for a backup marked as listed, whatever is left of older lists', async () => {
 		forgetManifests();
@@ -203,7 +203,7 @@ describe('what belongs to one backup', () => {
 		await expect(partsOfBackup(list, files, deps)).rejects.toBeInstanceOf(PartsLost);
 	});
 
-	// review: the snapshots page read the list of every backup at once
+	// regression: the snapshots page read the list of every backup at once
 	it('reads at most two lists out of the repository at once', async () => {
 		forgetManifests();
 		const ids = Array.from({ length: 5 }, (_, i) => `a0a0a0a00000000${i}`);
@@ -243,7 +243,7 @@ describe('what belongs to one backup', () => {
 		expect(most).toBe(2);
 	});
 
-	// review: the reads waiting had no bound, and one nobody waited for any more stayed in line
+	// regression: the reads waiting had no bound, and one nobody waited for any more stayed in line
 	it('lets a few reads wait, refuses more, and drops one whose asker gave up', async () => {
 		forgetManifests();
 		const n = MANIFEST_READS_WAITING + 4;
@@ -284,11 +284,11 @@ describe('what belongs to one backup', () => {
 		await expect(partsOfBackup(list, ids[n - 1], deps)).rejects.toThrow('waiting');
 		release();
 		await Promise.all([...running, ...waiting, one]);
-		// review: the outcome the list names is written down with its parts
+		// regression: the outcome the list names is written down with its parts
 		expect(getSetStatus('r5', ids[0], db)).toBe('warning');
 	});
 
-	// review: only the first three lists after the file snapshot were read, and a list that could
+	// regression: only the first three lists after the file snapshot were read, and a list that could
 	// not be read was remembered as missing for as long as the panel ran
 	it('finds the list named after the file snapshot among many, and asks again after a failure', async () => {
 		forgetManifests();
@@ -313,7 +313,7 @@ describe('what belongs to one backup', () => {
 			if (op === 'restic.dump') dumped.push((params as { snapshot: string }).snapshot);
 		};
 		world.dumps = {};
-		// review: a named list that could not be read was replaced by a guess from the times
+		// regression: a named list that could not be read was replaced by a guess from the times
 		await expect(partsOfBackup(list, files, deps)).rejects.toThrow(m.restore_error_parts_lost());
 		world.dumps = { eeeeeeee00000005: manifestText(files, ['bbbbbbbb00000009']) };
 		expect([...((await partsOfBackup(list, files, deps)) ?? [])]).toEqual(['bbbbbbbb00000009']);
@@ -343,7 +343,7 @@ describe('what belongs to one backup', () => {
 		expect(whole([later, ...snapshots], later)?.id).toBe('files2');
 		// without a file snapshot of this server there is nothing to open
 		expect(whole([first], first)).toBeNull();
-		// review: the list offered a copy through a backup whose own list does not hold it; the
+		// regression: the list offered a copy through a backup whose own list does not hold it; the
 		// restore would have put back another one
 		expect(
 			wholeBackupOf(snapshots, first, filesCandidate(snapshots, first, null), new Set(['x']))

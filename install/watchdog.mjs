@@ -1,7 +1,7 @@
 // Starts the panel or the agent again when one of them hangs. systemd starts a process again that
 // ended (Restart=always); one that is still there but answers nothing (a call that waits for a dead
 // disk, a loop without end) it leaves alone, and on a server nobody looks at, management, backups
-// and scheduled work stood still until somebody came (audit 2026-12-23).
+// and scheduled work stood still until somebody came.
 //
 // Run every minute by atc-watchdog.timer, as a process of its own so that it depends on neither of
 // the two. Each is asked something small; after MISSES minutes in a row without an answer its main

@@ -9,7 +9,7 @@ describe('REST API v1 table', () => {
 		const keys = ENDPOINTS.map((e) => `${e.method} ${e.path}`);
 		expect(new Set(keys).size).toBe(keys.length);
 		expect(Object.keys(ENDPOINT_LABELS).sort()).toEqual([...keys].sort());
-		// audit 2026-12-23: the test let an endpoint without a scope through
+		// regression: the test let an endpoint without a scope through
 		for (const e of ENDPOINTS) expect(isApiScope(e.scope), e.path).toBe(true);
 		// every change needs a write scope
 		for (const e of ENDPOINTS.filter((x) => x.method === 'POST'))

@@ -1,5 +1,5 @@
 // For tests of code that starts jobs. A test waited 10 or 20 ms and took the job for finished:
-// on a loaded runner the check came first and the test fell at random (audit 2026-12-23). These
+// on a loaded runner the check came first and the test fell at random. These
 // wait for what happened, not for a time.
 import { vi } from 'vitest';
 import { listJobs } from './jobs.js';

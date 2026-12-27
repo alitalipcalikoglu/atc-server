@@ -30,7 +30,7 @@ const send = (name: string, fields: Record<string, string> = {}) =>
 		} as never)
 	) as Promise<{ codes?: string[]; error?: string; saved?: true; fieldErrors?: object }>;
 
-// review: two changes at once both waited for their hashes and wrote; the later one won, and the
+// regression: two changes at once both waited for their hashes and wrote; the later one won, and the
 // recovery codes shown for the other were worth nothing
 it('of two security changes at once one is made, the other says so', async () => {
 	const db = (state.db = createDb(':memory:'));

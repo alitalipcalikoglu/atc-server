@@ -1,5 +1,6 @@
 // pm2 through its programmatic API. The daemon belongs to pm2-root.service; the agent never starts one
 // (pm2.connect would otherwise spawn a daemon inside the agent's cgroup). Every call has a timeout.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { defineOp, type OpContext } from './registry.ts';
 import { ANSWER_BYTES, cutLine, newestThatFit } from '../answer-fit.ts';
@@ -106,7 +107,7 @@ const cb2 = <T>(fn: (cb: (err: Error | null, v: T) => void) => void) =>
 
 /**
  * pm2 at rest. Its daemon ran from the installation on, on servers that host no app under it too:
- * tens of megabytes for nothing (audit 2026-12-23). With no process left the agent stops the unit
+ * tens of megabytes for nothing. With no process left the agent stops the unit
  * and leaves this file; the unit does not start while it is there (`ConditionPathExists=!` in
  * install/pm2-root.service), so a restart of the server keeps it at rest. The first app that is
  * started takes the file away and starts the unit. Without the file everything is as it was: a
@@ -405,7 +406,7 @@ export const BACKOFF_MS = 100;
 /**
  * pm2's options for starting a process again. Its own default has no wait at all and gives up
  * only on a process that lives less than a second: an app that runs a few seconds and crashes
- * (no database to connect to) was started again for ever, at once (audit 2026-12-23). Every app
+ * (no database to connect to) was started again for ever, at once. Every app
  * gets a growing wait unless its ecosystem file asked for a fixed one.
  */
 export const restartOptions = (
@@ -453,7 +454,7 @@ async function enforceLimits(): Promise<number> {
 const limitFailures = new Map<string, number>();
 /**
  * One app at a time, each on its own: an app that could not be measured or restarted used to end
- * the round for all that came after it, and nothing was written anywhere (audit 2026-12-23). The
+ * the round for all that came after it, and nothing was written anywhere. The
  * failure is logged with the name of the app, as an error from the third look in a row on.
  */
 export async function eachHeld(
@@ -555,7 +556,7 @@ defineOp('pm2.renew', async () => {
 	const until = Date.now() + RENEW_WAIT_MS;
 	let now = await list();
 	while (notBack(before, now).length > 0 && Date.now() < until) {
-		await new Promise((r) => setTimeout(r, 1000));
+		await sleep(1000);
 		now = await list();
 	}
 	const missing = notBack(before, now);

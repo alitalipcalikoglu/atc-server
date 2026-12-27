@@ -29,7 +29,7 @@ beforeEach(() => {
 	forgetGuests();
 });
 
-// audit 2026-12-23: every request to a locked sign-in wrote a line; the log grew without a bound
+// regression: every request to a locked sign-in wrote a line; the log grew without a bound
 describe('lines that requests without a session cause', () => {
 	it('are counted, not written, while their address is locked', () => {
 		const before = db.$client.prepare('select total_changes() as n').get() as { n: number };
@@ -57,7 +57,7 @@ describe('lines that requests without a session cause', () => {
 		]);
 	});
 
-	// review 2026-12-24: by the full address every address of one device's /64 had lines of its own
+	// regression: by the full address every address of one device's /64 had lines of its own
 	it('takes the addresses of one /64 of IPv6 for one place', () => {
 		for (let i = 0; i < GUEST_LINES + 30; i++)
 			auditGuest('unknown', 'auth.login.fail', undefined, `2001:db8:1:2::${i + 1}`, db, T0 + i);
@@ -89,7 +89,7 @@ describe('the bound of the audit log', () => {
 		expect(await trimAudit(db, 4)).toBe(0);
 	});
 
-	// review 2026-12-24: under the one bound the lines anybody can cause pushed out what the
+	// regression: under the one bound the lines anybody can cause pushed out what the
 	// administrators did
 	it('keeps fewer of the lines a request without a session causes, whatever else is there', async () => {
 		audit('admin', 'sites.create', undefined, undefined, undefined, db);

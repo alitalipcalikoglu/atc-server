@@ -3,17 +3,15 @@
 // is the old one deleted. Anything that fails on the way brings the old state back.
 import { besideNoBackup } from '#lib/server/backup/backup-gate.js';
 import { releaseList } from '#lib/server/backup/snapshot-list.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
 import { withArchive, type Archive } from '#lib/server/backup/archive.js';
 import { getRepo } from '#lib/server/backup/backup-repos.js';
-import {
-	agentOf,
-	listSnapshots,
-	recorded,
-	type AgentLike,
-	type BackupRunRow
-} from '#lib/server/backup/backups.js';
+import { agentOf } from '#lib/server/backup/backup-selection.js';
+import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
+import { recorded } from '#lib/server/backup/backup-runs.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { partsOfBackup, sameBackup } from '#lib/server/backup/backup-parts.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { releaseName } from '#lib/server/apps/deploy-release.js';
@@ -29,7 +27,7 @@ import { restoreDatabaseItem } from '#lib/server/backup/restore-database.js';
 import { restoreDockerItem } from '#lib/server/backup/restore-docker.js';
 import { restoreApp, restoreSite } from '#lib/server/backup/restore-files.js';
 import { restorePanelPart } from '#lib/server/backup/restore-panel.js';
-import { Undo } from '#lib/server/platform/undo.js';
+import { Undo } from '#lib/server/backup/undo.js';
 import {
 	endInterruptedRestore,
 	restoreJournal,
@@ -112,7 +110,7 @@ const work: Record<RestoreKind, (ctx: RestoreContext, id: string) => Promise<voi
 
 /**
  * Only databases and Docker have parts of their own. Everything else lies in the file snapshot: a
- * list of parts that is lost does not hold it back (audit 2026-12-26).
+ * list of parts that is lost does not hold it back.
  */
 const partsNeeded = (
 	kind: RestoreKind,

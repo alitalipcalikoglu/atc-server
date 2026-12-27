@@ -70,7 +70,7 @@ describe('docker actions', () => {
 		expect((await listContainers()).find((c) => c.name === 'e2e-web')?.state).toBe('exited');
 	});
 
-	// audit 2026-12-26: only the Databases page asked whether something was at work on a database
+	// regression: only the Databases page asked whether something was at work on a database
 	it('does not stop the container of a database that is being worked on', async () => {
 		const box = container('atc-pg');
 		box.labels['atc.database'] = 'pg';
@@ -112,7 +112,7 @@ describe('docker actions', () => {
 		expect((await listContainers()).some((c) => c.name === 'atc-pg')).toBe(true);
 	});
 
-	// audit 2026-12-26: only Compose files were kept off the data of the panel's databases
+	// regression: only Compose files were kept off the data of the panel's databases
 	it('does not give a container the volume of a database of the panel', async () => {
 		const r = await createContainerAction(
 			event({ name: 'spy', image: 'alpine:3', volumes: 'atc-db-shop-data:/x', networks: 'atc' })
@@ -150,7 +150,7 @@ describe('docker actions', () => {
 		expect(audits.map((a) => a.action)).toContain('docker.prune');
 	});
 
-	// audit 2026-12-23: the agent could clean the build cache, but no cleanup of the panel asked
+	// regression: the agent could clean the build cache, but no cleanup of the panel asked
 	// for it: gigabytes that only a command line gave back
 	it('cleans the build cache, alone and with everything else', async () => {
 		expect((await pruneImpact()).buildCache).toEqual({ count: 3, bytes: 420_000_000 });

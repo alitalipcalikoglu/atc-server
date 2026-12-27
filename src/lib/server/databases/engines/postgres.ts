@@ -139,7 +139,7 @@ export const postgres: DatabaseEngine = {
 		];
 	},
 	// under the container's own address: its image lets everybody in on the socket and on 127.0.0.1,
-	// whatever the password (audit 2026-12-26)
+	// whatever the password
 	signIn: (row, secrets) => ({
 		cmd: [
 			'sh',

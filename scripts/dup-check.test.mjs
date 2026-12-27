@@ -6,39 +6,42 @@ import { join, dirname } from 'node:path';
 import {
 	checkCookies,
 	checkLooseSchemas,
-	checkMessageKeys,
 	checkNoticeText,
 	checkOsWords,
 	checkBarePolls,
 	checkDurableWrites,
+	checkEarlyLoads,
+	checkOpTable,
+	checkLostDocs,
+	checkErrorMessage,
+	checkHabits,
+	checkHandSleep,
+	checkOwnLookups,
+	checkReportTags
+} from './lint/code.mjs';
+import { checkMessageKeys, checkGlossary, checkGlossaryDoc, foreignTerms } from './lint/words.mjs';
+import {
 	checkTestTwins,
 	checkWholeAgent,
-	checkEarlyLoads,
-	checkGlossary,
-	checkGlossaryDoc,
-	checkOpTable,
 	checkFakeBranches,
 	checkLongFiles,
-	checkLostDocs,
+	checkLoads,
+	checkPackages,
+	checkUnused
+} from './lint/project.mjs';
+import {
 	checkRecordKey,
 	checkDangerDirect,
 	checkUnnamedField,
 	checkRemoveCheckbox,
-	checkErrorMessage,
-	checkHabits,
-	checkLoads,
-	checkPackages,
-	checkUnused,
 	checkPaletteTone,
 	checkSolidDanger,
 	checkTabCards,
 	TAB_CARDS_MAX,
-	checkSearchAddress,
-	foreignTerms,
-	checkOwnLookups,
-	checkSource,
-	run
-} from './dup-check.mjs';
+	checkSearchAddress
+} from './lint/component.mjs';
+import { checkSource } from './lint/lines.mjs';
+import { run } from './dup-check.mjs';
 
 // Shared 4-line header; every violating fixture puts its violation on line 5.
 const HEADER = [
@@ -462,7 +465,7 @@ describe('checkSource() unit cases', () => {
 		);
 	});
 
-	// audit 2026-12-23: two buttons without a variant in one form passed the check
+	// regression: two buttons without a variant in one form passed the check
 	test('multi-primary: a button without a variant is the primary one too', () => {
 		const rules = (body) =>
 			checkSource('src/routes/a/+page.svelte', body.join('\n')).map((f) => f.rule);
@@ -486,7 +489,7 @@ describe('checkSource() unit cases', () => {
 		);
 	});
 
-	// audit 2026-12-23: a browser subscription was removed by the click, without a question
+	// regression: a browser subscription was removed by the click, without a question
 	test('danger-direct: a DangerIconButton only opens the confirm', () => {
 		const rules = (body) =>
 			checkDangerDirect('src/routes/a/ListTab.svelte', body.join('\n')).map((f) => f.rule);
@@ -522,7 +525,7 @@ describe('checkSource() unit cases', () => {
 		);
 	});
 
-	// audit 2026-12-23: rules marked as linted that no check looked at
+	// regression: rules marked as linted that no check looked at
 	test('unnamed-field: a text field has a label one can read', () => {
 		const rules = (body) =>
 			checkUnnamedField('src/routes/a/Form.svelte', body.join('\n')).map((f) => f.rule);
@@ -538,7 +541,7 @@ describe('checkSource() unit cases', () => {
 		);
 	});
 
-	// audit 2026-12-23 (arayuz-kurallari-2): the rule was marked as checked and nothing checked it
+	// regression: the rule was marked as checked and nothing checked it
 	test('remove-checkbox: removing is a button of its own, not a checkbox beside Save', () => {
 		const rules = (body) =>
 			checkRemoveCheckbox('src/routes/a/Form.svelte', body.join('\n')).map((f) => f.rule);
@@ -606,7 +609,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('<p class="text-destructive bg-muted/50 gap-2 p-10">{m.x()}</p>'), []);
 	});
 
-	// audit 2026-12-23: a tab of seven unrelated cards passed, the check looked at pages only
+	// regression: a tab of seven unrelated cards passed, the check looked at pages only
 	test('tab-cards: a tab with too many cards is split into views', () => {
 		const cards = (n) => Array.from({ length: n }, () => '<SectionCard title={m.x()} />');
 		const rules = (path, body) => checkTabCards(path, body.join('\n')).map((f) => f.rule);
@@ -617,7 +620,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/routes/(app)/server/+page.svelte', cards(9)), []);
 	});
 
-	// audit 2026-12-23: most list searches were not kept in the address
+	// regression: most list searches were not kept in the address
 	test('search-address: a list starts from the query in the address', () => {
 		const rules = (body) =>
 			checkSearchAddress('src/routes/a/ListTab.svelte', body.join('\n')).map((f) => f.rule);
@@ -645,7 +648,7 @@ describe('checkSource() unit cases', () => {
 		);
 	});
 
-	// audit 2026-12-23: two record lists were rows of a div, outside the shared table
+	// regression: two record lists were rows of a div, outside the shared table
 	test('record-table: rows of a div.divide-y drawn in an each', () => {
 		const rules = (body) =>
 			checkSource('src/routes/a/ListTab.svelte', body.join('\n'))
@@ -810,7 +813,7 @@ describe('checkSource() unit cases', () => {
 			'own-lookup'
 		]);
 		assert.deepEqual(rules('src/lib/server/platform/names.ts', dns), []);
-		assert.deepEqual(rules('src/lib/server/notify/safe-fetch.ts', dns), []);
+		assert.deepEqual(rules('src/lib/server/platform/safe-fetch.ts', dns), []);
 		assert.deepEqual(rules('src/lib/server/a.spec.ts', dns), []);
 		assert.deepEqual(rules('src/lib/server/a.ts', 'await safeFetch(url, {});'), []);
 		assert.deepEqual(rules('src/lib/server/a.ts', 'return this.fetch(false, args);'), []);
@@ -833,7 +836,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/lib/server/a.spec.ts', "import acme from 'acme-client';"), []);
 	});
 
-	// audit 2026-12-23: one constant brought the agent's whole op table into the browser
+	// regression: one constant brought the agent's whole op table into the browser
 	test('op-table: a page takes only types from the agent’s op table', () => {
 		const rules = (path, text) => checkOpTable(path, text).map((f) => f.rule);
 		const value = "import { FS_SORT_MAX, type FsEntry } from '#lib/shared/agent/ops.js';";
@@ -899,7 +902,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(lines('/** @typedef {number} N */\n/** Two. */\nconst y = 2;\n'), []);
 	});
 
-	// audit 2026-12-23: the usage chart stayed on the app that was open before
+	// regression: the usage chart stayed on the app that was open before
 	test('record-key: the page of one record starts its parts over for another record', () => {
 		const rules = (path, text) => checkRecordKey(path, text).map((f) => f.rule);
 		const page = 'src/routes/(app)/apps/[id]/+page.svelte';
@@ -909,7 +912,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/routes/(app)/apps/[id]/UsageTab.svelte', '<Chart />'), []);
 	});
 
-	// audit 2026-12-23: an alert said "volume" where the glossary's term is "birim"
+	// regression: an alert said "volume" where the glossary's term is "birim"
 	test('glossary: the foreign words it rules out are not in the Turkish texts', () => {
 		const glossary = [
 			'| Terim | Anlamı | Kullanılmayan |',
@@ -1035,7 +1038,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/lib/server/sites/sites.ts', "error: 'two words'"), []);
 	});
 
-	// audit 2026-12-23: three removals named no `secure`; on plain http the cookies stayed
+	// regression: three removals named no `secure`; on plain http the cookies stayed
 	test('cookie-options: cookies are written and removed in one place', () => {
 		const rules = (path, text) => checkCookies(path, text).map((f) => f.rule);
 		const at = 'src/lib/server/auth/login.ts';
@@ -1052,7 +1055,7 @@ describe('checkSource() unit cases', () => {
 		assert.deepEqual(rules('src/lib/server/auth/login.spec.ts', 'cookies.delete(name);'), []);
 	});
 
-	// audit 2026-12-23: five API routes took parameters nobody knows in silence
+	// regression: five API routes took parameters nobody knows in silence
 	test('strict-input: an API route reads its query and body through a strict schema', () => {
 		const rules = (path, text) => checkLooseSchemas(path, text).map((f) => `${f.rule}:${f.line}`);
 		const at = 'src/routes/api/git/branches/+server.ts';
@@ -1101,6 +1104,23 @@ describe('the checks of the whole project', () => {
 			]
 		);
 		assert.deepEqual(checkHabits('src/lib/server/a.spec.ts', text), []);
+	});
+
+	test('report-tag: a comment gives the reason, not the report it came from', () => {
+		const tag = (text) => checkReportTags('src/lib/a.ts', text).map((f) => f.line);
+		assert.deepEqual(tag(['// audit', '2026-12-23: it was lost'].join(' ')), [1]);
+		assert.deepEqual(tag(['x();\n * so it is kept (user', 'report)'].join(' ')), [2]);
+		assert.deepEqual(tag('// before: it was lost\nconst audit = 2026;'), []);
+	});
+
+	test('hand-sleep: a wait is the one of node:timers/promises', () => {
+		const text = 'await new Promise((r) => setTimeout(r, 5));\nawait sleep(5);';
+		assert.deepEqual(
+			checkHandSleep('src/lib/server/a.ts', text).map((f) => f.line),
+			[1]
+		);
+		assert.deepEqual(checkHandSleep('src/lib/server/a.spec.ts', text), []);
+		assert.deepEqual(checkHandSleep('src/lib/nav.ts', text), []);
 	});
 
 	test('unused: an export, a component and a message nobody names', () => {
@@ -1196,6 +1216,21 @@ describe('the checks of the whole project', () => {
 		assert.deepEqual(
 			checkLoads(files).map((f) => [f.path, f.rule, f.line]),
 			[['src/lib/server/x.ts', 'server-imports', 1]]
+		);
+	});
+
+	test('folder-direction: what every folder uses loads no topic, but may raise an alert', () => {
+		const files = new Map([
+			[
+				'src/lib/server/platform/a.ts',
+				"import { fire } from '#lib/server/notify/events.js';\nimport { x } from '#lib/server/apps/x.js';\n"
+			],
+			['src/lib/server/notify/events.ts', "import { x } from '#lib/server/apps/x.js';\n"],
+			['src/lib/server/apps/x.ts', '']
+		]);
+		assert.deepEqual(
+			checkLoads(files).map((f) => [f.path, f.rule, f.line]),
+			[['src/lib/server/platform/a.ts', 'folder-direction', 2]]
 		);
 	});
 });

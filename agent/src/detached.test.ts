@@ -93,7 +93,7 @@ describe('the command line of a detached run', () => {
 	});
 });
 
-// audit 2026-12-23: a package upgrade ended with the agent that had started it
+// regression: a package upgrade ended with the agent that had started it
 describe('reading a detached run along', () => {
 	let dir: string;
 	let log: string;

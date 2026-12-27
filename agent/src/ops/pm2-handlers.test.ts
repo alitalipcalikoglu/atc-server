@@ -1,4 +1,4 @@
-// audit 2026-12-23: twelve operations of pm2 and three tests, all of helpers. Here the operations
+// regression: twelve operations of pm2 and three tests, all of helpers. Here the operations
 // are called as the panel calls them, against a pm2 that keeps its processes in a list and a
 // systemctl that only answers.
 import { beforeEach, describe, expect, it, vi } from 'vitest';

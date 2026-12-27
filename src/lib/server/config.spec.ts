@@ -39,7 +39,7 @@ describe('parseConfig', () => {
 		expect(c.PORT).toBe(4000);
 	});
 
-	// audit 2026-12-23: the panel took `1`, its own server, the agent and the setup only `true`
+	// regression: the panel took `1`, its own server, the agent and the setup only `true`
 	it('reads SESSION_SECURE as every other part does, and refuses what means nothing', () => {
 		const at = (value: string | undefined) =>
 			parseConfig({ NODE_ENV: 'production', APP_KEY: KEY, SESSION_SECURE: value }).SESSION_SECURE;

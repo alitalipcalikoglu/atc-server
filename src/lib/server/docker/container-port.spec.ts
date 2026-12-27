@@ -36,7 +36,7 @@ beforeEach(() => {
 		]);
 });
 
-// audit 2026-12-23: a container on the server's own network answers at 127.0.0.1, so its port
+// regression: a container on the server's own network answers at 127.0.0.1, so its port
 // could be the panel's
 describe('the container a site form names', () => {
 	it('has to be there', async () => {

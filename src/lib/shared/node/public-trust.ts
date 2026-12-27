@@ -1,7 +1,7 @@
 // Whether anybody's phone, browser or mail server accepts a certificate: its chain ends at one of the
 // authorities Node.js brings along (Mozilla's list), not at one only this server or a company trusts.
 // A certificate made for a proxy (Cloudflare's origin certificates) or by a company's own authority is
-// a real one too, and lasts for years, but nobody outside takes it (audit 2026-12-26).
+// a real one too, and lasts for years, but nobody outside takes it.
 import { X509Certificate } from 'node:crypto';
 import { rootCertificates } from 'node:tls';
 

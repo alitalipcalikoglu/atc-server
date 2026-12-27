@@ -8,7 +8,7 @@ export type SseSender = {
 	 * client as it reads, however many they are: nothing of them is copied, so they cost no memory
 	 * beyond what holds them anyway. Sent one by one they used to fill the queue at once: a job whose
 	 * log had reached its limit closed its stream on every connection, and the browser connected
-	 * again every second for as long as the page was open (audit 2026-12-23).
+	 * again every second for as long as the page was open.
 	 */
 	replay: (events: readonly (readonly [event: string, data: unknown])[]) => void;
 	/** Ends the stream once what waits in it has been read. */
@@ -39,7 +39,7 @@ export function whileOpen(
 /**
  * One look for all open streams: every `checkMs` the sessions that have a stream are asked about
  * in one question, and the streams of those that are over end. Each stream had a timer and a
- * question of its own (audit 2026-12-23); how soon a sign-out ends a stream is the same. A
+ * question of its own; how soon a sign-out ends a stream is the same. A
  * question that fails ends nothing: the next round asks again.
  */
 export function sessionRounds(
@@ -153,7 +153,7 @@ export type SseOptions = {
 export const SSE_KEEPALIVE_MS = 25_000;
 
 /**
- * Streams open at once, all pages together. Review: nothing limited them, and each followed log is a
+ * Streams open at once, all pages together. Before: nothing limited them, and each followed log is a
  * program on the server; far more than one person's tabs and windows need.
  */
 export const SSE_MAX_OPEN = 200;

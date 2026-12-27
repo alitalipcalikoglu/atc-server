@@ -1,7 +1,7 @@
 // A stand-in for the agent that is held to the agent's own table. The real agent parses the
 // parameters of every call and the panel parses every answer; a stand-in inside the panel's
 // process did neither, so a call the real agent refuses, or an answer of another shape, passed
-// every browser test and failed on the first real server (audit 2026-12-23).
+// every browser test and failed on the first real server.
 import { ops, type OpName, type OpParams, type OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from './client.js';

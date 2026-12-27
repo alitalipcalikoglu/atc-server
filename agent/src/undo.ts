@@ -192,7 +192,7 @@ export async function undo(area: UndoArea, due: boolean): Promise<'undone' | 'fa
 	if (due && Date.parse(record.deadline) - Date.now() > 2000) return 'none';
 	try {
 		// the time it is taken, which a rename does not write: the one of the change would tell the next
-		// start that somebody is at work on it, or that nobody is (audit 2026-12-26)
+		// start that somebody is at work on it, or that nobody is
 		const now = new Date();
 		await utimes(file(area, 'waiting'), now, now);
 		await rename(file(area, 'waiting'), file(area, 'undoing'));

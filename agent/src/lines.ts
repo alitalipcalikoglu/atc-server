@@ -2,7 +2,7 @@
 // most of them kept everything since the last line end and looked through all of it again with
 // each piece that came: a program that never ends its line (a progress bar that only returns the
 // carriage, a binary file sent to the terminal) made the root agent's memory and processor use grow
-// for as long as somebody watched (audit 2026-12-23).
+// for as long as somebody watched.
 import { StringDecoder } from 'node:string_decoder';
 
 /** The longest line handed on in one piece where people read it; a longer one comes in pieces. */

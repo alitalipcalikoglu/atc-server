@@ -9,23 +9,11 @@ import { backupRun } from '#lib/server/db/schema.js';
 import { cancelJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { encryptSecret } from '#lib/server/crypto.js';
-import {
-	connectRepo,
-	ensureDefaultRepo,
-	removeRepo,
-	wipeRepo,
-	lastGoodAt,
-	lastPartialAt,
-	getPlan,
-	lastRun,
-	listRuns,
-	runCheck,
-	setPlan,
-	type AgentLike,
-	inTurn,
-	repoBusy,
-	lastBackup
-} from './backups.js';
+import { connectRepo, ensureDefaultRepo, wipeRepo } from '#lib/server/backup/backup-connect.js';
+import { removeRepo, getPlan, setPlan } from '#lib/server/backup/backup-selection.js';
+import { lastGoodAt, lastPartialAt, runCheck } from '#lib/server/backup/backups.js';
+import { lastRun, listRuns, inTurn, repoBusy, lastBackup } from '#lib/server/backup/backup-runs.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { describeRepo, listRepos, updateRepo } from './backup-repos.js';
 import { uploadTiming } from './backup-uploads.js';
 import { saveRemoteDisk } from '#lib/server/host/remote-disks.js';
@@ -167,7 +155,7 @@ describe('the repositories', () => {
 		expect(lastRun('files', db, second.id)?.status).toBe('ok');
 	});
 
-	// audit 2026-12-23: a repository whose disk is full failed before its run was written down;
+	// regression: a repository whose disk is full failed before its run was written down;
 	// the backup to the other one made a record, so nothing told of the one that got none
 	it('writes a failed backup down for the repository whose disk has no room', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -192,7 +180,7 @@ describe('the repositories', () => {
 		expect(lastGoodAt(first.id, db)).not.toBeNull();
 	});
 
-	// audit 2026-12-23: any good file part counted as a good backup of the plan
+	// regression: any good file part counted as a good backup of the plan
 	it('counts as the last good backup a whole one only', () => {
 		const add = (
 			kind: string,
@@ -236,7 +224,7 @@ describe('the repositories', () => {
 		expect(lastRun('check', db)?.repoId).toBe(first.id);
 	});
 
-	// audit 2026-12-23: restic ends when its packs are in the cache of the mount; the backup was
+	// regression: restic ends when its packs are in the cache of the mount; the backup was
 	// "successful" and the older ones were let go while nothing had reached the remote disk
 	describe('a repository on a remote disk', () => {
 		const timing = { ...uploadTiming };

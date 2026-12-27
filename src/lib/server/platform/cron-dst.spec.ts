@@ -26,7 +26,7 @@ function runs(expr: string, from: string, to: string): string[] {
 	return started;
 }
 
-// audit 2026-12-23: what was due in the hour the clocks skip never ran that day. The nightly backup
+// regression: what was due in the hour the clocks skip never ran that day. The nightly backup
 // is at 03:00, the hour every zone of eastern Europe skips once a year.
 describe('a schedule in the hour the clocks skip', () => {
 	it('runs once right after the jump: 03:00 in Athens at 04:00', () => {
@@ -63,7 +63,7 @@ describe('a schedule in the hour the clocks skip', () => {
 	});
 });
 
-// audit 2026-12-23: the panel went on in the old zone until it was started again
+// regression: the panel went on in the old zone until it was started again
 describe('a time zone changed in the panel', () => {
 	it('is the zone of the schedules from that moment on', () => {
 		process.env.TZ = 'UTC';

@@ -1,3 +1,4 @@
+import { recordedPorts } from '#lib/server/databases/rows.js';
 // Form-action bodies of /databases and /databases/[id]: parse, run through the databases service,
 // audit. Pages re-export the ones they need.
 import { redirect, type RequestEvent } from '@sveltejs/kit';
@@ -15,10 +16,10 @@ import { connectionInfo } from '#lib/server/databases/connection.js';
 import {
 	createDatabase,
 	databaseInput,
+	dbIdent,
 	deleteDatabaseRow,
 	busyDbPorts,
 	getDatabase,
-	listDatabases,
 	RESERVED_NAME,
 	renameDatabase,
 	secretsOf
@@ -115,7 +116,7 @@ export async function createDatabaseAction(event: RequestEvent): Promise<Outcome
 	}
 	if (!(await dockerStatus().catch(() => null))?.running)
 		return invalid('create', m.db_error_no_docker());
-	const busy = result.data.expose ? await busyDbPorts(listDatabasesPorts()) : [];
+	const busy = result.data.expose ? await busyDbPorts(recordedPorts()) : [];
 	return guarded(event, AREA, 'create', result.data.name, () => {
 		const row = createDatabase(result.data, undefined, busy);
 		const info = connectionInfo(row, secretsOf(row));
@@ -321,7 +322,7 @@ export async function deleteDatabaseAction(event: RequestEvent): Promise<Outcome
 const identField = z
 	.string()
 	.trim()
-	.regex(/^[a-z][a-z0-9_]{0,62}$/)
+	.pipe(dbIdent)
 	.optional()
 	.or(z.literal('').transform(() => undefined));
 /** No server the panel runs on has more: a typing mistake is caught, not a real size. */
@@ -372,7 +373,7 @@ export async function updateDatabaseAction(event: RequestEvent): Promise<Outcome
 		expose: f.expose === 'true',
 		memoryMb: f.memoryMb
 	};
-	const recorded = listDatabasesPorts();
+	const recorded = recordedPorts();
 	// only a database that is about to get a port needs to know which ones are somebody else's
 	const busy = patch.expose && row.port === null ? await busyDbPorts(recorded) : [];
 	const ports = [...recorded, ...busy];
@@ -418,12 +419,6 @@ export async function passwordAction(event: RequestEvent): Promise<Outcome> {
 		() => rotatePassword(row),
 		m.db_error_update_running()
 	);
-}
-
-function listDatabasesPorts(): number[] {
-	return listDatabases()
-		.map((r) => r.port)
-		.filter((p): p is number => p !== null);
 }
 
 /** "Test the connection": the login an app makes, and the loopback port host apps use. */

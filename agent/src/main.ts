@@ -84,7 +84,7 @@ await ensureGitUser().catch((err) => log.error({ err }, 'the account for Git cou
 await restoreDockerGuards();
 await resumeUndo().catch((err: unknown) => log.error({ err }, 'changes on trial were not resumed'));
 // Before the first request, but not for ever: a log folder kept on a disk that does not answer
-// held the start here, and the agent never listened (audit 2026-12-23). What is not done by the
+// held the start here, and the agent never listened. What is not done by the
 // limit goes on behind the requests.
 await within(
 	15_000,

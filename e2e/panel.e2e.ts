@@ -20,7 +20,7 @@ test('home renders with one h1, no horizontal overflow and a strict CSP', async 
 	expect(headers['x-frame-options']).toBe('DENY');
 	expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
 	expect(headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
-	// audit 2026-12-23: no search engine lists the panel, no cache keeps a page somebody signed in to see
+	// regression: no search engine lists the panel, no cache keeps a page somebody signed in to see
 	expect(headers['x-robots-tag']).toBe('noindex, nofollow');
 	expect(headers['cache-control']).toBe('private, no-store');
 	const robots = await page.request.get('/robots.txt');

@@ -1,5 +1,5 @@
 // What a password of a panel account must be. Apart from the panel: the recovery script sets a
-// password from the command line and imports this (audit 2026-12-23: it checked the length alone).
+// password from the command line and imports this (before: it checked the length alone).
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
 

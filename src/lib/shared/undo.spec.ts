@@ -1,4 +1,4 @@
-// audit 2026-12-23: which changes are put on trial (the earlier state comes back unless somebody
+// regression: which changes are put on trial (the earlier state comes back unless somebody
 // keeps them), decided in one place for the agent, the panel and the dialogs that announce it.
 import { describe, expect, it } from 'vitest';
 import {

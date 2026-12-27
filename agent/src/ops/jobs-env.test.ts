@@ -1,4 +1,4 @@
-// audit 2026-12-23: a step of a deploy was started by programs of root that had the application's
+// regression: a step of a deploy was started by programs of root that had the application's
 // variables in their environment. Here `nice` and `env` stand in for them (the real ones need root;
 // scripts/os-test runs those).
 import { mkdtemp, readdir, rm } from 'node:fs/promises';

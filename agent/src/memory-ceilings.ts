@@ -3,7 +3,7 @@
 // The panel's ceiling was one fixed pair (512 MB / 1 GB): on a server with 1 GB the upper one was
 // more than there is and never came into play. The agent had none: only V8's heap was capped, and
 // what lives outside it (text waiting on a connection, buffers) was not. What leaked there was
-// paid by whatever the kernel chose to end, often a database (audit 2026-12-23).
+// paid by whatever the kernel chose to end, often a database.
 //
 // The panel gets a drop-in for its unit, written when the agent starts: that is every install,
 // every update and every boot, so a server whose memory was changed is followed too. The agent's

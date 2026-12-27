@@ -9,9 +9,7 @@ import {
 	updateState,
 	versionIn,
 	type UpdateDeps,
-	describeOrigin,
 	originFor,
-	parseEnvFile,
 	patchEnvText,
 	pm2Release,
 	releaseInUse,
@@ -29,7 +27,7 @@ APP_KEY=abc==
 `;
 
 describe('panel env file', () => {
-	// review: a host with a line end in it added keys of its own to the panel's settings
+	// regression: a host with a line end in it added keys of its own to the panel's settings
 	it('patchEnvText refuses a value that is more than one line', () => {
 		expect(() =>
 			patchEnvText('ORIGIN=http://a\n', { ORIGIN: 'http://x\nDATABASE_URL=/tmp/db' })
@@ -55,42 +53,19 @@ APP_KEY=abc==
 		expect(patchEnvText('A=1\n', { B: '2' })).toBe('A=1\nB=2\n');
 	});
 
-	it('parseEnvFile and describeOrigin', () => {
-		expect(describeOrigin(parseEnvFile(sample))).toEqual({
-			origin: 'http://10.0.0.5',
-			domain: null,
-			tls: false
-		});
+	it('the address without a domain, and with one', () => {
 		expect(originFor('p.example.com', true, '1.2.3.4')).toBe('https://p.example.com');
 		expect(originFor('p.example.com', false, '1.2.3.4')).toBe('http://p.example.com');
-		// without a domain the server's address, over HTTPS too when asked (audit 2026-12-23: it
+		// without a domain the server's address, over HTTPS too when asked (before: it
 		// could only be plain http, where the session cookie reaches every port of the address)
 		expect(originFor(null, false, '1.2.3.4')).toBe('http://1.2.3.4');
 		expect(originFor(null, true, '1.2.3.4')).toBe('https://1.2.3.4');
 	});
-
-	// audit 2026-12-23: only `true` counted here, `1` in the panel
-	it('reads SESSION_SECURE as the panel does', () => {
-		const tls = (value?: string) =>
-			describeOrigin({
-				ORIGIN: 'https://p.test',
-				...(value === undefined ? {} : { SESSION_SECURE: value })
-			}).tls;
-		expect([tls('true'), tls('1'), tls('false'), tls('0'), tls(''), tls()]).toEqual([
-			true,
-			true,
-			false,
-			false,
-			true,
-			true
-		]);
-		expect(() => tls('yes')).toThrow(/SESSION_SECURE/);
-	});
 });
 
-// regression (user report): the panel could delete the old release the pm2 daemon still runs from,
+// regression: the panel could delete the old release the pm2 daemon still runs from,
 // and pm2 could then start no app until it was restarted
-// audit 2026-12-23: one package.json cut short by a full disk made the whole list of releases fail
+// regression: one package.json cut short by a full disk made the whole list of releases fail
 describe('the version a release names', () => {
 	it('tells a file that cannot be read from one that names no version', () => {
 		expect(versionIn('{"version":"1.2.3"}')).toBe('1.2.3');
@@ -198,7 +173,7 @@ describe('self-update arguments', () => {
 	});
 });
 
-// audit 2026-12-23: a runner that was killed left "running" behind until the server was restarted
+// regression: a runner that was killed left "running" behind until the server was restarted
 describe('the state of an update whose runner is gone', () => {
 	const setup = (status: string, record: boolean) => {
 		const dir = mkdtempSync(join(tmpdir(), 'atc-update-state-'));
@@ -273,7 +248,7 @@ describe('the state of an update whose runner is gone', () => {
 	});
 });
 
-// audit 2026-12-26: it asked for the exit code 1, which flock never gives here: a held lock was free
+// regression: it asked for the exit code 1, which flock never gives here: a held lock was free
 it('knows a lock somebody holds', async () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-lock-'));
 	const path = join(dir, 'lock');

@@ -57,7 +57,7 @@ export async function checkStoreUpdates(
 	}
 	// What each app runs, not what the tag names here: of two apps on one tag the first one's update
 	// brought the image, and the other was said to be current while it ran the old one, security
-	// fixes left out (audit 2026-12-26). The tag's copy is asked where nothing better is known.
+	// fixes left out. The tag's copy is asked where nothing better is known.
 	const runs = await running(installs.map((i) => i.row.stack)).catch((err: unknown) => {
 		log.warn({ err }, 'store: what the apps run could not be read');
 		return new Map<string, Record<string, string[]>>();

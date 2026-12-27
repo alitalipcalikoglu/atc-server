@@ -75,7 +75,7 @@ describe('diagnose', () => {
 	});
 });
 
-// audit 2026-12-23: which failed builds are worth another try
+// regression: which failed builds are worth another try
 describe('failsAgain', () => {
 	it('knows an error of the code from a host that did not answer', () => {
 		expect(failsAgain('Type error: Property "id" does not exist')).toBe(true);

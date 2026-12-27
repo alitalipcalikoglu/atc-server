@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 type Finding = { rule: string };
 // a plain script outside the type-checked sources: loaded by path so svelte-check stays out of it
-const script = new URL('../../scripts/dup-check.mjs', import.meta.url).href;
+const script = new URL('../../scripts/lint/lines.mjs', import.meta.url).href;
 const { checkSource } = (await import(/* @vite-ignore */ script)) as {
 	checkSource: (path: string, text: string) => Finding[];
 };
@@ -23,7 +23,7 @@ describe('card-refresh', () => {
 		expect(rules(named)).not.toContain('card-refresh');
 	});
 
-	// audit 2026-12-23: the chart cards had no way to read their measurements again
+	// regression: the chart cards had no way to read their measurements again
 	it('asks the same of a card that draws measurements', () => {
 		const chart = `<SectionCard title={t}>\n\t<MetricChart data={rows} />\n</SectionCard>`;
 		const history = `<SectionCard title={t}>\n\t<HistoryCharts shown={h} />\n</SectionCard>`;

@@ -26,7 +26,7 @@ afterAll(() => {
 	server?.close();
 });
 
-// regression (user report): a call the panel gave up on went on running in the agent
+// regression: a call the panel gave up on went on running in the agent
 describe('agent client', () => {
 	it('asks the agent to cancel an op it stopped waiting for', async () => {
 		sockPath.value = join(mkdtempSync(join(tmpdir(), 'atc-agent-')), 'a.sock');
@@ -59,7 +59,7 @@ describe('agent client', () => {
 		expect(frames).toEqual([]);
 	});
 
-	// audit 2026-12-23: an answer longer than a frame closed the one connection, and every backup
+	// regression: an answer longer than a frame closed the one connection, and every backup
 	// and deploy that ran on it ended as failed
 	it('fails only the request whose answer is too long and keeps the others on the connection', async () => {
 		frames.length = 0;
@@ -112,7 +112,7 @@ describe('agent client', () => {
 	});
 
 	// a second restart of a unit was refused by the agent with an English message on a Turkish page
-	// regression (49ag): the agent's full heavy-op line reached the page as an English internal text
+	// regression: the agent's full heavy-op line reached the page as an English internal text
 	it('turns the agent refusing for a full line into the translated try-again text', async () => {
 		frames.length = 0;
 		const call = agent.call('fs.du', { path: '/srv' });
@@ -124,7 +124,7 @@ describe('agent client', () => {
 		await expect(call).rejects.toMatchObject({ code: 'busy', message: m.agent_error_busy() });
 	});
 
-	// review: heavy work waits for what the previous agent left running; "a few seconds" was not it
+	// regression: heavy work waits for what the previous agent left running; "a few seconds" was not it
 	it('says that work from before a restart is still running', async () => {
 		frames.length = 0;
 		const call = agent.call('fs.du', { path: '/srv' });
@@ -140,7 +140,7 @@ describe('agent client', () => {
 		expect(resourceBusyText(undefined)).toBeNull();
 	});
 
-	// audit 2026-12-23: a Node release whose list of sums nobody of Node's team signed is refused by
+	// regression: a Node release whose list of sums nobody of Node's team signed is refused by
 	// the agent; the job has to say why in the page language, and what to do about it
 	it('says why a Node release was not taken', async () => {
 		const said = (detail: unknown) => signatureText(detail) ?? '';
@@ -155,7 +155,7 @@ describe('agent client', () => {
 		expect(said({ ...refusal, why: 'something new' })).toContain('imzası geçerli değil');
 		expect(signatureText({ reason: 'ssh_lockout' })).toBeNull();
 		expect(signatureText(null)).toBeNull();
-		// audit 2026-12-23: a read on a disk that does not answer names the path, not "no answer"
+		// regression: a read on a disk that does not answer names the path, not "no answer"
 		expect(deadDiskText({ deadDisk: '/mnt/nfs/a' })).toContain('/mnt/nfs/a');
 		expect(deadDiskText({ resource: 'x' })).toBeNull();
 		expect(deadDiskText(null)).toBeNull();

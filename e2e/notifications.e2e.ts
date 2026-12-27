@@ -337,7 +337,7 @@ ownTest('lists and removes browser subscriptions', async ({ own }) => {
 	await expect(sub).not.toContainText('e2e-subscription-endpoint');
 	await expectNoOverflow(page);
 
-	// audit 2026-12-23: the subscription was removed by the click itself, without a question
+	// regression: the subscription was removed by the click itself, without a question
 	await page.getByRole('button', { name: 'fcm.googleapis.com aboneliğini kaldır' }).click();
 	const ask = page.getByRole('alertdialog');
 	await expect(ask).toContainText('Tarayıcı aboneliği kaldırılsın mı?');

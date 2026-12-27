@@ -4,7 +4,7 @@
 // docs/research/github.md. Under ATC_E2E_FAKE_STATS=1 a small in-memory GitHub answers instead.
 import { errMessage } from '#lib/shared/error-message.js';
 import { fake } from '#lib/server/fake.js';
-import { safeFetch, type SafeResponse } from '#lib/server/notify/safe-fetch.js';
+import { safeFetch, type SafeResponse } from '#lib/server/platform/safe-fetch.js';
 
 export const API = 'https://api.github.com';
 const WEB = 'https://github.com';

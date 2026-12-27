@@ -1,6 +1,6 @@
 // The room a start of the panel's database takes on a full disk (see src/lib/server/db/reserve.ts,
 // which makes it). Apart from the panel: the recovery script opens the database of a panel that is
-// down, on the same full disk, and imports this (audit 2026-12-23: it did not know the file).
+// down, on the same full disk, and imports this (before: it did not know the file).
 import { closeSync, fsyncSync, ftruncateSync, openSync, statSync } from 'node:fs';
 
 const MB = 1024 * 1024;

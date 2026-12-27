@@ -1,5 +1,5 @@
 // A remote disk and a scheduled task on the real system: systemd, rclone and an SSH server of the
-// test's own on a port of this machine. Until the audit of 2026-12-23 both ran against stand-ins
+// test's own on a port of this machine. Until 2026-12-23 both ran against stand-ins
 // only. Root and systemd; everything carries the test's own name and is removed again, the disks and
 // tasks the server has are not touched.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';

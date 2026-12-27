@@ -126,7 +126,7 @@ describe('cron to systemd calendars', () => {
 
 	it('turns "either day" into two calendars, as cron means it', () => {
 		expect(cronToCalendars('0 4 1 * 1')).toEqual(['Mon *-*-* 4:0:00', '*-*-1 4:0:00']);
-		// audit 2026-12-26: a step counts as a star, both fields must match
+		// regression: a step counts as a star, both fields must match
 		expect(cronToCalendars('0 4 1-7 * */2')).toEqual(['Sun,Tue,Thu,Sat *-*-1..7 4:0:00']);
 		expect(cronToCalendars('0 4 */10 * 1')).toEqual(['Mon *-*-1,11,21,31 4:0:00']);
 	});
@@ -192,7 +192,7 @@ describe('task runs', () => {
 		expect(state.fired).toEqual([]);
 	});
 
-	// regression (user report): the agent's log keeps more runs than the history; a run the history
+	// regression: the agent's log keeps more runs than the history; a run the history
 	// had already let go was taken again as new, and announced again, every minute
 	it('never takes again a run it recorded, even after the history let it go', async () => {
 		const loud = createTask({ ...input, name: 'Loud', notify: 'always' });
@@ -221,7 +221,7 @@ describe('task runs', () => {
 		expect(state.notified).toHaveLength(RUNS_KEPT + 11);
 	});
 
-	// audit 2026-12-23: one failed read stored the run for good with no output; the run was never
+	// regression: one failed read stored the run for good with no output; the run was never
 	// looked at again and its failure was announced without a reason
 	it('does not record a run whose output did not come, and reads it again at the next look', async () => {
 		const t = createTask({ ...input, name: 'Output' });
@@ -269,7 +269,7 @@ describe('task runs', () => {
 		expect(state.sentCursors).toEqual([{}, { [t.id]: { file: '1:42', offset: 300 } }]);
 	});
 
-	// regression (user report): "run now" said the task ran, but its run reached the history only at
+	// regression: "run now" said the task ran, but its run reached the history only at
 	// the next minute's look
 	it('waits for the run a "run now" started and finds it at once when it ends', async () => {
 		const t = createTask({ ...input, name: 'Quick' });
@@ -306,7 +306,7 @@ describe('task runs', () => {
 });
 
 describe('task list', () => {
-	// regression (user report): the list read every run of every task, output included, to show the
+	// regression: the list read every run of every task, output included, to show the
 	// newest one of each
 	it('reads only the newest run of each task, without its output', async () => {
 		const { lastRuns } = await import('./task-runs.js');
@@ -342,7 +342,7 @@ describe('what the agent is given to write', () => {
 			state.db!
 		);
 
-	// audit 2026-12-23: a task of an app ran with the PATH of systemd: `node` and `npm` were the
+	// regression: a task of an app ran with the PATH of systemd: `node` and `npm` were the
 	// system's, or were not found
 	it('gives a task of an app the Node, the PATH, the port and the variables of the app', async () => {
 		const row = shop();
@@ -357,7 +357,7 @@ describe('what the agent is given to write', () => {
 		expect(env).toMatchObject({ PORT: String(row.port), NODE_ENV: row.nodeEnv, TOKEN: 'one' });
 	});
 
-	// audit 2026-12-23: one task the agent refused kept every other task from being saved
+	// regression: one task the agent refused kept every other task from being saved
 	it('fails only for the task being saved and keeps the reason of the others', async () => {
 		const a = createTask(input);
 		const b = createTask({ ...input, name: 'Other' });
@@ -368,7 +368,7 @@ describe('what the agent is given to write', () => {
 		await expect(syncTasks(state.db!, [a.id], deps)).rejects.toThrow('user alice not found');
 	});
 
-	// audit 2026-12-23: a saved variable reached the tasks of the app only when some task was saved
+	// regression: a saved variable reached the tasks of the app only when some task was saved
 	it('writes the tasks again when the app they belong to changed, and only then', async () => {
 		const calls: Sent[] = [];
 		const { agent } = await import('#lib/server/agent/client.js');
@@ -396,7 +396,7 @@ describe('what the agent is given to write', () => {
 });
 
 describe('tasks too many for one call', () => {
-	// audit 2026-12-23: every change sent all tasks with all variables in one frame; above 1 MiB
+	// regression: every change sent all tasks with all variables in one frame; above 1 MiB
 	// no task could be saved any more
 	it('sends all tasks in pieces and a changed task alone, always with the list of all', async () => {
 		expect(pieces(['aa', 'bb', 'cc'], 9)).toEqual([['aa', 'bb'], ['cc']]);
@@ -446,7 +446,7 @@ describe('a run that is going, and a run that left no record', () => {
 		expect(taskRuns(t.id)[0]).toMatchObject({ ok: false, result: 'signal' });
 	});
 
-	// audit 2026-12-23: with a full disk the task did not start and nothing said so
+	// regression: with a full disk the task did not start and nothing said so
 	it('says once that a timer fired and no run was recorded', () => {
 		const t = createTask(input);
 		const now = Date.parse(t.updatedAt) + 3_600_000;

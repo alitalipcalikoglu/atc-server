@@ -1,4 +1,4 @@
-// audit 2026-12-23: the watching tasks swallowed their own failures
+// regression: the watching tasks swallowed their own failures
 import { describe, expect, it } from 'vitest';
 import { readOr, runSteps, StepsFailed } from './steps.js';
 

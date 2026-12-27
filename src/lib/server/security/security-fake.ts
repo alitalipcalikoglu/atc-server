@@ -1,5 +1,6 @@
 // The agent of the browser tests for the Security page: a firewall, an SSH server, its keys, the
 // users and fail2ban in memory, with the refusals of the real one.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import type { AgentLike } from '#lib/server/agent/agent-like.js';
 import type { FirewallRule, OpParams, OpResult, SshConfig, SshKey } from '#lib/shared/agent/ops.js';
@@ -163,7 +164,7 @@ function notRoot(name: string): void {
 }
 export const fakeAgent: AgentLike = {
 	async call(op, params, opts) {
-		await new Promise((r) => setTimeout(r, 10));
+		await sleep(10);
 		const f = fakeState;
 		fakeDue(f);
 		switch (op) {

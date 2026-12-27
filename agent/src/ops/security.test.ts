@@ -225,7 +225,7 @@ describe('enableAllowRules', () => {
 			['allow', '80,443/tcp', 'comment', 'web (atc)']
 		]);
 	});
-	// regression (audit): off and on again put a rule for everyone beside SSH for one address
+	// regression: off and on again put a rule for everyone beside SSH for one address
 	it('opens nothing that is let in for some addresses only', () => {
 		const web = rule('80,443/tcp', 2);
 		expect(enableAllowRules([22], [{ ...rule('22/tcp'), from: '203.0.113.4' }, web])).toEqual([]);
@@ -339,7 +339,7 @@ describe('addRuleArgs', () => {
 	});
 });
 
-// audit 2026-12-23: the jail file was written before fail2ban was told; when that failed, every
+// regression: the jail file was written before fail2ban was told; when that failed, every
 // later look found the file "already right" and the service guarded the old port for good
 describe('the SSH jail after the port moved', () => {
 	const jail = (port: number) =>
@@ -390,7 +390,7 @@ describe('the SSH jail after the port moved', () => {
 	});
 });
 
-// audit 2026-12-23: an install or a new configuration said "done" over a fail2ban that never
+// regression: an install or a new configuration said "done" over a fail2ban that never
 // came up
 it('says after what fail2ban went silent, with the last line of its journal', () => {
 	expect(
@@ -406,7 +406,7 @@ it('says after what fail2ban went silent, with the last line of its journal', ()
 	);
 });
 
-// audit 2026-12-23: settings that could not be read counted as "this server has no sshd", and the
+// regression: settings that could not be read counted as "this server has no sshd", and the
 // last administrator could be removed without the check ever running
 describe('the check that somebody can still sign in', () => {
 	const access = {

@@ -7005,6 +7005,7 @@
 	"mail_dns_create": "Added",
 	"mail_dns_update": "Changed",
 	"mail_dns_remove": "Removed",
+	"mail_dns_loading": "Asking for the DNS records",
 	"mail_dns_moved": "The DNS records changed in the meantime; nothing was written. Look at the list again.",
 	"mail_tab_sending": "Sending",
 	"mail_relay_title": "Way out",

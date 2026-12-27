@@ -31,7 +31,7 @@ export function ensureSetupToken(): void {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(path, `${token}\n`, { mode: 0o600 });
 	chmodSync(path, 0o600);
-	// the token itself stays out of the journal, which more accounts read than this file (review)
+	// the token itself stays out of the journal, which more accounts read than this file
 	log.info('Setup token written; print it with: sudo atc setup --print-setup-token');
 	log.info(`Open ${setupUrl()} and enter the token to create the administrator`);
 }

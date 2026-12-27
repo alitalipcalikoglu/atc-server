@@ -5,8 +5,6 @@ import * as m from '#lib/paraglide/messages.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { errMessage } from '#lib/shared/error-message.js';
 
-export { errMessage };
-
 /** What the agent could not put back after a change that failed (`agent/src/undone.ts`). */
 export function notUndoneOf(err: unknown): { what: string; error: string }[] {
 	const list =

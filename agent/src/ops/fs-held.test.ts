@@ -1,4 +1,4 @@
-// audit 2026-12-23: in a folder an app may write to, root saved files, changed modes and copied by
+// regression: in a folder an app may write to, root saved files, changed modes and copied by
 // path. A link put in between two of its steps took the chown, the chmod or the read to a file of
 // the system. These run the operations with that step in between.
 import {

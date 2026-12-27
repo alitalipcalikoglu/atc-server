@@ -57,7 +57,7 @@ describe('rewriteOwnFile', () => {
 	});
 });
 
-// quality review 2026-12-26: root read the key files of every account by name
+// regression: root read the key files of every account by name
 describe('readOwnFile', () => {
 	const file = () => `${home}/authorized_keys`;
 	it("reads the account's file, through a link as well, and nothing where there is none", async () => {
@@ -67,7 +67,7 @@ describe('readOwnFile', () => {
 		expect(await readOwnFile(file(), me.uid)).toBe('one\n');
 	});
 
-	// security review 2026-12-27: only the size the file names was looked at
+	// regression: only the size the file names was looked at
 	it('takes no more than a list of keys can be, and rewrites no such file', async () => {
 		await writeFile(file(), 'x'.repeat(1024 * 1024 + 1));
 		expect(await readOwnFile(file(), me.uid)).toBe('');

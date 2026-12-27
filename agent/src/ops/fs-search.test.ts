@@ -47,7 +47,7 @@ describe('fs.search', () => {
 		expect(run(root, '*notes*', 5).matches).toEqual([{ path: join(root, 'notes'), type: 'dir' }]);
 	});
 
-	// review: a name found nowhere walked the whole disk, however long that took
+	// regression: a name found nowhere walked the whole disk, however long that took
 	it('stops after the entries it may look at and says the results are limited', () => {
 		const wide = join(root, 'wide');
 		mkdirSync(wide);
@@ -60,7 +60,7 @@ describe('fs.search', () => {
 		expect(run(wide, '*nowhere*', 5, 20)).toEqual({ matches: [], truncated: true });
 	});
 
-	// review: find's complaints were read as matches, and a walk that could not read a folder
+	// regression: find's complaints were read as matches, and a walk that could not read a folder
 	// looked complete
 	it('tells the complaints of the walk apart from its matches', async () => {
 		const closed = join(root, 'closed');
@@ -90,7 +90,7 @@ describe('fs.search', () => {
 		}
 	});
 
-	// review: the output was split at line breaks, which a file name may hold
+	// regression: the output was split at line breaks, which a file name may hold
 	it('reads a name with a line break in it as one match', () => {
 		const odd = join(root, 'odd');
 		mkdirSync(odd);
@@ -100,7 +100,7 @@ describe('fs.search', () => {
 		]);
 	});
 
-	// review: searches waiting for their turn were not bounded, and one given up still waited
+	// regression: searches waiting for their turn were not bounded, and one given up still waited
 	it('lets a few searches wait, refuses more, and drops one given up while it waits', async () => {
 		const release: (() => void)[] = [];
 		const hold = () => new Promise<void>((done) => release.push(done));
@@ -114,7 +114,7 @@ describe('fs.search', () => {
 		await expect(turn(free, () => Promise.resolve('ran'))).rejects.toMatchObject({
 			code: 'busy'
 		});
-		// quality review 2026-12-26: the waiting ones each held a place of the heavy reads
+		// regression: the waiting ones each held a place of the heavy reads
 		expect(heavy.active).toBe(2);
 		leaving.abort();
 		await expect(given).rejects.toBeInstanceOf(AgentError);

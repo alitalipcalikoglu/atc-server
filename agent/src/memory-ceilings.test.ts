@@ -14,7 +14,7 @@ import {
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
-// audit 2026-12-23: the panel's upper ceiling (1 GB, fixed) was more than a 1 GB server has, and
+// regression: the panel's upper ceiling (1 GB, fixed) was more than a 1 GB server has, and
 // the agent had no ceiling at all
 describe('the memory ceilings follow the memory of the server', () => {
 	it('stay inside a server of 1 GB, with room for everything else', () => {

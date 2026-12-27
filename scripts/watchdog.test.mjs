@@ -11,7 +11,7 @@ const running = { active: true, uptimeSec: SETTLE_SEC + 60 };
 const listen = (server, where) => new Promise((done) => server.listen(where, () => done(server)));
 const close = (server) => new Promise((done) => server.close(done));
 
-// audit 2026-12-23: a panel or an agent that hung was left hanging; only one that ended came back
+// regression: a panel or an agent that hung was left hanging; only one that ended came back
 test('a unit is ended after minutes in a row without an answer, not before', () => {
 	let misses = 0;
 	for (let minute = 1; minute < MISSES; minute++) {

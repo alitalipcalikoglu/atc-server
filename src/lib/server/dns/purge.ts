@@ -9,7 +9,7 @@ import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { log } from '#lib/server/log.js';
 import { readSiteRules } from '#lib/server/sites/site-rules.js';

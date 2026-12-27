@@ -20,7 +20,7 @@ test('install.sh, install/update.sh and the scripts take the same lock', () => {
 	}
 });
 
-// audit 2026-12-23: `recover new-key` and the setup wrote the configuration with no lock, and an
+// regression: `recover new-key` and the setup wrote the configuration with no lock, and an
 // update taken back meanwhile put the copy it had made over the new key
 test('every script that changes the installation runs under the lock', () => {
 	for (const file of ['scripts/restore.mjs', 'scripts/recover.mjs', 'scripts/setup.mjs']) {
@@ -46,7 +46,7 @@ test('an update tells its end after its files are gone and the lock is free', ()
 			[
 				'-c',
 				`set -euo pipefail
-APP_DIR="$1" RUN_DIR="$1/run" STATE="$1/state.json" ID=x PREV=p PHASE=build STEPS="" WORK="" TOKEN_FILE=""
+APP_DIR="$1" RUN_DIR="$1/run" STATE="$1/state.json" ID=x PREV=p PHASE=build STEPS="" WORK="" KEPT="" TOKEN_FILE=""
 ${cut('tidy() {')}
 ${cut('state() {')}
 exec 9>"$1/lock"; flock -n 9

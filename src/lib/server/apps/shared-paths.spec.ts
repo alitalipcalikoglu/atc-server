@@ -101,7 +101,7 @@ describe('a release that was just fetched', () => {
 		expect(tree(join(dir, 'shared'))).toEqual(['uploads/photo.jpg']);
 	});
 
-	// audit 2026-12-23: a path named in the settings while the running release held the app's files;
+	// regression: a path named in the settings while the running release held the app's files;
 	// the deploy seeded shared/ from the repository and the files stayed behind in a release that
 	// is pruned later (and going back to it removed them at once)
 	it('is refused while the running release holds files of its own at a kept path', () => {
@@ -153,7 +153,7 @@ describe('a release that was just fetched', () => {
 });
 
 describe('an earlier release that is started again', () => {
-	// audit 2026-12-23: going back removed the real folder of the old release whenever shared/ had
+	// regression: going back removed the real folder of the old release whenever shared/ had
 	// the path, and with it everything the app had written before the path was kept
 	it('brings back what it held when shared/ has nothing of its own', () => {
 		file(join(rel('r1'), 'uploads/photo.jpg'), 'written by the app');
@@ -356,7 +356,7 @@ describe('pruneStep', () => {
 		expect(read(join(rel(names[2]), 'uploads/recent.jpg'))).toBe('stays where it is');
 	});
 
-	// audit 2026-12-23: the order of the names alone decided: after going back to the oldest
+	// regression: the order of the names alone decided: after going back to the oldest
 	// release the next deploy removed it, the last good one; with the clock set back, the live one
 	it('never removes the live release nor the one it replaced, whatever their names', () => {
 		for (const n of names) file(join(rel(n), 'index.js'));

@@ -93,7 +93,7 @@ describe('the rules of a tag', () => {
 		expect(record()).toEqual([veli, guard, link]);
 	});
 
-	// audit 2026-12-23: exit 1 counted as "it was not there": the rule stayed in force, left the
+	// regression: exit 1 counted as "it was not there": the rule stayed in force, left the
 	// record, and no later change looked for it; the device kept its way in
 	it('keeps a rule it could not delete in the record, fails, and tries again the next time', async () => {
 		const { io, state, record } = fakeUfw();

@@ -116,7 +116,7 @@ describe('deploys cut by a stop of the panel', () => {
 		expect(recoveryWaitMs(99)).toBe(300_000);
 	});
 
-	// audit 2026-12-23: the notes were made at panel start only; an agent that restarted in the
+	// regression: the notes were made at panel start only; an agent that restarted in the
 	// middle of a deploy left the link at the new release and the record at the old one
 	it('notes a deploy that could not go back for want of the agent, and goes back when it answers', async () => {
 		const outcome = {
@@ -172,7 +172,7 @@ describe('deploys cut by a stop of the panel', () => {
 		expect(recoveryOf(row.id, db)).toBeUndefined();
 	});
 
-	// audit 2026-12-23: a going back cut by a stop of the panel works in a release that ran before;
+	// regression: a going back cut by a stop of the panel works in a release that ran before;
 	// it was taken for the half-made folder of a deploy and removed, the moment it was wanted back
 	it.each(['rollback', 'restore', 'resume'] as const)(
 		'keeps the release a cut %s was working in',
@@ -243,7 +243,7 @@ describe('deploys cut by a stop of the panel', () => {
 		expect(calls.some((c) => c.op === 'fs.delete')).toBe(false);
 	});
 
-	// quality review 2026-12-26: a full line of heavy work at the start of the panel counted as an
+	// regression: a full line of heavy work at the start of the panel counted as an
 	// app that could not be put right, and nobody tried again
 	it('tries again when there was no place for the work', async () => {
 		for (const refused of [new HeavyQueueFullError(), new JobConflictError('deploy:shop', 'j1')]) {

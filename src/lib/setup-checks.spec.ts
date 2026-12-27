@@ -25,7 +25,7 @@ describe('setup checks', () => {
 		expect(s.domain).toBe('todo');
 		expect(s.https).toBe('todo');
 	});
-	// audit 2026-12-23: HTTPS was a matter of a domain alone. Under the address Caddy's own
+	// regression: HTTPS was a matter of a domain alone. Under the address Caddy's own
 	// authority signs and renews: nothing to wait for, and the domain stays the open row
 	it('a panel on its IP address may have HTTPS without the domain', () => {
 		const s = states({ domain: null, tls: true, cert: { kind: 'none', notAfter: null } });

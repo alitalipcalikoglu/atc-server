@@ -2,7 +2,7 @@
 // they are whole; it does not say that what is in them can be put back. Here the newest backup of
 // this server is taken as a restore would take it: its parts are looked up, the copy of the panel's
 // database is read out of it and opened, and every database dump is seen not to be empty. Without
-// it the first restore anybody tried was the one that was needed (audit 2026-12-23).
+// it the first restore anybody tried was the one that was needed.
 import { errMessage } from '#lib/shared/error-message.js';
 import { mkdirSync, rmSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -12,7 +12,7 @@ import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
 import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
-import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
+import { ownHostnames } from '#lib/server/host/own-hostnames.js';
 import { quickCheckAside } from '#lib/server/db/care.js';
 import type { Db } from '#lib/server/db/index.js';
 import { UNLIMITED_MS } from '#lib/shared/agent/protocol.js';

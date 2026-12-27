@@ -1,5 +1,6 @@
 // DNS servers, swappiness and the system language. Each setting is
 // one file of its own beside the distribution's, so removing the file restores the default.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { notUndone, undoAll } from '../undone.ts';
 import { cleanup } from '../cancel.ts';
 import { Resolver } from 'node:dns/promises';
@@ -80,7 +81,7 @@ async function systemResolves(): Promise<boolean> {
 			const r = await exec('resolvectl', ['query', name], { timeoutMs: 8000 }).catch(() => null);
 			if (r) return true;
 		}
-		await new Promise((r) => setTimeout(r, 1000));
+		await sleep(1000);
 	}
 	return false;
 }

@@ -23,7 +23,7 @@ import {
 	sudoActive,
 	validateSession
 } from './sessions.js';
-import { sameNetwork } from '../security/network.js';
+import { sameNetwork } from '../platform/network.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -121,7 +121,7 @@ describe('sessions', () => {
 			expect(validateSession(x, db, t0 + 5000 * DAY)?.touched).toBe(true);
 	});
 
-	// review 2026-12-25: a session past its end keeps its row until the night; a longer time opened it
+	// regression: a session past its end keeps its row until the night; a longer time opened it
 	it('does not open an ended session again when the time gets longer', () => {
 		const t0 = Date.now();
 		setSessionDays(1, db, t0);
@@ -170,7 +170,7 @@ describe('sessions', () => {
 		expect(listSessions(userId, db).map((s) => s.id)).toEqual([hashToken(a.token)]);
 	});
 
-	// regression (audit 2026-12-23): on a panel opened as http://IP the browser sends the session
+	// regression: on a panel opened as http://IP the browser sends the session
 	// cookie to every port of that address; an app hosted there saw it and could use the panel
 	describe('on a panel over plain http', () => {
 		it('counts only where it was opened', () => {
@@ -205,7 +205,7 @@ describe('sessions', () => {
 			).not.toBeNull();
 		});
 
-		// regression (live, 2026-12-25): a name with an IPv4 and an IPv6 address was asked over both
+		// regression: a name with an IPv4 and an IPv6 address was asked over both
 		// in turn, and every change led back to the sign-in page, right after a sign-in too
 		it('counts at both addresses of a browser that signed in at each', () => {
 			const at = (token: string, ip: string) => validateSession(token, db, undefined, true, ip);
@@ -253,7 +253,7 @@ describe('sessions', () => {
 		expect(listSessions(userId, db)).toEqual([]);
 	});
 
-	// review 2026-12-24: only the panel's own page ended them; after `setup --ssl` at the command
+	// regression: only the panel's own page ended them; after `setup --ssl` at the command
 	// line a cookie taken over plain http opened the panel over HTTPS, from anywhere
 	it('ends the sessions of plain http at the first start over HTTPS, however it got there', () => {
 		createSession(userId, {}, db);
@@ -270,7 +270,7 @@ describe('sessions', () => {
 		expect(listSessions(userId, db)).toHaveLength(1);
 	});
 
-	// review 2026-12-25: the new state was written first; a stop before the sessions went left them open
+	// regression: the new state was written first; a stop before the sessions went left them open
 	it('does not note HTTPS when the sessions could not be ended', () => {
 		createSession(userId, {}, db);
 		sessionsFollowScheme(false, db);

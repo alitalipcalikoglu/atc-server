@@ -5,6 +5,7 @@
 //   node scripts/resource-budget.mjs [--seconds 120] [--json]
 // Needs root (cgroup files, the database file) and a running installation. A service started less
 // than a minute ago is waited for first: its start-up is not idle.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { createConnection } from 'node:net';
@@ -23,7 +24,7 @@ const UNITS = { panel: 'atc-panel', agent: 'atc-agent' };
 /**
  * What the product installs beside its own two services. Measured and shown, with no limit: how
  * much they take depends on what the server hosts, but a server with nothing on it pays for them
- * too, and the figures used to leave them out (audit 2026-12-23).
+ * too, and the figures used to leave them out.
  */
 const OTHERS = ['pm2-root', 'caddy'];
 const tryRead = (fn) => {
@@ -75,7 +76,7 @@ const wait = settleWait(Object.values(UNITS).map(age));
 if (wait > 0) {
 	// stderr: `--json` keeps stdout for the result
 	console.error(`waiting ${wait} s for the services to settle after their start`);
-	await new Promise((r) => setTimeout(r, wait * 1000));
+	await sleep(wait * 1000);
 }
 
 const start = Object.fromEntries(Object.entries(UNITS).map(([k, u]) => [k, cpuUsec(u)]));
@@ -113,7 +114,7 @@ const spawnedStart = await agentSpawned();
 const t0 = Date.now();
 while (Date.now() - t0 < seconds * 1000) {
 	for (const [k, u] of Object.entries(UNITS)) peak[k] = Math.max(peak[k], anon(u));
-	await new Promise((r) => setTimeout(r, 2000));
+	await sleep(2000);
 }
 const elapsed = (Date.now() - t0) * 1000;
 const result = {};

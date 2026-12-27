@@ -44,16 +44,11 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { agent } from '#lib/server/agent/client.js';
-import {
-	connectRepo,
-	getPlan,
-	lastRun,
-	listDockerSources,
-	listRestores,
-	restoreFiles,
-	runBackup,
-	setPlan
-} from '#lib/server/backup/backups.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
+import { getPlan, listDockerSources, setPlan } from '#lib/server/backup/backup-selection.js';
+import { lastRun, listRestores } from '#lib/server/backup/backup-runs.js';
+import { restoreFiles } from '#lib/server/backup/restore-folders.js';
+import { runBackup } from '#lib/server/backup/backups.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { sourceTag } from '#lib/server/backup/backup-docker.js';
 import { createStack, getStack, stackJob, updateStack } from '#lib/server/docker/stacks.js';
@@ -207,7 +202,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 				)
 			)
 		).rejects.toThrow();
-		// the restore went as far as the new containers, then took them back (review: an image built
+		// the restore went as far as the new containers, then took them back (before: an image built
 		// here, its tag moved on, ended it before: at a registry that never had it)
 		expect(lines).toContain('-- undo: old containers');
 		expect(lines.some((l) => l.includes('port is already allocated'))).toBe(true);
@@ -230,7 +225,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		expect(readFileSync(`${dir}/.atc-old-images.yaml`, 'utf8')).toBe('mine');
 	}, 900_000);
 
-	// review: the image of a service from an `include`d file is not in the stack's own file, so
+	// regression: the image of a service from an `include`d file is not in the stack's own file, so
 	// nothing was changed there, nothing was checked, and it started on the tag's new image
 	it('leaves a running stack alone when an included service cannot be pinned', async () => {
 		// an image of a registry: Docker's older image store gives one built here no digest, and
@@ -275,7 +270,7 @@ describe.skipIf(!ready)('a Docker stack restore taken back, on the real engine',
 		await restore();
 		expect(docker('inspect', '-f', '{{.Id}}', part)).not.toBe(before);
 		expect(docker('inspect', '-f', '{{.Image}} {{.State.Status}}', part)).toBe(`${pulled} running`);
-		// review: the check was written over a file of the user's of that name, then deleted
+		// regression: the check was written over a file of the user's of that name, then deleted
 		expect(ownFiles(dir)).toEqual(['.atc-pin-check.yaml']);
 		expect(readFileSync(`${dir}/.atc-pin-check.yaml`, 'utf8')).toBe('mine');
 	}, 900_000);

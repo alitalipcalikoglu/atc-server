@@ -132,7 +132,7 @@ export function tree(dir: string, prefix = ''): Record<string, string> {
  * Says what a suite that cannot run here is missing, and stops the run where every suite has to
  * run. A missing root, socket or restic made a suite skip itself with a line of warning: when the
  * path of the socket or of restic changed, backup, restore and full-disk tests stayed green
- * without running (audit 2026-12-23). CI sets `ATC_REAL_REQUIRED=1`; a run by hand skips as before.
+ * without running. CI sets `ATC_REAL_REQUIRED=1`; a run by hand skips as before.
  */
 export function needs(ready: boolean, missing: string): boolean {
 	if (ready) return true;

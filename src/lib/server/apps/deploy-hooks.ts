@@ -24,7 +24,8 @@ import { getGitAccount, hostRef } from '#lib/server/git/git-accounts.js';
 import { createPushHook, deletePushHook, type HostRef } from '#lib/server/git/git-host.js';
 import { jobHooks, JobConflictError, runningJob } from '#lib/server/platform/jobs.js';
 import { log } from '#lib/server/log.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 import { RateLimiter } from '#lib/server/security/ratelimit.js';
 import { siteSource } from '#lib/server/sites/site-deploy.js';
@@ -188,7 +189,7 @@ export async function removeFromGitHub(
 /**
  * The source of a target moves to another repository: the webhook the panel added to the old one
  * goes with it. When GitHub does not take it away the old repository goes on calling the panel,
- * and nobody was told (audit 2026-12-23): returned as a warning that names the repository. The
+ * and nobody was told: returned as a warning that names the repository. The
  * number of the webhook is forgotten either way: it is one of the old repository and would be
  * looked for in the new one at the next removal.
  */
@@ -290,8 +291,8 @@ const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
 /**
  * Pushes per hook that would start a deploy: a runaway sender cannot start deploys without end.
  * Pings, other events and other branches are not counted: in a busy repository they used up the
- * limit, the push of the watched branch was refused and its host does not send it again (audit
- * 2026-12-23). A push over the limit is not lost either: it waits in the queue (`holdPush`).
+ * limit, the push of the watched branch was refused and its host does not send it again.
+ * A push over the limit is not lost either: it waits in the queue (`holdPush`).
  */
 const perHook = new RateLimiter(30, 60_000);
 
@@ -464,7 +465,7 @@ let held = 0;
 
 /**
  * One call to `/hooks/deploy/<id>` from its first line. What can be said without the body is said
- * before a byte of it is read (audit 2026-12-23: two megabytes were taken into memory for anybody,
+ * before a byte of it is read (before: two megabytes were taken into memory for anybody,
  * as many at once as there were connections, and only then were the lock and the id looked at).
  */
 export async function answerHook(

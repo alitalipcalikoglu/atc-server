@@ -67,7 +67,7 @@ it('gives a start its room back from the file beside the database, little by lit
 	createDb(join(dir, 'bare.db')).$client.close();
 });
 
-// review: a delete that failed left the connection open, and with it the log could not be folded back
+// regression: a delete that failed left the connection open, and with it the log could not be folded back
 it('closes its connection when the disk or the database refuses', async () => {
 	const file = join(dir, 'refuses.db');
 	const db = createDb(file);
@@ -85,7 +85,7 @@ it('closes its connection when the disk or the database refuses', async () => {
 	expect(existsSync(`${file}-wal`)).toBe(false);
 });
 
-// audit 2026-12-23: after every start of the panel the short file was filled on a thread with a
+// regression: after every start of the panel the short file was filled on a thread with a
 // database connection of its own, which left memory behind in the process each time
 it('fills the file beside the database without a thread when only that is short', async () => {
 	const { fillRoom } = await import('./reserve.js');

@@ -7,12 +7,42 @@ import type { StepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { Db } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 import { INSTALL_DIR } from '#lib/shared/paths.js';
 import { eq } from 'drizzle-orm';
 
 /** How much of the log of a deploy its record keeps. */
-export const LOG_CAP = 512 * 1024;
+const LOG_CAP = 512 * 1024;
 export const RUNTIMES_DIR = '/opt/atc-server/runtimes';
+
+/** The log of a deploy: `emit` keeps a line while there is room and passes every one on. */
+export function cappedLog(tell?: (line: string) => void): {
+	emit: (line: string) => void;
+	text: () => string;
+} {
+	const lines: string[] = [];
+	let bytes = 0;
+	return {
+		emit: (line) => {
+			if (bytes < LOG_CAP) {
+				lines.push(line);
+				bytes += line.length + 1;
+			}
+			tell?.(line);
+		},
+		text: () => lines.join('\n')
+	};
+}
+
+/**
+ * Whether the agent answers at all (a folder that is missing is an answer too): what failed while
+ * it did not is tried again.
+ */
+export const agentThere = (a: AgentLike, dir: string): Promise<boolean> =>
+	a.call('fs.stat', { path: dir }).then(
+		() => true,
+		(e: unknown) => e instanceof AgentError && e.code === 'not_found'
+	);
 
 export type DeployDeps = {
 	agent: AgentLike;
@@ -42,7 +72,7 @@ export type DeployDeps = {
 /**
  * An app nobody chose a Node version for ran with the panel's own Node file, which a panel update
  * replaces: the next start or deploy moved the app to another major version unannounced, and
- * modules built for the old one no longer loaded (audit 2026-12-23). Such an app is given the
+ * modules built for the old one no longer loaded. Such an app is given the
  * panel's version of this moment as its own, from the copies under runtimes/, and keeps it until
  * someone picks another. Where the copy cannot be had (no way out to the download host) nothing
  * is written and the deploy goes on as it always did.

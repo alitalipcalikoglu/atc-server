@@ -18,7 +18,7 @@ afterEach(() => {
 });
 const notes = () => (existsSync(join(dir, 'notes')) ? readdirSync(join(dir, 'notes')) : []);
 
-// audit 2026-12-23: a copy the agent ended in stayed where it was, half, and looked like a whole
+// regression: a copy the agent ended in stayed where it was, half, and looked like a whole
 // folder; nothing knew of it after the restart
 it('removes at the start what an agent that ended was still writing, and only that', async () => {
 	mkdirSync(join(dir, 'copy/sub'), { recursive: true });

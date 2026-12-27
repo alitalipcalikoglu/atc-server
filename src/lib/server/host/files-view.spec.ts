@@ -27,7 +27,7 @@ const file = (size: number): Stat => ({
 const link = (target: string): Stat => ({ type: 'symlink', size: 0, mtime: '', target });
 
 describe('config files', () => {
-	// regression (user report): a config file made persistent became a link and left the list
+	// regression: a config file made persistent became a link and left the list
 	it('lists a file kept under shared/ and edits it where it lives', async () => {
 		const rel = '/srv/apps/shop/releases/r1';
 		tree.clear();
@@ -43,7 +43,7 @@ describe('config files', () => {
 	});
 });
 
-// regression (49ag): a listing refused because too much was under way showed "agent down"
+// regression: a listing refused because too much was under way showed "agent down"
 describe('file list', () => {
 	it('shows the try-again text when the listing is refused for being busy', async () => {
 		tree.clear();

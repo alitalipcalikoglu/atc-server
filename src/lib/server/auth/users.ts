@@ -57,7 +57,7 @@ export const unchanged = (row: Pick<UserRow, 'id' | 'authVersion'>) =>
 	and(eq(user.id, row.id), eq(user.authVersion, row.authVersion));
 
 /**
- * The account as `row` read it, two-step sign-in still on. Review: a code checked against a secret
+ * The account as `row` read it, two-step sign-in still on. Before: a code checked against a secret
  * that was exchanged or switched off meanwhile was still taken.
  */
 const asRead = (row: UserRow) => and(unchanged(row), eq(user.totpEnabled, true));

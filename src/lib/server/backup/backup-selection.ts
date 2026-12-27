@@ -1,5 +1,5 @@
 // What a backup takes: the plan, the folders, the live releases, Docker's sources and the databases
-// that are dumped. Part of backups.ts, which everything imports.
+// that are dumped.
 import * as m from '#lib/paraglide/messages.js';
 import type { OpParams } from '#lib/shared/agent/ops.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
@@ -23,7 +23,7 @@ import { isValidCron } from '#lib/server/platform/cron.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { listContainers, inspectContainer, listVolumes } from '#lib/server/docker/docker.js';
 import { settingSchemas, getSetting, setSetting } from '#lib/server/settings.js';
-import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backups.js';
+import type { BackupPlan, BackupRunRow } from '#lib/server/backup/backup-types.js';
 import type { DatabaseRow } from '#lib/server/databases/types.js';
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { secretsOf } from '#lib/server/databases/rows.js';
@@ -85,7 +85,7 @@ export function filesSelection(
 ): { paths: string[]; exclude: string[] } {
 	const paths = ['/etc/atc-server', '/etc/caddy'];
 	// Nothing is restored without the panel's records of it, nor a stack without its files: they come
-	// along whatever is switched off (audit 2026-12-26: such a backup could not be opened at all)
+	// along whatever is switched off (before: such a backup could not be opened at all)
 	if (plan.includeData) paths.push(config.DATA_DIR);
 	else paths.push(dirname(PANEL_COPY()), ...(plan.includeDocker ? [STACKS_DIR()] : []));
 	if (plan.includeApps) paths.push(APPS_DIR);

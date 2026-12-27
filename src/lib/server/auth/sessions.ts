@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { session, user } from '../db/schema.js';
-import { networkOf, sameNetwork } from '../security/network.js';
+import { networkOf, sameNetwork } from '../platform/network.js';
 import { getSetting, setSetting } from '../settings.js';
 import { DEFAULT_SESSION_DAYS, SESSION_MAX, type SessionDays } from '#lib/session-lifetime.js';
 
@@ -43,8 +43,7 @@ const expiryAfter = (from: number, days: SessionDays): Date =>
 
 /**
  * Applies to the sessions that are open too, counted from their last use. One that had ended goes
- * first: its row waits for the nightly clean-up, and a longer time opened it again (review
- * 2026-12-25).
+ * first: its row waits for the nightly clean-up, and a longer time opened it again.
  */
 export function setSessionDays(days: SessionDays, database: Db = getDb(), now = Date.now()): void {
 	database.transaction((tx) => {
@@ -192,8 +191,8 @@ export function validateSession(
 	/**
 	 * The address the request came from, on a panel that is opened over plain http: there the
 	 * session counts only where it was opened. A browser sends a cookie to every port of a host,
-	 * so an app hosted on the same address sees the cookie of an administrator who opens that app
-	 * (audit 2026-12-23); from the app's own address, or from anybody it passed the cookie to, it
+	 * so an app hosted on the same address sees the cookie of an administrator who opens that app;
+	 * from the app's own address, or from anybody it passed the cookie to, it
 	 * opens nothing.
 	 */
 	boundTo?: string
@@ -261,7 +260,7 @@ export function endAllSessions(database: DbOrTx = getDb()): number {
  * At every start: a session opened over plain http does not go on over HTTPS. Its cookie travelled
  * in the clear and to every port of the address, and over HTTPS nothing binds it to an address
  * any more. Whichever way the panel got to HTTPS: its own page, the setup at the command line
- * (review 2026-12-24: only the page ended them), a restored configuration. Answers how many ended.
+ * (before: only the page ended them), a restored configuration. Answers how many ended.
  */
 export function sessionsFollowScheme(secure: boolean, database: Db = getDb()): number {
 	// written together: a stop between the two left the sessions open and nothing to end them by

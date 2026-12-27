@@ -2,7 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { action, job, page, run, sh, shows } from '../os-test/panel.mjs';
+import { sh } from '../os-test/kit.mjs';
+import { action, job, page, run, shows } from '../os-test/panel.mjs';
 import { ACCOUNT } from './account.mjs';
 
 const site = (name, domains, fields) =>

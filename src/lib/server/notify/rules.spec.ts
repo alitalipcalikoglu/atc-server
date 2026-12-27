@@ -80,7 +80,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: with the agent away the open alerts were closed as "no limit any more"
+	// regression: with the agent away the open alerts were closed as "no limit any more"
 	it('keeps an open app disk alert while the agent is away or the quota cannot be read', async () => {
 		const M = 2 ** 20;
 		evaluateAppDisks(
@@ -142,7 +142,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: file entries (inodes) run out with gigabytes to spare, every write then
+	// regression: file entries (inodes) run out with gigabytes to spare, every write then
 	// fails, and nothing measured them
 	it('tells a disk whose file entries run out though its bytes do not', () => {
 		const disk = {
@@ -193,7 +193,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: a remote disk whose connection fell had its "disk is full" alert closed as
+	// regression: a remote disk whose connection fell had its "disk is full" alert closed as
 	// "the disk was removed", and opened again when it came back
 	it('keeps the alert of a disk that is defined and cannot be measured now', () => {
 		const G = 2 ** 30;
@@ -215,7 +215,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: a name that never got its first certificate was told nowhere
+	// regression: a name that never got its first certificate was told nowhere
 	it('tells a name that is served with HTTPS and has had no certificate for an hour', () => {
 		const deps = { db, now: () => t0 };
 		const rows = (ids: Record<string, string | null>) =>
@@ -240,7 +240,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: a clock that stopped following its time server was told nowhere
+	// regression: a clock that stopped following its time server was told nowhere
 	it('tells a clock that does not follow its time server at two looks in a row', () => {
 		const deps = { db, now: () => t0 };
 		evaluateClock({ ntp: true, ntpSynchronized: false }, deps);
@@ -256,7 +256,7 @@ describe('notification rules', () => {
 		expect(open()).toEqual([]);
 	});
 
-	// audit 2026-12-23: the daily security patches failed for weeks and nobody was told
+	// regression: the daily security patches failed for weeks and nobody was told
 	it('tells a failed run of the automatic patches until a later run ends well', () => {
 		const deps = { db, now: () => t0 };
 		const run = (result: string, day: number) => ({
@@ -325,7 +325,7 @@ describe('notification rules', () => {
 		expect(ev.body).toContain('203.0.113.5: 6');
 	});
 
-	// audit 2026-12-23: nobody heard of guesses at the password of a site
+	// regression: nobody heard of guesses at the password of a site
 	it('tells of wrong passwords at a site, and of the quiet after them', () => {
 		const deps = { db, now: () => t0 };
 		const tries = (count: number) => [

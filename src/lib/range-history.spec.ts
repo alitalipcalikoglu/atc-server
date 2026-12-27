@@ -1,4 +1,4 @@
-// audit 2026-12-23: a range that could not be read emptied the chart and said "no data"
+// regression: a range that could not be read emptied the chart and said "no data"
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/loading.svelte.js', () => ({ track: <T>(p: Promise<T>) => p }));

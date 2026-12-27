@@ -44,7 +44,7 @@ const TAR_ENTRY = /^\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+(.+?)(?: -> .*)?$/;
  * entries, how many bytes once opened, whether a name leaves the destination, and the single folder
  * at the top if everything is inside one. No name is kept.
  *
- * audit 2026-12-23: the whole listing was collected as one text of up to 64 MiB in the root agent
+ * before: the whole listing was collected as one text of up to 64 MiB in the root agent
  * and taken apart there in one go, every name kept in a list that was walked four more times. An
  * archive of some hundred thousand entries came close to the agent's memory limit and held up every
  * other request meanwhile; one with a longer listing could not be opened at all.
@@ -254,7 +254,7 @@ export async function sweepExtracts(): Promise<number> {
 setInterval(() => void sweepExtracts().catch(() => undefined), 10 * 60_000).unref();
 
 /**
- * audit 2026-12-23: the archive was opened by root straight into the destination. Where that is a
+ * before: the archive was opened by root straight into the destination. Where that is a
  * folder somebody else writes to (an app's), a link waiting there under a name of the archive took
  * root's files to its end, `data -> /etc` and `data/x` in the archive. It is now opened in a new
  * folder inside the destination that only root enters, where nothing waits, and its content is put
@@ -287,7 +287,7 @@ defineOp('fs.extract', async ({ archive, dest, stripTop }, ctx: OpContext) => {
  * so is everything that is no file: an archive that waits where somebody else may write (an app's
  * folder) could be changed for a link to an archive only root reads, whose content root would then
  * have opened and handed to that account. What is listed is also what is opened afterwards: both
- * read the one file that is held, whatever the name points at by then (audit 2026-12-23).
+ * read the one file that is held, whatever the name points at by then.
  */
 async function holdArchive(archive: string): Promise<FileHandle> {
 	// O_NONBLOCK: a pipe of that name would never open

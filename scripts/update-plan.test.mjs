@@ -1,4 +1,4 @@
-// audit 2026-12-23: `npm run update` without an argument could not install the newest release
+// regression: `npm run update` without an argument could not install the newest release
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

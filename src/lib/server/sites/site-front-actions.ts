@@ -1,7 +1,7 @@
 // Form-action bodies of what stands in front of the sites: certificates the owner uploads and the
 // proxies whose word on the visitor's address is believed. Every change is loaded into Caddy at once
 // and taken back when Caddy refuses it.
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { guarded, invalid, type Outcome } from '#lib/server/platform/action-kit.js';

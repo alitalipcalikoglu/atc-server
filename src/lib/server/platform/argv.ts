@@ -28,8 +28,7 @@ export function splitArgs(command: string): string[] {
 /**
  * Whether a command line only means what it says in a shell: `&&`, a pipe, a redirect, a variable, or
  * a value given in front of the program. Split into words, `npm run build && npm run seed` handed
- * "&&" and what follows to the build as arguments; it ended well and the second never ran (audit
- * 2026-12-26).
+ * "&&" and what follows to the build as arguments; it ended well and the second never ran.
  */
 export function needsShell(command: string): boolean {
 	if (/^\s*[A-Za-z_]\w*=/.test(command)) return true;

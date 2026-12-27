@@ -173,7 +173,7 @@ describe('syncMirror', () => {
 	});
 });
 
-// audit 2026-12-26: the agent refused the second fetch, and with it went the deploy a push had asked for
+// regression: the agent refused the second fetch, and with it went the deploy a push had asked for
 it('fetches into a mirror one after another, and says that it waits', async () => {
 	const door = gate();
 	const steps: string[] = [];

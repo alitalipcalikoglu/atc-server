@@ -1,4 +1,4 @@
-// regression (49af): path claims compared paths as text, so a move through a symbolic link ran
+// regression: path claims compared paths as text, so a move through a symbolic link ran
 // beside a delete of the same folder
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

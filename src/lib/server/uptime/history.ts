@@ -3,7 +3,7 @@ import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { uptimeGap, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { listChecks } from '#lib/server/uptime/checks.js';
 import { gapAfter } from '#lib/server/uptime/probe.js';
 import { UPTIME_RANGES, type UptimeHistoryRange, type UptimeRange } from '#lib/uptime.js';
@@ -107,15 +107,13 @@ export async function pruneSamples(db: Db = getDb(), now = new Date()): Promise<
 	const cutoff = summed < raw ? summed : raw;
 	await deleteInChunks(db, uptimeSample, lt(uptimeSample.at, cutoff));
 	const days = getMaintenance(db).uptimeDays;
-	await pruneHours(days, db, now);
+	await deleteInChunks(db, uptimeHour, lt(uptimeHour.at, hoursCutoff(days, now)));
 	await deleteInChunks(db, uptimeGap, lt(uptimeGap.toAt, hoursCutoff(days, now)));
 }
 
 /** Hour sums go a day after the kept days, so the longest range always has its first hours. */
 export const hoursCutoff = (days: number, now: Date): string =>
 	new Date(now.getTime() - (days + 1) * 86_400_000).toISOString();
-export const pruneHours = (days: number, db: Db = getDb(), now = new Date()): Promise<number> =>
-	deleteInChunks(db, uptimeHour, lt(uptimeHour.at, hoursCutoff(days, now)));
 
 const RANGE_MS: Record<UptimeHistoryRange, number> = {
 	'24h': 86_400_000,
@@ -151,8 +149,8 @@ export const PERCENTS_KEEP_MS = 20_000;
 let percentsKept: { at: number; value: ReturnType<typeof percentsOf> } | null = null;
 /**
  * The percents of the panel's database for the Uptime page. The sums run on the main thread and
- * take a third of a second with 500 checks; every load and refresh of the page ran them again
- * (audit 2026-12-23). A check run by hand forgets them (`forgetPercents`).
+ * take a third of a second with 500 checks; every load and refresh of the page ran them again.
+ * A check run by hand forgets them (`forgetPercents`).
  */
 export function uptimePercentsKept(
 	now = Date.now(),

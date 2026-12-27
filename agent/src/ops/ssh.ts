@@ -141,7 +141,7 @@ onUndo('ssh', async ({ dropin, port, vpnOnly }: SshBefore) => {
  * Refuses a change after which no administrator could sign in over SSH any more. A server without
  * sshd has its users managed too. One that has it and does not say its settings is another matter:
  * every read failure used to count as "no sshd" and the check was passed over in silence, at the
- * removal of an account, of sudo rights and of the last key (audit 2026-12-23).
+ * removal of an account, of sudo rights and of the last key.
  */
 export async function keepSomebodyIn(
 	change: SshChange,
@@ -239,7 +239,7 @@ defineOp('ssh.config.set', async (p) => {
 	} catch (e) {
 		await trial?.cancel();
 		// SSH is back on its port: the door opened for the new one is of no use to it, and stayed
-		// open to everybody (audit 2026-12-23). Only the rule added here goes.
+		// open to everybody. Only the rule added here goes.
 		throw shut
 			? await undoAll(e, [
 					{ what: `the firewall rule that opens port ${next.port} (remove it by hand)`, run: shut }

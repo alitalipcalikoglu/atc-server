@@ -20,7 +20,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import type { OpParams, ResticSnapshot } from '#lib/shared/agent/ops.js';
 import { createDb, runMigrations, type Db } from '#lib/server/db/index.js';
 import { addRepo } from './backup-repos.js';
-import type { BackupRunRow } from './backups.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { forgetRunningRestore } from './restore-journal.js';
 import { resetTurns } from '#lib/server/platform/turns.js';
 import { encryptSecret } from '#lib/server/crypto.js';

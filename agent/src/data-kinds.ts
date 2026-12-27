@@ -1,7 +1,7 @@
 // What kind of database keeps its files in a folder, told by the files themselves. A backup knew a
 // database by the name of its image and by the standard path of its data: one with another name
 // (`bitnami/postgresql`, an image of one's own) or with its data elsewhere (`/config`) was copied
-// file by file while it wrote, and the backup said "ok" (audit 2026-12-23). The files do not
+// file by file while it wrote, and the backup said "ok". The files do not
 // depend on either.
 import { readdir } from 'node:fs/promises';
 

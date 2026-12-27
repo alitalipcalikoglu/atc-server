@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # What a failed system job leaves for whoever reads it afterwards: the journals of the panel and
 # the agent, the panel's own logs, the installer's log and the end of the kernel log. A job that
-# failed left nothing but its own output, and a random failure could only be run again
-# (audit 2026-12-23). Usage: ci-traces.sh <folder>
+# failed left nothing but its own output, and a random failure could only be run again.
+# Usage: ci-traces.sh <folder>
 out="${1:?folder}"
 mkdir -p "$out"
 journalctl -u atc-panel -u atc-agent -u caddy --no-pager -n 5000 > "$out/journal.log" 2>&1 || true

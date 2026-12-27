@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 // A name is the function it names in that file: its own definition, or the one of the module it is
 // imported from. Matched by name alone, any function called `log` or `save` anywhere that wrote a
-// line made every action calling another `log` or `save` count as covered (audit 2026-12-23).
+// line made every action calling another `log` or `save` count as covered.
 
 type Unit = { file: string; names: Set<string>; audits: boolean };
 
@@ -162,7 +162,7 @@ describe('audit coverage', () => {
 		expect(found.missing.sort()).toEqual(Object.keys(SILENT).sort());
 	});
 
-	// audit 2026-12-23: the test of the test
+	// regression: the test of the test
 	it('a function of the same name elsewhere does not cover an action', () => {
 		const files = new Map([
 			['src/lib/server/log.ts', 'export function log() { audit({}); }'],

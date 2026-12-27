@@ -58,7 +58,7 @@ export async function listCertRows(): Promise<CertRow[] | null> {
 /**
  * The agent replaces one certificate at a time and refuses a second call: the calls wait here for
  * their turn. HTTPS switched on at two sites one after the other ended with the second one's
- * HTTPS off again, for a refusal no issuer had given (audit 2026-12-23).
+ * HTTPS off again, for a refusal no issuer had given.
  */
 const certTurn = oneAtATime();
 let certsWaiting = 0;
@@ -86,7 +86,7 @@ export function askCert(domain: string, emit: (line: string) => void, ask: Ask =
  * Whether the panel gets the certificate of this name itself (through the DNS provider) instead
  * of Caddy: the one condition for it, the same the config is made by. A VPN-only site's names are
  * among them, not only wildcards: asking Caddy for one waited two minutes for a file Caddy was
- * told not to make, and then switched the site's HTTPS off (audit 2026-12-23).
+ * told not to make, and then switched the site's HTTPS off.
  */
 export const panelGets = (domain: string, db: Db = getDb()): boolean =>
 	isWildcard(domain) || wantedWildcards(db).includes(domain);
@@ -115,7 +115,7 @@ export function firstCerts(
 	const domains = parseDomains(row);
 	const kind = `${CERT_JOB}:${domains[0]}`;
 	// switched off and on again while the first look still waits: that one goes on. Refused, the
-	// switch went back in the panel, and Caddy kept sending visitors to https (audit 2026-12-26)
+	// switch went back in the panel, and Caddy kept sending visitors to https
 	const under = runningJob(kind);
 	if (under) return under;
 	return startJob(

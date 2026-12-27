@@ -22,7 +22,7 @@ echo "built dist/$name ($(du -h "dist/$name" | cut -f1)) and dist/install.sh"
 grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version" >&2; exit 1; }
 notes=$(awk -v v="$version" '/^## \[/{p = ($0 ~ "^## \\[" v "\\]")} p' CHANGELOG.md | tail -n +2)
 [ -n "$(git status --porcelain)" ] && { echo "working tree is not clean" >&2; exit 1; }
-# a security section says what to do about it: six of them did not (audit 2026-12-23)
+# a security section says what to do about it: six of them did not
 if grep -q '^### Güvenlik' <<<"$notes" && ! awk '/^### /{p = /^### Güvenlik/} p' <<<"$notes" | grep -qi 'güncelleyin'; then
 	echo "the security section of $version does not tell to update (Güncelleyin)" >&2; exit 1
 fi

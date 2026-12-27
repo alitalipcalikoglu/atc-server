@@ -1,4 +1,5 @@
 // One entry point for the services/system pages: what they ask the root agent.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { runningJob, startJob } from '#lib/server/platform/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -160,7 +161,7 @@ type UpgradeDeps = {
  * upgrade that is running. The upgrade is a run of its own on the server (agent: detached.ts): when
  * the agent is replaced under it (an update of the panel does that) the call is lost, not the
  * upgrade, and the lines are read on from where they stopped. It has no time limit here either: the
- * hour it had ended apt in the middle of dpkg on a slow server (audit 2026-12-23).
+ * hour it had ended apt in the middle of dpkg on a slow server.
  */
 export async function runUpgrade(
 	emit: (line: string) => void,
@@ -196,7 +197,7 @@ export async function runUpgrade(
 				if (!lostCall(err) || lost >= MAX_LOST_CALLS) throw err;
 				attach = true;
 				for (let waited = 0; waited < AGENT_BACK_MS; waited += pauseMs) {
-					await new Promise((r) => setTimeout(r, pauseMs));
+					await sleep(pauseMs);
 					if (await call('agent.ping', {}, { timeoutMs: 3000 }).then(Boolean, () => false)) break;
 				}
 			}

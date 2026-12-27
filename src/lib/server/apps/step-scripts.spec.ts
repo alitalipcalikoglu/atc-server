@@ -10,7 +10,7 @@ import { LFS_CHECK, LFS_SCRIPT, MODULES_SCRIPT } from '#lib/server/git/git-fetch
 import { PROBE_SCRIPT } from './repo-probe.js';
 
 describe('the scripts the panel runs as steps', () => {
-	// regression (1.38.0): the mirror script grew past the agent's 2000 characters for an argument,
+	// regression: the mirror script grew past the agent's 2000 characters for an argument,
 	// and every deploy from a Git account was refused before it started; the tests ran with a fake
 	// runner that never looked at the agent's limits
 	it('are all accepted by the agent', () => {
@@ -64,7 +64,7 @@ describe('the scripts the panel runs as steps', () => {
 		}
 	});
 
-	// audit 2026-12-23: every kept release held each file in Git LFS twice, once under .git
+	// regression: every kept release held each file in Git LFS twice, once under .git
 	it('leaves no second copy of the Git LFS files in a release', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'lfs-'));
 		try {

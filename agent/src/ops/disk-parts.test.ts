@@ -14,7 +14,7 @@ const file = (path: string, mb: number) => {
 };
 const answer = { blocks: 1, bavail: 1, bfree: 1, bsize: 1 };
 
-// review: folders on other disks and folders inside each other were added up to the main disk's use
+// regression: folders on other disks and folders inside each other were added up to the main disk's use
 it('counts what lies on the main disk, once, where it really is', async () => {
 	file(at('apps/one/data'), 3);
 	file(at('apps/backups/pack'), 5);
@@ -48,7 +48,7 @@ it('counts what lies on the main disk, once, where it really is', async () => {
 	expect(mb.apps! + mb.docker!).toBe(5);
 });
 
-// review: `du` ends with 1 for a file that went away and for one it could not read alike
+// regression: `du` ends with 1 for a file that went away and for one it could not read alike
 it('says which part is not whole when something in it could not be read', async () => {
 	const paths = ['/srv/apps/backups', '/srv/apps', '/var/log'];
 	const said = (stderr: string, code = 1) => notWhole({ code, stderr }, paths);

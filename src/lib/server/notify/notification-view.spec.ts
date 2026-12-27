@@ -21,7 +21,7 @@ describe('channelView', () => {
 				db
 			);
 			expect(channelView(made, undefined).kinds).toEqual(['disk.high']);
-			// one such row kept the Notifications page from opening (audit 2026-12-23)
+			// one such row kept the Notifications page from opening
 			db.update(notificationChannel)
 				.set({ events })
 				.where(eq(notificationChannel.id, made.id))

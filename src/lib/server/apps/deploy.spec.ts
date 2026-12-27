@@ -24,7 +24,7 @@ describe('runDeploy', () => {
 	buildRetry.ms = 0;
 	const now = () => new Date('2026-12-14T15:00:00Z');
 
-	// audit 2026-12-23: the deploy started its process with the row it was queued with; a variable
+	// regression: the deploy started its process with the row it was queued with; a variable
 	// saved while it built was passed over, and its start brought the old value back
 	it('starts the process with what is saved when the start comes, not when the deploy began', async () => {
 		const db = testDb();
@@ -52,7 +52,7 @@ describe('runDeploy', () => {
 		expect(start.env.TOKEN).toBe('new');
 	});
 
-	// audit 2026-12-23: an app without a chosen version ran with the panel's Node file, which a
+	// regression: an app without a chosen version ran with the panel's Node file, which a
 	// panel update replaces
 	it("gives an app without a Node version the panel's one of that moment, and keeps it", async () => {
 		const db = testDb();
@@ -318,7 +318,7 @@ describe('runDeploy', () => {
 		expect(script).toContain('mode=fresh');
 		expect(script).toContain('ln -sfn "$s" "$r"');
 	});
-	// audit 2026-12-23: every release was treated as freshly fetched; going back to one that held the
+	// regression: every release was treated as freshly fetched; going back to one that held the
 	// app's own files removed them whenever shared/ had the path
 	it('tells the script whose copy counts: a fetched release, the running one, one gone back to', async () => {
 		const db = testDb();
@@ -410,7 +410,7 @@ describe('runDeploy', () => {
 		const token = Buffer.from('x-access-token:ghp_secret').toString('base64');
 		const holders = runs.filter((r) => JSON.stringify(r).includes(token));
 		expect(holders).toHaveLength(1);
-		// neither the app's account nor the panel's, which may talk to the root agent (review)
+		// neither the app's account nor the panel's, which may talk to the root agent
 		expect(holders[0].user).toBe('atc-git');
 		expect(JSON.stringify(holders[0].steps)).not.toContain(token);
 		expect(holders[0].env).toMatchObject({ GIT_CONFIG_GLOBAL: '/dev/null', HOME: '/nonexistent' });
@@ -537,7 +537,7 @@ describe('runDeploy', () => {
 		expect(start.env).toMatchObject({ A: '2', B: 'new', PORT: String(saved.port) });
 		expect(start.replace).toBe(true);
 		expect(calls.some((c) => c.op === 'pm2.save')).toBe(true);
-		// audit 2026-12-26: a variable that was deleted came back out of the file of the release
+		// regression: a variable that was deleted came back out of the file of the release
 		const wrote = calls.find((c) => JSON.stringify(c.params).includes(ENV_KEYS_VAR))!;
 		expect(calls.indexOf(wrote)).toBeLessThan(calls.findIndex((c) => c.op === 'pm2.start'));
 		expect(wrote.params).toMatchObject({

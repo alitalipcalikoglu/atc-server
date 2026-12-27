@@ -63,8 +63,8 @@ type Run = { since: number; told: boolean };
 const active = new Map<string, Run>();
 /**
  * A run going on for this long is told. Every later match of its task is skipped while it runs, and
- * a promise that never settled left the task undone with one line in the log for each (audit
- * 2026-12-26). Long enough for a first backup of a large server.
+ * a promise that never settled left the task undone with one line in the log for each.
+ * Long enough for a first backup of a large server.
  */
 export const STUCK_HOURS = 12;
 const tasks = new Map<string, Task>();
@@ -82,7 +82,7 @@ export function schedule(
 	/**
 	 * `rerun: false` for a task whose repeat after a cut-short run could do harm: it is reported
 	 * instead. `light` for a small task of every minute: its start and end are written a moment
-	 * later, together with the others of that minute (review: each wrote twice, thirty writes a
+	 * later, together with the others of that minute (before: each wrote twice, thirty writes a
 	 * minute on a server with nothing to do). A stop in between loses only a line about a run the
 	 * next minute repeats anyway.
 	 */
@@ -194,7 +194,7 @@ function record(t: Task, fn: () => void): void {
 /**
  * A small write of every minute that may wait a moment: it goes to the database in the one
  * transaction of the light tasks' records (the scheduler's own stamp, the panel's sample of
- * itself). Each was a transaction of its own, every minute (audit 2026-12-23). A stop of the
+ * itself). Each was a transaction of its own, every minute. A stop of the
  * scheduler writes what waits.
  */
 export function withLightRecords(fn: () => void): void {
@@ -208,7 +208,7 @@ function begin(t: Task, now: Date): void {
 	record(t, () => ledger.started(t.name, now));
 	// a task that throws before its first `await` (or is no async function at all) fails like any
 	// other: thrown out of here it ended the tick, and out of the timer the panel, at every minute
-	// for as long as the cause lasted (audit 2026-12-23)
+	// for as long as the cause lasted
 	let running: Promise<unknown>;
 	try {
 		running = Promise.resolve(t.run());

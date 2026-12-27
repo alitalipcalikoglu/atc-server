@@ -1,4 +1,4 @@
-// audit 2026-12-23: with the network down the installs of Node, restic and rclone and the list of
+// regression: with the network down the installs of Node, restic and rclone and the list of
 // tags said "internal error" and nothing else
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

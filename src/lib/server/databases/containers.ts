@@ -121,7 +121,7 @@ async function createOnFreePort(
 
 /**
  * A volume of that name from before this database was asked for holds somebody's data, made with a
- * password nobody here knows: a new server started on it answered no login (audit 2026-12-26). One
+ * password nobody here knows: a new server started on it answered no login. One
  * made since then is of an earlier try of this database.
  */
 async function refuseForeignVolume(a: AgentLike, row: DatabaseRow): Promise<void> {
@@ -183,7 +183,7 @@ export const containerNamed = (a: AgentLike, name: string) =>
 /**
  * The container of a database as it was before a restore that did not end: the one the restore set
  * aside (`aside`) gets its name back and is started. No image is pulled for that, so it comes back
- * with the registry out of reach, and with the release it ran (audit 2026-12-23: the old one was
+ * with the registry out of reach, and with the release it ran (before: the old one was
  * removed and made again from its tag). Safe to run again: a container that is back already is
  * started and asked; one that is gone (removed by hand, a journal of before 1.62.7) is made again
  * from the record.
@@ -333,8 +333,7 @@ export async function recreateContainer(
 	}
 	// A change of port, of names or of the password is no update. The tag may name a newer image by
 	// now (pulled for another stack, or by an update that failed at its dump): made from the tag, the
-	// database would start on that one without a dump, and MariaDB upgrades its files by itself
-	// (audit 2026-12-23).
+	// database would start on that one without a dump, and MariaDB upgrades its files by itself.
 	let image: string | undefined;
 	if (!opts.newImage && current.imageId) {
 		const tagged = await a
@@ -478,8 +477,8 @@ export function upgradeDatabase(
 /**
  * Removes the container, the volume and the record. What Docker says it does not have is gone; any
  * other answer keeps the record. With both failures passed over, a Docker that did not answer left
- * the container behind: it started again later, held its port, and was listed nowhere (audit
- * 2026-12-26). `forget` gives the record up all the same. `dumps`: its backups go too, last, so a
+ * the container behind: it started again later, held its port, and was listed nowhere.
+ * `forget` gives the record up all the same. `dumps`: its backups go too, last, so a
  * database that could not be removed keeps them.
  */
 export async function destroyDatabase(

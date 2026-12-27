@@ -31,7 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-// audit 2026-12-23: a volume with driver options is mounted only while a container runs; the backup
+// regression: a volume with driver options is mounted only while a container runs; the backup
 // of a stack that was down read its empty folder and counted as whole
 it('mounts a volume the way Docker does, and only one Docker mounts on demand', () => {
 	expect(mountArgs(nfs)).toEqual([

@@ -39,7 +39,7 @@ beforeAll(async () => {
 	server = await startServer({ socketPath: sock });
 });
 
-// audit 2026-12-23: events were written whatever the panel read, and a wait for room on a
+// regression: events were written whatever the panel read, and a wait for room on a
 // connection that had gone never ended
 describe('a panel that reads slower than the agent writes', () => {
 	it('ends who follows a log, and never leaves out an event of another operation', async () => {
@@ -47,7 +47,7 @@ describe('a panel that reads slower than the agent writes', () => {
 		expect(eventFate(0, true)).toBe('send');
 		expect(eventFate(EVENT_BACKLOG_MAX, true)).toBe('send');
 		expect(eventFate(EVENT_BACKLOG_MAX + 1, true)).toBe('end');
-		// regression (1.62.17, before its release): lines of a list were left out as if they were
+		// regression: lines of a list were left out as if they were
 		// a log, and the list of the snapshots of big repositories came back short
 		expect(eventFate(EVENT_BACKLOG_MAX * 100, false)).toBe('send');
 	});
@@ -74,7 +74,7 @@ describe('a panel that reads slower than the agent writes', () => {
 	});
 });
 
-// audit 2026-12-23: at the agent's stop nothing ended what followed a log, and the programs behind
+// regression: at the agent's stop nothing ended what followed a log, and the programs behind
 // them (`journalctl -f`, `tail -F`) stayed on the server after every restart
 describe('the stop of the agent', () => {
 	it('ends what follows a log, and names nothing else a follower', async () => {
@@ -205,7 +205,7 @@ describe('agent server', () => {
 });
 
 describe('frames at the limit', () => {
-	// audit 2026-12-23: a request near the limit that arrived together with the next one was taken
+	// regression: a request near the limit that arrived together with the next one was taken
 	// for one frame too long; the agent closed the connection, and with it all the panel had running
 	it('answers a request near the limit and the one right behind it', async () => {
 		const pad = (chars: number) =>

@@ -8,7 +8,7 @@ describe('event loop delay', () => {
 		expect(overResolution((RESOLUTION_MS - 1) * 1e6)).toBe(0);
 	});
 
-	// audit 2026-12-23: at 20 ms each process woke fifty times a second for this figure alone
+	// regression: at 20 ms each process woke fifty times a second for this figure alone
 	it('is measured ten times a second at most', () => {
 		expect(RESOLUTION_MS).toBeGreaterThanOrEqual(100);
 	});

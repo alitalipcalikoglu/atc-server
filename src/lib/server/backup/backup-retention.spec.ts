@@ -44,7 +44,7 @@ describe('the policy over a series', () => {
 		const kept = keptByPolicy(items, { ...none, keepWeekly: 2 });
 		expect(items.filter((i) => kept.has(i))).toEqual([items[0], items[2]]);
 	});
-	// review: a backup with warnings stood for its day, and the whole one of that day went
+	// regression: a backup with warnings stood for its day, and the whole one of that day went
 	it('keeps a whole backup of a period before a newer one with warnings', () => {
 		const items = [
 			{ ...at('2026-12-21T10:00'), rank: 2 },
@@ -57,7 +57,7 @@ describe('the policy over a series', () => {
 		const last = keptByPolicy(items, { ...none, keepLast: 1 });
 		expect([...last]).toEqual([items[1]]);
 	});
-	// review: a backup whose outcome was not known (read from another server's list) counted as
+	// regression: a backup whose outcome was not known (read from another server's list) counted as
 	// whole, and could push out an older one known to be whole
 	it('keeps a backup known to be whole before one whose outcome is not known', () => {
 		const items = [
@@ -72,7 +72,7 @@ describe('the policy over a series', () => {
 	});
 });
 
-// audit 2026-12-23: after a backup with warnings retention did not run at all; where every night
+// regression: after a backup with warnings retention did not run at all; where every night
 // has a warning nothing was let go and the repository grew until the disk was full
 describe('retention where no backup is whole any more', () => {
 	const policy = { ...none, keepDaily: 7 };
@@ -118,7 +118,7 @@ describe('whole backups', () => {
 		tags,
 		summary: null
 	});
-	// review: restic kept the newest snapshot of each tag group; a backup whose database failed left
+	// regression: restic kept the newest snapshot of each tag group; a backup whose database failed left
 	// the files of one backup and the database of another as the day's keepers
 	it('keeps or lets go of all the parts of a backup together', () => {
 		const a = [
@@ -136,10 +136,10 @@ describe('whole backups', () => {
 				: null;
 		};
 		const forget = retentionForget([...a, ...b], hostname(), setOf, { ...none, keepLast: 1 });
-		// review: a run cut between two calls leaves the file snapshot, so the rest is still a backup
+		// regression: a run cut between two calls leaves the file snapshot, so the rest is still a backup
 		expect(forget).toEqual([a[1].id, a[2].id, a[0].id]);
 	});
-	// audit 2026-12-23: a backup that was stopped, or cut by the end of the panel, stayed in the
+	// regression: a backup that was stopped, or cut by the end of the panel, stayed in the
 	// repository for ever, or took the place of a day in the window
 	it('lets a backup that did not end go as soon as a later one that ended is there', () => {
 		const cut = [
@@ -183,7 +183,7 @@ describe('whole backups', () => {
 		});
 		expect(forget).toEqual([loose[1].id]);
 	});
-	// review: the parts of a backup whose list is lost were guessed by their time and let go
+	// regression: the parts of a backup whose list is lost were guessed by their time and let go
 	it('never lets go of the snapshots it is told to keep', () => {
 		const lost = [
 			snap('e1', '2026-12-19T03:00', ['files']),
@@ -199,7 +199,7 @@ describe('whole backups', () => {
 		);
 		expect(forget).toEqual([]);
 	});
-	// review: the file snapshots of two stacks' own backups had the same marks: one series, and the
+	// regression: the file snapshots of two stacks' own backups had the same marks: one series, and the
 	// newer backup of one stack let go of the last of the other
 	it('keeps the backups of each stack in a series of their own', () => {
 		expect(seriesOf(['files', 'listed', 'partial', 'only:shop'])).not.toBe(

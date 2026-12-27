@@ -237,7 +237,7 @@ describe('restic init lock', () => {
 	});
 });
 
-// review: the list of a backup's parts was one argument of at most 2000 characters
+// regression: the list of a backup's parts was one argument of at most 2000 characters
 describe('backupArgs', () => {
 	it('reads a text to save from a file, never from an argument', () => {
 		const repo = { kind: 'local' as const, path: '/r', password: '' };
@@ -262,7 +262,7 @@ describe('backupArgs', () => {
 	});
 });
 
-// audit 2026-12-23: Go does not know the memory limit of the worker it runs in
+// regression: Go does not know the memory limit of the worker it runs in
 describe('the memory restic may use', () => {
 	it('is told to Go, a little below the limit of the worker', () => {
 		const MB = 1024 * 1024;
@@ -272,7 +272,7 @@ describe('the memory restic may use', () => {
 	});
 });
 
-// audit 2026-12-23: reading a dump out of a backup went past the run of every other restic
+// regression: reading a dump out of a backup went past the run of every other restic
 describe('every run of restic', () => {
 	it('waits for the lock of another run, a page excepted', () => {
 		expect(resticCommand(['backup', '/x'], {}).args.slice(0, 3)).toEqual([
@@ -305,7 +305,7 @@ describe('every run of restic', () => {
 	});
 });
 
-// audit 2026-12-23: the limit was all or nothing by the room at the start; with room above the
+// regression: the limit was all or nothing by the room at the start; with room above the
 // reserve but less than there was to write again, the prune filled the disk
 describe('what a prune may write again', () => {
 	const GB = 1024 ** 3;
@@ -333,7 +333,7 @@ describe('what a prune may write again', () => {
 	});
 });
 
-// audit 2026-12-23: a check that was killed left the metadata of the repository on the system disk
+// regression: a check that was killed left the metadata of the repository on the system disk
 describe('what a killed check left behind', () => {
 	let dir: string;
 	beforeEach(async () => {
@@ -356,7 +356,7 @@ describe('what a killed check left behind', () => {
 	});
 });
 
-// audit 2026-12-23: the cache kept a second copy of the metadata of a repository on the same disk
+// regression: the cache kept a second copy of the metadata of a repository on the same disk
 describe('the cache of restic', () => {
 	it('is not kept for a repository on the disks of the server itself', () => {
 		expect(cacheArgs({ kind: 'local', path: '/var/backups/atc-restic', password: 'x' })).toEqual([
@@ -370,7 +370,7 @@ describe('the cache of restic', () => {
 	});
 });
 
-// audit 2026-12-23: restic removes old caches when it uses its cache, which a server whose
+// regression: restic removes old caches when it uses its cache, which a server whose
 // repositories are all its own never does
 describe('the cache of a repository nothing used for a week', () => {
 	let dir: string;
@@ -399,7 +399,7 @@ describe('the cache of a repository nothing used for a week', () => {
 	});
 });
 
-// audit 2026-12-23: a check could say "repair the index" and the panel had nothing to do it with
+// regression: a check could say "repair the index" and the panel had nothing to do it with
 describe('repairing a repository', () => {
 	it('builds the index anew, or writes the damaged snapshots again without what is lost', () => {
 		expect(repairArgs('index')).toEqual(['repair', 'index']);
@@ -407,7 +407,7 @@ describe('repairing a repository', () => {
 	});
 });
 
-// audit 2026-12-23: restic ends a forget with 3 when it removed some snapshots and not others;
+// regression: restic ends a forget with 3 when it removed some snapshots and not others;
 // all of them counted as gone
 describe('a forget that left snapshots behind', () => {
 	const run = { code: 3, stderr: 'unable to remove 7c1e pack file\n', exitError: null };
@@ -429,7 +429,7 @@ describe('a forget that left snapshots behind', () => {
 	});
 });
 
-// audit 2026-12-23: a check that could not run at all ended with 1 like one that found damage, and
+// regression: a check that could not run at all ended with 1 like one that found damage, and
 // was recorded as "1 error in the repository"
 describe('the outcome of a check', () => {
 	const ended = (code: number, stderr = '') => ({ code, stdout: '', stderr, exitError: null });

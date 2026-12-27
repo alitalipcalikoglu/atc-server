@@ -60,7 +60,7 @@ describe('RateLimiter sliding window without lock', () => {
 	});
 });
 
-// review: attempts whose check waits in line were let in without an end and all checked
+// regression: attempts whose check waits in line were let in without an end and all checked
 describe('RateLimiter places', () => {
 	it('lets in as many as may still fail and gives the places back', () => {
 		const l = new RateLimiter(3, MIN, MIN);

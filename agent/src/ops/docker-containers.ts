@@ -45,7 +45,7 @@ async function withImage(raw: RawContainer): Promise<DockerContainer> {
 
 /**
  * What each container was made from, by its id: that never changes while the container lives. It
- * was asked again for every container at every list (audit 2026-12-23).
+ * was asked again for every container at every list.
  */
 const madeBy = new Map<string, string>();
 async function madeFrom(raw: RawContainer): Promise<string> {
@@ -260,7 +260,7 @@ defineOp('docker.container.rename', async ({ id, name }) => {
 /**
  * A step that takes back a container half made. Under a signal of its own: after a cancel (the
  * panel's patience ended, its connection went) no request was sent any more, so the container
- * stayed and kept its name (audit 2026-12-23).
+ * stayed and kept its name.
  */
 const undo = (step: () => Promise<unknown>): Promise<void> =>
 	cleanup(step, UNDO_MS).then(

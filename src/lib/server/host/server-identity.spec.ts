@@ -11,8 +11,8 @@ vi.mock('#lib/server/settings.js', () => ({
 	setSetting: (_key: string, value: typeof state.saved) => (state.saved = value),
 	deleteSetting: vi.fn()
 }));
-vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
-	...(await importActual<typeof import('#lib/server/notify/safe-fetch.js')>()),
+vi.mock('#lib/server/platform/safe-fetch.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/platform/safe-fetch.js')>()),
 	safeFetch: (url: string) => {
 		state.asked++;
 		const ip = url.includes('[') ? state.v6 : state.v4;
@@ -20,7 +20,8 @@ vi.mock('#lib/server/notify/safe-fetch.js', async (importActual) => ({
 		return Promise.resolve({ status: 200, text: `ip=${ip}\n` });
 	}
 }));
-const { interfaceIp, parseTrace, serverAddresses } = await import('./server-identity.js');
+const { interfaceIp, parseTrace, serverAddresses } =
+	await import('#lib/server/host/server-identity.js');
 
 const card = (ipv4: string[], ipv6: string[] = []) => ({
 	name: 'eth0',

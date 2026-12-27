@@ -1,4 +1,4 @@
-// The rules in force as ufw's chains show them (review 2026-12-25).
+// The rules in force as ufw's chains show them.
 import { beforeEach, expect, it, vi } from 'vitest';
 
 type Answer = string | Error;
@@ -76,7 +76,7 @@ it('gives what is met before its rules, or its own rules alone when asked', asyn
 	expect(await ufw.inputRules(true)).toEqual({ active: true, v4: own('ufw'), v6: own('ufw6') });
 });
 
-// audit 2026-12-26: whoever reads the rules knew ufw's name of the chain for IPv4 and not the one
+// regression: whoever reads the rules knew ufw's name of the chain for IPv4 and not the one
 // for IPv6: a limited port was open over IPv6 and called closed
 it('writes the chain of a limited port as what it does, for both protocols', async () => {
 	const limited = (ufw: string) =>

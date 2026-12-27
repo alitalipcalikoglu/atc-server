@@ -4,7 +4,7 @@ const answers = vi.hoisted(() => ({
 	calls: [] as { url: string; method?: string; headers: Record<string, string>; body?: string }[],
 	next: [] as { status: number; body: unknown; link?: string }[]
 }));
-vi.mock('#lib/server/notify/safe-fetch.js', () => ({
+vi.mock('#lib/server/platform/safe-fetch.js', () => ({
 	safeFetch: (
 		url: string,
 		init: { method?: string; headers: Record<string, string>; body?: string }

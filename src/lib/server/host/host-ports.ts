@@ -45,7 +45,7 @@ export async function busyPorts(taken: readonly number[]): Promise<number[]> {
 
 /**
  * Ports set aside for the stand-ins of deploys, by app: from the moment one is chosen, not from the
- * moment something listens there. Two deploys at once were given the same (review 2026-12-26). In
+ * moment something listens there. Two deploys at once were given the same. In
  * the settings too, as the process outlives a panel that ends in the middle of a deploy: its port
  * stays closed like the app's own until that process is gone.
  */

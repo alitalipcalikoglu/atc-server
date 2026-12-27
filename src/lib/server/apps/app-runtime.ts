@@ -3,7 +3,7 @@
 import { appOfProcess, ownsProcess, pm2Name } from '#lib/server/apps/app-names.js';
 import { changeProcess, inAppTurn, PM2_OPS } from '#lib/server/apps/app-turn.js';
 import { stripVTControlCharacters } from 'node:util';
-import { errMessage } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import type { ProcessSummary } from '#lib/apps.js';
 import { agent } from '#lib/server/agent/client.js';
 import { agentHooks } from '#lib/server/agent/hooks.js';
@@ -137,7 +137,7 @@ export async function appRuntimeEnv(row: AppRow): Promise<RuntimeEnv[]> {
 	return out;
 }
 
-/** In the turn of the app: not between the steps of a deploy or a restart (review 2026-12-26). */
+/** In the turn of the app: not between the steps of a deploy or a restart. */
 export const appAction = (row: Pick<AppRow, 'id'>, action: AppAction): Promise<void> =>
 	inAppTurn(row.id, () => actNow(row, action));
 
@@ -233,7 +233,7 @@ export const usesRuntime = (interpreter: string | null | undefined, version: str
 /**
  * The pm2 processes that run on `version` now, whatever their apps' records say: an app whose
  * version was changed and that was not started again still runs the old one, and removing it took
- * the app down at its next crash (audit 2026-12-23). Throws when pm2 cannot be asked.
+ * the app down at its next crash. Throws when pm2 cannot be asked.
  */
 export async function runningOn(version: string): Promise<string[]> {
 	return (await allProcesses())

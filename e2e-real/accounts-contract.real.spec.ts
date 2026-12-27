@@ -1,6 +1,6 @@
 // The server accounts and SSH keys of the browser tests (security-fake.ts), held to a real system: the
 // same steps go to both, and what is refused, with which code, and what is there afterwards have to
-// be the same (review 2026-12-26: only the shape of the answers was checked). Root only; the
+// be the same (before: only the shape of the answers was checked). Root only; the
 // accounts carry the test's own name and are removed again, nobody else's is touched.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

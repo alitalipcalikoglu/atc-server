@@ -1,6 +1,6 @@
 // The answers of `atc setup` and the files made of them, apart from the questions and the disk, so
 // that what a second run keeps can be tested: the setup writes panel.env anew on every run, and
-// nothing tried that path (audit 2026-12-23).
+// nothing tried that path.
 import { sessionSecure } from './env.mjs';
 
 /** A host name out of what was typed: a name, a name with a port, or a whole address. */

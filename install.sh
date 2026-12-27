@@ -9,7 +9,7 @@
 set -euo pipefail
 
 # The whole installer is one function that the last line calls: `curl … | bash` runs what it has
-# read so far, and a transfer cut in the middle ran the first half of this file (audit 2026-12-23).
+# read so far, and a transfer cut in the middle ran the first half of this file.
 # Nothing runs before the file is whole. (The body is not indented, so that a change stays readable.)
 main() {
 NODE_VERSION="${ATC_NODE_VERSION:-v26.15.1}"
@@ -171,7 +171,7 @@ install -d -m 0750 -o root -g root /var/backups/atc-server
 NODE_DIR="$APP_DIR/runtime/node-$NODE_VERSION-linux-$NODE_ARCH"
 # A Node folder is whole when node says the version and npm runs: `bin/node` alone was taken for
 # it, and an archive whose unpacking the disk or the power cut left a folder every later run
-# believed and no build could use (audit 2026-12-23).
+# believed and no build could use.
 node_whole() { # node_whole <dir>
 	[ "$("$1/bin/node" -v 2>/dev/null)" = "$NODE_VERSION" ] && PATH="$1/bin:$PATH" "$1/bin/npm" --version >/dev/null 2>&1
 }
@@ -213,7 +213,7 @@ chown -hR root:root "$APP_DIR/runtime"
 # The Node the release in use runs on, before this run changes anything. The shared link
 # (runtime/node, which the units start from) moves with `current`, not here: it used to move before
 # the build, and a build that failed or a way back left the old release on a Node it was never
-# tried with (audit 2026-12-23).
+# tried with.
 NODE_BEFORE="$(readlink -f "$APP_DIR/runtime/node" 2>/dev/null || true)"
 # (the functions of install/update.sh are loaded over these further down: both take the same arguments)
 point_node() { # point_node <node dir> <app dir>: in one rename, as point_current
@@ -297,7 +297,7 @@ ATC_UPDATE_LIB=1 . "$stage/install/update.sh"
 DB="$(db_path "$CONF_DIR")"
 # The room a build takes, asked here when no update asks it (the updater watches the disks around
 # this whole script and says so): run by hand, or by `npm run update`, the build and the copy of
-# the database could fill the disk (audit 2026-12-23).
+# the database could fill the disk.
 DISKS="$APP_DIR
 /var/backups/atc-server
 $(dirname "$DB")
@@ -441,7 +441,7 @@ answers() { # answers <port> <version> [deep]
 preflight() { # preflight <release dir>
 	local dir port pid ok=1 envs node="$NODE_DIR/bin/node"
 	# under the installation's own folder, which only root writes: in the data folder the panel's
-	# account could put a link under the name before root wrote the copy there (review). The log
+	# account could put a link under the name before root wrote the copy there. The log
 	# stays beside it, root's, for the same reason.
 	dir="$(mktemp -d "$APP_DIR/.preflight.XXXXXX")"
 	SCRATCH+=("$dir" "$dir.log")

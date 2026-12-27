@@ -1,7 +1,7 @@
 // What takes the server's main disk: the parts the panel knows a page for, measured when somebody
 // asks (a walk over them takes seconds to minutes), kept for ten minutes.
 import { agent } from '#lib/server/agent/client.js';
-import { RESTORE_DIR } from '#lib/server/backup/backups.js';
+import { RESTORE_DIR } from '#lib/server/backup/backup-selection.js';
 import { listRepos } from '#lib/server/backup/backup-repos.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import { config } from '#lib/server/config.js';

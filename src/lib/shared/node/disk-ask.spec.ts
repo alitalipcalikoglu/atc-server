@@ -18,7 +18,7 @@ it('tells the disk of a path from the mount table', () => {
 	expect(isNetwork({ type: 'fuseblk' })).toBe(false);
 });
 
-// review: `statfs` cannot be taken back, and the look every 200 ms asked a dead disk again and again
+// regression: `statfs` cannot be taken back, and the look every 200 ms asked a dead disk again and again
 it('asks a network disk by a process only, once at a time, and leaves a dead one alone', async () => {
 	let at = 0;
 	const local = vi.fn(() => Promise.resolve(answer));
@@ -58,7 +58,7 @@ it('waits longer each time for a network disk that refuses, and asks again after
 	expect(await asked(95_000)).toBe(4);
 });
 
-// review: only questions that were late already counted, so several dead disks asked at once took all
+// regression: only questions that were late already counted, so several dead disks asked at once took all
 // of Node's threads
 it('gives several dead local disks two threads together, and asks the others by a process', async () => {
 	const table =
@@ -92,7 +92,7 @@ it('shares two threads among many questions that are answered', async () => {
 	expect(remote).not.toHaveBeenCalled();
 });
 
-// review: room was given on an answer up to two seconds old
+// regression: room was given on an answer up to two seconds old
 it('asks again for a fresh answer, also when an earlier question is still open', async () => {
 	let n = 0;
 	const remote = () =>
@@ -114,7 +114,7 @@ it('says when a path is not there', async () => {
 	});
 });
 
-// audit 2026-12-23: every look of a running operation read and parsed the mount table again, five
+// regression: every look of a running operation read and parsed the mount table again, five
 // times a second for each of its paths
 it('reads the mount table once for the questions of a second, and again for a fresh one', async () => {
 	let at = 0;
@@ -152,7 +152,7 @@ it('does not answer the next second from a mount table that could not be read', 
 	expect(table).toHaveBeenCalledTimes(2);
 });
 
-// review 2026-12-25: asked by a process, a link to another disk was measured there and held under the
+// regression: asked by a process, a link to another disk was measured there and held under the
 // name of the disk the link lies on
 it('names the disk a link leads to when a process asks', async () => {
 	const local = never;

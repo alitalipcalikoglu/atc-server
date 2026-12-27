@@ -181,7 +181,7 @@ npx playwright test  # bütün uçtan uca testler
 
 Kodun düzeni, yeni bir işlem ya da sayfa ekleme, lint kuralları, sıralar ve sürüm çıkarma: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Başka bir işletim sistemine uyarlama: [docs/YENI-ISLETIM-SISTEMI.md](docs/YENI-ISLETIM-SISTEMI.md).
 
-Değişiklikler için [CHANGELOG.md](CHANGELOG.md), plan ve kararlar için [plan.md](plan.md) ve [project_state.md](project_state.md) dosyalarına bakın.
+Değişiklikler için [CHANGELOG.md](CHANGELOG.md), plan için [plan.md](plan.md), durum için [project_state.md](project_state.md), kararlar için [docs/decisions](docs/decisions) sayfalarına bakın.
 
 ## Lisans
 

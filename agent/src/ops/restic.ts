@@ -260,7 +260,7 @@ defineOp('restic.backup', async (p, ctx) => {
 });
 
 /**
- * Every snapshot of the filter, for retention. Review: `snapshots --latest n` is the last n of each
+ * Every snapshot of the filter, for retention. Before: `snapshots --latest n` is the last n of each
  * host and path, not n in all; a whole list in one answer would pass the frame limit; and a page
  * of 500 long rows could as well. Read as restic writes it, sent in pages bounded by bytes.
  */
@@ -338,7 +338,7 @@ defineOp('restic.forget', async ({ repo, policy, tags, prune, dryRun }, ctx) => 
 		},
 		onStderr: (line) => ctx.emit('log', { line })
 	});
-	// 3 is "some snapshots were not removed": not a forget that worked (audit 2026-12-23)
+	// 3 is "some snapshots were not removed": not a forget that worked
 	if (r.code !== 0) throw failFrom(r, 'restic forget');
 	// forget prints the groups as one JSON array (first non-NDJSON document)
 	const first = r.stdout.split('\n').find((l) => l.startsWith('['));
@@ -368,8 +368,8 @@ async function tightPrune(repo: ResticRepo): Promise<string[]> {
 /**
  * How much a prune may write again, by the room of the disks it writes to: what is free above the
  * reserve of the tightest one, nothing below it. It used to be all or nothing by the room at the
- * start: with room above the reserve but less than there was to repack, the prune filled the disk
- * (audit 2026-12-23). No limit when nobody can tell the room.
+ * start: with room above the reserve but less than there was to repack, the prune filled the disk.
+ * No limit when nobody can tell the room.
  */
 export function repackLimit(rooms: readonly Pick<Room, 'free' | 'total'>[]): string[] {
 	if (rooms.length === 0) return [];
@@ -401,8 +401,8 @@ defineOp('restic.forget-snapshots', async ({ repo, snapshots, prune }, ctx) => {
 
 /**
  * `restic forget` ended with 3: it removed some snapshots and not others. That used to count as
- * all of them gone; the panel dropped their records while the data stayed in the repository
- * (audit 2026-12-23). The error names those still there; the panel reads the repository again
+ * all of them gone; the panel dropped their records while the data stayed in the repository.
+ * The error names those still there; the panel reads the repository again
  * and keeps the record of each of them.
  */
 export function notForgotten(
@@ -473,7 +473,7 @@ defineOp('restic.check', async ({ repo, readDataSubset }, ctx) => {
 /**
  * What a check found, when it said so. One that ended with 1 without its summary did not look at
  * the repository at all (no room for its cache, a lock, a network that went): that used to be
- * reported as "1 error in the repository", with the true reason nowhere (audit 2026-12-23).
+ * reported as "1 error in the repository", with the true reason nowhere.
  */
 export function checkOutcome(
 	r: RunResult,

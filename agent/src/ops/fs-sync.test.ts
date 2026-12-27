@@ -8,7 +8,7 @@ import './fs.ts';
 const dir = mkdtempSync(join(tmpdir(), 'fs-sync-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// review: every error of a path counted as "not there", so with a disk that failed nothing was
+// regression: every error of a path counted as "not there", so with a disk that failed nothing was
 // written out, and the restore was called finished
 it('skips a path that is not there and fails on any other answer', async () => {
 	writeFileSync(join(dir, 'file'), 'x');

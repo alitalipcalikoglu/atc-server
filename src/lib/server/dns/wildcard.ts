@@ -161,7 +161,7 @@ export function isDue(row: DnsCertRow | undefined, now: Date): boolean {
  * Starts a job for every wanted name that is due (none without a DNS provider). A certificate
  * whose name no site serves any more is kept until it ends: switching a site off and on again, or
  * a change Caddy refused and the panel took back, used to cost the certificate and its key, and
- * the page says it is kept (audit 2026-12-23). It goes when it has run out, when it never was
+ * the page says it is kept. It goes when it has run out, when it never was
  * issued, or when the administrator removes it. Called after a site change and once a day.
  */
 export function ensureWildcards(apply: Apply, db: Db = getDb(), now = new Date()): string[] {

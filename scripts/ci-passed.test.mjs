@@ -36,7 +36,7 @@ test('signs only a commit whose CI run passed', () => {
 	assert.equal(passes(''), false);
 });
 
-// review 2026-12-25: 1.62.29 was signed with two failed tests in WebKit, the engine of the iPhone
+// regression: 1.62.29 was signed with two failed tests in WebKit, the engine of the iPhone
 test('a release waits for the WebKit run as well, which every push to main starts', () => {
 	const root = join(dirname(script), '..');
 	const read = (f) => readFileSync(join(root, f), 'utf8');
@@ -54,7 +54,7 @@ test('a release waits for the WebKit run as well, which every push to main start
 	);
 });
 
-// review 2026-12-25: the real tests on arm64 could fail and the notes still said that all passed
+// regression: the real tests on arm64 could fail and the notes still said that all passed
 test('the notes of a release name each of its long tests', () => {
 	const root = join(dirname(script), '..');
 	const flow = readFileSync(join(root, '.github/workflows/os-matrix.yml'), 'utf8');

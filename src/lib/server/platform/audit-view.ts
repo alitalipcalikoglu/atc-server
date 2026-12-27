@@ -133,7 +133,7 @@ export const AUDIT_EXPORT_PAGE = 2000;
 
 /**
  * The export in pieces: the header, then `pageSize` rows at a time, each page read from where the
- * last one ended. Review: a hundred thousand rows were read and joined into one string in one go,
+ * last one ended. Before: a hundred thousand rows were read and joined into one string in one go,
  * which held the panel still for as long as it took.
  */
 export function* auditCsvPages(

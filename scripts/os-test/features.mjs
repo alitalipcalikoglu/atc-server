@@ -1,23 +1,22 @@
 // Runs inside a throw-away system (run.sh) after exercise.mjs: uses the features of the panel for
 // real, through the panel. `features.mjs before` sets everything up, `features.mjs after` looks at it
 // again after a restart of the whole system.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { call, guardPorts } from './agent.mjs';
 import { fromHere, fromOutside } from './outside.mjs';
+import { must, sh, until, zip } from './kit.mjs';
 import {
 	action,
 	hasCookie,
 	job,
-	must,
 	origin,
 	page,
 	read,
 	run,
-	sh,
 	shows,
-	until,
+	site,
 	upload,
 	visit
 } from './panel.mjs';
@@ -96,20 +95,8 @@ const STATIC = {
 	text: 'Mozilla is cool'
 };
 
-function zip(name, files) {
-	const dir = `/root/os-test/${name}`;
-	rmSync(dir, { recursive: true, force: true });
-	mkdirSync(dir, { recursive: true });
-	for (const [file, text] of Object.entries(files)) {
-		mkdirSync(dirname(`${dir}/${file}`), { recursive: true });
-		writeFileSync(`${dir}/${file}`, text);
-	}
-	rmSync(`${dir}.zip`, { force: true });
-	sh(`cd ${dir} && zip -qr ../${name}.zip .`);
-	return `${dir}.zip`;
-}
 const appZip = (version) =>
-	zip(`app-${version}`, {
+	zip(`/root/os-test/app-${version}`, {
 		'package.json': JSON.stringify({
 			name: 'os-test',
 			version: '1.0.0',
@@ -124,8 +111,6 @@ require('http').createServer((q, r) => r.end(['${version}', process.env.GREETING
 	});
 const releases = async (path) =>
 	(await page(`${path}?tab=releases`)).releases.filter((d) => d.status === 'ok');
-const site = (name, fields) =>
-	action('/sites?/create', { name, domains: `${name}.test`, tls: 'none', ...fields });
 
 const ENGINES = {
 	postgres: {
@@ -186,7 +171,7 @@ const before = {
 		for (const v of ['first', 'second'])
 			await upload(
 				`/api/sites/${id}/archive?name=s.zip`,
-				zip(`site-${v}`, {
+				zip(`/root/os-test/site-${v}`, {
 					'index.html': `<h1>${v}</h1>`,
 					// what comes along with a project folder
 					'.env.local': 'KEY=secret',
@@ -198,7 +183,7 @@ const before = {
 				})
 			);
 		await shows('zip-site.test', 'second');
-		// audit 2026-12-23: only `.git` and `.env` were hidden; asked of the real Caddy
+		// before: only `.git` and `.env` were hidden; asked of the real Caddy
 		for (const path of [
 			'/.env.local',
 			'/.npmrc',
@@ -225,14 +210,14 @@ const before = {
 		await action('/sites?/toggle', { id, enabled: '1' });
 		await shows('zip-site.test', 'first');
 	},
-	// audit 2026-12-23: Caddy checked the password of a site itself: a hash of up to 46 MiB for every
+	// before: Caddy checked the password of a site itself: a hash of up to 46 MiB for every
 	// guess, as many at once as came, and nothing ever locked. A few hundred guesses took the memory
 	// of the server, and with Caddy went every site. The panel checks it now; asked of the real ones.
 	'a site with a password': async () => {
 		const { id } = await site('locked-site', { kind: 'static' });
 		await upload(
 			`/api/sites/${id}/archive?name=s.zip`,
-			zip('locked', { 'index.html': 'behind the password' })
+			zip('/root/os-test/locked', { 'index.html': 'behind the password' })
 		);
 		await shows('locked-site.test', 'behind the password');
 		await action(`/sites/${id}?/rulesAuth`, { user: 'guest', password: SITE_PASSWORD });
@@ -296,7 +281,7 @@ const before = {
 					must(r.status === 200, `the neighbour answers HTTP ${r.status} during the flood`);
 					slowest = Math.max(slowest, Date.now() - t);
 					peak = Math.max(peak, caddyMb());
-					await new Promise((done) => setTimeout(done, 50));
+					await sleep(50);
 				}
 			})();
 			const flood = await Promise.all(
@@ -357,7 +342,7 @@ const before = {
 		const { id } = await action('/apps?/create', { name: 'zip-app', sourceKind: 'archive' });
 		await action(`/apps/${id}?/env`, { env: 'GREETING=merhaba' });
 		for (const v of ['v1', 'v2']) await upload(`/api/apps/${id}/archive?name=a.zip`, appZip(v));
-		// audit 2026-12-23: the archive waited in a folder of the app's own, where the app's account
+		// before: the archive waited in a folder of the app's own, where the app's account
 		// could change it for a link before root opened it
 		const waits = '/var/cache/atc-server/deploy-uploads';
 		must(
@@ -461,7 +446,7 @@ const before = {
 			await job((await action('/docker?/stackVerb', { name: 'os-stack', verb })).jobId);
 		await until(() => stackPage() === 'kept', 'the volume lost its data');
 	},
-	// audit 2026-12-23: a published port that names no address was open on every address of the
+	// before: a published port that names no address was open on every address of the
 	// server, past the firewall, while the installation said such ports stay inside
 	'ports of a stack': async () => {
 		const compose = `services:
@@ -549,7 +534,7 @@ const before = {
 		const zipSite = items.find((i) => i.kind === 'site' && i.name === 'zip-site').id;
 		await upload(
 			`/api/sites/${zipSite}/archive?name=s.zip`,
-			zip('site-later', { 'index.html': 'later' })
+			zip('/root/os-test/site-later', { 'index.html': 'later' })
 		);
 		await shows('zip-site.test', 'later');
 		await place('site', zipSite);
@@ -583,7 +568,7 @@ const before = {
 		);
 		must(left === '', `left behind: ${left}`);
 	},
-	// audit 2026-12-23: Node's archives name an ordinary account (1001) as the owner of their files
+	// before: Node's archives name an ordinary account (1001) as the owner of their files
 	// and tar run by root kept it: that account owned the program the root agent runs
 	"programs are root's": async () => {
 		must(
@@ -655,7 +640,7 @@ const after = {
 		await shows('zip-app.test', 'v1 merhaba true true');
 		for (const project of PROJECTS) await shows(`${project.id}.test`, project.text);
 	},
-	// audit 2026-12-23: a panel without a domain had plain http and nothing else, where its session
+	// before: a panel without a domain had plain http and nothing else, where its session
 	// cookie reaches every port of the address. Caddy's own authority signs for the address
 	'HTTPS without a domain': async () => {
 		const address = new URL(origin()).hostname;
@@ -713,7 +698,7 @@ const after = {
 			!(certs ?? []).some((c) => c.domain === address),
 			'the own certificate is among the domains'
 		);
-		// review: every update writes the configuration again; it wrote `http://` for the address
+		// every update writes the configuration again; it wrote `http://` for the address
 		// while the cookies stayed marked for HTTPS, and nobody could sign in after an update
 		setup('--install --yes');
 		must(origin() === `https://${address}`, `an update wrote ${origin()}`);
@@ -759,7 +744,7 @@ const after = {
 			`left behind: ${left}`
 		);
 	},
-	// audit 2026-12-23: of the commands that bring an administrator back in, only `new-key` ran on a
+	// before: of the commands that bring an administrator back in, only `new-key` ran on a
 	// real system. The others are run as root runs them; each leaves a panel that answers.
 	'the ways back in': async () => {
 		const recover = `${node} /opt/atc-server/current/scripts/recover.mjs`;
@@ -831,7 +816,7 @@ const after = {
 	// the last one: the panel is gone after it
 	'taking the panel off': async () => {
 		const uninstall = 'bash /opt/atc-server/current/install/uninstall.sh --yes';
-		// audit 2026-12-23: a port of a container open to VPN devices only stayed closed only while
+		// before: a port of a container open to VPN devices only stayed closed only while
 		// the agent was there to set its rules again after every start of the server
 		const port = 18083;
 		const closed = () => fromHere(port) === '200' && fromOutside(port) === '000';
@@ -869,7 +854,7 @@ const after = {
 		await until(closed, 'open after Docker started again', 120_000);
 		sh('docker rm -f os-guarded');
 		await shows('zip-site.test', 'first');
-		// audit 2026-12-23: the panel checked the password of a site; with the panel gone Caddy does
+		// before: the panel checked the password of a site; with the panel gone Caddy does
 		must(/Caddy kendisi denetler: locked-site/.test(said), `not said: ${said}`);
 		await shows('locked-site.test', 'behind the password', '/', 60_000, {
 			authorization: basic(SITE_PASSWORD)

@@ -1,4 +1,4 @@
-// audit 2026-12-23: no test loaded this module. What each action asks of the agent, what it refuses
+// regression: no test loaded this module. What each action asks of the agent, what it refuses
 // before that, what a second action on the same files hears and what the audit log keeps are tried
 // here, against an agent that only notes what it was asked.
 import { beforeEach, describe, expect, it, vi } from 'vitest';

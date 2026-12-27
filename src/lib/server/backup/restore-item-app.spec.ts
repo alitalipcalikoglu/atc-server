@@ -21,7 +21,7 @@ import {
 import { existsSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, getApp } from '#lib/server/apps/apps.js';
-import type { AgentLike } from './backups.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { dropPendingRestore, endInterruptedRestore, pendingRestore } from './restore-journal.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { app, deploy, site, task, deployHook } from '#lib/server/db/schema.js';
@@ -85,7 +85,7 @@ describe('an app', () => {
 		expect(db.select().from(deploy).all()).toMatchObject([{ commit: 'abc123' }]);
 	});
 
-	// quality review 2026-12-26: the table of what a backup covers said so, and nothing did it
+	// regression: the table of what a backup covers said so, and nothing did it
 	it('comes back with its automatic deploy, and without it when the restore is taken back', async () => {
 		const hook = {
 			id: 'hook-1',
@@ -105,7 +105,7 @@ describe('an app', () => {
 		expect(row).toMatchObject({ id: 'hook-1', targetId: 'shop', githubHookId: null });
 		expect(decryptSecret(row.secretEnc, KEY)).toBe('push-secret');
 
-		// security review 2026-12-26: turned off on an app that is there, it stays off
+		// regression: turned off on an app that is there, it stays off
 		db.delete(deployHook).run();
 		await place('app', 'shop', { runners: ok });
 		expect(db.select().from(deployHook).all()).toEqual([]);
@@ -135,7 +135,7 @@ describe('an app', () => {
 		// its site never lost the link
 		expect(getSite('home', db)?.appId).toBe('shop');
 	});
-	// audit 2026-12-23: an app that was broken before the restore could not be started again on its
+	// regression: an app that was broken before the restore could not be started again on its
 	// old release either; that step failed for ever, and the journal it kept refused every restore
 	it('is put back as it was when it never started, and holds no other restore up', async () => {
 		createApp(input('shop'), db);
@@ -227,7 +227,7 @@ describe('an app', () => {
 		expect(await endInterruptedRestore({ db })).toBeNull();
 	});
 
-	// review: starting the app again on its old release was only in the restore's memory: after a
+	// regression: starting the app again on its old release was only in the restore's memory: after a
 	// cut its files came back but nothing ran; its release records were deleted, not set aside
 	it('runs the old release again at the next start after a cut, with its release records', async () => {
 		createApp(input('shop'), db);

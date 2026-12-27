@@ -51,7 +51,7 @@ vi.mock('./remote-disks.ts', () => ({
 
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { callOp } from './op-call.ts';
-import { ownRuntimes, readEngines, runtimePath } from './runtime.ts';
+import { ownRuntimes, runtimePath } from './runtime.ts';
 
 const V = 'v24.1.0';
 const FILE = `node-${V}-linux-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.xz`;
@@ -135,7 +135,7 @@ describe('node versions', () => {
 		expect(existsSync(r.path)).toBe(false);
 	});
 
-	// audit 2026-12-23: the list of sums came from where the archive comes from; whoever answered
+	// regression: the list of sums came from where the archive comes from; whoever answered
 	// there could name the sum of an archive of their own
 	it("a list of sums Node's release team did not sign is not used: no archive is asked for", async () => {
 		const detail = { reason: 'signature', why: 'unknown_key', version: V, key: 'ABCD' };
@@ -157,7 +157,7 @@ describe('node versions', () => {
 		expect(downloads).toBe(1);
 	});
 
-	// audit 2026-12-23: Node's archives name an ordinary account as the owner of their files, and tar
+	// regression: Node's archives name an ordinary account as the owner of their files, and tar
 	// run by root kept it: that account owned the program root runs
 	it('unpacks without the owner the archive names', async () => {
 		await callOp('runtime.install', { version: V });
@@ -186,7 +186,7 @@ describe('node versions', () => {
 		if (mine !== 0) expect(await ownRuntimes([base])).toEqual([]);
 	});
 
-	// audit 2026-12-23: two apps deployed together on a version the server did not have yet wrote the
+	// regression: two apps deployed together on a version the server did not have yet wrote the
 	// same download and removed each other's folder
 	it('two installations of one version wait for each other and download once', async () => {
 		const [a, b] = await Promise.all([
@@ -200,7 +200,7 @@ describe('node versions', () => {
 		]);
 	});
 
-	// audit 2026-12-23: an unpacking cut short stayed, was listed as a version and could not be removed
+	// regression: an unpacking cut short stayed, was listed as a version and could not be removed
 	it('an archive that does not unpack leaves nothing behind', async () => {
 		const broken = Buffer.from('not an archive');
 		body = () => new Uint8Array(broken);
@@ -217,14 +217,5 @@ describe('node versions', () => {
 		expect((await callOp('runtime.list', {})).runtimes).toEqual([]);
 		await callOp('runtime.remove', { version: V });
 		expect(readdirSync(dir)).toEqual([]);
-	});
-
-	it('reads the wanted version of an app, a broken package.json says nothing', async () => {
-		const app = mkdtempSync(join(tmpdir(), 'atc-engines-'));
-		expect(await readEngines(app)).toBeNull();
-		writeFileSync(join(app, 'package.json'), '{broken');
-		expect(await readEngines(app)).toBeNull();
-		writeFileSync(join(app, 'package.json'), '{"engines":{"node":">=22"}}');
-		expect(await readEngines(app)).toBe('>=22');
 	});
 });

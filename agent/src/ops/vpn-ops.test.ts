@@ -147,7 +147,7 @@ beforeEach(() => {
 	host.ownAsked = [];
 });
 
-// audit 2026-12-23: the exit codes 1 and 5 of `disable --now` counted as stopped
+// regression: the exit codes 1 and 5 of `disable --now` counted as stopped
 describe('a VPN that does not stop', () => {
 	const stuck = () => {
 		host.linkUp = true;
@@ -248,7 +248,7 @@ describe('what the agent says about its port guards', () => {
 		expect((await callOp('vpn.status', {})).unguarded).toEqual([]);
 	});
 
-	// review 2026-12-25: neither IPv6 nor the host's own firewall was looked at
+	// regression: neither IPv6 nor the host's own firewall was looked at
 	it('names a port that is open over IPv6, in the firewall of the host, or with that off', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		const v6 = { stdout: chain(drop(18091), drop(5432)) };
@@ -272,7 +272,7 @@ describe('what the agent says about its port guards', () => {
 		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: false });
 	});
 
-	// review 2026-12-25: an IPv6 chain that could not be read counted as closed
+	// regression: an IPv6 chain that could not be read counted as closed
 	it('does not know its guards when the IPv6 chain cannot be read, unless there is no IPv6', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		host.answers.push(
@@ -284,7 +284,7 @@ describe('what the agent says about its port guards', () => {
 		expect(await callOp('vpn.status', {})).toMatchObject({ unguarded: [], guardsKnown: true });
 	});
 
-	// review 2026-12-25: IPv6 with nothing to ask it by read as "no IPv6"
+	// regression: IPv6 with nothing to ask it by read as "no IPv6"
 	it('does not know its guards where IPv6 is there and `ip6tables` is not', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		host.without = ['ip6tables'];
@@ -298,7 +298,7 @@ describe('what the agent says about its port guards', () => {
 		});
 	});
 
-	// review 2026-12-25: without Docker's IPv4 chain its IPv6 one was not looked at
+	// regression: without Docker's IPv4 chain its IPv6 one was not looked at
 	it('looks at the IPv6 chain of Docker when the IPv4 one is missing', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		host.answers.push(
@@ -322,7 +322,7 @@ describe('what the agent says about its port guards', () => {
 		expect(host.ran).toContain('ip6tables-restore -w 10 --noflush');
 	});
 
-	// review 2026-12-25: the rules were right in a chain no packet came to
+	// regression: the rules were right in a chain no packet came to
 	it('calls a port open when no rule leads to the chain of Docker', async () => {
 		host.files.set(GUARDS, JSON.stringify(stored));
 		const table = { stdout: chain(drop(18091), drop(5432)) };
@@ -407,7 +407,7 @@ describe('what the agent says about its port guards', () => {
 	});
 });
 
-// audit 2026-12-23: taking the panel off left nobody to set the guards after a restart
+// regression: taking the panel off left nobody to set the guards after a restart
 describe('the guards without the agent, and with it again', () => {
 	const UNIT = '/etc/systemd/system/atc-vpn-guards.service';
 	const lines = (file: string) => host.files.get(file)!.trim().split('\n');
@@ -458,7 +458,7 @@ describe('the guards without the agent, and with it again', () => {
 	});
 });
 
-// audit 2026-12-23: the traffic of the devices was read with the whole status of the VPN (its
+// regression: the traffic of the devices was read with the whole status of the VPN (its
 // files, its units, its firewall) every minute
 describe('the devices alone', () => {
 	beforeEach(() => {

@@ -14,7 +14,7 @@ describe('keptRanges', () => {
 		expect(keptRanges(UPTIME_HISTORY_RANGES, 60)).toEqual(['24h', '7d', '30d', '90d']);
 		expect(keptRanges(UPTIME_HISTORY_RANGES, 90)).toEqual(['24h', '7d', '30d', '90d']);
 		expect(keptRanges(UPTIME_HISTORY_RANGES, 365)).toEqual(['24h', '7d', '30d', '90d', '365d']);
-		// the server's charts (audit 2026-12-26): a year could be kept, and no chart showed more than 30 days
+		// the server's charts: a year could be kept, and no chart showed more than 30 days
 		expect(keptRanges(RANGE_VALUES, 7)).toEqual(['1h', '24h', '7d']);
 		expect(keptRanges(RANGE_VALUES, 365)).toEqual([...RANGE_VALUES]);
 	});

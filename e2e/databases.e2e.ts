@@ -175,7 +175,7 @@ ownTest(
 		await restore.getByRole('button', { name: 'Kapat' }).click();
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
 
-		// regression (user report): the dump can also go into a database of its own
+		// regression: the dump can also go into a database of its own
 		await dump.getByRole('button', { name: /için işlemler$/ }).click();
 		await page.getByRole('menuitem', { name: 'Yeni veritabanına geri yükle…' }).click();
 		const copy = page.getByRole('dialog');
@@ -340,7 +340,7 @@ ownTest(
 	}
 );
 
-// audit 2026-12-26: it was said to have lost its data, with no way to try again
+// regression: it was said to have lost its data, with no way to try again
 ownTest('tries the setup of a database again whose image did not come', async ({ own }, t) => {
 	const { page } = own;
 	const id = `${idOf(t)}-unmade`;

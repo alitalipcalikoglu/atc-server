@@ -34,7 +34,7 @@ vi.mock('#lib/server/host/system-settings-actions.js', () => ({
 }));
 
 vi.mock('#lib/server/host/remote-disks.js', () => ({ listRemoteDisks: () => Promise.resolve([]) }));
-vi.mock('#lib/server/panel/maintenance-settings.js', () => ({
+vi.mock('#lib/server/platform/maintenance-settings.js', () => ({
 	getMaintenance: () => ({ metricsDays: 30 })
 }));
 vi.mock('#lib/server/host/disk-quota.js', () => ({ quotaStatus: () => Promise.resolve(null) }));
@@ -131,7 +131,7 @@ describe('/server load', () => {
 		expect(overview.settings).toBeNull();
 	});
 
-	// regression (user report): the settings tab waited for the settings before it asked for the
+	// regression: the settings tab waited for the settings before it asked for the
 	// update list; the two agent reads now run side by side
 	it('settings tab: starts both reads before either answers', async () => {
 		monitor.agentReady.mockReturnValue(true);

@@ -1,4 +1,4 @@
-// The mail server from one end to the other, on the real engine (review 2026-12-26): set up by the
+// The mail server from one end to the other, on the real engine: set up by the
 // panel's own code, then used as a mail program and as a foreign server use it. Mail between two
 // mailboxes, the sign-in, no open relay, the sending service with TLS and a password, the signature
 // checked with the key the DNS record is made from, spam refused, a new certificate taken up while
@@ -42,16 +42,11 @@ import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { createDb, runMigrations } from '#lib/server/db/index.js';
 import { mailReport } from '#lib/server/db/schema.js';
 import { agent } from '#lib/server/agent/client.js';
-import {
-	connectRepo,
-	getPlan,
-	lastRun,
-	listDockerSources,
-	listRestores,
-	restoreFiles,
-	runBackup,
-	setPlan
-} from '#lib/server/backup/backups.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
+import { getPlan, listDockerSources, setPlan } from '#lib/server/backup/backup-selection.js';
+import { lastRun, listRestores } from '#lib/server/backup/backup-runs.js';
+import { restoreFiles } from '#lib/server/backup/restore-folders.js';
+import { runBackup } from '#lib/server/backup/backups.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { sourceTag } from '#lib/server/backup/backup-docker.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';

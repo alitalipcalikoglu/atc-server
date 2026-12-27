@@ -86,7 +86,7 @@ export const DOWNLOAD_PIECE = 1024 * 1024;
 
 /**
  * A file of the server as a web stream, asked from the agent piece by piece as the reader takes
- * them; cancelling stops the call that runs. Review: the agent sent the whole file at the speed of
+ * them; cancelling stops the call that runs. Before: the agent sent the whole file at the speed of
  * the disk and all of it waited here for a slow browser. `size` ends the stream there (the size the
  * response was announced with), whatever the file has grown to since.
  */

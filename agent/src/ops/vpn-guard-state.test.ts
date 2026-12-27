@@ -1,4 +1,4 @@
-// review 2026-12-25: "is the port closed" was answered by looking for one IPv4 rule of Docker's chain.
+// regression: "is the port closed" was answered by looking for one IPv4 rule of Docker's chain.
 // The chains below are as `iptables -S` gave them on a server with both kinds of guard.
 import { describe, expect, it } from 'vitest';
 import { dockerGuardRules } from './vpn-guards.ts';

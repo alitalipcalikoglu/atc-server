@@ -56,7 +56,7 @@ test('holds the limit of a process that has one, unless the runner of its instan
 	expect(limited([])).toEqual([]);
 });
 
-// audit 2026-12-23: an app that crashed after a few seconds was started again at once, for ever
+// regression: an app that crashed after a few seconds was started again at once, for ever
 describe('how a process that ended is started again', () => {
 	it('gives every app a growing wait unless its file asked for a fixed one', async () => {
 		const { restartOptions, BACKOFF_MS } = await import('./pm2.js');
@@ -72,7 +72,7 @@ describe('how a process that ended is started again', () => {
 	});
 });
 
-// audit 2026-12-23: one app that could not be measured or restarted ended the round for all the
+// regression: one app that could not be measured or restarted ended the round for all the
 // apps after it, and the failure was written nowhere
 describe('holding the memory limits, one app at a time', () => {
 	it('goes on with the others, and says the name of the one that failed', async () => {

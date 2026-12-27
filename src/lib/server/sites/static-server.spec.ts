@@ -76,7 +76,7 @@ describe('static-server.mjs', () => {
 		expect((await get('/blog?a=1')).headers.location).toBe('/blog/?a=1');
 		expect(String((await get('//blog')).headers.location)).not.toMatch(/^\/\//);
 	});
-	// audit 2026-12-23: a download given up half way left its file open until the process ended
+	// regression: a download given up half way left its file open until the process ended
 	it('closes the file of a download the visitor gave up', async () => {
 		const open = () =>
 			readdirSync(`/proc/${server.pid}/fd`).filter((fd) => {

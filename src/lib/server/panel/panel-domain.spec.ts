@@ -64,7 +64,7 @@ describe('panel domain change', () => {
 			'https://panel.example.com'
 		);
 		expect(nextOrigin({ domain: '', tls: false }, '10.0.0.5')).toBe('http://10.0.0.5');
-		// audit 2026-12-23: without a domain the panel could only be plain http
+		// regression: without a domain the panel could only be plain http
 		expect(nextOrigin({ domain: '', tls: true }, '10.0.0.5')).toBe('https://10.0.0.5');
 		expect(nextOrigin({ domain: '', tls: true }, hostOf('2001:db8::7'))).toBe(
 			'https://[2001:db8::7]'
@@ -115,7 +115,7 @@ describe('panel domain change', () => {
 		});
 	});
 
-	// review: Caddy moved to the new address first; a failed write of the configuration or a failed
+	// regression: Caddy moved to the new address first; a failed write of the configuration or a failed
 	// restart left Caddy on the new address and the panel on the old one
 	it('takes Caddy and the configuration back when a later step fails', async () => {
 		for (const failing of ['panel.config.set', 'panel.restart']) {
@@ -138,7 +138,7 @@ describe('panel domain change', () => {
 			expect(
 				(apply.mock.calls.at(-1) as unknown as [unknown, { domain: string | null }])[1].domain
 			).toBeNull();
-			// review: also when the write itself failed: the agent may have written it and lost only
+			// regression: also when the write itself failed: the agent may have written it and lost only
 			// its answer
 			expect(calls.at(-1)).toEqual({
 				op: 'panel.config.set',
@@ -147,7 +147,7 @@ describe('panel domain change', () => {
 		}
 	});
 
-	// review: an error while taking the change back was swallowed: the admin was told only of the
+	// regression: an error while taking the change back was swallowed: the admin was told only of the
 	// first failure while Caddy stayed on the new address
 	it('says what could not be taken back', async () => {
 		const { db, calls } = fresh();
@@ -169,7 +169,7 @@ describe('panel domain change', () => {
 		).rejects.toThrow(/restart refused.*caddy away/);
 	});
 
-	// review: two changes at once both started from the address the running panel has
+	// regression: two changes at once both started from the address the running panel has
 	it('changes one at a time, each from where the one before left it', async () => {
 		const { db, agent, calls, apply } = fresh();
 		await Promise.all([
@@ -225,7 +225,7 @@ describe('panel domain change', () => {
 		).rejects.toBeInstanceOf(SiteError);
 	});
 
-	// audit 2026-12-23: a panel without a domain had plain http and nothing else, where its session
+	// regression: a panel without a domain had plain http and nothing else, where its session
 	// cookie reaches every port of the address
 	describe('HTTPS without a domain', () => {
 		/** What Caddy was loaded with (the database beside it is too large to compare). */
@@ -340,7 +340,7 @@ describe('panel domain change', () => {
 			expect(currentPanelDomain(db, '203.0.113.7').address).toBeNull();
 		});
 
-		// review: an emptied domain kept the old name as the address (`http://panel.example.com` with
+		// regression: an emptied domain kept the old name as the address (`http://panel.example.com` with
 		// no domain), so a domain once given could never be taken off
 		it('goes back to an address of the server when the domain is taken off', async () => {
 			env.origin = 'https://panel.example.com';

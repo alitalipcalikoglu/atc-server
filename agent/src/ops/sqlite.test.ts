@@ -39,7 +39,7 @@ const count = (path: string) => {
 	return r.n;
 };
 
-// audit 2026-12-23: the folder named was removed with all in it, wherever it was
+// regression: the folder named was removed with all in it, wherever it was
 describe('the folder the copies are put in', () => {
 	it("is the panel's own folder for them and nothing else", async () => {
 		const { assertCopiesTarget } = await import('./sqlite.ts');
@@ -181,7 +181,7 @@ describe('copies of SQLite files', () => {
 		symlinkSync(outside, join(restored, 'data'));
 		const back = await callOp('sqlite.putBack', { from: target, to: restored });
 		expect(back.files).toEqual([]);
-		// audit 2026-12-23: what was passed over is told, with why
+		// regression: what was passed over is told, with why
 		expect(back.skipped).toEqual([
 			{
 				path: join(restored, 'data/app.db'),
@@ -191,7 +191,7 @@ describe('copies of SQLite files', () => {
 		expect(readFileSync(join(outside, 'app.db'), 'utf8')).toBe('mine');
 	});
 
-	// audit 2026-12-23: a copy whose place held a folder or a link was passed over without a word,
+	// regression: a copy whose place held a folder or a link was passed over without a word,
 	// and a database that could not be given to its owner stayed root's and counted as put back
 	it('names a copy whose place holds something else, and lets only a disk without owners keep root', async () => {
 		const copy = join(target, 'data/app.db');
@@ -247,7 +247,7 @@ describe('copies of SQLite files', () => {
 	}, 60_000);
 });
 
-// audit 2026-12-23: a copy in one go holds one read lock over all pages; with a rollback journal
+// regression: a copy in one go holds one read lock over all pages; with a rollback journal
 // no write of the app ends until it is over, however big the file
 describe('a copy in one go of a database that is written to all the time', () => {
 	it('is made whatever its size when the journal is a write-ahead log: the app goes on writing', () => {
@@ -271,7 +271,7 @@ describe('a copy in one go of a database that is written to all the time', () =>
 	});
 });
 
-// audit 2026-12-23: a write that took fewer bytes than it was given (a disk close to full) was not
+// regression: a write that took fewer bytes than it was given (a disk close to full) was not
 // noticed; the database put back was short, and the work said it went well
 describe('a write that takes only part of what it is given', () => {
 	const reader = (data: Buffer) => {

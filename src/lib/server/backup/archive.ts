@@ -15,7 +15,9 @@ import { userInfo } from 'node:os';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { agent } from '#lib/server/agent/client.js';
 import { archiveInUse, forgetView, useArchive, VIEW_DIR } from '#lib/server/backup/archive-use.js';
-import { PANEL_COPY, type AgentLike, type BackupRunRow } from '#lib/server/backup/backups.js';
+import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
+import type { BackupRunRow } from '#lib/server/backup/backup-types.js';
 import { config } from '#lib/server/config.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { createDb, MIGRATIONS_FOLDER, runMigrations, type Db } from '#lib/server/db/index.js';
@@ -51,7 +53,7 @@ export function upgradeCopy(db: Db, folder = MIGRATIONS_FOLDER): void {
 async function copyDatabase(run: BackupRunRow, a: AgentLike): Promise<void> {
 	// made under another name and put in place when it is whole and upgraded: the file's being there
 	// is what says "ready", and a copy cut short (the panel stopped, the agent failed) was taken
-	// for a whole one (review)
+	// for a whole one
 	const file = `${viewFile(run.id)}.part`;
 	mkdirSync(VIEW_DIR(), { recursive: true, mode: 0o700 });
 	forgetView(run.id);
@@ -79,8 +81,8 @@ export const VIEW_KEPT_MS = 7 * 86_400_000;
 
 /**
  * Drops prepared copies older than a week and those cut short. Each is a whole panel database with
- * its secrets; nothing removed them while their backup stayed (review). One being made or read stays,
- * its journal files with it: a restore can run for longer than the night (review).
+ * its secrets; nothing removed them while their backup stayed. One being made or read stays,
+ * its journal files with it: a restore can run for longer than the night.
  */
 export function sweepViews(now = Date.now()): number {
 	if (!existsSync(VIEW_DIR())) return 0;

@@ -14,20 +14,8 @@ import { PROXY_HEADER, proxyToken } from '../../server/client-address.mjs';
 import { nodeHeap } from './node-heap.mjs';
 import { restGrowth } from '../lib/heap-floor.mjs';
 import { anonOf, held, unitsGrown } from '../lib/held-memory.mjs';
-import {
-	action,
-	job,
-	must,
-	ORIGIN,
-	page,
-	run,
-	sh,
-	shows,
-	sleep,
-	until,
-	upload,
-	visit
-} from './panel.mjs';
+import { must, sh, sleep, until } from './kit.mjs';
+import { ORIGIN, action, job, page, run, shows, upload, visit } from './panel.mjs';
 
 const PASSWORD = 'Os-test-2026-panel';
 const node = '/opt/atc-server/runtime/node/bin/node';

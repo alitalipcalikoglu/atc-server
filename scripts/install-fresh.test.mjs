@@ -123,7 +123,7 @@ function fn(name) {
 	return install.slice(from, install.indexOf('\n}\n', from) + 3);
 }
 
-// audit 2026-12-23: `curl … | bash` runs what it has read so far, and a transfer cut in the middle
+// regression: `curl … | bash` runs what it has read so far, and a transfer cut in the middle
 // ran the first half of the installer
 test('install.sh runs nothing until the whole file is there', () => {
 	const lines = install.trimEnd().split('\n');
@@ -143,7 +143,7 @@ test('install.sh runs nothing until the whole file is there', () => {
 	}
 });
 
-// audit 2026-12-23: apt ran at every update, without waiting for the lock, and one repository that
+// regression: apt ran at every update, without waiting for the lock, and one repository that
 // did not answer ended it
 test('apt is asked only for what is missing, waits for the lock and survives a list that fails', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-apt-'));
@@ -186,7 +186,7 @@ test('apt is asked only for what is missing, waits for the lock and survives a l
 	}
 });
 
-// audit 2026-12-23: `bin/node` alone was taken for a whole Node; a half-unpacked folder stopped
+// regression: `bin/node` alone was taken for a whole Node; a half-unpacked folder stopped
 // every later build
 test('a Node folder is whole only when node says the version and npm runs', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'atc-node-'));
@@ -216,7 +216,6 @@ test('a Node folder is whole only when node says the version and npm runs', () =
 	}
 });
 
-// audit 2026-12-23
 test('install.sh moves the Node link with the release and builds before it moves anything', () => {
 	const order = [
 		'node_whole "$NODE_DIR"',
@@ -355,7 +354,7 @@ test('a server short of memory gets a swap file for the build, and only for the 
 		const notBegun = run({ IN_CONTAINER: '0' });
 		assert.match(notBegun.out, /DIE güncelleme başlatılmadı: 492 MB bellek boş, en az 1792 MB/);
 		assert.deepEqual(notBegun.calls, []);
-		// regression (found on a server of 8 GB): between the two limits the update began all the same,
+		// regression: between the two limits the update began all the same,
 		// and the build took what was left, until the server answered nobody
 		cgroup('current', `${6792 * 2 ** 20}\n`);
 		assert.match(run({ IN_CONTAINER: '0' }).out, /DIE güncelleme başlatılmadı: 1700 MB bellek boş/);
@@ -449,7 +448,7 @@ test('the updater is told when the installer switched and went back by itself', 
 	);
 });
 
-// audit 2026-12-26: an older archive with a good signature, offered under the newest name, was installed
+// regression: an older archive with a good signature, offered under the newest name, was installed
 test('install.sh refuses an archive of another version than the one it asked for', () => {
 	const line = install.split('\n').find((l) => l.includes('"$version" = "$WANTED"'));
 	assert.ok(line);

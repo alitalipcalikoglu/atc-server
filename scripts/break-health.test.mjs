@@ -7,7 +7,7 @@ import { breakHealth } from './lib/break-health.mjs';
 const route = readFileSync(new URL('../src/routes/api/health/+server.ts', import.meta.url), 'utf8');
 const check = readFileSync(new URL('./install-rollback-check.sh', import.meta.url), 'utf8');
 
-// regression (1.62.4): the route took one more thing from the request, the fixed first line the
+// regression: the route took one more thing from the request, the fixed first line the
 // check looked for was gone, and the check installed the unbroken copy and called that a failure
 test('the health route of today can be broken, whatever it takes from the request', () => {
 	const broken = breakHealth(route, "url.searchParams.get('deep') === '1'");

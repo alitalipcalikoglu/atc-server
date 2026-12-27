@@ -2,7 +2,7 @@
 // the panel's own port on this server. Such a site would open the panel's sign-in under its own
 // name to everybody, whatever the panel's own access says (VPN only), and every request through it
 // reaches the panel without the proxy's word on the visitor: all of them count as one local address
-// for the sign-in locks and the audit log (audit 2026-12-23).
+// for the sign-in locks and the audit log.
 import { networkInterfaces } from 'node:os';
 import { config } from '#lib/server/config.js';
 

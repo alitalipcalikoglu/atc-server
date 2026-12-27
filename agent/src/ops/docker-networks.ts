@@ -43,7 +43,7 @@ export const UNDO_MS = 30_000;
 /**
  * The create body of `n` under another name or with another `Internal`: everything else it had (a
  * subnet chosen by hand, IPv6, the driver's options such as the MTU) stays. A change of the name
- * made the network again with none of them and said nothing (audit 2026-12-23).
+ * made the network again with none of them and said nothing.
  */
 export const networkChanged = (n: RawNetwork, name: string, internal: boolean) => ({
 	...networkAgain(n),
@@ -130,7 +130,7 @@ defineOp('docker.network.update', async ({ name, newName, internal }) => {
 		// The old network may be gone and the new one not made (refused, or the op was cancelled
 		// between the two): the old one comes back as it was, so a failed change never loses the
 		// network. Under a signal of its own: a cancelled op sends no request any more, and that is
-		// when this is needed (audit 2026-12-23).
+		// when this is needed.
 		await cleanup(async () => {
 			const there = async (n: string): Promise<boolean> =>
 				api('GET', `/networks/${encodeURIComponent(n)}`).then(

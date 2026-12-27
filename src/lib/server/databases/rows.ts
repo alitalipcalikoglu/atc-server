@@ -5,7 +5,7 @@
 import { engineOf } from '#lib/server/databases/engines/index.js';
 import { randomBytes } from 'node:crypto';
 import { engineRepo, ENGINES, IMAGE_TAG, isReservedName } from '#lib/databases.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import type { DatabaseRow, Engine } from '#lib/server/databases/types.js';
 import { type Db, type DbOrTx, getDb } from '#lib/server/db/index.js';
@@ -18,15 +18,16 @@ import { z } from 'zod';
 
 export const DB_PORT_RANGE = { min: 5000, max: 5999 } as const;
 
-const ident = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
+/** The name of a database or of its account: what every engine takes unquoted. */
+export const dbIdent = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'identifier');
 /** What `databaseInput` says of a name the server keeps for itself. */
 export const RESERVED_NAME = 'reserved';
 export const databaseInput = z
 	.object({
 		name: z.string().trim().min(1).max(80),
 		engine: z.enum(['postgres', 'mariadb', 'redis', 'valkey']),
-		dbName: ident.optional().or(z.literal('').transform(() => undefined)),
-		dbUser: ident.optional().or(z.literal('').transform(() => undefined)),
+		dbName: dbIdent.optional().or(z.literal('').transform(() => undefined)),
+		dbUser: dbIdent.optional().or(z.literal('').transform(() => undefined)),
 		/** Image version tag of the engine's official repository; empty = the pinned default. */
 		version: z
 			.string()
@@ -72,7 +73,7 @@ export function allocateDbPort(
 /**
  * Ports of the database range that something else on the server listens on, as far as the first free
  * one: what a new database skips. The port came from the panel's own records alone, so with 5000
- * taken by another program the first database could never be made (audit 2026-12-23).
+ * taken by another program the first database could never be made.
  */
 export async function busyDbPorts(
 	taken: readonly number[],
@@ -90,7 +91,7 @@ export async function busyDbPorts(
 		busy.push(port);
 	}
 }
-export const recordedPorts = (db: Db): number[] =>
+export const recordedPorts = (db: Db = getDb()): number[] =>
 	listDatabases(db)
 		.map((r) => r.port)
 		.filter((p): p is number => p !== null);

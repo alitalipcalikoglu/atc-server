@@ -9,7 +9,7 @@
 #   5. a good one cut off after the switch like a power loss (no trap runs): the boot-time recovery
 #      (atc-update-recover) puts the release, its units and the configuration back.
 #   sudo bash scripts/install-rollback-check.sh [source dir]
-# ROLLBACK_CASES="1 2 3" runs only those cases (CI runs them on two machines at once).
+# ROLLBACK_CASES="1 2 5" runs only those cases (CI runs them on two machines at once).
 set -euo pipefail
 # a copy that could not be broken ends the check: without this a failure inside `$(broken ...)` went
 # on, and the unbroken copy was installed as if the installer had accepted a broken one

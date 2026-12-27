@@ -30,7 +30,7 @@ export function findSum(shasums: string, file: string): string | null {
 /**
  * Downloads `<base>/<file>` to `target` and checks it against the sum written in this code
  * (`pinned`, by file name). A list fetched from where the file comes from proves only that both
- * came from there (review); it is used for a file that has no sum here.
+ * came from there; it is used for a file that has no sum here.
  */
 export async function downloadVerified(
 	base: string,

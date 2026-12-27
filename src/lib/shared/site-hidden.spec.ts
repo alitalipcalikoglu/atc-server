@@ -36,7 +36,7 @@ const SHOWN = [
 	'/a/file.env'
 ];
 
-// audit 2026-12-23: only `.git` and `.env` were hidden; `.env.local` and `.npmrc` were given out
+// regression: only `.git` and `.env` were hidden; `.env.local` and `.npmrc` were given out
 describe('what a static site never gives out', () => {
 	it('is every name with a dot in front, but the well-known folder at the top', () => {
 		for (const path of HIDDEN) expect(hiddenInSite(path), path).toBe(true);

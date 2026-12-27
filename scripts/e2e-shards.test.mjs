@@ -22,6 +22,20 @@ test('every file of every project runs in exactly one part', () => {
 		assert.deepEqual(parts.flatMap((p) => p[project]).sort(), [...files].sort(), project);
 });
 
+test('the phone tests in WebKit run in exactly one part each, dealt by seconds of their own', () => {
+	const read = (/** @type {string} */ f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+	const own = JSON.parse(read('../e2e/durations-webkit.json'));
+	const yml = read('../.github/workflows/webkit.yml');
+	const total = Number(/shard: \[([\d, ]+)\]/.exec(yml)[1].split(',').length);
+	assert.ok(yml.includes(`E2E_SHARD: \${{ matrix.shard }}/${total}`));
+	const parts = dealShards(own, files, total, ['phone']);
+	assert.deepEqual(parts.flatMap((p) => p.phone).sort(), [...files].sort());
+	assert.deepEqual(
+		parts.flatMap((p) => p.desktop),
+		[]
+	);
+});
+
 test('a file nobody measured is dealt too, and the same input gives the same parts', () => {
 	const withNew = [...files, 'zz-new.e2e.ts'];
 	const parts = dealShards(durations, withNew, PARTS);

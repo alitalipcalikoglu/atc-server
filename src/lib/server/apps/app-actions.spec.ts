@@ -38,7 +38,7 @@ describe('diskLimitProblem', () => {
 		expect(await diskLimitProblem(1024, null, status('unsupported', 'fstype', 'btrfs'))).toContain(
 			'btrfs'
 		);
-		// the agent does not answer: neither on nor off, and said with its reason (audit 2026-12-23:
+		// the agent does not answer: neither on nor off, and said with its reason (before:
 		// it read "limits are not on" while they were)
 		const unread = await diskLimitProblem(1024, null, () => Promise.reject(new Error('down')));
 		expect(unread).toContain('okunamadı');
@@ -47,7 +47,7 @@ describe('diskLimitProblem', () => {
 	});
 });
 
-// audit 2026-12-23: a limit emptied while the quota state could not be read was saved as "no
+// regression: a limit emptied while the quota state could not be read was saved as "no
 // limit" and never taken off the account: the kernel went on holding the old one
 describe('applyDiskLimit', () => {
 	const calls: [string, number | null][] = [];

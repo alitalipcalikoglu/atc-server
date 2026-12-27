@@ -58,7 +58,7 @@ describe('caddy config generator', () => {
 		expect(json).toContain('"stream_close_delay":"10m"');
 		expect(json).not.toContain('/srv/off');
 		expect(json).toContain('"host":["panel.test"]');
-		// audit 2026-12-23: a site that is off had no route: its name showed the panel's sign-in
+		// regression: a site that is off had no route: its name showed the panel's sign-in
 		// page or an empty 200. It answers 503, orders no certificate, and a name nobody has gets 404
 		const routes = (
 			c as { apps: { http: { servers: { atc: { routes: Record<string, unknown>[] } } } } }
@@ -105,7 +105,7 @@ describe('caddy config generator', () => {
 		]);
 		expect(JSON.stringify(c)).toContain('"try_files":["{http.request.uri.path}","/index.html"]');
 	});
-	// audit 2026-12-23: only `.git` and `.env` were hidden, by the file server's own list
+	// regression: only `.git` and `.env` were hidden, by the file server's own list
 	it('static sites answer 404 for names with a dot in front before any file is looked at', () => {
 		type Handler = { handler: string; routes?: { match?: unknown; handle: Handler[] }[] };
 		const handlers = (spa: boolean): Handler[] => {
@@ -144,9 +144,9 @@ describe('caddy config generator', () => {
 	});
 });
 
-// regression (user report): local processes could pose as any visitor address; Caddy now vouches
+// regression: local processes could pose as any visitor address; Caddy now vouches
 // for the forwarded address with a token, which it must send to the panel and to no hosted site
-// audit 2026-12-23: without a `default` log of its own Caddy wrote every request to the journal too
+// regression: without a `default` log of its own Caddy wrote every request to the journal too
 describe('where Caddy writes', () => {
 	it('sends requests to the file alone and keeps the rest in the journal', () => {
 		const c = generateCaddyConfig({ domain: null, port: 3900, tls: false }, []) as {
@@ -308,7 +308,7 @@ describe('what stands in front of and behind a site', () => {
 		});
 	});
 
-	// audit 2026-12-26: an origin certificate of the owner's covered the mail server's name, Caddy
+	// regression: an origin certificate of the owner's covered the mail server's name, Caddy
 	// ordered none, and no mail program took the one that was there
 	it('orders one for the mail server when the owner’s is not one everybody accepts', () => {
 		const of = (known: boolean) => {
@@ -324,7 +324,7 @@ describe('what stands in front of and behind a site', () => {
 		expect(of(false)).toEqual({ ignore_loaded_certificates: true });
 	});
 
-	// regression (1.39.0): behind Cloudflare's proxy every visitor had Cloudflare's address; then a
+	// regression: behind Cloudflare's proxy every visitor had Cloudflare's address; then a
 	// CF-Connecting-IP header passed on by another trusted proxy could name any address
 	it("finds the visitor behind Cloudflare by the end of X-Forwarded-For, never Cloudflare's header", () => {
 		const c = generateCaddyConfig(panel, [proxy()], [], {
@@ -340,7 +340,7 @@ describe('what stands in front of and behind a site', () => {
 		expect(JSON.stringify(c)).not.toContain('CF-Connecting-IP');
 	});
 
-	// audit 2026-12-23: an address of Cloudflare alone does not say through whose account a request
+	// regression: an address of Cloudflare alone does not say through whose account a request
 	// came. With an authority given, a connection from those addresses must show its certificate
 	it('asks a certificate of the connections that must prove themselves, and of no other', () => {
 		type Server = {
@@ -392,7 +392,7 @@ describe('what stands in front of and behind a site', () => {
 			).toBeUndefined();
 	});
 
-	// audit 2026-12-23: a panel without a domain had plain http and nothing else. No public
+	// regression: a panel without a domain had plain http and nothing else. No public
 	// authority signs an address, so Caddy's own does, for the one address the panel is opened at
 	it('serves the panel over HTTPS under its address with a certificate of its own authority', () => {
 		type Server = {
@@ -435,7 +435,7 @@ describe('what stands in front of and behind a site', () => {
 		expect(both.server.tls_connection_policies).toHaveLength(2);
 		expect(both.server.tls_connection_policies?.[0]).toHaveProperty('client_authentication');
 		expect(both.server.tls_connection_policies?.[1]).toEqual({ default_sni: '203.0.113.7' });
-		// review: beside a client certificate Caddy refuses (421) every request whose host is not
+		// regression: beside a client certificate Caddy refuses (421) every request whose host is not
 		// the name of the handshake, and a browser that opens an address names none
 		expect((both.server as { strict_sni_host?: boolean }).strict_sni_host).toBe(false);
 		expect((server as { strict_sni_host?: boolean }).strict_sni_host).toBeUndefined();
@@ -463,7 +463,6 @@ describe('what stands in front of and behind a site', () => {
 	});
 });
 
-// audit 2026-12-23
 describe('what the generated routes promise', () => {
 	type Handler = Record<string, unknown> & { handler: string; routes?: { handle?: Handler[] }[] };
 	type Made = Record<string, unknown> & { handle: Handler[] };
@@ -539,7 +538,6 @@ describe('what the generated routes promise', () => {
 		expect(of('203.0.113.9:8080').load_balancing).toBeUndefined();
 	});
 
-	// audit 2026-12-23
 	it('gives the authorities the address and a second authority with it, and none without', () => {
 		const panel = { domain: 'panel.test', port: 3900, tls: true };
 		const tls = (c: Record<string, unknown>) => (c.apps as { tls?: unknown }).tls;
@@ -565,7 +563,7 @@ describe('what the generated routes promise', () => {
 		expect(own.automation.policies.map((p) => p.subjects)).toEqual([['203.0.113.5'], undefined]);
 	});
 
-	// audit 2026-12-23: Caddy drops such headers unless they are named
+	// regression: Caddy drops such headers unless they are named
 	it('names the request headers with an underscore or a dot that are passed on', () => {
 		const server = (headers?: string[]) =>
 			(

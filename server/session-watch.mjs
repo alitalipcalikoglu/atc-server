@@ -11,7 +11,7 @@ export const UNSURE_CLOSE = { code: 1013, reason: 'sign-in could not be checked'
 /**
  * A shell whose page was left is asked about this often: nobody is looking at it, and nobody gets
  * back to it without signing in. It was asked about every 3 seconds for its eleven minutes, a
- * request through the whole panel each time (audit 2026-12-23).
+ * request through the whole panel each time.
  */
 export const LEFT_CHECK_MS = 30_000;
 

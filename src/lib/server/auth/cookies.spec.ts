@@ -37,7 +37,7 @@ describe('the session cookie', () => {
 		mode.secure = true;
 	});
 
-	// audit 2026-12-23: over HTTPS the cookie carries the `__Host-` name, which a browser takes only
+	// regression: over HTTPS the cookie carries the `__Host-` name, which a browser takes only
 	// from the HTTPS address itself: no plain-http page of the host can put one in its place
 	it('carries the __Host- name over HTTPS, written for the whole host and for TLS alone', () => {
 		const { cookies, written } = jar({});

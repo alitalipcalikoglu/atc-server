@@ -1,6 +1,7 @@
 // Work that waited for the panel's start needs the agent, whose unit may still be getting ready then
 // (it puts folders right before it listens). A push deploy a restart had cut was started at once,
-// failed for "agent socket unavailable" and was gone from the queue (audit 2026-12-26).
+// failed for "agent socket unavailable" and was gone from the queue.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { log } from '#lib/server/log.js';
 import { agent } from './client.js';
 
@@ -19,6 +20,6 @@ export async function agentAnswers(
 		if (err === null) return;
 		if (n === waits.length)
 			log.warn({ err }, 'the agent does not answer: queued work waits for it');
-		await new Promise((r) => setTimeout(r, waits[Math.min(n, waits.length - 1)]).unref());
+		await sleep(waits[Math.min(n, waits.length - 1)], undefined, { ref: false });
 	}
 }

@@ -1,5 +1,6 @@
 // The server of the browser tests: its units, processes, journal, packages and settings in memory,
 // behind the agent's own operations.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { answering, following, type Handlers } from '#lib/server/agent/checked.js';
 import { fakeDisks, fakeInfo } from '#lib/server/host/metrics-fake.js';
 import { settingsHandlers } from '#lib/server/host/settings-fake.js';
@@ -238,7 +239,7 @@ async function upgrade(names: readonly string[], say: (event: string, data: unkn
 	upgrading = true;
 	say('log', { line: 'Reading package lists...' });
 	for (const p of pkgs) {
-		await new Promise((r) => setTimeout(r, STEP_MS));
+		await sleep(STEP_MS);
 		say('log', { line: `Setting up ${p.name} (${p.candidate}) ...` });
 	}
 	upgrades++;

@@ -111,7 +111,7 @@ export const GROWING: Targets = {
 	// cleaning up and checking are never refused (they are the way out of a full repository), but
 	// they write: a prune what it keeps of half-used packs before it deletes them, a check the
 	// metadata of the repository into a cache of its own. Watched like the rest, and stopped at
-	// the floor (audit 2026-12-23).
+	// the floor.
 	'restic.forget': (p) => (p.dryRun ? null : { paths: repoPaths(p.repo), soft: true }),
 	'restic.forget-snapshots': (p) => ({ paths: repoPaths(p.repo), soft: true }),
 	'restic.repair': (p) => ({ paths: repoPaths(p.repo), soft: true }),
@@ -170,7 +170,7 @@ export type Guard = {
  * Why the answer of an op is not its answer: the guard stopped the work for the disk, or the work
  * said "not ok" on a disk that got full. A cut that the work survived (it caught the abort and
  * answered `ok`, or answers in a shape of its own) used to lose that reason: the caller saw an
- * odd exit code and not "the disk is full" (audit 2026-12-23).
+ * odd exit code and not "the disk is full".
  */
 export async function diskVerdict(
 	result: unknown,

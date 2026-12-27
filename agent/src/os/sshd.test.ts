@@ -41,7 +41,7 @@ describe('sshd', () => {
 		expect(runs.count).toBe(1);
 	});
 
-	// regression (system test of Ubuntu 26.04, 2026-12-24): SSH restarted between the making of the
+	// regression: SSH restarted between the making of the
 	// folder and the start of the program, its unit took the folder away and saving the settings
 	// ended with "Missing privilege separation directory"
 	it('makes the folder again and asks once more when it went in between', async () => {

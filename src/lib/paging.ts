@@ -1,6 +1,6 @@
 // Pages of a list. A list of hundreds of records (every systemd unit, every image) was drawn in
-// one go, each row with its menu: slow to make on a small server and slow to wake on a phone
-// (audit 2026-12-23). The table shows one page; the search looks through all of them.
+// one go, each row with its menu: slow to make on a small server and slow to wake on a phone.
+// The table shows one page; the search looks through all of them.
 
 /** Rows on one page of a list. */
 export const PAGE_SIZE = 50;

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { caddyOptions, parseHeaderNames, saveCaddyOptions } from './options.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
-// audit 2026-12-23
 describe("Caddy's own settings", () => {
 	it('reads header names once each, in lower case, and says what is wrong with a name', () => {
 		expect(parseHeaderNames('X_Api_Key\nx.trace.id, x_api_key\n\n')).toEqual({

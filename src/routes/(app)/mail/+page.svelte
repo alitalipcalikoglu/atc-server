@@ -67,7 +67,7 @@
 			{:else if tab === 'domains'}
 				<DomainsTab {mail} onjob={follow} />
 			{:else if tab === 'dns'}
-				<DnsTab {mail} dns={data.dns} provider={data.dnsReady} />
+				<DnsTab {mail} domain={data.dnsOf} provider={data.dnsReady} />
 			{:else if tab === 'sending'}
 				<SendingTab {mail} {server} queue={data.queue} onjob={follow} />
 			{:else if tab === 'score'}

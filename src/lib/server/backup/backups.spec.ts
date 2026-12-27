@@ -12,24 +12,26 @@ import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { PG_DUMP } from '#lib/server/databases/engines/postgres.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import {
-	connectRepo,
 	databaseStdin,
 	filesSelection,
 	getPlan,
+	setPlan,
+	backupHooks,
+	sqliteRoots
+} from '#lib/server/backup/backup-selection.js';
+import {
 	listRuns,
 	partsOf,
 	filesOfParts,
-	setPlan,
 	snapshotPanelDb,
-	type AgentLike,
-	backupHooks,
 	backupOutcome,
 	lastBackup,
 	partsWindow,
-	sqliteRoots,
 	type BackupPart
-} from './backups.js';
+} from '#lib/server/backup/backup-runs.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -116,14 +118,14 @@ describe('a backup', () => {
 		const ids = listRuns(10, db).flatMap((r) => (r.snapshotId ? [r.snapshotId] : []));
 		expect(ids.some((id) => id.startsWith(named.files))).toBe(true);
 		expect(named.parts).toHaveLength(1);
-		// audit 2026-12-23: retention runs after a backup with warnings too (skipped, nothing was
+		// regression: retention runs after a backup with warnings too (skipped, nothing was
 		// ever let go where every night has one); the whole backups are kept among themselves
 		expect(listRuns(10, db).map((r) => `${r.kind}:${r.status}`)).toContain('forget:ok');
 		const runs = listRuns(10, db).filter((r) => r.kind !== 'forget');
 		expect(runs.map((r) => [r.kind, r.status, r.trigger])).toEqual([
 			['db:db1', 'warning', 'manual'],
 			['files', 'ok', 'manual'],
-			// the whole backup: saved, but with a part that may be incomplete (review: it showed as ok)
+			// the whole backup: saved, but with a part that may be incomplete (before: it showed as ok)
 			['backup', 'warning', 'manual']
 		]);
 		expect(runs[2].log).toMatch(/parts taken between /);
@@ -150,7 +152,7 @@ describe('a backup', () => {
 		expect(prunes()).toEqual([true, false, true]);
 	});
 
-	// review: a snapshot restic answered for without an id counted as a part saved
+	// regression: a snapshot restic answered for without an id counted as a part saved
 	it('counts a part without a snapshot as failed', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		const agent = fakeAgent(calls, new Set(), false);
@@ -232,7 +234,7 @@ describe('a backup', () => {
 		const repoId = listRepos(db)[0].id;
 		expect(filesOfParts(repoId, [runs[0].snapshotId!], db).get(runs[0].snapshotId!)).toBe(files);
 		expect(partsOf(repoId, 'unknown', db)).toBeNull();
-		// review: a copy of the repository added as another one knows nothing of these
+		// regression: a copy of the repository added as another one knows nothing of these
 		expect(partsOf('another-repo', files, db)).toBeNull();
 		expect(filesOfParts('another-repo', [runs[0].snapshotId!], db).size).toBe(0);
 		// retention left the older complete backups alone
@@ -242,7 +244,7 @@ describe('a backup', () => {
 		expect(backups()).toEqual([]);
 	});
 
-	// audit 2026-12-23: a volume with driver options (NFS, a bind) is an empty folder while none of
+	// regression: a volume with driver options (NFS, a bind) is an empty folder while none of
 	// its containers runs; that folder was saved and the backup counted as whole
 	it('mounts a volume Docker mounts from elsewhere for the copy, and counts the part as failed when it cannot', async () => {
 		const source = {
@@ -296,7 +298,7 @@ describe('a backup', () => {
 			call: async (op, params, options) => {
 				if (dumpFails && op === 'restic.backup' && (params as { tags: string[] }).tags[0] === 'db')
 					throw new Error('no dump');
-				// audit 2026-12-23: written down before it is started, for a panel that ends meanwhile
+				// regression: written down before it is started, for a panel that ends meanwhile
 				if (op === 'docker.container.action')
 					noted.push([...(getSetting('backup_started', db) ?? [])]);
 				const r = await base.call(op, params, options);
@@ -324,7 +326,7 @@ describe('a backup', () => {
 		expect(actions()).toEqual(['files', 'start', 'stop', 'manifest']);
 	});
 
-	// review: a database started for its dump that could not be stopped again was named in the log
+	// regression: a database started for its dump that could not be stopped again was named in the log
 	// only: the backup counted as whole and the admin did not hear the database kept running
 	it('says so in the outcome when a database started for its dump is not stopped again', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -382,7 +384,7 @@ describe('a backup', () => {
 		expect(r.keep).toEqual(['/srv/apps/shop/releases/2']);
 	});
 
-	// audit 2026-12-26: a second database beside the application's own was in no backup
+	// regression: a second database beside the application's own was in no backup
 	it('copies the files too where the login of a dump does not see every database', async () => {
 		const source = {
 			kind: 'stack' as const,
@@ -429,7 +431,7 @@ describe('a backup', () => {
 		expect(await run()).toEqual([[], ['/v/blog_db']]);
 	});
 
-	// audit 2026-12-26: after the backup of one stack the plan page took the others for deleted
+	// regression: after the backup of one stack the plan page took the others for deleted
 	it('goes on knowing the other sources after a backup of one stack', async () => {
 		const calls: { op: string; params: unknown }[] = [];
 		const agent = fakeAgent(calls);
@@ -459,7 +461,7 @@ describe('a backup', () => {
 		// the copy of that backup knows the one stack it holds
 		expect(copied).toEqual(['shop']);
 		expect(names()).toEqual(['cache', 'shop']);
-		// a copy that fails leaves the plan page what it knew, too (quality review 2026-12-26)
+		// a copy that fails leaves the plan page what it knew, too
 		await done(
 			runBackup('manual', {
 				db,
@@ -705,7 +707,7 @@ describe('a backup', () => {
 			[['docker', 'stack:shop', 'partial'], ['/v/shop_data']],
 			[['manifest'], []]
 		]);
-		// review: the backup of one stack took the registry logins the full one leaves out
+		// regression: the backup of one stack took the registry logins the full one leaves out
 		const files = calls.find((c) => c.op === 'restic.backup')!.params as { exclude: string[] };
 		expect(files.exclude).toEqual(expect.arrayContaining([...SENSITIVE_PATHS]));
 		const gone = await done(runBackup('manual', { db, agent, docker, copyPanel, stack: 'gone' }));
@@ -713,7 +715,7 @@ describe('a backup', () => {
 	});
 
 	it('takes the live release along, without its modules', () => {
-		// audit 2026-12-26: without the panel's records a backup could not be opened at all
+		// regression: without the panel's records a backup could not be opened at all
 		const bare = filesSelection({ ...getPlan(db), includeData: false, exclude: ['*.db'] });
 		expect(bare.paths).toEqual(
 			expect.arrayContaining(['/var/lib/atc-test/backup', '/var/lib/atc-test/stacks'])
@@ -796,7 +798,7 @@ describe('a backup', () => {
 			startedAt: `2026-12-20T03:0${at}:00.000Z`,
 			finishedAt: `2026-12-20T03:0${at}:30.000Z`
 		});
-		// review: a backup with unreadable files or a live database copy showed as complete
+		// regression: a backup with unreadable files or a live database copy showed as complete
 		expect(backupOutcome([part('ok', '1'), part('warning', '2')])).toBe('warning');
 		expect(backupOutcome([part('ok', '1'), part('ok', '2')])).toBe('ok');
 		expect(backupOutcome([part('ok', '1'), part('failed', '2')])).toBe('partial');

@@ -59,7 +59,7 @@ describe('git accounts (fake GitHub)', () => {
 		expect(s).toMatchObject({ status: 'pending', userCode: 'ABCD-1234' });
 		await vi.waitFor(() => expect(getDeviceSession(s.id)?.status).toBe('done'), { timeout: 5000 });
 		expect(getDeviceSession(s.id)?.accountId).toBe('octocat');
-		// audit 2026-12-23: the account added in the background was in no line of the audit log
+		// regression: the account added in the background was in no line of the audit log
 		expect(db.select().from(auditLog).all()).toMatchObject([
 			{ actor: 'admin', action: 'git.account.add', target: 'octocat', ip: '203.0.113.9' }
 		]);

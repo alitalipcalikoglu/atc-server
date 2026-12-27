@@ -3,8 +3,8 @@
 //
 // The settings Compose knows are listed, and one that is not on a list is refused by its name. A
 // list of what is dangerous was the other way round: every setting a newer Compose brought passed
-// unread, among them a kind of service that starts a program on the server instead of a container
-// (audit 2026-12-23). The lists follow the Compose specification (compose-spec.json, 2026-12).
+// unread, among them a kind of service that starts a program on the server instead of a container.
+// The lists follow the Compose specification (compose-spec.json, 2026-12).
 
 /** Capabilities that make a container root on the server. */
 const ROOT_CAPS =

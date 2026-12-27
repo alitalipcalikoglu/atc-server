@@ -1,4 +1,4 @@
-// audit 2026-12-23: a change to SSH or the firewall that nobody kept is put back by the agent's
+// regression: a change to SSH or the firewall that nobody kept is put back by the agent's
 // timer, without the panel. The panel says so once and sets again what it keeps in step with them.
 import { describe, expect, it, vi } from 'vitest';
 
@@ -101,7 +101,7 @@ describe('a change nobody kept', () => {
 		expect(vpn.applied).toBe(1);
 	});
 
-	// review 2026-12-25: the agent forgot the undone change before the rules stood, and a failure was
+	// regression: the agent forgot the undone change before the rules stood, and a failure was
 	// a line in the log: the ports the VPN closes could stay open for good
 	it('keeps trying the rules of the VPN until they stand, across a restart too', async () => {
 		const db = fresh();
@@ -128,7 +128,7 @@ describe('a change nobody kept', () => {
 		expect(vpn.applied).toBe(4);
 	});
 
-	// review 2026-12-25: the database is not forced to the disk at each write; after a power cut the
+	// regression: the database is not forced to the disk at each write; after a power cut the
 	// agent had forgotten the change and the panel what it owed
 	it('is acknowledged only once what the panel owes is on the disk', async () => {
 		const db = fresh();

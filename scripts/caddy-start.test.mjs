@@ -20,7 +20,7 @@ test('a first install, a broken file or another address writes the start configu
 	assert.equal(needsStartConfig(text, { ...answers, ssl: true }, env), true);
 });
 
-// review: every update writes the configuration again. A panel moved to HTTPS without a domain got
+// every update writes the configuration again. A panel moved to HTTPS without a domain got
 // `http://` back as its address while its cookies stayed marked for HTTPS: nobody could sign in
 test('an update keeps the address of a panel on HTTPS without a domain', () => {
 	const primary = '10.0.0.5';
@@ -55,7 +55,7 @@ test('an update keeps the address of a panel on HTTPS without a domain', () => {
 	);
 });
 
-// review 2026-12-24: a new installation with HTTPS and no domain answered on plain http alone until
+// regression: a new installation with HTTPS and no domain answered on plain http alone until
 // the first account existed, and the form that makes that account is refused over plain http
 test('HTTPS without a domain is there from the first start: own authority, plain http sent on', () => {
 	const c = panelOnlyConfig({ port: 3900, domain: '', ssl: true, address: '[2001:db8::7]' });

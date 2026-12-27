@@ -1,4 +1,4 @@
-// audit 2026-12-23: the short restic calls were given no signal and did not take the one of their
+// regression: the short restic calls were given no signal and did not take the one of their
 // operation: a slow repository kept its place among the reads long after the page was left
 import { describe, expect, it, vi } from 'vitest';
 

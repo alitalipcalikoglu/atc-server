@@ -3,7 +3,7 @@
 import { newestBehindClock } from '#lib/server/db/ahead-of-clock.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { and, asc, eq, gte, lt, sql, type AnyColumn } from 'drizzle-orm';
-import { getMaintenance } from '#lib/server/panel/maintenance-settings.js';
+import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
 import { RANGE_MS, statsToPoint, type RangeValue, type Stats } from '#lib/shared/stats.js';
 import { agent } from '#lib/server/agent/client.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -21,7 +21,7 @@ export const IDLE_SAMPLE_MS = 15_000;
  * How long to wait before the next sample: 5 s while a page shows live figures, 15 s otherwise.
  * Nobody reads the five-second figures of a server nobody looks at: the minute averages have four
  * samples each, and the rules ask for minutes of load, not seconds. It was 15 s only while the
- * machine was busy, so an idle server was asked twelve times a minute (audit 2026-12-23).
+ * machine was busy, so an idle server was asked twelve times a minute.
  */
 export function nextSampleMs(watching: boolean): number {
 	return watching ? SAMPLE_MS : IDLE_SAMPLE_MS;
@@ -261,7 +261,7 @@ const pages = new Set<Listener>();
 export const watched = (): boolean => pages.size > 0;
 
 /**
- * `page: false` for a listener that is not somebody looking (the alert rules). Review: they
+ * `page: false` for a listener that is not somebody looking (the alert rules). Before: they
  * subscribe once for good, so "nobody is watching" was never true and a busy server was never
  * sampled at the slower pace.
  */
@@ -306,7 +306,7 @@ export function writeHeld(db: Db): void {
  * Stores one sample. While a page shows live figures it is written at once, as the hour's chart
  * reads the database. Otherwise the samples of a minute are written together with that minute's
  * sums, in one transaction: each one was a write of its own, twelve a minute on a server nobody
- * looked at, with the sums and three prunes beside them (audit 2026-12-23). A panel that ends in
+ * looked at, with the sums and three prunes beside them. A panel that ends in
  * between loses at most that minute of five-second figures. Old rows go once an hour: what is kept
  * is counted in hours and days.
  */

@@ -1,5 +1,6 @@
 // The agent of the browser tests for the panel's own updates: runs end after a moment, releases are
 // a list in memory. The configured repository says how the next run goes.
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import type { OpParams, OpResult } from '#lib/shared/agent/ops.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
@@ -27,7 +28,7 @@ export const fakeUpdates = () => fakeState;
 
 export const fakeAgent: AgentLike = {
 	async call(op, params) {
-		await new Promise((r) => setTimeout(r, 10));
+		await sleep(10);
 		if (op === 'panel.update.start') {
 			const { source } = params as OpParams<'panel.update.start'>;
 			const repo = source.kind === 'url' ? source.chain?.repo : undefined;

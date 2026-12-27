@@ -52,7 +52,7 @@ beforeEach(() => {
 	answer.asked.length = 0;
 });
 
-// audit 2026-12-23: a panel the kernel killed for its memory came back by itself and nobody heard
+// regression: a panel the kernel killed for its memory came back by itself and nobody heard
 describe('the panel or the agent started again with nobody asking', () => {
 	it('tells nothing at the first look ever, whatever the count: that was before anybody watched', async () => {
 		says('boot-1', { restarts: 3, reason: 'oom-kill' }, { restarts: 0 });

@@ -96,7 +96,7 @@ export function readConfig(
 	return { shellOnly, ports, volumes: Object.keys(c?.Volumes ?? {}) };
 }
 
-/** Stops at the bound: the registry is whatever the account's owner wrote (audit 2026-12-23). */
+/** Stops at the bound: the registry is whatever the account's owner wrote. */
 const body = <T>(r: Response): Promise<T> => jsonBounded<T>(r, MAX_JSON, 'registry answer');
 
 /** A registry on this server answers without TLS, as Docker itself expects of one there. */

@@ -26,7 +26,7 @@ vi.mock('#lib/server/notify/events.js', () => ({
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
-import { DEFAULT_MAINTENANCE } from '#lib/server/panel/maintenance-settings.js';
+import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { setSetting } from '#lib/server/settings.js';
 import { renderText, say } from '#lib/server/notify/text.js';
 import {
@@ -128,7 +128,7 @@ describe('targets', () => {
 		expect(listChecks()).toEqual([]);
 	});
 
-	// regression (user report): a check kept its first address after the site's domain changed and
+	// regression: a check kept its first address after the site's domain changed and
 	// went on checking a site that was taken offline
 	it('follows a changed domain and an unpublished site, but keeps an address the user set', () => {
 		syncChecks();
@@ -224,7 +224,7 @@ describe('targets', () => {
 		);
 	});
 
-	// regression (user report): a site check added with an empty address used the site's own, but
+	// regression: a site check added with an empty address used the site's own, but
 	// saving it again with the field still empty failed as invalid settings
 	it('takes an empty address on edit as the site or app own one, but not for an address check', () => {
 		expect(editUrlProblem({ targetKind: 'site', targetId: 'blog' }, '')).toBeNull();
@@ -254,7 +254,7 @@ describe('judging an answer', () => {
 		);
 	});
 
-	// regression (user report): judge() took a 3xx as up but safeFetch threw on it, so a healthy
+	// regression: judge() took a 3xx as up but safeFetch threw on it, so a healthy
 	// site that redirects (http → https, / → /login) was marked down
 	it('takes a redirecting site as up without following it', async () => {
 		const srv = createServer((req, res) => {
@@ -377,7 +377,7 @@ describe('running checks', () => {
 		expect(state.db!.select().from(uptimeSample).all()).toHaveLength(5);
 	});
 
-	// regression (user report): the minute task and "check now" ran the same check side by side
+	// regression: the minute task and "check now" ran the same check side by side
 	it('runs a check once when it is started twice at the same time', async () => {
 		syncChecks();
 		let calls = 0;
@@ -401,7 +401,7 @@ describe('running checks', () => {
 		expect(calls).toBe(2);
 	});
 
-	// regression (user report): a check that ran while its expected status, keyword or timeout was
+	// regression: a check that ran while its expected status, keyword or timeout was
 	// changed recorded the answer judged by the old settings
 	it('does not record an answer taken with settings changed since', async () => {
 		syncChecks();
@@ -573,7 +573,7 @@ describe('history', () => {
 		expect(uptimePercents(state.db!, later).get(blog)?.['24h']).toBe(50);
 	});
 
-	// regression (user report): the uptime of 7 and 30 days was counted from every sample on each
+	// regression: the uptime of 7 and 30 days was counted from every sample on each
 	// page load; it now reads hour sums, so its cost does not follow how often the checks run
 	it('keeps the range cost flat however often a check runs', async () => {
 		syncChecks();
@@ -602,7 +602,7 @@ describe('history', () => {
 		expect(uptimePercents(state.db!, now).get(blog)?.['30d']).toBeCloseTo(99, 0);
 	});
 
-	// regression (user report): due checks ran in fixed groups of six, so one slow target held up
+	// regression: due checks ran in fixed groups of six, so one slow target held up
 	// the five beside it until the next group could start
 	it('runs due checks in a pool where a slow target holds up only one worker', async () => {
 		for (let i = 0; i < 8; i++)
@@ -657,7 +657,7 @@ describe('history', () => {
 		expect(Date.parse(slow.lastAt!)).toBeLessThanOrEqual(t0.getTime() + 100);
 	});
 
-	// regression (audit 2026-12-23): see db/ahead-of-clock.ts. A check last run "next year" also
+	// regression: see db/ahead-of-clock.ts. A check last run "next year" also
 	// waited for that year before it ran again
 	it('goes on summing and checking after the clock was ahead', () => {
 		const now = new Date('2026-12-19T12:00:00Z');
@@ -687,7 +687,7 @@ describe('history', () => {
 		);
 	});
 
-	// regression (audit 2026-12-23): the row of a queued check is read again when its turn comes; a
+	// regression: the row of a queued check is read again when its turn comes; a
 	// database that threw there kept the place of the check for good
 	it('gives the place back when a check cannot even be read, and goes on checking', async () => {
 		const t0 = new Date('2026-12-20T10:00:00Z');
@@ -821,7 +821,7 @@ describe('time that was not measured', () => {
 	});
 });
 
-// audit 2026-12-23: the sums behind the Uptime page ran on the main thread at every load
+// regression: the sums behind the Uptime page ran on the main thread at every load
 describe('the percents of the page', () => {
 	it('are summed once for the loads of twenty seconds, and again after a check run by hand', async () => {
 		const { forgetPercents, uptimePercentsKept, PERCENTS_KEEP_MS } = await import('./history.js');

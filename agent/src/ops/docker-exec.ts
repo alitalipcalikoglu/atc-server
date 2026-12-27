@@ -29,7 +29,7 @@ const MAX_GZIP_LAYERS = 3;
 /** How many times a file is gzipped (0 = not at all); read to its end, so a cut-off one is refused. */
 export async function gzipLayers(file: string, signal?: AbortSignal): Promise<number> {
 	// the whole file is read here, before the command: of a dump of gigabytes that took minutes
-	// nobody could stop and no time limit counted (audit 2026-12-23)
+	// nobody could stop and no time limit counted
 	const stopped = (): AgentError | null =>
 		signal?.aborted
 			? signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError'
@@ -164,7 +164,7 @@ defineOp('docker.exec', async ({ id, cmd, env, stdoutFile, stdinFile, gunzip, ti
 			// A dump counted as taken when the command had ended, with its last pieces still on
 			// their way to the disk: one that failed there (a full or broken disk) left a dump cut
 			// short that was trusted, and one that failed earlier left the command waiting in its
-			// write for good, with its transaction open in the database (audit 2026-12-23).
+			// write for good, with its transaction open in the database.
 			written = savedWhole(stdout, out, stdoutFile, () => bytes);
 			// nobody reads the command any more: it is ended, in the container too
 			written.catch((e: Error) => end(new AgentError('exec_failed', `stdout: ${e.message}`)));

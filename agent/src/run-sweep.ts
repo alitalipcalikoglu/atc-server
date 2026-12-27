@@ -3,7 +3,7 @@
 // key of the disk, and removes it when it is done; an agent that is restarted, crashes or is ended
 // for its memory never gets there, and the unit keeps the folder across restarts
 // (RuntimeDirectoryPreserve). Nothing swept them: the secrets stayed readable by root as plain
-// files until the server restarted, and the folders piled up (audit 2026-12-23).
+// files until the server restarted, and the folders piled up.
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { exec } from './exec.ts';

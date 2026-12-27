@@ -1,4 +1,4 @@
-// audit 2026-12-23: what a Compose file takes from other files was read by nobody
+// regression: what a Compose file takes from other files was read by nobody
 import { describe, expect, it } from 'vitest';
 import { composeRefs, parseCompose, standsAlone } from './compose-raw.ts';
 

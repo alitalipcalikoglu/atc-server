@@ -1,5 +1,5 @@
 // The forms of the VPN: what each refuses before anything changes, above all what would shut the one
-// who asks out (review 2026-12-26: only the browser tests walked them).
+// who asks out (before: only the browser tests walked them).
 import type { RequestEvent } from '@sveltejs/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';

@@ -82,7 +82,7 @@ describe('security actions', () => {
 		]);
 	});
 
-	// audit 2026-12-23: a change that shut the administrator out stayed for good
+	// regression: a change that shut the administrator out stayed for good
 	it('keeps a change on trial, or puts the earlier settings back, and audits both', async () => {
 		const move = () =>
 			sshAction(
@@ -266,7 +266,7 @@ describe('security actions', () => {
 		expect(JSON.stringify(audits)).not.toContain('a-long-password');
 	});
 
-	// audit 2026-12-23: the password is a line of what `chpasswd` reads; a line end in it named a
+	// regression: the password is a line of what `chpasswd` reads; a line end in it named a
 	// second account
 	it('refuses a password with a line end in it, for a new account too', async () => {
 		const password = 'a-long-password-1\nroot:mine-now-123';
@@ -293,7 +293,7 @@ describe('security actions', () => {
 		expect(await sudoAction(event({ name: 'root', sudo: 'false' }))).toMatchObject({ ok: false });
 	});
 
-	// regression (audit): root counted as a way in with root login off, and the last administrator
+	// regression: root counted as a way in with root login off, and the last administrator
 	// could be deleted
 	it('keeps one administrator who can sign in over SSH', async () => {
 		const f = fakeSecurity();
@@ -311,7 +311,7 @@ describe('security actions', () => {
 		expect(await deleteUserAction(event({ name: 'atc' }))).toMatchObject({ ok: true });
 	});
 
-	// regression (audit): turning the firewall on again cut the VPN or put stale rules in force
+	// regression: turning the firewall on again cut the VPN or put stale rules in force
 	it('brings the VPN rules up to date and refuses to shut SSH when the firewall goes on', async () => {
 		vpn.rules = [{ kind: 'port' }];
 		vpn.applied = 0;
@@ -361,7 +361,7 @@ describe('security actions', () => {
 			ok: false,
 			fieldErrors: { key: expect.stringContaining('ssh') as string }
 		});
-		// the same key twice is no broken key (quality review 2026-12-26)
+		// the same key twice is no broken key
 		expect(await addKeyAction(event({ user: 'deploy', key: KEY }))).toMatchObject({
 			ok: false,
 			fieldErrors: { key: m.security_error_key_there() }

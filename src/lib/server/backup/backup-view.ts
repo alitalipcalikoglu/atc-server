@@ -26,7 +26,7 @@ import { liveCopied, pauseChoices } from '#lib/server/backup/backup-pause.js';
 import { pageOf, pauseChosen, type PauseChosen } from '#lib/backups.js';
 import { listStacks } from '#lib/server/docker/stacks.js';
 import { otherHosts } from '#lib/server/backup/retention-run.js';
-import { ownHostnames } from '#lib/server/panel/own-hostnames.js';
+import { ownHostnames } from '#lib/server/host/own-hostnames.js';
 import { Cached } from '#lib/server/platform/cache.js';
 import {
 	describeRepo,
@@ -35,24 +35,19 @@ import {
 	listRepos,
 	type BackupRepo
 } from '#lib/server/backup/backup-repos.js';
+import { filesSelection, getPlan, backupHooks } from '#lib/server/backup/backup-selection.js';
 import {
-	filesSelection,
-	getPlan,
 	lastBackup,
-	lastGoodAt,
-	planStaleHours,
 	listRestores,
-	pulledDumps,
-	restoredSnapshots,
 	listRuns,
-	listForPage,
-	repoStats,
-	resticStatus,
-	backupHooks,
-	type BackupPlan,
 	countClearableRuns,
 	filesOfParts
-} from '#lib/server/backup/backups.js';
+} from '#lib/server/backup/backup-runs.js';
+import { lastGoodAt, planStaleHours } from '#lib/server/backup/backups.js';
+import { pulledDumps, listForPage, repoStats } from '#lib/server/backup/backup-snapshots.js';
+import { restoredSnapshots } from '#lib/server/backup/restore-folders.js';
+import { resticStatus } from '#lib/server/backup/backup-connect.js';
+import type { BackupPlan } from '#lib/server/backup/backup-types.js';
 import { nextRun, parseCron } from '#lib/server/platform/cron.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import {
@@ -271,7 +266,7 @@ const statsCache = new Cached(
 	byId((repo) => repoStats(repo))
 );
 /**
- * Whole lists, so only a few repositories' at a time (review: the page holds the list of the one it
+ * Whole lists, so only a few repositories' at a time (before: the page holds the list of the one it
  * shows, measured by e2e-real/snapshot-list; a server with many repositories keeps the last ones).
  */
 export const SNAPSHOT_LISTS_KEPT = 3;
@@ -395,7 +390,7 @@ export async function loadBackups(
 		})
 	);
 	// one cached list for every filter; the tags are on the rows
-	// review: a list too long to show was called one that could not be read
+	// before: a list too long to show was called one that could not be read
 	let snapshotsError: string | null = null;
 	const failure = tab === 'snapshots' && current ? listFailure(current.id) : null;
 	if (failure) snapshotsError = errText(failure);
@@ -411,7 +406,7 @@ export async function loadBackups(
 		all?.value?.filter(
 			(s) => !s.tags.includes(MANIFEST_TAG) && tags.every((t) => s.tags.includes(t))
 		) ?? null;
-	// review: the page showed up to 200 of each path, in one answer; now a page of the whole list
+	// before: the page showed up to 200 of each path, in one answer; now a page of the whole list
 	const { rows, page, pages, total } = pageOf(listed ?? [], wantedPage);
 	const snapshots = listed ? rows : null;
 	const openedOf = snapshots ? openedCopies() : () => null;
@@ -452,7 +447,7 @@ export async function loadBackups(
 		const files = parts ? wholeBackupOf(every, s, candidate, parts.p) : null;
 		return files ? { id: files.id, shortId: files.shortId, opened: openedOf(files) } : null;
 	};
-	// review: a repository without this panel's records has a list to read for every backup; the
+	// before: a repository without this panel's records has a list to read for every backup; the
 	// page waits a few seconds at most, and the lists still being read are there at the next look
 	let timer: NodeJS.Timeout | undefined;
 	const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), WHOLES_WAIT_MS)));
@@ -552,7 +547,7 @@ function awayRepos(db: Db, repos = listRepos(db)): BackupRepo[] {
 /**
  * The repositories elsewhere, when none of them has a good backup of the last days: one that was
  * taken out of the scheduled backups, or one the backups to which fail, is no second copy, and the
- * nightly backups go to this server alone (audit 2026-12-23: the warning looked only at whether
+ * nightly backups go to this server alone (before: the warning looked only at whether
  * such a repository was connected). Empty when one of them is up to date or there is none; a
  * repository just connected has the same time for its first backup.
  */

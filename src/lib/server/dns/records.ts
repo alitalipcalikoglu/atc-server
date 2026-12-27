@@ -3,7 +3,7 @@
 // never through Cloudflare's proxy).
 import { errText } from '#lib/server/platform/error-text.js';
 import { isIP } from 'node:net';
-import { serverAddresses, type ServerAddresses } from '#lib/server/panel/server-identity.js';
+import { serverAddresses, type ServerAddresses } from '#lib/server/host/server-identity.js';
 import { currentProvider, zoneOf } from './provider.js';
 import * as m from '#lib/paraglide/messages.js';
 import { DnsError, type DnsProvider, type DnsRecord, type DnsZone } from './types.js';

@@ -379,7 +379,7 @@ async function forgottenClusters(): Promise<string[]> {
 
 /**
  * Removes the volumes named, those still unused. The engine's own clean-up takes every unused one:
- * the data of a stack that is stopped went with it (audit 2026-12-26).
+ * the data of a stack that is stopped went with it.
  */
 async function pruneVolumes(names: ReadonlySet<string>) {
 	const kept = (await forgottenClusters()).filter((v) => names.has(v));

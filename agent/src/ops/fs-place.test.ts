@@ -20,7 +20,7 @@ beforeEach(() => (dir = mkdtempSync(join(tmpdir(), 'atc-place-'))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 const noLinks = () => Promise.reject(Object.assign(new Error('EPERM'), { code: 'EPERM' }));
 
-// audit 2026-12-23: whether the name is free was asked when an upload began and the file was
+// regression: whether the name is free was asked when an upload began and the file was
 // renamed over it when it ended, minutes or hours later; a file that got the name in between was
 // replaced though nobody had agreed to overwrite anything
 describe('a file put under a name nobody agreed to overwrite', () => {

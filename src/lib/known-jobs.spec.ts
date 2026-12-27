@@ -1,4 +1,4 @@
-// audit 2026-12-23: the end of one job loaded the same page data two or three times
+// regression: the end of one job loaded the same page data two or three times
 import { describe, expect, it } from 'vitest';
 import { createKnownJobs } from './known-jobs.js';
 

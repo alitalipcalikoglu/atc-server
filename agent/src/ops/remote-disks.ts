@@ -275,7 +275,7 @@ const savedServer = (name: string): Promise<SavedServer | null> =>
 
 /**
  * Files in rclone's write cache that still wait for their upload. No cache at all is none; a cache
- * that cannot be read rejects: "unknown" must not pass for "nothing waits" (audit 2026-12-23).
+ * that cannot be read rejects: "unknown" must not pass for "nothing waits".
  */
 export async function pendingUploads(
 	name: string,
@@ -311,7 +311,7 @@ export async function refuseWaitingUploads(
 
 async function statusOf(name: string, countPending = true): Promise<RemoteDiskStatus> {
 	const none = { totalBytes: null, usedBytes: null, availableBytes: null };
-	// not known is not none: a backup counted as arrived while its files lay here (audit 2026-12-26)
+	// not known is not none: a backup counted as arrived while its files lay here
 	const pending = countPending ? await pendingUploads(name).catch(() => null) : 0;
 	const path = mountPath(name);
 	if (!(await isMounted(path))) {
@@ -371,7 +371,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		if (known) await systemctl(['stop', unitName(name)]);
 		// counted again now that nothing can write any more: the disk was mounted and written to
 		// while packages were installed and the new server was tried, and what came in then went
-		// with the cache (audit 2026-12-23). Refused here, the settings of before come back below.
+		// with the cache. Refused here, the settings of before come back below.
 		if (moved) await refuseWaitingUploads(name);
 		await rm(dir, { recursive: true, force: true });
 		await writeSecrets(disk, dir, hosts);
@@ -406,7 +406,7 @@ defineOp('remotedisk.apply', async ({ disk, create }, ctx) => {
 		);
 		if (failed === null) throw e;
 		// The copy of the settings of before is the only one left: it stays where it is, named in
-		// the error, instead of going with the `finally` below (audit 2026-12-23).
+		// the error, instead of going with the `finally` below.
 		const kept = backup;
 		backupKept = kept !== null;
 		throw notUndone(e, [

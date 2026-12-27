@@ -8,19 +8,17 @@ import { resetJobs } from '#lib/server/platform/jobs.js';
 import { stopScheduler } from '#lib/server/platform/scheduler.js';
 import { ListTooLong, snapshotBytes } from './snapshot-list.js';
 import { getSetStatus, recordSet, setsOfRepo } from './backup-sets.js';
+import { connectRepo } from '#lib/server/backup/backup-connect.js';
 import {
-	connectRepo,
 	forgetSnapshots,
 	findSnapshot,
 	listForPage,
-	listSnapshots,
-	keepWholeBackups,
-	getPlan,
-	listRuns,
-	partsOf,
-	type AgentLike,
-	inTurn
-} from './backups.js';
+	listSnapshots
+} from '#lib/server/backup/backup-snapshots.js';
+import { keepWholeBackups } from '#lib/server/backup/retention-run.js';
+import { getPlan } from '#lib/server/backup/backup-selection.js';
+import { listRuns, partsOf, inTurn } from '#lib/server/backup/backup-runs.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { listRepos } from './backup-repos.js';
 import type { Db } from '#lib/server/db/index.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -35,7 +33,7 @@ describe('the snapshots of a repository', () => {
 	});
 	afterEach(() => stopScheduler());
 
-	// review: the page read `--latest 200` (200 of each path, in one answer) and an action looked
+	// regression: the page read `--latest 200` (200 of each path, in one answer) and an action looked
 	// its snapshot up in that list: an old one seemed gone, a big list did not fit an answer
 	it('lists every snapshot of a filter from the pages the agent sends, newest first', async () => {
 		const calls: { op: string; params: unknown }[] = [];
@@ -97,7 +95,7 @@ describe('the snapshots of a repository', () => {
 		]);
 	});
 
-	// review: backups that lost a part were marked only after the last group; a group that failed left
+	// regression: backups that lost a part were marked only after the last group; a group that failed left
 	// those of the groups before it marked whole
 	it('marks a backup partial with the group that took a part of it', async () => {
 		const id = (n: number) => `${n.toString(16).padStart(8, '0')}abcdef00`;
@@ -138,7 +136,7 @@ describe('the snapshots of a repository', () => {
 		expect(getSetStatus(r.id, id(901), db)).toBe('partial');
 	});
 
-	// review: past the limit the page said "could not be read", and nothing else worked either
+	// regression: past the limit the page said "could not be read", and nothing else worked either
 	it('a repository too big for the page says so; retention goes on working on it', async () => {
 		const base = fakeAgent([]);
 		const { repo: r } = await connectRepo(repo, '', { db, agent: base });
@@ -174,7 +172,7 @@ describe('the snapshots of a repository', () => {
 		expect(snapshotBytes()).toBe(start);
 	}, 60_000);
 
-	// review: when the repository did not answer after such a failure either, the backup went on
+	// regression: when the repository did not answer after such a failure either, the backup went on
 	// looking whole
 	it('does not call a backup whole while nobody knows what a failed deletion left', async () => {
 		const base = fakeAgent([]);
@@ -203,7 +201,7 @@ describe('the snapshots of a repository', () => {
 			expect(getSetStatus(r.id, files, db)).toBeNull();
 			expect(setsOfRepo(r.id, db).get(files)?.status).toBeNull();
 		}
-		// review: a backup that begins and ends while the list is read is not in it; its parts must not
+		// regression: a backup that begins and ends while the list is read is not in it; its parts must not
 		// look let go of
 		answers = true;
 		const slow = {

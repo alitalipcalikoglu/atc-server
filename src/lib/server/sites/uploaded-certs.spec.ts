@@ -153,7 +153,7 @@ describe('uploaded certificates', () => {
 		expect(listUploadedCerts(db)).toEqual([]);
 	});
 
-	// review: a refused change put the whole table back, and took away a certificate another admin
+	// regression: a refused change put the whole table back, and took away a certificate another admin
 	// added while Caddy was still busy with it
 	it('takes back only its own rows when Caddy refuses', async () => {
 		const apply = vi.fn().mockResolvedValue(undefined);

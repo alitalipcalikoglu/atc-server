@@ -27,7 +27,7 @@ import { getApp, removeProcesses } from '#lib/server/apps/apps.js';
 import { defaultRunners, type Runners } from '#lib/server/apps/deploy-jobs.js';
 import { putDockerBack } from '#lib/server/backup/restore-docker.js';
 import { deploysBack } from '#lib/server/backup/restore-files.js';
-import { changedSince, mergeBack } from '#lib/server/platform/undo-merge.js';
+import { changedSince, mergeBack } from '#lib/server/backup/undo-merge.js';
 import { putPartBack, putRowsBack } from '#lib/server/backup/restore-panel.js';
 import * as m from '#lib/paraglide/messages.js';
 import { STACK_FILE } from '#lib/server/docker/stacks.js';
@@ -37,7 +37,7 @@ import { say } from '#lib/server/notify/text.js';
 import { exists } from '#lib/server/backup/restore-context.js';
 import { applyCaddy } from '#lib/server/caddy/load.js';
 import { deleteSetting, getSetting, setSetting } from '#lib/server/settings.js';
-import type { JournalStep, UndoJournal } from '#lib/server/platform/undo.js';
+import type { JournalStep, UndoJournal } from '#lib/server/backup/undo.js';
 import { AgentError, UNLIMITED_MS } from '#lib/shared/agent/protocol.js';
 
 /** The journal of the restore that runs in this process: the start's recovery leaves it alone. */
@@ -130,7 +130,7 @@ export async function takeBack(
 			const before = step.before;
 			const columns = db.transaction((tx) => {
 				done();
-				// a record the restore made goes; tasks and links made for it go with it. Review: one
+				// a record the restore made goes; tasks and links made for it go with it. One
 				// changed since it was made stays, with what was changed
 				if (!before) {
 					const there = tx.select().from(table).where(eq(table.id, step.id)).get() as
@@ -140,7 +140,7 @@ export async function takeBack(
 					return void tx.delete(table).where(eq(table.id, step.id)).run();
 				}
 				// the old values written over the record, never deleted and made again: what points at it
-				// (tasks, sites, dumps, deploy recoveries) would be deleted with it. Review: a column
+				// (tasks, sites, dumps, deploy recoveries) would be deleted with it. A column
 				// changed since the restore wrote it keeps the newer value
 				const there = tx.select().from(table).where(eq(table.id, step.id)).get() as
 					Record<string, unknown> | undefined;
@@ -157,7 +157,7 @@ export async function takeBack(
 		}
 		case 'panel':
 			if (step.rows || step.changed)
-				// review: marked done by the step's end, after the server follows the records again
+				// marked done by the step's end, after the server follows the records again
 				// (Caddy, WireGuard, tasks): a failure there runs the step again, which the hashes make
 				// safe to repeat
 				return kept(
@@ -201,7 +201,7 @@ export async function takeBack(
 		}
 		case 'db-provision': {
 			// written before 1.62.7, when the old container was removed. The record is the old one
-			// again by now (its step ran before this one); audit 2026-12-23: a container that was
+			// again by now (its step ran before this one); before: a container that was
 			// still there, or made by a first try, failed every later try on its name
 			const row = getDatabase(step.id, db);
 			if (row) await databaseBack(step.id, row.containerName, undefined, { agent: a, db, emit });

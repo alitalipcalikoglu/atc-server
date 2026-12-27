@@ -1,7 +1,7 @@
 import * as messages from '#lib/paraglide/messages.js';
 import { DEFAULT_SMTP_PORT } from '#lib/notifications.js';
 import { connect, type Socket } from 'node:net';
-import { checkTarget, UnsafeTargetError } from '#lib/server/notify/safe-fetch.js';
+import { checkTarget, UnsafeTargetError } from '#lib/server/platform/safe-fetch.js';
 import { mailHtml, plainText, subject } from '#lib/server/notify/render.js';
 import { say } from '#lib/server/notify/text.js';
 import type { ChannelAdapter, ChannelConfigs } from './types.js';

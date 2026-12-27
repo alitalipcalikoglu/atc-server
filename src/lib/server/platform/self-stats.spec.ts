@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { apiTimes, cacheHitRate, noteCache, pageTimes, requestWindow } from './self-stats.js';
+import {
+	apiTimes,
+	cacheHitRate,
+	noteCache,
+	pageTimes,
+	requestWindow
+} from '#lib/server/platform/self-stats.js';
 
 describe('panel self timings', () => {
 	it('sorts answers into pages and REST API, leaves streams and its own API out', () => {

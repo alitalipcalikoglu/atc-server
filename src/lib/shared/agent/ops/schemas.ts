@@ -48,7 +48,7 @@ export type FsEntry = z.infer<typeof fsEntry>;
  * The account that talks to Git servers with the token of a Git account, or reads a repository
  * before its app exists. Neither the app's own account (it must not see the token) nor the panel's:
  * whoever is in the panel's group may ask the root agent for anything, and what git reads here comes
- * from strangers (review). The agent makes it at its start.
+ * from strangers. The agent makes it at its start.
  */
 export const GIT_USER = 'atc-git';
 export const unixName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/);

@@ -22,7 +22,8 @@ import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 import { pageReads } from '#lib/server/platform/reads.js';
-import { errMessage, errText } from '#lib/server/platform/error-text.js';
+import { errText } from '#lib/server/platform/error-text.js';
+import { errMessage } from '#lib/shared/error-message.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { log } from '#lib/server/log.js';
 

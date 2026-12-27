@@ -24,7 +24,7 @@ import {
 } from '#lib/server/host/system-settings.js';
 import { reboot } from '#lib/server/host/system.js';
 import { enableQuota } from '#lib/server/host/disk-quota.js';
-import { lookupPublicIp, saveServerNote } from '#lib/server/panel/server-identity.js';
+import { lookupPublicIp, saveServerNote } from '#lib/server/host/server-identity.js';
 import { getUserById } from '#lib/server/auth/users.js';
 import { verifyHash } from '#lib/server/security/password.js';
 import { audit } from '#lib/server/platform/audit.js';
@@ -119,33 +119,25 @@ export async function localeAction(event: RequestEvent): Promise<Outcome> {
 	return guarded(event, AREA, 'locale', locale, () => handOver(setLocale(locale)));
 }
 
-export async function ntpAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ enabled: z.enum(['true', 'false']) }).strict()
-	);
-	if (!parsed.data) return invalid('ntp', m.server_settings_error_invalid());
-	const enabled = parsed.data.enabled === 'true';
-	return guarded(event, AREA, 'ntp', String(enabled), async () => {
-		await setNtp(enabled);
-		return { enabled };
-	});
-}
+/** The action of a setting that is on or off. */
+const switchAction =
+	(kind: string, set: (enabled: boolean) => Promise<unknown>) =>
+	async (event: RequestEvent): Promise<Outcome> => {
+		requireSudo(event);
+		const parsed = await parseForm(
+			event.request,
+			z.object({ enabled: z.enum(['true', 'false']) }).strict()
+		);
+		if (!parsed.data) return invalid(kind, m.server_settings_error_invalid());
+		const enabled = parsed.data.enabled === 'true';
+		return guarded(event, AREA, kind, String(enabled), async () => {
+			await set(enabled);
+			return { enabled };
+		});
+	};
+export const ntpAction = switchAction('ntp', setNtp);
 
-export async function memoryGuardAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ enabled: z.enum(['true', 'false']) }).strict()
-	);
-	if (!parsed.data) return invalid('memoryGuard', m.server_settings_error_invalid());
-	const enabled = parsed.data.enabled === 'true';
-	return guarded(event, AREA, 'memoryGuard', String(enabled), async () => {
-		await setMemoryGuard(enabled);
-		return { enabled };
-	});
-}
+export const memoryGuardAction = switchAction('memoryGuard', setMemoryGuard);
 
 export async function hostnameAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
@@ -215,19 +207,7 @@ export async function swapAction(event: RequestEvent): Promise<Outcome> {
 	);
 }
 
-export async function autoUpdatesAction(event: RequestEvent): Promise<Outcome> {
-	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ enabled: z.enum(['true', 'false']) }).strict()
-	);
-	if (!parsed.data) return invalid('autoUpdates', m.server_settings_error_invalid());
-	const enabled = parsed.data.enabled === 'true';
-	return guarded(event, AREA, 'autoUpdates', String(enabled), async () => {
-		await setAutoUpdates(enabled);
-		return { enabled };
-	});
-}
+export const autoUpdatesAction = switchAction('autoUpdates', setAutoUpdates);
 
 export function rebootAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);

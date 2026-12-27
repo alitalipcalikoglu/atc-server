@@ -1,7 +1,7 @@
 // What an answer made of lines may take. An op that answers with the last lines of a log (an app,
 // a container, the journal) took as many lines as it was asked for, however long they were: a log
 // with a few very long lines made an answer longer than a frame, and the page of the log showed an
-// error instead of the log (before that, the panel closed its connection over it: audit 2026-12-23).
+// error instead of the log (before that, the panel closed its connection over it).
 // Now every line is cut to what a reader takes in one piece, and the newest lines that fit are sent.
 import { LINE_PIECE } from './lines.ts';
 

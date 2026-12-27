@@ -1,4 +1,4 @@
-// audit 2026-12-23: a page that could not be had was asked for again without end
+// regression: a page that could not be had was asked for again without end
 import { describe, expect, it } from 'vitest';
 import { asksByItself, pageCame } from './load-more.js';
 

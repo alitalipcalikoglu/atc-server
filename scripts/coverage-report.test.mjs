@@ -1,4 +1,4 @@
-// The coverage page: which file is named where (audit 2026-12-23: nothing measured what no test ran).
+// The coverage page: which file is named where (before: nothing measured what no test ran).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { areasOf, filesOf, report } from './lib/coverage-table.mjs';

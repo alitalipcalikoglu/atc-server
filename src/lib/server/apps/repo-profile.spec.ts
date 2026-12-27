@@ -53,7 +53,7 @@ describe('profileRepo', () => {
 				'PUBLIC_KEY_URL=https://example.com/key',
 				'PORT=3000',
 				'NODE_ENV=development',
-				// audit 2026-12-23: a repository proposed what the dynamic loader obeys
+				// regression: a repository proposed what the dynamic loader obeys
 				'LD_PRELOAD=./lib/fast.so',
 				'LD_LIBRARY_PATH=./lib'
 			].join('\n'),

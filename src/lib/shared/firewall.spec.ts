@@ -19,7 +19,7 @@ describe('what firewall rules let in', () => {
 		expect(ruleCovers(rule('OpenSSH', 'ALLOW', 'Anywhere', '22/tcp'), 22)).toBe(true);
 	});
 
-	// regression (audit): the page said SSH is open although an earlier rule shuts it
+	// regression: the page said SSH is open although an earlier rule shuts it
 	it('lets the first matching rule decide', () => {
 		expect(portReach([rule('22/tcp', 'DENY'), rule('22/tcp')], 22)).toBe('closed');
 		expect(portReach([rule('22/tcp'), rule('22/tcp', 'DENY')], 22)).toBe('open');

@@ -19,7 +19,7 @@ import { getDb } from '#lib/server/db/index.js';
 import { user } from '#lib/server/db/schema.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { checkPasswordPolicy, hashPassword } from '#lib/server/security/password.js';
-import { networkOf } from '#lib/server/security/network.js';
+import { networkOf } from '#lib/server/platform/network.js';
 import { setupTokenByIp } from '#lib/server/security/ratelimit.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';

@@ -3,7 +3,7 @@ import { ANSWER_BYTES, cutLine, newestThatFit, wireBytes } from './answer-fit.ts
 import { LINE_PIECE } from './lines.ts';
 import { frameLine, MAX_FRAME_BYTES } from '../../src/lib/shared/agent/protocol.ts';
 
-// audit 2026-12-23: the last 5000 lines of a log with long lines made an answer longer than a frame
+// regression: the last 5000 lines of a log with long lines made an answer longer than a frame
 describe('the lines of one answer', () => {
 	it('are all sent while they fit, in their order', () => {
 		const lines = ['one', 'two', 'three'];

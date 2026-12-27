@@ -19,14 +19,15 @@ import {
 } from './restore-item-testing.js';
 import { existsSync, rmSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { listRuns, type AgentLike } from './backups.js';
+import { listRuns } from '#lib/server/backup/backup-runs.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { endInterruptedRestore } from './restore-journal.js';
 import { notificationEvent, deploy, site } from '#lib/server/db/schema.js';
 import { resetJobs } from '#lib/server/platform/jobs.js';
 import { getSetting, setSetting } from '#lib/server/settings.js';
 import { eq } from 'drizzle-orm';
 import { getSite } from '#lib/server/sites/sites.js';
-import { rowHashes } from '#lib/server/platform/undo-merge.js';
+import { rowHashes } from '#lib/server/backup/undo-merge.js';
 
 describe('a site', () => {
 	const release = '/srv/sites/home/releases/1';
@@ -57,7 +58,7 @@ describe('a site', () => {
 
 	// regression: the steps that take a restore back were in memory only; a panel that ended in the
 	// middle left the site's folder set aside under another name, and the site gone
-	// review: a folder was removed by its path alone: what stood there by then (the old one, back in
+	// regression: a folder was removed by its path alone: what stood there by then (the old one, back in
 	// its place) went with it; the work folder went while old data still waited in it
 	it('removes only what the restore made, and nothing while old data waits', async () => {
 		put('/srv/sites/home/releases/2/index.html', 'the old one, back in its place');
@@ -97,7 +98,7 @@ describe('a site', () => {
 		expect(existsSync(real('/var/lib/docker/atc-restore-1'))).toBe(false);
 	});
 
-	// review: the release records came back, then the panel ended before the step was written down
+	// regression: the release records came back, then the panel ended before the step was written down
 	// as done; the next start took the ones that came back for the restore's and deleted them
 	it('brings release records back once, even when the end of the step is not on the disk', async () => {
 		db.insert(deploy)
@@ -139,7 +140,7 @@ describe('a site', () => {
 		expect(commits()).toEqual(['old111']);
 	});
 
-	// review: taking a restore back wrote the old values over a record another admin changed since
+	// regression: taking a restore back wrote the old values over a record another admin changed since
 	it('keeps what was changed in a record after the restore wrote it', async () => {
 		db.insert(site)
 			.values(siteRow({ name: 'Restored', domains: '["new.test"]' }))
@@ -170,7 +171,7 @@ describe('a site', () => {
 		expect(getSite('home', db)).toMatchObject({ name: 'Renamed', domains: '["old.test"]' });
 	});
 
-	// review: a record the restore added was deleted when taken back, even after an admin edited it
+	// regression: a record the restore added was deleted when taken back, even after an admin edited it
 	it('keeps a record the restore added when it was edited since, and lets go of one that was not', async () => {
 		db.insert(site)
 			.values(siteRow({ name: 'Restored', domains: '["new.test"]' }))
@@ -321,7 +322,7 @@ describe('a site', () => {
 		expect(journals).toEqual([undefined]);
 	});
 
-	// review: a restore whose end could not be written to the disk still ended as a plain success
+	// regression: a restore whose end could not be written to the disk still ended as a plain success
 	it('ends as not settled when the end of its journal cannot be written', async () => {
 		put(`${ROOT}${release}/index.html`, 'from the backup');
 		db.insert(site).values(siteRow()).run();

@@ -37,7 +37,7 @@ type Upload = {
 	hold: Hold;
 	/**
 	 * The disks it fills: its folder's, and for a remote disk the one where files wait until they
-	 * are uploaded (review 2026-12-25: a slow link let an upload fill the system disk).
+	 * are uploaded (before: a slow link let an upload fill the system disk).
 	 */
 	fills: string[];
 	/** When its last piece came. */

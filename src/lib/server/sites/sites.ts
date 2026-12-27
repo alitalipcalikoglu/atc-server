@@ -1,7 +1,7 @@
 // Caddy sites: rows in the `site` table, rendered into one Caddy config and loaded atomically through
 // the agent. The panel's own route comes from ORIGIN. Pure helpers are exported for tests.
 import { CONTAINER_REF } from '#lib/docker.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 import {
 	asciiDomain,
 	domainSchema,

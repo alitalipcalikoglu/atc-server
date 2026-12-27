@@ -5,7 +5,7 @@ import { deployJobKind } from './deploy-jobs.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
 import { resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { setSetting } from '#lib/server/settings.js';
-import { DEFAULT_MAINTENANCE } from '#lib/server/panel/maintenance-settings.js';
+import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
@@ -40,7 +40,7 @@ function fakeAgent(sizes: Record<string, number>) {
 }
 const make = (name: string) => createApp(appInput.parse({ name, source: { kind: 'archive' } }), db);
 
-// audit 2026-12-23: npm, pnpm, yarn and bun keep every version they ever downloaded in the folder
+// regression: npm, pnpm, yarn and bun keep every version they ever downloaded in the folder
 // of the app; nothing removed any, and nothing showed how much it was
 describe('caches of the package managers in the folder of an app', () => {
 	beforeEach(() => setSetting('maintenance', { ...DEFAULT_MAINTENANCE, appCacheMb: 500 }, db));

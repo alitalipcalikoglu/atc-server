@@ -11,7 +11,7 @@ vi.mock('#lib/server/host/system.js', () => ({
 	summarize: () => ({ count: 3, security: 1 }),
 	getService: () => Promise.reject(new Error('the page does not read a service'))
 }));
-vi.mock('#lib/server/backup/backups.js', () => ({
+vi.mock('#lib/server/backup/backup-selection.js', () => ({
 	getPlan: () => ({ enabled: true, cron: '0 3 * * *', checkCron: '0 5 * * 0' })
 }));
 vi.mock('#lib/server/auth/users.js', () => ({
@@ -95,7 +95,7 @@ describe('home load', () => {
 			nextRuns: ['2026-12-19T03:00:00.000Z']
 		});
 		expect(dialogs.security.totpEnabled).toBe(false);
-		// audit 2026-12-23: what only a closed window shows (Caddy's details, every waiting
+		// regression: what only a closed window shows (Caddy's details, every waiting
 		// package, the release list) was prepared and sent with every visit of the page
 		expect(dialogs.caddy).toBe(true);
 		expect(dialogs.updates).toEqual({ count: 3, security: 1 });

@@ -1,6 +1,6 @@
 // The jobs whose end a page has loaded its data for, and those a waiting reload is about. Three
 // things told a page that a job ended (its window, the job list, the live stream), and each
-// loaded the same data again (audit 2026-12-23).
+// loaded the same data again.
 
 export type KnownJobs = {
 	/** The page loaded (or is loading) everything again for this job's end. */

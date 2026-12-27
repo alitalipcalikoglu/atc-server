@@ -101,7 +101,7 @@ export async function enableTotp(
 		totpLastCounter: counter,
 		recoveryCodes: JSON.stringify(await hashRecoveryCodes(codes))
 	});
-	// review: of two at once the later one won, and the codes shown for the other were worth nothing
+	// before: of two at once the later one won, and the codes shown for the other were worth nothing
 	if (!written) return { ok: false, why: 'changed' };
 	clearSecondFactor(row.id);
 	return { ok: true, codes };

@@ -1,7 +1,7 @@
 // Sites and apps out of an opened backup: folder, record and what is linked to them.
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import { inAppTurn } from '#lib/server/apps/app-turn.js';
-import type { Undo } from '#lib/server/platform/undo.js';
+import type { Undo } from '#lib/server/backup/undo.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { installRuntime, listRuntimes } from '#lib/server/apps/app-runtime.js';
 import {
@@ -18,7 +18,8 @@ import {
 import { liveCommit, setReleaseCommit } from '#lib/server/apps/deploy-records.js';
 import { setAsidePorts } from '#lib/server/host/host-ports.js';
 import type { Archive } from '#lib/server/backup/archive.js';
-import { SET_ASIDE, type AgentLike } from '#lib/server/backup/backups.js';
+import { SET_ASIDE } from '#lib/server/backup/backup-selection.js';
+import type { AgentLike } from '#lib/server/agent/client.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { app, deploy, deployHook, site } from '#lib/server/db/schema.js';
@@ -37,7 +38,7 @@ import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { getSite } from '#lib/server/sites/sites.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
 import * as m from '#lib/paraglide/messages.js';
-import { rowHashes } from '#lib/server/platform/undo-merge.js';
+import { rowHashes } from '#lib/server/backup/undo-merge.js';
 
 type Target = 'app' | 'site';
 /**

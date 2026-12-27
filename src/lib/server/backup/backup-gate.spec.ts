@@ -4,7 +4,7 @@ import { gate, settledNow } from '#lib/server/platform/turns-testing.js';
 
 const never = new AbortController().signal;
 
-// audit 2026-12-26: a backup beside a restore read a database that was half loaded, and called it good
+// regression: a backup beside a restore read a database that was half loaded, and called it good
 it('lets a backup wait for a restore, says so, and lets go of one that is stopped', async () => {
 	const door = gate();
 	const said: string[] = [];

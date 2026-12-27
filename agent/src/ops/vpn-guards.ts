@@ -160,7 +160,7 @@ export function inGuardTurn<T>(work: () => Promise<T>): Promise<T> {
  * Sets the guards on Docker's path, in IPv4 and, where Docker filters IPv6 too, IPv6: for every
  * guarded port, not only a container's own. What a container publishes passes the host's firewall
  * by, so a port closed by its number, or the port behind a site, stayed open to everyone when a
- * container published it (audit 2026-12-23); one that starts to publish it later is closed too.
+ * container published it; one that starts to publish it later is closed too.
  * Container ports to guard without Docker's DOCKER-USER chain fail: they could not be closed. Any
  * other port has nothing to pass it by while the chain is missing.
  */
@@ -247,7 +247,7 @@ export let keeper: { stop: () => void } | null = null;
  * While ports are guarded: a connection to Docker's event stream, which ends when the daemon stops.
  * Each time it opens (the agent started, Docker started or restarted) the guards are set again, so a
  * Docker or server restart never leaves a port open until the next VPN change. Guards that could not
- * be set are tried again with a growing wait until they are (audit 2026-12-23: one failure, a held
+ * be set are tried again with a growing wait until they are (before: one failure, a held
  * iptables lock, left them out until Docker's next start). Nothing is polled while Docker runs and
  * the guards stand; while it is down a reconnect is tried with backoff.
  */
@@ -392,7 +392,7 @@ async function dockerFaults(guards: readonly Guard[]): Promise<Faults & { known:
 				)
 			: '';
 	// Only a kernel without IPv6 has no such path; one that has it and no program to ask is not known
-	// to be closed, like a table that could not be read (review 2026-12-25)
+	// to be closed, like a table that could not be read
 	const readV6 = async () =>
 		!(await hasIpv6()) ? '' : (await hasProgram('ip6tables')) ? read('ip6tables') : null;
 	const [v4, v6] = await Promise.all([read('iptables'), readV6()]);

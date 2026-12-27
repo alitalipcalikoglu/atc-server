@@ -1,6 +1,6 @@
 // What `npm run update` runs. Without `--from` it could only update an installation that kept a
 // source checkout: on every other one it printed its usage, and the newest release was installed
-// by fetching the installer by hand (audit 2026-12-23).
+// by fetching the installer by hand.
 
 /**
  * The installer to run and its arguments, or null when there is none to run.

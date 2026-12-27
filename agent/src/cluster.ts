@@ -118,7 +118,7 @@ const READING_KEPT_MS = 10 * 60_000;
  * The readings the next look compares with. A whole list replaces them; a list of one app must not
  * drop those of the others, so it is added to them. On a server with one app every list is such a
  * list: the readings of processes that had ended were kept for ever, one for each short-lived child
- * the app ever started (audit 2026-12-23). What was not read again for ten minutes goes.
+ * the app ever started. What was not read again for ten minutes goes.
  */
 export function keptReadings<R extends { at: number }>(
 	old: ReadonlyMap<number, R>,

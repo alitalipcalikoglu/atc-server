@@ -20,7 +20,7 @@ describe('a deploy that fails', () => {
 	buildRetry.ms = 0;
 	const now = () => new Date('2026-12-14T15:00:00Z');
 
-	// audit 2026-12-23: an agent that restarted right after the switch made the start and the going
+	// regression: an agent that restarted right after the switch made the start and the going
 	// back fail alike; the deploy closed as failed and nothing put the app right afterwards
 	it('leaves a note when it cannot go back because the agent went away', async () => {
 		const db = testDb();
@@ -78,7 +78,7 @@ describe('a deploy that fails', () => {
 		expect(third.unfinished).toBeUndefined();
 	});
 
-	// audit 2026-12-23: every failed build ran three times, a type error as much as a host that
+	// regression: every failed build ran three times, a type error as much as a host that
 	// did not answer
 	it('tries a build again for a host that did not answer, not for an error in the code', async () => {
 		const builds = async (line: string) => {
@@ -233,7 +233,7 @@ describe('a deploy that fails', () => {
 		expect(calls.filter((c) => c.op === 'pm2.start')).toHaveLength(2);
 		expect(getApp('shop', db)!.currentRelease).toBe('/srv/apps/shop/releases/old');
 	});
-	// audit 2026-12-23: a question to pm2 that stayed without an answer, and a process pm2 did not
+	// regression: a question to pm2 that stayed without an answer, and a process pm2 did not
 	// have at all, both passed the check; without a health path the deploy was "ok" on no evidence
 	it.each([
 		[
@@ -272,7 +272,7 @@ describe('a deploy that fails', () => {
 			expect(calls.filter((c) => c.op === 'pm2.describe')).toHaveLength(3);
 	});
 
-	// audit 2026-12-23: a process the new release no longer has stayed in pm2 when its removal
+	// regression: a process the new release no longer has stayed in pm2 when its removal
 	// failed, running the old code on, under a log line that said "removing" and a deploy "ok"
 	it('fails when a process the release no longer has cannot be removed', async () => {
 		const db = testDb();

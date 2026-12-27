@@ -50,7 +50,7 @@ beforeEach(() => {
 	mkdirSync(dir);
 });
 
-// review: only the begin of an upload was checked, each for itself
+// regression: only the begin of an upload was checked, each for itself
 it('gives two uploads that begin together not the same room', async () => {
 	const all = await Promise.allSettled([begin('a', 5 * GB), begin('b', 5 * GB)]);
 	expect(all.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
@@ -120,7 +120,7 @@ it('removes what an agent that ended left, and only that', async () => {
 	expect(readdirSync(notes)).toEqual([]);
 });
 
-// review: the note went with the first try, so a file on a disk that was away stayed for good
+// regression: the note went with the first try, so a file on a disk that was away stayed for good
 it('keeps the note of a file on a disk that is away until the file is known to be gone', async () => {
 	const notes = join(base, 'notes');
 	const { uploadId } = await begin('a', 3);
@@ -155,7 +155,7 @@ it('keeps the note of a file on a disk that is away until the file is known to b
 	expect(readdirSync(notes)).toEqual([]);
 });
 
-// review 2026-12-25: an upload to a remote disk waits on the system disk until it is sent on, and
+// regression: an upload to a remote disk waits on the system disk until it is sent on, and
 // only the remote disk was looked at
 it('watches the system disk too while a file goes to a remote disk', async () => {
 	disk.remote = true;

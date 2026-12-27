@@ -259,7 +259,7 @@ export async function undoRestore(deps) {
 	const pending = pendingRestore(deps.backupDir);
 	if (!pending) return true;
 	const db = join(pending.before, 'panel.db');
-	// audit 2026-12-23: a copy that somebody removed read as "there was no database", and the way
+	// before: a copy that somebody removed read as "there was no database", and the way
 	// back deleted the database that ran. Only a marker that says so means that; with the copy gone
 	// nothing is touched.
 	if (!existsSync(join(pending.before, 'etc')) || (!existsSync(db) && pending.hadDb !== false))

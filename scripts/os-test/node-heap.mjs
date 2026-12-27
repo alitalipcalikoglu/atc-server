@@ -1,10 +1,10 @@
 // What a running Node program really holds: its live objects after a collection, beside what V8 and
 // the program keep of the system's memory. Asked through Node's own inspector, opened with SIGUSR1
 // for a moment: nothing of the program has to be prepared for it.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { readFileSync } from 'node:fs';
 
 const MB = 1024 * 1024;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function target() {
 	for (let i = 0; i < 40; i++) {

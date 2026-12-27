@@ -88,7 +88,7 @@ describe('resource lock', () => {
 		other();
 	});
 
-	// audit 2026-12-23: a stop of its container cut a restore in the middle; the agent held nothing
+	// regression: a stop of its container cut a restore in the middle; the agent held nothing
 	// for a command run inside a container
 	it('a command inside a container keeps it from being stopped, and commands run side by side', async () => {
 		docker();
@@ -344,7 +344,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	vpn: 'apply install peers remove status'
 };
 
-// quality review 2026-12-26: an op nobody had thought about held nothing, and nothing said so
+// regression: an op nobody had thought about held nothing, and nothing said so
 it('every op either holds a resource or is known to hold none', () => {
 	const none = Object.entries(HOLD_NOTHING).flatMap(([area, names]) =>
 		names.split(' ').map((n) => `${area}.${n}`)

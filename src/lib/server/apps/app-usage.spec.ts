@@ -84,7 +84,7 @@ describe('app usage', () => {
 		).toEqual(['15m', '15m']);
 	});
 
-	// regression (audit 2026-12-23): see db/ahead-of-clock.ts
+	// regression: see db/ahead-of-clock.ts
 	it('goes on averaging after the clock was ahead: what is dated ahead of it is removed', () => {
 		const ahead = new Date(T0 + 365 * 86_400_000).toISOString();
 		state

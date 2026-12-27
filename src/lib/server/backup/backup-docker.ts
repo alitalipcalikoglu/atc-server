@@ -74,7 +74,7 @@ const dockerSource = z.looseObject({
 
 /**
  * The kept list of sources, also out of a backup of another version. An entry that does not read is
- * left out and written to the log: one of them must not hide the others (review).
+ * left out and written to the log: one of them must not hide the others.
  */
 export function parseDockerSources(text: string): DockerSource[] {
 	const list = z.array(z.unknown()).parse(JSON.parse(text));

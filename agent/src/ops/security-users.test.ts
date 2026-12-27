@@ -57,7 +57,7 @@ describe('the password of an account', () => {
 		await callOp('users.setPassword', { name: 'ali', password: 'a long pass: phrase' });
 		expect(host.input).toEqual(['ali:a long pass: phrase\n']);
 	});
-	// audit 2026-12-23: a line end in the password was a second record, root's as well
+	// regression: a line end in the password was a second record, root's as well
 	it.each(['good-enough\nroot:mine-now-123', 'good-enough\rroot:x', 'good-enough\0tail'])(
 		'is refused with a line end in it, before chpasswd is asked (%j)',
 		async (password) => {
@@ -79,7 +79,7 @@ describe('taking the root right away from an account', () => {
 		expect(ran('gpasswd')).toEqual([['gpasswd', '-d', 'ali', 'sudo']]);
 		expect(host.listed.ali).toEqual(['docker']);
 	});
-	// audit 2026-12-23: only the system's one group was left, `admin` and `wheel` gave the right on
+	// regression: only the system's one group was left, `admin` and `wheel` gave the right on
 	it('takes it out of every group that gives it', async () => {
 		await callOp('users.setSudo', { name: 'veli', sudo: false });
 		expect(ran('gpasswd').map((c) => c[3])).toEqual(['admin', 'sudo']);

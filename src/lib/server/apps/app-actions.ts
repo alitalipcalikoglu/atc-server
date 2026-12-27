@@ -209,7 +209,7 @@ export async function updateAppAction(event: RequestEvent): Promise<AppOutcome> 
 		// the limit first: a refused limit leaves the saved settings as they were
 		await applyDiskLimit(row.user, next, row.diskLimitMb);
 		// read again: the looks above take seconds, and what another tab saved meanwhile (variables,
-		// steps) was written over with what was there before (audit 2026-12-26)
+		// steps) was written over with what was there before
 		const late = appInput.omit({ source: true }).safeParse(overlay(raw, inputOf(ownApp(row.id))));
 		updateApp(row.id, late.success ? late.data : result.data);
 		await syncAppTasks(row.id);

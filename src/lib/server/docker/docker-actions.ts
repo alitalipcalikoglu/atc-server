@@ -110,7 +110,7 @@ export const containerActionAction = readingFirst(
 		if (action === 'remove' && row.managed && row.labels['atc.kind'] !== 'container')
 			return refusedAs('conflict', action, m.docker_error_managed({ name: row.name }));
 		// what has the container now goes first: a stop in the middle of a load leaves half a database,
-		// one during an update of its stack fails the update (audit 2026-12-26)
+		// one during an update of its stack fails the update
 		const own = row.labels['atc.database'];
 		const stack = row.composeProject;
 		if (stack && storeWorkRunning(stack))

@@ -67,7 +67,7 @@ beforeEach(() => {
 });
 
 describe('REST API v1: what an address names', () => {
-	// audit 2026-12-23: the name was decoded a second time, `%25` ended as a 500 with a line in the log
+	// regression: the name was decoded a second time, `%25` ended as a 500 with a line in the log
 	it('takes a name as SvelteKit decoded it, and none with other characters', async () => {
 		expect(await ask('GET', 'apps/%')).toEqual([400, { error: 'invalid_path' }]);
 		expect(await ask('GET', 'apps/%2F')).toEqual([400, { error: 'invalid_path' }]);
@@ -75,7 +75,7 @@ describe('REST API v1: what an address names', () => {
 		expect(await ask('GET', 'apps/no-such.app_1')).toEqual([404, { error: 'app not found' }]);
 	});
 
-	// audit 2026-12-23: a write to a name that does not exist answered 403 "forbidden"
+	// regression: a write to a name that does not exist answered 403 "forbidden"
 	it('says "not found" for a write to an app or a site that is not there', async () => {
 		for (const action of ['start', 'stop', 'restart', 'reload', 'deploy'])
 			expect(await ask('POST', `apps/no-such/${action}`), action).toEqual([
@@ -101,7 +101,7 @@ describe('REST API v1: what an address names', () => {
 		]);
 	});
 
-	// audit 2026-12-23: a parameter nobody knows was passed over in silence
+	// regression: a parameter nobody knows was passed over in silence
 	it('refuses a parameter the endpoint does not name', async () => {
 		expect(await ask('GET', 'jobs/abc', '?after=1&x=1')).toEqual([400, { error: 'invalid_query' }]);
 		expect(await ask('GET', 'apps/abc', '?x=1')).toEqual([400, { error: 'invalid_query' }]);
@@ -111,7 +111,7 @@ describe('REST API v1: what an address names', () => {
 });
 
 describe('REST API v1: what a request carries', () => {
-	// audit 2026-12-23: an endpoint that names no body took any field in silence
+	// regression: an endpoint that names no body took any field in silence
 	it('refuses a field of an endpoint that takes no body', async () => {
 		const [status, answer] = await ask('POST', 'apps/no-such/start', '', { force: true });
 		expect(status).toBe(400);
@@ -123,7 +123,7 @@ describe('REST API v1: what a request carries', () => {
 		]);
 	});
 
-	// audit 2026-12-23: a repository nobody knows was left out and the backup went to the rest
+	// regression: a repository nobody knows was left out and the backup went to the rest
 	it('refuses a backup to a repository that is not there, and names it', async () => {
 		const [status, answer] = await ask('POST', 'backups/run', '', { repos: ['no-such-repo'] });
 		expect(status).toBe(400);
@@ -141,7 +141,7 @@ describe('REST API v1: why something failed', () => {
 		[new AgentError('conflict', 'in use'), 409, 'conflict']
 	] as const;
 
-	// audit 2026-12-26: 400 for each of them, as if the request had been wrong
+	// regression: 400 for each of them, as if the request had been wrong
 	it.each(failures)('answers %s of an app with its own status', async (err, status, reason) => {
 		const row = createApp(
 			appInput.parse({ name: 'Shop', source: { kind: 'archive' }, script: 'index.js' }),

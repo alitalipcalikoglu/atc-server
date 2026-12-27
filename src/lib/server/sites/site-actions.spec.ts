@@ -70,7 +70,7 @@ beforeEach(() => {
 
 const form = { name: 'Shop', domains: 'shop.test', kind: 'static', tls: 'auto' };
 
-// audit 2026-12-26: only the switch waited for the certificate; the form sent visitors to https
+// regression: only the switch waited for the certificate; the form sent visitors to https
 // and nobody looked whether one came
 it('follows the certificate when the form switches HTTPS on, and only then', async () => {
 	expect(await createSiteAction(post(form))).toMatchObject({ ok: true, id: 'shop' });
@@ -87,7 +87,7 @@ it('follows the certificate when the form switches HTTPS on, and only then', asy
 	expect(getSite('shop')?.tls).toBe('auto');
 });
 
-// quality review 2026-12-26: a load that failed after Caddy had taken it left the new site in force
+// regression: a load that failed after Caddy had taken it left the new site in force
 // while the list showed the one of before
 it('loads what was put back when a save did not reach Caddy for sure', async () => {
 	expect(await createSiteAction(post(form))).toMatchObject({ ok: true });
@@ -107,7 +107,7 @@ it('loads Caddy after the DNS provider goes, and goes on trying when Caddy is aw
 	expect([state.applied, state.later]).toEqual([2, 1]);
 });
 
-// audit 2026-12-26: the VPN was gone and the page said the removal had failed
+// regression: the VPN was gone and the page said the removal had failed
 it('says the VPN is removed although Caddy is away, and loads Caddy later', async () => {
 	setupVpn({ port: 51820, subnet: '10.88.0.0/24', endpoint: 'vpn.test', dns: true });
 	state.refuse = true;

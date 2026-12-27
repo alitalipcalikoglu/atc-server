@@ -98,7 +98,7 @@ describe('server settings in a backup', () => {
 		expect(notes).toEqual(['ssh could not be read (agent down); there is no earlier copy of it']);
 	});
 
-	// audit 2026-12-23: one slow answer wrote `null` over the only good copy, and the backup ended
+	// regression: one slow answer wrote `null` over the only good copy, and the backup ended
 	// "successful" without a line about it
 	it('a part that cannot be read keeps the copy made last, with the time it was read', async () => {
 		const first = new Date('2026-12-20T03:00:00.000Z');
@@ -147,7 +147,7 @@ describe('server settings in a backup', () => {
 		expect(lines.some((l) => l.includes('deneme süresinde'))).toBe(false);
 	});
 
-	// audit 2026-12-23: settings from a backup are the ones most likely to shut somebody out of
+	// regression: settings from a backup are the ones most likely to shut somebody out of
 	// another server; they wait to be kept like a change made by hand, and the job says so
 	it('says that what it put back is on trial', async () => {
 		await copyServerSettings(db, agent);
@@ -195,7 +195,7 @@ describe('server settings in a backup', () => {
 		expect(ruleInput(rule('22/tcp', 'Anywhere on eth1'))).toBeNull();
 	});
 
-	// audit 2026-12-23: the people who sign in, their keys and limits, the time zone, the swap and
+	// regression: the people who sign in, their keys and limits, the time zone, the swap and
 	// the automatic patches are managed in the panel and were in no backup
 	describe('the people who sign in and the system settings', () => {
 		it('are in the copy: names, sudo, the keys themselves and the limits, never a password', async () => {

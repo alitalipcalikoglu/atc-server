@@ -91,7 +91,7 @@ export type FollowEnd = { reason: 'ended' | 'failed'; message?: string };
  * Follows a stream of the agent for a page. `onEnd` when the agent ends it on its own (the
  * container or the app stopped, the agent restarted): the three log pages only ever got the way to
  * close it, so a stream that was over stayed open towards the browser, silent, and the browser
- * had no reason to ask again (audit 2026-12-23). Not called after `close()`.
+ * had no reason to ask again. Not called after `close()`.
  */
 export function followOp<N extends OpName>(
 	op: N,

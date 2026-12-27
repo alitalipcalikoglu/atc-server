@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { notificationEvent } from '#lib/server/db/schema.js';
 import * as m from '#lib/paraglide/messages.js';
-import { tellMemoryEnds } from './memory-ends.js';
+import { tellMemoryEnds } from '#lib/server/notify/memory-ends.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 
 describe('what was ended for want of memory', () => {

@@ -23,7 +23,7 @@ vi.mock('#lib/server/agent/client.js', () => ({
 import { bustScope } from '#lib/server/platform/cache.js';
 import { containerStats } from './docker.js';
 
-// regression (user report): every page and the minute sample asked the engine on their own, one
+// regression: every page and the minute sample asked the engine on their own, one
 // request per container at once
 describe('container stats collector', () => {
 	it('serves every reader from one reading until it is refreshed', async () => {

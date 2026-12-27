@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { keptBackIn, keptBackReasons, upgradeArgs } from './apt.ts';
 
-// audit 2026-12-23: the daily patches of the system hold the package lock for minutes, and an
+// regression: the daily patches of the system hold the package lock for minutes, and an
 // upgrade asked meanwhile failed at once instead of waiting its turn
-// audit 2026-12-23: "upgrade all" left out what needs a new package (a kernel) and said nothing
+// regression: "upgrade all" left out what needs a new package (a kernel) and said nothing
 describe('an upgrade of everything', () => {
 	it('takes the packages it newly needs along, and removes none', () => {
 		expect(upgradeArgs(undefined).slice(-2)).toEqual(['upgrade', '--with-new-pkgs']);

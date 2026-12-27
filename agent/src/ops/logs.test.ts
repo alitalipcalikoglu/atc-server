@@ -70,7 +70,7 @@ describe('log files of the apps', () => {
 		expect(at.calls).toEqual([]);
 	});
 
-	// audit 2026-12-23: an app whose logs folder root may not write in was left out without a word:
+	// regression: an app whose logs folder root may not write in was left out without a word:
 	// its logs were neither limited nor cleared, "cleared" was the answer, and the disk filled up
 	it('names the apps whose logs it leaves alone, in every answer about them', async () => {
 		expect((await callOp('logs.trimApps', { maxBytes: 100, keep: 2 })).skipped).toEqual(['loose']);
@@ -106,14 +106,14 @@ describe('log files of the apps', () => {
 		expect(read('loose', 'out.log')).toHaveLength(900);
 	});
 
-	// audit 2026-12-23: the copy was the whole file, however far above the limit
+	// regression: the copy was the whole file, however far above the limit
 	it('keeps the end of a log in its copy, the newest lines', async () => {
 		writeFileSync(join(logs('shop'), 'out.log'), `${'a'.repeat(500)}the last line`);
 		await callOp('logs.trimApps', { maxBytes: 13, keep: 2 });
 		expect(read('shop', 'out.log.1')).toBe('the last line');
 	});
 
-	// audit 2026-12-23: with 7 copies kept and the setting lowered to 3, .4 to .7 stayed for good,
+	// regression: with 7 copies kept and the setting lowered to 3, .4 to .7 stayed for good,
 	// and a log below its limit never had the setting applied at all
 	it('removes the copies above the number kept, also of a log that needs no rotation', async () => {
 		for (let i = 1; i <= 7; i++) writeFileSync(join(logs('shop'), `error.log.${i}`), 'c');
@@ -125,7 +125,7 @@ describe('log files of the apps', () => {
 		).toEqual(['error.log', 'error.log.1', 'error.log.2', 'error.log.3']);
 	});
 
-	// audit 2026-12-23: pm2's own log was never limited and never counted
+	// regression: pm2's own log was never limited and never counted
 	it('limits and counts the log of pm2 itself, emptied in place', async () => {
 		const own = join(at.apps, 'pm2.log');
 		process.env.ATC_PM2_LOG = own;
@@ -140,7 +140,7 @@ describe('log files of the apps', () => {
 		}
 	});
 
-	// audit 2026-12-23: one file that could not be rotated ended the run for every app after it
+	// regression: one file that could not be rotated ended the run for every app after it
 	it('goes on with the other files when one cannot be limited', async () => {
 		mkdirSync(logs('zebra'), { recursive: true });
 		writeFileSync(join(logs('zebra'), 'out.log'), 'z'.repeat(300));

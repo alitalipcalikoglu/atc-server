@@ -60,7 +60,7 @@ beforeEach(() => {
 	state.audits = [];
 });
 
-// audit 2026-12-23: a rule saved for a site whose rules could not be read began from "no rules" and
+// regression: a rule saved for a site whose rules could not be read began from "no rules" and
 // wrote over what was stored: the password and the address list were gone for good
 describe('the rules of a site that cannot be read', () => {
 	it('are never written over by a rule that is saved', async () => {
@@ -104,7 +104,7 @@ describe('the rules of a site that cannot be read', () => {
 	});
 });
 
-// audit 2026-12-23: a second rule saved while the first waited for Caddy was lost when the first
+// regression: a second rule saved while the first waited for Caddy was lost when the first
 // was refused, or kept the refused rule inside what it had read
 describe('two rules of a site saved one after the other', () => {
 	it('wait for each other: a refused one takes nothing of the next with it', async () => {
@@ -131,7 +131,7 @@ describe('two rules of a site saved one after the other', () => {
 		expect(stored.headers).toEqual([{ name: 'X-A', value: 'b' }]);
 	});
 
-	// quality review 2026-12-26: the reset took no turn, and its way back undid what came after it
+	// regression: the reset took no turn, and its way back undid what came after it
 	it('a refused reset takes nothing of the next with it either', async () => {
 		state.rules = DAMAGED;
 		let refuse: (e: Error) => void = () => undefined;

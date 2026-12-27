@@ -146,7 +146,7 @@ describe('queued work', () => {
 		expect(isQueued('deploy:app:shop')).toBe(false);
 	});
 
-	// regression (user report): the entry left the table before its handler ran, so a start that
+	// regression: the entry left the table before its handler ran, so a start that
 	// failed (or a crash in between) lost the queued work
 	it('keeps an entry whose start failed and tries it again later, up to a limit', () => {
 		let fails = 2;

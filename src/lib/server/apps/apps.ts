@@ -9,7 +9,7 @@ import { changeProcess, inAppTurn } from '#lib/server/apps/app-turn.js';
 import { generateDeployKey } from '#lib/server/apps/deploy-key.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
 import { SHARED_RESERVED } from '#lib/server/apps/shared-paths.js';
-import { slugify } from '#lib/server/apps/slug.js';
+import { slugify } from '#lib/server/platform/slug.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, deploy, site } from '#lib/server/db/schema.js';
@@ -512,7 +512,7 @@ const noSuchProcess = (err: unknown): boolean =>
 /**
  * Takes one pm2 process away. One pm2 does not have counts as taken; any other answer, and no
  * answer after three tries, is thrown with the name: a process that stays goes on running the old
- * code while the panel shows it gone (audit 2026-12-23).
+ * code while the panel shows it gone.
  */
 export async function deleteProcess(
 	name: string,

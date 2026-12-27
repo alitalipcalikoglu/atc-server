@@ -2,7 +2,7 @@
 // until the time service corrected it) writes samples and their sums under that date. Every
 // summariser goes on from its newest sum: with one of those in the table nothing was summed until
 // the clock reached that date, the samples in between were pruned unsummed, and the charts stayed
-// empty with no word about it (audit 2026-12-23). The three summarisers (metrics, usage, uptime)
+// empty with no word about it. The three summarisers (metrics, usage, uptime)
 // read their newest sum through here.
 import { gt, type AnyColumn } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';

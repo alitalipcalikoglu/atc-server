@@ -62,14 +62,14 @@ export function connectedPeers(text: string, nowSec: number): string[] {
 /**
  * WireGuard tells nobody about handshakes: while a page listens they are read this often. A device
  * counts as connected for three minutes after its last one, so a minute is soon enough; it was
- * read every 15 seconds, a program each time, whatever page was open (audit 2026-12-23).
+ * read every 15 seconds, a program each time, whatever page was open.
  */
 const VPN_EVERY_MS = 60_000;
 
 /**
  * Whether a unit's change is told: the pages show services. Mounts, scopes, slices and timers
  * change all the time, and so do the units systemd makes for one command (`run-r…`, `run-u…`);
- * each of them was read with a `systemctl show` of its own (audit 2026-12-23).
+ * each of them was read with a `systemctl show` of its own.
  */
 export const isShownUnit = (name: string): boolean =>
 	name.endsWith('.service') && !/^run-[ru]?[0-9a-f]+\.service$/.test(name);

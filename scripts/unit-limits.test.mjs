@@ -22,7 +22,7 @@ test('the panel has a memory ceiling above its budget and below a small server',
 	assert.ok(max > high && max <= 1024);
 });
 
-// audit 2026-12-23: the fixed pair above is more than a server of 1 GB has; the agent writes the
+// regression: the fixed pair above is more than a server of 1 GB has; the agent writes the
 // pair that fits (agent/src/memory-ceilings.test.ts holds the numbers), and it goes with the product
 test('the ceiling written for this server is named in the unit and removed with the product', () => {
 	const source = readFileSync(new URL('../agent/src/memory-ceilings.ts', import.meta.url), 'utf8');
@@ -35,7 +35,7 @@ test('the ceiling written for this server is named in the unit and removed with 
 	assert.match(main, /watchOwnMemory\(/);
 });
 
-// audit 2026-12-23: Caddy, the way in to every site and to the panel, was started once and had no
+// regression: Caddy, the way in to every site and to the panel, was started once and had no
 // ceiling: after a crash it stayed down, and what it took under a flood it took from everything else
 test('Caddy comes back after a crash and has a ceiling on its memory', () => {
 	const caddy = unit('caddy-override.conf');
@@ -48,7 +48,7 @@ test('Caddy comes back after a crash and has a ceiling on its memory', () => {
 	assert.doesNotMatch(caddy, /^MemoryHigh=/m);
 });
 
-// audit 2026-12-23: the kernel killed one hosted app for its memory and systemd stopped the whole
+// regression: the kernel killed one hosted app for its memory and systemd stopped the whole
 // unit with it, every other app included (the default, OOMPolicy=stop)
 test('one process killed for its memory does not take its whole unit along', () => {
 	for (const name of ['pm2-root.service', 'atc-agent.service'])
@@ -57,13 +57,13 @@ test('one process killed for its memory does not take its whole unit along', () 
 	assert.doesNotMatch(unit('atc-panel.service'), /^OOMPolicy=/m);
 });
 
-// audit 2026-12-23: every hosted app inherited LimitCORE=infinity from pm2's unit
+// regression: every hosted app inherited LimitCORE=infinity from pm2's unit
 test('hosted apps write no core dumps unless the admin asks for them', () => {
 	assert.match(unit('pm2-root.service'), /^LimitCORE=0$/m);
 	assert.doesNotMatch(unit('pm2-root.service'), /^LimitCORE=infinity$/m);
 });
 
-// audit 2026-12-23: after a reboot every app started before Docker and the databases were up
+// regression: after a reboot every app started before Docker and the databases were up
 test('hosted apps start after Docker and the database services', () => {
 	const after = /^After=(.*)$/m.exec(unit('pm2-root.service'))[1].split(' ');
 	for (const name of ['network.target', 'docker.service', 'postgresql.service', 'mariadb.service'])
@@ -104,7 +104,7 @@ test("nothing shows a toast past the panel's own toast module", () => {
 	assert.deepEqual(hits, ['src/lib/toast.ts']);
 });
 
-// audit 2026-12-23: the pm2 daemon ran on servers that host no app under it too
+// regression: the pm2 daemon ran on servers that host no app under it too
 test('pm2 does not start while the agent has put it to rest, and starts without that file', () => {
 	assert.match(unit('pm2-root.service'), /^ConditionPathExists=!\/opt\/atc-server\/pm2-idle$/m);
 	const agent = readFileSync(new URL('../agent/src/ops/pm2.ts', import.meta.url), 'utf8');

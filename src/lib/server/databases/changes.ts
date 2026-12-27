@@ -1,4 +1,5 @@
 // Changes to a managed database that is there: its names, port, memory limit and password.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ENGINES } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -95,7 +96,7 @@ async function runSteps(
 // The names and the password of a database change on the server first and in the panel's record
 // after. Between the two the record said the old ones: the connection details, the dumps and the
 // health check used names or a password the server no longer took, and for a password nobody knew
-// the new one (audit 2026-12-23). What a change turns the database into is written to its record
+// the new one. What a change turns the database into is written to its record
 // before the first step (`pending`) and cleared with the last. One that was cut is settled by asking
 // the database which of the two it takes.
 export type PendingChange = {
@@ -188,7 +189,7 @@ export async function settlePendingDatabases(
 /**
  * After a start by hand: a change that was cut while the database was down is asked about once it
  * answers, for a minute at most. It was asked at the panel's start only, so until then every backup
- * and dump signed in with the password of before (quality review 2026-12-26).
+ * and dump signed in with the password of before.
  */
 export async function settleOnceUp(
 	id: string,
@@ -200,7 +201,7 @@ export async function settleOnceUp(
 		// other work on the database goes first; it is asked again after it
 		const now = await withDatabase(id, () => settlePending(row, deps)).catch(() => row);
 		if (!now.pending) return;
-		await new Promise((r) => setTimeout(r, deps.pauseMs ?? 3000).unref());
+		await sleep(deps.pauseMs ?? 3000, undefined, { ref: false });
 	}
 }
 

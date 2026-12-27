@@ -1,6 +1,6 @@
 // A file root writes for an account inside that account's own folder (`~/.ssh/authorized_keys`).
 // The account can put a link where the folder or the file is expected; root following it would hand
-// the account a folder or a file of the server (review: `~/.ssh -> /etc` made /etc the account's).
+// the account a folder or a file of the server (before: `~/.ssh -> /etc` made /etc the account's).
 // So the folder is opened without following a link and everything after goes through that handle.
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';

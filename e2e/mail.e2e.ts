@@ -158,7 +158,16 @@ ownTest('a mail server is set up, switched off and on, and removed', async ({ ow
 		await page.getByLabel('Cloudflare API token').fill('e2e-mail-token');
 		await page.getByRole('button', { name: "Token'ı kaydet" }).click();
 		await expect(page.getByTestId('dns-zones')).toContainText('example.test');
+		// regression: name servers that do not answer held the whole tab back for seconds
+		let answer = (): void => undefined;
+		const held = new Promise<void>((go) => (answer = go));
+		await page.route('**/api/mail/dns?*', async (route) => {
+			await held;
+			await route.continue();
+		});
 		await page.goto('/mail?tab=dns');
+		await expect(page.getByRole('status', { name: 'DNS kayıtları soruluyor' })).toBeVisible();
+		answer();
 		await expect(record('dkim')).toHaveAttribute('data-state', 'missing');
 		await page.getByRole('button', { name: "Kayıtları Cloudflare'e yaz…" }).click();
 		await expect(page.getByTestId('mail-dns-changes')).toContainText('MX example.test');
