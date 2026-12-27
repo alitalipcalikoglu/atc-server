@@ -1,22 +1,22 @@
 # Uygulama mağazası
 
-**Uygulama mağazası** (menüde aynı adla) WordPress, Nextcloud, n8n, Grafana gibi uygulamaları birkaç soruyla Docker Compose yığını olarak kurar. Her uygulama bir **şablondur**: panel sorularını sorar, parolaları üretir, yığını kurar ve istersen alan adıyla HTTPS sitesini açar. Veriler adlandırılmış birimlerde durur ve Docker yedeğine girer.
+**Uygulama mağazası** (menüde aynı adla) WordPress, Nextcloud, n8n, Grafana gibi uygulamaları birkaç soruyla Docker Compose yığını olarak kurar. Her uygulama bir **şablondur**: panel sorularını sorar, parolaları üretir, yığını kurar ve isterseniz alan adıyla HTTPS sitesini açar. Veriler adlandırılmış birimlerde durur ve Docker yedeğine girer.
 
-Sayfanın üç sekmesi var: **Uygulamalar** (şablonlar), **Kurulu** ve **Şablonlarım**.
+## Uygulamalar
 
-## Yerleşik şablonlar
+### Yerleşik şablonlar
 
 Panelle birlikte 23 şablon gelir: code-server, Directus, FreshRSS, Ghost, Gitea, Grafana, Jellyfin, listmonk, Matomo, Mealie, Metabase, n8n, Nextcloud, NocoDB, ntfy, Paperless-ngx, Roundcube, Stirling PDF, Umami, Uptime Kuma, Vaultwarden, Wiki.js ve WordPress. Kategoriye göre süzülür, adla aranır.
 
-## Kurulum
+### Kurulum
 
 **Kur…** ile açılan pencerede:
 
 - **Yığın adı**: küçük harf, rakam, tire ve alt çizgi; kapsayıcı ve birim adlarının başına gelir.
-- **Alan adı**: isteğe bağlı. Verirsen bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir (bkz. **Web erişimi**).
-- Şablonun soruları. Boş bıraktığın parola alanları için güçlü bir parola üretilir.
+- **Alan adı**: isteğe bağlı. Verirseniz bu adla bir site açılır; alan adı bu sunucuyu göstermeli, HTTPS işaretliyse sertifika otomatik alınır. Bazı uygulamalar yalnız kendi alan adında çalışır; onlarda alan adı zorunludur. Sonradan da eklenebilir (bkz. **Web erişimi**).
+- Şablonun soruları. Boş bıraktığınız parola alanları için güçlü bir parola üretilir.
 
-Üretilen parolalar kurulumdan sonra **bir kez** gösterilir; pencereyi kapatmadan kopyala. Yığın **Docker › Yığınlar** altında görünür.
+Üretilen parolalar kurulumdan sonra **bir kez** gösterilir; pencereyi kapatmadan kopyalayın. Yığın **Docker › Yığınlar** altında görünür.
 
 ### Cevaplar nerede durur
 
@@ -26,28 +26,55 @@ Cevaplar yığının `.env` dosyasında tek tırnak içinde durur (Compose `$` i
 
 Uygulamaya web erişimi yalnız bir **site** üzerinden verilir: site kapsayıcıya bağlanır ve HTTPS ile açılır. Şablonlar web portunu sunucunun portlarına yayımlamaz. Şablonun kendine ait ek ortam değişkenleri `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` ya da `false`) ve `ATC_STACK` panel tarafından verilir.
 
-Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın menüsünden **Alan adı bağla…** seçilir. Panel siteyi açar (o uygulama için elle açtığın bir site varsa onu bağlar), adresi `.env` dosyasına yazar ve uygulamayı yeniden başlatır. Sitenin alan adını ya da HTTPS ayarını sonradan değiştirirsen satırda **Uygulama yeni adresi bilmiyor** yazar; aynı menüdeki **Adresi uygulamaya yaz…** uygulamayı yeni adresle yeniden başlatır. Uygulama yeni adresle açılmazsa eski ayarı geri gelir.
+Alan adını kurulumdan sonra vermek için **Kurulu** sekmesinde uygulamanın menüsünden **Alan adı bağla…** seçilir. Panel siteyi açar (o uygulama için elle açtığınız bir site varsa onu bağlar), adresi `.env` dosyasına yazar ve uygulamayı yeniden başlatır. Sitenin alan adını ya da HTTPS ayarını sonradan değiştirirseniz satırda **Uygulama yeni adresi bilmiyor** yazar; aynı menüdeki **Adresi uygulamaya yaz…** uygulamayı yeni adresle yeniden başlatır. Uygulama yeni adresle açılmazsa eski ayarı geri gelir.
 
-## Kaynaktan ekle
+## Kurulu
 
-**Şablonlarım › Kaynaktan ekle…** bir adresten şablon hazırlar. Tek kutuya şunlardan birini yaz:
+### Güncelleme
+
+- Panel her gün 04:41'de kurulu uygulamaların imajlarına ve kaynaklı şablonların kaynağına bakar. Etiketler için imaj depolarına yalnız HEAD isteği gider. Bir kurulumun imajlarından biri yeniyse satırda **Yeni imaj var** etiketi çıkar ve kurulum ilk kez yeni imaj bulduğunda bir kez **Mağaza uygulamasına yeni imaj** bildirimi gönderilir (bkz. [Bildirimler](bildirimler.md)). **Kaynağı şimdi denetle** ile elle de bakılır.
+- Kaynakta yeni sürüm bulunca şablon kendiliğinden değişmez. **Yeni sürümü incele…** compose dosyasındaki **farkı** gösterir; yeni değişkenler soru olarak eklenir. **Yeni sürümü al** der ve onaylarsanız şablon yeni sürüme geçer. Kurulu uygulamalara güncelleme önerilir, siz güncelleyene kadar değişmezler.
+- **Kurulu › Güncelle…**: yeni sürümün imajları uygulama çalışırken çekilir; ardından yığının dosyası şablonun yeni sürümüyle yazılır ve değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevaplarınız ve verileriniz korunur; yeni sorular varsayılanlarını alır. İmajlar çekilirken iş **Durdur** ile bırakılabilir; o ana kadar hiçbir şey değişmemiştir.
+- Yığının dosyasını kurulumdan sonra elle düzenlediyseniz pencere bunu söyler ve farkı gösterir; onaylarsanız şimdiki dosya ve `.env`, yığının klasöründe `.previous` uzantısıyla saklanır. Aynı sürümün yalnızca imajlarını yenileyen güncelleme dosyaya dokunmaz.
+- **Önce yedek al (bütün depolara)** seçeneği işaretliyse güncellemeden önce yedek alınır. Yedek eksik ya da başarısız biterse güncelleme başlamaz. Hiç yedek deposu yoksa güncelleme yedeksiz yapılır ve pencere bunu söyler.
+- Güncelleme başarısız olursa (yeni sürüm açılır açılmaz kapanıyorsa da) ya da panel güncellemenin ortasında kapanırsa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır ([Yedekleme](yedekleme.md)).
+- Şablonu kaynağında ya da panelde silinmiş bir uygulama çalışmaya devam eder ama güncelleme almaz ("Şablon kaynağında yok").
+
+### Uygulamayı kaldırma
+
+**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler kalır; parolaları panelde saklanır ve aynı şablonu aynı adla yeniden kurarsanız uygulama o parolalarla kurulup kaldığı yerden devam eder. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler: parolaları yazın, başka bir ad seçin ya da önce birimleri silin. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
+
+## Şablonlarım
+
+### Kendi şablonlarınız
+
+**Şablonlarım** sekmesinde **Şablon ekle…** ile kendi şablonunuzu yazarsınız; en çok 100 şablon olabilir. Şablon iki parçadan oluşur:
+
+- `app.json`: JSON; alanlar `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (sorular), `web` (web servisi ve portu), `notes`.
+- `compose.yaml`: cevapları, soru anahtarıyla aynı adlı değişkenlerden okur.
+
+Kaydederken önizleme sorulacakları gösterir. Verileri adlandırılmış birimlerde tutun; ayrıcalıklı ayarlar ve proje klasörü dışına bağlama reddedilir. Sürümü artırırsanız o şablondan kurulan uygulamalara güncelleme önerilir. Şablonu silerseniz ondan kurulan uygulamalar çalışmaya devam eder ama güncelleme almaz.
+
+### Kaynaktan ekle
+
+**Şablonlarım › Kaynaktan ekle…** bir adresten şablon hazırlar. Tek kutuya şunlardan birini yazın:
 
 | Kaynak | Ne olur |
 | --- | --- |
 | Docker Hub sayfası ya da imaj adı (`ghcr.io/kurum/uygulama:1` gibi) | İmaj deposundan okunur; tek servisli bir şablon çıkar. Açığa çıkan TCP portu web portu olur, UDP portları yayımlanır, imajın tanımladığı birimler adlandırılmış birim olur. İmajın bu sunucunun işlemci mimarisi için sürümü yoksa reddedilir. |
-| Herkese açık bir Git deposu (GitHub, GitLab, Gitea, Codeberg…) | Depodaki compose dosyası okunur. Dosya deponun en üstünde değilse dosyanın kendi adresini ver. |
+| Herkese açık bir Git deposu (GitHub, GitLab, Gitea, Codeberg…) | Depodaki compose dosyası okunur. Dosya deponun en üstünde değilse dosyanın kendi adresini verin. |
 | `https://` ile başlayan bir compose dosyası adresi | Dosya doğrudan okunur. |
 
-Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve kategoriye bakıp kaydedersin. Kaynak şablonla birlikte saklanır. Compose dosyası en çok 64 KB olabilir ve en çok 30 değişken okuyabilir.
+Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve kategoriye bakıp kaydedersiniz. Kaynak şablonla birlikte saklanır. Compose dosyası en çok 64 KB olabilir ve en çok 30 değişken okuyabilir.
 
-### Neler dönüştürülür
+#### Neler dönüştürülür
 
 - `./data` gibi klasör bağlamaları ve `${UPLOAD_LOCATION}` gibi klasör değişkenleri **adlandırılmış birime** çevrilir; böylece Docker yedeğine girer ve soru sorulmaz.
 - `container_name:` satırı kaldırılır (iki kurulum çakışmasın).
 - Web portu sunucuda yayımlanmaz; `expose:` altına alınır ve site üzerinden sunulur. Dosya port yayımlamıyorsa web portu imajın `EXPOSE` bilgisinden alınır.
 - Dosyadaki `${DEĞİŞKEN}` ifadeleri kurulum sorusuna dönüşür. Yorumlar, sıra ve alıntılar yazıldığı gibi kalır.
 
-### Neler reddedilir
+#### Neler reddedilir
 
 - `build:` ile kaynak koddan derlenen servis (yalnız imaj deposundan çekilen imajlar kurulur).
 - İmajı olmayan servis.
@@ -57,26 +84,3 @@ Panel şablonu hazırlar ve **düzenleyicide** açar; sorulara, açıklamaya ve 
 - Kaynağa ulaşılamaması, deponun herkese açık olmaması ya da adresin bir Git deposu olmaması.
 
 Başkasının yazdığı şablon kurulmadan önce bir **güvenlik incelemesi** gösterilir: root kullanıcısı, `privileged`, ana makine ağı, `pid`/`ipc: host`, ek yetkiler, aygıtlar, güvenlik seçenekleri, Docker soketi ve sunucudaki klasör bağlamaları listelenir. Bunların bir kısmı **Reddedilir** olarak işaretlenir (kapsayıcıya sunucuda root yetkisi verenler); panel o dosyayı çalıştırmaz. Diğerleri **Dikkat** olarak gösterilir: başka bir uygulamanın birimini ya da ağını kullanmak ve özetle (digest) sabitlenmemiş imajlar da bunlardandır. İnceleme, dosyanın Compose tarafından çözülmüş hâli üzerinden ve kurulumda uygulanan kurallarla yapılır; kurulumdan önce okunamayan bir bölüm **okunamadı** diye belirtilir ve kurulum sırasında yeniden denetlenir. Panelin tanımadığı ayarlar ile kendi klasörü dışından dosya alan (`include`, `extends`) dosyalar reddedilir.
-
-## Güncelleme
-
-- Panel her gün 04:41'de kurulu uygulamaların imajlarına ve kaynaklı şablonların kaynağına bakar. Etiketler için imaj depolarına yalnız HEAD isteği gider. Bir kurulumun imajlarından biri yeniyse satırda **Yeni imaj var** etiketi çıkar ve kurulum ilk kez yeni imaj bulduğunda bir kez **Mağaza uygulamasına yeni imaj** bildirimi gönderilir (bkz. [Bildirimler](bildirimler.md)). **Kaynağı şimdi denetle** ile elle de bakılır.
-- Kaynakta yeni sürüm bulunca şablon kendiliğinden değişmez. **Yeni sürümü incele…** compose dosyasındaki **farkı** gösterir; yeni değişkenler soru olarak eklenir. **Yeni sürümü al** der ve onaylarsan şablon yeni sürüme geçer. Kurulu uygulamalara güncelleme önerilir, sen güncelleyene kadar değişmezler.
-- **Kurulu › Güncelle…**: yeni sürümün imajları uygulama çalışırken çekilir; ardından yığının dosyası şablonun yeni sürümüyle yazılır ve değişen kapsayıcılar yeniden oluşturulur; kısa bir kesinti olur. Cevapların ve verilerin korunur; yeni sorular varsayılanlarını alır. İmajlar çekilirken iş **Durdur** ile bırakılabilir; o ana kadar hiçbir şey değişmemiştir.
-- Yığının dosyasını kurulumdan sonra elle düzenlediysen pencere bunu söyler ve farkı gösterir; onaylarsan şimdiki dosya ve `.env`, yığının klasöründe `.previous` uzantısıyla saklanır. Aynı sürümün yalnızca imajlarını yenileyen güncelleme dosyaya dokunmaz.
-- **Önce yedek al (bütün depolara)** seçeneği işaretliyse güncellemeden önce yedek alınır. Yedek eksik ya da başarısız biterse güncelleme başlamaz. Hiç yedek deposu yoksa güncelleme yedeksiz yapılır ve pencere bunu söyler.
-- Güncelleme başarısız olursa (yeni sürüm açılır açılmaz kapanıyorsa da) ya da panel güncellemenin ortasında kapanırsa önceki compose dosyası ve ayarlar, önceki imajların özetiyle geri yazılır ve uygulama yeniden başlatılır ([Yedekleme](yedekleme.md)).
-- Şablonu kaynağında ya da panelde silinmiş bir uygulama çalışmaya devam eder ama güncelleme almaz ("Şablon kaynağında yok").
-
-## Uygulamayı kaldırma
-
-**Kaldır…** yığının kapsayıcılarını durdurup siler, dosyalarını (ve varsa sitesini) kaldırır. **Verileri de sil** işaretli değilse birimler kalır; parolaları panelde saklanır ve aynı şablonu aynı adla yeniden kurarsan uygulama o parolalarla kurulup kaldığı yerden devam eder. Panelin parolalarını bilmediği eski bir veri varsa kurulum bunu söyler: parolaları yaz, başka bir ad seç ya da önce birimleri sil. İşaretliyse veritabanları ve yüklenen dosyalar kalıcı olarak silinir; yedekteki kopyalar kalır.
-
-## Kendi şablonların
-
-**Şablonlarım** sekmesinde **Şablon ekle…** ile kendi şablonunu yazarsın; en çok 100 şablon olabilir. Şablon iki parçadan oluşur:
-
-- `app.json`: JSON; alanlar `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (sorular), `web` (web servisi ve portu), `notes`.
-- `compose.yaml`: cevapları, soru anahtarıyla aynı adlı değişkenlerden okur.
-
-Kaydederken önizleme sorulacakları gösterir. Verileri adlandırılmış birimlerde tut; ayrıcalıklı ayarlar ve proje klasörü dışına bağlama reddedilir. Sürümü artırırsan o şablondan kurulan uygulamalara güncelleme önerilir. Şablonu silersen ondan kurulan uygulamalar çalışmaya devam eder ama güncelleme almaz.

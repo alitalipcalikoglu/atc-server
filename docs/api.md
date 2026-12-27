@@ -4,12 +4,12 @@ Panelin REST API'si betiklerin ve başka sistemlerin paneli anahtarla kullanmas�
 
 ## Anahtar oluşturma
 
-1. **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine bas.
-2. Bir ad ver (en çok 40 karakter; harf, rakam, boşluk, nokta, tire). Aynı adda iki anahtar olamaz.
-3. Bölümler için izin seç: **Yok**, **Okuma** ya da **Yazma**. En az bir bölümde okuma ya da yazma seçmelisin.
-4. İstersen **Geçerlilik süresi** seç: süresiz, 1, 7, 30, 90 ya da 365 gün.
-5. İstersen **İzinli adresler** yaz: her satıra bir IP adresi ya da aralık (`203.0.113.10`, `10.0.0.0/8`), en çok 20 satır. Boşsa anahtar her adresten kullanılır; doluysa başka adresten gelen istek 403 alır.
-6. **Anahtarı oluştur**'a bas. Anahtar `atc_` ile başlar ve **yalnız bu pencerede bir kez gösterilir**. Panel yalnız SHA-256 özetini ve ilk karakterlerini saklar; kaybedersen anahtarı iptal edip yenisini oluştur.
+1. **Ayarlar › API** sekmesinde **Anahtar ekle…** düğmesine basın.
+2. Bir ad verin (en çok 40 karakter; harf, rakam, boşluk, nokta, tire). Aynı adda iki anahtar olamaz.
+3. Bölümler için izin seçin: **Yok**, **Okuma** ya da **Yazma**. En az bir bölümde okuma ya da yazma seçmelisiniz.
+4. İsterseniz **Geçerlilik süresi** seçin: süresiz, 1, 7, 30, 90 ya da 365 gün.
+5. İsterseniz **İzinli adresler** yazın: her satıra bir IP adresi ya da aralık (`203.0.113.10`, `10.0.0.0/8`), en çok 20 satır. Boşsa anahtar her adresten kullanılır; doluysa başka adresten gelen istek 403 alır.
+6. **Anahtarı oluştur**'a basın. Anahtar `atc_` ile başlar ve **yalnız bu pencerede bir kez gösterilir**. Panel yalnız SHA-256 özetini ve ilk karakterlerini saklar; kaybederseniz anahtarı iptal edip yenisini oluşturun.
 
 En çok 50 anahtar olabilir.
 
@@ -59,14 +59,14 @@ Gereken izin yoksa istek 403 ve `{"error":"scope","needed":"…"}` döner. İzin
 
 ## Örnekler
 
-Siteleri listele (ilk 20 kayıt):
+Siteleri listeleyin (ilk 20 kayıt):
 
 ```bash
 curl -s -H "Authorization: Bearer atc_..." \
   "https://panel.example.com/api/v1/sites?limit=20"
 ```
 
-Bir uygulamayı Git kaynağından dağıt ve işin durumuna bak:
+Bir uygulamayı Git kaynağından dağıtın ve işin durumuna bakın:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer atc_..." \
@@ -77,7 +77,7 @@ curl -s -H "Authorization: Bearer atc_..." \
   https://panel.example.com/api/v1/jobs/JOB_ID
 ```
 
-Şimdi yedek al (yalnız belirli depolara):
+Şimdi yedek alın (yalnız belirli depolara):
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer atc_..." \

@@ -12,17 +12,17 @@ Bu belge, yeni açılmış bir Ubuntu ya da Debian sunucusuna ATC Server'ın ba�
 
 Alan adı olmadan da kurulabilir; panel o zaman `http://<sunucu-ip>` üzerinden çalışır. Alan adı ile Caddy otomatik HTTPS sertifikası alır, oturum çerezleri güvenli olur ve telefonlarda panel uygulama olarak ana ekrana eklenebilir.
 
-**Düz http'nin riski**: parolanız ve oturum çereziniz ağ üzerinden şifrelenmeden gider; tarayıcı oturum çerezini aynı adresin bütün portlarına gönderdiği için sunucuda barındırdığınız bir uygulama da onu görebilir. Panel bu kipte oturumu açıldığı adrese bağlar ve **Güvenlik** sayfasında yüksek önemde uyarır; internete açık bir sunucuda alan adı verin ya da kurulumdan sonra **Siteler → Panel adresi** sekmesinde alan adı olmadan HTTPS'i açın (sertifikayı Caddy kendisi imzalar, tarayıcı ilk açılışta uyarır). Ayrıntı: [Güvenlik, Düz http ile çalışan panel](guvenlik.md#düz-http-ile-çalışan-panel).
+**Düz http'nin riski**: parolanız ve oturum çereziniz ağ üzerinden şifrelenmeden gider; tarayıcı oturum çerezini aynı adresin bütün portlarına gönderdiği için sunucuda barındırdığınız bir uygulama da onu görebilir. Panel bu kipte oturumu açıldığı adrese bağlar ve **Güvenlik** sayfasında yüksek önemde uyarır; internete açık bir sunucuda alan adı verin ya da kurulumdan sonra **Siteler → Panel adresi** sekmesinde alan adı olmadan HTTPS'i açın (sertifikayı Caddy kendisi imzalar, tarayıcı ilk açılışta uyarır). Ayrıntı: [Panelin güvenliği, Düz http ile çalışan panel](panel-guvenligi.md#düz-http-ile-çalışan-panel).
 
 ## 2. Alan adını hazırla (önerilen)
 
-DNS sağlayıcında sunucunun genel IP'sine bir **A kaydı** aç:
+DNS sağlayıcınızda sunucunun genel IP'sine bir **A kaydı** açın:
 
 | Tür | Ad | Değer |
 | --- | --- | --- |
 | A | `panel` | `<sunucu-ip>` |
 
-Kayıt yayılmadan (`dig +short panel.ornek.com` sunucu IP'sini döndürmeden) kuruluma geçme; aksi halde sertifika alınamaz.
+Kayıt yayılmadan (`dig +short panel.ornek.com` sunucu IP'sini döndürmeden) kuruluma geçmeyin; aksi halde sertifika alınamaz.
 
 ## 3. Sunucuya bağlan
 
@@ -30,7 +30,7 @@ Kayıt yayılmadan (`dig +short panel.ornek.com` sunucu IP'sini döndürmeden) k
 ssh root@<sunucu-ip>
 ```
 
-Sağlayıcı root yerine başka bir kullanıcı verdiyse (`ubuntu`, `admin`…) aynı şekilde bağlan; aşağıdaki komutlar zaten `sudo` ile çalışır.
+Sağlayıcı root yerine başka bir kullanıcı verdiyse (`ubuntu`, `admin`…) aynı şekilde bağlanın; aşağıdaki komutlar zaten `sudo` ile çalışır.
 
 ## 4. Kur
 
@@ -49,9 +49,9 @@ curl -fsSL https://raw.githubusercontent.com/alitalipcalikoglu/atc-server/main/i
 
 ### Betiği kurmadan önce doğrulamak
 
-Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256sum` ve `install.sh.sig` dosyalarını kullan:
+Yukarıdaki komutlar indirilen betiği hemen çalıştırır. Betiğin yayıncının imzaladığı sürüm olduğunu önce görmek için her sürümle yayınlanan `install.sh`, `install.sh.sha256sum` ve `install.sh.sig` dosyalarını kullanın:
 
-1. Betiği, özetini ve imzasını indirip özeti denetle:
+1. Betiği, özetini ve imzasını indirip özeti denetleyin:
 
 ```bash
 mkdir -p ~/atc-kurulum && cd ~/atc-kurulum
@@ -113,7 +113,7 @@ Kurulum sihirbazı: https://panel.ornek.com/setup
 Kurulum anahtarı: XXXXXXXXXXXXXXXXXXXXXXXX
 ```
 
-Anahtarı bir yere kopyala. Kaçırdıysan tekrar yazdırabilirsin:
+Anahtarı bir yere kopyalayın. Kaçırdıysanız tekrar yazdırabilirsiniz:
 
 ```bash
 sudo atc setup --print-setup-token
@@ -123,21 +123,21 @@ Seçenekler: `--port N` panelin iç portu (varsayılan 3900), `--release vX.Y.Z`
 
 ## 5. Güvenlik duvarı
 
-Sunucuda `ufw` etkinse web portlarını aç:
+Sunucuda `ufw` etkinse web portlarını açın:
 
 ```bash
 sudo ufw allow 80,443/tcp comment 'web (atc)'
 sudo ufw status
 ```
 
-`ufw` etkin değilse bu adımı atla; paneldeki **Güvenlik** sayfası güvenlik duvarını SSH ve web portlarını koruyarak etkinleştirebilir. Bulut sağlayıcısının kendi güvenlik duvarında da 22, 80 ve 443 açık olmalı.
+`ufw` etkin değilse bu adımı atlayın; paneldeki **Güvenlik** sayfası güvenlik duvarını SSH ve web portlarını koruyarak etkinleştirebilir. Bulut sağlayıcısının kendi güvenlik duvarında da 22, 80 ve 443 açık olmalı.
 
 ## 6. İlk açılış
 
-1. Tarayıcıda `https://panel.ornek.com/setup` aç (alan adı yoksa `http://<sunucu-ip>/setup`).
-2. Kurulum anahtarını gir.
-3. Yönetici kullanıcı adını ve parolasını belirle; kurulum biter ve panel açılır.
-4. İsteğe bağlı ama önerilir: **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı (TOTP) etkinleştir: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okut, kodu doğrula ve gösterilen kurtarma kodlarını kaydet; telefonu kaybedersen bunlarla girersin.
+1. Tarayıcıda `https://panel.ornek.com/setup` açın (alan adı yoksa `http://<sunucu-ip>/setup`).
+2. Kurulum anahtarını girin.
+3. Yönetici kullanıcı adını ve parolasını belirleyin; kurulum biter ve panel açılır.
+4. İsteğe bağlı ama önerilir: **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı (TOTP) etkinleştirin: QR kodu Google Authenticator, 1Password, Authy gibi bir uygulamaya okutun, kodu doğrulayın ve gösterilen kurtarma kodlarını kaydedin; telefonu kaybederseniz bunlarla girersiniz.
 
 Kurulum anahtarı ilk kullanımdan sonra geçersiz olur; `/setup` sayfası kapanır.
 
@@ -155,10 +155,10 @@ Sağlık yanıtı `{"ok":true,"version":"<sürüm>","db":"ok","setup":"done",...
 - **Panel → Sunucu**: CPU, bellek, disk ve servis durumu.
 - **Güvenlik**: güvenlik duvarı, SSH ayarları, fail2ban, yetkili anahtarlar.
 - **Siteler**: alan adı, statik site ya da ters vekil; panelin kendi adresini sonradan değiştirmek için **Siteler → Panel adresi**. Orada `http://` ile gelenlerin HTTPS'e gönderilmesi (varsayılan açık) ve www'lu ile www'suz adın birbirine yönlendirilmesi (root → www ya da www → root) de seçilir; aynı iki seçenek her sitenin **Erişim ve yönlendirme › Yönlendirmeler** penceresinde de vardır.
-- **Cloudflare ya da yük dengeleyici**: Cloudflare kendiliğinden tanınır (alan adlarınız Cloudflare'in adresine çıkıyorsa); başka bir vekili **Siteler → Ön vekil** sekmesinde belirt, yoksa bütün ziyaretçiler aynı adresten geliyor görünür. Cloudflare'de SSL/TLS kipini **Full (strict)** yap: **Flexible** kipi sunucuya http ile bağlanır ve otomatik HTTPS'i açık sitelerde sonsuz yönlendirmeye yol açar. Aynı sekmede Cloudflare'in istemci sertifikasını zorunlu kılabilirsin ([Güvenlik, Ön vekil](guvenlik.md#ön-vekil)).
-- **Kendi sertifikan**: **Siteler → Sertifikalar → Kendi sertifikanızı yükleyin…**; panel onu yenilemez, bitmeden uyarır.
-- **Özel imajlar**: deponun giriş bilgisini **Docker → Ayarlar → Şifreli depo hesapları** kartına ekle.
-- **Uygulamalar**: uygulamaları Git deposundan, bağlı bir Git hesabından ya da arşivden dağıt; **Git hesapları** sekmesinden GitHub, GitLab ya da Gitea hesabı ekle.
+- **Cloudflare ya da yük dengeleyici**: Cloudflare kendiliğinden tanınır (alan adlarınız Cloudflare'in adresine çıkıyorsa); başka bir vekili **Siteler → Ön vekil** sekmesinde belirtin, yoksa bütün ziyaretçiler aynı adresten geliyor görünür. Cloudflare'de SSL/TLS kipini **Full (strict)** yapın: **Flexible** kipi sunucuya http ile bağlanır ve otomatik HTTPS'i açık sitelerde sonsuz yönlendirmeye yol açar. Aynı sekmede Cloudflare'in istemci sertifikasını zorunlu kılabilirsiniz ([Siteler, Ön vekil](siteler.md#ön-vekil)).
+- **Kendi sertifikanız**: **Siteler → Sertifikalar → Kendi sertifikanızı yükleyin…**; panel onu yenilemez, bitmeden uyarır.
+- **Özel imajlar**: deponun giriş bilgisini **Docker → Ayarlar → Şifreli depo hesapları** kartına ekleyin.
+- **Uygulamalar**: uygulamaları Git deposundan, bağlı bir Git hesabından ya da arşivden dağıtın; **Git hesapları** sekmesinden GitHub, GitLab ya da Gitea hesabı ekleyin.
 - **Yedekler**: gece yedeğinin saati kurulumda sorulur ve sonradan **Yedekler** sayfasındaki **Zamanlama** bölümünden değiştirilir (orada bir kez kaydedildikten sonra kurulum bu soruyu sormaz); yedeklerin saklanacağı diskler ve geri yükleme buradan yönetilir. Yeni disk **Sunucu › Diskler** sayfasından eklenir, sonra **Yedekler › Depolar**'da seçilir. Yedeklerin sonuçları ve sınırları: [yedekleme.md](yedekleme.md).
 - **Ayarlar → Güncellemeler**: yeni sürüm çıktığında tek tıkla güncelleme; sağlık kontrolü geçmezse önceki sürüme otomatik dönülür.
 
@@ -211,23 +211,23 @@ sudo journalctl -u caddy -n 50 --no-pager
 ```
 
 - **Sertifika alınamadı**: aşağıdaki [Sertifika alınamıyorsa](#sertifika-alınamıyorsa) adımları.
-- **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzelt ya da kurulumu doğru `--domain` ile tekrar çalıştır.
+- **Sayfa açılıyor ama form gönderimi 403 veriyor**: panele kurulumda verilen adresten farklı bir adresle giriliyordur. **Siteler → Panel adresi** ile adresi düzeltin ya da kurulumu doğru `--domain` ile tekrar çalıştırın.
 - **Panel hiç açılmıyor**: aşağıdaki [Panel açılmıyorsa](#panel-açılmıyorsa) adımları.
-- **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullan.
+- **`/setup` açılmıyor**: kurulum tamamlanmıştır; giriş sayfasını kullanın.
 - **Panele girilemiyor (parola, iki adımlı giriş, kilit, VPN)**: aşağıdaki [Panele yeniden girme](#12-panele-yeniden-girme) bölümü.
-- **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `sudo atc setup --no-ssl --yes` paneli düz http'ye geri alır ([Güvenlik](guvenlik.md#alan-adı-olmadan-https)).
+- **Alan adı olmadan HTTPS açıldıktan sonra panel açılmıyor**: 443 numaralı port dışarıdan kapalıdır ya da sunucunun adresi değişmiştir. Portu açın; olmuyorsa `sudo atc setup --no-ssl --yes` paneli düz http'ye geri alır ([Siteler](siteler.md#alan-adı-olmadan-https)).
 - **Giriş yaptıktan kısa süre sonra yeniden giriş isteniyor (alan adsız panel)**: düz http kipinde oturum açıldığı adrese bağlıdır; bağlantınızın adresi değişince yeniden giriş istenir. HTTPS'te bu bağ yoktur.
-- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullan, sonra **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı kapatıp yeniden etkinleştir.
+- **TOTP cihazı kaybı**: giriş ekranında kurtarma kodlarından birini kullanın, sonra **Ayarlar → Giriş güvenliği**'ten iki adımlı doğrulamayı kapatıp yeniden etkinleştirin.
 
 ### Panel açılmıyorsa
 
 Panelin kapalı olması sitelerinizi ve uygulamalarınızı durdurmaz. Sırayla:
 
-1. `sudo atc doctor` çalıştır; hangi parçanın HATA verdiğini söyler. Denetledikleri: panel ve ajan servisleri, Caddy, kuruluysa Docker, panelin başarısız birimleri, disklerde boş yer ve boş dosya düğümü (inode), yarım kalmış güncelleme ya da geri yükleme, veritabanının sağlamlığı, Node sürümü ve panelin ajanla birlikte gerçekten çalışıp çalışmadığı.
-2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bak. Duran servisi `sudo systemctl restart <servis>` ile başlat; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
+1. `sudo atc doctor` çalıştırın; hangi parçanın HATA verdiğini söyler. Denetledikleri: panel ve ajan servisleri, Caddy, kuruluysa Docker, panelin başarısız birimleri, disklerde boş yer ve boş dosya düğümü (inode), yarım kalmış güncelleme ya da geri yükleme, veritabanının sağlamlığı, Node sürümü ve panelin ajanla birlikte gerçekten çalışıp çalışmadığı.
+2. `systemctl status atc-panel atc-agent caddy` ile hangisinin durduğuna bakın. Duran servisi `sudo systemctl restart <servis>` ile başlatın; yine düşüyorsa nedeni yukarıdaki `journalctl` komutlarında yazar.
 3. Sunucu içinden `curl -s http://127.0.0.1:3900/api/health` yanıt veriyorsa panel çalışıyordur; sorun Caddy'de, DNS'te ya da güvenlik duvarındadır.
-4. `df -h` ile diske bak. Panel, disk dolsa da açılmaya, girişe ve temizliğe yetecek yeri önceden ayırır (`panel.db-room` dosyası bunun içindir, silme); o da bittiyse yer açıp paneli yeniden başlat. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.
-5. Günlükte `Invalid configuration` yazıyorsa `/etc/atc-server/panel.env` dosyasındaki o satırı düzelt.
+4. `df -h` ile diske bakın. Panel, disk dolsa da açılmaya, girişe ve temizliğe yetecek yeri önceden ayırır (`panel.db-room` dosyası bunun içindir, silmeyin); o da bittiyse yer açıp paneli yeniden başlatın. Neyin yer kapladığını ana sayfadaki **Disk** kutusu gösterir.
+5. Günlükte `Invalid configuration` yazıyorsa `/etc/atc-server/panel.env` dosyasındaki o satırı düzeltin.
 6. Veritabanı satırı HATA veriyorsa: [Panel veritabanı bozulduysa](yedekleme.md#panel-veritabanı-bozulduysa).
 
 ### Güncellemeden sonra önceki sürüme dönmek
@@ -271,13 +271,13 @@ Bu sırada panele girmek için `sudo atc setup --no-ssl --yes` paneli düz http 
 | --- | --- | --- |
 | Panel parolası, iki adımlı giriş cihazı | Panele girilemez | [Panele yeniden girme](#12-panele-yeniden-girme) |
 | `APP_KEY` (`/etc/atc-server/panel.env`) | Panelde kayıtlı parolalar, belirteçler ve ortam değişkenleri okunamaz | Yedek arşivlerinin ve depolardaki yedeklerin içinde bu dosya da vardır: `sudo atc restore --latest` anahtarı gizli değerleri açan en yeni kopyayı seçer, veritabanını ve ayarları birlikte getirir. `atc setup`, veritabanında gizli değer varken anahtarsız bir yapılandırmaya yeni anahtar yazmaz ve bu yolu gösterir. Yedek de yoksa anahtar geri üretilemez: `sudo atc setup --new-key` yeni bir anahtar yazar, kayıtlı her gizli değer yeniden girilir. |
-| Yedek deposunun parolası | Depodaki yedekler açılamaz; parola kırılamaz ve sıfırlanamaz | Panel, parola kayıtlıyken yedek almayı ve geri yüklemeyi sürdürür ama parolayı göstermez. Panel çalışırken bildiğin bir parolayla yeni bir depo oluştur ve hemen yedek al. |
+| Yedek deposunun parolası | Depodaki yedekler açılamaz; parola kırılamaz ve sıfırlanamaz | Panel, parola kayıtlıyken yedek almayı ve geri yüklemeyi sürdürür ama parolayı göstermez. Panel çalışırken bildiğiniz bir parolayla yeni bir depo oluşturun ve hemen yedek alın. |
 
-Bu yüzden depo parolasını ve en az bir yedeği sunucunun dışında sakla.
+Bu yüzden depo parolasını ve en az bir yedeği sunucunun dışında saklayın.
 
 ## 12. Panele yeniden girme
 
-Panele giremeyen ama sunucuda root yetkisi olan kişi için. SSH ile ya da sağlayıcının web konsolundan sunucuya girip şu komutları çalıştır:
+Panele giremeyen ama sunucuda root yetkisi olan kişi için. SSH ile ya da sağlayıcının web konsolundan sunucuya girip şu komutları çalıştırın:
 
 ```bash
 sudo atc recover password
@@ -286,7 +286,7 @@ sudo atc recover password
 | Komut | Ne yapar |
 | --- | --- |
 | `password [kullanıcı]` | Yeni parolayı sorar ve kaydeder. Yazılan parola ekranda görünmez; kullanıcının açık oturumları kapanır. |
-| `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Giriş güvenliği**'ten yeniden kur. |
+| `disable-2fa [kullanıcı]` | İki adımlı girişi kapatır. Girdikten sonra **Ayarlar → Giriş güvenliği**'ten yeniden kurun. |
 | `unlock` | Yanlış parola ve doğrulama kodu denemelerinden sonra oluşan kilitleri kaldırır. |
 | `open-access` | Panel ve SSH için "Yalnız VPN" kuralını kaldırır. Öteki VPN kuralları kalır. |
 | `new-key` | Şifreleme anahtarını (`APP_KEY`) değiştirir ve veritabanındaki bütün gizli değerleri yeni anahtarla yeniden şifreler. Panel bu sırada birkaç saniye kapalıdır, oturumlar açık kalır. |
@@ -295,7 +295,7 @@ Her komut sonunda panel yeniden başlar ve yapılan iş denetim günlüğüne ya
 
 `open-access`, kuralı kaldırdıktan sonra panelin gerçekten açıldığına Caddy üzerinden bakar; SSH portlarını da her çalıştırılışında güvenlik duvarında yeniden açar. Panel hâlâ kapalıysa "kaldırıldı" demez, nedenini yazar.
 
-Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa panelin bir sonraki açılışı onu kendiliğinden tamamlar (aynı komutu yeniden çalıştırmak da tamamlar); `atc doctor` yarım kalan bir değişikliği gösterir. Eski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder; sunucudaki yalnızca veritabanı olan kopyalar (güncelleme öncesi kopyalar, gece yedeğinin kopyası) yeni anahtarla yeniden yazılır. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştir.
+Anahtar değişikliği elektrik kesintisi gibi bir nedenle yarıda kalırsa panelin bir sonraki açılışı onu kendiliğinden tamamlar (aynı komutu yeniden çalıştırmak da tamamlar); `atc doctor` yarım kalan bir değişikliği gösterir. Eski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır ve açılmaya devam eder; sunucudaki yalnızca veritabanı olan kopyalar (güncelleme öncesi kopyalar, gece yedeğinin kopyası) yeni anahtarla yeniden yazılır. Anahtar başkasının eline geçtiyse yalnız anahtarı değil, panelde kayıtlı parola ve belirteçleri de değiştirin.
 
 SSH de yalnız VPN'e açıksa ve VPN çalışmıyorsa sunucuya sağlayıcının web konsolundan (VNC, seri konsol) girilir.
 
@@ -310,10 +310,10 @@ Betik önce ne yapacağını yazar ve onay ister. Hiçbir klasörü silmez; kuru
 | Seçenek | Ne yapar |
 | --- | --- |
 | (seçeneksiz) | Yalnız paneli ve ajanını kaldırır. Siteler, uygulamalar, zamanlanmış görevler ve VPN çalışmaya devam eder. |
-| `--stop-hosting` | Ayrıca panelden kurulan uygulamaları, görevleri ve uzak disk bağlantılarını durdurur, Caddy'yi kendi yapılandırmasına döndürür. Sonunda elle silebileceğin klasörleri listeler. |
+| `--stop-hosting` | Ayrıca panelden kurulan uygulamaları, görevleri ve uzak disk bağlantılarını durdurur, Caddy'yi kendi yapılandırmasına döndürür. Sonunda elle silebileceğiniz klasörleri listeler. |
 
 İki durumda da kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına, WireGuard tüneline dokunulmaz. Onay bekleyen bir SSH ya da güvenlik duvarı değişikliği ([deneme süresi](guvenlik.md)) varsa betik onu sonlandırır ve bunu yazar: o andaki ayarlar kalır, önceki ayarlara dönülmez.
 
-**Yalnız VPN'den açılan portlar kapalı kalır.** Güvenlik duvarındaki kurallar yerinde durur; betik sonunda bunları, her birini silen komutla birlikte yazar. Bir kapsayıcının yayınladığı port güvenlik duvarını atladığı için ayrıca Docker tarafında kapatılır ve o kurallar sunucu yeniden başlayınca silinir. Panel varken ajan bunları yeniden kurar; kaldırmadan sonra bu işi betiğin bıraktığı küçük `atc-vpn-guards` birimi yapar (kuralları `/etc/atc-vpn-guards` klasöründen okur, Docker başlamadan önce kurar). Betik hangi portların böyle korunduğunu ve birimi kaldıran komutu yazar. Paneli yeniden kurduğunda ajan işi geri alır ve birimi kendisi kaldırır.
+**Yalnız VPN'den açılan portlar kapalı kalır.** Güvenlik duvarındaki kurallar yerinde durur; betik sonunda bunları, her birini silen komutla birlikte yazar. Bir kapsayıcının yayınladığı port güvenlik duvarını atladığı için ayrıca Docker tarafında kapatılır ve o kurallar sunucu yeniden başlayınca silinir. Panel varken ajan bunları yeniden kurar; kaldırmadan sonra bu işi betiğin bıraktığı küçük `atc-vpn-guards` birimi yapar (kuralları `/etc/atc-vpn-guards` klasöründen okur, Docker başlamadan önce kurar). Betik hangi portların böyle korunduğunu ve birimi kaldıran komutu yazar. Paneli yeniden kurduğunuzda ajan işi geri alır ve birimi kendisi kaldırır.
 
-Yedek deposuna parola verdiysen yedekler onsuz açılamaz. `/var/lib/atc-server` klasörünü silmeden önce parolanın sende kayıtlı olduğundan emin ol: panel onu bu klasördeki veritabanında tutar.
+Yedek deposuna parola verdiyseniz yedekler onsuz açılamaz. `/var/lib/atc-server` klasörünü silmeden önce parolanın sizde kayıtlı olduğundan emin olun: panel onu bu klasördeki veritabanında tutar.

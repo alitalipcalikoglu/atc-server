@@ -52,7 +52,7 @@
 
 <PageHeader title={m.nav_mail()}>
 	{#snippet meta()}{m.mail_page_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="mail" />{/snippet}
+	{#snippet actions()}<DocsLink doc="mail" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="mail" />

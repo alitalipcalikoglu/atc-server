@@ -172,9 +172,7 @@
 		{/if}
 	{/snippet}
 	{#snippet actions()}
-		{#if data.tab === 'vpn'}<DocsLink doc="vpn" />
-		{:else if data.tab === 'tasks'}<DocsLink doc="monitoring" />
-		{:else}<DocsLink doc="server" />{/if}
+		<DocsLink doc="server" tab={data.tab} />
 	{/snippet}
 </PageHeader>
 

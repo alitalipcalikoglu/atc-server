@@ -22,7 +22,20 @@ Bağlantı dizesi ve parola **Genel bakış** sekmesindeki bağlantı kartındad
 | **Yeni veritabanına geri yükle…** | Yerindeki veritabanına dokunulmaz; yedek ayrı bir veritabanında açılır. Bir yedeği denemenin güvenli yoludur. |
 | Yedek dosyası yükleme | Başka bir sunucudan aldığınız dökümü listeye ekler; sonra geri yüklersiniz. |
 
-Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Veritabanı yedeğini yerine yükleme](yedekleme.md#veritabanı-yedeğini-yerine-yükleme-veritabanları--yedekler).
+Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Veritabanı yedeğini yerine yükleme](#yedeği-yerine-yüklemek).
+
+### Yedeği yerine yüklemek
+
+- Yedek, veritabanının **yerine** geçer: yedekten sonra açılmış tablolar da gider ve veritabanı yedeğin alındığı andaki hâline döner. Bir döküm aracının yazmadığı, birkaç SQL komutundan oluşan dosya ise mevcut verinin üzerinde çalıştırılır.
+- PostgreSQL yedekleri tek işlemle yüklenir: yükleme yarıda kalırsa veritabanı önceki hâliyle kalır.
+- Sonu eksik (yarıda kesilmiş) döküm yüklenmiş sayılmaz; yükleme hatayla biter.
+- Başka bir sunucudan gelen döküm bu veritabanına yüklenir. Dökümdeki veritabanı adı, tablo sahipleri ve bu sunucuda olmayan kullanıcılara verilmiş yetkiler atlanır.
+- MariaDB yedekleri ve birden çok veritabanı içeren PostgreSQL yedekleri ya hep ya hiç yüklenemez. Panel bunlardan ve yüklediğiniz dosyalardan önce mevcut verinin yedeğini kendisi alır; alamazsa (ör. diskte yer yok) yükleme başlamaz. Pencerede “Mevcut verinin yedeğini almadan yükle” seçilirse bu adım atlanır.
+- Redis ve Valkey dosyası önce veritabanının bir kopyasına yüklenir; kopya dosyayla açılırsa veritabanı onun verisine geçer, açılmazsa veritabanına hiç dokunulmaz.
+
+### Kendiliğinden alınan yedekler
+
+Panelin **kendiliğinden aldığı veritabanı yedeklerinden** veritabanı başına son 5 tanesi saklanır: dağıtımdan önce alınanlar (`deploy-…`) ve geri alınamayan bir yüklemeden önce alınanlar (`load-…`) ayrı ayrı sayılır. Elle aldığınız, yüklediğiniz ve bir yedekten çıkardığınız dosyalar bu sayıma girmez ve silinmez.
 
 ## Sürüm değiştirmek
 
@@ -35,4 +48,4 @@ Bir yüklemenin yarıda kalması hâlinde ne olduğu motora göre değişir: [Ve
 - **"Kapsayıcı bulunamadı"**: kapsayıcı panelin dışında silinmiştir. Verisi birimde duruyorsa karttaki düğme kapsayıcıyı aynı birim, port ve parolayla yeniden kurar.
 - **Parola yenilenemiyor**: PostgreSQL ve MariaDB parolası yalnızca veritabanı çalışırken değişir; önce başlatın.
 - **Parola yenilendikten sonra uygulama bağlanamıyor**: eski parola hemen geçersiz olur. Yeni bağlantı dizesini uygulamanın ortam değişkenlerine yazıp uygulamayı yeniden başlatın.
-- **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur. Docker kapsayıcıyı ya da birimi silemezse veritabanı listede kalır; **Docker silemese de kaydı sil** seçeneği kaydı ve dökümleri yine de kaldırır, geride kalanı sunucuda kendin silersin.
+- **Silme** kapsayıcıyı, birimi ve sunucudaki dökümleri kaldırır; geri alınamaz. Yedek deposundaki kopyalar saklama kuralı silene kadar durur. Docker kapsayıcıyı ya da birimi silemezse veritabanı listede kalır; **Docker silemese de kaydı sil** seçeneği kaydı ve dökümleri yine de kaldırır, geride kalanı sunucuda kendiniz silersiniz.

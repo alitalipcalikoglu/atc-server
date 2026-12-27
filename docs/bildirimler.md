@@ -1,20 +1,62 @@
-# Bildirimler: teslim kuralları
+# Bildirimler
 
-Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tarayıcı bildirimi) nasıl teslim ettiğini anlatır. Bildirim alan bir sistem yazıyorsanız buradaki kurallara göre tasarlayın.
+**Bildirimler** sayfası sunucuda bir şey ters gittiğinde size nasıl haber verileceğini belirler. Bölümler sayfadaki sekmelerin sırasındadır; sondaki teslim kuralları, bildirimi alan bir sistem yazanlar içindir.
 
-## Kanal kurulumu
+## Kanallar
 
-**Bildirimler › Kanallar** sekmesinde **Kanal ekle…** ile kurulur. Kaydettikten sonra kanalın test bildirimini gönderin. Her kanala en düşük önem derecesi verilebilir; hangi olayların bildirileceği **Kurallar** sekmesindedir.
+Bildirimin gideceği yer bir kanaldır; **Kanal ekle…** ile kurulur. Kaydettikten sonra kanalın test bildirimini gönderin. Her kanala en düşük önem derecesi verilebilir; hangi olayların bildirileceği **Kurallar** sekmesindedir.
 
 | Kanal | Gerekenler |
 | --- | --- |
 | E-posta | SMTP sunucusu, port (465 baştan TLS, 587 STARTTLS), kullanıcı adı, parola, gönderen ve en çok 10 alıcı. Gmail ve benzerlerinde hesabın parolası değil, uygulama parolası gerekir. |
 | Telegram | Bot token'ı ve sohbet kimliği. Telegram'da `@BotFather` ile bot oluşturup token'ı alın, bota bir mesaj yazın, `https://api.telegram.org/bot<token>/getUpdates` yanıtındaki `chat.id` değerini girin. |
-| Webhook | `https` adresi; isteğe bağlı gizli değerle her istek [imzalanır](#imza). |
+| Webhook | `https` adresi; isteğe bağlı gizli değerle her istek [imzalanır](#i̇mza). |
 | ntfy | Sunucu adresi ve konu adı. Konu adını bilen herkes okuyup yazabildiği için tahmin edilemeyen bir ad seçin; korumalı konularda token girin. |
 | Tarayıcı | Önce **Tarayıcı** sekmesinde bu cihazın bildirimlerini açın, sonra Tarayıcı türünde bir kanal ekleyin. Panel HTTPS ile açılmalıdır; iPhone'da panel ana ekrana eklenmiş olmalıdır. |
 
-## Gönderim sırası
+### E-posta (SMTP) şifrelemesi
+
+- **Doğrudan TLS** açıksa ya da port 465 ise bağlantı baştan TLS ile kurulur.
+- Diğer bütün portlarda (25 dahil) **STARTTLS zorunludur**. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir.
+- Sunucu sertifikası her zaman sunucu adına göre doğrulanır. En düşük TLS sürümü 1.2'dir.
+- **Şifresiz göndermeye izin ver** seçeneği varsayılan olarak kapalıdır. Yalnızca kullanıcı adı olmayan ve güvendiğiniz bir iç ağdaki aktarıcı için açın. Açıkken sunucu STARTTLS sunuyorsa yine kullanılır; sunmuyorsa e-posta düz metin olarak gider.
+- Kullanıcı adı girilmiş bir kanalda şifresiz gönderim seçilemez. Giriş bilgileri hiçbir zaman düz metin olarak gönderilmez.
+
+1.31.0 ve öncesinde port 25'te STARTTLS zorunlu değildi. Bu sürümden sonra STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız kanalı düzenleyip **Şifresiz göndermeye izin ver** seçeneğini açın.
+
+## Kurallar
+
+**Eşikler** kartı hangi doluluk, yük ve süre değerlerinde uyarı açılacağını, anahtarlar hangi olayların bildirileceğini belirler: çökmeler, dağıtım ve yedek sonuçları, güvenlik güncellemeleri. Değer eşiğin biraz altına inince uyarı kendiliğinden kapanır; eşik çevresinde gidip gelen bir değer art arda bildirim üretmez. **Bildirim dili** kanallara giden metinlerin dilidir.
+
+### Ne zaman gönderilir
+
+- **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
+- Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce durur.
+- **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar bildirilmez.
+
+### Dış gözetim
+
+Sunucu tümüyle kapanırsa panel hiçbir şey gönderemez. Bunun için dışarıdan bakan bir hizmet gerekir:
+
+1. healthchecks.io, Better Stack ya da benzeri bir hizmette bir dakikalık bir "kalp atışı" (heartbeat) kontrolü açın.
+2. Verdiği `https://` adresini Bildirimler > Kurallar sayfasındaki **Dış gözetim** kartına yazın. Panel adresi kaydederken bir kez çağırır.
+3. Hizmette, çağrı gelmeyince size nasıl haber vereceğini ayarlayın.
+
+Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres şifreli saklanır. Panel 5 dakikadan uzun kapalı kaldıysa, açılınca ne kadar kapalı kaldığını ayrıca bildirir.
+
+**Tek kanalınız varsa** o kanalın bozulduğunu size haber verecek başka bir yol yoktur: parolası değişen bir SMTP hesabı ya da iptal edilen bir bot anahtarı bütün bildirimleri susturur. Dış gözetim bunu görmez, çünkü panel çalışmayı sürdürür. Panel ana sayfası ve Bildirimler sayfası çalışmayan kanalı gösterir; en güvenlisi farklı türden ikinci bir kanal eklemektir.
+
+## Olaylar
+
+**Açık uyarılar** henüz çözülmemiş olanlardır; değer normale dönünce kendiliğinden kapanır, elle de çözüldü olarak işaretlenir. **Son olaylar** geçmişi ve her birinin teslim durumunu gösterir. Geçmişi temizlemek açık uyarılara dokunmaz.
+
+## Tarayıcı
+
+Bildirimleri panel kapalıyken de bu cihazın bildirim alanına getirir. Her tarayıcıda ayrı ayrı açılır; açtıktan sonra **Kanallar** sekmesinde Tarayıcı türünde bir kanal bulunmalıdır. Açılmıyorsa panelin HTTPS ile açıldığına ve tarayıcının site ayarlarında bildirim izninin reddedilmediğine bakın. Kullanmadığınız cihazın aboneliği aynı sekmeden kaldırılır.
+
+## Teslim kuralları
+
+### Gönderim sırası
 
 - Her olay, eşleşen her kanal için bekleyen bir teslim kaydı olarak sıraya girer. Sıra dakikada bir işlenir.
 - Bir kanalda aynı anda 3'ten fazla bildirim bekliyorsa bunlar tek bir özet bildirimde birleştirilir.
@@ -26,25 +68,7 @@ Bu belge, panelin bildirimleri kanallara (e-posta, Telegram, webhook, ntfy, tara
 - Sunucunun DNS'i yanıt vermiyorsa gönderim geçici hata sayılır ve yeniden denenir.
 - Bir kanalın kayıtlı olay seçimi bozulmuşsa o kanala yalnızca bu sorunun uyarısı gider. Kanalı düzenleyip olayları yeniden seçince gönderim sürer; arada olanlar **Olaylar** sekmesindedir.
 
-## Ne zaman gönderilir
-
-- **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
-- Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce durur.
-- **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar bildirilmez.
-
-## Dış gözetim
-
-Sunucu tümüyle kapanırsa panel hiçbir şey gönderemez. Bunun için dışarıdan bakan bir hizmet gerekir:
-
-1. healthchecks.io, Better Stack ya da benzeri bir hizmette bir dakikalık bir "kalp atışı" (heartbeat) kontrolü aç.
-2. Verdiği `https://` adresini Bildirimler > Kurallar sayfasındaki **Dış gözetim** kartına yaz. Panel adresi kaydederken bir kez çağırır.
-3. Hizmette, çağrı gelmeyince sana nasıl haber vereceğini ayarla.
-
-Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres şifreli saklanır. Panel 5 dakikadan uzun kapalı kaldıysa, açılınca ne kadar kapalı kaldığını ayrıca bildirir.
-
-**Tek kanalınız varsa** o kanalın bozulduğunu size haber verecek başka bir yol yoktur: parolası değişen bir SMTP hesabı ya da iptal edilen bir bot anahtarı bütün bildirimleri susturur. Dış gözetim bunu görmez, çünkü panel çalışmayı sürdürür. Panel ana sayfası ve Bildirimler sayfası çalışmayan kanalı gösterir; en güvenlisi farklı türden ikinci bir kanal eklemektir.
-
-## En az bir kez teslim
+### En az bir kez teslim
 
 Teslim **en az bir kezdir**. Panel bir bildirimi gönderir, ardından gönderildi diye kaydeder. Bu iki adım arasında şunlar olursa aynı bildirim ikinci kez gönderilir:
 
@@ -54,7 +78,7 @@ Teslim **en az bir kezdir**. Panel bir bildirimi gönderir, ardından gönderild
 
 Bunun karşılığında, kesinti yüzünden gönderilip gönderilmediği bilinmeyen bir bildirim atlanmaz. Webhook alıcısının döndüğü diğer 4xx kodları kalıcı hata sayılır ve yeniden denenmez; kayıt teslim edilemedi olarak görünür.
 
-### Tekrarları ayıklamak
+#### Tekrarları ayıklamak
 
 Her teslimin bir kimliği vardır. Kimlik, aynı teslimin her denemesinde aynı kalır:
 
@@ -68,16 +92,6 @@ Webhook alıcısı için öneri: son birkaç günün `X-ATC-Delivery` değerleri
 
 Kimlik ilk denemeden önce kaydedilir. Yeniden denemede aynı bildirimler aynı kimlikle gider; özet bildirimler de böyledir. Bu arada gelen yeni bildirimler eski özete eklenmez, ayrı bir teslim olur. Geçmişten silinen bir olay özetten de çıkar.
 
-### İmza
+#### İmza
 
 Webhook'a gizli anahtar verildiyse her istekte `X-ATC-Signature-256` başlığı bulunur: `sha256=` ve ardından `HMAC-SHA256(anahtar, "<X-ATC-Timestamp>.<ham gövde>")` değerinin onaltılık yazımı. Doğrularken sabit zamanlı karşılaştırma kullanın ve çok eski zaman damgalarını reddedin.
-
-## E-posta (SMTP) şifrelemesi
-
-- **Doğrudan TLS** açıksa ya da port 465 ise bağlantı baştan TLS ile kurulur.
-- Diğer bütün portlarda (25 dahil) **STARTTLS zorunludur**. Sunucu STARTTLS sunmazsa e-posta gönderilmez ve kanal hata gösterir.
-- Sunucu sertifikası her zaman sunucu adına göre doğrulanır. En düşük TLS sürümü 1.2'dir.
-- **Şifresiz göndermeye izin ver** seçeneği varsayılan olarak kapalıdır. Yalnızca kullanıcı adı olmayan ve güvendiğiniz bir iç ağdaki aktarıcı için açın. Açıkken sunucu STARTTLS sunuyorsa yine kullanılır; sunmuyorsa e-posta düz metin olarak gider.
-- Kullanıcı adı girilmiş bir kanalda şifresiz gönderim seçilemez. Giriş bilgileri hiçbir zaman düz metin olarak gönderilmez.
-
-1.31.0 ve öncesinde port 25'te STARTTLS zorunlu değildi. Bu sürümden sonra STARTTLS sunmayan bir port 25 aktarıcısı kullanıyorsanız kanalı düzenleyip **Şifresiz göndermeye izin ver** seçeneğini açın.

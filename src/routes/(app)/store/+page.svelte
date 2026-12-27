@@ -25,7 +25,7 @@
 
 <PageHeader title={m.nav_store()}>
 	{#snippet meta()}{m.store_page_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="store" />{/snippet}
+	{#snippet actions()}<DocsLink doc="store" tab={data.tab} />{/snippet}
 </PageHeader>
 
 {#if data.tab === 'catalog' && !data.dockerReady && data.dockerInstalled !== null}

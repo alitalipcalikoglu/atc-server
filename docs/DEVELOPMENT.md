@@ -137,6 +137,7 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 7. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.ts` bunu bütün sayfalarda ölçer.
 8. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
 9. Yeni sayfa ya da pencere `scripts/screenshots/shots.mjs` içindeki `SHOTS` listesine satırını alır.
+10. Menüdeki her sayfanın `docs/` içinde bir belgesi, belgede her sekmenin aynı adla ve aynı sırada bir bölümü olur. Belgenin yeri `src/lib/docs-links.ts` ve `docs/README.md` listelerine yazılır; `docs-links.spec.ts` ikisini de menüyle karşılaştırır ve kırık bağlantı bırakmaz.
 
 ## Sıralar ve kilitler
 

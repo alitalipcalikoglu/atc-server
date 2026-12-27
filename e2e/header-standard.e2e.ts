@@ -101,11 +101,36 @@ test('every page of the menu says in a line under its title what it holds', asyn
 // regression: on a phone the link to the document stood on a line of its own under the title, and
 // the header was half as high again
 test('the link to the document stays beside the title', async ({ page }) => {
-	for (const url of ['/apps', '/sites', '/databases', '/backups', '/security', '/server']) {
+	for (const url of [
+		'/',
+		'/server',
+		'/sites',
+		'/uptime',
+		'/apps',
+		'/docker',
+		'/store',
+		'/databases',
+		'/mail',
+		'/security',
+		'/backups',
+		'/notifications',
+		'/settings'
+	]) {
 		await page.goto(url);
 		const title = (await page.locator('h1').boundingBox())!;
 		const link = (await page.getByTestId('docs-link').boundingBox())!;
 		expect(link.y, url).toBeLessThan(title.y + title.height);
 		expect(link.x, url).toBeGreaterThan(title.x + title.width);
 	}
+});
+
+// regression: the scheduled tasks of the server opened the document of the Monitoring page
+test('the link opens the document at the tab that is open', async ({ page }) => {
+	const link = page.getByTestId('docs-link');
+	await page.goto('/server?tab=tasks');
+	await expect(link).toHaveAttribute('href', /\/docs\/sunucu\.md#zamanlanmış-görevler$/);
+	await page.getByRole('tab', { name: 'VPN' }).click();
+	await expect(link).toHaveAttribute('href', /\/docs\/vpn\.md$/);
+	await page.goto('/settings?tab=audit');
+	await expect(link).toHaveAttribute('href', /\/docs\/ayarlar\.md#denetim-günlüğü$/);
 });

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import JobDialog from '#lib/components/app/JobDialog.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import type { ActiveDocker } from '#lib/docker.js';
@@ -62,6 +63,7 @@
 
 <PageHeader title={m.nav_docker()}>
 	{#snippet meta()}{m.docker_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="docker" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="docker" />

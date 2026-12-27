@@ -30,7 +30,7 @@
 
 <PageHeader title={m.nav_apps()}>
 	{#snippet meta()}{m.apps_desc()}{/snippet}
-	{#snippet actions()}<DocsLink doc="apps" />{/snippet}
+	{#snippet actions()}<DocsLink doc="apps" tab={data.tab} />{/snippet}
 </PageHeader>
 
 <UnreadNotice reason={data.unread} scope="apps" />

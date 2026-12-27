@@ -1,0 +1,27 @@
+# İzleme
+
+**İzleme** sayfası bir siteyi, uygulamayı ya da adresi düzenli olarak ister ve yanıt vermediğinde haber verir.
+
+- **Ne zaman "yanıt vermiyor" sayılır.** Ayarladığınız sayıda deneme art arda başarısız olunca. Bu yüzden bir kesintinin bildirimi, sıklık ile deneme sayısının çarpımı kadar gecikebilir. İlk başarılı denemede "düzeldi" bildirimi gider.
+- **Ne başarılı sayılır.** Beklenen kodu boş bırakırsanız 500'den küçük her yanıt; 404 veren bir API de ayakta sayılır. Yalnız belirli bir kodu ya da sayfada geçen bir metni de isteyebilirsiniz.
+- **Neyi göremez.** Denemeler bu sunucudan yapılır: sunucunun kendisi ya da internet bağlantısı kesilirse haber veremez. Bunun için dışarıdan bir gözetim gerekir: [Bildirimler, Dış gözetim](bildirimler.md#dış-gözetim).
+
+Bildirimin nereye gideceği **Bildirimler** sayfasındaki kanallarla ve kurallarla belirlenir.
+
+## İzleme eklemek
+
+**İzleme ekle…** üç şeyden birini izler:
+
+| İzlenen | Adres boş bırakılırsa | Adres yazılırsa |
+| --- | --- | --- |
+| Site | Sitenin alan adı denenir; alan adı değişince izleme de onu izler. | Sitenin alan adlarından biriyle başlamalıdır; yol eklenebilir (`/saglik`). |
+| Uygulama | Uygulamanın kendi portu denenir; port değişince izleme de onu izler. | `http://127.0.0.1` ve uygulamanın portuyla başlamalıdır; yol eklenebilir. |
+| Adres | Boş bırakılamaz. | Herkese açık bir `http` ya da `https` adresi. Yerel ağdaki adresler ve sunucunun kendi adresleri denenmez. |
+
+## Geçmiş
+
+İzlemenin menüsündeki **Geçmişi göster…** seçilen aralıkta ne kadar erişilebilir olduğunu, yanıt süresini ve kesintileri gösterir. Geçmişin ne kadar saklandığı **Ayarlar › Bakım** sekmesindedir; 30 günden uzun saklanıyorsa 90 gün ve 1 yıl da seçilebilir.
+
+- **İzlemeyi durdur** denemeleri keser, geçmiş kalır.
+- **İzlemeyi sil…** geçmişi de siler ve açık bildirimi kapatır; izlenen siteye ya da uygulamaya dokunmaz.
+- Sunucunun DNS'i yanıt vermediği için yapılamayan deneme kesinti sayılmaz, "ölçülmedi" diye yazılır.

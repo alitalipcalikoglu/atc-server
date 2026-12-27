@@ -1,0 +1,78 @@
+# Ayarlar
+
+Panelin kendi ayarları. Sunucunun saati, belleği, ağı ve yeniden başlatılması **Sunucu › Ayarlar** sekmesindedir ([Sunucu](sunucu.md#ayarlar)). Bölümler sayfadaki sekmelerin sırasındadır.
+
+## Genel
+
+- **Uygulama**: panelin kenar çubuğunda ve sayfa başlıklarında görünen adı.
+- **Tarih ve saat**: paneldeki her tarihin zaman dilimi ve biçimi. Bütün tarayıcılar için geçerlidir; sunucunun kendi saatini değiştirmez.
+
+## Hesap
+
+Kullanıcı adı ve parola burada değişir. Parolayı değiştirmek için şimdiki parola gerekir. Parola en az 12 karakter olmalıdır.
+
+Parolayı unuttuysanız sunucuda root yetkisiyle sıfırlanır: [Kurulum, Panele yeniden girme](KURULUM.md#12-panele-yeniden-girme).
+
+## Giriş güvenliği
+
+### İki adımlı doğrulama
+
+İki adımlı doğrulama isteğe bağlıdır: **Ayarlar › Giriş güvenliği** sekmesinde kimlik doğrulayıcı uygulamayı (TOTP) etkinleştirirsiniz. Etkinleştirince 10 kurtarma kodu gösterilir; her kod bir kez kullanılır ve bir daha gösterilmez. Kodları yenileyince kalanlar geçersiz olur. İkinci adımda 5 dakika içinde 5 hatalı kod girilirse bir süre beklenir. Bir günde 20 hatalı kod girilirse kod girişi 12 saat kilitlenir; panel yeniden başlasa da kilit sürer. Parola ya da iki adımlı doğrulama değişince yarım kalmış girişler geçersiz olur.
+
+### Oturumlar
+
+**Ayarlar › Giriş güvenliği** sekmesinde açık oturumlar cihaz, adres ve son etkinlikle listelenir; tek tek ya da hepsi (bu oturum hariç) sonlandırılır.
+
+- **Oturum süresi**: panel bu süre boyunca hiç kullanılmazsa yeniden giriş istenir. Seçenekler 1, 7, 30, 120 gün ya da süresiz; varsayılan 30 gün. Seçim açık oturumlara da uygulanır.
+- **Açık oturum sınırı**: kullanıcı başına 1 ile 50 arası, varsayılan 5. Sınır aşılınca en eski oturum kapanır. Sınırı düşürmek açık oturumları hemen kapatmaz; sonraki girişte uygulanır.
+
+Yanlış parola denemelerinde ne olduğu: [Panelin güvenliği, Kilitler](panel-guvenligi.md#kilitler).
+
+## Bakım
+
+Panelin biriktirdiği kayıtların ve dosyaların ne kadar tutulacağını belirler. Temizlik her gün, bu sekmede yazan saatte (sunucu saatiyle) yapılır; **Temizle…** düğmeleri beklemeden yapar.
+
+| Bölüm | Neyi sınırlar |
+| --- | --- |
+| Kayıtlar | Olaylar, gönderimler, denetim günlüğü, giriş denemeleri, yedek çalışmaları, sunucu ölçümleri ve izleme geçmişi. Açık uyarılar ve bekleyen gönderimler süresi dolsa da silinmez. Denetim günlüğü en az 30 gün tutulur. |
+| Günlükler | Uygulama günlükleri, kapsayıcı günlükleri ve sistem günlüğü. |
+| Sürümler | Her uygulama ve site için saklanan sürüm sayısı ve uygulamaların paket önbelleği. Daha çok sürüm, daha eskiye dönebilmek ve daha çok disk demektir. |
+| Günlük işlerin saati | Temizliğin ve yeni sürüm aramasının saati. |
+
+**Disk kullanımı** kartı günlüklerin, açılmış yedeklerin ve yedekleme önbelleğinin bugünkü boyutunu gösterir. Açılmış yedeklerin ve önbelleğin temizlenmesi depodaki yedeklere dokunmaz.
+
+## Bağımlılıklar
+
+Panelin dayandığı yazılımları (Caddy, Docker, restic ve benzerleri) kurulu sürümleri ve bilinen en yeni sürümleriyle listeler. Birini güncellemek yalnız o paketi yükseltir; servisi kısa süre yeniden başlayabilir. Panel, ajan, Node ve pm2 burada ayrı ayrı güncellenmez: **Güncellemeler** sekmesinden birlikte gelirler.
+
+## Güncellemeler
+
+Panelin kendi sürümü. İşletim sisteminin paketleri burada değil, **Sunucu › Servisler** sekmesinin **Paket güncellemeleri** bölümündedir ([Sunucu](sunucu.md#servisler)).
+
+- **Güncelleme** paneli yeniden başlatır; panel yaklaşık bir dakika erişilemez, açık terminal oturumları kopar. Siteler, uygulamalar ve kapsayıcılar çalışmayı sürdürür. Yeni sürüm sağlık denetiminden geçemezse önceki sürüm kendiliğinden geri gelir.
+- **Kurulu sürümler**: son 3 sürüm diskte durur, birine dönebilirsiniz. Ayarlarınız ve verileriniz korunur.
+- **Güncelleme kaynağı**: yeni sürümlerin arandığı GitHub deposu. Erişim anahtarı yalnız özel depo için gerekir. Otomatik denetim açıkken panel her gün bakar ve yeni sürüm bulursa bildirim gönderir; kendiliğinden kurmaz.
+
+Paketlerin imzası: [Sürüm imzası](surum-imzasi.md). Komut satırından güncelleme: [Kurulum](KURULUM.md#9-güncelleme-ve-yeniden-kurulum).
+
+## DNS
+
+**Ayarlar › DNS** sekmesine bir Cloudflare API token'ı eklenince panel, sitelerin DNS kayıtlarını kendisi açar ve `*.ornek.com` gibi joker sertifikaları alır.
+
+1. Cloudflare'de **My Profile › API Tokens › Create Token** ile şu izinleri verin: **Zone › Zone › Read** ve **Zone › DNS › Edit**; yalnız gereken bölgeleri seçin. Sitelerin Cloudflare önbelleğini panelden temizlemek isterseniz **Zone › Cache Purge › Purge** iznini de ekleyin.
+2. Token'ı panele yapıştırın. Panel her bölgenin kayıtlarına erişimi dener ve yalnız erişebildiklerini kullanır.
+
+Token kaldırılırsa var olan kayıtlar ve sertifikalar durur, ama joker sertifikalar yenilenemez. Sertifikaların ayrıntıları: [Siteler ve sertifikalar](siteler.md#sertifikalar).
+
+## API
+
+Betiklerin ve başka sistemlerin kullandığı anahtarlar bu sekmede açılır. Ayrı bir belgesi var: [REST API](api.md).
+
+## Denetim günlüğü
+
+**Ayarlar › Denetim günlüğü** panelden yapılan her değişikliği gösterir: kim, ne zaman, hangi bölümde, hangi işlemi, hangi hedefe ve hangi adresten. API anahtarıyla yapılanlar "API: anahtar adı" olarak yazılır ([API](api.md)).
+
+- Kayıtlar düzenlenemez. **Ayarlar › Bakım**'daki saklama süresi dolunca silinir (varsayılan 365 gün, 30 ile 3650 arası).
+- Bölüm, kim, sonuç, tarih aralığı ve arama metniyle süzülür.
+- **CSV indir** süzgeçteki kayıtları en yeni önce indirir; en çok 100.000 kayıt. Daha büyük bir günlük için süzgeci daraltın.
+- Anahtarlar, parolalar ve gizli değerler günlüğe yazılmaz. Sayfada satır içi gösterilen dosyalar yazılmaz, indirilenler yazılır.

@@ -1,4 +1,4 @@
-# Posta sunucusu
+# Posta
 
 **Posta** sayfası bu sunucuya isteğe bağlı bir posta sunucusu kurar: kendi alan adınızla posta kutuları, gönderme, alma, telefon ve bilgisayardan okuma (IMAP). Altında [docker-mailserver](https://github.com/docker-mailserver/docker-mailserver) çalışır. Kurulmayan sunucuda posta için hiçbir kapsayıcı çalışmaz ve hiçbir port açılmaz.
 
@@ -20,16 +20,35 @@ Sertifika hemen alınamazsa sunucu **geçici, kendinden imzalı** bir sertifikay
 
 Panele yüklediğiniz bir sertifika bu adı kapsıyorsa ancak herkesin tanıdığı bir kurumdan geliyorsa kullanılır. Cloudflare Origin ya da şirket içi bir kurumun sertifikasını posta programları kabul etmez; panel bu ad için ayrıca bir sertifika alır.
 
-## Alan adları, kutular, takma adlar
+## Kutular
 
-- **Alan adları**: sunucunun posta aldığı alan adları. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.
-- **Kutular**: adres, parola ve isteğe bağlı boyut sınırı. Liste, her kutunun ne kadar dolu olduğunu gösterir. Dolan kutuya yeni posta girmez. Kutu silinince içindeki postalar da diskten silinir. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
-- **Takma adlar**: kutusu olmayan adresler. Gelen posta en çok 20 adrese iletilir; bunlar başka bir sağlayıcıda da olabilir. Hedef kutunun sahibi takma addan posta gönderebilir.
-- `postmaster@`, `abuse@` ve `mailreports@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
+Kutu; adres, parola ve isteğe bağlı boyut sınırından oluşur. Liste, her kutunun ne kadar dolu olduğunu gösterir. Dolan kutuya yeni posta girmez. Son kutu silinemez, çünkü posta sunucusu en az bir kutuyla çalışır.
+
+**Kutu silmek** içindeki postaları da siler. Postalar o anda silinemezse panel saatte bir yeniden dener; silinene kadar aynı adresle yeni kutu açılamaz, böylece yeni kutu eskisinin postalarıyla açılmaz.
+
+### Telefon ve bilgisayardan bağlanma
+
+Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:
+
+| Alan | Değer |
+| --- | --- |
+| Kullanıcı adı | tam posta adresi |
+| Gelen sunucu (IMAP) | sunucunun posta adı, port 993, SSL/TLS |
+| Giden sunucu (SMTP) | sunucunun posta adı, port 465, SSL/TLS (ya da 587, STARTTLS) |
+
+## Takma adlar
+
+Takma ad, kutusu olmayan bir adrestir. Gelen posta en çok 20 adrese iletilir; bunlar başka bir sağlayıcıda da olabilir. Hedef kutunun sahibi takma addan posta gönderebilir.
+
+`postmaster@`, `abuse@` ve `mailreports@` adresleri her alan adında bulunmalıdır. Siz bir kutu ya da takma ad açmadıkça bu adreslerin postası alan adının ilk kutusuna gider.
+
+## Alan adları
+
+Sunucunun posta aldığı alan adlarıdır. Eklenen her alan adı için bir imza anahtarı (DKIM, RSA 2048) üretilir; özel anahtar panelde şifreli durur. Kutusu ya da takma adı olan alan adı silinmez.
 
 Değişiklikler birkaç saniyede, sunucu yeniden başlamadan uygulanır. Tek istisna, eklenen ilk alan adını silmektir: sunucunun uyarıları ona gittiği için posta sunucusu yeniden başlar.
 
-## DNS kayıtları
+## DNS
 
 **DNS** sekmesi her alan adı için gereken kayıtları, şu anki durumlarını ve değerlerini gösterir. Alan adınız panele bağlı Cloudflare hesabındaysa **Kayıtları Cloudflare'e yaz…** önce yapılacak değişiklikleri listeler, onaylayınca yazar. Başka bir sağlayıcıdaysa değerleri kopyalayıp elle eklersiniz.
 
@@ -70,29 +89,38 @@ Bu sunucudaki bir uygulama posta gönderecekse, kutunun **Bağlantı bilgileri�
 
 **Alıcıların raporları** kartı, Gmail gibi alıcıların gönderdiği DMARC raporlarının son 30 gününü özetler: kaç posta doğrulandı, doğrulanmayanlar hangi adresten çıktı. Raporlar `mailreports@` adresine gelir. Bu adresi başka bir sağlayıcıya yönlendirirseniz özet boş kalır. 1.68.4 öncesinde okunan raporlar içeriğiyle tanınır. Postası artık kutuda olmayanlar da 30 gün boyunca özette sayılır. 1.68.4 ya da 1.68.5 çalıştırdıysanız ve kutu ondan önce yedekten geri yüklendiyse o döneme ait tek tük rapor özette eksik kalabilir.
 
-## Web posta
+## Sunucu
+
+Posta sunucusunun durumu, sertifikası, web posta, engellenen adresler ile kapatma ve kaldırma bu sekmededir.
+
+### Web posta
 
 **Sunucu** sekmesindeki **Web posta** kartı, kutuları tarayıcıdan açan Roundcube'u kurar. Panel posta sunucusunun adını ve bir adres (`webmail.alanadiniz`) önerir; adresi HTTPS ile açın, çünkü parolanız oradan geçer. Kutunun tam adresi ve parolasıyla girilir.
 
 Kartın anahtarı web postayı kapatır ve açar; kutular ve posta programları etkilenmez. Güncelleme ve kaldırma, **Uygulama mağazası › Kurulu** sekmesindedir. Web posta, posta sunucusuna aynı sunucunun içinden bağlanır; bağlantı dışarı çıkmaz.
 
-## Telefon ve bilgisayardan bağlanma
+### Kapatma ve kaldırma
 
-Kutunun menüsündeki **Bağlantı bilgileri…** bunları gösterir. Posta uygulamasında IMAP hesabı ekleyin:
-
-| Alan | Değer |
-| --- | --- |
-| Kullanıcı adı | tam posta adresi |
-| Gelen sunucu (IMAP) | sunucunun posta adı, port 993, SSL/TLS |
-| Giden sunucu (SMTP) | sunucunun posta adı, port 465, SSL/TLS (ya da 587, STARTTLS) |
-
-## Açma, kapatma, kaldırma
-
-- **Kutu silmek** içindeki postaları da siler. Postalar o anda silinemezse panel saatte bir yeniden dener; silinene kadar aynı adresle yeni kutu açılamaz, böylece yeni kutu eskisinin postalarıyla açılmaz.
 - **Kapatmak** kapsayıcıyı kaldırır ve portları kapatır. Kutular ve postalar durur. Gönderen sunucular postayı birkaç gün yeniden dener.
 - **Kaldırmak** ayarları da siler. Kutuları ve postaları saklayabilir ya da birlikte silebilirsiniz; saklananlar yeniden kurunca geri gelir.
 
 Posta sunucusunun yığını (`atc-mail`) Docker sayfasında görünür, ama yalnız Posta sayfasından değiştirilir.
+
+### Güvenlik
+
+- Bir saat içinde on kez yanlış parola deneyen IP adresi bir saat engellenir; yineledikçe süre ikiye katlanır, en çok bir hafta olur. Engellenenler **Sunucu** sekmesindeki **Engellenen adresler** kartındadır; oradan kaldırabilirsiniz. Eski parolası kalmış bir telefon da böyle engellenebilir. Özel ağ adresleri engellenmez, çünkü web posta ve sunucudaki uygulamalar oradan bağlanır.
+- Oturum açmadan kimse posta gönderemez; hiçbir ağ güvenilir sayılmaz.
+- Bir hesap yalnız kendi adresinden gönderebilir.
+- Sertifikanın özel anahtarı panele hiç gelmez; root ajan Caddy'den posta klasörüne kopyalar.
+
+## Bildirimler
+
+Panel on dakikada bir bakar ve şunları bildirir:
+
+- Posta sunucusu açık olması gerekirken çalışmıyor ya da çalıştığı hâlde sağlık kontrolünden geçmiyor (art arda iki bakışta). "Yeniden çalışıyor" bildirimi ancak sağlık kontrolü geçince gelir.
+- Sertifikanın bitmesine 7 günden az kaldı.
+- Boyut sınırı olan bir kutu %90 doldu.
+- Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
 
 ## Yedek ve geri yükleme
 
@@ -106,20 +134,3 @@ Bu sunucuda aynı alan adı duruyorsa bugünkü imza anahtarı korunur, çünkü
 - Geri yükleme sürerken posta sunucusunda başka değişiklik yapılamaz, DNS kayıtları yazılamaz ve kuyruğa dokunulamaz; panel bunu söyler. Süren bir kutu silme, DNS yazma ya da sertifika işi varsa önce onun bitmesi beklenir.
 - Geri yükleme, posta sunucusu bu sunucunun dosyalarıyla açılıp sağlık denetiminden geçince biter. Açılamazsa her şey önceki durumuna döndürülür.
 - Yedek başka bir sunucuya da geri yüklenebilir. İmza anahtarları ve gönderim servisinin parolası yeni panelin anahtarıyla yeniden şifrelenir.
-
-## Bildirimler
-
-Panel on dakikada bir bakar ve şunları bildirir:
-
-- Posta sunucusu açık olması gerekirken çalışmıyor ya da çalıştığı hâlde sağlık kontrolünden geçmiyor (art arda iki bakışta). "Yeniden çalışıyor" bildirimi ancak sağlık kontrolü geçince gelir.
-- Sertifikanın bitmesine 7 günden az kaldı.
-- Boyut sınırı olan bir kutu %90 doldu.
-- Bir kutu son bir saatte 200 ya da daha çok alıcıya posta gönderdi. Bunu siz yapmadıysanız parolası çalınmış olabilir: parolayı değiştirin, **Gönderim** sekmesinden bekleyen postaları silin.
-
-## Güvenlik
-
-- Bir saat içinde on kez yanlış parola deneyen IP adresi bir saat engellenir; yineledikçe süre ikiye katlanır, en çok bir hafta olur. Engellenenler **Sunucu** sekmesindeki **Engellenen adresler** kartındadır; oradan kaldırabilirsiniz. Eski parolası kalmış bir telefon da böyle engellenebilir. Özel ağ adresleri engellenmez, çünkü web posta ve sunucudaki uygulamalar oradan bağlanır.
-
-- Oturum açmadan kimse posta gönderemez; hiçbir ağ güvenilir sayılmaz.
-- Bir hesap yalnız kendi adresinden gönderebilir.
-- Sertifikanın özel anahtarı panele hiç gelmez; root ajan Caddy'den posta klasörüne kopyalar.

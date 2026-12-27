@@ -1,0 +1,42 @@
+# Docker
+
+**Docker** sayfası sunucudaki kapsayıcıları, imajları, birimleri, ağları ve Compose yığınlarını yönetir. Docker kurulu değilse sayfa kurmayı önerir: resmi paket deposu eklenir, var olan servisler ve dosyalar değişmez.
+
+Hazır bir uygulama kuracaksanız [Uygulama mağazası](magaza.md), PostgreSQL, MariaDB, Redis ya da Valkey kuracaksanız [Veritabanları](veritabanlari.md) sayfası daha az iş ister; ikisi de kapsayıcı kurar ve burada da görünür.
+
+## Kapsayıcılar
+
+Sunucudaki bütün kapsayıcılar listelenir; panelin yönettikleri etiketlidir. Kapsayıcıya basınca günlükleri, ortam değişkenleri, bağlı siteler ve konsol açılır.
+
+- **Kapsayıcı oluştur…** imajı gerekirse indirir ve kapsayıcıyı panelin `atc` ağında başlatır. Yayınlanan portlar yalnız sunucunun kendisinden (`127.0.0.1`) erişilir; dışarı açmak için menüden **Site ekle…** ile bir alan adı bağlayın.
+- **Düzenle…** kapsayıcıyı aynı adla yeniden oluşturur. **Güncellemeleri indir ve uygula…** da aynısını imajın güncel hâliyle yapar. İkisinde de birimlerdeki veriler korunur, kapsayıcının kendi içine yazılanlar silinir; bu yüzden kalıcı veriyi her zaman bir birimde tutun.
+- **Bellek sınırı** boşsa sınırsızdır. Sınırı aşan kapsayıcıyı sistem kapatır.
+- Veritabanı kapsayıcıları **Veritabanları** sayfasından yönetilir.
+
+## İmajlar
+
+**İmaj çek…** Docker Hub'dan ya da adını yazdığınız imaj deposundan indirir. Bir kapsayıcının kullandığı imaj silinemez.
+
+## Birimler
+
+Kapsayıcıların kalıcı verileri birimlerdedir. Birim silmek içindeki veriyi geri dönüşsüz siler; bir kapsayıcının kullandığı birim silinemez. Yedeğe hangi birimlerin girdiği: [Yedekleme](yedekleme.md#bir-yedeğin-parçaları).
+
+## Ağlar
+
+Aynı ağdaki kapsayıcılar birbirine adlarıyla ulaşır. Dışarıya çıkışı kapalı bir ağ da açılabilir. Docker bir ağı yerinde değiştiremez: düzenlemek, ağı silip yeni ayarlarla yeniden oluşturur ve bağlı kapsayıcı varken yapılamaz. Yerleşik ağlar ve panelin `atc` ağı silinemez.
+
+## Yığınlar
+
+Yığın, bir Docker Compose dosyasıyla tanımlanan bir ya da daha çok kapsayıcıdır. **Yığın oluştur…** penceresine dosyayı yapıştırırsınız; panel denetler, sunucuya yazar ve başlatır.
+
+- **Adres yazılmamış port** (`8080:80`) yalnız `127.0.0.1` üzerinde açılır. Her adrese açmak için `0.0.0.0:8080:80` yazın; Docker bu portu güvenlik duvarından önce geçirir.
+- **Reddedilenler**: kapsayıcıya sunucuda root yetkisi veren ayarlar. `privileged`, sunucunun ağı (`network_mode: host`), Docker soketi (`docker.sock`) ve yığının klasörü dışındaki klasörleri bağlamak bunlardandır.
+- **Başka dosyalardan alınan ayarlar** (`include`, `extends`, `env_file`, `label_file`) da aynı denetimden geçer. Panel dosyaları bir kez okur ve Compose'a denetlediği hâllerini verir; dosya başlatma sırasında değişse de denetlenmiş hâli kullanılır.
+- **Güncellemeleri indir ve uygula…** yalnız imajı değişen kapsayıcıları yeniden oluşturur.
+- **Durdur…** kapsayıcıları kaldırır; dosya ve birimler kalır, **Başlat…** ile geri gelir. **Sil…** dosyayı da kaldırır. Birimlerdeki veriler ancak ayrıca seçerseniz silinir.
+
+## Ayarlar
+
+- **Docker servisi**: sürüm, durum ve Docker yeniden başlarken kapsayıcıların çalışmayı sürdürüp sürdürmediği. Docker'ın ayar dosyası panelden önce yazıldıysa panel ona dokunmaz ve eklenecek satırı gösterir.
+- **Şifreli depo hesapları**: giriş isteyen imaj depolarının hesapları. İmaj indirirken, yığınlarda ve güncelleme denetiminde kullanılır. Hesabın parolası yerine yalnız okuma yetkili bir erişim anahtarı girin. Docker Hub hesabı indirme sınırını da yükseltir.
+- **Temizlik**: etiketsiz imajları, durmuş kapsayıcıları ya da kullanılmayan birimleri siler. Kullanılmayan birimi silmek içindeki veriyi de siler.

@@ -2,6 +2,18 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.26] - 2026-12-27
+
+### Değişenler
+
+- **Kullanım belgeleri menüye göre yeniden düzenlendi.** Her sayfanın bir belgesi, belgede her sekmenin aynı adla ve aynı sırada bir bölümü var. Zamanlanmış görevler artık Sunucu belgesinde, İzleme ise kendi belgesindedir. DNS sağlayıcısı, giriş, oturumlar ve denetim günlüğü Ayarlar'a; ön vekil, site parolası ve panel adresi Siteler'e taşındı.
+- **Yeni belgeler**: [Docker](docs/docker.md), [Ayarlar](docs/ayarlar.md), [Dosyalar](docs/dosyalar.md), [Terminal](docs/terminal.md), [Panelin güvenliği](docs/panel-guvenligi.md) ve hepsinin [dizini](docs/README.md).
+- **Kitap düğmesi** bulunduğunuz sekmenin bölümünü açar. Ana sayfa, Docker ve Ayarlar sayfalarına da eklendi.
+
+### Düzeltilenler
+
+- Belgelerdeki kırık bağlantılar düzeltildi; belgeler okuyucuya her yerde aynı biçimde seslenir.
+
 ## [1.68.25] - 2026-12-27
 
 ### Güvenlik
@@ -496,7 +508,7 @@ Güncelleyin.
 
 ### Eklenenler
 
-- **Yeni belgeler.** [Veritabanları](docs/veritabanlari.md), [Sunucu](docs/sunucu.md) (uzak diskler, disk sınırları, DNS sağlayıcısı) ve [İzleme ve zamanlanmış görevler](docs/izleme-ve-gorevler.md). Siteler, Veritabanları, İzleme ve Sunucu sayfalarının başlığından kendi belgelerine gidilir.
+- **Yeni belgeler.** [Veritabanları](docs/veritabanlari.md), [Sunucu](docs/sunucu.md) (uzak diskler, disk sınırları, DNS sağlayıcısı) ve [İzleme ve zamanlanmış görevler](docs/izleme.md). Siteler, Veritabanları, İzleme ve Sunucu sayfalarının başlığından kendi belgelerine gidilir.
 - **Kurtarma adımları.** Kurulum belgesi önceki sürüme dönmeyi, açılmayan ajanı ve alınamayan sertifikayı; yedekleme belgesi tek bir öğeyi geri yüklemeyi ve yedeğe nelerin girmediğini adım adım anlatır. Bildirim kanallarının ve otomatik dağıtımın kurulumu da belgelendi.
 
 ### Düzeltilenler
@@ -2073,7 +2085,7 @@ Güncelleyin.
   - Uygulama ayarlarında "Sağlıklı sayılan durum kodları" alanıyla değiştirilebiliyor (örnek: `200-399, 401`).
   - Var olan uygulamalar önceki davranışla (200–499) devam ediyor; çalışan bir uygulama güncellemeden sonra birden geri alınmasın diye.
 - Geri alınan sürüm de aynı denetimden geçiyor: önceki sürüm başlamazsa ya da sağlıklı cevap vermezse dağıtım "başarısız" bitiyor ve hata her iki sürümün sorununu yazıyor. Önceden geri alma sonucu denetlenmeden "geri alındı" deniyordu.
-- Dağıtım sırasında panel ya da sunucu kapanırsa açılışta yarım kalan iş toparlanıyor: canlı sürüm kayıtlı sürümden farklıysa kayıtlı sürüme geri dönülüyor, yarım kalan sürüm klasörü siliniyor. Veritabanı geçişlerinin (migration) geri alınmadığı belgede açıkça yazıyor (`docs/uygulama-dagitimi.md`).
+- Dağıtım sırasında panel ya da sunucu kapanırsa açılışta yarım kalan iş toparlanıyor: canlı sürüm kayıtlı sürümden farklıysa kayıtlı sürüme geri dönülüyor, yarım kalan sürüm klasörü siliniyor. Veritabanı geçişlerinin (migration) geri alınmadığı belgede açıkça yazıyor (`docs/uygulamalar.md`).
 - Push ile gelen dağıtımlar artık kalıcı sırada iş bitene kadar tutuluyor: iş sürerken panel kapanırsa açılışta yeniden çalışıyor; iş sürerken gelen yeni push kaybolmuyor, iş bitince bir kez daha çalışıyor.
 - Zamanlanmış görevi "Şimdi çalıştır" ile başlatınca kısa süren görevin sonucu hemen geçmişte görünüyor ve bildirim başarılı mı başarısız mı bittiğini söylüyor. Önceden "çalıştırıldı" deniyor ama sonuç bir dakikaya kadar geçmişe düşmüyordu.
 - Zamanlanmış görevlerde uygulamalardan bağımsız, yetkisiz bir görev kullanıcısı (`atc-task`) sunuluyor ve ilk seçildiğinde oluşturuluyor. Önceden giriş kabuğu olan bir kullanıcı ya da uygulama yoksa tek seçenek root'tu.

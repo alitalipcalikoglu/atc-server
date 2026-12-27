@@ -142,21 +142,17 @@ Terminalden: aynı kurulum komutunu yeniden çalıştırmak yeterlidir.
 
 ## Belgeler
 
-- [Kurulum](docs/KURULUM.md): adım adım kurulum, güvenlik duvarı, sorun giderme, panele yeniden girme.
-- [Uygulama dağıtımı](docs/uygulama-dagitimi.md): Git'ten ya da arşivden uygulama ve site dağıtımı.
-- [Siteler ve sertifikalar](docs/siteler.md): alan adları, kapalı siteler, Caddy ayarları, sertifikalar ve yapılandırma yüklemesi.
-- [Veritabanları](docs/veritabanlari.md): kurulum, bağlantı, yedek ve sürüm değişikliği.
-- [Sunucu](docs/sunucu.md): uzak diskler, disk sınırları, sunucu ayarları ve DNS sağlayıcısı.
-- [İzleme ve zamanlanmış görevler](docs/izleme-ve-gorevler.md): erişilebilirlik denetimi ve düzenli komutlar.
-- [Yedekleme](docs/yedekleme.md): yedeğin parçaları, sonuçları, sınırları ve geri yükleme.
-- [Bildirimler](docs/bildirimler.md): kanallar, kurallar ve olaylar.
-- [VPN](docs/vpn.md): WireGuard kurulumu, cihazlar ve yalnız VPN'den erişim.
-- [REST API](docs/api.md): anahtarlar, izinler, sınırlar ve örnekler.
-- [Uygulama mağazası](docs/magaza.md): şablonlar, kaynaktan ekleme ve güncelleme.
-- [Güvenlik](docs/guvenlik.md): giriş, kilitler, denetim günlüğü, güvenlik duvarı, SSH ve ön vekil.
-- [Sürüm imzası](docs/surum-imzasi.md): sürüm paketlerinin imzalanması ve doğrulanması.
-- [Yeni işletim sistemi](docs/YENI-ISLETIM-SISTEMI.md): başka bir işletim sistemine uyarlama.
-- [Terim sözlüğü](docs/GLOSSARY.md): panelde kullanılan Türkçe terimler.
+Belgeler panelin menüsüyle aynı sıradadır; tamamı: [docs/README.md](docs/README.md).
+
+| | |
+| --- | --- |
+| Başlarken | [Kurulum](docs/KURULUM.md) · [Panelin güvenliği](docs/panel-guvenligi.md) |
+| Araçlar | [Terminal](docs/terminal.md) · [Dosyalar](docs/dosyalar.md) |
+| Sunucu | [Sunucu](docs/sunucu.md) · [VPN](docs/vpn.md) · [Güvenlik](docs/guvenlik.md) |
+| Barındırma | [Siteler](docs/siteler.md) · [Uygulamalar](docs/uygulamalar.md) · [Docker](docs/docker.md) · [Uygulama mağazası](docs/magaza.md) · [Veritabanları](docs/veritabanlari.md) · [Posta](docs/posta.md) |
+| Gözetim ve yedek | [İzleme](docs/izleme.md) · [Bildirimler](docs/bildirimler.md) · [Yedekler](docs/yedekleme.md) |
+| Panel | [Ayarlar](docs/ayarlar.md) · [REST API](docs/api.md) · [Sürüm imzası](docs/surum-imzasi.md) |
+| Başvuru | [Terim sözlüğü](docs/GLOSSARY.md) · [Yeni işletim sistemi](docs/YENI-ISLETIM-SISTEMI.md) |
 
 ## Mimari
 

@@ -6,6 +6,7 @@
 	import DialogLoading from '#lib/components/app/DialogLoading.svelte';
 	import AgentDownAlert from '#lib/components/app/AgentDownAlert.svelte';
 	import CardGrid from '#lib/components/app/CardGrid.svelte';
+	import DocsLink from '#lib/components/app/DocsLink.svelte';
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import SettingRow from '#lib/components/app/SettingRow.svelte';
@@ -85,6 +86,7 @@
 
 <PageHeader title={m.nav_panel()}>
 	{#snippet meta()}{m.home_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="home" />{/snippet}
 </PageHeader>
 
 {#if !data.install.agentUp}

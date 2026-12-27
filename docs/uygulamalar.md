@@ -1,0 +1,253 @@
+# Uygulamalar
+
+**Uygulamalar** sayfası kendi kodunuzu çalıştırır: Node ile yazılmış uygulamalar, kendi komutuyla başlayan programlar ve derlenen siteler. Hazır uygulamalar için [Uygulama mağazası](magaza.md), kapsayıcılar için [Docker](docker.md) sayfasına bakın.
+
+## Uygulamalar
+
+Listede bir uygulamaya basınca kendi sayfası açılır. Dosyaların nereden geldiği, nasıl başlatıldığı ve sınırları **Ayarlar** sekmesinde, dağıtımlar **Dağıtım** sekmesindedir.
+
+### Kaynak
+
+Dosyalar bağlı bir Git hesabından, bir Git adresinden ya da yüklediğiniz bir arşivden gelir.
+
+### Kök klasör
+
+Uygulama deponun bir alt klasöründeyse (ör. `apps/web`) Uygulama › Ayarlar › "Kök klasör" alanına yazın. Dağıtım adımları, kalıcı yollar ve başlatma o klasörde çalışır. Depo bir npm, pnpm, Yarn ya da Bun çalışma alanıysa (workspace) paketler deponun tepesinden kurulur.
+
+### Alt modüller ve Git LFS
+
+- Alt modüller (submodule) her dağıtımda indirilir. SSH adresiyle yazılmış herkese açık olanlar https ile okunur.
+- Aynı hesaptaki **özel** alt modüller için "Özel alt modülleri bu hesapla indir" anahtarını açın. Kapalı gelir: depoya yazabilen biri, hesabın okuyabildiği başka bir depoyu alt modül olarak ekleyip içeriğini görebilir.
+- Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur. Dosyalar yerine yazıldıktan sonra sürüm klasöründeki `.git/lfs/objects` silinir; her sürümde büyük dosyaların tek kopyası durur.
+- Biri indirilemezse dağıtım sürer; günlükte `!!` ile başlayan satır nedenini söyler.
+
+### Dağıtım adımları
+
+Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`, `$DEGISKEN` ya da başta `AD=değer` geçen adım kabukta (`bash`) çalışır; `npm run build && npm run seed` ikisini de sırayla çalıştırır.
+
+### Başlatma biçimi
+
+| Seçenek | Ne yapar |
+| --- | --- |
+| Kendiliğinden | Ecosystem dosyasını, `start` betiğini ya da çatının ürettiği sunucuyu bulur |
+| Bir dosya | Yazdığınız JavaScript dosyasını Node ile başlatır |
+| Bir komut | Komutu kabukta, uygulamanın hesabıyla çalıştırır (ör. `python3 app.py`); uygulama `PORT` değişkenindeki bağlantı noktasını dinlemelidir |
+| Bir klasörü yayınla | Derleme çıktısını küçük bir dosya sunucusuyla yayınlar |
+
+### Ortam değişkenleri
+
+Uygulamanın ortam değişkenleri sekmesinde her satıra bir `ANAHTAR=değer` yazılır; `#` ile başlayan satırlar yorumdur. Değerler sunucuda şifreli saklanır ve kurulum, derleme ve çalışan süreç aynı değerleri görür.
+
+- `PORT` panel tarafından verilir ve buraya yazılamaz; uygulama bu portu dinlemelidir.
+- `NODE_ENV` çalışma modundan gelir, o da buraya yazılamaz.
+- Derlemeye giren değerler (ör. `VITE_…`, `NEXT_PUBLIC_…`) ancak bir sonraki dağıtımda değişir.
+
+- **Silinen değişken** bir sonraki "Şimdi yeniden başlat" ile gider: panel, sürümün içine yazdığı `.env` dosyasını da yeniler. Sizin yazdığınız `.env` dosyasına dokunulmaz.
+
+### Kalıcı yollar
+
+Her dağıtım yeni bir sürüm klasörü açar. Uygulamanın sürüm klasörüne yazdığı dosyalar (yüklemeler, SQLite veritabanı) yeni sürümde yoktur; eski sürümler silinirken de onlarla birlikte gider. Dağıtımlar arasında kalması gereken her klasör ya da dosya kalıcı yol yapılır: `shared/` altında durur ve her sürüme bağlantı olarak eklenir.
+
+- **Uygulama o yola henüz yazmadıysa** yolu Uygulama › Ayarlar › "Kalıcı yollar" alanına yazın; sonraki dağıtımda bağlanır. Depoda o klasör varsa içeriği ilk kopya olur, yoksa boş klasör açılır. `.db`, `.sqlite` ve `.sqlite3` dosyalarını uygulama ilk açılışta kendisi oluşturur.
+- **Çalışan sürümde o yolda dosya varsa** ad yazmak yetmez, dosyaların taşınması gerekir. Ayarlar böyle bir yolu kaydetmez ve "Kalıcı yap…" düğmesini gösterir; aynı düğme Genel bakış sekmesindeki "Bu dosyalar sonraki dağıtımda kaybolur" uyarısında da vardır. Düğme uygulamayı kısa süre durdurur, dosyaları `shared/` altına taşır, yerine bağlantı koyar, uygulamayı yeniden başlatır ve yolu listeye ekler.
+- Kalıcı bir yolun dosyaları hâlâ çalışan sürümün içindeyse yeni dağıtım `shared` adımında durur ve hangi yol olduğunu söyler. Hiçbir şey değişmez, çalışan sürüm çalışmaya devam eder. Yolu kalıcı yapıp yeniden dağıtın.
+- **Hiçbir dosya silinmez.** Bir yolun hem sürümde hem `shared/` altında dolu bir kopyası varsa yol veren kopya `shared/.replaced/<sürüm>/<yol>` altına alınır ve dağıtım günlüğüne `!!` ile başlayan bir satır düşer. Önceki bir sürüme dönüldüğünde `shared/` altında yalnızca deponun boş klasör dosyaları (`.gitkeep`, `.gitignore`, `.keep`) varsa, dönülen sürümün tuttuğu dosyalar kalıcı kopya olur. Silinen eski bir sürüm kalıcı bir yolda hâlâ kendi dosyalarını tutuyorsa onlar da silinmeden önce aynı klasöre alınır.
+- `shared/.replaced` kendiliğinden temizlenmez. Gerekeni yerine koyduktan sonra kalanı silebilirsiniz.
+- Bir klasör kalıcıysa içindeki her şey onunla birlikte kalıcıdır; içindeki bir yolu ayrıca yazmanız gerekmez (yazarsanız kaydederken listeden çıkar).
+- Kaydederken dosyayı yeni bir dosyayla değiştiren uygulamalar (JSON dosyasına yazan küçük veri kitaplıkları böyle çalışır) bağlantının yerine gerçek bir dosya koyar; panel bunu sonraki dağıtımda "dosyalar hâlâ çalışan sürümde" diye bildirir. Böyle uygulamalarda dosyayı değil, içinde durduğu klasörü kalıcı yapın.
+- `.ssh`, `.replaced` ve `.before-deploy` adları `shared/` altında panele ayrılmıştır; kalıcı yol olarak kullanılamaz.
+
+### Süreç ayarları
+
+Örnek sayısı, çalışma kipi ve bellek sınırı uygulamanın nasıl başlatıldığına göre uygulanır:
+
+| Başlatma | Örnek sayısı ve kip | Bellek sınırı |
+| --- | --- | --- |
+| Ayarlardaki başlatma dosyası, `node …` ile başlayan `start` betiği, çatının ürettiği sunucu | uygulanır | uygulanır |
+| npm ile çalışan `start` betiği (`next start`, `tsx …`), kendi komutunuz | uygulanmaz; dağıtım günlüğü bunu söyler | uygulanır |
+| Tek süreçli ecosystem dosyası | dosyada yazmıyorsa uygulanır | dosyada yazmıyorsa uygulanır |
+| Birden çok süreçli ecosystem dosyası | dosyadaki geçerlidir | dosyada yazmayan süreçlere uygulanır |
+
+Bellek, sürecin başlattığı alt süreçlerle birlikte ölçülür. Ecosystem dosyasındaki her süreç kendi günlük dosyasına yazar (`logs/<süreç>.out.log`, `logs/<süreç>.err.log`).
+
+### Çöken uygulama
+
+Çöken süreç giderek uzayan aralıklarla yeniden başlatılır: ilk bekleme 100 ms'dir, her çöküşte uzar ve 15 saniyede durur; süreç 30 saniye ayakta kalınca bekleme sıfırlanır. Ecosystem dosyasında `exp_backoff_restart_delay`, `restart_delay`, `max_restarts` ya da `min_uptime` yazıyorsa dosyadaki geçerlidir; dağıtım günlüğü hangisinin uygulandığını söyler.
+
+### Birden çok örnek
+
+Örnek sayısı 1'den büyükse uygulamayı panelin küçük bir çalıştırıcısı yönetir; o da, bütün örnekler de uygulamanın kendi hesabıyla çalışır.
+
+- Yeniden yüklemede örnekler sırayla değişir: yenisi hazır olmadan eskisi kapanmaz. Eski örneğe yanıtını bitirmesi için 5 saniye verilir.
+- Kapanma anında açılan bir bağlantı nadiren sıfırlanabilir.
+- 1.33.1 öncesinde başlatılmış çok örnekli uygulamalar bu düzene, panelden ilk yeniden başlatmada ya da dağıtımda geçer.
+
+### Günlükler ve çekirdek dökümleri
+
+- Uygulama günlükleri (`logs/*.log`), kapsayıcı günlükleri ve pm2'nin kendi günlüğü beş dakikada bir denetlenir. Sınırı (Ayarlar › Bakım) aşan dosyanın son bölümü kopya olarak saklanır ve dosya boşaltılır; diskte kopyaya yer yoksa kopya alınmadan boşaltılır.
+- Barındırılan uygulamalar çekirdek dökümü bırakmaz (`LimitCORE=0`). Güncellemeden önce başlamış pm2, yeniden başlatılana kadar eski sınırla çalışır.
+- Sunucu açılışında uygulamalar Docker ve veritabanı servislerinden sonra başlar.
+
+### Uygulama klasörünün sahipliği
+
+`/srv/apps/<uygulama>` klasörünün kendisi root'a aittir; uygulama içine yazabilir ama klasörün yapısını (`logs`, `releases`) değiştiremez. `logs` klasörüne yalnızca panel yazar. Kendi günlük dosyasını tutan bir uygulama bunun için `shared` klasörünü kullanmalıdır.
+
+### Zamanlanmış komutlar
+
+Uygulamanın klasöründe ve ortam değişkenleriyle belirli saatlerde çalışacak komutlar **Sunucu › Zamanlanmış görevler** sekmesinde açılır: [Uygulama görevleri](sunucu.md#uygulama-görevleri).
+
+## Dağıtım
+
+Dağıtım yeni bir sürüm klasörü hazırlar, uygulamayı o sürüme geçirir ve sağlıklı açılıp açılmadığına bakar. Bu bölüm neyin denetlendiğini, ne zaman önceki sürüme dönüldüğünü ve neyin geri alınamadığını anlatır.
+
+### Sağlık denetimi
+
+Süreç başladıktan sonra panel, uygulamanın kendi portuna (`127.0.0.1`) sağlık denetimi yolundan istek atar. Süre dolana kadar saniyede bir dener.
+
+- Uygulama yalnızca **sağlıklı sayılan yanıt kodlarından** biriyle yanıt verirse sağlıklıdır.
+  - Ayar: Uygulama › Ayarlar › Sağlık denetimi › "Sağlıklı sayılan yanıt kodları".
+  - Biçim: `200-399` ya da `200,204,301-302`.
+- Yeni uygulamalarda varsayılan `200-399`'dur. 404, 403 ya da 500 dönen bir uygulama sağlıksız sayılır.
+- Bu ayar gelmeden önce oluşturulmuş uygulamalar `200-499` ile başlar: o zaman 500'ün altındaki her yanıt sağlıklı sayılıyordu. Bu uygulamalar listede "Sağlık denetimi gevşek" etiketiyle görünür. Uygulamanın genel bakışı son dağıtımda dönen kodu yazar; kod uygunsa aralık tek tıkla `200-399` olur.
+- Sağlık denetimi yolu boşsa denetim yapılmaz. O zaman yalnızca sürecin ayakta kaldığına bakılır.
+
+### Kesintisiz dağıtım
+
+Dağıtım, uygulamayı kendi portunda yeniden başlatır; uygulama açılana kadar gelen istekler bekler, 5 saniyeden uzun süren açılışta ziyaretçiler hata sayfası görür. Uygulama › Dağıtım sekmesindeki **"Kesintisiz dağıtım"** anahtarı bu boşluğu kaldırır. Uygulama başınadır ve kapalı gelir. Açıkken sıra şöyledir:
+
+1. Yeni sürüm hazırlanır, geçici bir portta çalışan sürümün **yanında** açılır ve sağlık denetiminden geçirilir.
+2. Denetim geçmezse yeni kopya kaldırılır ve dağıtım başarısız olur. Çalışan sürüme hiç dokunulmaz.
+3. Geçerse web sunucusu ziyaretçileri yeni kopyaya yönlendirir. Yarım kalan isteklerin bitmesi için 5 saniye beklenir.
+4. Uygulamanın asıl süreci kendi portunda yeni sürümle açılır ve aynı denetimden geçer. Geçmezse önceki sürüm geri açılır; o sırada ziyaretçiler yeni kopyadadır.
+5. Ziyaretçiler uygulamanın kendi portuna döner, geçici kopya kaldırılır.
+
+Hem yeni hem önceki sürüm uygulamanın kendi portunda açılamazsa dağıtım başarısız olur, ama ziyaretçiler denetimden geçmiş geçici kopyada kalır. Panel yarım dakikada bir uygulamanın kendi portuna bakar; yaklaşık yarım dakika arayla iki kez yanıt alınca ziyaretçileri oraya döndürür ve geçici kopyayı kaldırır. Panel yeniden başlasa da bu sürer. Uygulamayı yeniden başlatmak ya da yeni bir dağıtım da aynı denetimden geçer.
+
+Aynı yol önceki bir sürüme dönerken de izlenir.
+
+Bilinmesi gerekenler:
+
+- Sağlık denetimi yolu yazılı olmalıdır. Yoksa dağıtım uygulamayı yerinde yeniden başlatır ve bunu günlüğe yazar.
+- Uygulama `PORT` değişkenindeki portu dinlemelidir. Portu komutunda sabit yazan bir uygulamada geçici kopya açılamaz ve dağıtım başarısız olur; böyle bir uygulamada ayarı kapatın.
+- Kısa bir süre **iki kopya birlikte çalışır**: bellek iki katına çıkar, ikisi de aynı veritabanına bağlanır. Aynı anda tek kopyası çalışabilen uygulamalarda (sohbet botu, kendi zamanlanmış işleri olan uygulama) açmayın.
+- Yalnız VPN'den açılan bir uygulamanın geçici portu da kopya açılmadan önce aynı kuralla kapatılır. Kapatılamazsa (güvenlik duvarı kapalıysa) uygulama yerinde yeniden başlatılır. Port, geçici kopyanın süreci gerçekten kapanana kadar kapalı kalır; panel bu arada yeniden başlasa da değişmez.
+- Geçici kopya kapatılamazsa ziyaretçiler yine uygulamanın kendi portundadır; panel kopyayı kapatmayı yarım dakikada bir yeniden dener.
+- Birden çok süreç ya da zamanlanmış süreç başlatan uygulamalar (`ecosystem.config.cjs`) yerinde yeniden başlatılır.
+- Veritabanını değiştiren adımlar yeni kopya açılmadan önce çalışır; o sırada eski sürüm hâlâ hizmet verir. Değişiklik eski sürümü bozmamalıdır (önce sütun ekleyin, eskisini sonraki dağıtımda kaldırın).
+- Açık WebSocket bağlantıları geçişte kopabilir; istemci yeniden bağlanmalıdır.
+- Uygulamaya site üzerinden değil doğrudan kendi portundan bağlananlar için boşluk sürer.
+
+### Önceki sürüme dönüş
+
+Dağıtım **geçişten önce** başarısız olursa (indirme, kurulum, derleme, migration) çalışan sürüme hiç dokunulmaz: uygulama yeniden başlamaz, durmuşsa durmuş kalır.
+
+Yeni sürüm geçişten sonra başlamazsa, hemen çökerse ya da sağlık denetimini geçemezse panel `current` bağlantısını önceki sürüme çevirir ve onu başlatır.
+
+- Geri dönülen sürüm de **aynı denetimlerden** geçer: süreç ayakta kalmalı ve sağlık denetimi geçmeli.
+  - İkisi de geçerse dağıtımın sonucu "Geri alındı" olur.
+  - Önceki sürüm de sağlıklı açılmazsa sonuç "Başarısız" olur ve hata ayrıntısında "the previous release did not come back healthy either" yazar. Bu durumda uygulama büyük olasılıkla yanıt vermiyordur; günlüğe bakın.
+- Uygulama dağıtımdan önce durmuşsa geri dönüşten sonra da durur.
+- İlk dağıtım başarısız olursa dönülecek sürüm yoktur: çalışmayan süreç ve `current` bağlantısı kaldırılır.
+- Başarısız bir dağıtımın klasörü silinir.
+
+### Dağıtımı durdurmak
+
+İş penceresindeki "Durdur" düğmesi dağıtımı keser. Geçişten önce durdurulursa çalışan sürüme dokunulmaz, sonra durdurulursa önceki sürüme dönülür. Sonuç "Durduruldu" olur ve bildirim gönderilmez.
+
+### Panel ya da sunucu dağıtımın ortasında kapanırsa
+
+Panel açılırken yarıda kalmış dağıtımları bulur ve yapılacak işi veritabanına yazar. Bu kayıt, iş gerçekten bitene kadar durur; panel bu sırada yeniden kapanırsa kaldığı yerden sürer.
+
+- **Geçiş yapılmışsa** panel önceki sürüme döner. Bu dönüş de başlatma ve sağlık denetiminden geçer. Uygulama dağıtımdan önce durmuşsa durmuş kalır.
+- **Kapanış geçişten önceyse** çalışan sürüm değişmemiştir. Panel yalnızca yarım hazırlanmış klasörü siler.
+- **İlk dağıtım geçişten sonra kesildiyse** panel o sürümü başlatıp denetleyerek dağıtımı tamamlar.
+- Ajan geç açılırsa panel bekler ve giderek seyrelen aralıklarla (en çok 5 dakika) yeniden dener.
+- **Panel açıkken ajan yeniden başlarsa** ve dağıtım bu yüzden önceki sürüme dönemezse aynı kayıt o anda yazılır; ajan yanıt verince dönüş yapılır.
+- Sürüm klasörü silinirken kayda değil diskteki `current` bağlantısına bakılır: bağlantının gösterdiği klasör silinmez, bağlantı okunamıyorsa hiçbir klasör silinmez.
+- Sonuç bildirilir. Uygulama çalışır hale getirilemezse sayfasında kırmızı bir uyarı çıkar ve bir sonraki başarılı dağıtımda kalkar.
+- Statik sitelerde geçiş dağıtımın son adımıdır: `current` neyi gösteriyorsa site odur. Geçiş adımı hata verirse bağlantı okunur: yeni sürümü gösteriyorsa dağıtım tamamlanmış sayılır; okunamıyorsa yeni klasör yerinde bırakılır.
+
+### Veritabanı değişiklikleri (migration) geri alınmaz
+
+Önceki sürüme dönmek yalnızca **dosyaları** geri getirir: kodu, derleme çıktısını ve `node_modules`'u.
+
+- Yeni sürümün dağıtım adımlarında çalışan veritabanı değişiklikleri (örneğin `prisma migrate deploy`, `knex migrate:latest`) geri alınmaz. Paylaşılan klasörlerde (`shared/`) duran SQLite dosyaları da yeni şemada kalır.
+- Eski sürüm, yeni şemayla çalışabiliyorsa sorunsuz açılır. Çalışamıyorsa geri dönüş de sağlık denetimini geçemez ve dağıtım "başarısız" olarak biter.
+- Güvenli yol: migration'ları **geriye uyumlu** yazın. Önce yeni sütunu ya da tabloyu ekleyin, eskisini ancak hiçbir sürüm kullanmadığında sonraki bir dağıtımda kaldırın.
+- Panel, veritabanını değiştiren adımları tanır (Prisma, Drizzle, Knex, Sequelize, TypeORM ve benzerleri; `package.json` betiklerinin içindekiler de). Geri alma penceresi o sürümden sonra veritabanını değiştiren dağıtımları gösterir.
+
+#### Dağıtımdan önce yedek
+
+Uygulama › Dağıtım sekmesindeki **"Dağıtımdan önce veritabanını yedekle"** anahtarı uygulama başınadır ve kapalı gelir. Açıkken, adımlar çalışmadan önce şunlar saklanır:
+
+- Uygulamanın ortam değişkenlerinde adresi geçen panel veritabanları. Yedek, veritabanının kendi sayfasında görünür ve oradan geri yüklenir.
+- `shared/` klasöründeki SQLite dosyaları (`.db`, `.db3`, `.sqlite`, `.sqlite3`, `.s3db`). Kopyalar `shared/.before-deploy/<sürüm>` klasörüne konur; son 5 kopya saklanır. Kopyalama SQLite'ın kendi yedekleme işleviyle yapılır, uygulama çalışırken de bütün bir kopya çıkar.
+
+Yedek alınamazsa dağıtım hiçbir şeyi değiştirmeden durur. Panel veritabanını kendiliğinden geri yüklemez; bunu yapıp yapmamak sizin kararınızdır.
+
+Dağıtımdan önce alınan veritabanı yedeklerinden veritabanı başına son 5 tanesi saklanır, daha eskileri panel kendisi siler. Dosya adları `deploy-` ile başlar. Kendi aldığınız ve yüklediğiniz yedeklere dokunulmaz.
+
+### Derlemenin yeniden denenmesi
+
+Başarısız derleme en çok üç kez çalışır, ama yalnızca yeniden denemenin sonucu değiştirebileceği durumda: çıktıda ağ hatası izi varsa (`ETIMEDOUT`, `ECONNRESET`, `EAI_AGAIN`, 5xx) ya da neden tanınmıyorsa. Tür hatası, sözdizimi hatası, eksik modül, eksik ortam değişkeni, kilit dosyası uyuşmazlığı, bellek ya da disk yetersizliğinde derleme bir kez çalışır.
+
+### Paket yöneticisi önbelleği
+
+Dağıtım derlenirken uygulamanın klasörü hesabın ev klasörüdür; npm, pnpm, yarn ve bun indirdikleri paketleri orada tutar (`.npm`, `.cache`, `.local/share/pnpm`, `.bun`, `.yarn`). Önbellek sonraki dağıtımları hızlandırır, ama eski paket sürümleri kendiliğinden silinmez ve yer uygulamanın disk sınırından düşer.
+
+- Uygulama › Sürümler sekmesi önbelleğin boyutunu gösterir; **"Önbelleği temizle…"** onu siler. Sürümlere, uygulamanın dosyalarına ve ayarlarına dokunulmaz; uygulama yeniden başlatılmaz.
+- Ayarlar › Bakım'daki **"Paket önbelleği sınırı"** (varsayılan 1024 MB) aşılınca gece bakımı o uygulamanın önbelleğini boşaltır. Dağıtımı süren uygulama bir sonraki geceye kalır.
+- Temizlik uygulamanın kendi hesabıyla ve yalnızca bilinen önbellek klasörlerinde yapılır.
+
+Temizlikten sonraki ilk dağıtım paketleri yeniden indirdiği için daha uzun sürer.
+
+### Otomatik dağıtımı kurmak
+
+**Dağıtım** sekmesindeki **Push gelince dağıt** anahtarı bir webhook adresi ve bir gizli değer üretir. Gizli değer yalnız bir kez gösterilir. Bağlı bir GitHub hesabının yetkisi yetiyorsa panel webhook'u depoya kendisi ekleyebilir; yoksa elle girin:
+
+| Depo | Nereye |
+| --- | --- |
+| GitHub | Depo › Settings › Webhooks › Add webhook. Content type `application/json`, olay "Just the push event". |
+| GitLab | Proje › Settings › Webhooks. Gizli değer "Secret token" alanına, tetikleyici Push events. |
+| Gitea, Forgejo | Depo › Ayarlar › Webhook'lar › Gitea. Tetikleyici Push. |
+
+Depo sunucusu panele dışarıdan ulaşabilmelidir. Dağıtım başlamıyorsa önce depodaki webhook sayfasında son gönderimin yanıtına bakın: 401 gizli değerin tutmadığını, zaman aşımı panele ulaşılamadığını gösterir.
+
+### Otomatik dağıtım (push) kuyruğu
+
+Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başlattığı dağıtım bitene kadar kuyrukta kalır.
+
+- Dağıtım sürerken aynı hedefe yeni bir push gelirse, dağıtım bitince **bir kez daha** dağıtım yapılır ve en yeni commit alınır. Yeni push, kendisinden önce commit'i okumuş olan çalışan dağıtıma katılmaz.
+- Dağıtım sırasında panel kapanırsa kuyruktaki kayıt kalır ve panel açılınca dağıtım yeniden başlar.
+- Kuyruk **en az bir kez** çalışır: kapanışa denk gelen bir dağıtım ikinci kez yapılabilir. Push dağıtımı her seferinde en yeni commit'i dağıttığı için tekrarı zararsızdır.
+- Elle başlatılan dağıtımlar kuyruğa girmez. Kapanışta yarıda kalırlarsa "yarıda kaldı" olarak işaretlenir ve kendiliğinden yeniden başlamaz.
+- Bir kanca dakikada en çok 30 dağıtım başlatır. Ping'ler, başka olaylar ve başka dallara yapılan gönderimler sayılmaz. Sınırı aşan gönderim kaybolmaz: kuyruğa yazılır ve sınır açılınca dağıtılır.
+- Webhook çağrısının gövdesi en çok 2 MB olabilir ve 30 saniye içinde gelmelidir; aynı anda en çok 8 çağrının gövdesi bellekte tutulur. İmzası yanlış çağrılar yüzünden kilitlenen bir adres ve sırası dolu bir çağrı 429 ve `Retry-After` alır; depo sunucuları böyle bir çağrıyı kendiliğinden yeniden dener.
+
+## Git hesapları
+
+Uygulamalar › Git hesapları sekmesinden bir erişim anahtarıyla eklenir. Anahtar şifreli saklanır, uygulamalar onu göremez.
+
+| Sunucu | Okumak için yeten izin | Webhook'u panelin kurması için |
+| --- | --- | --- |
+| GitHub | Metadata: read, Contents: read (klasik anahtarda `repo`) | Webhooks: read/write |
+| GitLab | `read_api`, `read_repository` | `api` |
+| Gitea, Forgejo, Codeberg | `user` ve `repository`: okuma | `repository`: yazma |
+
+Kendi sunucunuzdaki GitLab ya da Gitea için sunucu adresini `https://` ile yazın. Sertifikası sunucunun tanıdığı bir kurumdan olmalıdır.
+
+## Node sürümleri
+
+Uygulamaların seçebildiği Node sürümleri bu sekmede kurulur ve kaldırılır. Üretim için uzun süreli destek (LTS) sürümlerini tercih edin. Kurulum çalışan uygulamaları etkilemez; sürüm, uygulamanın ayarlarından seçilir.
+
+- Sürüm seçilmemiş uygulama ilk dağıtımında panelin o andaki Node sürümüne **sabitlenir** ve `/opt/atc-server/runtimes` altındaki kendi kopyasıyla çalışır. Panel güncellemeleri bu sürümü değiştirmez; değiştirmek için Ayarlar'dan başka bir sürüm seçin.
+- Sürüm indirilemezse (dışarıya çıkışı olmayan sunucu) hiçbir şey yazılmaz; dağıtım panelin kendi Node'uyla sürer ve günlük bunu söyler.
+- Bir Node sürümü, onu seçmiş uygulama varken ya da bir süreç hâlâ onunla çalışırken kaldırılamaz. Uygulamanın sürümünü değiştirdiyseniz eski sürümü kaldırmadan önce uygulamayı yeniden başlatın.
+- Node sürümleri tablosundaki “Yeni yama” sütunu aynı ana sürümün daha yeni yamasını gösterir; gecede bir kez bakılır.
+
+### İndirilen sürümün denetlenmesi
+
+Bir uygulama için seçilen Node sürümü nodejs.org'dan indirilir. Panel önce o sürümün sağlama listesini (`SHASUMS256.txt`) ve imzasını alır. İmza, panelle birlikte gelen Node yayın ekibi anahtarlarından biriyle atılmamışsa hiçbir şey indirilmez. İmza tutarsa arşivin SHA-256 özeti listedekiyle karşılaştırılır; tutmayan arşiv kurulmaz. İmzayı `gpgv` programı denetler; kurulumla birlikte gelir, sunucuda yoksa panel kurar.
+
+- Anahtar listesi panelin her sürümüyle birlikte gelir. Node ekibine yeni katılan birinin imzaladığı sürüm, o anahtarı tanımayan eski bir panelde kurulmaz; iş günlüğü anahtarı yazar. Paneli güncelleyin ya da başka bir Node sürümü seçin.
+- Süresi sonradan dolmuş bir anahtarla imzalanmış eski sürümler kurulur. İptal edilmiş bir anahtarla imzalanmış sürümler kurulmaz.

@@ -6,7 +6,8 @@
 	import { docUrl, type DocName } from '#lib/docs-links.js';
 	import * as m from '#lib/paraglide/messages.js';
 
-	let { doc }: { doc: DocName } = $props();
+	/** `tab`: the document opens at what it says of this tab. */
+	let { doc, tab }: { doc: DocName; tab?: string } = $props();
 	const version = $derived((page.data as { panelVersion?: string | null }).panelVersion);
 </script>
 
@@ -14,7 +15,7 @@
 	label={m.docs_link()}
 	title={m.docs_link_title()}
 	icon={BookOpenIcon}
-	href={docUrl(doc, version)}
+	href={docUrl(doc, version, tab)}
 	external
 	testid="docs-link"
 />

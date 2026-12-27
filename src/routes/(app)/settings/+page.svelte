@@ -140,8 +140,8 @@
 <PageTitle section="{m.nav_settings()} · {tabLabels[tab]()}" />
 
 <PageHeader title={m.nav_settings()}>
-	{#snippet meta()}{m.settings_desc()}{#if tab === 'api'}
-			<DocsLink doc="api" />{/if}{/snippet}
+	{#snippet meta()}{m.settings_desc()}{/snippet}
+	{#snippet actions()}<DocsLink doc="settings" {tab} />{/snippet}
 </PageHeader>
 
 <PageTabs tabs={SETTINGS_TAB_IDS} labels={tabLabels} value={tab}>
