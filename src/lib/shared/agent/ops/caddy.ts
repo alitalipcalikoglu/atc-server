@@ -8,6 +8,9 @@ const staged = z
 	.regex(/^[a-f0-9]{16}$/)
 	.optional();
 
+/** The id of a site, as in src/lib/server/caddy/site-schema.ts. */
+const siteId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
+
 export const caddyOps = {
 	// ---- caddy (admin API on the root-only unix socket) ----------------------------------------
 	'caddy.status': {
@@ -121,5 +124,41 @@ export const caddyOps = {
 		// panel under an address); null while Caddy has not made one.
 		params: z.object({}).strict(),
 		result: z.object({ pem: z.string().max(16_384).nullable() })
+	},
+	// ---- the visits of a site ------------------------------------------------------------------
+	'caddy.access.read': {
+		// The newest visits first. `status`: the first digit of the answer's code; `q`: part of the
+		// address, the visitor's address, the browser or the page they came from.
+		params: z
+			.object({
+				site: siteId,
+				status: z.enum(['2', '3', '4', '5']).optional(),
+				q: z.string().min(1).max(200).optional(),
+				limit: z.number().int().min(1).max(500)
+			})
+			.strict(),
+		result: z.object({
+			rows: z.array(
+				z.object({
+					at: z.number(),
+					ip: z.string(),
+					method: z.string(),
+					host: z.string(),
+					uri: z.string(),
+					status: z.number(),
+					size: nonNeg,
+					ms: z.number(),
+					agent: z.string(),
+					referer: z.string()
+				})
+			),
+			/** The look ended before it had gone through every record. */
+			cut: z.boolean()
+		})
+	},
+	'caddy.access.clear': {
+		// `gone`: Caddy no longer writes to the file (the log is off, the site is removed).
+		params: z.object({ site: siteId, gone: z.boolean().optional() }).strict(),
+		result: z.object({ ok: z.literal(true) })
 	}
 } as const;

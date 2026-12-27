@@ -62,7 +62,9 @@ export const siteRulesSchema = z.object({
 		.max(50)
 		.default([]),
 	/** After a deploy Cloudflare is told to forget what it keeps of the site's names. */
-	purge: z.boolean().default(false)
+	purge: z.boolean().default(false),
+	/** Every visit is written down (`accessLogs` in config.ts). */
+	log: z.boolean().default(true)
 });
 export type SiteRules = z.infer<typeof siteRulesSchema>;
 export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});

@@ -535,22 +535,115 @@ function canonicalRoutes(site: Site): Route[] {
  * rest (certificate errors are looked for there), with the admin API's line for every load of the
  * panel only from a warning on.
  */
-export const CADDY_LOGGING = {
-	logs: {
-		default: { exclude: ['http.log.access', 'admin.api'] },
-		admin: { level: 'WARN', include: ['admin.api'] },
-		access: {
-			writer: {
-				output: 'file',
-				filename: '/var/log/caddy/access.log',
-				roll_size_mb: 50,
-				roll_keep: 5
-			},
-			encoder: { format: 'json' },
-			include: ['http.log.access']
-		}
+const CADDY_LOGS = {
+	default: { exclude: ['http.log.access', 'admin.api'] },
+	admin: { level: 'WARN', include: ['admin.api'] },
+	access: {
+		writer: {
+			output: 'file',
+			filename: '/var/log/caddy/access.log',
+			roll_size_mb: 50,
+			roll_keep: 5
+		},
+		encoder: { format: 'json' },
+		include: ['http.log.access']
 	}
 };
+
+/** Names of a query part whose value lets somebody in: it is not written down. */
+const SECRET_QUERY = [
+	'access_token',
+	'api_key',
+	'apikey',
+	'auth',
+	'code',
+	'key',
+	'password',
+	'secret',
+	'sig',
+	'signature',
+	'state',
+	'token'
+];
+
+const logsVisits = (s: Site): boolean => s.rules?.log ?? true;
+
+/**
+ * A file per site for its visits, read by the agent (agent/src/ops/caddy-access.ts). What an app is
+ * sent in its headers (keys, cookies) stays out: only the browser and the page a visitor came from
+ * are written, added by `VISIT_NOTES`. Turned over by size and thrown away after two weeks.
+ */
+function accessLogs(sites: readonly Site[]): Record<string, unknown> {
+	const own = sites.filter(logsVisits).map((s) => `site-${s.id}`);
+	if (!sites.length) return CADDY_LOGS;
+	return {
+		...CADDY_LOGS,
+		access: {
+			...CADDY_LOGS.access,
+			exclude: [NO_LOG, ...own].map((name) => `http.log.access.${name}`)
+		},
+		...Object.fromEntries(
+			own.map((name) => [
+				name,
+				{
+					include: [`http.log.access.${name}`],
+					writer: {
+						output: 'file',
+						filename: `/var/log/caddy/${name}.log`,
+						mode: '0600',
+						roll_size_mb: 10,
+						roll_keep: 10,
+						roll_keep_days: 14
+					},
+					encoder: {
+						format: 'filter',
+						wrap: { format: 'json' },
+						fields: {
+							'request>headers': { filter: 'delete' },
+							'request>tls': { filter: 'delete' },
+							resp_headers: { filter: 'delete' },
+							'request>uri': {
+								filter: 'query',
+								actions: SECRET_QUERY.map((parameter) => ({
+									type: 'replace',
+									parameter,
+									value: 'REDACTED'
+								}))
+							}
+						}
+					}
+				}
+			])
+		)
+	};
+}
+
+/** Beside every visit in the logs: a route of its own in front, so that each site has it. */
+const VISIT_NOTES: Route = {
+	'@id': 'visit-notes',
+	handle: [
+		{ handler: 'log_append', key: 'agent', value: '{http.request.header.User-Agent}' },
+		{ handler: 'log_append', key: 'referer', value: '{http.request.header.Referer}' }
+	]
+};
+
+/** The log of the sites that keep none: no file takes it. */
+const NO_LOG = 'none';
+
+/**
+ * Which log the visits of a name go to. A site without one is given a name nobody writes down
+ * rather than `skip_hosts`: a wildcard there would silence the site of a whole name under it too.
+ */
+const visitLoggers = (sites: readonly Site[]): Record<string, unknown> => ({
+	default_logger_name: 'access',
+	...(sites.length
+		? {
+				logger_names: Object.fromEntries(
+					sites.flatMap((s) => s.domains.map((d) => [d, [logsVisits(s) ? `site-${s.id}` : NO_LOG]]))
+				)
+			}
+		: {})
+});
 
 /** A certificate the panel keeps (a wildcard it got, one the owner uploaded), loaded from the files the agent wrote. */
 export type LoadedCert = { certificate: string; key: string };
@@ -651,6 +744,7 @@ function webServer(o: {
 	prove: Proven | null;
 	trusted: readonly string[];
 	headers: readonly string[];
+	sites: readonly Site[];
 }): Record<string, unknown> {
 	const { anyTls, ownTls, prove, trusted, headers } = o;
 	const underscore = headers.filter((h) => h.includes('_'));
@@ -704,7 +798,7 @@ function webServer(o: {
 		...(underscore.length ? { expected_underscore_headers: underscore } : {}),
 		...(dotted.length ? { expected_dot_headers: dotted } : {}),
 		errors: { routes: ERROR_ROUTES },
-		logs: { default_logger_name: 'access' }
+		logs: visitLoggers(o.sites)
 	};
 }
 
@@ -812,6 +906,7 @@ export function generateCaddyConfig(
 		active.some((s) => s.tls === 'auto');
 	const own = panelRoutes(panel, ownTls, trusted);
 	const routes: Route[] = [
+		...(sites.some(logsVisits) ? [VISIT_NOTES] : []),
 		// no certificate can be shown over plain HTTP: from those addresses it is sent to HTTPS before
 		// any site, its address list or the panel sees it (a certificate order is answered by Caddy
 		// ahead of every route, so a name behind Cloudflare still gets its certificate)
@@ -833,14 +928,14 @@ export function generateCaddyConfig(
 	];
 	const automatic = automaticHttps({ panel, sites, mailNames, uploaded, uploadedTrusted });
 	const server = {
-		...webServer({ anyTls, ownTls, prove, trusted, headers }),
+		...webServer({ anyTls, ownTls, prove, trusted, headers, sites }),
 		routes,
 		...(automatic ? { automatic_https: automatic } : {})
 	};
 	const tls = tlsApp(loaded, ownTls, email);
 	return {
 		admin: { listen: CADDY_ADMIN_LISTEN },
-		logging: CADDY_LOGGING,
+		logging: { logs: accessLogs(sites) },
 		apps: {
 			// After a load Caddy lets the old server finish what is open, without end by default: every
 			// load left a server behind for as long as one stream stayed open. Streams get the time

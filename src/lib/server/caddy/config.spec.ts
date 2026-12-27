@@ -39,8 +39,8 @@ describe('caddy config generator', () => {
 			}
 		).apps.http.servers.atc;
 		expect(server.listen).toEqual([':80']);
-		expect(server.routes.map((r) => r['@id'])).toEqual(['site-a', 'panel']);
-		expect(server.routes[1].match).toBeUndefined();
+		expect(server.routes.map((r) => r['@id'])).toEqual(['visit-notes', 'site-a', 'panel']);
+		expect(server.routes[2].match).toBeUndefined();
 		expect(server.automatic_https).toEqual({ skip: ['a.test'] });
 	});
 	it('panel with a domain and tls sites listens on 443 and keeps websockets open on reload', () => {
@@ -374,7 +374,7 @@ describe('what stands in front of and behind a site', () => {
 			{}
 		]);
 		// no certificate can be shown over plain HTTP: sent to HTTPS before any site or the panel
-		expect(s.routes[0]).toEqual({
+		expect(s.routes[1]).toEqual({
 			'@id': 'proven-plain',
 			match: [{ remote_ip: { ranges: proven.ranges }, protocol: 'http' }],
 			handle: [
@@ -418,9 +418,14 @@ describe('what stands in front of and behind a site', () => {
 		const { server, tls } = parts(generateCaddyConfig(own, [proxy({ tls: 'none' })]));
 		expect(server.listen).toEqual([':80', ':443']);
 		// the sites first; then whatever came over plain http goes to HTTPS, and the panel is last
-		expect(server.routes.map((r) => r['@id'])).toEqual(['site-a', 'panel-https', 'panel']);
-		expect(server.routes[1].match).toEqual([{ protocol: 'http' }]);
-		expect(server.routes[2].match).toBeUndefined();
+		expect(server.routes.map((r) => r['@id'])).toEqual([
+			'visit-notes',
+			'site-a',
+			'panel-https',
+			'panel'
+		]);
+		expect(server.routes[2].match).toEqual([{ protocol: 'http' }]);
+		expect(server.routes[3].match).toBeUndefined();
 		// a browser that opens an address names no host: it is shown the panel's certificate
 		expect(server.tls_connection_policies).toEqual([{ default_sni: '203.0.113.7' }]);
 		expect(tls).toEqual({
@@ -445,6 +450,7 @@ describe('what stands in front of and behind a site', () => {
 		expect((both.server as { strict_sni_host?: boolean }).strict_sni_host).toBe(false);
 		expect((server as { strict_sni_host?: boolean }).strict_sni_host).toBeUndefined();
 		expect(both.server.routes.map((r) => r['@id'])).toEqual([
+			'visit-notes',
 			'proven-plain',
 			'site-a-https',
 			'site-a',
@@ -462,9 +468,55 @@ describe('what stands in front of and behind a site', () => {
 			expect(none.tls, JSON.stringify(other)).toBeUndefined();
 			expect(none.server.tls_connection_policies).toBeUndefined();
 			expect(
-				none.server.routes.filter((r) => !r.match && !['panel', 'no-site'].includes(r['@id'] ?? ''))
+				none.server.routes.filter(
+					(r) => !r.match && !['visit-notes', 'panel', 'no-site'].includes(r['@id'] ?? '')
+				)
 			).toEqual([]);
 		}
+	});
+});
+
+describe('the visits of a site', () => {
+	const logged = (log: boolean) =>
+		generateCaddyConfig({ domain: 'panel.test', port: 3900, tls: true }, [
+			site({
+				id: 'shop',
+				domains: ['shop.test', '*.shop.test'],
+				kind: 'static',
+				root: '/srv/shop',
+				rules: siteRulesSchema.parse({ log })
+			}),
+			site({ id: 'blog', domains: ['blog.shop.test'], kind: 'static', root: '/srv/blog' })
+		]) as {
+			logging: { logs: Record<string, { exclude?: string[]; writer?: { filename: string } }> };
+			apps: { http: { servers: { atc: { logs: unknown } } } };
+		};
+
+	it('go to a file of its own and to no other', () => {
+		const c = logged(true);
+		expect(c.logging.logs['site-shop'].writer?.filename).toBe('/var/log/caddy/site-shop.log');
+		expect(c.logging.logs.access.exclude).toEqual([
+			'http.log.access.none',
+			'http.log.access.site-shop',
+			'http.log.access.site-blog'
+		]);
+		expect(c.apps.http.servers.atc.logs).toEqual({
+			default_logger_name: 'access',
+			logger_names: {
+				'shop.test': ['site-shop'],
+				'*.shop.test': ['site-shop'],
+				'blog.shop.test': ['site-blog']
+			}
+		});
+	});
+
+	it('are written nowhere when its log is off; the site of a name under its wildcard keeps its own', () => {
+		const c = logged(false);
+		expect(c.logging.logs['site-shop']).toBeUndefined();
+		expect(c.logging.logs['site-blog']).toBeDefined();
+		expect(c.apps.http.servers.atc.logs).toMatchObject({
+			logger_names: { '*.shop.test': ['none'], 'blog.shop.test': ['site-blog'] }
+		});
 	});
 });
 
@@ -492,7 +544,7 @@ describe('what the generated routes promise', () => {
 			const ids = routesOf(wildFirst(wild, whole)).map((r) => r['@id'] as string);
 			expect(ids.indexOf(`site-${whole}`), ids.join()).toBeLessThan(ids.indexOf(`site-${wild}`));
 			expect(ids.indexOf(`site-${whole}-https`)).toBeLessThan(ids.indexOf(`site-${wild}-https`));
-			expect(ids[0]).toBe('panel-https');
+			expect(ids[1]).toBe('panel-https');
 		}
 	});
 
@@ -514,12 +566,13 @@ describe('what the generated routes promise', () => {
 			})
 		]);
 		expect(routesOf(c).map((r) => r['@id'])).toEqual([
+			'visit-notes',
 			'site-both',
 			'site-one',
 			'site-both-wild',
 			'panel'
 		]);
-		expect(routesOf(c)[2].match).toEqual([{ host: ['*.example.com'] }]);
+		expect(routesOf(c)[3].match).toEqual([{ host: ['*.example.com'] }]);
 	});
 
 	it('closes idle connections to a target before the target does, and waits for a local one', () => {

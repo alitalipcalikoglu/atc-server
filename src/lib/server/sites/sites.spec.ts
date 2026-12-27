@@ -195,8 +195,8 @@ describe('sites', () => {
 		const config = JSON.stringify(buildCaddyConfig(db));
 		/** What Caddy is told of one site: from its id to the next one. */
 		const route = (id: string) => {
-			const from = config.indexOf(`"site-${id}"`);
-			const next = config.indexOf('"@id"', from);
+			const from = config.indexOf(`"@id":"site-${id}"`);
+			const next = config.indexOf('"@id"', from + 1);
 			expect(from).toBeGreaterThan(0);
 			return config.slice(from, next < 0 ? undefined : next);
 		};

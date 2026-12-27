@@ -252,6 +252,44 @@ ownTest('says whether the certificate of an https upstream is checked', async ({
 });
 
 ownTest(
+	'shows the requests of a site, filters them, and turns its log off',
+	{ tag: '@phone' },
+	async ({ own }, t) => {
+		const { page } = own;
+		const id = `visits-${project(t)}`;
+		await createStatic(page, `Visits ${project(t)}`, domain('visits', t));
+		await page.goto(`/sites/${id}?tab=log`);
+		const rows = page.getByTestId('visit-row');
+		await expect(rows).toHaveCount(3);
+		await expect(rows.nth(2)).toContainText('502');
+
+		const filter = page.getByTestId('visits-filter');
+		await filter.getByRole('combobox', { name: 'Yanıt' }).click();
+		await page.getByRole('option', { name: 'Sunucu hatası (5xx)' }).click();
+		await filter.getByRole('button', { name: 'Süz', exact: true }).click();
+		await expect(rows).toHaveCount(1);
+		await expect(page).toHaveURL(/status=5/);
+		await rows.getByRole('button', { name: 'İsteğin ayrıntısı' }).click();
+		const detail = page.getByRole('dialog');
+		await expect(detail).toContainText('GET /checkout');
+		await expect(detail).toContainText('https://example.com/');
+		await detail.getByRole('button', { name: 'Kapat' }).last().click();
+		await filter.getByLabel('Ara').fill('nothing-like-it');
+		await filter.getByLabel('Ara').press('Enter');
+		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
+		await expectNoOverflow(page);
+
+		await page.getByRole('switch', { name: 'İstekleri kaydet' }).click();
+		const confirm = page.getByRole('alertdialog');
+		await expect(confirm).toContainText('bütün kayıtları silinir');
+		await confirm.getByRole('button', { name: 'Kapat ve sil' }).click();
+		await expect(page.getByRole('switch', { name: 'İstekleri kaydet' })).not.toBeChecked();
+		await expect(filter).toHaveCount(0);
+		expect(auditActions()).toContain('sites.rules.log.off');
+	}
+);
+
+ownTest(
 	'takes a site offline and back with a confirm, and edits it',
 	{ tag: '@phone' },
 	async ({ own }, t) => {
@@ -1050,6 +1088,7 @@ ownTest(
 		await expect(page.getByRole('tab')).toHaveText([
 			'Erişim ve yönlendirme',
 			'Önbellek',
+			'Erişim günlüğü',
 			'Ayarlar'
 		]);
 		await expect(page.getByTestId('site-auth')).toContainText('Kapalı');

@@ -90,6 +90,17 @@ export function parseLoadError(body: string): string {
 	}
 }
 
+/**
+ * The config without its log files. `caddy validate` opens them, and it runs as root here: a file
+ * it made was root's, and Caddy, which runs as its own account, then refused the whole config.
+ */
+export function withoutLogFiles(json: string): string {
+	const config = JSON.parse(json) as { logging?: { logs?: Record<string, { writer?: unknown }> } };
+	for (const [name, log] of Object.entries(config.logging?.logs ?? {}))
+		if (log.writer) delete config.logging?.logs?.[name];
+	return JSON.stringify(config);
+}
+
 type LoadDeps = {
 	request: typeof adminRequest;
 	write: (json: string) => Promise<void>;
@@ -108,7 +119,7 @@ const loadDeps: LoadDeps = {
 		),
 	validate: async (json) => {
 		const file = `${CADDY_CONFIG_FILE}.check`;
-		await writePrivate(file, json, await caddyGid());
+		await writePrivate(file, withoutLogFiles(json), await caddyGid());
 		try {
 			const r = await exec('caddy', ['validate', '--config', file], {
 				timeoutMs: 60_000,

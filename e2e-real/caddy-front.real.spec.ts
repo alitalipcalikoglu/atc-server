@@ -6,9 +6,10 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { clearVisits, readVisits } from '../agent/src/ops/caddy-access.ts';
 import { generateCaddyConfig } from '#lib/server/caddy/config.js';
 import { siteRulesSchema, siteSchema, type Site } from '#lib/server/caddy/site-schema.js';
 
@@ -90,7 +91,7 @@ async function serve(
 		opts
 	) as {
 		admin: unknown;
-		logging?: unknown;
+		logging?: { logs: Record<string, { writer?: { filename: string } }> };
 		storage?: unknown;
 		apps: {
 			http: { http_port?: number; https_port?: number; servers: { atc: { listen: string[] } } };
@@ -98,7 +99,11 @@ async function serve(
 	};
 	config.admin = { listen: `unix/${join(dir, 'admin.sock')}` };
 	config.storage = { module: 'file_system', root: join(dir, 'data') };
-	delete config.logging;
+	// the files of the sites in the folder of the test, the rest of the logs left out
+	const logs = Object.entries(config.logging?.logs ?? {}).filter(([name]) => name !== 'admin');
+	for (const [, log] of logs)
+		if (log.writer) log.writer.filename = join(dir, basename(log.writer.filename));
+	config.logging = { logs: Object.fromEntries(logs) };
 	config.apps.http.http_port = HTTP;
 	config.apps.http.https_port = HTTPS;
 	const atc = config.apps.http.servers.atc;
@@ -348,6 +353,56 @@ describe('the generated Caddy configuration', () => {
 	// docs/research/caddy.md: a stream is passed on as it is written, and a large body arrives whole
 	// regression: `/about` was not found where a site builder had written about.html, and a page that
 	// is not there showed nothing although the site has a page for that
+	it('writes the visits of each site to a file of its own, without what lets somebody in', async () => {
+		const port = await listen(http.createServer(echo('app')));
+		const proxied = { kind: 'proxy' as const, upstream: `127.0.0.1:${port}`, tls: 'none' as const };
+		await serve(
+			[
+				{ id: 'log', domains: ['log.test'], ...proxied },
+				// a name that starts like the other's, under a wildcard that keeps no log
+				{ id: 'log-two', domains: ['two.quiet.test'], ...proxied },
+				{
+					id: 'quiet',
+					domains: ['*.quiet.test'],
+					...proxied,
+					rules: siteRulesSchema.parse({ log: false })
+				}
+			],
+			{ port }
+		);
+		await ask('log.test', '/a?token=secret-value&page=2', {
+			'user-agent': 'Browser/1',
+			referer: 'https://from.test/',
+			'x-api-key': 'secret-value',
+			cookie: 'secret-value'
+		});
+		await ask('LOG.test:18080', '/b');
+		await ask('two.quiet.test', '/c');
+		await ask('other.quiet.test', '/quiet');
+		await ask('nobody.test', '/nobody');
+		await new Promise((r) => setTimeout(r, 300));
+		const of = async (id: string) =>
+			(await readVisits(id, { limit: 10 }, { dir })).rows.map((r) => r.uri);
+		expect(await of('log')).toEqual(['/b', '/a?page=2&token=REDACTED']);
+		expect((await readVisits('log', { limit: 10 }, { dir })).rows[1]).toMatchObject({
+			status: 200,
+			host: 'log.test',
+			agent: 'Browser/1',
+			referer: 'https://from.test/'
+		});
+		expect(await of('log-two')).toEqual(['/c']);
+		const text = (name: string) => readFileSync(join(dir, name), 'utf8');
+		expect(text('site-log.log')).not.toContain('secret-value');
+		expect(text('access.log')).toContain('/nobody');
+		expect(text('access.log')).not.toMatch(/\/quiet|\/a\?|"\/c"/);
+		// emptied under Caddy: it goes on writing from the start of the file
+		await clearVisits('log', false, dir);
+		await ask('log.test', '/after');
+		await new Promise((r) => setTimeout(r, 300));
+		expect(await of('log')).toEqual(['/after']);
+		expect(text('site-log.log')[0]).toBe('{');
+	});
+
 	it('serves the files of a static site the way site builders write them', async () => {
 		const root = join(dir, 'files');
 		for (const [name, text] of Object.entries({

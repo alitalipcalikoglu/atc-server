@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.78.0] - 2026-12-28
+
+### Eklenenler
+
+- **Site başına erişim günlüğü.** Sitenin **Erişim günlüğü** sekmesinde gelen istekler görünür; yanıt koduna göre süzülür, adreste, IP'de ve tarayıcıda aranır. Kayıtlar 14 gün, site başına en çok 110 MB tutulur. Çerezler ve parolalar yazılmaz. Günlük her sitede açıktır, sekmesinden kapatılır.
+
+### Değişenler
+
+- Sitelerin istekleri artık ortak `/var/log/caddy/access.log` dosyasına değil, sitenin kendi dosyasına (`/var/log/caddy/site-<kimlik>.log`) yazılır. Ortak dosyayı okuyan bir aracınız varsa yeni dosyalara çevirin.
+
 ## [1.77.2] - 2026-12-28
 
 ### Güvenlik

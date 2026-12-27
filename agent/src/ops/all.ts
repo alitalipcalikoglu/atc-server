@@ -3,6 +3,8 @@
 // test and answered `not implemented` on a real server.
 import './archives.ts';
 import './caddy.ts';
+import './caddy-access.ts';
+import './caddy-access.ts';
 import './certs.ts';
 import './compose-judge.ts';
 import './deps.ts';

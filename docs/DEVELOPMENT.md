@@ -52,6 +52,7 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 | Kullanıcının eski sürüme dönmesi | `src/lib/server/apps/release-actions.ts` (`rollbackAction`) |
 | Panel kapanınca yarıda kalan dağıtım | `src/lib/server/apps/deploy-recovery.ts` |
 | Statik site dağıtımı | `src/lib/server/sites/site-deploy.ts` |
+| Sitelerin erişim günlüğü | `src/lib/server/sites/visits.ts`, `agent/src/ops/caddy-access.ts` |
 | Caddy yapılandırmasının üretilmesi ve yüklenmesi | `src/lib/server/caddy/config.ts`, `src/lib/server/caddy/load.ts` |
 | Yedek alma | `src/lib/server/backup/backups.ts` |
 | Yedekten geri yükleme | `src/lib/server/backup/restore-item.ts`; panelin kayıtları `src/lib/server/backup/restore-panel-parts.ts` |

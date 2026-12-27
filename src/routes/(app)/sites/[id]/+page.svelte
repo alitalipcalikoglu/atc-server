@@ -12,6 +12,7 @@
 	import DeployTab from './DeployTab.svelte';
 	import SettingsTab from './SettingsTab.svelte';
 	import AccessTab from './AccessTab.svelte';
+	import VisitsTab from './VisitsTab.svelte';
 	import CacheCard from './CacheCard.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SiteDnsCard from '#lib/components/dns/SiteDnsCard.svelte';
@@ -25,6 +26,7 @@
 		deploy: m.sites_tab_deploy,
 		releases: m.sites_tab_releases,
 		access: m.sites_tab_access,
+		log: m.sites_tab_log,
 		cache: m.sitecache_title,
 		settings: m.sites_tab_settings
 	};
@@ -103,6 +105,10 @@
 						domains={data.site.domains}
 						dnsReady={data.dnsReady}
 					/>
+				{/if}
+			{:else if t === 'log'}
+				{#if data.visits}
+					<VisitsTab siteId={data.site.id} visits={data.visits} on={data.rules?.log ?? true} />
 				{/if}
 			{:else}
 				<SettingsTab

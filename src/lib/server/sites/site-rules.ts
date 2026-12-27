@@ -61,7 +61,8 @@ export function rulesView(row: Row): SiteRulesView {
 		headers: r.headers.map((h) => `${h.name}: ${h.value}`).join('\n'),
 		paths: r.paths.map((p) => `${p.path} ${p.to}${p.strip ? '/' : ''}`).join('\n'),
 		cache: r.cache.map((c) => `${c.match.join(' ')} ${durationText(c.seconds)}`).join('\n'),
-		purge: r.purge
+		purge: r.purge,
+		log: r.log
 	};
 }
 

@@ -195,7 +195,7 @@ describe('site rules in the Caddy config', () => {
 
 	it('redirects the bare name to www, keeping the path', () => {
 		const routes = routesOf(generateCaddyConfig(panel, [make({ canonical: 'www' })]));
-		expect(routes[0]).toMatchObject({
+		expect(routes[1]).toMatchObject({
 			match: [{ host: ['example.com'] }],
 			handle: [
 				{

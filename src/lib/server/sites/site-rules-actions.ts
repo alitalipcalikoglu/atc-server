@@ -1,6 +1,8 @@
 // Form actions of a site's "Access and redirects" tab. Every change is loaded into Caddy at once;
 // when Caddy refuses it the previous rules are put back, so a broken rule is never kept.
 import { signedIn } from '#lib/server/auth/signed-in.js';
+import { clearVisits } from '#lib/server/sites/visits.js';
+import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { keyedTurns } from '#lib/server/platform/turns.js';
 import type { RequestEvent } from '@sveltejs/kit';
@@ -111,6 +113,15 @@ async function applyNow(
 	}
 	audit(actor, `sites.rules.${kind}`, row.id, detail, event.getClientAddress());
 	return { kind, ok: true };
+}
+
+async function clearLog(event: RequestEvent, kind: string, gone: boolean): Promise<Outcome> {
+	try {
+		await clearVisits(event.params.id ?? '', gone);
+		return { kind, ok: true };
+	} catch (err) {
+		return { kind, ok: false, error: m.sitelog_clear_failed({ error: errText(err) }) };
+	}
 }
 
 async function resetNow(event: RequestEvent): Promise<Outcome> {
@@ -268,6 +279,25 @@ export function siteRulesActions() {
 			if (!parsed.data) return fail('purge');
 			const on = parsed.data.on === '1';
 			return apply(event, on ? 'purge.on' : 'purge.off', (r) => ({ ...r, purge: on }));
+		},
+
+		/** Turning the log off removes what it holds: nothing would throw it away any more. */
+		rulesLog: async (event: RequestEvent): Promise<Outcome> => {
+			const parsed = await parseForm(event.request, z.object({ on: z.enum(['0', '1']) }).strict());
+			if (!parsed.data) return fail('log');
+			const on = parsed.data.on === '1';
+			const outcome = await apply(event, on ? 'log.on' : 'log.off', (r) => ({ ...r, log: on }));
+			return outcome.ok && !on ? clearLog(event, 'log.off', true) : outcome;
+		},
+
+		logClear: async (event: RequestEvent): Promise<Outcome> => {
+			requireSudo(event);
+			const id = getSite(event.params.id ?? '')?.id;
+			if (!id) return fail('log.clear');
+			const outcome = await clearLog(event, 'log.clear', false);
+			if (outcome.ok)
+				audit(signedIn(event).username, 'sites.log.clear', id, undefined, event.getClientAddress());
+			return outcome;
 		},
 
 		rulesHeaders: async (event: RequestEvent): Promise<Outcome> => {

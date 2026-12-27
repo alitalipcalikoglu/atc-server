@@ -52,6 +52,17 @@ Sitenin **Önbellek** sekmesi iki işi yapar.
 
 **Cloudflare önbelleği.** Caddy ve panel kopya tutmaz; alan adınız Cloudflare vekilinden geçiyorsa kopyalar oradadır. **Önbelleği temizle…** yalnızca bu sitenin adlarını temizler, bölgedeki öteki sitelere dokunmaz. **Dağıtımdan sonra temizle** açıkken aynı iş başarılı her dağıtımdan sonra kendiliğinden yapılır; site bir uygulamaya bağlıysa uygulamanın dağıtımı sayılır. Temizleme başarısız olursa dağıtım başarılı kalır, neden denetim kaydına yazılır. Joker adlar (`*.ornek.com`) tek başına temizlenemez. Bunun için [DNS sağlayıcısı](ayarlar.md#dns) token'ında **Zone › Cache Purge › Purge** izni gerekir.
 
+### Erişim günlüğü
+
+Sitenin **Erişim günlüğü** sekmesi siteye gelen istekleri gösterir: zaman, yanıt kodu, istenen adres, ziyaretçinin IP adresi ve yanıtın süresi. Satırdaki düğme tarayıcıyı ve gelinen sayfayı da açar.
+
+- Yanıta göre süzebilir (örneğin yalnız 5xx), adreste, IP'de, tarayıcıda ya da gelinen sayfada arayabilirsiniz. En yeni 500 eşleşme gösterilir. Süzgeç adres çubuğunda durur; bağlantıyı paylaşabilirsiniz.
+- Kayıtlar 14 gün tutulur ve site başına en çok 110 MB yer kaplar. **Günlüğü temizle…** hepsini siler.
+- Çerezler, istek başlıkları ve parolalar yazılmaz. Adresteki `token`, `password`, `code` gibi değerlerin yerine `REDACTED` yazılır. Bir sırrı başka bir adla adreste taşıyan uygulamanız varsa günlüğü kapatın.
+- Günlük yeni ve eski her sitede açıktır. **İstekleri kaydet** kapatılınca kayıtlar silinir ve yeni istekler hiçbir yere yazılmaz. IP adresi kişisel veridir; gizlilik metninizde belirtin.
+- Site bir vekilin arkasındaysa gerçek ziyaretçi adresi, vekile güvenildiğinde görünür: [Ön vekil](#ön-vekil).
+- Dosyalar sunucuda `/var/log/caddy/site-<kimlik>.log` adındadır. Adı hiçbir siteye ait olmayan istekler ve panelin kendi istekleri `/var/log/caddy/access.log` dosyasındadır.
+
 ### Yanıt başlıkları
 
 Bir sitenin **Erişim ve yönlendirme** sekmesinde yazdığınız yanıt başlıkları uygulamanın gönderdiği aynı adlı başlığın yerine geçer. Aynı adı birden çok satıra yazarsanız değerler tek başlıkta birleştirilir. Tek değer alan başlıklar (`Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options` gibi) ikinci kez yazılamaz; kayıt, hangi satırın fazla olduğunu söyler.

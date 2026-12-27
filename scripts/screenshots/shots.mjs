@@ -163,6 +163,7 @@ export const SHOTS = [
 	['yedekler-geri-yukle', 'Yedekten geri yükleme', 'contents?tab=site', 'Geri yükle…'],
 	['site-surumler', 'Site › Sürümler', '/sites/tanitim?tab=releases'],
 	['site-onbellek', 'Site › Önbellek', '/sites/tanitim?tab=cache'],
+	['site-erisim-gunlugu', 'Site › Erişim günlüğü', '/sites/tanitim?tab=log'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
 	['site-ayarlar', 'Site › Ayarlar', '/sites/tanitim?tab=settings'],
 	['sunucular', 'Sunucular', '/servers'],

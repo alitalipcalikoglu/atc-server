@@ -492,3 +492,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 148 | 1.77.0 incelemesi | On sekiz bulgu doğrulandı ve düzeltildi; her birinin testi var. |
 | 149 | 1.77.1 sorun listesi, öncelikliler | Altı sorun gerileme testiyle düzelir. |
 | 150 | 1.77.1 sorun listesi, diğerleri | Her madde kodda doğrulanır; doğru olan testiyle düzelir, veritabanı ve Caddy davranışı gerçek sunucularda denenir. |
+| 151 | Site başına erişim günlüğü | İstekler sitenin sekmesinde süzülür ve aranır; gerçek Caddy ile denenir. |

@@ -31,4 +31,6 @@ export type SiteRulesView = {
 	cache: string;
 	/** Cloudflare's cache is cleared after each deploy. */
 	purge: boolean;
+	/** Its visits are written down. */
+	log: boolean;
 };

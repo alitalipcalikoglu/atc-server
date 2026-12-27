@@ -307,7 +307,7 @@ const HOLD_NOTHING: Record<string, string> = {
 	agent: 'cancel ping',
 	apps: 'secure',
 	caddy:
-		'authority cert.remove cert.renew certs certs.prune certs.sync config.check config.load config.part status',
+		'access.clear access.read authority cert.remove cert.renew certs certs.prune certs.sync config.check config.load config.part status',
 	deps: 'status',
 	disk: 'parts',
 	docker:

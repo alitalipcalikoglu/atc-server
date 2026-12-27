@@ -55,6 +55,7 @@ import {
 	probeSite,
 	resolveContainerSites
 } from '#lib/server/sites/container-sites.js';
+import { clearVisits } from '#lib/server/sites/visits.js';
 import { watchSite } from '#lib/server/uptime/checks.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -363,6 +364,7 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 								`the site is removed, but ${path} could not be deleted and is still on the disk: ${errMessage(err)}`
 							);
 						});
+					await left(`/var/log/caddy/site-${previous.id}.log`, clearVisits(previous.id, true));
 					await left(
 						mirrorDir(siteMirrorId(previous.id)),
 						removeMirror(siteMirrorId(previous.id), agent)

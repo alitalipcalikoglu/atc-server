@@ -11,7 +11,8 @@ import {
 	pruneCerts,
 	readAuthority,
 	stagePart,
-	takeConfig
+	takeConfig,
+	withoutLogFiles
 } from './caddy.ts';
 import { SAMPLE_PEM } from './cert-fixture.ts';
 
@@ -19,6 +20,15 @@ describe('caddy helpers', () => {
 	it('extracts the error message from a /load failure', () => {
 		expect(parseLoadError('{"error":"loading config: bad"}')).toBe('loading config: bad');
 		expect(parseLoadError('plain text')).toBe('plain text');
+	});
+	// `caddy validate` opens the log files as root, and Caddy then cannot write to them
+	it('checks a config without its log files', () => {
+		const logs = { default: { exclude: ['x'] }, 'site-a': { writer: { output: 'file' } } };
+		expect(JSON.parse(withoutLogFiles(JSON.stringify({ logging: { logs }, apps: {} })))).toEqual({
+			logging: { logs: { default: { exclude: ['x'] } } },
+			apps: {}
+		});
+		expect(withoutLogFiles('{"apps":{}}')).toBe('{"apps":{}}');
 	});
 	it('parses a certificate (self-signed test fixture)', () => {
 		const c = parseCert(SAMPLE_PEM, '/x/example.test.crt');

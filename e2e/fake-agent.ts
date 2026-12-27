@@ -223,6 +223,36 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 				return fail('exec_failed', 'caddy refused the configuration: no apps');
 			return ok({ ok: true, warnings: [] });
 		}
+		case 'caddy.access.read': {
+			const visit = (uri: string, status: number, ip: string) => ({
+				at: Date.now() - 60_000,
+				ip,
+				method: 'GET',
+				host: 'shop.example.com',
+				uri,
+				status,
+				size: 5120,
+				ms: 12.4,
+				agent: 'Mozilla/5.0',
+				referer: 'https://example.com/'
+			});
+			const all = [
+				visit('/', 200, '203.0.113.7'),
+				visit('/old-page', 404, '203.0.113.9'),
+				visit('/checkout', 502, '203.0.113.7')
+			];
+			const q = str(p.q);
+			return ok({
+				rows: all.filter(
+					(v) =>
+						(!p.status || String(v.status)[0] === p.status) &&
+						(!q || `${v.ip} ${v.uri}`.includes(q))
+				),
+				cut: false
+			});
+		}
+		case 'caddy.access.clear':
+			return ok({ ok: true });
 		case 'caddy.certs.sync':
 			return ok({ ok: true, dir: '/etc/caddy/atc-certs' });
 		case 'caddy.certs.prune':
