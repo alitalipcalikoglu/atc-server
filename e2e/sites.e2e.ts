@@ -569,7 +569,8 @@ ownTest(
 		await save.click();
 		await expect(page.getByTestId('deploy-key')).toBeVisible();
 		// a note above the form went with the first save, and the next tap missed its switch
-		expect(await place()).toBe(before);
+		// WebKit gives a place in fractions of a pixel
+		expect(await place()).toBeCloseTo(before, 0);
 
 		const card = page.getByTestId('site-build');
 		await expect(card.getByLabel('Komutlar')).toHaveCount(0);

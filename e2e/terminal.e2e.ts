@@ -251,7 +251,7 @@ ownTest('the window keeps its height as shells open; the list scrolls', async ({
 	}
 	await expect(list.locator('tr[data-session-id]')).not.toHaveCount(0);
 	expect(await height()).toBe(before);
-	expect((await list.boundingBox())!.height).toBe(listHeight);
+	expect((await list.boundingBox())!.height).toBeCloseTo(listHeight, 0);
 	// more rows than fit: they scroll inside the list
 	await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 	await window.getByRole('button', { name: 'Tümünü kapat…' }).click();

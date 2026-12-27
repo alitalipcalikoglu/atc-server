@@ -527,7 +527,7 @@ ownTest(
 		await page.goto(dirUrl(root));
 		await expect(fileRow(page, 'uzun-39.txt')).toBeAttached();
 		await whenStill(files);
-		expect((await files.boundingBox())!.height).toBe(height);
+		expect((await files.boundingBox())!.height).toBeCloseTo(height, 0);
 		expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 		await expect(fileRow(page, 'uzun-39.txt')).not.toBeInViewport();
 		if (testInfo.project.name === 'desktop') {

@@ -578,7 +578,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 				await page.getByTestId('job-row').nth(i).click();
 				await expect(page.getByTestId('job-row').nth(i)).toHaveAttribute('aria-current', 'true');
 				await expect(detail.getByTestId('log-row').first()).toBeVisible();
-				expect((await pane.boundingBox())!.y).toBe(top);
+				expect((await pane.boundingBox())!.y).toBeCloseTo(top, 0);
 			}
 			const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
 			expect(seen.length).toBeGreaterThan(0);
