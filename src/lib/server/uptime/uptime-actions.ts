@@ -67,8 +67,13 @@ export function uptimeViews(): UptimeView[] {
 
 /** What a new check can watch: the sites and the apps of this server. */
 export function uptimeTargets(): UptimeTargets {
+	const sites = listSites();
+	const watched = new Set(
+		listChecks().flatMap((c) => (c.targetKind === 'site' ? [c.targetId] : []))
+	);
 	return {
-		sites: listSites().map((s) => ({ id: s.id, name: s.name, url: siteUrl(s) })),
+		unwatched: sites.filter((s) => s.enabled && !watched.has(s.id)).map((s) => s.name),
+		sites: sites.map((s) => ({ id: s.id, name: s.name, url: siteUrl(s) })),
 		apps: listApps().map((a) => ({ id: a.id, name: a.name, url: appUrl(a) }))
 	};
 }

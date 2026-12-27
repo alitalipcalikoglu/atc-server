@@ -57,6 +57,19 @@ it('moves what pm2 started since, and leaves pm2 where it is', async () => {
 	]);
 });
 
+// regression: "infinity" of the unit reads as the most the kernel allows, a number
+it.each([
+	['unlimited', 1],
+	['64279', 1],
+	['2048', 0]
+])('pm2 with a limit of %s is given ours: %i', async (limits, times) => {
+	process(10, 0, limits);
+	writeFileSync(join(group, 'cgroup.procs'), '10\n');
+	const limited = new Set<string>();
+	await placeApps({ group, proc, limit: (pid) => Promise.resolve(limited.add(pid)) });
+	expect(limited.size).toBe(times);
+});
+
 it('limits each group, also one made before it could be', async () => {
 	process(10, 0);
 	process(20, 490, '100');

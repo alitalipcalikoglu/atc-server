@@ -115,7 +115,9 @@
 								title={c.title?.(item)}
 							>
 								{#if c.main}
-									<div class="flex min-w-0 flex-col gap-1.5">{@render content(c, item)}</div>
+									<div class="flex min-w-0 flex-col gap-1.5 whitespace-normal">
+										{@render content(c, item)}
+									</div>
 								{:else}
 									{@render content(c, item)}
 								{/if}

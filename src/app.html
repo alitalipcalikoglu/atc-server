@@ -5,6 +5,9 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="text-scale" content="scale" />
+		<!-- nothing is drawn before the whole page is there: a table drawn with its first rows only
+		     widened its columns as the others came, and moved them (+layout.svelte ends with the mark) -->
+		<link rel="expect" href="#page-end" blocking="render" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

@@ -163,6 +163,27 @@ ownTest(
 	}
 );
 
+// regression: the size switch of the window had the focus, three stops before the first field
+ownTest('a new site starts in its name and can be watched from the start', async ({ own }, t) => {
+	const { page } = own;
+	await page.goto('/uptime');
+	const dialog = await openCreate(page);
+	await expect(dialog.getByLabel('Ad', { exact: true })).toBeFocused();
+	const name = `Followed ${project(t)}`;
+	await page.keyboard.type(name);
+	await dialog.getByLabel('Alan adları', { exact: true }).fill(domain('followed', t));
+	await dialog.getByRole('switch', { name: 'Erişilebilirliğini izle' }).click();
+	await dialog.getByRole('button', { name: 'Siteyi oluştur' }).click();
+	await expect(dialog).toBeHidden();
+	await createStatic(page, `Unwatched ${project(t)}`, domain('unwatched', t));
+	await page.goto('/uptime');
+	await expect(page.getByTestId('uptime-row').filter({ hasText: name })).toContainText(
+		domain('followed', t)
+	);
+	await expect(page.getByTestId('uptime-unwatched')).not.toContainText(name);
+	await expect(page.getByTestId('uptime-unwatched')).toContainText('İzlenmeyen siteler');
+});
+
 ownTest('a domain can belong to one site only', async ({ own }, t) => {
 	const { page } = own;
 	await createStatic(page, `First ${project(t)}`, domain('dup', t));

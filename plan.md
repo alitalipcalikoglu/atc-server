@@ -484,3 +484,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 140 | Güvenlik: derleme hesabı, arşivin yerine konması, hesap bildirimleri, oturum sınırı, yedek imza anahtarı | Güncellemede root olarak paket kodu çalışmaz; yeni adresten giriş bildirilir; yedek anahtar GitHub'da değildir. |
 | 141 | Uygulama başına süreç sınırı ve işlemci payı | Durmadan süreç açan bir uygulama sürerken öbür uygulama ve ajan cevap verir (gerçek sistemde denenir). |
 | 142 | Kurulum öncesi denetim, lisans bildirimi, `SECURITY.md` ve sorun formları | Dolu 80/443 ve kurulu Caddy hiçbir şey değişmeden önce söylenir; lisans listesi yayın paketindedir. |
+| 143 | Arayüz: ekleme düğmeleri, alan kenarları, pencerede ilk alan, izlenmeyen siteler, tablonun kayması | Yavaş yüklenen sayfa kaymaz; her kuralın tarayıcı testi vardır. |

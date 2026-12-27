@@ -1,6 +1,6 @@
 # Uygulamalar
 
-**Uygulamalar** sayfası kendi kodunuzu çalıştırır: Node ile yazılmış uygulamalar, kendi komutuyla başlayan programlar ve derlenen siteler. Hazır uygulamalar için [Uygulama mağazası](magaza.md), kapsayıcılar için [Docker](docker.md) sayfasına bakın.
+**Uygulamalar** sayfası kendi kodunuzu çalıştırır: Node ile yazılmış uygulamalar, kendi komutuyla başlayan programlar ve derlenen siteler. WordPress ya da n8n gibi hazır uygulamalar için [Uygulama mağazası](magaza.md), kapsayıcılar için [Docker](docker.md) sayfasına bakın.
 
 ## Uygulamalar
 

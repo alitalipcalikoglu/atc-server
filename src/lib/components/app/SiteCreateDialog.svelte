@@ -30,6 +30,7 @@
 		dnsReady?: boolean;
 	} = $props();
 	let dns = $state(true);
+	let watch = $state(false);
 
 	let values = $state<SiteValues>(emptySiteValues());
 
@@ -40,6 +41,7 @@
 			const t = containerOnly ? targets[0] : undefined;
 			values = emptySiteValues();
 			dns = true;
+			watch = false;
 			if (!t) return;
 			values.kind = 'container';
 			values.container = t.ref;
@@ -71,5 +73,13 @@
 				bind:checked={dns}
 			/>
 		{/if}
+		<SwitchField
+			id="sites-create-watch"
+			name="watch"
+			values={['1', '0']}
+			label={m.sites_field_watch()}
+			help={m.sites_field_watch_help()}
+			bind:checked={watch}
+		/>
 	{/snippet}
 </FormDialog>

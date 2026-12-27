@@ -2,6 +2,26 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.73.0] - 2026-12-27
+
+### Eklenenler
+
+- **Yeni site izlemesiyle birlikte eklenir.** Site ekleme penceresindeki **Erişilebilirliğini izle** anahtarını açarsanız site yanıt vermediğinde haber veren izleme de eklenir. İzleme sayfası, izlenmeyen siteleri adlarıyla söyler.
+- Uygulamalar sayfası, hazır uygulamalar için mağazaya bağlantı verir.
+
+### Değişenler
+
+- Ekleme düğmeleri bilgisayar ekranında yalnız artı işareti değil, ne eklediğini de gösterir. Telefonda işaret olarak kalır.
+- Form alanlarının ve kapalı anahtarların kenarı iki temada da daha belirgindir.
+- Bir pencere açılınca imleç kapatma düğmesine değil, ilk alana gelir.
+- Tarayıcı sekmesindeki başlık aynı adı iki kez yazmaz.
+
+### Düzeltilenler
+
+- Yavaş bağlantıda sayfa, tablosunun yarısı gelmişken çiziliyor ve sonra kayıyordu.
+- Uzun imaj ve kayıt adları listelerde kesilmeden alt satıra geçer.
+- Uygulama başına süreç sınırı, pm2 arka plan sürecinin kendi sınırı daha yüksek bir sayı olduğunda da uygulanır.
+
 ## [1.72.0] - 2026-12-27
 
 ### Güvenlik

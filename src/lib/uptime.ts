@@ -73,4 +73,9 @@ export const uptimeTone = (v: Pick<UptimeView, 'enabled' | 'targetOn' | 'state'>
 
 type Target = { id: string; name: string; url: string };
 /** What a new check can watch, with each one's own address. */
-export type UptimeTargets = { sites: Target[]; apps: Target[] };
+export type UptimeTargets = {
+	sites: Target[];
+	apps: Target[];
+	/** The names of the published sites nothing watches. */
+	unwatched: string[];
+};

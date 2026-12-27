@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Dialog as DialogPrimitive } from "bits-ui";
 	import { outsideDoubleClick } from '#lib/dialog-dismiss.js';
+	import { focusFirstField } from '#lib/dialog-focus.js';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from "#lib/components/ui/button/index.js";
 	import { cn, type WithoutChildrenOrChild } from "#lib/utils.js";
@@ -48,6 +49,7 @@
 		data-slot="dialog-content"
 		data-size={size}
 		{onInteractOutside}
+		onOpenAutoFocus={(e) => focusFirstField(e, ref)}
 		class={cn(
 			// the frame: centred between the phone's bars (--dialog-mid/--dialog-max, layout.css); it
 			// does not scroll itself, the body below does (iOS does not scroll a moving, transformed box)

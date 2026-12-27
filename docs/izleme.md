@@ -18,6 +18,8 @@ Bildirimin nereye gideceği **Bildirimler** sayfasındaki kanallarla ve kurallar
 | Uygulama | Uygulamanın kendi portu denenir; port değişince izleme de onu izler. | `http://127.0.0.1` ve uygulamanın portuyla başlamalıdır; yol eklenebilir. |
 | Adres | Boş bırakılamaz. | Herkese açık bir `http` ya da `https` adresi. Yerel ağdaki adresler ve sunucunun kendi adresleri denenmez. |
 
+Bir siteyi eklerken penceredeki **Erişilebilirliğini izle** anahtarını açarsanız izlemesi de eklenir: site 5 dakikada bir istenir. İzlenmeyen siteleriniz varsa sayfa adlarını listenin altında yazar.
+
 ## Geçmiş
 
 İzlemenin menüsündeki **Geçmişi göster…** seçilen aralıkta ne kadar erişilebilir olduğunu, yanıt süresini ve kesintileri gösterir. Geçmişin ne kadar saklandığı **Ayarlar › Bakım** sekmesindedir; 30 günden uzun saklanıyorsa 90 gün ve 1 yıl da seçilebilir.

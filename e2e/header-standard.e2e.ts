@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 // The page standard: the page header carries the title and its badges only; every list or
-// overview card puts its actions at the end of its title row as icon buttons in one order
+// overview card puts its actions at the end of its title row as buttons of one height in one order
 // (search, refresh, add, then the record's verbs). Refresh fetches the page data only.
 
 const PAGES = [
@@ -36,11 +36,26 @@ for (const { url, add } of PAGES) {
 		expect(addAt, `add present in ${order.join(' | ')}`).toBeGreaterThan(refreshAt);
 		const searchAt = order.findIndex((o) => o.startsWith('Ara'));
 		if (searchAt >= 0) expect(searchAt).toBeLessThan(refreshAt);
-		// every header control is an icon button of one size
-		const sizes = await page
-			.locator('[data-slot=card-action] button, [data-slot=card-action] a')
-			.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
-		expect(new Set(sizes).size).toBe(1);
+		// every header control is an icon button of one size; the one that adds also says what
+		const [first = []] = await page.locator('[data-slot=card-action]').evaluateAll((cards) =>
+			cards.map((card) =>
+				[...card.querySelectorAll('button, a')].map((el) => {
+					const { width, height } = el.getBoundingClientRect();
+					return {
+						label: el.getAttribute('aria-label'),
+						text: (el as HTMLElement).innerText.trim(),
+						width: Math.round(width),
+						height: Math.round(height)
+					};
+				})
+			)
+		);
+		expect(new Set(first.map((b) => b.height)).size).toBe(1);
+		// (by width too on a phone, where its text has no room)
+		expect(new Set(first.filter((b) => b.label !== add).map((b) => b.width)).size).toBe(1);
+		expect(first.find((b) => b.label === add)?.text).toBe(
+			page.viewportSize()!.width < 768 ? '' : add
+		);
 	});
 }
 
@@ -134,3 +149,63 @@ test('the link opens the document at the tab that is open', async ({ page }) => 
 	await page.goto('/settings?tab=audit');
 	await expect(link).toHaveAttribute('href', /\/docs\/ayarlar\.md#denetim-günlüğü$/);
 });
+
+// regression: "Siteler · Siteler", a tab with the name of its page
+test('the title of a page says each name once', async ({ page }) => {
+	for (const url of ['/sites', '/apps', '/sites?tab=certificates']) {
+		await page.goto(url);
+		const parts = (await page.title()).split(' · ');
+		expect(new Set(parts).size, parts.join(' · ')).toBe(parts.length);
+	}
+});
+
+// regression: the edge of a field was as faint as the line of a card (1.2:1)
+test('a field can be told from what is around it in both themes', async ({ page, baseURL }) => {
+	for (const theme of ['dark', 'light']) {
+		await page.context().addCookies([{ name: 'theme', value: theme, url: baseURL! }]);
+		await page.goto('/settings');
+		for (const field of ['input[data-slot=input]', '[role=combobox]']) {
+			const ratio = await page
+				.locator(`[data-slot=card] ${field}`)
+				.first()
+				.evaluate((input) => {
+					const canvas = document.createElement('canvas').getContext('2d', {
+						willReadFrequently: true
+					})!;
+					const luminance = (color: string): number => {
+						canvas.fillStyle = color;
+						canvas.fillRect(0, 0, 1, 1);
+						const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => {
+							const c = v / 255;
+							return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+						}) as [number, number, number];
+						return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+					};
+					const card = input.closest('[data-slot=card]')!;
+					const [low, high] = [
+						luminance(getComputedStyle(card).backgroundColor),
+						luminance(getComputedStyle(input).borderTopColor)
+					].sort((a, b) => a - b) as [number, number];
+					return (high + 0.05) / (low + 0.05);
+				});
+			expect(ratio, `${theme} ${field}`).toBeGreaterThanOrEqual(3);
+		}
+	}
+});
+
+// regression: an image named by its digest ran under the button at the end of the row
+test(
+	'the name of an image wraps before the menu of its row',
+	{ tag: '@phone' },
+	async ({ page }) => {
+		await page.goto('/docker');
+		const cell = page.getByTestId('container-row').first().locator('td').first();
+		await cell
+			.locator('div.break-all')
+			.first()
+			.evaluate(
+				(el) => (el.textContent = `registry.example.com/web/nginx@sha256:${'25a0ee'.repeat(11)}`)
+			);
+		expect(await cell.evaluate((td) => td.scrollWidth - td.clientWidth)).toBeLessThanOrEqual(0);
+	}
+);

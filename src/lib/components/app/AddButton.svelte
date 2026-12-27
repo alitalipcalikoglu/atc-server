@@ -1,8 +1,9 @@
 <script lang="ts">
-	// "Ekle" of a record list: the plus icon at the end of the list header, after search and refresh.
+	// "Ekle" of a record list: at the end of the list header, after search and refresh. It says what it
+	// adds: a plus alone was looked for by those who came the first time. On a phone the icon stays.
 	// It opens a dialog or leads to a form, so its label ends with "…".
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
+	import LoadingButton from '#lib/components/app/LoadingButton.svelte';
 
 	let {
 		label,
@@ -19,4 +20,17 @@
 	} = $props();
 </script>
 
-<HeaderIconButton {label} icon={PlusIcon} {href} {onclick} {disabled} {testid} />
+<LoadingButton
+	variant="secondary"
+	class="tap max-md:size-9 max-md:px-0"
+	{href}
+	{onclick}
+	{disabled}
+	type="button"
+	aria-label={label}
+	title={label}
+	data-testid={testid}
+>
+	<PlusIcon />
+	<span class="max-md:hidden">{label}</span>
+</LoadingButton>

@@ -52,6 +52,8 @@
 		keepDays: number;
 	} = $props();
 
+	/** So many of the sites nothing watches are named. */
+	const NAMED = 5;
 	let query = $state(addressQuery());
 	let editing = $state<UptimeView | null>(null);
 	let adding = $state(false);
@@ -197,6 +199,16 @@
 			</RowMenu>
 		{/snippet}
 	</RecordTable>
+	{#if targets.unwatched.length}
+		<Muted data-testid="uptime-unwatched">
+			{targets.unwatched.length > NAMED
+				? m.uptime_unwatched_more({
+						names: targets.unwatched.slice(0, NAMED).join(', '),
+						count: targets.unwatched.length - NAMED
+					})
+				: m.uptime_unwatched({ names: targets.unwatched.join(', ') })}
+		</Muted>
+	{/if}
 </SectionCard>
 
 <FormDialog

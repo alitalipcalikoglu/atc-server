@@ -29,6 +29,12 @@ const uidOf = async (pid: string, proc: string): Promise<number | null> => {
 	return uid === undefined ? null : Number(uid);
 };
 
+/** Whether either of the two limits (soft, hard) is above ours: "infinity" reads as a number too. */
+const tooMany = (limits: string): boolean =>
+	(/^Max processes\s+(\S+)\s+(\S+)/m.exec(limits) ?? [])
+		.slice(1)
+		.some((v) => v === 'unlimited' || Number(v) > APP_PROCESSES);
+
 /** For pm2 itself, so for all it starts from then on; root is not held to it. */
 const limitProcesses = (pid: string): Promise<unknown> =>
 	exec('prlimit', ['--pid', pid, `--nproc=${APP_PROCESSES}:${APP_PROCESSES}`], {
@@ -60,7 +66,7 @@ export async function placeApps({
 			const uid = await uidOf(pid, proc);
 			if (uid === null || (uid === 0 && !loose.includes(pid))) continue;
 			const name = uid === 0 ? DAEMON : `app-${uid}`;
-			if (uid === 0 && /^Max processes.*unlimited/m.test(await text(`${proc}/${pid}/limits`)))
+			if (uid === 0 && tooMany(await text(`${proc}/${pid}/limits`)))
 				await limit(pid).catch((err: unknown) =>
 					log.warn(
 						{ err, pid },

@@ -5,6 +5,7 @@
 	import PageHeader from '#lib/components/app/PageHeader.svelte';
 	import PageTitle from '#lib/components/app/PageTitle.svelte';
 	import type { ActiveApp } from '#lib/apps.js';
+	import { href } from '#lib/href.js';
 	import * as m from '#lib/paraglide/messages.js';
 	import AccountDialog from './AccountDialog.svelte';
 	import AccountsTab from './AccountsTab.svelte';
@@ -29,7 +30,10 @@
 <PageTitle section={`${tabLabels[data.tab]()} · ${m.nav_apps()}`} />
 
 <PageHeader title={m.nav_apps()}>
-	{#snippet meta()}{m.apps_desc()}{/snippet}
+	{#snippet meta()}
+		{m.apps_desc()}
+		<a href={href('/store')} class="underline underline-offset-4">{m.apps_store_link()}</a>
+	{/snippet}
 	{#snippet actions()}<DocsLink doc="apps" tab={data.tab} />{/snippet}
 </PageHeader>
 

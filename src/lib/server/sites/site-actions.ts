@@ -55,6 +55,7 @@ import {
 	probeSite,
 	resolveContainerSites
 } from '#lib/server/sites/container-sites.js';
+import { watchSite } from '#lib/server/uptime/checks.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export type SiteOutcome = Outcome;
@@ -71,7 +72,8 @@ const FIELDS = new Set([
 	'tls',
 	'spa',
 	'upstreamVerify',
-	'dns'
+	'dns',
+	'watch'
 ]);
 
 const fieldMessage: Record<string, () => string> = {
@@ -106,7 +108,7 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 	const raw = parsed.data;
 	if (Object.keys(raw).some((k) => !FIELDS.has(k)))
 		return { ok: false as const, outcome: invalid(kind) };
-	const { id, dns, ...rest } = raw;
+	const { id, dns, watch, ...rest } = raw;
 	const { upstreamVerify, ...fields } = rest;
 	const result = siteInput.safeParse({
 		...fields,
@@ -124,7 +126,7 @@ async function readSiteForm(event: RequestEvent, kind: string) {
 		}
 		return { ok: false as const, outcome: invalid(kind, fieldErrors) };
 	}
-	return { ok: true as const, id, input: result.data, dns: dns === '1' };
+	return { ok: true as const, id, input: result.data, dns: dns === '1', watch: watch === '1' };
 }
 
 /** What the visitor would meet on a site just bound to a container; null when all is well. */
@@ -185,6 +187,7 @@ export async function createSiteAction(event: RequestEvent): Promise<SiteOutcome
 		// asked for in the dialog: each domain is pointed here; one that cannot be is reported, the
 		// site stays
 		const dns = read.dns ? await pointDomains(parseDomains(getSite(id)!)) : null;
+		if (read.watch) watchSite(id);
 		return { id, warning: await containerWarning(id), dns };
 	});
 }

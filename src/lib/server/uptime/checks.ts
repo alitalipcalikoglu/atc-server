@@ -226,6 +226,23 @@ export function createCheck(input: NewCheckInput, db: Db = getDb(), now = new Da
 	return id;
 }
 
+/** Watches a site the usual way: its own address every five minutes, down after two in a row. */
+export const watchSite = (site: string, db: Db = getDb()): string =>
+	createCheck(
+		newCheckInput.parse({
+			kind: 'site',
+			target: site,
+			name: '',
+			url: '',
+			interval: 5,
+			downAfter: 2,
+			timeout: 10,
+			expectStatus: '',
+			keyword: ''
+		}),
+		db
+	);
+
 export const hostOf = (url: string): string => {
 	try {
 		return new URL(url).host;

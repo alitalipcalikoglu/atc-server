@@ -23,7 +23,8 @@
 	--destructive: oklch(0.48 0.22 27.325); /* readable on its 15 % tint (error badges) */
 	--border: oklch(0.922 0 0);
 	--input: oklch(0.922 0 0);
-	--ring: oklch(0.708 0 0);
+	--field-edge: oklch(0.66 0 0); /* 3:1 on the card: where a field begins (WCAG 1.4.11) */
+	--ring: oklch(0.62 0 0);
 	--chart-1: oklch(0.55 0.19 255);
 	--chart-2: oklch(0.6 0.15 155);
 	--chart-3: oklch(0.68 0.15 75);
@@ -58,6 +59,7 @@
 	--destructive: oklch(0.704 0.191 22.216);
 	--border: oklch(1 0 0 / 10%);
 	--input: oklch(1 0 0 / 15%);
+	--field-edge: oklch(0.51 0 0);
 	--ring: oklch(0.556 0 0);
 	--chart-1: oklch(0.72 0.15 255);
 	--chart-2: oklch(0.77 0.16 155);
@@ -114,6 +116,18 @@
 	--radius-2xl: calc(var(--radius) * 1.8);
 	--radius-3xl: calc(var(--radius) * 2.2);
 	--radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* The edge of a field and the track of a switch that is off can be told from what is around them;
+   `--input` alone is as faint as the line of a card. Focus and error colours come after. */
+@layer utilities {
+	.border-input,
+	button[role='combobox'][aria-expanded] {
+		border-color: var(--field-edge);
+	}
+	[data-slot='switch'][data-state='unchecked'] {
+		background-color: var(--field-edge);
+	}
 }
 
 @layer base {

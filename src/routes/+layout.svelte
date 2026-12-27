@@ -67,3 +67,5 @@
 {@render children()}
 <!-- here and not in the signed-in layout: signing in and the first setup report with toasts too -->
 <Toaster theme={data.theme} />
+<!-- the first drawing waits for this (app.html) -->
+<span id="page-end" hidden></span>
