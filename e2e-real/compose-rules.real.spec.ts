@@ -5,6 +5,7 @@
 // be told from one that does. Everything made here carries the `atc-real-test-` prefix and is
 // removed at the end, also on failure.
 import {
+	lstatSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -196,27 +197,43 @@ describe('a stack on the real Docker Compose', () => {
 			// was not there
 			'parts/.env': 'LATE=evil\n'
 		};
+		const names = [...new Set([...Object.keys(good), ...Object.keys(evil)])].filter(
+			(name) => name !== 'data/here'
+		);
+		/** Whether the agent holds its copy of every file by now (one that is not there included). */
+		const allHeld = () =>
+			readdirSync(tmpdir())
+				.filter((f) => f.startsWith('atc-compose-'))
+				.some((f) =>
+					names.every((name) =>
+						lstatSync(join(tmpdir(), f, 'layer', name), { throwIfNoEntry: false })
+					)
+				);
 		let swapped = 0;
 		for (let turn = 0; turn < 4; turn++) {
 			const dir = project(good);
-			const later = setTimeout(
-				() => {
-					swapped++;
-					for (const [name, text] of Object.entries(evil)) {
-						rmSync(join(dir, name), { force: true });
-						writeFileSync(join(dir, name), text);
-					}
-				},
-				30 + turn * 60
-			);
+			// Half of the turns swap while the files are still read: what is started was judged then,
+			// whichever of the two it is. The others swap once all of them are held.
+			const early = turn % 2 === 0;
+			const from = Date.now() + 30 + turn * 60;
+			const later = setInterval(() => {
+				if (Date.now() < from || (!early && !allHeld())) return;
+				clearInterval(later);
+				swapped++;
+				for (const [name, text] of Object.entries(evil)) {
+					rmSync(join(dir, name), { force: true });
+					writeFileSync(join(dir, name), text);
+				}
+			}, 5);
 			const said = await compose(dir, 'up').then(
 				() => 'started',
 				(e: unknown) => (e as Error).message
 			);
-			clearTimeout(later);
+			clearInterval(later);
 			if (said !== 'started') {
 				// read after the swap: refused, never started
 				expect(said).toMatch(/privileged|changed while it was read/);
+				expect(early).toBe(true);
 				continue;
 			}
 			const of = (service: string, format: string) =>
@@ -224,11 +241,13 @@ describe('a stack on the real Docker Compose', () => {
 			for (const service of ['web', 'extra'])
 				expect(of(service, '{{.HostConfig.Privileged}}')).toBe('false');
 			const env = of('web', '{{json .Config.Env}}') + of('extra', '{{json .Config.Env}}');
-			for (const v of ['APP=good', 'BASE=good', 'DOT=good', 'LATE=none']) expect(env).toContain(v);
+			if (!early)
+				for (const v of ['APP=good', 'BASE=good', 'DOT=good', 'LATE=none'])
+					expect(env).toContain(v);
 			expect(docker('exec', `${PROJECT}-web-1`, 'cat', '/data/here')).toBe('yes');
 			await compose(dir, 'down');
 		}
-		expect(swapped).toBeGreaterThan(0);
+		expect(swapped).toBeGreaterThan(1);
 		expect(readdirSync(tmpdir()).filter((f) => f.startsWith('atc-compose-'))).toEqual([]);
 	});
 
