@@ -152,7 +152,8 @@ describe.skipIf(!ready)('replacing containers on the real engine', () => {
 		const spec = {
 			name: WEB,
 			image: IMAGE,
-			cmd: ['sleep', '600'],
+			// ends when told to: `sleep` alone is waited for until it is killed
+			cmd: ['sh', '-c', 'trap "exit 0" TERM; sleep 600 & wait'],
 			env: {},
 			ports: [],
 			volumes: [],

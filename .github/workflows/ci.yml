@@ -72,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: ['1 2', '3 4', '5 6', '7 8']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -81,15 +81,16 @@ jobs:
           cache: npm
       - run: npm ci
       # a download that stands still is broken off and tried again: one held a run for 25 minutes
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       - run: for try in 1 2 3; do timeout -k 10 240 npx playwright install --with-deps chromium && exit 0; done; exit 1
-      # the files are dealt by the time they take, not by their number (scripts/lib/e2e-shards.mjs)
-      - run: npx playwright test --reporter=line
-        env:
-          E2E_SHARD: ${{ matrix.shard }}/5
+      # the files are dealt by the time they take, not by their number (scripts/lib/e2e-shards.mjs);
+      # two parts on a machine, each with a server of its own
+      - run: node scripts/e2e-side-by-side.mjs 8 "${{ matrix.shard }}" --reporter=line
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-results-${{ matrix.shard }}
+          name: e2e-results-${{ strategy.job-index }}
           path: test-results/
           retention-days: 7
 
@@ -106,6 +107,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       # a signed release goes through the download path (checksum and signature checked) with its own
       # install.sh, as an administrator had it: this commit's may no longer list the key it was signed
       # with after a rotation. One from before signing (1.29.0 and older) is installed from its source
@@ -181,6 +184,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       - name: Install a release from before the rotations
         env:
           GH_TOKEN: ${{ github.token }}
@@ -226,7 +231,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cases: ['1 2 5', '3 4']
+        cases: ['1 2', '3 5', '4']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -234,6 +239,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       - name: Install this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
@@ -262,6 +269,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       - name: Install this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
@@ -288,7 +297,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -296,6 +305,8 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       - name: Install this commit
         run: sudo ./install.sh --from "$GITHUB_WORKSPACE" --yes
       - name: Health
@@ -313,7 +324,7 @@ jobs:
       - name: Real backup and restore of files, volumes and databases
         run: |
           npx @inlang/paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide
-          set -- $(node scripts/real-parts.mjs "${{ matrix.part }}/5")
+          set -- $(node scripts/real-parts.mjs "${{ matrix.part }}/6")
           [ $# -gt 0 ]
           # disk limits need the kernel's quota module, which a cloud image keeps in a package apart
           if grep -q quota "$@"; then

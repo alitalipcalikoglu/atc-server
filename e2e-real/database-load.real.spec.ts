@@ -142,6 +142,24 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			expect(kept(row)).toBe(0);
 		});
 
+		// regression: psql stopped without a word after the last rows, and nothing was loaded
+		it('loads a dump that ends with the rows of a table without a key', async () => {
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const [before] = listDumps(row.id, 1, db);
+			sql(
+				row,
+				`drop schema shop cascade; drop table users; select lo_unlink(4711);
+				drop extension pgcrypto; create table plain (n int); insert into plain values (1), (2)`
+			);
+			await follow(dumpDatabase(row, { db, agent }), say);
+			const last = listDumps(row.id, 5, db).find((d) => d.id !== before.id)!;
+			sql(row, 'insert into plain values (3)');
+			await follow(restoreDatabase(row, last, { db, agent }), say);
+			expect(sql(row, 'select count(*) from plain')).toBe('2');
+			await follow(restoreDatabase(row, before, { db, agent }), say);
+			expect(state()).toBe(WHOLE);
+		});
+
 		it.each(['', '--clean', '--clean --if-exists'])(
 			'takes a plain dump of another server (pg_dump %s)',
 			async (flags) => {

@@ -5,10 +5,10 @@ import { PROJECTS, shardOf } from './scripts/lib/e2e-shards.mjs';
 
 /** What the phone project runs: the layout suites by file name, the rest by the `@phone` tag. */
 const PHONE_TESTS =
-	/layout\.e2e|sweep\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
+	/layout\.e2e|sweep(-\w+)?\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
 /** The same, and the installable app, in WebKit. */
 const WEBKIT_TESTS =
-	/layout\.e2e|sweep\.e2e|pwa\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
+	/layout\.e2e|sweep(-\w+)?\.e2e|pwa\.e2e|header-standard\.e2e|notifications\.e2e|vpn\.e2e|@phone/;
 
 const PORT = Number(process.env.PW_PORT ?? 4173);
 const dataDir = resolve('test-results/e2e-data');
@@ -17,7 +17,7 @@ const dataDir = resolve('test-results/e2e-data');
 // (real macOS Safari/Chrome). The web server then binds all interfaces and PW_HOST is this VM's address.
 const remoteWs = process.env.PW_WS;
 const webkit = !!process.env.PW_WEBKIT && !remoteWs;
-// E2E_SHARD=2/5 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
+// E2E_SHARD=2/8 (CI): one part of the files, dealt by the time they take (scripts/lib/e2e-shards.mjs)
 const shard = shardOf(
 	process.env.E2E_SHARD,
 	JSON.parse(
@@ -64,7 +64,8 @@ export default defineConfig({
 		trace: 'retain-on-failure'
 	},
 	webServer: {
-		command: 'npm run build && node server/index.mjs',
+		// PW_BUILT: built already, for two runs side by side (scripts/e2e-side-by-side.mjs)
+		command: `${process.env.PW_BUILT ? '' : 'npm run build && '}node server/index.mjs`,
 		url: `http://127.0.0.1:${PORT}/api/health`,
 		timeout: 180_000,
 		reuseExistingServer: false,

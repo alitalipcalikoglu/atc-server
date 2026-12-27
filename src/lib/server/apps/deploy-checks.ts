@@ -36,7 +36,8 @@ export async function healthCheck(
 		} catch {
 			status = null;
 		}
-		await sleep(1000);
+		// most apps answer within the first seconds: nobody waits a whole one for them
+		await sleep(Date.now() - started < 5000 ? 200 : 1000);
 	}
 	return { ok: false, status, ms: Date.now() - started };
 }

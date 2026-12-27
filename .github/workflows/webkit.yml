@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ['1 2', '3 4']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -30,16 +30,18 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      # the pages of every manual are indexed anew after each package: half a minute nobody reads
+      - run: sudo rm -f /var/lib/man-db/auto-update
       # the sign-in of the suite (global-setup) uses Chromium
       # a download that stands still is broken off and tried again: one held a run for 25 minutes
       - run: for try in 1 2 3; do timeout -k 10 240 npx playwright install --with-deps chromium webkit && exit 0; done; exit 1
-      - run: npx playwright test --project=phone --reporter=line
+      # two parts on a machine, each with a server of its own
+      - run: node scripts/e2e-side-by-side.mjs 4 "${{ matrix.shard }}" --project=phone --reporter=line
         env:
           PW_WEBKIT: '1'
-          E2E_SHARD: ${{ matrix.shard }}/3
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: webkit-results-${{ matrix.shard }}
+          name: webkit-results-${{ strategy.job-index }}
           path: test-results/
           retention-days: 7

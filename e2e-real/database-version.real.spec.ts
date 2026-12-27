@@ -273,6 +273,8 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 			'-d',
 			'--name',
 			`${row.containerName}-atc-upgrade-from`,
+			// ends at once when told to, as a database does: `sleep` alone is waited for a minute
+			'--init',
 			'--entrypoint',
 			'sleep',
 			row.image,
@@ -283,6 +285,8 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 			'-d',
 			'--name',
 			`${row.containerName}-atc-upgrade-to`,
+			// ends at once when told to, as a database does: `sleep` alone is waited for a minute
+			'--init',
 			'--entrypoint',
 			'sleep',
 			row.image,

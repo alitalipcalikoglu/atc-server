@@ -331,14 +331,14 @@ export function plan(base, only) {
 				.filter((f) => f.endsWith('.ts'))
 				.map((f) => [`e2e/${f}`, readFileSync(join('e2e', f), 'utf8')])
 		)
-	).filter((f) => f !== 'e2e/sweep.e2e.ts');
+	).filter((f) => !SWEEP.test(f));
 	const everyTest = usingHelper.length > specs.length / 2;
 	if (everyTest) for (const s of BOOT_SPECS) picked.add(`e2e/${s}.e2e.ts`);
 	else for (const f of usingHelper) picked.add(f);
 	const pageSections = [...sections].filter((s) => !s.startsWith('spec:'));
 	for (const spec of specs) {
 		const name = spec.replace(/\.e2e\.ts$/, '');
-		if (spec === 'sweep.e2e.ts') continue;
+		if (SWEEP.test(spec)) continue;
 		if (sections.has(`spec:${name}`)) picked.add(`e2e/${spec}`);
 		const opens = specSections(readFileSync(join('e2e', spec), 'utf8'));
 		// most tests start at '/'; the home page itself is the business of these
@@ -376,7 +376,7 @@ export function plan(base, only) {
 	for (const s of BUDGET_SPECS) if (picked.has(s)) local.add(s);
 	if (!everyTest) for (const f of usingHelper) local.add(f);
 	for (const spec of specs) {
-		if (spec === 'sweep.e2e.ts') continue;
+		if (SWEEP.test(spec)) continue;
 		const opens = specSections(readFileSync(join('e2e', spec), 'utf8'));
 		if ([...own].some((s) => opens.has(s))) local.add(`e2e/${spec}`);
 	}
@@ -400,6 +400,8 @@ export function plan(base, only) {
 }
 
 /** The routes of the sweep (e2e/pages.ts: `'/route': 'address'`). */
+/** The sweep of every page, in three files: its tests are picked by page, not by file. */
+const SWEEP = /(^|\/)sweep(-\w+)?\.e2e\.ts$/;
 function sweepPages() {
 	const text = readFileSync('e2e/pages.ts', 'utf8');
 	const out = {};
@@ -454,7 +456,7 @@ function main() {
 		if (e2e.length) ok = run('npx', ['playwright', 'test', ...e2e]) && ok;
 		if (sweep.length || sweepAll.length) {
 			const grep = sweepGrep(sweep, sweepAll);
-			ok = run('npx', ['playwright', 'test', 'e2e/sweep.e2e.ts', '--grep', grep]) && ok;
+			ok = run('npx', ['playwright', 'test', 'e2e/sweep', '--grep', grep]) && ok;
 		}
 		if (!e2e.length && !sweep.length && !sweepAll.length)
 			console.log('\nno browser test is affected');

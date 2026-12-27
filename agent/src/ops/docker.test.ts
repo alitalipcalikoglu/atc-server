@@ -154,6 +154,9 @@ describe('docker helpers', () => {
 		expect(body.HostConfig.Ulimits).toEqual([{ Name: 'nofile', Soft: 65536, Hard: 65536 }]);
 		expect(body.Labels).toEqual({ 'atc.db': 'pg', 'atc.managed': 'true' });
 		expect(body.Healthcheck.Test).toEqual(['CMD', 'pg_isready']);
+		// regression: the first look came after a whole interval, and a database that answered in the
+		// first second was waited for ten. Docker takes the one only with the other
+		expect(body.Healthcheck).toMatchObject({ StartPeriod: 60e9, StartInterval: 1e9 });
 	});
 
 	it('flags root-equivalent compose settings', () => {

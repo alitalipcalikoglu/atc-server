@@ -54,7 +54,9 @@ BEGIN {
 	if (own == "") print "BEGIN;"
 }
 # rows are left as they are
-copy { print; if ($0 == "\\.") copy = 0; next }
+copy { print; if ($0 == "\\.") { copy = 0; rows = 1 }; next }
+# nothing but space and comments since the last rows (see END)
+rows && !/^(--.*|\\(un)?restrict .*)?$/ { rows = 0 }
 /^COPY .* FROM stdin;/ { copy = 1; print; next }
 # the dump brings a lock of its own: one inside another is refused
 lock != "" && /^\\(un)?restrict [A-Za-z0-9]+$/ { next }
@@ -82,8 +84,10 @@ own != "" && /^(DROP|CREATE|ALTER) ROLE / { r = $3; if (r == "IF") r = $5; gsub(
 own != "" && /^DROP DATABASE .*;$/ { sub(/;$/, " WITH (FORCE);") }
 { print }
 END {
-	if (copy) print "\\."
-	print ";"
+	if (copy) { print "\\."; rows = 1 }
+	# ends a statement left open. Right after rows psql stops at an empty one, without a word and
+	# before the rest: a dump whose last table has no key was never loaded
+	if (!rows) print ";"
 	if (lock != "") print "\\unrestrict " lock
 	if ((dump || need != "") && !whole)
 		print "DO $cut$ BEGIN RAISE EXCEPTION $m$this dump is cut off: its closing line is missing$m$; END $cut$;"
@@ -115,7 +119,9 @@ export const PG_LOAD = [
 	// all or nothing: without one transaction a load that ends half way (the connection, the disk,
 	// the panel) leaves some tables dropped and some loaded
 	`sql() { awk -v lock="$lock" -v own="$1" -v need="$2" -v u="$u" '${PG_AWK}'; }`,
-	'load() { [ "$(psql -q -v ON_ERROR_STOP=1 -o /dev/null -U "$u" -d "$1")" = ' + LOADED + ' ]; }',
+	'load() { [ "$(psql -q -v ON_ERROR_STOP=1 -o /dev/null -U "$u" -d "$1")" = ' +
+		LOADED +
+		' ] || { echo "the load did not come to its end" >&2; return 1; }; }',
 	// gone after a dump of a whole server that ended half way: that one drops it first
 	'there() { [ -n "$(psql -U "$u" -d postgres -Atc "select 1 from pg_database where datname = \'$d\'" </dev/null)" ] || createdb -U "$u" "$d"; }',
 	'case "$(printf "$head" | tr -d "\\000")" in',

@@ -196,7 +196,12 @@ export function createBody(p: OpParams<'docker.container.create'>): Record<strin
 		body.Healthcheck = {
 			Test: ['CMD', ...p.healthcheck.test],
 			Interval: p.healthcheck.intervalSec * 1e9,
-			Retries: p.healthcheck.retries
+			Retries: p.healthcheck.retries,
+			// The first look came after a whole interval: whoever made or restarted a database waited ten
+			// seconds for one that answered in the first. Every second while it starts, and a slow start
+			// is no failure
+			StartPeriod: 60 * 1e9,
+			StartInterval: 1e9
 		};
 	return body;
 }

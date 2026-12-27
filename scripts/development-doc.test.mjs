@@ -10,7 +10,7 @@ const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const doc = read('docs/DEVELOPMENT.md');
 
 test('names as many parts of the browser tests as CI runs', () => {
-	const parts = /shard: \[([\d, ]+)\]/.exec(read('.github/workflows/ci.yml'))[1].split(',').length;
+	const parts = Number(/e2e-side-by-side\.mjs (\d+)/.exec(read('.github/workflows/ci.yml'))[1]);
 	assert.equal(Number(/tarayıcı testleri (\d+) parçada/.exec(doc)?.[1]), parts);
 });
 

@@ -169,6 +169,17 @@ describe('managed databases', () => {
 		const END = '-- PostgreSQL database dump complete\n';
 		const rows = 'COPY public.t (s) FROM stdin;\nALTER TABLE a OWNER TO b;\n100%\\n\n\\.\n';
 
+		// regression: psql stops without a word at an empty statement right after rows, so a dump
+		// whose last table has no key could not be loaded
+		it('puts no empty statement after the rows a dump ends with', () => {
+			for (const after of ['', `\n\n--\n${END}--\n\n`]) {
+				const { sql } = load(`${after ? HEAD : ''}${rows}${after}`);
+				expect(sql).not.toMatch(/^;$/m);
+				expect(sql).toMatch(/\nCOMMIT;\n\\echo atc-loaded\n$/);
+			}
+			expect(load(`${rows}select 1`).sql).toMatch(/\nselect 1\n;\n/);
+		});
+
 		it('is one transaction over an emptied database, without what the server does not know', () => {
 			const { ok, sql } = load(
 				`${HEAD}DROP TABLE public.t;\nCREATE SCHEMA public;\n${rows}ALTER TABLE public.t OWNER TO stranger;\nGRANT SELECT ON TABLE public.t TO stranger;\nGRANT SELECT ON TABLE public.t TO app;\n${END}`

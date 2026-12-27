@@ -249,6 +249,8 @@ describe('a deploy without a gap', () => {
 		/** Healthy beside the live one, dead on the port of the app; `own`: what is there now. */
 		const dead = async () => {
 			const s = setup();
+			// two waits for an app that never answers: the shortest a form takes is five seconds
+			s.db.update(app).set({ healthTimeoutMs: 200 }).run();
 			const port = getApp('shop', s.db)!.port;
 			const own = { fetch: downFetch };
 			const f = byPort({ 3999: okFetch, [port]: (...a) => own.fetch(...a) });

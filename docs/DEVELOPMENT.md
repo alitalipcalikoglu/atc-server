@@ -134,7 +134,7 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 4. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
 5. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
 6. Sayfanın yeri `src/routes/(app)/+layout.svelte` içindeki menüye, aranacağı sözcükler `src/lib/search-pages.ts` listesine, denetleneceği adres `e2e/pages.ts` listesine yazılır.
-7. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.e2e.ts` bunu bütün sayfalarda ölçer.
+7. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.ts` bunu bütün sayfalarda ölçer.
 8. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
 9. Yeni sayfa ya da pencere `scripts/screenshots/shots.mjs` içindeki `SHOTS` listesine satırını alır.
 
@@ -172,7 +172,7 @@ Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/reso
 
 `npm run test:affected`, değişen dosyalardan içe aktarma zinciri boyunca hangi sayfaların etkilendiğini bulur ve yalnızca o sayfaları açan uçtan uca testleri, taramayı da yalnızca o sayfalar için koşar; birim testlerinden de değişen dosyalara bağlı olanları. Bir sürümden bu yana olanlar için: `node scripts/affected-tests.mjs --base v1.34.0 --run`. Ortak parçalar (kök düzen, `hooks.server.ts`, test altyapısı, yapı ayarları, arayüz takımı) değişince bütün testler koşar.
 
-Her gönderimde GitHub Actions bütün testleri aynı anda çalışan işlere bölerek koşar: tarayıcı testleri 5 parçada, WebKit'teki telefon testleri 3 parçada, gerçek Docker ve yedek testleri 5 parçada; kurulum, güncelleme ve geri alma ayrı makinelerde. Dosyalar parçalara daha önce ölçülen sürelerine göre dağıtılır; ölçüleri `scripts/e2e-durations.mjs` ve `scripts/real-parts.mjs --measure` yeniler. Yaklaşık on dakika sürer ve yayın onları geçmeden çıkmaz. Yük denemesi, 1 GB bellek denemesi ve öbür dağıtımlar uzun sürer: `nightly.yml` ve `os-matrix.yml` içindedir, yayını bekletmez.
+Her gönderimde GitHub Actions bütün testleri aynı anda çalışan işlere bölerek koşar: tarayıcı testleri 8 parçada, WebKit'teki telefon testleri 4 parçada (her makinede iki parça, her birinin kendi sunucusu ve veritabanı var: `scripts/e2e-side-by-side.mjs`), gerçek Docker ve yedek testleri 6 parçada; kurulum, güncelleme ve geri alma ayrı makinelerde. Dosyalar parçalara daha önce ölçülen sürelerine göre dağıtılır; ölçüleri `scripts/e2e-durations.mjs` ve `scripts/real-parts.mjs --measure` yeniler. Yaklaşık yedi dakika sürer ve yayın onları geçmeden çıkmaz. Yük denemesi, 1 GB bellek denemesi ve öbür dağıtımlar uzun sürer: `nightly.yml` ve `os-matrix.yml` içindedir, yayını bekletmez.
 
 Telefon görünümünde yerleşim dosyaları, bildirimler ve VPN bütünüyle, öbür testlerden `@phone` etiketliler koşar.
 

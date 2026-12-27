@@ -11,6 +11,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const STAMP = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z) (.*)$/;
 const STARTED = /\[\d+\/\d+\] \[(desktop|phone)\] › (?:e2e\/)?([\w.-]+\.e2e\.ts)/;
+/** The name of the part before a line (scripts/e2e-side-by-side.mjs). */
+const PART = /^(?:part (\d+) \| )?(.*)$/;
 /** The colour codes of a terminal. */
 const COLOURS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
 const ENDED = /^\s+\d+ (passed|failed|flaky)\b/;
@@ -23,24 +25,26 @@ const ENDED = /^\s+\d+ (passed|failed|flaky)\b/;
 export function durationsOf(log) {
 	const out = {};
 	let at = null;
-	let current = null;
-	const close = (now) => {
-		if (current !== null) out[current.key] = (out[current.key] ?? 0) + (now - current.since) / 1000;
-		current = null;
+	/** The file at work, by the part that runs it: parts side by side write into one log. */
+	const running = new Map();
+	const close = (part, now) => {
+		const current = running.get(part);
+		if (current) out[current.key] = (out[current.key] ?? 0) + (now - current.since) / 1000;
+		running.delete(part);
 	};
 	// the line reporter rewrites one line: its updates come apart at carriage returns
 	for (const raw of log.replace(COLOURS, '').split(/[\r\n]+/)) {
 		const stamped = STAMP.exec(raw);
 		if (stamped) at = Date.parse(stamped[1]);
-		const line = stamped ? stamped[2] : raw;
+		const [, part = '', line] = PART.exec(stamped ? stamped[2] : raw);
 		if (at === null) continue;
 		const started = STARTED.exec(line);
 		if (started) {
 			const key = `${started[1]} ${started[2]}`;
-			if (current?.key === key) continue;
-			close(at);
-			current = { key, since: at };
-		} else if (ENDED.test(line)) close(at);
+			if (running.get(part)?.key === key) continue;
+			close(part, at);
+			running.set(part, { key, since: at });
+		} else if (ENDED.test(line)) close(part, at);
 	}
 	return out;
 }

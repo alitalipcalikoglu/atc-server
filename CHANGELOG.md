@@ -2,6 +2,18 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.68.21] - 2026-12-27
+
+### Değişenler
+
+- **Veritabanı işleri daha hızlı biter.** Oluşturma, yeniden başlatma, sürüm değiştirme ve kopyaya yükleme, veritabanı ilk saniyede yanıt verse bile 10 saniye bekliyordu; artık yanıt verir vermez sürer. Var olan bir veritabanı, kabı yeniden kurulduğunda (sürüm ya da bellek sınırı değişince) bu hıza geçer.
+- **Dağıtım**, uygulamanın açıldığını saniyede bir değil, ilk saniyelerde beşte bir saniyede bir denetler.
+- **Testler.** Tarayıcı testleri her makinede ikişer, kendi sunucularıyla yan yana koşar; boşa bekleyen testler ve kod denetimi hızlandı. Hiçbir test çıkarılmadı.
+
+### Düzeltilenler
+
+- **PostgreSQL yedeği geri yüklenemiyordu**, yedekteki son tablonun birincil anahtarı, dizini ya da benzeri bir eki yoksa: iş neden göstermeden "başarısız" bitiyor, veriler olduğu gibi kalıyordu. Artık yüklenir. Yükleme sonuna varmazsa nedeni günlükte yazar.
+
 ## [1.68.20] - 2026-12-27
 
 ### Eklenenler
