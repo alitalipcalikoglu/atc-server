@@ -65,8 +65,10 @@ export function panelEnvLines(
 		`APP_KEY=${appKey}`,
 		`BACKUP_CRON=${backupCron}`,
 		`LOG_LEVEL=${panel.LOG_LEVEL ?? 'info'}`,
-		'# the language of the installer and of the atc commands',
-		`ATC_LANG=${lang ?? panel.ATC_LANG ?? 'tr'}`,
+		// only when it is another one than the default: an update changes no line of the file
+		...((lang ?? panel.ATC_LANG) === 'en'
+			? ['# the language of the installer and of the atc commands', 'ATC_LANG=en']
+			: []),
 		"# the visitor's address, as Caddy passes it on (server/client-address.mjs)",
 		'ADDRESS_HEADER=x-forwarded-for',
 		'XFF_DEPTH=1'

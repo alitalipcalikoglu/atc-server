@@ -82,3 +82,25 @@ test('host names and the agent file', () => {
 		'LOG_LEVEL=debug'
 	]);
 });
+
+// regression: an update added a line for the language, though it promises to change none
+test('the language is written only when it is not Turkish, and is kept', () => {
+	const of = (lang, panel) =>
+		panelEnvLines(
+			{
+				port: 3900,
+				origin: '',
+				domain: '',
+				ssl: false,
+				appKey: 'k',
+				backupCron: '0 3 * * *',
+				dataDir: '/d',
+				lang
+			},
+			panel
+		).filter((l) => l.startsWith('ATC_LANG'));
+	assert.deepEqual(of(undefined, {}), []);
+	assert.deepEqual(of('tr', { ATC_LANG: 'en' }), []);
+	assert.deepEqual(of('en', {}), ['ATC_LANG=en']);
+	assert.deepEqual(of(undefined, { ATC_LANG: 'en' }), ['ATC_LANG=en']);
+});
