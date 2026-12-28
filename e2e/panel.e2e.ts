@@ -67,7 +67,7 @@ test('health endpoint reports ok', async ({ request }) => {
 });
 
 test(
-	'navigation: only Panel, Server, Servers, Sites, Uptime, Apps, Docker, App store, Databases, Mail, Security, Backups, Notifications and Settings are links, none is disabled',
+	'navigation: only Panel, Server, Sites, Uptime, Apps, Docker, App store, Databases, Mail, Security, Backups, Notifications and Settings are links, none is disabled',
 	{ tag: '@phone' },
 	async ({ page }) => {
 		await page.goto('/');
@@ -75,7 +75,6 @@ test(
 		await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
 			'Panel',
 			'Sunucu',
-			'Öteki sunucular',
 			'Siteler',
 			'İzleme',
 			'Uygulamalar',

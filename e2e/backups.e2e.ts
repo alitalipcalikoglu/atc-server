@@ -1036,7 +1036,9 @@ ownTest(
 );
 
 // regression: the tile said "with warnings" and nothing on the page said which
-ownTest('explains what the last backup warned about', { tag: '@phone' }, async ({ own }) => {
+ownTest('explains what the last backup warned about', async ({ own }, t) => {
+	// the page shows no backup until restic is there, which the desktop project installs
+	ownTest.skip(isPhone(t), 'shared fake host state');
 	const { page } = own;
 	const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
 	const add = (kind: string, status: string, log: string, parent: number | null, when: number) =>
@@ -1070,6 +1072,7 @@ ownTest('explains what the last backup warned about', { tag: '@phone' }, async (
 		await expect(problems).toContainText('Dosyalar: bazı dosyalar okunamadı');
 		await expect(problems).toContainText('/srv/a.sock');
 		await expect(problems).toContainText('wiki: veritabanı dosyaları çalışırken kopyalandı');
+		await page.setViewportSize({ width: 390, height: 844 });
 		await expectNoOverflow(page);
 	} finally {
 		withDb((db) =>
