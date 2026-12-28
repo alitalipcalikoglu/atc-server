@@ -79,6 +79,8 @@ type ProxyOpts = {
 	websocketFriendly?: boolean;
 	/** `https://` upstreams: the site's word on checking their certificate. */
 	verify?: boolean;
+	/** The header a PHP app knows Caddy by, with the visitor's address in it. */
+	front?: string;
 	proxyToken?: string | null;
 };
 
@@ -105,6 +107,7 @@ function proxyHandler(upstream: string, opts: ProxyOpts = {}): Route {
 					// connecting address otherwise; a sent header never counts. The scheme is left to
 					// Caddy: it keeps a trusted proxy's word and replaces any other
 					'X-Forwarded-For': ['{http.vars.client_ip}'],
+					...(opts.front ? { [opts.front]: ['{http.vars.client_ip}'] } : {}),
 					...(opts.proxyToken ? { [PROXY_HEADER]: [opts.proxyToken] } : {})
 				}
 			}
@@ -121,7 +124,7 @@ function pathRoutes(paths: NonNullable<Site['paths']>, opts: ProxyOpts): Route[]
 				? [
 						...(p.strip ? [{ handler: 'rewrite', strip_path_prefix: p.path }] : []),
 						ENCODE,
-						proxyHandler(p.upstream, opts)
+						proxyHandler(p.upstream, { ...opts, front: p.front })
 					]
 				: [UNAVAILABLE];
 			const guard = vpnRoutes(p.vpn);
@@ -462,7 +465,7 @@ function siteRoute(
 		site.kind === 'static'
 			? staticHandlers(site.root ?? '/', site.spa)
 			: site.upstream
-				? [ENCODE, proxyHandler(site.upstream, opts)]
+				? [ENCODE, proxyHandler(site.upstream, { ...opts, front: site.front })]
 				: [UNAVAILABLE];
 	const rules = [
 		...vpnRoutes(site.vpn),

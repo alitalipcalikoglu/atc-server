@@ -1,5 +1,6 @@
 // Runtime side of hosted apps: the pm2 process behind an app, its logs and the Node runtimes the
 // agent keeps under /opt/atc-server/runtimes.
+import type { PhpVersion } from '#lib/shared/php.js';
 import { appOfProcess, ownsProcess, pm2Name } from '#lib/server/apps/app-names.js';
 import { changeProcess, inAppTurn, PM2_OPS } from '#lib/server/apps/app-turn.js';
 import { stripVTControlCharacters } from 'node:util';
@@ -241,6 +242,13 @@ export async function runningOn(version: string): Promise<string[]> {
 		.map((p) => p.name)
 		.sort();
 }
+
+/** The same for a version of PHP. */
+export const runningOnPhp = async (version: PhpVersion): Promise<string[]> =>
+	(await allProcesses())
+		.filter((p) => p.php === version)
+		.map((p) => p.name)
+		.sort();
 
 /**
  * The newest release of the same major line for every installed version that has one, kept for the

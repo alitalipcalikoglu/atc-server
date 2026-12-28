@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { PHP_VERSION_IDS } from '../../../src/lib/shared/php.ts';
+import { uncoveredOrigins } from './unattended-upgrades.ts';
 import { DEBIAN_PACKAGE_NAMES } from './apt.ts';
-import { phpPackages, presentIn, SURY_PINS, surySources } from './sury.ts';
+import { phpPackages, presentIn, SURY_PATCHES, SURY_PINS, surySources } from './sury.ts';
 
 it('asks for the packages of this system and trusts one key for them', () => {
 	const text = surySources('noble', 'arm64');
@@ -30,4 +31,22 @@ it('takes a package dpkg has only heard of for absent', () => {
 		'php-common',
 		'php8.4-fpm'
 	]);
+});
+
+// regression: the daily patches took nothing but the distribution's own packages, so a security fix
+// of PHP waited until somebody pressed the button
+it('has the daily patches take PHP, and names the publishers they leave out', () => {
+	const policy = [
+		' 500 https://packages.sury.org/php noble/main arm64 Packages',
+		'     release o=deb.sury.org,a=noble,n=noble,c=main,b=arm64',
+		'     release v=24.04,o=Ubuntu,a=noble-security,n=noble,l=Ubuntu,c=main,b=arm64',
+		'     release o=Docker,a=noble,l=Docker CE,c=stable,b=arm64',
+		'     release a=now'
+	].join('\n');
+	const own = 'Unattended-Upgrade::Allowed-Origins:: "${distro_id}:${distro_codename}-security";\n';
+	expect(uncoveredOrigins(policy, own)).toEqual(['Docker', 'deb.sury.org']);
+	expect(uncoveredOrigins(policy, own + SURY_PATCHES)).toEqual(['Docker']);
+	expect(uncoveredOrigins(policy, 'Unattended-Upgrade::Origins-Pattern:: "origin=*";\n')).toEqual(
+		[]
+	);
 });

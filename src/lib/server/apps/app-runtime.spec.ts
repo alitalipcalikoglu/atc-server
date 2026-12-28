@@ -13,9 +13,11 @@ import {
 	installRuntime,
 	listRuntimes,
 	runningOn,
+	runningOnPhp,
 	usesRuntime,
 	type AppProcess
 } from './app-runtime.js';
+import { agent } from '#lib/server/agent/client.js';
 import { startFakeApp } from '#lib/server/agent/stand-ins-testing.js';
 import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
 import { parseLsRemote } from '#lib/server/apps/deploy-steps.js';
@@ -37,6 +39,19 @@ describe('app runtime', () => {
 		await startFakeApp('app-runs-old');
 		expect(await runningOn('v26.15.0')).toContain('app-runs-old');
 		expect(await runningOn('v20.1.0')).toEqual([]);
+	});
+
+	// regression: a PHP version was removed under an app whose choice had changed without a restart
+	it('knows which processes run on a PHP version', async () => {
+		await startFakeApp('app-php-old');
+		const list = await agent.call('pm2.list', {});
+		const [first] = list.processes;
+		vi.spyOn(agent, 'call').mockResolvedValueOnce({
+			...list,
+			processes: [{ ...first, php: '8.3' }]
+		});
+		expect(await runningOnPhp('8.3')).toEqual([first.name]);
+		expect(await runningOnPhp('8.2')).toEqual([]);
 	});
 
 	it('tracks process state through actions', async () => {

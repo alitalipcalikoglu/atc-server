@@ -262,6 +262,22 @@ export function cloneSteps(source: { url: string; branch: string }, releaseDir: 
 	];
 }
 
+/**
+ * One commit instead of the newest of a branch: $1 = address, $2 = commit, $3 = release folder. A
+ * server that does not hand out single commits gives its branches and tags whole. Prints `gone` when
+ * the repository answered and does not have the commit; not to be reached is an error.
+ */
+export const COMMIT_SCRIPT = `
+set -e
+git init -q -- "$3"
+cd "$3"
+git remote add origin "$1"
+git fetch -q --depth 1 origin "$2" 2>/dev/null \
+	|| git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*'
+git cat-file -e "$2^{commit}" 2>/dev/null || { echo gone; exit 0; }
+git checkout -q --detach "$2"
+`.trim();
+
 export const gitSshCommand = (dir: string) =>
 	`ssh -i ${dir}/shared/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${dir}/shared/.ssh/known_hosts`;
 

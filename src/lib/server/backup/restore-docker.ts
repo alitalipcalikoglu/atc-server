@@ -499,7 +499,7 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 			{ path: `${folder.at}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
 			{ timeoutMs: 20_000 }
 		);
-		await stackHooks.beforeRestore(built, file.content, emit, a);
+		await stackHooks.beforeRestore(built, file.content, emit, a, ctx.newerImages);
 	}
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);

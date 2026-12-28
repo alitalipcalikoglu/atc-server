@@ -6,7 +6,8 @@ import {
 	listRuntimes,
 	removeRuntime,
 	resolveRuntime,
-	runningOn
+	runningOn,
+	runningOnPhp
 } from '#lib/server/apps/app-runtime.js';
 import { installPhp, phpVersionOf, removePhp } from '#lib/server/apps/php-runtimes.js';
 import { listApps } from '#lib/server/apps/apps.js';
@@ -107,6 +108,14 @@ async function phpAction(
 		if (count) return { kind, ok: false, error: m.apps_runtime_in_use({ count }) };
 	}
 	try {
+		// one whose version was changed and that was not started again still runs the old one
+		const names = install ? [] : await runningOnPhp(version);
+		if (names.length)
+			return {
+				kind,
+				ok: false,
+				error: m.apps_runtime_running({ count: names.length, names: names.join(', ') })
+			};
 		const job = (install ? installPhp : removePhp)(version);
 		audit(
 			signedIn(event).username,

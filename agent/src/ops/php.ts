@@ -1,11 +1,24 @@
 // The PHP versions of hosted apps: the packages of the system, and beside them a folder per version
 // with the names an app's shell finds (`php`, `composer`).
-import { chmod, mkdir, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import {
+	chmod,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	rename,
+	rm,
+	stat,
+	symlink,
+	writeFile
+} from 'node:fs/promises';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { defineOp, type OpContext } from './registry.ts';
 import { jobStep } from './stream.ts';
 import { downloadSummed } from '../download.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
+import { writeDurable } from '../os/system-file.ts';
 import { platform } from '../os/index.ts';
 import type { PhpPackages } from '../os/types.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
@@ -19,6 +32,8 @@ const COMPOSER_SHA256 = '564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac
 const composerFile = `composer-${COMPOSER_VERSION}.phar`;
 /** Its packages were there before the panel's: they stay when the version is removed here. */
 const FOREIGN = '.installed-by-administrator';
+/** The packages of it that were there before, written before the first of the panel's comes. */
+const BEFORE = '.packages-before.json';
 
 const packages = (): PhpPackages => {
 	const { php } = platform();
@@ -28,10 +43,34 @@ const packages = (): PhpPackages => {
 /** apt does one thing at a time, and both share the folder. */
 const inTurn = <T>(fn: () => Promise<T>) => oneAtATime('php', fn);
 
-/** The versions with a folder of ours: one the administrator installed is not the panel's to offer. */
+const isThere = (path: string): Promise<boolean> =>
+	lstat(path).then(
+		() => true,
+		() => false
+	);
+/** The versions with a program of ours: one the administrator installed is not the panel's to offer. */
 async function ours(): Promise<PhpVersion[]> {
-	const names = new Set(await readdir(PHP_DIR).catch(() => [] as string[]));
-	return PHP_VERSION_IDS.filter((v) => names.has(v));
+	const there = await Promise.all(PHP_VERSION_IDS.map((v) => isThere(join(PHP_DIR, v, 'bin/php'))));
+	return PHP_VERSION_IDS.filter((_, i) => there[i]);
+}
+
+/** Written once: a second try after a failed install finds packages of the first one there. */
+async function noteBefore(version: PhpVersion): Promise<void> {
+	const dir = join(PHP_DIR, version);
+	const file = join(dir, BEFORE);
+	if (await isThere(file)) return;
+	// a version installed by a panel that did not write this down is all the panel's
+	const known = await isThere(join(dir, 'bin'));
+	const { foreign, packages: names } = known
+		? { foreign: false, packages: [] }
+		: await packages().before(version);
+	await mkdir(dir, { recursive: true, mode: 0o755 });
+	if (foreign) await writeFile(join(dir, FOREIGN), '');
+	await writeDurable(file, JSON.stringify(names));
+}
+async function packagesBefore(version: PhpVersion): Promise<string[]> {
+	const text = await readFile(join(PHP_DIR, version, BEFORE), 'utf8').catch(() => '[]');
+	return z.array(z.string()).parse(JSON.parse(text));
 }
 
 defineOp('php.list', async () => {
@@ -85,10 +124,10 @@ defineOp('php.install', ({ version }, ctx) =>
 		const known = await packages().releases([version]);
 		if (!known.has(version) || !(await ours()).includes(version)) {
 			const log = (line: string) => ctx.emit('log', { line });
-			const { foreign } = await packages().install(version, jobStep(ctx), log);
-			// the folder last: a version whose packages are half there is not offered
+			await noteBefore(version);
+			await packages().install(version, jobStep(ctx), log);
+			// the program last: a version whose packages are half there is not offered
 			await link(version, 'php', `/usr/bin/php${version}`);
-			if (foreign) await writeFile(join(PHP_DIR, version, FOREIGN), '');
 		}
 		await composer(ctx);
 		const release = (await packages().releases([version])).get(version);
@@ -100,20 +139,26 @@ defineOp('php.install', ({ version }, ctx) =>
 defineOp('php.remove', ({ version }, ctx) =>
 	inTurn(async () => {
 		const dir = join(PHP_DIR, version);
-		const foreign = await stat(join(dir, FOREIGN)).catch(() => null);
-		if (!foreign) await packages().remove(version, jobStep(ctx));
+		// without a folder the panel installed nothing of it: whatever is there is somebody else's
+		if (!(await isThere(dir)))
+			throw new AgentError('not_found', `PHP ${version} was not installed by the panel`);
+		if (!(await isThere(join(dir, FOREIGN))))
+			await packages().remove(version, jobStep(ctx), await packagesBefore(version));
 		await rm(dir, { recursive: true, force: true });
 		if (!(await ours()).length) {
-			await rm(PHP_DIR, { recursive: true, force: true });
+			// one whose install broke off keeps what is known of it
+			if (!(await readdir(PHP_DIR)).some((n) => PHP_VERSION_IDS.some((v) => v === n)))
+				await rm(PHP_DIR, { recursive: true, force: true });
 			await packages().forget(jobStep(ctx));
 		}
 		return { ok: true as const };
 	})
 );
 
-/** Agent start: a new release of the panel may bring a newer Composer. */
+/** Agent start: a new release of the panel may bring a newer Composer, and what patches cover. */
 export const renewComposer = (): Promise<void> =>
 	inTurn(async () => {
-		if ((await ours()).length)
-			await composer({ emit: () => undefined, signal: AbortSignal.timeout(300_000) });
+		if (!(await ours()).length) return;
+		await packages().patch(true);
+		await composer({ emit: () => undefined, signal: AbortSignal.timeout(300_000) });
 	});

@@ -4748,7 +4748,7 @@
 	"restore_confirm_panel": "{name}: the records in the backup replace the current ones. Records that are not in the backup are not touched.",
 	"restore_submit": "Restore",
 	"restore_newer_images": "Use a newer version if needed",
-	"restore_newer_images_help": "Only matters when the version in the backup can no longer be downloaded. When off, the restore stops before it starts and nothing changes. When on, the tag's current version is installed, and a newer version opens the old data.",
+	"restore_newer_images_help": "Only matters when the version in the backup can no longer be had. When off, the restore stops before it starts and nothing changes. When on, the tag's current version is installed, or the newest commit for an app built from a Dockerfile, and a newer version opens the old data.",
 	"restore_job": "Restore in place",
 	"restore_running": "Another restore is running. Wait until it ends.",
 	"restore_load_error": "The backup could not be read",
@@ -7747,7 +7747,7 @@
 	"images_create_submit": "Create",
 	"images_deploy_desc": "A new image is built from the newest commit. The running container is replaced only once the build is done.",
 	"images_deploy_confirm_desc": "Once the new image is built the container is created again and the app does not answer for a few seconds. The data in the kept folders stays. If the new container does not start, the previous image comes back.",
-	"images_error_back": "{error} Going back to the previous image failed as well: {why}",
+	"images_error_back": "{error} The previous release was put back but does not work either: {why}",
 	"images_error_docker": "Docker is not running. Install or start it on the Docker page first.",
 	"images_error_dockerfile": "The path of the Dockerfile is relative to the folder, such as Dockerfile or docker/Dockerfile.",
 	"images_error_env": "A variable name starts with a letter or an underscore and holds letters, digits and underscores. At most 200 variables.",
@@ -7775,7 +7775,7 @@
 	"images_field_volumes_help": "One folder inside the container per line. Files there stay from deploy to deploy and go into the backup; whatever is written elsewhere is gone with each deploy.",
 	"images_job_title": "Deploy of {name}",
 	"images_rollback_title": "Take {name} back to an earlier release?",
-	"images_rollback_desc": "The container is created again from the image of {release} with the settings of now. The data in the kept folders stays as it is.",
+	"images_rollback_desc": "The container is created again from the image of {release} with the settings that release ran with. The saved settings stay and take effect with the next deploy. The data in the kept folders stays as it is.",
 	"images_settings_desc": "How the image is built and the container started. Changes take effect with the next deploy.",
 	"images_settings_saved": "Settings saved. They take effect with the next deploy.",
 	"images_sites_title": "Domains",
@@ -7928,5 +7928,9 @@
 	"backup_error_depot_user": "Enter the user name on the backup server.",
 	"backup_error_depot_secret": "Enter the password of the user.",
 	"backup_error_password_needed": "Enter a repository password of at least 8 characters.",
-	"backup_error_depot_refused": "The backup server did not accept this user name or password."
+	"backup_error_depot_refused": "The backup server did not accept this user name or password.",
+	"images_error_commit_gone": "The commit {name} was built from is no longer in the repository: {commit}. Nothing was changed. To go on with the newest commit, turn on “Use a newer version if needed” when restoring, or deploy the app again.",
+	"images_error_commit_unknown": "It is not known which commit the image of {name} was built from. Nothing was changed. To go on with the newest commit, turn on “Use a newer version if needed” when restoring, or deploy the app again.",
+	"server_settings_auto_uncovered": "Repositories the patches leave out",
+	"server_settings_auto_uncovered_desc": "Packages from these repositories are not updated by themselves. Update them in the Server › Services › Package updates tab."
 }

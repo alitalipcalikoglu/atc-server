@@ -5,7 +5,10 @@ import { AgentError } from '#lib/shared/agent/protocol.js';
 import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { startDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { deploy, imageApp, jobQueue } from '#lib/server/db/schema.js';
+import { deploy, imageApp, jobQueue, notificationEvent } from '#lib/server/db/schema.js';
+import { listContainers } from '#lib/server/docker/docker.js';
+import type { DockerContainer } from '#lib/shared/agent/ops.js';
+import * as m from '#lib/paraglide/messages.js';
 import { dropStack, getStack, stackHooks, stackJob } from '#lib/server/docker/stacks.js';
 import { follow, JobConflictError, resetJobs } from '#lib/server/platform/jobs.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
@@ -15,17 +18,14 @@ import {
 	getImageApp,
 	imageIn,
 	insertImageApp,
+	notesIn,
 	saveSettings,
 	saveSource,
 	settingsSchema
 } from './image-apps.js';
-import {
-	currentImageRelease,
-	keptImages,
-	noteCutImageDeploys,
-	registerImages,
-	runImageDeploy
-} from './image-deploy.js';
+import { noteCutImageDeploys, recoverImage } from './image-back.js';
+import { registerImages, runImageDeploy } from './image-deploy.js';
+import { currentImageRelease, keptImages, sealFiles } from './image-releases.js';
 
 const state = vi.hoisted((): { db: unknown } => ({ db: undefined }));
 vi.mock('#lib/server/db/index.js', async (importActual) => ({
@@ -41,7 +41,23 @@ vi.mock('#lib/server/sites/container-sites.js', async (importActual) => ({
 	followContainers: () => Promise.resolve()
 }));
 
+vi.mock('#lib/server/docker/docker.js', async (importActual) => ({
+	...(await importActual<object>()),
+	listContainers: vi.fn(() => Promise.resolve([]))
+}));
+const running = {
+	name: 'blog-blog-1',
+	state: 'running',
+	labels: {
+		'com.docker.compose.project': 'blog',
+		'com.docker.compose.service': 'blog'
+	},
+	addresses: ['172.20.0.2'],
+	ports: []
+} as unknown as DockerContainer;
+
 const source = { kind: 'git', url: 'https://git.test/acme/blog.git', branch: 'main' } as const;
+const COMMIT = 'c0ffee'.padEnd(40, '0');
 const file = () => `${getStack('blog').dir}/compose.yaml`;
 const image = (release: string) => `localhost/atc-build/blog:${release}`;
 
@@ -53,6 +69,7 @@ function server() {
 	const bad = {
 		build: false,
 		read: false,
+		gone: false,
 		only: null as string | null,
 		links: {} as Record<string, string>
 	};
@@ -84,7 +101,7 @@ function server() {
 				code: 0,
 				ms: 1,
 				status: 'ok',
-				tail: s.name === 'commit' ? 'deadbeef' : ''
+				tail: s.name === 'commit' ? COMMIT : ''
 			}))
 		}),
 		'docker.images': () => ({
@@ -113,11 +130,15 @@ function server() {
 		call: ((op: string, params: Record<string, unknown>, o?: { onEvent?: unknown }) => {
 			calls.push({ op, params });
 			if (op === 'job.runSteps')
-				(o?.onEvent as (e: string, d: unknown) => void)('log', {
-					step: 'commit',
-					stream: 'out',
-					line: 'deadbeef'
-				});
+				for (const { name } of params.steps as { name: string }[]) {
+					const line = name === 'commit' ? COMMIT : name === 'inspect' && bad.gone ? 'gone' : null;
+					if (line)
+						(o?.onEvent as (e: string, d: unknown) => void)('log', {
+							step: name,
+							stream: 'out',
+							line
+						});
+				}
 			return Promise.resolve().then(() => answers[op]?.(params) ?? { ok: true });
 		}) as AgentLike['call']
 	};
@@ -153,7 +174,7 @@ beforeEach(() => {
 describe('a deploy', () => {
 	it('builds an image of its own, starts it and leaves nothing of the sources', async () => {
 		const out = await deployNow();
-		expect(out).toMatchObject({ status: 'ok', commit: 'deadbeef', error: null });
+		expect(out).toMatchObject({ status: 'ok', commit: COMMIT, error: null });
 		const tag = image(release(out.releaseDir));
 		expect(host.runs()).toBe(tag);
 		expect(host.images).toEqual([tag]);
@@ -235,6 +256,37 @@ describe('going back', () => {
 		expect(host.runs()).toBe(image(release(first.releaseDir)));
 	});
 
+	// regression: the old image was started with the variables, folders and memory of today
+	it('starts it with the settings it ran with; the saved ones wait for the next deploy', async () => {
+		const set = (WORD: string, port: number) =>
+			saveSettings('blog', settingsSchema.parse({ port, env: { WORD } }), db);
+		set('old', 3000);
+		const first = await deployNow();
+		const compose = () => host.files.get(file()) ?? '';
+		const was = compose();
+		set('new', 4000);
+		await deployNow();
+		expect(compose()).toContain('"WORD": "new"');
+		await deployNow({ kind: 'rollback', releaseDir: first.releaseDir });
+		expect(compose()).toBe(was);
+		await deployNow();
+		expect(compose()).toContain('"WORD": "new"');
+		// the values may be passwords: none of them is readable in the records
+		expect(JSON.stringify(db.select().from(deploy).all())).not.toContain('WORD');
+	});
+
+	// regression: a container that was started counted as an app that works again
+	it('is no success when the one of before does not answer any more', async () => {
+		saveSettings('blog', settingsSchema.parse({ port: 3000, healthPath: '/up' }), db);
+		vi.mocked(listContainers).mockResolvedValue([running]);
+		const ok = { healthMs: 250, fetch: () => Promise.resolve(new Response('')) };
+		expect((await deployNow({}, ok)).status).toBe('ok');
+		const down = { healthMs: 250, fetch: () => Promise.reject(new Error('x')) };
+		const out = await deployNow({}, down);
+		expect(out.status).toBe('failed');
+		expect(out.error).toContain(m.images_error_back({ error: '', why: '' }).trim().slice(0, 20));
+	});
+
 	it('says so when the image is gone, and changes nothing', async () => {
 		const first = await deployNow();
 		const second = await deployNow();
@@ -286,15 +338,58 @@ describe('beside the stack', () => {
 		const compose = composeOf(
 			'blog',
 			settingsSchema.parse({ port: 3000 }),
-			image('20261201-080000')
+			image('20261201-080000'),
+			COMMIT
 		);
 		const restore = () =>
-			stackHooks.beforeRestore(getImageApp('blog', db)!, compose, () => undefined, host.agent);
+			stackHooks.beforeRestore(
+				getImageApp('blog', db)!,
+				compose,
+				() => undefined,
+				host.agent,
+				false
+			);
 		host.bad.build = true;
 		await expect(restore()).rejects.toThrow(/ssh-ed25519 AAAA new/);
 		host.bad.build = false;
 		await restore();
 		expect(host.images).toEqual([image('20261201-080000')]);
+	});
+
+	// regression: the newest commit was built for the data of an old backup, and nobody was asked
+	it('builds the commit of the backup, and another one only when that was allowed', async () => {
+		const settings = settingsSchema.parse({ port: 3000 });
+		const tag = image('20261201-080000');
+		const restore = (commit: string | null, newer: boolean) => {
+			host.calls.length = 0;
+			const compose = composeOf('blog', settings, tag, commit);
+			const row = getImageApp('blog', db)!;
+			return stackHooks.beforeRestore(row, compose, () => undefined, host.agent, newer);
+		};
+		const steps = () =>
+			host.calls
+				.filter((c) => c.op === 'job.runSteps')
+				.flatMap((c) => c.params.steps as { name: string; args: string[] }[]);
+		await restore(COMMIT, false);
+		expect(steps().find((s) => s.name === 'inspect')?.args).toContain(COMMIT);
+		expect(steps().some((s) => s.name === 'clone')).toBe(false);
+		expect(host.images).toEqual([tag]);
+
+		host.images.length = 0;
+		host.bad.gone = true;
+		await expect(restore(COMMIT, false)).rejects.toThrow(COMMIT);
+		await expect(restore(null, false)).rejects.toThrow(
+			m.images_error_commit_unknown({ name: 'blog' })
+		);
+		expect(host.images).toEqual([]);
+		await restore(COMMIT, true);
+		expect(steps().some((s) => s.name === 'clone')).toBe(true);
+		expect(host.images).toEqual([tag]);
+	});
+
+	it('says in the compose file what its image was made from', async () => {
+		await deployNow();
+		expect(notesIn(host.files.get(file()) ?? '')?.commit).toBe(COMMIT);
 	});
 
 	it('takes everything of the app with it when the stack is removed', async () => {
@@ -311,7 +406,8 @@ describe('beside the stack', () => {
 });
 
 describe('a deploy the panel left half way', () => {
-	const cut = (switchedAt: string | null) =>
+	const DIR = '/srv/image-builds/blog/releases/20261228-110000';
+	const cut = (over: Partial<typeof deploy.$inferInsert> = {}) =>
 		db
 			.insert(deploy)
 			.values({
@@ -321,22 +417,69 @@ describe('a deploy the panel left half way', () => {
 				status: 'running',
 				actor: 'a',
 				startedAt: '2026-12-28T11:00:00.000Z',
-				switchedAt
+				releaseDir: DIR,
+				...over
 			})
-			.run();
-	const waiting = () =>
-		db.select().from(jobQueue).where(eq(jobQueue.key, 'image-recover:blog')).all();
+			.returning()
+			.get();
+	const switched = (previous: string | null) => ({
+		switchedAt: '2026-12-28T11:01:00.000Z',
+		startedWith: sealFiles({ compose: 'half', previous })
+	});
+	const status = (id: number) => db.select().from(deploy).where(eq(deploy.id, id)).get()!.status;
+	const recover = (d: ReturnType<typeof cut>) =>
+		recoverImage(d, () => undefined, { agent: host.agent, db });
+	const events = () =>
+		db.select().from(notificationEvent).where(eq(notificationEvent.kind, 'deploy.recovery')).all();
 
-	it('is noted only when it had begun to replace the container of a good one', async () => {
-		cut('2026-12-28T11:01:00.000Z');
-		// never deployed before: there is nothing to go back to
-		expect(noteCutImageDeploys(db)).toBe(0);
-		db.delete(deploy).run();
-		await deployNow();
-		cut(null);
-		expect(noteCutImageDeploys(db)).toBe(0);
-		cut('2026-12-28T11:01:00.000Z');
+	it('is noted whatever it had come to, a first one too', () => {
+		cut();
 		expect(noteCutImageDeploys(db)).toBe(1);
-		expect(waiting()).toHaveLength(1);
+		expect(
+			db.select().from(jobQueue).where(eq(jobQueue.key, 'image-recover:blog')).all()
+		).toHaveLength(1);
+	});
+
+	// regression: a first deploy that was cut left its container restarting for good
+	it('leaves nothing of a first one', async () => {
+		host.files.set(file(), 'half');
+		host.images.push(image('20261228-110000'));
+		await recover(cut(switched(null)));
+		expect(host.files.has(file())).toBe(false);
+		expect(host.images).toEqual([]);
+		expect(host.calls.some((c) => c.op === 'docker.compose' && c.params.verb === 'down')).toBe(
+			true
+		);
+		expect(host.calls.filter((c) => c.op === 'fs.delete').flatMap((c) => c.params.paths)).toContain(
+			DIR
+		);
+		expect(events()).toHaveLength(1);
+	});
+
+	it('puts back the very file it had replaced', async () => {
+		await deployNow();
+		const good = host.files.get(file())!;
+		host.files.set(file(), 'half');
+		const d = cut(switched(good));
+		await recover(d);
+		expect(host.files.get(file())).toBe(good);
+		expect(host.runs()).toBe(imageIn('blog', good));
+		expect(status(d.id)).toBe('rolled_back');
+	});
+
+	it('does not touch a container the deploy had not come to', async () => {
+		await deployNow();
+		const ups = () => host.calls.filter((c) => c.op === 'docker.compose').length;
+		const before = ups();
+		await recover(cut());
+		expect(ups()).toBe(before);
+	});
+
+	it('says so when the one of before does not start again', async () => {
+		await deployNow();
+		const good = host.files.get(file())!;
+		host.bad.only = 'none';
+		await expect(recover(cut(switched(good)))).rejects.toThrow('exited with 1');
+		expect(events()[0].severity).toBe('critical');
 	});
 });

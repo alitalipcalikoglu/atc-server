@@ -135,6 +135,36 @@ describe('sites', () => {
 			);
 	});
 
+	// regression: a PHP app believed the forwarded address of whoever asked its port
+	it('names the visitor to a PHP app in a header only the two of them know', () => {
+		const db = testDb();
+		const row = createSite(
+			siteInput.parse({ name: 'Old', domains: 'old.test', kind: 'proxy', upstream: '10.0.0.5:80' }),
+			db
+		);
+		const apps = [
+			{ id: 'blog', port: 4100, php: '{}' },
+			{ id: 'news', port: 4200, php: '{}' },
+			{ id: 'shop', port: 4300, php: null }
+		];
+		const front = (o: Partial<typeof row>) => toCaddySites([{ ...row, ...o }], apps)[0].front;
+		const blog = front({ kind: 'app', appId: 'blog' });
+		expect(blog).toMatch(/^X-Atc-[0-9a-f]{32}$/);
+		// its address typed by hand leads to the same app
+		expect(front({ upstream: '127.0.0.1:4100' })).toBe(blog);
+		expect(front({ kind: 'app', appId: 'news' })).not.toBe(blog);
+		expect(front({ kind: 'app', appId: 'shop' })).toBeUndefined();
+		// the word is for this server's app alone
+		expect(front({ upstream: '10.0.0.5:4100' })).toBeUndefined();
+		const rules = JSON.stringify({ paths: [{ path: '/p', to: 'app:blog', strip: false }] });
+		const site = toCaddySites([{ ...row, rules }], apps)[0];
+		expect(site.paths?.[0].front).toBe(blog);
+		const sent = JSON.stringify(
+			generateCaddyConfig({ domain: null, port: 3900, tls: false }, [site])
+		);
+		expect(sent).toContain(`"${blog}":["{http.vars.client_ip}"]`);
+	});
+
 	it('gives a row that leads to the panel no upstream: it answers 503, never the panel', () => {
 		const db = testDb();
 		const panel = { port: 3900, domain: 'panel.test' };

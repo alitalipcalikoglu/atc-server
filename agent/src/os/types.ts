@@ -136,17 +136,23 @@ export type SupportDates = Pick<
 	'supportEnd' | 'extendedSupportEnd' | 'extendedSupportName'
 >;
 
+export type PhpBefore = {
+	/** The administrator runs it as a service: nothing of it is ever removed. */
+	foreign: boolean;
+	packages: string[];
+};
 /** PHP in several versions side by side, for hosted apps. */
 export interface PhpPackages {
 	/** The exact release of each of these versions that is installed. */
 	releases(versions: readonly PhpVersion[]): Promise<Map<PhpVersion, string>>;
 	/** With the web server that serves the files; no service of either is left running. */
-	install(
-		version: PhpVersion,
-		step: Step,
-		log: (line: string) => void
-	): Promise<{ /** The administrator had it already. */ foreign: boolean }>;
-	remove(version: PhpVersion, step: Step): Promise<void>;
+	install(version: PhpVersion, step: Step, log: (line: string) => void): Promise<void>;
+	/** Whose the packages of a version are, asked before the panel's are installed. */
+	before(version: PhpVersion): Promise<PhpBefore>;
+	/** `keep`: those that were there before the panel's. */
+	remove(version: PhpVersion, step: Step, keep: readonly string[]): Promise<void>;
+	/** Writes down or takes back that the system's own patches cover PHP too. */
+	patch(on: boolean): Promise<void>;
 	/** The last version is gone: the system no longer asks where they came from. */
 	forget(step: Step): Promise<void>;
 }

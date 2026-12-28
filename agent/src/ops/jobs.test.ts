@@ -73,5 +73,13 @@ describe('jobs/users/runtime helpers', () => {
 			memoryBytes: 1024
 		});
 		expect(p.uptimeMs).toBeGreaterThanOrEqual(5000);
+		expect(p.php).toBeUndefined();
+	});
+	it('names the PHP a process was started with', () => {
+		const php = (args?: string[]) =>
+			toProcess({ name: 'a', pm_id: 1, pm2_env: { status: 'online', args } }).php;
+		expect(php(['/opt/x/php-server.sh', '8.4', '/srv/a/public'])).toBe('8.4');
+		expect(php(['/srv/a/server.sh', '8.4'])).toBeUndefined();
+		expect(php()).toBeUndefined();
 	});
 });

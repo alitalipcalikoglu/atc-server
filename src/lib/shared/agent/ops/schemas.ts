@@ -407,7 +407,9 @@ export const pm2Process = z.object({
 	errLog: z.string().nullable(),
 	version: z.string().nullable(),
 	/** Runs on a schedule and exits by itself: stopped is its normal state. */
-	scheduled: z.boolean().optional()
+	scheduled: z.boolean().optional(),
+	/** The version its web server was started with; absent for what is no PHP app. */
+	php: z.string().optional()
 });
 export type Pm2Process = z.infer<typeof pm2Process>;
 

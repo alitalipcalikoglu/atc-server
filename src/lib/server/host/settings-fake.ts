@@ -32,6 +32,7 @@ const fakeState = {
 		time: '06:00' as string | null,
 		autoReboot: false,
 		rebootTime: null as string | null,
+		uncovered: ['Docker'],
 		rebootRequired: true
 	},
 	identity: {

@@ -181,3 +181,5 @@
 | 169 | Silinemeyen yedek deposu | bitti (2026-12-28, 1.83.0) |
 | 170 | Daha geniş mağaza | bitti (2026-12-28, 1.84.0) |
 | 171 | İngilizce belge ve kurulum | bitti (2026-12-28, 1.84.0) |
+| 172 | Dockerfile uygulamalarında dönüş ve geri yükleme | bitti (2026-12-28, 1.84.1) |
+| 173 | PHP uygulamalarının yalıtımı ve sürümleri | bitti (2026-12-28, 1.84.1) |

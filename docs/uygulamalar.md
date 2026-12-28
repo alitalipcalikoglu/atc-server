@@ -43,7 +43,7 @@ Bir adım tek komuttur ve doğrudan çalıştırılır. İçinde `&&`, `|`, `>`,
 - **Yalıtım:** Her uygulama kendi sunucu hesabıyla ve kendi PHP-FPM ile nginx süreçleriyle çalışır. Bir uygulama ötekinin dosyasını, oturumunu ve önbelleğini okuyamaz. İkisi de sunucuda ayrı bir hizmet olarak açılmaz; siteyi yine Caddy yayınlar.
 - **Bellek:** Boşta duran uygulamada istek işleyen PHP süreci kalmaz, ilk istekte açılır. "İstek başına bellek" ile "Aynı anda işlenen istek" sayısının çarpımı, uygulamanın en çok ne kadar bellek isteyebileceğini gösterir.
 - **Ortam değişkenleri** PHP koduna `getenv()` ve `$_SERVER` ile ulaşır. PHP hataları uygulamanın Günlükler sekmesine düşer, ziyaretçiye gösterilmez.
-- **Adresler:** Klasörde karşılığı olmayan adres `index.php` dosyasına gider. Nokta ile başlayan dosyalar, `composer.json`, veritabanı dökümleri (`.sql`), günlükler ve yapılandırma dosyaları (`.yml`, `.ini`) dışarıya verilmez. `.htaccess` dosyaları okunmaz: oradaki yönlendirmeleri sitenin [yönlendirme ayarlarına](siteler.md) yazın.
+- **Adresler:** Klasörde karşılığı olmayan adres `index.php` dosyasına gider. Nokta ile başlayan dosyalar, `composer.json`, veritabanı dökümleri (`.sql`), günlükler ve yapılandırma dosyaları (`.yml`, `.ini`) dışarıya verilmez. PHP kodu yalnız `.php` uzantısıyla çalışır; `.PHP`, `.phtml`, `.phps` ve `.inc` dosyaları ne çalışır ne de gösterilir. `.htaccess` dosyaları okunmaz: oradaki yönlendirmeleri sitenin [yönlendirme ayarlarına](siteler.md) yazın.
 
 #### WordPress
 
@@ -293,6 +293,6 @@ Birden çok PHP sürümü yan yana kurulur; her uygulama ayarlarında seçtiği 
 
 - Paketler, sistemin kendi deposunda bütün sürümler bulunmadığı için packages.sury.org deposundan gelir. Deponun imza anahtarı panelin içinde yazılı parmak iziyle karşılaştırılır; tutmazsa hiçbir şey kurulmaz. Bu depo sunucudaki başka paketlerin yerine geçmez: yalnız PHP ve onun gerektirdiği birkaç kitaplık oradan alınır.
 - Sürümle birlikte yaygın eklentiler (`gd`, `intl`, `mbstring`, `mysql`, `pgsql`, `redis`, `zip`…) ve [Composer](https://getcomposer.org) kurulur. Başka bir eklentiyi `sudo apt install php8.4-imagick` gibi bir komutla ekleyip uygulamayı yeniden başlatın.
-- Yamalar **Sunucu › Servisler › Paket güncellemeleri** sekmesinde görünür. Güncellenen sürüm, uygulama yeniden başlatılınca kullanılır.
+- Güvenlik yamaları sunucunun günlük otomatik yamalarıyla kurulur; hepsi **Sunucu › Servisler › Paket güncellemeleri** sekmesinde görünür. PHP güncellenince uygulama yarım saat içinde kendiliğinden yeniden başlar.
 - "Desteği bitti" yazan sürüme güvenlik yaması çıkmaz. Yalnız eski bir proje için kurun ve projeyi yenisine geçirmeyi planlayın.
-- Bir uygulamanın kullandığı sürüm kaldırılamaz. Son sürüm kaldırılınca depo kaydı ve nginx paketi de kaldırılır. PHP'yi ya da nginx'i sunucuya siz kurduysanız onlara dokunulmaz.
+- Bir uygulamanın seçtiği ya da bir sürecin hâlâ çalıştığı sürüm kaldırılamaz. Son sürüm kaldırılınca depo kaydı ve nginx paketi de kaldırılır. Panelden önce kurduğunuz PHP paketlerine ve nginx'e dokunulmaz.

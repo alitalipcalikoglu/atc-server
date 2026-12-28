@@ -43,7 +43,7 @@ In the "Runtime" field, choose **PHP**. If the "Inspect repository" button finds
 - **Isolation:** every app runs with its own server account and its own PHP-FPM and nginx processes. One app cannot read another's files, sessions and cache. Neither of them is opened as a separate service on the server. Caddy still publishes the site.
 - **Memory:** an idle app has no PHP process that handles requests. One starts at the first request. The product of "Memory per request" and "Requests at the same time" shows the most memory the app may ask for.
 - **Environment variables** reach the PHP code with `getenv()` and `$_SERVER`. PHP errors go to the app's Logs tab, and they are not shown to the visitor.
-- **Addresses:** an address that has no match in the folder goes to the `index.php` file. Files that start with a dot, `composer.json`, database dumps (`.sql`), logs and configuration files (`.yml`, `.ini`) are not served. `.htaccess` files are not read. Write the redirects there in the site's [redirect settings](sites.md).
+- **Addresses:** an address that has no match in the folder goes to the `index.php` file. Files that start with a dot, `composer.json`, database dumps (`.sql`), logs and configuration files (`.yml`, `.ini`) are not served. PHP code runs only with the `.php` extension: `.PHP`, `.phtml`, `.phps` and `.inc` files are neither run nor shown. `.htaccess` files are not read. Write the redirects there in the site's [redirect settings](sites.md).
 
 #### WordPress
 
@@ -293,6 +293,6 @@ More than one PHP version is installed side by side. Every app runs with the ver
 
 - The packages come from the packages.sury.org repository, because the system's own repository does not have all the versions. The repository's signing key is compared with the fingerprint written inside the panel. If it does not match, nothing is installed. This repository does not replace other packages on the server: only PHP and a few libraries it needs are taken from there.
 - Common extensions (`gd`, `intl`, `mbstring`, `mysql`, `pgsql`, `redis`, `zip`…) and [Composer](https://getcomposer.org) are installed with the version. Add another extension with a command such as `sudo apt install php8.4-imagick` and restart the app.
-- The patches appear in the **Server › Services › Package updates** tab. The updated version is used when the app is restarted.
+- The security patches are installed with the server's daily automatic patches. All of them appear in the **Server › Services › Package updates** tab. When PHP is updated, the app restarts by itself within half an hour.
 - No security patch comes out for a version that says "End of life". Install it only for an old project, and plan to move the project to a new one.
-- A version that an app uses cannot be removed. When the last version is removed, the repository record and the nginx package are removed too. If you installed PHP or nginx on the server yourself, they are not touched.
+- A version that an app chose, or that a process still runs on, cannot be removed. When the last version is removed, the repository record and the nginx package are removed too. PHP packages and nginx that you installed before the panel are not touched.

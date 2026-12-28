@@ -162,11 +162,18 @@ export const volumeName = (path: string): string =>
 /**
  * The compose file (JSON is YAML). The values go in as they are: a `$` would be read as a variable.
  * The service has the name of the stack: others reach it by that name on a network they share.
+ * `commit`: what the image was made from, so that a backup of the file can say it.
  */
-export function composeOf(name: string, s: ImageSettings, image: string): string {
+export function composeOf(
+	name: string,
+	s: ImageSettings,
+	image: string,
+	commit: string | null = null
+): string {
 	const plain = (text: string): string => text.replaceAll('$', '$$$$');
 	const env = { ...s.env, PORT: String(s.port) };
 	const model = {
+		[NOTES]: { commit, port: s.port, healthPath: s.healthPath } satisfies BuildNotes,
 		services: {
 			[name]: {
 				image,
@@ -188,6 +195,27 @@ export function composeOf(name: string, s: ImageSettings, image: string): string
 			: {})
 	};
 	return `${JSON.stringify(model, null, 2)}\n`;
+}
+/** What the file says about its image, where Compose does not look; it goes into the backup with it. */
+const NOTES = 'x-atc';
+const notesSchema = z.object({
+	commit: z
+		.string()
+		.regex(/^[0-9a-f]{40,64}$/)
+		.nullable()
+		.catch(null),
+	port: z.number().int(),
+	healthPath: z.string()
+});
+export type BuildNotes = z.infer<typeof notesSchema>;
+/** Null for a file of before these were written, and for one that is not ours. */
+export function notesIn(compose: string): BuildNotes | null {
+	try {
+		const notes = (JSON.parse(compose) as Record<string, unknown>)[NOTES];
+		return notesSchema.safeParse(notes).data ?? null;
+	} catch {
+		return null;
+	}
 }
 /** The image a compose file of ours starts; null for one that is not. */
 export function imageIn(name: string, compose: string): string | null {

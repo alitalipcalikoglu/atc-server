@@ -20,6 +20,7 @@ import {
 import { databaseSteps, type DbChange } from '#lib/server/apps/deploy-db.js';
 import {
 	cloneSteps,
+	COMMIT_SCRIPT,
 	gitSshCommand,
 	makeStepRunner,
 	recipeToSteps,
@@ -27,7 +28,7 @@ import {
 	type StepRunner
 } from '#lib/server/apps/deploy-steps.js';
 import { sharedSteps, unmovedIn } from '#lib/server/apps/shared-paths.js';
-import { parsePackageScripts } from '#lib/server/apps/start-plan.js';
+import { INSPECT_STEP, parsePackageScripts } from '#lib/server/apps/start-plan.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { deploy } from '#lib/server/db/schema.js';
 import { accountAccess, syncMirror } from '#lib/server/git/git-access.js';
@@ -199,9 +200,12 @@ export async function refusedDeploy(
 	}
 }
 
+/** The repository answered, and no longer has the commit that was asked for. */
+export class CommitGoneError extends Error {}
+
 /**
  * Clones the branch into the release folder, through the mirror of its account or with the key of
- * `target`, with its submodules and large files. An app and a site come from Git the same way.
+ * `target`, with its submodules and large files; `commit`: that one instead of the newest. An app and a site come from Git the same way.
  */
 export async function fetchGit(
 	source: Extract<AppSource, { kind: 'git' }>,
@@ -213,6 +217,7 @@ export async function fetchGit(
 		emit: (line: string) => void;
 		signal?: AbortSignal;
 		runSteps: StepRunner;
+		commit?: string;
 	},
 	onCommit: (commit: string | null) => void
 ): Promise<void> {
@@ -229,7 +234,14 @@ export async function fetchGit(
 			)
 		: { GIT_SSH_COMMAND: gitSshCommand(target.dir) };
 	const from = { url: access?.url ?? source.url, branch: source.branch };
-	onCommit(await runSteps('deploy', cloneSteps(from, releaseDir), gitEnv));
+	const [clone, tell] = cloneSteps(from, releaseDir);
+	if (work.commit) {
+		const args = ['-c', COMMIT_SCRIPT, INSPECT_STEP, from.url, work.commit, releaseDir];
+		const step = { ...clone, name: INSPECT_STEP, cmd: 'bash', args };
+		if ((await runSteps('deploy', [step], gitEnv)) === 'gone')
+			throw new CommitGoneError(`commit ${work.commit} is not in the repository`);
+	}
+	onCommit(await runSteps('deploy', work.commit ? [tell] : [clone, tell], gitEnv));
 	await fetchExtras(agent, runSteps, releaseDir, gitEnv, emit);
 }
 

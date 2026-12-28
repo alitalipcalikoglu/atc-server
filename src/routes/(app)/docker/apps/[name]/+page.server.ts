@@ -15,7 +15,7 @@ import {
 	sourceImageAction
 } from '#lib/server/images/image-actions.js';
 import { imageSource, OWN_NETWORKS } from '#lib/server/images/image-apps.js';
-import { imageOf, keptImages, runningRelease } from '#lib/server/images/image-deploy.js';
+import { imageOf, keptImages, runningRelease } from '#lib/server/images/image-releases.js';
 import { pageReads } from '#lib/server/platform/reads.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import { REFRESH } from '#lib/refresh.js';

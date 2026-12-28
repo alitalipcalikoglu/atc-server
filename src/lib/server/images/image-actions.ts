@@ -33,7 +33,7 @@ import {
 	saveSource,
 	settingsSchema
 } from '#lib/server/images/image-apps.js';
-import { imageOf, keptImages } from '#lib/server/images/image-deploy.js';
+import { imageOf, keptImages } from '#lib/server/images/image-releases.js';
 import { guarded, invalid, type Outcome, startAudited } from '#lib/server/platform/action-kit.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { goneTo } from '#lib/server/platform/gone.js';

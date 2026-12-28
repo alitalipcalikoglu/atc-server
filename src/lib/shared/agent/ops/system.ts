@@ -358,6 +358,8 @@ export const systemOps = {
 				/** It restarts the server by itself when a patch needs it (off by default). */
 				autoReboot: z.boolean(),
 				rebootTime: z.string().nullable(),
+				/** Publishers of installed repositories whose packages these patches leave out. */
+				uncovered: z.array(z.string()),
 				rebootRequired: z.boolean()
 			}),
 			/** What this machine is: the distribution with its support dates, and the hardware or host. */

@@ -42,18 +42,18 @@ You can install an app from a Git repository that has a `Dockerfile` in its root
 The app appears in the stacks list. When you press its name, its own page opens.
 
 - **Deploy**: the repository and branch, the **Deploy from git…** button, [automatic deploy](apps.md#setting-up-automatic-deploy) with push, and the sites that go to the app. For a private repository that has no connected account, the panel produces a key. Add the key to the repository as a read-only deploy key and start the deploy.
-- **Releases**: every deploy is an image. **Roll back…** starts the old image without building it again. The number of releases in Settings › Maintenance sets how many images are kept. The running image is never deleted.
+- **Releases**: every deploy is an image. **Roll back…** starts the old image without building it again, with the settings that release ran with. The saved settings do not change and take effect at the next deploy. The number of releases in Settings › Maintenance sets how many images are kept. The running image is never deleted.
 - **Settings**: folder, Dockerfile path, port, memory limit, health check path, environment variables, kept folders and networks. A change takes effect at the next deploy.
 
 What you need to know:
 
-- **During the build**, the old container keeps running. When the build ends, the container is replaced by the new one, and the app does not answer for a few seconds. If the new container closes, or if the health check path does not answer with a code of 200–399 within 60 seconds, the previous image comes back.
+- **During the build**, the old container keeps running. When the build ends, the container is replaced by the new one, and the app does not answer for a few seconds. If the new container closes, or if the health check path does not answer with a code of 200–399 within 60 seconds, the previous image comes back with its own settings and passes the same check. If the panel or the server stops during a deploy, the panel cleans up the unfinished deploy when it starts, brings the previous release back if needed, and notifies you.
 - **Data:** everything written inside the container is deleted at a deploy. Write the folders where the app writes data in the **Kept folders** field. Each becomes a volume and is included in the backup.
 - **Port:** the app must listen on the `0.0.0.0` address. The panel also gives the port you chose in the `PORT` variable. The port is not opened outside the server. Connect the domain name with **Add site…**.
 - **Database:** if the app is in the `atc` network, it reaches the databases in the panel by their names. The network is selected by default.
 - **Variables** are given only to the running container. No value is sent for `ARG` and `RUN --mount=type=secret` in the Dockerfile.
 - **Security:** the Dockerfile commands run in the build container. The memory and CPU limit is shared with the other background jobs. Still, install only repositories that you trust.
-- **Restoring from a backup:** the backup carries the app's settings and data, not the image. If the image is not on the server, the restore first builds it again from the latest state of the repository. For this reason the repository must be reachable.
+- **Restoring from a backup:** the backup carries the app's settings and data, not the image. If the image is not on the server, the restore first builds it again from the commit in the backup. For this reason the repository must be reachable. If that commit is no longer in the repository, the restore stops before it starts. If **Use a newer version if needed** is on, the latest state of the repository is installed.
 - The panel writes this stack's compose file. The file is not edited by hand, and **Download and apply updates…** is not shown. The new base image is taken at every deploy.
 
 ## Settings

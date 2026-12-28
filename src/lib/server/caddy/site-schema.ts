@@ -115,6 +115,8 @@ export const siteSchema = z.object({
 	upstream: z.string().regex(UPSTREAM).optional(),
 	/** `https://` upstreams: check their certificate; absent: by the address (local or not). */
 	verify: z.boolean().optional(),
+	/** The PHP app behind it believes only this header (apps/php-front.ts). */
+	front: z.string().optional(),
 	tls: z.enum(['auto', 'none']).default('auto'),
 	/** static: serve index.html for unknown paths (single-page apps). */
 	spa: z.boolean().default(false),
@@ -129,6 +131,7 @@ export const siteSchema = z.object({
 				path: z.string(),
 				strip: z.boolean(),
 				upstream: z.string().regex(UPSTREAM).optional(),
+				front: z.string().optional(),
 				/** The app behind it is open to these VPN addresses only. */
 				vpn: z.array(z.string()).optional()
 			})

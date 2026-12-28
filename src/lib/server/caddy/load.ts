@@ -35,6 +35,7 @@ import {
 } from '#lib/server/sites/uploaded-certs.js';
 import { panelAccess, siteAccess, type SiteAccess } from '#lib/server/vpn/caddy.js';
 import { guardsMayStand, listRules } from '#lib/server/vpn/store.js';
+import { frontHeader, phpFront } from '#lib/server/apps/php-front.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { proxyToken } from '../../../../server/client-address.mjs';
 import { siteRuleKey } from '../../../../server/site-rule.mjs';
@@ -42,12 +43,22 @@ import { siteRuleKey } from '../../../../server/site-rule.mjs';
 /** Rows -> generator input; app sites proxy to 127.0.0.1:<app port> and drop out when the app is gone. */
 export function toCaddySites(
 	rows: SiteRow[],
-	apps: Pick<typeof app.$inferSelect, 'id' | 'port'>[],
+	apps: (Pick<typeof app.$inferSelect, 'id' | 'port'> & { php?: string | null })[],
 	access: (r: SiteRow) => SiteAccess = () => ({ vpn: null, ownCert: false }),
 	panel: Panel = thisPanel()
 ): CaddySite[] {
 	// during a deploy without a gap the visitors are with the app's stand-in
 	const ports = new Map(apps.map((a) => [a.id, standbyPort(a.id) ?? a.port]));
+	// by port: a site may lead to a PHP app by its address instead of its name
+	const fronts = new Map(
+		apps
+			.filter((a) => a.php)
+			.map((a) => [String(ports.get(a.id)), frontHeader(phpFront(a.id))] as const)
+	);
+	const frontOf = (upstream: string | undefined): { front?: string } => {
+		const front = fronts.get(/^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(upstream ?? '')?.[1] ?? '');
+		return front ? { front } : {};
+	};
 	/**
 	 * The forms refuse a target that is the panel's own port; a row from before they did, or one a
 	 * container moved onto that port, gets no upstream here: it answers 503, never the panel.
@@ -71,7 +82,7 @@ export function toCaddySites(
 			const id = APP_TARGET.exec(to)?.[1];
 			if (!id) {
 				const upstream = safe(r, to);
-				return { path, strip, ...(upstream ? { upstream } : {}) };
+				return { path, strip, ...(upstream ? { upstream, ...frontOf(upstream) } : {}) };
 			}
 			const port = ports.get(id);
 			// an app open to the VPN only stays so behind a path of a public site
@@ -79,7 +90,9 @@ export function toCaddySites(
 			return {
 				path,
 				strip,
-				...(port && safe(r, `127.0.0.1:${port}`) ? { upstream: `127.0.0.1:${port}` } : {}),
+				...(port && safe(r, `127.0.0.1:${port}`)
+					? { upstream: `127.0.0.1:${port}`, ...frontOf(`127.0.0.1:${port}`) }
+					: {}),
 				...(vpn ? { vpn } : {})
 			};
 		});
@@ -106,6 +119,7 @@ export function toCaddySites(
 				domains,
 				kind: 'proxy',
 				upstream: safe(r, r.upstream),
+				...frontOf(r.upstream),
 				...(r.upstreamVerify === null ? {} : { verify: r.upstreamVerify }),
 				tls: r.tls,
 				spa: false,
@@ -131,6 +145,7 @@ export function toCaddySites(
 				domains,
 				kind: 'proxy',
 				upstream: safe(r, `127.0.0.1:${ports.get(r.appId)}`),
+				...frontOf(`127.0.0.1:${ports.get(r.appId)}`),
 				tls: r.tls,
 				spa: false,
 				enabled: r.enabled,
@@ -143,7 +158,7 @@ export function toCaddySites(
 
 /** The sites as Caddy's config is made from them. */
 export function caddySites(db: Db = getDb()): CaddySite[] {
-	const apps = db.select({ id: app.id, port: app.port }).from(app).all();
+	const apps = db.select({ id: app.id, port: app.port, php: app.php }).from(app).all();
 	return toCaddySites(listSites(db), apps, siteAccess(db));
 }
 

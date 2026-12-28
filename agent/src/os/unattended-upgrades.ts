@@ -53,6 +53,27 @@ export const timerConf = (time: string): string =>
 export const rebootConf = (reboot: boolean, time: string): string =>
 	`// Written by ATC Server (Server > Settings)\nUnattended-Upgrade::Automatic-Reboot "${String(reboot)}";\nUnattended-Upgrade::Automatic-Reboot-Time "${time}";\n`;
 
+/**
+ * The publishers of installed repositories the daily patches leave out: `apt-cache policy` names
+ * every repository, `apt-config dump` what the patches take. The distribution's own are never named
+ * (which of them count is its choice).
+ */
+export function uncoveredOrigins(policy: string, dump: string): string[] {
+	const patterns = [
+		...dump.matchAll(/^Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins)::\s+"(.*)";/gim)
+	];
+	const covered = patterns.map(([, text = '']) =>
+		(/(?:^|,)\s*(?:origin|o)=([^,]+)/.exec(text)?.[1] ?? text.split(':')[0] ?? '').trim()
+	);
+	const names = [...policy.matchAll(/^\s*release\s.*?\bo=([^,\n]+)/gm)].map(([, name = '']) =>
+		name.trim()
+	);
+	return [...new Set(names)]
+		.filter((n) => !/^(Ubuntu|Debian|Debian Backports|UbuntuESM(Apps)?)$/.test(n))
+		.filter((n) => !covered.some((c) => c === '*' || c === n))
+		.sort();
+}
+
 const patchTime = (): Promise<string | null> =>
 	exec('systemctl', ['show', TIMER, '-p', 'TimersCalendar'], { timeoutMs: 10_000 }).then(
 		(r) => parseDailyTime(r.stdout),
@@ -81,11 +102,12 @@ export function patchesOn(dump: string, own: string, distribution: string): bool
 export const unattendedUpgrades: AutoUpdates = {
 	state: async () => {
 		await keepLists();
-		const [auto, own, installed, conf, next, last, time] = await Promise.all([
+		const [auto, own, installed, conf, policy, next, last, time] = await Promise.all([
 			read(AUTO_UPGRADES),
 			read(PERIODIC_CONF),
 			exists(PROGRAM),
 			exec('apt-config', ['dump'], { timeoutMs: 10_000 }).catch(() => ({ stdout: '' })),
+			exec('apt-cache', ['policy'], { timeoutMs: 20_000 }).catch(() => ({ stdout: '' })),
 			exec(
 				'busctl',
 				[
@@ -109,7 +131,8 @@ export const unattendedUpgrades: AutoUpdates = {
 			nextRunAt: installed && enabled ? parseTimerNext(next.stdout) : null,
 			time,
 			autoReboot: parseAutoReboot(conf.stdout),
-			rebootTime: parseRebootTime(conf.stdout)
+			rebootTime: parseRebootTime(conf.stdout),
+			uncovered: uncoveredOrigins(policy.stdout, conf.stdout)
 		};
 	},
 	setEnabled: async (enabled) => {

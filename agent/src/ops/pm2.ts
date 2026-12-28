@@ -251,6 +251,12 @@ const toError = (e: unknown): AgentError => {
 	return new AgentError('exec_failed', `pm2: ${msg}`);
 };
 
+/** The words the panel starts a PHP app with (apps/start-php.ts): the script, then the version. */
+const phpOf = (args: unknown): { php?: string } =>
+	Array.isArray(args) && /\/php-server\.sh$/.test(String(args[0])) && typeof args[1] === 'string'
+		? { php: args[1] }
+		: {};
+
 export function toProcess(d: Description): Pm2Process {
 	const env = d.pm2_env ?? {};
 	const instances = runnerInstances(env);
@@ -275,7 +281,8 @@ export function toProcess(d: Description): Pm2Process {
 		outLog: env.pm_out_log_path ?? null,
 		errLog: env.pm_err_log_path ?? null,
 		version: env.version ?? null,
-		scheduled: env.autorestart === false
+		scheduled: env.autorestart === false,
+		...phpOf(env.args)
 	};
 }
 

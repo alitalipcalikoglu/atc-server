@@ -7,6 +7,7 @@ import { exec } from '../exec.ts';
 import type { PhpVersion } from '../../../src/lib/shared/php.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { apt, aptSystem, trustKey } from './apt.ts';
+import { read } from './files.ts';
 import type { PhpPackages, Step } from './types.ts';
 
 const HOST = 'packages.sury.org';
@@ -41,6 +42,20 @@ export const SURY_PINS = [
 	'Pin-Priority: 500',
 	''
 ].join('\n');
+
+/**
+ * The daily patches of the system take only what the distribution itself publishes. What the panel
+ * brings from elsewhere has to be named, or a security fix of PHP waits until somebody looks.
+ */
+const PATCHES = '/etc/apt/apt.conf.d/52atc-php';
+export const SURY_PATCHES = `// Written by ATC Server: security fixes of PHP come with the daily patches
+Unattended-Upgrade::Origins-Pattern:: "origin=deb.sury.org";
+`;
+const patch = async (on: boolean): Promise<void> => {
+	if (!on) return rm(PATCHES, { force: true });
+	if ((await read(PATCHES)) !== SURY_PATCHES)
+		await writeFile(PATCHES, SURY_PATCHES, { mode: 0o644 });
+};
 
 /** What common projects ask for (WordPress, Laravel, Symfony, Drupal); some are inside PHP by now. */
 const EXTENSIONS = [
@@ -118,8 +133,6 @@ export const suryPhp: PhpPackages = {
 	install: async (version, step, log) => {
 		const fpm = `php${version}-fpm`;
 		const had = await apt.installed(['nginx', fpm]);
-		// one the administrator installed runs on as it did
-		const foreign = had.has(fpm) && !(await isDown(`${fpm}.service`));
 		await addRepository(step, log);
 		const known = await apt.candidates(phpPackages(version));
 		const names = phpPackages(version).filter((n) => known.get(n));
@@ -128,13 +141,23 @@ export const suryPhp: PhpPackages = {
 		if (!had.has(fpm)) await keepDown(`${fpm}.service`, step);
 		if (!had.has('nginx')) await keepDown('nginx.service', step);
 		await apt.install([...names, 'nginx'], step, { recommended: false });
-		return { foreign };
+		await patch(true);
 	},
-	remove: async (version, step) => {
-		const names = await present(`php${version}-*`);
+	before: async (version) => {
+		const fpm = `php${version}-fpm`;
+		return {
+			// one the administrator installed runs on as it did
+			foreign: (await apt.installed([fpm])).has(fpm) && !(await isDown(`${fpm}.service`)),
+			packages: await present(`php${version}*`)
+		};
+	},
+	remove: async (version, step, keep) => {
+		const names = (await present(`php${version}-*`)).filter((n) => !keep.includes(n));
 		if (names.length) await apt.remove(names, step);
-		await step('systemctl', ['unmask', `php${version}-fpm.service`]);
+		if (await isDown(`php${version}-fpm.service`))
+			await step('systemctl', ['unmask', `php${version}-fpm.service`]);
 	},
+	patch,
 	forget: async (step) => {
 		if (await isDown('nginx.service')) {
 			const nginx = await apt.installed(['nginx', 'nginx-common']);
@@ -144,6 +167,6 @@ export const suryPhp: PhpPackages = {
 		// it starts a clean-up of session files twice an hour; anything else of PHP still needs it
 		const left = await present('php*');
 		if (left.join() === 'php-common') await apt.remove(left, step);
-		for (const file of [SOURCES, PINS, KEYRING]) if (await there(file)) await rm(file);
+		for (const file of [SOURCES, PINS, KEYRING, PATCHES]) if (await there(file)) await rm(file);
 	}
 };

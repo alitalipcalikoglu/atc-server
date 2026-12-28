@@ -401,7 +401,9 @@ export const stackHooks: {
 		app: typeof imageApp.$inferSelect,
 		compose: string,
 		emit: (line: string) => void,
-		via: AgentLike
+		via: AgentLike,
+		/** The newest commit may stand in for one that cannot be had. */
+		newer: boolean
 	) => Promise<void>;
 	removed: (name: string, emit: (line: string) => void, via: AgentLike) => Promise<void>;
 } = {

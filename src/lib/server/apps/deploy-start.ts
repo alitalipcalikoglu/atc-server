@@ -1,4 +1,5 @@
 // Starts a release: the processes of its start plan, handed to pm2.
+import { FRONT_VAR, phpFront } from '#lib/server/apps/php-front.js';
 import { appPath, type StepContext } from '#lib/server/apps/deploy-context.js';
 import {
 	inspectStep,
@@ -125,7 +126,8 @@ export function makeStarter({
 					...baseEnv,
 					...entry.env,
 					...userEnv,
-					...(standby === undefined ? {} : { PORT: String(standby) })
+					...(standby === undefined ? {} : { PORT: String(standby) }),
+					...(plan.kind === 'php' ? { [FRONT_VAR]: phpFront(row.id) } : {})
 				},
 				instances: entry.instances,
 				execMode: entry.execMode,

@@ -3822,7 +3822,7 @@
 	"restore_confirm_panel": "{name}: yedekte bulunan kayıtlar şimdikilerin yerine geçer. Yedekte olmayanlara dokunulmaz.",
 	"restore_submit": "Geri yükle",
 	"restore_newer_images": "Gerekirse daha yeni sürümü kullan",
-	"restore_newer_images_help": "Yalnızca yedekteki sürüm artık indirilemiyorsa geçerlidir. Kapalıysa geri yükleme başlamadan durur ve hiçbir şey değişmez. Açıksa etiketin güncel sürümü kurulur; eski veriyi daha yeni bir sürüm açar.",
+	"restore_newer_images_help": "Yalnızca yedekteki sürüm artık bulunamıyorsa geçerlidir. Kapalıysa geri yükleme başlamadan durur ve hiçbir şey değişmez. Açıksa etiketin güncel sürümü, Dockerfile uygulamasında deponun son hâli kurulur; eski veriyi daha yeni bir sürüm açar.",
 	"restore_job": "Yerine geri yükleme",
 	"restore_running": "Başka bir geri yükleme sürüyor. Bitmesini bekleyin.",
 	"restore_load_error": "Yedeğin içi okunamadı",
@@ -6173,7 +6173,7 @@
 	"images_create_submit": "Oluştur",
 	"images_deploy_desc": "Deponun son hâlinden yeni bir imaj derlenir. Çalışan kapsayıcı ancak derleme bitince değişir.",
 	"images_deploy_confirm_desc": "Yeni imaj derlenince kapsayıcı yeniden oluşturulur ve uygulama birkaç saniye yanıt vermez. Kalıcı klasörlerdeki veriler korunur. Yeni kapsayıcı başlamazsa önceki imaja dönülür.",
-	"images_error_back": "{error} Önceki imaja da dönülemedi: {why}",
+	"images_error_back": "{error} Önceki sürüme dönüldü ama o da çalışmıyor: {why}",
 	"images_error_docker": "Docker çalışmıyor. Önce Docker sayfasından kurun ya da başlatın.",
 	"images_error_dockerfile": "Dockerfile yolu klasöre göre yazılır, örneğin Dockerfile ya da docker/Dockerfile.",
 	"images_error_env": "Değişken adı harf ya da alt çizgiyle başlar; harf, rakam ve alt çizgi içerir. En çok 200 değişken girilebilir.",
@@ -6201,7 +6201,7 @@
 	"images_field_volumes_help": "Her satıra kapsayıcı içindeki bir klasör. Buradaki dosyalar dağıtımlar arasında korunur ve yedeğe girer; başka yere yazılanlar her dağıtımda silinir.",
 	"images_job_title": "{name} dağıtımı",
 	"images_rollback_title": "{name} önceki sürüme dönsün mü?",
-	"images_rollback_desc": "Kapsayıcı {release} sürümünün imajıyla ve şimdiki ayarlarla yeniden oluşturulur. Kalıcı klasörlerdeki veriler olduğu gibi kalır.",
+	"images_rollback_desc": "Kapsayıcı {release} sürümünün imajıyla ve o sürümün ayarlarıyla yeniden oluşturulur. Kayıtlı ayarlar değişmez, sonraki dağıtımda geçerli olur. Kalıcı klasörlerdeki veriler olduğu gibi kalır.",
 	"images_settings_desc": "İmajın nasıl derlendiği ve kapsayıcının nasıl başlatıldığı. Değişiklikler sonraki dağıtımda geçerli olur.",
 	"images_settings_saved": "Ayarlar kaydedildi. Sonraki dağıtımda geçerli olur.",
 	"images_sites_title": "Alan adları",
@@ -6354,5 +6354,9 @@
 	"backup_error_depot_user": "Yedek sunucusundaki kullanıcı adını girin.",
 	"backup_error_depot_secret": "Kullanıcının parolasını girin.",
 	"backup_error_password_needed": "En az 8 karakterlik bir depo parolası girin.",
-	"backup_error_depot_refused": "Yedek sunucusu bu kullanıcı adını ya da parolayı kabul etmedi."
+	"backup_error_depot_refused": "Yedek sunucusu bu kullanıcı adını ya da parolayı kabul etmedi.",
+	"images_error_commit_gone": "{name} yedeğinin commit'i artık depoda yok: {commit}. Hiçbir şey değiştirilmedi. Deponun son hâliyle devam etmek için geri yüklerken “Gerekirse daha yeni sürümü kullan” seçeneğini açın ya da uygulamayı yeniden dağıtın.",
+	"images_error_commit_unknown": "{name} imajının hangi commit'ten derlendiği bilinmiyor. Hiçbir şey değiştirilmedi. Deponun son hâliyle devam etmek için geri yüklerken “Gerekirse daha yeni sürümü kullan” seçeneğini açın ya da uygulamayı yeniden dağıtın.",
+	"server_settings_auto_uncovered": "Yamaların kapsamadığı depolar",
+	"server_settings_auto_uncovered_desc": "Bu depolardan kurulan paketler kendiliğinden güncellenmez. Onları Sunucu › Servisler › Paket güncellemeleri sekmesinden güncelleyin."
 }

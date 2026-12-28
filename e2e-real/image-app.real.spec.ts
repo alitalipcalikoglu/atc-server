@@ -31,9 +31,16 @@ vi.mock('#lib/server/agent/client.js', async (importActual) => {
 const repo = vi.hoisted((): { files: Record<string, string> } => ({ files: {} }));
 vi.mock('#lib/server/apps/deploy-release.js', async (importActual) => ({
 	...(await importActual<typeof import('#lib/server/apps/deploy-release.js')>()),
-	fetchGit: (_source: unknown, _from: unknown, dir: string) => {
+	fetchGit: (
+		_source: unknown,
+		_from: unknown,
+		dir: string,
+		_work: unknown,
+		onCommit: (c: string) => void
+	) => {
 		mkdirSync(dir, { recursive: true });
 		for (const [name, text] of Object.entries(repo.files)) writeFileSync(join(dir, name), text);
+		onCommit('a'.repeat(40));
 		return Promise.resolve();
 	}
 }));
@@ -52,7 +59,8 @@ import {
 	saveSettings,
 	settingsSchema
 } from '#lib/server/images/image-apps.js';
-import { keptImages, registerImages, runImageDeploy } from '#lib/server/images/image-deploy.js';
+import { registerImages, runImageDeploy } from '#lib/server/images/image-deploy.js';
+import { keptImages } from '#lib/server/images/image-releases.js';
 import { follow } from '#lib/server/platform/jobs.js';
 
 const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');

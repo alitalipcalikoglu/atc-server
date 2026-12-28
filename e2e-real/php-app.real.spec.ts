@@ -36,6 +36,7 @@ import {
 	PHP_RECIPE,
 	provisionApp
 } from '#lib/server/apps/apps.js';
+import { frontHeader, phpFront } from '#lib/server/apps/php-front.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { DeployOptions, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { installWordpress, wordpressInput } from '#lib/server/apps/wordpress.js';
@@ -108,10 +109,13 @@ header('content-type: application/json');
 echo json_encode([
 	'version' => '${version}', 'php' => PHP_VERSION, 'hello' => Demo\\Hello::word(),
 	'env' => getenv('WORD'), 'memory' => ini_get('memory_limit'), 'user' => posix_getpwuid(posix_geteuid())['name'],
+	'said' => $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '', 'names' => implode(' ', array_keys($_SERVER)),
 	'uri' => $_SERVER['REQUEST_URI'], 'n' => $_SESSION['n'], 'https' => $_SERVER['HTTPS'] ?? '',
 	'ip' => $_SERVER['REMOTE_ADDR'], 'size' => strlen(file_get_contents('php://input')),
 	'other' => isset($_GET['read']) ? @file_get_contents($_GET['read']) : null,
 ]);`;
+/** Code under names that are not run: sent as text, it would show the passwords in it. */
+const NOT_RUN = ['a.PHP', 'b.phtml', 'c.phps', 'd.php5', 'e.inc', 'f.Phar'];
 const project = (version: string) => ({
 	'composer.json': JSON.stringify({
 		require: { php: '^8.2' },
@@ -121,6 +125,10 @@ const project = (version: string) => ({
 	'public/index.php': page(version),
 	'public/a.css': 'p{}',
 	'public/dump.sql': 'CREATE TABLE x',
+	...Object.fromEntries(
+		NOT_RUN.map((name) => [`public/${name}`, "<?php $secret = 'in the code';"])
+	),
+	'public/wp-content/uploads/up.php': "<?php echo 'uploaded code ran';",
 	'secret.txt': 'only mine'
 });
 
@@ -175,9 +183,28 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 			n: 1
 		});
 		const proxied = await get(shop, '/', {
+			headers: {
+				[frontHeader(phpFront(shop))]: '203.0.113.9',
+				'x-forwarded-for': '203.0.113.9',
+				'x-forwarded-proto': 'https'
+			}
+		});
+		const visitor = (await proxied.json()) as Record<string, string>;
+		expect(visitor).toMatchObject({ ip: '203.0.113.9', said: '203.0.113.9', https: 'on' });
+		expect(visitor.names).not.toMatch(/ATC/);
+		// regression: another program of this server says the same without the word
+		const forged = await get(shop, '/', {
 			headers: { 'x-forwarded-for': '203.0.113.9', 'x-forwarded-proto': 'https' }
 		});
-		expect(await proxied.json()).toMatchObject({ ip: '203.0.113.9', https: 'on' });
+		expect(await forged.json()).toMatchObject({ ip: '127.0.0.1', said: '', https: '' });
+		// regression: with another ending, or another case of it, the code itself was sent
+		for (const name of NOT_RUN)
+			expect(await (await get(shop, `/${name}`)).text(), name).not.toContain('secret');
+		// regression: a path behind the name ran what somebody had uploaded
+		for (const path of ['up.php', 'up.php/x', 'up.PHP/x.css'])
+			expect(await (await get(shop, `/wp-content/uploads/${path}`)).text(), path).not.toContain(
+				'code ran'
+			);
 		expect((await get(shop, '/a.css')).headers.get('content-type')).toBe('text/css');
 		expect((await get(shop, '/.env')).status).toBe(404);
 		// the file is kept back, an address of the app with the same ending is not
@@ -252,7 +279,7 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 		expect((await enter('a long "password" & more')).status).toBe(302);
 		// the address is the visitor's own, over https as well
 		const page = await fetch(`http://127.0.0.1:${getApp(id, state.db!)!.port}/wp-login.php`, {
-			headers: { 'x-forwarded-proto': 'https' }
+			headers: { [frontHeader(phpFront(id))]: '203.0.113.9', 'x-forwarded-proto': 'https' }
 		});
 		expect(await page.text()).toContain('action="https://127.0.0.1');
 		// what WordPress changes of itself lies outside the releases
@@ -266,6 +293,9 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 	it('takes the packages of a removed version along', async () => {
 		for (const id of ids.splice(0)) await destroyApp(getApp(id, state.db!)!, state.db!);
 		await agent.call('php.remove', { version: VERSION });
+		// regression: a version the panel had not installed was removed with whatever was there
+		await expect(agent.call('php.remove', { version: VERSION })).rejects.toThrow('not installed');
+		expect(existsSync('/etc/apt/apt.conf.d/52atc-php')).toBe(false);
 		expect((await agent.call('php.list', {})).versions).toEqual([]);
 		expect(existsSync(`/usr/sbin/php-fpm${VERSION}`)).toBe(false);
 		expect(existsSync('/etc/apt/sources.list.d/atc-php.sources')).toBe(false);

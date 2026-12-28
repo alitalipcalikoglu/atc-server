@@ -4,7 +4,8 @@
 # processes, a socket, sessions and an opcode cache of its own, and no other app reaches them.
 # php-server.sh <PHP version> <folder to serve> <folder for its own files> [memory=MB] [upload=MB]
 #   [seconds=N] [children=N]
-# PORT comes from the panel; the settings of the app are already checked there.
+# PORT comes from the panel; the settings of the app are already checked there. So does ATC_PHP_FRONT,
+# the word in the name of the header by which Caddy says who asks (src/lib/server/apps/php-front.ts).
 set -u
 
 version="${1:?PHP version}" served="${2:?folder}" own="${3:?folder for its own files}"
@@ -26,6 +27,17 @@ fpm="/usr/sbin/php-fpm$version"
 # the release itself, not the link to it: this process ends with the release it serves
 root="$(realpath -e -- "$served")" && [ -d "$root" ] || { echo "php-server: folder $served is not in the release" >&2; exit 66; }
 case "$root" in *[\"\$\;\{\}\\]* | *$'\n'*) echo "php-server: the folder has a character nginx cannot take" >&2; exit 64 ;; esac
+
+# Every program of the server reaches the port: only who knows the word is believed about the visitor,
+# and what anybody else says of one does not reach the app.
+word="${ATC_PHP_FRONT:-}"
+unset ATC_PHP_FRONT
+if [[ "$word" =~ ^[0-9a-f]{32}$ ]]; then
+	asked="\$http_x_atc_$word" from="X-Atc-$word" hide="fastcgi_param HTTP_X_ATC_${word^^} '' if_not_empty;"
+else
+	# started by a panel from before there was one
+	asked='$http_x_forwarded_for' from='X-Forwarded-For' hide=''
+fi
 
 # One folder per process of the app: the stand-in of a deploy runs beside the live one.
 state="$own/$PORT"
@@ -90,13 +102,16 @@ http {
 	scgi_temp_path $state/nginx/scgi;
 	uwsgi_temp_path $state/nginx/uwsgi;
 	client_max_body_size $((upload + 1))m;
-	# Caddy is the only one that reaches this port, and it says who asks and how
+	# who asks and how, as Caddy says it
 	set_real_ip_from 127.0.0.1;
 	set_real_ip_from ::1;
-	real_ip_header X-Forwarded-For;
+	real_ip_header $from;
 	real_ip_recursive on;
-	map \$http_x_forwarded_proto \$https_on { default ''; https on; }
-	map \$http_x_forwarded_proto \$port_seen { default 80; https 443; }
+	map "$asked|\$http_x_forwarded_proto" \$https_on { default ''; "~^[^|]+\|https\$" on; }
+	map \$https_on \$port_seen { default 80; on 443; }
+	map "$asked" \$said_for { default \$http_x_forwarded_for; '' ''; }
+	map "$asked" \$said_proto { default \$http_x_forwarded_proto; '' ''; }
+	map "$asked" \$said_host { default \$http_x_forwarded_host; '' ''; }
 	server {
 		listen 127.0.0.1:$PORT;
 		server_name _;
@@ -110,7 +125,7 @@ http {
 		# never the file; an address the app itself answers may end the same way
 		location ~* \.(sql|sqlite3?|db|bak|old|orig|swp|dist|log|ini|ya?ml|sh)\$ { try_files /.none${front:- =404}; }
 		# a file somebody uploaded is never run
-		location ~* /wp-content/uploads/.*\.php\$ { return 404; }
+		location ~* /wp-content/uploads/.*\.ph(p|t|ar)[^/]*(/|\$) { return 404; }
 		location ~ [^/]\.php(/|\$) {
 			fastcgi_split_path_info ^(.+?\.php)(/.*)\$;
 			set \$info \$fastcgi_path_info;
@@ -122,23 +137,31 @@ http {
 			fastcgi_param SERVER_PORT \$port_seen;
 			fastcgi_param SERVER_NAME \$host;
 			fastcgi_param HTTP_PROXY '';
+			fastcgi_param HTTP_X_FORWARDED_FOR \$said_for if_not_empty;
+			fastcgi_param HTTP_X_FORWARDED_PROTO \$said_proto if_not_empty;
+			fastcgi_param HTTP_X_FORWARDED_HOST \$said_host if_not_empty;
+			$hide
 			fastcgi_index index.php;
 			fastcgi_read_timeout $((seconds + 10))s;
 			fastcgi_buffers 16 16k;
 			fastcgi_buffer_size 32k;
 			fastcgi_pass unix:$state/php.sock;
 		}
+		# code that is not run under this name (.PHP, .phtml, .phps, .inc) would be sent as text, with
+		# the passwords in it
+		location ~* \.(ph(p[0-9s]?|t|tml|ar)|inc|module|install)(/|\$) { try_files /.none${front:- =404}; }
 	}
 }
 EOF
 
 # both end together: pm2 starts the script again when either is gone
-fpm_pid='' nginx_pid=''
+fpm_pid='' nginx_pid='' watch_pid=''
 stop() {
 	trap '' TERM INT
 	# QUIT lets a request that is running finish
 	[ -n "$nginx_pid" ] && kill -QUIT "$nginx_pid" 2>/dev/null
 	[ -n "$fpm_pid" ] && kill -QUIT "$fpm_pid" 2>/dev/null
+	[ -n "$watch_pid" ] && kill "$watch_pid" 2>/dev/null
 	wait
 	exit "$1"
 }
@@ -157,6 +180,18 @@ early=()
 /usr/sbin/nginx -h 2>&1 | grep -q '^ *-e ' && early=(-e stderr)
 /usr/sbin/nginx "${early[@]}" -p "$state" -c "$state/nginx.conf" &
 nginx_pid=$!
+# a security fix replaces the program on the disk, and this one runs on as it was: once that is seen
+# the app starts anew, at a time of its own choosing within half an hour
+(
+	trap 'kill $! 2>/dev/null; exit 0' TERM INT
+	while [[ "$(readlink "/proc/$fpm_pid/exe")" != *' (deleted)' ]]; do
+		sleep 1800 &
+		wait $!
+	done
+) &
+watch_pid=$!
 echo "php-server: PHP $version, $root, port $PORT"
-wait -n
-stop 71
+wait -n "$fpm_pid" "$nginx_pid" "$watch_pid"
+kill -0 "$fpm_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null || stop 71
+echo 'php-server: PHP was updated, starting anew'
+stop 0

@@ -511,3 +511,5 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 169 | Silinemeyen yedek deposu | Sunucunun elindeki bilgiyle eski yedek silinemez ve değiştirilemez; saklama süresi depo tarafında işler. Silme denemesi gerçek depoda reddedilir. |
 | 170 | Daha geniş mağaza | Eklenen her uygulama sabit sürümle gelir, iki işlemci türünde de kurulur ve kurulum, güncelleme, yedek ve silme denemesinden geçer. |
 | 171 | İngilizce belge ve kurulum | README, belgeler, kurucu, `atc` komutları ve paneldeki belge sayfası iki dildedir; bir dilde eksik kalan başlık testi düşürür. |
+| 172 | Dockerfile uygulamalarında dönüş ve geri yükleme | Geri dönüş imajı kendi ayarlarıyla başlatır ve denetler; yarım kalan her dağıtım temizlenir; geri yükleme yedekteki commit'i derler. |
+| 173 | PHP uygulamalarının yalıtımı ve sürümleri | Kod hiçbir uzantıyla dışarı verilmez; ziyaretçi adresi yalnız Caddy'den gelir; yamalar kendiliğinden kurulur; panelden önceki paketler kalır. |

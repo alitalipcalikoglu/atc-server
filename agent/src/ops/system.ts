@@ -291,7 +291,8 @@ const NO_AUTO_UPDATES = {
 	nextRunAt: null,
 	time: null,
 	autoReboot: false,
-	rebootTime: null
+	rebootTime: null,
+	uncovered: []
 };
 
 defineOp('system.settings', async () => {

@@ -2,6 +2,31 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.84.1] - 2026-12-28
+
+### Güvenlik
+
+- PHP uygulamasının klasöründeki `.PHP`, `.phtml`, `.phps` ve `.inc` gibi dosyalar kaynak kodu olarak dışarıya veriliyordu; artık verilmez. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
+- WordPress'in yükleme klasörüne konmuş bir PHP dosyası, adresinin sonuna yol eklenince çalıştırılabiliyordu. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
+- Aynı sunucudaki başka bir program, PHP uygulamasına ziyaretçi adresini ve HTTPS bilgisini uydurabiliyordu; uygulama artık yalnız Caddy'nin bildirdiğine inanır. Güncelleyin ve PHP uygulamalarınızı yeniden dağıtın.
+- PHP paketlerinin güvenlik yamaları sunucunun günlük otomatik yamalarına dahil değildi; artık dahildir ve yamadan sonra uygulama kendiliğinden yeniden başlar. Güncelleyin.
+
+### Eklenenler
+
+- **Sunucu › Ayarlar** sayfasındaki otomatik yamalar kartı, yamaların kapsamadığı depoları yazar.
+
+### Değişenler
+
+- Dockerfile'dan kurulan uygulamada **Geri al…**, imajı o sürümün çalıştığı ayarlarla başlatır; önceden bugünün ayarlarıyla başlatıyordu.
+
+### Düzeltilenler
+
+- Dockerfile'dan kurulan uygulama, imajı olmayan bir sunucuya geri yüklenirken deponun son hâlinden derleniyordu. Artık yedekteki commit derlenir; o commit bulunamazsa onayınız olmadan başka sürüm kurulmaz.
+- Panel ya da sunucu kapandığı için yarım kalan ilk Dockerfile dağıtımı temizlenmiyordu.
+- Başarısız dağıtımdan sonra geri getirilen önceki sürümün yanıt verip vermediği denetlenmiyordu.
+- Bir sürecin hâlâ kullandığı PHP sürümü kaldırılabiliyordu.
+- PHP sürümü kaldırılırken, panelden önce sizin kurduğunuz PHP paketleri de silinebiliyordu.
+
 ## [1.84.0] - 2026-12-28
 
 ### Eklenenler

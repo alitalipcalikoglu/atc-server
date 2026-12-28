@@ -85,6 +85,18 @@
 				/>
 			{/snippet}
 		</SettingRow>
+		{#if auto.uncovered.length}
+			<SettingRow
+				label={m.server_settings_auto_uncovered()}
+				description={m.server_settings_auto_uncovered_desc()}
+			>
+				{#snippet control()}
+					<span class="text-sm break-words" data-testid="auto-uncovered">
+						{auto.uncovered.join(', ')}
+					</span>
+				{/snippet}
+			</SettingRow>
+		{/if}
 		<form
 			method="POST"
 			action={act('patchTime')}
