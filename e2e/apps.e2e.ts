@@ -8,6 +8,7 @@ import {
 	ownTest,
 	expectSteady,
 	closeToasts,
+	openPage,
 	openSection,
 	plainGit,
 	startFromFile,
@@ -77,7 +78,7 @@ ownTest("a save over somebody else's change is refused", async ({ own }, info) =
 	const { page } = own;
 	const id = await createApp(page, `seen-${project(info)}`);
 	await page.goto(`/apps/${id}?tab=env`);
-	const other = await page.context().newPage();
+	const other = await openPage(page.context());
 	await other.goto(`/apps/${id}?tab=env`);
 	const save = async (on: Page, text: string) => {
 		await on.locator('#app-env').fill(text);

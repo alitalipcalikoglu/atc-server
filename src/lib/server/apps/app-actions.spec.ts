@@ -1,7 +1,60 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyDiskLimit, diskLimitProblem } from '#lib/server/apps/disk-limit.js';
 import { envProblems } from '#lib/server/apps/app-form.js';
 import type { QuotaStatus } from '#lib/server/host/disk-quota.js';
+import type { Db } from '#lib/server/db/index.js';
+import * as m from '#lib/paraglide/messages.js';
+
+const state = vi.hoisted(() => ({ db: null as unknown as Db }));
+vi.mock('#lib/server/db/index.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
+vi.mock('#lib/server/host/tasks.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/host/tasks.js')>()),
+	syncAppTasks: () => Promise.resolve()
+}));
+
+import { testDb } from '#lib/server/db/db-testing.js';
+import { appRevisions } from '#lib/server/apps/action-outcome.js';
+import { envAction } from '#lib/server/apps/app-actions.js';
+import { appEnv, appInput, createApp, getApp } from '#lib/server/apps/apps.js';
+
+// regression: two administrators had the same form open; the later save undid the first in silence
+describe('a form that was changed by somebody else while it was open', () => {
+	const save = (fields: Record<string, string>) =>
+		envAction({
+			params: { id: 'shop' },
+			request: new Request('https://panel.test/apps/shop', {
+				method: 'POST',
+				body: new URLSearchParams(fields)
+			}),
+			locals: { user: { username: 'admin' } },
+			getClientAddress: () => '203.0.113.9'
+		} as unknown as Parameters<typeof envAction>[0]);
+	const revision = () => appRevisions(getApp('shop')!).env;
+
+	beforeEach(() => {
+		state.db = testDb();
+		createApp(
+			appInput.parse({ name: 'Shop', source: { kind: 'archive' }, script: 'index.js' }),
+			state.db
+		);
+	});
+
+	it('is not saved, and says so', async () => {
+		const seen = revision();
+		expect(await save({ env: 'A=1', seen })).toMatchObject({ ok: true });
+		expect(await save({ env: 'B=1', seen })).toMatchObject({
+			ok: false,
+			error: m.form_changed_meanwhile()
+		});
+		expect(appEnv(getApp('shop')!)).toEqual({ A: '1' });
+		expect(await save({ env: 'A=1\nB=1', seen: revision() })).toMatchObject({ ok: true });
+		expect(appEnv(getApp('shop')!)).toEqual({ A: '1', B: '1' });
+	});
+});
 
 describe('envProblems', () => {
 	it('accepts plain KEY=value lines, comments and blanks', () => {
