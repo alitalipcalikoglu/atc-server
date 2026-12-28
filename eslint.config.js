@@ -52,5 +52,7 @@ export default defineConfig(
 		files: ['scripts/**/*.mjs', 'server/**/*.mjs', 'install/**/*.{mjs,cjs}'],
 		extends: [ts.configs.disableTypeChecked],
 		languageOptions: { parserOptions: { projectService: false } }
-	}
+	},
+	// loaded with `node --require`, before any module: CommonJS is the only form it can have
+	{ files: ['install/**/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } }
 );
