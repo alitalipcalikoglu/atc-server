@@ -7,7 +7,13 @@ import { safeFetch } from '#lib/server/platform/safe-fetch.js';
 import { type EventText, renderText, say, storeReason } from '#lib/server/notify/text.js';
 import { publishScopes } from '#lib/server/platform/live.js';
 import { NameError, resolverWorks } from '#lib/server/platform/names.js';
-import { getCheck, hostOf, targetNow, type UptimeCheckRow } from '#lib/server/uptime/checks.js';
+import {
+	behindSite,
+	getCheck,
+	hostOf,
+	targetNow,
+	type UptimeCheckRow
+} from '#lib/server/uptime/checks.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import type { UptimeState } from '#lib/uptime.js';
 import { eq } from 'drizzle-orm';
@@ -53,21 +59,28 @@ export const realProbe: Prober = async (check) => {
 	try {
 		// sites: their own domain (checked against the site's domain list when saved), which may resolve
 		// to this server's LAN address; apps: loopback on their own port
-		const res = await safeFetch(
-			check.url,
-			{
-				method: 'GET',
-				timeoutMs: check.timeoutMs,
-				maxBytes: check.keyword ? KEYWORD_BYTES : 1024,
-				headers: { accept: 'text/html,*/*' },
-				lane: 'checks',
-				// a site that redirects (http → https, / → /login) is up: judge the 3xx, do not follow it
-				redirects: 'return'
-			},
-			// a site or an app of this server may resolve to its LAN address; any other address must
-			// be public (no checks against internal services)
-			{ allowHttp: true, allowPrivate: check.targetKind !== 'url' }
-		);
+		const ask = (url: string, host?: string) =>
+			safeFetch(
+				url,
+				{
+					method: 'GET',
+					timeoutMs: check.timeoutMs,
+					maxBytes: check.keyword ? KEYWORD_BYTES : 1024,
+					headers: { accept: 'text/html,*/*', ...(host ? { host } : {}) },
+					lane: 'checks',
+					// a site that redirects (http → https, / → /login) is up: judge the 3xx, do not follow it
+					redirects: 'return'
+				},
+				// a site or an app of this server may resolve to its LAN address; any other address must
+				// be public (no checks against internal services)
+				{ allowHttp: true, allowPrivate: check.targetKind !== 'url' }
+			);
+		let res = await ask(check.url);
+		// the answer of the site's password or address list says nothing about what is behind them
+		if ((res.status === 401 || res.status === 403) && res.status !== check.expectStatus) {
+			const behind = behindSite(check);
+			if (behind) res = await ask(behind, new URL(check.url).host);
+		}
 		const problem = judge(check, res.status, res.text, res.headers.get('location'));
 		return { ok: problem === null, status: res.status, ms: ms(), error: problem };
 	} catch (e) {

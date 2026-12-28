@@ -3,6 +3,7 @@
 // secret. A push to the deployed branch starts the same git deploy as the "Deploy from git" button;
 // one that arrives while a deploy runs is queued (the next deploy takes the newest commit), and the
 // commit already running is not deployed twice.
+import { onPushGivenUp } from '#lib/server/notify/rules.js';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -310,11 +311,16 @@ const perHook = new RateLimiter(30, 60_000);
 const QUEUE_HANDLER = 'deploy-hook';
 const queuedTarget = z.object({ kind: z.enum(['app', 'site']), targetId: z.string().max(200) });
 
-registerQueueHandler(QUEUE_HANDLER, queuedTarget, ({ kind, targetId }) => {
-	// the hook may have been switched off while the push waited
-	if (!getHookFor(kind, targetId)) return 'gone';
-	return start(kind, targetId) === 'started' ? 'started' : 'wait';
-});
+registerQueueHandler(
+	QUEUE_HANDLER,
+	queuedTarget,
+	({ kind, targetId }) => {
+		// the hook may have been switched off while the push waited
+		if (!getHookFor(kind, targetId)) return 'gone';
+		return start(kind, targetId) === 'started' ? 'started' : 'wait';
+	},
+	onPushGivenUp
+);
 
 function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {
 	const jobKind = deployJobKind(kind, targetId);

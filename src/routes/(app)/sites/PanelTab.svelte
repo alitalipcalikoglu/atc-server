@@ -65,8 +65,15 @@
 					...(tls && !panel.tls ? [m.sites_panel_confirm_sessions()] : [])
 				].join(' ')
 	);
+	/** The name the server said does not lead to it: for this one the form offers to go on. */
+	let doubted = $state<string | null>(null);
+	let anyway = $state(false);
 	const send = new FormSubmit({
 		refresh: 'never',
+		onerror: (_error, data) => {
+			doubted = data?.nameElsewhere ? host : null;
+			anyway = false;
+		},
 		onok: (data) => {
 			if (data.changed) restart = { origin: String(data.origin), seconds: COUNTDOWN_SECONDS };
 			else if (data.saved) {
@@ -171,6 +178,16 @@
 				note={m.sites_panel_canonical_note()}
 				bind:canonical
 				bind:https
+			/>
+		{/if}
+		{#if doubted && doubted === host}
+			<SwitchRow
+				id="panel-anyway"
+				name="anyway"
+				values={['1', '0']}
+				label={m.panel_domain_anyway()}
+				description={m.panel_domain_anyway_desc()}
+				bind:checked={anyway}
 			/>
 		{/if}
 		<div>

@@ -5,7 +5,8 @@ import { type Db, getDb } from '#lib/server/db/index.js';
 import { uptimeCheck } from '#lib/server/db/schema.js';
 import { resolve } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
-import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { getSite, listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { readSiteRules } from '#lib/server/sites/site-rules.js';
 import { UPTIME_DOWN_AFTER, UPTIME_INTERVALS } from '#lib/uptime.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -14,9 +15,39 @@ export type UptimeCheckRow = typeof uptimeCheck.$inferSelect;
 
 export const checkId = (kind: 'site' | 'app', id: string) => `${kind}:${id}`;
 
-/** The address a visitor opens: the first domain, https unless the site serves plain http. */
-export const siteUrl = (row: Pick<SiteRow, 'domains' | 'tls'>): string =>
-	`${row.tls === 'none' ? 'http' : 'https'}://${parseDomains(row)[0] ?? 'localhost'}/`;
+/**
+ * The address a visitor opens: the first whole domain, https unless the site serves plain http. A
+ * site of wildcards alone answers under any name in place of the star.
+ */
+export function siteUrl(row: Pick<SiteRow, 'domains' | 'tls'>): string {
+	const domains = parseDomains(row);
+	const host = domains.find((d) => !d.startsWith('*.')) ?? domains[0]?.replace('*', 'www');
+	return `${row.tls === 'none' ? 'http' : 'https'}://${host ?? 'localhost'}/`;
+}
+
+/** Whether a name is one of the site's, a wildcard standing for one label. */
+const isOwnName = (row: SiteRow, host: string): boolean => {
+	const domains = parseDomains(row);
+	return domains.includes(host) || domains.includes(host.replace(/^[^.]+/, '*'));
+};
+
+/** Whether visitors get the maintenance page now, which is no failure. */
+const inMaintenance = (row: SiteRow): boolean => readSiteRules(row)?.maintenance.on ?? false;
+
+/**
+ * The program behind a site that asks for a password or lets only some addresses in: Caddy itself
+ * answers this server's question then, and the site seemed up with nothing behind it.
+ */
+export function behindSite(
+	check: Pick<UptimeCheckRow, 'targetKind' | 'targetId' | 'url'>,
+	db: Db = getDb()
+): string | null {
+	const row = check.targetKind === 'site' && check.targetId ? getSite(check.targetId, db) : null;
+	if (!row?.upstream || row.kind === 'static') return null;
+	const { pathname, search } = new URL(check.url);
+	const base = /^https?:\/\//.test(row.upstream) ? row.upstream : `http://${row.upstream}`;
+	return new URL(pathname + search, base).href;
+}
 
 /** The app's own port on this server; the health path when it has one. */
 export const appUrl = (row: Pick<AppRow, 'port' | 'healthPath'>): string =>
@@ -37,7 +68,7 @@ export function targetNow(
 ): { url: string; on: boolean; name: string } | null {
 	if (row.targetKind === 'site') {
 		const s = row.targetId ? targets.sites.get(row.targetId) : undefined;
-		return s ? { url: siteUrl(s), on: s.enabled, name: s.name } : null;
+		return s ? { url: siteUrl(s), on: s.enabled && !inMaintenance(s), name: s.name } : null;
 	}
 	if (row.targetKind === 'app') {
 		const a = row.targetId ? targets.apps.get(row.targetId) : undefined;
@@ -94,7 +125,14 @@ export function syncChecks(db: Db = getDb()): void {
 				{
 					title: t.on
 						? say('site_moved', { to: t.url, from: row.url })
-						: say('site_unpublished', { url: row.url })
+						: say(
+								targets.sites.get(row.targetId ?? '')?.enabled
+									? 'site_maintenance'
+									: 'site_unpublished',
+								{
+									url: row.url
+								}
+							)
 				},
 				{ db }
 			);
@@ -164,7 +202,7 @@ export function urlProblem(
 	if (check.targetKind === 'url') return null;
 	if (check.targetKind === 'site') {
 		const site = check.targetId ? targets.sites.get(check.targetId) : undefined;
-		return site && parseDomains(site).includes(u.hostname.toLowerCase()) ? null : 'host';
+		return site && isOwnName(site, u.hostname.toLowerCase()) ? null : 'host';
 	}
 	const app = check.targetId ? targets.apps.get(check.targetId) : undefined;
 	return app && u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port === String(app.port)

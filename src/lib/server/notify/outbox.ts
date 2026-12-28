@@ -49,7 +49,11 @@ export function dueRows(db: Db, now: Date, skip: string[] = []): OutboxRow[] {
 		.where(
 			and(
 				eq(notificationOutbox.status, 'pending'),
-				lte(notificationOutbox.nextAt, now.toISOString()),
+				or(
+					lte(notificationOutbox.nextAt, now.toISOString()),
+					// further off than any wait (the quiet hours): written while the clock was ahead
+					gt(notificationOutbox.nextAt, new Date(now.getTime() + 25 * 3_600_000).toISOString())
+				),
 				skip.length > 0 ? notInArray(notificationOutbox.channelId, skip) : undefined
 			)
 		)

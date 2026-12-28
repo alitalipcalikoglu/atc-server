@@ -10,30 +10,38 @@
 // short runs again (its handler must be safe to repeat, as "deploy the newest commit" is). A handler
 // that throws keeps it, to be tried again later, up to a few times.
 import { errMessage } from '#lib/shared/error-message.js';
-import { and, eq, isNotNull, lte } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, lte, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, type Db } from '#lib/server/db/index.js';
+import { isBusy } from '#lib/server/platform/busy.js';
 import { jobQueue } from '#lib/server/db/schema.js';
 import { log } from '#lib/server/log.js';
 
 /** `started`: done with; `wait`: keep it until the next try; `gone`: no longer wanted. */
 export type QueueOutcome = 'started' | 'wait' | 'gone';
-type Handler = { schema: z.ZodType; start: (payload: unknown) => QueueOutcome | void };
+type Handler = {
+	schema: z.ZodType;
+	start: (payload: unknown) => QueueOutcome | void;
+	/** Told when the entry is given up after its last failed start. */
+	gaveUp?: (payload: unknown, error: string) => void;
+};
 const handlers = new Map<string, Handler>();
 
 /** Failed starts before an entry is given up. */
 export const QUEUE_MAX_ATTEMPTS = 5;
+const MAX_WAIT_MS = 30 * 60_000;
 /** Wait before the next try after `attempts` failures: 1, 2, 4, 8… minutes, at most 30. */
 export const queueBackoffMs = (attempts: number): number =>
-	Math.min(30, 2 ** Math.max(0, attempts - 1)) * 60_000;
+	Math.min(MAX_WAIT_MS, 2 ** Math.max(0, attempts - 1) * 60_000);
 
 /** Registers what starts entries of `name`; returning nothing counts as started. */
 export function registerQueueHandler<S extends z.ZodType>(
 	name: string,
 	schema: S,
-	start: (payload: z.infer<S>) => QueueOutcome | void
+	start: (payload: z.infer<S>) => QueueOutcome | void,
+	gaveUp?: (payload: z.infer<S>, error: string) => void
 ): void {
-	handlers.set(name, { schema, start: start as (payload: unknown) => QueueOutcome | void });
+	handlers.set(name, { schema, start, gaveUp } as Handler);
 }
 
 /**
@@ -105,11 +113,13 @@ export function startQueued(key: string, db: Db = getDb(), now = new Date()): bo
 	try {
 		outcome = handler.start(parsed.data) ?? 'started';
 	} catch (err) {
-		const attempts = row.attempts + 1;
+		// a full line says nothing about this work: it is tried again for as long as that lasts
+		const attempts = isBusy(err) ? row.attempts : row.attempts + 1;
 		const error = errMessage(err);
 		if (attempts >= QUEUE_MAX_ATTEMPTS) {
 			log.error({ err, key, attempts }, 'queued work given up after failed starts');
 			drop(key, db);
+			handler.gaveUp?.(parsed.data, error);
 		} else {
 			log.warn({ err, key, attempts }, 'queued work failed to start; tried again later');
 			db.update(jobQueue)
@@ -145,7 +155,16 @@ export function retryQueued(db: Db = getDb(), now = new Date()): number {
 	const keys = db
 		.select({ key: jobQueue.key })
 		.from(jobQueue)
-		.where(and(isNotNull(jobQueue.nextAt), lte(jobQueue.nextAt, now.toISOString())))
+		.where(
+			and(
+				isNotNull(jobQueue.nextAt),
+				or(
+					lte(jobQueue.nextAt, now.toISOString()),
+					// further off than any wait: written while the clock was ahead
+					gt(jobQueue.nextAt, new Date(now.getTime() + MAX_WAIT_MS + 60_000).toISOString())
+				)
+			)
+		)
 		.orderBy(jobQueue.createdAt)
 		.all()
 		.map((r) => r.key);

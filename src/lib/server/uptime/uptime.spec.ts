@@ -25,6 +25,8 @@ vi.mock('#lib/server/notify/events.js', () => ({
 }));
 
 import { site, uptimeCheck, uptimeHour, uptimeSample } from '#lib/server/db/schema.js';
+import { saveSiteRules } from '#lib/server/sites/site-rules.js';
+import { EMPTY_RULES } from '#lib/server/caddy/site-schema.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import { DEFAULT_MAINTENANCE } from '#lib/server/platform/maintenance-settings.js';
 import { setSetting } from '#lib/server/settings.js';
@@ -126,6 +128,30 @@ describe('targets', () => {
 		state.db!.delete(site).where(eq(site.id, 'blog')).run();
 		syncChecks();
 		expect(listChecks()).toEqual([]);
+	});
+
+	// regression: a site whose first domain is a wildcard was asked at `*.x`, which no resolver knows
+	it('asks a whole name of a site with wildcards, and takes the names a wildcard covers', () => {
+		expect(siteUrl({ domains: '["*.a.test","a.test"]', tls: 'auto' })).toBe('https://a.test/');
+		expect(siteUrl({ domains: '["*.a.test"]', tls: 'auto' })).toBe('https://www.a.test/');
+		createSite(
+			siteInput.parse({ name: 'Wild', domains: '*.wild.test', kind: 'static' }),
+			state.db!
+		);
+		const row = { targetKind: 'site' as const, targetId: 'wild' };
+		expect(urlProblem(row, 'https://shop.wild.test/')).toBeNull();
+		expect(urlProblem(row, 'https://a.b.wild.test/')).toBe('host');
+		expect(urlProblem(row, 'https://wild.test/')).toBe('host');
+	});
+
+	// regression: the maintenance page, switched on by hand, was told as a site that is down
+	it('does not watch a site while it shows its maintenance page', () => {
+		saveSiteRules('blog', { ...EMPTY_RULES, maintenance: { on: true, message: '' } }, state.db!);
+		syncChecks();
+		expect(getCheck(blog)).toMatchObject({ enabled: true, targetOn: false });
+		saveSiteRules('blog', EMPTY_RULES, state.db!);
+		syncChecks();
+		expect(getCheck(blog)).toMatchObject({ targetOn: true });
 	});
 
 	// regression: a check kept its first address after the site's domain changed and
@@ -252,6 +278,40 @@ describe('judging an answer', () => {
 		expect(judge({ expectStatus: null, keyword: 'Welcome' }, 200, 'Oops')).toEqual(
 			say('keyword_missing')
 		);
+	});
+
+	// regression: a site with a password answered 401 with nothing behind it, and counted as up
+	it('asks what is behind a password or an address list', async () => {
+		const srv = createServer((_req, res) => void res.writeHead(401).end());
+		await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+		const behind = createServer((_req, res) => void res.writeHead(200).end('ok'));
+		await new Promise<void>((r) => behind.listen(0, '127.0.0.1', r));
+		const portOf = (s: typeof srv) => (s.address() as AddressInfo).port;
+		try {
+			createSite(
+				siteInput.parse({
+					name: 'Kapali',
+					domains: 'kapali.test',
+					kind: 'proxy',
+					upstream: `127.0.0.1:${portOf(behind)}`
+				}),
+				state.db!
+			);
+			const row = {
+				url: `http://127.0.0.1:${portOf(srv)}/`,
+				timeoutMs: 3000,
+				expectStatus: null,
+				keyword: null,
+				targetKind: 'site',
+				targetId: 'kapali'
+			} as unknown as Parameters<typeof realProbe>[0];
+			expect(await realProbe(row)).toMatchObject({ ok: true, status: 200 });
+			await new Promise((r) => behind.close(r));
+			expect(await realProbe(row)).toMatchObject({ ok: false });
+		} finally {
+			srv.close();
+			behind.close();
+		}
 	});
 
 	// regression: judge() took a 3xx as up but safeFetch threw on it, so a healthy

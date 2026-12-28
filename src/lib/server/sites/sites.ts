@@ -14,7 +14,7 @@ import { leadsToPanel, thisPanel } from '#lib/server/caddy/panel-target.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
-import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
+import { getSite, listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';
 import { readSiteRules } from '#lib/server/sites/site-rules.js';
 import { changeRule, removeRule } from '#lib/server/vpn/store.js';
 import { type SiteView, upstreamVerifiedByDefault } from '#lib/sites.js';
@@ -119,9 +119,7 @@ export function sitesPage(
 	};
 }
 
-export function getSite(id: string, db: Db = getDb()): SiteRow | undefined {
-	return db.select().from(site).where(eq(site.id, id)).get();
-}
+export { getSite };
 
 export class SiteError extends Error {
 	constructor(

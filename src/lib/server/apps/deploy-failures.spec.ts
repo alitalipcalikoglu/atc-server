@@ -1,4 +1,5 @@
 // A deploy that fails or is stopped: what it leaves, and how it goes back.
+import * as m from '#lib/paraglide/messages.js';
 import { fakeAgent, okFetch } from './deploy-testing.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import { describe, expect, it } from 'vitest';
@@ -198,7 +199,7 @@ describe('a deploy that fails', () => {
 				settleMs: 0
 			}
 		);
-		expect(plain.error).toBe('step "shared" failed');
+		expect(plain.error).toBe(m.deploy_error_step({ step: 'shared' }));
 	});
 
 	it('fails the deploy and rolls back when the process dies right after start', async () => {
@@ -226,7 +227,7 @@ describe('a deploy that fails', () => {
 			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 		);
 		expect(out.status).toBe('rolled_back');
-		expect(out.error).toBe('process app-shop restarted 16 times right after start (errored)');
+		expect(out.error).toBe(m.deploy_error_restarts({ name: 'app-shop', count: 16 }));
 		expect(lines).toContain("[app-shop] Error: Cannot find module '.prisma/client'");
 		// never the errors of an earlier start
 		expect(calls.find((c) => c.op === 'pm2.logs')!.params).toMatchObject({ sinceStart: true });
@@ -241,7 +242,7 @@ describe('a deploy that fails', () => {
 			new Error('timeout'),
 			/the state of process app-shop could not be read: timeout/
 		],
-		['pm2 has no such process', { processes: [] }, /process app-shop is not in pm2 after start/]
+		['pm2 has no such process', { processes: [] }, m.deploy_error_no_process({ name: 'app-shop' })]
 	])('does not call a deploy good when %s', async (_case, answer, why) => {
 		const db = testDb();
 		createApp(
@@ -355,7 +356,7 @@ describe('a deploy that fails', () => {
 			{ agent, db, fetch: okFetch, now, arch: 'x64', nodeExec: '/opt/node', settleMs: 0 }
 		);
 		expect(out.status).toBe('failed');
-		expect(out.error).toBe('step "build" failed');
+		expect(out.error).toBe(m.deploy_error_step({ step: 'build' }));
 		expect(calls.some((c) => c.op === 'pm2.start')).toBe(false);
 		expect(getApp('shop', db)!.currentRelease).toBeNull();
 		// what was fetched for it goes as well

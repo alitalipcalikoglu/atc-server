@@ -288,6 +288,13 @@ ownTest('sends a test notification and resolves an open alert', async ({ own }) 
 	await page.getByTestId('home-alerts').getByRole('link').click();
 	await expect(page).toHaveURL(/\/notifications\?tab=events$/);
 
+	// silenced it stays open, but the home page counts it no more
+	await page.getByRole('button', { name: 'Bir daha hatırlatma' }).click();
+	await expect(page.getByTestId('open-event')).toContainText('Susturuldu');
+	await page.goto('/');
+	await expect(page.getByTestId('home-alerts')).toHaveCount(0);
+	await page.goto('/notifications?tab=events');
+
 	await page.getByRole('button', { name: 'Çözüldü olarak işaretle' }).click();
 	await expect(
 		page.getByText('Uyarı çözüldü olarak işaretlendi: Disk /e2e is 91% full')

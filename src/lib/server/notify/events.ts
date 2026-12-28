@@ -2,7 +2,7 @@
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
 import { storedList } from '#lib/server/platform/stored-list.js';
-import { and, count, desc, eq, inArray, lte, ne } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
 	notificationChannel,
@@ -28,6 +28,8 @@ export type EventInput = {
 	data?: Record<string, unknown>;
 };
 type Clock = () => Date;
+/** A time further ahead than this was written while the clock was wrong. */
+const CLOCK_SLACK_MS = 60_000;
 
 /** The columns a text fills: as it was said, and as it is sent. */
 function textColumns(title: EventText, body: EventText, language: EventLanguage) {
@@ -167,7 +169,13 @@ function fireRows(
 	const existing = openEvent(db, kind, key);
 	if (existing) {
 		const last = existing.lastNotifiedAt ? Date.parse(existing.lastNotifiedAt) : 0;
-		const repeat = rules.repeatMinutes > 0 && now.getTime() - last >= rules.repeatMinutes * 60_000;
+		const since = now.getTime() - last;
+		// told "in the future": the clock was ahead then
+		const repeat =
+			rules.repeatMinutes > 0 &&
+			!existing.silencedAt &&
+			(since >= rules.repeatMinutes * 60_000 || since < -CLOCK_SLACK_MS);
+		// worse than what was silenced: that is news
 		const escalated = severityRank[input.severity] > severityRank[existing.severity];
 		const event = db
 			.update(notificationEvent)
@@ -183,7 +191,8 @@ function fireRows(
 					rules.language
 				),
 				data: JSON.stringify(input.data ?? JSON.parse(existing.data)),
-				lastNotifiedAt: repeat || escalated ? now.toISOString() : existing.lastNotifiedAt
+				lastNotifiedAt: repeat || escalated ? now.toISOString() : existing.lastNotifiedAt,
+				...(escalated ? { silencedAt: null } : {})
 			})
 			.where(eq(notificationEvent.id, existing.id))
 			.returning()
@@ -265,9 +274,16 @@ export function repeatOpen(deps: { db?: Db; now?: Clock } = {}): number {
 			and(
 				eq(notificationEvent.state, 'firing'),
 				inArray(notificationEvent.kind, LASTING),
-				lte(
-					notificationEvent.lastNotifiedAt,
-					new Date(now.getTime() - repeatMinutes * 60_000).toISOString()
+				isNull(notificationEvent.silencedAt),
+				or(
+					lte(
+						notificationEvent.lastNotifiedAt,
+						new Date(now.getTime() - repeatMinutes * 60_000).toISOString()
+					),
+					gt(
+						notificationEvent.lastNotifiedAt,
+						new Date(now.getTime() + CLOCK_SLACK_MS).toISOString()
+					)
 				)
 			)
 		)
@@ -420,13 +436,13 @@ export function resolveMissing(
 	for (const e of open)
 		if (!liveKeys.includes(e.key)) resolve(kind, e.key, { title: title(e.key) }, deps);
 }
-/** How many open events are warnings or worse (the home banner). */
-export const countOpenAlerts = (db: Db = getDb()): number =>
-	db
-		.select({ n: count() })
-		.from(notificationEvent)
-		.where(and(eq(notificationEvent.state, 'firing'), ne(notificationEvent.severity, 'info')))
-		.get()?.n ?? 0;
+/** An open alert is told no more, or told again; one that ends and comes back is told as a new one. */
+export const silence = (id: number, on: boolean, db: Db = getDb(), now = new Date()): void =>
+	void db
+		.update(notificationEvent)
+		.set({ silencedAt: on ? now.toISOString() : null })
+		.where(and(eq(notificationEvent.id, id), eq(notificationEvent.state, 'firing')))
+		.run();
 
 /** How many events a clear would remove: every settled one, whatever its age. */
 export const clearableEvents = (db: Db = getDb()): number =>
@@ -435,13 +451,23 @@ export const clearableEvents = (db: Db = getDb()): number =>
 			.prepare(`select count(*) as n from notification_event where state != 'firing'`)
 			.get() as { n: number }
 	).n;
-/** Alerts still open: the number on the installed app's icon. */
+
+/**
+ * Alerts still open: the number on the home page and on the installed app's icon. A silenced one is
+ * known to the owner and is not counted.
+ */
 export const openAlertCount = (db: Db = getDb()): number =>
-	(
-		db.$client
-			.prepare(`select count(*) as n from notification_event where state = 'firing'`)
-			.get() as { n: number }
-	).n;
+	db
+		.select({ n: count() })
+		.from(notificationEvent)
+		.where(
+			and(
+				eq(notificationEvent.state, 'firing'),
+				ne(notificationEvent.severity, 'info'),
+				isNull(notificationEvent.silencedAt)
+			)
+		)
+		.get()?.n ?? 0;
 
 /**
  * Removes every settled event (resolved and one-shot) and all its delivery rows, the ones still

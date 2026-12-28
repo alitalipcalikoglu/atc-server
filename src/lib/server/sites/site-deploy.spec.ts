@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { describe, expect, it } from 'vitest';
 import { listDeploys } from '#lib/server/apps/deploy-records.js';
 import { createSite, getSite, siteInput } from '#lib/server/sites/sites.js';
@@ -186,7 +187,7 @@ describe('static site deploys', () => {
 			{ agent: fakeAgent('swap').agent, db, now: () => new Date('2026-12-14T17:00:00Z') }
 		);
 		expect(failed.status).toBe('failed');
-		expect(failed.error).toBe('step "swap" failed');
+		expect(failed.error).toBe(m.deploy_error_step({ step: 'swap' }));
 		expect(currentSiteRelease('docs', db)).toBe('/srv/sites/docs/releases/20261214-160000');
 	});
 

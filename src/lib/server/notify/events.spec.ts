@@ -12,7 +12,9 @@ import {
 	openEvents,
 	openAlertCount,
 	clearEvents,
-	getRules
+	getRules,
+	repeatOpen,
+	silence
 } from './events.js';
 import { digest, nextRetry, processOutbox, requeueMissed, type Sender } from './outbox.js';
 import { setSetting } from '../settings.js';
@@ -49,6 +51,40 @@ describe('notification events', () => {
 		channel(db, 'critical-only', { minSeverity: 'critical' });
 		channel(db, 'deploys', { events: '["deploy.finished"]' });
 		channel(db, 'off', { enabled: false });
+	});
+
+	// regression: an alert that goes on could not be told to stop its reminders
+	it('sends no reminder of an alert that was silenced, until it gets worse or comes back', () => {
+		const input = { severity: 'warning' as const, title: 'the disk is filling' };
+		const { event } = fire('disk.high', '/', input, { db, now: () => t0 });
+		silence(event.id, true, db, at(1));
+		expect(openAlertCount(db)).toBe(0);
+		expect(openEvents(db)).toHaveLength(1);
+		expect(repeatOpen({ db, now: () => at(60 * 24 * 3) })).toBe(0);
+		expect(fire('disk.high', '/', input, { db, now: () => at(60 * 24 * 3) }).announced).toBe(false);
+		const worse = { severity: 'critical' as const, title: 'the disk is full' };
+		expect(fire('disk.high', '/', worse, { db, now: () => at(60 * 24 * 3) })).toMatchObject({
+			announced: true,
+			event: { silencedAt: null }
+		});
+		silence(event.id, true, db);
+		silence(event.id, false, db);
+		expect(openAlertCount(db)).toBe(1);
+		silence(event.id, true, db);
+		resolve('disk.high', '/', { title: 'fine again' }, { db });
+		expect(fire('disk.high', '/', input, { db }).event.silencedAt).toBeNull();
+	});
+
+	// regression: a clock that had been ahead held every reminder back until that date
+	it('reminds of an alert that was told "in the future"', () => {
+		fire(
+			'disk.high',
+			'/',
+			{ severity: 'warning', title: 'x' },
+			{ db, now: () => at(60 * 24 * 60) }
+		);
+		expect(repeatOpen({ db, now: () => t0 })).toBe(1);
+		expect(repeatOpen({ db, now: () => at(1) })).toBe(0);
 	});
 
 	// regression: the event was written, then its deliveries; an error between the two left

@@ -671,6 +671,13 @@ ownTest(
 		await expect(page.getByRole('combobox', { name: 'Alan adı yönlendirmesi' })).toBeVisible();
 		await page.getByRole('button', { name: 'Kaydet…' }).click();
 		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
+		// regression: a name that leads nowhere took the panel away from its administrator
+		await expect(page.getByText('hiçbir adrese yönlenmiyor')).toBeVisible({ timeout: 15_000 });
+		await expect(page.getByTestId('panel-restart')).toHaveCount(0);
+		await expectNoOverflow(page);
+		await page.getByRole('switch', { name: 'Yine de değiştir' }).click();
+		await page.getByRole('button', { name: 'Kaydet…' }).click();
+		await confirm.getByRole('button', { name: 'Adresi değiştir' }).click();
 		await expect(page.getByTestId('panel-restart')).toContainText(
 			/Panel yeniden başlatılıyor, \d sn sonra https:\/\/panel-\w+\.example\.test adresine yönlendirileceksiniz/
 		);

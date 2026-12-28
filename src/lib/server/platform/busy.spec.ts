@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUSY_RETRY_SECONDS, busyError, handleBusy, isBusy } from './busy.js';
 import { CacheBusyError } from './cache.js';
-import { HeavyQueueFullError } from './jobs.js';
+import { HeavyQueueFullError } from './heavy-jobs.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 
 type HandleInput = Parameters<typeof handleBusy>[0];

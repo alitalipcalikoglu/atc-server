@@ -34,7 +34,7 @@ Hesabınızla ilgili iki olayın anahtarı yoktur, her zaman kaydedilir: **Yeni 
 ### Ne zaman gönderilir
 
 - **Sessiz saatler** (Bildirimler > Kurallar) açıksa kritik olmayan bildirimler o saatlerde bekletilir ve süre bitince gider. Kritik bildirimler beklemez.
-- Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce durur.
+- Çözülmemiş bir uyarı aralıklarla yeniden gönderilir; çözülünce ya da siz susturunca durur.
 - **Çökmeler** anahtarı açıkken, kendiliğinden duran ya da sürekli yeniden başlayan uygulama ve kapsayıcılar bildirilir. Panelden ya da elle durdurulanlar, hangi kodla kapanırlarsa kapansınlar, bildirilmez.
 
 ### Dış gözetim
@@ -51,7 +51,7 @@ Panel adresi her dakika çağırır; adresten başka bir şey göndermez. Adres 
 
 ## Olaylar
 
-**Açık uyarılar** henüz çözülmemiş olanlardır; değer normale dönünce kendiliğinden kapanır, elle de çözüldü olarak işaretlenir. **Son olaylar** geçmişi ve her birinin teslim durumunu gösterir. Geçmişi temizlemek açık uyarılara dokunmaz.
+**Açık uyarılar** henüz çözülmemiş olanlardır; değer normale dönünce kendiliğinden kapanır, elle de çözüldü olarak işaretlenir. Satırdaki zil düğmesi uyarıyı **susturur**: açık kalır ama hatırlatılmaz ve sayılmaz. Durum ağırlaşırsa ya da düzelip yeniden bozulursa yine bildirilir. **Son olaylar** geçmişi ve her birinin teslim durumunu gösterir. Geçmişi temizlemek açık uyarılara dokunmaz.
 
 ## Tarayıcı
 

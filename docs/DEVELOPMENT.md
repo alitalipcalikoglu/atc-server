@@ -147,7 +147,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 
 | Ne | Koruma | İkinci iş | Kendi içinden çağrılırsa |
 | --- | --- | --- | --- |
-| Derleme, yedek, geri yükleme, büyük dosya işleri | ağır iş yerleri (`platform/jobs.ts`), aynı anda iki iş | bekler | ilk işin parçasıdır |
+| Derleme, yedek, geri yükleme, büyük dosya işleri | ağır iş yerleri (`platform/heavy-jobs.ts`), aynı anda iki iş | bekler | ilk işin parçasıdır |
 | Yedek alma ve yedekten geri yükleme | `besideNoBackup` (`backup/backup-gate.ts`) | bekler | ilk işin parçasıdır |
 | Yedek deposu | `inTurn` (`backup/backup-runs.ts`) | bekler | **çağrılmaz**, kendini bekler |
 | Posta sunucusunu tek başına isteyen iş | `holdMail` (`mail/turn.ts`) | reddedilir | ilk işin parçasıdır |

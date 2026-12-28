@@ -298,7 +298,22 @@ describe('notification rules', () => {
 			deps
 		);
 		expect(open()).toEqual(['service.failed:nginx:critical']);
-		evaluateServices([{ name: 'nginx', active: 'active', sub: 'running', load: 'loaded' }], deps);
+		const well = [{ name: 'nginx', active: 'active', sub: 'running', load: 'loaded' }];
+		// regression: a look that met a service between two ends said it was back
+		evaluateServices(well, deps);
+		expect(open()).toEqual(['service.failed:nginx:critical']);
+		evaluateServices(well, deps);
+		expect(open()).toEqual([]);
+		// a task has its own alert, a session is no service
+		evaluateServices(
+			['atc-task-x.service', 'run-p17-i18.service', 'user@501.service'].map((name) => ({
+				name,
+				active: 'failed',
+				sub: 'failed',
+				load: 'loaded'
+			})),
+			deps
+		);
 		expect(open()).toEqual([]);
 		evaluateCerts(
 			[

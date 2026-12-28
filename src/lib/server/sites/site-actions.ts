@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { needNameHere, PanelNameError } from '#lib/server/panel/panel-dns.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
 import { dropDeploys } from '#lib/server/apps/deploy-records.js';
@@ -395,7 +396,14 @@ export async function deleteSiteAction(event: RequestEvent): Promise<SiteOutcome
 
 export type PanelOutcome =
 	| { kind: 'panel'; ok: true; origin: string; changed: boolean; saved: boolean }
-	| { kind: 'panel'; ok: false; error: string; fieldErrors?: Record<string, string> };
+	| {
+			kind: 'panel';
+			ok: false;
+			error: string;
+			fieldErrors?: Record<string, string>;
+			/** The name does not lead here: the form offers to change the address all the same. */
+			nameElsewhere?: boolean;
+	  };
 
 /** Changes the panel's own address; the restart follows ~1.5 s later, so the page shows a countdown. */
 export async function panelDomainAction(event: RequestEvent): Promise<PanelOutcome> {
@@ -409,7 +417,8 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 				// shown with HTTPS only: without it the saved choice stays
 				https: z.enum(['0', '1']).optional(),
 				// shown with a domain only: without it the saved choice stays
-				canonical: z.enum(CANONICAL_CHOICES).optional()
+				canonical: z.enum(CANONICAL_CHOICES).optional(),
+				anyway: z.enum(['0', '1']).optional()
 			})
 			.strict()
 	);
@@ -426,7 +435,10 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 	}
 	const actor = signedIn(event).username;
 	try {
-		const r = await setPanelDomain(input.data, { host: event.request.headers.get('host') });
+		const r = await setPanelDomain(input.data, {
+			host: event.request.headers.get('host'),
+			...(parsed.data.anyway === '1' ? {} : { leadsHere: needNameHere })
+		});
 		audit(
 			actor,
 			'sites.panel_domain',
@@ -436,6 +448,14 @@ export async function panelDomainAction(event: RequestEvent): Promise<PanelOutco
 		);
 		return { kind: 'panel', ok: true, ...r };
 	} catch (err) {
+		if (err instanceof PanelNameError)
+			return {
+				kind: 'panel',
+				ok: false,
+				error: err.message,
+				fieldErrors: { domain: m.panel_domain_check() },
+				nameElsewhere: true
+			};
 		audit(
 			actor,
 			'sites.panel_domain.failed',

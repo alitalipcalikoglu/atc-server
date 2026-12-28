@@ -1,3 +1,4 @@
+import * as m from '#lib/paraglide/messages.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BUILD_TRIES, buildRetry, makeStepRunner } from '#lib/server/apps/deploy-steps.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -58,13 +59,15 @@ describe('a failed build', () => {
 		const { agent, runs } = agentFailing(9);
 		const done = runner(agent, [])('deploy', STEPS);
 		const caught = done.catch((e: Error) => e.message);
-		expect(await caught).toBe('step "build" failed');
+		expect(await caught).toBe(m.deploy_error_step({ step: 'build' }));
 		expect(runs).toHaveLength(BUILD_TRIES);
 	});
 
 	it('is not tried again when it timed out, nor another step', async () => {
 		const timedOut = agentFailing(9, 'timeout');
-		await expect(runner(timedOut.agent, [])('deploy', STEPS)).rejects.toThrow('timeout');
+		await expect(runner(timedOut.agent, [])('deploy', STEPS)).rejects.toThrow(
+			m.deploy_error_step_timeout({ step: 'build' })
+		);
 		expect(timedOut.runs).toHaveLength(1);
 	});
 });

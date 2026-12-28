@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-	handOver,
 	HeavyQueueFullError,
 	HEAVY_QUEUE_MAX,
 	heavyJobs,
-	cancelJob,
-	getJob,
 	HEAVY_JOB_MAX,
 	isHeavyJob,
+	waitWithoutPlace
+} from './heavy-jobs.js';
+import {
+	handOver,
+	cancelJob,
+	getJob,
 	JOB_MAX_CHARS,
 	JOB_MAX_LINE_CHARS,
 	JOB_MAX_LINES,
@@ -214,6 +217,51 @@ describe('jobs registry', () => {
 		expect(getJob(parent.id)!.status).toBe('ok');
 		expect(inner).toBe(true);
 		expect(most).toBe(HEAVY_JOB_MAX);
+	});
+
+	// regression: a backup that only waited for another one kept a place, and with both places held by
+	// backups every deploy waited for hours
+	it('gives its place away while it waits for another turn, and asks for it again after', async () => {
+		const open: (() => void)[] = [];
+		const hold = () => new Promise<void>((r) => open.push(r));
+		const ran: string[] = [];
+		const busy = startJob('backup.run', hold);
+		const waits = startJob('backup.restore', async (emit, signal) => {
+			await waitWithoutPlace(emit, signal, hold);
+			ran.push('restore');
+		});
+		const deploy = startJob('deploy:app:shop', () => Promise.resolve(ran.push('deploy')));
+		for (let i = 0; i < 6; i++) await tick();
+		expect(getJob(deploy.id)!.status).toBe('ok');
+		expect(getJob(waits.id)!.status).toBe('running');
+		expect(heavyJobs()).toEqual({ running: 1, waiting: 0 });
+		open[1]();
+		for (let i = 0; i < 6; i++) await tick();
+		expect(ran).toEqual(['deploy', 'restore']);
+		open[0]();
+		for (let i = 0; i < 6; i++) await tick();
+		expect(getJob(busy.id)!.status).toBe('ok');
+		expect(heavyJobs()).toEqual({ running: 0, waiting: 0 });
+	});
+
+	// regression: what a heavy job started and did not wait for never asked for a place, even hours
+	// after that job had ended
+	it('is part of a heavy job only until that one ends', async () => {
+		const open: (() => void)[] = [];
+		const hold = () => new Promise<void>((r) => open.push(r));
+		let later = (): void => undefined;
+		const ended = startJob('store.update:x', () => {
+			void new Promise<void>((r) => (later = r)).then(() => startJob('docker.pull:left', hold));
+			return Promise.resolve();
+		});
+		for (let i = 0; i < 4; i++) await tick();
+		expect(getJob(ended.id)!.status).toBe('ok');
+		later();
+		for (let i = 0; i < 4; i++) await tick();
+		expect(heavyJobs().running).toBe(1);
+		open[0]();
+		for (let i = 0; i < 4; i++) await tick();
+		expect(heavyJobs().running).toBe(0);
 	});
 
 	// database dumps, prunes, app scripts and runtime installs ran beside the heavy jobs unlimited

@@ -1,4 +1,5 @@
 // Whether a release works once it is started: its processes stay up, its address answers.
+import * as m from '#lib/paraglide/messages.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ownsProcess } from '#lib/server/apps/app-names.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
@@ -112,7 +113,7 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 			);
 			if (procs.length === 0) {
 				await showErrors([name]);
-				throw new Error(`process ${name} is not in pm2 after start`);
+				throw new Error(m.deploy_error_no_process({ name }));
 			}
 			const bad = procs.find((p) =>
 				p.scheduled
@@ -123,8 +124,8 @@ export function releaseChecks(row: AppRow, d: DeployDeps, emit: (line: string) =
 			await showErrors([name]);
 			throw new Error(
 				bad.restarts > 0
-					? `process ${name} restarted ${bad.restarts} times right after start (${bad.status})`
-					: `process ${name} is ${bad.status} after start`
+					? m.deploy_error_restarts({ name, count: bad.restarts })
+					: m.deploy_error_not_online({ name, status: bad.status })
 			);
 		}
 	};

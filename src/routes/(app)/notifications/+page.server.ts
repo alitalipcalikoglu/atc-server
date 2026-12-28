@@ -8,6 +8,7 @@ import {
 	channelSaveAction,
 	channelTestAction,
 	eventResolveAction,
+	eventSilenceAction,
 	eventsClearAction,
 	eventTestAction,
 	heartbeatRemoveAction,
@@ -47,6 +48,7 @@ export const actions: Actions = {
 	heartbeatSave: heartbeatSaveAction,
 	heartbeatRemove: heartbeatRemoveAction,
 	eventResolve: eventResolveAction,
+	eventSilence: eventSilenceAction,
 	eventsClear: eventsClearAction,
 	eventTest: eventTestAction,
 	pushRemove: pushRemoveAction

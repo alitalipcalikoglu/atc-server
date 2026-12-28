@@ -145,7 +145,7 @@ Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının
 
 Panelin hangi adresten açıldığını belirler. Değişiklik paneli yeniden başlatır ve sizi yeni adrese götürür.
 
-- **Alan adı**: önce bu sunucuya yönlenmelidir. Boş bırakılırsa panel sunucunun IP adresinden açılır.
+- **Alan adı**: önce bu sunucuya yönlenmelidir. Panel kaydetmeden önce adın nereye çıktığına bakar; başka bir adrese çıkıyorsa ya da kaydı yoksa değiştirmez ve nedenini yazar. Ad bir vekil sunucudan geçiyorsa **Yine de değiştir** ile sürdürebilirsiniz. Boş bırakılırsa panel sunucunun IP adresinden açılır.
 - **Otomatik HTTPS**: alan adının sertifikası kendiliğinden alınır ve yenilenir. Düz http üzerinden açılmış oturumlar bu sırada kapanır.
 
 Panelin düz http ile çalışmasının riskleri: [Panelin güvenliği](panel-guvenligi.md#düz-http-ile-çalışan-panel).

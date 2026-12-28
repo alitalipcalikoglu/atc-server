@@ -195,7 +195,11 @@ export function makeStepRunner(ctx: {
 				const rest = await run(lockSuffix, steps.slice(at), env, tries + 1);
 				return commitLine ?? rest;
 			}
-			throw new Error(`step "${failed?.name ?? '?'}" ${failed?.status ?? 'failed'}`);
+			throw new Error(
+				failed?.status === 'timeout'
+					? m.deploy_error_step_timeout({ step: failed.name })
+					: m.deploy_error_step({ step: failed?.name ?? '?' })
+			);
 		}
 		return commitLine;
 	};

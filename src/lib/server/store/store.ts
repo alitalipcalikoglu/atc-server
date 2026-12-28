@@ -20,13 +20,8 @@ import {
 } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import { errMessage } from '#lib/shared/error-message.js';
-import {
-	follow,
-	type Job,
-	needHeavyPlace,
-	runningJob,
-	startJob
-} from '#lib/server/platform/jobs.js';
+import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
+import { follow, type Job, runningJob, startJob } from '#lib/server/platform/jobs.js';
 import { resolveContainerSites } from '#lib/server/sites/container-sites.js';
 import { domainConflicts, panelSite } from '#lib/server/sites/names.js';
 import { listSites, parseDomains, type SiteRow } from '#lib/server/sites/site-rows.js';

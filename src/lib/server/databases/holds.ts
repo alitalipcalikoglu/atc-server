@@ -23,7 +23,23 @@ export class DatabaseBusyError extends Error {
 	}
 }
 const holds = new Map<string, { alone: boolean; shared: number }>();
-const insideDatabase = new AsyncLocalStorage<ReadonlySet<string>>();
+/** What the work this runs in holds; `over` once that work let go, whatever it started lives on. */
+type Held = ReadonlyMap<string, { over: boolean }>;
+const insideDatabase = new AsyncLocalStorage<Held>();
+const holdsAlready = (id: string): boolean => insideDatabase.getStore()?.get(id)?.over === false;
+/** Runs `work` as part of the hold on `id`, which ends with it. */
+async function within<T>(id: string, work: () => Promise<T>, release: () => void): Promise<T> {
+	const hold = { over: false };
+	try {
+		return await insideDatabase.run(
+			new Map([...(insideDatabase.getStore() ?? []), [id, hold]]),
+			work
+		);
+	} finally {
+		hold.over = true;
+		release();
+	}
+}
 
 /** Whether any database is held: by a job, or by what is none (an export, a stop). */
 export const databasesHeld = (): boolean => holds.size > 0;
@@ -47,14 +63,7 @@ export function claimDatabase(id: string, mode: DatabaseHold): () => void {
 
 /** Runs `work` with the database held alone: what is no job (start, stop, removal). */
 export async function withDatabase<T>(id: string, work: () => Promise<T>): Promise<T> {
-	const held = insideDatabase.getStore();
-	if (held?.has(id)) return work();
-	const release = claimDatabase(id, 'alone');
-	try {
-		return await insideDatabase.run(new Set([...(held ?? []), id]), work);
-	} finally {
-		release();
-	}
+	return holdsAlready(id) ? work() : within(id, work, claimDatabase(id, 'alone'));
 }
 
 /**
@@ -67,7 +76,7 @@ export async function shareDatabase<T>(
 	work: () => Promise<T>,
 	{ waitMs = 10 * 60_000, stepMs = 1000 } = {}
 ): Promise<T> {
-	if (insideDatabase.getStore()?.has(id)) return work();
+	if (holdsAlready(id)) return work();
 	const until = Date.now() + waitMs;
 	let release: (() => void) | null = null;
 	while (!release) {
@@ -94,18 +103,10 @@ export function databaseJob(
 	run: Parameters<typeof startJob>[1],
 	opts?: Parameters<typeof startJob>[2]
 ): Job {
-	const held = insideDatabase.getStore();
-	if (held?.has(id)) return startJob(kind, run, opts);
+	if (holdsAlready(id)) return startJob(kind, run, opts);
 	const release = claimDatabase(id, mode);
 	try {
-		return startJob(
-			kind,
-			(emit, signal) =>
-				insideDatabase
-					.run(new Set([...(held ?? []), id]), () => run(emit, signal))
-					.finally(release),
-			opts
-		);
+		return startJob(kind, (emit, signal) => within(id, () => run(emit, signal), release), opts);
 	} catch (e) {
 		release();
 		throw e;

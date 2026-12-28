@@ -20,7 +20,7 @@ import {
 import { adapterOf, channelConfigs, decryptConfig } from '#lib/server/notify/channels/index.js';
 import { removeSubscription } from '#lib/server/notify/channels/webpush.js';
 import { removeHeartbeat, saveHeartbeat } from '#lib/server/notify/heartbeat.js';
-import { clearEvents, getRules, notify, resolve } from '#lib/server/notify/events.js';
+import { clearEvents, getRules, notify, resolve, silence } from '#lib/server/notify/events.js';
 import {
 	channelDelivery,
 	clearChannelQueue,
@@ -338,19 +338,19 @@ export async function heartbeatRemoveAction(event: RequestEvent): Promise<Outcom
 	});
 }
 
+const eventForm = z.object({ id: z.coerce.number().int().positive() }).strict();
+/** The open alert a form names, or null. */
+const firingEvent = (id: number) => {
+	const row = getDb().select().from(notificationEvent).where(eq(notificationEvent.id, id)).get();
+	return row?.state === 'firing' ? row : null;
+};
+
 export async function eventResolveAction(event: RequestEvent): Promise<Outcome> {
 	requireSudo(event);
-	const parsed = await parseForm(
-		event.request,
-		z.object({ id: z.coerce.number().int().positive() }).strict()
-	);
+	const parsed = await parseForm(event.request, eventForm);
 	if (!parsed.data) return invalid('eventResolve', m.notif_error_invalid());
-	const row = getDb()
-		.select()
-		.from(notificationEvent)
-		.where(eq(notificationEvent.id, parsed.data.id))
-		.get();
-	if (!row || row.state !== 'firing') return invalid('eventResolve', m.notif_error_event_gone());
+	const row = firingEvent(parsed.data.id);
+	if (!row) return invalid('eventResolve', m.notif_error_event_gone());
 	return guarded(event, AREA, 'event.resolve', `${row.kind}:${row.key}`, () => {
 		resolve(row.kind as (typeof EVENT_KINDS)[number], row.key, {
 			title: m.notif_resolved_title({ title: eventText(row).title }),
@@ -358,6 +358,26 @@ export async function eventResolveAction(event: RequestEvent): Promise<Outcome> 
 		});
 		return { title: eventText(row).title };
 	});
+}
+
+/** An alert the owner knows of is told no more until it ends, or told again. */
+export async function eventSilenceAction(event: RequestEvent): Promise<Outcome> {
+	requireSudo(event);
+	const parsed = await parseForm(event.request, eventForm.extend({ on: bool }));
+	if (!parsed.data) return invalid('eventSilence', m.notif_error_invalid());
+	const { id, on } = parsed.data;
+	const row = firingEvent(id);
+	if (!row) return invalid('eventSilence', m.notif_error_event_gone());
+	return guarded(
+		event,
+		AREA,
+		on ? 'event.silence' : 'event.unsilence',
+		`${row.kind}:${row.key}`,
+		() => {
+			silence(id, on);
+			return { title: eventText(row).title };
+		}
+	);
 }
 
 /** Removes every settled event and its delivery history; open alerts stay. */

@@ -25,11 +25,11 @@ import { log } from '#lib/server/log.js';
 import { notify } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';
 import { errMessage } from '#lib/shared/error-message.js';
+import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
 import {
 	cancelJob,
 	follow,
 	type Job,
-	needHeavyPlace,
 	noStopFromHere,
 	startJob
 } from '#lib/server/platform/jobs.js';

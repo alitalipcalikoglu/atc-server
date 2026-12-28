@@ -23,8 +23,8 @@ vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
 vi.mock('#lib/server/platform/audit.js', () => ({
 	audit: (_actor: string, action: string, target: string) => state.audits.push({ action, target })
 }));
-vi.mock('#lib/server/platform/jobs.js', async (actual) => ({
-	...(await actual<typeof import('#lib/server/platform/jobs.js')>()),
+vi.mock('#lib/server/platform/heavy-jobs.js', async (actual) => ({
+	...(await actual<typeof import('#lib/server/platform/heavy-jobs.js')>()),
 	needHeavyPlace: () => {
 		if (state.fail.has('place')) throw state.fail.get('place');
 	}

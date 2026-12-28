@@ -16,6 +16,8 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 ### Eklenenler
 
 - Caddy ve Docker'ın yeni sürümü çıkınca bildirim gelir. Her gün kurulan güvenlik yamaları bu ikisini kapsamaz; ayar sayfası da artık bunu söyler.
+- Açık bir uyarı susturulabilir: açık kalır ama hatırlatılmaz. Durum ağırlaşırsa ya da düzelip yeniden bozulursa yine bildirilir.
+- Panelin adresi değiştirilirken yeni adın bu sunucuya yönlendiği denetlenir. Yönlenmiyorsa panel eski adresinde kalır; isterseniz yine de değiştirirsiniz.
 
 ### Düzeltilenler
 
@@ -33,6 +35,14 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 - Zaten var olan ad, çok uzun ad, bulunamayan alan adı ve geciken yanıt için hata metinleri artık arayüzün dilindedir.
 - Az ziyaret alan bir sitenin erişim günlüğü 14 günden çok daha uzun süre saklanıyordu. Eski kayıtlar artık her gece ayrılır ve süresi dolunca silinir.
 - Erişim günlüğünde Türkçe harfli arama sonuç vermiyordu; adresler de harfleriyle görünür.
+- Yıldızlı alan adı olan bir site ve bakıma alınan bir site "yanıt vermiyor" diye bildiriliyordu. Parola korumalı sitede de yalnız parola ekranına bakılıyordu; artık arkasındaki uygulamaya bakılır.
+- Süresi dolan bir sertifika, dosyası okunamadığında düzelmiş sayılıyordu.
+- Sürekli yeniden başlayan bir servis için art arda "düzeldi" ve "çalışmıyor" bildirimi geliyordu. Zamanlanmış görevler de ikinci kez servis olarak bildiriliyordu.
+- Sunucu meşgulken gelen push, birkaç denemeden sonra sessizce sıradan düşüyordu. Meşguliyet artık deneme sayılmaz; hiç başlatılamayan dağıtım bildirilir.
+- Bir işin tuttuğu veritabanı, iş bittikten sonra da tutulmuş görünebiliyordu.
+- Sunucunun saati bir süre ileri gittiyse bekleyen işler ve bildirimler o tarihe kadar gönderilmiyordu.
+- Başarısız dağıtımın nedeni arayüzün dilinde yazılır.
+- Caddy durdurulurken açık bağlantılar yüzünden uzun süre beklenmez.
 
 ## [1.79.4] - 2026-12-28
 

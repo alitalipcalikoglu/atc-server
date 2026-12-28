@@ -2,13 +2,11 @@
 // (capped), can be observed by any number of subscribers, and keeps its result after it ends.
 // Running jobs live in memory; with a store (the panel database, set on boot) every job and its
 // lines are also kept, so the tray and job windows still show them after a restart.
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { detached } from '#lib/server/platform/page-read.js';
-import * as m from '#lib/paraglide/messages.js';
-import { BusyError } from '#lib/server/platform/busy.js';
+import { inSlot, noteHeavyJob, resetHeavyJobs } from '#lib/server/platform/heavy-jobs.js';
 import { needOpen } from '#lib/server/platform/new-work.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { log } from '#lib/server/log.js';
@@ -40,14 +38,6 @@ export type Job = {
 export type JobEvent =
 	| { type: 'line'; line: string }
 	| { type: 'end'; status: Exclude<JobStatus, 'running'>; result: unknown; error: string | null };
-
-/** Too many heavy jobs are already waiting: a new one is refused instead of joining the line. */
-export class HeavyQueueFullError extends BusyError {
-	constructor() {
-		super(m.jobs_heavy_queue_full({ max: HEAVY_QUEUE_MAX }));
-		this.name = 'HeavyQueueFullError';
-	}
-}
 
 export class JobConflictError extends Error {
 	constructor(
@@ -174,95 +164,6 @@ export const jobHooks: { finished: ((job: Job) => void)[] } = { finished: [] };
  * `run` gets a signal that fires when a `cancellable` job is stopped.
  * With `exclusive`, throws JobConflictError while another job of the same kind is running.
  */
-// ---- heavy work ----------------------------------------------------------------------------------
-// Builds, backups, restores, image pulls and big file operations load the disk and the CPU. At most
-// HEAVY_JOB_MAX of them run at a time; the next one waits in order, says so in its log, and can be
-// stopped while it waits. A job started from inside a heavy one (a store update that backs its stack
-// up first) is part of that work and never waits for a slot its parent holds.
-export const HEAVY_JOB_MAX = 2;
-/** Heavy jobs that may wait for a slot; one more is refused (a burst of webhooks or clicks). */
-export const HEAVY_QUEUE_MAX = 16;
-const HEAVY_JOB =
-	/^(deploy:|backup\.(run|restore|restore-item|check|pull-dump|forget|wipe|repair)\b|db\.(dump|restore|update)\b|app\.script\b|runtime\.install\b|docker\.(pull|stack|create|recreate)\b|store\.(install|update)\b|files\.(compress|extract|copy|move)\b|apt\.upgrade\b)/;
-export const isHeavyJob = (kind: string): boolean => HEAVY_JOB.test(kind);
-const insideHeavy = new AsyncLocalStorage<true>();
-let heavyRunning = 0;
-const heavyWaiting: (() => void)[] = [];
-/** Heavy jobs started but not yet in line (they ask for a slot on the next turn). */
-let heavyPending = 0;
-
-function heavySlot(emit: (line: string) => void, signal: AbortSignal): Promise<void> {
-	// stopped before it got in line: an abort listener added now would never fire
-	if (signal.aborted) return Promise.reject(new Error(JOB_STOPPED));
-	if (heavyRunning < HEAVY_JOB_MAX) {
-		heavyRunning++;
-		return Promise.resolve();
-	}
-	emit(`waiting: ${heavyRunning} other heavy jobs are running`);
-	return new Promise((done, fail) => {
-		const go = (): void => {
-			signal.removeEventListener('abort', stop);
-			emit('started');
-			done();
-		};
-		const stop = (): void => {
-			const i = heavyWaiting.indexOf(go);
-			if (i >= 0) heavyWaiting.splice(i, 1);
-			fail(new Error(JOB_STOPPED));
-		};
-		signal.addEventListener('abort', stop, { once: true });
-		heavyWaiting.push(go);
-	});
-}
-/** Heavy jobs running and waiting for a slot (the Server page). */
-export const heavyJobs = (): { running: number; waiting: number } => ({
-	running: heavyRunning,
-	waiting: heavyWaiting.length + heavyPending
-});
-function freeHeavySlot(): void {
-	// the slot passes straight to the next in line
-	const next = heavyWaiting.shift();
-	if (next) next();
-	else heavyRunning = Math.max(0, heavyRunning - 1);
-}
-
-/** Runs `run` in a heavy slot when its kind is heavy and it is not part of another heavy job. */
-async function inSlot<T>(
-	kind: string,
-	emit: (line: string) => void,
-	signal: AbortSignal,
-	run: () => Promise<T>,
-	urgent = false
-): Promise<T> {
-	const heavy = !urgent && isHeavyJob(kind) && !insideHeavy.getStore();
-	if (heavy) heavyPending = Math.max(0, heavyPending - 1);
-	// stopped before it began (in the turn it was started): the work never starts
-	if (signal.aborted) throw new Error(JOB_STOPPED);
-	if (!heavy) return run();
-	await heavySlot(emit, signal);
-	try {
-		// stopped in the same turn the slot came free: the work does not start
-		if (signal.aborted) throw new Error(JOB_STOPPED);
-		return await insideHeavy.run(true, run);
-	} finally {
-		freeHeavySlot();
-	}
-}
-
-/**
- * Throws what `startJob` would throw for a line that is full, before the caller makes anything a
- * job that cannot start would leave behind.
- */
-export function needHeavyPlace(kind: string): void {
-	needOpen();
-	if (
-		isHeavyJob(kind) &&
-		!insideHeavy.getStore() &&
-		heavyRunning + heavyWaiting.length + heavyPending >= HEAVY_JOB_MAX + HEAVY_QUEUE_MAX
-	)
-		throw new HeavyQueueFullError();
-}
-
 export function startJob(
 	kind: string,
 	run: (emit: (line: string) => void, signal: AbortSignal) => Promise<unknown>,
@@ -272,12 +173,7 @@ export function startJob(
 	needOpen();
 	const running = runningJob(kind);
 	if (opts.exclusive && running) throw new JobConflictError(kind, running.id);
-	if (!opts.urgent && isHeavyJob(kind) && !insideHeavy.getStore()) {
-		// counted at once: a burst started in one turn cannot slip past the limit
-		if (heavyRunning + heavyWaiting.length + heavyPending >= HEAVY_JOB_MAX + HEAVY_QUEUE_MAX)
-			throw new HeavyQueueFullError();
-		heavyPending++;
-	}
+	if (!opts.urgent) noteHeavyJob(kind);
 	const job: Job = {
 		id: randomUUID(),
 		kind,
@@ -477,9 +373,7 @@ export async function untilDone(start: () => Job): Promise<unknown> {
 
 /** Test hook. */
 export function resetJobs(): void {
-	heavyRunning = 0;
-	heavyPending = 0;
-	heavyWaiting.length = 0;
+	resetHeavyJobs();
 	jobs.clear();
 	stops.clear();
 	listeners.clear();

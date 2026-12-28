@@ -1,3 +1,4 @@
+import { BusyError } from './busy.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDb } from '#lib/server/db/index.js';
@@ -177,6 +178,37 @@ describe('queued work', () => {
 		enqueue('k2', 'broken', {});
 		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k2');
 		expect(isQueued('k2')).toBe(false);
+	});
+
+	// regression: a full line counted as a failed start, and a push was dropped without a word
+	it('waits as long as the line is full, and says so when it gives up on work that fails', () => {
+		let full = true;
+		const gaveUp: string[] = [];
+		registerQueueHandler(
+			'push',
+			z.object({ id: z.string() }),
+			() => {
+				throw full ? new BusyError('the line is full') : new Error('no such app');
+			},
+			({ id }, error) => gaveUp.push(`${id}: ${error}`)
+		);
+		enqueue('k3', 'push', { id: 'shop' });
+		for (let i = 0; i < QUEUE_MAX_ATTEMPTS + 3; i++) startQueued('k3');
+		expect(isQueued('k3')).toBe(true);
+		expect(gaveUp).toEqual([]);
+		full = false;
+		for (let i = 0; i < QUEUE_MAX_ATTEMPTS; i++) startQueued('k3');
+		expect(isQueued('k3')).toBe(false);
+		expect(gaveUp).toEqual(['shop: no such app']);
+	});
+
+	// regression: a wait written while the clock was ahead held the work until that date
+	it('does not wait for a date further off than any wait', () => {
+		const t0 = new Date('2026-12-19T10:00:00Z');
+		registerQueueHandler('clock', z.object({}), () => 'started');
+		enqueue('k4', 'clock', {});
+		state.db!.update(jobQueue).set({ nextAt: '2027-03-01T00:00:00.000Z' }).run();
+		expect(retryQueued(undefined, t0)).toBe(1);
 	});
 
 	it('keeps an entry its handler says must still wait, and starts one left half-started at boot', () => {

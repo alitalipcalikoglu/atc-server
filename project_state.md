@@ -171,6 +171,7 @@
 | 156 | Yedek ve veri kaybı düzeltmeleri | bitti (2026-12-28, 1.79.4) |
 | 157 | Barındırılan uygulamaya karşı korumalar, günlüklerin yaşı, Caddy ve Docker sürümleri | bitti (2026-12-28, 1.79.6) |
 | 158 | Çalışmayan özellikler: başlatma betikleri, Compose okuma, MySQL düzenleyicisi, bellek koruması | bitti (2026-12-28, 1.79.6) |
+| 159 | İzleme, bildirimler ve iş sırası | bitti (2026-12-28, 1.79.6) |
 | 164 | Git deposundaki Dockerfile'dan uygulama | sırada |
 | 165–166 | Birden çok kullanıcı ve salt okunur rol | sırada |
 | 167–168 | PHP barındırma | sırada |

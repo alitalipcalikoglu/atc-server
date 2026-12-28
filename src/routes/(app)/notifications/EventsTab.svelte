@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BellIcon from '@lucide/svelte/icons/bell';
+	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import StatusBadge from '#lib/components/app/StatusBadge.svelte';
@@ -23,6 +24,7 @@
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import FilterTabs from '#lib/components/app/FilterTabs.svelte';
+	import RowIconButton from '#lib/components/app/RowIconButton.svelte';
 	import RecordTable from '#lib/components/app/RecordTable.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import { href } from '#lib/href.js';
@@ -49,6 +51,16 @@
 			() => m.notif_event_resolved({ title: e.title }),
 			{ key: String(e.id) }
 		);
+	const silence = (e: EventView) =>
+		verbs.run(
+			'eventSilence',
+			{ id: String(e.id), on: String(!e.silenced) },
+			() =>
+				e.silenced
+					? m.notif_event_unsilenced({ title: e.title })
+					: m.notif_event_silenced({ title: e.title }),
+			{ key: String(e.id) }
+		);
 	const delivered = (e: EventView): string =>
 		e.delivery ? `${e.delivery.sent}/${e.delivery.queued}` : '-';
 </script>
@@ -71,7 +83,12 @@
 {/snippet}
 
 {#snippet severityShortCell(e: EventView)}
-	<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
+	<div class="flex flex-wrap items-center gap-1.5">
+		<StatusBadge tone={severityTone(e.severity)} text={severityLabels[e.severity]()} />
+		{#if e.silenced && e.state === 'firing'}
+			<StatusBadge tone="muted" text={m.notif_silenced()} />
+		{/if}
+	</div>
 {/snippet}
 
 <FilterTabs
@@ -98,6 +115,14 @@
 		]}
 	>
 		{#snippet actions(e: EventView)}
+			<RowIconButton
+				icon={e.silenced ? BellIcon : BellOffIcon}
+				label={e.silenced
+					? m.notif_event_unsilence({ title: e.title })
+					: m.notif_event_silence({ title: e.title })}
+				disabled={verbs.busy(String(e.id))}
+				onclick={() => void silence(e)}
+			/>
 			<Button
 				variant="outline"
 				disabled={verbs.busy(String(e.id))}

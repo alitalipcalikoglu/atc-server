@@ -1,6 +1,6 @@
 // Read side of the Notifications page: one loader per tab that turns the notification services into
 // the plain view models the components render, plus the attention count the panel home shows.
-import { kindsOf } from '#lib/server/notify/events.js';
+import { kindsOf, openAlertCount } from '#lib/server/notify/events.js';
 import { eventText, readReason } from '#lib/server/notify/text.js';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '#lib/server/db/index.js';
@@ -10,7 +10,6 @@ import {
 	clearableEvents,
 	getRules,
 	openEvents,
-	countOpenAlerts,
 	type EventRow,
 	type NotifyRules
 } from '#lib/server/notify/events.js';
@@ -57,6 +56,8 @@ export type EventView = {
 	count: number;
 	firedAt: string;
 	resolvedAt: string | null;
+	/** Told no more until it ends. */
+	silenced: boolean;
 	/** Delivered / queued outbox rows; null when the event reached no channel. */
 	delivery: { sent: number; queued: number } | null;
 };
@@ -117,6 +118,7 @@ export function eventViews(
 			count: e.count,
 			firedAt: e.firedAt,
 			resolvedAt: e.resolvedAt,
+			silenced: e.silencedAt !== null,
 			delivery: d ? { sent: d.sent, queued: d.queued } : null
 		};
 	});
@@ -188,7 +190,4 @@ export function brokenChannels(): string[] {
 		.map((c) => c.name);
 }
 
-/** Open warning and critical events; what the panel home flags. */
-export function openAlertCount(): number {
-	return countOpenAlerts();
-}
+export { openAlertCount };

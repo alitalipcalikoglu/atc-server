@@ -707,7 +707,9 @@ export const notificationEvent = sqliteTable(
 		count: integer('count').notNull().default(1),
 		firedAt: text('fired_at').notNull(),
 		resolvedAt: text('resolved_at'),
-		lastNotifiedAt: text('last_notified_at')
+		lastNotifiedAt: text('last_notified_at'),
+		/** Told no more until it ends: the owner knows of it. */
+		silencedAt: text('silenced_at')
 	},
 	(t) => [
 		index('notification_event_open_idx').on(t.kind, t.key, t.state),

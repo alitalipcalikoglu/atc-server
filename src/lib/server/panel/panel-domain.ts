@@ -112,6 +112,8 @@ type Deps = {
 	apply?: typeof applyCaddy;
 	/** The Host header of the request that asks: without a domain the panel moves to its address. */
 	host?: string | null;
+	/** Asks whether a new name leads here; without it nothing is asked. */
+	leadsHere?: (host: string) => Promise<void>;
 };
 const why = (e: unknown): string => errMessage(e);
 
@@ -176,6 +178,7 @@ async function changeAddress(
 		).length
 	)
 		throw new SiteError('domain', 'domain belongs to a site');
+	if (domain && current.domain !== domain) await deps.leadsHere?.(domain);
 	const next: PanelSite = {
 		domain,
 		port: current.port,

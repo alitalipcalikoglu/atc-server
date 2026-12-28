@@ -305,15 +305,25 @@ export function evaluateAgent(up: boolean, deps: Deps = {}): void {
 type ServiceState = { name: string; active: string; sub: string; load: string };
 /** Units systemd was starting again at the last look; seen so twice in a row, it is a loop. */
 let restarting = new Set<string>();
+/** Units that ran well at the last look. */
+let calm = new Set<string>();
+/**
+ * Not judged here: a task and a remote disk of the panel have alerts of their own (the task's says
+ * what the owner chose to hear), and what somebody ran once by hand or a session of a user is no
+ * service of the server.
+ */
+const NOT_A_SERVICE = /^(?:atc-(?:task|disk)-|run-|user@|user-runtime-dir@|session-)/;
 /** `null`: the list could not be read, which says nothing about any service. */
 export function evaluateServices(services: ServiceState[] | null, deps: Deps = {}): void {
 	if (!services) return;
-	const again = new Set(services.filter((s) => s.sub === 'auto-restart').map((s) => s.name));
-	const failed = services.filter(
+	const own = services.filter((s) => !NOT_A_SERVICE.test(s.name));
+	const again = new Set(own.filter((s) => s.sub === 'auto-restart').map((s) => s.name));
+	const failed = own.filter(
 		(s) =>
 			s.active === 'failed' || s.sub === 'failed' || (again.has(s.name) && restarting.has(s.name))
 	);
 	restarting = again;
+	const well = new Set(own.filter((s) => s.active === 'active').map((s) => s.name));
 	for (const s of failed)
 		fire(
 			'service.failed',
@@ -327,10 +337,17 @@ export function evaluateServices(services: ServiceState[] | null, deps: Deps = {
 		);
 	resolveMissing(
 		'service.failed',
-		failed.map((s) => s.name),
+		[
+			...failed.map((s) => s.name),
+			// one that keeps ending is up for a moment in between, and after a start of the panel it is
+			// not known yet whether it does: it is back once it was seen well twice in a row
+			...again,
+			...own.filter((s) => well.has(s.name) && !calm.has(s.name)).map((s) => s.name)
+		],
 		(k) => say('service_back', { name: k }),
 		deps
 	);
+	calm = well;
 }
 
 /** "Renewal late" = closer to expiry than `certDays`; Caddy renews at 2/3 of lifetime, so this only fires when renewal keeps failing. */
@@ -440,12 +457,10 @@ export function evaluateMissingCerts(
 	if (!rows) return;
 	const without = rows.filter((r) => r.used && r.id === null).map((r) => r.domain);
 	for (const domain of certless.keys()) if (!without.includes(domain)) certless.delete(domain);
-	const late: string[] = [];
 	for (const domain of without) {
 		const looks = (certless.get(domain) ?? 0) + 1;
 		certless.set(domain, looks);
 		if (looks < CERT_MISSING_LOOKS) continue;
-		late.push(domain);
 		fire(
 			'cert.missing',
 			domain,
@@ -458,7 +473,9 @@ export function evaluateMissingCerts(
 			deps
 		);
 	}
-	resolveMissing('cert.missing', late, (k) => say('cert_there', { domain: k }), deps);
+	// not `late`: that count begins anew with the panel, and an open alert ended with "obtained" at
+	// its first look while there still was no certificate
+	resolveMissing('cert.missing', without, (k) => say('cert_there', { domain: k }), deps);
 }
 
 let clockMisses = 0;
@@ -637,6 +654,19 @@ export function onDeployFinished(
 		},
 		deps
 	);
+}
+/** A push whose deploy could not even be started after several tries: nobody waits for it any more. */
+export function onPushGivenUp(
+	{ kind, targetId }: { kind: 'app' | 'site'; targetId: string },
+	error: string
+): void {
+	notify('deploy.finished', {
+		key: `${kind}:${targetId}`,
+		severity: 'critical',
+		title: say('deploy_never_started', { name: targetId }),
+		body: say('deploy_never_started_body', { error }),
+		data: { target: kind, status: 'failed', commit: null }
+	});
 }
 export function onBackupFinished(
 	run: {

@@ -11,12 +11,8 @@ import {
 	setCurrentRelease,
 	type AppRow
 } from '#lib/server/apps/apps.js';
-import {
-	HeavyQueueFullError,
-	JobConflictError,
-	resetJobs,
-	startJob
-} from '#lib/server/platform/jobs.js';
+import { HeavyQueueFullError } from '#lib/server/platform/heavy-jobs.js';
+import { JobConflictError, resetJobs, startJob } from '#lib/server/platform/jobs.js';
 import { routeApp } from './standby.js';
 import {
 	deployEnded,

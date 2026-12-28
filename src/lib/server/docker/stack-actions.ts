@@ -20,7 +20,7 @@ import {
 import { MAIL_STACK } from '#lib/shared/mail-stack.js';
 import { STACK_NAME, STACK_VERBS } from '#lib/docker.js';
 import { getInstall, removeInstall, storeWorkRunning } from '#lib/server/store/store.js';
-import { needHeavyPlace } from '#lib/server/platform/jobs.js';
+import { needHeavyPlace } from '#lib/server/platform/heavy-jobs.js';
 import { BusyError } from '#lib/server/platform/busy.js';
 import { STACK_JOB } from '#lib/server/docker/stacks.js';
 import * as m from '#lib/paraglide/messages.js';

@@ -130,6 +130,9 @@ describe('the agent and the services', () => {
 		evaluateServices(svc('failed', 'failed'), { db });
 		evaluateServices(null, { db });
 		expect(open()).toEqual(['service.failed:nginx.service']);
+		// up for a moment between two failures is not back
+		evaluateServices(svc('active', 'running'), { db });
+		expect(open()).toEqual(['service.failed:nginx.service']);
 		evaluateServices(svc('active', 'running'), { db });
 		expect(open()).toEqual([]);
 		// never "failed", only started again and again

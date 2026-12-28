@@ -11,7 +11,7 @@ import { config } from '#lib/server/config.js';
 import { deleteInChunks } from '#lib/server/db/chunked.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import { selfSample } from '#lib/server/db/schema.js';
-import { heavyJobs } from '#lib/server/platform/jobs.js';
+import { heavyJobs } from '#lib/server/platform/heavy-jobs.js';
 import { log } from '#lib/server/log.js';
 import { fire, notify, resolve, resolveMissing } from '#lib/server/notify/events.js';
 import { say } from '#lib/server/notify/text.js';

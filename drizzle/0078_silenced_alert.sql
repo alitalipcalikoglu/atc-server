@@ -1,0 +1,1 @@
+ALTER TABLE `notification_event` ADD `silenced_at` text;
