@@ -57,7 +57,7 @@ export default defineConfig(
 	},
 	// one answer per operation: a list, not a decision
 	{
-		files: ['**/*-fake.ts', '**/*-testing.ts', '**/*.{spec,test}.ts'],
+		files: ['**/*-fake.ts', '**/fake-*.ts', '**/*-testing.ts', '**/*.{spec,test}.ts'],
 		rules: { complexity: 'off' }
 	},
 	// loaded with `node --require`, before any module: CommonJS is the only form it can have

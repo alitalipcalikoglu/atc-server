@@ -43,7 +43,7 @@ test(
 			'href',
 			'/en/settings'
 		);
-		await expect(page).toHaveTitle(/^Panel · /);
+		await expect(page).toHaveTitle(/^Dashboard · /);
 		// the home stat tile (the navigation has an Uptime item too)
 		await expect(page.locator('main').getByText('Uptime', { exact: true })).toBeVisible();
 	}

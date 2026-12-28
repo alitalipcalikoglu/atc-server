@@ -227,6 +227,7 @@
 				label={m.backup_snapshots_table()}
 				testid="snapshots-table"
 				items={data.snapshots}
+				pageSize={Infinity}
 				empty={{
 					icon: ArchiveIcon,
 					title: m.backup_snapshots_empty_title(),

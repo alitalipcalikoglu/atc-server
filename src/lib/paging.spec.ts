@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from 'node:fs';
 // regression: lists of hundreds of records were drawn in one go
 import { describe, expect, it } from 'vitest';
 import { PAGE_SIZE, pageOf, pageWanted } from './paging.js';
@@ -24,4 +25,19 @@ describe('pages of a list', () => {
 		]);
 		expect(pageWanted({ page: 6, query: 'nginx' }, 'nginx')).toBe(6);
 	});
+});
+
+// regression: the audit log came fifty rows a page and the table split those into pages of its own:
+// two rows of page buttons, one under the other
+it('leaves the paging to a list that pages itself', () => {
+	const twice = globSync('src/**/*.svelte').filter((file) => {
+		const text = readFileSync(file, 'utf8');
+		return (
+			/<(ListPagination|LoadMore)\b/.test(text) &&
+			text.includes('<RecordTable') &&
+			!file.endsWith('/RecordTable.svelte') &&
+			!text.includes('pageSize={Infinity}')
+		);
+	});
+	expect(twice).toEqual([]);
 });

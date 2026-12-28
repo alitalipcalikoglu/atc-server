@@ -144,8 +144,8 @@ describe.skipIf(!ready)('versions and lost containers of databases', () => {
 		);
 		expect(sql(row, 'select count(*) from a')).toBe('10');
 		expect(sql(row, 'select count(*) from b')).toBe('20000');
-		// all or nothing by itself: no copy of the database was taken first
-		expect(listDumps(row.id, 10, db)).toHaveLength(1);
+		// all or nothing by itself, and a copy of what was there is taken all the same
+		expect(listDumps(row.id, 10, db)).toHaveLength(2);
 	});
 
 	// MariaDB ends a transaction at every table it makes: what is there is saved before the load

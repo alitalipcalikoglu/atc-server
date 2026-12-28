@@ -74,7 +74,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			maxBuffer: 1 << 28
 		});
 	const kept = (row: DatabaseRow) =>
-		listDumps(row.id, 50, db).filter((d) => /\/load-/.test(d.path)).length;
+		listDumps(row.id, 50, db).flatMap((d) => (/\/load-/.test(d.path) ? [d.id] : []));
 
 	beforeAll(async () => {
 		agent = await checkoutAgent();
@@ -146,8 +146,8 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			expect(sql(row, "select has_schema_privilege('pg_monitor', 'public', 'usage')")).toBe('t');
 			expect(sql(row, 'select name from users where id = 2')).toBe('GRANT ALL ON b TO nobody;');
 			expect(sql(row, "select encode(digest('a', 'md5'), 'hex')")).toHaveLength(32);
-			// the panel's own dump, in one transaction: nothing had to be saved first
-			expect(kept(row)).toBe(0);
+			// what was there is saved first, whatever is loaded
+			expect(kept(row)).toHaveLength(1);
 		});
 
 		// regression: psql stopped without a word after the last rows, and nothing was loaded
@@ -183,7 +183,8 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 				await load(row, 'other.sql', dump);
 				expect(state()).toBe(WHOLE);
 				// a file from elsewhere: what was there is saved first
-				expect(kept(row)).toBe(before + 1);
+				// (only the newest few of these copies stay, so they are told apart, not counted)
+				expect(kept(row).filter((id) => !before.includes(id))).toHaveLength(1);
 			}
 		);
 
@@ -362,7 +363,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			js(`db.getSiblingDB('admin').dropUser('zz')`);
 			await follow(restoreDatabase(row, dump, { db, agent }), say);
 			expect(state()).toBe('2 2 system.views,t,w');
-			expect(kept(row)).toBe(1);
+			expect(kept(row)).toHaveLength(1);
 			expect(
 				js(`print(db.getSiblingDB('admin').getUsers().users.map((u) => u.user).sort().join())`)
 			).toBe(`${row.dbUser},zz`);
@@ -449,7 +450,7 @@ describe.skipIf(!ready)('a dump loaded into a database in use', () => {
 			const before = kept(row);
 			await load(row, 'own.rdb', file.toString('latin1'));
 			expect(cli('GET visits')).toBe('1');
-			expect(kept(row)).toBe(before + 1);
+			expect(kept(row).filter((id) => !before.includes(id))).toHaveLength(1);
 			// and that one brings it back
 			const safety = listDumps(row.id, 50, db).find((d) => /\/load-/.test(d.path));
 			await follow(restoreDatabase(row, safety!, { db, agent }), say);

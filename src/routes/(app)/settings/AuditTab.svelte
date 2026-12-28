@@ -186,6 +186,7 @@
 	<RecordTable
 		label={m.audit_title()}
 		items={audit.rows}
+		pageSize={Infinity}
 		empty={{
 			icon: ScrollTextIcon,
 			title: filtered ? m.audit_empty_filtered_title() : m.audit_empty_title(),
