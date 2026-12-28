@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.3] - 2026-12-28
+
+### Düzeltilenler
+
+- Panel güncellenmeden önce açılmış bir yedeğin **İçindekiler** sayfası güncellemeden sonra "Yedeğin içi okunamadı" diyordu ve ondan geri yükleme yapılamıyordu. Kopya artık yeni sürüme göre yeniden hazırlanır.
+- Koruma bileşeninin dosyası taşındığında ya da adı değiştiğinde, koruma çalışmayı sürdürdüğü halde siteler bileşen yeniden kurulana kadar kapatılıyordu.
+
 ## [1.79.2] - 2026-12-28
 
 ### Güvenlik

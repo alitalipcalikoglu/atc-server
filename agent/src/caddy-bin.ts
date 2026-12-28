@@ -85,11 +85,11 @@ export async function filterState(look: Look = system): Promise<FilterState> {
 	const pid = await look.pid();
 	if (!pid) return { active: broken ? null : version, broken };
 	const runs = await look.program(pid);
-	if (runs.replace(/ \(deleted\)$/, '') !== bin)
-		return { active: null, broken: broken ?? `Caddy runs as ${runs}` };
-	// put anew under its name after Caddy started, it may be anything: the one that runs counts
+	// Renamed, or put anew under its name after Caddy started: what runs is asked, not what it is
+	// called. A build that was moved away still keeps out what it did (before: its sites were closed).
 	const missing = broken || runs !== bin ? await look.lacks(`/proc/${pid}/exe`) : null;
-	return { active: missing ? null : version, broken };
+	const renamed = runs.replace(/ \(deleted\)$/, '') !== bin ? `Caddy runs as ${runs}` : null;
+	return { active: missing ? null : version, broken: broken ?? renamed };
 }
 
 /** The program that reads a config as the running Caddy does; the packaged one without the build. */

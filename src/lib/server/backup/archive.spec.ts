@@ -15,7 +15,7 @@ vi.mock('#lib/server/config.js', async (orig) => {
 });
 vi.mock('#lib/server/agent/client.js', () => ({ agent: { call: vi.fn() } }));
 const { sweepViews, VIEW_KEPT_MS, withArchive } = await import('./archive.js');
-const { createDb } = await import('#lib/server/db/index.js');
+const { createDb, runMigrations } = await import('#lib/server/db/index.js');
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
 // review (whole-project analysis): a copy of the panel database made to look into a backup stayed
@@ -52,7 +52,9 @@ describe('sweepViews', () => {
 	it('counts whoever works with an opened backup, also when the work fails', async () => {
 		const run = { id: 7, log: '/restores/x' } as never;
 		const { archiveInUse } = await import('./archive-use.js');
-		createDb(join(dataDir, 'restore-view', '7.db')).$client.close();
+		const view = createDb(join(dataDir, 'restore-view', '7.db'));
+		runMigrations(view);
+		view.$client.close();
 		const a = { call: () => Promise.reject(new Error('no key file')) } as never;
 		await withArchive(run, () => expect(archiveInUse(7)).toBe(true), a);
 		expect(archiveInUse(7)).toBe(false);
@@ -60,6 +62,37 @@ describe('sweepViews', () => {
 			'stop'
 		);
 		expect(archiveInUse(7)).toBe(false);
+	});
+
+	// regression: a backup opened before an update of the panel could not be read after it
+	it('makes the copy again when it has the schema of an older panel, or cannot be read', async () => {
+		const run = { id: 8, log: '/restores/y' } as never;
+		const view = join(dataDir, 'restore-view', '8.db');
+		const old = createDb(view);
+		runMigrations(old);
+		old.$client.exec(
+			'delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)'
+		);
+		old.$client.close();
+		let copies = 0;
+		const a = {
+			call: (op: string, p: { to: string }) => {
+				if (op === 'fs.transfer') {
+					copies++;
+					const fresh = createDb(p.to);
+					runMigrations(fresh);
+					fresh.$client.close();
+				}
+				return op === 'fs.read' ? Promise.reject(new Error('no key')) : Promise.resolve({});
+			}
+		} as never;
+		await withArchive(run, () => undefined, a);
+		await withArchive(run, () => undefined, a);
+		expect(copies).toBe(1);
+		for (const f of ['-wal', '-shm']) rmSync(`${view}${f}`, { force: true });
+		writeFileSync(view, 'not a database');
+		await withArchive(run, () => undefined, a);
+		expect(copies).toBe(2);
 	});
 
 	it('lets a deletion wait for the last reader, not for ever', async () => {

@@ -38,15 +38,18 @@ export type Archive = {
 const viewFile = (id: number) => `${VIEW_DIR()}/${id}.db`;
 export const archiveRoot = (run: Pick<BackupRunRow, 'log'>): string => run.log.split('\n')[0] ?? '';
 
+const newestSchema = (folder: string): number =>
+	Math.max(...readMigrationFiles({ migrationsFolder: folder }).map((f) => f.folderMillis));
+const schemaOf = (db: Db): number =>
+	(
+		db.$client.prepare('select max(created_at) as at from __drizzle_migrations').get() as {
+			at: number | null;
+		}
+	).at ?? 0;
+
 /** Brings the copy to today's schema; a backup of a newer panel cannot be read by this one. */
 export function upgradeCopy(db: Db, folder = MIGRATIONS_FOLDER): void {
-	const newest = Math.max(
-		...readMigrationFiles({ migrationsFolder: folder }).map((f) => f.folderMillis)
-	);
-	const { at } = db.$client
-		.prepare('select max(created_at) as at from __drizzle_migrations')
-		.get() as { at: number | null };
-	if ((at ?? 0) > newest) throw new Error(m.restore_error_newer());
+	if (schemaOf(db) > newestSchema(folder)) throw new Error(m.restore_error_newer());
 	runMigrations(db, folder);
 }
 
@@ -108,6 +111,22 @@ async function keyOf(run: BackupRunRow, a: AgentLike): Promise<string> {
 	return /^APP_KEY=["']?([^"'\s]+)/m.exec(r?.content ?? '')?.[1] ?? config.APP_KEY;
 }
 
+/** A copy is there and has the schema of this panel; one made before an update is made again. */
+function prepared(id: number): boolean {
+	if (!existsSync(viewFile(id))) return false;
+	try {
+		const db = createDb(viewFile(id));
+		try {
+			return schemaOf(db) === newestSchema(MIGRATIONS_FOLDER);
+		} finally {
+			db.$client.close();
+		}
+	} catch {
+		// not a database that can be read: the backup has the one it was made from
+		return false;
+	}
+}
+
 const copying = new Map<number, Promise<void>>();
 /** Opens the backup for `work`; the prepared copy is kept until the opened backup is deleted. */
 export async function withArchive<T>(
@@ -117,7 +136,7 @@ export async function withArchive<T>(
 ): Promise<T> {
 	const done = useArchive(run.id);
 	try {
-		if (copying.has(run.id) || !existsSync(viewFile(run.id))) {
+		if (copying.has(run.id) || !prepared(run.id)) {
 			const ready = copying.get(run.id) ?? copyDatabase(run, a);
 			copying.set(run.id, ready);
 			await ready.finally(() => copying.delete(run.id));

@@ -167,3 +167,4 @@
 | 152 | İstek sınırı ve web uygulama güvenlik duvarı | bitti (2026-12-28, 1.79.0) |
 | 153 | Güvenlik duvarında denetlenmeyen yollar (canlı WordPress denemesinden) | bitti (2026-12-28, 1.79.1) |
 | 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | bitti (2026-12-28, 1.79.2) |
+| 155 | Canlı denemede bulunanlar (açılmış yedek, bileşenin adı) | bitti (2026-12-28, 1.79.3) |

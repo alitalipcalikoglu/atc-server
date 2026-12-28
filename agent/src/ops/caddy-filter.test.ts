@@ -100,7 +100,8 @@ describe('the build that answers for the sites', () => {
 	const look = (runs: string, missing: string | null = null, pid = 7) => ({
 		pid: () => Promise.resolve(pid),
 		program: () => Promise.resolve(runs),
-		lacks: () => Promise.resolve(missing)
+		// the file on the disk is whole when another program runs
+		lacks: (bin: string) => Promise.resolve(runs === own || bin !== own ? missing : null)
 	});
 	beforeEach(async () => {
 		await installFilter(ctx, server().deps);
@@ -116,10 +117,19 @@ describe('the build that answers for the sites', () => {
 
 	// regression: the drop-in alone was believed, whatever became of the program it names
 	it('is not taken for running because the unit names it', async () => {
-		const other = await filterState(look('/usr/bin/caddy'));
+		const other = await filterState(look('/usr/bin/caddy', 'http.handlers.waf'));
 		expect(other).toEqual({ active: null, broken: 'Caddy runs as /usr/bin/caddy' });
 		const lacking = await filterState(look(own, 'http.handlers.waf'));
 		expect(lacking).toEqual({ active: null, broken: `${own} does not have http.handlers.waf` });
+	});
+
+	// regression: its sites were closed although the program that runs still kept attacks out
+	it('is judged by what runs, not by its name, when its file was moved', async () => {
+		const moved = await filterState(look('/root/caddy.bak (deleted)'));
+		expect(moved).toEqual({
+			active: CADDY_FILTER.version,
+			broken: 'Caddy runs as /root/caddy.bak (deleted)'
+		});
 	});
 
 	it('goes on for as long as the process lives when its file is gone, and says so', async () => {
