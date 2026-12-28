@@ -1,5 +1,6 @@
+import { goneTo } from '#lib/server/platform/gone.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import { error, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
@@ -16,7 +17,6 @@ import {
 } from '#lib/server/docker/docker.js';
 import { summarizeContainer } from '#lib/server/docker/docker-view.js';
 import { containerForm, formatPorts, splitEnv } from '#lib/docker.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -50,13 +50,12 @@ export const load: PageServerLoad = async (event) => {
 	]).catch((err: unknown) => {
 		// only a container Docker says it does not have sends back to the list; an answer that did
 		// not come is said as that, on a page that can ask again
-		if (err instanceof AgentError && err.code === 'not_found')
-			redirect(303, localizeHref('/docker'));
+		if (err instanceof AgentError && err.code === 'not_found') goneTo('/docker');
 		log.warn({ page: 'container', err: errMessage(err) }, 'a page could not read what it shows');
 		error(503, errText(err));
 	});
 	const row = all.find((c) => c.id === detail.id);
-	if (!row) redirect(303, localizeHref('/docker'));
+	if (!row) goneTo('/docker');
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;
 	return {
 		tab,

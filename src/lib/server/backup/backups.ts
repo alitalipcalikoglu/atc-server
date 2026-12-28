@@ -86,8 +86,168 @@ import {
 	whileRunning,
 	withSqlite
 } from '#lib/server/backup/backup-sources.js';
-import { backupWriter, Unreachable } from '#lib/server/backup/backup-writer.js';
+import { backupWriter, type BackupWriter, Unreachable } from '#lib/server/backup/backup-writer.js';
 import { setSetting } from '#lib/server/settings.js';
+
+/** What one backup takes, chosen before anything is touched. */
+function chooseSources(run: Run) {
+	const { db, only } = run;
+	const plan = getPlan(db);
+	const live = liveReleases(db);
+	const held = pauseTargets(plan.pause, only || !plan.includeApps ? [] : listApps(db), run.docker);
+	// folders with a database that is dumped: a copy of the live files would only mislead
+	const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
+	const selection = only
+		? scopeSelection(only.folders, listRepos(db), live)
+		: filesSelection(plan, listRepos(db), live);
+	const sqlite = only
+		? {
+				roots: [...only.folders],
+				exclude: [...new Set(live.map((dir) => dirname(dir)))],
+				keep: [...live]
+			}
+		: sqliteRoots(plan, live);
+	const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
+	// one whose image never came has no container and no data: it made every backup incomplete
+	for (const d of listed) if (!d.made) run.emit(`db ${d.name}: not set up yet, nothing to back up`);
+	return {
+		plan,
+		held,
+		holds: held.apps.length + held.docker.length > 0,
+		paths: selection.paths,
+		exclude: [...selection.exclude, ...folders.map((f) => `${f}/*`)],
+		sqlite: { ...sqlite, exclude: [...sqlite.exclude, ...folders] },
+		databases: listed.filter((d) => d.made),
+		/** The databases of the apps that stop: saved while they stand still. */
+		own: new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)))
+	};
+}
+type Sources = ReturnType<typeof chooseSources>;
+
+const takeFiles = (run: Run, { attempt }: BackupWriter, from: Sources) =>
+	withSqlite(run, from.sqlite, (copies, notes) =>
+		attempt(
+			'files',
+			'files',
+			{
+				paths: [...new Set([...from.paths, ...copies])],
+				exclude: from.exclude,
+				// what it is of, or the backups of two stacks made one series in retention
+				tags: ['files', LISTED_TAG, ...(run.only ? [PARTIAL_TAG, scopeTag(run.only.name)] : [])]
+			},
+			{ files: true, notes }
+		)
+	);
+
+/** `waitMs`: how long work on the database is waited for; not long while its app stands still. */
+function takeDatabase(
+	run: Run,
+	{ attempt, mark }: BackupWriter,
+	row: DatabaseRow,
+	waitMs?: number
+) {
+	const s = databaseStdin(row);
+	const dump = async () => {
+		await whileRunning(
+			run,
+			row,
+			() =>
+				attempt(dbTag(row.id), `db ${row.name}`, {
+					paths: [],
+					exclude: [],
+					tags: ['db', dbTag(row.id)],
+					stdinCommand: s.command,
+					stdinEnv: s.env,
+					stdinFilename: s.filename
+				}),
+			() => {
+				mark(`db ${row.name}: left running, not stopped again`, 'warning', true);
+			}
+		);
+	};
+	return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
+		if (!(e instanceof DatabaseBusyError)) throw e;
+		run.emit(`db ${row.name}: ${e.message}`);
+		mark(`db ${row.name}: busy`, 'failed');
+	});
+}
+
+/** What is saved while the chosen apps stand still. */
+async function takeStopped(
+	repo: BackupRepo,
+	run: Run,
+	writer: BackupWriter,
+	from: Sources,
+	/** Told also when the copy broke off: how long they stood is in the record either way. */
+	stoodStill: (downtime: string) => void
+): Promise<void> {
+	const { held } = from;
+	// everything is read once while the apps run; what is left for the stop is what changed since
+	const warm = await warmCopy(repo, run, {
+		paths: [
+			...from.paths,
+			...held.docker.flatMap((s) => {
+				const dumped = new Set(s.databases.flatMap((d) => d.volumes));
+				return s.volumes.filter((v) => !dumped.has(v.name)).map((v) => v.path);
+			})
+		],
+		exclude: from.exclude
+	});
+	const stop = await pause(held, { db: run.db, agent: run.host, emit: run.emit, now: run.now });
+	try {
+		await takeFiles(run, writer, from);
+		for (const row of from.databases.filter((d) => from.own.has(d.id)))
+			await takeDatabase(run, writer, row, 30_000);
+		// after the time limit the services run again: their copies are taken live
+		for (const source of held.docker)
+			await takeSource(run, writer, source, { stopped: true, ranAgain: stop.cut() });
+	} finally {
+		const { seconds, cut, failed } = await stop.end();
+		// the admin has to hear of it: the backup does not count as a good one
+		for (const name of failed) writer.mark(`start ${name}`, 'failed');
+		stoodStill(
+			`chosen apps stopped for ${seconds} s${cut ? ' (time limit: started before the copy was done)' : ''}`
+		);
+		// the apps ran again while they were copied: not a whole backup, retention keeps the last one
+		if (cut) writer.mark('stopped apps', 'failed');
+	}
+	if (warm) await forgetWarm(repo, run, warm);
+}
+
+/** What should be in the backup and is not, or not as it is now. */
+function noteMissing(run: Run, { mark }: BackupWriter): void {
+	// the server's own settings: a part that was not read is in this backup as it was before
+	if (run.unreadSettings?.length)
+		mark(
+			`server settings (${run.unreadSettings.length} not read now)`,
+			run.only?.settings === 'needed' ? 'failed' : 'warning'
+		);
+	// a disk or a folder of what is saved that is not: a backup without it is no clean one
+	for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
+	// Docker could not be read: that part is missing, not skipped
+	if (run.dockerError !== undefined) {
+		run.emit(`docker failed: ${run.dockerError}`);
+		mark('docker', 'failed');
+	}
+}
+
+/**
+ * On a remote disk the backup is there only when the disk has taken all of it: until then it lies in
+ * the cache of the mount, on this server. How many files still wait.
+ */
+async function waitForUploads(repo: BackupRepo, run: Run, writer: BackupWriter): Promise<number> {
+	const disk = remoteDiskOf(repo.spec, run.db);
+	if (disk === null || backupOutcome(writer.parts) === 'failed') return 0;
+	const waiting = await uploadsLeft(disk, { a: run.a, signal: run.signal, emit: run.emit });
+	if (waiting > 0) {
+		run.emit(`${waiting} files are not on the remote disk yet: the backup is not whole there`);
+		writer.mark(
+			`upload to the remote disk (${waiting} files still wait on this server)`,
+			'warning'
+		);
+	}
+	return waiting;
+}
 
 /**
  * Files, databases and retention of one repository, written down as one `backup` record with the
@@ -95,9 +255,8 @@ import { setSetting } from '#lib/server/settings.js';
  * a restore also what was saved with a warning.
  */
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
-	const { db, a, emit, signal, trigger } = run;
-	const plan = getPlan(db);
-	const summary = openRun(db, repo.id, backupKind(run.only?.name), trigger, run.now());
+	const { db, signal } = run;
+	const summary = openRun(db, repo.id, backupKind(run.only?.name), run.trigger, run.now());
 	// Before anything is paused or copied: a backup must not take the server's last space. With the
 	// run written down, so that the repository has its failed backup in the list and its notice
 	// (before: it failed before that, and the backup to another repository hid it).
@@ -116,136 +275,23 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	let downtime: string | null = null;
 	let broken: string | null = null;
 	const writer = backupWriter(repo, run, summary);
-	const { parts, mark, attempt, failedLabels, unsoundLabels } = writer;
+	const { parts, failedLabels, unsoundLabels } = writer;
 	try {
-		const { only } = run;
-		const partial = only ? [PARTIAL_TAG] : [];
-		const live = liveReleases(db);
-		const apps = only || !plan.includeApps ? [] : listApps(db);
-		const held = pauseTargets(plan.pause, apps, run.docker);
-		const holds = held.apps.length + held.docker.length > 0;
-		// folders with a database that is dumped: a copy of the live files would only mislead
-		const folders = run.docker.flatMap((s) => s.databases.flatMap((d) => d.folders ?? []));
-		const selection = only
-			? scopeSelection(only.folders, listRepos(db), live)
-			: filesSelection(plan, listRepos(db), live);
-		const sqlite = only
-			? {
-					roots: [...only.folders],
-					exclude: [...new Set(live.map((dir) => dirname(dir)))],
-					keep: [...live]
-				}
-			: sqliteRoots(plan, live);
-		const exclude = [...selection.exclude, ...folders.map((f) => `${f}/*`)];
-		const takeFiles = () =>
-			withSqlite(run, { ...sqlite, exclude: [...sqlite.exclude, ...folders] }, (copies, notes) =>
-				attempt(
-					'files',
-					'files',
-					{
-						paths: [...new Set([...selection.paths, ...copies])],
-						exclude,
-						// what it is of, or the backups of two stacks made one series in retention
-						tags: ['files', LISTED_TAG, ...partial, ...(only ? [scopeTag(only.name)] : [])]
-					},
-					{ files: true, notes }
-				)
-			);
-		// `waitMs`: how long work on the database is waited for; not long while its app stands still
-		const takeDatabase = (row: DatabaseRow, waitMs?: number) => {
-			const s = databaseStdin(row);
-			const dump = async () => {
-				await whileRunning(
-					run,
-					row,
-					() =>
-						attempt(dbTag(row.id), `db ${row.name}`, {
-							paths: [],
-							exclude: [],
-							tags: ['db', dbTag(row.id)],
-							stdinCommand: s.command,
-							stdinEnv: s.env,
-							stdinFilename: s.filename
-						}),
-					() => {
-						mark(`db ${row.name}: left running, not stopped again`, 'warning', true);
-					}
-				);
-			};
-			return shareDatabase(row.id, run.signal, dump, { waitMs }).catch((e: unknown) => {
-				if (!(e instanceof DatabaseBusyError)) throw e;
-				emit(`db ${row.name}: ${e.message}`);
-				mark(`db ${row.name}: busy`, 'failed');
-			});
-		};
-		const listed = only ? only.databases : plan.includeDatabases ? listDatabases(db) : [];
-		// one whose image never came has no container and no data: it made every backup incomplete
-		const databases = listed.filter((d) => d.made);
-		for (const d of listed) if (!d.made) emit(`db ${d.name}: not set up yet, nothing to back up`);
-		const own = new Set(held.apps.flatMap((row) => appDatabases(row, db).map((d) => d.id)));
-		if (holds) {
-			// everything is read once while the apps run; what is left for the stop is what changed since
-			const warm = await warmCopy(repo, run, {
-				paths: [
-					...selection.paths,
-					...held.docker.flatMap((s) => {
-						const dumped = new Set(s.databases.flatMap((d) => d.volumes));
-						return s.volumes.filter((v) => !dumped.has(v.name)).map((v) => v.path);
-					})
-				],
-				exclude
-			});
-			const stop = await pause(held, { db, agent: run.host, emit, now: run.now });
-			try {
-				await takeFiles();
-				for (const row of databases.filter((d) => own.has(d.id))) await takeDatabase(row, 30_000);
-				// after the time limit the services run again: their copies are taken live
-				for (const source of held.docker)
-					await takeSource(run, writer, source, { stopped: true, ranAgain: stop.cut() });
-			} finally {
-				const { seconds, cut, failed } = await stop.end();
-				// the admin has to hear of it: the backup does not count as a good one
-				for (const name of failed) mark(`start ${name}`, 'failed');
-				downtime = `chosen apps stopped for ${seconds} s${cut ? ' (time limit: started before the copy was done)' : ''}`;
-				// the apps ran again while they were copied: not a whole backup, retention keeps the last one
-				if (cut) mark('stopped apps', 'failed');
-			}
-			if (warm) await forgetWarm(repo, run, warm);
-		} else await takeFiles();
-		for (const row of databases) if (!holds || !own.has(row.id)) await takeDatabase(row);
-		// the server's own settings: a part that was not read is in this backup as it was before
-		if (run.unreadSettings?.length) {
-			mark(
-				`server settings (${run.unreadSettings.length} not read now)`,
-				only?.settings === 'needed' ? 'failed' : 'warning'
-			);
-		}
-		// a disk or a folder of what is saved that is not: a backup without it is no clean one
-		for (const path of run.missed ?? []) mark(`not in the backup: ${path}`, 'warning');
-		// Docker could not be read: that part is missing, not skipped
-		if (run.dockerError !== undefined) {
-			emit(`docker failed: ${run.dockerError}`);
-			mark('docker', 'failed');
-		}
+		const from = chooseSources(run);
+		if (from.holds) await takeStopped(repo, run, writer, from, (said) => (downtime = said));
+		else await takeFiles(run, writer, from);
+		for (const row of from.databases)
+			if (!from.holds || !from.own.has(row.id)) await takeDatabase(run, writer, row);
+		noteMissing(run, writer);
 		for (const source of run.docker)
-			if (!held.docker.includes(source)) await takeSource(run, writer, source);
+			if (!from.held.docker.includes(source)) await takeSource(run, writer, source);
 		await writer.writeManifest();
-		// On a remote disk the backup is there only when the disk has taken all of it: until then
-		// it lies in the cache of the mount, on this server.
-		const disk = remoteDiskOf(repo.spec, run.db);
-		const waiting =
-			disk !== null && backupOutcome(parts) !== 'failed'
-				? await uploadsLeft(disk, { a, signal, emit })
-				: 0;
-		if (waiting > 0) {
-			emit(`${waiting} files are not on the remote disk yet: the backup is not whole there`);
-			mark(`upload to the remote disk (${waiting} files still wait on this server)`, 'warning');
-		}
+		const waiting = await waitForUploads(repo, run, writer);
 		const outcome = backupOutcome(parts);
 		// what this backup is, before it is weighed against the others
 		const files = writer.filesId();
 		if (files) setStatus(repo.id, files, outcome, db);
-		retention = await applyRetention(repo, run, plan.policy, { outcome, waiting });
+		retention = await applyRetention(repo, run, from.plan.policy, { outcome, waiting });
 		signal.throwIfAborted();
 	} catch (e) {
 		broken = e instanceof Unreachable ? null : message(e);

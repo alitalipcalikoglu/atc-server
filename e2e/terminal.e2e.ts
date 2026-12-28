@@ -224,7 +224,7 @@ ownTest('the file manager opens a shell in the directory it shows', async ({ own
 	await page.keyboard.type('exit');
 	await page.keyboard.press('Enter');
 	await expect(dialog.getByText(/Kabuk çıktı/)).toBeVisible();
-	await dialog.getByRole('button', { name: 'Pencereden çık' }).click();
+	await dialog.getByRole('button', { name: 'Pencereyi kapat' }).click();
 	await expect(dialog).toBeHidden();
 	// and it opens again
 	await page.getByTestId('files-terminal').click();

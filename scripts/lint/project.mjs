@@ -1,6 +1,7 @@
 // The rules that need all files at once: who loads whom, what nothing uses, what is too long.
 import { dirname, join } from 'node:path';
 import { FAKE_BRANCHES } from '../fake-branches.mjs';
+import { FOLDER_PAIRS } from '../folder-pairs.mjs';
 import { LONG_FILES, LONG_LIMIT } from '../long-files.mjs';
 import { norm, isExempt, isComment, allowed, withoutComments } from './text.mjs';
 
@@ -189,6 +190,34 @@ function loadsOf(path, text, files) {
 		const file = target && [target, target.replace(/\.js$/, '.ts')].find((t) => files.has(t));
 		if (file) out.push({ file, line: code.slice(0, x.index).split('\n').length });
 	}
+	return out;
+}
+
+// folder-pair: two topic folders that load each other can only be changed together. There were 42 such
+// pairs before anybody counted; a new one is a decision, and the figure only goes down.
+export function checkFolderPairs(files, allowed = FOLDER_PAIRS) {
+	const folder = (p) => /^src\/lib\/server\/([^/]+)\//.exec(p)?.[1];
+	const ways = new Set();
+	for (const [path, text] of files) {
+		const from = folder(path);
+		if (!from || !path.endsWith('.ts') || TEST_FILE.test(path) || /-(fake|testing)\.ts$/.test(path))
+			continue;
+		for (const l of loadsOf(path, text, files)) {
+			const to = folder(l.file);
+			if (to && to !== from) ways.add(`${from} ${to}`);
+		}
+	}
+	const pairs = [...ways]
+		.map((w) => w.split(' '))
+		.filter(([a, b]) => a < b && ways.has(`${b} ${a}`))
+		.map(([a, b]) => `${a} ${b}`);
+	const out = [];
+	const add = (message) =>
+		out.push({ path: 'scripts/folder-pairs.mjs', line: 1, rule: 'folder-pair', message });
+	for (const p of pairs)
+		if (!allowed.includes(p))
+			add(`${p.replace(' ', ' and ')} load each other now; let one of them take a hook or a value`);
+	for (const p of allowed) if (!pairs.includes(p)) add(`${p} is no pair any more; take it out`);
 	return out;
 }
 

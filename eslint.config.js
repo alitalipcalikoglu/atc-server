@@ -45,13 +45,20 @@ export default defineConfig(
 		rules: {
 			// links go through `href()` (src/lib/href.ts), which the rule cannot follow into another
 			// module; `app-link` in scripts/dup-check.mjs enforces it instead
-			'svelte/no-navigation-without-resolve': 'off'
+			'svelte/no-navigation-without-resolve': 'off',
+			// a function that takes more turns than a reader can hold is parted by its steps
+			complexity: ['error', 50]
 		}
 	},
 	{
 		files: ['scripts/**/*.mjs', 'server/**/*.mjs', 'install/**/*.{mjs,cjs}'],
 		extends: [ts.configs.disableTypeChecked],
 		languageOptions: { parserOptions: { projectService: false } }
+	},
+	// one answer per operation: a list, not a decision
+	{
+		files: ['**/*-fake.ts', '**/*-testing.ts', '**/*.{spec,test}.ts'],
+		rules: { complexity: 'off' }
 	},
 	// loaded with `node --require`, before any module: CommonJS is the only form it can have
 	{ files: ['install/**/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } }

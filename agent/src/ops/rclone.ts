@@ -4,6 +4,7 @@ import { access, constants, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
+import { perProgram } from '../per-program.ts';
 import { log } from '../log.ts';
 import { defineOp, type OpContext } from './registry.ts';
 
@@ -18,11 +19,14 @@ export const RCLONE_SUMS: Record<string, string> = {
 		'3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698'
 };
 
+const versionOf = perProgram(async (bin) => {
+	const r = await exec(bin, ['version'], { timeoutMs: 10_000 });
+	return /rclone v(\S+)/.exec(r.stdout)?.[1] ?? null;
+});
 export async function rcloneVersion(): Promise<string | null> {
 	try {
 		await access(RCLONE_BIN, constants.X_OK);
-		const r = await exec(RCLONE_BIN, ['version'], { timeoutMs: 10_000 });
-		return /rclone v(\S+)/.exec(r.stdout)?.[1] ?? null;
+		return await versionOf(RCLONE_BIN);
 	} catch {
 		return null;
 	}

@@ -232,7 +232,7 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	await remove.getByRole('button', { name: 'Anahtarı kaldır' }).click();
 	await expect(page.getByText('atc için anahtar kaldırıldı')).toBeVisible();
 	await expect(keys.getByTestId('keys-empty')).toBeVisible();
-	await keys.getByRole('button', { name: 'Kapat' }).first().click();
+	await keys.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 	await expect(page.getByTestId('user-row').filter({ hasText: 'atc' })).toContainText('0 anahtar');
 
 	await page.goto('/security?tab=ssh');
@@ -291,7 +291,7 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 	// the made key stays on screen: no second key, no switching tabs until the dialog closes
 	await expect(auto.getByRole('button', { name: 'Anahtar üret' })).toBeDisabled();
 	await expect(auto.getByRole('tab')).toHaveCount(0);
-	await auto.getByRole('button', { name: 'Kapat' }).last().click();
+	await auto.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 	await expect(page.getByTestId('keys-dialog')).toContainText(`atc@${host}`);
 	expect(auditActions()).toContain('security.ssh.key.generate');
 	// removed again: the lockout check below needs atc down to one key
@@ -303,7 +303,11 @@ ownTest('refuses to turn password login off without a key, then allows it', asyn
 		.click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Anahtarı kaldır' }).click();
 	await expect(page.getByTestId('keys-dialog')).not.toContainText(`atc@${host}`);
-	await page.getByTestId('keys-dialog').getByRole('button', { name: 'Kapat' }).first().click();
+	await page
+		.getByTestId('keys-dialog')
+		.getByRole('button', { name: 'Kapat', exact: true })
+		.first()
+		.click();
 
 	await page.goto('/security?tab=ssh');
 	await expect(page.getByText('Anahtarı olan sudo kullanıcıları: atc.')).toBeVisible();
@@ -501,7 +505,7 @@ ownTest('installs fail2ban as a job, saves its settings, bans and unbans', async
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Setting up fail2ban');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 	await expect(page.getByTestId('f2b-state')).toContainText('Çalışıyor');
 	await expect(page.getByTestId('jail-row').filter({ hasText: 'sshd' })).toContainText(

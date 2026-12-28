@@ -1,4 +1,6 @@
 // Changes to a managed database that is there: its names, port, memory limit and password.
+import { z } from 'zod';
+import { storedJson } from '#lib/server/platform/stored-list.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ENGINES } from '#lib/databases.js';
 import * as m from '#lib/paraglide/messages.js';
@@ -99,18 +101,14 @@ async function runSteps(
 // the new one. What a change turns the database into is written to its record
 // before the first step (`pending`) and cleared with the last. One that was cut is settled by asking
 // the database which of the two it takes.
-export type PendingChange = {
-	passwordEnc?: string;
-	dbName?: string | null;
-	dbUser?: string | null;
-};
+const pendingChange = z.object({
+	passwordEnc: z.string().optional(),
+	dbName: z.string().nullable().optional(),
+	dbUser: z.string().nullable().optional()
+});
+export type PendingChange = z.infer<typeof pendingChange>;
 export function pendingOf(row: Pick<DatabaseRow, 'pending'>): PendingChange | null {
-	if (!row.pending) return null;
-	try {
-		return JSON.parse(row.pending) as PendingChange;
-	} catch {
-		return null;
-	}
+	return row.pending ? storedJson(pendingChange, row.pending, () => null) : null;
 }
 function setPending(db: Db, id: string, change: PendingChange | null): void {
 	db.update(database)

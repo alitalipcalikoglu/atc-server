@@ -1,7 +1,8 @@
 // Alert events with identity. `fire(kind, key)` opens (or repeats) an event, `resolve(kind, key)`
 // closes it and announces the recovery, `notify(kind)` is a one-shot. Every announcement becomes
 // outbox rows for the channels whose filter matches; the outbox worker delivers them.
-import { storedList } from '#lib/server/platform/stored-list.js';
+import { storedJson, storedList } from '#lib/server/platform/stored-list.js';
+import { z } from 'zod';
 import { and, count, desc, eq, gt, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
 import {
@@ -123,7 +124,7 @@ const toMessage = (e: EventRow, state: Message['state'], at: Date): Message => (
 	state,
 	title: e.title,
 	body: e.body,
-	data: JSON.parse(e.data) as Record<string, unknown>,
+	data: storedJson(z.record(z.string(), z.unknown()), e.data, () => ({})),
 	at: at.toISOString()
 });
 

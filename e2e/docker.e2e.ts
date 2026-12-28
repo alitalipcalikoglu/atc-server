@@ -63,7 +63,7 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('docker 29.10.2 installed');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 	// the closed job stays reachable from the background-job tray in the corner
 	const tray = page.getByTestId('job-tray');
@@ -78,7 +78,7 @@ ownTest('installs docker from the empty state through a job', async ({ own, base
 	const [box, view] = [(await jobs.boundingBox())!, page.viewportSize()!];
 	expect(box.width).toBeGreaterThanOrEqual(view.width < 640 ? view.width : view.width * 0.9);
 	expect(box.height).toBeGreaterThan(view.height * (view.width < 640 ? 0.99 : 0.6));
-	await jobs.getByRole('button', { name: 'Pencereden çık' }).click();
+	await jobs.getByRole('button', { name: 'Pencereyi kapat' }).click();
 
 	// the reload after the job shows the tabs
 	await expect(page.getByRole('tab', { name: 'Kapsayıcılar' })).toBeVisible();
@@ -119,7 +119,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('docker 29.10.2 installed');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(page).toHaveURL(/\/databases$/);
 	}
 );
@@ -268,7 +268,7 @@ ownTest('the list opens a container log live in a dialog', async ({ own }) => {
 	await dialog.getByRole('button', { name: 'Sona git' }).click();
 	await expect(paused).toHaveCount(0);
 	await expect(page).toHaveURL(/\/docker$/);
-	await dialog.getByRole('button', { name: 'Kapat' }).last().click();
+	await dialog.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 	await expect(dialog).toHaveCount(0);
 });
 
@@ -323,7 +323,7 @@ ownTest('pulls an image as a job and deletes an unused one', async ({ own }, t) 
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Pulling alpine:3.22');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'image-row', 'alpine:3.22')).toBeVisible();
 
 	await row(page, 'image-row', 'busybox:1.37')
@@ -495,7 +495,7 @@ ownTest('creates a container from an image with ports, env and a volume', async 
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Creating portainer');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	const created = row(page, 'container-row', 'portainer');
 	await expect(created).toBeVisible();
 	await expect(created).toContainText('9000');
@@ -588,7 +588,7 @@ ownTest('edits a container from its page and recreates it as a job', async ({ ow
 	await expect(job).toContainText('Removing the previous e2e-web');
 	await expect(job).toContainText('Creating e2e-web');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	// the environment card lists the variables; secret-looking values stay hidden until revealed
 	await page.goto('/docker/atc-pg');
 	const env = page.getByTestId('env-table');
@@ -701,7 +701,7 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await expect(job).toContainText('docker compose -p e2e-stack up');
 	await expect(job).toContainText('e2e-stack-db-1 Started');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	const stackRow = row(page, 'stack-row', 'e2e-stack');
 	await expect(stackRow).toContainText('2/2 çalışıyor');
 	await expect(stackRow).toContainText('web, db');
@@ -720,7 +720,7 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await edit.getByRole('button', { name: 'Kaydet ve uygula' }).click();
 	await expect(job).toContainText('e2e-stack-cache-1 Started');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('3/3 çalışıyor');
 	// stopping names the count and keeps the stack
 	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Durdur…');
@@ -728,7 +728,7 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await expect(down).toContainText('3 kapsayıcı durdurulup silinir');
 	await down.getByRole('button', { name: 'Durdur', exact: true }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'stack-row', 'e2e-stack')).toContainText('Durduruldu');
 	// deleting removes the row
 	await rowMenu(row(page, 'stack-row', 'e2e-stack'), 'Sil…');
@@ -737,7 +737,7 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 	await del.getByLabel('Verileri de sil').check();
 	await del.getByRole('button', { name: 'Yığını sil', exact: true }).click();
 	await expect(job).toContainText('Removed e2e-stack');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row(page, 'stack-row', 'e2e-stack')).toHaveCount(0);
 	expect(auditActions()).toEqual(
 		expect.arrayContaining([
@@ -774,7 +774,7 @@ ownTest('binds sites to the services of a stack and follows them', async ({ own 
 	const job = page.getByTestId('job-dialog');
 	const closeJob = async () => {
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	};
 	await page.goto('/docker?tab=stacks');
 	await page.getByRole('button', { name: 'Yığın oluştur…' }).click();
@@ -838,7 +838,7 @@ ownTest('binds sites to the services of a stack and follows them', async ({ own 
 	await confirm.getByRole('button', { name: 'Durdur', exact: true }).click();
 	await expect(job).toContainText('site-stack-web-1 Removed');
 	await closeJob();
-	await page.goto('/sites');
+	await page.goto('/sites?q=Moved');
 	const site = row(page, 'site-row', 'Moved');
 	await expect(site).toContainText('site-stack/web:80');
 	await expect(site).toContainText('Kapsayıcı çalışmıyor');

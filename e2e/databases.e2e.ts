@@ -71,7 +71,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText(`started atc-db-${idOf(t)}`);
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		// the password is shown in the open exactly once
 		const creds = page.getByTestId('credentials-dialog');
@@ -234,7 +234,7 @@ ownTest(
 		await expect(job).toContainText(`dumps/${idOf(t)}/`);
 		await expect(job).toContainText('== done');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		const dump = page.getByTestId('dump-row');
 		await expect(dump).toHaveCount(1);
@@ -262,7 +262,7 @@ ownTest(
 		const restore = page.getByTestId('job-dialog');
 		await expect(restore).toContainText('$ load ');
 		await expect(restore).toContainText('Tamamlandı');
-		await restore.getByRole('button', { name: 'Kapat' }).click();
+		await restore.getByRole('button', { name: 'Kapat', exact: true }).click();
 		expect(auditActions()).toEqual(expect.arrayContaining(['databases.dump', 'databases.restore']));
 
 		// what was there before the load is a backup of its own in the list
@@ -283,7 +283,7 @@ ownTest(
 		const copied = page.getByTestId('job-dialog');
 		await expect(copied).toContainText('$ load ');
 		await expect(copied).toContainText('Tamamlandı');
-		await copied.getByRole('button', { name: 'Kapat' }).click();
+		await copied.getByRole('button', { name: 'Kapat', exact: true }).click();
 		expect(auditActions()).toContain('databases.restore.new');
 
 		for (const left of [1, 0]) {
@@ -351,7 +351,7 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	await expect(job).toContainText(`rename role e2e_${project(t)} → owner_${project(t)}`);
 	await expect(job).toContainText('rename database shop → store');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(form.getByLabel('Veritabanı adı')).toHaveValue('store');
 	await expect(form.getByRole('switch', { name: 'Sunucudan erişim' })).not.toBeChecked();
 	await page.getByRole('tab', { name: 'Genel bakış' }).click();
@@ -367,7 +367,7 @@ ownTest('changes the database settings and rebuilds the container', async ({ own
 	await expect(form.getByText('Kapsayıcı yeniden oluşturulur')).toBeVisible();
 	await form.getByRole('button', { name: 'Ayarları kaydet' }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(memory).toHaveValue('512');
 	await page.reload();
 	await expect(page.getByTestId('db-settings-form').getByLabel('Bellek sınırı')).toHaveValue('512');
@@ -390,7 +390,7 @@ ownTest(
 		await expect(job).toContainText('Parola yenileniyor');
 		await expect(job).toContainText(`set password of role`);
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await page.getByRole('tab', { name: 'Genel bakış' }).click();
 		await info.getByRole('button', { name: 'Göster' }).click();
 		const after = (await info.getByTestId('conn-password').textContent())!.trim();
@@ -420,7 +420,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText(':18');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		expect(auditActions()).toContain('databases.version');
 
 		// the old data is a database of its own, stopped; deleting it leaves the moved one alone
@@ -459,7 +459,7 @@ ownTest('tries the setup of a database again whose image did not come', async ({
 	await page.getByRole('dialog').getByRole('button', { name: 'Yeniden dene', exact: true }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByTestId('database-unmade')).toHaveCount(0);
 	// deleted also when Docker would not have it
 	await page.goto(`/databases/${id}?tab=settings`);

@@ -241,7 +241,7 @@ test(
 		await confirm.getByRole('button', { name: 'Güncelle', exact: true }).click();
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(caddyRow).toContainText('2.10.2');
 		await expect(caddyRow.getByRole('button', { name: 'Güncelle…' })).toHaveCount(0);
 		await expect(caddyRow).not.toContainText('Güncelleme var');

@@ -50,7 +50,7 @@ const file = `${panel.DATA_DIR ?? '/var/lib/atc-server'}/setup-token`;
 const setupToken = existsSync(file) ? readFileSync(file, 'utf8').trim() : null;
 if (json) console.log(`atc:${JSON.stringify({ token, url, setupToken })}`);
 else
-	console.log(`Öteki panelde Sunucular › Sunucu ekle… penceresine yazın:
+	console.log(`Öteki panelde Öteki sunucular › Sunucu ekle… penceresine yazın:
   Panel adresi: ${url ?? panel.ORIGIN ?? `http://${hostname()}`}
   API anahtarı: ${token}
 Anahtar bir daha gösterilmez; yalnızca sunucunun durumunu ve uyarılarını okur.`);

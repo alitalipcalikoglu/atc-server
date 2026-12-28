@@ -10,7 +10,7 @@ import { mailHtml, plainText, subject, telegramHtml, truncate } from './render.j
 import { sign, webhookBody } from './channels/webhook.js';
 import { pushPayload, pushRefusal, pushTopic, vapidSubject } from './channels/webpush.js';
 import { channelConfigs } from './channels/types.js';
-import { digest } from './outbox.js';
+import { digest } from './digest.js';
 import type { Message } from '#lib/shared/notify.js';
 
 const ctx = {

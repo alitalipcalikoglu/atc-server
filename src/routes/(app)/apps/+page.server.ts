@@ -20,7 +20,7 @@ import {
 	summarizeProcess,
 	type Runtime
 } from '#lib/server/apps/app-runtime.js';
-import { appSource, listApps } from '#lib/server/apps/apps.js';
+import { listApps, listedSource } from '#lib/server/apps/apps.js';
 import {
 	addGitAccountAction,
 	countByAccount,
@@ -29,7 +29,6 @@ import {
 	removeGitAccountAction
 } from '#lib/server/git/git-account-actions.js';
 import { listSites } from '#lib/server/sites/site-rows.js';
-import { siteSource } from '#lib/server/sites/site-deploy.js';
 import { listGitAccounts, summarizeAccount } from '#lib/server/git/git-accounts.js';
 import { healthNote, runtimeUsage, type ProcessSummary } from '#lib/apps.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -58,9 +57,7 @@ export const load: PageServerLoad = async (event) => {
 	const newer = newerRuntimes();
 	const accounts = listGitAccounts();
 	const usedBy =
-		tab === 'accounts'
-			? countByAccount([...rows.map(appSource), ...listSites().map(siteSource)])
-			: null;
+		tab === 'accounts' ? countByAccount([...rows, ...listSites()].map(listedSource)) : null;
 	return {
 		unread: reads.error,
 		quota,

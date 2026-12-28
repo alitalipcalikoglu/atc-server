@@ -1,5 +1,6 @@
 // The search, the terminal and the file manager, opened from the menu or from anything that names a folder.
 // A window's code and data are fetched before it appears, so it opens at its final size.
+import { tick } from 'svelte';
 import type { Replies } from '#lib/api-replies.js';
 import { getJson, ReplyError } from '#lib/get-json.js';
 import { track } from '#lib/loading.svelte.js';
@@ -24,6 +25,9 @@ export const terminalList = (): Promise<TerminalList> =>
 	read<Replies['terminal/sessions']>('/api/terminal/sessions', '/terminal');
 
 class ToolWindows {
+	/** What had the focus when a window was asked for: it gets it back. */
+	private from: Element | null = null;
+
 	terminal = $state.raw<{
 		Dialog: typeof TerminalDialog;
 		list: TerminalList;
@@ -36,12 +40,14 @@ class ToolWindows {
 
 	/** The search over pages, sites, apps, containers and databases (Ctrl+K). */
 	async openSearch(): Promise<void> {
+		this.from = document.activeElement;
 		const { default: Dialog } = await track(import('#lib/components/search/SearchDialog.svelte'));
 		this.search = { Dialog };
 	}
 
 	/** A shell of `user` in `cwd`; without them the newest shell left open goes on. */
 	async openTerminal(target: { user?: string; cwd?: string } = {}): Promise<void> {
+		this.from = document.activeElement;
 		const [{ default: Dialog }, list] = await track(
 			Promise.all([import('#lib/components/terminal/TerminalDialog.svelte'), terminalList()])
 		);
@@ -50,6 +56,7 @@ class ToolWindows {
 
 	/** The file manager; `params` as in the address of a listing. */
 	async openFiles(params = new URLSearchParams()): Promise<void> {
+		this.from = document.activeElement;
 		const [{ default: Dialog }, first] = await track(
 			Promise.all([
 				import('#lib/components/files/FilesDialog.svelte'),
@@ -57,6 +64,19 @@ class ToolWindows {
 			])
 		);
 		this.files = { Dialog, first };
+	}
+
+	/**
+	 * Closes a window and gives the focus back. A window that comes with its open state has no button
+	 * of its own to return to, and its first field takes the focus before anybody notes who had it:
+	 * the focus fell to the top of the page, fourteen links away from where the reader was.
+	 */
+	async close(tool: 'search' | 'files' | 'terminal'): Promise<void> {
+		const { from } = this;
+		this[tool] = null;
+		await tick();
+		if (document.activeElement === document.body && from instanceof HTMLElement && from.isConnected)
+			from.focus({ preventScroll: true });
 	}
 }
 

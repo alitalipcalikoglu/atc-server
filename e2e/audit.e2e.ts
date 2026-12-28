@@ -33,7 +33,7 @@ test(
 		const detail = page.getByTestId('audit-detail');
 		for (const label of ['Kim', 'Bölüm', 'İşlem', 'Hedef', 'Adres'])
 			await expect(detail.getByText(label, { exact: true })).toBeVisible();
-		await detail.getByRole('button', { name: 'Kapat' }).first().click();
+		await detail.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 
 		// regression: on a phone the action column was squeezed to one letter a line
 		const action = rows.first().locator('code');

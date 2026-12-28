@@ -26,7 +26,7 @@ import { dnsSettings } from '#lib/server/dns/provider.js';
 import { mailScore } from '#lib/server/mail/measure.js';
 import { mailReports } from '#lib/server/mail/reports.js';
 import { mailQueue } from '#lib/server/mail/sending.js';
-import { boxSizes, mailBans } from '#lib/server/mail/watch.js';
+import { mailBans, shownSizes } from '#lib/server/mail/watch.js';
 import { webmailView } from '#lib/server/mail/webmail.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { pageReads } from '#lib/server/platform/reads.js';
@@ -57,7 +57,11 @@ export const load: PageServerLoad = async (event) => {
 		// how full the mailboxes are, by address
 		sizes:
 			tab === 'accounts' && running
-				? await reads.or(boxSizes().then(Object.fromEntries<number>), null, 'mail.boxes')
+				? await reads.or(
+						shownSizes(mail.accounts.map((a) => a.address)).then(Object.fromEntries<number>),
+						null,
+						'mail.boxes'
+					)
 				: null,
 		bans: tab === 'server' && running ? await reads.or(mailBans(), null, 'mail.bans') : null,
 		webmail:

@@ -75,7 +75,7 @@ test(
 		await expect(nav.locator('[data-sidebar="content"]').getByRole('link')).toHaveText([
 			'Panel',
 			'Sunucu',
-			'Sunucular',
+			'Öteki sunucular',
 			'Siteler',
 			'İzleme',
 			'Uygulamalar',
@@ -89,6 +89,7 @@ test(
 			'Ayarlar'
 		]);
 		await expect(nav.getByRole('button', { disabled: true })).toHaveCount(0);
+		await expect(page.getByRole('navigation', { name: 'Ana menü' })).toBeVisible();
 	}
 );
 
@@ -270,4 +271,23 @@ test('the disk tile opens what takes the disk, each part with its page @phone', 
 	await part.getByRole('link').click();
 	await expect(page).toHaveURL(/\/docker\?tab=settings$/);
 	await expect(dialog).toHaveCount(0);
+});
+
+test('a record that is not there is said on its list, once', async ({ page }) => {
+	for (const list of ['apps', 'sites', 'databases', 'docker']) {
+		await page.goto(`/${list}/no-such-record`);
+		await expect(page.getByText('Açmak istediğiniz kayıt artık yok')).toBeVisible();
+		await expect(page).toHaveURL(new RegExp(`/${list}$`));
+	}
+});
+
+test('the search gives the focus back where it was opened', async ({ page }) => {
+	await page.goto('/sites');
+	const from = page.getByRole('searchbox').or(page.getByRole('main').getByRole('link')).first();
+	await from.focus();
+	await page.keyboard.press('Control+k');
+	await expect(page.getByTestId('search-dialog')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('search-dialog')).toHaveCount(0);
+	await expect(from).toBeFocused();
 });

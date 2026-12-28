@@ -21,7 +21,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Sunucu** | Canlı işlemci, bellek, disk ve ağ kullanımı; uzak disk bağlama (SMB, NFS, SFTP, S3, WebDAV); saat, dil, DNS, takas alanı ve otomatik güvenlik yamaları; zamanlanmış görevler (uygulamanın ortamında çalışan komutlar, çalışma geçmişi ve çıktısı, başarısızlıkta bildirim, mevcut crontab satırlarını panele taşıma) |
 | **Sunucu › Servisler** | systemd servisleri, süreçler, sistem günlüğü, paket güncellemeleri |
 | **Terminal ve Dosyalar** | Her sayfada menüden açılan pencereler: tarayıcıda kabuk; dosya yükleme, düzenleme, kopyalama, taşıma, arşivleme |
-| **Sunucular** | Öteki sunucularınızın kullanımı ve uyarıları tek listede; yanıt vermeyen sunucu için bildirim; yeni sunucuya SSH ile kurulum |
+| **Öteki sunucular** | Bağladığınız sunucuların kullanımı ve uyarıları tek listede; yanıt vermeyen sunucu için bildirim; yeni sunucuya SSH ile kurulum |
 | **Siteler** | Statik site (istenirse kaynağından derlenerek), ters vekil ya da uygulama yayınlama; otomatik HTTPS, sertifika takibi, joker alan adı (`*.alan.com`) için DNS doğrulamalı sertifika, eski sürüme dönme; alan adlarının DNS kayıtlarını görme ve sağlayıcıda bu sunucuya yönlendirme, site silinirken bu kayıtları da silme (Cloudflare); www yönlendirmesi, özel yönlendirmeler, parola koruması, IP izin listesi, bakım sayfası, yanıt başlıkları, tarayıcı önbellek süreleri ve Cloudflare önbelleğini temizleme (istenirse her dağıtımdan sonra); erişim günlüğü, istek sınırı ve web uygulama güvenlik duvarı (OWASP kuralları); yol yönlendirme (`/api` başka bir uygulamaya), kendi sertifikanı yükleme, Cloudflare ve yük dengeleyici arkasında gerçek ziyaretçi adresi |
 | **İzleme** | Site, uygulama ya da herhangi bir açık adres için erişilebilirlik kontrolü: aralık (1 dakikadan 24 saate), beklenen durum kodu, aranan metin, kaç başarısızlıkta çökmüş sayılacağı; yanıt süresi grafiği, çalışma oranı, çökünce ve düzelince bildirim |
 | **Uygulamalar** | Node uygulamaları: GitHub, GitLab ya da Gitea hesabından, Git adresinden ya da arşivden dağıtım; monorepo alt klasörü, alt modüller ve Git LFS; push gelince otomatik dağıtım (GitHub, GitLab, Gitea); npm, pnpm, Yarn ve Bun; uygulama başına Node sürümü, ortam değişkenleri, canlı günlük; işlemci ve bellek geçmişi, bellek sınırına yaklaşınca uyarı |
@@ -150,7 +150,7 @@ Belgeler panelin menüsüyle aynı sıradadır; tamamı: [docs/README.md](docs/R
 | Başlarken | [Kurulum](docs/KURULUM.md) · [Panelin güvenliği](docs/panel-guvenligi.md) |
 | Araçlar | [Terminal](docs/terminal.md) · [Dosyalar](docs/dosyalar.md) |
 | Sunucu | [Sunucu](docs/sunucu.md) · [VPN](docs/vpn.md) · [Güvenlik](docs/guvenlik.md) |
-| Barındırma | [Sunucular](docs/sunucular.md) · [Siteler](docs/siteler.md) · [Uygulamalar](docs/uygulamalar.md) · [Docker](docs/docker.md) · [Uygulama mağazası](docs/magaza.md) · [Veritabanları](docs/veritabanlari.md) · [Posta](docs/posta.md) |
+| Barındırma | [Öteki sunucular](docs/sunucular.md) · [Siteler](docs/siteler.md) · [Uygulamalar](docs/uygulamalar.md) · [Docker](docs/docker.md) · [Uygulama mağazası](docs/magaza.md) · [Veritabanları](docs/veritabanlari.md) · [Posta](docs/posta.md) |
 | Gözetim ve yedek | [İzleme](docs/izleme.md) · [Bildirimler](docs/bildirimler.md) · [Yedekler](docs/yedekleme.md) |
 | Panel | [Ayarlar](docs/ayarlar.md) · [REST API](docs/api.md) · [Sürüm imzası](docs/surum-imzasi.md) |
 | Başvuru | [Terim sözlüğü](docs/GLOSSARY.md) · [Yeni işletim sistemi](docs/YENI-ISLETIM-SISTEMI.md) |

@@ -1,6 +1,7 @@
 // The mail server watched: is it running, does its certificate hold, is a mailbox filling up, does
 // a mailbox send more than a person does. And the addresses its guard shut out.
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
+import { Cached } from '#lib/server/platform/cache.js';
 import type { Db } from '#lib/server/db/index.js';
 import { getDb } from '#lib/server/db/index.js';
 import { listContainers } from '#lib/server/docker/docker.js';
@@ -23,6 +24,17 @@ export async function boxSizes(via: AgentLike = agent): Promise<Map<string, numb
 	const { boxes } = await via.call('mail.boxes', {}, ASK);
 	return new Map(boxes.map((b) => [b.address, b.usedKb * 1024]));
 }
+
+const SIZES_TTL_MS = 60_000;
+const sizes = new Cached<Map<string, number>, [addresses: string]>(
+	'mail.sizes',
+	['mail'],
+	SIZES_TTL_MS,
+	() => boxSizes()
+);
+/** The same for the page, a minute old at most; asked anew when the addresses are others. */
+export const shownSizes = (addresses: readonly string[]): Promise<Map<string, number>> =>
+	sizes.get([...addresses].sort().join(' '));
 
 export const mailBans = async (via: AgentLike = agent): Promise<string[]> =>
 	(await via.call('mail.bans', {}, ASK)).addresses;

@@ -8,10 +8,10 @@ describe('pages of a list', () => {
 	it('shows one page of a long list and counts them all', () => {
 		const first = pageOf(units, 1);
 		expect(first.rows).toHaveLength(PAGE_SIZE);
-		expect(first).toMatchObject({ page: 1, pages: 10, total: 500 });
-		expect(pageOf(units, 10).rows.at(-1)).toBe('unit-500.service');
+		expect(first).toMatchObject({ page: 1, pages: 20, total: 500 });
+		expect(pageOf(units, 20).rows.at(-1)).toBe('unit-500.service');
 		// a list that got shorter while a late page was open: the nearest page there is
-		expect(pageOf(units.slice(0, 60), 7)).toMatchObject({ page: 2, pages: 2 });
+		expect(pageOf(units.slice(0, 30), 7)).toMatchObject({ page: 2, pages: 2 });
 		// a list that pages itself is drawn whole
 		expect(pageOf(units, 3, Infinity)).toMatchObject({ page: 1, pages: 1, total: 500 });
 		expect(pageOf(units, 3, Infinity).rows).toHaveLength(500);

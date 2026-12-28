@@ -85,7 +85,7 @@ ownTest(
 			const details = page.getByTestId('server-details');
 			await expect(details).toContainText('web-2');
 			await expect(details).toContainText('Yedek alınamadı');
-			await details.getByRole('button', { name: 'Kapat' }).click();
+			await details.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 			// regression: another machine behind the address went on as the one that was added
 			const { id } = other.state;
@@ -147,7 +147,7 @@ ownTest(
 			await install.click();
 			const job = page.getByTestId('job-dialog');
 			await expect(job).toContainText('Sunucu girişi kabul etmedi');
-			await job.getByRole('button', { name: 'Kapat' }).last().click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
 			await page.getByRole('button', { name: 'Sunucu ekle…' }).click();
 			await dialog.getByRole('radio', { name: 'Panel kurulu değil' }).click();
@@ -162,7 +162,7 @@ ownTest(
 			await expect(job).not.toContainText(FAKE_SETUP_TOKEN);
 			const row = page.getByTestId('server-row').filter({ hasText: name });
 			await expect(row).toContainText('İlk hesap açılmadı');
-			await job.getByRole('button', { name: 'Kapat' }).last().click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
 			const menu = async (item: string) => {
 				await row.getByRole('button', { name: `${name} için işlemler` }).click();

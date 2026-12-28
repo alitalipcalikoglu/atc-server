@@ -60,7 +60,7 @@ export function tellSignIn(
 			{
 				severity: 'warning',
 				title: say('account_signin', { user: username }),
-				body: say('account_signin_body', { ip, device: d ? `${d.browser} · ${d.os}` : '?' }),
+				body: say('account_signin_body', { ip, device: d ?? '?' }),
 				data: { user: username, ip }
 			},
 			{ db }

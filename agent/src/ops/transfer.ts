@@ -239,6 +239,56 @@ export async function transfer(
 }
 
 /**
+ * What the copy takes on the disk (`needed`): the blocks a file holds, not the size it shows (a disk
+ * image with holes), and a file with several names once. Audit 2026-12-23: both were counted in full,
+ * written in full, and a transfer with room enough was refused. `total`: the bytes to read.
+ */
+function sizeOf(items: readonly Item[]): { needed: number; total: number } {
+	const linked = new Set<string>();
+	let needed = 0;
+	let total = 0;
+	for (const { st } of items) {
+		if (!st.isFile()) continue;
+		total += st.size;
+		const id = `${st.dev}:${st.ino}`;
+		if (st.nlink > 1 && linked.has(id)) continue;
+		linked.add(id);
+		needed += Math.min(st.size, st.blocks * 512);
+	}
+	return { needed, total };
+}
+
+/**
+ * The bytes of one file, holes left as holes; how many there were. Read and written through the two
+ * handles: a stream made from a handle keeps it open until the stream is gone.
+ */
+async function copyContent(
+	input: FileHandle,
+	output: FileHandle,
+	{ block, zeros }: { block: Buffer; zeros: Buffer },
+	signal: AbortSignal | undefined,
+	onRead: (bytes: number) => void
+): Promise<number> {
+	let size = 0;
+	let holes = false;
+	for (;;) {
+		if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
+		const { bytesRead } = await input.read(block, 0, block.length, null);
+		if (bytesRead === 0) break;
+		// a stretch of nothing is left out and stays a hole in the copy
+		if (block.subarray(0, bytesRead).equals(zeros.subarray(0, bytesRead))) holes = true;
+		else
+			for (let off = 0; off < bytesRead;)
+				off += (await output.write(block, off, bytesRead - off, size + off)).bytesWritten;
+		size += bytesRead;
+		onRead(bytesRead);
+	}
+	// a hole at the end is made by the length
+	if (holes) await output.truncate(size);
+	return size;
+}
+
+/**
  * The copy itself, into the held folder. Every entry is made through the handle of its folder and
  * gets its owner, mode and times through its own: a name swapped for a link meanwhile, at the source
  * or at the target, is refused instead of followed. Audit 2026-12-23: the source was opened by name
@@ -264,21 +314,7 @@ export async function copyInto(
 		throw e instanceof AgentError ? e : fsError(e, source);
 	});
 	seen?.push(...items);
-	// What the copy takes on the disk: the blocks a file holds, not the size it shows (a disk
-	// image with holes), and a file with several names once. Audit 2026-12-23: both were counted
-	// in full, written in full, and a transfer with room enough was refused.
-	const linked = new Set<string>();
-	const taken = (st: Stats): number => {
-		if (!st.isFile()) return 0;
-		if (st.nlink > 1) {
-			const id = `${st.dev}:${st.ino}`;
-			if (linked.has(id)) return 0;
-			linked.add(id);
-		}
-		return Math.min(st.size, st.blocks * 512);
-	};
-	const needed = items.reduce((n, i) => n + taken(i.st), 0);
-	const total = items.reduce((n, i) => n + (i.st.isFile() ? i.st.size : 0), 0);
+	const { needed, total } = sizeOf(items);
 	// some network disks report no size at all, a dead one nothing
 	const space = await roomAt(dirname(target));
 	if (space && space.free < needed)
@@ -292,7 +328,7 @@ export async function copyInto(
 	/** Takes back the note that the copy is not whole yet (half-work.ts). */
 	let whole: () => Promise<void> = () => Promise.resolve();
 	let at = target;
-	const block = Buffer.allocUnsafe(1024 * 1024);
+	const buffers = { block: Buffer.allocUnsafe(1024 * 1024), zeros: Buffer.alloc(1024 * 1024) };
 	/** The copy when it is a folder, and the folders open along the way into it. */
 	let top: FileHandle | null = null;
 	let tree: HeldTree | null = null;
@@ -315,7 +351,6 @@ export async function copyInto(
 	};
 	/** The first name of each file that has several: the later ones are made as links to it. */
 	const firstOf = new Map<string, string>();
-	const zeros = Buffer.alloc(1024 * 1024);
 	const meta = async (entry: FileHandle, st: Stats): Promise<void> => {
 		// chown clears setuid bits, so the mode comes after it
 		const owner = await ifSupported(entry.chown(st.uid, st.gid));
@@ -378,25 +413,10 @@ export async function copyInto(
 					output = await createIn(dir, entry, 0o600);
 					created = true;
 					if (rel === '') whole = await noteHalf(target, 'copy');
-					// read and written through the two handles: a stream made from a handle keeps it open
-					// until the stream is gone
-					let size = 0;
-					let holes = false;
-					for (;;) {
-						if (signal?.aborted) throw new AgentError('cancelled', 'transfer cancelled');
-						const { bytesRead } = await input.read(block, 0, block.length, null);
-						if (bytesRead === 0) break;
-						// a stretch of nothing is left out and stays a hole in the copy
-						if (block.subarray(0, bytesRead).equals(zeros.subarray(0, bytesRead))) holes = true;
-						else
-							for (let off = 0; off < bytesRead;)
-								off += (await output.write(block, off, bytesRead - off, size + off)).bytesWritten;
-						size += bytesRead;
-						bytes += bytesRead;
+					const size = await copyContent(input, output, buffers, signal, (n) => {
+						bytes += n;
 						onProgress?.({ bytes, total });
-					}
-					// a hole at the end is made by the length
-					if (holes) await output.truncate(size);
+					});
 					const [now, written] = [await input.stat(), await output.stat()];
 					if (move && (now.size !== size || now.mtimeMs !== st.mtimeMs))
 						throw new AgentError('conflict', `${src}: changed while it was being moved`);

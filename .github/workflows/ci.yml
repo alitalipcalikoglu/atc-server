@@ -202,7 +202,8 @@ jobs:
           base="https://github.com/${{ github.repository }}/releases/download/$tag/atc-server-$v.tar.gz"
           hex=$(curl -fsSL --retry 3 "$base.sha256" | grep -oE '[0-9a-f]{64}' | head -1)
           (umask 077 && printf 'Authorization: Bearer %s\n' "$GH_TOKEN" > "$RUNNER_TEMP/github-header")
-          sudo cp /opt/atc-server/current/install/update.sh "$RUNNER_TEMP/update.sh"
+          # this commit's own script: the one of v1.43.1 reads the first hundred releases only
+          sudo cp install/update.sh "$RUNNER_TEMP/update.sh"
           sudo bash "$RUNNER_TEMP/update.sh" --id walk --url "$base" --sha256 "$hex" --sig-url "$base.sig" \
             --repo "${{ github.repository }}" --version "$v" --token-file "$RUNNER_TEMP/github-header" || true
           rm -f "$RUNNER_TEMP/github-header"

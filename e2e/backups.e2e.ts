@@ -16,7 +16,7 @@ async function finishJob(page: Page, expected: string): Promise<void> {
 	await expect(job).toContainText(expected);
 	// a container made anew is watched for three seconds before it counts as up
 	await expect(job).toContainText('Tamamlandı', { timeout: 20_000 });
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(job).toHaveCount(0);
 }
 
@@ -138,7 +138,7 @@ ownTest('connects, removes and re-opens a repository', async ({ own }, t) => {
 	await repair.getByRole('button', { name: 'Onarımı başlat' }).click();
 	const repaired = page.getByRole('dialog').filter({ hasText: 'Depo onarımı' });
 	await expect(repaired).toContainText('check the repository again');
-	await repaired.getByRole('button', { name: 'Kapat' }).first().click();
+	await repaired.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 	// regression: the kind chosen last time was still chosen in the next window, also
 	// the one that gives every snapshot a new id
 	await repoMenu(page, 'srv', 'Depoyu onar…');
@@ -420,7 +420,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(job).toContainText(`db ${DB_ID}: snapshot`);
 		// a container made in the panel is part of the backup, with its volumes
 		await expect(job).toContainText('docker e2e-web: snapshot');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		const rows = page.getByTestId('run-row');
 		await expect(rows.filter({ has: page.getByText('Dosyalar', { exact: true }) })).toHaveCount(1);
@@ -443,7 +443,10 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(page.getByTestId('run-dialog')).toContainText('unchanged 1188');
 		// the repository tile says when restic measured it (the value is cached between loads)
 		await expect(page.getByText(/anlık görüntü · .* · ölçüm /)).toBeVisible();
-		await page.getByTestId('run-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page
+			.getByTestId('run-dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 
 		// the home alert is gone once a backup succeeded
 		await page.goto('/');
@@ -494,7 +497,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(browse.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
 		await expect(browse.getByRole('navigation', { name: 'breadcrumb' })).toContainText('restores');
 		await expect(page).toHaveURL(/\/backups/);
-		await browse.getByRole('button', { name: 'Pencereden çık' }).click();
+		await browse.getByRole('button', { name: 'Pencereyi kapat' }).click();
 
 		// a snapshot that is open already says so; opening it again replaces the copy
 		const firstPath = (await result.getByTestId('restore-path').textContent()) ?? '';
@@ -583,7 +586,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 			const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
 			expect(seen.length).toBeGreaterThan(0);
 			expect(seen.filter((t) => /Çıktı bekleniyor|Sürüyor/.test(t))).toEqual([]);
-			await page.getByRole('button', { name: 'Pencereden çık' }).click();
+			await page.getByRole('button', { name: 'Pencereyi kapat' }).click();
 		}
 	});
 
@@ -619,7 +622,7 @@ ownTest('backs up files and a database, then lists, restores and pulls', async (
 		await expect(kvJob).toContainText('disable appendonly');
 		await expect(kvJob).toContainText('re-enable appendonly');
 		await expect(kvJob).toContainText('Tamamlandı');
-		await kvJob.getByRole('button', { name: 'Kapat' }).click();
+		await kvJob.getByRole('button', { name: 'Kapat', exact: true }).click();
 		expect(auditActions()).toContain('databases.restore');
 	});
 
@@ -777,7 +780,7 @@ ownTest('keeps several repositories and backs up to the chosen ones', async ({ o
 	);
 	await repoMenu(page, 'USB disk', 'Şimdi yedekle…');
 	await page.getByRole('dialog').getByRole('button', { name: 'Yedeklemeyi başlat' }).click();
-	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+	await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(last).not.toHaveAttribute('data-run', before, { timeout: 15_000 });
 	await page.unroute('**/api/jobs/*/stream');
 
@@ -818,7 +821,7 @@ ownTest('the repository dialog adds a remote disk with the disks page form', asy
 	await disk.getByRole('button', { name: 'Dene ve ekle' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	// back in the repository dialog, on the same page
 	await expect(connect).toBeVisible();
 	await expect(page).toHaveURL(/\/backups/);

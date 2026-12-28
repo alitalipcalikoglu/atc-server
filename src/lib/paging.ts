@@ -3,7 +3,7 @@
 // The table shows one page; the search looks through all of them.
 
 /** Rows on one page of a list. */
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 25;
 
 /** One page of `list`: the wanted one, or the nearest that exists; `total` counts them all. */
 export function pageOf<T>(

@@ -57,7 +57,7 @@ ownTest(
 		const history = page.getByTestId('task-history');
 		await expect(history.getByTestId('task-run')).toHaveCount(1);
 		await expect(history).toContainText('fake run output');
-		await history.getByRole('button', { name: 'Kapat' }).first().click();
+		await history.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 
 		// regression: a run that is going could not be ended from the panel
 		await menu(page, name, 'Düzenle…');

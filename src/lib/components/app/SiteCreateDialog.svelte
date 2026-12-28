@@ -29,24 +29,23 @@
 		/** A DNS provider is connected: the domains can be pointed here on the way. */
 		dnsReady?: boolean;
 	} = $props();
-	let dns = $state(true);
-	let watch = $state(false);
-
-	let values = $state<SiteValues>(emptySiteValues());
-
-	// every opening starts empty, or from the container it was opened on
+	/** What the form starts from: empty, or the container it was opened on. */
+	const start = (t?: SiteTarget): { values: SiteValues; dns: boolean; watch: boolean } => ({
+		values: t
+			? {
+					...emptySiteValues(),
+					kind: 'container',
+					container: t.ref,
+					containerPort: String(t.ports[0] ?? '')
+				}
+			: emptySiteValues(),
+		dns: true,
+		watch: false
+	});
+	let form = $state(start());
+	// the whole form anew at every opening: a field added to `start` cannot be forgotten here
 	$effect(() => {
-		if (!open) return;
-		untrack(() => {
-			const t = containerOnly ? targets[0] : undefined;
-			values = emptySiteValues();
-			dns = true;
-			watch = false;
-			if (!t) return;
-			values.kind = 'container';
-			values.container = t.ref;
-			values.containerPort = String(t.ports[0] ?? '');
-		});
+		if (open) untrack(() => (form = start(containerOnly ? targets[0] : undefined)));
 	});
 </script>
 
@@ -57,20 +56,27 @@
 	action={act(action)}
 	submitLabel={m.sites_create_submit()}
 	onsuccess={(d: Record<string, unknown>) => {
-		toast.success(m.sites_create_done({ name: values.name }));
+		toast.success(m.sites_create_done({ name: form.values.name }));
 		showSiteWarning(d.warning);
 		showDnsResult(d.dns);
 	}}
 >
 	{#snippet children(errors: Record<string, string>)}
-		<SiteFields bind:values {apps} {targets} {containerOnly} {errors} idPrefix="sites-create" />
+		<SiteFields
+			bind:values={form.values}
+			{apps}
+			{targets}
+			{containerOnly}
+			{errors}
+			idPrefix="sites-create"
+		/>
 		{#if dnsReady}
 			<SwitchField
 				id="sites-create-dns"
 				name="dns"
 				values={['1', '0']}
 				label={m.sites_field_dns()}
-				bind:checked={dns}
+				bind:checked={form.dns}
 			/>
 		{/if}
 		<SwitchField
@@ -79,7 +85,7 @@
 			values={['1', '0']}
 			label={m.sites_field_watch()}
 			help={m.sites_field_watch_help()}
-			bind:checked={watch}
+			bind:checked={form.watch}
 		/>
 	{/snippet}
 </FormDialog>

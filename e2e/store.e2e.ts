@@ -134,7 +134,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('docker compose -p e2e-store-grafana up');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		const result = page.getByTestId('store-result');
 		await expect(result).toContainText('Grafana kuruldu');
 		await expect(result).toContainText('Üretilen parolalar bir daha gösterilmez');
@@ -188,7 +188,7 @@ ownTest(
 		await confirm.getByRole('button', { name: 'Kaldır', exact: true }).click();
 		await expect(job).toContainText('Removed e2e-store-grafana');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(installed).toHaveCount(0);
 		expect(
 			withDb((db) =>
@@ -224,7 +224,7 @@ ownTest(
 			await dialog.getByLabel('Yığın adı').fill('e2e-store-kept');
 			await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 			await expect(job).toContainText('Tamamlandı');
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 			await expect(result).toContainText('Grafana kuruldu');
 		};
 		const answers = () =>
@@ -245,7 +245,7 @@ ownTest(
 			if (data) await confirm.getByRole('switch', { name: 'Verileri de sil' }).click();
 			await confirm.getByRole('button', { name: 'Kaldır', exact: true }).click();
 			await expect(job).toContainText('Tamamlandı');
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 			await expect(installed).toHaveCount(0);
 		};
 
@@ -287,7 +287,7 @@ ownTest(
 		await dialog.getByRole('button', { name: 'Güncelle', exact: true }).click();
 		await expect(job).toContainText('docker compose -p e2e-store-kept up');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		// the file is the panel's own again: the next update asks nothing
 		expect(
 			withDb(
@@ -332,7 +332,7 @@ ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
 	await expect(job).toContainText('https://addr.store.e2e.test');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(installed).toContainText('addr.store.e2e.test');
 	// the domain of the site changes: the row says that the app does not know
 	withDb((db) =>
@@ -349,7 +349,7 @@ ownTest('an installed app gets its domain later', async ({ own }, t) => {
 	await dialog.getByRole('button', { name: 'Adresi yaz ve yeniden başlat' }).click();
 	await expect(job).toContainText('https://addr2.store.e2e.test');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(installed).not.toContainText('Uygulama yeni adresi bilmiyor');
 	expect(auditActions().slice(-2)).toEqual(['store.address', 'store.address']);
 	cleanUp();
@@ -398,8 +398,11 @@ ownTest(
 		await dialog.getByRole('button', { name: 'Kur', exact: true }).click();
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
-		await page.getByTestId('store-result').getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+		await page
+			.getByTestId('store-result')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 
 		// a new version of the template is offered to what was installed from it
 		await page.goto('/store?tab=templates');
@@ -418,7 +421,7 @@ ownTest(
 		await update.getByRole('button', { name: 'Güncelle', exact: true }).click();
 		await expect(job).toContainText('E2E Şablon 1.0.0 → 1.1.0');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(installed).not.toContainText('Güncelleme');
 		await expect(installed).toContainText('1.1.0');
 
@@ -435,7 +438,7 @@ ownTest(
 			.getByRole('button', { name: 'Kaldır', exact: true })
 			.click();
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(installed).toHaveCount(0);
 	}
 );
@@ -570,7 +573,7 @@ ownTest(
 		await answer(`event: end\ndata: ${JSON.stringify({ status: 'failed', error })}\n\n`);
 		await install('e2e-store-failed');
 		await expect(job).toContainText(error);
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(result).toContainText('Grafana kurulamadı');
 		await expect(result.getByTestId('store-result-failed')).toContainText('Docker › Yığınlar');
 		await expect(result).not.toContainText('Grafana kuruldu');
@@ -581,7 +584,7 @@ ownTest(
 		await page.unroute(stream);
 		await answer('event: line\ndata: "pulling"\n\n');
 		await install('e2e-store-running');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(result).toContainText('Grafana kuruluyor');
 		await expect(result.getByTestId('store-result-running')).toBeVisible();
 		await page.unroute(stream);

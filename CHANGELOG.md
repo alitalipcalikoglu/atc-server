@@ -20,11 +20,22 @@ Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [Se
 
 ### Değişenler
 
+- **Sunucular** sayfasının adı **Öteki sunucular** oldu; **Sunucu** sayfasıyla karışıyordu. İngilizce arayüzde **Panel** yerine **Dashboard**, **Uptime** yerine **Monitoring** yazar.
+- Uzun listeler 25'erli sayfalara bölünür; siteler ve kapsayıcılar sayfası büyük sunucuda daha çabuk açılır.
+- Bir şeyi eksik kalan yedeğin durumu **Uyarılı** yerine **Uyarıyla bitti** diye yazılır.
+- Güvenlik, Siteler, Yedekler ve Posta sayfaları her açılışta sunucuda daha az program başlatır.
 - Veritabanına her geri yüklemeden önce mevcut verinin yedeği alınır; PostgreSQL ve Redis'te bu yalnızca öneriliyordu.
 - Mağaza güncellemesi geri alınınca verilerin geri alınmadığı ve hangi yedeğin gerektiği yazılır.
 
 ### Düzeltilenler
 
+- Çok eski bir sürüm, arada yüzden fazla sürüm varsa panelden güncellenemiyordu. 1.43.1 ve öncesi yine de en yeni `install.sh` ile elle güncellenmelidir.
+- Silinmiş bir uygulamanın, sitenin, kapsayıcının ya da veritabanının bağlantısı açıklama yapmadan listeye götürüyordu; artık kaydın olmadığı söylenir.
+- Arama, Dosyalar ve Terminal pencereleri kapanınca klavye odağı sayfanın başına düşüyordu; açıldığı yere döner.
+- Ekran okuyucular ana menüyü gezinme bölümü olarak bulur. Sağ alttaki iş düğmesi kaç işin başarısız olduğunu söyler.
+- Kuyruktaki okunamayan tek bir bildirim, kanalının arkasındaki bütün bildirimleri durduruyordu.
+- Kaydı bozuk tek bir uygulama, Git hesapları sekmesini kapatıyordu.
+- Tanınmayan bir programın oturumu "browser · os" diye görünüyordu; **Bilinmeyen cihaz** yazar.
 - AWS, Oracle ve Google Cloud gibi yerlerde kurulum, dışarıdan açılmayan iç adresi gösteriyordu. Varsa genel adres gösterilir, yoksa ne yazılacağı söylenir.
 - systemd olmayan bir sistemde ya da panelin portu doluyken kurulum dakikalar sonra duruyordu; artık hiçbir şeyi değiştirmeden durur.
 - Kurulumu yarıda kalan sunucuda `atc doctor` komutu yoktu.

@@ -164,7 +164,7 @@ async function renewPm2(page: Page): Promise<void> {
 	await confirm.getByRole('button', { name: 'Yeniden başlat', exact: true }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('pm2 etkin sürümden çalışıyor');
-	await job.getByRole('button', { name: 'Kapat' }).first().click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 }
 
 ownTest('pm2 moves to the active release after the confirm', async ({ own }, t) => {
@@ -197,7 +197,7 @@ ownTest('rolls back to an installed release after the confirm', async ({ own }, 
 	await expect(
 		notes.getByLabel('Sürüm notları').locator('[data-notes-heading]').first()
 	).toBeVisible();
-	await notes.getByRole('button', { name: 'Kapat' }).click();
+	await notes.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(notes).toHaveCount(0);
 	await rows
 		.filter({ hasText: CURRENT })
@@ -279,7 +279,7 @@ ownTest(
 		);
 		await expect(dialog.getByTestId('update-done')).toBeVisible({ timeout: 15_000 });
 		await expect(dialog.getByTestId('update-restarting')).toHaveCount(0);
-		await dialog.getByRole('button', { name: 'Kapat' }).first().click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 		await page.reload();
 		await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();
 		await expect(page.getByTestId('update-last')).toHaveCount(0);
@@ -305,7 +305,7 @@ ownTest(
 		await expect(dialog).toBeVisible();
 		await expect(dialog).toContainText('Panel güncelleniyor');
 		await expect(dialog.getByTestId('update-done')).toBeVisible({ timeout: 15_000 });
-		await dialog.getByRole('button', { name: 'Kapat' }).first().click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 		await page.reload();
 		await page.getByTestId('update-last').getByRole('button', { name: 'Tamam' }).click();
 		await expect(page.getByTestId('update-last')).toHaveCount(0);
@@ -329,7 +329,7 @@ ownTest('a run that rolls back is reported with the previous release live', asyn
 	await expect(failed).toContainText('Önceki sürüm çalışmaya devam ediyor.');
 	await expect(dialog.getByText('Geri alındı').first()).toBeVisible();
 	await expect(dialog.getByRole('button', { name: 'Yenile' })).toHaveCount(0);
-	await dialog.getByRole('button', { name: 'Kapat' }).first().click();
+	await dialog.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 	await expect(dialog).toHaveCount(0);
 
 	await page.reload();
@@ -353,7 +353,7 @@ ownTest('a closed update goes to the job tray and shows its progress there', asy
 		.click();
 	const dialog = page.getByTestId('update-dialog');
 	await expect(dialog.getByText('Sürüyor')).toBeVisible();
-	await dialog.getByRole('button', { name: 'Kapat' }).click();
+	await dialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(dialog).toHaveCount(0);
 	// on another page too: the tray runs it like every other background job
 	await page.goto('/server');

@@ -167,8 +167,8 @@ export const SHOTS = [
 	['site-erisim-gunlugu', 'Site › Erişim günlüğü', '/sites/tanitim?tab=log'],
 	['site-erisim', 'Site › Erişim ve yönlendirme', '/sites/tanitim?tab=access'],
 	['site-ayarlar', 'Site › Ayarlar', '/sites/tanitim?tab=settings'],
-	['sunucular', 'Sunucular', '/servers'],
-	['sunucular-ekle', 'Sunucular › Sunucu ekle', '/servers', 'Sunucu ekle…'],
+	['sunucular', 'Öteki sunucular', '/servers'],
+	['sunucular-ekle', 'Öteki sunucular › Sunucu ekle', '/servers', 'Sunucu ekle…'],
 	['izleme', 'İzleme', '/uptime'],
 	['izleme-ekle', 'İzleme › İzleme ekle', '/uptime', 'İzleme ekle…'],
 	[

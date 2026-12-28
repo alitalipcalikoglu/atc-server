@@ -16,7 +16,8 @@ import {
 	repeatOpen,
 	silence
 } from './events.js';
-import { digest, nextRetry, processOutbox, requeueMissed, type Sender } from './outbox.js';
+import { digest } from './digest.js';
+import { nextRetry, processOutbox, requeueMissed, type Sender } from './outbox.js';
 import { setSetting } from '../settings.js';
 import type { Message } from '#lib/shared/notify.js';
 import { testDb } from '#lib/server/db/db-testing.js';

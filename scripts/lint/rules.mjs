@@ -55,6 +55,7 @@ export const RULES = new Set([
 	'early-load',
 	'error-message',
 	'fake-branch',
+	'folder-pair',
 	'field-row',
 	'folder-direction',
 	'glossary',

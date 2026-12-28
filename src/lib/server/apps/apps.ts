@@ -1,6 +1,7 @@
 // Hosted Node apps: one row per app, one unix user, one directory under /srv/apps/<id> with
 // releases/, shared/ and logs/. Secrets (env, deploy key) are encrypted at rest. Pure helpers are
 // exported for tests; everything that touches the server goes through the agent.
+import { storedJson } from '#lib/server/platform/stored-list.js';
 import { HEALTH_STATUSES_DEFAULT, parseStatusList } from '#lib/apps.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -240,6 +241,9 @@ export function appEnv(row: Pick<AppRow, 'envEnc'>): Record<string, string> {
 export function appSource(row: Pick<AppRow, 'source'>): AppSource {
 	return sourceSchema.parse(JSON.parse(row.source));
 }
+/** The same for a list over apps or sites: one damaged row does not close the page for the others. */
+export const listedSource = (row: { source: string | null }): AppSource | null =>
+	row.source ? storedJson(sourceSchema, row.source, () => null) : null;
 /**
  * The folder of a release the app lives in. A release keeps the root folder it was made with: the
  * setting may have changed since, and a rollback has to start the old one as it was.

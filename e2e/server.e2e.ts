@@ -283,14 +283,14 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('new swap file');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByTestId('server-swap')).toHaveText('8.0 GB');
 	await page.getByRole('button', { name: 'Kaldır…' }).click();
 	const confirm = page.getByRole('alertdialog');
 	await expect(confirm).toContainText('8.0 GB takas dosyası kapatılır');
 	await confirm.getByRole('button', { name: 'Kaldır', exact: true }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByTestId('server-swap')).toHaveText('0 B');
 	await expect(page.getByText('Takas alanı yok')).toBeVisible();
 
@@ -312,7 +312,7 @@ test('settings tab shows the interfaces and changes swap, auto-updates and power
 	await page.getByRole('dialog').getByLabel('Boyut', { exact: true }).fill('4');
 	await page.getByRole('dialog').getByRole('button', { name: 'Takas alanını ayarla' }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(page.getByTestId('server-swap')).toHaveText('4.0 GB');
 
 	await page.getByRole('button', { name: 'Yeniden başlat…' }).click();
@@ -368,7 +368,7 @@ test('settings tab proves the security patching run by run', async ({ page }) =>
 	await card.getByRole('button', { name: 'Güncellemeleri aç…' }).click();
 	const updates = page.getByTestId('updates-dialog');
 	await expect(updates.getByRole('button', { name: 'Tümünü yükselt…' })).toBeVisible();
-	await updates.getByRole('button', { name: 'Kapat' }).last().click();
+	await updates.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 	await expect(page).toHaveURL(/\/server\?tab=settings/);
 	const runs = card.getByTestId('patch-run');
 	await expect(runs).toHaveCount(4);
@@ -457,7 +457,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await submit.click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Permission denied');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	const row = card.locator(`[data-testid="remote-disk"][data-name="${name}"]`);
 	await expect(row).toHaveCount(0);
 
@@ -467,7 +467,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await dialog.getByLabel('Sunucu adresi').fill('nas.test');
 	await submit.click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row).toContainText('Bağlı');
 	await expect(row).toContainText('//nas.test/ortak');
 	// regression: the amounts and the percentage share a line, on phones as well
@@ -498,7 +498,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await page.unrouteAll({ behavior: 'wait' });
 	await expect(files.getByTestId('file-manager')).toHaveAttribute('data-embedded', 'true');
 	await expect(page).toHaveURL(/\/server\?tab=disks/);
-	await files.getByRole('button', { name: 'Pencereden çık' }).click();
+	await files.getByRole('button', { name: 'Pencereyi kapat' }).click();
 	await expect(files).toHaveCount(0);
 
 	// regression: a server that answers but refuses the folder was shown as connected
@@ -506,7 +506,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await dialog.getByLabel('Sunucu adresi').fill('rekeyed.test');
 	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row).toContainText('Klasör okunamıyor');
 	await expect(row).toContainText('knownhosts: key mismatch');
 
@@ -518,7 +518,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await dialog.getByRole('switch', { name: 'Salt okunur' }).click();
 	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row).toContainText('Sunucu yanıt vermiyor');
 	await expect(row).toContainText('Salt okunur');
 	await expect(row).toContainText('2 dosya yüklenmeyi bekliyor');
@@ -535,7 +535,7 @@ test('remote disks: refused, added, edited, not answering and removed', async ({
 	await dialog.getByLabel('Sunucu adresi').fill('refused.test');
 	await dialog.getByRole('button', { name: 'Dene ve kaydet' }).click();
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await expect(row).toContainText('Bağlı değil');
 	await expect(row).toContainText('Kendiliğinden yeniden denenmiyor');
 

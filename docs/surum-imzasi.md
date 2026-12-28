@@ -87,7 +87,7 @@ Sunucular sürümden sürüme güncellendikçe anahtar zinciri hiç kopmaz.
 
 Paneldeki **Güncellemeyi başlat** düğmesi en son sürümü kurmak ister. Sunucu o sürümün imza anahtarına güvenmiyorsa güncelleme durmaz, arada kalan sürümlerden geçer:
 
-1. Depodaki sürüm listesini okur (özel depoda panelde kayıtlı jetonla).
+1. Depodaki sürüm listesinin tamamını okur (özel depoda panelde kayıtlı jetonla). 1.43.1 ve öncesi yalnızca son yüz sürümü okur; oradan en yeni `install.sh` ile elle geçilir.
 2. Sunucunun sürümüyle hedef arasındaki sürümlerden, sunucunun güvendiği bir anahtarla imzalanmış en yenisini seçer. Taslaklar, ön sürümler (ayarlarda açılmadıysa) ve `.sha256` ya da `.sig` dosyası eksik sürümler seçilmez.
 3. Bu ara sürümü sıradan bir güncelleme gibi kurar: SHA-256 ve imza denetimi, ön deneme, geçiş, sağlık denetimi, gerekirse geri dönüş.
 4. Kurulan ara sürüm, bir sonraki anahtarı listesinde taşır. Güncelleme aynı denetimle sıradaki adıma geçer ve hedefe varana kadar sürer.

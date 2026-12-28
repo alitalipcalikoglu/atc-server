@@ -299,11 +299,13 @@ describe('sessions', () => {
 			describeUserAgent(
 				'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36'
 			)
-		).toEqual({ browser: 'Chrome', os: 'Linux' });
-		expect(describeUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/605.1')).toEqual({
-			browser: 'Safari',
-			os: 'iOS'
-		});
+		).toBe('Chrome · Linux');
+		expect(describeUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari/605.1')).toBe(
+			'Safari · iOS'
+		);
+		// regression: a program was listed as "browser · os"
+		expect(describeUserAgent('curl/8.5.0')).toBeNull();
+		expect(describeUserAgent('node (linux) Firefox/130')).toBe('Firefox');
 		expect(describeUserAgent(null)).toBeNull();
 	});
 });

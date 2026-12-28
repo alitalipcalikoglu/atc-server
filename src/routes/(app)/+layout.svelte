@@ -110,7 +110,7 @@
 				/>
 			</div>
 		</Sidebar.Header>
-		<Sidebar.Content>
+		<Sidebar.Content role="navigation" aria-label={m.nav_main()}>
 			<Sidebar.Group>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>

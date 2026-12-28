@@ -1,7 +1,8 @@
+import { goneTo } from '#lib/server/platform/gone.js';
 import { recordedPorts } from '#lib/server/databases/rows.js';
 // Form-action bodies of /databases and /databases/[id]: parse, run through the databases service,
 // audit. Pages re-export the ones they need.
-import { redirect, type RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { guarded, invalid, startAudited, type Outcome } from '#lib/server/platform/action-kit.js';
@@ -46,7 +47,6 @@ import { containerAction, dockerStatus } from '#lib/server/docker/docker.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { runningJob } from '#lib/server/platform/jobs.js';
 import { ENGINES, IMAGE_TAG, imageVersion, isReservedName } from '#lib/databases.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 
 const AREA = 'databases';
@@ -55,7 +55,7 @@ const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 /** The database a form names; an unknown id sends the user back to the list. */
 export function ownDatabase(id: string | undefined): DatabaseRow {
 	const row = id ? getDatabase(id) : undefined;
-	if (!row) redirect(303, localizeHref('/databases'));
+	if (!row) goneTo('/databases');
 	return row;
 }
 

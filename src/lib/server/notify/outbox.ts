@@ -3,10 +3,12 @@
 // (1m, 5m, 15m, 1h, 6h; then the row is dead and the channel remembers the error).
 // Delivery is at-least-once: a row is marked sent after the send returned, so a crash or a timeout
 // in between sends it again; every attempt carries the same delivery id for the receiver to dedupe.
+import { digest } from './digest.js';
+import { z } from 'zod';
+import { storedJson } from '#lib/server/platform/stored-list.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { renderText, say, storeReason, type EventText } from './text.js';
 import { fire, getRules, kindsOf, matchingChannels, resolve } from './events.js';
-import * as msg from '#lib/paraglide/messages.js';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, lte, notInArray, or } from 'drizzle-orm';
 import { getDb, type Db } from '#lib/server/db/index.js';
@@ -60,33 +62,6 @@ export function dueRows(db: Db, now: Date, skip: string[] = []): OutboxRow[] {
 		.orderBy(asc(notificationOutbox.id))
 		.limit(BATCH)
 		.all();
-}
-
-/** Folds messages into one digest when there are many; the newest message leads. */
-export function digest(messages: Message[], language: 'tr' | 'en' = 'tr'): Message {
-	if (messages.length === 1) return messages[0];
-	const top = [...messages].sort((a, b) =>
-		a.severity === b.severity
-			? 0
-			: a.severity === 'critical'
-				? -1
-				: b.severity === 'critical'
-					? 1
-					: a.severity === 'warning'
-						? -1
-						: 1
-	)[0];
-	return {
-		kind: top.kind,
-		key: '',
-		severity: top.severity,
-		state: 'oneshot',
-		title: msg.notif_digest_title({ count: messages.length }, { locale: language }),
-		body: messages.map((m) => `• ${m.title}`).join('\n'),
-		data: {},
-		at: messages[messages.length - 1].at,
-		digest: messages
-	};
 }
 
 type Batch = { id: string; rows: OutboxRow[] };
@@ -233,8 +208,9 @@ export async function processOutbox(
 						)
 						.orderBy(asc(notificationOutbox.id))
 						.all();
-					if (!channel || rows.length === 0) return;
 					const now = nowFn();
+					rows = readable(db, rows, now);
+					if (!channel || rows.length === 0) return;
 					if (channel.enabled) rows = stillWanted(db, channel, rows, now);
 					if (rows.length === 0) return;
 					const message = digest(
@@ -257,6 +233,35 @@ export async function processOutbox(
 	const broken = ended.find((e) => e.status === 'rejected');
 	if (broken) throw broken.reason;
 	return stats;
+}
+
+/** What every later step takes from a stored message. */
+const storedMessage = z.looseObject({
+	kind: z.string(),
+	key: z.string(),
+	severity: z.enum(['info', 'warning', 'critical']),
+	title: z.string(),
+	body: z.string(),
+	at: z.string()
+});
+/**
+ * The rows whose message reads. One that does not is closed as not delivered: it stopped its
+ * channel for good, with every message behind it.
+ */
+function readable(db: Db, rows: OutboxRow[], now: Date): OutboxRow[] {
+	const good = rows.filter((r) => storedJson(storedMessage, r.payload, () => null) !== null);
+	for (const { id } of rows.filter((r) => !good.includes(r))) {
+		db.update(notificationOutbox)
+			.set({
+				status: 'dead',
+				lastError: storeReason('the stored message does not read'),
+				nextAt: now.toISOString()
+			})
+			.where(eq(notificationOutbox.id, id))
+			.run();
+		log.error({ id }, 'a stored notification does not read; it is not sent');
+	}
+	return good;
 }
 
 /** How long messages wait while the choice of events of their channel does not read. */

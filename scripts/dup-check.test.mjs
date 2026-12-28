@@ -30,6 +30,7 @@ import {
 	checkTestTwins,
 	checkWholeAgent,
 	checkFakeBranches,
+	checkFolderPairs,
 	checkLongFiles,
 	checkLoads,
 	checkPackages,
@@ -898,6 +899,22 @@ describe('checkSource() unit cases', () => {
 			checkFakeBranches(files, may).map((f) => f.path),
 			['src/a.ts', 'src/c.ts', 'src/d.ts']
 		);
+	});
+
+	test('folder-pair: folders that load each other are listed, and the list only gets shorter', () => {
+		const at = (p) => `src/lib/server/${p}.ts`;
+		const files = new Map([
+			[at('a/one'), "import { two } from '#lib/server/b/two.js';\n"],
+			[at('b/two'), "import { x } from '../a/x.js';\n"],
+			[at('a/x'), "import type { C } from '../c/c.js';\n"],
+			[at('c/c'), "import { x } from '../a/x.js';\n"],
+			// what only a test loads makes no pair
+			[at('a/one.spec'), "import { c } from '../c/c.js';\n"]
+		]);
+		const said = (allowed) => checkFolderPairs(files, allowed).map((f) => f.message);
+		assert.deepEqual(said(['a b']), []);
+		assert.match(said([])[0], /^a and b load each other now/);
+		assert.deepEqual(said(['a b', 'a c']), ['a c is no pair any more; take it out']);
 	});
 
 	test('lost-doc: a doc comment stands over what it describes', () => {

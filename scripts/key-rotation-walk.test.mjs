@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -150,6 +150,32 @@ test('without a release signed by a trusted key the walk installs nothing', () =
 		]);
 		writeFileSync(join(dir, 'assets/atc-server-1.1.0.tar.gz.sig'), k1.sign('other bytes'));
 		assert.deepEqual(walk(dir, '1.0.0', '1.2.0'), ['FAIL signature of atc-server-1.1.0.tar.gz']);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the list of releases is read whole, not only its first hundred', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'atc-walk-'));
+	try {
+		const all = Array.from({ length: 230 }, (_, i) => ({ tag_name: `v1.0.${230 - i}` }));
+		for (const n of [1, 2, 3])
+			writeFileSync(join(dir, `p${n}`), JSON.stringify(all.slice((n - 1) * 100, n * 100)));
+		const r = spawnSync(
+			'bash',
+			[
+				'-c',
+				`ATC_UPDATE_LIB=1 . "$0"
+				REPO=o/r TOKEN_FILE=""
+				curl() { local to; while [ $# -gt 1 ]; do [ "$1" = -o ] && to="$2"; shift; done
+					cp "$DIR/p\${1##*page=}" "$to"; }
+				all_releases "$DIR"`,
+				join(root, 'install/update.sh')
+			],
+			{ encoding: 'utf8', env: { ...process.env, DIR: dir } }
+		);
+		assert.equal(r.status, 0, r.stderr);
+		assert.deepEqual(JSON.parse(readFileSync(join(dir, 'releases.json'), 'utf8')), all);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

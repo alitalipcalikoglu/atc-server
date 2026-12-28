@@ -39,6 +39,21 @@ export const FINDINGS_TTL_MS = 35 * 60_000;
 const findingsCache = new Cached('security.findings', ['home', 'security'], FINDINGS_TTL_MS, () =>
 	findingsNow()
 );
+/**
+ * What the page shows of the firewall and of fail2ban, for a few seconds: each answer starts two to
+ * three programs, and the page asks again with every event of the server and in every open tab. A
+ * change made here, and its refresh button, ask anew.
+ */
+const PAGE_TTL_MS = 5_000;
+const pageFirewall = new Cached('security.firewall', ['security'], PAGE_TTL_MS, () =>
+	firewallStatus()
+);
+const pageFail2ban = new Cached('security.fail2ban', ['security'], PAGE_TTL_MS, () =>
+	fail2banStatus()
+);
+const askAnew = (): void => {
+	for (const c of [findingsCache, pageFirewall, pageFail2ban]) c.invalidate();
+};
 export const cachedFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.get();
 /** Runs a security action and drops the cached findings once it has changed the host. */
 export const refreshingFindings =
@@ -47,15 +62,15 @@ export const refreshingFindings =
 		try {
 			return await act(event);
 		} finally {
-			findingsCache.invalidate();
+			askAnew();
 		}
 	};
 // the fail2ban install runs as a job: its findings change when the job ends, not when it starts
 jobHooks.finished.push((j) => {
-	if (j.kind === FAIL2BAN_INSTALL_JOB) findingsCache.invalidate();
+	if (j.kind === FAIL2BAN_INSTALL_JOB) askAnew();
 });
 export const refreshFindings = (): Promise<SecurityFindingCode[] | null> => findingsCache.refresh();
-export const invalidateFindings = (): void => findingsCache.invalidate();
+export const invalidateFindings = askAnew;
 
 /**
  * A result with a check that could not be made is asked for again after this long, not kept for
@@ -151,10 +166,10 @@ export async function usersView(): Promise<UserView[] | null> {
 export async function loadSecurity(tab: SecurityTab, q = ''): Promise<SecurityData> {
 	const all = tab === 'overview';
 	const [fw, ssh, f2b, users, open, vpn] = await Promise.all([
-		all || tab === 'firewall' ? soft(firewallStatus()) : null,
+		all || tab === 'firewall' ? soft(pageFirewall.get()) : null,
 		// the users tab writes the connect command of a key, with the port SSH really listens on
 		all || tab === 'ssh' || tab === 'users' ? soft(sshConfig()) : null,
-		all || tab === 'fail2ban' ? soft(fail2banStatus()) : null,
+		all || tab === 'fail2ban' ? soft(pageFail2ban.get()) : null,
 		tab === 'users' ? usersView() : null,
 		all || tab === 'firewall' ? dockerOpen() : [],
 		all ? vpnGuards() : undefined

@@ -1,6 +1,7 @@
 // Form-action bodies shared by /sites and /sites/[id]: parse, mutate the `site` row, push the whole
 // Caddy config, audit. A Caddy rejection (or a failed provisioning) restores the previous row, so the
 // database never describes a config the proxy refused.
+import { goneTo } from '#lib/server/platform/gone.js';
 import { needNameHere, PanelNameError } from '#lib/server/panel/panel-dns.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { clearLeftover, freeSiteName, noteLeftover } from '#lib/server/sites/site-leftovers.js';
@@ -9,8 +10,7 @@ import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { deleteJobKind, deployRunning, startDeploy } from '#lib/server/apps/deploy-jobs.js';
 import { pointAtServer, removeServerRecords } from '#lib/server/dns/records.js';
-import { redirect, type RequestEvent } from '@sveltejs/kit';
-import { localizeHref } from '#lib/paraglide/runtime.js';
+import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
 import { handOver, JobConflictError, runningJob, startJob } from '#lib/server/platform/jobs.js';
@@ -502,7 +502,7 @@ export async function removeCertsAction(event: RequestEvent): Promise<SiteOutcom
 /** The static site of the page: only such a one has deploys and releases. */
 export function ownStaticSite(id: string | undefined) {
 	const row = getSite(id ?? '');
-	if (!row || row.kind !== 'static') redirect(303, localizeHref('/sites'));
+	if (!row || row.kind !== 'static') goneTo('/sites');
 	return row;
 }
 

@@ -13,7 +13,7 @@ Belgeler panelin menüsüyle aynı sıradadır: her sayfanın bir belgesi, belge
 - [Dosyalar](dosyalar.md): dosya yükleme, düzenleme, arşivleme ve izinler.
 - [Sunucu](sunucu.md): kaynak kullanımı, diskler, zamanlanmış görevler, servisler, günlük ve sunucu ayarları.
   - [VPN](vpn.md): WireGuard kurulumu, cihazlar ve yalnız VPN'den erişim.
-- [Sunucular](sunucular.md): öteki sunucularınızın durumu, uyarıları ve panellerine geçiş.
+- [Öteki sunucular](sunucular.md): bağladığınız sunucuların durumu, uyarıları ve panellerine geçiş.
 - [Siteler](siteler.md): alan adları, derlenen siteler, önbellek, parola, sertifikalar, panelin adresi ve ön vekil.
 - [İzleme](izleme.md): sitelerin, uygulamaların ve adreslerin yanıt verip vermediği.
 - [Uygulamalar](uygulamalar.md): kaynak, başlatma, ortam değişkenleri, kalıcı yollar, dağıtım, Git hesapları ve Node sürümleri.

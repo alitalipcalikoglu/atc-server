@@ -39,7 +39,7 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. |
 | `e2e-live` | Kurulu bir sunucuda, yalnızca okuyan tarayıcı testleri. |
 
-**Kim kimi yükler.** `db`, `agent` ve `platform` alt katmandır: konu klasörlerinden bir şey yüklemezler. Yalnızca uyarı vermek için `notify/events.ts` ile `notify/text.ts`, oturumdaki kullanıcı için `auth` kullanılır. Konu klasörleri birbirini yükleyebilir, ama halka oluşturamaz. Sayfalar iş kuralı taşımaz.
+**Kim kimi yükler.** `db`, `agent` ve `platform` alt katmandır: konu klasörlerinden bir şey yüklemezler. Yalnızca uyarı vermek için `notify/events.ts` ile `notify/text.ts`, oturumdaki kullanıcı için `auth` kullanılır. Konu klasörleri birbirini yükleyebilir; dosyalar halka oluşturamaz (`import-cycle`). Klasörler katman değildir: birçoğu karşılıklı yüklenir, bir klasördeki değişiklik karşı klasöre de bakılarak yapılır. Karşılıklı çiftlerin sayısı `scripts/folder-pairs.mjs` içindedir ve yalnızca azalır (`folder-pair`). Sayfalar iş kuralı taşımaz.
 
 Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda `x.test.ts`). `server/` ve `install/` dosyalarının testleri `scripts/` içindedir (`*.test.mjs`): bunlar derlenmeden, Node'un kendi test aracıyla koşar.
 
@@ -132,7 +132,7 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 
 1. Metinleri `messages/tr.json` ve `messages/en.json` dosyalarına ekleyin; terimler için [GLOSSARY.md](GLOSSARY.md).
 2. Sayfa `PageHeader` ile başlar, konuları sekmelere ayrılır. Sayfadaki bir işi sunan pencere o sayfanın bileşenini kullanır, ikincisi yazılmaz.
-3. Alanı olan her pencere kendi bileşenidir; alanlar bileşen açılırken özelliklerinden başlar, sıfırlayan `$effect` yazılmaz. Yalnızca soran pencereler sayfanın `…Dialogs.svelte` dosyasında bir arada durur. İş başlatan pencere işi `onjob` ile verir.
+3. Alanı olan her pencere kendi bileşenidir; alanlar bileşen açılırken özelliklerinden başlar. Bileşen pencere kapanınca yerinde kalıyorsa bütün alanlar tek bir nesnede durur ve her açılışta o nesne baştan kurulur (`form = start(…)`); alan alan sıfırlayan `$effect` yazılmaz, yeni alan orada unutulur. Yalnızca soran pencereler sayfanın `…Dialogs.svelte` dosyasında bir arada durur. İş başlatan pencere işi `onjob` ile verir.
 4. Yeni veri gelene kadar eskisi yerinde kalır; pencere, sekme ve grafik yüklenirken boşalmaz, boyu değişmez.
 5. Silen, durduran ya da yeniden başlatan her düğme onay penceresi açar. Pencere neyin kaybolacağını, neyin duracağını ve neyin kalacağını söyler.
 6. Sayfanın yeri `src/routes/(app)/+layout.svelte` içindeki menüye, aranacağı sözcükler `src/lib/search-pages.ts` listesine, denetleneceği adres `e2e/pages.ts` listesine yazılır.
@@ -234,6 +234,7 @@ Caddy derlemesini yükseltmek için: `caddy/` içinde `go get` ile modülleri y�
 | `early-load` | Az sunucunun kullandığı kitaplık ilk gerektiğinde yüklenir. |
 | `error-message` | Hata metni `errMessage` ile alınır. |
 | `fake-branch` | Panel kodu tarayıcı testinde çalışıp çalışmadığını sormaz; kalan yerler gerekçesiyle `scripts/fake-branches.mjs` içindedir ve sayıları yalnızca azalır. |
+| `folder-pair` | Birbirini yükleyen konu klasörleri `scripts/folder-pairs.mjs` içindedir; yeni çift eklenmez, liste yalnızca kısalır. |
 | `field-row` | Alanın yanındaki düğme, alanın kendi satırındadır. |
 | `folder-direction` | `db`, `agent` ve `platform` klasörleri konu klasörlerinden bir şey yüklemez; herkesin kullandığı parça bir konuya bağlı kalmaz. |
 | `glossary` | Metinlerde sözlükteki terimler kullanılır. |

@@ -1,4 +1,5 @@
 // Changes an installed application: a newer template or another address, taken back when it does not start, and finished after a restart of the panel.
+import { z } from 'zod';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
@@ -136,17 +137,18 @@ const errorText = (e: unknown) => errMessage(e);
  * some services new and some old, and the next try took that half-new state for "the previous
  * one".
  */
-export type UpdateJournal = {
-	version: string;
-	compose: string;
-	env: string;
-	pins: ImagePins;
-	at: string;
+const updateJournal = z.object({
+	version: z.string(),
+	compose: z.string(),
+	env: z.string(),
+	pins: z.custom<ImagePins>((v) => typeof v === 'object' && v !== null),
+	at: z.string(),
 	/** The file was edited by hand: what comes back stays known as edited. None: before 1.68.11. */
-	edited?: boolean;
-};
+	edited: z.boolean().optional()
+});
+export type UpdateJournal = z.infer<typeof updateJournal>;
 const journalOf = (row: Pick<InstallRow, 'pendingUpdate'>): UpdateJournal | null =>
-	row.pendingUpdate ? (JSON.parse(decryptSecret(row.pendingUpdate)) as UpdateJournal) : null;
+	row.pendingUpdate ? updateJournal.parse(JSON.parse(decryptSecret(row.pendingUpdate))) : null;
 
 /**
  * Puts the files of the journal back with their images pinned by digest and brings the stack up

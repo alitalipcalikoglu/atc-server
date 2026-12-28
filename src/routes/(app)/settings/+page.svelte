@@ -125,9 +125,7 @@
 {#snippet deviceCell(s: Session)}
 	<div class="flex flex-wrap items-center gap-2">
 		<span>
-			{s.device
-				? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-				: m.sessions_device_unknown()}
+			{s.device ?? m.sessions_device_unknown()}
 		</span>
 		{#if s.id === data.currentSessionId}
 			<StatusBadge tone="info" text={m.sessions_current()} />
@@ -393,9 +391,7 @@
 									label={m.sessions_revoke()}
 									title={m.sessions_revoke_title()}
 									description={m.sessions_revoke_description({
-										device: s.device
-											? m.sessions_device({ browser: s.device.browser, os: s.device.os })
-											: m.sessions_device_unknown(),
+										device: s.device ?? m.sessions_device_unknown(),
 										ip: s.ip ?? '—'
 									})}
 									confirmLabel={m.sessions_revoke_confirm()}

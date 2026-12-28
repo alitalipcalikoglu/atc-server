@@ -2,8 +2,9 @@
 // web application firewall (src/lib/shared/caddy-filter.ts). The second one is chosen by a drop-in of
 // Caddy's unit, so the package stays installed and is what runs again when the drop-in goes.
 import { constants } from 'node:fs';
-import { access, readFile, readlink, stat } from 'node:fs/promises';
+import { access, readFile, readlink } from 'node:fs/promises';
 import { exec } from './exec.ts';
+import { perProgram } from './per-program.ts';
 
 /** Read after `atc.conf`, whose start command it replaces. */
 export const FILTER_DROPIN =
@@ -36,17 +37,7 @@ export async function missingModule(bin: string): Promise<string | null> {
 	return FILTER_MODULES.find((m) => !has.has(m)) ?? null;
 }
 
-/** Asked again only when the file is another one: a program of 50 MB starts for the answer. */
-const looked = new Map<string, { file: string; missing: string | null }>();
-async function lacks(bin: string): Promise<string | null> {
-	const s = await stat(bin);
-	const file = [s.dev, s.ino, s.size, s.mtimeMs].join(':');
-	const before = looked.get(bin);
-	if (before?.file === file) return before.missing;
-	const missing = await missingModule(bin);
-	looked.set(bin, { file, missing });
-	return missing;
-}
+const lacks = perProgram(missingModule);
 
 type Look = {
 	/** The process of Caddy's unit; 0: none runs. */

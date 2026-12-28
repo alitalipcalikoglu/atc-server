@@ -324,8 +324,8 @@ export function sudoActive(info: Pick<SessionInfo, 'sudoUntil'> | null | undefin
 	return !!info;
 }
 
-/** Short device label from a user agent, e.g. "Chrome · Linux". */
-export function describeUserAgent(ua: string | null): { browser: string; os: string } | null {
+/** Short device label from a user agent, e.g. "Chrome · Linux"; null when it names neither. */
+export function describeUserAgent(ua: string | null): string | null {
 	if (!ua) return null;
 	const browser = /Edg\//.test(ua)
 		? 'Edge'
@@ -337,7 +337,7 @@ export function describeUserAgent(ua: string | null): { browser: string; os: str
 					? 'Chrome'
 					: /Safari\//.test(ua)
 						? 'Safari'
-						: 'browser';
+						: null;
 	const os = /Android/.test(ua)
 		? 'Android'
 		: /iPhone|iPad|iPod/.test(ua)
@@ -348,6 +348,6 @@ export function describeUserAgent(ua: string | null): { browser: string; os: str
 					? 'macOS'
 					: /Linux|X11/.test(ua)
 						? 'Linux'
-						: 'os';
-	return { browser, os };
+						: null;
+	return [browser, os].filter(Boolean).join(' · ') || null;
 }

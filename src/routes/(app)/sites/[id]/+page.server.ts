@@ -1,6 +1,6 @@
+import { goneTo } from '#lib/server/platform/gone.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errText } from '#lib/server/platform/error-text.js';
-import { redirect } from '@sveltejs/kit';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { z } from 'zod';
 import { audit } from '#lib/server/platform/audit.js';
@@ -37,7 +37,6 @@ import { envToText, parseEnv } from '#lib/env-text.js';
 import { dnsPointAction } from '#lib/server/dns/site-actions.js';
 import { cachePurgeAction } from '#lib/server/dns/purge.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { rulesView } from '#lib/server/sites/site-rules.js';
@@ -93,7 +92,7 @@ export const load: PageServerLoad = async (event) => {
 	requireSudo(event);
 	const row = getSite(event.params.id);
 	// an unknown id: back to the list (also after a delete)
-	if (!row) redirect(303, localizeHref('/sites'));
+	if (!row) goneTo('/sites');
 	const tabs = tabsFor(row.kind);
 	const asked = event.url.searchParams.get('tab');
 	const tab = tabs.find((t) => t === asked) ?? tabs[0];

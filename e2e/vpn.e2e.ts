@@ -49,7 +49,11 @@ ownTest('the VPN is installed, set up and hands a device its file once', async (
 		await expect(confirm).toContainText('wireguard-tools ve dnsmasq-base');
 		await confirm.getByRole('button', { name: 'Kur', exact: true }).click();
 		await expect(page.getByText('WireGuard tools and dnsmasq installed')).toBeVisible();
-		await page.getByRole('dialog').getByRole('button', { name: 'Kapat' }).last().click();
+		await page
+			.getByRole('dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.last()
+			.click();
 	}
 
 	await page.getByTestId('vpn-setup').getByRole('button', { name: "VPN'i kur…" }).click();

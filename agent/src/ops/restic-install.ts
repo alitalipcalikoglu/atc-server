@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { access, chmod, mkdir, rename, rm } from 'node:fs/promises';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
+import { perProgram } from '../per-program.ts';
 import { log } from '../log.ts';
 import { defineOp, type OpContext } from './registry.ts';
 import { RESTIC_BIN } from './restic-run.ts';
@@ -23,11 +24,14 @@ export function assetFor(machine: string): string {
 	return `restic_${RESTIC_VERSION}_linux_${goArch(machine)}.bz2`;
 }
 
+const versionOf = perProgram(async (bin) => {
+	const r = await exec(bin, ['version'], { timeoutMs: 10_000 });
+	return /restic (\S+)/.exec(r.stdout)?.[1] ?? null;
+});
 export async function installedVersion(): Promise<string | null> {
 	try {
 		await access(RESTIC_BIN, constants.X_OK);
-		const r = await exec(RESTIC_BIN, ['version'], { timeoutMs: 10_000 });
-		return /restic (\S+)/.exec(r.stdout)?.[1] ?? null;
+		return await versionOf(RESTIC_BIN);
 	} catch {
 		return null;
 	}

@@ -9,6 +9,7 @@ import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
 	checkFakeBranches,
+	checkFolderPairs,
 	checkLoads,
 	checkLongFiles,
 	checkPackages,
@@ -64,6 +65,7 @@ function checkProject(rootDir) {
 		...checkMenuDots(files, messages),
 		...checkPackages(files, readFileSync(manifest, 'utf8')),
 		...checkLoads(files),
+		...checkFolderPairs(files),
 		...checkTestTwins(files),
 		...[...files].flatMap(([rel, text]) => checkWholeAgent(rel, text)),
 		...checkFakeBranches(files),

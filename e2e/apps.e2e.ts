@@ -48,7 +48,7 @@ async function deployFromGit(page: Page): Promise<void> {
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('deadbeef');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 }
 
 // user request (2026-12-22): the root folder is asked among the rarely needed settings
@@ -200,7 +200,7 @@ ownTest(
 			await expect(job).toContainText('prune: switched off, skipped');
 			await expect(job).not.toContainText('fake: npm prune');
 			await expect(job).toContainText('Tamamlandı');
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		});
 
 		await ownTest.step('run a script of the release', async () => {
@@ -217,7 +217,7 @@ ownTest(
 			await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
 			await expect(job).toContainText('fake: npm run build');
 			await expect(job).toContainText('Tamamlandı');
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 			// the next one opens as well: the same script again, after a cancel, and another one
 			const run = (name: string) =>
 				scripts
@@ -230,7 +230,7 @@ ownTest(
 			await run('build');
 			await runDialog.getByRole('button', { name: 'Çalıştır', exact: true }).click();
 			await expect(job).toContainText('Tamamlandı');
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 			const other = (await scripts
 				.locator('[data-script]:not([data-script="build"])')
 				.first()
@@ -296,7 +296,7 @@ ownTest(
 				await sizes.getByRole('button', { name: 'Orta' }).click();
 				await expect(logDialog).toHaveAttribute('data-size', 'md');
 			}
-			await logDialog.getByRole('button', { name: 'Kapat' }).click();
+			await logDialog.getByRole('button', { name: 'Kapat', exact: true }).click();
 			await expectNoOverflow(page);
 		});
 
@@ -380,7 +380,7 @@ ownTest(
 			await env.getByLabel('Değişken ara').fill('greet');
 			await expect(env.locator('[data-env-key]')).toHaveCount(1);
 			await expectNoOverflow(page);
-			await env.getByRole('button', { name: 'Kapat' }).first().click();
+			await env.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 		});
 
 		await ownTest.step('the run mode', async () => {
@@ -638,7 +638,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('ecosystem.config.cjs (web, worker)');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		// The Files tab is confined to the app directory, lists the release's config files and
 		// opens them in the editor window.
@@ -651,7 +651,7 @@ ownTest(
 		await page.keyboard.type('exit');
 		await page.keyboard.press('Enter');
 		await expect(shell.getByText(/Kabuk çıktı/)).toBeVisible();
-		await shell.getByRole('button', { name: 'Pencereden çık' }).click();
+		await shell.getByRole('button', { name: 'Pencereyi kapat' }).click();
 		await expect(page).toHaveURL(/\?tab=files$/);
 		const config = page.getByTestId('app-config-files');
 		await expect(config.locator('[data-config-file="ecosystem.config.cjs"]')).toBeVisible();
@@ -785,7 +785,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('verified sha256');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		const row = page.locator(`[data-testid="runtime-row"][data-version="${version}"]`);
 		await expect(row).toBeVisible();
 		// the installed list has a header search like every other list
@@ -850,7 +850,7 @@ ownTest(
 		await expect(job).toContainText('Başarısız');
 		// above the raw log: what went wrong and what to do
 		await expect(job.getByTestId('deploy-diagnosis')).toContainText('Depoya erişilemedi');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		// then a working source deploys fine (a second later: release names carry the second)
 		await page.waitForTimeout(1100);
@@ -888,14 +888,17 @@ ownTest(
 		await expect(
 			files.locator('[data-testid="file-row"][data-name="ecosystem.config.cjs"]')
 		).toBeVisible();
-		await files.getByRole('button', { name: 'Pencereden çık' }).click();
+		await files.getByRole('button', { name: 'Pencereyi kapat' }).click();
 		await expect(files).toHaveCount(0);
 		await expect(page).toHaveURL(/tab=releases$/);
 
 		// the current release cannot be deleted; a failed one can, here all of them at once
 		await rowMenu(current, 'Günlüğü göster…');
 		await expect(page.getByRole('menuitem', { name: 'Sil…' })).toHaveCount(0);
-		await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page
+			.getByTestId('release-log-dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 		await page.getByRole('button', { name: 'Başarısız sürümleri sil…' }).click();
 		const confirm = page.getByRole('alertdialog');
 		await expect(confirm).toContainText('1 başarısız dağıtım kaydı');
@@ -1243,7 +1246,7 @@ ownTest(
 		await confirm.getByRole('button', { name: 'Disk sınırlarını aç', exact: true }).click();
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('user quota is on for /');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(page).toHaveURL(new RegExp(`/apps/${id}\\?tab=settings`));
 		// on now: the offer is gone and the typed limit is still in the field
 		await expect(off).toHaveCount(0);

@@ -22,7 +22,7 @@
 
 	const jobs = $derived(sortJobs(jobsTray.jobs));
 	const running = $derived(jobsTray.running);
-	const failed = $derived(jobs.some(jobFailed));
+	const failed = $derived(jobs.filter(jobFailed).length);
 	// the job on top when the window opened stays shown while others start or end
 	const shown = $derived(
 		jobs.find((j) => j.id === (trayWindow.picked ?? trayWindow.first)) ?? jobs[0]
@@ -36,7 +36,11 @@
 	});
 
 	const label = $derived(
-		running > 0 ? m.jobs_tray_running({ count: running }) : m.jobs_tray_label()
+		running > 0
+			? m.jobs_tray_running({ count: running })
+			: failed > 0
+				? m.jobs_tray_failed({ count: failed })
+				: m.jobs_tray_label()
 	);
 	function show(): void {
 		trayWindow.picked = null;
@@ -61,7 +65,7 @@
 			{:else}
 				<ListChecksIcon aria-hidden="true" />
 			{/if}
-			{#if failed && running === 0}
+			{#if failed > 0 && running === 0}
 				<span
 					class="absolute -top-0.5 -right-0.5 size-3 rounded-full bg-destructive ring-2 ring-background"
 				></span>

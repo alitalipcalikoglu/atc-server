@@ -84,6 +84,26 @@ describe('outbox delivery', () => {
 	});
 
 	// regression: one lock for the whole outbox kept later passes out until the hanging send ended
+	it('closes a stored message that does not read, and sends the ones behind it', async () => {
+		// regression: one damaged row stopped its channel for good
+		channel(db, 'a');
+		for (const title of ['m0', 'm1'])
+			notify('test', { severity: 'info', title }, { db, now: () => at(0) });
+		const first = rows(db)[0];
+		db.update(notificationOutbox)
+			.set({ payload: '{"kind":' })
+			.where(eq(notificationOutbox.id, first.id))
+			.run();
+		const sent: string[] = [];
+		const send: Sender = (_, m) => {
+			sent.push(m.title);
+			return Promise.resolve({ ok: true });
+		};
+		await processOutbox(send, { db, now: () => at(1) });
+		expect(sent).toEqual(['m1']);
+		expect(rows(db).map((r) => r.status)).toEqual(['dead', 'sent']);
+	});
+
 	it('serves the other channels in later passes while one still hangs, and never sends twice at once', async () => {
 		channel(db, 'slow');
 		channel(db, 'ok');

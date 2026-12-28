@@ -11,6 +11,7 @@ import { exec } from '../exec.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { caddyBin } from '../caddy-bin.ts';
+import { perProgram } from '../per-program.ts';
 
 /**
  * Everything that changes the config Caddy runs takes this turn: a load by the panel, and the
@@ -60,9 +61,12 @@ export function adminRequest(
 	});
 }
 
+const versionOf = perProgram(
+	async (bin) => (await exec(bin, ['version'])).stdout.trim().split(' ')[0] ?? null
+);
 async function caddyVersion(): Promise<string | null> {
 	try {
-		return (await exec(await caddyBin(), ['version'])).stdout.trim().split(' ')[0] ?? null;
+		return await versionOf(await caddyBin());
 	} catch {
 		return null;
 	}

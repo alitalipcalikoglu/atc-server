@@ -162,10 +162,13 @@ defineOp('fail2ban.status', async () => {
 		(await exec('systemctl', ['is-active', 'fail2ban'], { okCodes: [0, 3] })).stdout.trim() ===
 		'active';
 	if (!active) return { installed: true, active: false, config, jails: [] };
-	await waitForFail2ban();
-	const jails = parseJailList(
-		(await exec('fail2ban-client', ['status'], { timeoutMs: 15_000 })).stdout
-	);
+	const list = async () =>
+		parseJailList((await exec('fail2ban-client', ['status'], { timeoutMs: 15_000 })).stdout);
+	const jails = await list().catch(async () => {
+		// just started: its socket is not there yet
+		await waitForFail2ban();
+		return list();
+	});
 	const out = await Promise.all(
 		jails.map(async (j) =>
 			parseJailStatus(

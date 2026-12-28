@@ -320,11 +320,36 @@ next_step() { # next_step <allowed signers> <dir>
 	return 1
 }
 
+# Every release of the repository as one list in <dir>/releases.json. GitHub gives a hundred at a time:
+# with the first page alone, a server older than the hundredth release found no step to go through.
+all_releases() { # all_releases <dir>
+	local page hdr=()
+	if [ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ]; then hdr=(-H "@$TOKEN_FILE"); fi
+	echo '[]' >"$1/releases.part"
+	for page in $(seq 1 20); do
+		curl -fsSL --retry 3 -m 60 "${hdr[@]}" -H "Accept: application/vnd.github+json" \
+			-o "$1/page.json" "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" || return 1
+		# adds the page to the list; 3: it was the last one
+		python3 -I -c '
+import json, sys
+whole, page = (json.load(open(p)) for p in sys.argv[1:3])
+if not isinstance(page, list):
+    sys.exit(1)
+with open(sys.argv[1], "w") as f:
+    json.dump(whole + page, f)
+sys.exit(0 if len(page) == 100 else 3)' "$1/releases.part" "$1/page.json" && continue
+		[ $? -eq 3 ] || return 1
+		break
+	done
+	mv "$1/releases.part" "$1/releases.json"
+	rm -f "$1/page.json"
+}
+
 # Installs the target (--url, its checksum, its signature in <dir>/target.sig) with install_url; while
 # its key is not trusted yet, first the release in between that is (a step), then again from there.
 # Each step is a whole update, checked and verified; a cut-off walk resumes from the step it reached.
 walk_to_target() { # walk_to_target <dir>
-	local step line step_version step_tar step_sha step_hex hdr
+	local step line step_version step_tar step_sha step_hex
 	# at most 10 steps: a rotation is rare, and every step moves to a newer release
 	for step in $(seq 1 11); do
 		if signer_trusted "$1/target.sig" "$PREV/install/release-signing.pub"; then
@@ -336,11 +361,7 @@ walk_to_target() { # walk_to_target <dir>
 		[ -n "$REPO" ] && [ -n "$TARGET_VERSION" ] || fail "sürümün imzası doğrulanamadı; kurulmadı"
 		log "sürümü imzalayan anahtarı $(version_of "$PREV") tanımıyor; aradaki bir sürüm aranıyor"
 		if [ ! -s "$1/releases.json" ]; then
-			hdr=()
-			if [ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ]; then hdr=(-H "@$TOKEN_FILE"); fi
-			curl -fsSL --retry 3 -m 60 "${hdr[@]}" -H "Accept: application/vnd.github+json" \
-				-o "$1/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=100" ||
-				fail "sürüm listesi okunamadı"
+			all_releases "$1" || fail "sürüm listesi okunamadı"
 		fi
 		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" "$([ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ] && echo 0 || echo 1)" <"$1/releases.json" |
 			next_step "$PREV/install/release-signing.pub" "$1")" ||

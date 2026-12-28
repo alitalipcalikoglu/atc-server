@@ -11,13 +11,13 @@ Son yedeği, sıradaki yedeğin zamanını, depoların boyutunu ve son çalışm
 | Sonuç | Anlamı |
 | --- | --- |
 | Başarılı | Bütün parçalar kaydedildi. |
-| Uyarılı | Bütün parçalar kaydedildi ama bir şey not edildi: okunamayan bir dosya, tutarsız olabilecek bir kopya, henüz karşıya geçmemiş bir yükleme. Neyin uyarı verdiği ayrıntıda yazar. |
+| Uyarıyla bitti | Bütün parçalar kaydedildi ama bir şey not edildi: okunamayan bir dosya, tutarsız olabilecek bir kopya, henüz karşıya geçmemiş bir yükleme. Neyin uyarı verdiği ayrıntıda yazar. |
 | Eksik | Bazı parçalar kaydedildi, bazıları alınamadı. Hangileri alınamadıysa satırda ve bildirimde yazar. |
 | Başarısız | Hiçbir parça kaydedilemedi (depo açılmadı, disk yok…). |
 
 - Docker okunamazsa (servis kapalı, cevap vermiyor) Docker parçası alınamamış sayılır; yedek eksik biter.
 - Bir veritabanının dökümü alınamazsa birimindeki canlı dosyalar yine de kopyalanır, ama bu kopya **"Tutarsız olabilir"** etiketini taşır: veritabanı yazarken alınmış dosyalar açılmayabilir ya da son işlemleri eksik olabilir. Döküm parçası alınamamış sayılır; yedek eksik biter.
-- Saklama kuralı, en az bir parçası kaydedilen her yedekten sonra çalışır. Uyarılı ya da eksik bir yedek, tam yedeklerin yerini alamaz: kural tam yedeklere kendi aralarında ayrıca uygulanır, böylece son tam yedekler (kuralın saydığı kadar) her zaman durur. Depoda en çok kuralın iki katı kadar yedek kalır. Hiçbir parçası kaydedilemeyen yedekten sonra saklama çalışmaz.
+- Saklama kuralı, en az bir parçası kaydedilen her yedekten sonra çalışır. Uyarıyla biten ya da eksik bir yedek, tam yedeklerin yerini alamaz: kural tam yedeklere kendi aralarında ayrıca uygulanır, böylece son tam yedekler (kuralın saydığı kadar) her zaman durur. Depoda en çok kuralın iki katı kadar yedek kalır. Hiçbir parçası kaydedilemeyen yedekten sonra saklama çalışmaz.
 - Mağaza güncellemesinden önce alınan yedek eksik biterse güncelleme başlamaz.
 
 ### Bir yedeğin parçaları
@@ -189,7 +189,7 @@ Depo, yedeklerin yazıldığı yerdir; birden çok olabilir. Otomatik yedek, ana
 SFTP, S3 ya da WebDAV ile bağlanan bir uzak diske yazılan dosya önce bu sunucudaki yazma önbelleğine iner, karşıya sonradan yüklenir. Panel bu yüzden uzak diskteki depoya alınan yedeği, o diskin bekleyen yüklemesi sıfırlanınca tamamlanmış sayar:
 
 - Yükleme sürdükçe yedek bekler ve günlüğüne kaç dosyanın kaldığını yazar.
-- On dakika boyunca hiçbir dosya karşıya geçmezse (kota dolmuş, uzak sunucu yazmayı reddediyor, bağlantı kopmuş) yedek **Uyarılı** kapanır ve kaç dosyanın yalnızca bu sunucuda durduğunu yazar. Saklama kuralı o gece çalışmaz: yeni yedek karşıya ulaşmadan eskiler silinmez.
+- On dakika boyunca hiçbir dosya karşıya geçmezse (kota dolmuş, uzak sunucu yazmayı reddediyor, bağlantı kopmuş) yedek **Uyarıyla bitti** durumuyla kapanır ve kaç dosyanın yalnızca bu sunucuda durduğunu yazar. Saklama kuralı o gece çalışmaz: yeni yedek karşıya ulaşmadan eskiler silinmez.
 - Bir saat boyunca hiçbir dosyası yüklenmeyen uzak disk için **Uzak diske yükleme bekliyor** bildirimi açılır; yükleme bitince kapanır.
 
 Uzak disk formundaki **En çok yükleme hızı** alanı yüklemeyi sınırlar (saniyede megabayt; 0 sınırsız). Sınır yoksa büyük bir yedek sunucunun bütün çıkış hattını kullanabilir. İndirme sınırlanmaz.

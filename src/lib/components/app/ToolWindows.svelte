@@ -6,6 +6,7 @@
 	import { toast } from '#lib/toast.js';
 	import { toolWindows } from '#lib/tool-windows.svelte.js';
 	import { windowOf, withoutWindow } from '#lib/tool-window-url.js';
+	import { GONE } from '#lib/gone.js';
 	import * as m from '#lib/paraglide/messages.js';
 
 	async function openAsked(): Promise<void> {
@@ -19,7 +20,22 @@
 				: toolWindows.openFiles(asked.params);
 		await opening.catch(() => toast.error(m.tool_window_failed()));
 	}
-	afterNavigate(() => void openAsked());
+	/**
+	 * A link to a record that is not there any more ends on its list. Not said when the page itself
+	 * leaves (`goto`): who has just deleted the record knows.
+	 */
+	async function sayGone(type: string): Promise<void> {
+		if (!page.url.searchParams.has(GONE)) return;
+		await tick();
+		const url = new URL(page.url.href);
+		url.searchParams.delete(GONE);
+		void replaceState(url, page.state);
+		if (type !== 'goto') toast.info(m.record_gone());
+	}
+	afterNavigate((nav) => {
+		void openAsked();
+		void sayGone(nav.type);
+	});
 
 	/** Ctrl+K (⌘K) searches, unless a window is open: its text or its shell would be left behind. */
 	function onkeydown(e: KeyboardEvent): void {
@@ -37,13 +53,13 @@
 
 {#if toolWindows.search}
 	{@const { Dialog } = toolWindows.search}
-	<Dialog bind:open={() => true, (open) => !open && (toolWindows.search = null)} />
+	<Dialog bind:open={() => true, (open) => !open && void toolWindows.close('search')} />
 {/if}
 
 {#if toolWindows.files}
 	{@const { Dialog, first } = toolWindows.files}
 	<Dialog
-		bind:open={() => true, (open) => !open && (toolWindows.files = null)}
+		bind:open={() => true, (open) => !open && void toolWindows.close('files')}
 		title={m.nav_files()}
 		description={m.files_desc()}
 		testid="files-window"
@@ -55,7 +71,7 @@
 {#if toolWindows.terminal}
 	{@const { Dialog, list, user, cwd } = toolWindows.terminal}
 	<Dialog
-		bind:open={() => true, (open) => !open && (toolWindows.terminal = null)}
+		bind:open={() => true, (open) => !open && void toolWindows.close('terminal')}
 		{list}
 		{user}
 		{cwd}

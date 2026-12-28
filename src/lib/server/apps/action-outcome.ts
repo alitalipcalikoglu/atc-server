@@ -1,6 +1,6 @@
 // What an action of an application answers: the problems of its fields, and the reason of a failure in words.
+import { goneTo } from '#lib/server/platform/gone.js';
 import * as m from '#lib/paraglide/messages.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
 import {
 	appEnv,
 	AppError,
@@ -16,7 +16,7 @@ import {
 	guarded as runGuarded,
 	type Outcome
 } from '#lib/server/platform/action-kit.js';
-import { redirect, type RequestEvent } from '@sveltejs/kit';
+import type { RequestEvent } from '@sveltejs/kit';
 import { z } from 'zod';
 
 export type AppOutcome = Outcome & {
@@ -91,7 +91,7 @@ export const guarded = (
 /** The app that a form names; an unknown id sends the user back to the list. */
 export function ownApp(id: string | undefined): AppRow {
 	const row = id ? getApp(id) : undefined;
-	if (!row) redirect(303, localizeHref('/apps'));
+	if (!row) goneTo('/apps');
 	return row;
 }
 

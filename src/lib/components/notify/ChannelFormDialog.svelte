@@ -28,7 +28,7 @@
 		eventKindOptions,
 		severityOptions
 	} from '#lib/notification-labels.js';
-	import { EVENT_KINDS, type ChannelKind, type Severity } from '#lib/shared/notify.js';
+	import { EVENT_KINDS } from '#lib/shared/notify.js';
 	import type { ChannelView } from '#lib/server/notify/notification-view.js';
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -44,43 +44,31 @@
 		onsaved?: (data: Record<string, unknown>) => void;
 	} = $props();
 
-	// channel form state: every opening starts from the channel being edited, or from defaults
-	let kind = $state<ChannelKind>('smtp');
-	let name = $state('');
-	let minSeverity = $state<Severity>('info');
-	let enabled = $state(true);
-	let allKinds = $state(true);
-	let selected = $state<string[]>([]);
 	const blank = (): Record<string, string> =>
 		Object.fromEntries(ALL_FIELD_NAMES.map((n) => [n, '']));
-	let text = $state<Record<string, string>>(blank());
-	let secrets = $state<Record<string, string>>(blank());
-	let secure = $state(false);
-	let allowPlaintext = $state(false);
-	let allowPrivate = $state(false);
-
-	// every opening starts from the channel being edited, or from defaults
+	/** What the form starts from: the channel being edited, or defaults. */
+	const start = (c: ChannelView | null) => ({
+		kind: c?.kind ?? 'smtp',
+		name: c?.name ?? '',
+		minSeverity: c?.minSeverity ?? 'info',
+		enabled: c?.enabled ?? true,
+		allKinds: c ? c.kinds === null : true,
+		selected: c?.kinds ?? ([...EVENT_KINDS] as string[]),
+		text: {
+			...blank(),
+			port: String(DEFAULT_SMTP_PORT),
+			baseUrl: DEFAULT_NTFY_URL,
+			...c?.values
+		} as Record<string, string>,
+		secrets: blank(),
+		secure: c?.values.secure === 'true',
+		allowPlaintext: c?.values.allowPlaintext === 'true',
+		allowPrivate: c?.values.allowPrivate === 'true'
+	});
+	let form = $state(start(null));
+	// the whole form anew at every opening: a field added to `start` cannot be forgotten here
 	$effect(() => {
-		if (!open) return;
-		untrack(() => {
-			const c = editing ?? undefined;
-			kind = c?.kind ?? 'smtp';
-			name = c?.name ?? '';
-			minSeverity = c?.minSeverity ?? 'info';
-			enabled = c?.enabled ?? true;
-			allKinds = c ? c.kinds === null : true;
-			selected = c?.kinds ?? [...EVENT_KINDS];
-			text = {
-				...blank(),
-				port: String(DEFAULT_SMTP_PORT),
-				baseUrl: DEFAULT_NTFY_URL,
-				...c?.values
-			};
-			secure = c?.values.secure === 'true';
-			allowPlaintext = c?.values.allowPlaintext === 'true';
-			allowPrivate = c?.values.allowPrivate === 'true';
-			secrets = blank();
-		});
+		if (open) untrack(() => (form = start(editing)));
 	});
 
 	const isSet = (field: string): boolean => editing?.secretsSet[field] === true;
@@ -111,7 +99,7 @@
 				name="kind"
 				label={m.notif_field_kind()}
 				options={channelKindOptions()}
-				bind:value={() => kind, (v) => (kind = v)}
+				bind:value={() => form.kind, (v) => (form.kind = v)}
 			/>
 		{/if}
 		<TextField
@@ -119,16 +107,16 @@
 			name="name"
 			label={m.notif_field_name()}
 			error={errors.name}
-			bind:value={name}
+			bind:value={form.name}
 			required
 		/>
-		{#if kind === 'smtp'}
+		{#if form.kind === 'smtp'}
 			<TextField
 				id="ch-host"
 				name="host"
 				label={m.notif_field_host()}
 				error={errors.host}
-				bind:value={text.host}
+				bind:value={form.text.host}
 				required
 			/>
 			<NumberField
@@ -138,7 +126,7 @@
 				error={errors.port}
 				min={1}
 				max={65535}
-				bind:value={text.port}
+				bind:value={form.text.port}
 				required
 			/>
 			<SwitchRow
@@ -146,14 +134,14 @@
 				name="secure"
 				label={m.notif_field_secure()}
 				description={m.notif_field_secure_help()}
-				bind:checked={secure}
+				bind:checked={form.secure}
 			/>
 			<TextField
 				id="ch-user"
 				name="user"
 				label={m.notif_field_user()}
 				error={errors.user}
-				bind:value={text.user}
+				bind:value={form.text.user}
 				autocomplete="off"
 			/>
 			<SecretField
@@ -162,14 +150,14 @@
 				label={m.notif_field_password()}
 				isSet={isSet('password')}
 				error={errors.password}
-				bind:value={secrets.password}
+				bind:value={form.secrets.password}
 			/>
 			<TextField
 				id="ch-from"
 				name="from"
 				label={m.notif_field_from()}
 				error={errors.from}
-				bind:value={text.from}
+				bind:value={form.text.from}
 				required
 			/>
 			<TextField
@@ -178,7 +166,7 @@
 				label={m.notif_field_to()}
 				help={m.notif_field_to_help()}
 				error={errors.to}
-				bind:value={text.to}
+				bind:value={form.text.to}
 				required
 			/>
 			<SwitchRow
@@ -186,9 +174,9 @@
 				name="allowPlaintext"
 				label={m.notif_field_allow_plaintext()}
 				description={m.notif_field_allow_plaintext_help()}
-				bind:checked={allowPlaintext}
+				bind:checked={form.allowPlaintext}
 			/>
-		{:else if kind === 'telegram'}
+		{:else if form.kind === 'telegram'}
 			<SecretField
 				id="ch-botToken"
 				name="botToken"
@@ -196,14 +184,14 @@
 				isSet={isSet('botToken')}
 				error={errors.botToken}
 				required
-				bind:value={secrets.botToken}
+				bind:value={form.secrets.botToken}
 			/>
 			<TextField
 				id="ch-chatId"
 				name="chatId"
 				label={m.notif_field_chat_id()}
 				error={errors.chatId}
-				bind:value={text.chatId}
+				bind:value={form.text.chatId}
 				required
 			/>
 			<div
@@ -217,14 +205,14 @@
 					<li>{m.notif_telegram_help_3()}</li>
 				</ol>
 			</div>
-		{:else if kind === 'webhook'}
+		{:else if form.kind === 'webhook'}
 			<TextField
 				id="ch-url"
 				name="url"
 				label={m.notif_field_url()}
 				help={m.notif_field_url_help()}
 				error={errors.url}
-				bind:value={text.url}
+				bind:value={form.text.url}
 				required
 			/>
 			<SecretField
@@ -234,7 +222,7 @@
 				isSet={isSet('secret')}
 				help={m.notif_field_secret_help()}
 				error={errors.secret}
-				bind:value={secrets.secret}
+				bind:value={form.secrets.secret}
 			/>
 			<div class="flex min-w-0 flex-col gap-1.5" data-testid="webhook-help">
 				<div class="flex items-center justify-between gap-2">
@@ -251,14 +239,14 @@
 				<Muted>{m.notif_webhook_verify()}</Muted>
 				<Muted>{m.notif_webhook_delivery_help()}</Muted>
 			</div>
-		{:else if kind === 'ntfy'}
+		{:else if form.kind === 'ntfy'}
 			<TextField
 				id="ch-baseUrl"
 				name="baseUrl"
 				label={m.notif_field_ntfy_url()}
 				help={m.notif_field_url_help()}
 				error={errors.baseUrl}
-				bind:value={text.baseUrl}
+				bind:value={form.text.baseUrl}
 				required
 			/>
 			<SecretField
@@ -269,7 +257,7 @@
 				help={m.notif_field_topic_help()}
 				error={errors.topic}
 				required
-				bind:value={secrets.topic}
+				bind:value={form.secrets.topic}
 			/>
 			<SecretField
 				id="ch-token"
@@ -278,25 +266,25 @@
 				isSet={isSet('token')}
 				help={m.notif_field_token_help()}
 				error={errors.token}
-				bind:value={secrets.token}
+				bind:value={form.secrets.token}
 			/>
-		{:else if kind === 'webpush'}
+		{:else if form.kind === 'webpush'}
 			<Muted data-testid="webpush-help">
 				{m.notif_webpush_help()}
 			</Muted>
 		{/if}
-		{#if kind === 'smtp' || kind === 'webhook' || kind === 'ntfy'}
+		{#if form.kind === 'smtp' || form.kind === 'webhook' || form.kind === 'ntfy'}
 			<SwitchRow
 				id="ch-allowPrivate"
 				name="allowPrivate"
 				label={m.notif_field_allow_private()}
-				description={kind === 'smtp'
+				description={form.kind === 'smtp'
 					? m.notif_field_allow_private_help()
 					: m.notif_field_allow_private_http_help()}
-				bind:checked={allowPrivate}
+				bind:checked={form.allowPrivate}
 			/>
 		{/if}
-		{#if kind !== 'webhook'}
+		{#if form.kind !== 'webhook'}
 			<Muted data-testid="delivery-help">{m.notif_delivery_at_least_once()}</Muted>
 		{/if}
 		<SelectField
@@ -305,16 +293,21 @@
 			label={m.notif_field_min_severity()}
 			help={m.notif_field_min_severity_help()}
 			options={severityOptions()}
-			bind:value={() => minSeverity, (v) => (minSeverity = v)}
+			bind:value={() => form.minSeverity, (v) => (form.minSeverity = v)}
 		/>
 		<fieldset class="flex min-w-0 flex-col gap-2" data-testid="kinds-group">
 			<legend class="mb-1 text-sm font-medium">{m.notif_field_kinds()}</legend>
-			<input type="hidden" name="events" value={kindsValue(allKinds, selected)} />
+			<input type="hidden" name="events" value={kindsValue(form.allKinds, form.selected)} />
 			<div class="flex min-h-9 items-center gap-2">
-				<Checkbox id="ch-kinds-all" bind:checked={allKinds} />
+				<Checkbox id="ch-kinds-all" bind:checked={form.allKinds} />
 				<Label for="ch-kinds-all">{m.notif_kinds_all()}</Label>
 			</div>
-			<CheckboxList id="ch-kind" options={kindOptions} all={allKinds} bind:selected />
+			<CheckboxList
+				id="ch-kind"
+				options={kindOptions}
+				all={form.allKinds}
+				bind:selected={form.selected}
+			/>
 			{#if errors.events}
 				<p class="text-sm text-destructive">{errors.events}</p>
 			{/if}
@@ -323,7 +316,7 @@
 			id="ch-enabled"
 			name="enabled"
 			label={m.notif_field_enabled()}
-			bind:checked={enabled}
+			bind:checked={form.enabled}
 		/>
 	{/snippet}
 </FormDialog>

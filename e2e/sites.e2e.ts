@@ -275,7 +275,7 @@ ownTest(
 		const detail = page.getByRole('dialog');
 		await expect(detail).toContainText('GET /checkout');
 		await expect(detail).toContainText('https://example.com/');
-		await detail.getByRole('button', { name: 'Kapat' }).last().click();
+		await detail.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 		await filter.getByLabel('Ara').fill('nothing-like-it');
 		await filter.getByLabel('Ara').press('Enter');
 		await expect(page.getByText('Eşleşen kayıt yok')).toBeVisible();
@@ -309,7 +309,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('Koruma bileşeni');
 		await expect(job).toContainText('Caddy is ready');
-		await job.getByRole('button', { name: 'Kapat' }).last().click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 		await expect(job).toBeHidden();
 		await expect(card).toContainText('bütün siteler için ortak');
 
@@ -346,7 +346,7 @@ ownTest(
 		await expect(page.getByTestId('visit-row')).toHaveCount(1);
 		await page.getByTestId('visit-row').getByRole('button', { name: 'İsteğin ayrıntısı' }).click();
 		await expect(dialog).toContainText('Güvenlik duvarı kuralı 942100');
-		await dialog.getByRole('button', { name: 'Kapat' }).last().click();
+		await dialog.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 
 		// it stays while a site uses it, and goes afterwards
 		const remove = async () => {
@@ -371,7 +371,7 @@ ownTest(
 		await expect(dialog).toBeHidden();
 		await remove();
 		await expect(job).toBeVisible();
-		await job.getByRole('button', { name: 'Kapat' }).last().click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).last().click();
 		await expect(card).toContainText('Kurulu değil');
 	}
 );
@@ -444,7 +444,7 @@ ownTest(
 		await page.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(page.getByRole('tab', { name: 'Dağıtım' })).toHaveCount(0);
 		await expect(page.getByRole('tab', { name: 'Erişim ve yönlendirme' })).toBeVisible();
-		await page.goto('/sites');
+		await page.goto(`/sites?q=toggle-${project(t)}`);
 		await expect(row).toContainText('127.0.0.1:3001');
 		await expectNoOverflow(page);
 	}
@@ -490,7 +490,7 @@ ownTest(
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('deadbeef');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		await page.getByRole('tab', { name: 'Sürümler' }).click();
 		await expect(page).toHaveURL(/tab=releases/);
@@ -511,7 +511,10 @@ ownTest(
 		});
 		await expect(page.getByTestId('job-dialog')).toContainText('extracted 1 entry');
 		await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
-		await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page
+			.getByTestId('job-dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 
 		await page.getByRole('tab', { name: 'Sürümler' }).click();
 		await expect(rows).toHaveCount(2);
@@ -522,7 +525,10 @@ ownTest(
 		// the log of the git release is stored
 		await rowMenu(rows.nth(1), 'Günlüğü göster…');
 		await expect(page.getByTestId('release-log-dialog')).toContainText('deadbeef');
-		await page.getByTestId('release-log-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page
+			.getByTestId('release-log-dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 
 		// roll back to it: confirm names the impact, a rollback row becomes the current one
 		await page.waitForTimeout(1100);
@@ -532,7 +538,10 @@ ownTest(
 		await expect(rollback).toContainText('Dosyalar silinmez');
 		await rollback.getByRole('button', { name: 'Geri al', exact: true }).click();
 		await expect(page.getByTestId('job-dialog')).toContainText('Tamamlandı');
-		await page.getByTestId('job-dialog').getByRole('button', { name: 'Kapat' }).click();
+		await page
+			.getByTestId('job-dialog')
+			.getByRole('button', { name: 'Kapat', exact: true })
+			.click();
 		await expect(rows).toHaveCount(3);
 		await expect(rows.first()).toContainText('Geri alma');
 		await expect(rows.first().getByTestId('release-current')).toBeVisible();
@@ -745,18 +754,18 @@ ownTest(
 		await confirm.getByRole('button', { name: 'Yeniden oluştur' }).click();
 		const job = page.getByTestId('job-dialog');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(owned).toContainText(/(89|90) gün kaldı/);
 
 		// a domain without a certificate can be tried again; a refusal shows its reason
 		await expect(certRow('waiting')).toContainText('Sertifika bekleniyor');
 		await rowMenu(certRow('waiting'), 'Yeniden dene');
 		await expect(job).toContainText('Tamamlandı');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		await expect(certRow('waiting')).toContainText('gün kaldı');
 		await rowMenu(certRow('refused'), 'Yeniden dene');
 		await expect(job).toContainText('rateLimited');
-		await job.getByRole('button', { name: 'Kapat' }).click();
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 
 		// unused ones can be deleted, and only those
 		await search.fill(domain('old', t));
@@ -766,7 +775,7 @@ ownTest(
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Sertifikayı sil' }).click();
 		await expect(page.getByText('1 sertifika silindi')).toBeVisible();
 		await expect(certRow('old')).toHaveCount(0);
-		await search.fill('');
+		await search.fill(domain('gone', t));
 		await expect(certRow('gone')).toContainText('Kullanılmıyor');
 		await expectNoOverflow(page);
 	}
@@ -788,7 +797,7 @@ ownTest(
 			const job = page.getByTestId('job-dialog');
 			await expect(job).toContainText(text);
 			await expect(job).toContainText(state);
-			await job.getByRole('button', { name: 'Kapat' }).click();
+			await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 		};
 		await create(`Https ${project(t)}`, domain('https', t));
 		const plain = siteRow(page, `https-${project(t)}`);
@@ -816,7 +825,7 @@ ownTest(
 		await expect(request).toContainText(`refused-plain-${project(t)}`);
 		await request.getByRole('button', { name: "HTTPS'i aç" }).click();
 		await finish('HTTPS is off again', 'Başarısız');
-		await page.goto('/sites');
+		await page.goto(`/sites?q=refused-${project(t)}`);
 		const refused = siteRow(page, `refused-${project(t)}`);
 		await expect(refused.getByTestId('site-cert')).toHaveAttribute('data-kind', 'none');
 		await expectNoOverflow(page);
@@ -849,7 +858,7 @@ ownTest('deploys on a signed git push and stops when turned off', async ({ own }
 	const [url, secret] = await shown.locator('code').allTextContents();
 	expect(url).toMatch(/\/hooks\/deploy\/[A-Za-z0-9_-]{24}$/);
 	expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
-	await shown.getByRole('button', { name: 'Kapat' }).first().click();
+	await shown.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 	await expect(page.getByTestId('autodeploy-last')).toContainText('Henüz çağrı gelmedi');
 	await expect(page.locator('code', { hasText: secret })).toHaveCount(0);
 	await expect(page.getByText('application/json').first()).toBeVisible();
@@ -942,7 +951,7 @@ ownTest(
 		await rowMenu(row, 'Şimdi dene');
 		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'down');
 		await expect(row).toContainText('Yanıt vermiyor');
-		await page.goto('/sites');
+		await page.goto(`/sites?q=${id}`);
 		await expect(siteRow(page, id).getByTestId('site-down')).toContainText('Yanıt vermiyor');
 
 		// the address stays on the site's own domains; a 503 can be what the site should answer
@@ -996,7 +1005,7 @@ ownTest(
 			await expect(history.getByRole('img', { name: 'Yanıt süresi grafiği' })).toBeVisible();
 			await expect(history).toContainText('7 gün: %');
 		});
-		await history.getByRole('button', { name: 'Kapat' }).first().click();
+		await history.getByRole('button', { name: 'Kapat', exact: true }).first().click();
 
 		await rowMenu(row, 'İzlemeyi durdur');
 		await expect(row.getByTestId('uptime-state')).toHaveAttribute('data-state', 'off');
@@ -1030,7 +1039,7 @@ ownTest(
 			await expect(named(name)).toHaveCount(0);
 		}
 
-		await page.goto('/sites');
+		await page.goto(`/sites?q=${id}`);
 		await rowMenu(siteRow(page, id), 'Siteyi sil…');
 		await page
 			.getByRole('alertdialog')

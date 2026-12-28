@@ -70,7 +70,7 @@ export async function createSamples(page: Page, project: string): Promise<Sample
 	await db.getByRole('button', { name: 'Veritabanını oluştur' }).click();
 	const job = page.getByTestId('job-dialog');
 	await expect(job).toContainText('Tamamlandı');
-	await job.getByRole('button', { name: 'Kapat' }).click();
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
 	await page
 		.getByTestId('credentials-dialog')
 		.getByRole('button', { name: 'Tamam, kaydettim' })
