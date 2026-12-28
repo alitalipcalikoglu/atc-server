@@ -6956,6 +6956,7 @@
 	"agent_error_internal": "The action could not be completed on the server: {detail}",
 	"network_error": "The address could not be reached: {detail}",
 	"siterules_problem_cache_path": "a path is written as /folder/*, /file.txt, *.extension or *",
+	"siterules_problem_open_path": "a path is written as /folder/* or /page; it cannot be the whole site or *.extension",
 	"siterules_problem_duration": "a time is written as 30s, 15m, 12h, 7d or 1y and is a year at most; write 0 to ask every time, off to keep nothing",
 	"sites_tab_log": "Access log",
 	"sites_tab_shield": "Protection",
@@ -7038,11 +7039,11 @@
 	"siteshield_install": "Install…",
 	"siteshield_renew": "Renew…",
 	"siteshield_install_title": "Install the protection component?",
-	"siteshield_install_desc": "The panel downloads the build of Caddy that has these two features (about 60 MB) and restarts Caddy with it. All sites and the panel do not answer for 1-2 seconds and open connections end. Memory use grows by about 100 MB. If the new build does not start, the panel goes back to the old one.",
+	"siteshield_install_desc": "The panel downloads the build of Caddy that has these two features (about 60 MB) and restarts Caddy with it. All sites and the panel do not answer for a few seconds and open connections end. Memory use grows by about 100 MB. If the new build does not start, the panel goes back to the old one.",
 	"siteshield_install_submit": "Install and restart",
 	"siteshield_remove": "Remove…",
 	"siteshield_remove_title": "Remove the protection component?",
-	"siteshield_remove_desc": "Caddy starts again with the version of the system's package; all sites and the panel do not answer for 1-2 seconds. The findings of the firewall are deleted. The sites and their other rules stay.",
+	"siteshield_remove_desc": "Caddy starts again with the version of the system's package; all sites and the panel do not answer for a few seconds. The findings of the firewall are deleted. The sites and their other rules stay.",
 	"siteshield_remove_submit": "Remove and restart",
 	"siteshield_remove_in_use": "These sites have a request limit or the firewall on: {sites}. Turn those off first.",
 	"siteshield_limits": "Request limit",
@@ -7074,6 +7075,16 @@
 			}
 		}
 	],
+	"siteshield_waf_open_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} path is not examined",
+				"countPlural=*": "{count} paths are not examined"
+			}
+		}
+	],
 	"siteshield_waf_off": "Off",
 	"siteshield_waf_watch": "Watch only",
 	"siteshield_waf_block": "Block",
@@ -7084,6 +7095,8 @@
 	"siteshield_waf_mode_help": "Choose Watch only for a few days first and look at the findings: when no ordinary request is caught, change to Block.",
 	"siteshield_waf_skip": "Skipped rules",
 	"siteshield_waf_skip_help": "The number of a rule that catches an ordinary request, one per line. The number is in the details of the request in the access log (optional).",
+	"siteshield_waf_open": "Paths not examined",
+	"siteshield_waf_open_help": "Paths that are sent code or formatted text, one per line. For WordPress: /wp-admin/* and /wp-json/*. The firewall does not look at these paths at all (optional).",
 	"siteshield_waf_saved": "Firewall setting saved",
 	"sitecache_auto_label": "Clear after a deploy",
 	"sitecache_auto_desc": "After every successful deploy the copies Cloudflare keeps for the names of this site are deleted.",

@@ -5,6 +5,7 @@
 	import ConfirmForm from '#lib/components/app/ConfirmForm.svelte';
 	import FormDialog from '#lib/components/app/FormDialog.svelte';
 	import FormError from '#lib/components/app/FormError.svelte';
+	import JobDialog from '#lib/components/app/JobDialog.svelte';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import SectionCard from '#lib/components/app/SectionCard.svelte';
 	import SelectField from '#lib/components/app/SelectField.svelte';
@@ -20,25 +21,33 @@
 	let {
 		siteId,
 		rules,
-		filter,
-		onjob
+		filter
 	}: {
 		siteId: string;
 		rules: Pick<SiteRulesView, 'limits' | 'waf' | 'log'>;
 		filter: FilterView;
-		onjob: (id: string) => void;
 	} = $props();
 
 	const installed = $derived(filter.active !== null);
 	const count = $derived(rules.limits.split('\n').filter(Boolean).length);
 	const skipped = $derived(rules.waf.skip.split('\n').filter(Boolean).length);
+	const unseen = $derived(rules.waf.open.split('\n').filter(Boolean).length);
+	const left = $derived(
+		[
+			skipped ? m.siteshield_waf_skipped({ count: skipped }) : '',
+			unseen ? m.siteshield_waf_open_count({ count: unseen }) : ''
+		].filter(Boolean)
+	);
 	const guarded = $derived(rules.waf.mode !== 'off');
+	/** About the component, which all sites share: the page's own window names this site. */
+	let jobId = $state<string | null>(null);
 	let installing = $state(false);
 	let limiting = $state(false);
 	let limits = $state('');
 	let choosing = $state(false);
 	let mode = $state<string>('off');
 	let skip = $state('');
+	let open = $state('');
 
 	const modes: Record<WafMode, { label: string; tone: 'muted' | 'info' | 'ok' }> = {
 		off: { label: m.siteshield_waf_off(), tone: 'muted' },
@@ -93,7 +102,7 @@
 					description={m.siteshield_remove_desc()}
 					confirmLabel={m.siteshield_remove_submit()}
 					done={(data: Record<string, unknown> | undefined) => {
-						if (typeof data?.jobId === 'string') onjob(data.jobId);
+						if (typeof data?.jobId === 'string') jobId = data.jobId;
 					}}
 					failed={(error: string) => toast.error(error)}
 				/>
@@ -130,9 +139,7 @@
 	</SettingRow>
 	<SettingRow
 		label={m.siteshield_waf()}
-		description={guarded && skipped
-			? m.siteshield_waf_skipped({ count: skipped })
-			: m.siteshield_waf_desc()}
+		description={guarded && left.length ? left.join(' · ') : m.siteshield_waf_desc()}
 	>
 		{#snippet badge()}
 			<StatusBadge tone={modes[rules.waf.mode].tone} text={modes[rules.waf.mode].label} />
@@ -151,6 +158,7 @@
 				onclick={() => {
 					mode = rules.waf.mode;
 					skip = rules.waf.skip;
+					open = rules.waf.open;
 					choosing = true;
 				}}
 			>
@@ -166,7 +174,7 @@
 	description={m.siteshield_install_desc()}
 	action={act('filterInstall')}
 	submitLabel={m.siteshield_install_submit()}
-	{onjob}
+	onjob={(id: string) => (jobId = id)}
 />
 
 <FormDialog
@@ -219,5 +227,17 @@
 			mono
 			bind:value={skip}
 		/>
+		<TextareaField
+			id="waf-open"
+			name="open"
+			label={m.siteshield_waf_open()}
+			help={m.siteshield_waf_open_help()}
+			error={errors.open}
+			rows={3}
+			mono
+			bind:value={open}
+		/>
 	{/snippet}
 </FormDialog>
+
+<JobDialog bind:jobId title={m.siteshield_component()} />

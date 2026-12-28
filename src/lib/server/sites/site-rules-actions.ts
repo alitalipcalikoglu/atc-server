@@ -18,6 +18,7 @@ import {
 	parseCache,
 	parseHeaders,
 	parseLimits,
+	parseOpen,
 	parsePaths,
 	parseRedirects,
 	parseSkip,
@@ -50,6 +51,7 @@ const problems: Record<LineProblem, () => string> = {
 	panel: m.siterules_problem_panel,
 	app: m.siterules_problem_app,
 	cache_path: m.siterules_problem_cache_path,
+	open_path: m.siterules_problem_open_path,
 	duration: m.siterules_problem_duration,
 	duplicate: m.siterules_problem_duplicate,
 	target: m.siterules_problem_target,
@@ -187,17 +189,23 @@ export function siteRulesActions() {
 		rulesWaf: async (event: RequestEvent): Promise<Outcome> => {
 			const parsed = await parseForm(
 				event.request,
-				z.object({ mode: z.enum(WAF_MODES), skip: z.string().max(4000) }).strict()
+				z
+					.object({
+						mode: z.enum(WAF_MODES),
+						skip: z.string().max(4000),
+						open: z.string().max(12_000)
+					})
+					.strict()
 			);
 			if (!parsed.data) return fail('waf');
 			const { mode } = parsed.data;
 			const skip = parseSkip(parsed.data.skip);
 			if (!skip.ok) return fail('waf', { skip: lineError(skip) });
+			const open = parseOpen(parsed.data.open);
+			if (!open.ok) return fail('waf', { open: lineError(open) });
+			const waf = { mode, skip: skip.value, open: open.value };
 			return withFilter(event, 'waf', mode !== 'off', () =>
-				apply(event, 'waf', (r) => ({ ...r, waf: { mode, skip: skip.value } }), {
-					mode,
-					skip: skip.value
-				})
+				apply(event, 'waf', (r) => ({ ...r, waf }), waf)
 			);
 		},
 

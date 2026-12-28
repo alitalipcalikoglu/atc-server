@@ -12,6 +12,7 @@ import {
 	parseCache,
 	parseHeaders,
 	parseLimits,
+	parseOpen,
 	parsePaths,
 	parseRedirects,
 	parseSkip,
@@ -108,6 +109,16 @@ describe('site rule parsers', () => {
 		// 901 prepares, 949 decides, 980 counts: without them nothing would be refused any more
 		for (const bad of ['901100', '949110', '980170', '1000001', '942', '942100"'])
 			expect(parseSkip(bad)).toMatchObject({ ok: false, problem: 'rule' });
+	});
+
+	it('leaves only paths out of the firewall, never an ending or the whole site', () => {
+		expect(parseOpen('/wp-admin/*\n/wp-json/*\n/wp-admin/*\n/save')).toEqual({
+			ok: true,
+			value: ['/wp-admin/*', '/wp-json/*', '/save']
+		});
+		// `/index.php/x.png` is answered by the page: an ending would let every attack through
+		for (const bad of ['*', '/', '/*', '//*', '*.png', '/a*b', '/a b', 'wp-admin', '/{x}'])
+			expect(parseOpen(bad), bad).toMatchObject({ ok: false, problem: 'open_path' });
 	});
 
 	it('reads addresses and networks', () => {

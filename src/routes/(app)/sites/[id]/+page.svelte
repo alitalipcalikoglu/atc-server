@@ -105,12 +105,7 @@
 				{#if data.rules?.unreadable}
 					{@render unreadable()}
 				{:else if data.rules && data.shield}
-					<ShieldTab
-						siteId={data.site.id}
-						rules={data.rules}
-						filter={data.shield}
-						onjob={(id: string) => (jobId = id)}
-					/>
+					<ShieldTab siteId={data.site.id} rules={data.rules} filter={data.shield} />
 				{/if}
 			{:else if t === 'cache'}
 				{#if data.rules?.unreadable}

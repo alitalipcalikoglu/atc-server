@@ -2,7 +2,7 @@
 // place where they cost least.
 import { describe, expect, it } from 'vitest';
 import { generateCaddyConfig } from './config.js';
-import { needsFilter, wafDirectives } from './shield.js';
+import { needsFilter, wafDirectives, wafRoute } from './shield.js';
 import { siteRulesSchema, siteSchema } from './site-schema.js';
 
 const rules = siteRulesSchema.parse({
@@ -10,7 +10,7 @@ const rules = siteRulesSchema.parse({
 		{ path: '*', events: 600, seconds: 60 },
 		{ path: '/login', events: 10, seconds: 60 }
 	],
-	waf: { mode: 'block', skip: [942100] },
+	waf: { mode: 'block', skip: [942100], open: [] },
 	allow: ['198.51.100.7'],
 	auth: { user: 'u', hash: 'h' }
 });
@@ -55,16 +55,26 @@ describe('the request limit and the firewall of a site', () => {
 		expect(c).toContain('"shop-1":{"match":[{"path":["/login"]}]');
 	});
 
+	it('keep the firewall off the paths named, and on every other', () => {
+		const [route] = wafRoute({ mode: 'block', skip: [], open: ['/wp-admin/*'] });
+		expect(route?.match).toEqual([{ not: [{ path: ['/wp-admin/*'] }] }]);
+		expect(wafRoute({ mode: 'block', skip: [], open: [] })[0]).not.toHaveProperty('match');
+		// a site saved before there were such paths
+		expect(siteRulesSchema.parse({ waf: { mode: 'watch', skip: [] } }).waf.open).toEqual([]);
+	});
+
 	it('need the build only when one of them is on', () => {
 		const off = siteRulesSchema.parse({});
 		expect(needsFilter(off)).toBe(false);
 		expect(needsFilter(null)).toBe(false);
-		expect(needsFilter({ ...off, waf: { mode: 'watch', skip: [] } })).toBe(true);
+		expect(needsFilter({ ...off, waf: { mode: 'watch', skip: [], open: [] } })).toBe(true);
 	});
 
 	it('only watch when told so, and leave out the rules named', () => {
-		expect(wafDirectives({ mode: 'watch', skip: [] })).toMatch(/SecRuleEngine DetectionOnly$/);
-		const block = wafDirectives({ mode: 'block', skip: [942100, 941160] });
+		expect(wafDirectives({ mode: 'watch', skip: [], open: [] })).toMatch(
+			/SecRuleEngine DetectionOnly$/
+		);
+		const block = wafDirectives({ mode: 'block', skip: [942100, 941160], open: [] });
 		expect(block).toMatch(/SecRuleEngine On$/);
 		expect(block).toContain('\nSecRuleRemoveById 942100 941160\n');
 	});

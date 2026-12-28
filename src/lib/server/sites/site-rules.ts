@@ -64,7 +64,7 @@ export function rulesView(row: Row): SiteRulesView {
 		purge: r.purge,
 		log: r.log,
 		limits: r.limits.map((l) => `${l.path} ${l.events}/${durationText(l.seconds)}`).join('\n'),
-		waf: { mode: r.waf.mode, skip: r.waf.skip.join('\n') }
+		waf: { mode: r.waf.mode, skip: r.waf.skip.join('\n'), open: r.waf.open.join('\n') }
 	};
 }
 
@@ -83,6 +83,7 @@ export type LineProblem =
 	| 'header_twice'
 	| 'upstream'
 	| 'cache_path'
+	| 'open_path'
 	| 'duration'
 	| 'panel'
 	| 'app'
@@ -327,6 +328,22 @@ export function parseSkip(text: string, max = 100): Parsed<number[]> {
 			if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
 			if (!out.includes(Number(word))) out.push(Number(word));
 		}
+	return { ok: true, value: out };
+}
+
+/**
+ * Paths the firewall does not look at, one per line (`/wp-admin/*`). No endings like `*.png`: an app
+ * answers `/index.php/x.png` with the page, and every attack would only have to end that way. The
+ * whole site is none either: that is the firewall turned off.
+ */
+export function parseOpen(text: string, max = 50): Parsed<string[]> {
+	const out: string[] = [];
+	for (const [n, l] of lines(text)) {
+		if (l.length > 512 || !/^\/[^/*]/.test(l) || !CACHE_PATH.test(l))
+			return { ok: false, line: n, problem: 'open_path' };
+		if (out.length >= max) return { ok: false, line: n, problem: 'too_many' };
+		if (!out.includes(l)) out.push(l);
+	}
 	return { ok: true, value: out };
 }
 

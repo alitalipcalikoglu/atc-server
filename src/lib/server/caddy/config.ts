@@ -897,7 +897,7 @@ function tlsApp(
 /** A site as a Caddy without the two handlers can serve it. */
 const unshielded = (s: Site): Site =>
 	s.rules && needsFilter(s.rules)
-		? { ...s, rules: { ...s.rules, limits: [], waf: { mode: 'off', skip: [] } } }
+		? { ...s, rules: { ...s.rules, limits: [], waf: { mode: 'off', skip: [], open: [] } } }
 		: s;
 
 export function generateCaddyConfig(

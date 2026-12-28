@@ -17,7 +17,7 @@ const { resetJobs, untilDone } = await import('#lib/server/platform/jobs.js');
 
 const guarded = {
 	name: 'Shop',
-	rules: JSON.stringify({ waf: { mode: 'block', skip: [] } })
+	rules: JSON.stringify({ waf: { mode: 'block', skip: [], open: [] } })
 };
 function server(active: string | null | Error) {
 	const calls: string[] = [];

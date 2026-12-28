@@ -165,3 +165,4 @@
 | 150 | 1.77.1 sorun listesi, diğerleri | bitti (2026-12-28, 1.77.2) |
 | 151 | Site başına erişim günlüğü | bitti (2026-12-28, 1.79.0) |
 | 152 | İstek sınırı ve web uygulama güvenlik duvarı | bitti (2026-12-28, 1.79.0) |
+| 153 | Güvenlik duvarında denetlenmeyen yollar (canlı WordPress denemesinden) | bitti (2026-12-28, 1.79.1) |

@@ -576,7 +576,8 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 		});
 
 		it('refuses an attack or only writes it down, and lets ordinary use through', async () => {
-			const waf = (mode: string, skip: number[] = []) => rules({ waf: { mode, skip } });
+			const waf = (mode: string, skip: number[] = [], open: string[] = []) =>
+				rules({ waf: { mode, skip, open } });
 			await serve(
 				[
 					site({ rules: waf('block') }),
@@ -586,6 +587,7 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 						domains: ['s.test'],
 						rules: waf('block', [942100, 942190, 942270, 942360])
 					}),
+					site({ id: 'p', domains: ['p.test'], rules: waf('block', [], ['/wp-admin/*']) }),
 					site({ id: 'o', domains: ['o.test'] })
 				],
 				{ port: main, filter: true, bin }
@@ -596,6 +598,11 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 			expect((await ask('w.test', attack)).status).toBe(200);
 			expect((await ask('s.test', attack)).status).toBe(200);
 			expect((await ask('o.test', attack)).status).toBe(200);
+			// an editor's path is left alone; a way around it, dots or not, is not
+			const query = attack.slice(1);
+			expect((await raw('p.test', `/wp-admin/post.php${query}`)).status).toBe(200);
+			for (const path of ['/', '/wp-admin/../', '/wp-admin/%2e%2e/', '/wp-administrator'])
+				expect((await raw('p.test', path + query)).status, path).toBe(403);
 			const form = 'application/x-www-form-urlencoded';
 			expect(
 				await post('a.test', form, Buffer.from("id=1' UNION SELECT password FROM users--"))

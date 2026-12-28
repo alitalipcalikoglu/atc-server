@@ -54,6 +54,6 @@ export type SiteRulesView = {
 	log: boolean;
 	/** `/path 10/1m` per line. */
 	limits: string;
-	/** `skip`: the numbers of the rules left out, one per line. */
-	waf: { mode: WafMode; skip: string };
+	/** `skip`: the numbers of the rules left out; `open`: the paths not looked at; one per line. */
+	waf: { mode: WafMode; skip: string; open: string };
 };

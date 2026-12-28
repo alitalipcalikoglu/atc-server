@@ -2,6 +2,16 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.1] - 2026-12-28
+
+### Eklenenler
+
+- Güvenlik duvarına **Denetlenmeyen yollar**. **Engelle** seçiliyken WordPress'te sıradan bir yazı bile kaydedilemiyordu; tek çare kuralı bütün sitede kapatmaktı. Artık yalnız düzenleyicinin yollarını (`/wp-admin/*`, `/wp-json/*`) dışarıda bırakırsınız.
+
+### Düzeltilenler
+
+- Koruma bileşeni kurulurken pencerenin başlığı "… dağıtımı" yazıyordu. Kesinti süresi metinlerde 1-2 saniye görünüyordu; açık bağlantı varken birkaç saniyedir.
+
 ## [1.79.0] - 2026-12-28
 
 ### Eklenenler

@@ -82,6 +82,7 @@ export function wafRoute(waf: SiteRules['waf']): Route[] {
 	if (waf.mode === 'off') return [];
 	return [
 		{
+			...(waf.open.length ? { match: [{ not: [{ path: waf.open }] }] } : {}),
 			handle: [
 				{ handler: 'log_append', key: 'waf', value: '{http.transaction_id}' },
 				{ handler: 'waf', load_owasp_crs: true, directives: wafDirectives(waf) }

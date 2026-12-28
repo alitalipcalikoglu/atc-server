@@ -67,8 +67,8 @@ Sitenin **Erişim günlüğü** sekmesi siteye gelen istekleri gösterir: zaman,
 
 Sitenin **Koruma** sekmesinde iki ayar vardır: istek sınırı ve web uygulama güvenlik duvarı (WAF). İkisi de Caddy'nin bu özellikleri içeren bir derlemesiyle, **koruma bileşeniyle** çalışır. Bileşen bütün siteler için bir kez kurulur.
 
-- **Kur…** yaklaşık 60 MB indirir ve Caddy'yi yeniden başlatır. Bütün siteler ve panel 1-2 saniye yanıt vermez. Caddy'nin belleği yaklaşık 100 MB artar; sunucuda 256 MB boş bellek yoksa kurulum başlamaz. Yeni derleme açılmazsa panel eskisine döner.
-- Yeni panel sürümü daha yeni bir derleme getirirse gece bakımında kurulur; yine 1-2 saniyelik bir kesinti olur. **Ayarlar › Bağımlılıklar**'dan hemen de yenileyebilirsiniz.
+- **Kur…** yaklaşık 60 MB indirir ve Caddy'yi yeniden başlatır. Bütün siteler ve panel birkaç saniye yanıt vermez. Caddy'nin belleği yaklaşık 100 MB artar; sunucuda 256 MB boş bellek yoksa kurulum başlamaz. Yeni derleme açılmazsa panel eskisine döner.
+- Yeni panel sürümü daha yeni bir derleme getirirse gece bakımında kurulur; yine birkaç saniyelik bir kesinti olur. **Ayarlar › Bağımlılıklar**'dan hemen de yenileyebilirsiniz.
 - **Kaldır…** hiçbir sitede sınır ya da güvenlik duvarı açık değilken çalışır.
 - Kuralları olan bir site bileşensiz kalırsa (örneğin yeni bir sunucuya geri yüklemede) "Çalışmayan site koruması" bildirimi gelir; panel bileşeni gece kendisi de kurar.
 
@@ -93,7 +93,8 @@ SQL enjeksiyonu, XSS ve komut çalıştırma gibi bilinen saldırıları OWASP C
 
 - **Yalnızca izle** şüpheli istekleri yazar ama geçirir. Birkaç gün böyle çalıştırın, **Bulgular** düğmesiyle takılanlara bakın.
 - **Engelle** saldırı sayılan isteği 403 koduyla ve kısa bir sayfayla geri çevirir.
-- Sıradan bir istek takılıyorsa erişim günlüğünde isteğin ayrıntısını açın ve yazan kural numarasını **Atlanan kurallar** alanına ekleyin. Yazı düzenleyen uygulamalar (WordPress gibi) kod parçaları gönderdiği için buna en çok onlarda gerek olur.
+- Sıradan bir istek takılıyorsa erişim günlüğünde isteğin ayrıntısını açın ve yazan kural numarasını **Atlanan kurallar** alanına ekleyin. Atlanan kural bütün sitede çalışmaz.
+- Yazı düzenleyen uygulamalar biçimli yazıyı ve kod parçalarını sıradan iş olarak gönderir; **Engelle** seçiliyken yazılar kaydedilemez. Böyle bir uygulamada düzenleyicinin yollarını **Denetlenmeyen yollar** alanına yazın. WordPress için: `/wp-admin/*` ve `/wp-json/*`. Güvenlik duvarı bu yollara hiç bakmaz, sitenin kalanını denetlemeyi sürdürür; istek sınırı onlarda da geçerlidir.
 - İsteğin adresine, başlıklarına ve gövdesinin ilk 128 KB'ına bakılır; gerisi denetlenmeden geçer. Yanıtlara ve resim, arşiv gibi ham dosyalara bakılmaz.
 - Bulgular `/var/log/caddy/waf.log` dosyasında en çok 14 gün, 20 MB tutulur ve isteğin takılan parçasını olduğu gibi içerir; bu bir parola da olabilir. Dosyayı yalnız root ve Caddy okur, panel o parçayı göstermez. Sitenin erişim günlüğü kapalıysa bulgular sekmede görünmez.
 

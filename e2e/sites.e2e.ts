@@ -14,7 +14,8 @@ import {
 	test,
 	expectNoOverflow,
 	rowMenu,
-	project
+	project,
+	closeToasts
 } from './fixtures';
 import { SITE_RULE_HEADER, signSiteRule, siteRuleKey } from '../server/site-rule.mjs';
 
@@ -303,9 +304,10 @@ ownTest(
 		await expect(card.getByRole('button', { name: 'İstek sınırını düzenle' })).toBeDisabled();
 		await card.getByRole('button', { name: 'Kur…' }).click();
 		const dialog = page.getByRole('dialog');
-		await expect(dialog).toContainText('1-2 saniye yanıt vermez');
+		await expect(dialog).toContainText('birkaç saniye yanıt vermez');
 		await dialog.getByRole('button', { name: 'Kur ve yeniden başlat' }).click();
 		const job = page.getByTestId('job-dialog');
+		await expect(job).toContainText('Koruma bileşeni');
 		await expect(job).toContainText('Caddy is ready');
 		await job.getByRole('button', { name: 'Kapat' }).last().click();
 		await expect(job).toBeHidden();
@@ -327,14 +329,19 @@ ownTest(
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toContainText('atlanabilecek bir kural numarası değil');
 		await dialog.getByLabel('Atlanan kurallar').fill('942100');
+		await dialog.getByLabel('Denetlenmeyen yollar').fill('*.png');
+		await dialog.getByRole('button', { name: 'Kaydet' }).click();
+		await expect(dialog).toContainText('sitenin tamamı ya da *.uzantı olamaz');
+		await dialog.getByLabel('Denetlenmeyen yollar').fill('/wp-admin/*');
 		await dialog.getByRole('button', { name: 'Kaydet' }).click();
 		await expect(dialog).toBeHidden();
-		await expect(card).toContainText('1 kural atlanıyor');
+		await expect(card).toContainText('1 kural atlanıyor · 1 yol denetlenmiyor');
 		await expectNoOverflow(page);
 		expect(auditActions()).toEqual(
 			expect.arrayContaining(['sites.filter.install', 'sites.rules.limits', 'sites.rules.waf'])
 		);
 
+		await closeToasts(page);
 		await card.getByRole('link', { name: 'Bulgular' }).click();
 		await expect(page.getByTestId('visit-row')).toHaveCount(1);
 		await page.getByTestId('visit-row').getByRole('button', { name: 'İsteğin ayrıntısı' }).click();

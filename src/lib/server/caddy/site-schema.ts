@@ -82,9 +82,11 @@ export const siteRulesSchema = z.object({
 		.object({
 			mode: z.enum(WAF_MODES),
 			/** Rules of the set that are left out, by number. */
-			skip: z.array(z.number().int()).max(100)
+			skip: z.array(z.number().int()).max(100),
+			/** Paths it does not look at (an editor of an app sends code as ordinary use). */
+			open: z.array(z.string().max(512)).max(50).default([])
 		})
-		.default({ mode: 'off', skip: [] })
+		.default({ mode: 'off', skip: [], open: [] })
 });
 export type SiteRules = z.infer<typeof siteRulesSchema>;
 export const EMPTY_RULES: SiteRules = siteRulesSchema.parse({});
