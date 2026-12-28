@@ -367,7 +367,8 @@ function cacheRoutes(site: Site): Route[] {
 	});
 }
 
-type RuleContext = { id: string; panel: PanelAsked };
+/** `masks`: as in `wafLog`. */
+type RuleContext = { id: string; panel: PanelAsked; masks: boolean };
 
 /** A character of a path as a browser may write it: as it is, or as its bytes in `%XX`. */
 const pathChar = (c: string): string => {
@@ -398,7 +399,7 @@ function redirectRoute(r: SiteRules['redirects'][number], name: string): Route {
 }
 
 /** The rule routes that run before the site's own handlers, in order: headers, IP, request limit, maintenance, redirects, password, firewall. */
-function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
+function ruleRoutes(rules: SiteRules, { id, panel, masks }: RuleContext): Route[] {
 	const out: Route[] = [];
 	if (rules.headers.length)
 		out.push({
@@ -438,13 +439,13 @@ function ruleRoutes(rules: SiteRules, { id, panel }: RuleContext): Route[] {
 		});
 	rules.redirects.forEach((r, i) => out.push(redirectRoute(r, `moved${i}`)));
 	if (rules.auth) out.push(passwordRoute(id, rules.auth, panel));
-	out.push(...wafRoute(rules.waf));
+	out.push(...wafRoute(rules.waf, masks));
 	return out;
 }
 
 function siteRoute(
 	site: Site,
-	panel: RuleContext['panel'],
+	context: Omit<RuleContext, 'id'>,
 	hosts: readonly string[] = site.domains,
 	id = `site-${site.id}`
 ): Route {
@@ -469,7 +470,7 @@ function siteRoute(
 				: [UNAVAILABLE];
 	const rules = [
 		...vpnRoutes(site.vpn),
-		...(site.rules ? ruleRoutes(site.rules, { id: site.id, panel }) : []),
+		...(site.rules ? ruleRoutes(site.rules, { id: site.id, ...context }) : []),
 		...cacheRoutes(site),
 		...pathRoutes(site.paths ?? [], opts)
 	];
@@ -490,7 +491,11 @@ const isWild = (domain: string): boolean => domain.startsWith('*.');
  * A site that is switched off answers 503 under its names: without a route they fell through to
  * the panel, or to an empty 200.
  */
-function siteRoutes(sites: readonly Site[], panel: PanelSite, trusted: readonly string[]): Route[] {
+function siteRoutes(
+	sites: readonly Site[],
+	{ panel, masks }: { panel: PanelSite; masks: boolean },
+	trusted: readonly string[]
+): Route[] {
 	const whole: Route[] = [];
 	const wild: Route[] = [];
 	for (const s of sites) {
@@ -505,7 +510,7 @@ function siteRoutes(sites: readonly Site[], panel: PanelSite, trusted: readonly 
 			const id = kind === 'wild' && names.whole.length > 0 ? `site-${s.id}:wild` : `site-${s.id}`;
 			const into = kind === 'whole' ? whole : wild;
 			if (https) into.push(httpsRoute(`${id}:https`, hosts, trusted));
-			into.push(siteRoute(s, panel, hosts, id));
+			into.push(siteRoute(s, { panel, masks }, hosts, id));
 		}
 	}
 	return [...whole, ...wild];
@@ -980,7 +985,7 @@ export function generateCaddyConfig(
 			: []),
 		...mailRoutes(mailNames, mailWeb),
 		...(panel.domain ? own : []),
-		...siteRoutes(sites, panel, trusted),
+		...siteRoutes(sites, { panel, masks }, trusted),
 		// a name no site and no panel has: said plainly, Caddy's own answer is an empty 200
 		...(panel.domain ? [{ '@id': 'no-site', handle: [NOT_FOUND], terminal: true }] : own)
 	];

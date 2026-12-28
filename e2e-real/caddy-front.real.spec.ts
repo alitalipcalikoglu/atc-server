@@ -81,6 +81,8 @@ async function serve(
 		port: number;
 		passwordKey?: string;
 		bin?: string;
+		/** Into the Caddy that runs, as the panel does it. */
+		reload?: boolean;
 	}
 ): Promise<void> {
 	const config = generateCaddyConfig(
@@ -102,7 +104,8 @@ async function serve(
 			http: { http_port?: number; https_port?: number; servers: { atc: { listen: string[] } } };
 		};
 	};
-	config.admin = { listen: `unix/${join(dir, 'admin.sock')}` };
+	const admin = `unix/${join(dir, 'admin.sock')}`;
+	config.admin = { listen: admin };
 	config.storage = { module: 'file_system', root: join(dir, 'data') };
 	// the files of the sites in the folder of the test, the rest of the logs left out
 	const logs = Object.entries(config.logging?.logs ?? {}).filter(([name]) => name !== 'admin');
@@ -114,6 +117,12 @@ async function serve(
 	const atc = config.apps.http.servers.atc;
 	atc.listen = atc.listen.map((l) => (l === ':443' ? `127.0.0.1:${HTTPS}` : `127.0.0.1:${HTTP}`));
 	writeFileSync(join(dir, 'caddy.json'), JSON.stringify(config));
+	const env = { ...process.env, HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir };
+	if (opts.reload) {
+		const to = ['--config', join(dir, 'caddy.json'), '--address', admin];
+		execFileSync(opts.bin ?? 'caddy', ['reload', ...to], { env, stdio: 'ignore' });
+		return;
+	}
 	// (one that could not start has no exit to wait for)
 	const before = caddy;
 	if (before?.pid && before.exitCode === null) {
@@ -123,7 +132,7 @@ async function serve(
 	}
 	let log = '';
 	caddy = spawn(opts.bin ?? 'caddy', ['run', '--config', join(dir, 'caddy.json')], {
-		env: { ...process.env, HOME: dir, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir },
+		env,
 		stdio: ['ignore', 'ignore', 'pipe']
 	});
 	caddy.stderr?.on('data', (c: Buffer) => (log += c.toString()));
@@ -582,6 +591,24 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 			for (let i = 0; i < 8; i++) rest.push((await from('198.51.100.7', '/')).status);
 			expect(rest.at(-1)).toBe(429);
 			expect((await from('198.51.100.7', '/', 'b.test')).status).toBe(200);
+		});
+
+		// regression: over a reload Caddy keeps a firewall whose text did not change, and with it the
+		// log it was made for: it went on quoting visitors although the new config had said not to
+		it('stops quoting visitors with the load that says so, without a restart', async () => {
+			const sites = [site({ rules: rules({ waf: { mode: 'block', skip: [], open: [] } }) })];
+			const asked = (word: string) =>
+				raw('a.test', `/?id=1%27%20UNION%20SELECT%20${word}%20FROM%20users--`);
+			const written = () => readFileSync(join(dir, 'waf.log'), 'utf8');
+			await serve(sites, { port: main, filter: true, masks: false, bin });
+			expect((await asked('eski')).status).toBe(403);
+			await vi.waitFor(() => expect(written()).toContain('eski'), 5000);
+			await serve(sites, { port: main, filter: true, masks: true, bin, reload: true });
+			const before = written().length;
+			expect((await asked('yeni')).status).toBe(403);
+			await vi.waitFor(() => expect(written().slice(before)).toContain('949110'), 5000);
+			expect(written()).not.toContain('yeni');
+			rmSync(join(dir, 'waf.log'));
 		});
 
 		it('refuses an attack or only writes it down, and lets ordinary use through', async () => {

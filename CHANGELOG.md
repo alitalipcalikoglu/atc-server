@@ -2,6 +2,12 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.84.2] - 2026-12-28
+
+### Güvenlik
+
+- 1.84.1'deki koruma bileşeni kurulduktan sonra, Caddy yeniden başlatılana kadar sitenin güvenlik duvarı takılan isteğin içeriğini günlüğüne yazmayı sürdürüyordu. Güncelleyin; bu arada yazılanlar da silinir.
+
 ## [1.84.1] - 2026-12-28
 
 ### Güvenlik

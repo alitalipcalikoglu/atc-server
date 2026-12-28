@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
 import { oneAtATime } from '../one-at-a-time.ts';
 import { createIn, held, pinDir } from '../pinned.ts';
-import { CADDY_LOG_DIR } from './caddy-access.ts';
+import { CADDY_LOG_DIR, maskFindings } from './caddy-access.ts';
 import { defineOp } from './registry.ts';
 
 const DAY_MS = 86_400_000;
@@ -135,4 +135,11 @@ export async function ageLogs(
 }
 
 // not beside the clearing of a site's log: what was just copied aside would be left
-defineOp('caddy.logs.age', () => oneAtATime('caddy.access.clear', () => ageLogs()));
+defineOp('caddy.logs.age', () =>
+	oneAtATime('caddy.access.clear', async () => {
+		const done = await ageLogs();
+		// what was written between a change of the build of Caddy and the config made for it
+		await maskFindings();
+		return done;
+	})
+);

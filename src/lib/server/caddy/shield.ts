@@ -56,10 +56,15 @@ export const BODY_LOOKED_AT = 128 * 1024;
  * The OWASP rules at their first level, tried against ordinary use (uploads of any size, WebDAV,
  * PUT and DELETE, streams, WebSocket) until none of it was refused.
  */
-export function wafDirectives(waf: SiteRules['waf']): string {
+const findingsFormat = (masks: boolean): string => (masks ? 'atc_findings' : 'json');
+
+export function wafDirectives(waf: SiteRules['waf'], masks: boolean): string {
 	const bodyOff = (id: number, rule: string): string =>
 		`SecRule ${rule} "id:${id},phase:1,pass,nolog,ctl:requestBodyAccess=Off"`;
 	return [
+		// Caddy keeps a firewall over a reload while its text is the same, and with it the log it was
+		// made for: without another text it went on quoting requests after `wafLog` had changed
+		`# findings: ${findingsFormat(masks)}`,
 		'Include @coraza.conf-recommended',
 		`SecRequestBodyLimit ${BODY_LOOKED_AT}`,
 		// what lies past the limit goes on unread; the whole request used to be refused
@@ -85,14 +90,14 @@ export function wafDirectives(waf: SiteRules['waf']): string {
 }
 
 /** `log_append` puts the firewall's own number of the request beside the visit, to find its findings by. */
-export function wafRoute(waf: SiteRules['waf']): Route[] {
+export function wafRoute(waf: SiteRules['waf'], masks: boolean): Route[] {
 	if (waf.mode === 'off') return [];
 	return [
 		{
 			...(waf.open.length ? { match: [{ not: [{ path: waf.open }] }] } : {}),
 			handle: [
 				{ handler: 'log_append', key: 'waf', value: '{http.transaction_id}' },
-				{ handler: 'waf', load_owasp_crs: true, directives: wafDirectives(waf) }
+				{ handler: 'waf', load_owasp_crs: true, directives: wafDirectives(waf, masks) }
 			]
 		}
 	];
@@ -118,7 +123,7 @@ export const wafLog = (masks: boolean): Record<string, unknown> => ({
 		roll_keep_days: 14,
 		roll_gzip: false
 	},
-	encoder: { format: masks ? 'atc_findings' : 'json' }
+	encoder: { format: findingsFormat(masks) }
 });
 
 const page = (code: number, body: string): Route => ({

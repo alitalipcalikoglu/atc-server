@@ -66,9 +66,9 @@ describe('the request limit and the firewall of a site', () => {
 	});
 
 	it('keep the firewall off the paths named, and on every other', () => {
-		const [route] = wafRoute({ mode: 'block', skip: [], open: ['/wp-admin/*'] });
+		const [route] = wafRoute({ mode: 'block', skip: [], open: ['/wp-admin/*'] }, true);
 		expect(route?.match).toEqual([{ not: [{ path: ['/wp-admin/*'] }] }]);
-		expect(wafRoute({ mode: 'block', skip: [], open: [] })[0]).not.toHaveProperty('match');
+		expect(wafRoute({ mode: 'block', skip: [], open: [] }, true)[0]).not.toHaveProperty('match');
 		// a site saved before there were such paths
 		expect(siteRulesSchema.parse({ waf: { mode: 'watch', skip: [] } }).waf.open).toEqual([]);
 	});
@@ -80,11 +80,18 @@ describe('the request limit and the firewall of a site', () => {
 		expect(needsFilter({ ...off, waf: { mode: 'watch', skip: [], open: [] } })).toBe(true);
 	});
 
+	// regression: Caddy kept the firewall over the load that changed its log, and it wrote on into
+	// the log of before, with what visitors had typed
+	it('are another firewall when its log is another one', () => {
+		const waf = { mode: 'block' as const, skip: [], open: [] };
+		expect(wafDirectives(waf, true)).not.toBe(wafDirectives(waf, false));
+	});
+
 	it('only watch when told so, and leave out the rules named', () => {
-		expect(wafDirectives({ mode: 'watch', skip: [], open: [] })).toMatch(
+		expect(wafDirectives({ mode: 'watch', skip: [], open: [] }, true)).toMatch(
 			/SecRuleEngine DetectionOnly$/
 		);
-		const block = wafDirectives({ mode: 'block', skip: [942100, 941160], open: [] });
+		const block = wafDirectives({ mode: 'block', skip: [942100, 941160], open: [] }, true);
 		expect(block).toMatch(/SecRuleEngine On$/);
 		expect(block).toContain('\nSecRuleRemoveById 942100 941160\n');
 	});
