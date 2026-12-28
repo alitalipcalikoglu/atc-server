@@ -271,6 +271,10 @@ describe.skipIf(!ready)('apps on PHP, on a real server', () => {
 		expect(existsSync('/etc/apt/sources.list.d/atc-php.sources')).toBe(false);
 		// what the server had of its own is left
 		expect(packages().filter((name) => !before.includes(name))).toEqual([]);
-		expect(sh('pgrep -c php-fpm')).toBe('0');
+		// (a server may have a PHP-FPM of the administrator, as the machines of CI do: root's and
+		// www-data's; those of an app run as its own user)
+		expect(sh('ps -eo user:32,comm | awk \'/php-fpm/ && $1 != "root" && $1 != "www-data"\'')).toBe(
+			''
+		);
 	});
 });
