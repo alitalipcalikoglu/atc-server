@@ -495,3 +495,4 @@ Kararlar: tam posta kutuları (gönderme, alma, IMAP); gönderim doğrudan ya da
 | 151 | Site başına erişim günlüğü | İstekler sitenin sekmesinde süzülür ve aranır; gerçek Caddy ile denenir. |
 | 152 | İstek sınırı ve web uygulama güvenlik duvarı | Gerçek Caddy'de sınır 429, saldırı 403 alır; yükleme, WebDAV ve akış engellenmez. Derleme her makinede aynı baytları verir. |
 | 153 | Güvenlik duvarında denetlenmeyen yollar | WordPress düzenleyicisi **Engelle** açıkken yazı kaydeder; yolun dışındaki saldırı 403 almayı sürdürür. |
+| 154 | Koruma, geri yükleme, push ve uzak kurulumda kalan açıklar | Bileşen yokken korumalı site 503 verir; eksik yedekten sonra geri yükleme başlamaz; iptal edilen kurulum anahtar bırakmaz. |

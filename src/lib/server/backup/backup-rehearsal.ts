@@ -16,6 +16,7 @@ import { VIEW_DIR } from '#lib/server/backup/archive-use.js';
 import type { BackupRepo } from '#lib/server/backup/backup-repos.js';
 import { partsOf, WARM_TAG } from '#lib/server/backup/backup-runs.js';
 import { damagedDump, STACK_TAG_PREFIX } from '#lib/backups.js';
+import { serviceTag } from '#lib/server/backup/backup-docker.js';
 import { PANEL_COPY } from '#lib/server/backup/backup-selection.js';
 import { ownedBy } from '#lib/server/backup/backup-owner.js';
 import { quickCheckAside } from '#lib/server/db/care.js';
@@ -30,6 +31,8 @@ export type Rehearsal = {
 	problems: string[];
 	/** What was not tried, and why: no fault of the backup, and no proof that it can be put back. */
 	untried: string[];
+	/** Dumps no rehearsal can load, and why: said every week, so nobody takes them for tried. */
+	left: string[];
 	/** What was looked at. */
 	checked: string[];
 };
@@ -71,11 +74,12 @@ export async function rehearse(
 	);
 	if (!files) {
 		emit('rehearsal: the repository has no backup of this server yet');
-		return { filesId: null, problems: [], untried: [], checked: [] };
+		return { filesId: null, problems: [], untried: [], left: [], checked: [] };
 	}
 	emit(`rehearsal: the backup of ${files.time} (${short(files.id)})`);
 	const problems: string[] = [];
 	const untried: string[] = [];
+	const left: string[] = [];
 	const checked: string[] = [];
 	const byId = new Map(snapshots.map((s) => [s.id, s]));
 
@@ -135,11 +139,12 @@ export async function rehearse(
 		now,
 		problems,
 		untried,
+		left,
 		checked
 	});
-	for (const p of [...problems, ...untried]) emit(`rehearsal: ${p}`);
+	for (const p of [...problems, ...untried, ...left]) emit(`rehearsal: ${p}`);
 	if (problems.length === 0) emit(`rehearsal: ${checked.join(', ')} can be put back`);
-	return { filesId: files.id, problems, untried, checked };
+	return { filesId: files.id, problems, untried, left, checked };
 }
 
 /** A larger dump would load the server for hours; it is left to a restore by hand. */
@@ -162,6 +167,7 @@ async function rehearseDump({
 	now,
 	problems,
 	untried,
+	left,
 	checked
 }: {
 	repo: BackupRepo;
@@ -174,13 +180,26 @@ async function rehearseDump({
 	now: Date;
 	problems: string[];
 	untried: string[];
+	left: string[];
 	checked: string[];
 }): Promise<void> {
 	const known = dumps
 		.flatMap((s) => {
 			const id = s.tags.find((t) => t.startsWith('db:'))?.slice(3);
 			const row = id ? getDatabase(id, db) : undefined;
-			return row && canTry(row) ? [{ s, row }] : [];
+			if (row && canTry(row)) return [{ s, row }];
+			// a dump of a service in a stack: its server is not the panel's to make again
+			const service = s.tags.includes('docker') && s.tags.some((t) => t.startsWith(serviceTag('')));
+			const why = row
+				? `a dump of ${row.engine} cannot be loaded into a server made for it`
+				: id
+					? 'the panel has no record of its database any more'
+					: 'its database is a service of a stack, which the panel does not run by itself';
+			if (id || service)
+				left.push(
+					`the dump of ${row?.name ?? s.paths.join(', ')} (${short(s.id)}) was not loaded: ${why}`
+				);
+			return [];
 		})
 		.sort((x, y) => x.row.id.localeCompare(y.row.id));
 	if (known.length === 0) return;

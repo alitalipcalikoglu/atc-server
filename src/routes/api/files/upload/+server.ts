@@ -4,7 +4,7 @@ import { requireSudoApi } from '#lib/server/auth/guard.js';
 import { auditedApi } from '#lib/server/platform/action-kit.js';
 import { agentFailure } from '#lib/server/platform/failure.js';
 import { AgentError } from '#lib/shared/agent/protocol.js';
-import { uploadFromBody, uploadQuery } from '#lib/server/host/files.js';
+import { touching, uploadFromBody, uploadQuery } from '#lib/server/host/files.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 
 /**
@@ -21,7 +21,9 @@ export const PUT: RequestHandler = async (event) => {
 	try {
 		const body = event.request.body;
 		const written = await auditedApi(event, 'files.upload', q.data.path, async () => {
-			const bytes = await uploadFromBody(body, { ...q.data, size });
+			const bytes = await touching([q.data.path], () => uploadFromBody(body, { ...q.data, size }), {
+				long: true
+			});
 			return { answer: bytes, detail: { size: bytes } };
 		});
 		invalidateListings();

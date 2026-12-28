@@ -225,7 +225,7 @@ Depodan gelen her push önce veritabanındaki kuyruğa yazılır. Kayıt, başla
 - Elle başlatılan dağıtımlar kuyruğa girmez. Kapanışta yarıda kalırlarsa "yarıda kaldı" olarak işaretlenir ve kendiliğinden yeniden başlamaz.
 - Bir kanca dakikada en çok 30 dağıtım başlatır. Ping'ler, başka olaylar ve başka dallara yapılan gönderimler sayılmaz. Sınırı aşan gönderim kaybolmaz: kuyruğa yazılır ve sınır açılınca dağıtılır.
 - Webhook çağrısının gövdesi en çok 2 MB olabilir ve 30 saniye içinde gelmelidir; aynı anda en çok 8 çağrının gövdesi bellekte tutulur. İmzası yanlış çağrılar yüzünden kilitlenen bir adres ve sırası dolu bir çağrı 429 ve `Retry-After` alır.
-- Depo sunucularının çoğu ulaşamadığı ya da 429 aldığı bir çağrıyı yeniden göndermez. Bu yüzden panel saatte bir (kapalı kaldıysa açılınca) dalın son commit'ine kendisi bakar; son bakışından beri gelen ve hiç dağıtılmamış bir commit bulursa onu dağıtır.
+- Depo sunucularının çoğu ulaşamadığı ya da 429 aldığı bir çağrıyı yeniden göndermez. Bu yüzden panel saatte bir (kapalı kaldıysa açılınca) dalın son commit'ine kendisi bakar; son bakışından beri gelen ve hiç dağıtılmamış bir commit bulursa onu dağıtır. Başlangıç, otomatik dağıtımı açtığınız anda dalda duran commit'tir; o an depo sunucusu yanıt vermezse çalışan sürümün commit'idir, o da yoksa ilk bakışta görülen commit dağıtılır.
 
 ## Git hesapları
 

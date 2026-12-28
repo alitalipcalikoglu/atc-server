@@ -2,7 +2,7 @@
 // Most Git hosts do not send such a call again, so the panel looks at the branches itself.
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getApp } from '#lib/server/apps/apps.js';
-import { takePush, targetSource } from '#lib/server/apps/deploy-hooks.js';
+import { notePush, takePush, targetSource } from '#lib/server/apps/deploy-hooks.js';
 import { deployRunning } from '#lib/server/apps/deploy-jobs.js';
 import { remoteHead } from '#lib/server/apps/deploy-steps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
@@ -16,7 +16,11 @@ import { and, eq } from 'drizzle-orm';
 
 type HookRow = typeof deployHook.$inferSelect;
 
-async function headOf(row: HookRow, a: AgentLike): Promise<string | null> {
+/** The last commit of the branch the target is deployed from, asked of its Git server. */
+export async function headOf(
+	row: Pick<HookRow, 'targetKind' | 'targetId'>,
+	a: AgentLike = agent
+): Promise<string | null> {
 	const source = targetSource(row.targetKind, row.targetId);
 	if (source?.kind !== 'git') return null;
 	const app = row.targetKind === 'app' ? getApp(row.targetId) : null;
@@ -26,9 +30,10 @@ async function headOf(row: HookRow, a: AgentLike): Promise<string | null> {
 }
 
 /**
- * Deploys the branches that moved since the last look and whose commit nothing here knows. What was
- * there at the first look is not touched: automatic deploys bring what is pushed after they were
- * turned on. Returns how many pushes were found.
+ * Deploys the branches that moved since the last look and whose commit nothing here knows. The first
+ * look compares with what was there when automatic deploys were turned on (`enableHook`); only a
+ * hook from before that was kept (null) takes what it finds as its beginning. Returns how many
+ * pushes were found.
  */
 export async function findMissedPushes(
 	db: Db = getDb(),
@@ -46,7 +51,6 @@ export async function findMissedPushes(
 		// read again: a call may have come while the other server was asked
 		const hook = db.select().from(deployHook).where(eq(deployHook.id, row.id)).get();
 		if (!hook) continue;
-		db.update(deployHook).set({ seenHead: now }).where(eq(deployHook.id, row.id)).run();
 		const known =
 			hook.lastCommit === now ||
 			db
@@ -61,7 +65,13 @@ export async function findMissedPushes(
 				)
 				.limit(1)
 				.get() !== undefined;
-		if (row.seenHead === null || known) continue;
+		const missed = row.seenHead !== null && !known;
+		// both or neither: a commit marked as seen and in no line would never be looked at again
+		db.transaction(() => {
+			db.update(deployHook).set({ seenHead: now }).where(eq(deployHook.id, row.id)).run();
+			if (missed) notePush(row.targetKind, row.targetId, db);
+		});
+		if (!missed) continue;
 		log.info({ target: row.targetId, commit: now }, 'a push did not reach the panel: deploying it');
 		takePush(hook, now, undefined, db);
 		found++;

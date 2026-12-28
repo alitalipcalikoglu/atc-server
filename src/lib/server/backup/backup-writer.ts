@@ -39,12 +39,25 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 	const { db, a, emit, signal, trigger } = run;
 	const unlimited = { timeoutMs: UNLIMITED_MS, signal };
 	const parts: BackupPart[] = [];
+	/** Warnings about something else than what was saved. */
+	const besides = new Set<BackupPart>();
 	let setFiles: string | null = null;
 	const failedLabels = () => parts.filter((p) => p.status === 'failed').map((p) => p.label);
+	/** What is not saved as it is on the server: what a restore that replaces it must not begin with. */
+	const unsoundLabels = () =>
+		parts.flatMap((p) =>
+			p.status === 'failed'
+				? [p.label]
+				: p.status === 'warning' && !besides.has(p)
+					? [`${p.label}: incomplete`]
+					: []
+		);
 	/** A part of the outcome that is no snapshot: something missing, or not as it should be. */
-	const mark = (label: string, status: BackupPart['status']): void => {
+	const mark = (label: string, status: BackupPart['status'], beside = false): void => {
 		const at = run.now().toISOString();
-		parts.push({ label, status, startedAt: at, finishedAt: at });
+		const part: BackupPart = { label, status, startedAt: at, finishedAt: at };
+		parts.push(part);
+		if (beside) besides.add(part);
 	};
 	/**
 	 * Written down as the backup goes, as one that did not end: when it is stopped, or the panel
@@ -223,6 +236,7 @@ export function backupWriter(repo: BackupRepo, run: Run, summary: BackupRunRow) 
 		attempt,
 		writeManifest,
 		failedLabels,
+		unsoundLabels,
 		/** The file snapshot the backup is known by, once there is one. */
 		filesId: (): string | null => setFiles
 	};

@@ -115,6 +115,29 @@ export async function copyServerSettings(
 }
 
 type Deps = { agent?: AgentLike };
+
+/** These parts as they are on the server now; throws when one cannot be read. */
+export async function serverPartsNow(
+	parts: readonly ServerPart[],
+	agent?: AgentLike
+): Promise<Partial<Record<ServerPart, unknown>>> {
+	const d = { agent };
+	const read: Record<ServerPart, () => Promise<unknown>> = {
+		firewall: () => firewallStatus(d).then(({ active, rules }) => ({ active, rules })),
+		ssh: () =>
+			sshConfig(d).then(({ port, permitRootLogin, passwordAuthentication }) => ({
+				port,
+				permitRootLogin,
+				passwordAuthentication
+			})),
+		fail2ban: () => fail2banStatus(d).then(({ active, config }) => ({ active, config })),
+		users: () => usersNow(d),
+		system: () => systemNow(d)
+	};
+	const out: Partial<Record<ServerPart, unknown>> = {};
+	for (const part of parts) out[part] = await read[part]();
+	return out;
+}
 type SavedUser = NonNullable<ServerCopy['users']>[number];
 
 /** Who signs in to the server now, with the keys as their files have them and the disk limits. */

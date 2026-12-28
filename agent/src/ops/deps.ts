@@ -9,7 +9,7 @@ import { agentRequire, atRest, PM2_UNIT, unitActive as pm2UnitActive } from './p
 import { installedVersion as resticVersion, RESTIC_VERSION } from './restic-install.ts';
 import { rcloneVersion, RCLONE_VERSION } from './rclone.ts';
 import { platform } from '../os/index.ts';
-import { filterInUse } from '../caddy-bin.ts';
+import { filterChosen } from '../caddy-bin.ts';
 import { CADDY_FILTER } from '../../../src/lib/shared/caddy-filter.ts';
 import {
 	ON_DEMAND_PACKAGE_IDS,
@@ -78,7 +78,7 @@ defineOp('deps.status', async ({ refresh }) => {
 	if (refresh) await platform().packages.refresh();
 	const restic = await resticVersion();
 	const rclone = await rcloneVersion();
-	const filter = await filterInUse();
+	const filter = await filterChosen();
 	const pm2Active = await pm2UnitActive();
 	const items: Item[] = [
 		{

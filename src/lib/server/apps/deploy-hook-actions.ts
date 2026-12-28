@@ -16,6 +16,7 @@ import {
 	rotateSecret,
 	type HookResult
 } from '#lib/server/apps/deploy-hooks.js';
+import { headOf } from '#lib/server/apps/deploy-missed.js';
 import { gitMessage } from '#lib/server/git/git-account-actions.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -62,12 +63,16 @@ export function deployHookActions(
 		audit(actor(event), `${prefix}.autodeploy.${action}`, id, undefined, event.getClientAddress());
 
 	return {
-		hookEnable: (event: RequestEvent): Outcome => {
+		hookEnable: async (event: RequestEvent): Promise<Outcome> => {
 			requireSudo(event);
 			const { id, source } = target(event);
 			if (source?.kind !== 'git')
 				return { kind: 'hookEnable', ok: false, error: m.autodeploy_no_git() };
-			const { row, secret } = enableHook(kind, id);
+			// asked before the hook is there: what is pushed from now on is newer than this
+			const head = getHookFor(kind, id)
+				? null
+				: await headOf({ targetKind: kind, targetId: id }).catch(() => null);
+			const { row, secret } = enableHook(kind, id, undefined, head);
 			log(event, 'enable', id);
 			return { kind: 'hookEnable', ok: true, url: event.url.origin + hookPath(row.id), secret };
 		},

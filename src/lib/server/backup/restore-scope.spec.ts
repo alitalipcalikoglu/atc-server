@@ -2,13 +2,14 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AgentError } from '#lib/shared/agent/protocol.js';
 import type { AgentLike } from '#lib/server/agent/client.js';
-import { site } from '#lib/server/db/schema.js';
+import { gitAccount, site, uptimeCheck } from '#lib/server/db/schema.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 import type { Db } from '#lib/server/db/index.js';
 import { eq } from 'drizzle-orm';
 import { addDatabase } from './backups-testing.js';
 import { siteRow } from './restore-item-testing.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
+import { setSetting } from '#lib/server/settings.js';
 import { replacedDatabases, scopeOf, stateOf } from './restore-scope.js';
 
 const fakes = vi.hoisted(() => ({ containers: [] as unknown[], apps: [] as unknown[] }));
@@ -76,12 +77,67 @@ it('sees a saved setting and a container made anew, and nothing of the others', 
 	] as const;
 	const container = (id: string, composeProject: string) => ({ id, name: id, composeProject });
 	fakes.containers = [container('1', 'wiki'), container('2', 'blog')];
-	const first = await stateOf(items, db);
+	const first = await stateOf(items, { db, a });
 	fakes.containers = [container('3', 'blog'), container('1', 'wiki')];
-	expect(await stateOf(items, db)).toBe(first);
+	expect(await stateOf(items, { db, a })).toBe(first);
 	fakes.containers = [container('4', 'wiki')];
-	expect(await stateOf(items, db)).not.toBe(first);
+	expect(await stateOf(items, { db, a })).not.toBe(first);
 	fakes.containers = [container('1', 'wiki')];
 	db.update(site).set({ updatedAt: '2027-01-01T00:00:00.000Z' }).where(eq(site.id, 'home')).run();
-	expect(await stateOf(items, db)).not.toBe(first);
+	expect(await stateOf(items, { db, a })).not.toBe(first);
+});
+
+// regression: only sites, apps and containers were compared; a record of the panel or a setting of
+// the server that was changed meanwhile was written over
+it('sees a change of any record of the panel it replaces, and not what the panel measures', async () => {
+	const items = [
+		{ kind: 'panel', id: 'git' },
+		{ kind: 'panel', id: 'uptime' },
+		{ kind: 'panel', id: 'settings' }
+	] as const;
+	const state = () => stateOf(items, { db, a });
+	const at = '2027-01-01T00:00:00.000Z';
+	db.insert(uptimeCheck)
+		.values({ id: 'c', targetKind: 'url', targetId: '', url: 'https://a.test', createdAt: at })
+		.run();
+	const first = await state();
+	db.update(uptimeCheck).set({ state: 'down', lastAt: at, failures: 3 }).run();
+	expect(await state()).toBe(first);
+	db.update(uptimeCheck).set({ url: 'https://b.test' }).run();
+	const second = await state();
+	expect(second).not.toBe(first);
+	setSetting('app_name', 'Other', db);
+	const third = await state();
+	expect(third).not.toBe(second);
+	db.insert(gitAccount)
+		.values({
+			id: 'g',
+			login: 'acme',
+			tokenEnc: 'enc',
+			tokenKind: 'pat',
+			createdAt: at,
+			updatedAt: at
+		})
+		.run();
+	expect(await state()).not.toBe(third);
+	// none of it is of a restore of something else
+	const other = await stateOf([{ kind: 'panel', id: 'tasks' }], { db, a });
+	setSetting('app_name', 'Third', db);
+	expect(await stateOf([{ kind: 'panel', id: 'tasks' }], { db, a })).toBe(other);
+});
+
+it('sees a change of the server settings it replaces, and goes on with none it cannot read', async () => {
+	let port = 22;
+	const server = {
+		call: (op: string) =>
+			op === 'ssh.config'
+				? Promise.resolve({ port, permitRootLogin: 'no', passwordAuthentication: false })
+				: Promise.reject(new Error('agent away'))
+	} as unknown as AgentLike;
+	const state = (id: string) => stateOf([{ kind: 'server', id }], { db, a: server });
+	const first = await state('ssh');
+	expect(await state('ssh')).toBe(first);
+	port = 2222;
+	expect(await state('ssh')).not.toBe(first);
+	await expect(state('users')).rejects.toThrow('agent away');
 });

@@ -127,9 +127,10 @@ export const caddyOps = {
 	},
 	// ---- the panel's own build of Caddy (src/lib/shared/caddy-filter.ts) ------------------------
 	'caddy.filter.status': {
-		// The version Caddy's unit is told to run; null: the packaged Caddy.
+		// `active`: the version that runs and has both handlers; null: it does not. `broken`: why the
+		// build the unit names does not run, or would not start again.
 		params: z.object({}).strict(),
-		result: z.object({ active: z.string().nullable() })
+		result: z.object({ active: z.string().nullable(), broken: z.string().nullable() })
 	},
 	'caddy.filter.install': {
 		// Downloads the pinned build and restarts Caddy with it; the one before comes back when it
@@ -180,7 +181,8 @@ export const caddyOps = {
 		})
 	},
 	'caddy.access.clear': {
-		// `gone`: Caddy no longer writes to the file (the log is off, the site is removed).
+		// With what the firewall wrote down about these visits. `gone`: Caddy no longer writes to the
+		// file (the log is off, the site is removed). Fails with the names of the files that are left.
 		params: z.object({ site: siteId, gone: z.boolean().optional() }).strict(),
 		result: z.object({ ok: z.literal(true) })
 	}

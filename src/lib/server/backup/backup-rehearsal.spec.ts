@@ -131,7 +131,13 @@ describe('the rehearsal of a restore', () => {
 			snap('8888', 19, ['files', 'only:shop']),
 			snap('7777', 18, ['files', 'warm'])
 		];
-		expect(await run(other)).toEqual({ filesId: null, problems: [], untried: [], checked: [] });
+		expect(await run(other)).toEqual({
+			filesId: null,
+			problems: [],
+			untried: [],
+			left: [],
+			checked: []
+		});
 		expect(calls).toEqual([]);
 		expect((await run([...other, ...newest])).filesId).toBe(id('ffff'));
 	});
@@ -177,6 +183,28 @@ describe('the rehearsal of a restore', () => {
 		const none = await go(() => Promise.reject(new TrialNotPossible('no memory')), week(10));
 		expect(none.problems).toEqual([]);
 		expect(none.untried).toEqual(['the dump of shop was not loaded: no memory']);
+	});
+
+	// regression: dumps no trial can load were left out without a word, all of them included
+	it('names every dump it cannot load, and why', async () => {
+		addDatabase(db);
+		db.update(database).set({ engine: 'redis' }).run();
+		const list = [
+			snap('b1', 3, ['db', 'db:db1'], { paths: ['/db/db1.rdb'] }),
+			snap('b2', 3, ['db', 'db:gone'], { paths: ['/db/gone.dump'] }),
+			snap('b3', 3, ['docker', 'stack:x', 'service:db'], { paths: ['/x.sql'] }),
+			snap('b4', 3, ['docker', 'stack:x'], { paths: ['/srv/x'] }),
+			snap('aa', 2, ['files'])
+		];
+		recordSet(repo.id, id('aa'), [id('b1'), id('b2'), id('b3'), id('b4')], 'ok', db);
+		const r = await run(list);
+		expect(r).toMatchObject({ problems: [], untried: [] });
+		expect(r.left).toEqual([
+			expect.stringMatching(/shop \(b1.*redis/),
+			expect.stringMatching(/gone\.dump \(b2.*no record/),
+			expect.stringMatching(/x\.sql \(b3.*service of a stack/)
+		]);
+		expect(lines.join('\n')).toContain(r.left[0]);
 	});
 
 	it('finds a database dump that lost data in a repair', async () => {

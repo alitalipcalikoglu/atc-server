@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '#lib/server/db/index.js';
 
@@ -16,10 +17,10 @@ vi.mock('#lib/server/apps/deploy-jobs.js', () => ({
 }));
 
 import { appInput, createApp } from '#lib/server/apps/apps.js';
-import { enableHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
+import { disableHook, enableHook, getHookFor } from '#lib/server/apps/deploy-hooks.js';
 import { findMissedPushes } from '#lib/server/apps/deploy-missed.js';
 import { testDb } from '#lib/server/db/db-testing.js';
-import { deploy, jobQueue } from '#lib/server/db/schema.js';
+import { deploy, deployHook, jobQueue } from '#lib/server/db/schema.js';
 
 const [A, B, C] = ['a', 'b', 'c'].map((x) => x.repeat(40));
 
@@ -41,7 +42,57 @@ describe('findMissedPushes', () => {
 			}),
 			db
 		);
-		enableHook('app', 'shop', db);
+		enableHook('app', 'shop', db, A);
+	});
+	const again = (head: string | null) => {
+		disableHook('app', 'shop', db);
+		enableHook('app', 'shop', db, head);
+	};
+	const deployed = (commit: string, status: 'ok' | 'failed') =>
+		db
+			.insert(deploy)
+			.values({
+				targetKind: 'app',
+				targetId: 'shop',
+				kind: 'git',
+				status,
+				actor: 'a',
+				startedAt: '2026-12-27T10:00:00Z',
+				commit
+			})
+			.run();
+
+	// regression: the first look took what it found as its beginning, a lost push included
+	it('deploys at its first look what came since automatic deploys were turned on', async () => {
+		expect(await look(B)).toBe(1);
+		// the Git server gave no answer then: compared with what runs
+		deployed(B, 'ok');
+		again(null);
+		expect(await look(B)).toBe(0);
+		expect(await look(C)).toBe(1);
+	});
+
+	it('loses nothing when neither the branch nor a deploy was there to begin with', async () => {
+		again(null);
+		expect(await look(null)).toBe(0);
+		expect(await look(B)).toBe(1);
+	});
+
+	it('leaves what is there at the first look of a hook from before the beginning was kept', async () => {
+		db.update(deployHook).set({ seenHead: null }).run();
+		expect(await look(B)).toBe(0);
+		expect(await look(C)).toBe(1);
+	});
+
+	// regression: marked as seen first, a commit was lost when the panel ended before it was in line
+	it('marks a commit as seen only together with its place in the line', async () => {
+		db.run(
+			sql`create trigger no_queue before insert on job_queue begin select raise(abort, 'cut'); end`
+		);
+		await expect(look(B)).rejects.toThrow();
+		expect(getHookFor('app', 'shop', db)?.seenHead).toBe(A);
+		db.run(sql`drop trigger no_queue`);
+		expect(await look(B)).toBe(1);
 	});
 
 	it('deploys a commit that came since the last look, once', async () => {
@@ -58,17 +109,7 @@ describe('findMissedPushes', () => {
 
 	it('leaves a commit that was deployed already, also one that was gone back from', async () => {
 		await look(A);
-		db.insert(deploy)
-			.values({
-				targetKind: 'app',
-				targetId: 'shop',
-				kind: 'git',
-				status: 'failed',
-				actor: 'a',
-				startedAt: '2026-12-27T10:00:00Z',
-				commit: C
-			})
-			.run();
+		deployed(C, 'failed');
 		expect(await look(C)).toBe(0);
 		expect(state.started).toEqual([]);
 	});

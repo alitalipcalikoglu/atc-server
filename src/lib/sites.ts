@@ -110,6 +110,8 @@ export type SiteView = {
 	unreachable: boolean;
 	/** Its stored rules cannot be read: it answers 503 to everybody until they are set again. */
 	closed: boolean;
+	/** Closed as its request limit or firewall does not run. */
+	unguarded: boolean;
 };
 
 /** Form state of the site dialog and the settings tab (domains stay one text block). */

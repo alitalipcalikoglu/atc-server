@@ -11,7 +11,7 @@ import { config } from '#lib/server/config.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app } from '#lib/server/db/schema.js';
 import { certFilesForCaddy, ensureWildcards } from '#lib/server/dns/wildcard.js';
-import { filterForLoad, filterReady } from '#lib/server/caddy/filter.js';
+import { filterForLoad, filterReady, repairFilter } from '#lib/server/caddy/filter.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { fire, resolve, resolveMissing } from '#lib/server/notify/events.js';
@@ -427,6 +427,11 @@ async function applyCaddyNow(db: Db, panel: PanelSite, opts: { vpn?: boolean }):
 	if (r.warnings.length)
 		log.warn({ warnings: r.warnings }, 'caddy accepted the config with warnings');
 	tellUnreadableRules(db);
+	try {
+		repairFilter(() => applyCaddy(db, panel), db);
+	} catch (err) {
+		log.warn({ err }, 'the build of Caddy was not put back');
+	}
 	// a name that is new here may be answered by Cloudflare: looked up beside the save, not in it
 	void lookForProxies(db, { changedOnly: true }).catch((err: unknown) =>
 		log.warn({ err }, 'the names of the server were not looked up')

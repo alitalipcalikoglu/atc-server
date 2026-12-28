@@ -15,9 +15,13 @@ import { CADDY_FILTER } from '#lib/shared/caddy-filter.js';
 
 export const FILTER_JOB = 'caddy.filter';
 
-let active: string | null = null;
+/** Undefined: not looked at since the panel started. */
+let active: string | null | undefined;
+let broken: string | null = null;
 /** What the last look found; the config is made for it. */
-export const filterReady = (): boolean => active !== null;
+export const filterReady = (): boolean => typeof active === 'string';
+/** The last look found that it does not run: sites that need it to keep something out are closed. */
+export const filterMissing = (): boolean => active === null;
 
 /** The names of the sites whose rules need it. */
 export const sitesWithFilter = (db: Db = getDb()): string[] =>
@@ -26,13 +30,14 @@ export const sitesWithFilter = (db: Db = getDb()): string[] =>
 		.map((r) => r.name);
 
 export async function lookAtFilter(a: AgentLike = agent): Promise<string | null> {
-	active = (await a.call('caddy.filter.status', {}, { timeoutMs: 8_000 })).active;
-	return active;
+	const said = await a.call('caddy.filter.status', {}, { timeoutMs: 8_000 });
+	({ active, broken } = said);
+	return said.active;
 }
 
 /**
  * The look before a config is made. Without an answer the load is given up when a site needs the
- * build: made for the packaged Caddy, the config would take the protection off without a word.
+ * build: made for the packaged Caddy, the config would close that site for no reason.
  */
 export async function filterForLoad(db: Db = getDb(), a: AgentLike = agent): Promise<void> {
 	const wanted = sitesWithFilter(db);
@@ -43,6 +48,7 @@ export async function filterForLoad(db: Db = getDb(), a: AgentLike = agent): Pro
 		log.debug({ err }, 'the build of Caddy was not looked at');
 	}
 	try {
+		const sites = wanted.join(', ');
 		if (wanted.length && !filterReady())
 			fire(
 				'caddy.filter',
@@ -50,7 +56,18 @@ export async function filterForLoad(db: Db = getDb(), a: AgentLike = agent): Pro
 				{
 					severity: 'critical',
 					title: say('caddy_filter_missing'),
-					body: say('caddy_filter_missing_body', { sites: wanted.join(', ') })
+					body: say('caddy_filter_missing_body', { sites })
+				},
+				{ db }
+			);
+		else if (wanted.length && broken)
+			fire(
+				'caddy.filter',
+				'build',
+				{
+					severity: 'critical',
+					title: say('caddy_filter_broken'),
+					body: say('caddy_filter_broken_body', { sites, error: broken })
 				},
 				{ db }
 			);
@@ -97,6 +114,25 @@ export function removeFilter(apply: Apply, a: AgentLike = agent): Job {
 	);
 }
 
+/** A repair that did not help is not tried again with every save. */
+const REPAIR_AGAIN_MS = 60 * 60_000;
+let repairedAt = -Infinity;
+/**
+ * After a load that found the build missing or broken while a site needs it: put on the server
+ * again at once, as those sites are closed until then. The job loads the config itself.
+ */
+export function repairFilter(
+	apply: Apply,
+	db: Db = getDb(),
+	a: AgentLike = agent,
+	now = Date.now()
+): Job | null {
+	if ((filterReady() && !broken) || !sitesWithFilter(db).length) return null;
+	if (runningJob(FILTER_JOB) || now - repairedAt < REPAIR_AGAIN_MS) return null;
+	repairedAt = now;
+	return installFilter(apply, a);
+}
+
 /**
  * Nightly: a panel release that pins a newer build has it installed here, and so has a server whose
  * sites need it and that does not have it (restored onto a new machine).
@@ -107,7 +143,11 @@ export async function renewFilter(
 	a: AgentLike = agent
 ): Promise<void> {
 	const has = await lookAtFilter(a);
-	if (has === CADDY_FILTER.version || (has === null && !sitesWithFilter(db).length)) return;
+	if (
+		(has === CADDY_FILTER.version && !broken) ||
+		(has === null && !broken && !sitesWithFilter(db).length)
+	)
+		return;
 	if (runningJob(FILTER_JOB)) return;
 	await untilDone(() => installFilter(apply, a));
 }

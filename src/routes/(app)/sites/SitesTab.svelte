@@ -82,6 +82,8 @@
 			<span data-testid="site-closed">
 				<StatusBadge tone="err" text={m.sites_rules_closed()} />
 			</span>
+		{:else if s.unguarded && s.enabled}
+			<StatusBadge tone="err" text={m.sites_shield_closed()} />
 		{/if}
 		{#if s.down && s.enabled}
 			<span data-testid="site-down"><StatusBadge tone="err" text={m.uptime_state_down()} /></span>

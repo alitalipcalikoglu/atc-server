@@ -274,14 +274,18 @@ defineOp('panel.update.start', async ({ source }) => {
 export const updateLogLines = (text: string): string[] =>
 	stripVTControlCharacters(text).split('\n').filter(Boolean).slice(-80);
 
+const UPDATE_STATUSES = ['running', 'done', 'failed', 'rolled_back'] as const;
 defineOp('panel.update.status', async ({ id }) => {
 	const j = await updateState(id);
+	// a state that is lost or unreadable says nothing: the runner itself does
+	const lost = j === null || !UPDATE_STATUSES.some((s) => s === j.status);
+	const runs = lost && (await updateDeps.unitRuns(id));
 	const logText = await readFile(`${UPDATE_LOG_DIR}/update-${id}.log`, 'utf8').catch(() => '');
 	const lines = updateLogLines(logText);
 	if (!j)
 		return {
 			id,
-			status: 'unknown' as const,
+			status: runs ? ('running' as const) : ('unknown' as const),
 			phase: '',
 			previous: null,
 			release: null,
@@ -290,8 +294,7 @@ defineOp('panel.update.status', async ({ id }) => {
 			log: lines
 		};
 	const status =
-		(['running', 'done', 'failed', 'rolled_back'] as const).find((s) => s === j.status) ??
-		'unknown';
+		UPDATE_STATUSES.find((s) => s === j.status) ?? (runs ? ('running' as const) : 'unknown');
 	return {
 		id,
 		status,

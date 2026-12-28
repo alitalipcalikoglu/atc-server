@@ -91,7 +91,8 @@ import { setSetting } from '#lib/server/settings.js';
 
 /**
  * Files, databases and retention of one repository, written down as one `backup` record with the
- * outcome (success, partial, failed) beside the record of every part. Returns what failed.
+ * outcome (success, partial, failed) beside the record of every part. Returns what failed, and before
+ * a restore also what was saved with a warning.
  */
 async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	const { db, a, emit, signal, trigger } = run;
@@ -115,7 +116,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 	let downtime: string | null = null;
 	let broken: string | null = null;
 	const writer = backupWriter(repo, run, summary);
-	const { parts, mark, attempt, failedLabels } = writer;
+	const { parts, mark, attempt, failedLabels, unsoundLabels } = writer;
 	try {
 		const { only } = run;
 		const partial = only ? [PARTIAL_TAG] : [];
@@ -167,7 +168,7 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 							stdinFilename: s.filename
 						}),
 					() => {
-						mark(`db ${row.name}: left running, not stopped again`, 'warning');
+						mark(`db ${row.name}: left running, not stopped again`, 'warning', true);
 					}
 				);
 			};
@@ -270,7 +271,8 @@ async function backupTo(repo: BackupRepo, run: Run): Promise<string[]> {
 			run.now()
 		);
 	}
-	return failedLabels();
+	// a restore follows and replaces what was saved: a warning is no detail then
+	return run.keepAll ? unsoundLabels() : failedLabels();
 }
 /**
  * Retention runs after every backup that got this far. One with warnings or with a part missing
@@ -527,6 +529,7 @@ export function runCheck(
 									// before: the record of the check said nothing of it
 									...(undone !== null ? [undone] : []),
 									...untried.map((p) => `rehearsal: ${p}`),
+									...(practice?.left ?? []).map((p) => `rehearsal: ${p}`),
 									...(practice
 										? bad.length
 											? bad.map((p) => `rehearsal: ${p}`)

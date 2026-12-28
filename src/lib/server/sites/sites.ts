@@ -8,6 +8,8 @@ import {
 	isUpstream,
 	readableDomain
 } from '#lib/server/caddy/site-schema.js';
+import { filterMissing } from '#lib/server/caddy/filter.js';
+import { holdsBack } from '#lib/server/caddy/shield.js';
 import { leadsToPanel, thisPanel } from '#lib/server/caddy/panel-target.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { app, site } from '#lib/server/db/schema.js';
@@ -277,21 +279,25 @@ export function deleteSite(id: string, db: Db = getDb()): () => boolean {
 }
 
 /** A row as the pages show it. */
-export const siteView = (r: SiteRow, appName = ''): SiteView => ({
-	id: r.id,
-	name: r.name,
-	domains: parseDomains(r),
-	readable: parseDomains(r).map(readableDomain),
-	kind: r.kind,
-	upstream: r.kind === 'proxy' ? (r.upstream ?? '') : '',
-	appId: r.appId ?? '',
-	appName,
-	container: r.container ?? '',
-	containerPort: r.containerPort ? String(r.containerPort) : '',
-	tls: r.tls,
-	spa: r.spa,
-	upstreamVerify: r.upstreamVerify,
-	enabled: r.enabled,
-	unreachable: r.kind === 'container' && !r.upstream,
-	closed: readSiteRules(r) === null
-});
+export function siteView(r: SiteRow, appName = ''): SiteView {
+	const rules = readSiteRules(r);
+	return {
+		id: r.id,
+		name: r.name,
+		domains: parseDomains(r),
+		readable: parseDomains(r).map(readableDomain),
+		kind: r.kind,
+		upstream: r.kind === 'proxy' ? (r.upstream ?? '') : '',
+		appId: r.appId ?? '',
+		appName,
+		container: r.container ?? '',
+		containerPort: r.containerPort ? String(r.containerPort) : '',
+		tls: r.tls,
+		spa: r.spa,
+		upstreamVerify: r.upstreamVerify,
+		enabled: r.enabled,
+		unreachable: r.kind === 'container' && !r.upstream,
+		closed: rules === null,
+		unguarded: filterMissing() && holdsBack(rules)
+	};
+}

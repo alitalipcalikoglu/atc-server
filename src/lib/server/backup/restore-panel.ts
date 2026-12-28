@@ -25,12 +25,12 @@ export function panelPartSize(part: PanelPart, db: Db): number {
 const isPanelPart = (part: string): part is PanelPart =>
 	(PANEL_PARTS as readonly string[]).includes(part);
 /** What a part is about to change, as it is now: its rows and settings. */
-type PartSnapshot = {
+export type PartSnapshot = {
 	tables: (PartTable & { rows: Record<string, unknown>[] })[];
 	settings: (typeof setting.$inferSelect)[];
 	keys: readonly string[];
 };
-function snapshotPart(part: PanelPart, db: DbOrTx): PartSnapshot {
+export function snapshotPart(part: PanelPart, db: DbOrTx): PartSnapshot {
 	const { tables, settings: keys } = PARTS[part];
 	return {
 		tables: tables.map((of) => ({ ...of, rows: db.select().from(of.table).all() })),

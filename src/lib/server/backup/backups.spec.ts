@@ -769,6 +769,34 @@ describe('a backup', () => {
 		expect(listRuns(10, db).some((r) => r.kind === 'backup:before:restore:all')).toBe(true);
 	});
 
+	// regression: the restore went on after a backup with files it could not read, and replaced them
+	it('fails before a restore when what it saved is not whole, and only then', async () => {
+		const inner = fakeAgent([]);
+		const agent: AgentLike = {
+			call: async (op, params, options) => {
+				const r = await inner.call(op, params, options);
+				return op === 'restic.backup' && (params as { tags: string[] }).tags.includes('files')
+					? { ...r, warnings: ['/srv/sites/home/a.txt: permission denied'] }
+					: r;
+			}
+		};
+		await connectRepo(repo, '', { db, agent });
+		const scope = {
+			name: 'site:home',
+			folders: ['/srv/sites/home'],
+			databases: [],
+			docker: new Set<string>(),
+			settings: false as const
+		};
+		const copyPanel = () => Promise.resolve('/var/lib/atc-test/backup/panel.db');
+		const go = (keepAll: boolean) =>
+			done(runBackup('manual', { db, agent, copyPanel, scope, keepAll }));
+		const before = await go(true);
+		expect(before.status).toBe('failed');
+		expect(before.error).toContain('files: incomplete');
+		expect((await go(false)).status).toBe('ok');
+	});
+
 	it('takes the live release along, without its modules', () => {
 		// regression: without the panel's records a backup could not be opened at all
 		const bare = filesSelection({ ...getPlan(db), includeData: false, exclude: ['*.db'] });

@@ -1,6 +1,6 @@
 // The panel's own build of Caddy put in place and taken back: what is on the disk at each end.
 import { mkdtempSync, rmSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ vi.mock('../os/system-file.ts', () => ({
 	writeDurable: (path: string, text: string) => writeFile(path, text)
 }));
 const { installFilter, removeFilter } = await import('./caddy-filter.ts');
-const { caddyBin, filterInUse } = await import('../caddy-bin.ts');
+const { caddyBin, filterChosen, filterState } = await import('../caddy-bin.ts');
 afterAll(() => {
 	vi.unstubAllEnvs();
 	rmSync(dir, { recursive: true, force: true });
@@ -60,7 +60,7 @@ describe('the own build of Caddy', () => {
 		expect(await caddyBin()).toBe('caddy');
 		expect(await installFilter(ctx, s.deps)).toBe(CADDY_FILTER.version);
 		expect(s.restarts).toEqual(['own']);
-		expect(await filterInUse()).toEqual({ bin: own, version: CADDY_FILTER.version });
+		expect(await filterChosen()).toEqual({ bin: own, version: CADDY_FILTER.version });
 		expect(await readFile(own, 'utf8')).toBe('caddy');
 		expect(await readdir(join(dir, 'filter'))).toEqual([CADDY_FILTER.version]);
 		const dropin = await readFile(join(dir, 'zz.conf'), 'utf8');
@@ -72,7 +72,7 @@ describe('the own build of Caddy', () => {
 		const s = server((dropin) => dropin === '');
 		await expect(installFilter(ctx, s.deps)).rejects.toThrow('caddy.service failed');
 		expect(s.restarts).toEqual(['own', 'packaged']);
-		expect(await filterInUse()).toBeNull();
+		expect(await filterChosen()).toBeNull();
 	});
 
 	it('is not put in place when it fails its check', async () => {
@@ -93,5 +93,40 @@ describe('the own build of Caddy', () => {
 		expect(await caddyBin()).toBe('caddy');
 		expect(await readdir(join(dir, 'log'))).toEqual(['site-shop.log']);
 		expect(await readdir(dir)).not.toContain('filter');
+	});
+});
+
+describe('the build that answers for the sites', () => {
+	const look = (runs: string, missing: string | null = null, pid = 7) => ({
+		pid: () => Promise.resolve(pid),
+		program: () => Promise.resolve(runs),
+		lacks: () => Promise.resolve(missing)
+	});
+	beforeEach(async () => {
+		await installFilter(ctx, server().deps);
+		await chmod(own, 0o755);
+	});
+
+	it('is the one that runs and has both handlers', async () => {
+		const { version } = CADDY_FILTER;
+		expect(await filterState(look(own))).toEqual({ active: version, broken: null });
+		// stopped: what it would start with
+		expect(await filterState(look('', null, 0))).toEqual({ active: version, broken: null });
+	});
+
+	// regression: the drop-in alone was believed, whatever became of the program it names
+	it('is not taken for running because the unit names it', async () => {
+		const other = await filterState(look('/usr/bin/caddy'));
+		expect(other).toEqual({ active: null, broken: 'Caddy runs as /usr/bin/caddy' });
+		const lacking = await filterState(look(own, 'http.handlers.waf'));
+		expect(lacking).toEqual({ active: null, broken: `${own} does not have http.handlers.waf` });
+	});
+
+	it('goes on for as long as the process lives when its file is gone, and says so', async () => {
+		rmSync(own);
+		const running = await filterState(look(`${own} (deleted)`));
+		expect(running.active).toBe(CADDY_FILTER.version);
+		expect(running.broken).toContain('is gone');
+		expect(await filterState(look('', null, 0))).toMatchObject({ active: null });
 	});
 });

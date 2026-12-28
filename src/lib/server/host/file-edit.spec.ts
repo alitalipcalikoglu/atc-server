@@ -28,6 +28,7 @@ vi.mock('#lib/server/agent/client.js', () => ({
 	}
 }));
 
+import { claimPaths } from '#lib/server/apps/path-claims.js';
 import { readForEdit, saveFileAction } from './file-edit.js';
 import * as m from '#lib/paraglide/messages.js';
 
@@ -51,6 +52,18 @@ beforeEach(() => {
 	state.calls = [];
 	state.audits = [];
 	state.answer = { result: null };
+});
+
+// regression: a file saved into a folder while it was put back from a backup was gone after it
+it('saves nothing into a folder that is being restored', async () => {
+	const release = claimPaths(['/srv/apps/shop'], 'still');
+	const fields = { path: '/srv/apps/shop/a.txt', content: 'x', expectedMtime: '' };
+	expect(await save(fields)).toMatchObject({ ok: false });
+	expect(state.calls.map((c) => c.op)).not.toContain('fs.write');
+	release();
+	state.answer = { result: { size: 1, mtime: '', version: 'v2' } };
+	expect(await save(fields)).toMatchObject({ ok: true });
+	expect(state.calls.at(-1)?.op).toBe('fs.write');
 });
 
 describe('reading a file for the editor', () => {

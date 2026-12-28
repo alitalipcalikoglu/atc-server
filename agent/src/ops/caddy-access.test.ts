@@ -1,10 +1,10 @@
 // The visits of a site: read from the newest record back over the files Caddy turned over.
-import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clearVisits, readFindings, readVisits, visitOf } from './caddy-access.ts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearVisits, findingsOf, readFindings, readVisits, visitOf } from './caddy-access.ts';
 
 let dir = '';
 beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), 'visits-'))));
@@ -29,6 +29,21 @@ const uris = async (w: Partial<Parameters<typeof readVisits>[1]> = {}, site = 's
 	(await readVisits(site, { limit: 100, ...w }, { dir })).rows.map((r) => r.uri);
 
 describe('the visits of a site', () => {
+	const finding = (
+		rule: number,
+		text: string,
+		request: string,
+		o: { data?: string; denied?: boolean; ts?: number } = {}
+	) =>
+		JSON.stringify({
+			logger: 'http.handlers.waf',
+			ts: o.ts ?? 1_798_408_336,
+			msg:
+				`[client "203.0.113.7"] Coraza: ${o.denied ? 'Access denied (phase 2)' : 'Warning'}. ${text} ` +
+				`[file "x.conf"] [line "1"] [id "${rule}"] [rev ""] [msg "${text}"] ` +
+				`[data "${o.data ?? ''}"] [uri "/"] [unique_id "${request}"]`
+		});
+
 	it('reads a record of Caddy, and nothing that is none', () => {
 		expect(visitOf(line(1))).toEqual({
 			at: 1_798_408_337_000,
@@ -108,8 +123,24 @@ describe('the visits of a site', () => {
 		await writeFile(other, line(1) + '\n');
 		await symlink(other, join(dir, 'site-shop.log'));
 		expect(await uris()).toEqual([]);
-		await clearVisits('shop', false, dir);
+		// regression: a log that could not be emptied was reported as cleared
+		await expect(clearVisits('shop', false, dir)).rejects.toThrow(/site-shop\.log/);
 		expect(await readFile(other, 'utf8')).toContain('/page/1');
+	});
+
+	it('reads on behind the hole Caddy leaves in a file emptied while it was written', async () => {
+		await writeFile(join(dir, 'site-shop.log'), '\0'.repeat(700_000) + `${line(1)}\n${line(2)}\n`);
+		expect(await uris()).toEqual(['/page/2', '/page/1']);
+	});
+
+	it('names what it could not delete, and deletes the rest', async () => {
+		const stuck = 'site-shop-2026-12-01T00-00-00.000-size.log';
+		await mkdir(join(dir, stuck));
+		await put('site-shop-2026-12-02T00-00-00.000-size.log', [line(1)]);
+		await put('site-shop.log', [line(2)]);
+		await expect(clearVisits('shop', false, dir)).rejects.toThrow(stuck);
+		expect((await readdir(dir)).sort()).toEqual([stuck, 'site-shop.log']);
+		expect(await readFile(join(dir, 'site-shop.log'), 'utf8')).toBe('');
 	});
 
 	it('empties the file Caddy writes to and removes the old ones, or all of them', async () => {
@@ -124,19 +155,6 @@ describe('the visits of a site', () => {
 	});
 
 	it('puts what the firewall found beside the visit, and believes nothing a visitor wrote', async () => {
-		const finding = (
-			rule: number,
-			text: string,
-			request: string,
-			o: { data?: string; denied?: boolean } = {}
-		) =>
-			JSON.stringify({
-				logger: 'http.handlers.waf',
-				msg:
-					`[client "203.0.113.7"] Coraza: ${o.denied ? 'Access denied (phase 2)' : 'Warning'}. ${text} ` +
-					`[file "x.conf"] [line "1"] [id "${rule}"] [rev ""] [msg "${text}"] ` +
-					`[data "${o.data ?? ''}"] [uri "/"] [unique_id "${request}"]`
-			});
 		await put('waf-2026-12-01T00-00-00.000-size.log', [finding(941100, 'XSS', 'aaa')]);
 		await put('waf.log', [
 			finding(942100, 'SQL Injection', 'bbb', {
@@ -150,12 +168,44 @@ describe('the visits of a site', () => {
 			line(2, { waf: 'bbb', status: 403 }),
 			line(3, { waf: 'ccc' })
 		]);
-		const findings = await readFindings(dir);
+		const findings = vi.fn(() => readFindings(dir));
 		const { rows } = await readVisits('shop', { limit: 10, found: true, findings }, { dir });
 		expect(rows.map((r) => [r.uri, r.findings, r.blocked])).toEqual([
 			['/page/2', [{ rule: 942100, text: 'SQL Injection' }], true],
 			['/page/1', [{ rule: 941100, text: 'XSS' }], false]
 		]);
-		expect((await readVisits('shop', { limit: 10, findings }, { dir })).rows).toHaveLength(3);
+		const all = await readVisits('shop', { limit: 10, findings }, { dir });
+		expect(all.rows.map((r) => r.findings.length)).toEqual([0, 1, 1]);
+		expect(all.rows[0]).not.toHaveProperty('waf');
+		// regression: every look read all the firewall had written, also of a site it is off for
+		findings.mockClear();
+		await put('site-plain.log', [line(1)]);
+		expect((await readVisits('plain', { limit: 10, findings }, { dir })).rows).toHaveLength(1);
+		expect(findings).not.toHaveBeenCalled();
+	});
+
+	it('goes through the findings again only when a file of them changed', async () => {
+		await put('waf.log', [finding(941100, 'XSS', 'aaa')]);
+		const first = await findingsOf(dir);
+		expect(await findingsOf(dir)).toBe(first);
+		await put('waf.log', [finding(941100, 'XSS', 'aaa'), finding(942100, 'SQL', 'bbb')]);
+		expect([...(await findingsOf(dir)).keys()]).toEqual(['aaa', 'bbb']);
+	});
+
+	// regression: what a visitor sent stayed in the firewall's file after the log was cleared
+	it('takes what the firewall found in the visits along, and leaves the other sites theirs', async () => {
+		const now = Date.now() / 1000;
+		await put('waf-2026-12-01T00-00-00.000-size.log', [finding(941100, 'XSS', 'mine-1')]);
+		await put('waf.log', [
+			finding(942100, 'SQL', 'mine-2', { ts: now }),
+			finding(942100, 'SQL', 'other'),
+			finding(942100, 'SQL', 'of-no-visit'),
+			finding(942100, 'SQL', 'under-way', { ts: now })
+		]);
+		await put('site-shop-2026-12-01T00-00-00.000-size.log.gz', [line(1, { waf: 'mine-1' })]);
+		await put('site-shop.log', [line(2, { waf: 'mine-2' })]);
+		await put('site-two.log', [line(3, { waf: 'other' })]);
+		await clearVisits('shop', false, dir);
+		expect([...(await readFindings(dir)).keys()]).toEqual(['other', 'under-way']);
 	});
 });

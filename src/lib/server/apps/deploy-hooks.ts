@@ -61,11 +61,19 @@ export function getHookFor(
 export const getHook = (id: string, db: Db = getDb()): DeployHookRow | undefined =>
 	db.select().from(deployHook).where(eq(deployHook.id, id)).get();
 
-/** Turns automatic deploys on; returns the row and the secret, shown to the user this once. */
+/** `seenHead` of a hook whose branch could not be read when it was turned on. */
+export const HEAD_UNKNOWN = '';
+
+/**
+ * Turns automatic deploys on; returns the row and the secret, shown to the user this once. `head`:
+ * the last commit of the branch now, from which on a push is a new one. Without it that is what
+ * runs; without either every commit found later counts as new, rather than one that is lost.
+ */
 export function enableHook(
 	kind: DeployTarget,
 	targetId: string,
-	db: Db = getDb()
+	db: Db = getDb(),
+	head: string | null = null
 ): { row: DeployHookRow; secret: string } {
 	const existing = getHookFor(kind, targetId, db);
 	if (existing) return { row: existing, secret: decryptSecret(existing.secretEnc) };
@@ -79,7 +87,7 @@ export function enableHook(
 		lastAt: null,
 		lastResult: null,
 		lastCommit: null,
-		seenHead: null,
+		seenHead: head ?? liveCommit(targetId, kind, db) ?? HEAD_UNKNOWN,
 		createdAt: new Date().toISOString()
 	};
 	db.insert(deployHook).values(row).run();
@@ -324,13 +332,17 @@ function start(kind: DeployTarget, targetId: string): 'started' | 'queued' {
 	}
 }
 
+/** The entry of a push in the queue, from which it is started also after a restart of the panel. */
+export const notePush = (kind: DeployTarget, targetId: string, db: Db): boolean =>
+	enqueue(deployJobKind(kind, targetId), QUEUE_HANDLER, { kind, targetId }, db);
+
 /**
  * A push goes into the queue before anything starts, and stays there until the deploy it started
  * ends: a stop of the panel in between leaves it to be deployed at the next boot, never lost.
  */
 function queuePush(kind: DeployTarget, targetId: string, db: Db): 'started' | 'queued' {
 	const key = deployJobKind(kind, targetId);
-	enqueue(key, QUEUE_HANDLER, { kind, targetId }, db);
+	notePush(kind, targetId, db);
 	const row = db
 		.select({ status: jobQueue.status })
 		.from(jobQueue)
@@ -347,7 +359,7 @@ function queuePush(kind: DeployTarget, targetId: string, db: Db): 'started' | 'q
  */
 function holdPush(kind: DeployTarget, targetId: string, waitSeconds: number, db: Db): 'queued' {
 	const key = deployJobKind(kind, targetId);
-	enqueue(key, QUEUE_HANDLER, { kind, targetId }, db);
+	notePush(kind, targetId, db);
 	if (!heldPushes.has(key)) {
 		const timer = setTimeout(() => {
 			heldPushes.delete(key);

@@ -36,7 +36,7 @@ describe('an update beside running work', () => {
 	// regression: between the look at the list and the restart anything could begin, and was cut
 	it('takes no new work from its beginning to its end', async () => {
 		const other = () => startJob('backup.run', () => Promise.resolve());
-		endWatch.ms = 1;
+		Object.assign(endWatch, { ms: 1, slowMs: 1, silent: 3, unknown: 3 });
 		let state = 'running';
 		const status = vi.fn(() =>
 			state === 'silent' ? Promise.reject(new Error('gone')) : Promise.resolve({ status: state })
@@ -49,6 +49,10 @@ describe('an update beside running work', () => {
 		await vi.waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(3));
 		expect(other).toThrow(/güncelleniyor/);
 		state = 'silent';
+		// regression: after two minutes without an answer work began beside an update that still ran
+		const asked = status.mock.calls.length;
+		await vi.waitFor(() => expect(status.mock.calls.length).toBeGreaterThan(asked + 10));
+		expect(other).toThrow(/güncelleniyor/);
 		const upload = {
 			request: new Request('http://x/', { method: 'PUT' }),
 			route: { id: '/api' },
@@ -63,6 +67,14 @@ describe('an update beside running work', () => {
 		state = 'rolled_back';
 		await vi.waitFor(() => expect(closedToNewWork()).toBe(false));
 		expect(other).not.toThrow();
+	});
+
+	it('goes on when the agent knows of no such update and none runs', async () => {
+		Object.assign(endWatch, { ms: 1, slowMs: 1, silent: 3, unknown: 3 });
+		const status = vi.fn(() => Promise.resolve({ status: 'unknown' }));
+		await beginUpdate(() => Promise.resolve({ id: 'u1' }), status as never);
+		await vi.waitFor(() => expect(closedToNewWork()).toBe(false));
+		expect(status).toHaveBeenCalledTimes(3);
 	});
 
 	it('goes on at once when it could not start', async () => {

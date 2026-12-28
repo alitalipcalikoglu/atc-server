@@ -2,6 +2,27 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.79.2] - 2026-12-28
+
+### Güvenlik
+
+- İstek sınırı olan ya da saldırıları engelleyen bir site, koruma bileşeni çalışmadığında korumasız yayımlanıyordu. Artık 503 yanıtı verir ve listede **Kapalı: koruma yok** yazar; panel bileşeni kendisi yeniden kurmayı dener. Güncelleyin.
+- Başka sunucuya kurulum iptal edildikten sonra da sürebiliyor, o sunucuda anahtar bırakabiliyordu. İptal her adımda geçerlidir ve verilen anahtar geri alınır. Güncelleyin.
+
+### Değişenler
+
+- **Geri yükleme öncesi yedek eksiksiz olmak zorunda.** Okunamayan dosya, tutarsız olabilecek kopya ya da uzak diske henüz ulaşmamış yükleme varsa geri yükleme başlamaz ve neyin eksik olduğunu yazar.
+- Bu yedek alınırken panel kayıtlarının ya da sunucu yapılandırmasının değişmesi de geri yüklemeyi durdurur. Yerine konan klasörlere, geri yükleme bitene kadar dosya yöneticisinden yazılamaz.
+
+### Düzeltilenler
+
+- Koruma bileşeninin kurulu olduğuna ayar dosyasına bakılarak karar veriliyordu; artık çalışan Caddy'nin kendisine bakılır.
+- **Günlüğü temizle…** sitenin güvenlik duvarı bulgularını bırakıyor, silemediği dosyayı söylemiyordu. Günlüğün her açılışında bütün bulgular baştan okunmuyor.
+- Otomatik dağıtım açıldıktan hemen sonra gelen ya da panelin o anda kapanmasıyla yarım kalan bir push kaçabiliyordu.
+- Aynı sunucuya iki ayrı adresle aynı anda yapılan kurulum, birbirinin anahtarını geçersiz kılıyordu.
+- Güncelleme iki dakikadan uzun sessiz kalırsa panel, iş sürerken yeni işlere açılıyordu.
+- Haftalık geri yükleme provası, deneyemediği veritabanı dökümlerini sessizce atlıyordu; artık adlarını ve nedenini kayda yazar.
+
 ## [1.79.1] - 2026-12-28
 
 ### Güvenlik

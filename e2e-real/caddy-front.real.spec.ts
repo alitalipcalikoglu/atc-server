@@ -629,7 +629,7 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 				(
 					await readVisits(
 						id,
-						{ found: true, limit: 10, findings: await readFindings(dir) },
+						{ found: true, limit: 10, findings: () => readFindings(dir) },
 						{ dir }
 					)
 				).rows;
@@ -639,6 +639,19 @@ describe.skipIf(!needs(FILTER_BIN !== null, 'the Caddy of ATC_CADDY_FILTER is no
 			expect(blocked?.findings.map((f) => f.rule)).toContain(942100);
 			expect((await found('w'))[0]).toMatchObject({ status: 200, blocked: false });
 			expect(await found('o')).toEqual([]);
+
+			// what the firewall wrote down of one site goes with its visits, under a Caddy that writes on
+			const written = () => readFileSync(join(dir, 'waf.log'), 'utf8');
+			const others = (await readFindings(dir)).size;
+			await clearVisits('a', false, dir);
+			expect(await found('a')).toEqual([]);
+			expect(await found('w')).toHaveLength(1);
+			expect((await readFindings(dir)).size).toBeLessThan(others);
+			const before = written().length;
+			await ask('w.test', '/?id=1%20UNION%20SELECT%20password%20FROM%20users');
+			await vi.waitFor(async () => expect(await found('w')).toHaveLength(2), 5000);
+			expect(written().length).toBeGreaterThan(before);
+			expect(written()).not.toContain('\0');
 		});
 	}
 );

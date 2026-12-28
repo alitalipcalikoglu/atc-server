@@ -115,7 +115,8 @@ describe('row helpers', () => {
 			spa: true,
 			upstreamVerify: null,
 			enabled: true,
-			closed: false
+			closed: false,
+			unguarded: false
 		};
 		expect(valuesOf(site)).toMatchObject({ domains: 'a.test\nçiçek.com', tls: false, spa: true });
 	});

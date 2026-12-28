@@ -261,7 +261,7 @@ function handle(sock: Socket, frame: { id: string; op: string; params: Record<st
 			});
 		}
 		case 'caddy.filter.status':
-			return ok({ active: caddyFilter });
+			return ok({ active: caddyFilter, broken: null });
 		case 'caddy.filter.install':
 			send({ id: frame.id, event: 'log', data: { line: 'Caddy is ready' } });
 			caddyFilter = CADDY_FILTER.version;

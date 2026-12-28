@@ -137,8 +137,9 @@ describe('check and repair', () => {
 		};
 		const { repo: saved } = await connectRepo(repo, '', { db, agent });
 		const untried = ['the dump of shop was not loaded: only 1 GB are free'];
+		const left = ['the dump of cache was not loaded: an engine without a trial'];
 		const practise = () =>
-			Promise.resolve({ filesId: 'f', problems: [], untried, checked: ['panel database'] });
+			Promise.resolve({ filesId: 'f', problems: [], untried, left, checked: ['panel database'] });
 		await done(runCheck('manual', { db, agent, repoIds: [saved.id], practise }));
 		const check = lastRun('check', db);
 		expect(check?.status).toBe('partial');
@@ -146,6 +147,8 @@ describe('check and repair', () => {
 		expect(check?.log).toContain(untried[0]);
 		untried.length = 0;
 		await done(runCheck('manual', { db, agent, repoIds: [saved.id], practise }));
-		expect(lastRun('check', db)?.status).toBe('ok');
+		// what no rehearsal can load is on record, and no reason for a notice every week
+		expect(lastRun('check', db)).toMatchObject({ status: 'ok', error: null });
+		expect(lastRun('check', db)?.log).toContain(left[0]);
 	});
 });

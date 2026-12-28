@@ -12,6 +12,7 @@ export const HEAVY_OPS: ReadonlySet<OpName> = new Set<OpName>([
 	'fs.du',
 	'disk.parts',
 	'fs.search',
+	'caddy.access.read',
 	'docker.containers',
 	'docker.images',
 	'docker.buildCache',

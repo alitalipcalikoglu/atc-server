@@ -24,18 +24,28 @@ export function runningWork(): string[] {
 }
 
 type Start = () => Promise<{ id: string }>;
-/** How often the update is asked for its end, and how many times in a row without an answer. */
-export const endWatch = { ms: 1000, silent: 120 };
+/**
+ * How often the update is asked for its end: `ms` at first, `slowMs` after `silent` questions in a
+ * row without an answer. `unknown`: so many times in a row the agent must say that it knows of no
+ * such update and that none runs.
+ */
+export const endWatch = { ms: 1000, slowMs: 10_000, silent: 120, unknown: 10 };
 
-/** The update restarts the panel; one that failed or was taken back leaves it, and work goes on. */
+/**
+ * The update restarts the panel; one that failed or was taken back leaves it, and work goes on. No
+ * answer is no end, however long it lasts: the agent restarts as well, and a slow update would cut
+ * what began meanwhile. Without the agent hardly any work could be done anyway.
+ */
 async function openAfter(id: string, status: typeof updateStatus): Promise<void> {
-	for (let silent = 0; silent < endWatch.silent;) {
-		await sleep(endWatch.ms, undefined, { ref: false });
-		// the agent restarts as well: no answer for a while is part of an update
+	for (let silent = 0, unknown = 0; ;) {
+		await sleep(silent < endWatch.silent ? endWatch.ms : endWatch.slowMs, undefined, {
+			ref: false
+		});
 		const st = await status(id).catch(() => null);
-		if (st?.status === 'running') silent = 0;
-		else if (st && st.status !== 'unknown') break;
-		else silent++;
+		silent = st ? 0 : silent + 1;
+		unknown = st?.status === 'unknown' ? unknown + 1 : 0;
+		if (st && st.status !== 'running' && (st.status !== 'unknown' || unknown >= endWatch.unknown))
+			break;
 	}
 	openToNewWork();
 }

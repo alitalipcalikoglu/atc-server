@@ -11,6 +11,13 @@ export const needsFilter = (rules: Pick<SiteRules, 'limits' | 'waf'> | null | un
 	Boolean(rules && (rules.limits.length || rules.waf.mode !== 'off'));
 
 /**
+ * Whether these rules keep something out: a site with such rules is not served without them. A
+ * firewall that only watches keeps nothing out.
+ */
+export const holdsBack = (rules: Pick<SiteRules, 'limits' | 'waf'> | null | undefined): boolean =>
+	Boolean(rules && (rules.limits.length || rules.waf.mode === 'block'));
+
+/**
  * One zone a line: every line that fits a request counts it. The visitor's address is the one the
  * trusted proxies vouch for; an IPv6 visitor has a whole /64 to choose from and counts as one.
  */

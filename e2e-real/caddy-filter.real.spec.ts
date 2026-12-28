@@ -1,8 +1,8 @@
 // The panel's own build of Caddy put in place of the packaged one and taken back, on the Caddy of an
 // installed server: only where the server is thrown away afterwards.
-import { copyFile, readdir } from 'node:fs/promises';
+import { copyFile, readdir, rm } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { filterInUse, FILTER_DIR } from '../agent/src/caddy-bin.ts';
+import { caddyBin, FILTER_DIR, filterChosen, filterState } from '../agent/src/caddy-bin.ts';
 import { exec } from '../agent/src/exec.ts';
 import { filterDeps, installFilter, removeFilter } from '../agent/src/ops/caddy-filter.ts';
 import { CADDY_FILTER } from '#lib/shared/caddy-filter.js';
@@ -39,11 +39,26 @@ describe.skipIf(!needs(ready, 'ATC_THROWAWAY and the Caddy of ATC_CADDY_FILTER a
 			await removeFilter();
 			expect(await running()).toBe('/usr/bin/caddy');
 			await expect(installFilter(ctx, broken)).rejects.toThrow('did not start');
-			expect(await filterInUse()).toBeNull();
+			expect(await filterChosen()).toBeNull();
 			expect(await running()).toBe('/usr/bin/caddy');
 
 			await installFilter(ctx, local);
+			const { version } = CADDY_FILTER;
+			expect(await filterState()).toEqual({ active: version, broken: null });
+			// regression: only the drop-in was read, whatever became of the program it names
+			await rm(own);
+			expect(await filterState()).toEqual({
+				active: version,
+				broken: `${own} is gone or cannot be run`
+			});
+			// what reads a config is then the program that still runs
+			expect((await exec(await caddyBin(), ['list-modules'])).stdout).toContain(
+				'http.handlers.waf'
+			);
+			await installFilter(ctx, local);
+			expect(await filterState()).toEqual({ active: version, broken: null });
 			await removeFilter();
+			expect(await filterState()).toEqual({ active: null, broken: null });
 			expect(await running()).toBe('/usr/bin/caddy');
 			expect(await readdir(FILTER_DIR).catch(() => null)).toBeNull();
 		}, 180_000);

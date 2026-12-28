@@ -2,7 +2,7 @@
 // place where they cost least.
 import { describe, expect, it } from 'vitest';
 import { generateCaddyConfig } from './config.js';
-import { needsFilter, wafDirectives, wafRoute } from './shield.js';
+import { holdsBack, needsFilter, wafDirectives, wafRoute } from './shield.js';
 import { siteRulesSchema, siteSchema } from './site-schema.js';
 
 const rules = siteRulesSchema.parse({
@@ -14,7 +14,7 @@ const rules = siteRulesSchema.parse({
 	allow: ['198.51.100.7'],
 	auth: { user: 'u', hash: 'h' }
 });
-const config = (filter: boolean): string =>
+const config = (filter: boolean, given = rules): string =>
 	JSON.stringify(
 		generateCaddyConfig(
 			{ domain: null, port: 3000, tls: false, passwordKey: 'k'.repeat(44) },
@@ -24,7 +24,7 @@ const config = (filter: boolean): string =>
 					domains: ['shop.test'],
 					kind: 'proxy',
 					upstream: '127.0.0.1:4000',
-					rules
+					rules: given
 				})
 			],
 			[],
@@ -37,8 +37,18 @@ describe('the request limit and the firewall of a site', () => {
 		const plain = config(false);
 		expect(plain).not.toContain('"rate_limit"');
 		expect(plain).not.toContain('"handler":"waf"');
-		// the rest of its rules stays
+		// regression: the site was served without the protection its owner had switched on
+		expect(plain).not.toContain('127.0.0.1:4000');
+		expect(plain).toContain('"status_code":503');
+	});
+
+	it('close no site whose firewall only watches: the rest of its rules stays', () => {
+		const watching = { ...rules, limits: [], waf: { ...rules.waf, mode: 'watch' as const } };
+		const plain = config(false, watching);
+		expect(plain).toContain('127.0.0.1:4000');
 		expect(plain).toContain('198.51.100.7');
+		expect(plain).not.toContain('"handler":"waf"');
+		expect([holdsBack(watching), holdsBack(rules), holdsBack(null)]).toEqual([false, true, false]);
 	});
 
 	it('come after the address list; the firewall after the password', () => {

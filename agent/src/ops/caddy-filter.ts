@@ -7,7 +7,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { CADDY_FILTER, filterAsset } from '../../../src/lib/shared/caddy-filter.ts';
 import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
 import { errMessage } from '../../../src/lib/shared/error-message.ts';
-import { FILTER_DIR, FILTER_DROPIN, filterDropin, filterInUse } from '../caddy-bin.ts';
+import {
+	FILTER_DIR,
+	FILTER_DROPIN,
+	filterChosen,
+	filterDropin,
+	filterState,
+	missingModule
+} from '../caddy-bin.ts';
 import { downloadVerified, goArch } from '../download.ts';
 import { exec } from '../exec.ts';
 import { forgetStarts } from '../os/units.ts';
@@ -44,10 +51,9 @@ export const filterDeps = (ctx: Pick<OpContext, 'emit' | 'signal'>): Deps => ({
 	arch: async () => goArch((await exec('uname', ['-m'])).stdout.trim()),
 	download: (name, to, sum) => downloadVerified(RELEASE, name, to, ctx, { [name]: sum }),
 	check: async (bin) => {
-		const r = await exec(bin, ['list-modules'], { timeoutMs: 60_000 });
-		for (const module of ['http.handlers.waf', 'http.handlers.rate_limit'])
-			if (!r.stdout.includes(module))
-				throw new AgentError('exec_failed', `the downloaded Caddy does not have ${module}`);
+		const missing = await missingModule(bin);
+		if (missing)
+			throw new AgentError('exec_failed', `the downloaded Caddy does not have ${missing}`);
 	}
 });
 
@@ -117,7 +123,7 @@ export async function installFilter(
 
 export async function removeFilter(d: Pick<Deps, 'restart' | 'up'> = system): Promise<void> {
 	await caddyTurn(async () => {
-		if (await filterInUse()) await switchTo(null, d);
+		if (await filterChosen()) await switchTo(null, d);
 	});
 	await rm(FILTER_DIR, { recursive: true, force: true });
 	// what its firewall wrote down: nothing would throw it away any more
@@ -125,9 +131,7 @@ export async function removeFilter(d: Pick<Deps, 'restart' | 'up'> = system): Pr
 		if (/^waf[\w.-]*\.log$/.test(name)) await rm(join(CADDY_LOG_DIR, name), { force: true });
 }
 
-defineOp('caddy.filter.status', async () => ({
-	active: (await filterInUse())?.version ?? null
-}));
+defineOp('caddy.filter.status', () => filterState());
 defineOp('caddy.filter.install', async (_p, ctx) => ({
 	ok: true as const,
 	version: await installFilter(ctx)

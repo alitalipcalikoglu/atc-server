@@ -11,10 +11,13 @@ import { exists } from '#lib/server/backup/restore-context.js';
 import { listDatabases } from '#lib/server/databases/rows.js';
 import type { Db } from '#lib/server/db/index.js';
 import { site, stack } from '#lib/server/db/schema.js';
+import { snapshotPart } from '#lib/server/backup/restore-panel.js';
+import { serverPartsNow } from '#lib/server/backup/server-copy.js';
+import { rowHashes, type Hashes } from '#lib/server/backup/undo-merge.js';
 import { listContainers } from '#lib/server/docker/docker.js';
 import { STACKS_DIR } from '#lib/server/docker/stacks.js';
 import { currentSiteRelease, siteDir } from '#lib/server/sites/site-deploy.js';
-import type { RestoreKind } from '#lib/restore.js';
+import { PANEL_PARTS, SERVER_PARTS, type RestoreKind } from '#lib/restore.js';
 import { APPS_DIR } from '#lib/shared/paths.js';
 
 export type Replaced = { kind: RestoreKind; id: string };
@@ -29,6 +32,15 @@ export const replacedDatabases = (items: readonly Replaced[], db: Db): string[] 
 	return ids(items, 'database').filter((id) => here.has(id));
 };
 
+/** The folders a restore of these puts others in the place of. */
+export const foldersOf = (items: readonly Replaced[]): string[] => [
+	...ids(items, 'site').map(siteDir),
+	...ids(items, 'app').map((id) => `${APPS_DIR}/${id}`),
+	...ids(items, 'docker')
+		.flatMap((id) => stackName(id) ?? [])
+		.map((name) => `${STACKS_DIR()}/${name}`)
+];
+
 /** The backup before a restore of `items`; what is not on this server yet is left out. */
 export async function scopeOf(
 	items: readonly Replaced[],
@@ -40,50 +52,69 @@ export async function scopeOf(
 		// an app goes back to what it was only together with the data it wrote
 		...apps.flatMap((x) => appDatabases(x, db).map((d) => d.id))
 	]);
-	const docker = ids(items, 'docker');
-	const folders = [
-		...ids(items, 'site').map(siteDir),
-		...ids(items, 'app').map((id) => `${APPS_DIR}/${id}`),
-		...docker.flatMap((id) => stackName(id) ?? []).map((name) => `${STACKS_DIR()}/${name}`)
-	];
 	const there: string[] = [];
-	for (const folder of folders) if (await exists(a, folder)) there.push(folder);
+	for (const folder of foldersOf(items)) if (await exists(a, folder)) there.push(folder);
 	const [only] = items;
 	return {
 		name: items.length === 1 ? `${only.kind}:${only.id}` : 'restore:all',
 		// a disk in one of them is replaced with it, whether the plan knows of it or not
 		folders: [...new Set([...there, ...disksInside(there, await mountTable())])],
 		databases: listDatabases(db).filter((d) => wanted.has(d.id)),
-		docker: new Set(docker),
-		settings: items.some((i) => i.kind === 'server')
-			? 'needed'
-			: items.some((i) => i.kind === 'panel')
+		docker: new Set(ids(items, 'docker')),
+		// the panel's own records are in every backup; the server's settings are read only for these
+		settings: items.some((i) => i.kind === 'server') ? 'needed' : false
 	};
 }
 
+/** What the panel writes into these records by itself, whoever changes them or not. */
+const BY_ITSELF = [
+	...['state', 'failures', 'since', 'measuredAt', 'delayMs', 'collectedUntil', 'checkedAt'],
+	...['lastAt', 'lastStatus', 'lastMs', 'lastError', 'lastOkAt', 'triedAt', 'error'],
+	...['lastHandshakeAt', 'rxTotal', 'txTotal', 'rxSeen', 'txSeen']
+];
+/** Every record and setting a part of the panel's own replaces, as hashes: secrets are among them. */
+const panelState = (items: readonly Replaced[], db: Db): [string, Hashes[]][] =>
+	PANEL_PARTS.filter((p) => ids(items, 'panel').includes(p)).map((part) => {
+		const { tables, settings } = snapshotPart(part, db);
+		const rows = tables.flatMap((t) => t.rows.map((r) => rowHashes(r, BY_ITSELF)));
+		return [part, [...rows, ...settings.map((s) => rowHashes(s))]];
+	});
+
 /**
- * What a change made in the panel leaves behind on these: a deploy, saved settings, containers made
- * anew. The backup takes a while, and only what it holds may be replaced after it.
+ * What a change leaves behind on these: a deploy, saved settings, containers made anew, records of
+ * the panel, the configuration of the server. The backup takes a while, and only what it holds may
+ * be replaced after it. Files are not looked at: their folders are held (`foldersOf`).
  */
-export async function stateOf(items: readonly Replaced[], db: Db): Promise<string> {
+export async function stateOf(
+	items: readonly Replaced[],
+	{ db, a }: { db: Db; a: AgentLike }
+): Promise<string> {
 	const stacks = ids(items, 'docker').flatMap((id) => stackName(id) ?? []);
 	const containers = ids(items, 'docker').length > 0 ? await listContainers(true) : [];
-	const pick = <T extends { id?: string; name: string; updatedAt: string }>(rows: readonly T[]) =>
-		rows.map((r) => [r.id ?? r.name, r.updatedAt]);
+	const sites = db
+		.select()
+		.from(site)
+		.where(inArray(site.id, ids(items, 'site')))
+		.all();
 	return JSON.stringify([
-		pick(
-			db
-				.select()
-				.from(site)
-				.where(inArray(site.id, ids(items, 'site')))
-				.all()
-		),
+		// where a container answers is found out by the panel itself
+		sites.map((r) => rowHashes(r, r.kind === 'container' ? ['upstream', 'updatedAt'] : [])),
 		ids(items, 'site').map((id) => currentSiteRelease(id, db)),
 		ids(items, 'app').map((id) => {
 			const row = getApp(id, db);
-			return [id, row?.updatedAt, row?.currentRelease];
+			return [id, row ? rowHashes(row, ['healthCode', 'processExpected']) : null];
 		}),
-		pick(db.select().from(stack).where(inArray(stack.name, stacks)).all()),
+		db
+			.select()
+			.from(stack)
+			.where(inArray(stack.name, stacks))
+			.all()
+			.map((r) => rowHashes(r)),
+		panelState(items, db),
+		await serverPartsNow(
+			SERVER_PARTS.filter((p) => ids(items, 'server').includes(p)),
+			a
+		),
 		containers
 			.filter(
 				(c) =>

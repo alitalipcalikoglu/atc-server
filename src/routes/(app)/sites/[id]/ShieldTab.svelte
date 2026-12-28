@@ -39,6 +39,8 @@
 		].filter(Boolean)
 	);
 	const guarded = $derived(rules.waf.mode !== 'off');
+	/** Without the component the site is closed; a firewall that only watches keeps nothing out. */
+	const shut = $derived(count > 0 || rules.waf.mode === 'block');
 	/** About the component, which all sites share: the page's own window names this site. */
 	let jobId = $state<string | null>(null);
 	let installing = $state(false);
@@ -61,8 +63,8 @@
 </script>
 
 {#if filter.reachable && !installed && (count || guarded)}
-	<Notice tone="warn" title={m.siteshield_missing_title()}>
-		<p>{m.siteshield_missing_desc()}</p>
+	<Notice tone={shut ? 'err' : 'warn'} title={m.siteshield_missing_title()}>
+		<p>{shut ? m.siteshield_missing_closed() : m.siteshield_missing_desc()}</p>
 	</Notice>
 {/if}
 

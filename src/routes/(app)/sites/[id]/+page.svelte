@@ -52,6 +52,8 @@
 			<StatusBadge tone="muted" text={m.sites_disabled()} />
 		{:else if data.site.closed}
 			<StatusBadge tone="err" text={m.sites_rules_closed()} />
+		{:else if data.site.unguarded}
+			<StatusBadge tone="err" text={m.sites_shield_closed()} />
 		{/if}
 	{/snippet}
 	{#snippet meta()}

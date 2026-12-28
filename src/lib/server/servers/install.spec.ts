@@ -24,10 +24,10 @@ vi.mock('#lib/server/db/index.js', async (importActual) => ({
 }));
 import { addPairKey, removePairKey } from '../../../../scripts/lib/pair-core.mjs';
 import { authenticate } from '#lib/server/api/keys.js';
-import { getJob, resetJobs } from '#lib/server/platform/jobs.js';
+import { cancelJob, getJob, resetJobs, runningJob } from '#lib/server/platform/jobs.js';
 import { jobsEnded } from '#lib/server/platform/jobs-testing.js';
 import { ServerProblem } from './ask.js';
-import { answerWait, askerName } from './install.js';
+import { answerWait, installKind, keyName } from './install.js';
 import { serverInstallAction, serverSetupKeyAction } from './install-actions.js';
 import { checkServer, keyOf, listServers, serverViews } from './servers.js';
 
@@ -172,8 +172,8 @@ describe('installing the panel on another server', () => {
 				.filter(([op]) => /pair$/.test(op))
 				.map(([op, p]) => [op, p.name]);
 		const both = [
-			['remote.pair', askerName()],
-			['remote.unpair', askerName()]
+			['remote.pair', expect.any(String)],
+			['remote.unpair', expect.any(String)]
 		];
 		const plain = { token: TOKEN, url: 'http://203.0.113.7', setupToken: null };
 		const usual = state.call.getMockImplementation()!;
@@ -182,6 +182,7 @@ describe('installing the panel on another server', () => {
 		);
 		expect((await install()).error).toContain(plain.url);
 		expect(pairedAs()).toEqual(both);
+		expect(pairedAs()[0]?.[1]).toBe(pairedAs()[1]?.[1]);
 
 		state.call.mockClear();
 		state.call.mockImplementation((op: string) =>
@@ -193,10 +194,73 @@ describe('installing the panel on another server', () => {
 		const job = await install();
 		expect(job.status).toBe('failed');
 		expect(pairedAs()).toEqual(both);
-		expect(getJob(job.id)?.lines.join('\n')).toContain(askerName());
+		expect(getJob(job.id)?.lines.join('\n')).toContain(pairedAs()[0]?.[1]);
 	});
 
-	it('gives the new key to the server that is in the list already: it replaced the old one', async () => {
+	// regression: a second install through another address took the key of the one before
+	it('leaves a server that is in the list its key, and takes the new one back', async () => {
+		await install();
+		state.call.mockClear();
+		expect((await install({ name: 'Again' })).error).toContain('Web 2');
+		expect(called()).toContain('remote.unpair');
+		expect(listServers().map(keyOf)).toEqual([TOKEN]);
+	});
+
+	it('works on a machine once at a time, by whatever address it was typed', async () => {
+		let go = (): void => undefined;
+		const usual = state.call.getMockImplementation()!;
+		state.call.mockImplementation((op: string) =>
+			op === 'remote.install'
+				? new Promise((done) => (go = () => done({ ok: true })))
+				: (usual(op) as unknown)
+		);
+		const first = install();
+		await vi.waitFor(() => expect(called()).toContain('remote.install'));
+		const other = { ...typed, name: 'Same', host: '203.0.113.7', hostKey: HOST_KEY };
+		expect(await serverInstallAction(event(other))).toMatchObject({ ok: false });
+		go();
+		expect(await first).toMatchObject({ status: 'ok' });
+		expect(called().filter((op) => op === 'remote.pair')).toHaveLength(1);
+	});
+
+	// regression: a cancel was heeded by the installer alone
+	it('stops at every stage when it is cancelled, and leaves no key and no server', async () => {
+		const cancel = () => cancelJob(runningJob(installKind(HOST_KEY))!.id);
+		const usual = state.call.getMockImplementation()!;
+		state.call.mockImplementation((op: string) => {
+			if (op === 'remote.pair') cancel();
+			return usual(op) as unknown;
+		});
+		expect((await install()).status).toBe('failed');
+		expect(called()).toContain('remote.unpair');
+		expect(state.ask).not.toHaveBeenCalled();
+		// cut off in the middle: whether the key was made is not known
+		state.call.mockClear();
+		state.call.mockImplementation((op: string) => {
+			if (op !== 'remote.pair') return usual(op) as unknown;
+			cancel();
+			return Promise.reject(new AgentError('cancelled', 'cancelled'));
+		});
+		expect((await install()).status).toBe('failed');
+		expect(called()).toContain('remote.unpair');
+		// while the new panel is waited for, and as its answer comes
+		for (const said of [
+			() => Promise.reject(new ServerProblem('down', 'ECONNREFUSED')),
+			() => Promise.resolve(answer(true))
+		]) {
+			state.call.mockClear();
+			state.call.mockImplementation((op: string) => usual(op) as unknown);
+			state.ask.mockReset().mockImplementation(() => {
+				if (runningJob(installKind(HOST_KEY))) cancel();
+				return said();
+			});
+			expect((await install()).status).toBe('failed');
+			expect(called()).toContain('remote.unpair');
+			expect(listServers()).toEqual([]);
+		}
+	});
+
+	it('gives the new key to the server of the list whose own one is refused there', async () => {
 		await install();
 		const next = 'atc_nextnextnextnextnextnextnextnextnext0123';
 		const usual = state.call.getMockImplementation()!;
@@ -204,6 +268,11 @@ describe('installing the panel on another server', () => {
 			op === 'remote.pair'
 				? Promise.resolve({ token: next, url: 'https://other.example.com', setupToken: null })
 				: (usual(op) as unknown)
+		);
+		state.ask.mockImplementation((_url: string, key: string) =>
+			key === next
+				? Promise.resolve(answer(true))
+				: Promise.reject(new ServerProblem('refused', 'no'))
 		);
 		expect((await install({ name: 'Again' })).error).toContain('Web 2');
 		expect(called()).not.toContain('remote.unpair');
@@ -231,13 +300,15 @@ describe('installing the panel on another server', () => {
 		expect(listServers().map(keyOf)).toEqual([TOKEN]);
 	});
 
-	it('names its key so that no other panel has the same name', () => {
-		const first = askerName();
+	it('names its key by this panel and this one pairing', () => {
+		const first = keyName();
 		expect(first).toMatch(/^[A-Za-z0-9._-]{1,40}$/);
-		expect(askerName()).toBe(first);
+		const panel = first.slice(0, -7);
+		expect(keyName()).not.toBe(first);
+		expect(keyName().startsWith(panel)).toBe(true);
 		// another panel on a machine of the same name
 		state.db = testDb();
-		expect(askerName()).not.toBe(first);
+		expect(keyName().startsWith(panel)).toBe(false);
 	});
 
 	it('stops before it changes anything without root, and words a refused login', async () => {

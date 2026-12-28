@@ -27,6 +27,7 @@ import { encryptSecret } from '#lib/server/crypto.js';
 import { backupRun, mailAccount, mailAlias, mailDomain, site } from '#lib/server/db/schema.js';
 import type { DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { follow, resetJobs, startJob } from '#lib/server/platform/jobs.js';
+import { resetPathClaims } from '#lib/server/apps/path-claims.js';
 import { restoreItem } from './restore-item.js';
 import { setSetting } from '#lib/server/settings.js';
 import { testDb } from '#lib/server/db/db-testing.js';
@@ -160,6 +161,8 @@ export async function call(op: string, params: unknown, opts?: unknown): Promise
 	world.seen?.(op, params);
 	world.calls.push(op);
 	switch (op) {
+		case 'fs.realpath':
+			return { paths: (params as { paths: string[] }).paths };
 		case 'fs.stat': {
 			const path = real((params as { path: string }).path);
 			if (!existsSync(path)) throw new AgentError('not_found', 'not found');
@@ -370,11 +373,13 @@ export const outcome = (patch: Partial<DeployOutcome> = {}): DeployOutcome => ({
 
 /** Whatever hung in the panel that ended runs no more. */
 export const panelStartsAgain = () => {
+	resetPathClaims();
 	forgetRunningRestore();
 	resetTurns();
 };
 
 beforeEach(() => {
+	resetPathClaims();
 	state.root = mkdtempSync(join(tmpdir(), 'atc-place-'));
 	state.call = call;
 	db = testDb();

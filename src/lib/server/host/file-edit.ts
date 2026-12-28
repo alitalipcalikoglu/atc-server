@@ -3,6 +3,7 @@ import { signedIn } from '#lib/server/auth/signed-in.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import { z } from 'zod';
 import { agent } from '#lib/server/agent/client.js';
+import { touching } from '#lib/server/host/files.js';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import { audit } from '#lib/server/platform/audit.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
@@ -78,13 +79,15 @@ export async function saveFileAction(event: RequestEvent) {
 	const expected = expectedVersion ? { expectedVersion } : { expectedMtime };
 	const actor = signedIn(event).username;
 	try {
-		const r = await agent.call('fs.write', {
-			path,
-			content,
-			encoding: 'utf8',
-			createOnly: false,
-			...(force === '1' ? {} : expected)
-		});
+		const r = await touching([path], () =>
+			agent.call('fs.write', {
+				path,
+				content,
+				encoding: 'utf8',
+				createOnly: false,
+				...(force === '1' ? {} : expected)
+			})
+		);
 		invalidateListings();
 		audit(
 			actor,

@@ -1,12 +1,14 @@
 // The visits of one site: Caddy writes them to a file per site (src/lib/server/caddy/config.ts) and
 // turns that file over by size. Read from the newest record back, and emptied with its old copies.
 import { constants } from 'node:fs';
-import { open, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, open, readdir, rm } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createGunzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 import { PassThrough } from 'node:stream';
+import { AgentError } from '../../../src/lib/shared/agent/protocol.ts';
+import { oneAtATime } from '../one-at-a-time.ts';
 import { defineOp } from './registry.ts';
 
 export const CADDY_LOG_DIR = process.env.CADDY_LOG_DIR ?? '/var/log/caddy';
@@ -37,8 +39,11 @@ type Wanted = {
 	/** Only visits the firewall found something in. */
 	found?: boolean | undefined;
 	limit: number;
-	findings?: Findings;
+	/** What the firewall wrote down; asked for only when a visit that is shown has such a record. */
+	findings?: () => Promise<Findings>;
 };
+/** A visit and the number of its request at the firewall. */
+type Noted = Visit & { waf?: string };
 
 const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -49,26 +54,37 @@ const WEIGHS = /^9(?:49|59|80)/;
 const RULE = /\[id "(\d{1,9})"\] \[rev "[^"]*"\] \[msg "([^"]*)"\]/;
 const REQUEST = /\[unique_id "([\w-]{1,64})"\]$/;
 
+const WAF_FILE = /^waf(-\d{4}-[\dT.-]+(-[a-z]+)?)?\.log$/;
+const wafFiles = async (dir: string): Promise<string[]> =>
+	(await readdir(dir).catch(() => [] as string[]))
+		.filter((n) => WAF_FILE.test(n))
+		.map((n) => join(dir, n));
+
+/** The message in a line of the firewall and the number of its request; null: none of its lines. */
+function wafLine(line: string): { msg: string; id: string; at: number } | null {
+	try {
+		const { msg, ts } = JSON.parse(line) as { msg?: unknown; ts?: unknown };
+		const id = typeof msg === 'string' ? REQUEST.exec(msg)?.[1] : undefined;
+		return typeof msg === 'string' && id ? { msg, id, at: num(ts) * 1000 } : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Lines of a log; a file that was emptied while Caddy wrote to it begins with a hole. */
+const linesOf = (text: string): string[] => text.split(/[\n\0]+/).filter(Boolean);
+
 /** What the firewall wrote down, by its number of the request. */
 export async function readFindings(dir = CADDY_LOG_DIR): Promise<Findings> {
 	const out: Findings = new Map();
-	const names = await readdir(dir).catch(() => [] as string[]);
-	for (const name of names.filter((n) => /^waf(-\d{4}-[\dT.-]+(-[a-z]+)?)?\.log$/.test(n))) {
-		const text = await readPlain(join(dir, name)).catch(() => '');
-		for (const line of text.split('\n')) {
-			let msg: unknown;
-			try {
-				msg = (JSON.parse(line) as { msg?: unknown }).msg;
-			} catch {
-				continue;
-			}
-			if (typeof msg !== 'string') continue;
-			const rule = RULE.exec(msg);
-			const id = REQUEST.exec(msg)?.[1];
-			if (!rule?.[1] || !id) continue;
-			const known = out.get(id) ?? { rules: [], blocked: false };
-			out.set(id, known);
-			if (msg.slice(0, 200).includes('Coraza: Access denied')) known.blocked = true;
+	for (const path of await wafFiles(dir)) {
+		for (const line of linesOf(await readPlain(path).catch(() => ''))) {
+			const said = wafLine(line);
+			const rule = said && RULE.exec(said.msg);
+			if (!said || !rule?.[1]) continue;
+			const known = out.get(said.id) ?? { rules: [], blocked: false };
+			out.set(said.id, known);
+			if (said.msg.slice(0, 200).includes('Coraza: Access denied')) known.blocked = true;
 			if (!WEIGHS.test(rule[1]) && known.rules.length < 20)
 				known.rules.push({ rule: Number(rule[1]), text: (rule[2] ?? '').slice(0, 200) });
 		}
@@ -76,8 +92,31 @@ export async function readFindings(dir = CADDY_LOG_DIR): Promise<Findings> {
 	return out;
 }
 
+/** How long the findings stay in the memory for the next look: somebody goes through the filters. */
+const KEPT_MS = 60_000;
+let kept: { files: string; findings: Findings } | null = null;
+let dropKept: NodeJS.Timeout | undefined;
+/**
+ * The findings, read by one look at a time and again only when a file changed: up to 20 MB of text
+ * are gone through for them.
+ */
+export const findingsOf = (dir = CADDY_LOG_DIR): Promise<Findings> =>
+	oneAtATime('caddy.findings', async () => {
+		const stats = await Promise.all(
+			(await wafFiles(dir)).map(async (path) => {
+				const f = await lstat(path).catch(() => null);
+				return f ? [path, f.ino, f.size, f.mtimeMs].join(':') : '';
+			})
+		);
+		const files = stats.sort().join('\n');
+		if (kept?.files !== files) kept = { files, findings: await readFindings(dir) };
+		clearTimeout(dropKept);
+		dropKept = setTimeout(() => (kept = null), KEPT_MS).unref();
+		return kept.findings;
+	});
+
 /** One line of the file as a visit; null for what is none. */
-export function visitOf(line: string, findings?: Findings): Visit | null {
+export function visitOf(line: string): Noted | null {
 	let r: Record<string, unknown>;
 	try {
 		r = JSON.parse(line) as Record<string, unknown>;
@@ -86,7 +125,6 @@ export function visitOf(line: string, findings?: Findings): Visit | null {
 	}
 	const q = r.request as Record<string, unknown> | undefined;
 	if (typeof q !== 'object' || q === null || typeof r.ts !== 'number') return null;
-	const found = typeof r.waf === 'string' ? findings?.get(r.waf) : undefined;
 	return {
 		at: Math.round(r.ts * 1000),
 		ip: text(q.client_ip, 64) || text(q.remote_ip, 64),
@@ -98,15 +136,18 @@ export function visitOf(line: string, findings?: Findings): Visit | null {
 		ms: Math.max(0, Math.round(num(r.duration) * 10_000) / 10),
 		agent: text(r.agent, 300),
 		referer: text(r.referer, 300),
-		findings: found?.rules ?? [],
-		blocked: found?.blocked ?? false
+		findings: [],
+		blocked: false,
+		...(typeof r.waf === 'string' && r.waf ? { waf: r.waf } : {})
 	};
 }
 
-function wanted(line: string, w: Wanted): Visit | null {
+/** `found`: what the firewall found, when only such visits are looked for. */
+type Look = Wanted & { known?: Findings };
+function wanted(line: string, w: Look): Noted | null {
 	if (line.length > LINE_MAX) return null;
-	const v = visitOf(line, w.findings);
-	if (w.found && !v?.findings.length) return null;
+	const v = visitOf(line);
+	if (w.found && !w.known?.get(v?.waf ?? '')?.rules.length) return null;
 	if (!v || (w.status && String(v.status)[0] !== w.status)) return null;
 	const q = w.q?.toLowerCase();
 	return !q ||
@@ -145,7 +186,7 @@ async function readPlain(path: string): Promise<string> {
 }
 
 /** The matching lines of a plain file, read from its end. */
-async function fromEnd(path: string, w: Wanted, into: Visit[], late: () => boolean): Promise<void> {
+async function fromEnd(path: string, w: Look, into: Noted[], late: () => boolean): Promise<void> {
 	const f = await openPlain(path);
 	try {
 		const s = await f.stat();
@@ -153,11 +194,17 @@ async function fromEnd(path: string, w: Wanted, into: Visit[], late: () => boole
 		let end = s.size;
 		let rest = Buffer.alloc(0);
 		while (end > 0 && into.length < w.limit && !late()) {
-			const start = Math.max(0, end - CHUNK);
-			const part = Buffer.alloc(end - start);
+			let start = Math.max(0, end - CHUNK);
+			let part = Buffer.alloc(end - start);
 			const { bytesRead } = await f.read(part, 0, part.length, start);
 			// emptied while it was read
 			if (bytesRead < part.length) return;
+			// emptied while Caddy wrote to it: before its next record there is a hole, and nothing else
+			const hole = part.lastIndexOf(0);
+			if (hole >= 0) {
+				part = part.subarray(hole + 1);
+				start = 0;
+			}
 			end = start;
 			let block = Buffer.concat([part, rest]);
 			if (start > 0) {
@@ -184,8 +231,8 @@ async function fromEnd(path: string, w: Wanted, into: Visit[], late: () => boole
 /** The same of a packed file, which only reads from its start: the last ones that match are kept. */
 async function fromPacked(
 	path: string,
-	w: Wanted,
-	into: Visit[],
+	w: Look,
+	into: Noted[],
 	late: () => boolean
 ): Promise<void> {
 	const f = await openPlain(path);
@@ -196,11 +243,11 @@ async function fromPacked(
 		const done = pipeline(f.createReadStream({ autoClose: false }), createGunzip(), out, {
 			signal: end.signal
 		}).catch(() => undefined);
-		const last: Visit[] = [];
+		const last: Noted[] = [];
 		const room = w.limit - into.length;
 		for await (const line of createInterface({ input: out, crlfDelay: Infinity })) {
 			if (late()) break;
-			const v = line ? wanted(line, w) : null;
+			const v = line ? wanted(line.replace(/^\0+/, ''), w) : null;
 			if (v && last.push(v) > room * 2) last.splice(0, last.length - room);
 		}
 		end.abort();
@@ -219,37 +266,155 @@ export async function readVisits(
 ): Promise<{ rows: Visit[]; cut: boolean }> {
 	const until = Date.now() + ms;
 	const late = () => Date.now() > until;
-	const rows: Visit[] = [];
+	const rows: Noted[] = [];
+	const look: Look = { ...w, ...(w.found && w.findings ? { known: await w.findings() } : {}) };
 	for (const path of await filesOf(site, dir)) {
 		if (rows.length >= w.limit || late()) break;
 		// turned over or removed while it was looked at: the next one goes on
-		await (path.endsWith('.gz') ? fromPacked : fromEnd)(path, w, rows, late).catch(() => undefined);
+		await (path.endsWith('.gz') ? fromPacked : fromEnd)(path, look, rows, late).catch(
+			() => undefined
+		);
 	}
-	return { rows, cut: rows.length < w.limit && late() };
+	const known =
+		look.known ?? (rows.some((r) => r.waf) && w.findings ? await w.findings() : undefined);
+	return {
+		rows: rows.map(({ waf, ...visit }) => {
+			const found = waf ? known?.get(waf) : undefined;
+			return found ? { ...visit, findings: found.rules, blocked: found.blocked } : visit;
+		}),
+		cut: rows.length < w.limit && late()
+	};
 }
 
-/** Empties the file Caddy writes to and removes the old ones; `gone` removes that one as well. */
+async function idsIn(path: string, ids: Set<string>): Promise<void> {
+	const f = await openPlain(path);
+	try {
+		if (!(await f.stat()).isFile()) return;
+		const from = f.createReadStream({ autoClose: false });
+		const input = path.endsWith('.gz') ? from.pipe(createGunzip()) : from;
+		from.on('error', (err) => input.destroy(err));
+		for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+			if (line.length > LINE_MAX && !line.startsWith('\0')) continue;
+			const id = line.includes('"waf":"') ? visitOf(line.replace(/^\0+/, ''))?.waf : undefined;
+			if (id) ids.add(id);
+		}
+	} finally {
+		await f.close().catch(() => undefined);
+	}
+}
+
+/**
+ * The numbers the firewall gave the requests in these files. One that cannot be read, or was turned
+ * over meanwhile, gives none: its findings are of no visit anybody can look at.
+ */
+async function wafIdsOf(paths: readonly string[]): Promise<Set<string>> {
+	const ids = new Set<string>();
+	for (const path of paths) await idsIn(path, ids).catch(() => undefined);
+	return ids;
+}
+
+/** A record this young may be of a request that is still answered: its visit is written after it. */
+const UNDER_WAY_MS = 60_000;
+
+/**
+ * Takes the firewall's records of a site out of its files, which all sites share: they hold parts of
+ * what was sent. A record does not name its site; it is known by the visits of the site and, when
+ * the visit was turned over and thrown away already, by being of no visit of the other sites.
+ * Returns the files it could not do that to.
+ */
+async function clearFindings(own: ReadonlySet<string>, site: string, dir: string) {
+	const left: string[] = [];
+	const files = await wafFiles(dir);
+	if (!files.length) return left;
+	const names = await readdir(dir);
+	const mine = new Set((await filesOf(site, dir)).map((p) => basename(p)));
+	const others = await wafIdsOf(
+		names.filter((n) => /^site-.+\.log(\.gz)?$/.test(n) && !mine.has(n)).map((n) => join(dir, n))
+	);
+	const stays = (line: string): boolean => {
+		const said = wafLine(line);
+		if (!said) return false;
+		if (own.has(said.id)) return false;
+		return others.has(said.id) || Date.now() - said.at < UNDER_WAY_MS;
+	};
+	for (const path of files) {
+		try {
+			const f = await openPlain(path, constants.O_RDWR | constants.O_APPEND);
+			try {
+				const s = await f.stat();
+				if (!s.isFile() || s.nlink !== 1 || s.size > FINDINGS_MAX) throw new Error('not plain');
+				const lines = linesOf(await f.readFile('utf8'));
+				const staying = lines.filter(stays);
+				if (staying.length === lines.length) continue;
+				await f.truncate(0);
+				if (staying.length) await f.appendFile(staying.join('\n') + '\n');
+			} finally {
+				await f.close();
+			}
+		} catch (err) {
+			if (!isMissing(err)) left.push(path);
+		}
+	}
+	return left;
+}
+
+/** Caddy may put the file aside while its old copies are removed: then there is one more. */
+const PASSES = 5;
+
+/**
+ * Empties the file Caddy writes to and removes the old ones, with what the firewall wrote down about
+ * them; `gone` removes that one as well. Throws with the names of the files that are left.
+ */
 export async function clearVisits(site: string, gone: boolean, dir = CADDY_LOG_DIR): Promise<void> {
 	const now = join(dir, `site-${site}.log`);
-	for (const path of await filesOf(site, dir)) {
-		if (path !== now || gone) {
-			await rm(path, { force: true });
-			continue;
+	const files = await filesOf(site, dir);
+	const left = new Set(await clearFindings(await wafIdsOf(files), site, dir));
+	let emptied = false;
+	for (let pass = 0; pass < PASSES; pass++) {
+		const open = (await filesOf(site, dir)).filter((p) => p !== now || gone || !emptied);
+		if (!open.length) break;
+		for (const path of open) {
+			try {
+				if (path !== now || gone) await rm(path, { force: true });
+				else {
+					await empty(path);
+					emptied = true;
+				}
+				left.delete(path);
+			} catch (err) {
+				if (isMissing(err)) left.delete(path);
+				else left.add(path);
+			}
 		}
-		const f = await openPlain(path, constants.O_WRONLY).catch(() => null);
-		try {
-			const s = await f?.stat();
-			if (s?.isFile() && s.nlink === 1) await f?.truncate(0);
-		} finally {
-			await f?.close();
-		}
+		// what cannot be deleted now cannot be a moment later
+		if (open.every((p) => left.has(p))) break;
+	}
+	for (const path of await filesOf(site, dir)) if (path !== now || gone) left.add(path);
+	if (left.size)
+		throw new AgentError(
+			'exec_failed',
+			`these files could not be emptied or deleted: ${[...left].sort().join(', ')}`
+		);
+}
+
+const isMissing = (err: unknown): boolean => (err as NodeJS.ErrnoException).code === 'ENOENT';
+
+async function empty(path: string): Promise<void> {
+	const f = await openPlain(path, constants.O_WRONLY);
+	try {
+		const s = await f.stat();
+		if (!s.isFile() || s.nlink !== 1) throw new Error('not a plain file');
+		await f.truncate(0);
+	} finally {
+		await f.close();
 	}
 }
 
-defineOp('caddy.access.read', async ({ site, status, q, found, limit }) =>
-	readVisits(site, { status, q, found, limit, findings: await readFindings() })
+defineOp('caddy.access.read', ({ site, status, q, found, limit }) =>
+	readVisits(site, { status, q, found, limit, findings: () => findingsOf() })
 );
 defineOp('caddy.access.clear', async ({ site, gone }) => {
-	await clearVisits(site, gone ?? false);
+	// two at once would each put back the firewall's records the other one takes out
+	await oneAtATime('caddy.access.clear', () => clearVisits(site, gone ?? false));
 	return { ok: true as const };
 });

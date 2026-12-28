@@ -8,10 +8,9 @@ import { log } from '#lib/server/log.js';
 import { withArchive, type Archive } from '#lib/server/backup/archive.js';
 import { runBackup } from '#lib/server/backup/backups.js';
 import { dumpDatabase } from '#lib/server/databases/dumps.js';
-import { inAppTurn } from '#lib/server/apps/app-turn.js';
-import { withDatabase } from '#lib/server/databases/holds.js';
 import { getDatabase } from '#lib/server/databases/rows.js';
-import { replacedDatabases, scopeOf, stateOf } from '#lib/server/backup/restore-scope.js';
+import { holding } from '#lib/server/backup/restore-holding.js';
+import { scopeOf, stateOf } from '#lib/server/backup/restore-scope.js';
 import { getRepo } from '#lib/server/backup/backup-repos.js';
 import { agentOf } from '#lib/server/backup/backup-selection.js';
 import { listSnapshots } from '#lib/server/backup/backup-snapshots.js';
@@ -315,25 +314,6 @@ export function restoreItem(run: BackupRunRow, item: Item, actor: string, deps: 
 }
 
 /**
- * `work` with all of `items` held at once, in the order of the guards (docs/DEVELOPMENT.md): the
- * mail server, the apps, the databases. Nothing in the panel changes them between their backup and
- * the end of the restore.
- */
-function holding<T>(items: readonly Item[], db: Db, work: () => Promise<T>): Promise<T> {
-	const within = (
-		ids: readonly string[],
-		hold: (id: string, then: () => Promise<T>) => Promise<T>,
-		then: () => Promise<T>
-	): Promise<T> =>
-		ids.length === 0 ? then() : hold(ids[0], () => within(ids.slice(1), hold, then));
-	// two restores never run at once, so the order among the apps does not matter
-	const apps = items.filter((i) => i.kind === 'app').map((i) => i.id);
-	const all = () =>
-		within(apps, inAppTurn, () => within(replacedDatabases(items, db), withDatabase, work));
-	return items.some((i) => touchesMail(`place:${i.kind}:${i.id}`)) ? holdMail(all) : all();
-}
-
-/**
  * The restore itself, after a backup of what it replaces when that is asked for. Both are one piece
  * of work: no other backup or restore gets in between, what is replaced is held from before the
  * backup on, and what was changed in the panel while it was taken ends the restore instead of being lost.
@@ -346,12 +326,13 @@ async function afterSaving<T>(
 	signal: AbortSignal,
 	work: () => Promise<T>
 ): Promise<T> {
-	if (!deps.saveFirst) return work();
 	const db = deps.db ?? getDb();
-	return holding(items, db, async () => {
-		const before = await stateOf(items, db);
+	const at = { db, a: deps.agent ?? defaultAgent };
+	return holding(items, at, async () => {
+		if (!deps.saveFirst) return work();
+		const before = await stateOf(items, at);
 		await saveCurrent(run, items, deps, emit, signal);
-		if ((await stateOf(items, db)) !== before) throw new Error(m.restore_error_changed_meanwhile());
+		if ((await stateOf(items, at)) !== before) throw new Error(m.restore_error_changed_meanwhile());
 		return work();
 	});
 }

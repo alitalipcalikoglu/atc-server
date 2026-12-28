@@ -2,7 +2,7 @@
 // the manager next to its own actions registers them under a prefix (`fileActions('fs_')`).
 import { errText } from '#lib/server/platform/error-text.js';
 import { guarded } from '#lib/server/platform/action-kit.js';
-import { claimRealPaths, type RealPaths } from '#lib/server/apps/path-claims.js';
+import { claimRealPaths } from '#lib/server/apps/path-claims.js';
 import type { RequestEvent } from '@sveltejs/kit';
 import { invalidateListings } from '#lib/server/host/files-view.js';
 import { z } from 'zod';
@@ -17,7 +17,9 @@ import {
 	PERMS_JOB,
 	runCompress,
 	runExtract,
-	runTransfer
+	realPathsBy,
+	runTransfer,
+	touching
 } from '#lib/server/host/files.js';
 import { parseForm } from '#lib/server/platform/forms.js';
 import { handOver, startJob } from '#lib/server/platform/jobs.js';
@@ -80,7 +82,7 @@ export const mkdirAction = (event: RequestEvent) =>
 		(d) => joinPath(d.dir, d.name),
 		async (d) => {
 			const path = joinPath(d.dir, d.name);
-			await agent.call('fs.mkdir', { path });
+			await touching([path], () => agent.call('fs.mkdir', { path }));
 			return { path };
 		}
 	);
@@ -93,7 +95,9 @@ export const touchAction = (event: RequestEvent) =>
 		(d) => joinPath(d.dir, d.name),
 		async (d) => {
 			const path = joinPath(d.dir, d.name);
-			await agent.call('fs.write', { path, content: '', encoding: 'utf8', createOnly: true });
+			await touching([path], () =>
+				agent.call('fs.write', { path, content: '', encoding: 'utf8', createOnly: true })
+			);
 			return { path };
 		}
 	);
@@ -106,13 +110,12 @@ export const renameAction = (event: RequestEvent) =>
 		(d) => d.from,
 		async (d) => {
 			const to = joinPath(parentPath(d.from), d.name);
-			await agent.call('fs.rename', { from: d.from, to, overwrite: false });
+			await touching([d.from, to], () =>
+				agent.call('fs.rename', { from: d.from, to, overwrite: false })
+			);
 			return { to };
 		}
 	);
-
-const realPaths: RealPaths = async (paths) =>
-	(await agent.call('fs.realpath', { paths: [...paths] })).paths;
 
 /**
  * A file job that holds `paths` (as written and where they are on disk) while it runs: refused at once when another one is at work on the
@@ -123,7 +126,7 @@ async function pathJob(
 	paths: readonly string[],
 	run: Parameters<typeof startJob>[1]
 ) {
-	const claim = await claimRealPaths(paths, realPaths);
+	const claim = await claimRealPaths(paths, realPathsBy(agent));
 	if ('busy' in claim) throw new Error(m.files_error_busy({ path: claim.busy }));
 	const { release } = claim;
 	try {

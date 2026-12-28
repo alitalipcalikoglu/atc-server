@@ -18,6 +18,8 @@ Bitince sunucu listede **İlk hesap açılmadı** rozetiyle görünür. Satır m
 
 - Parola, özel anahtar ve anahtarın parolası saklanmaz; günlüğe de yazılmaz.
 - Kurulan sürüm, bu panelin sürümüyle aynıdır. Sunucu, imzalı sürümü GitHub'dan kendisi indirir; bu yüzden internete çıkabilmelidir. Güncelleme ayarlarınızda özel bir depo yazıyorsa sunucu onu indiremez, çünkü GitHub erişim anahtarınız oraya gönderilmez.
+- Kurulumu her aşamada iptal edebilirsiniz: öteki sunucuda oluşturulan anahtar silinir, sunucu listeye girmez. Kurulan panel yerinde kalır.
+- Aynı makineye aynı anda tek kurulum yapılır; adres farklı yazılmış olsa da makine SSH anahtarından tanınır.
 - Kurulum yarıda kalırsa aynı bilgilerle yeniden başlatın. Panel kurulmuşsa baştan kurulmaz, yalnızca listeye eklenir.
 - 80 ya da 443 portunu başka bir program kullanıyorsa kurulum hiçbir şeyi değiştirmeden durur ve nedenini yazar.
 

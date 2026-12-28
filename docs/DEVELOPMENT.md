@@ -155,6 +155,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 | Uygulamanın süreçleri ve ziyaretçilerinin gittiği yer | `inAppTurn`, `appTurnLater`, `changeProcess` (`apps/app-turn.ts`) | bekler | ilk işin parçasıdır |
 | Git deposunun kopyası | `mirrorTurns` (`git/git-access.ts`) | bekler | ilk işin parçasıdır |
 | Veritabanı | `withDatabase`, `databaseJob`, `shareDatabase` (`databases/holds.ts`) | reddedilir; yedek bekler | ilk işin parçasıdır |
+| Klasörler ve dosyalar | `claimRealPaths`, `withPaths` (`apps/path-claims.ts`) | reddedilir | **çağrılmaz** |
 | Sitenin kuralları | `ruleTurns` (`sites/site-rules-actions.ts`) | bekler | **çağrılmaz** |
 | Güvenilen vekil sunucular | `proxyTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
 | Caddy ayarları | `optionsTurn` (`sites/site-front-actions.ts`) | bekler | **çağrılmaz** |
@@ -167,7 +168,7 @@ Son sürümlerdeki hataların çoğu, aynı şey üzerinde aynı anda yapılan i
 
 **Panel güncellenirken.** Güncelleme, süren iş kalmadığını gördüğü anda paneli yeni işe kapatır (`platform/new-work.ts`). O andan yeniden başlamaya kadar yeni iş, yükleme ve değişiklik reddedilir; zamanlanmış görevler bekler ve yeniden başladıktan sonra çalışır.
 
-**Sıra.** Birden fazlasını isteyen iş, korumaları tablonun üstünden altına doğru alır; tersi yapılmaz. Aynı ikisini ters sırayla alan iki iş birbirini sonsuza kadar bekler. Tek ayrık durum yedekli geri yüklemedir: yerine koyacağı posta sunucusunu, uygulamaları ve veritabanlarını önce tutar, yedeğini sonra alır ve deponun sırasına o zaman girer. Deponun sırasını tutan başka hiçbir iş bunları beklemediği için kilitlenme olmaz: yedekler zaten `besideNoBackup` sırasındadır. Bir sıranın içinden başlatılıp beklenmeyen iş o sıraya sahip değildir, kendi sırasını alır.
+**Sıra.** Birden fazlasını isteyen iş, korumaları tablonun üstünden altına doğru alır; tersi yapılmaz. Aynı ikisini ters sırayla alan iki iş birbirini sonsuza kadar bekler. Tek ayrık durum yedekli geri yüklemedir: yerine koyacağı posta sunucusunu, uygulamaları, veritabanlarını ve klasörleri önce tutar, yedeğini sonra alır ve deponun sırasına o zaman girer. Deponun sırasını tutan başka hiçbir iş bunları beklemediği için kilitlenme olmaz: yedekler zaten `besideNoBackup` sırasındadır. Bir sıranın içinden başlatılıp beklenmeyen iş o sıraya sahip değildir, kendi sırasını alır.
 
 Ajan, aynı kaynak üzerinde ikinci işlemi kendisi de reddeder (`agent/src/resource-lock.ts`). Bu son savunmadır: o reddi gören iş, panelin korumasından geçmemiş demektir. Hesap, yönetici yetkisi, SSH anahtarı ve SSH ayarı değiştiren işlemler reddedilmez, tek sıraya girer (`agent/src/ops/accounts-turn.ts`): her biri "girebilecek yönetici kalıyor mu" diye bakar ve bu bakış ancak tek başına doğrudur.
 

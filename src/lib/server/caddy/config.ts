@@ -3,6 +3,7 @@
 import { maintenancePage, UPSTREAM_ERROR_PAGE } from '#lib/server/caddy/pages.js';
 import {
 	limitRoute,
+	holdsBack,
 	needsFilter,
 	SHIELD_ERRORS,
 	SHIELD_LOGGERS,
@@ -894,11 +895,15 @@ function tlsApp(
 	};
 }
 
-/** A site as a Caddy without the two handlers can serve it. */
-const unshielded = (s: Site): Site =>
-	s.rules && needsFilter(s.rules)
-		? { ...s, rules: { ...s.rules, limits: [], waf: { mode: 'off', skip: [], open: [] } } }
-		: s;
+/**
+ * A site as a Caddy without the two handlers can serve it. What its owner put in front of it does
+ * not go by itself: a site with a limit, or a firewall that refuses, is closed until they are back.
+ */
+const unshielded = (s: Site): Site => {
+	if (!s.rules || !needsFilter(s.rules)) return s;
+	if (holdsBack(s.rules)) return { ...s, closed: true };
+	return { ...s, rules: { ...s.rules, waf: { mode: 'off', skip: [], open: [] } } };
+};
 
 export function generateCaddyConfig(
 	panel: PanelSite,

@@ -2,6 +2,9 @@
 // between HTTP bodies and the agent's chunked fs.download / fs.upload* ops.
 import { basename, extname } from 'node:path';
 import { z } from 'zod';
+import { anyStill, type RealPaths, withPaths } from '#lib/server/apps/path-claims.js';
+import { BusyError } from '#lib/server/platform/busy.js';
+import * as m from '#lib/paraglide/messages.js';
 import { agent } from '#lib/server/agent/client.js';
 import { formatBytes } from '#lib/format.js';
 import { absPath } from '#lib/shared/agent/ops.js';
@@ -132,6 +135,32 @@ export function downloadStream(
 }
 
 const CHUNK = UPLOAD_CHUNK_BYTES;
+
+export const realPathsBy =
+	(a: Pick<typeof agent, 'call'>): RealPaths =>
+	async (paths) =>
+		(await a.call('fs.realpath', { paths: [...paths] })).paths;
+const realPaths = realPathsBy(agent);
+
+/**
+ * One change of the file manager, refused in a folder a restore is saving or replacing. `long`: an
+ * upload, which a restore may begin beside. For a quick one the agent is asked where the path
+ * really is only while there is such a folder.
+ */
+export const touching = <T>(
+	paths: readonly string[],
+	work: () => Promise<T>,
+	{ long = false }: { long?: boolean } = {}
+): Promise<T> =>
+	withPaths(
+		{
+			paths,
+			real: long || anyStill() ? realPaths : (as) => Promise.resolve(as),
+			kind: 'touch',
+			refuse: (path) => new BusyError(m.files_error_restoring({ path }))
+		},
+		work
+	);
 
 /** Streams a request body to the agent as an upload; returns the final size. */
 export async function uploadFromBody(

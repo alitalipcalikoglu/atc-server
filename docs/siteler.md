@@ -57,7 +57,7 @@ Sitenin **Önbellek** sekmesi iki işi yapar.
 Sitenin **Erişim günlüğü** sekmesi siteye gelen istekleri gösterir: zaman, yanıt kodu, istenen adres, ziyaretçinin IP adresi ve yanıtın süresi. Satırdaki düğme tarayıcıyı ve gelinen sayfayı da açar.
 
 - Yanıta göre süzebilir (örneğin yalnız 5xx), adreste, IP'de, tarayıcıda ya da gelinen sayfada arayabilirsiniz. En yeni 500 eşleşme gösterilir. Süzgeç adres çubuğunda durur; bağlantıyı paylaşabilirsiniz.
-- Kayıtlar 14 gün tutulur ve site başına en çok 110 MB yer kaplar. **Günlüğü temizle…** hepsini siler.
+- Kayıtlar 14 gün tutulur ve site başına en çok 110 MB yer kaplar. **Günlüğü temizle…** hepsini, güvenlik duvarının bu istekler için yazdıklarıyla birlikte siler. Silinemeyen dosya kalırsa panel adını yazar.
 - Çerezler, istek başlıkları ve parolalar yazılmaz. Adresteki ve gelinen sayfadaki `token`, `password`, `code` gibi değerlerin yerine `REDACTED` yazılır. Bir sırrı başka bir adla adreste taşıyan uygulamanız varsa günlüğü kapatın.
 - Günlük yeni ve eski her sitede açıktır. **İstekleri kaydet** kapatılınca kayıtlar silinir ve yeni istekler hiçbir yere yazılmaz. IP adresi kişisel veridir; gizlilik metninizde belirtin.
 - Site bir vekilin arkasındaysa gerçek ziyaretçi adresi, vekile güvenildiğinde görünür: [Ön vekil](#ön-vekil).
@@ -70,7 +70,8 @@ Sitenin **Koruma** sekmesinde iki ayar vardır: istek sınırı ve web uygulama 
 - **Kur…** yaklaşık 60 MB indirir ve Caddy'yi yeniden başlatır. Bütün siteler ve panel birkaç saniye yanıt vermez. Caddy'nin belleği yaklaşık 100 MB artar; sunucuda 256 MB boş bellek yoksa kurulum başlamaz. Yeni derleme açılmazsa panel eskisine döner.
 - Yeni panel sürümü daha yeni bir derleme getirirse gece bakımında kurulur; yine birkaç saniyelik bir kesinti olur. **Ayarlar › Bağımlılıklar**'dan hemen de yenileyebilirsiniz.
 - **Kaldır…** hiçbir sitede sınır ya da güvenlik duvarı açık değilken çalışır.
-- Kuralları olan bir site bileşensiz kalırsa (örneğin yeni bir sunucuya geri yüklemede) "Çalışmayan site koruması" bildirimi gelir; panel bileşeni gece kendisi de kurar.
+- **Koruma sessizce kalkmaz.** Bileşen çalışmıyorsa (yeni bir sunucuya geri yükleme, silinmiş ya da değişmiş dosya) istek sınırı olan ve **Engelle** seçili siteler korumasız açılmaz: 503 döner. **Yalnızca izle** seçili siteler ve kuralı olmayanlar çalışmayı sürdürür. "Çalışmayan site koruması" bildirimi gelir, panel bileşeni hemen ve olmazsa her gece yeniden kurmayı dener.
+- Panel bileşenin çalıştığına ayar dosyasından değil, çalışan Caddy'nin kendisine bakarak karar verir. Bileşenin dosyası Caddy çalışırken silinirse koruma sürer, siteler açık kalır; panel yine bildirir ve dosyayı yerine koyar.
 
 #### İstek sınırı
 

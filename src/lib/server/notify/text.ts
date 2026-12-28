@@ -147,6 +147,8 @@ const TEXTS = {
 	caddy_behind_body: m.event_caddy_behind_body,
 	caddy_filter_missing: m.event_caddy_filter_missing,
 	caddy_filter_missing_body: m.event_caddy_filter_missing_body,
+	caddy_filter_broken: m.event_caddy_filter_broken,
+	caddy_filter_broken_body: m.event_caddy_filter_broken_body,
 	caddy_filter_back: m.event_caddy_filter_back,
 	caddy_caught_up: m.event_caddy_caught_up,
 	site_password_tries: m.event_site_password_tries,
