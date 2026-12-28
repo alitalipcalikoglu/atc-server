@@ -36,6 +36,7 @@ import {
 	type StackSummary,
 	type VolumeSummary
 } from '#lib/docker.js';
+import { agent } from '#lib/server/agent/client.js';
 import type { DockerContainer } from '#lib/shared/agent/ops.js';
 import { BUILT_PREFIX } from '#lib/shared/built-image.js';
 import { isPanelVolume } from '#lib/shared/compose-risk.js';
@@ -171,7 +172,7 @@ export async function builtSummary(name: string): Promise<StackSummary> {
  */
 export async function cleanableVolumes(
 	known?: readonly DockerVolume[]
-): Promise<{ names: string[]; owned: number }> {
+): Promise<PruneImpact['volumes']> {
 	const db = getDb();
 	const stacks = listStacks(db);
 	const projects = new Set([
@@ -201,8 +202,22 @@ export async function cleanableVolumes(
 		if (project ? projects.has(project) : unread && !/^[0-9a-f]{64}$/.test(v.name)) return true;
 		return databases.has(v.name) || isPanelVolume(v.name) || named.has(v.name);
 	};
-	const names = unused.filter((v) => !owned(v)).map((v) => v.name);
-	return { names, owned: unused.length - names.length };
+	const free = unused.filter((v) => !owned(v));
+	// the agent leaves these alone, whoever asks: what is in one may be the only copy
+	const unnamed = free.filter((v) => /^[0-9a-f]{64}$/.test(v.name)).map((v) => v.mountpoint);
+	const kinds = unnamed.length
+		? await agent
+				.call('docker.dataKinds', { paths: unnamed.slice(0, 2000) }, { timeoutMs: 60_000 })
+				.then((r) => r.kinds)
+				.catch(() => [])
+		: [];
+	const clusters = new Set(kinds.map((k) => k.path));
+	const names = free.filter((v) => !clusters.has(v.mountpoint)).map((v) => v.name);
+	return {
+		names,
+		owned: unused.length - free.length,
+		clusters: free.length - names.length
+	};
 }
 
 /** What each prune would remove right now; shown in the confirm so the impact is concrete. */
@@ -227,7 +242,7 @@ export async function pruneImpact(): Promise<PruneImpact> {
 			(i) => !imageInUse(i, users) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX))
 		);
 	return {
-		images: sum(images.filter((i) => i.dangling)),
+		images: sum(images.filter((i) => i.dangling && !imageInUse(i, containers))),
 		unusedImages: sum(unusedBy(containers)),
 		allImages: sum(unusedBy(containers.filter((c) => !stopped.includes(c)))),
 		buildCache,

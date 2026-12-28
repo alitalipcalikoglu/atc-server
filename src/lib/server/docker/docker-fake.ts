@@ -481,7 +481,7 @@ function prune({ what, names = [] }: OpParams<'docker.prune'>): OpResult<'docker
 	if (what === 'images' || what === 'unusedImages') {
 		const goes = (i: DockerImage) =>
 			what === 'images'
-				? i.dangling
+				? i.dangling && !imageInUse(i, all)
 				: !imageInUse(i, all) && !i.tags.some((tag) => tag.startsWith(BUILT_PREFIX));
 		const list = fakeState.images.filter(goes);
 		fakeState.images = fakeState.images.filter((i) => !goes(i));

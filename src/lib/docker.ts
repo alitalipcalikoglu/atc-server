@@ -314,13 +314,16 @@ export function openToInternet(
 /** Image shown in lists: its first tag, or the short id for an untagged one. */
 export const imageName = (tags: readonly string[], id: string): string => tags[0] ?? id;
 
-/** An image is in use when a container's image reference equals one of its tags or its id. */
+/**
+ * An image is in use when a container runs it, or when its name stands for it: a newer copy waits
+ * there for the container's update, and the engine keeps both.
+ */
 export function imageInUse(
 	image: { id: string; tags: readonly string[] },
-	containers: readonly { image: string }[]
+	containers: readonly { image: string; imageId?: string }[]
 ): boolean {
 	return containers.some(
-		(c) => image.tags.includes(c.image) || c.image === image.id || image.id.startsWith(c.image)
+		(c) => c.imageId === image.id || image.tags.includes(c.image) || image.id.startsWith(c.image)
 	);
 }
 
@@ -332,8 +335,11 @@ export type PruneImpact = {
 	/** What builds left behind and none is using now. */
 	buildCache: { count: number; bytes: number };
 	containers: { count: number };
-	/** The unused ones by name, and how many unused ones stay: they belong to an app or a database. */
-	volumes: { names: string[]; owned: number };
+	/**
+	 * The unused ones by name, and how many unused ones stay: `owned` by an app or a database of the
+	 * panel, `clusters` without a name that hold the data of a database.
+	 */
+	volumes: { names: string[]; owned: number; clusters: number };
 };
 
 /** One "host:container[/udp]" line → a port mapping; null when the line is not one. */

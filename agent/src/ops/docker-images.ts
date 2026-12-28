@@ -408,11 +408,13 @@ async function pruneVolumes(names: ReadonlySet<string>) {
 }
 
 defineOp('docker.buildCache', async () => {
-	const usage = json<{ BuildCache?: { Size?: number; InUse?: boolean }[] | null }>(
-		await api('GET', '/system/df?type=build-cache', undefined, 120_000)
-	);
+	const usage = json<{
+		BuildCache?: { Size?: number; InUse?: boolean; Shared?: boolean }[] | null;
+	}>(await api('GET', '/system/df?type=build-cache', undefined, 120_000));
 	const free = (usage.BuildCache ?? []).filter((c) => !c.InUse);
-	return { count: free.length, bytes: free.reduce((n, c) => n + Math.max(0, c.Size ?? 0), 0) };
+	// what an image shares stays on the disk as long as the image does
+	const own = free.filter((c) => !c.Shared);
+	return { count: free.length, bytes: own.reduce((n, c) => n + Math.max(0, c.Size ?? 0), 0) };
 });
 
 defineOp('docker.prune', async ({ what, names }) => {
@@ -422,7 +424,8 @@ defineOp('docker.prune', async ({ what, names }) => {
 		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
 		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
 		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'], 'label!': ['atc.build'] }) })}`,
-		buildCache: '/build/prune',
+		// all: without it the engine leaves what images share and the images that build
+		buildCache: '/build/prune?all=true',
 		networks: '/networks/prune'
 	} as const;
 	const r = json<{

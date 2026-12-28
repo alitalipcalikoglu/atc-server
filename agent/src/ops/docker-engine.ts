@@ -102,6 +102,7 @@ export function toContainer(c: RawContainer): DockerContainer {
 		id: c.Id.slice(0, 12),
 		name: (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, ''),
 		image: c.Image,
+		...(c.ImageID ? { imageId: c.ImageID.replace(/^sha256:/, '').slice(0, 12) } : {}),
 		state: c.State,
 		status: c.Status,
 		created: new Date(c.Created * 1000).toISOString(),

@@ -82,6 +82,9 @@
 				</ul>
 			</div>
 		{/if}
+		{#if pruneVolumes?.clusters}
+			<Muted>{m.docker_prune_volumes_clusters({ count: pruneVolumes.clusters })}</Muted>
+		{/if}
 		{#if pruneVolumes?.owned}
 			<Muted>{m.docker_prune_volumes_owned({ count: pruneVolumes.owned })}</Muted>
 		{/if}

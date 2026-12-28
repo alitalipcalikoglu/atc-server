@@ -8141,5 +8141,15 @@
 	"home_hosted_open_backups": "Open backups",
 	"password_again": "{label} (again)",
 	"secret_show_typed": "Show what is typed",
-	"secret_hide_typed": "Hide what is typed"
+	"secret_hide_typed": "Hide what is typed",
+	"docker_prune_volumes_clusters": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} unnamed volume that holds database data stays: it may be the only copy. Delete it from the volume list if you do not need it.",
+				"countPlural=*": "{count} unnamed volumes that hold database data stay: they may be the only copies. Delete them from the volume list if you do not need them."
+			}
+		}
+	]
 }

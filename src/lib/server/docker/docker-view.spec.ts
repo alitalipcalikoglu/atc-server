@@ -26,6 +26,7 @@ vi.mock('#lib/server/db/index.js', async (original) => ({
 }));
 
 const { cleanableVolumes, stackCompose, stackSummaries } = await import('./docker-view.js');
+const { agent } = await import('#lib/server/agent/client.js');
 const { bustScope } = await import('#lib/server/platform/cache.js');
 type Row = Parameters<typeof stackCompose>[0];
 
@@ -91,12 +92,25 @@ describe('the volumes a clean-up may take', () => {
 			volume('orphan'),
 			volume(unnamed)
 		]);
-		expect(r).toEqual({ names: ['old_data', 'orphan', unnamed], owned: 4 });
+		expect(r).toEqual({ names: ['old_data', 'orphan', unnamed], owned: 4, clusters: 0 });
+	});
+
+	// regression: the window named volumes as going that the agent then left alone
+	it('are not those without a name that hold a database, and the window says so', async () => {
+		readCompose.mockResolvedValue('');
+		const [cluster, files] = ['c'.repeat(64), 'd'.repeat(64)];
+		const call = vi
+			.spyOn(agent, 'call')
+			.mockResolvedValue({ kinds: [{ path: `/v/${cluster}`, kind: 'postgres' }] } as never);
+		const r = await cleanableVolumes([volume(cluster), volume(files), volume('named')]);
+		expect(call.mock.calls[0]?.[1]).toEqual({ paths: [`/v/${cluster}`, `/v/${files}`] });
+		expect(r).toEqual({ names: [files, 'named'], owned: 0, clusters: 1 });
+		call.mockRestore();
 	});
 
 	it('leave one made by hand alone while the file of a stack cannot be read', async () => {
 		readCompose.mockRejectedValue(new Error('gone'));
 		const r = await cleanableVolumes([volume('by-hand'), volume('old_data', 'old')]);
-		expect(r).toEqual({ names: ['old_data'], owned: 1 });
+		expect(r).toEqual({ names: ['old_data'], owned: 1, clusters: 0 });
 	});
 });

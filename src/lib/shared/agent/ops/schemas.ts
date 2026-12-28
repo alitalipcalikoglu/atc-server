@@ -102,6 +102,8 @@ export const dockerContainer = z.object({
 	id: z.string(),
 	name: z.string(),
 	image: z.string(),
+	/** The image it runs: its name may stand for a newer one by now. An agent before 1.86.1 sends none. */
+	imageId: z.string().optional(),
 	state: z.string(),
 	status: z.string(),
 	created: z.string(),

@@ -48,6 +48,10 @@ describe('docker helpers', () => {
 		expect(imageInUse(image, [{ image: 'postgres:18' }])).toBe(true);
 		expect(imageInUse(image, [{ image: 'aaaaaaaa' }])).toBe(true);
 		expect(imageInUse(image, [{ image: 'redis:8' }])).toBe(false);
+		// regression: the image a database runs lost its name to a newer one and counted as unused
+		const old = { id: 'bbbbbbbbbbbb', tags: [] };
+		const runs = [{ image: 'postgres:18', imageId: 'bbbbbbbbbbbb' }];
+		expect([imageInUse(old, runs), imageInUse(image, runs)]).toEqual([true, true]);
 	});
 
 	it('accepts image references and rejects shell characters', () => {

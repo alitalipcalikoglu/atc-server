@@ -2,6 +2,13 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.86.1] - 2026-12-28
+
+### Düzeltilenler
+
+- Docker temizliği, silmediklerini de silinecek diye sayıyordu: adı daha yeni bir imaja geçmiş ama bir kapsayıcının hâlâ çalıştırdığı imajlar ve içinde veritabanı verisi olan adsız birimler. Pencere artık yalnızca silinecekleri sayar, korunan adsız birimleri ayrıca yazar.
+- Derleme önbelleğini temizlemek, imajlarla paylaşılan kayıtları ve derleyici imajlarını bırakıyordu. Artık kullanılmayan önbelleğin tamamı silinir.
+
 ## [1.86.0] - 2026-12-28
 
 ### Eklenenler

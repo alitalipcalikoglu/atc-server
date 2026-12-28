@@ -263,9 +263,20 @@ describe('images and volumes', () => {
 
 	it('counts the build cache nothing uses', async () => {
 		answer('GET', /^\/system\/df$/, {
-			body: { BuildCache: [{ Size: 100, InUse: false }, { Size: 50, InUse: true }, { Size: -1 }] }
+			body: {
+				BuildCache: [
+					{ Size: 100, InUse: false },
+					{ Size: 50, InUse: true },
+					{ Size: -1 },
+					{ Size: 70, Shared: true }
+				]
+			}
 		});
-		await expect(callOp('docker.buildCache', {})).resolves.toEqual({ count: 2, bytes: 100 });
+		await expect(callOp('docker.buildCache', {})).resolves.toEqual({ count: 3, bytes: 100 });
+		// regression: without `all` the engine leaves what images share, and the clean-up never ended
+		answer('POST', /^\/build\/prune$/, { body: { CachesDeleted: ['a'], SpaceReclaimed: 100 } });
+		await callOp('docker.prune', { what: 'buildCache' });
+		expect(engine.asked[1]?.query.all).toBe('true');
 	});
 });
 

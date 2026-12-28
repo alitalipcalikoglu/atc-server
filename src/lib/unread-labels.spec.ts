@@ -24,7 +24,7 @@ describe('the effect of a Docker clean-up', () => {
 		allImages: { count: 7, bytes: 8192 },
 		buildCache: { count: 1, bytes: 1024 },
 		containers: { count: 2 },
-		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1 }
+		volumes: { names: ['a', 'b', 'c', 'd'], owned: 1, clusters: 0 }
 	};
 	it.each(PRUNE_KINDS)('is not worded for %s when it could not be read', (what) => {
 		expect(pruneImpactText(what, null)).toBeNull();

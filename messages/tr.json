@@ -6558,5 +6558,6 @@
 	"home_hosted_open_backups": "Yedeklere git",
 	"password_again": "{label} (tekrar)",
 	"secret_show_typed": "Yazılanı göster",
-	"secret_hide_typed": "Yazılanı gizle"
+	"secret_hide_typed": "Yazılanı gizle",
+	"docker_prune_volumes_clusters": "Veritabanı verisi içeren {count} adsız birim korunur: içindeki tek kopya olabilir. Gereksizse Birimler listesinden silebilirsiniz."
 }
