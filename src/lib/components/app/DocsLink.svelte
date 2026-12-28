@@ -5,6 +5,7 @@
 	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import { docUrl, type DocName } from '#lib/docs-links.js';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	/** `tab`: the document opens at what it says of this tab. */
 	let { doc, tab }: { doc: DocName; tab?: string } = $props();
@@ -15,7 +16,7 @@
 	label={m.docs_link()}
 	title={m.docs_link_title()}
 	icon={BookOpenIcon}
-	href={docUrl(doc, version, tab)}
+	href={docUrl(doc, version, tab, getLocale())}
 	external
 	testid="docs-link"
 />

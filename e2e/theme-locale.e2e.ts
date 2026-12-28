@@ -1,4 +1,4 @@
-import { expect, openNav, test } from './fixtures';
+import { expect, openNav, openPage, test } from './fixtures';
 
 test('the panel is dark until the light theme is picked, which persists', async ({ page }) => {
 	await page.goto('/settings');
@@ -48,3 +48,25 @@ test(
 		await expect(page.locator('main').getByText('Uptime', { exact: true })).toBeVisible();
 	}
 );
+
+test('an address typed without a language opens in the one of the browser, then in the one used last', async ({
+	browser,
+	baseURL
+}) => {
+	const context = await browser.newContext({
+		baseURL,
+		locale: 'en-GB',
+		storageState: { cookies: [], origins: [] }
+	});
+	const page = await openPage(context);
+	await page.goto('/login');
+	await expect(page).toHaveURL(/\/en\/login$/);
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+	// the link to the other language is not led back
+	await page.getByRole('link', { name: 'tr', exact: true }).click();
+	await expect(page).toHaveURL(/[^n]\/login$/);
+	await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+	await page.goto('/login');
+	await expect(page).toHaveURL(/[^n]\/login$/);
+	await context.close();
+});

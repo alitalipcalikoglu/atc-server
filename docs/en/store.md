@@ -1,0 +1,86 @@
+# App store
+
+The **App store** (with the same name in the menu) installs apps such as WordPress, Nextcloud, n8n and Grafana as a Docker Compose stack after a few questions. Every app is a **template**: the panel asks its questions, generates the passwords, installs the stack and, if you want, opens the HTTPS site with your domain name. The data stays in named volumes and is included in the Docker backup.
+
+## Apps
+
+### Built-in templates
+
+51 templates come with the panel: Actual Budget, Audiobookshelf, Beszel, BookStack, changedetection.io, code-server, Directus, Docmost, draw.io, Etherpad, Firefly III, Forgejo, FreshRSS, Ghost, Gitea, GlitchTip, Gotify, Grafana, HedgeDoc, Immich, Jellyfin, Joomla, Kavita, Keycloak, Kimai, linkding, Linkwarden, listmonk, Matomo, Mealie, Memos, Metabase, Miniflux, n8n, Navidrome, Nextcloud, NocoDB, Node-RED, ntfy, Paperless-ngx, PLANKA, Pocket ID, Restic Server, Roundcube, Stirling-PDF, Umami, Uptime Kuma, Vaultwarden, Vikunja, Wiki.js and WordPress. You filter by category and search by name.
+
+### Installation
+
+In the window that opens with **Install…**:
+
+- **Stack name**: lowercase letters, digits, hyphens and underscores. It goes at the start of the names of containers and volumes.
+- **Domain**: optional. If you give it, a site is opened with this name. The domain name must point to this server. If HTTPS is ticked, the certificate is obtained automatically. Some apps work only on their own domain name. For them, the domain name is required. It can also be added later (see **Web access**).
+- The questions of the template. For the password fields you leave empty, a strong password is generated.
+
+The generated passwords are shown **once** after installation. Copy them before you close the window. The stack appears under **Docker › Stacks**.
+
+### Where the answers are kept
+
+The answers are in the stack's `.env` file, inside single quotes (so that Compose does not interpret the `$` sign). For this reason a single quote (`'`) cannot be used in an answer. Only root on the server can read the file. In the panel's database, the answers are stored encrypted with `APP_KEY`.
+
+### Web access
+
+Web access to the app is given only through a **site**: the site is connected to the container and opens with HTTPS. Templates do not publish the web port to the server's ports. The template's own extra environment variables `ATC_DOMAIN`, `ATC_URL`, `ATC_HTTPS` (`true` or `false`) and `ATC_STACK` are given by the panel.
+
+To give the domain name after installation, choose **Add a domain…** from the app's menu in the **Installed** tab. The panel opens the site (if you opened a site for that app by hand, it connects it), writes the address into the `.env` file and restarts the app. If you change the site's domain name or its HTTPS setting later, the row says **The app does not know its new address**. **Write the address into the app…** in the same menu restarts the app with the new address. If the app does not start with the new address, the old setting comes back.
+
+## Installed
+
+### Updating
+
+- Every day at 04:41, the panel looks at the images of the installed apps and at the source of the templates that came from a source. For the tags, only a HEAD request goes to the image registries. If one of an installation's images is new, the row shows the **New image available** label, and the first time the installation finds a new image, a **New image for a store app** notification is sent once (see [Notifications](notifications.md)). You can also look by hand with **Check the source now**.
+- When a new version is found in the source, the template does not change by itself. **Review the new version…** shows the **difference** in the compose file. New variables are added as questions. You say **Take the new version**, and if you confirm, the template moves to the new version. An update is offered to the installed apps, and they do not change until you update.
+- **Installed › Update…**: the images of the new version are pulled while the app is running. Then the stack's file is written with the template's new version, and the containers that changed are created again. There is a short outage. Your answers and your data are kept. The new questions get their default values. While the images are being pulled, you can leave the job with **Stop**. Nothing has changed up to that point.
+- If you edited the stack's file by hand after installation, the window says so and shows the difference. If you confirm, the current file and `.env` are kept in the stack's folder with the `.previous` extension. An update that only renews the images of the same version does not touch the file.
+- If the **Back up first (to every repository)** option is ticked, a backup is taken before the update. If the backup ends incomplete or failed, the update does not start. If there is no backup repository at all, the update is made without a backup, and the window says so.
+- If the update fails (including when the new version closes as soon as it starts), or if the panel shuts down in the middle of the update, the previous compose file and settings are written back with the digests of the previous images, and the app is restarted. The data is not undone: if the new version changed the database before it closed, the old version may not start. In that case restore the stack's backup from before the update ([Backups](backups.md)).
+- An app whose template was deleted in its source or in the panel keeps running but gets no updates ("Template gone from its source").
+
+### Removing an app
+
+**Remove…** stops and deletes the stack's containers, and removes its files (and its site, if there is one). If **Delete the data too** is not ticked, the volumes and the data that the app wrote to its own folder stay. Its passwords are kept in the panel. If you install the same template again with the same name, the app is installed with those passwords and continues where it left off. If there is old data whose passwords the panel does not know, the installation says so: write the passwords, choose another name, or delete the volumes first. If it is ticked, the databases and the uploaded files are deleted for good. The copies in the backup stay.
+
+## My templates
+
+### Your own templates
+
+In the **My templates** tab, you write your own template with **Add a template…**. There can be at most 100 templates. A template has two parts:
+
+- `app.json`: JSON. The fields are `id`, `name`, `description`, `category`, `version`, `color`, `website`, `fields` (the questions), `web` (the web service and its port) and `notes`.
+- `compose.yaml`: it reads the answers from variables that have the same name as the question key.
+
+While you save, the preview shows what will be asked. Keep the data in named volumes. Privileged settings and mounting outside the project folder are refused. If you raise the version, an update is offered to the apps installed from that template. If you delete the template, the apps installed from it keep running but get no updates.
+
+### Add from source
+
+**My templates › Add from source…** prepares a template from an address. In the single box, write one of these:
+
+| Source | What happens |
+| --- | --- |
+| A Docker Hub page or an image name (such as `ghcr.io/organization/app:1`) | It is read from the image registry. A template with a single service comes out. The TCP port that is exposed becomes the web port, the UDP ports are published, and the volumes that the image defines become named volumes. If the image has no version for this server's CPU architecture, it is refused. |
+| A public Git repository (GitHub, GitLab, Gitea, Codeberg…) | The compose file in the repository is read. If the file is not at the top of the repository, give the file's own address. |
+| The address of a compose file that starts with `https://` | The file is read directly. |
+
+The panel prepares the template and opens it in the **editor**. You look at the questions, the description and the category, and save. The source is kept with the template. The compose file can be at most 64 KB and can read at most 30 variables.
+
+#### What is converted
+
+- Folder mounts such as `./data` and folder variables such as `${UPLOAD_LOCATION}` are turned into a **named volume**, so they are included in the Docker backup and no question is asked.
+- The `container_name:` line is removed (so that two installations do not clash).
+- The web port is not published on the server. It is moved under `expose:` and served through a site. If the file publishes no port, the web port is taken from the image's `EXPOSE` information.
+- The `${VARIABLE}` expressions in the file turn into installation questions. Comments, order and quotes stay as written.
+
+#### What is refused
+
+- A service built from source code with `build:` (only images pulled from an image registry are installed).
+- A service that has no image.
+- **File mounts** that mount a file next to the compose file (such as `./nginx.conf`). A template carries only the compose file.
+- An `env_file:` other than the stack's own `.env` file.
+- A file with no service.
+- The source cannot be reached, the repository is not public, or the address is not a Git repository.
+
+A **security review** is shown before a template that someone else wrote is installed. It lists the root user, `privileged`, the host network, `pid`/`ipc: host`, extra capabilities, devices, security options, the Docker socket and folder mounts on the server. Some of these are marked **Refused** (those that give a container root rights on the server). The panel does not run that file. The others are shown as **Note**: using another app's volume or network, and images that are not pinned by digest, are among them. The review is made on the file as Compose has resolved it, and with the rules that are applied at installation. A part that cannot be read before installation is marked **Not read** and is checked again during the installation. Settings that the panel does not know, and files that take files from outside their own folder (`include`, `extends`), are refused.

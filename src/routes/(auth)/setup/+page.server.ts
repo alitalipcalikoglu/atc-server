@@ -23,7 +23,9 @@ import { checkPasswordPolicy, hashPassword } from '#lib/server/security/password
 import { networkOf } from '#lib/server/platform/network.js';
 import { setupTokenByIp } from '#lib/server/security/ratelimit.js';
 import { passwordProblemMessage } from '#lib/server/auth/messages.js';
-import { localizeHref } from '#lib/paraglide/runtime.js';
+import { getRules } from '#lib/server/notify/events.js';
+import { setSetting } from '#lib/server/settings.js';
+import { getLocale, localizeHref } from '#lib/paraglide/runtime.js';
 import * as m from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -129,6 +131,8 @@ export const actions: Actions = {
 		});
 		if (userId === null) error(404, 'Not found');
 		markSetupDone();
+		// what the channels send later speaks the language the panel was set up in
+		setSetting('notify_rules', { ...getRules(), language: getLocale() });
 		removeSetupToken();
 		const ip = getClientAddress();
 		const created = createSession(userId, {

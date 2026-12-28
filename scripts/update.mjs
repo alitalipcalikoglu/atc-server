@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { APP_DIR } from './lib/env.mjs';
 import { updatePlan } from './lib/update-plan.mjs';
+import { say } from './lib/lang.mjs';
 
 const i = process.argv.indexOf('--from');
 const plan = updatePlan({
@@ -12,7 +13,12 @@ const plan = updatePlan({
 	exists: existsSync
 });
 if (!plan) {
-	console.error('Kullanım: npm run update [-- --from <kaynak dizini>]');
+	console.error(
+		say(
+			'Kullanım: npm run update [-- --from <kaynak dizini>]',
+			'Usage: npm run update [-- --from <source folder>]'
+		)
+	);
 	process.exit(1);
 }
 execFileSync('bash', [plan.installer, ...plan.args], { stdio: 'inherit' });

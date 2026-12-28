@@ -137,7 +137,7 @@ Bir sitenin **Erişim ve yönlendirme** sekmesinde verilen parola tarayıcının
 - **HTTPS açıldığında.** Çalışan bir sitede HTTPS'i düğmesinden ya da **Ayarlar** formundan açtığınızda panel sitenin her adı için sertifikanın gelmesini bekler ve sonucu işin günlüğüne yazar. Sertifika kuruluşu adı reddederse HTTPS yeniden kapatılır; site http üzerinden erişilir kalır. HTTPS'i zaten açık olan siteye yeni ad eklemek ötekileri etkilemez. Joker ad için DNS sağlayıcısı bağlı değilse iş hata verir. Aynı anda birden çok sitede HTTPS açarsanız istekler sıraya girer; bekleyen site kapatılmaz.
 - **DNS sağlayıcısı bağlandığında ya da kaldırıldığında** panel Caddy yapılandırmasını hemen yeniden yükler; bekleyen joker sertifikalar o anda istenir.
 - **Posta sunucusunun sertifikaları** listede "Posta" adıyla, kullanımda olarak görünür ve kullanılmayanlarla birlikte silinmez.
-- **Panelin kendi aldığı sertifikalar.** DNS sağlayıcısı bağlıyken joker adların ve yalnız VPN'den erişilen sitelerin sertifikasını panel DNS üzerinden alır. Bu adlarda "Sertifikayı yenile" de aynı yolu kullanır.
+- **Panelin kendi aldığı sertifikalar.** DNS sağlayıcısı bağlıyken joker adların ve yalnız VPN'den erişilen sitelerin sertifikasını panel DNS üzerinden alır. Bu adlarda **Şimdi yenile…** de aynı yolu kullanır.
 - **Kullanılmayan sertifika.** Bir site silindiğinde ya da adı değiştiğinde panelin aldığı sertifika hemen silinmez; süresi dolana kadar saklanır. Ad geri gelirse yeni sertifika istenmez. Saklanan sertifikayı **Sertifikalar** sekmesinden kendiniz kaldırabilirsiniz.
 - **Yenileme başarısız olursa** eski sertifika yerinde kalır. Panel ya da ajan yenilemenin ortasında yeniden başlarsa eski sertifika açılışta geri konur.
 

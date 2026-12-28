@@ -179,9 +179,9 @@ test('the release publishes install.sh with its checksum and signature', () => {
 	assert.match(local, /\^install\.sh\.sig\$/);
 });
 
-test('README and KURULUM list the keys install.sh is checked with, and the check works', () => {
+test('the README and the installation document of both languages list the keys install.sh is checked with, and the check works', () => {
 	const pub = readFileSync(join(root, 'install/release-signing.pub'), 'utf8').trimEnd();
-	for (const doc of ['README.md', 'docs/KURULUM.md']) {
+	for (const doc of ['README.md', 'docs/KURULUM.md', 'README.en.md', 'docs/en/installation.md']) {
 		const md = readFileSync(join(root, doc), 'utf8');
 		assert.equal(docSigners(md), pub, `${doc} lists other keys than install/release-signing.pub`);
 		assert.equal(docSigners(embedDocSigners(md, 'x y z')), 'x y z');
@@ -264,7 +264,14 @@ test('the next key stays off GitHub: it is written to a file of the owner, and o
 	const dir = mkdtempSync(join(tmpdir(), 'atc-next-key-'));
 	try {
 		// a checkout of its own, and a gh that notes what it is asked
-		for (const f of ['install.sh', 'README.md', 'docs/KURULUM.md', 'install/release-signing.pub']) {
+		for (const f of [
+			'install.sh',
+			'README.md',
+			'docs/KURULUM.md',
+			'README.en.md',
+			'docs/en/installation.md',
+			'install/release-signing.pub'
+		]) {
 			mkdirSync(dirname(join(dir, 'repo', f)), { recursive: true });
 			copyFileSync(join(root, f), join(dir, 'repo', f));
 		}

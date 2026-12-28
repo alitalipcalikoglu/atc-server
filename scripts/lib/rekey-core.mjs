@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseEnvFile } from './env.mjs';
+import { say } from './lang.mjs';
 
 /** The form src/lib/server/crypto.ts writes, also inside JSON. */
 const SECRET = /v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]*={0,2}/g;
@@ -149,7 +150,8 @@ export function resealAll(db, old, key) {
 				return null;
 			}
 			const sealed = seal(plain, key);
-			if (open(sealed, key) !== plain) throw new Error('Şifreleme denetimi geçmedi.');
+			if (open(sealed, key) !== plain)
+				throw new Error(say('Şifreleme denetimi geçmedi.', 'The check of the encryption failed.'));
 			changed++;
 			return sealed;
 		});
@@ -242,7 +244,12 @@ export function changeKey(db, envFile, hooks = {}) {
 	const text = readFileSync(envFile, 'utf8');
 	const old = parseEnvFile(text).APP_KEY;
 	if (!old || Buffer.from(old, 'base64').length !== 32)
-		throw new Error(`${envFile} içinde geçerli bir APP_KEY yok; hiçbir şey değişmedi.`);
+		throw new Error(
+			say(
+				`${envFile} içinde geçerli bir APP_KEY yok; hiçbir şey değişmedi.`,
+				`There is no valid APP_KEY in ${envFile}; nothing was changed.`
+			)
+		);
 
 	const earlier = finishKeyChange(db, envFile);
 	if (earlier.finished) return { changed: earlier.byNext, unreadable: [], finished: true };
@@ -252,7 +259,10 @@ export function changeKey(db, envFile, hooks = {}) {
 		.split('\n')
 		.map((l) => (/^\s*APP_KEY\s*=/.test(l) ? `APP_KEY=${key}` : l))
 		.join('\n');
-	if (parseEnvFile(lines).APP_KEY !== key) throw new Error('Yeni yapılandırma yazılamadı.');
+	if (parseEnvFile(lines).APP_KEY !== key)
+		throw new Error(
+			say('Yeni yapılandırma yazılamadı.', 'The new configuration could not be written.')
+		);
 	writeDurable(pending, lines, statSync(envFile));
 
 	let done;

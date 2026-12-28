@@ -5,7 +5,27 @@
 # they were written for.
 set -euo pipefail
 APP="${ATC_APP_DIR:-/opt/atc-server}"
+# (panel.env is for root and the panel alone: for anybody else the language of the terminal decides)
+ATC_LANG="${ATC_LANG:-$(sed -n 's/^ATC_LANG=//p' "${ATC_CONF_DIR:-/etc/atc-server}/panel.env" 2>/dev/null | head -1 || true)}"
+if [ -z "$ATC_LANG" ] && [ "$(id -u)" != 0 ]; then case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in en*) ATC_LANG=en ;; esac; fi
+export ATC_LANG="${ATC_LANG:-tr}"
+say() { if [ "$ATC_LANG" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 usage() {
+	if [ "$ATC_LANG" = en ]; then
+		cat <<'USAGE'
+Usage: atc <command> [options]
+  doctor     checks the health of the installation
+  logs       follows the logs of the panel and the agent (--panel, --agent)
+  backup     backs up the panel's database and settings
+  restore    restores a backup (--list, --latest, <file>, --repo, --undo)
+  recover    the way back into the panel: password, disable-2fa, unlock, open-access, new-key
+  pair       makes a key with which another panel watches this server (<name>)
+  setup      asks for the installation settings again (port, domain, SSL, --lang)
+  update     installs the newest signed release (--from <folder>: from that source)
+  uninstall  removes the panel (--stop-hosting, --yes)
+USAGE
+		return
+	fi
 	cat <<'USAGE'
 Kullanım: atc <komut> [seçenekler]
   doctor     kurulumun sağlığını denetler
@@ -14,7 +34,7 @@ Kullanım: atc <komut> [seçenekler]
   restore    bir yedeği geri yükler (--list, --latest, <dosya>, --repo, --undo)
   recover    panele yeniden girme: password, disable-2fa, unlock, open-access, new-key
   pair       başka bir panelin bu sunucuyu izlemesi için anahtar oluşturur (<ad>)
-  setup      kurulum ayarlarını yeniden sorar (port, alan adı, SSL)
+  setup      kurulum ayarlarını yeniden sorar (port, alan adı, SSL, --lang)
   update     en yeni imzalı sürümü kurar (--from <dizin>: o kaynaktan)
   uninstall  paneli kaldırır (--stop-hosting, --yes)
 USAGE
@@ -24,10 +44,10 @@ case "${1:-}" in
 	uninstall) shift; exec bash "$APP/current/install/uninstall.sh" "$@" ;;
 	-h | --help | help) usage; exit 0 ;;
 	'') usage >&2; exit 1 ;;
-	*) echo "bilinmeyen komut: $1" >&2; usage >&2; exit 1 ;;
+	*) say "bilinmeyen komut: $1" "unknown command: $1" >&2; usage >&2; exit 1 ;;
 esac
 node="$APP/runtime/node/bin/node"
-[ -x "$node" ] || { echo "ATC Server'ın Node'u bulunamadı ($node); kurulum komutunu yeniden çalıştırın." >&2; exit 1; }
-[ -f "$APP/current/scripts/$script.mjs" ] || { echo "Kurulu sürüm bulunamadı ($APP/current); kurulum komutunu yeniden çalıştırın." >&2; exit 1; }
+[ -x "$node" ] || { say "ATC Server'ın Node'u bulunamadı ($node); kurulum komutunu yeniden çalıştırın." "ATC Server's Node was not found ($node); run the install command again." >&2; exit 1; }
+[ -f "$APP/current/scripts/$script.mjs" ] || { say "Kurulu sürüm bulunamadı ($APP/current); kurulum komutunu yeniden çalıştırın." "The installed release was not found ($APP/current); run the install command again." >&2; exit 1; }
 cd "$APP/current"
 exec "$node" "scripts/$script.mjs" "$@"

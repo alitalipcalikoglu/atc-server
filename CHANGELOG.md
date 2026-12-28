@@ -2,6 +2,23 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.84.0] - 2026-12-28
+
+### Eklenenler
+
+- Uygulama mağazasına 27 uygulama: Actual Budget, Audiobookshelf, Beszel, BookStack, changedetection.io, Docmost, draw.io, Etherpad, Firefly III, Forgejo, GlitchTip, Gotify, HedgeDoc, Immich, Joomla, Kavita, Keycloak, Kimai, linkding, Linkwarden, Memos, Miniflux, Navidrome, Node-RED, Planka, Pocket ID ve Vikunja. Hepsi sabit sürümle gelir, x86_64 ve ARM sunucuda çalışır.
+- İngilizce belgeler: README ve bütün belgeler İngilizcedir de ([English](README.en.md)); paneldeki kitap düğmesi, panelin dilindeki belgeyi açar.
+- İngilizce kurulum: `install.sh --lang en` ile kurucu, sonra da `atc` komutları (`doctor`, `update`, `backup`, `restore` ve ötekiler) İngilizce konuşur. Sonradan `sudo atc setup --lang en --yes` ile de değişir; varsayılan Türkçedir.
+
+### Değişenler
+
+- Panel, dili adreste yazmayan bir bağlantıyı en son kullandığınız dilde, ilk girişte tarayıcınızın dilinde açar. Bildirimlerin dili, kurulum sihirbazını tamamladığınız dille başlar.
+
+### Düzeltilenler
+
+- Sertifikasını sistemin tanıdığı özel bir kurumun verdiği yedek sunucusuna bağlanılamıyordu (`UNABLE_TO_GET_ISSUER_CERT_LOCALLY`); ajan da artık sistemin güvendiği kurumlara güvenir.
+- "Depoyu incele" artık `Thumbs.db` dosyasını ve Laravel'in `public/storage` bağlantısını kalıcı yol olarak önermez; ikincisi `php artisan storage:link` komutunu durduruyordu.
+
 ## [1.83.0] - 2026-12-28
 
 ### Eklenenler

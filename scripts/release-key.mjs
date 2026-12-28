@@ -4,7 +4,7 @@
 // is a file of the owner's (`--key-file`, outside the repository, readable by them alone), kept
 // somewhere safe, and goes to GitHub through gh's standard input at the rotation that makes it the
 // active one. The public halves are written to install/release-signing.pub, which every release carries, into
-// install.sh, which a first installation checks with, and into README.md and docs/KURULUM.md, which
+// install.sh, which a first installation checks with, and into the README and the installation document of both languages, which
 // an administrator checks install.sh itself with.
 //   node scripts/release-key.mjs --init --key-file <new>          the first active and next keys
 //   node scripts/release-key.mjs --add-next --key-file <new>      a next key beside the active one
@@ -31,7 +31,7 @@ import {
 } from './lib/release-keys.mjs';
 
 const PUB = 'install/release-signing.pub';
-const DOCS = ['README.md', 'docs/KURULUM.md'];
+const DOCS = ['README.md', 'docs/KURULUM.md', 'README.en.md', 'docs/en/installation.md'];
 const args = process.argv.slice(2);
 const at = args.indexOf('--repo');
 const repo = at >= 0 ? args[at + 1] : 'alitalipcalikoglu/atc-server';

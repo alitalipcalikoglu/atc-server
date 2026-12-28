@@ -57,6 +57,8 @@ export default defineConfig({
 	reporter: [['list']],
 	use: {
 		baseURL,
+		// the panel opens in the language of the browser; the suites read the Turkish texts
+		locale: 'tr-TR',
 		storageState: 'test-results/e2e-data/state.json',
 		...(remoteWs ? { connectOptions: { wsEndpoint: remoteWs, timeout: 30_000 } } : {}),
 		actionTimeout: 10_000,

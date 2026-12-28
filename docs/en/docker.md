@@ -1,0 +1,63 @@
+# Docker
+
+The **Docker** page manages the containers, images, volumes, networks and Compose stacks on the server. If Docker is not installed, the page offers to install it. The official package repository is added, and the existing services and files do not change.
+
+If you will install a ready-made app, the [App store](store.md) needs less work. If you will install PostgreSQL, MySQL, MariaDB, MongoDB, Redis or Valkey, the [Databases](databases.md) page needs less work. Both install a container and also appear here.
+
+## Containers
+
+All the containers on the server are listed. The ones the panel manages carry a label. When you press a container, its logs, environment variables, connected sites and console open.
+
+- **Create container…** downloads the image if needed and starts the container in the panel's `atc` network. Published ports can be reached only from the server itself (`127.0.0.1`). To open one to the outside, connect a domain name with **Add site…** from the menu.
+- **Edit…** creates the container again with the same name. **Download and apply updates…** does the same with the current version of the image. In both, the data in volumes is kept, and what was written inside the container itself is deleted. For this reason, always keep persistent data in a volume.
+- If the **Memory limit** is empty, there is no limit. The system kills a container that goes over the limit.
+- Database containers are managed from the **Databases** page.
+
+## Images
+
+**Pull image…** downloads from Docker Hub or from an image registry whose name you write. An image that a container uses cannot be deleted.
+
+## Volumes
+
+The containers' persistent data is in volumes. Deleting a volume deletes the data in it for good. A volume that a container uses cannot be deleted. Which volumes are included in a backup: [Backups](backups.md#the-parts-of-a-backup).
+
+## Networks
+
+Containers on the same network reach each other by name. You can also create a network that has no way out to the outside. Docker cannot change a network in place: editing deletes the network and creates it again with the new settings, and it cannot be done while a container is connected. The built-in networks and the panel's `atc` network cannot be deleted.
+
+## Stacks
+
+A stack is one or more containers defined by a Docker Compose file. You paste the file into the **Create stack…** window. The panel checks it, writes it to the server and starts it.
+
+- **A port written without an address** (`8080:80`) is opened only on `127.0.0.1`. To open it to every address, write `0.0.0.0:8080:80`. Docker lets this port pass before the firewall.
+- **What is refused**: settings that give a container root rights on the server. `privileged`, the server's network (`network_mode: host`), the Docker socket (`docker.sock`) and mounting folders outside the stack's folder are among them.
+- **Settings taken from other files** (`include`, `extends`, `env_file`, `label_file`) go through the same check. The panel reads the files once and gives Compose the versions it has checked. Even if the file changes while it starts, the checked version is used.
+- **Download and apply updates…** creates again only the containers whose image has changed.
+- **Stop…** removes the containers. The files and volumes stay, and they come back with **Start…**. **Delete…** removes the file too. The data in volumes is deleted only if you choose it separately.
+
+## App from a repository
+
+You can install an app from a Git repository that has a `Dockerfile` in its root or in a subfolder. The branch icon in the **Stacks** tab opens the **Create from repository…** window. The name, the repository, the place of the Dockerfile and the port the app listens on are enough. The panel downloads the repository, builds the image on this server and starts the container. To run a project written with Node without a Dockerfile, use the [Apps](apps.md) page.
+
+The app appears in the stacks list. When you press its name, its own page opens.
+
+- **Deploy**: the repository and branch, the **Deploy from git…** button, [automatic deploy](apps.md#setting-up-automatic-deploy) with push, and the sites that go to the app. For a private repository that has no connected account, the panel produces a key. Add the key to the repository as a read-only deploy key and start the deploy.
+- **Releases**: every deploy is an image. **Roll back…** starts the old image without building it again. The number of releases in Settings › Maintenance sets how many images are kept. The running image is never deleted.
+- **Settings**: folder, Dockerfile path, port, memory limit, health check path, environment variables, kept folders and networks. A change takes effect at the next deploy.
+
+What you need to know:
+
+- **During the build**, the old container keeps running. When the build ends, the container is replaced by the new one, and the app does not answer for a few seconds. If the new container closes, or if the health check path does not answer with a code of 200–399 within 60 seconds, the previous image comes back.
+- **Data:** everything written inside the container is deleted at a deploy. Write the folders where the app writes data in the **Kept folders** field. Each becomes a volume and is included in the backup.
+- **Port:** the app must listen on the `0.0.0.0` address. The panel also gives the port you chose in the `PORT` variable. The port is not opened outside the server. Connect the domain name with **Add site…**.
+- **Database:** if the app is in the `atc` network, it reaches the databases in the panel by their names. The network is selected by default.
+- **Variables** are given only to the running container. No value is sent for `ARG` and `RUN --mount=type=secret` in the Dockerfile.
+- **Security:** the Dockerfile commands run in the build container. The memory and CPU limit is shared with the other background jobs. Still, install only repositories that you trust.
+- **Restoring from a backup:** the backup carries the app's settings and data, not the image. If the image is not on the server, the restore first builds it again from the latest state of the repository. For this reason the repository must be reachable.
+- The panel writes this stack's compose file. The file is not edited by hand, and **Download and apply updates…** is not shown. The new base image is taken at every deploy.
+
+## Settings
+
+- **Docker daemon**: the version, the state, and whether the containers keep running while Docker restarts. If Docker's settings file was written before the panel, the panel does not touch it and shows the line to add.
+- **Private registry accounts**: the accounts of image registries that ask for a sign-in. They are used when downloading images, in stacks and in the update check. Enter an access key that has only read permission instead of the account's password. A Docker Hub account also raises the download limit.
+- **Cleanup**: deletes untagged images, stopped containers or unused volumes. Deleting an unused volume deletes the data in it too.

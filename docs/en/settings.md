@@ -1,0 +1,99 @@
+# Settings
+
+The panel's own settings. The server's clock, memory, network and restart are in the **Server › Settings** tab ([Server](server.md#settings)). The sections are in the order of the tabs on the page.
+
+## General
+
+- **Application**: the name that appears in the panel's sidebar and in page titles.
+- **Date and time**: the time zone and format of every date in the panel. It applies to all browsers. It does not change the server's own clock.
+
+## Account
+
+The user name and the password are changed here. To change the password, you need the current password. The password must be at least 12 characters.
+
+If you forgot the password, it is reset on the server with root rights: [Installation, Signing in to the panel again](installation.md#12-signing-in-to-the-panel-again).
+
+## Sign-in security
+
+### Two-step verification
+
+Two-step verification is optional. In the **Settings › Sign-in security** tab, you turn on the authenticator app (TOTP). When you turn it on, 10 recovery codes are shown. Each code is used once and is not shown again. When you renew the codes, the remaining ones become invalid. If 5 wrong codes are entered at the second step within 5 minutes, there is a wait for some time. If 20 wrong codes are entered in one day, code entry is locked for 12 hours. The lock continues even if the panel restarts. When the password or two-step verification changes, sign-ins that were left half done become invalid. When you turn on verification, all the sessions other than this one are closed.
+
+### Sessions
+
+In the **Settings › Sign-in security** tab, the active sessions are listed with the device, address and last activity. You end them one by one, or all together (except this session). A [notification](notifications.md#rules) goes out when the account is signed in to from an address it has never been signed in to before, when the password changes, when two-step verification is turned off and when an API key is created.
+
+- **Session length**: if the panel is not used at all for this time, you are asked to sign in again. The options are 1, 7, 30, 120 days or no limit. The default is 30 days. The choice applies to open sessions too.
+- **Open session limit**: from 1 to 50 per user, 5 by default. When the limit is exceeded, the session that has been unused for the longest time is closed. The new sign-in always stays open. Lowering the limit does not close open sessions at once. It is applied at the next sign-in.
+
+What happens with wrong password attempts: [Panel security, Locks](panel-security.md#locks).
+
+## Users
+
+The accounts that can sign in to the panel are here. **Invite a user…** asks for a name and a role, then shows a link. You pass the link to the person. The person who opens it chooses their own password and signs in to the panel. The link is valid for 72 hours, is used once and is not shown again. If it is lost, invite the same name again. The earlier link becomes invalid. You can withdraw an invitation from the **Open invitations** list.
+
+| Role | What it can do |
+| --- | --- |
+| **Administrator** | Sees and changes everything. Because the panel runs with root rights, this role is also an administrator of the server. Give this role only to someone you trust fully. |
+| **Read-only** | Sees states, charts and lists, and manages their own name, password and two-step sign-in. Cannot change anything else. |
+
+What a read-only account sees: Dashboard, Server (Overview, Disks, Services), Other servers, Sites and their certificates, Monitoring, the state and releases of apps, Docker lists, the state of databases and the list of their dumps, the state of backups, notification events.
+
+What it cannot see: the terminal, files, logs, environment variables, connection passwords, records in the databases, Security, Mail, the App store, the audit log and settings. Logs are closed too, because apps can write passwords and personal information to the log.
+
+- The sessions of an account whose role changes are closed. The API keys and the invitations of an account that becomes read-only are deleted.
+- **End the sessions…** signs the account out everywhere without deleting it. Its open terminals are closed too.
+- The API keys of a deleted account are deleted too. What it did stays in the [audit log](#audit-log) with its name.
+- You cannot change your own role, and you cannot delete your own account. This way there is always an administrator in the panel.
+- There can be at most 50 accounts and invitations. The settings for session length and the number of sessions apply to all accounts.
+
+## Maintenance
+
+It sets how long the records and files that the panel collects are kept. Cleanup is done every day at the time written in this tab (in the server's time). The **Clean up…** buttons do it without waiting.
+
+| Section | What it limits |
+| --- | --- |
+| Records | Events, deliveries, the audit log, sign-in attempts, backup runs, server measurements and monitoring history. Open alerts and waiting deliveries are not deleted even when their time is up. The audit log is kept for at least 30 days. |
+| Logs | App logs, container logs and the system journal. |
+| Releases | The number of releases kept for each app and site, and the apps' package cache. More releases mean being able to go back further, and more disk. |
+| Time of the daily jobs | The time of cleanup and of the search for a new release. |
+
+The **Disk use** card shows today's size of the logs, the opened backups and the backup cache. Cleaning up opened backups and the cache does not touch the backups in the repository.
+
+## Dependencies
+
+It lists the software the panel relies on (Caddy, Docker, restic and the like) with their installed versions and the newest versions known. Updating one upgrades only that package. Its service may restart for a short time. The panel, the agent, Node and pm2 are not updated separately here: they come together from the **Updates** tab. The Caddy protection build is listed only if [protection](sites.md#protection) is installed on a site, and it is also renewed by itself at night.
+
+## Updates
+
+The panel's own release. The operating system's packages are not here. They are in the **Package updates** section of the **Server › Services** tab ([Server](server.md#services)).
+
+- **Update** restarts the panel. The panel cannot be reached for about a minute, and open terminal sessions are cut. Sites, apps and containers keep running. If the new release cannot pass the health check, the previous release comes back by itself. If a backup, a deploy or another job is running at that time, the window shows them, and the update waits for these jobs to end. If you start it without waiting, the jobs are cut off halfway.
+- **Installed releases**: the last 3 releases stay on the disk, and you can go back to one. Your settings and data are kept.
+- **Update source**: the GitHub repository where new releases are searched for. An access key is needed only for a private repository. While automatic checks are on, the panel looks every day, and if it finds a new release, it sends a notification. It does not install it by itself.
+
+The signature of the packages: [Release signing](release-signing.md). Updating from the command line: [Installation](installation.md#9-updating-and-reinstalling).
+
+## DNS
+
+When a Cloudflare API token is added to the **Settings › DNS** tab, the panel opens the sites' DNS records itself and gets wildcard certificates such as `*.example.com`.
+
+1. In Cloudflare, with **My Profile › API Tokens › Create Token**, give these permissions: **Zone › Zone › Read** and **Zone › DNS › Edit**. Choose only the zones that are needed. If you want to clear the Cloudflare cache of sites from the panel, also add the **Zone › Cache Purge › Purge** permission.
+2. Paste the token into the panel. The panel tests access to every zone's records and uses only those it can reach.
+
+If the token is removed, existing records and certificates stay, but wildcard certificates cannot be renewed. Details of certificates: [Sites and certificates](sites.md#certificates).
+
+## API
+
+The keys that scripts and other systems use are created in this tab. It has its own document: [REST API](api.md).
+
+## Audit log
+
+**Settings › Audit log** shows every change made from the panel: who, when, in which section, which action, on which target and from which address. What is done with an API key is written as "API: key name" ([API](api.md)).
+
+The days in the date filter follow the panel's time zone.
+
+- Records cannot be edited. They are deleted when the retention time in **Settings › Maintenance** is over (365 days by default, from 30 to 3650).
+- You filter by section, who, result, date range and search text.
+- **Download CSV** downloads the records in the filter, newest first. At most 100,000 records. For a bigger log, narrow the filter.
+- Keys, passwords and secret values are not written to the log. Files that are shown inline on a page are not written. Those that are downloaded are written.

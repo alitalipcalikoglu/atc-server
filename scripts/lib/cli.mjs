@@ -1,5 +1,6 @@
 // Shared by the command-line scripts: arguments read strictly, and the lock of installations.
 import { spawnSync } from 'node:child_process';
+import { say } from './lang.mjs';
 
 /** An argument the command does not know, or one too many: said, and nothing is done. */
 export class CliError extends Error {}
@@ -17,23 +18,26 @@ export function parseArgs(argv, { flags = [], values = [], positionals = 0 } = {
 	for (let i = 0; i < argv.length; i++) {
 		const word = argv[i];
 		if (!word.startsWith('-') || word === '-') {
-			if (out.rest.length >= positionals) throw new CliError(`fazladan argüman: ${word}`);
+			if (out.rest.length >= positionals)
+				throw new CliError(say(`fazladan argüman: ${word}`, `one argument too many: ${word}`));
 			out.rest.push(word);
 			continue;
 		}
 		const eq = word.indexOf('=');
 		const name = eq > 0 ? word.slice(0, eq) : word;
 		if (flags.includes(name)) {
-			if (eq > 0) throw new CliError(`${name} değer almaz`);
-			if (out.flags.has(name)) throw new CliError(`${name} iki kez yazılmış`);
+			if (eq > 0) throw new CliError(say(`${name} değer almaz`, `${name} takes no value`));
+			if (out.flags.has(name))
+				throw new CliError(say(`${name} iki kez yazılmış`, `${name} is given twice`));
 			out.flags.add(name);
 		} else if (values.includes(name)) {
-			if (name in out.values) throw new CliError(`${name} iki kez yazılmış`);
+			if (name in out.values)
+				throw new CliError(say(`${name} iki kez yazılmış`, `${name} is given twice`));
 			const value = eq > 0 ? word.slice(eq + 1) : argv[++i];
 			if (value === undefined || (eq < 0 && value.startsWith('--')))
-				throw new CliError(`${name} bir değer ister`);
+				throw new CliError(say(`${name} bir değer ister`, `${name} needs a value`));
 			out.values[name] = value;
-		} else throw new CliError(`bilinmeyen seçenek: ${name}`);
+		} else throw new CliError(say(`bilinmeyen seçenek: ${name}`, `unknown option: ${name}`));
 	}
 	return out;
 }
@@ -57,7 +61,10 @@ export function underAdminLock({ run = spawnSync, env = process.env, exit = proc
 	);
 	if (r.status === BUSY)
 		console.error(
-			'Başka bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin.'
+			say(
+				'Başka bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin.',
+				'Another installation, update or restore is running; try again when it ends.'
+			)
 		);
 	exit(r.status ?? 1);
 }

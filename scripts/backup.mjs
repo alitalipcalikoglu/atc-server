@@ -18,13 +18,14 @@ import { CliError, parseArgs } from './lib/cli.mjs';
 import { CONF_DIR, readEnv } from './lib/env.mjs';
 import { keepOf } from './lib/panel-copies.mjs';
 import { SENSITIVE_PATHS } from '../src/lib/shared/sensitive-paths.ts';
+import { say } from './lib/lang.mjs';
 
 try {
 	parseArgs(process.argv.slice(2));
 } catch (e) {
 	if (!(e instanceof CliError)) throw e;
 	console.error(
-		`${e.message}\n\nKullanım: atc backup   (seçenek almaz; yer: BACKUP_DIR, saklanan sayı: BACKUP_KEEP)`
+		`${e.message}\n\n${say('Kullanım: atc backup   (seçenek almaz; yer: BACKUP_DIR, saklanan sayı: BACKUP_KEEP)', 'Usage: atc backup   (no options; folder: BACKUP_DIR, number kept: BACKUP_KEEP)')}`
 	);
 	process.exit(1);
 }
@@ -36,7 +37,12 @@ const db = panel.DATABASE_URL ?? '/var/lib/atc-server/panel.db';
 const outDir = process.env.BACKUP_DIR ?? '/var/backups/atc-server';
 const keep = keepOf(process.env.BACKUP_KEEP);
 if (keep === null) {
-	console.error(`BACKUP_KEEP 1 ya da daha büyük bir tam sayı olmalı: "${process.env.BACKUP_KEEP}"`);
+	console.error(
+		say(
+			`BACKUP_KEEP 1 ya da daha büyük bir tam sayı olmalı: "${process.env.BACKUP_KEEP}"`,
+			`BACKUP_KEEP must be a whole number, 1 or more: "${process.env.BACKUP_KEEP}"`
+		)
+	);
 	process.exit(1);
 }
 
@@ -85,14 +91,20 @@ try {
 		rmSync(part, { force: true });
 		throw e;
 	}
-	console.log(`Yedek alındı: ${out} (${Math.round(statSync(out).size / 1024)} KB)`);
+	console.log(
+		say(
+			`Yedek alındı: ${out} (${Math.round(statSync(out).size / 1024)} KB)`,
+			`Backed up: ${out} (${Math.round(statSync(out).size / 1024)} KB)`
+		)
+	);
 	const old = readdirSync(outDir)
 		.filter((f) => /^atc-\d+T\d+\.tar\.gz$/.test(f))
 		.sort()
 		.reverse()
 		.slice(keep);
 	for (const f of old) unlinkSync(join(outDir, f));
-	if (old.length) console.log(`Eski yedek silindi: ${old.length}`);
+	if (old.length)
+		console.log(say(`Eski yedek silindi: ${old.length}`, `Old backups deleted: ${old.length}`));
 } finally {
 	rmSync(work, { recursive: true, force: true });
 }

@@ -1,5 +1,7 @@
 # ATC Server
 
+[English](README.en.md)
+
 [![Son sürüm](https://img.shields.io/github/v/release/alitalipcalikoglu/atc-server?label=s%C3%BCr%C3%BCm)](https://github.com/alitalipcalikoglu/atc-server/releases/latest)
 [![Lisans: MIT](https://img.shields.io/badge/lisans-MIT-blue)](LICENSE)
 
@@ -32,7 +34,7 @@ Bütün sayfalar ve pencereler: [ekran görüntüleri](docs/ekran-goruntuleri/RE
 | **Yedekler** | Zamanlanmış yedek (restic), birden çok depo; bir siteyi, uygulamayı, veritabanını ya da Docker yığınını yedekten tek tıkla yerine geri yükleme |
 | **Bildirimler** | E-posta, Telegram, ntfy, webhook ve tarayıcı bildirimi |
 | **Ayarlar** | Hesap, iki adımlı doğrulama, oturumlar, birden çok kullanıcı ve salt okunur rol, bakım, panel güncellemeleri; DNS sağlayıcı (Cloudflare API token'ı); denetim günlüğü (kim, ne zaman, ne yaptı; süzgeç ve CSV) |
-| **Uygulama mağazası** | 24 hazır uygulama (WordPress, Ghost, Nextcloud, Paperless-ngx, Vaultwarden, n8n, Grafana, Metabase, Umami, Matomo, Gitea, Directus, Jellyfin ve diğerleri) birkaç soruyla Docker Compose yığını olarak kurulur: parolalar üretilir (bir kez gösterilir), istenirse alan adıyla HTTPS sitesi açılır, veriler Docker yedeğine girer. Şablonun yeni sürümüne önce yedek alarak güncelleme, verili ya da verisiz kaldırma. Panelden kendi şablonlarınızı yazma (canlı önizleme) ya da **kaynaktan ekleme**: Docker Hub bağlantısı, imaj adı, herhangi bir herkese açık Git deposu ya da compose dosyası adresi verilir; panel soruları, web portunu ve birimleri çıkarır, kaynaktaki yeni sürümleri her gece denetler ve farkı gösterip onayınızla alır. Kurulu uygulamaların imajlarındaki yenilikler de her gece denetlenir |
+| **Uygulama mağazası** | 51 hazır uygulama (WordPress, Ghost, Nextcloud, Immich, Paperless-ngx, Vaultwarden, Keycloak, n8n, Grafana, Metabase, Umami, Gitea, Forgejo, BookStack, Vikunja, Jellyfin ve diğerleri) birkaç soruyla Docker Compose yığını olarak kurulur: parolalar üretilir (bir kez gösterilir), istenirse alan adıyla HTTPS sitesi açılır, veriler Docker yedeğine girer. Şablonun yeni sürümüne önce yedek alarak güncelleme, verili ya da verisiz kaldırma. Panelden kendi şablonlarınızı yazma (canlı önizleme) ya da **kaynaktan ekleme**: Docker Hub bağlantısı, imaj adı, herhangi bir herkese açık Git deposu ya da compose dosyası adresi verilir; panel soruları, web portunu ve birimleri çıkarır, kaynaktaki yeni sürümleri her gece denetler ve farkı gösterip onayınızla alır. Kurulu uygulamaların imajlarındaki yenilikler de her gece denetlenir |
 | **REST API** | `/api/v1`: sunucu, siteler, uygulamalar (dağıt, başlat, durdur), kapsayıcılar, yedekler ve işler; bölüm bazında okuma/yazma izinli, süreli ve IP kısıtlı anahtarlar (Ayarlar › API); OpenAPI 3.1 belgesi `/api/v1/openapi.json` |
 
 Uzun işler (yedek, dağıtım, kopyalama) arka planda düşük öncelikle çalışır; siteler ve panel bu sırada yanıt vermeye devam eder.

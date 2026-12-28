@@ -1,4 +1,5 @@
 // What `doctor` decides from what it read, apart from the reading: tested without a server.
+import { say } from './lang.mjs';
 
 /** The Node version the installer pins (`NODE_VERSION="${ATC_NODE_VERSION:-v26.15.1}"`), or null. */
 export function pinnedNode(installSh) {
@@ -17,12 +18,21 @@ export function spaceProblem(st) {
 	const free = Number(st.bavail) * Number(st.bsize);
 	const total = Number(st.blocks) * Number(st.bsize);
 	if (total > 0 && free < MIN_FREE_BYTES && (free / total) * 100 < MIN_FREE_PERCENT * 4)
-		return `${(free / 1024 ** 2).toFixed(0)} MB boş`;
+		return say(
+			`${(free / 1024 ** 2).toFixed(0)} MB boş`,
+			`${(free / 1024 ** 2).toFixed(0)} MB free`
+		);
 	if (total > 0 && (free / total) * 100 < MIN_FREE_PERCENT)
-		return `%${((free / total) * 100).toFixed(1)} boş`;
+		return say(
+			`%${((free / total) * 100).toFixed(1)} boş`,
+			`${((free / total) * 100).toFixed(1)}% free`
+		);
 	const files = Number(st.files);
 	if (files > 0 && (Number(st.ffree) / files) * 100 < MIN_FREE_PERCENT)
-		return `dosya girdilerinin (inode) %${((Number(st.ffree) / files) * 100).toFixed(1)} kadarı boş`;
+		return say(
+			`dosya girdilerinin (inode) %${((Number(st.ffree) / files) * 100).toFixed(1)} kadarı boş`,
+			`${((Number(st.ffree) / files) * 100).toFixed(1)}% of the file entries (inodes) are free`
+		);
 	return null;
 }
 
@@ -42,13 +52,14 @@ export function failedUnits(output) {
 
 /** What the deep health check names, in the reader's words. */
 const DEEP = {
-	agent: 'ajan yanıt vermiyor',
-	version: 'ajan başka bir sürümde çalışıyor',
-	system: 'ajan sistemi okuyamıyor',
-	caddy: 'Caddy çalışmıyor'
+	agent: say('ajan yanıt vermiyor', 'the agent does not answer'),
+	version: say('ajan başka bir sürümde çalışıyor', 'the agent runs another release'),
+	system: say('ajan sistemi okuyamıyor', 'the agent cannot read the system'),
+	caddy: say('Caddy çalışmıyor', 'Caddy is not running')
 };
 export function deepProblems(body) {
-	if (!body || typeof body !== 'object') return ['yanıt okunamadı'];
-	if (body.db !== 'ok') return ['veritabanı yanıt vermiyor'];
+	if (!body || typeof body !== 'object')
+		return [say('yanıt okunamadı', 'the answer could not be read')];
+	if (body.db !== 'ok') return [say('veritabanı yanıt vermiyor', 'the database does not answer')];
 	return Array.isArray(body.failed) ? body.failed.map((f) => DEEP[f] ?? String(f)) : [];
 }

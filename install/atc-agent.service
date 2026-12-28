@@ -9,7 +9,9 @@ User=root
 EnvironmentFile=/etc/atc-server/agent.env
 WorkingDirectory=/opt/atc-server/current
 # the heap cap keeps V8 from growing a big server's heap it does not need (see atc-panel.service)
-ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=192 build-agent/agent.mjs
+# --use-system-ca: a backup server or registry of one's own with a certificate the system trusts is
+# reached by restic and Docker; what the agent asks it itself has to trust the same
+ExecStart=/opt/atc-server/runtime/node/bin/node --max-old-space-size=192 --use-system-ca build-agent/agent.mjs
 RuntimeDirectory=atc-server
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes

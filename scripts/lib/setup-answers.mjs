@@ -47,7 +47,10 @@ export function firstAnswers({ flag, has }, panel) {
  * The lines of panel.env. What the setup does not ask (where the data is, the log level) is kept
  * as the file had it.
  */
-export function panelEnvLines({ port, origin, domain, ssl, appKey, backupCron, dataDir }, panel) {
+export function panelEnvLines(
+	{ port, origin, domain, ssl, appKey, backupCron, dataDir, lang },
+	panel
+) {
 	return [
 		'# ATC Server panel. Written by `atc setup`; re-run it instead of editing by hand.',
 		'NODE_ENV=production',
@@ -62,6 +65,8 @@ export function panelEnvLines({ port, origin, domain, ssl, appKey, backupCron, d
 		`APP_KEY=${appKey}`,
 		`BACKUP_CRON=${backupCron}`,
 		`LOG_LEVEL=${panel.LOG_LEVEL ?? 'info'}`,
+		'# the language of the installer and of the atc commands',
+		`ATC_LANG=${lang ?? panel.ATC_LANG ?? 'tr'}`,
 		"# the visitor's address, as Caddy passes it on (server/client-address.mjs)",
 		'ADDRESS_HEADER=x-forwarded-for',
 		'XFF_DEPTH=1'

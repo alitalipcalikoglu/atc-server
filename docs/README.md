@@ -1,5 +1,7 @@
 # Kullanım belgeleri
 
+[English](en/README.md)
+
 Belgeler panelin menüsüyle aynı sıradadır: her sayfanın bir belgesi, belgede her sekmenin bir bölümü vardır. Sayfaların başlığındaki kitap düğmesi, bulunduğunuz sekmenin bölümünü açar.
 
 ## Başlarken

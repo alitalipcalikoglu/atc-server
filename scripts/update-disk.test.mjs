@@ -153,7 +153,12 @@ test('going back to a release is not refused, everything else asks before it wri
 		'fetch_to "$1" "$tar"',
 		'unpack "$tar"'
 	])
-		assert.match(script, new RegExp(`\\n\\t+watched "[^"]+" ${step.replace(/[$]/g, '\\$')}`));
+		assert.match(
+			script,
+			new RegExp(
+				`\\n\\t+watched (?:"[^"]+"|"\\$\\(say "[^"]+" "[^"]+"\\)") ${step.replace(/[$]/g, '\\$')}`
+			)
+		);
 	at('disk_watched "$(dirname "$DB")/.update/state" "$DISKS" bash "$FROM/install.sh"');
 	// one number in two languages
 	const bytes = Number(/^RELEASE_BYTES=(\d+)$/m.exec(script)[1]);

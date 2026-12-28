@@ -6,7 +6,7 @@
 
 İşlemci, bellek, disk ve ağ kullanımı canlı akar. Altındaki grafikler son 1 saati, 24 saati, 7 günü ya da 30 günü gösterir; ölçümler 30 günden uzun saklanıyorsa 90 gün ve 1 yıl da seçilir (**Ayarlar › Bakım**).
 
-**Panelin kullanımı** kartı panelin ve ajanın bu sunucuda ne kadar kaynak kullandığını yazar; barındırdığınız uygulamalar bu sayıya girmez.
+**ATC Server yükü** kartı panelin ve ajanın bu sunucuda ne kadar kaynak kullandığını yazar; barındırdığınız uygulamalar bu sayıya girmez.
 
 ## Diskler
 

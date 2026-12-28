@@ -26,28 +26,46 @@ import { makeRoomToOpen } from '../src/lib/shared/node/db-room.ts';
 import { askPanel, panelAt } from './lib/panel-http.mjs';
 import { localCopies } from './lib/panel-copies.mjs';
 import { changeKey, keyChangePending, resealCopies } from './lib/rekey-core.mjs';
+import { say } from './lib/lang.mjs';
 
-const USAGE = `Kullanım (root olarak):
+const USAGE = say(
+	`Kullanım (root olarak):
   atc recover password [kullanıcı]     yeni parola belirler
   atc recover disable-2fa [kullanıcı]  iki adımlı girişi kapatır
   atc recover unlock                   yanlış parola kilitlerini kaldırır
   atc recover open-access              panel ve SSH için "Yalnız VPN" kuralını kaldırır
-  atc recover new-key                  şifreleme anahtarını değiştirir`;
+  atc recover new-key                  şifreleme anahtarını değiştirir`,
+	`Usage (as root):
+  atc recover password [user]     sets a new password
+  atc recover disable-2fa [user]  switches two-step sign-in off
+  atc recover unlock              ends the locks after wrong passwords
+  atc recover open-access         takes the "VPN only" rule off the panel and SSH
+  atc recover new-key             changes the encryption key`
+);
 let command, name;
 try {
 	const args = parseArgs(process.argv.slice(2), { positionals: 2 });
 	[command, name] = args.rest;
 	if (!['password', 'disable-2fa', 'unlock', 'open-access', 'new-key'].includes(command))
-		throw new CliError(command ? `bilinmeyen komut: ${command}` : 'komut yazılmadı');
+		throw new CliError(
+			command
+				? say(`bilinmeyen komut: ${command}`, `unknown command: ${command}`)
+				: say('komut yazılmadı', 'no command given')
+		);
 	if (name !== undefined && !['password', 'disable-2fa'].includes(command))
-		throw new CliError(`fazladan argüman: ${name}`);
+		throw new CliError(say(`fazladan argüman: ${name}`, `one argument too many: ${name}`));
 } catch (e) {
 	if (!(e instanceof CliError)) throw e;
 	console.error(`${e.message}\n\n${USAGE}`);
 	process.exit(1);
 }
 if (process.getuid?.() !== 0) {
-	console.error('Bu komut root yetkisi ister; başına sudo ekleyin.');
+	console.error(
+		say(
+			'Bu komut root yetkisi ister; başına sudo ekleyin.',
+			'This command needs root; put sudo in front of it.'
+		)
+	);
 	process.exit(1);
 }
 
@@ -125,22 +143,40 @@ try {
 	if (command === 'password') {
 		const user = findUser(db, name);
 		const [one, two] = await askSecret(
-			`${user.username} için yeni parola: `,
-			'Yeni parola (yeniden): '
+			say(`${user.username} için yeni parola: `, `New password for ${user.username}: `),
+			say('Yeni parola (yeniden): ', 'New password (again): ')
 		);
-		if (one !== two) throw new Error('Parolalar aynı değil; hiçbir şey değişmedi.');
+		if (one !== two)
+			throw new Error(
+				say(
+					'Parolalar aynı değil; hiçbir şey değişmedi.',
+					'The passwords are not the same; nothing was changed.'
+				)
+			);
 		await setPassword(db, user, one);
-		said = `${user.username} kullanıcısının parolası değişti; açık oturumları kapandı.`;
+		said = say(
+			`${user.username} kullanıcısının parolası değişti; açık oturumları kapandı.`,
+			`The password of ${user.username} was changed; open sessions were ended.`
+		);
 	} else if (command === 'disable-2fa') {
 		const user = findUser(db, name);
 		disableTwoFactor(db, user);
-		said = `${user.username} için iki adımlı giriş kapatıldı. Girdikten sonra Ayarlar › Giriş güvenliği sekmesinden yeniden kurun.`;
+		said = say(
+			`${user.username} için iki adımlı giriş kapatıldı. Girdikten sonra Ayarlar › Giriş güvenliği sekmesinden yeniden kurun.`,
+			`Two-step sign-in is off for ${user.username}. After signing in, set it up again under Settings › Sign-in security.`
+		);
 	} else if (command === 'open-access') {
 		openSshPorts();
 		const kinds = openAccess(db);
 		said = kinds.length
-			? `"Yalnız VPN" kuralı kaldırıldı: ${kinds.map((k) => (k === 'ssh' ? 'SSH' : 'panel')).join(', ')}.`
-			: 'Panel ve SSH için "Yalnız VPN" kuralı yok; panel yeniden başlatılıyor.';
+			? say(
+					`"Yalnız VPN" kuralı kaldırıldı: ${kinds.map((k) => (k === 'ssh' ? 'SSH' : 'panel')).join(', ')}.`,
+					`The "VPN only" rule was removed: ${kinds.map((k) => (k === 'ssh' ? 'SSH' : 'panel')).join(', ')}.`
+				)
+			: say(
+					'Panel ve SSH için "Yalnız VPN" kuralı yok; panel yeniden başlatılıyor.',
+					'There is no "VPN only" rule for the panel and SSH; the panel is being restarted.'
+				);
 	} else if (command === 'new-key') {
 		// the panel would go on writing secrets with the old key
 		execFileSync('systemctl', ['stop', 'atc-panel']);
@@ -148,8 +184,14 @@ try {
 		const r = changeKey(db, `${CONF_DIR}/panel.env`);
 		noteKeyChange(db, r.changed);
 		said = r.finished
-			? 'Yarıda kalan anahtar değişikliği tamamlandı.'
-			: `Anahtar değişti; ${r.changed} gizli değer yeniden şifrelendi.`;
+			? say(
+					'Yarıda kalan anahtar değişikliği tamamlandı.',
+					'The unfinished change of the key was completed.'
+				)
+			: say(
+					`Anahtar değişti; ${r.changed} gizli değer yeniden şifrelendi.`,
+					`The key was changed; secrets encrypted again: ${r.changed}.`
+				);
 		// the copies of the database that carry no key of their own follow the key
 		const key = readEnv('panel').APP_KEY;
 		if (panel.APP_KEY && key && key !== panel.APP_KEY) {
@@ -161,23 +203,39 @@ try {
 				.filter((p) => p.endsWith('.db'));
 			const c = resealCopies(Database, copies, panel.APP_KEY, key);
 			if (c.done.length)
-				said += `\nVeritabanının ${c.done.length} kopyası da yeni anahtarla yazıldı.`;
+				said += say(
+					`\nVeritabanının ${c.done.length} kopyası da yeni anahtarla yazıldı.`,
+					`\nCopies of the database written with the new key too: ${c.done.length}.`
+				);
 			if (c.failed.length)
-				said += `\nŞu kopyalar açılamadı ve eski anahtarla kaldı (geri yüklenirse gizli değerleri açılmaz): ${c.failed.join(', ')}`;
+				said += say(
+					`\nŞu kopyalar açılamadı ve eski anahtarla kaldı (geri yüklenirse gizli değerleri açılmaz): ${c.failed.join(', ')}`,
+					`\nThese copies could not be opened and keep the old key (restored, their secrets do not open): ${c.failed.join(', ')}`
+				);
 		}
 		if (r.unreadable.length)
-			said += `\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`;
-		said +=
-			'\nEski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.';
+			said += say(
+				`\nEski anahtarla da açılamayan değerler olduğu gibi bırakıldı: ${r.unreadable.join(', ')}`,
+				`\nValues the old key does not open either were left as they are: ${r.unreadable.join(', ')}`
+			);
+		said += say(
+			'\nEski yedek arşivleri ve depolardaki yedekler eski anahtarı kendi içinde taşır. Anahtar başkasının eline geçtiyse kayıtlı parola ve belirteçleri de değiştirin.',
+			'\nOlder backup archives and the backups in repositories carry the old key in them. If somebody else got hold of the key, change the stored passwords and tokens too.'
+		);
 	} else {
 		unlock(db);
-		said = 'Giriş kilitleri kaldırıldı.';
+		said = say('Giriş kilitleri kaldırıldı.', 'The sign-in locks were removed.');
 	}
 	db.close();
 	execFileSync('systemctl', ['restart', 'atc-panel']);
 	console.log(said);
 	if (!(await healthy()))
-		throw new Error('Panel yeniden başlatıldı ama yanıt vermiyor: journalctl -u atc-panel -n 100');
+		throw new Error(
+			say(
+				'Panel yeniden başlatıldı ama yanıt vermiyor: journalctl -u atc-panel -n 100',
+				'The panel was restarted but does not answer: journalctl -u atc-panel -n 100'
+			)
+		);
 	if (command === 'open-access') {
 		const door = await panelDoor({
 			status: doorStatus,
@@ -188,11 +246,17 @@ try {
 		});
 		if (door === 'closed')
 			throw new Error(
-				'Kural veritabanından kaldırıldı ama panelin adresi hâlâ 403 veriyor: Caddy yeni yapılandırmayı almadı. Bakın: systemctl status atc-agent caddy; journalctl -u atc-panel -n 50'
+				say(
+					'Kural veritabanından kaldırıldı ama panelin adresi hâlâ 403 veriyor: Caddy yeni yapılandırmayı almadı. Bakın: systemctl status atc-agent caddy; journalctl -u atc-panel -n 50',
+					"The rule was removed from the database, but the panel's address still answers 403: Caddy did not take the new configuration. See: systemctl status atc-agent caddy; journalctl -u atc-panel -n 50"
+				)
 			);
 		if (door === 'unknown')
 			console.error(
-				'Uyarı: panelin adresi bu sunucudan denenemedi (Caddy yanıt vermiyor); dışarıdan erişimi siz deneyin.'
+				say(
+					'Uyarı: panelin adresi bu sunucudan denenemedi (Caddy yanıt vermiyor); dışarıdan erişimi siz deneyin.',
+					"Warning: the panel's address could not be tried from this server (Caddy does not answer); try the access from outside yourself."
+				)
 			);
 	}
 } catch (e) {
@@ -202,7 +266,10 @@ try {
 	// secret and would write new ones with the wrong key
 	if (command === 'new-key' && keyChangePending(`${CONF_DIR}/panel.env`))
 		console.error(
-			'Anahtar değişikliği yarıda kaldı; panel başlatılmadı. Aynı komutu (atc recover new-key) yeniden çalıştırın: kaldığı yerden tamamlar.'
+			say(
+				'Anahtar değişikliği yarıda kaldı; panel başlatılmadı. Aynı komutu (atc recover new-key) yeniden çalıştırın: kaldığı yerden tamamlar.',
+				'The change of the key stopped half way; the panel was not started. Run the same command (atc recover new-key) again: it goes on where it stopped.'
+			)
 		);
 	else if (stopped) execFileSync('systemctl', ['start', 'atc-panel']);
 }

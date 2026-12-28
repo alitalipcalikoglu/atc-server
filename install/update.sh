@@ -356,21 +356,21 @@ walk_to_target() { # walk_to_target <dir>
 			install_url "$URL" "$SHA" "$1/target.sig" "$TARGET_VERSION"
 			return 0
 		fi
-		[ "$step" -le 10 ] || fail "arada çok fazla imza anahtarı değişikliği var"
+		[ "$step" -le 10 ] || fail "arada çok fazla imza anahtarı değişikliği var" "there are too many changes of the signing key in between"
 		# a key this release does not trust yet (or none): the newest release in between that it does
-		[ -n "$REPO" ] && [ -n "$TARGET_VERSION" ] || fail "sürümün imzası doğrulanamadı; kurulmadı"
-		log "sürümü imzalayan anahtarı $(version_of "$PREV") tanımıyor; aradaki bir sürüm aranıyor"
+		[ -n "$REPO" ] && [ -n "$TARGET_VERSION" ] || fail "sürümün imzası doğrulanamadı; kurulmadı" "the signature of the release could not be verified; it was not installed"
+		log "sürümü imzalayan anahtarı $(version_of "$PREV") tanımıyor; aradaki bir sürüm aranıyor" "$(version_of "$PREV") does not know the key that signed the release; looking for a release in between"
 		if [ ! -s "$1/releases.json" ]; then
-			all_releases "$1" || fail "sürüm listesi okunamadı"
+			all_releases "$1" || fail "sürüm listesi okunamadı" "the list of releases could not be read"
 		fi
 		line="$(release_steps "$(version_of "$PREV")" "$TARGET_VERSION" "$PRERELEASE" "$([ -n "${TOKEN_FILE:-}" ] && [ -s "$TOKEN_FILE" ] && echo 0 || echo 1)" <"$1/releases.json" |
 			next_step "$PREV/install/release-signing.pub" "$1")" ||
-			fail "$(version_of "$PREV") ile $TARGET_VERSION arasında bu sunucunun güvendiği anahtarla imzalanmış sürüm yok; en yeni install.sh ile elle kurun (docs/surum-imzasi.md)"
+			fail "$(version_of "$PREV") ile $TARGET_VERSION arasında bu sunucunun güvendiği anahtarla imzalanmış sürüm yok; en yeni install.sh ile elle kurun (docs/surum-imzasi.md)" "no release between $(version_of "$PREV") and $TARGET_VERSION is signed with a key this server trusts; install by hand with the newest install.sh (docs/en/release-signing.md)"
 		read -r step_version step_tar step_sha _ <<<"$line"
 		rm -f "$1/step.sha256"
-		fetch_to "$step_sha" "$1/step.sha256" 60 || fail "SHA-256 dosyası indirilemedi"
+		fetch_to "$step_sha" "$1/step.sha256" 60 || fail "SHA-256 dosyası indirilemedi" "the SHA-256 file could not be downloaded"
 		step_hex="$(grep -oE '[0-9a-f]{64}' "$1/step.sha256" | head -1)"
-		log "$step. adım: $(version_of "$PREV") -> $step_version, güvenilen anahtarla imzalı; sonraki anahtarı bu sürüm tanıyor"
+		log "$step. adım: $(version_of "$PREV") -> $step_version, güvenilen anahtarla imzalı; sonraki anahtarı bu sürüm tanıyor" "step $step: $(version_of "$PREV") -> $step_version, signed with a trusted key; this release knows the next key"
 		install_url "$step_tar" "$step_hex" "$1/step.sig" "$step_version"
 		PREV="$(readlink -f "$APP_DIR/current")"
 	done
@@ -380,6 +380,11 @@ walk_to_target() { # walk_to_target <dir>
 
 APP_DIR=/opt/atc-server
 CONF_DIR=/etc/atc-server
+# The language of what is said: what the setup wrote, else Turkish. Every message is given in both,
+# side by side (scripts/language.test.mjs).
+ATC_LANG="${ATC_LANG:-$(sed -n 's/^ATC_LANG=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1 || true)}"
+export ATC_LANG="${ATC_LANG:-tr}"
+say() { if [ "$ATC_LANG" = en ]; then printf '%s' "${2:-$1}"; else printf '%s' "$1"; fi; }
 RUN_DIR=/run/atc-server
 LOG_DIR=/var/log/atc-server
 ID="" FROM="" URL="" SHA="" SIG_URL="" TOKEN_FILE="" SWITCH="" REPO="" TARGET_VERSION="" PRERELEASE=0
@@ -396,10 +401,10 @@ while [ $# -gt 0 ]; do
 		--repo) REPO="$2"; shift 2 ;;
 		--version) TARGET_VERSION="$2"; shift 2 ;;
 		--prerelease) PRERELEASE=1; shift ;;
-		*) echo "bilinmeyen seçenek: $1" >&2; exit 2 ;;
+		*) echo "$(say "bilinmeyen seçenek: $1" "unknown option: $1")" >&2; exit 2 ;;
 	esac
 done
-[ -n "$ID" ] || { echo "--id gerekli" >&2; exit 2; }
+[ -n "$ID" ] || { echo "$(say "--id gerekli" "--id is needed")" >&2; exit 2; }
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 STATE="$RUN_DIR/update-$ID.json"
 LOG="$LOG_DIR/update-$ID.log"
@@ -452,8 +457,8 @@ state() { # state <status> <phase> [error]
 		"$ID" "$1" "$2" "$PREV" "${RELEASE:-}" "$(printf '%s' "${3:-}" | python3 -c 'import json,sys; s=sys.stdin.read(); print(json.dumps(s) if s else "null")')" \
 		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STATE.tmp" && mv "$STATE.tmp" "$STATE"
 }
-log() { printf '%s ==> %s\n' "$(date +%H:%M:%S)" "$*"; }
-fail() { log "HATA: $*"; state failed "$PHASE" "$*"; exit 1; }
+log() { printf '%s ==> %s\n' "$(date +%H:%M:%S)" "$(say "$@")"; }
+fail() { log "HATA: $1" "ERROR: ${2:-$1}"; state failed "$PHASE" "$(say "$@")"; exit 1; }
 port() { sed -n 's/^PORT=//p' "$CONF_DIR/panel.env" 2>/dev/null | head -1; }
 health() { # health <expected version> [deep: the agent of that version and Caddy answer too]
 	local p; p="$(port)"; p="${p:-3900}"
@@ -485,7 +490,7 @@ CADDY_CONF=/etc/systemd/system/caddy.service.d/atc.conf
 # database too; echoes what was done for the state message
 roll_back() {
 	local node
-	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || log "önceki ayarlar geri konamadı; kopyası: $KEPT"
+	[ -z "$KEPT" ] || settings_back "$KEPT" "$CONF_DIR" "$CADDY_CONF" || log "önceki ayarlar geri konamadı; kopyası: $KEPT" "the earlier settings could not be put back; copy: $KEPT"
 	units_from "$PREV"; point_current "$PREV" "$APP_DIR"
 	node="$(node_of "$PREV" || true)"
 	node="${node:-$NODE_BEFORE}"
@@ -494,10 +499,10 @@ roll_back() {
 		systemctl stop atc-panel
 		local stamp; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 		if db_restore "$SNAPSHOT" "$DB" "$stamp"; then
-			log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp olarak duruyor"
+			log "veritabanı güncelleme öncesine döndü; yenisi $DB.failed-$stamp olarak duruyor" "the database is back as it was before the update; the newer one is kept as $DB.failed-$stamp"
 			ROLLED_DB="; database restored to its state before the update"
 		else
-			log "veritabanı geri yüklenemedi; kopyası: $SNAPSHOT"
+			log "veritabanı geri yüklenemedi; kopyası: $SNAPSHOT" "the database could not be restored; copy: $SNAPSHOT"
 			ROLLED_DB="; database restore failed, snapshot kept at $SNAPSHOT"
 		fi
 	fi
@@ -505,23 +510,23 @@ roll_back() {
 	[ "$CADDY_MOVED" = 0 ] || systemctl restart caddy
 }
 ROLLED_DB=""
-[ -z "${ID_BUSY:-}" ] || fail "başka bir kurulum, güncelleme ya da geri yükleme çalışıyor"
+[ -z "${ID_BUSY:-}" ] || fail "başka bir kurulum, güncelleme ya da geri yükleme çalışıyor" "another installation, update or restore is running"
 state running "$PHASE"
 
 # ---- switch to an existing release (rollback) ---------------------------------------------------
 if [ -n "$SWITCH" ]; then
 	RELEASE="$SWITCH"
-	[ -d "$RELEASE/server" ] || fail "sürüm bulunamadı: $RELEASE"
+	[ -d "$RELEASE/server" ] || fail "sürüm bulunamadı: $RELEASE" "release not found: $RELEASE"
 	PHASE=switch; state running "$PHASE"
-	log "sürüm değiştiriliyor: $PREV -> $RELEASE"
+	log "sürüm değiştiriliyor: $PREV -> $RELEASE" "switching the release: $PREV -> $RELEASE"
 	# a manual switch keeps the database: one the release cannot read is refused before anything moves
 	if [ -n "$PREV" ] && schema_changed "$RELEASE" "$PREV"; then
-		missing="$(schema_missing "$RELEASE" "$DB")" || fail "veritabanının şeması $(version_of "$RELEASE") ile karşılaştırılamadı"
+		missing="$(schema_missing "$RELEASE" "$DB")" || fail "veritabanının şeması $(version_of "$RELEASE") ile karşılaştırılamadı" "the schema of the database could not be compared with $(version_of "$RELEASE")"
 		if [ -n "$missing" ]; then
-			log "$(version_of "$RELEASE") sürümünün okuduğu şu alanlar veritabanında yok: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')"
-			fail "veritabanını daha yeni bir sürüm değiştirmiş, $(version_of "$RELEASE") okuyamıyor; önce o güncellemeden önceki kopyayı geri yükleyin (/var/backups/atc-server/pre-update-*.db)"
+			log "$(version_of "$RELEASE") sürümünün okuduğu şu alanlar veritabanında yok: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')" "the database lacks these fields that $(version_of "$RELEASE") reads: $(printf '%s' "$missing" | tr '\n' ',' | sed 's/,$//')"
+			fail "veritabanını daha yeni bir sürüm değiştirmiş, $(version_of "$RELEASE") okuyamıyor; önce o güncellemeden önceki kopyayı geri yükleyin (/var/backups/atc-server/pre-update-*.db)" "a newer release has changed the database and $(version_of "$RELEASE") cannot read it; first restore the copy from before that update (/var/backups/atc-server/pre-update-*.db)"
 		fi
-		log "veritabanında $(version_of "$RELEASE") sürümünün bilmediği değişiklikler var; yalnızca tablo ya da sütun eklemişler, sürüm okuyabiliyor"
+		log "veritabanında $(version_of "$RELEASE") sürümünün bilmediği değişiklikler var; yalnızca tablo ya da sütun eklemişler, sürüm okuyabiliyor" "the database has changes $(version_of "$RELEASE") does not know; they only added tables or columns, so the release can read it"
 	fi
 	# The switch by hand is recorded like an update's (install/update-txn.sh): the settings and the
 	# Caddy override as they were are copied, and a power cut between the switch and its check is
@@ -530,7 +535,7 @@ if [ -n "$SWITCH" ]; then
 	RECORDED=0
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ] && [ -f "$APP_DIR/bin/atc-update-recover" ]; then
 		ATC_TXN_LIB=1 . "$APP_DIR/bin/atc-update-recover"
-		txn_begin "$PREV" "$RELEASE" "$(version_of "$RELEASE")" "" 0 "$NODE_BEFORE" || fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi"
+		txn_begin "$PREV" "$RELEASE" "$(version_of "$RELEASE")" "" 0 "$NODE_BEFORE" || fail "geçiş kaydı diske yazılamadı; etkin sürüm değişmedi" "the record of the switch could not be written to the disk; the active release was not changed"
 		RECORDED=1
 	fi
 	switched=1
@@ -539,7 +544,7 @@ if [ -n "$SWITCH" ]; then
 	[ -z "$node" ] || point_node "$node" "$APP_DIR"
 	point_current "$RELEASE" "$APP_DIR"
 	if ! (cd "$RELEASE" && node scripts/setup.mjs --install --yes >/dev/null 2>&1); then
-		log "$(version_of "$RELEASE") yapılandırmayı yazamadı"
+		log "$(version_of "$RELEASE") yapılandırmayı yazamadı" "$(version_of "$RELEASE") could not write the configuration"
 		switched=0
 	fi
 	if [ "$switched" = 1 ]; then
@@ -547,13 +552,13 @@ if [ -n "$SWITCH" ]; then
 		PHASE=verify; state running "$PHASE"
 		if health "$(version_of "$RELEASE")" deep; then
 			[ "$RECORDED" = 0 ] || { sync; txn_phase healthy; txn_end; }
-			state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi"; exit 0
+			state done "$PHASE"; log "$(version_of "$RELEASE") sürümüne geçildi" "switched to $(version_of "$RELEASE")"; exit 0
 		fi
 	fi
 	# the release did not come up: back to the one that ran, with its settings (the database was not
 	# touched)
 	if [ -n "$PREV" ] && [ "$PREV" != "$RELEASE" ]; then
-		log "panel $RELEASE ile sağlıklı açılmadı; $PREV sürümüne dönülüyor"
+		log "panel $RELEASE ile sağlıklı açılmadı; $PREV sürümüne dönülüyor" "the panel did not start healthy with $RELEASE; going back to $PREV"
 		if [ "$RECORDED" = 1 ]; then
 			txn_phase rolling_back
 			KEPT="$TXN_DIR"
@@ -565,7 +570,7 @@ if [ -n "$SWITCH" ]; then
 		fi
 		[ "$RECORDED" = 0 ] || txn_phase rolled_back
 	fi
-	fail "panel $RELEASE ile sağlıklı açılmadı"
+	fail "panel $RELEASE ile sağlıklı açılmadı" "the panel did not start healthy with $RELEASE"
 fi
 
 # ---- room on the disks --------------------------------------------------------------------------
@@ -575,8 +580,8 @@ $(dirname "$DB")
 /root"
 no_room() { # no_room <path> <free MB> <needed MB> [inodes]
 	[ "${4:-}" != inodes ] ||
-		fail "diskte dosya düğümü (inode) kalmamak üzere ($1); çok sayıda küçük dosya tutan klasörleri silin; etkin sürüm değişmedi"
-	fail "diskte yer yok ($1): $2 MB boş, $3 MB gerekiyor; etkin sürüm değişmedi"
+		fail "diskte dosya düğümü (inode) kalmamak üzere ($1); çok sayıda küçük dosya tutan klasörleri silin; etkin sürüm değişmedi" "the disk is about to run out of file entries (inodes) ($1); delete folders that hold many small files; the active release was not changed"
+	fail "diskte yer yok ($1): $2 MB boş, $3 MB gerekiyor; etkin sürüm değişmedi" "no room on the disk ($1): $2 MB free, $3 MB needed; the active release was not changed"
 }
 # before each release that is built: a walk over several takes the room several times
 room_for_release() {
@@ -599,7 +604,7 @@ watched() { # watched <text when it fails> <command>...
 	[ -z "$SNAPSHOT" ] || [ "$PHASE" != backup ] || rm -f "$SNAPSHOT"
 	# shellcheck disable=SC2086
 	[ -z "$DISK_FULL" ] || no_room $DISK_FULL
-	[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi"
+	[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi" "the update was stopped; the active release was not changed"
 	fail "$text"
 }
 room_for_release
@@ -608,19 +613,19 @@ room_for_release
 PHASE=backup; state running "$PHASE"
 if [ -n "$PREV" ] && [ -f "$PREV/scripts/backup.mjs" ]; then
 	install -d -m 0750 /var/backups/atc-server
-	WORK="$(mktemp -d /var/backups/atc-server/.update.XXXXXX)" || fail "yedek alınamadı"
-	watched "yedek alınamadı" back_up "$PREV" "$WORK"
+	WORK="$(mktemp -d /var/backups/atc-server/.update.XXXXXX)" || fail "yedek alınamadı" "the backup failed"
+	watched "$(say "yedek alınamadı" "the backup failed")" back_up "$PREV" "$WORK"
 	rm -rf "$WORK"
 	WORK=""
-	log "panel veritabanı yedeklendi"
+	log "panel veritabanı yedeklendi" "the panel's database was backed up"
 fi
 
 # Installs the release in <dir> over the running one ($PREV) through its installer (it stages, builds,
 # swaps and restarts) and checks the new panel; anything that fails goes back to $PREV and ends here.
 install_from() { # install_from <dir>
 	FROM="$1"
-	[ -f "$FROM/package.json" ] || fail "$FROM içinde package.json yok"
-	[ -f "$FROM/install.sh" ] || fail "$FROM içinde install.sh yok"
+	[ -f "$FROM/package.json" ] || fail "$FROM içinde package.json yok" "no package.json in $FROM"
+	[ -f "$FROM/install.sh" ] || fail "$FROM içinde install.sh yok" "no install.sh in $FROM"
 	NEW_VERSION="$(version_of "$FROM")"
 	room_for_release
 	SNAPSHOT=""
@@ -629,20 +634,20 @@ install_from() { # install_from <dir>
 		SNAPSHOT="/var/backups/atc-server/pre-update-$ID-$NEW_VERSION.db"
 		install -d -m 0750 /var/backups/atc-server
 		PHASE=backup; state running "$PHASE"
-		watched "veritabanının kopyası alınamadı" db_snapshot "$PREV" "$DB" "$SNAPSHOT"
-		log "geri dönüş için veritabanı kopyası: $SNAPSHOT"
+		watched "$(say "veritabanının kopyası alınamadı" "the database could not be copied")" db_snapshot "$PREV" "$DB" "$SNAPSHOT"
+		log "geri dönüş için veritabanı kopyası: $SNAPSHOT" "copy of the database for the way back: $SNAPSHOT"
 		prune_snapshots /var/backups/atc-server 3
 	fi
 	if [ -n "$PREV" ] && schema_changed "$PREV" "$FROM"; then
 		SCHEMA_CHANGED=1
-		log "yeni sürüm veritabanının şemasını değiştiriyor; geri dönülürse veritabanı da geri yüklenir"
+		log "yeni sürüm veritabanının şemasını değiştiriyor; geri dönülürse veritabanı da geri yüklenir" "the new release changes the schema of the database; going back restores the database too"
 	fi
 	if [ -n "$PREV" ]; then
 		[ -z "$KEPT" ] || rm -rf "$KEPT"
 		KEPT="$(mktemp -d /var/backups/atc-server/.settings.XXXXXX)" && settings_keep "$CONF_DIR" "$CADDY_CONF" "$KEPT" ||
-			fail "ayarların kopyası alınamadı; etkin sürüm değişmedi"
+			fail "ayarların kopyası alınamadı; etkin sürüm değişmedi" "the settings could not be copied; the active release was not changed"
 	fi
-	log "güncelleniyor: $(version_of "$PREV") -> $NEW_VERSION"
+	log "güncelleniyor: $(version_of "$PREV") -> $NEW_VERSION" "updating: $(version_of "$PREV") -> $NEW_VERSION"
 
 	PHASE=build; state running "$PHASE"
 	# (the installer is told that its disks are watched here: run alone it watches them itself)
@@ -654,13 +659,13 @@ install_from() { # install_from <dir>
 		# the installer swaps only after a successful build, so a failure here leaves the old release live
 		CUR="$(readlink -f "$APP_DIR/current" || true)"
 		if [ "$CUR" != "$PREV" ] && [ -n "$PREV" ]; then
-			log "kurulum, sürüm değiştikten sonra başarısız oldu; geri dönülüyor"
+			log "kurulum, sürüm değiştikten sonra başarısız oldu; geri dönülüyor" "the installation failed after the release was switched; going back"
 			roll_back
 			state rolled_back "$PHASE" "installer failed; previous release restored$ROLLED_DB"
 		elif [ -n "$DISK_FULL$STOPPED" ]; then
 			# (the lock is this update's: no other installation has a folder of these names)
 			rm -rf "$APP_DIR"/releases/.staging.* "$APP_DIR"/.preflight.*
-			[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi"
+			[ -z "$STOPPED" ] || fail "güncelleme durduruldu; etkin sürüm değişmedi" "the update was stopped; the active release was not changed"
 			# shellcheck disable=SC2086
 			no_room $DISK_FULL
 		elif [ -e "$ATC_SWITCHED_BACK" ]; then
@@ -678,15 +683,15 @@ install_from() { # install_from <dir>
 	# verify, roll back when the new panel does not answer
 	PHASE=verify; state running "$PHASE"
 	if health "$NEW_VERSION" deep; then
-		log "$NEW_VERSION güncellemesi doğrulandı"
+		log "$NEW_VERSION güncellemesi doğrulandı" "the update to $NEW_VERSION is verified"
 		return 0
 	fi
-	log "yeni panel sağlıklı değil; $PREV sürümüne dönülüyor"
+	log "yeni panel sağlıklı değil; $PREV sürümüne dönülüyor" "the new panel is not healthy; going back to $PREV"
 	if [ -n "$PREV" ] && [ -d "$PREV" ]; then
 		roll_back
 		if health "$(version_of "$PREV")"; then state rolled_back "$PHASE" "new release failed the health check; previous release restored$ROLLED_DB"; exit 1; fi
 	fi
-	fail "yeni sürüm sağlık denetiminden geçemedi, geri dönüş de paneli açamadı"
+	fail "yeni sürüm sağlık denetiminden geçemedi, geri dönüş de paneli açamadı" "the new release did not pass the health check, and going back did not start the panel either"
 }
 
 # Downloads an archive, checks its checksum and its signature against the running release's keys,
@@ -696,22 +701,22 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file> [versi
 	local dir tar
 	dir="$(mktemp -d "$APP_DIR/releases/.download.XXXXXX")"
 	tar="$dir/release.tar.gz"
-	log "indiriliyor: $1"
+	log "indiriliyor: $1" "downloading: $1"
 	watched "indirilemedi" fetch_to "$1" "$tar" 600
-	[ -n "$2" ] || fail "sürümün SHA-256 dosyası yok; kurulmadı"
-	echo "$2  $tar" | sha256sum -c --quiet || fail "SHA-256 uyuşmuyor; kurulmadı"
-	log "SHA-256 doğrulandı"
-	verify_release "$tar" "$3" "$PREV/install/release-signing.pub" || fail "sürümün imzası doğrulanamadı; kurulmadı"
-	log "imza doğrulandı"
-	watched "arşiv açılamadı" unpack "$tar" "$dir"
+	[ -n "$2" ] || fail "sürümün SHA-256 dosyası yok; kurulmadı" "the release has no SHA-256 file; it was not installed"
+	echo "$2  $tar" | sha256sum -c --quiet || fail "SHA-256 uyuşmuyor; kurulmadı" "the SHA-256 does not match; it was not installed"
+	log "SHA-256 doğrulandı" "SHA-256 verified"
+	verify_release "$tar" "$3" "$PREV/install/release-signing.pub" || fail "sürümün imzası doğrulanamadı; kurulmadı" "the signature of the release could not be verified; it was not installed"
+	log "imza doğrulandı" "signature verified"
+	watched "$(say "arşiv açılamadı" "the archive could not be unpacked")" unpack "$tar" "$dir"
 	rm -f "$tar"
 	# the archive is the release that was asked for, said before anything of it is run
 	local got; got="$(version_of "$dir")"
 	if [ -n "${4:-}" ] && [ "$got" != "$4" ]; then
-		fail "arşivdeki sürüm ($got) istenen sürüm ($4) değil; kurulmadı"
+		fail "arşivdeki sürüm ($got) istenen sürüm ($4) değil; kurulmadı" "the release in the archive ($got) is not the one asked for ($4); it was not installed"
 	fi
 	if version_older "$got" "$(version_of "$PREV")"; then
-		fail "arşivdeki sürüm ($got) çalışan sürümden ($(version_of "$PREV")) eski; eski bir sürüme Ayarlar › Güncelleme'deki sürüm listesinden dönülür"
+		fail "arşivdeki sürüm ($got) çalışan sürümden ($(version_of "$PREV")) eski; eski bir sürüme Ayarlar › Güncelleme'deki sürüm listesinden dönülür" "the release in the archive ($got) is older than the running one ($(version_of "$PREV")); go back to an older release from the list under Settings › Updates"
 	fi
 	install_from "$dir"
 }
@@ -720,7 +725,7 @@ install_url() { # install_url <archive url> <sha256 hex> <signature file> [versi
 if [ -z "$URL" ]; then
 	install_from "$FROM"
 else
-	[ -n "$SIG_URL" ] || fail "sürüm imzalı değil; kurulmadı"
+	[ -n "$SIG_URL" ] || fail "sürüm imzalı değil; kurulmadı" "the release is not signed; it was not installed"
 	STEPS="$(mktemp -d "$RUN_DIR/update-$ID.steps.XXXXXX")"
 	PHASE=download; state running "$PHASE"
 	fetch_to "$SIG_URL" "$STEPS/target.sig" 60 || fail "imza indirilemedi"

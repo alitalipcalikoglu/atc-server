@@ -15,6 +15,9 @@ const PROGRAMS =
 		' '
 	);
 
+/** `doctor` runs this and passes on the language it speaks (scripts/lib/lang.mjs). */
+const say = (tr: string, en: string): string => (process.env.ATC_LANG === 'en' ? en : tr);
+
 /** No error is all that is asked. */
 const answers = (question: Promise<unknown>): Promise<null> => question.then(() => null);
 
@@ -29,63 +32,91 @@ export async function checkOs(print: (line: string) => void): Promise<boolean> {
 			problem = errMessage(e);
 		}
 		if (problem) good = false;
-		print(`${problem ? 'HATA' : 'OK  '} sistem: ${label}${problem ? `  (${problem})` : ''}`);
+		print(
+			`${problem ? say('HATA', 'FAIL') : 'OK  '} ${say('sistem', 'system')}: ${label}${problem ? `  (${problem})` : ''}`
+		);
 	};
 
-	await check(`${release.PRETTY_NAME ?? release.ID} profili`, () =>
-		Promise.resolve(platform().id === release.ID ? null : 'yanlış profil')
+	await check(
+		say(
+			`${release.PRETTY_NAME ?? release.ID} profili`,
+			`profile of ${release.PRETTY_NAME ?? release.ID}`
+		),
+		() =>
+			Promise.resolve(platform().id === release.ID ? null : say('yanlış profil', 'wrong profile'))
 	);
 	if (!good) return false;
 	const os = platform();
-	await check('programlar', async () => {
+	await check(say('programlar', 'programs'), async () => {
 		const found = await Promise.all(PROGRAMS.map(hasProgram));
 		const missing = PROGRAMS.filter((_, i) => !found[i]);
-		return missing.length > 0 ? `eksik: ${missing.join(', ')}` : null;
+		return missing.length > 0
+			? say(`eksik: ${missing.join(', ')}`, `missing: ${missing.join(', ')}`)
+			: null;
 	});
-	await check(`paket adları (${os.packages.name})`, async () => {
-		const wanted = PACKAGED_IDS.flatMap((id) => {
-			const names = os.packageNames[id];
-			return names ? [{ id, names }] : [];
-		});
-		const known = await os.packages.candidates(wanted.flatMap((w) => w.names));
-		const unknown = wanted
-			// Docker comes from a repository that is added with it
-			.filter((w) => w.id !== 'docker' && !w.names.some((n) => known.get(n)))
-			.map((w) => w.names[0]);
-		return unknown.length > 0 ? `hiçbir depoda yok: ${unknown.join(', ')}` : null;
-	});
-	await check('kurulu paketler', async () => {
+	await check(
+		say(`paket adları (${os.packages.name})`, `package names (${os.packages.name})`),
+		async () => {
+			const wanted = PACKAGED_IDS.flatMap((id) => {
+				const names = os.packageNames[id];
+				return names ? [{ id, names }] : [];
+			});
+			const known = await os.packages.candidates(wanted.flatMap((w) => w.names));
+			const unknown = wanted
+				// Docker comes from a repository that is added with it
+				.filter((w) => w.id !== 'docker' && !w.names.some((n) => known.get(n)))
+				.map((w) => w.names[0]);
+			return unknown.length > 0
+				? say(`hiçbir depoda yok: ${unknown.join(', ')}`, `in no repository: ${unknown.join(', ')}`)
+				: null;
+		}
+	);
+	await check(say('kurulu paketler', 'installed packages'), async () => {
 		const names = os.packageNames.curl ?? [];
-		return (await os.packages.installed(names)).size > 0 ? null : 'curl bulunamadı';
+		return (await os.packages.installed(names)).size > 0
+			? null
+			: say('curl bulunamadı', 'curl was not found');
 	});
-	await check('bekleyen güncellemeler', () => answers(os.packages.updates()));
-	await check('yeniden başlatma işareti', () => answers(os.rebootRequired()));
-	await check(`güvenlik duvarı (${os.firewall.name})`, () => answers(os.firewall.status()));
+	await check(say('bekleyen güncellemeler', 'waiting updates'), () =>
+		answers(os.packages.updates())
+	);
+	await check(say('yeniden başlatma işareti', 'reboot mark'), () => answers(os.rebootRequired()));
+	await check(say(`güvenlik duvarı (${os.firewall.name})`, `firewall (${os.firewall.name})`), () =>
+		answers(os.firewall.status())
+	);
 	if (os.autoUpdates) {
 		const auto = os.autoUpdates;
-		await check('otomatik yamalar', () => answers(auto.state()));
-		await check('yama geçmişi', () => answers(auto.runs()));
+		await check(say('otomatik yamalar', 'automatic patches'), () => answers(auto.state()));
+		await check(say('yama geçmişi', 'history of patches'), () => answers(auto.runs()));
 	}
 	if (os.locales) {
 		const { supported } = os.locales;
-		await check('diller', async () => ((await supported()).length > 0 ? null : 'bulunamadı'));
+		await check(say('diller', 'languages'), async () =>
+			(await supported()).length > 0 ? null : say('bulunamadı', 'not found')
+		);
 	}
-	await check('destek tarihleri', async () =>
-		(await os.supportDates(release)).supportEnd ? null : 'bu sürüm için bilinmiyor'
+	await check(say('destek tarihleri', 'support dates'), async () =>
+		(await os.supportDates(release)).supportEnd
+			? null
+			: say('bu sürüm için bilinmiyor', 'unknown for this version')
 	);
-	await check(`${os.ssh.unit} birimi`, async () => {
+	await check(say(`${os.ssh.unit} birimi`, `unit ${os.ssh.unit}`), async () => {
 		const r = await exec('systemctl', ['show', os.ssh.unit, '-p', 'LoadState', '--value']);
 		return r.stdout.trim() === 'loaded' ? null : r.stdout.trim();
 	});
-	await check('sshd ayarları', () => answers(sshd(['-T'])));
-	await check('sshd ek ayar dizini', async () => {
+	await check(say('sshd ayarları', 'sshd settings'), () => answers(sshd(['-T'])));
+	await check(say('sshd ek ayar dizini', 'folder of further sshd settings'), async () => {
 		const included = /^\s*Include\s+\/etc\/ssh\/sshd_config\.d\//m.test(
 			await read('/etc/ssh/sshd_config')
 		);
-		return included && (await exists('/etc/ssh/sshd_config.d')) ? null : 'dahil edilmiyor';
+		return included && (await exists('/etc/ssh/sshd_config.d'))
+			? null
+			: say('dahil edilmiyor', 'not included');
 	});
-	await check(`${os.adminGroup} grubu`, async () =>
-		new RegExp(`^${os.adminGroup}:`, 'm').test(await read('/etc/group')) ? null : 'yok'
+	await check(say(`${os.adminGroup} grubu`, `group ${os.adminGroup}`), async () =>
+		new RegExp(`^${os.adminGroup}:`, 'm').test(await read('/etc/group'))
+			? null
+			: say('yok', 'missing')
 	);
 	return good;
 }

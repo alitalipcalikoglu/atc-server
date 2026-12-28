@@ -7,13 +7,26 @@ import {
 	PASSWORD_MAX,
 	PASSWORD_MIN
 } from '../../src/lib/shared/password-policy.ts';
+import { say } from './lang.mjs';
 
 /** What the panel says for each, in the words of a terminal. */
 const PASSWORD_PROBLEMS = {
-	too_short: `Parola en az ${PASSWORD_MIN} karakter olmalı.`,
-	too_long: `Parola en çok ${PASSWORD_MAX} karakter olabilir.`,
-	contains_username: 'Parola kullanıcı adını içeremez.',
-	common: 'Bu parola çok yaygın; başka bir parola seçin.'
+	too_short: say(
+		`Parola en az ${PASSWORD_MIN} karakter olmalı.`,
+		`The password needs at least ${PASSWORD_MIN} characters.`
+	),
+	too_long: say(
+		`Parola en çok ${PASSWORD_MAX} karakter olabilir.`,
+		`The password can have at most ${PASSWORD_MAX} characters.`
+	),
+	contains_username: say(
+		'Parola kullanıcı adını içeremez.',
+		'The password must not contain the user name.'
+	),
+	common: say(
+		'Bu parola çok yaygın; başka bir parola seçin.',
+		'This password is too common; pick another one.'
+	)
 };
 /** @type {import('argon2').HashOptions} */
 const HASH = {
@@ -39,7 +52,12 @@ export function findUser(db, name) {
 		db.prepare('select id, username, totp_enabled as totp from user order by id').all()
 	);
 	if (!users.length)
-		throw new Error('Henüz kullanıcı yok: panelin kurulum sihirbazı tamamlanmamış.');
+		throw new Error(
+			say(
+				'Henüz kullanıcı yok: panelin kurulum sihirbazı tamamlanmamış.',
+				'There is no user yet: the setup wizard of the panel was not finished.'
+			)
+		);
 	const user = name
 		? users.find((u) => u.username === name)
 		: users.length === 1
@@ -48,7 +66,12 @@ export function findUser(db, name) {
 	if (user) return user;
 	const names = users.map((u) => u.username).join(', ');
 	throw new Error(
-		name ? `"${name}" adında kullanıcı yok. Kullanıcılar: ${names}` : `Kullanıcı seçin: ${names}`
+		name
+			? say(
+					`"${name}" adında kullanıcı yok. Kullanıcılar: ${names}`,
+					`There is no user "${name}". Users: ${names}`
+				)
+			: say(`Kullanıcı seçin: ${names}`, `Pick a user: ${names}`)
 	);
 }
 
@@ -112,7 +135,10 @@ function newAuthVersion(db, user) {
 export async function setPassword(db, user, password) {
 	// the rules of the panel's own form, from the same function
 	const problem = checkPasswordPolicy(password, user.username);
-	if (problem) throw new Error(`${PASSWORD_PROBLEMS[problem]} Hiçbir şey değişmedi.`);
+	if (problem)
+		throw new Error(
+			`${PASSWORD_PROBLEMS[problem]} ${say('Hiçbir şey değişmedi.', 'Nothing was changed.')}`
+		);
 	const hash = await argon2.hash(password, HASH);
 	db.transaction(() => {
 		db.prepare('update user set password_hash = ?, updated_at = ? where id = ?').run(

@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path';
 import { parseEnvFile } from './env.mjs';
 import { secretsOpened } from './rekey-core.mjs';
+import { say } from './lang.mjs';
 
 export const DEFAULT_REPO = '/var/backups/atc-restic';
 const RESTIC_BIN = process.env.RESTIC_BIN ?? '/opt/atc-server/bin/restic';
@@ -33,7 +34,10 @@ export function localCopies({ backupDir, dataDir }) {
 }
 
 /** What a copy written by a newer release than this one is called. */
-export const NEWER_RELEASE = 'daha yeni bir sürümün veritabanı';
+export const NEWER_RELEASE = say(
+	'daha yeni bir sürümün veritabanı',
+	'the database of a newer release'
+);
 
 /**
  * The time of the newest change to the schema this release knows (drizzle/meta/_journal.json of
@@ -113,7 +117,8 @@ export function unpackCopy(path, work) {
 	mkdirSync(work, { recursive: true, mode: 0o700 });
 	if (path.endsWith('.db')) copyFileSync(path, join(work, 'panel.db'));
 	else execFileSync('tar', ['-xzf', path, '-C', work]);
-	if (!existsSync(join(work, 'panel.db'))) throw new Error('arşivde panel.db yok');
+	if (!existsSync(join(work, 'panel.db')))
+		throw new Error(say('arşivde panel.db yok', 'no panel.db in the archive'));
 }
 
 function restic(repo, args, password) {
@@ -151,7 +156,10 @@ export function pickSnapshot(all, { id, host }) {
 	const hosts = [...new Set(all.map((s) => s.host))];
 	if (hosts.length > 1)
 		throw new Error(
-			`depoda bu sunucunun (${host}) yedeği yok, birden çok sunucununki var. Birini --snapshot ile seçin:\n${hosts
+			`${say(
+				`depoda bu sunucunun (${host}) yedeği yok, birden çok sunucununki var. Birini --snapshot ile seçin:`,
+				`the repository has no backup of this server (${host}) but those of several others. Pick one with --snapshot:`
+			)}\n${hosts
 				.map((h) => all.find((s) => s.host === h))
 				.map((s) => `  ${s.host}: --snapshot ${s.id} (${s.at.slice(0, 16)})`)
 				.join('\n')}`
@@ -168,14 +176,18 @@ export function unpackSnapshot(repo, id, work, { dataDir, confDir, password = ''
 		['restore', id, '--no-lock', '--target', out, '--include', db, '--include', confDir],
 		password
 	);
-	if (!existsSync(join(out, db))) throw new Error(`${id}: yedekte panel.db yok`);
+	if (!existsSync(join(out, db)))
+		throw new Error(say(`${id}: yedekte panel.db yok`, `${id}: no panel.db in the backup`));
 	copyFileSync(join(out, db), join(work, 'panel.db'));
 	if (existsSync(join(out, confDir)))
 		cpSync(join(out, confDir), join(work, 'etc'), { recursive: true });
 }
 
 /** What a copy whose secrets the key does not open is called. */
-export const OTHER_KEY = 'gizli değerleri eldeki anahtarla açılmıyor';
+export const OTHER_KEY = say(
+	'gizli değerleri eldeki anahtarla açılmıyor',
+	'the key at hand does not open its secrets'
+);
 
 /**
  * Null when the secrets of an unpacked copy can be read after it is restored: with the key the copy

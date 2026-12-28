@@ -113,6 +113,12 @@ test('the panel trusts the certificate authorities the system trusts', () => {
 	);
 	assert.match(unit, /^ExecStart=\S+node .*--use-system-ca .*server\/index\.mjs$/m);
 	// the trial start before the switch runs the same way
+	// regression: the agent asks a backup server over https too, and refused what restic accepts
+	const agent = readFileSync(
+		join(dirname(fileURLToPath(import.meta.url)), '../install/atc-agent.service'),
+		'utf8'
+	);
+	assert.match(agent, /^ExecStart=\S+node .*--use-system-ca build-agent\/agent\.mjs$/m);
 	assert.match(install, /"\$node" --max-old-space-size=256 --use-system-ca server\/index\.mjs/);
 });
 

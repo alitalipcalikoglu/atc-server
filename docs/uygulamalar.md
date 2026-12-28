@@ -17,7 +17,7 @@ Uygulama deponun bir alt klasöründeyse (ör. `apps/web`) Uygulama › Ayarlar 
 ### Alt modüller ve Git LFS
 
 - Alt modüller (submodule) her dağıtımda indirilir. SSH adresiyle yazılmış herkese açık olanlar https ile okunur.
-- Aynı hesaptaki **özel** alt modüller için "Özel alt modülleri bu hesapla indir" anahtarını açın. Kapalı gelir: depoya yazabilen biri, hesabın okuyabildiği başka bir depoyu alt modül olarak ekleyip içeriğini görebilir.
+- Aynı hesaptaki **özel** alt modüller için "Özel alt modülleri de indir" anahtarını açın. Kapalı gelir: depoya yazabilen biri, hesabın okuyabildiği başka bir depoyu alt modül olarak ekleyip içeriğini görebilir.
 - Git LFS'teki dosyalar deponun kendi sunucusundan indirilir. `git-lfs` yoksa ilk gerektiğinde kurulur. Dosyalar yerine yazıldıktan sonra sürüm klasöründeki `.git/lfs/objects` silinir; her sürümde büyük dosyaların tek kopyası durur.
 - Biri indirilemezse dağıtım sürer; günlükte `!!` ile başlayan satır nedenini söyler.
 

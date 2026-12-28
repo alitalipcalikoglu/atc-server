@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { CliError, parseArgs } from './lib/cli.mjs';
+import { say } from './lib/lang.mjs';
 
 let args;
 try {
 	args = parseArgs(process.argv.slice(2), { flags: ['--agent', '--panel'] });
 } catch (e) {
 	if (!(e instanceof CliError)) throw e;
-	console.error(`${e.message}\n\nKullanım: atc logs [--panel] [--agent]   (Ctrl+C ile çıkılır)`);
+	console.error(
+		`${e.message}\n\n${say('Kullanım: atc logs [--panel] [--agent]   (Ctrl+C ile çıkılır)', 'Usage: atc logs [--panel] [--agent]   (leave with Ctrl+C)')}`
+	);
 	process.exit(1);
 }
 const only = ['agent', 'panel'].filter((u) => args.flags.has(`--${u}`));

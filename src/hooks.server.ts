@@ -10,6 +10,7 @@ import { HSTS_SECONDS, leavingHttps } from '#lib/server/panel/panel-domain.js';
 import { fixedHeaders, pageCaching } from '#lib/server/security/headers.js';
 import { busyError, handleBusy } from '#lib/server/platform/busy.js';
 import { reportFailure } from '#lib/server/platform/request-error.js';
+import { languageRedirect } from '#lib/server/panel/first-language.js';
 import { parseTheme, THEME_COOKIE } from '#lib/server/panel/theme.js';
 import { requestWindow } from '#lib/server/platform/self-stats.js';
 import { handleChanges } from '#lib/server/platform/new-work.js';
@@ -25,8 +26,14 @@ if (!building) {
 }
 
 // The locale cookie is written here (not by paraglide in the browser) so `secure` follows SESSION_SECURE.
-const handleParaglide: Handle = ({ event, resolve }) =>
-	paraglideMiddleware(event.request, ({ request, locale }) => {
+const handleParaglide: Handle = ({ event, resolve }) => {
+	const to = languageRedirect(event.request, event.cookies.get(cookieName));
+	if (to)
+		return new Response(null, {
+			status: 307,
+			headers: { location: to, vary: 'Accept-Language, Cookie' }
+		});
+	return paraglideMiddleware(event.request, ({ request, locale }) => {
 		if (event.cookies.get(cookieName) !== locale) {
 			setReadableCookie(event.cookies, cookieName, locale, cookieMaxAge);
 		}
@@ -40,6 +47,7 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 			}
 		);
 	});
+};
 
 const PRELOADED_FONT = /\/inter-latin(-ext)?-wght-normal\.[\w-]+\.woff2$/;
 

@@ -32,11 +32,11 @@ ATC Server'ın kodunu değiştirenler içindir. Ürünün ne yaptığı öbür b
 | `drizzle` | Veritabanı geçişleri; elle değiştirilmez. |
 | `messages`, `project.inlang` | Arayüz metinleri, Türkçe ve İngilizce, ve onları derleyen aracın ayarı. |
 | `static` | Olduğu gibi sunulan dosyalar: simgeler. |
-| `docs` | Ürün belgeleri; `docs/decisions` içinde kararlar, `docs/research` içinde araştırmalar. |
+| `docs` | Ürün belgeleri; `docs/decisions` içinde kararlar, `docs/research` içinde araştırmalar. `docs/en` belgelerin İngilizcesidir. |
 | `.github` | GitHub Actions iş akışları. |
 | `.vscode` | Editörün önerdiği eklentiler. |
 | `e2e` | Sahte sunucuya karşı tarayıcı testleri; bulundukları makinede bir şey değiştirmez. |
-| `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. |
+| `e2e-real` | Gerçek Docker, restic, Caddy ve posta sunucusuyla testler; CI'da koşar. Mağaza uygulamalarının denemesi (`store-apps.store.spec.ts`) bir saatten uzundur: şablon ekleyince ya da değiştirince Actions sekmesinden **Store apps** iş akışını ya da `ATC_STORE_APPS=kimlik npx vitest run -c vitest.real.config.ts` komutunu elle çalıştırın. |
 | `e2e-live` | Kurulu bir sunucuda, yalnızca okuyan tarayıcı testleri. |
 
 **Kim kimi yükler.** `db`, `agent` ve `platform` alt katmandır: konu klasörlerinden bir şey yüklemezler. Yalnızca uyarı vermek için `notify/events.ts` ile `notify/text.ts`, oturumdaki kullanıcı için `auth` kullanılır. Konu klasörleri birbirini yükleyebilir; dosyalar halka oluşturamaz (`import-cycle`). Klasörler katman değildir: birçoğu karşılıklı yüklenir, bir klasördeki değişiklik karşı klasöre de bakılarak yapılır. Karşılıklı çiftlerin sayısı `scripts/folder-pairs.mjs` içindedir ve yalnızca azalır (`folder-pair`). Sayfalar iş kuralı taşımaz.
@@ -140,7 +140,7 @@ Eksik bıraktığınız her yanıtı TypeScript derlemede gösterir.
 7. Sayfa 390 piksel genişlikte yana kaymaz; `e2e/sweep.ts` bunu bütün sayfalarda ölçer.
 8. Yönetici işlemi denetim günlüğüne yazılır (`audit`).
 9. Yeni sayfa ya da pencere `scripts/screenshots/shots.mjs` içindeki `SHOTS` listesine satırını alır.
-10. Menüdeki her sayfanın `docs/` içinde bir belgesi, belgede her sekmenin aynı adla ve aynı sırada bir bölümü olur. Belgenin yeri `src/lib/docs-links.ts` ve `docs/README.md` listelerine yazılır; `docs-links.spec.ts` ikisini de menüyle karşılaştırır ve kırık bağlantı bırakmaz.
+10. Menüdeki her sayfanın `docs/` içinde bir belgesi, belgede her sekmenin aynı adla ve aynı sırada bir bölümü olur. Belgenin yeri `src/lib/docs-links.ts` ve `docs/README.md` listelerine yazılır; `docs-links.spec.ts` ikisini de menüyle karşılaştırır ve kırık bağlantı bırakmaz. Her belgenin `docs/en/` içinde İngilizcesi vardır; ikisinin başlıkları aynı düzende olmalıdır, bu yüzden ikisini birlikte değiştirin.
 
 ## Sıralar ve kilitler
 

@@ -10,12 +10,18 @@ set -euo pipefail
 ROOT="${ATC_ROOT:-}"
 UNITS="$ROOT/etc/systemd/system"
 
-log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31mHATA:\033[0m %s\n' "$*" >&2; exit 1; }
+# The language of what is said: --lang, else what the setup wrote, else Turkish. Every message is
+# given in both, side by side (scripts/language.test.mjs).
+ATC_LANG="${ATC_LANG:-$(sed -n 's/^ATC_LANG=//p' "$ROOT/etc/atc-server/panel.env" 2>/dev/null | head -1 || true)}"
+export ATC_LANG="${ATC_LANG:-tr}"
+say() { if [ "$ATC_LANG" = en ]; then printf '%s' "${2:-$1}"; else printf '%s' "$1"; fi; }
+log() { printf '\033[1;34m==>\033[0m %s\n' "$(say "$@")"; }
+tell() { printf '%s\n' "$(say "$@")"; }
+die() { printf '\033[1;31m%s:\033[0m %s\n' "$(say HATA ERROR)" "$(say "$@")" >&2; exit 1; }
 
 drop_unit() { # drop_unit <unit>: stopped, not started at boot, its file gone
 	systemctl disable --now "$1" >/dev/null 2>&1 || systemctl stop "$1" >/dev/null 2>&1 || true
-	if systemctl is-active --quiet "$1"; then die "$1 durmadı; durdurup yeniden deneyin."; fi
+	if systemctl is-active --quiet "$1"; then die "$1 durmadı; durdurup yeniden deneyin." "$1 did not stop; stop it and try again."; fi
 	rm -f -- "${UNITS:?}/${1:?}"
 }
 drop_units() { # drop_units <pattern>
@@ -58,10 +64,10 @@ keep_vpn_guards() {
 	UNIT
 	systemctl daemon-reload
 	systemctl enable --now atc-vpn-guards.service >/dev/null 2>&1 ||
-		log "atc-vpn-guards birimi başlatılamadı: systemctl status atc-vpn-guards"
+		log "atc-vpn-guards birimi başlatılamadı: systemctl status atc-vpn-guards" "the unit atc-vpn-guards could not be started: systemctl status atc-vpn-guards"
 	ports=$(cat "$KEEP"/v4 "$KEEP"/v6 2>/dev/null | sed -n 's/.*-p \([a-z]*\) .*--ctorigdstport \([0-9]*\) .*/\2\/\1/p' | sort -u | tr '\n' ' ')
-	echo "Yalnız VPN'den açılan portlar Docker tarafında kapalı kalır: ${ports% }"
-	echo "  Bunu artık atc-vpn-guards birimi sağlar (sunucu her açıldığında kuralları yeniden kurar). Kaldırmak için:"
+	tell "Yalnız VPN'den açılan portlar Docker tarafında kapalı kalır: ${ports% }" "The ports open for the VPN only stay closed on Docker's side: ${ports% }"
+	tell "  Bunu artık atc-vpn-guards birimi sağlar (sunucu her açıldığında kuralları yeniden kurar). Kaldırmak için:" "  The unit atc-vpn-guards sees to it from now on (it sets the rules again at every boot). To remove it:"
 	echo "    systemctl disable --now atc-vpn-guards && rm -r /etc/atc-vpn-guards /etc/systemd/system/atc-vpn-guards.service"
 }
 # A change to SSH or the firewall that still waits to be kept: the agent would have put the earlier
@@ -76,8 +82,8 @@ keep_pending_changes() {
 		[ -e "$PENDING/$area.waiting.json" ] || continue
 		rm -f -- "$PENDING/$area.waiting.json"
 		case "$area" in
-			ssh) echo "SSH ayarlarındaki deneme süresi bitirildi: şu anki ayarlar kalır, önceki ayarlara dönülmez." ;;
-			*) echo "Güvenlik duvarındaki deneme süresi bitirildi: şu anki kurallar kalır, önceki kurallara dönülmez." ;;
+			ssh) tell "SSH ayarlarındaki deneme süresi bitirildi: şu anki ayarlar kalır, önceki ayarlara dönülmez." "The trial period of the SSH settings was ended: the present settings stay, the earlier ones do not come back." ;;
+			*) tell "Güvenlik duvarındaki deneme süresi bitirildi: şu anki kurallar kalır, önceki kurallara dönülmez." "The trial period of the firewall was ended: the present rules stay, the earlier ones do not come back." ;;
 		esac
 	done
 }
@@ -88,8 +94,8 @@ show_vpn_rules() {
 	command -v ufw >/dev/null 2>&1 || return 0
 	rules=$(ufw show added 2>/dev/null | grep -e "comment 'atc-vpn'" || true)
 	[ -n "$rules" ] || return 0
-	echo "Güvenlik duvarında panelin Yalnız VPN kuralları yerinde kalır (SSH kuralı da): bu portlara yalnız VPN cihazları ulaşır."
-	echo "  Artık hiçbir şey bu kuralları yönetmiyor. İstemediğiniz kuralı şu komutla silersiniz:"
+	tell "Güvenlik duvarında panelin Yalnız VPN kuralları yerinde kalır (SSH kuralı da): bu portlara yalnız VPN cihazları ulaşır." "The panel's VPN-only rules stay in the firewall (the one for SSH too): only VPN devices reach these ports."
+	tell "  Artık hiçbir şey bu kuralları yönetmiyor. İstemediğiniz kuralı şu komutla silersiniz:" "  Nothing manages these rules any more. Delete a rule you do not want with its command:"
 	printf '%s\n' "$rules" | sed -e "s/ comment 'atc-vpn'\$//" -e 's/^ufw /    ufw delete /'
 }
 
@@ -103,14 +109,14 @@ keep_site_passwords() {
 	node="$ROOT/opt/atc-server/runtime/node/bin/node"
 	[ -x "$node" ] || node="$(command -v node || true)"
 	if [ -z "$node" ] || ! sites=$("$node" "$(dirname "$(readlink -f "$0")")/caddy-standalone.mjs" "$CADDY_CONFIG"); then
-		echo "Parola korumalı siteler panel olmadan açılmaz: parolayı panel denetliyordu ve Caddy yapılandırması çevrilemedi."
+		tell "Parola korumalı siteler panel olmadan açılmaz: parolayı panel denetliyordu ve Caddy yapılandırması çevrilemedi." "Password-protected sites do not open without the panel: it checked the password, and the Caddy configuration could not be converted."
 		return 0
 	fi
 	[ -n "$sites" ] || return 0
 	systemctl reload caddy >/dev/null 2>&1 || systemctl restart caddy >/dev/null 2>&1 ||
-		log "Caddy yeni yapılandırmayı almadı: journalctl -u caddy"
-	echo "Parola korumalı sitelerin parolasını bundan sonra Caddy kendisi denetler: $sites"
-	echo "  Yanlış denemeleri sınırlayan ve adresi kilitleyen panel artık yok."
+		log "Caddy yeni yapılandırmayı almadı: journalctl -u caddy" "Caddy did not take the new configuration: journalctl -u caddy"
+	tell "Parola korumalı sitelerin parolasını bundan sonra Caddy kendisi denetler: $sites" "From now on Caddy itself checks the password of password-protected sites: $sites"
+	tell "  Yanlış denemeleri sınırlayan ve adresi kilitleyen panel artık yok." "  The panel, which limited wrong attempts and locked addresses, is gone."
 }
 
 hosting="" yes=""
@@ -123,26 +129,26 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-[ -n "$ROOT" ] || [ "$(id -u)" = 0 ] || die "root olarak çalıştırın (sudo)."
-[ -e "$UNITS/atc-panel.service" ] || [ -e "$UNITS/pm2-root.service" ] || die "bu sunucuda ATC Server kurulu değil."
+[ -n "$ROOT" ] || [ "$(id -u)" = 0 ] || die "root olarak çalıştırın (sudo)." "run this as root (sudo)."
+[ -e "$UNITS/atc-panel.service" ] || [ -e "$UNITS/pm2-root.service" ] || die "bu sunucuda ATC Server kurulu değil." "ATC Server is not installed on this server."
 # not under an installation, an update or a restore
 exec 9>"$ROOT/run/lock/atc-server-admin.lock"
-flock -n 9 || die "bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin."
+flock -n 9 || die "bir kurulum, güncelleme ya da geri yükleme sürüyor; bitince yeniden deneyin." "an installation, update or restore is running; try again when it ends."
 
-echo "Kaldırılacak: panel ve ajanı."
+tell "Kaldırılacak: panel ve ajanı." "To be removed: the panel and its agent."
 if [ -n "$hosting" ]; then
-	echo "Durdurulacak: panelden kurulan uygulamalar, zamanlanmış görevler, uzak disk bağlantıları. Panelden eklenen siteler yayından kalkar."
+	tell "Durdurulacak: panelden kurulan uygulamalar, zamanlanmış görevler, uzak disk bağlantıları. Panelden eklenen siteler yayından kalkar." "To be stopped: apps installed from the panel, scheduled tasks, remote disk connections. Sites added in the panel go offline."
 else
-	echo "Siteler, uygulamalar, zamanlanmış görevler ve VPN çalışmaya devam eder."
+	tell "Siteler, uygulamalar, zamanlanmış görevler ve VPN çalışmaya devam eder." "Sites, apps, scheduled tasks and the VPN go on working."
 fi
-echo "Hiçbir klasör silinmez. Kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına dokunulmaz."
+tell "Hiçbir klasör silinmez. Kapsayıcılara, sunucu kullanıcılarına, yedeklere, SSH ve güvenlik duvarı ayarlarına dokunulmaz." "No folder is deleted. Containers, server users, backups, SSH and firewall settings are not touched."
 if [ -z "$yes" ]; then
-	{ : </dev/tty; } 2>/dev/null || die "onay sorulamıyor; emin olunca --yes ekleyin."
-	read -r -p "Devam etmek için KALDIR yazın: " answer </dev/tty
-	[ "$answer" = KALDIR ] || die "vazgeçildi; hiçbir şey değişmedi."
+	{ : </dev/tty; } 2>/dev/null || die "onay sorulamıyor; emin olunca --yes ekleyin." "the confirmation cannot be asked for; add --yes once you are sure."
+	read -r -p "$(say "Devam etmek için KALDIR yazın: " "Type REMOVE to go on: ")" answer </dev/tty
+	[ "$answer" = "$(say KALDIR REMOVE)" ] || die "vazgeçildi; hiçbir şey değişmedi." "given up; nothing was changed."
 fi
 
-log "Panel ve ajan"
+log "Panel ve ajan" "Panel and agent"
 # first what would start the two again
 drop_unit atc-watchdog.timer
 for name in atc-watchdog atc-panel atc-agent atc-update-recover; do drop_unit "$name.service"; done
@@ -155,12 +161,12 @@ keep_vpn_guards
 [ -n "$hosting" ] || keep_site_passwords
 
 if [ -n "$hosting" ]; then
-	log "Zamanlanmış görevler"
+	log "Zamanlanmış görevler" "Scheduled tasks"
 	drop_units 'atc-task-*.timer'
 	drop_units 'atc-task-*.service'
-	log "Uygulamalar"
+	log "Uygulamalar" "Apps"
 	drop_unit pm2-root.service
-	log "Uzak diskler"
+	log "Uzak diskler" "Remote disks"
 	drop_units 'atc-disk-*.service'
 	log "Caddy"
 	rm -f -- "${UNITS:?}/caddy.service.d/atc.conf"
@@ -168,31 +174,31 @@ if [ -n "$hosting" ]; then
 	rm -f -- "${UNITS:?}/caddy.service.d/zz-atc-filter.conf"
 	systemctl daemon-reload
 	# back to the configuration Caddy came with
-	systemctl restart caddy || log "Caddy kendi yapılandırmasıyla açılamadı: journalctl -u caddy"
+	systemctl restart caddy || log "Caddy kendi yapılandırmasıyla açılamadı: journalctl -u caddy" "Caddy did not start with its own configuration: journalctl -u caddy"
 fi
 systemctl daemon-reload
 systemctl reset-failed 2>/dev/null || true
 # the command of the panel's scripts: there is no panel for it any more
 rm -f -- "$ROOT/usr/local/sbin/atc"
 
-log "ATC Server kaldırıldı. Kurulum komutunu yeniden çalıştırınca aynı yerden devam eder."
+log "ATC Server kaldırıldı. Kurulum komutunu yeniden çalıştırınca aynı yerden devam eder." "ATC Server was removed. Run the install command again to go on where you left off."
 show_vpn_rules
 if [ -z "$hosting" ]; then
-	echo "Uygulamaları çalıştıran pm2 ve Node /opt/atc-server içinde; o klasörü silmeyin. Panel olmadan yedek alınmaz ve izleme yapılmaz."
+	tell "Uygulamaları çalıştıran pm2 ve Node /opt/atc-server içinde; o klasörü silmeyin. Panel olmadan yedek alınmaz ve izleme yapılmaz." "pm2 and Node, which run your apps, are in /opt/atc-server; do not delete that folder. Without the panel there are no backups and no monitoring."
 else
-	echo "Kalan klasörler; artık gerekmiyorsa elle silebilirsiniz:"
-	echo "  /opt/atc-server       program dosyaları"
-	echo "  /etc/atc-server       ayarlar ve şifreleme anahtarı"
-	echo "  /var/lib/atc-server   veritabanı: kullanıcılar, kayıtlı parolalar"
-	echo "  /srv/apps, /srv/sites uygulama ve site dosyaları"
-	echo "  /srv/stacks           Docker yığınlarının dosyaları; kapsayıcıları çalışmaya devam eder"
-	echo "  /srv/atc-git          bağlı Git hesaplarındaki depoların kopyaları"
-	echo "  /root/.pm2            uygulamaların süreç listesi, ortam değişkenleri ve günlükleri"
-	echo "  /var/log/atc-server   güncelleme günlükleri"
-	echo "  /var/cache/atc-server önbellek; uzak disklere henüz yüklenmemiş dosyalar da burada olabilir"
-	echo "  /var/log/caddy        ziyaretçi günlükleri (IP adresleri)"
-	echo "  /etc/caddy/atc.json   panelin Caddy yapılandırması"
-	echo "  /var/backups          yedekler; parolalı bir depo parolası olmadan açılamaz, parolanın sizde kayıtlı olduğundan emin olun"
-	echo "Kalan hesaplar: atc-panel, atc-build ve uygulamaların hesapları. Kalan paketler: Caddy, kurduysanız Docker."
-	echo "Hepsini silen komutlar: docs/KURULUM.md, Tam silme bölümü."
+	tell "Kalan klasörler; artık gerekmiyorsa elle silebilirsiniz:" "Folders left behind; delete them by hand once you do not need them:"
+	tell "  /opt/atc-server       program dosyaları" "  /opt/atc-server       program files"
+	tell "  /etc/atc-server       ayarlar ve şifreleme anahtarı" "  /etc/atc-server       settings and the encryption key"
+	tell "  /var/lib/atc-server   veritabanı: kullanıcılar, kayıtlı parolalar" "  /var/lib/atc-server   database: users, stored passwords"
+	tell "  /srv/apps, /srv/sites uygulama ve site dosyaları" "  /srv/apps, /srv/sites files of apps and sites"
+	tell "  /srv/stacks           Docker yığınlarının dosyaları; kapsayıcıları çalışmaya devam eder" "  /srv/stacks           files of the Docker stacks; their containers go on running"
+	tell "  /srv/atc-git          bağlı Git hesaplarındaki depoların kopyaları" "  /srv/atc-git          copies of the repositories of connected Git accounts"
+	tell "  /root/.pm2            uygulamaların süreç listesi, ortam değişkenleri ve günlükleri" "  /root/.pm2            process list, environment variables and logs of the apps"
+	tell "  /var/log/atc-server   güncelleme günlükleri" "  /var/log/atc-server   update logs"
+	tell "  /var/cache/atc-server önbellek; uzak disklere henüz yüklenmemiş dosyalar da burada olabilir" "  /var/cache/atc-server cache; files not yet uploaded to remote disks may be here too"
+	tell "  /var/log/caddy        ziyaretçi günlükleri (IP adresleri)" "  /var/log/caddy        visitor logs (IP addresses)"
+	tell "  /etc/caddy/atc.json   panelin Caddy yapılandırması" "  /etc/caddy/atc.json   the panel's Caddy configuration"
+	tell "  /var/backups          yedekler; parolalı bir depo parolası olmadan açılamaz, parolanın sizde kayıtlı olduğundan emin olun" "  /var/backups          backups; a repository with a password cannot be opened without it, make sure you have it written down"
+	tell "Kalan hesaplar: atc-panel, atc-build ve uygulamaların hesapları. Kalan paketler: Caddy, kurduysanız Docker." "Accounts left behind: atc-panel, atc-build and those of the apps. Packages left behind: Caddy, and Docker if you installed it."
+	tell "Hepsini silen komutlar: docs/KURULUM.md, Tam silme bölümü." "The commands that delete all of it: docs/en/installation.md, the section on complete removal."
 fi

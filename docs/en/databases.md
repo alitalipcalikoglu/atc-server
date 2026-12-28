@@ -1,0 +1,73 @@
+# Databases
+
+The **Databases** page installs and manages PostgreSQL, MySQL, MariaDB, MongoDB, Redis and Valkey. Every database runs in its own Docker container and its own volume. For this reason Docker must be installed first (the **Docker** page installs it).
+
+## Installation and connection
+
+**New database…** asks for the engine, the version, the database name and the user name. The panel generates the password.
+
+- **An app on the same server** connects with `127.0.0.1` and the database's port. For this, **Access from the server** must be on.
+- **An app in Docker** connects with the container's name. No port needs to be opened.
+- **It is not opened to the outside.** The port is only on `127.0.0.1`. To connect from your own computer, use an SSH tunnel: `ssh -L 5432:127.0.0.1:<port> user@server`.
+
+The connection string and the password are in the connection card in the **Overview** tab. If the **Memory limit** is exceeded, the system kills the container and the container restarts. The panel suggests a value according to the server's memory.
+
+The differences between the engines that you need to know:
+
+- **MySQL and MariaDB** work with the same clients, but one cannot always load the other's backup. If your app does not specifically want MySQL, either of the two will do. MariaDB uses less memory.
+- **A MongoDB** account belongs to the whole server, so the connection string ends with `?authSource=admin`. It is installed as a single node: features that need a replica set (transactions, change streams; Prisma also uses them) do not work. It needs AVX on Intel and AMD processors, and ARMv8.2 on Arm processors. If it is missing, the panel says so before the installation starts.
+
+## Data
+
+The **Data** tab shows what is inside the database, and you do not need to install a separate program. The database must be running.
+
+- **Tables** (collections in MongoDB, keyspaces in Redis and Valkey) are listed with their sizes and their approximate record counts.
+- **Records** come page by page. They are filtered, and sorted when you press a column heading. The pencil button opens all the values of a record, and only the fields you changed are written. The records of a table that has no primary key are read-only.
+- **Structure** shows the columns, types and indexes.
+- **Query** runs a single command and shows the first 500 rows. You write SQL for PostgreSQL, MySQL and MariaDB, a command document as JSON for MongoDB, and the engine's own commands for Redis and Valkey.
+- A query that changes data is stopped if it does not end in 60 seconds, and what it did is undone. If MySQL and MariaDB cannot confirm this, the panel says so. Check the result before you run it again.
+- The "…" menu in the Records card downloads all the records that fit the filter as CSV, or as JSON with one record per line. The export stops if it does not finish in four minutes. For a big table, take a backup.
+
+While **Allow changes** is off in the query, data cannot be changed: the command runs in read mode. This prevents a change made by mistake. It is not a security boundary, because the database works with its administrator account. When you turn it on, the command runs at once after your confirmation, and a backup is the only thing that undoes it.
+
+A command that reads is stopped at 30 seconds and a command that changes is stopped at 60 seconds. Adding, changing and deleting records, exporting to a file and queries are written to the audit log. The values and the query's text are not written.
+
+## Backup and restore
+
+**Take backup…** in the **Backups** tab takes a dump while the database is running. The nightly backup also writes each database's dump to the repository separately ([Backups](backups.md)).
+
+| Action | What happens |
+| --- | --- |
+| **Restore…** | The backup takes the place of the current data. The changes after the backup and the tables opened later are gone. |
+| **Restore to a new database…** | The database in place is not touched. The backup is opened in a separate database. It is the safe way to try a backup. |
+| Uploading a backup file | Adds a dump that you took from another server to the list. Then you restore it. |
+
+What happens when a load is cut off halfway depends on the engine: [Loading a database backup in place](#loading-a-backup-in-place).
+
+### Loading a backup in place
+
+- A backup **takes the place of** the database: the tables opened after the backup are gone too, and the database returns to the state it had at the moment of the backup. A file that a dump tool did not write, which is made of a few SQL commands, is run on top of the current data.
+- PostgreSQL backups are loaded in a single transaction: if the load is cut off halfway, the database stays as it was.
+- A dump with a missing end (cut off halfway) does not count as loaded. The load ends with an error.
+- A dump that comes from another server is loaded into this database. The database name in the dump, the table owners and the permissions given to users that do not exist on this server are skipped.
+- Before every load, the panel takes a backup of the current data itself. If it cannot (for example, there is no room on the disk), the load does not start. If you loaded a wrong backup, restore this backup. If "Load without backing up the current data" is chosen in the window, this step is skipped.
+- A MongoDB backup is a single file written with `mongodump --archive` (`.archive`, or `.archive.gz` if compressed). It contains all the databases and accounts on the server. The accounts in a file that you upload are not taken. If the file has a single database, it is loaded under this database's name. Records that are written while the backup is being taken may be in one part of the backup and not in another.
+- A Redis and Valkey file is first loaded into a copy of the database. If the copy starts with the file, the database switches to its data. If it does not, the database is not touched at all. Before a file that you upload yourself, the current state of the database is backed up.
+- A Redis and Valkey backup is taken in the background, and connected apps do not wait. If there is not enough memory for this, the backup is still taken, but the clients wait meanwhile.
+
+### Backups taken by themselves
+
+Of **the database backups that the panel takes by itself**, the last 5 for each database are kept. Those taken before a deploy (`deploy-…`) and those taken before a load that cannot be undone (`load-…`) are counted separately. The files that you took by hand, that you uploaded and that you extracted from a backup are not counted and are not deleted.
+
+## Changing the version
+
+- **The current image of the same version**: a backup is taken first, then the database restarts with the same data.
+- **Move to another version…**: a backup is taken and loaded into a new volume with the version you choose. The name, port, password and connection details do not change. Connected apps cannot reach the database during this time. It is safest to try the new version first with **Restore to a new database…**.
+
+## Common cases
+
+- **"The setup did not finish"**: the container could not be created at all because the image could not be downloaded, and there is no data in it. **Try the setup again…** on the card continues with the same name, port and password.
+- **"The container is gone"**: the container was deleted outside the panel. If its data is still in the volume, the button on the card installs the container again with the same volume, port and password.
+- **The password cannot be renewed**: the PostgreSQL, MySQL, MariaDB and MongoDB password changes only while the database is running. Start it first.
+- **The app cannot connect after the password is renewed**: the old password becomes invalid at once. Write the new connection string into the app's environment variables and restart the app.
+- **Deleting** removes the container, the volume and the dumps on the server. It cannot be undone. The copies in the backup repository stay until the retention rule deletes them. If Docker cannot delete the container or the volume, the database stays in the list. The **Delete the record even if Docker cannot delete it** option still removes the record and the dumps, and you delete what is left behind on the server yourself.

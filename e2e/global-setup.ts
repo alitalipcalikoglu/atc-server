@@ -34,6 +34,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	const context = await browser.newContext({
 		...devices['Pixel 7'],
 		viewport: { width: 390, height: 844 },
+		locale: 'tr-TR',
 		baseURL
 	});
 	const page = await context.newPage();
@@ -129,7 +130,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Devre dışı bırak' }).click();
 	await expect(page.getByText('İki adımlı doğrulama kapatıldı.')).toBeVisible();
 	await expect(page.getByTestId('totp-state')).toContainText('Devre dışı');
-	const plain = await browser.newContext({ baseURL });
+	const plain = await browser.newContext({ baseURL, locale: 'tr-TR' });
 	const plainPage = await plain.newPage();
 	await plainPage.goto('/login');
 	await plainPage.getByLabel('Kullanıcı adı').fill(USERNAME);
