@@ -67,6 +67,8 @@ export type NetworkSummary = {
 export type StackSummary = {
 	name: string;
 	updatedAt: string;
+	/** Its image is made here from the Dockerfile of a repository: it has a page of its own. */
+	built: boolean;
 	services: readonly string[];
 	containers: readonly Pick<
 		ContainerSummary,
@@ -224,6 +226,7 @@ export type ActiveDocker =
 	| { kind: 'removeNetwork'; network: NetworkSummary }
 	| { kind: 'editNetwork'; network: NetworkSummary }
 	| { kind: 'createStack' }
+	| { kind: 'createImage' }
 	| { kind: 'editStack'; stack: StackSummary }
 	| { kind: 'stackVerb'; stack: StackSummary; verb: StackVerb }
 	| { kind: 'deleteStack'; stack: StackSummary }

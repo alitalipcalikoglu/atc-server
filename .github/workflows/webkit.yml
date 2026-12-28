@@ -13,7 +13,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: webkit-${{ github.ref }}
+  # the weekly run has a line of its own: it cancelled the one a release was waiting for
+  group: webkit-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   webkit-phone:

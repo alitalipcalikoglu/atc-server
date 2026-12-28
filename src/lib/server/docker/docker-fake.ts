@@ -303,6 +303,17 @@ function composeUp(project: string, services: string[]): void {
 				imageUpdate: svc === 'outdated'
 			});
 }
+/** An image that is on the server from now on. */
+function keepImage(tag: string): void {
+	if (fakeState.images.some((i) => i.tags.includes(tag))) return;
+	fakeState.images.push({
+		id: createHash('sha256').update(tag).digest('hex').slice(0, 12),
+		tags: [tag],
+		size: 12_000_000,
+		created: new Date().toISOString(),
+		dangling: false
+	});
+}
 /** What an update does: no container of the project runs an old image any more. */
 function imagesCurrent(project: string): void {
 	for (const c of fakeState.containers.values())
@@ -572,17 +583,16 @@ const handlers: Handlers = {
 	'docker.image.pull': async ({ image }, say) => {
 		say('progress', { status: `Pulling ${image}` });
 		say('progress', { status: 'Status: Downloaded newer image' });
-		const tag = tagged(image);
-		if (!fakeState.images.some((i) => i.tags.includes(tag)))
-			fakeState.images.push({
-				id: createHash('sha256').update(tag).digest('hex').slice(0, 12),
-				tags: [tag],
-				size: 12_000_000,
-				created: new Date().toISOString(),
-				dangling: false
-			});
+		keepImage(tagged(image));
 		await sleep(1);
 		return { ...OK, image };
+	},
+	'docker.image.build': async ({ dockerfile, tag }, say) => {
+		say('log', { line: `#1 [internal] load build definition from ${dockerfile}` });
+		say('log', { line: `#9 naming to ${tag} done` });
+		keepImage(tag);
+		await sleep(1);
+		return { ...OK, image: tag };
 	},
 	'docker.image.remove': ({ id }) => {
 		const img = fakeState.images.find((i) => i.id === id || i.tags.includes(id));

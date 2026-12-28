@@ -126,6 +126,7 @@ export const GROWING: Targets = {
 				? { paths: await docker(), bytes: await sizeOf(p.stdinFile) }
 				: null,
 	'docker.image.pull': async (_p, docker) => ({ paths: await docker() }),
+	'docker.image.build': async (_p, docker) => ({ paths: await docker() }),
 	'docker.compose': async (p, docker) =>
 		p.verb === 'pull' || p.verb === 'build'
 			? { paths: await docker() }

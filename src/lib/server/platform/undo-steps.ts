@@ -59,7 +59,7 @@ export const journalStep = z.discriminatedUnion('op', [
 	z.object({
 		...base,
 		op: z.literal('delete'),
-		table: z.enum(['stack', 'storeInstall', 'storeTemplate', 'deployHook']),
+		table: z.enum(['stack', 'storeInstall', 'storeTemplate', 'imageApp', 'deployHook']),
 		key: z.string()
 	}),
 	/** A database's container made again from its record (after the record is the old one). */

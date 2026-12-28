@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { answerHook } from '#lib/server/apps/deploy-hooks.js';
+import { answerHook } from '#lib/server/apps/deploy-hook-answer.js';
 import type { RequestHandler } from './$types';
 
 // Push notifications from GitHub, Gitea/Forgejo or GitLab; authenticated by the signature, not a

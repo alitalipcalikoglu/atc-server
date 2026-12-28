@@ -15,6 +15,7 @@ import {
 	composeServices,
 	getStack,
 	groupByProject,
+	isBuilt,
 	listStacks,
 	readCompose,
 	type StackRow
@@ -134,14 +135,30 @@ export async function stackSummaries(): Promise<StackSummary[]> {
 	const sites = listSites();
 	const grouped = groupByProject(await listContainers(true).catch(() => []));
 	return mapLimit(rows, COMPOSE_READS, async (row) => {
-		const compose = await stackCompose(row).catch(() => '');
+		const built = isBuilt(row.name);
+		// the file of a built app names its one service, which has the name of the stack
+		const compose = built ? '' : await stackCompose(row).catch(() => '');
 		return {
 			name: row.name,
 			updatedAt: row.updatedAt,
-			services: composeServices(compose),
+			built,
+			services: built ? [row.name] : composeServices(compose),
 			containers: (grouped.get(row.name) ?? []).map((c) => summarizeContainer(c, sites))
 		};
 	});
+}
+/** One stack of those above, for its own page. */
+export async function builtSummary(name: string): Promise<StackSummary> {
+	const sites = listSites();
+	return {
+		name,
+		updatedAt: getStack(name).updatedAt,
+		built: true,
+		services: [name],
+		containers: (await listContainers(true))
+			.filter((c) => c.composeProject === name)
+			.map((c) => summarizeContainer(c, sites))
+	};
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 	auditLog,
 	backupRun,
 	deploy,
+	imageApp,
 	loginAttempt,
 	metricSample,
 	notificationEvent,
@@ -191,7 +192,12 @@ function staleDeployIds(keep: number, db: Db): number[] {
 			.select({ id: site.id })
 			.from(site)
 			.all()
-			.map((r) => `site:${r.id}`)
+			.map((r) => `site:${r.id}`),
+		...db
+			.select({ id: imageApp.stack })
+			.from(imageApp)
+			.all()
+			.map((r) => `stack:${r.id}`)
 	]);
 	const stale: number[] = [];
 	for (const [key, list] of byTarget) {
@@ -249,7 +255,12 @@ export async function trimDeployLogs(db: Db = getDb()): Promise<number> {
 		for (const r of db
 			.select({ id: deploy.id })
 			.from(deploy)
-			.where(and(eq(deploy.targetKind, kind as 'app' | 'site'), eq(deploy.targetId, id.join(':'))))
+			.where(
+				and(
+					eq(deploy.targetKind, kind as 'app' | 'site' | 'stack'),
+					eq(deploy.targetId, id.join(':'))
+				)
+			)
 			.orderBy(desc(deploy.id))
 			.limit(DEPLOY_LOGS_WHOLE)
 			.all())

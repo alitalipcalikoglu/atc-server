@@ -1,0 +1,175 @@
+// An app built from a Dockerfile, on the real engine and the real agent: the image is built, its
+// container answers, a version that exits and one that never answers give their place back to the
+// one before, an earlier version comes back without a build, the data of a kept folder outlives all
+// of it, and nothing is left once the app is removed.
+// Only the fetch of the repository is played here (the others cover it). Everything it makes
+// carries the `atc-real-test-` prefix and is removed at the end, also on failure.
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { docker, needs, quietly, type State } from './lib.js';
+
+const state = vi.hoisted((): State => ({ dataDir: '', appKey: '', db: null }));
+vi.mock('#lib/server/config.js', async (importActual) => {
+	const { configOf } = await import('./lib.js');
+	return {
+		config: configOf((await importActual<typeof import('#lib/server/config.js')>()).config, state)
+	};
+});
+vi.mock('#lib/server/db/index.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/db/index.js')>()),
+	getDb: () => state.db
+}));
+vi.mock('#lib/server/agent/client.js', async (importActual) => {
+	const actual = await importActual<typeof import('#lib/server/agent/client.js')>();
+	const { checkoutAgent } = await import('./lib.js');
+	return { ...actual, agent: await checkoutAgent() };
+});
+/** The files of the next "commit". */
+const repo = vi.hoisted((): { files: Record<string, string> } => ({ files: {} }));
+vi.mock('#lib/server/apps/deploy-release.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/apps/deploy-release.js')>()),
+	fetchGit: (_source: unknown, _from: unknown, dir: string) => {
+		mkdirSync(dir, { recursive: true });
+		for (const [name, text] of Object.entries(repo.files)) writeFileSync(join(dir, name), text);
+		return Promise.resolve();
+	}
+}));
+vi.mock('#lib/server/sites/container-sites.js', async (importActual) => ({
+	...(await importActual<typeof import('#lib/server/sites/container-sites.js')>()),
+	followContainers: () => Promise.resolve()
+}));
+
+import { agent } from '#lib/server/agent/client.js';
+import { createDb, runMigrations } from '#lib/server/db/index.js';
+import { deleteStack, getStack, stackJob } from '#lib/server/docker/stacks.js';
+import {
+	getImageApp,
+	imageHome,
+	insertImageApp,
+	saveSettings,
+	settingsSchema
+} from '#lib/server/images/image-apps.js';
+import { keptImages, registerImages, runImageDeploy } from '#lib/server/images/image-deploy.js';
+import { follow } from '#lib/server/platform/jobs.js';
+
+const ready = process.getuid?.() === 0 && existsSync('/var/run/docker.sock');
+needs(ready, 'image-app.real: skipped, it needs root and Docker');
+
+const NAME = `atc-real-test-${randomBytes(3).toString('hex')}`;
+const lines: string[] = [];
+const source = { kind: 'git', url: 'https://git.test/a/b.git', branch: 'main' } as const;
+const settings = (healthPath: string) =>
+	settingsSchema.parse({ port: 8080, volumes: ['/data'], env: { WORD: 'a$b' }, healthPath });
+/** A web server that answers with its version, and the word it was given. */
+const app = (version: string, command = 'exec httpd -f -p $PORT -h /www') => ({
+	Dockerfile: `FROM busybox:1.36
+COPY version /www/version
+RUN cat /www/version
+CMD ["sh","-c","printf %s \\"$WORD\\" > /www/word; ${command}"]
+`,
+	version
+});
+const container = `${NAME}-${NAME}-1`;
+const answer = (path: string) =>
+	docker('exec', container, 'wget', '-qO-', `http://127.0.0.1:8080/${path}`);
+const deployNow = (over: object = {}, healthMs = 30_000) =>
+	runImageDeploy(
+		NAME,
+		{ kind: 'git', actor: 'test', emit: (l: string) => lines.push(l), ...over },
+		{ healthMs }
+	);
+
+let base = '';
+describe.skipIf(!ready)('an app built from a Dockerfile, on the real engine', () => {
+	beforeAll(() => {
+		base = mkdtempSync(join(tmpdir(), `${NAME}-`));
+		const db = createDb(`${base}/panel.db`);
+		runMigrations(db);
+		Object.assign(state, { dataDir: base, appKey: randomBytes(32).toString('base64'), db });
+		registerImages();
+		insertImageApp(NAME, source, settings('/version'), db);
+	});
+	afterAll(() => {
+		quietly(() => docker('rm', '-f', container));
+		quietly(() =>
+			docker('volume', 'rm', ...docker('volume', 'ls', '-q', '-f', `name=${NAME}`).split('\n'))
+		);
+		quietly(() => docker('network', 'rm', `${NAME}_default`));
+		for (const id of docker('images', '-q', `localhost/atc-build/${NAME}`)
+			.split('\n')
+			.filter(Boolean))
+			quietly(() => docker('rmi', '-f', id));
+		rmSync(base, { recursive: true, force: true });
+	});
+
+	let first: string | null = null;
+	it('builds and starts it, with the values as they were typed', async () => {
+		repo.files = app('one');
+		const out = await deployNow();
+		expect(out, lines.join('\n')).toMatchObject({ status: 'ok' });
+		first = out.releaseDir;
+		expect(answer('version')).toBe('one');
+		expect(answer('word')).toBe('a$b');
+		expect(existsSync(first!)).toBe(false);
+		docker('exec', container, 'sh', '-c', 'echo kept > /data/v');
+	});
+
+	it('gives the place back to the version before when the new one exits', async () => {
+		repo.files = app('bad', 'exit 3');
+		const out = await deployNow();
+		expect(out.status, lines.join('\n')).toBe('rolled_back');
+		expect(answer('version')).toBe('one');
+	});
+
+	it('and when it runs but never answers', async () => {
+		repo.files = app('deaf', 'exec sleep 3600');
+		const out = await deployNow({}, 3000);
+		expect(out.status, lines.join('\n')).toBe('rolled_back');
+		expect(answer('version')).toBe('one');
+		// only the one that works is kept
+		expect(await keptImages(NAME, agent)).toHaveLength(1);
+	});
+
+	it('does not touch what runs when the build fails', async () => {
+		repo.files = { Dockerfile: 'FROM busybox:1.36\nRUN echo no >&2; exit 7\n' };
+		const id = docker('inspect', '-f', '{{.Id}}', container);
+		expect((await deployNow()).status).toBe('failed');
+		expect(docker('inspect', '-f', '{{.Id}}', container)).toBe(id);
+	});
+
+	it('comes back to an earlier version without a build, the data kept', async () => {
+		repo.files = app('two');
+		expect((await deployNow()).status, lines.join('\n')).toBe('ok');
+		expect(answer('version')).toBe('two');
+		repo.files = {};
+		expect((await deployNow({ kind: 'rollback', releaseDir: first })).status).toBe('ok');
+		expect(answer('version')).toBe('one');
+		expect(docker('exec', container, 'cat', '/data/v')).toBe('kept');
+	});
+
+	it('starts by hand without asking a registry, and makes an image that is gone again', async () => {
+		const run = (verb: 'down' | 'up') =>
+			follow(stackJob(getStack(NAME), verb), (l) => lines.push(l));
+		await run('down');
+		await run('up');
+		expect(answer('version')).toBe('one');
+		await run('down');
+		for (const tag of await keptImages(NAME, agent)) docker('rmi', '-f', tag);
+		repo.files = app('one again');
+		await run('up');
+		expect(answer('version')).toBe('one again');
+	});
+
+	it('leaves nothing when it is removed', async () => {
+		saveSettings(NAME, settings(''));
+		await follow(deleteStack(getStack(NAME), true), (l) => lines.push(l));
+		expect(getImageApp(NAME)).toBeUndefined();
+		expect(await keptImages(NAME, agent)).toEqual([]);
+		expect(docker('ps', '-aq', '-f', `name=${NAME}`)).toBe('');
+		expect(docker('volume', 'ls', '-q', '-f', `name=${NAME}`)).toBe('');
+		expect(existsSync(imageHome(NAME))).toBe(false);
+	});
+});

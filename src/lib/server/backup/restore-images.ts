@@ -12,7 +12,7 @@ import {
 } from '#lib/server/backup/restore-docker-steps.js';
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { inspectContainer, listImages, placeContainer } from '#lib/server/docker/docker.js';
-import { type ImagePins, pinnedRef } from '#lib/server/docker/image-pins.js';
+import { type ImagePins, madeHere, pinnedRef } from '#lib/server/docker/image-pins.js';
 import { MAX_COMPOSE_BYTES, STACK_FILE } from '#lib/server/docker/stacks.js';
 import { log } from '#lib/server/log.js';
 import {
@@ -250,6 +250,7 @@ export async function imagesOf(containers: readonly { id: string }[]): Promise<I
 	const out: ImagePins = {};
 	for (const c of containers) {
 		const d = await inspectContainer(c.id);
+		if (madeHere(d.image)) continue;
 		const key = d.labels[SERVICE_LABEL] ?? d.name;
 		const image = pinnedRef(d.image, d.imageDigests ?? []) ?? d.imageId;
 		if (image && !(key in out)) out[key] = image;

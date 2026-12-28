@@ -34,6 +34,8 @@ import {
 	stackVerbAction,
 	updateStackAction
 } from '#lib/server/docker/stack-actions.js';
+import { createImageAction } from '#lib/server/images/image-actions.js';
+import { accountOptions } from '#lib/server/apps/source-input.js';
 import { createSiteAction } from '#lib/server/sites/site-actions.js';
 import type { Actions, PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
@@ -84,7 +86,8 @@ export const load: PageServerLoad = async (event) => {
 		...lists,
 		networkNames: networkNamesList,
 		registries: tab === 'settings' ? registryViews() : [],
-		dnsReady: dnsSettings() !== null
+		dnsReady: dnsSettings() !== null,
+		accounts: tab === 'stacks' ? accountOptions() : []
 	};
 };
 
@@ -105,6 +108,7 @@ export const actions: Actions = {
 	removeNetwork: removeNetworkAction,
 	editNetwork: updateNetworkAction,
 	createStack: createStackAction,
+	createImage: createImageAction,
 	updateStack: updateStackAction,
 	stackVerb: stackVerbAction,
 	deleteStack: deleteStackAction

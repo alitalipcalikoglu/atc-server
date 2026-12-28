@@ -20,7 +20,12 @@ import {
 	registerQueueHandler,
 	startQueued
 } from '#lib/server/platform/job-queue.js';
-import { deployJobKind, startDeploy, type DeployTarget } from '#lib/server/apps/deploy-jobs.js';
+import {
+	builtStacks,
+	deployJobKind,
+	startDeploy,
+	type DeployTarget
+} from '#lib/server/apps/deploy-jobs.js';
 import { getGitAccount, hostRef } from '#lib/server/git/git-accounts.js';
 import { createPushHook, deletePushHook, type HostRef } from '#lib/server/git/git-host.js';
 import { jobHooks, JobConflictError, runningJob } from '#lib/server/platform/jobs.js';
@@ -28,7 +33,6 @@ import { log } from '#lib/server/log.js';
 import { errText } from '#lib/server/platform/error-text.js';
 import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
-import { readCapped } from '#lib/server/platform/read-capped.js';
 import { RateLimiter } from '#lib/server/security/ratelimit.js';
 import { siteSource } from '#lib/server/sites/site-deploy.js';
 import { getSite } from '#lib/server/sites/sites.js';
@@ -38,8 +42,6 @@ export type HookResult = 'started' | 'queued' | 'skipped' | 'ignored' | 'refused
 
 /** The actor deploys started by a push are recorded under (the deploy history translates it). */
 const HOOK_ACTOR = AUTO_DEPLOY_ACTOR;
-/** GitHub caps push payloads at 25 MB but a push of a few commits is a few KB. */
-export const HOOK_BODY_CAP = 2 * 1024 * 1024;
 export const hookPath = (id: string) => `/hooks/deploy/${id}`;
 
 const newId = () => randomBytes(18).toString('base64url');
@@ -150,6 +152,7 @@ export function targetSource(kind: DeployTarget, targetId: string): AppSource | 
 		const row = getApp(targetId);
 		return row ? appSource(row) : null;
 	}
+	if (kind === 'stack') return builtStacks().source(targetId);
 	const row = getSite(targetId);
 	return row ? siteSource(row) : null;
 }
@@ -298,7 +301,7 @@ export function parseEvent(headers: Headers, body: Buffer): HookEvent {
 // ---- receiving -----------------------------------------------------------------------------------
 
 /** Wrong signatures per address: ten in ten minutes lock the address out for ten minutes. */
-const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
+export const badSignatures = new RateLimiter(10, 10 * 60_000, 10 * 60_000);
 /**
  * Pushes per hook that would start a deploy: a runaway sender cannot start deploys without end.
  * Pings, other events and other branches are not counted: in a busy repository they used up the
@@ -309,7 +312,10 @@ const perHook = new RateLimiter(30, 60_000);
 
 /** A push that arrives while its target deploys waits here (in the database) for that deploy. */
 const QUEUE_HANDLER = 'deploy-hook';
-const queuedTarget = z.object({ kind: z.enum(['app', 'site']), targetId: z.string().max(200) });
+const queuedTarget = z.object({
+	kind: z.enum(['app', 'site', 'stack']),
+	targetId: z.string().max(200)
+});
 
 registerQueueHandler(
 	QUEUE_HANDLER,
@@ -450,46 +456,4 @@ export function receiveHook(
 	}
 	const result = takePush(row, event.commit, ip, db);
 	return { status: 202, body: { result } };
-}
-
-/**
- * Bodies of calls held in memory at once. Each is up to HOOK_BODY_CAP and has to be whole before its
- * signature can be checked, so anybody who knows the address of a hook can make the panel hold one.
- */
-export const HOOK_BODIES_MAX = 8;
-let held = 0;
-
-/**
- * One call to `/hooks/deploy/<id>` from its first line. What can be said without the body is said
- * before a byte of it is read (before: two megabytes were taken into memory for anybody,
- * as many at once as there were connections, and only then were the lock and the id looked at).
- */
-export async function answerHook(
-	id: string,
-	request: Request,
-	ip: string,
-	db: Db = getDb()
-): Promise<HookReply> {
-	const large: HookReply = { status: 413, body: { error: 'payload too large' } };
-	const wait = badSignatures.blockedFor(ip);
-	if (wait > 0)
-		return { status: 429, body: { error: 'too many failed attempts', retryAfter: wait } };
-	if (!getHook(id, db)) {
-		// answers like a bad signature, and like one only after the whole body came, so ids cannot
-		// be probed; none of the body is kept
-		if ((await readCapped(request, HOOK_BODY_CAP, false)) === null) return large;
-		badSignatures.fail(ip);
-		return { status: 401, body: { error: 'invalid signature' } };
-	}
-	if (held >= HOOK_BODIES_MAX)
-		return { status: 429, body: { error: 'too many requests', retryAfter: 5 } };
-	held++;
-	let body: Buffer | null;
-	try {
-		body = await readCapped(request, HOOK_BODY_CAP);
-	} finally {
-		held--;
-	}
-	if (body === null) return large;
-	return receiveHook(id, request.headers, body, ip, db);
 }

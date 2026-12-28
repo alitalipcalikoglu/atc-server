@@ -41,11 +41,9 @@ vi.mock('#lib/server/platform/jobs.js', () => ({
 import { deploy, deployHook, site } from '#lib/server/db/schema.js';
 import { createSite, siteInput } from '#lib/server/sites/sites.js';
 import {
-	answerHook,
 	disableHook,
 	enableHook,
 	getHookFor,
-	HOOK_BODIES_MAX,
 	hookSecret,
 	leaveRepository,
 	parseEvent,
@@ -53,6 +51,7 @@ import {
 	rotateSecret,
 	verifySignature
 } from './deploy-hooks.js';
+import { answerHook, HOOK_BODIES_MAX } from '#lib/server/apps/deploy-hook-answer.js';
 import { readCapped } from '#lib/server/platform/read-capped.js';
 import { testDb } from '#lib/server/db/db-testing.js';
 

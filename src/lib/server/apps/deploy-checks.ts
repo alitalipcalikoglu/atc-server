@@ -12,11 +12,11 @@ import { eq } from 'drizzle-orm';
 import type { DeployDeps } from '#lib/server/apps/deploy-context.js';
 
 /**
- * Polls the app on loopback until an answer with one of the accepted codes arrives or the timeout
+ * Polls the app (its port on loopback, or the address `at` names each time) until an answer with one of the accepted codes arrives or the timeout
  * passes. A 404 or 403 is no proof the app works: only the codes the app's setting names count.
  */
 export async function healthCheck(
-	port: number,
+	at: number | (() => Promise<string | null>),
 	path: string,
 	timeoutMs: number,
 	f: typeof fetch,
@@ -27,7 +27,9 @@ export async function healthCheck(
 	let status: number | null = null;
 	while (Date.now() - started < timeoutMs && !signal?.aborted) {
 		try {
-			const r = await f(`http://127.0.0.1:${port}${path}`, {
+			const host = typeof at === 'number' ? `127.0.0.1:${at}` : await at();
+			if (host === null) throw new Error('no address yet');
+			const r = await f(`http://${host}${path}`, {
 				redirect: 'manual',
 				signal: AbortSignal.timeout(5000)
 			});

@@ -11,6 +11,7 @@ Panelin arayüzünde ve belgelerinde aynı kavram için hep aynı Türkçe terim
 | yığın | Tek bir compose dosyasıyla yönetilen kapsayıcılar grubu. | stack, proje |
 | birim | Docker'da kapsayıcı verisini tutan adlandırılmış depolama. | volume, hacim |
 | imaj | Kapsayıcının oluşturulduğu paket. | image, görüntü |
+| depodan uygulama | Bir Git deposundaki Dockerfile'dan bu sunucuda derlenen, tek kapsayıcılı yığın (**Docker › Yığınlar › Depodan oluştur…**). | derlenen yığın, image app |
 | imaj deposu | İmajların indirildiği yer (Docker Hub, ghcr.io…) ve ona ait hesap. | registry |
 | depo | Yedeklerin saklandığı yer ("yedek deposu") ya da kaynak kodun durduğu yer ("Git deposu"). Önüne türünü yaz. | repo, repository |
 | yedek | Bir yedekleme çalışmasının sonucu. Eylem için **yedekleme** denir. | backup (kendi başına) |

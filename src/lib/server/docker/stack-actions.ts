@@ -12,6 +12,7 @@ import {
 	deleteStack,
 	dropStack,
 	getStack,
+	isBuilt,
 	MAX_COMPOSE_BYTES,
 	stackJob,
 	StackError,
@@ -94,6 +95,7 @@ export async function updateStackAction(event: RequestEvent): Promise<Outcome> {
 	const { name, compose } = parsed.data;
 	if (name === MAIL_STACK) return invalid('updateStack', m.docker_stack_error_mail());
 	if (storeWorkRunning(name)) return invalid('updateStack', m.docker_stack_error_running());
+	if (isBuilt(name)) return invalid('updateStack', m.images_error_own_file());
 	try {
 		const row = getStack(name);
 		// before the file is written: with the line full the page said it failed, and the new file was

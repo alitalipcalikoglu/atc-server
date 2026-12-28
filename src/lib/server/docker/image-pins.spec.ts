@@ -14,6 +14,14 @@ import { sameImage } from '#lib/server/backup/restore-images.js';
 const D = (c: string) => `sha256:${c.repeat(64)}`;
 
 describe('image pins', () => {
+	// with the image store of Docker 29 an image built here has a digest too, under a name no
+	// registry can be asked for
+	it('leaves an image built from a repository by its own name', () => {
+		const image = 'localhost/atc-build/blog:20261228-101500';
+		const imageDigests = [`localhost/atc-build/blog@${D('a')}`];
+		expect(pinsOf([{ name: 'blog-blog-1', image, labels: {}, imageDigests }])).toEqual({});
+	});
+
 	it('finds the digest of the image a container was created from', () => {
 		expect(repoOf('nginx:1.27')).toBe('nginx');
 		expect(repoOf('reg.example.com:5000/a/b:2@sha256:x')).toBe('reg.example.com:5000/a/b');

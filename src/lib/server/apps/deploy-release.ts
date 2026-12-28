@@ -57,7 +57,11 @@ export function nextReleaseName(now: Date, newest: string | null | undefined): s
 	return releaseName(new Date(Date.UTC(y, mo - 1, d, h, mi, s + 1)));
 }
 /** The release folder with the newest name any deploy of the target is known by. */
-export function newestRelease(kind: 'app' | 'site', id: string, db: Db = getDb()): string | null {
+export function newestRelease(
+	kind: 'app' | 'site' | 'stack',
+	id: string,
+	db: Db = getDb()
+): string | null {
 	const row = db
 		.select({ dir: deploy.releaseDir })
 		.from(deploy)

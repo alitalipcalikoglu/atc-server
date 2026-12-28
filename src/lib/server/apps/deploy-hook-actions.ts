@@ -57,7 +57,7 @@ export function deployHookActions(
 	kind: DeployTarget,
 	target: (event: RequestEvent) => { id: string; source: AppSource | null }
 ) {
-	const prefix = kind === 'app' ? 'apps' : 'site';
+	const prefix = { app: 'apps', site: 'site', stack: 'image' }[kind];
 	const actor = (event: RequestEvent) => signedIn(event).username;
 	const log = (event: RequestEvent, action: string, id: string) =>
 		audit(actor(event), `${prefix}.autodeploy.${action}`, id, undefined, event.getClientAddress());

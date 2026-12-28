@@ -3,7 +3,7 @@
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { getApp } from '#lib/server/apps/apps.js';
 import { notePush, takePush, targetSource } from '#lib/server/apps/deploy-hooks.js';
-import { deployRunning } from '#lib/server/apps/deploy-jobs.js';
+import { builtStacks, deployRunning } from '#lib/server/apps/deploy-jobs.js';
 import { remoteHead } from '#lib/server/apps/deploy-steps.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
 import { deploy, deployHook } from '#lib/server/db/schema.js';
@@ -24,7 +24,10 @@ export async function headOf(
 	const source = targetSource(row.targetKind, row.targetId);
 	if (source?.kind !== 'git') return null;
 	const app = row.targetKind === 'app' ? getApp(row.targetId) : null;
-	const at = app ?? { user: SITE_USER, dir: siteDir(row.targetId) };
+	const at =
+		row.targetKind === 'stack'
+			? builtStacks().account(row.targetId)
+			: (app ?? { user: SITE_USER, dir: siteDir(row.targetId) });
 	const access = accountAccess(source);
 	return remoteHead(a, { user: at.user, dir: at.dir, source, access });
 }

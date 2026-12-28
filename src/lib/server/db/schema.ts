@@ -242,7 +242,7 @@ export const deploy = sqliteTable(
 	'deploy',
 	{
 		id: integer('id').primaryKey({ autoIncrement: true }),
-		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
+		targetKind: text('target_kind', { enum: ['app', 'site', 'stack'] }).notNull(),
 		targetId: text('target_id').notNull(),
 		/** `resume`: a first deploy the panel's stop cut short, started from where it was. */
 		kind: text('kind', { enum: ['git', 'archive', 'rollback', 'restore', 'resume'] }).notNull(),
@@ -305,7 +305,7 @@ export const deployHook = sqliteTable(
 	{
 		/** Random URL id (base64url), not the target's own id. */
 		id: text('id').primaryKey(),
-		targetKind: text('target_kind', { enum: ['app', 'site'] }).notNull(),
+		targetKind: text('target_kind', { enum: ['app', 'site', 'stack'] }).notNull(),
 		targetId: text('target_id').notNull(),
 		/** Encrypted shared secret (HMAC key; GitLab sends it as a token). */
 		secretEnc: text('secret_enc').notNull(),
@@ -545,6 +545,33 @@ export const stack = sqliteTable('stack', {
 	/** The compose project name (also the directory name). */
 	name: text('name').primaryKey(),
 	dir: text('dir').notNull(),
+	createdAt: text('created_at').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** A stack whose image is built here from the Dockerfile of a repository (src/lib/server/images). */
+export const imageApp = sqliteTable('image_app', {
+	stack: text('stack')
+		.primaryKey()
+		.references(() => stack.name, { onDelete: 'cascade' }),
+	/** JSON { kind: 'git', url, branch, … }, as of an app. */
+	source: text('source').notNull(),
+	/** Folder of the repository the image is built from; '' = its top. */
+	folder: text('folder').notNull().default(''),
+	/** The Dockerfile, inside that folder. */
+	dockerfile: text('dockerfile').notNull().default('Dockerfile'),
+	/** The port the program listens on inside the container (given as PORT). */
+	port: integer('port').notNull(),
+	/** Encrypted JSON object of environment variables. */
+	envEnc: text('env_enc').notNull(),
+	/** JSON array of folders inside the container that are kept, each in a volume of its own. */
+	volumes: text('volumes').notNull().default('[]'),
+	/** JSON array of Docker networks the container joins besides its own. */
+	networks: text('networks').notNull().default('[]'),
+	/** Memory limit of the container in MiB; null = none. */
+	memoryMb: integer('memory_mb'),
+	/** HTTP path asked after a deploy; '' = only that the container stays up. */
+	healthPath: text('health_path').notNull().default(''),
 	createdAt: text('created_at').notNull(),
 	updatedAt: text('updated_at').notNull()
 });

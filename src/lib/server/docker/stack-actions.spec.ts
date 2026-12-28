@@ -11,13 +11,15 @@ type State = {
 	fail: Map<string, unknown>;
 	storeBusy: boolean;
 	install: null | { id: string };
+	built: boolean;
 };
 const state = vi.hoisted((): State => ({
 	audits: [],
 	calls: [],
 	fail: new Map(),
 	storeBusy: false,
-	install: null
+	install: null,
+	built: false
 }));
 vi.mock('#lib/server/auth/guard.js', () => ({ requireSudo: () => undefined }));
 vi.mock('#lib/server/platform/audit.js', () => ({
@@ -47,6 +49,7 @@ vi.mock('#lib/server/docker/stacks.js', async (actual) => {
 	};
 	return {
 		...real,
+		isBuilt: () => state.built,
 		createStack: (name: string) => Promise.resolve(step(`createStack ${name}`, { name })),
 		updateStack: (row: { name: string }) => Promise.resolve(step(`updateStack ${row.name}`, row)),
 		dropStack: (row: { name: string }) => Promise.resolve(step(`dropStack ${row.name}`, undefined)),

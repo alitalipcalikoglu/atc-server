@@ -421,7 +421,7 @@ defineOp('docker.prune', async ({ what, names }) => {
 		// the panel's databases stay: one that is stopped is not one that is not needed
 		containers: `/containers/prune?${q({ filters: JSON.stringify({ 'label!': ['atc.database'] }) })}`,
 		images: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['true'] }) })}`,
-		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'] }) })}`,
+		unusedImages: `/images/prune?${q({ filters: JSON.stringify({ dangling: ['false'], 'label!': ['atc.build'] }) })}`,
 		buildCache: '/build/prune',
 		networks: '/networks/prune'
 	} as const;

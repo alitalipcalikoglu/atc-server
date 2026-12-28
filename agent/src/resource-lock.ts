@@ -162,6 +162,8 @@ export const LOCKS: LockTable = {
 	'docker.compose': ({ project }) => [...one(`stack:${project}`, project), dockerShared],
 	// two pulls of one image, or two ensures of one network, are the same work done twice
 	// (two containers made at once both ask): they go together, a removal waits for both
+	// never the target of a clean-up while it is made
+	'docker.image.build': (p) => [imageLock(p.tag), dockerShared],
 	'docker.image.pull': (p) => [imageLock(p.image, true), dockerShared],
 	'docker.network.ensure': ({ name }) => [networkLock(name, true), dockerShared],
 	'docker.image.remove': ({ id }) => image(id),

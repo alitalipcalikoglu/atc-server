@@ -239,6 +239,15 @@ describe('image, volume and network locks', () => {
 		// the same image pulled twice at once (two containers made from it) is not refused
 		held(await resourcesOf('docker.image.pull', { image: 'nginx:latest' }))();
 		pull();
+		// nor is the image a build is about to give its name
+		const tag = 'localhost/atc-build/blog:20261228-101500';
+		const build = held(
+			await resourcesOf('docker.image.build', { context: '/srv/x', dockerfile: 'Dockerfile', tag })
+		);
+		expect(claimResources(await resourcesOf('docker.image.remove', { id: tag }))).toHaveProperty(
+			'busy'
+		);
+		build();
 		const ensure = held(await resourcesOf('docker.network.ensure', { name: 'atc' }));
 		held(await resourcesOf('docker.network.ensure', { name: 'atc' }))();
 		expect(claimResources(await resourcesOf('docker.network.remove', { name: 'atc' }))).toEqual({

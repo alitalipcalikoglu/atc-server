@@ -31,6 +31,7 @@ import { sweepRestoreFolders } from '#lib/server/backup/restore-folders.js';
 import { startSchedules } from '#lib/server/panel/schedules.js';
 import { startNotifications } from '#lib/server/notify/index.js';
 import { startUpdateChecks } from '#lib/server/panel/updates.js';
+import { noteCutImageDeploys, registerImages } from '#lib/server/images/image-deploy.js';
 import { registerMissedPushes } from '#lib/server/apps/deploy-missed.js';
 import { registerSkippedTasks } from '#lib/server/host/task-runs.js';
 import { registerMaintenance } from '#lib/server/panel/maintenance.js';
@@ -237,6 +238,8 @@ export function startPanel(): void {
 	startSampler();
 	closeInterruptedRuns();
 	noteCutDeploys();
+	noteCutImageDeploys();
+	registerImages();
 	const kept = resumeStandbys();
 	if (kept) log.warn({ apps: kept }, 'deploy: visitors stay with the stand-ins of these apps');
 	deployHooks.finished.push((target, _name, outcome, id) => {

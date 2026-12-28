@@ -1,11 +1,18 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { withDb } from './auth';
-import { openPage, plainGit, startFromFile } from './fixtures';
+import { openPage, plainGit, rowMenu, startFromFile } from './fixtures';
 
 // Every page of the panel, for the sweeps. A page missing here fails `sweep.e2e.ts`, and the tabs of
 // a page are read from its own tab bar, so neither a new page nor a new tab can be forgotten.
 
-export type Samples = { app: string; site: string; database: string; restore: string };
+export type Samples = {
+	app: string;
+	site: string;
+	database: string;
+	restore: string;
+	/** An app built from the Dockerfile of a repository. */
+	image: string;
+};
 
 /** The address of a page; detail pages take one of the samples. Keys are the route folders. */
 export const PAGES: Record<string, (s: Samples) => string> = {
@@ -18,6 +25,7 @@ export const PAGES: Record<string, (s: Samples) => string> = {
 	'/databases/[id]': (s) => `/databases/${s.database}`,
 	'/docker': () => '/docker',
 	'/docker/[id]': () => '/docker/c0ffee000001',
+	'/docker/apps/[name]': (s) => `/docker/apps/${s.image}`,
 	'/mail': () => '/mail',
 	'/notifications': () => '/notifications',
 	'/security': () => '/security',
@@ -76,6 +84,17 @@ export async function createSamples(page: Page, project: string): Promise<Sample
 		.getByRole('button', { name: 'Tamam, kaydettim' })
 		.click();
 
+	const image = `sweep-image-${project}`;
+	await page.goto('/docker?tab=stacks');
+	await page.getByRole('button', { name: 'Depodan oluştur…' }).click();
+	const built = page.getByRole('dialog');
+	await built.getByLabel('Yığın adı').fill(image);
+	await plainGit(built);
+	await built.getByLabel('Depo adresi').fill('https://github.com/acme/sweep.git');
+	await built.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(job).toContainText('Tamamlandı');
+	await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+
 	const restore = withDb((d) =>
 		String(
 			d
@@ -86,7 +105,7 @@ export async function createSamples(page: Page, project: string): Promise<Sample
 				.run(new Date().toISOString(), new Date().toISOString()).lastInsertRowid
 		)
 	);
-	return { app: rowId('app', project)!, site: rowId('site', project)!, database, restore };
+	return { app: rowId('app', project)!, site: rowId('site', project)!, database, restore, image };
 }
 
 async function removeOne(page: Page, url: string, button: string, confirm: string): Promise<void> {
@@ -107,6 +126,14 @@ export async function removeSamples(page: Page, s: Samples): Promise<void> {
 		'Veritabanını sil…',
 		'Veritabanını sil'
 	);
+	await page.goto('/docker?tab=stacks');
+	const image = page.locator(`[data-testid="stack-row"][data-name="${s.image}"]`);
+	await rowMenu(image, 'Sil…');
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Yığını sil', exact: true })
+		.click();
+	await expect(image).toHaveCount(0);
 }
 
 /** The addresses of a page and of every tab its bar offers. */

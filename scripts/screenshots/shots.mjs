@@ -73,6 +73,13 @@ export const SHOTS = [
 	['docker-aglar', 'Docker › Ağlar', '/docker?tab=networks'],
 	['docker-yiginlar', 'Docker › Yığınlar', '/docker?tab=stacks'],
 	['docker-yigin-olustur', 'Docker › Yığın oluştur', '/docker?tab=stacks', 'Yığın oluştur…'],
+	['docker-depodan-olustur', 'Docker › Depodan oluştur', '/docker?tab=stacks', 'Depodan oluştur…'],
+	['docker-depodan-uygulama', 'Docker › Depodan uygulama', '/docker/apps/karsilama'],
+	[
+		'docker-depodan-uygulama-ayarlar',
+		'Docker › Depodan uygulama › Ayarlar',
+		'/docker/apps/karsilama?tab=settings'
+	],
 	['docker-ayarlar', 'Docker › Ayarlar', '/docker?tab=settings'],
 	['docker-depo-hesabi-ekle', 'Docker › Depo hesabı ekle', '/docker?tab=settings', 'Hesap ekle…'],
 	['magaza', 'Uygulama mağazası', '/store'],

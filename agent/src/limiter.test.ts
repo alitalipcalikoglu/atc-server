@@ -158,6 +158,7 @@ describe('changes while old workers run', () => {
 					'images',
 					'buildCache',
 					'image.pull',
+					'image.build',
 					'image.tags',
 					'image.config',
 					'dataKinds',

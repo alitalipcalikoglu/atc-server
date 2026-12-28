@@ -17,6 +17,8 @@
 	import { formatBytes } from '#lib/format.js';
 	import { dialogsOf } from '#lib/dialogs.js';
 	import ContainerFormDialog from './ContainerFormDialog.svelte';
+	import ImageCreateDialog from './ImageCreateDialog.svelte';
+	import type { AccountOption } from '#lib/git-accounts.js';
 	import NetworkFormDialog from './NetworkFormDialog.svelte';
 	import PruneDialog from './PruneDialog.svelte';
 	import PullDialog from './PullDialog.svelte';
@@ -29,6 +31,7 @@
 		impact = null,
 		networks = ['atc'],
 		dnsReady = false,
+		accounts = [],
 		onjob
 	}: {
 		active: ActiveDocker;
@@ -37,6 +40,8 @@
 		networks?: readonly string[];
 		/** A DNS provider is connected: a new site can point its domains here. */
 		dnsReady?: boolean;
+		/** Accounts a repository can be picked from. */
+		accounts?: readonly AccountOption[];
 		onjob: (jobId: string, title: string) => void;
 	} = $props();
 
@@ -109,6 +114,8 @@
 	/>
 {:else if active?.kind === 'createStack'}
 	<StackFormDialog bind:open={dialogs.createStack.open} {onjob} />
+{:else if active?.kind === 'createImage'}
+	<ImageCreateDialog bind:open={dialogs.createImage.open} {accounts} />
 {:else if active?.kind === 'editStack'}
 	<StackFormDialog bind:open={dialogs.editStack.open} of={active.stack} {onjob} />
 {:else if active?.kind === 'stackVerb'}

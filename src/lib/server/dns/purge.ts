@@ -60,14 +60,20 @@ export async function cachePurgeAction(event: RequestEvent): Promise<Outcome> {
  * does not make the deploy a failed one; it stands in the audit log.
  */
 export async function purgeAfterDeploy(
-	target: 'app' | 'site',
+	target: 'app' | 'site' | 'stack',
 	id: string,
 	db: Db = getDb()
 ): Promise<void> {
 	const rows = db
 		.select()
 		.from(site)
-		.where(target === 'site' ? eq(site.id, id) : eq(site.appId, id))
+		.where(
+			target === 'site'
+				? eq(site.id, id)
+				: target === 'app'
+					? eq(site.appId, id)
+					: eq(site.container, `${id}/${id}`)
+		)
 		.all();
 	for (const row of rows) {
 		if (!row.enabled || !readSiteRules(row)?.purge) continue;

@@ -3,7 +3,6 @@
 // else's code (npm scripts of every package), so they never run as `caddy`, which reads the
 // certificates and every site: each site has a build account of its own. The release belongs to it
 // while it builds, is taken back, and only a copy of the output, made by `caddy`, is published.
-import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { agent as realAgent, type AgentLike } from '#lib/server/agent/client.js';
@@ -13,10 +12,14 @@ import { getDb, type Db } from '#lib/server/db/index.js';
 import { site } from '#lib/server/db/schema.js';
 import { appPath, nodeBinFor } from '#lib/server/apps/deploy-context.js';
 import { makeStepRunner, recipeToSteps, type JobStep } from '#lib/server/apps/deploy-steps.js';
-import { removeGone } from '#lib/server/host/remove-files.js';
+import {
+	accountName,
+	type BuildAccount,
+	ensureBuildAccount,
+	removeBuildAccount
+} from '#lib/server/host/build-account.js';
 import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { buildCommands } from '#lib/site-build.js';
-import { errMessage } from '#lib/shared/error-message.js';
 import * as m from '#lib/paraglide/messages.js';
 
 export const BUILDS_DIR = '/srv/site-builds';
@@ -59,12 +62,9 @@ export function setSiteBuild(id: string, build: SiteBuild | null, db: Db = getDb
 		.run();
 }
 
-/** Linux allows 32 characters; a longer site id is cut and told apart by its hash. */
-export const buildUser = (id: string): string =>
-	id.length <= 26
-		? `site-${id}`
-		: `site-${id.slice(0, 18)}-${createHash('sha256').update(id).digest('hex').slice(0, 7)}`;
+export const buildUser = (id: string): string => accountName('site-', id);
 export const buildHome = (id: string): string => `${BUILDS_DIR}/${id}`;
+const builder = (id: string): BuildAccount => ({ name: buildUser(id), home: buildHome(id) });
 
 /** Each command a step; the one that builds is named so: a passing trouble in it is tried again. */
 export const buildSteps = (commands: readonly string[], cwd: string): JobStep[] =>
@@ -79,26 +79,6 @@ export const buildSteps = (commands: readonly string[], cwd: string): JobStep[] 
 		}),
 		cwd
 	);
-
-/** The account and its home, which keeps the packages the tools downloaded. */
-async function ensureBuilder(id: string, agent: AgentLike): Promise<void> {
-	const name = buildUser(id);
-	const { users } = await agent.call('users.list', {});
-	const account = users.find((u) => u.name === name);
-	if (account && account.home !== buildHome(id))
-		throw new Error(`the account ${name} is somebody else's: the site cannot be built with it`);
-	if (!account) {
-		await agent.call('fs.mkdir', { path: BUILDS_DIR }).catch(() => undefined);
-		await agent.call(
-			'users.create',
-			{ name, home: buildHome(id), shell: '/usr/sbin/nologin', system: true },
-			{ timeoutMs: 60_000 }
-		);
-	}
-	await agent.call('fs.mkdir', { path: buildHome(id) }).catch(() => undefined);
-	await agent.call('fs.chown', { path: buildHome(id), user: name, group: name, recursive: false });
-	await agent.call('fs.chmod', { path: buildHome(id), mode: 0o700, recursive: false });
-}
 
 /** Ends every process of the build account: `-1` is all it may signal, except the shell itself. */
 async function stopBuilder(
@@ -158,7 +138,7 @@ export async function buildRelease(
 	const work = build.rootDir ? `${releaseDir}/${build.rootDir}` : releaseDir;
 	if (!(await agent.call('fs.stat', { path: work }).catch(() => null)))
 		throw new Error(m.sites_error_folder_missing({ folder: build.rootDir }));
-	await ensureBuilder(id, agent);
+	await ensureBuildAccount(builder(id), BUILDS_DIR, agent);
 	const own = (who: string) =>
 		agent.call('fs.chown', { path: releaseDir, user: who, group: who, recursive: true });
 	await own(user);
@@ -221,17 +201,7 @@ export async function buildRelease(
 }
 
 /** Takes the build account of a deleted site and its home away; nothing to do for one without. */
-export async function removeBuilder(
+export const removeBuilder = (
 	id: string,
 	agent: Pick<AgentLike, 'call'> = realAgent
-): Promise<void> {
-	const name = buildUser(id);
-	const { users } = await agent.call('users.list', {});
-	if (users.some((u) => u.name === name && u.home === buildHome(id)))
-		await agent
-			.call('users.delete', { name, removeHome: false }, { timeoutMs: 60_000 })
-			.catch((e: unknown) => {
-				throw new Error(`the account ${name} was not removed: ${errMessage(e)}`, { cause: e });
-			});
-	await removeGone(agent, buildHome(id), { recursive: true, timeoutMs: 600_000 });
-}
+): Promise<void> => removeBuildAccount(builder(id), agent);

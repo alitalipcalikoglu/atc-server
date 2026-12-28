@@ -6,6 +6,7 @@ import { systemOps } from './ops/system.ts';
 import { terminalOps } from './ops/terminal.ts';
 import { filesOps } from './ops/files.ts';
 import { dockerOps } from './ops/docker.ts';
+import { dockerImageOps } from './ops/docker-images.ts';
 import { panelOps } from './ops/panel.ts';
 import { caddyOps } from './ops/caddy.ts';
 import { appsOps } from './ops/apps.ts';
@@ -23,6 +24,7 @@ export const ops = {
 	...terminalOps,
 	...filesOps,
 	...dockerOps,
+	...dockerImageOps,
 	...panelOps,
 	...caddyOps,
 	...appsOps,

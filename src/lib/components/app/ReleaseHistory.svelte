@@ -170,7 +170,11 @@
 				)
 	);
 	const canRollback = (r: Release): boolean =>
-		r.status === 'ok' && r.kind !== 'rollback' && r.releaseDir !== null && r.releaseDir !== current;
+		r.status === 'ok' &&
+		r.kind !== 'rollback' &&
+		r.releaseDir !== null &&
+		r.releaseDir !== current &&
+		(r.onDisk !== false || cleanup !== null);
 
 	function duration(r: Release): string {
 		const s = deploySeconds(r.startedAt, r.finishedAt);

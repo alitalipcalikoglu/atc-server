@@ -2,6 +2,17 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.80.0] - 2026-12-28
+
+### Eklenenler
+
+- Dockerfile'ı olan bir Git deposundan uygulama kurma: **Docker › Yığınlar › Depodan oluştur…** Panel depoyu indirir, imajı sunucuda derler ve kapsayıcıyı başlatır. Push ile dağıtım, sağlık denetimi, başarısız dağıtımda önceki imaja dönme, önceki sürümü geri alma, kalıcı klasörler, bellek sınırı ve site bağlama aynı sayfadadır.
+- Yedekten geri yüklenen böyle bir uygulamanın imajı sunucuda yoksa deposundan yeniden derlenir.
+
+### Değişenler
+
+- **Kullanılmayan imajları sil** temizliği, depodan derlenen uygulamaların geri dönülebilecek imajlarına dokunmaz.
+
 ## [1.79.7] - 2026-12-28
 
 ### Güvenlik

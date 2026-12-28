@@ -174,7 +174,7 @@
 | 159 | İzleme, bildirimler ve iş sırası | bitti (2026-12-28, 1.79.6) |
 | 160 | Kurulum, belgeler ve kalan güvenlik işleri | bitti (2026-12-28, 1.79.7) |
 | 161 | Arayüz, sayfa yükü ve kod düzeni | bitti (2026-12-28, 1.79.7) |
-| 164 | Git deposundaki Dockerfile'dan uygulama | sırada |
+| 164 | Git deposundaki Dockerfile'dan uygulama | bitti (2026-12-28, 1.80.0) |
 | 165–166 | Birden çok kullanıcı ve salt okunur rol | sırada |
 | 167–168 | PHP barındırma | sırada |
 | 169 | Silinemeyen yedek deposu | sırada |

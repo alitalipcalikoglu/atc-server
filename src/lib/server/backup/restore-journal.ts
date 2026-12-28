@@ -18,6 +18,7 @@ import {
 	deployHook,
 	site,
 	stack,
+	imageApp,
 	storeInstall,
 	storeTemplate
 } from '#lib/server/db/schema.js';
@@ -248,6 +249,7 @@ export async function takeBack(
 const DELETABLE = {
 	stack: [stack, stack.name],
 	storeInstall: [storeInstall, storeInstall.stack],
+	imageApp: [imageApp, imageApp.stack],
 	storeTemplate: [storeTemplate, storeTemplate.id],
 	deployHook: [deployHook, deployHook.id]
 } as const;

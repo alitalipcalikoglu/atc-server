@@ -52,7 +52,7 @@ import { putMailRecords } from '#lib/server/backup/restore-panel.js';
 import { decryptSecret, encryptSecret } from '#lib/server/crypto.js';
 import { pullWithProgress } from '#lib/server/databases/containers.js';
 import { type Db, getDb } from '#lib/server/db/index.js';
-import { site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
+import { imageApp, site, stack, storeInstall, storeTemplate } from '#lib/server/db/schema.js';
 import {
 	type ContainerCreateInput,
 	type DockerVolume,
@@ -63,7 +63,14 @@ import {
 	placeContainer
 } from '#lib/server/docker/docker.js';
 import { pinnedRef } from '#lib/server/docker/image-pins.js';
-import { STACK_FILE, stackJob, type StackRow, STACKS_DIR } from '#lib/server/docker/stacks.js';
+import {
+	MAX_COMPOSE_BYTES,
+	STACK_FILE,
+	stackHooks,
+	stackJob,
+	type StackRow,
+	STACKS_DIR
+} from '#lib/server/docker/stacks.js';
 import { fake } from '#lib/server/fake.js';
 import { log } from '#lib/server/log.js';
 import { mailRuns, switchMail } from '#lib/server/mail/service.js';
@@ -374,6 +381,22 @@ export function putStoreLink(
 	});
 }
 
+/** An app built from a repository, as the backup has it, its variables under this server's key. */
+function archivedBuild(ctx: Pick<RestoreContext, 'archive'>, name: string) {
+	const { archive } = ctx;
+	const saved = archive.db.select().from(imageApp).where(eq(imageApp.stack, name)).get();
+	return saved ? { ...saved, envEnc: archive.secret(saved.envEnc) } : null;
+}
+/** Where its image comes from; a record already here is kept, as that of a store app. */
+export function putBuild(ctx: Pick<RestoreContext, 'archive' | 'db' | 'undo'>, name: string): void {
+	const saved = archivedBuild(ctx, name);
+	if (!saved) return;
+	ctx.db.transaction((tx) => {
+		if (tx.insert(imageApp).values(saved).onConflictDoNothing().run().changes)
+			ctx.undo.write('record', { op: 'delete', table: 'imageApp', key: name });
+	});
+}
+
 /** What stands ready before the present one is stopped. */
 type Brought = {
 	work: string;
@@ -469,6 +492,15 @@ async function bringOut(ctx: RestoreContext, source: DockerSource, dir: string):
 	if (lacking.length)
 		throw new Error(m.restore_error_no_data_of({ names: [...new Set(lacking)].join(', ') }));
 
+	const built = folder && archivedBuild(ctx, name);
+	if (built) {
+		const file = await a.call(
+			'fs.read',
+			{ path: `${folder.at}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
+			{ timeoutMs: 20_000 }
+		);
+		await stackHooks.beforeRestore(built, file.content, emit, a);
+	}
 	const pins = await bringImages(ctx, source.images ?? {});
 	if (folder) await checkPins(ctx, { name, dir: folder.at }, pins);
 	return { work, dumps, folder, pins, before, brought, exchanged, aside, labelled };
@@ -622,6 +654,7 @@ export async function restoreDockerItem(ctx: RestoreContext, id: string): Promis
 				undo.write('record', { op: 'delete', table: 'stack', key: name });
 			});
 		putStoreLink(ctx, name);
+		putBuild(ctx, name);
 		if (name === MAIL_STACK && getSetting('mail', archive.db)) {
 			putMailRecords(ctx);
 			mailCame = true;

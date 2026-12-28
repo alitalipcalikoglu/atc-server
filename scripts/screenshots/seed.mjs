@@ -183,6 +183,22 @@ await run({
 		await site('Vitrin', 'vitrin.example.com', { kind: 'container', ...container });
 		await shows('vitrin.example.com', 'nginx');
 	},
+	// an app built from the Dockerfile of a public repository
+	image: async () => {
+		await job(
+			(
+				await action('/docker?/createImage', {
+					name: 'karsilama',
+					sourceKind: 'git',
+					url: 'https://github.com/docker/welcome-to-docker',
+					branch: 'main',
+					folder: '',
+					dockerfile: '',
+					port: '3000'
+				})
+			).jobId
+		);
+	},
 	backup: async () => {
 		if (!(await page('/backups')).installed) await job((await action('/backups?/install')).jobId);
 		const [repo] = (await page('/backups?tab=repository')).repos;

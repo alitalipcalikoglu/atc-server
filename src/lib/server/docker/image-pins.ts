@@ -1,6 +1,7 @@
 // The exact images a stack or container runs, by digest (`repo@sha256:…`), so a rollback or a
 // restore brings back those images even when their tags have moved on since.
 import { repoOf } from '#lib/shared/image-ref.js';
+import { BUILT_PREFIX } from '#lib/shared/built-image.js';
 import { SERVICE_LABEL } from '#lib/docker.js';
 import {
 	inspectContainer,
@@ -27,12 +28,19 @@ export function pinnedRef(image: string, digests: readonly string[]): string | n
 	return valid.find((d) => familiar(repoOf(d)) === repo) ?? valid[0] ?? null;
 }
 
+/**
+ * An image built from a repository: its tag is made once and never moves, so the name is as good as
+ * a digest, and no registry can be asked for either.
+ */
+export const madeHere = (image: string): boolean => image.startsWith(BUILT_PREFIX);
+
 /** Pins of the containers given, by compose service (or the container's name). */
 export function pinsOf(
 	details: readonly Pick<ContainerDetail, 'name' | 'image' | 'labels' | 'imageDigests'>[]
 ): ImagePins {
 	const out: ImagePins = {};
 	for (const d of details) {
+		if (madeHere(d.image)) continue;
 		const pin = pinnedRef(d.image, d.imageDigests ?? []);
 		const key = d.labels[SERVICE_LABEL] ?? d.name;
 		if (pin && !(key in out)) out[key] = pin;

@@ -9,10 +9,17 @@ import { eq } from 'drizzle-orm';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
 import { config } from '#lib/server/config.js';
 import { getDb, type Db } from '#lib/server/db/index.js';
-import { stack } from '#lib/server/db/schema.js';
+import { imageApp, stack } from '#lib/server/db/schema.js';
 import { followContainers } from '#lib/server/sites/container-sites.js';
 import { resolvedImages } from '#lib/server/store/compose-import.js';
-import { cancelJob, noStopFromHere, startJob, type Job } from '#lib/server/platform/jobs.js';
+import {
+	cancelJob,
+	JobConflictError,
+	noStopFromHere,
+	runningJob,
+	startJob,
+	type Job
+} from '#lib/server/platform/jobs.js';
 import { JOB_STOPPED } from '#lib/jobs.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as m from '#lib/paraglide/messages.js';
@@ -74,8 +81,8 @@ export function groupByProject(containers: DockerContainer[]): Map<string, Docke
 	return out;
 }
 
-export async function readCompose(row: StackRow): Promise<string> {
-	const r = await agent.call(
+export async function readCompose(row: StackRow, via: AgentLike = agent): Promise<string> {
+	const r = await via.call(
 		'fs.read',
 		{ path: `${row.dir}/${STACK_FILE}`, maxBytes: MAX_COMPOSE_BYTES },
 		{ timeoutMs: 20_000 }
@@ -88,7 +95,7 @@ export async function readCompose(row: StackRow): Promise<string> {
  * is somebody's and is not written over; the call ends with `conflict`. `wrote` gets every file
  * that was written.
  */
-async function writeCompose(
+export async function writeCompose(
 	dir: string,
 	yaml: string,
 	env?: string,
@@ -367,6 +374,7 @@ export function stackJob(
 	via: AgentLike = agent,
 	within?: AbortSignal
 ): Job {
+	needNoDeploy(row.name);
 	const job = startJob(
 		`${STACK_JOB}:${row.name}`,
 		(emit, signal) =>
@@ -375,6 +383,58 @@ export function stackJob(
 	);
 	within?.addEventListener('abort', () => cancelJob(job.id), { once: true });
 	return job;
+}
+
+/**
+ * What images/ adds for the stacks whose image is made here: it brings a missing image before a
+ * start, and removes what is its own with the stack. It loads this file, not the other way round.
+ */
+export const stackHooks: {
+	beforeUp: (
+		row: StackRow,
+		emit: (line: string) => void,
+		via: AgentLike,
+		signal: AbortSignal
+	) => Promise<void>;
+	/** Before a restore stops anything: the image the compose file of the backup names is here. */
+	beforeRestore: (
+		app: typeof imageApp.$inferSelect,
+		compose: string,
+		emit: (line: string) => void,
+		via: AgentLike
+	) => Promise<void>;
+	removed: (name: string, emit: (line: string) => void, via: AgentLike) => Promise<void>;
+} = {
+	beforeUp: () => Promise.resolve(),
+	beforeRestore: () => Promise.resolve(),
+	removed: () => Promise.resolve()
+};
+
+/** Whether the panel writes the compose file of a stack from the settings of its app. */
+export const isBuilt = (name: string, db: Db = getDb()): boolean =>
+	db.select({ s: imageApp.stack }).from(imageApp).where(eq(imageApp.stack, name)).get() !==
+	undefined;
+
+/** Starts the services with images that are here, and watches them; a step of another job. */
+export async function startServices(
+	row: StackRow,
+	emit: (line: string) => void,
+	via: AgentLike = agent
+): Promise<void> {
+	emit(`docker compose -p ${row.name} up`);
+	await via.call(
+		'docker.compose',
+		{ project: row.name, dir: row.dir, file: STACK_FILE, verb: 'up', removeVolumes: false },
+		{ idleMs: STACK_IDLE_MS, onEvent: (_event, data) => emit(lineOf(data)) }
+	);
+	await watchServices(row, emit, via);
+}
+
+/** Throws while the stack is being deployed: its containers are not touched by hand meanwhile. */
+function needNoDeploy(name: string): void {
+	const kind = `deploy:stack:${name}`;
+	const running = runningJob(kind);
+	if (running) throw new JobConflictError(kind, running.id);
 }
 
 async function runStack(
@@ -411,6 +471,7 @@ async function runStack(
 	// The images first, as steps of their own: they take the time, they can be given up, and a start
 	// that had to bring them was cut half way with some services new and some old. An update brings
 	// every image again; a start only those that are not here.
+	await stackHooks.beforeUp(row, emit, via, signal);
 	await compose('pull', { missing: verb === 'up' });
 	await compose('build');
 	if (signal.aborted) throw new Error(JOB_STOPPED);
@@ -538,6 +599,7 @@ export function deleteStack(
 		ours?: readonly string[];
 	} = {}
 ): Job {
+	needNoDeploy(row.name);
 	const via = opts.via ?? agent;
 	return startJob(
 		`${STACK_JOB}:${row.name}`,
@@ -564,6 +626,7 @@ export function deleteStack(
 				});
 			await removeFolder(row, removeData, opts.ours ?? [], emit, via);
 			await opts.removed?.();
+			await stackHooks.removed(row.name, emit, via);
 			getDb().delete(stack).where(eq(stack.name, row.name)).run();
 			emit(`Removed ${row.name}`);
 			await followContainers();

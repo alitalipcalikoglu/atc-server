@@ -11,7 +11,7 @@ export function deleteDeployRows(ids: readonly number[], db: Db = getDb()): void
 }
 
 /** Removes every deploy record of an app or a site that is being removed. */
-export function dropDeploys(kind: 'app' | 'site', id: string, db: Db = getDb()): number {
+export function dropDeploys(kind: DeployRow['targetKind'], id: string, db: Db = getDb()): number {
 	return db
 		.delete(deploy)
 		.where(and(eq(deploy.targetKind, kind), eq(deploy.targetId, id)))

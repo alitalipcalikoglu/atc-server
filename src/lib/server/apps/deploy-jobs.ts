@@ -3,7 +3,7 @@
 // receive the upload in a folder only root enters, then run like any other deploy.
 import { fake } from '#lib/server/fake.js';
 import { agent, type AgentLike } from '#lib/server/agent/client.js';
-import { getApp, type AppRow } from '#lib/server/apps/apps.js';
+import { getApp, type AppRow, type AppSource } from '#lib/server/apps/apps.js';
 import { runDeploy } from '#lib/server/apps/deploy.js';
 import type { DeployKind, DeployOutcome } from '#lib/server/apps/deploy-context.js';
 import { uploadFromBody } from '#lib/server/host/files.js';
@@ -16,7 +16,32 @@ import type { SiteRow } from '#lib/server/sites/site-rows.js';
 import { z } from 'zod';
 import * as m from '#lib/paraglide/messages.js';
 
-export type DeployTarget = 'app' | 'site';
+export type DeployTarget = 'app' | 'site' | 'stack';
+/** What this folder asks of whoever keeps the stacks that are built here (images/ registers it). */
+export type StackBuilds = {
+	there: (id: string) => boolean;
+	source: (id: string) => AppSource | null;
+	/** The account that reads the repository, and its folder. */
+	account: (id: string) => { user: string; dir: string };
+	run: (id: string, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
+	/** The job kind that changes the same containers: neither runs beside the other. */
+	otherJob: (id: string) => string;
+};
+let stackBuilds: StackBuilds | null = null;
+export const setStackBuilds = (b: StackBuilds): void => {
+	stackBuilds = b;
+};
+export const builtStacks = (): StackBuilds => {
+	if (!stackBuilds) throw new Error('nothing builds stacks here');
+	return stackBuilds;
+};
+/** The name of what is deployed to; undefined when it is gone. */
+const targetName = (target: DeployTarget, id: string): string | undefined =>
+	target === 'stack'
+		? builtStacks().there(id)
+			? id
+			: undefined
+		: (target === 'app' ? getApp(id) : getSite(id))?.name;
 export const deployJobKind = (target: DeployTarget, id: string) => `deploy:${target}:${id}`;
 /** The deploy of a site or an app that is running now, if any. */
 export const deployRunning = (target: DeployTarget, id: string): Job | undefined =>
@@ -76,6 +101,7 @@ export type DeployJobOptions = {
 export type Runners = {
 	app: (row: AppRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
 	site: (row: SiteRow, opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome>;
+	stack?: StackBuilds['run'];
 };
 export const defaultRunners: Runners = {
 	app: (row, opts, emit) =>
@@ -122,8 +148,9 @@ export function startDeploy(
 	runners: Runners = defaultRunners,
 	a: AgentLike = agent
 ): Job {
-	const row = target === 'app' ? getApp(id) : getSite(id);
-	if (!row) throw new Error(`${target} not found`);
+	const name = targetName(target, id);
+	if (name === undefined) throw new Error(`${target} not found`);
+	needOtherIdle(target, id);
 	// its files are being deleted: a deploy would write into what goes away
 	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
 	return startJob(
@@ -132,13 +159,9 @@ export function startDeploy(
 			const run = { ...opts, signal };
 			try {
 				// read again now that its turn has come: what was saved while it waited counts
-				const now = (target === 'app' ? getApp(id) : getSite(id)) ?? row;
-				const outcome =
-					target === 'app'
-						? await runners.app(now as AppRow, run, emit)
-						: await runners.site(now as SiteRow, run, emit);
+				const outcome = await runnerOf(target, id, runners)(run, emit);
 				if (opts.recovery) invalidateListings();
-				else announce(target, row.name, outcome, id);
+				else announce(target, name, outcome, id);
 				if (outcome.status !== 'ok') throw new DeployFailed(outcome);
 				return outcome;
 			} finally {
@@ -148,6 +171,33 @@ export function startDeploy(
 		},
 		{ exclusive: true, cancellable: !opts.recovery, urgent: opts.kind === 'rollback' }
 	);
+}
+
+function runnerOf(
+	target: DeployTarget,
+	id: string,
+	runners: Runners
+): (opts: DeployJobOptions, emit: (l: string) => void) => Promise<DeployOutcome> {
+	const gone = () => new Error(`${target} not found`);
+	return async (opts, emit) => {
+		if (target === 'stack') return (runners.stack ?? builtStacks().run)(id, opts, emit);
+		if (target === 'app') {
+			const row = getApp(id);
+			if (!row) throw gone();
+			return runners.app(row, opts, emit);
+		}
+		const row = getSite(id);
+		if (!row) throw gone();
+		return runners.site(row, opts, emit);
+	};
+}
+
+/** A stack is not deployed while it is started, stopped or removed by hand. */
+function needOtherIdle(target: DeployTarget, id: string): void {
+	if (target !== 'stack') return;
+	const kind = builtStacks().otherJob(id);
+	const running = runningJob(kind);
+	if (running) throw new JobConflictError(kind, running.id);
 }
 
 /** Removes an uploaded archive; only ever a file in the folder they wait in. */
@@ -204,7 +254,7 @@ export async function uploadAndDeploy(
 
 /** Throws when the target is gone, is being deleted, or has a deploy running or waiting. */
 export function deployable(target: DeployTarget, id: string): void {
-	if (!(target === 'app' ? getApp(id) : getSite(id))) throw new Error(`${target} not found`);
+	if (targetName(target, id) === undefined) throw new Error(`${target} not found`);
 	if (runningJob(deleteJobKind(target, id))) throw new Error(m.deploy_error_deleting());
 	const kind = deployJobKind(target, id);
 	const running = runningJob(kind);

@@ -628,7 +628,7 @@ export function evaluateBackups(
 }
 
 export function onDeployFinished(
-	target: 'app' | 'site',
+	target: 'app' | 'site' | 'stack',
 	name: string,
 	outcome: DeployOutcome,
 	deps: Deps = {}
@@ -657,7 +657,7 @@ export function onDeployFinished(
 }
 /** A push whose deploy could not even be started after several tries: nobody waits for it any more. */
 export function onPushGivenUp(
-	{ kind, targetId }: { kind: 'app' | 'site'; targetId: string },
+	{ kind, targetId }: { kind: 'app' | 'site' | 'stack'; targetId: string },
 	error: string
 ): void {
 	notify('deploy.finished', {

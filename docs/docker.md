@@ -35,6 +35,27 @@ Yığın, bir Docker Compose dosyasıyla tanımlanan bir ya da daha çok kapsay�
 - **Güncellemeleri indir ve uygula…** yalnız imajı değişen kapsayıcıları yeniden oluşturur.
 - **Durdur…** kapsayıcıları kaldırır; dosya ve birimler kalır, **Başlat…** ile geri gelir. **Sil…** dosyayı da kaldırır. Birimlerdeki veriler ancak ayrıca seçerseniz silinir.
 
+## Depodan uygulama
+
+Kökünde ya da bir alt klasöründe `Dockerfile` bulunan bir Git deposundan uygulama kurabilirsiniz. **Yığınlar** sekmesindeki dal simgesi **Depodan oluştur…** penceresini açar: ad, depo, Dockerfile'ın yeri ve uygulamanın dinlediği port yeter. Panel depoyu indirir, imajı bu sunucuda derler ve kapsayıcıyı başlatır. Node ile yazılmış bir projeyi Dockerfile olmadan çalıştırmak için [Uygulamalar](uygulamalar.md) sayfasını kullanın.
+
+Uygulama yığınlar listesinde görünür; adına basınca kendi sayfası açılır.
+
+- **Dağıtım**: depo ve dal, **Git'ten dağıt…** düğmesi, push ile [otomatik dağıtım](uygulamalar.md#otomatik-dağıtımı-kurmak) ve uygulamaya giden siteler. Bağlı hesabı olmayan özel bir depo için panel anahtar üretir; anahtarı depoya salt okunur dağıtım anahtarı olarak ekleyip dağıtımı başlatın.
+- **Sürümler**: her dağıtım bir imajdır. **Geri al…** eski imajı yeniden derlemeden başlatır. Kaç imajın tutulacağını Ayarlar › Bakım'daki sürüm sayısı belirler; çalışan imaj hiç silinmez.
+- **Ayarlar**: klasör, Dockerfile yolu, port, bellek sınırı, sağlık denetimi yolu, ortam değişkenleri, kalıcı klasörler ve ağlar. Değişiklik sonraki dağıtımda geçerli olur.
+
+Bilmeniz gerekenler:
+
+- **Derleme sırasında** eski kapsayıcı çalışmayı sürdürür. Derleme biterse kapsayıcı yenisiyle değişir ve uygulama birkaç saniye yanıt vermez. Yeni kapsayıcı kapanırsa ya da sağlık denetimi yolu 60 saniye içinde 200–399 koduyla yanıt vermezse önceki imaj geri gelir.
+- **Veriler:** kapsayıcının içine yazılan her şey dağıtımda silinir. Uygulamanın veri yazdığı klasörleri **Kalıcı klasörler** alanına yazın; her biri bir birim olur ve yedeğe girer.
+- **Port:** uygulama `0.0.0.0` adresini dinlemelidir. Panel seçtiğiniz portu `PORT` değişkeniyle de verir. Port sunucunun dışına açılmaz; alan adını **Site ekle…** ile bağlayın.
+- **Veritabanı:** uygulama `atc` ağındaysa paneldeki veritabanlarına adlarıyla ulaşır; ağ varsayılan olarak seçilidir.
+- **Değişkenler** yalnız çalışan kapsayıcıya verilir. Dockerfile içindeki `ARG` ve `RUN --mount=type=secret` için değer gönderilmez.
+- **Güvenlik:** Dockerfile komutları derleme kapsayıcısında çalışır; bellek ve işlemci sınırı öteki arka plan işleriyle ortaktır. Yine de yalnız güvendiğiniz depoları kurun.
+- **Yedekten geri yükleme:** yedek imajı değil, uygulamanın ayarlarını ve verisini taşır. İmaj sunucuda yoksa geri yükleme önce deponun son hâlinden yeniden derler; bu yüzden depoya erişilebilmelidir.
+- Bu yığının compose dosyasını panel yazar; dosya elle düzenlenmez ve **Güncellemeleri indir ve uygula…** gösterilmez. Taban imajın yenisi her dağıtımda alınır.
+
 ## Ayarlar
 
 - **Docker servisi**: sürüm, durum ve Docker yeniden başlarken kapsayıcıların çalışmayı sürdürüp sürdürmediği. Docker'ın ayar dosyası panelden önce yazıldıysa panel ona dokunmaz ve eklenecek satırı gösterir.

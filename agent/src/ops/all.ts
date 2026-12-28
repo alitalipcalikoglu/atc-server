@@ -11,6 +11,7 @@ import './compose-judge.ts';
 import './deps.ts';
 import './disk-parts.ts';
 import './docker.ts';
+import './docker-build.ts';
 import './docker-compose.ts';
 import './docker-containers.ts';
 import './docker-exec.ts';

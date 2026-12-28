@@ -254,7 +254,11 @@ describe('images and volumes', () => {
 			reclaimedBytes: 0,
 			deleted: 0
 		});
-		expect(JSON.parse(engine.asked[1]?.query.filters ?? '{}')).toEqual({ dangling: ['false'] });
+		// the versions an app built here can go back to are kept
+		expect(JSON.parse(engine.asked[1]?.query.filters ?? '{}')).toEqual({
+			dangling: ['false'],
+			'label!': ['atc.build']
+		});
 	});
 
 	it('counts the build cache nothing uses', async () => {

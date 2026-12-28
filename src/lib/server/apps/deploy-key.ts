@@ -1,5 +1,6 @@
 // The key an app or a site fetches its private repository with.
 import type { AgentLike } from '#lib/server/agent/client.js';
+import { AgentError } from '#lib/shared/agent/protocol.js';
 
 /** Generates an ed25519 deploy key under <dir>/shared/.ssh as `user`; returns the public key line. */
 export async function generateDeployKey(
@@ -31,5 +32,15 @@ export async function generateDeployKey(
 		{ timeoutMs: 60_000 }
 	);
 	if (!r.ok) throw new Error('ssh-keygen failed');
-	return (await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })).content.trim();
+	return readKey(agent, keyPath);
 }
+const readKey = async (agent: AgentLike, keyPath: string): Promise<string> =>
+	(await agent.call('fs.read', { path: `${keyPath}.pub`, maxBytes: 4096 })).content.trim();
+
+/** The key that is there already, or a new one: a second key is not made over the first. */
+export const deployKeyOf = (agent: AgentLike, user: string, dir: string): Promise<string> =>
+	readKey(agent, `${dir}/shared/.ssh/deploy_key`).catch((e: unknown) => {
+		if (e instanceof AgentError && e.code === 'not_found')
+			return generateDeployKey(agent, user, dir);
+		throw e;
+	});

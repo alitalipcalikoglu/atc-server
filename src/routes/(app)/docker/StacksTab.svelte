@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { addressQuery } from '#lib/address-query.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
+	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
@@ -8,6 +9,7 @@
 	import RotateCwIcon from '@lucide/svelte/icons/rotate-cw';
 	import SquareIcon from '@lucide/svelte/icons/square';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import HeaderIconButton from '#lib/components/app/HeaderIconButton.svelte';
 	import SearchField from '#lib/components/app/SearchField.svelte';
 	import SiteLinks from '#lib/components/app/SiteLinks.svelte';
 	import RowTitle from '#lib/components/app/RowTitle.svelte';
@@ -49,7 +51,7 @@
 </script>
 
 {#snippet stackCell(s: StackSummary)}
-	<RowTitle name={s.name}>
+	<RowTitle name={s.name} href={s.built ? href(`/docker/apps/${s.name}`) : undefined}>
 		<StatusBadge tone={tone(s)} text={summary(s)} />
 		{#if s.containers.some((c) => c.imageUpdate)}
 			<StatusBadge tone="info" text={m.docker_image_update()} />
@@ -87,6 +89,11 @@
 		/>
 		<RefreshButton scope="docker" />
 		<AddButton label={m.docker_stack_create()} onclick={() => (active = { kind: 'createStack' })} />
+		<HeaderIconButton
+			label={m.images_create()}
+			icon={GitBranchIcon}
+			onclick={() => (active = { kind: 'createImage' })}
+		/>
 	{/snippet}
 
 	<RecordTable
@@ -114,11 +121,13 @@
 	>
 		{#snippet actions(s: StackSummary)}
 			<RowMenu label={m.docker_row_menu({ name: s.name })}>
-				<RowMenuItem
-					icon={PencilIcon}
-					label={m.action_edit()}
-					onselect={() => (active = { kind: 'editStack', stack: s })}
-				/>
+				{#if !s.built}
+					<RowMenuItem
+						icon={PencilIcon}
+						label={m.action_edit()}
+						onselect={() => (active = { kind: 'editStack', stack: s })}
+					/>
+				{/if}
 				<RowMenuItem
 					icon={GlobeIcon}
 					label={m.docker_site_add()}
@@ -135,12 +144,14 @@
 					label={m.docker_stack_restart()}
 					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'restart' })}
 				/>
-				<RowMenuItem
-					icon={DownloadIcon}
-					label={m.docker_update()}
-					disabled={s.containers.length === 0}
-					onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'update' })}
-				/>
+				{#if !s.built}
+					<RowMenuItem
+						icon={DownloadIcon}
+						label={m.docker_update()}
+						disabled={s.containers.length === 0}
+						onselect={() => (active = { kind: 'stackVerb', stack: s, verb: 'update' })}
+					/>
+				{/if}
 				<RowMenuItem
 					icon={SquareIcon}
 					label={m.docker_stack_downverb()}

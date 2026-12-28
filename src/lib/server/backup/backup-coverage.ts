@@ -31,6 +31,7 @@ export const TABLE_COVERAGE: Record<string, Coverage> = {
 	database: item('database'),
 	stack: item('stack'),
 	store_install: item('stack'),
+	image_app: item('stack'),
 	store_template: part('templates'),
 	// the passwords of data whose app is gone: they stand for volumes of this server
 	store_kept: whole,

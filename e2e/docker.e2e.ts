@@ -7,7 +7,8 @@ import {
 	expectNoOverflow,
 	rowMenu,
 	isPhone,
-	openPage
+	openPage,
+	plainGit
 } from './fixtures';
 
 // The Docker pages run on the in-process fake engine (ATC_E2E_FAKE_STATS=1) that every test file and
@@ -745,6 +746,93 @@ ownTest('creates, edits, stops and deletes a compose stack through jobs', async 
 			'docker.stack.update',
 			'docker.stack.down',
 			'docker.stack.delete'
+		])
+	);
+});
+
+ownTest('builds an app from the Dockerfile of a repository', async ({ own }, t) => {
+	ownTest.skip(isPhone(t), 'shared fake engine state');
+	const { page } = own;
+	const dialog = page.getByRole('dialog');
+	const job = page.getByTestId('job-dialog');
+	const closeJob = async () => {
+		await expect(job).toContainText('Tamamlandı');
+		await job.getByRole('button', { name: 'Kapat', exact: true }).click();
+	};
+	const deployAgain = async () => {
+		await page.getByRole('tab', { name: 'Dağıtım' }).click();
+		await page.getByRole('button', { name: "Git'ten dağıt…" }).click();
+		await expect(dialog).toContainText('önceki imaja dönülür');
+		await dialog.getByRole('button', { name: 'Dağıt', exact: true }).click();
+		await closeJob();
+	};
+	await page.goto('/docker?tab=stacks');
+	await page.getByRole('button', { name: 'Depodan oluştur…' }).click();
+	await dialog.getByLabel('Yığın adı').fill('Depo App');
+	await plainGit(dialog);
+	await dialog.getByLabel('Depo adresi').fill('https://github.com/acme/depo.git');
+	await dialog.getByLabel('Uygulamanın portu').fill('8080');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	await expect(dialog.getByText('Geçerli ve kullanılmayan bir ad girin')).toBeVisible();
+	await dialog.getByLabel('Yığın adı').fill('depo-app');
+	await dialog.getByRole('button', { name: 'Oluştur', exact: true }).click();
+	// its own page opens and follows the first deploy
+	await expect(page).toHaveURL(/\/docker\/apps\/depo-app/);
+	await expect(job).toContainText('localhost/atc-build/depo-app:');
+	await closeJob();
+	await expect(page.locator('h1')).toHaveText('depo-app');
+	await expect(page.getByText('Çalışıyor', { exact: true })).toBeVisible();
+	await expectNoOverflow(page);
+
+	// settings: what is wrong is said beside its field, what is right is kept
+	await page.getByRole('tab', { name: 'Ayarlar' }).click();
+	const save = page.getByRole('button', { name: 'Kaydet', exact: true });
+	await page.getByLabel('Ortam değişkenleri').fill('GIZLI=a$b');
+	await page.getByLabel('Kalıcı klasörler').fill('data');
+	await save.click();
+	await expect(page.getByText('Her satıra kapsayıcının içindeki bir klasörün')).toBeVisible();
+	await page.getByLabel('Kalıcı klasörler').fill('/app/data');
+	await save.click();
+	await expect(page.getByText('Ayarlar kaydedildi. Sonraki dağıtımda geçerli olur.')).toBeVisible();
+	await page.reload();
+	await expect(page.getByLabel('Ortam değişkenleri')).toHaveValue('GIZLI=a$b');
+	await expect(page.getByLabel('Kalıcı klasörler')).toHaveValue('/app/data');
+
+	// a second release, and back to the first
+	await deployAgain();
+	await page.getByRole('tab', { name: 'Sürümler' }).click();
+	const releases = page.getByTestId('release-row');
+	await expect(releases).toHaveCount(2);
+	await rowMenu(releases.nth(1), 'Geri al…');
+	const confirm = page.getByRole('alertdialog').or(dialog);
+	await expect(confirm).toContainText('şimdiki ayarlarla yeniden oluşturulur');
+	await confirm.getByRole('button', { name: 'Geri al', exact: true }).click();
+	await closeJob();
+	await expect(releases).toHaveCount(3);
+
+	// in the list it leads to its page, and has neither an editor nor an update of its own
+	await page.goto('/docker?tab=stacks');
+	const inList = row(page, 'stack-row', 'depo-app');
+	await expect(inList).toContainText('1/1 çalışıyor');
+	await inList.getByRole('button').last().click();
+	await expect(page.getByRole('menuitem', { name: 'Durdur…' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Düzenle…' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await rowMenu(inList, 'Sil…');
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: 'Yığını sil', exact: true })
+		.click();
+	await closeJob();
+	await expect(inList).toHaveCount(0);
+	await page.goto('/docker/apps/depo-app');
+	await expect(page).toHaveURL(/\/docker\?tab=stacks/);
+	expect(auditActions()).toEqual(
+		expect.arrayContaining([
+			'image.createImage',
+			'image.deploy',
+			'image.settings',
+			'image.rollback'
 		])
 	);
 });
