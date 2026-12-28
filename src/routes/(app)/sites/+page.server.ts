@@ -1,5 +1,6 @@
 import { getRules } from '#lib/server/notify/events.js';
 import { z } from 'zod';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { listApps } from '#lib/server/apps/apps.js';
 import { listCertRows } from '#lib/server/sites/certs.js';
@@ -75,12 +76,12 @@ export const load: PageServerLoad = async (event) => {
 		tab,
 		apps,
 		sites,
-		targets: tab === 'sites' ? await containerTargets() : [],
+		targets: tab === 'sites' && mayChange(event) ? await containerTargets() : [],
 		dnsReady: dnsSettings() !== null,
 		caddy,
 		certs: tab === 'certificates' ? await listCertRows() : null,
-		proxies: proxyView(),
-		caddyOptions: caddyOptions(),
+		proxies: tab === 'proxy' ? proxyView() : null,
+		caddyOptions: tab === 'proxy' ? caddyOptions() : null,
 		panel: {
 			...currentPanelDomain(undefined, event.request.headers.get('host')),
 			origin: config.ORIGIN ?? ''

@@ -7,6 +7,7 @@ import { releaseWrites } from '#lib/server/apps/release-writes.js';
 import { vpnAccess } from '#lib/server/vpn/view.js';
 import { userDiskUse, quotaStatus } from '#lib/server/host/disk-quota.js';
 import { z } from 'zod';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	checkAction,
@@ -174,7 +175,9 @@ export const load: PageServerLoad = async (event) => {
 						.filter((s) => s.appId === row.id)
 						.map(linkedSite)
 				: [],
-		source: sourceView(source) ?? archiveSource(row.currentRelease !== null),
+		source: !mayChange(event)
+			? null
+			: (sourceView(source) ?? archiveSource(row.currentRelease !== null)),
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		recipe: {
 			steps: tab === 'deploy' ? appRecipe(row) : [],

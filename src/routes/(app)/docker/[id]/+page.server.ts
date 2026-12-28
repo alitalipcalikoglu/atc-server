@@ -2,6 +2,7 @@ import { goneTo } from '#lib/server/platform/gone.js';
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	clearContainerLogsAction,
@@ -54,6 +55,8 @@ export const load: PageServerLoad = async (event) => {
 		log.warn({ page: 'container', err: errMessage(err) }, 'a page could not read what it shows');
 		error(503, errText(err));
 	});
+	// passwords stand in the environment, and in the command of an image that takes them there
+	if (!mayChange(event)) Object.assign(detail, { env: [], cmd: [] });
 	const row = all.find((c) => c.id === detail.id);
 	if (!row) goneTo('/docker');
 	const lines = tab === 'logs' ? await containerLogs(id, LOG_LINES).catch(() => null) : null;

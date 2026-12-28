@@ -56,8 +56,8 @@ type Data = {
 	panelUpdate: { version: string } | null;
 	install: { agentUp: boolean; agentSocketPath: string };
 };
-const run = async () =>
-	(await load({ depends: () => {}, locals: { user: { id: 'u1' } } } as unknown as Parameters<
+const run = async (role = 'admin') =>
+	(await load({ depends: () => {}, locals: { user: { id: 'u1', role } } } as unknown as Parameters<
 		typeof load
 	>[0])) as unknown as Data;
 
@@ -124,6 +124,19 @@ describe('home load', () => {
 		monitor.agentReady.mockReturnValue(false);
 		alerts.openAlertCount.mockReturnValue(3);
 		expect((await run()).openAlerts).toBe(3);
+	});
+
+	it('keeps what is open on the server from a read-only account', async () => {
+		monitor.agentReady.mockReturnValue(true);
+		monitor.latestStats.mockReturnValue(fakeNow());
+		panel.updateAttention.mockReturnValue({ version: '9.9.9' });
+		expect(await run('viewer')).toMatchObject({
+			securityFindings: null,
+			panelUpdate: null,
+			setup: null,
+			unreadableSettings: [],
+			caddy: false
+		});
 	});
 
 	it('reports a newer panel release found by the last check', async () => {

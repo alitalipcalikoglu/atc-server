@@ -42,6 +42,7 @@ const TEXTS = {
 	account_signin: m.event_account_signin,
 	account_signin_body: m.event_account_signin_body,
 	account_password: m.event_account_password,
+	account_invited: m.event_account_invited,
 	account_two_step_off: m.event_account_two_step_off,
 	account_api_key: m.event_account_api_key,
 	account_changed_body: m.event_account_changed_body,

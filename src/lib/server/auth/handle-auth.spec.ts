@@ -39,6 +39,8 @@ type Asked = {
 	headers?: Record<string, string>;
 	cookies?: Record<string, string>;
 	from?: string;
+	/** The route SvelteKit found for the address. */
+	route?: string | null;
 	/** What the page behind the guard answers. */
 	answer?: () => Response;
 };
@@ -52,6 +54,7 @@ async function ask(path: string, asked: Asked = {}) {
 		url,
 		locals,
 		request: new Request(url, { method, headers }),
+		route: { id: asked.route ?? '/(app)' },
 		isDataRequest: false,
 		getClientAddress: () => from,
 		cookies: {
@@ -177,4 +180,33 @@ describe('with a session', () => {
 it('leaves the REST API to its keys: a session opens nothing there', async () => {
 	const r = await ask('/api/v1/apps', { cookies: signedIn() });
 	expect([r.response.status, r.reached]).toEqual([401, false]);
+});
+
+describe('a read-only account', () => {
+	beforeEach(() => {
+		state.db!.update(user).set({ role: 'viewer' }).run();
+	});
+	const from = (path: string, route: string, asked: Asked = {}) =>
+		ask(path, { cookies: signedIn(), route, ...asked });
+
+	it('goes on where it may, and home from a page it may not open', async () => {
+		expect((await from('/uptime', '/(app)/uptime')).reached).toBe(true);
+		const r = await from('/mail', '/(app)/mail');
+		expect(r.reached).toBe(false);
+		expect(r.to).toMatch(/\/\?closed=1$/);
+		expect((await from('/notifications', '/(app)/notifications')).to).toMatch(/\?tab=events$/);
+	});
+
+	it('gets an answer it can read for a form and for an endpoint', async () => {
+		const headers = { origin: 'http://panel.test', 'x-sveltekit-action': 'true' };
+		const form = await from('/apps?/create', '/(app)/apps', { method: 'POST', headers });
+		expect(form.reached).toBe(false);
+		expect(await form.response.json()).toMatchObject({ type: 'error', status: 403 });
+		const api = await from('/api/jobs', '/api/jobs');
+		expect(api.response.status).toBe(403);
+		expect(api.reached).toBe(false);
+	});
+
+	it('opens no terminal', async () =>
+		expect((await from('/api/terminal/auth', '/api/terminal/auth')).response.status).toBe(403));
 });

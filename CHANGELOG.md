@@ -2,6 +2,14 @@
 
 Biçim: [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/); sürümler [SemVer](https://semver.org/lang/tr/).
 
+## [1.81.0] - 2026-12-28
+
+### Eklenenler
+
+- Birden çok kullanıcı: **Ayarlar › Kullanıcılar** sekmesinden bir kişiyi davet edersiniz; kişi bağlantıyı açıp kendi parolasını belirler. Bağlantı 72 saat geçerlidir ve bir kez kullanılır.
+- **Salt okunur** rolü: durumları, grafikleri ve listeleri görür, hiçbir şeyi değiştiremez. Terminale, dosyalara, günlüklere, parolalara ve ayarlara ulaşamaz. Bugünkü hesaplar yönetici olarak kalır.
+- Yönetici bir hesabın rolünü değiştirir, oturumlarını kapatır ya da hesabı siler. Denetim kaydı işi yapanın adını taşır.
+
 ## [1.80.0] - 2026-12-28
 
 ### Eklenenler

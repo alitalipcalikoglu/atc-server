@@ -1,5 +1,6 @@
 import { dnsSettings } from '#lib/server/dns/provider.js';
 import { z } from 'zod';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	addRegistryAction,
@@ -87,7 +88,7 @@ export const load: PageServerLoad = async (event) => {
 		networkNames: networkNamesList,
 		registries: tab === 'settings' ? registryViews() : [],
 		dnsReady: dnsSettings() !== null,
-		accounts: tab === 'stacks' ? accountOptions() : []
+		accounts: tab === 'stacks' && mayChange(event) ? accountOptions() : []
 	};
 };
 

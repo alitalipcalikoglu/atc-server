@@ -175,8 +175,13 @@
 		]}
 	>
 		{#snippet actions(c: UptimeView)}
-			<RowMenu label={m.sites_row_menu({ name: c.name })}>
-				<RowMenuItem icon={ChartLineIcon} label={m.uptime_history()} onselect={() => show(c)} />
+			<RowMenu look label={m.sites_row_menu({ name: c.name })}>
+				<RowMenuItem
+					look
+					icon={ChartLineIcon}
+					label={m.uptime_history()}
+					onselect={() => show(c)}
+				/>
 				<RowMenuItem icon={PencilIcon} label={m.uptime_edit()} onselect={() => (editing = c)} />
 				{#if c.enabled && c.targetOn}
 					<RowMenuItem

@@ -1,4 +1,5 @@
 import { getMaintenance } from '#lib/server/platform/maintenance-settings.js';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	monitorCreateAction,
@@ -15,7 +16,15 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = (event) => {
 	event.depends(REFRESH.uptime);
 	requireSudo(event);
-	return { checks: uptimeViews(), targets: uptimeTargets(), keepDays: getMaintenance().uptimeDays };
+	const checks = uptimeViews();
+	// a watched address may carry a key of its own
+	const shown = mayChange(event)
+		? checks
+		: checks.map((c) => {
+				const url = c.url.split('?')[0] ?? '';
+				return { ...c, keyword: null, url, name: c.name === c.url ? url : c.name };
+			});
+	return { checks: shown, targets: uptimeTargets(), keepDays: getMaintenance().uptimeDays };
 };
 
 export const actions: Actions = {

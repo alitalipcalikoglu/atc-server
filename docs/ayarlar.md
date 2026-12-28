@@ -28,6 +28,25 @@ Parolayı unuttuysanız sunucuda root yetkisiyle sıfırlanır: [Kurulum, Panele
 
 Yanlış parola denemelerinde ne olduğu: [Panelin güvenliği, Kilitler](panel-guvenligi.md#kilitler).
 
+## Kullanıcılar
+
+Panele girebilen hesaplar burada durur. **Kullanıcı davet et…** bir ad ve rol ister, sonra bir bağlantı gösterir. Bağlantıyı kişiye siz iletirsiniz; açan kişi kendi parolasını belirler ve panele girer. Bağlantı 72 saat geçerlidir, bir kez kullanılır ve bir daha gösterilmez. Kaybolursa aynı adı yeniden davet edin; önceki bağlantı geçersiz olur. **Bekleyen davetler** listesinden daveti geri çekebilirsiniz.
+
+| Rol | Ne yapabilir |
+| --- | --- |
+| **Yönetici** | Her şeyi görür ve değiştirir. Panel root yetkisiyle çalıştığı için sunucunun da yöneticisidir; bu rolü yalnız tam güvendiğiniz kişiye verin. |
+| **Salt okunur** | Durumları, grafikleri ve listeleri görür, kendi adını, parolasını ve iki adımlı girişini yönetir. Başka hiçbir şeyi değiştiremez. |
+
+Salt okunur hesabın gördükleri: Panel, Sunucu (Genel bakış, Diskler, Servisler), Öteki sunucular, Siteler ve sertifikaları, İzleme, uygulamaların durumu ve sürümleri, Docker listeleri, veritabanlarının durumu ve dökümlerinin listesi, yedeklerin durumu, bildirim olayları.
+
+Göremedikleri: terminal, dosyalar, günlükler, ortam değişkenleri, bağlantı parolaları, veritabanındaki kayıtlar, Güvenlik, Posta, Uygulama mağazası, denetim günlüğü ve ayarlar. Günlükler de kapalıdır, çünkü uygulamalar parolaları ve kişisel bilgileri günlüğe yazabilir.
+
+- Rolü değişen hesabın oturumları kapanır. Salt okunur olan hesabın API anahtarları ve gönderdiği davetler silinir.
+- **Oturumlarını kapat…** hesabı silmeden her yerden çıkarır; açık terminalleri de kapanır.
+- Silinen hesabın API anahtarları da silinir. Yaptıkları [denetim günlüğünde](#denetim-günlüğü) adıyla kalır.
+- Kendi rolünüzü değiştiremez, kendi hesabınızı silemezsiniz. Böylece panelde her zaman bir yönetici kalır.
+- En çok 50 hesap ve davet olabilir. Oturum süresi ve oturum sayısı ayarları bütün hesaplar için geçerlidir.
+
 ## Bakım
 
 Panelin biriktirdiği kayıtların ve dosyaların ne kadar tutulacağını belirler. Temizlik her gün, bu sekmede yazan saatte (sunucu saatiyle) yapılır; **Temizle…** düğmeleri beklemeden yapar.

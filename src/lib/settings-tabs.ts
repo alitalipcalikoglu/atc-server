@@ -4,6 +4,8 @@ export const SETTINGS_TABS = {
 	general: { sudo: false },
 	account: { sudo: false },
 	security: { sudo: false },
+	// who may come in, and what each may do
+	users: { sudo: true },
 	// deletes records
 	maintenance: { sudo: true },
 	// starts upgrade jobs

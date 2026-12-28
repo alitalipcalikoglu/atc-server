@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showsActions } from '#lib/may-change.js';
 	import type { Snippet } from 'svelte';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -22,15 +23,17 @@
 	} = $props();
 </script>
 
-<Button
-	type="button"
-	variant="outline"
-	size="icon"
-	class="danger-outline tap border-destructive/50 text-destructive hover:text-destructive"
-	{disabled}
-	aria-label={label}
-	title={disabled && reason ? reason : label}
-	{onclick}
->
-	{#if icon}{@render icon()}{:else}<Trash2Icon />{/if}
-</Button>
+{#if showsActions()}
+	<Button
+		type="button"
+		variant="outline"
+		size="icon"
+		class="danger-outline tap border-destructive/50 text-destructive hover:text-destructive"
+		{disabled}
+		aria-label={label}
+		title={disabled && reason ? reason : label}
+		{onclick}
+	>
+		{#if icon}{@render icon()}{:else}<Trash2Icon />{/if}
+	</Button>
+{/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mayChange, menuShows } from '#lib/may-change.js';
 	import PageShell from '#lib/components/app/PageShell.svelte';
 	import { onMount } from 'svelte';
 	import { live } from '#lib/live.svelte.js';
@@ -63,6 +64,8 @@
 		{ label: m.nav_settings, icon: SettingsIcon, path: '/settings' }
 	];
 
+	const shown = $derived(items.filter(({ path }) => !path || menuShows(path)));
+
 	const pathname = $derived(deLocalizeHref(page.url.pathname));
 	function isActive(path: string): boolean {
 		return path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
@@ -88,33 +91,35 @@
 		<Sidebar.Header>
 			<!-- the panel's name, then the tools that open over any page -->
 			<Brand name={data.appName} />
-			<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
-				<ToolButton
-					label={m.search_open()}
-					title={m.search_open_title()}
-					icon={SearchIcon}
-					start={() => toolWindows.openSearch()}
-					testid="open-search"
-				/>
-				<ToolButton
-					label={m.nav_terminal()}
-					icon={SquareTerminalIcon}
-					start={() => toolWindows.openTerminal()}
-					testid="open-terminal"
-				/>
-				<ToolButton
-					label={m.nav_files()}
-					icon={FolderIcon}
-					start={() => toolWindows.openFiles()}
-					testid="open-files"
-				/>
-			</div>
+			{#if mayChange()}
+				<div class="flex items-center gap-2 px-2" data-testid="menu-tools">
+					<ToolButton
+						label={m.search_open()}
+						title={m.search_open_title()}
+						icon={SearchIcon}
+						start={() => toolWindows.openSearch()}
+						testid="open-search"
+					/>
+					<ToolButton
+						label={m.nav_terminal()}
+						icon={SquareTerminalIcon}
+						start={() => toolWindows.openTerminal()}
+						testid="open-terminal"
+					/>
+					<ToolButton
+						label={m.nav_files()}
+						icon={FolderIcon}
+						start={() => toolWindows.openFiles()}
+						testid="open-files"
+					/>
+				</div>
+			{/if}
 		</Sidebar.Header>
 		<Sidebar.Content role="navigation" aria-label={m.nav_main()}>
 			<Sidebar.Group>
 				<Sidebar.GroupContent>
 					<Sidebar.Menu>
-						{#each items as item (item.label())}
+						{#each shown as item (item.label())}
 							<Sidebar.MenuItem>
 								{#if item.path}
 									<Sidebar.MenuButton isActive={isActive(item.path)} class="tap h-9">
@@ -181,7 +186,13 @@
 			{@render children()}
 		</PageShell>
 	</Sidebar.Inset>
-	<JobTray />
-	<ToolWindows />
+	{#if mayChange()}
+		<JobTray />
+		<ToolWindows />
+	{:else}
+		{#await import('#lib/components/app/ClosedPages.svelte') then { default: ClosedPages }}
+			<ClosedPages />
+		{/await}
+	{/if}
 	<UnsavedGuard />
 </Sidebar.Provider>

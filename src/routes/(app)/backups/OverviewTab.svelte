@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mayChange } from '#lib/may-change.js';
 	import Notice from '#lib/components/app/Notice.svelte';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import HardDriveIcon from '@lucide/svelte/icons/hard-drive';
@@ -116,16 +117,18 @@
 				<li class="break-all">{step}</li>
 			{/each}
 		</ul>
-		<div class="mt-2">
-			<Button
-				variant="outline"
-				size="sm"
-				class="tap"
-				onclick={() => (active = { kind: 'dropRestore', steps: pending.steps })}
-			>
-				{m.restore_pending_drop()}
-			</Button>
-		</div>
+		{#if mayChange()}
+			<div class="mt-2">
+				<Button
+					variant="outline"
+					size="sm"
+					class="tap"
+					onclick={() => (active = { kind: 'dropRestore', steps: pending.steps })}
+				>
+					{m.restore_pending_drop()}
+				</Button>
+			</div>
+		{/if}
 	</Notice>
 {/if}
 
@@ -153,9 +156,11 @@
 		description={m.backup_install_desc()}
 		data-testid="restic-missing"
 	>
-		<Button class="tap" onclick={() => (active = { kind: 'install' })}>
-			{m.backup_install()}
-		</Button>
+		{#if mayChange()}
+			<Button class="tap" onclick={() => (active = { kind: 'install' })}>
+				{m.backup_install()}
+			</Button>
+		{/if}
 	</SectionCard>
 {:else if data.repos.length === 0}
 	<Card.Root data-testid="no-repo">
@@ -166,9 +171,11 @@
 				description={m.backup_no_repo_desc()}
 			>
 				{#snippet action()}
-					<Button href={toRepository} variant="secondary" class="tap">
-						{m.backup_no_repo_go()}
-					</Button>
+					{#if mayChange()}
+						<Button href={toRepository} variant="secondary" class="tap">
+							{m.backup_no_repo_go()}
+						</Button>
+					{/if}
 				{/snippet}
 			</EmptyState>
 		</Card.Content>
@@ -276,17 +283,19 @@
 			]}
 		>
 			{#snippet actions(r: Run)}
-				<Button
-					variant="outline"
-					class="tap"
-					aria-label={m.backup_run_details_label({
-						kind: runKindLabel(r.kind, names),
-						time: formatDateTime(r.startedAt)
-					})}
-					onclick={() => (active = { kind: 'run-log', runId: r.id })}
-				>
-					{m.backup_run_details()}
-				</Button>
+				{#if mayChange()}
+					<Button
+						variant="outline"
+						class="tap"
+						aria-label={m.backup_run_details_label({
+							kind: runKindLabel(r.kind, names),
+							time: formatDateTime(r.startedAt)
+						})}
+						onclick={() => (active = { kind: 'run-log', runId: r.id })}
+					>
+						{m.backup_run_details()}
+					</Button>
+				{/if}
 			{/snippet}
 		</RecordTable>
 	</SectionCard>

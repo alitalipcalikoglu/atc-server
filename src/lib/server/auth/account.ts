@@ -1,7 +1,13 @@
 // The rules of the admin's own account: its name, its password and its second factor. Every change
 // here is made only over the row it was checked against, so two at once do not undo each other.
 import { eq } from 'drizzle-orm';
-import { nextAuthVersion, unchanged, USERNAME_RE, type UserRow } from '#lib/server/auth/users.js';
+import {
+	nameProblem,
+	nextAuthVersion,
+	unchanged,
+	type NameProblem,
+	type UserRow
+} from '#lib/server/auth/users.js';
 import { revokeOtherSessions } from '#lib/server/auth/sessions.js';
 import { encryptSecret } from '#lib/server/crypto.js';
 import { getDb } from '#lib/server/db/index.js';
@@ -31,15 +37,16 @@ const writeOver = (row: UserRow, values: Partial<UserRow>): boolean =>
 		.where(unchanged(row))
 		.run().changes > 0;
 
-/** False when the name cannot be one. */
-export function renameUser(id: number, username: string): boolean {
-	if (!USERNAME_RE.test(username)) return false;
+/** Null when it is done, else why the account cannot be called that. */
+export function renameUser(id: number, username: string): NameProblem | null {
+	const problem = nameProblem(username, getDb(), id);
+	if (problem) return problem;
 	getDb()
 		.update(user)
 		.set({ username, updatedAt: new Date().toISOString() })
 		.where(eq(user.id, id))
 		.run();
-	return true;
+	return null;
 }
 
 export type PasswordChange =

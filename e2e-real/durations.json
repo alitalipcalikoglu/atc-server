@@ -13,6 +13,7 @@
 	"exec-cancel.real.spec.ts": 7,
 	"host-changes.real.spec.ts": 12,
 	"host-units.real.spec.ts": 23,
+	"image-app.real.spec.ts": 190,
 	"live-writes.real.spec.ts": 210,
 	"mail-server.real.spec.ts": 246,
 	"memory-mix.real.spec.ts": 70,

@@ -71,6 +71,7 @@ export const DOC_TABS: Partial<Record<DocName, Record<string, string>>> = {
 	settings: {
 		account: '#hesap',
 		security: '#giriş-güvenliği',
+		users: '#kullanıcılar',
 		maintenance: '#bakım',
 		dependencies: '#bağımlılıklar',
 		updates: '#güncellemeler',

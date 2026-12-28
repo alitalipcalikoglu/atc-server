@@ -192,6 +192,13 @@ export const SHOTS = [
 	['ayarlar', 'Ayarlar', '/settings'],
 	['ayarlar-hesap', 'Ayarlar › Hesap', '/settings?tab=account'],
 	['ayarlar-giris-guvenligi', 'Ayarlar › Giriş güvenliği', '/settings?tab=security'],
+	['ayarlar-kullanicilar', 'Ayarlar › Kullanıcılar', '/settings?tab=users'],
+	[
+		'ayarlar-kullanici-davet',
+		'Ayarlar › Kullanıcı davet et',
+		'/settings?tab=users',
+		'Kullanıcı davet et…'
+	],
 	['ayarlar-bakim', 'Ayarlar › Bakım', '/settings?tab=maintenance'],
 	['ayarlar-bagimliliklar', 'Ayarlar › Bağımlılıklar', '/settings?tab=dependencies'],
 	['ayarlar-guncellemeler', 'Ayarlar › Güncellemeler', '/settings?tab=updates'],

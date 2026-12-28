@@ -5,6 +5,7 @@ import { getDb, type Db, type DbOrTx } from '../db/index.js';
 import { session, user } from '../db/schema.js';
 import { networkOf, sameNetwork } from '../platform/network.js';
 import { getSetting, setSetting } from '../settings.js';
+import type { Role } from '#lib/access.js';
 import { DEFAULT_SESSION_DAYS, SESSION_MAX, type SessionDays } from '#lib/session-lifetime.js';
 
 export const SESSION_COOKIE = 'atc_session';
@@ -99,6 +100,8 @@ export interface SessionUser {
 	id: number;
 	username: string;
 	totpEnabled: boolean;
+	/** What the account may do (src/lib/access.ts), read with every request. */
+	role: Role;
 }
 
 export function hashToken(token: string): string {
@@ -205,7 +208,12 @@ export function validateSession(
 	const row = database
 		.select({
 			s: session,
-			u: { id: user.id, username: user.username, totpEnabled: user.totpEnabled }
+			u: {
+				id: user.id,
+				username: user.username,
+				totpEnabled: user.totpEnabled,
+				role: user.role
+			}
 		})
 		.from(session)
 		.innerJoin(user, eq(user.id, session.userId))

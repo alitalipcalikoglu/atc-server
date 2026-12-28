@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mayChange } from '#lib/may-change.js';
 	import RefreshButton from '#lib/components/app/RefreshButton.svelte';
 	import RuntimeEnvDialog from './RuntimeEnvDialog.svelte';
 	import UsageCard from '#lib/components/usage/UsageCard.svelte';
@@ -143,7 +144,7 @@
 				{/if}
 			</div>
 		{/if}
-		{#if canControl(key)}
+		{#if canControl(key) && mayChange()}
 			<div class="flex flex-wrap items-center gap-2" data-testid="process-actions">
 				{#if running}
 					<Button type="button" variant="secondary" class="tap" onclick={() => (envOpen = true)}>

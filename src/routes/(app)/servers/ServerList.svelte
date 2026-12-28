@@ -142,8 +142,13 @@
 					external
 				/>
 			{/if}
-			<RowMenu label={m.sites_row_menu({ name: s.name })}>
-				<RowMenuItem icon={InfoIcon} label={m.servers_details()} onselect={() => (viewing = s)} />
+			<RowMenu look label={m.sites_row_menu({ name: s.name })}>
+				<RowMenuItem
+					look
+					icon={InfoIcon}
+					label={m.servers_details()}
+					onselect={() => (viewing = s)}
+				/>
 				{#if s.firstAccount}
 					<RowMenuItem
 						icon={KeyRoundIcon}

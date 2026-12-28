@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showsActions } from '#lib/may-change.js';
 	import type { Component, Snippet } from 'svelte';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -67,7 +68,8 @@
 </script>
 
 <AlertDialog.Root bind:open>
-	{#if trigger}
+	<!-- a neutral one is the own everyday action (signing out) -->
+	{#if trigger && (neutral || showsActions())}
 		<AlertDialog.Trigger>
 			{#snippet child({ props })}
 				<!-- danger-outline: destructive tone, outlined; the solid red lives only in the dialog -->

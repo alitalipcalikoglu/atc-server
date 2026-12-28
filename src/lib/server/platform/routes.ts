@@ -8,6 +8,7 @@ const PUBLIC_EXACT = new Set([
 	'/login',
 	'/login/totp',
 	'/setup',
+	'/invite',
 	'/theme',
 	'/api/health',
 	'/robots.txt',
@@ -71,7 +72,7 @@ export function isForeignWrite(request: Request, origin: string, secure = false)
 /** Pages a signed-in user is sent away from. */
 export function isGuestOnlyPath(pathname: string): boolean {
 	const path = normalizePath(pathname);
-	return path === '/login' || path === '/login/totp' || path === '/setup';
+	return path === '/login' || path === '/login/totp' || path === '/setup' || path === '/invite';
 }
 
 /** Same-origin relative path only; anything else becomes the fallback. */

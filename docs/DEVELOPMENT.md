@@ -49,6 +49,7 @@ Birim testi, sınadığı dosyanın yanındadır (`x.ts` → `x.spec.ts`, ajanda
 | --- | --- |
 | Panelin açılışı, yarım kalan işlerin toparlanması | `src/lib/server/panel/boot.ts` |
 | Her isteğin geçtiği oturum ve yetki denetimi | `src/lib/server/auth/handle-auth.ts` |
+| Salt okunur hesabın ulaşabildiği yollar, sekmeler ve işlemler | `src/lib/access.ts` (yeni yol buraya yazılır, yoksa `access.spec.ts` düşer) |
 | Uygulama dağıtımı ve sağlık denetimi geçmeyince kendiliğinden geri dönüş | `src/lib/server/apps/deploy.ts` (`runDeploy`, `bringBack`) |
 | Kullanıcının eski sürüme dönmesi | `src/lib/server/apps/release-actions.ts` (`rollbackAction`) |
 | Panel kapanınca yarıda kalan dağıtım | `src/lib/server/apps/deploy-recovery.ts` |

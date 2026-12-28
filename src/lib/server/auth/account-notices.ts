@@ -71,6 +71,7 @@ export function tellSignIn(
 const CHANGES = {
 	password: (user: string) => say('account_password', { user }),
 	twoStepOff: (user: string) => say('account_two_step_off', { user }),
+	invited: (user: string, name: string) => say('account_invited', { user, name }),
 	apiKey: (user: string, name: string) => say('account_api_key', { user, name })
 } satisfies Record<string, (user: string, name: string) => EventText>;
 

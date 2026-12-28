@@ -561,6 +561,13 @@
       "when": 1798432538683,
       "tag": "0079_image_app",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "6",
+      "when": 1798435894994,
+      "tag": "0080_user_roles",
+      "breakpoints": true
     }
   ]
 }

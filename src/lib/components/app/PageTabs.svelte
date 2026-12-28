@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+	import { tabsShown } from '#lib/may-change.js';
 	// The tab skeleton of every page: the bar, the `?tab=` navigation and one panel per tab. Only the
 	// tab whose data has arrived is rendered, so a panel never sees the data of another one.
 	import type { Snippet } from 'svelte';
@@ -26,12 +27,13 @@
 		/** Controls at the right end of the tab row, shown on every tab (e.g. an app's process buttons). */
 		buttons?: Snippet;
 	} = $props();
+	const shown = $derived(tabsShown(tabs));
 </script>
 
 <!-- the tab bar; a page with `buttons` shows them at the right end of its row -->
 {#snippet list()}
 	<TabList>
-		{#each tabs as t (t)}
+		{#each shown as t (t)}
 			<Tabs.Trigger value={t} class="tap">{labels[t]()}</Tabs.Trigger>
 		{/each}
 	</TabList>
@@ -56,13 +58,13 @@
 >
 	{#if buttons}
 		<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-			{@render list()}
+			{#if shown.length > 1}{@render list()}{/if}
 			<div class="ml-auto flex items-center gap-2" data-testid="tab-buttons">
 				{@render buttons()}
 			</div>
 		</div>
 	{:else}
-		{@render list()}
+		{#if shown.length > 1}{@render list()}{/if}
 	{/if}
 	{#each tabs as t (t)}
 		<Tabs.Content value={t} class="flex flex-col gap-section">

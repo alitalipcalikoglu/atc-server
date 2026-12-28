@@ -1,4 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
+import { INVITE_HOURS, listAccounts, listInvites } from '#lib/server/auth/accounts.js';
+import { usersActions } from '#lib/server/auth/accounts-actions.js';
 import { accountActions } from '#lib/server/auth/account-actions.js';
 import { maintenanceActions } from '#lib/server/panel/maintenance-actions.js';
 import { depsActions } from '#lib/server/panel/deps-actions.js';
@@ -69,6 +71,15 @@ export const load: PageServerLoad = async (event) => {
 			: [null, null, null];
 	return {
 		updates: tab === 'updates' ? await loadUpdates() : null,
+		users:
+			tab === 'users'
+				? {
+						accounts: listAccounts(),
+						invites: listInvites(),
+						own: current.id,
+						hours: INVITE_HOURS
+					}
+				: null,
 		dns: tab === 'dns' ? { provider: dnsSettings() } : null,
 		api:
 			tab === 'api'
@@ -139,6 +150,7 @@ export const actions = {
 	...maintenanceActions,
 	...depsActions,
 	...apart({
+		...usersActions,
 		updateCheck: checkAction,
 		updateStart: startAction,
 		updateSwitch: switchAction,

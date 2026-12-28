@@ -52,7 +52,7 @@ async function ask(
 		}),
 		locals: {
 			apiKey: { id: 'k', name: 'test', scopes: ALL },
-			user: { id: 1, username: 'API: test', totpEnabled: false },
+			user: { id: 1, username: 'API: test', totpEnabled: false, role: 'admin' },
 			session: null
 		},
 		getClientAddress: () => '192.0.2.1'

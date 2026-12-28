@@ -245,6 +245,9 @@ test('journal live toggle appends new entries', async ({ page }) => {
 	await expect.poll(() => rows.count(), { timeout: 10_000 }).toBeGreaterThan(before);
 	await expect(rows.last()).toContainText('live entry');
 	await page.getByRole('switch', { name: 'Canlı akış' }).click();
+	await expect(page.getByText('Canlı', { exact: true })).toBeHidden();
+	// a line that had come before the click may still be drawn
+	await page.waitForTimeout(300);
 	const stopped = await rows.count();
 	await page.waitForTimeout(2200);
 	expect(await rows.count()).toBe(stopped);

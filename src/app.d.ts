@@ -1,4 +1,5 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
+import type { PageRule } from '#lib/page-rule.js';
 import type { SessionInfo, SessionUser } from '#lib/server/auth/sessions.js';
 
 declare global {
@@ -11,6 +12,8 @@ declare global {
 			appName: string;
 			theme: 'light' | 'dark';
 			username: string | null;
+			/** The pages a read-only account opens; null for everybody else. */
+			openPages: Record<string, PageRule> | null;
 		}
 		interface Locals {
 			theme: 'light' | 'dark';

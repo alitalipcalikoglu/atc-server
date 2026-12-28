@@ -1,6 +1,7 @@
 import { totalmem } from 'node:os';
 import { z } from 'zod';
 import { suggestedDbMemoryMb } from '#lib/databases.js';
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import {
 	controlAction,
@@ -75,7 +76,7 @@ export const load: PageServerLoad = async (event) => {
 			createdAt: row.createdAt
 		},
 		// the password is only sent with the tab that shows it (behind "Show")
-		connection: tab === 'overview' ? connectionInfo(row, secretsOf(row)) : null,
+		connection: tab === 'overview' && mayChange(event) ? connectionInfo(row, secretsOf(row)) : null,
 		data:
 			tab === 'data'
 				? await dataPage(row, container?.state === 'running', event.url.searchParams)

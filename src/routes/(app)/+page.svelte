@@ -89,6 +89,10 @@
 	{#snippet actions()}<DocsLink doc="home" />{/snippet}
 </PageHeader>
 
+{#if page.url.searchParams.has('closed')}
+	<Notice tone="info" title={m.access_closed()} testid="access-closed" />
+{/if}
+
 {#if !data.install.agentUp}
 	<AgentDownAlert path={data.install.agentSocketPath} />
 {/if}
@@ -141,40 +145,42 @@
 </CardGrid>
 
 <CardGrid>
-	<SetupCard
-		setup={data.setup}
-		agentSocketPath={data.install.agentSocketPath}
-		dialogs={{
-			backup: () => (backupOpen = true),
-			twoFactor: () => (twoFactorOpen = true),
-			notifications: () => (channelOpen = true),
-			...(data.caddy ? { caddy: () => (caddyOpen = true) } : {})
-		}}
-	>
-		{#if data.updates}
-			{@const updates = data.updates}
-			<div data-testid="home-updates">
-				<SettingRow
-					label={updates.count === 0
-						? m.home_updates_none()
-						: m.home_updates({ count: updates.count, security: updates.security })}
-					description={m.home_updates_desc()}
-				>
-					{#snippet control()}
-						<StatusBadge
-							tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
-							text={updates.count === 0
-								? m.home_updates_badge_ok()
-								: m.home_updates_badge_pending({ count: updates.count })}
-						/>
-						<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
-							{m.home_updates_link()}
-						</Button>
-					{/snippet}
-				</SettingRow>
-			</div>
-		{/if}
-	</SetupCard>
+	{#if data.setup}
+		<SetupCard
+			setup={data.setup}
+			agentSocketPath={data.install.agentSocketPath}
+			dialogs={{
+				backup: () => (backupOpen = true),
+				twoFactor: () => (twoFactorOpen = true),
+				notifications: () => (channelOpen = true),
+				...(data.caddy ? { caddy: () => (caddyOpen = true) } : {})
+			}}
+		>
+			{#if data.updates}
+				{@const updates = data.updates}
+				<div data-testid="home-updates">
+					<SettingRow
+						label={updates.count === 0
+							? m.home_updates_none()
+							: m.home_updates({ count: updates.count, security: updates.security })}
+						description={m.home_updates_desc()}
+					>
+						{#snippet control()}
+							<StatusBadge
+								tone={updates.count === 0 ? 'ok' : updates.security > 0 ? 'warn' : 'info'}
+								text={updates.count === 0
+									? m.home_updates_badge_ok()
+									: m.home_updates_badge_pending({ count: updates.count })}
+							/>
+							<Button variant="secondary" class="tap" onclick={() => (updatesOpen = true)}>
+								{m.home_updates_link()}
+							</Button>
+						{/snippet}
+					</SettingRow>
+				</div>
+			{/if}
+		</SetupCard>
+	{/if}
 	{#if data.selfUsage}
 		{@const u = data.selfUsage}
 		{@const units = [
@@ -237,11 +243,17 @@
 </CardGrid>
 
 <DiskUseDialog bind:open={diskOpen} />
-<BackupPlanDialog bind:open={backupOpen} plan={data.backupPlan} />
-<ViewDialog bind:open={twoFactorOpen} title={m.setup_2fa_dialog_title()} testid="two-factor-dialog">
-	<TwoFactorCards security={data.security} />
-</ViewDialog>
-<ChannelFormDialog bind:open={channelOpen} onsaved={channelSaved} />
+{#if data.setup}
+	<BackupPlanDialog bind:open={backupOpen} plan={data.backupPlan} />
+	<ViewDialog
+		bind:open={twoFactorOpen}
+		title={m.setup_2fa_dialog_title()}
+		testid="two-factor-dialog"
+	>
+		<TwoFactorCards security={data.security} />
+	</ViewDialog>
+	<ChannelFormDialog bind:open={channelOpen} onsaved={channelSaved} />
+{/if}
 {#if data.caddy}
 	<ServiceDialog
 		bind:open={caddyOpen}

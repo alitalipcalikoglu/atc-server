@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+	import { showsActions } from '#lib/may-change.js';
 	// The one switch of the panel. Plain, it only holds a value (`bind:checked`, sent as a hidden input
 	// when it has a `name`). With `live` it saves at once; with `onchange` the page decides (a confirm).
 	// In both cases it shows the saved value until the page data says otherwise.
@@ -52,7 +53,7 @@
 <Switch
 	{id}
 	bind:checked={() => checked, set}
-	disabled={disabled || verbs.busy()}
+	disabled={disabled || verbs.busy() || ((live || onchange) && !showsActions())}
 	aria-label={label}
 	{title}
 />

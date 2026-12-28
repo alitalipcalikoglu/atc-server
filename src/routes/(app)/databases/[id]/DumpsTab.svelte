@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mayChange } from '#lib/may-change.js';
 	import CheckboxList from '#lib/components/app/CheckboxList.svelte';
 	import { resolve } from '$app/paths';
 	import { toast } from '#lib/toast.js';
@@ -85,12 +86,14 @@
 		<RefreshButton scope="database" />
 	{/snippet}
 
-	<div class="flex flex-wrap gap-2">
-		<Button class="tap" onclick={() => (active = { kind: 'dump' })}>{m.db_dump()}</Button>
-		<Button variant="secondary" class="tap" onclick={() => (uploadOpen = true)}>
-			<UploadIcon />{m.db_upload()}
-		</Button>
-	</div>
+	{#if mayChange()}
+		<div class="flex flex-wrap gap-2">
+			<Button class="tap" onclick={() => (active = { kind: 'dump' })}>{m.db_dump()}</Button>
+			<Button variant="secondary" class="tap" onclick={() => (uploadOpen = true)}>
+				<UploadIcon />{m.db_upload()}
+			</Button>
+		</div>
+	{/if}
 	<RecordTable
 		label={m.db_dumps_table()}
 		testid="dumps-table"

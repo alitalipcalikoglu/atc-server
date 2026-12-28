@@ -1,6 +1,7 @@
 // Who asks: every request of the panel passes here before its page or endpoint. A signed-in one goes on,
 // another is sent to the sign-in page or the wizard, or refused.
 import { building } from '$app/env';
+import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit/hooks';
 import { asOrigin, asPageRead } from '#lib/server/platform/page-read.js';
 import { localizeHref } from '#lib/paraglide/runtime.js';
@@ -27,6 +28,8 @@ import {
 import { sessionRounds, whileWatched } from '#lib/server/platform/sse.js';
 import { loginPath } from '#lib/server/auth/next-page.js';
 import { apiAuth } from '#lib/server/api/auth.js';
+import { allowed } from '#lib/server/auth/access.js';
+import * as m from '#lib/paraglide/messages.js';
 
 /** The sign-ins that have an event stream open: asked about together (sse.ts). */
 const openStreams = sessionRounds((ids) => sessionsOpen(ids));
@@ -42,6 +45,26 @@ function redirectTo(location: string, request?: Request): Response {
 			headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' }
 		});
 	return new Response(null, { status: 303, headers: { location, 'Cache-Control': 'no-store' } });
+}
+
+/**
+ * A read-only account asked for what only administrators reach. A page leads home, which says why;
+ * whatever a script asked gets an answer it can read.
+ */
+function closed(event: RequestEvent): Response {
+	const { request } = event;
+	const message = m.access_closed();
+	const answer = (body: object, status: number) =>
+		new Response(JSON.stringify(body), {
+			status,
+			headers: { 'content-type': 'application/json', 'Cache-Control': 'no-store' }
+		});
+	if (normalizePath(event.url.pathname).startsWith('/api/'))
+		return answer({ error: 'forbidden', message }, 403);
+	if (request.method === 'GET') return redirectTo(`${localizeHref('/')}?closed=1`);
+	if (request.headers.has('x-sveltekit-action'))
+		return answer({ type: 'error', status: 403, error: { message } }, 200);
+	return answer({ error: 'forbidden', message }, 403);
 }
 
 export const handleAuth: Handle = async ({ event, resolve }) => {
@@ -84,6 +107,10 @@ export const handleAuth: Handle = async ({ event, resolve }) => {
 		return redirectTo(loginPath(next, elsewhere), event.request);
 	}
 	if (found && isGuestOnlyPath(pathname)) return redirectTo(localizeHref('/'));
+	if (found) {
+		const may = allowed(found.user, event);
+		if (!may.ok) return may.to ? redirectTo(may.to) : closed(event);
+	}
 	// page data the browser asks for while moving between pages: given up, its work stops too
 	const run = () =>
 		event.isDataRequest && event.request.method === 'GET'

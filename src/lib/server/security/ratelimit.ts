@@ -117,6 +117,8 @@ const MIN = 60_000;
 export const loginByIp = new RateLimiter(10, 15 * MIN, 15 * MIN);
 export const loginByUsername = new RateLimiter(5, 15 * MIN, 15 * MIN);
 export const secondFactorBySession = new RateLimiter(5, 5 * MIN);
+/** Links of an invitation that open nothing. */
+export const inviteByIp = new RateLimiter(10, 15 * MIN);
 export const setupTokenByIp = new RateLimiter(5, 15 * MIN);
 /** Wrong or missing API tokens from one address. */
 export const apiFailByIp = new RateLimiter(20, 15 * MIN, 15 * MIN);

@@ -1,3 +1,4 @@
+import { mayChange } from '#lib/server/auth/access.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { unreadableSettings } from '#lib/server/settings.js';
 import os from 'node:os';
@@ -16,7 +17,10 @@ import { selfUsage } from '#lib/server/panel/self-usage.js';
 import type { PageServerLoad } from './$types';
 import { REFRESH } from '#lib/refresh.js';
 
-export const load: PageServerLoad = async ({ depends, locals }) => {
+export const load: PageServerLoad = async (event) => {
+	const { depends, locals } = event;
+	// what is still open on the server, and the ways to close it, are the administrators'
+	const full = mayChange(event);
 	depends(REFRESH.home);
 	const agentUp = agentReady();
 	const stats = agentUp ? latestStats() : null;
@@ -25,12 +29,12 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 	const [disk, updates, findings, usage, setup] = await Promise.all([
 		rootDisk(),
 		agentUp ? systemUpdatesView() : null,
-		agentUp ? cachedFindings().catch(() => null) : null,
+		agentUp && full ? cachedFindings().catch(() => null) : null,
 		agentUp ? selfUsage() : null,
-		setupStatus(signedIn({ locals }).id, agentUp)
+		full ? setupStatus(signedIn({ locals }).id, agentUp) : null
 	]);
 
-	const panelUpdate = updateAttention();
+	const panelUpdate = full ? updateAttention() : null;
 	return {
 		uptimeSeconds: stats ? stats.uptimeSec : Math.floor(os.uptime()),
 		load1: stats ? stats.loadavg[0] : (os.loadavg()[0] ?? 0),
@@ -42,12 +46,12 @@ export const load: PageServerLoad = async ({ depends, locals }) => {
 		brokenChannels: brokenChannels(),
 		panelUpdate,
 		securityFindings: findings?.length ?? null,
-		unreadableSettings: unreadableSettings(),
+		unreadableSettings: full ? unreadableSettings() : [],
 		selfUsage: usage,
 		setup,
 		backupPlan: planSummary(),
 		// whether the setup card can open Caddy's window: the agent is there to ask
-		caddy: agentUp,
+		caddy: agentUp && full,
 		security: twoFactorSummary(getUserById(signedIn({ locals }).id)!),
 		install: {
 			agentUp,

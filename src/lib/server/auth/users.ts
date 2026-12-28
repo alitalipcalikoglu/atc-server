@@ -9,6 +9,22 @@ export type UserRow = typeof user.$inferSelect;
 
 export const USERNAME_RE = /^[a-z0-9_.-]{3,32}$/;
 
+/** Names the panel itself writes into the audit log: an account called so could pass for it. */
+const RESERVED = new Set(['system', 'setup', 'unknown', 'root', 'panel', 'restore', 'api', 'atc']);
+export type NameProblem = 'invalid' | 'reserved' | 'taken';
+
+/** Why an account cannot be called this; `own` is the account that asks for another name. */
+export function nameProblem(
+	username: string,
+	database: DbOrTx = getDb(),
+	own?: number
+): NameProblem | null {
+	if (!USERNAME_RE.test(username)) return 'invalid';
+	if (RESERVED.has(username)) return 'reserved';
+	const row = database.select({ id: user.id }).from(user).where(eq(user.username, username)).get();
+	return row && row.id !== own ? 'taken' : null;
+}
+
 let setupDone = false;
 
 export function countUsers(database: Db = getDb()): number {

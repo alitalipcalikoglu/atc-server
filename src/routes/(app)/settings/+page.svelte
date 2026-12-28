@@ -3,6 +3,8 @@
 	import DnsProviderCard from '#lib/components/dns/DnsProviderCard.svelte';
 	import AuditTab from './AuditTab.svelte';
 	import ApiTab from './ApiTab.svelte';
+	import UsersTab from './UsersTab.svelte';
+	import { mayChange } from '#lib/may-change.js';
 	import TwoFactorCards from '#lib/components/account/TwoFactorCards.svelte';
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -49,6 +51,7 @@
 		general: m.settings_tab_general,
 		account: m.settings_tab_account,
 		security: m.settings_tab_security,
+		users: m.settings_tab_users,
 		api: m.settings_tab_api,
 		maintenance: m.settings_tab_maintenance,
 		dependencies: m.settings_tab_dependencies,
@@ -334,42 +337,45 @@
 					{#if sessionsForm?.revoked !== undefined}
 						<Notice tone="ok" title={m.sessions_revoked({ count: sessionsForm.revoked })} />
 					{/if}
-					<InlineSave
-						action="sessionDays"
-						fields={{ days: lifetime.value }}
-						changed={lifetime.changed}
-						onsaved={(f: Record<string, string>) => lifetime.settle(f.days)}
-						submitLabel={m.sessions_lifetime_save()}
-						done={() => m.sessions_lifetime_saved()}
-					>
-						<SelectField
-							id="session-days"
-							name="days"
-							label={m.sessions_lifetime()}
-							help={m.sessions_lifetime_help()}
-							options={lifetimeOptions}
-							bind:value={lifetime.value}
-						/>
-					</InlineSave>
-					<InlineSave
-						action="sessionMax"
-						fields={{ count: sessionMax.value }}
-						changed={sessionMax.changed}
-						onsaved={(f: Record<string, string>) => sessionMax.settle(f.count)}
-						submitLabel={m.sessions_max_save()}
-						done={() => m.sessions_max_saved()}
-					>
-						<NumberField
-							id="session-max"
-							name="count"
-							label={m.sessions_max()}
-							help={m.sessions_max_help()}
-							suffix={m.sessions_max_unit()}
-							min={SESSION_MAX.min}
-							max={SESSION_MAX.max}
-							bind:value={sessionMax.value}
-						/>
-					</InlineSave>
+					<!-- these two hold for every account of the panel -->
+					{#if mayChange()}
+						<InlineSave
+							action="sessionDays"
+							fields={{ days: lifetime.value }}
+							changed={lifetime.changed}
+							onsaved={(f: Record<string, string>) => lifetime.settle(f.days)}
+							submitLabel={m.sessions_lifetime_save()}
+							done={() => m.sessions_lifetime_saved()}
+						>
+							<SelectField
+								id="session-days"
+								name="days"
+								label={m.sessions_lifetime()}
+								help={m.sessions_lifetime_help()}
+								options={lifetimeOptions}
+								bind:value={lifetime.value}
+							/>
+						</InlineSave>
+						<InlineSave
+							action="sessionMax"
+							fields={{ count: sessionMax.value }}
+							changed={sessionMax.changed}
+							onsaved={(f: Record<string, string>) => sessionMax.settle(f.count)}
+							submitLabel={m.sessions_max_save()}
+							done={() => m.sessions_max_saved()}
+						>
+							<NumberField
+								id="session-max"
+								name="count"
+								label={m.sessions_max()}
+								help={m.sessions_max_help()}
+								suffix={m.sessions_max_unit()}
+								min={SESSION_MAX.min}
+								max={SESSION_MAX.max}
+								bind:value={sessionMax.value}
+							/>
+						</InlineSave>
+					{/if}
 					<RecordTable
 						label={m.settings_sessions_title()}
 						items={data.sessions}
@@ -404,6 +410,10 @@
 				</SectionCard>
 				<TwoFactorCards security={data.security} />
 			</CardGrid>
+		{:else if t === 'users'}
+			{#if data.users}
+				<UsersTab users={data.users} />
+			{/if}
 		{:else if t === 'maintenance'}
 			{#if data.maintenance}
 				<MaintenanceTab

@@ -44,7 +44,9 @@ export function apiAuth(event: RequestEvent): Response | null {
 		// a key of `atc pair` belongs to nobody; it only reads
 		id: auth.key.createdBy ?? 0,
 		username: `API: ${auth.key.name}`,
-		totpEnabled: false
+		totpEnabled: false,
+		// only an administrator makes a key, and a key ends with the role; its scopes bound it
+		role: 'admin'
 	};
 	event.locals.apiKey = { id: auth.key.id, name: auth.key.name, scopes: auth.scopes };
 	return null;

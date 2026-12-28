@@ -6,8 +6,17 @@ import { expect, ownTest, test } from './fixtures';
 // Nothing answers without a session, whatever is added to src/routes later: every page, its form
 // actions and every API method are asked without a cookie and with a made-up one.
 
+// /invite: the page a person without an account opens; the secret of its link is the key
 // /offline: the fixed offline screen the service worker keeps (no data)
-const PUBLIC = new Set(['/login', '/login/totp', '/setup', '/theme', '/api/health', '/offline']);
+const PUBLIC = new Set([
+	'/login',
+	'/login/totp',
+	'/setup',
+	'/theme',
+	'/api/health',
+	'/offline',
+	'/invite'
+]);
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 // push-service webhooks: no session by design, the signature is the key. Unsigned they refuse
 // with 401 (POST) or 405 (any other method); deploy-hooks.spec.ts covers the signature itself.

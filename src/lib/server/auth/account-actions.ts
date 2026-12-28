@@ -14,7 +14,7 @@ import {
 } from '#lib/server/auth/account.js';
 import { tellAccountChange } from '#lib/server/auth/account-notices.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
-import { passwordProblemMessage } from '#lib/server/auth/messages.js';
+import { nameProblemMessage, passwordProblemMessage } from '#lib/server/auth/messages.js';
 import { revokeOtherSessions, revokeSession, setSessionDays } from '#lib/server/auth/sessions.js';
 import { signedIn } from '#lib/server/auth/signed-in.js';
 import { getUserById, type UserRow } from '#lib/server/auth/users.js';
@@ -71,10 +71,11 @@ export const accountActions = {
 		const { username } = parsed.data;
 		const before = signedIn(event);
 		if (username !== before.username) {
-			if (!renameUser(before.id, username))
+			const problem = renameUser(before.id, username);
+			if (problem)
 				return {
 					kind: 'username' as const,
-					fieldErrors: { username: m.account_username_invalid() },
+					fieldErrors: { username: nameProblemMessage(problem) },
 					values: { username }
 				};
 			audit(

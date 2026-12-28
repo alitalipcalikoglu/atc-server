@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mayChange } from '#lib/may-change.js';
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -123,13 +124,15 @@
 				disabled={verbs.busy(String(e.id))}
 				onclick={() => void silence(e)}
 			/>
-			<Button
-				variant="outline"
-				disabled={verbs.busy(String(e.id))}
-				onclick={() => void markResolved(e)}
-			>
-				{m.notif_event_resolve()}
-			</Button>
+			{#if mayChange()}
+				<Button
+					variant="outline"
+					disabled={verbs.busy(String(e.id))}
+					onclick={() => void markResolved(e)}
+				>
+					{m.notif_event_resolve()}
+				</Button>
+			{/if}
 		{/snippet}
 	</RecordTable>
 </SectionCard>

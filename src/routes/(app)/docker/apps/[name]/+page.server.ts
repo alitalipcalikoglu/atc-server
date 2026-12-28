@@ -1,3 +1,4 @@
+import { mayChange } from '#lib/server/auth/access.js';
 import { requireSudo } from '#lib/server/auth/guard.js';
 import { deployHookActions, hookView } from '#lib/server/apps/deploy-hook-actions.js';
 import { listDeploySummaries } from '#lib/server/apps/deploy-records.js';
@@ -45,7 +46,7 @@ export const load: PageServerLoad = async (event) => {
 		name,
 		summary,
 		unread: reads.error,
-		source: sourceView(imageSource(row)),
+		source: mayChange(event) ? sourceView(imageSource(row)) : null,
 		accounts: tab === 'deploy' ? accountOptions() : [],
 		hook: tab === 'deploy' ? hookView('stack', name, event.url.origin) : null,
 		settings: tab === 'settings' ? { ...settings, env: envToText(env) } : null,

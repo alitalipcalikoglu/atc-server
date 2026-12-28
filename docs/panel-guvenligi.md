@@ -46,6 +46,13 @@ API anahtarı panelin oturumu değildir: terminale, dosyalara ve güvenlik ayarl
 - Hesabı olmayan bir kullanıcı adıyla yapılan giriş denemelerinde yazılan ad saklanmaz (yanlış alana yazılmış bir parola kayıtta kalmasın diye); yerine sabit bir işaret yazılır.
 - Panele yazan istekler (form gönderimleri dahil) yalnız panelin kendi adresinden kabul edilir; başka bir siteden gelen istek 403 alır.
 
+## Hesaplar ve yetki
+
+- Her hesabın bir rolü vardır: **yönetici** ya da **salt okunur** ([Ayarlar, Kullanıcılar](ayarlar.md#kullanıcılar)). Yönetici paneldeki her şeyi, dolayısıyla sunucuda root yetkisiyle her şeyi yapabilir.
+- Salt okunur hesap yalnız kendisine açık yazılmış sayfa, sekme ve işlemlere ulaşır; geri kalan her şey sunucuda reddedilir (403). Düğmelerin gizlenmesi yalnız kolaylıktır, denetim değildir.
+- Rol her istekte veritabanından okunur; değiştiği anda geçerlidir ve hesabın açık oturumları kapanır.
+- Davet bağlantısının anahtarı adresin `#` işaretinden sonraki kısmındadır: tarayıcı bu kısmı sunucuya göndermez, bu yüzden erişim günlüklerine düşmez. Panel anahtarın yalnız özetini saklar.
+
 ## Kilitler
 
 Yanlış parola denemeleri iki ayrı kilit kurar; ikisi de panelin belleğinde durur ve panel yeniden başlayınca kalkar.

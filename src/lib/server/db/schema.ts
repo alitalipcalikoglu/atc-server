@@ -1,3 +1,4 @@
+import { ROLES } from '../../access.js';
 import { CHANNEL_KINDS } from '../../shared/notify.js';
 import {
 	blob,
@@ -44,6 +45,8 @@ export const auditLog = sqliteTable(
 export const user = sqliteTable('user', {
 	id: integer('id').primaryKey({ autoIncrement: true }),
 	username: text('username').notNull().unique(),
+	/** What it may do, see src/lib/access.ts. The first account and every one of before are administrators. */
+	role: text('role', { enum: ROLES }).notNull().default('admin'),
 	/** argon2id PHC string. */
 	passwordHash: text('password_hash').notNull(),
 	/** `v1:iv:tag:ciphertext` produced by crypto.ts. */
@@ -81,6 +84,19 @@ export const session = sqliteTable(
 	},
 	(t) => [index('session_user_idx').on(t.userId, t.createdAt)]
 );
+
+/** Open invitations to the panel (auth/accounts.ts); the link's token only as its sha256. */
+export const userInvite = sqliteTable('user_invite', {
+	id: text('id').primaryKey(),
+	tokenHash: text('token_hash').notNull().unique(),
+	username: text('username').notNull().unique(),
+	role: text('role', { enum: ROLES }).notNull(),
+	createdBy: integer('created_by')
+		.notNull()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	createdAt: text('created_at').notNull(),
+	expiresAt: text('expires_at').notNull()
+});
 
 /** Wrong second-factor codes of an account at sign-in (security/second-factor-lock.ts). */
 export const secondFactorLock = sqliteTable('second_factor_lock', {

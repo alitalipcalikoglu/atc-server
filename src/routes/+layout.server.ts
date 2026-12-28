@@ -1,3 +1,4 @@
+import { openPages } from '#lib/access.js';
 import pkg from '../../package.json' with { type: 'json' };
 import { appName } from '#lib/brand.js';
 import { isLaunch } from '#lib/pwa-launch.js';
@@ -13,6 +14,7 @@ export const load: LayoutServerLoad = ({ locals, url }) => ({
 	dateTimePrefs: loadDateTimePrefs(),
 	theme: locals.theme,
 	username: locals.user?.username ?? null,
+	openPages: locals.user?.role === 'viewer' ? openPages() : null,
 	// the running release, beside the menu title; a page may have a `version` of something of its own
 	panelVersion: locals.user ? pkg.version : null,
 	// the number on the installed app's icon

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { showsActions } from '#lib/may-change.js';
 	import type { Component } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 
@@ -44,7 +45,7 @@
 	>
 		<Icon />
 	</Button>
-{:else}
+{:else if showsActions()}
 	<Button
 		type="button"
 		variant="ghost"

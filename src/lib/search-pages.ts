@@ -93,6 +93,7 @@ export const SEARCH_PAGES: readonly PageEntry[] = [
 			general: m.settings_tab_general,
 			account: m.settings_tab_account,
 			security: m.settings_tab_security,
+			users: m.settings_tab_users,
 			maintenance: m.settings_tab_maintenance,
 			dependencies: m.settings_tab_dependencies,
 			updates: m.settings_tab_updates,

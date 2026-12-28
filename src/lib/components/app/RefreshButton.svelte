@@ -28,6 +28,7 @@
 </script>
 
 <HeaderIconButton
+	look
 	label={m.action_refresh()}
 	icon={RefreshCwIcon}
 	loading={refreshing}
